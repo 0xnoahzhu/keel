@@ -1,0 +1,350 @@
+import Foundation
+
+/// IB model or market option greeks, with uncomputed wire sentinels (`-1`, `-2`, `DBL_MAX`) normalized to `nil`.
+public struct OptionGreeks: Sendable, Hashable, Codable {
+    public let impliedVolatility: Double?
+    public let delta: Double?
+    public let gamma: Double?
+    public let theta: Double?
+    public let vega: Double?
+    public let optionPrice: Double?
+    public let underlyingPrice: Double?
+
+    public init(
+        impliedVolatility: Double? = nil,
+        delta: Double? = nil,
+        gamma: Double? = nil,
+        theta: Double? = nil,
+        vega: Double? = nil,
+        optionPrice: Double? = nil,
+        underlyingPrice: Double? = nil
+    ) {
+        self.impliedVolatility = Self.sanitizePositiveOrZero(impliedVolatility)
+        self.delta = Self.sanitizeGreek(delta, validRange: -1.0...1.0)
+        self.gamma = Self.sanitizePositiveOrZero(gamma)
+        self.theta = Self.sanitizeSignedGreek(theta)
+        self.vega = Self.sanitizePositiveOrZero(vega)
+        self.optionPrice = Self.sanitizePositiveOrZero(optionPrice)
+        self.underlyingPrice = Self.sanitizePositiveOrZero(underlyingPrice)
+    }
+
+    /// Normalizes IB's `-1`, `-2`, and `Double.greatestFiniteMagnitude` uncomputed sentinels to `nil`.
+    public static func sanitizeSignedGreek(_ value: Double?) -> Double? {
+        guard let value,
+              value.isFinite,
+              value < Double.greatestFiniteMagnitude / 2,
+              value != -1.0,
+              value != -2.0 else {
+            return nil
+        }
+        return value
+    }
+
+    private static func sanitizePositiveOrZero(_ value: Double?) -> Double? {
+        guard let value,
+              value.isFinite,
+              value >= 0,
+              value < Double.greatestFiniteMagnitude / 2 else {
+            return nil
+        }
+        return value
+    }
+
+    private static func sanitizeGreek(_ value: Double?, validRange: ClosedRange<Double>) -> Double? {
+        guard let value,
+              value.isFinite,
+              validRange.contains(value) else {
+            return nil
+        }
+        return value
+    }
+}
+
+/// Live, delayed, or frozen quote snapshot for a US stock, ETF, option, or index.
+public struct Quote: Sendable, Hashable, Codable {
+    public let symbol: String
+    public let last: Double?
+    public let lastSize: Int?
+    public let bid: Double?
+    public let ask: Double?
+    public let bidSize: Int?
+    public let askSize: Int?
+    public let open: Double?
+    public let high: Double?
+    public let low: Double?
+    public let previousClose: Double?
+    public let regularClose: Double?
+    public let markPrice: Double?
+    public let vwap: Double?
+    public let volume: Int?
+    public let averageVolume: Int?
+    public let openInterest: Int?
+    public let week52High: Double?
+    public let week52Low: Double?
+    public let historicalVolatility: Double?
+    public let optionImpliedVolatility: Double?
+    public let shortableShares: Int?
+    public let shortableLevel: Double?
+    public let borrowFeeRate: Double?
+    public let indicativeNAV: Double?
+    public let greeks: OptionGreeks?
+    public let isHalted: Bool
+    public let tickDirection: Int
+    public let feedKind: MarketDataFeedKind
+    public let lastTradeTimestamp: Date?
+
+    public init(
+        symbol: String,
+        last: Double? = nil,
+        lastSize: Int? = nil,
+        bid: Double? = nil,
+        ask: Double? = nil,
+        bidSize: Int? = nil,
+        askSize: Int? = nil,
+        open: Double? = nil,
+        high: Double? = nil,
+        low: Double? = nil,
+        previousClose: Double? = nil,
+        regularClose: Double? = nil,
+        markPrice: Double? = nil,
+        vwap: Double? = nil,
+        volume: Int? = nil,
+        averageVolume: Int? = nil,
+        openInterest: Int? = nil,
+        week52High: Double? = nil,
+        week52Low: Double? = nil,
+        historicalVolatility: Double? = nil,
+        optionImpliedVolatility: Double? = nil,
+        shortableShares: Int? = nil,
+        shortableLevel: Double? = nil,
+        borrowFeeRate: Double? = nil,
+        indicativeNAV: Double? = nil,
+        greeks: OptionGreeks? = nil,
+        isHalted: Bool = false,
+        tickDirection: Int = 0,
+        feedKind: MarketDataFeedKind = .live,
+        lastTradeTimestamp: Date? = nil
+    ) {
+        self.symbol = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        self.last = Self.finite(last)
+        self.lastSize = lastSize
+        self.bid = Self.finite(bid)
+        self.ask = Self.finite(ask)
+        self.bidSize = bidSize
+        self.askSize = askSize
+        self.open = Self.finite(open)
+        self.high = Self.finite(high)
+        self.low = Self.finite(low)
+        self.previousClose = Self.finite(previousClose)
+        self.regularClose = Self.finite(regularClose)
+        self.markPrice = Self.finite(markPrice)
+        self.vwap = Self.finite(vwap)
+        self.volume = volume
+        self.averageVolume = averageVolume
+        self.openInterest = openInterest
+        self.week52High = Self.finite(week52High)
+        self.week52Low = Self.finite(week52Low)
+        self.historicalVolatility = Self.finite(historicalVolatility)
+        self.optionImpliedVolatility = Self.finite(optionImpliedVolatility)
+        self.shortableShares = shortableShares
+        self.shortableLevel = Self.finite(shortableLevel)
+        self.borrowFeeRate = Self.finite(borrowFeeRate)
+        self.indicativeNAV = Self.finite(indicativeNAV)
+        self.greeks = greeks
+        self.isHalted = isHalted
+        self.tickDirection = tickDirection < 0 ? -1 : (tickDirection > 0 ? 1 : 0)
+        self.feedKind = feedKind
+        self.lastTradeTimestamp = lastTradeTimestamp
+    }
+
+    public var midpoint: Double? {
+        guard let bid, let ask, bid > 0, ask > 0 else { return nil }
+        return (bid + ask) / 2.0
+    }
+
+    public var spread: Double? {
+        guard let bid, let ask, bid > 0, ask > 0 else { return nil }
+        return ask - bid
+    }
+
+    public var change: Double? {
+        guard let active = last ?? markPrice, let previousClose else { return nil }
+        return active - previousClose
+    }
+
+    public var changePercent: Double? {
+        guard let change, let previousClose, previousClose > 0 else { return nil }
+        return (change / previousClose) * 100.0
+    }
+
+    public var referencePrice: Double? {
+        last ?? markPrice ?? midpoint ?? previousClose
+    }
+
+    private static func finite(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return value
+    }
+}
+
+/// Supported candlestick and historical bar intervals.
+public enum BarInterval: String, Sendable, Hashable, Codable, CaseIterable {
+    case second1 = "1s"
+    case second5 = "5s"
+    case second15 = "15s"
+    case second30 = "30s"
+    case minute1 = "1m"
+    case minute5 = "5m"
+    case minute15 = "15m"
+    case minute30 = "30m"
+    case hour1 = "1h"
+    case hour4 = "4h"
+    case day1 = "1D"
+    case week1 = "1W"
+    case month1 = "1M"
+
+    public var isIntraday: Bool {
+        switch self {
+        case .day1, .week1, .month1:
+            return false
+        default:
+            return true
+        }
+    }
+
+    public var durationSeconds: Int? {
+        switch self {
+        case .second1: return 1
+        case .second5: return 5
+        case .second15: return 15
+        case .second30: return 30
+        case .minute1: return 60
+        case .minute5: return 300
+        case .minute15: return 900
+        case .minute30: return 1_800
+        case .hour1: return 3_600
+        case .hour4: return 14_400
+        case .day1, .week1, .month1: return nil
+        }
+    }
+}
+
+/// Single OHLCV candlestick bar.
+public struct Bar: Sendable, Hashable, Codable {
+    public let timestamp: Date
+    public let open: Double
+    public let high: Double
+    public let low: Double
+    public let close: Double
+    public let volume: Int
+    public let vwap: Double?
+    public let tradeCount: Int?
+    public let interval: BarInterval
+    public let session: String?
+    public let tradeDayOffset: Int?
+
+    public init(
+        timestamp: Date,
+        open: Double,
+        high: Double,
+        low: Double,
+        close: Double,
+        volume: Int,
+        vwap: Double? = nil,
+        tradeCount: Int? = nil,
+        interval: BarInterval = .minute5,
+        session: String? = nil,
+        tradeDayOffset: Int? = nil
+    ) {
+        self.timestamp = timestamp
+        self.open = open
+        self.high = max(high, open, close)
+        self.low = min(low, open, close)
+        self.close = close
+        self.volume = max(0, volume)
+        self.vwap = vwap
+        self.tradeCount = tradeCount
+        self.interval = interval
+        self.session = session
+        self.tradeDayOffset = tradeDayOffset
+    }
+
+    public var isRising: Bool { close >= open }
+    public var change: Double { close - open }
+    public var range: Double { high - low }
+}
+
+/// Single price/size/venue rung in a Level 2 or top-of-book order book.
+public struct DepthLevel: Sendable, Hashable, Codable {
+    public let price: Double
+    public let size: Int
+    public let marketMaker: String
+
+    public init(price: Double, size: Int, marketMaker: String) {
+        self.price = price
+        self.size = size
+        self.marketMaker = marketMaker
+    }
+}
+
+/// Bid/ask depth ladder with subscription status and honest limitation note.
+public struct OrderBookSnapshot: Sendable, Hashable, Codable {
+    public let symbol: String
+    public let bids: [DepthLevel]
+    public let asks: [DepthLevel]
+    public let isFullDepthSubscribed: Bool
+    public let note: String?
+
+    public init(
+        symbol: String,
+        bids: [DepthLevel],
+        asks: [DepthLevel],
+        isFullDepthSubscribed: Bool,
+        note: String? = nil
+    ) {
+        self.symbol = symbol
+        self.bids = bids
+        self.asks = asks
+        self.isFullDepthSubscribed = isFullDepthSubscribed
+        self.note = note
+    }
+}
+
+/// Aggressor classification for a stock time-and-sales trade print.
+public enum PrintSide: String, Sendable, Hashable, Codable, CaseIterable {
+    case buy
+    case sell
+    case mid
+}
+
+/// Single stock trade print from `reqTickByTickData`.
+public struct TradePrint: Sendable, Hashable, Codable {
+    public let timestamp: Date
+    public let price: Double
+    public let size: Int
+    public let venue: String
+    public let side: PrintSide
+    public let session: String?
+    public let isPastLimit: Bool
+    public let isUnreported: Bool
+
+    public init(
+        timestamp: Date,
+        price: Double,
+        size: Int,
+        venue: String,
+        side: PrintSide = .mid,
+        session: String? = nil,
+        isPastLimit: Bool = false,
+        isUnreported: Bool = false
+    ) {
+        self.timestamp = timestamp
+        self.price = price
+        self.size = size
+        self.venue = venue
+        self.side = side
+        self.session = session
+        self.isPastLimit = isPastLimit
+        self.isUnreported = isUnreported
+    }
+}

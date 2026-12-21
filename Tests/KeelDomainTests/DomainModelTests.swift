@@ -1,0 +1,646 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import KeelDomain
+
+@Suite("KeelDomain T01 — Domain Models, Scope, Formatting, and Clock")
+struct DomainModelTests {
+
+    // MARK: - 1. Asset Scope & Contract Invariants
+
+    @Test("Valid US stock, ETF, option, and read-only index contracts construct cleanly")
+    func validUSContracts() throws {
+        let nvda = try Contract.stock("nvda", conId: 4_815_747, name: "NVIDIA Corp", primaryExchange: "NASDAQ")
+        #expect(nvda.symbol == "NVDA")
+        #expect(nvda.kind == .stock)
+        #expect(nvda.currency == "USD")
+        #expect(nvda.exchange == "SMART")
+        #expect(nvda.primaryExchange == "NASDAQ")
+        #expect(nvda.isTradable)
+        #expect(nvda.canHoldPosition)
+        #expect(nvda.canCarryAlert)
+        #expect(nvda.multiplier == 1)
+        #expect(nvda.displayLabel == "NVDA")
+
+        let brkb = try Contract.stock("brk.b", primaryExchange: "NYSE")
+        #expect(brkb.symbol == "BRK B")
+
+        let spy = try Contract.etf("SPY", conId: 756_733, name: "SPDR S&P 500 ETF Trust", primaryExchange: "ARCA")
+        #expect(spy.kind == .etf)
+        #expect(spy.kind.ibSecType == "STK")
+        #expect(spy.isTradable)
+
+        let tslaPut = try Contract.option(
+            underlying: "TSLA",
+            expiry: "20261218 16:00:00 US/Eastern",
+            strike: 340,
+            right: .put,
+            conId: 712_345_678
+        )
+        #expect(tslaPut.kind == .option)
+        #expect(tslaPut.kind.ibSecType == "OPT")
+        #expect(tslaPut.multiplier == 100)
+        #expect(tslaPut.option?.expiry == "20261218")
+        #expect(tslaPut.displayLabel == "TSLA Dec 18 340 P")
+        #expect(tslaPut.longDisplayLabel == "TSLA Dec 18 2026 340 Put")
+
+        let spx = try Contract.index("SPX", conId: 416_904, name: "S&P 500 Index", exchange: "CBOE", proxyETFSymbol: "spy")
+        #expect(spx.kind == .index)
+        #expect(spx.kind.ibSecType == "IND")
+        #expect(!spx.isTradable)
+        #expect(!spx.canHoldPosition)
+        #expect(!spx.canCarryAlert)
+        #expect(!spx.kind.hasOrderBook)
+        #expect(spx.proxyETFSymbol == "SPY")
+    }
+
+    @Test("Out-of-scope IB asset classes, foreign currencies, and non-US exchanges are rejected")
+    func rejectsOutOfScopeProducts() {
+        let forbiddenSecTypes = ["FUT", "FOP", "CASH", "BOND", "CRYPTO", "FUND", "CMDTY", "WAR", "CFD"]
+        for secType in forbiddenSecTypes {
+            #expect(throws: DomainScopeError.unsupportedAssetClass(secType)) {
+                _ = try Contract.fromIB(symbol: "ES", secType: secType, currency: "USD", exchange: "CME")
+            }
+        }
+
+        let forbiddenCurrencies = ["EUR", "JPY", "GBP", "CAD", "HKD", "CNH", "CHF"]
+        for currency in forbiddenCurrencies {
+            #expect(throws: DomainScopeError.unsupportedCurrency(currency)) {
+                _ = try Contract.stock("AAPL", currency: currency)
+            }
+        }
+
+        let foreignExchanges = ["SEHK", "LSE", "TSX", "TSEJ", "IBIS", "SBF", "ASX", "SGX"]
+        for exchange in foreignExchanges {
+            #expect(throws: DomainScopeError.nonUSExchange(exchange)) {
+                _ = try Contract.stock("AAPL", exchange: exchange)
+            }
+            #expect(throws: DomainScopeError.nonUSExchange(exchange)) {
+                _ = try Contract.stock("AAPL", primaryExchange: exchange)
+            }
+        }
+
+        #expect(throws: DomainScopeError.emptySymbol) {
+            _ = try Contract.stock("   ")
+        }
+    }
+
+    @Test("Option specification invariants and IB stockType ETF mapping hold")
+    func optionAndIBMappingInvariants() throws {
+        let etfFromIB = try Contract.fromIB(
+            conId: 756_733,
+            symbol: "SPY",
+            secType: "STK",
+            stockType: "ETF",
+            currency: "USD",
+            exchange: "SMART",
+            primaryExchange: "ARCA"
+        )
+        #expect(etfFromIB.kind == .etf)
+
+        let optFromIB = try Contract.fromIB(
+            conId: 900_100,
+            symbol: "NVDA",
+            secType: "OPT",
+            currency: "USD",
+            exchange: "SMART",
+            lastTradeDateOrContractMonth: "20261211",
+            strike: 182.5,
+            right: "Call",
+            multiplier: "100"
+        )
+        #expect(optFromIB.kind == .option)
+        #expect(optFromIB.displayLabel == "NVDA Dec 11 182.5 C")
+        #expect(optFromIB.defaultPriceIncrement(forPrice: 2.45) == 0.01)
+        #expect(optFromIB.defaultPriceIncrement(forPrice: 3.00) == 0.05)
+
+        let spyOption = try Contract.option(underlying: "SPY", expiry: "20261218", strike: 615, right: .call)
+        #expect(spyOption.defaultPriceIncrement(forPrice: 5.40) == 0.01)
+
+        // Stock carrying option spec must fail
+        let validSpec = try OptionSpec(expiry: "20261218", strike: 200, right: .call)
+        #expect(throws: DomainScopeError.self) {
+            _ = try Contract(symbol: "NVDA", kind: .stock, option: validSpec)
+        }
+        // Option missing option spec must fail
+        #expect(throws: DomainScopeError.self) {
+            _ = try Contract(symbol: "NVDA", kind: .option, option: nil)
+        }
+        // Invalid calendar date (Feb 30), negative strike, and zero multiplier must fail
+        #expect(throws: DomainScopeError.self) {
+            _ = try Contract.option(underlying: "NVDA", expiry: "20260230", strike: 185, right: .call)
+        }
+        #expect(throws: DomainScopeError.self) {
+            _ = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 0, right: .call)
+        }
+        #expect(throws: DomainScopeError.self) {
+            _ = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 185, right: .call, multiplier: 0)
+        }
+
+        // PriceIncrementRule tier lookup and snapping
+        let rule = try PriceIncrementRule(
+            ruleId: 110,
+            bands: [
+                PriceIncrementBand(lowEdge: 3.0, increment: 0.05),
+                PriceIncrementBand(lowEdge: 0.0, increment: 0.01)
+            ]
+        )
+        #expect(rule.increment(forPrice: 2.99) == 0.01)
+        #expect(rule.increment(forPrice: 3.00) == 0.05)
+        #expect(abs(rule.snap(4.12) - 4.10) < 1e-9)
+    }
+
+    // MARK: - 2. Account DU0000000, Position, Order, Quote, Watchlist & Notification Invariants
+
+    @Test("DU0000000 account model, positions, and orders enforce non-index and whole-unit rules")
+    func accountPositionAndOrderInvariants() throws {
+        let account = try AccountFigures(
+            accountId: "DU0000000",
+            netLiquidation: 248_840.30,
+            dayPnL: 5_640.20,
+            unrealizedPnL: 27_074.20,
+            realizedPnL: 412.60,
+            excessLiquidity: 122_059.00,
+            buyingPower: 382_250.00,
+            initialMargin: 153_278.00,
+            maintenanceMargin: 126_782.00,
+            cash: -237_295.70,
+            stockMarketValue: 487_926.20,
+            optionMarketValue: -1_790.00,
+            equityWithLoan: 248_840.50,
+            availableFunds: 95_562.50,
+            leverage: 1.97,
+            accruedDividends: 42.18,
+            accruedInterest: -42.38,
+            sma: 96_410.00,
+            cushion: 0.49,
+            dayTradesRemaining: 3,
+            dayTradesRemainingWindow: [3, 3, 4, 4],
+            asOfLabel: "1:50 PM",
+            lookAhead: MarginLookAhead(
+                atLabel: "4:00 PM",
+                atMinute: 960,
+                initialMargin: 168_410.00,
+                maintenanceMargin: 131_940.00,
+                excessLiquidity: 116_900.30,
+                availableFunds: 80_430.50
+            ),
+            postExpiration: PostExpirationOutlook(
+                expiryLabel: "Dec 18",
+                margin: 117_180.00,
+                excessLiquidity: 131_660.30
+            )
+        )
+        #expect(account.accountId == "DU0000000")
+        #expect(account.mode == .paper)
+        #expect(account.isMarginLoan)
+        #expect(abs(account.cushionPercent - 49.0) < 1e-9)
+        #expect(account.redactedAccountId == "DU•••••••")
+        #expect(!account.redactedAccountId.contains("0000"))
+
+        #expect(throws: DomainScopeError.unsupportedCurrency("EUR")) {
+            _ = try AccountFigures(
+                accountId: "DU0000000",
+                currency: "EUR",
+                netLiquidation: 100,
+                dayPnL: 0,
+                unrealizedPnL: 0,
+                realizedPnL: 0,
+                excessLiquidity: 100,
+                buyingPower: 100,
+                initialMargin: 0,
+                maintenanceMargin: 0,
+                cash: 100,
+                stockMarketValue: 0,
+                optionMarketValue: 0,
+                equityWithLoan: 100,
+                availableFunds: 100,
+                leverage: 0,
+                cushion: 1,
+                dayTradesRemaining: 3
+            )
+        }
+
+        // Canonical NVDA stock position & TSLA short put position
+        let nvdaContract = try Contract.stock("NVDA", conId: 4_815_747)
+        let nvdaPos = try Position(
+            accountId: "DU0000000",
+            contract: nvdaContract,
+            quantity: 600,
+            averagePrice: 176.20,
+            marketPrice: 184.35,
+            dayPnL: 3_295.00
+        )
+        #expect(nvdaPos.isLong)
+        #expect(abs((nvdaPos.marketValue ?? 0) - 110_610.0) < 1e-6)
+        #expect(abs((nvdaPos.computedUnrealizedPnL ?? 0) - 4_890.0) < 1e-6)
+
+        let tslaPutContract = try Contract.option(underlying: "TSLA", expiry: "20261218", strike: 340, right: .put)
+        let tslaPutPos = try Position.fromIBPosition(
+            id: "TSLA-P340",
+            accountId: "DU0000000",
+            contract: tslaPutContract,
+            quantity: -2,
+            ibAverageCost: 980.0,
+            marketPrice: 8.95
+        )
+        #expect(tslaPutPos.isShort)
+        #expect(abs(tslaPutPos.averagePrice - 9.80) < 1e-9)
+        #expect(abs((tslaPutPos.marketValue ?? 0) - (-1_790.0)) < 1e-6)
+        #expect(abs((tslaPutPos.computedUnrealizedPnL ?? 0) - 170.0) < 1e-6)
+
+        // Indices cannot be held as positions or traded via orders/executions
+        let spx = try Contract.index("SPX")
+        #expect(throws: DomainScopeError.indexNotTradable(symbol: "SPX")) {
+            _ = try Position(contract: spx, quantity: 1, averagePrice: 6_151.40)
+        }
+        #expect(throws: DomainScopeError.indexNotTradable(symbol: "SPX")) {
+            _ = try Order(orderId: 4021, contract: spx, side: .buy, orderType: "LMT", totalQuantity: 1, limitPrice: 6_150.0)
+        }
+        #expect(throws: DomainScopeError.indexNotTradable(symbol: "SPX")) {
+            _ = try ComboOrderLeg(conId: 416_904, ratio: 1, side: .buy, contract: spx)
+        }
+        #expect(throws: DomainScopeError.invalidQuantity("Position quantity must not be zero.")) {
+            _ = try Position(contract: nvdaContract, quantity: 0, averagePrice: 176.20)
+        }
+        #expect(throws: DomainScopeError.invalidQuantity("Order totalQuantity must be at least 1 whole unit (got 0).")) {
+            _ = try Order(orderId: 4021, contract: nvdaContract, side: .buy, orderType: "LMT", totalQuantity: 0, limitPrice: 180.0)
+        }
+
+        // Order statuses and remaining quantity
+        let workingStop = try Order(
+            id: "o1",
+            orderId: 4021,
+            accountId: "DU0000000",
+            contract: nvdaContract,
+            side: .sell,
+            orderType: "STP",
+            totalQuantity: 600,
+            filledQuantity: 150,
+            auxPrice: 172.00,
+            tif: .gtc,
+            status: .preSubmitted
+        )
+        #expect(workingStop.status.displayLabel == "Held at IB")
+        #expect(workingStop.status.isWorking)
+        #expect(workingStop.remainingQuantity == 450)
+    }
+
+    @Test("Quotes, IB greek sentinels, watchlists, and locked notification redaction behave as specified")
+    func quoteGreeksWatchlistAndNotificationBehavior() {
+        let greeks = OptionGreeks(
+            impliedVolatility: 0.46,
+            delta: -0.38,
+            gamma: -1.0, // IB uncomputed sentinel
+            theta: -0.29,
+            vega: Double.greatestFiniteMagnitude, // IB unset sentinel
+            optionPrice: -2.0 // IB uncomputed sentinel
+        )
+        #expect(greeks.impliedVolatility == 0.46)
+        #expect(greeks.delta == -0.38)
+        #expect(greeks.gamma == nil)
+        #expect(greeks.theta == -0.29)
+        #expect(greeks.vega == nil)
+        #expect(greeks.optionPrice == nil)
+
+        let quote = Quote(
+            symbol: "nvda",
+            last: 184.35,
+            bid: 184.34,
+            ask: 184.36,
+            previousClose: 178.39,
+            feedKind: .live
+        )
+        #expect(quote.symbol == "NVDA")
+        #expect(abs((quote.midpoint ?? 0) - 184.35) < 1e-9)
+        #expect(abs((quote.spread ?? 0) - 0.02) < 1e-9)
+        #expect(abs((quote.change ?? 0) - 5.96) < 1e-9)
+
+        let autoHeld = Watchlist(id: "held", name: "Held", symbols: ["nvda", "AAPL", "NVDA", "brk.b"])
+        #expect(autoHeld.isAutomatic)
+        #expect(!autoHeld.canRename)
+        #expect(!autoHeld.canDelete)
+        #expect(autoHeld.symbols == ["NVDA", "AAPL", "BRK B"])
+
+        let userList = Watchlist(id: "mine", name: "Mine", symbols: ["NVDA", "AMD"])
+        #expect(!userList.isAutomatic)
+        #expect(userList.canRename)
+        #expect(userList.canDelete)
+
+        let alertNotif = NotificationItem(
+            id: "n3",
+            timestamp: TestClock.canonicalNow,
+            kind: .priceAlert,
+            symbol: "NVDA",
+            title: "NVDA crossed above 183.00",
+            body: "Triggered at 183.04.",
+            lead: "NVDA traded through 183.00 at 11:32 AM.",
+            facts: [NotificationFact(label: "Triggered", value: "183.04")],
+            needsAction: false,
+            isUnread: true
+        )
+        let redacted = alertNotif.redactedForLockedScreen()
+        #expect(redacted.symbol == nil)
+        #expect(!redacted.title.contains("NVDA"))
+        #expect(!redacted.title.contains("183"))
+        #expect(!redacted.body.contains("183"))
+        #expect(redacted.facts.isEmpty)
+        #expect(redacted.isUnread)
+    }
+
+    // MARK: - 3. Tabular US Formatting with U+2212
+
+    @Test("KeelFormat formats decimal, signed, percent, USD, compact, volume, and time with U+2212 and no negative zero")
+    func tabularUSFormatting() {
+        let minus = "\u{2212}"
+
+        // Decimal / number
+        #expect(KeelFormat.decimal(1_234.5) == "1,234.50")
+        #expect(KeelFormat.decimal(-1_234.5) == "\(minus)1,234.50")
+        #expect(!KeelFormat.decimal(-1_234.5).contains("-"))
+        #expect(KeelFormat.decimal(248_840.3, decimals: 0) == "248,840")
+        #expect(KeelFormat.decimal(-0.001, decimals: 2) == "0.00")
+        #expect(KeelFormat.decimal(1_000_000, decimals: 1) == "1,000,000.0")
+        #expect(KeelFormat.decimal(1.005, decimals: 2) == "1.01")
+        #expect(KeelFormat.decimal(Double.nan) == "—")
+        #expect(KeelFormat.decimal(Double.infinity) == "—")
+        #expect(KeelFormat.decimal(nil) == "—")
+        #expect(KeelFormat.integer(-42_500) == "\(minus)42,500")
+        #expect(KeelFormat.integer(0) == "0")
+
+        // Signed
+        #expect(KeelFormat.signed(1_809.9) == "+1,809.90")
+        #expect(KeelFormat.signed(-304.72) == "\(minus)304.72")
+        #expect(KeelFormat.signed(0) == "0.00")
+        #expect(KeelFormat.signed(-0.0004) == "0.00")
+
+        // Percent
+        #expect(KeelFormat.percent(3.34) == "+3.34%")
+        #expect(KeelFormat.percent(-2.14, decimals: 1) == "\(minus)2.1%")
+        #expect(KeelFormat.percent(0) == "0.00%")
+        #expect(KeelFormat.percent(49.0, decimals: 1, signed: false) == "49.0%")
+
+        // USD
+        #expect(KeelFormat.usd(1_234.5) == "$1,234.50")
+        #expect(KeelFormat.usd(-237_295.7, decimals: 0) == "\(minus)$237,296")
+        #expect(KeelFormat.usd(412.6, signed: true) == "+$412.60")
+        #expect(KeelFormat.usd(-20.0, signed: true) == "\(minus)$20.00")
+        #expect(KeelFormat.usd(-0.001) == "$0.00")
+
+        // Compact
+        #expect(KeelFormat.compact(1_234) == "1.2k")
+        #expect(KeelFormat.compact(3.4e6) == "3.4M")
+        #expect(KeelFormat.compact(950) == "950")
+        #expect(KeelFormat.compact(-12_500) == "\(minus)12.5k")
+        #expect(KeelFormat.compact(1.5e9) == "1.5B")
+        #expect(KeelFormat.compact(1_000_000) == "1M")
+        #expect(KeelFormat.compact(-0.2) == "0")
+        #expect(KeelFormat.compact(nil) == "—")
+
+        // Volume, leverage, time of day, and minus normalization
+        #expect(KeelFormat.volume(182_400_000) == "182.40M")
+        #expect(KeelFormat.volume(53_200) == "53.2K")
+        #expect(KeelFormat.volume(800) == "800")
+        #expect(KeelFormat.volume(1_250_000_000) == "1.25B")
+        #expect(KeelFormat.leverage(1.97) == "1.97×")
+
+        #expect(KeelFormat.timeOfDay(minute: 832) == "1:52 PM")
+        #expect(KeelFormat.timeOfDay(minute: 0) == "12:00 AM")
+        #expect(KeelFormat.timeOfDay(minute: 570) == "9:30 AM")
+        #expect(KeelFormat.timeOfDay(minute: 720) == "12:00 PM")
+        #expect(KeelFormat.timeOfDay(minute: 1_439) == "11:59 PM")
+        #expect(KeelFormat.timeOfDay(minute: 692, second: 8) == "11:32:08 AM")
+        #expect(KeelFormat.normalizeMinus("\(minus)1.25") == "-1.25")
+    }
+
+    // MARK: - 4. Codable Round-Trips & Decoding Validation
+
+    @Test("All core domain models round-trip through JSON and enforce scope invariants on decode")
+    func codableRoundTripsAndDecodeValidation() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let decoder = JSONDecoder()
+
+        func assertRoundTrip<T: Codable & Equatable>(_ value: T) throws {
+            let data = try encoder.encode(value)
+            let decoded = try decoder.decode(T.self, from: data)
+            #expect(decoded == value)
+        }
+
+        let stock = try Contract.stock(
+            "NVDA",
+            conId: 4_815_747,
+            name: "NVIDIA Corp",
+            dividend: DividendInfo(trailingTwelveMonths: 0.04, nextTwelveMonths: 0.04, nextExDate: "Mar 10 2027", nextAmount: 0.01),
+            earnings: EarningsEstimate(dateLabel: "Feb 24 2027", shortLabel: "Feb 24", daysToEarnings: 82, timing: .afterClose)
+        )
+        let option = try Contract.option(underlying: "TSLA", expiry: "20261218", strike: 340, right: .put, conId: 712_345_678)
+        let index = try Contract.index("SPX", conId: 416_904, proxyETFSymbol: "SPY")
+
+        try assertRoundTrip(stock)
+        try assertRoundTrip(option)
+        try assertRoundTrip(index)
+
+        let quote = Quote(
+            symbol: "TSLA",
+            last: 8.95,
+            bid: 8.90,
+            ask: 9.00,
+            markPrice: 8.95,
+            greeks: OptionGreeks(impliedVolatility: 0.46, delta: -0.38, gamma: 0.012, theta: -0.29, vega: 0.31),
+            feedKind: .live,
+            lastTradeTimestamp: TestClock.canonicalNow
+        )
+        try assertRoundTrip(quote)
+
+        let bar = Bar(
+            timestamp: TestClock.canonicalNow,
+            open: 183.90,
+            high: 184.50,
+            low: 183.80,
+            close: 184.35,
+            volume: 612_300,
+            vwap: 184.21,
+            tradeCount: 2_140,
+            interval: .minute5,
+            session: "regular",
+            tradeDayOffset: 0
+        )
+        try assertRoundTrip(bar)
+
+        let position = try Position(
+            id: "TSLA-P340",
+            accountId: "DU0000000",
+            contract: option,
+            quantity: -2,
+            averagePrice: 9.80,
+            marketPrice: 8.95,
+            previousClose: 8.85,
+            dayPnL: -20.0,
+            unrealizedPnL: 170.0
+        )
+        try assertRoundTrip(position)
+
+        let account = try AccountFigures(
+            accountId: "DU0000000",
+            netLiquidation: 248_840.30,
+            dayPnL: 5_640.20,
+            unrealizedPnL: 27_074.20,
+            realizedPnL: 412.60,
+            excessLiquidity: 122_059.00,
+            buyingPower: 382_250.00,
+            initialMargin: 153_278.00,
+            maintenanceMargin: 126_782.00,
+            cash: -237_295.70,
+            stockMarketValue: 487_926.20,
+            optionMarketValue: -1_790.00,
+            equityWithLoan: 248_840.50,
+            availableFunds: 95_562.50,
+            leverage: 1.97,
+            cushion: 0.49,
+            dayTradesRemaining: 3
+        )
+        try assertRoundTrip(account)
+
+        let order = try Order(
+            id: "o2",
+            orderId: 4188,
+            accountId: "DU0000000",
+            contract: stock,
+            side: .buy,
+            orderType: "LMT",
+            totalQuantity: 200,
+            limitPrice: 184.00,
+            tif: .gtc,
+            tradingHours: "extended",
+            outsideRth: true,
+            algoStrategy: "Adaptive",
+            algoParams: ["adaptivePriority": "Normal"],
+            conditions: [OrderConditionSpec(kind: .price, operator: .below, symbol: "SPY", threshold: 600.0)],
+            status: .submitted,
+            placedAt: TestClock.canonicalNow
+        )
+        try assertRoundTrip(order)
+
+        let fill = try OrderExecution(
+            id: "f1",
+            execId: "0001.01",
+            orderId: 4102,
+            accountId: "DU0000000",
+            contract: stock,
+            side: .sell,
+            quantity: 50,
+            price: 184.20,
+            venue: "NASDAQ",
+            timestamp: TestClock.canonicalNow,
+            session: "regular",
+            tradeDayOffset: 0,
+            commission: 0.50,
+            realizedPnL: 400.00,
+            source: .ibGateway
+        )
+        try assertRoundTrip(fill)
+
+        try assertRoundTrip(Watchlist(id: "semis", name: "Semis", symbols: ["NVDA", "AMD", "AVGO", "TSM"]))
+        try assertRoundTrip(
+            NotificationItem(
+                id: "n5",
+                timestamp: TestClock.canonicalNow,
+                kind: .fill,
+                symbol: "AAPL",
+                title: "Sold 50 AAPL @ 222.80",
+                body: "Realized +412.60 after 2.40 commission."
+            )
+        )
+
+        // Tampered JSON bypassing scope (EUR currency or index position) must throw on decode
+        let badContractJSON = Data(#"{"currency":"EUR","exchange":"SMART","kind":"stock","minTick":0.01,"symbol":"NVDA"}"#.utf8)
+        #expect(throws: DomainScopeError.unsupportedCurrency("EUR")) {
+            _ = try decoder.decode(Contract.self, from: badContractJSON)
+        }
+
+        let indexData = try encoder.encode(index)
+        let indexJSONString = try #require(String(data: indexData, encoding: .utf8))
+        let badPositionJSON = Data(
+            #"{"accountId":"DU0000000","averagePrice":6151.4,"contract":\#(indexJSONString),"id":"spx","quantity":1}"#.utf8
+        )
+        #expect(throws: DomainScopeError.indexNotTradable(symbol: "SPX")) {
+            _ = try decoder.decode(Position.self, from: badPositionJSON)
+        }
+    }
+
+    // MARK: - 5. TestClock Deterministic Stepping & Cancellation
+
+    @Test("TestClock advances deterministically across 0.6 s review arming and ordered multi-sleeper deadlines")
+    func testClockSteppingAndOrdering() async throws {
+        let start = TestClock.canonicalNow
+        let clock = TestClock(now: start)
+        #expect(clock.now == start)
+
+        let events = Mutex<[String]>([])
+
+        let armTask = Task {
+            try await clock.sleep(for: .milliseconds(600))
+            events.withLock { $0.append("armed@600ms") }
+            return clock.now
+        }
+        let earlyTask = Task {
+            try await clock.sleep(for: .milliseconds(250))
+            events.withLock { $0.append("tick@250ms") }
+        }
+        let lateTask = Task {
+            try await clock.sleep(seconds: 1.5)
+            events.withLock { $0.append("heartbeat@1500ms") }
+        }
+
+        await clock.waitForSleepers(atLeast: 3)
+        #expect(clock.pendingSleeperCount == 3)
+
+        // Step to 249 ms: nobody wakes yet
+        clock.advance(by: .milliseconds(249))
+        #expect(clock.pendingSleeperCount == 3)
+        #expect(events.withLock { $0.isEmpty })
+
+        // Step +1 ms -> 250 ms: only earlyTask wakes
+        clock.advance(by: .milliseconds(1))
+        try await earlyTask.value
+        #expect(clock.pendingSleeperCount == 2)
+        #expect(events.withLock { $0 } == ["tick@250ms"])
+
+        // Step +349 ms -> 599 ms: 0.6 s review button still not armed
+        clock.advance(by: .milliseconds(349))
+        #expect(clock.pendingSleeperCount == 2)
+
+        // Step +1 ms -> 600 ms: review arms at exact start + 0.6 s
+        clock.advance(by: .milliseconds(1))
+        let armedAt = try await armTask.value
+        #expect(clock.elapsed == .milliseconds(600))
+        #expect(abs(armedAt.timeIntervalSince(start) - 0.6) < 1e-6)
+        #expect(clock.pendingSleeperCount == 1)
+
+        // Step remaining 900 ms -> 1500 ms
+        clock.advance(by: .milliseconds(900))
+        try await lateTask.value
+        #expect(clock.pendingSleeperCount == 0)
+        #expect(events.withLock { $0 } == ["tick@250ms", "armed@600ms", "heartbeat@1500ms"])
+    }
+
+    @Test("TestClock cancels suspended sleepers immediately without advancing simulated time")
+    func testClockCancellation() async {
+        let start = TestClock.canonicalNow
+        let clock = TestClock(now: start)
+
+        let sleeper = Task {
+            try await clock.sleep(for: .seconds(30))
+        }
+        await clock.waitForSleepers(atLeast: 1)
+        #expect(clock.pendingSleeperCount == 1)
+
+        sleeper.cancel()
+        await #expect(throws: CancellationError.self) {
+            try await sleeper.value
+        }
+        #expect(clock.pendingSleeperCount == 0)
+        #expect(clock.now == start)
+    }
+}

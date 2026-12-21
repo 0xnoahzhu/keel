@@ -1,0 +1,682 @@
+import Foundation
+
+/// Instrument categories permitted inside Keel: US stocks, US ETFs, their listed US equity options, and read-only US market indices.
+public enum AssetKind: String, Sendable, Hashable, Codable, CaseIterable {
+    case stock
+    case etf
+    case option
+    case index
+
+    /// Indices are read-only context and never carry orders.
+    public var isTradable: Bool {
+        self != .index
+    }
+
+    /// Indices never appear as held positions.
+    public var canHoldPosition: Bool {
+        self != .index
+    }
+
+    /// Indices cannot carry price or indicator alerts.
+    public var canCarryAlert: Bool {
+        self != .index
+    }
+
+    /// Indices do not have an order book.
+    public var hasOrderBook: Bool {
+        self != .index
+    }
+
+    /// IB wire `secType` string for this asset kind (`STK` for both stocks and ETFs).
+    public var ibSecType: String {
+        switch self {
+        case .stock, .etf:
+            return "STK"
+        case .option:
+            return "OPT"
+        case .index:
+            return "IND"
+        }
+    }
+
+    /// Maps IB `secType` and `ContractDetails.stockType` into `AssetKind`, rejecting out-of-scope products.
+    public static func fromIB(secType: String, stockType: String? = nil) throws(DomainScopeError) -> AssetKind {
+        let normalizedSecType = secType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let normalizedStockType = stockType?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch normalizedSecType {
+        case "STK":
+            if normalizedStockType == "ETF" {
+                return .etf
+            }
+            return .stock
+        case "ETF":
+            return .etf
+        case "OPT":
+            return .option
+        case "IND":
+            return .index
+        default:
+            throw .unsupportedAssetClass(normalizedSecType.isEmpty ? secType : normalizedSecType)
+        }
+    }
+}
+
+/// Option contract right (Call or Put).
+public enum OptionRight: String, Sendable, Hashable, Codable, CaseIterable {
+    case call = "C"
+    case put = "P"
+
+    public init?(parsing raw: String) {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "C", "CALL":
+            self = .call
+        case "P", "PUT":
+            self = .put
+        default:
+            return nil
+        }
+    }
+
+    public var label: String {
+        switch self {
+        case .call: return "Call"
+        case .put: return "Put"
+        }
+    }
+
+    public var shortCode: String { rawValue }
+}
+
+/// Option-specific contract attributes required when `Contract.kind == .option`.
+public struct OptionSpec: Sendable, Hashable, Codable {
+    private static let monthAbbreviations = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    ]
+
+    /// Eight-digit expiration date in `YYYYMMDD` format (e.g. `"20261218"`).
+    public let expiry: String
+    /// Strike price per share in USD.
+    public let strike: Double
+    /// Call or Put right.
+    public let right: OptionRight
+    /// Shares per contract (100 for standard US equity options).
+    public let multiplier: Int
+    /// Optional IB trading class when non-standard or distinguished from underlying symbol.
+    public let tradingClass: String?
+
+    public init(
+        expiry: String,
+        strike: Double,
+        right: OptionRight,
+        multiplier: Int = 100,
+        tradingClass: String? = nil
+    ) throws(DomainScopeError) {
+        let normalizedExpiry = try Self.normalizeExpiry(expiry)
+        guard strike.isFinite, strike > 0 else {
+            throw .invalidOptionSpecification("Strike must be finite and greater than zero (got \(strike)).")
+        }
+        guard multiplier > 0 else {
+            throw .invalidOptionSpecification("Multiplier must be greater than zero (got \(multiplier)).")
+        }
+        let trimmedClass = tradingClass?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.expiry = normalizedExpiry
+        self.strike = strike
+        self.right = right
+        self.multiplier = multiplier
+        self.tradingClass = (trimmedClass?.isEmpty == true) ? nil : trimmedClass?.uppercased()
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let expiry = try container.decode(String.self, forKey: .expiry)
+        let strike = try container.decode(Double.self, forKey: .strike)
+        let right = try container.decode(OptionRight.self, forKey: .right)
+        let multiplier = try container.decode(Int.self, forKey: .multiplier)
+        let tradingClass = try container.decodeIfPresent(String.self, forKey: .tradingClass)
+        try self.init(
+            expiry: expiry,
+            strike: strike,
+            right: right,
+            multiplier: multiplier,
+            tradingClass: tradingClass
+        )
+    }
+
+    /// Short expiration label such as `"Dec 18"`.
+    public var shortExpiryLabel: String {
+        guard let parts = parsedExpiryComponents else { return expiry }
+        return "\(Self.monthAbbreviations[parts.month - 1]) \(parts.day)"
+    }
+
+    /// Long expiration label such as `"Dec 18 2026"`.
+    public var longExpiryLabel: String {
+        guard let parts = parsedExpiryComponents else { return expiry }
+        return "\(Self.monthAbbreviations[parts.month - 1]) \(parts.day) \(parts.year)"
+    }
+
+    /// Formatted strike omitting `.00` for whole-dollar strikes and retaining decimals for fractional strikes (e.g. `340` or `182.5`).
+    public var strikeLabel: String {
+        if strike.rounded() == strike {
+            return String(Int(strike))
+        }
+        let twoDecimals = KeelFormat.decimal(strike, decimals: 2).replacingOccurrences(of: ",", with: "")
+        if twoDecimals.hasSuffix("0") {
+            return String(twoDecimals.dropLast())
+        }
+        return twoDecimals
+    }
+
+    private var parsedExpiryComponents: (year: Int, month: Int, day: Int)? {
+        guard expiry.count == 8,
+              let year = Int(expiry.prefix(4)),
+              let month = Int(expiry.dropFirst(4).prefix(2)),
+              let day = Int(expiry.suffix(2)),
+              (1...12).contains(month) else {
+            return nil
+        }
+        return (year, month, day)
+    }
+
+    /// Normalizes IB expiration strings (`"20261218"` or `"20261218 16:00:00 US/Eastern"`) to validated `"YYYYMMDD"`.
+    public static func normalizeExpiry(_ raw: String) throws(DomainScopeError) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dateToken = trimmed.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+        guard dateToken.count == 8, dateToken.unicodeScalars.allSatisfy({ CharacterSet.decimalDigits.contains($0) }) else {
+            throw .invalidOptionSpecification("Expiry must begin with YYYYMMDD (got '\(raw)').")
+        }
+        guard let year = Int(dateToken.prefix(4)),
+              let month = Int(dateToken.dropFirst(4).prefix(2)),
+              let day = Int(dateToken.suffix(2)),
+              (1990...2100).contains(year),
+              (1...12).contains(month),
+              (1...Self.daysInMonth(month: month, year: year)).contains(day) else {
+            throw .invalidOptionSpecification("Expiry '\(dateToken)' is not a valid calendar date.")
+        }
+        return dateToken
+    }
+
+    private static func daysInMonth(month: Int, year: Int) -> Int {
+        switch month {
+        case 1, 3, 5, 7, 8, 10, 12:
+            return 31
+        case 4, 6, 9, 11:
+            return 30
+        case 2:
+            let isLeap = (year.isMultiple(of: 4) && !year.isMultiple(of: 100)) || year.isMultiple(of: 400)
+            return isLeap ? 29 : 28
+        default:
+            return 0
+        }
+    }
+}
+
+/// Estimated dividend facts from IB generic tick 456 (`tickString` 59).
+public struct DividendInfo: Sendable, Hashable, Codable {
+    public let trailingTwelveMonths: Double
+    public let nextTwelveMonths: Double
+    public let nextExDate: String
+    public let nextAmount: Double
+
+    public init(
+        trailingTwelveMonths: Double,
+        nextTwelveMonths: Double,
+        nextExDate: String,
+        nextAmount: Double
+    ) {
+        self.trailingTwelveMonths = trailingTwelveMonths
+        self.nextTwelveMonths = nextTwelveMonths
+        self.nextExDate = nextExDate
+        self.nextAmount = nextAmount
+    }
+}
+
+/// Timing of an estimated earnings announcement relative to the regular US session.
+public enum EarningsTiming: String, Sendable, Hashable, Codable, CaseIterable {
+    case beforeOpen = "before open"
+    case afterClose = "after close"
+}
+
+/// Estimated earnings date entry for a US stock.
+public struct EarningsEstimate: Sendable, Hashable, Codable {
+    public let dateLabel: String
+    public let shortLabel: String
+    public let daysToEarnings: Int
+    public let timing: EarningsTiming
+    public let isEstimated: Bool
+
+    public init(
+        dateLabel: String,
+        shortLabel: String,
+        daysToEarnings: Int,
+        timing: EarningsTiming,
+        isEstimated: Bool = true
+    ) {
+        self.dateLabel = dateLabel
+        self.shortLabel = shortLabel
+        self.daysToEarnings = daysToEarnings
+        self.timing = timing
+        self.isEstimated = isEstimated
+    }
+}
+
+/// One tier of an IB `MarketRule` price-increment table.
+public struct PriceIncrementBand: Sendable, Hashable, Codable {
+    public let lowEdge: Double
+    public let increment: Double
+
+    public init(lowEdge: Double, increment: Double) throws(DomainScopeError) {
+        guard lowEdge.isFinite, lowEdge >= 0, increment.isFinite, increment > 0 else {
+            throw .invalidPriceIncrement(increment)
+        }
+        self.lowEdge = lowEdge
+        self.increment = increment
+    }
+}
+
+/// IB `MarketRule` table mapping price tiers to valid tick increments.
+public struct PriceIncrementRule: Sendable, Hashable, Codable {
+    public let ruleId: Int
+    public let bands: [PriceIncrementBand]
+
+    public init(ruleId: Int, bands: [PriceIncrementBand]) throws(DomainScopeError) {
+        guard !bands.isEmpty else {
+            throw .invalidPriceIncrement(0)
+        }
+        self.ruleId = ruleId
+        self.bands = bands.sorted { $0.lowEdge < $1.lowEdge }
+    }
+
+    public func increment(forPrice price: Double) -> Double {
+        let magnitude = abs(price)
+        var chosen = bands[0].increment
+        for band in bands where magnitude >= band.lowEdge - 1e-9 {
+            chosen = band.increment
+        }
+        return chosen
+    }
+
+    public func snap(_ price: Double) -> Double {
+        let step = increment(forPrice: price)
+        guard step > 0 else { return price }
+        return (price / step).rounded() * step
+    }
+}
+
+/// Immutable US instrument contract enforcing Keel's scope (US stocks, US ETFs, their listed options, and read-only US indices in USD).
+public struct Contract: Sendable, Hashable, Codable, Identifiable {
+    private static let pennyPilotOptionRoots: Set<String> = ["SPY", "QQQ", "IWM"]
+
+    private static let knownNonUSExchanges: Set<String> = [
+        "AEB", "ASX", "BM", "BVME", "EBS", "FWB", "HKFE", "IBIS", "KSE", "KRX",
+        "LSE", "LSEETF", "MEXI", "NSE", "OSE.JPN", "SBF", "SEHK", "SGX", "SNFE",
+        "SWB", "TSE", "TSEJ", "TSX", "VENTURE", "VSE"
+    ]
+
+    public let conId: Int?
+    public let symbol: String
+    public let name: String?
+    public let kind: AssetKind
+    public let currency: String
+    public let exchange: String
+    public let primaryExchange: String?
+    public let option: OptionSpec?
+    public let minTick: Double
+    public let marketRuleIds: [Int]
+    public let tradingHours: String?
+    public let liquidHours: String?
+    public let supportedOrderTypes: [String]
+    public let industry: String?
+    public let category: String?
+    public let subcategory: String?
+    public let dividend: DividendInfo?
+    public let earnings: EarningsEstimate?
+    public let proxyETFSymbol: String?
+
+    public init(
+        conId: Int? = nil,
+        symbol: String,
+        name: String? = nil,
+        kind: AssetKind,
+        currency: String = "USD",
+        exchange: String? = nil,
+        primaryExchange: String? = nil,
+        option: OptionSpec? = nil,
+        minTick: Double = 0.01,
+        marketRuleIds: [Int] = [],
+        tradingHours: String? = nil,
+        liquidHours: String? = nil,
+        supportedOrderTypes: [String] = [],
+        industry: String? = nil,
+        category: String? = nil,
+        subcategory: String? = nil,
+        dividend: DividendInfo? = nil,
+        earnings: EarningsEstimate? = nil,
+        proxyETFSymbol: String? = nil
+    ) throws(DomainScopeError) {
+        let normalizedSymbol = try Self.normalizeUSSymbol(symbol)
+        let normalizedCurrency = currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard normalizedCurrency == "USD" else {
+            throw .unsupportedCurrency(normalizedCurrency.isEmpty ? currency : normalizedCurrency)
+        }
+        guard minTick.isFinite, minTick > 0 else {
+            throw .invalidPriceIncrement(minTick)
+        }
+
+        let resolvedExchange = try Self.validateExchange(
+            exchange ?? (kind == .index ? "CBOE" : "SMART"),
+            allowEmpty: false
+        ) ?? "SMART"
+        let resolvedPrimaryExchange = try Self.validateExchange(primaryExchange, allowEmpty: true)
+
+        switch kind {
+        case .option:
+            guard option != nil else {
+                throw .invalidOptionSpecification("An option contract requires expiry, strike, and right.")
+            }
+        case .stock, .etf, .index:
+            if option != nil {
+                throw .invalidOptionSpecification("A \(kind.rawValue) contract must not carry option expiry/strike/right.")
+            }
+        }
+
+        let normalizedProxy: String?
+        if let proxyETFSymbol, !proxyETFSymbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            normalizedProxy = try Self.normalizeUSSymbol(proxyETFSymbol)
+        } else {
+            normalizedProxy = nil
+        }
+
+        self.conId = conId
+        self.symbol = normalizedSymbol
+        self.name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.kind = kind
+        self.currency = "USD"
+        self.exchange = resolvedExchange
+        self.primaryExchange = resolvedPrimaryExchange
+        self.option = option
+        self.minTick = minTick
+        self.marketRuleIds = marketRuleIds
+        self.tradingHours = tradingHours
+        self.liquidHours = liquidHours
+        self.supportedOrderTypes = supportedOrderTypes
+        self.industry = industry
+        self.category = category
+        self.subcategory = subcategory
+        self.dividend = dividend
+        self.earnings = (kind == .stock) ? earnings : nil
+        self.proxyETFSymbol = normalizedProxy
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            conId: try container.decodeIfPresent(Int.self, forKey: .conId),
+            symbol: try container.decode(String.self, forKey: .symbol),
+            name: try container.decodeIfPresent(String.self, forKey: .name),
+            kind: try container.decode(AssetKind.self, forKey: .kind),
+            currency: try container.decode(String.self, forKey: .currency),
+            exchange: try container.decodeIfPresent(String.self, forKey: .exchange),
+            primaryExchange: try container.decodeIfPresent(String.self, forKey: .primaryExchange),
+            option: try container.decodeIfPresent(OptionSpec.self, forKey: .option),
+            minTick: try container.decodeIfPresent(Double.self, forKey: .minTick) ?? 0.01,
+            marketRuleIds: try container.decodeIfPresent([Int].self, forKey: .marketRuleIds) ?? [],
+            tradingHours: try container.decodeIfPresent(String.self, forKey: .tradingHours),
+            liquidHours: try container.decodeIfPresent(String.self, forKey: .liquidHours),
+            supportedOrderTypes: try container.decodeIfPresent([String].self, forKey: .supportedOrderTypes) ?? [],
+            industry: try container.decodeIfPresent(String.self, forKey: .industry),
+            category: try container.decodeIfPresent(String.self, forKey: .category),
+            subcategory: try container.decodeIfPresent(String.self, forKey: .subcategory),
+            dividend: try container.decodeIfPresent(DividendInfo.self, forKey: .dividend),
+            earnings: try container.decodeIfPresent(EarningsEstimate.self, forKey: .earnings),
+            proxyETFSymbol: try container.decodeIfPresent(String.self, forKey: .proxyETFSymbol)
+        )
+    }
+
+    /// Stable canonical identifier usable across collections and storage keys.
+    public var id: String {
+        if let option {
+            return "\(symbol)-\(option.expiry)-\(option.strikeLabel)-\(option.right.shortCode)"
+        }
+        return "\(kind.rawValue):\(symbol)"
+    }
+
+    public var isTradable: Bool { kind.isTradable }
+    public var canHoldPosition: Bool { kind.canHoldPosition }
+    public var canCarryAlert: Bool { kind.canCarryAlert }
+    public var multiplier: Int { option?.multiplier ?? 1 }
+
+    /// Short human-readable label (e.g. `"NVDA"` or `"TSLA Dec 18 340 P"`).
+    public var displayLabel: String {
+        guard let option else { return symbol }
+        return "\(symbol) \(option.shortExpiryLabel) \(option.strikeLabel) \(option.right.shortCode)"
+    }
+
+    /// Long human-readable label (e.g. `"TSLA Dec 18 2026 340 Put"`).
+    public var longDisplayLabel: String {
+        guard let option else { return name.map { "\(symbol) · \($0)" } ?? symbol }
+        return "\(symbol) \(option.longExpiryLabel) \(option.strikeLabel) \(option.right.label)"
+    }
+
+    /// Default tick step when IB's `MarketRule` table has not arrived yet.
+    public func defaultPriceIncrement(forPrice price: Double) -> Double {
+        guard kind == .option else { return minTick }
+        if Self.pennyPilotOptionRoots.contains(symbol) || abs(price) < 3.0 {
+            return 0.01
+        }
+        return 0.05
+    }
+
+    /// Convenience factory for a US common stock or ADR.
+    public static func stock(
+        _ symbol: String,
+        conId: Int? = nil,
+        name: String? = nil,
+        exchange: String = "SMART",
+        primaryExchange: String = "NASDAQ",
+        currency: String = "USD",
+        minTick: Double = 0.01,
+        tradingHours: String? = nil,
+        liquidHours: String? = nil,
+        dividend: DividendInfo? = nil,
+        earnings: EarningsEstimate? = nil
+    ) throws(DomainScopeError) -> Contract {
+        try Contract(
+            conId: conId,
+            symbol: symbol,
+            name: name,
+            kind: .stock,
+            currency: currency,
+            exchange: exchange,
+            primaryExchange: primaryExchange,
+            minTick: minTick,
+            tradingHours: tradingHours,
+            liquidHours: liquidHours,
+            dividend: dividend,
+            earnings: earnings
+        )
+    }
+
+    /// Convenience factory for a US-listed ETF.
+    public static func etf(
+        _ symbol: String,
+        conId: Int? = nil,
+        name: String? = nil,
+        exchange: String = "SMART",
+        primaryExchange: String = "ARCA",
+        currency: String = "USD",
+        minTick: Double = 0.01,
+        tradingHours: String? = nil,
+        liquidHours: String? = nil,
+        dividend: DividendInfo? = nil
+    ) throws(DomainScopeError) -> Contract {
+        try Contract(
+            conId: conId,
+            symbol: symbol,
+            name: name,
+            kind: .etf,
+            currency: currency,
+            exchange: exchange,
+            primaryExchange: primaryExchange,
+            minTick: minTick,
+            tradingHours: tradingHours,
+            liquidHours: liquidHours,
+            dividend: dividend
+        )
+    }
+
+    /// Convenience factory for a listed US equity/ETF option.
+    public static func option(
+        underlying: String,
+        expiry: String,
+        strike: Double,
+        right: OptionRight,
+        multiplier: Int = 100,
+        conId: Int? = nil,
+        exchange: String = "SMART",
+        tradingClass: String? = nil,
+        currency: String = "USD",
+        minTick: Double = 0.01
+    ) throws(DomainScopeError) -> Contract {
+        let spec = try OptionSpec(
+            expiry: expiry,
+            strike: strike,
+            right: right,
+            multiplier: multiplier,
+            tradingClass: tradingClass
+        )
+        return try Contract(
+            conId: conId,
+            symbol: underlying,
+            kind: .option,
+            currency: currency,
+            exchange: exchange,
+            option: spec,
+            minTick: minTick
+        )
+    }
+
+    /// Convenience factory for a read-only US market index (such as `SPX`, `NDX`, `RUT`, `VIX`).
+    public static func index(
+        _ symbol: String,
+        conId: Int? = nil,
+        name: String? = nil,
+        exchange: String = "CBOE",
+        proxyETFSymbol: String? = nil,
+        currency: String = "USD",
+        minTick: Double = 0.01
+    ) throws(DomainScopeError) -> Contract {
+        try Contract(
+            conId: conId,
+            symbol: symbol,
+            name: name,
+            kind: .index,
+            currency: currency,
+            exchange: exchange,
+            minTick: minTick,
+            proxyETFSymbol: proxyETFSymbol
+        )
+    }
+
+    /// Constructs a validated `Contract` from raw IB wire fields, rejecting futures, forex, bonds, crypto, funds, and non-USD currencies.
+    public static func fromIB(
+        conId: Int? = nil,
+        symbol: String,
+        secType: String,
+        stockType: String? = nil,
+        name: String? = nil,
+        currency: String,
+        exchange: String? = nil,
+        primaryExchange: String? = nil,
+        lastTradeDateOrContractMonth: String? = nil,
+        strike: Double? = nil,
+        right: String? = nil,
+        multiplier: String? = nil,
+        tradingClass: String? = nil,
+        minTick: Double = 0.01
+    ) throws(DomainScopeError) -> Contract {
+        let kind = try AssetKind.fromIB(secType: secType, stockType: stockType)
+        let optionSpec: OptionSpec?
+        if kind == .option {
+            guard let expiry = lastTradeDateOrContractMonth, !expiry.isEmpty else {
+                throw .invalidOptionSpecification("Missing option expiration date.")
+            }
+            guard let strike else {
+                throw .invalidOptionSpecification("Missing option strike price.")
+            }
+            guard let rightString = right, let parsedRight = OptionRight(parsing: rightString) else {
+                throw .invalidOptionSpecification("Invalid or missing option right '\(right ?? "")'.")
+            }
+            let parsedMultiplier: Int
+            if let multiplier, !multiplier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                guard let intMult = Int(multiplier.trimmingCharacters(in: .whitespacesAndNewlines)), intMult > 0 else {
+                    throw .invalidOptionSpecification("Invalid option multiplier '\(multiplier)'.")
+                }
+                parsedMultiplier = intMult
+            } else {
+                parsedMultiplier = 100
+            }
+            optionSpec = try OptionSpec(
+                expiry: expiry,
+                strike: strike,
+                right: parsedRight,
+                multiplier: parsedMultiplier,
+                tradingClass: tradingClass
+            )
+        } else {
+            optionSpec = nil
+        }
+
+        return try Contract(
+            conId: conId,
+            symbol: symbol,
+            name: name,
+            kind: kind,
+            currency: currency,
+            exchange: exchange,
+            primaryExchange: primaryExchange,
+            option: optionSpec,
+            minTick: minTick
+        )
+    }
+
+    /// Normalizes a US stock/ETF/index symbol, converting share-class dots (`BRK.B`) to IB space notation (`BRK B`).
+    public static func normalizeUSSymbol(_ raw: String) throws(DomainScopeError) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !trimmed.isEmpty else {
+            throw .emptySymbol
+        }
+        let dotReplaced = trimmed.replacingOccurrences(of: ".", with: " ")
+        let parts = dotReplaced.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !parts.isEmpty, parts.count <= 2 else {
+            throw .invalidSymbol(raw)
+        }
+        let allowedScalars = CharacterSet.uppercaseLetters.union(.decimalDigits).union(CharacterSet(charactersIn: "-"))
+        for part in parts {
+            guard !part.isEmpty,
+                  part.count <= 12,
+                  let first = part.unicodeScalars.first,
+                  CharacterSet.uppercaseLetters.contains(first),
+                  part.unicodeScalars.allSatisfy({ allowedScalars.contains($0) }) else {
+                throw .invalidSymbol(raw)
+            }
+        }
+        return parts.joined(separator: " ")
+    }
+
+    private static func validateExchange(_ raw: String?, allowEmpty: Bool) throws(DomainScopeError) -> String? {
+        guard let raw else {
+            if allowEmpty { return nil }
+            throw .nonUSExchange("")
+        }
+        let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if normalized.isEmpty {
+            if allowEmpty { return nil }
+            throw .nonUSExchange(raw)
+        }
+        if knownNonUSExchanges.contains(normalized) {
+            throw .nonUSExchange(normalized)
+        }
+        return normalized
+    }
+}
