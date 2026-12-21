@@ -1,0 +1,111 @@
+.keel .pf{display:flex;flex-direction:column;width:100%;height:100%;min-width:0;min-height:0;background:var(--bg)}
+.keel .pf-bar{display:flex;align-items:center;gap:8px;flex:none;min-height:36px;padding:4px 10px;flex-wrap:wrap}
+.keel .pf-tabs .tab{gap:6px}
+.keel .pf-n{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.keel .pf-frz{color:var(--warn-ink);white-space:nowrap;flex:none}
+.keel .pf-scroll{flex:1 1 0;min-height:0;overflow:auto;position:relative}
+.keel .pf-tbl{display:flex;flex-direction:column;min-height:100%}
+.keel .pf-head{position:sticky;top:0;z-index:3;background:var(--bg)}
+.keel .pf-body{flex:1 0 auto;padding:3px 0}
+.keel .pf-tbl .tr{height:28px;margin:0 4px;cursor:default}
+.keel .pf-tbl .tbl-head{padding:0 4px}
+.keel .pf-tbl .tr>*,.keel .pf-tbl .tr>:first-child{padding:0 4px}
+.keel .pf-tbl .th,.keel .pf-tbl .th:first-child{padding:0 4px}
+.keel .pf-tbl .th.num{padding-right:4px}
+.keel .pf-sym{display:flex;align-items:center;gap:6px;min-width:0}
+.keel .pf-sym b{flex:none;max-width:100%;font-weight:600}
+.keel .pf-chip{display:inline-flex;align-items:center;gap:3px;flex:0 1 auto;min-width:0;height:20px;padding:0 6px;border-radius:5px;background:var(--accent-soft);color:var(--accent-ink);font-size:11px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.keel .pf-chip:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.keel .pf-more{color:var(--muted)}
+.keel .pf-child .pf-sym b{font-weight:500}
+.keel .pf-acts{display:flex;align-items:center;justify-content:flex-end;gap:3px;visibility:hidden}
+/* the buttons stay at the right edge of the visible table when it is wider than its box (review of 2026-12-20: they sat under the Changes pane) */
+.keel .pf-tbl .tr>.pf-acts{position:sticky;right:0;z-index:1;background:inherit;height:100%;border-radius:0 var(--r-row) var(--r-row) 0}
+.keel .pf-acts .btn.sm{padding:0 5px}
+.keel .pf-tr:hover .pf-acts,.keel .pf-tr.on .pf-acts{visibility:visible}
+.keel .pf-tr.on .pf-acts .btn{background:var(--panel);color:var(--text)}
+.keel .pf-tr.on .btn.off{opacity:.55}
+.keel .pf-fz{opacity:.5}
+.keel .pf-subt{font-size:12px;color:var(--muted)}
+.keel .pf-foot{position:sticky;bottom:0;z-index:2;padding:2px 0 4px;background:var(--bg);box-shadow:inset 0 1px 0 var(--line)}
+.keel .pf-tot{font-weight:600}
+.keel .pf-empty{padding:24px 18px}
+.keel .pf-otbl{--cols:124px 52px 76px 62px 100px 40px 50px minmax(124px,1fr) 128px 146px;min-width:904px}
+.keel .pf-ftbl{--cols:96px 130px 56px 52px 70px minmax(102px,1fr) 110px 90px 150px;min-width:880px}
+.keel .pf-ctbl{--cols:88px 64px 150px 56px 52px minmax(160px,1fr) 150px;min-width:760px}
+.keel .pf-q{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:2px}
+.keel .pf-prog{display:block;width:60px;height:3px;border-radius:2px;background:var(--sunk);overflow:hidden}
+.keel .pf-prog i{display:block;height:100%;background:var(--accent)}
+.keel .pf-pendc{display:flex;align-items:center;gap:4px;min-width:0}
+.keel .pf-warn{color:var(--warn-ink)}
+.keel .pf-err{color:var(--down-ink)}
+.keel .pf-x{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:5px;cursor:pointer}
+.keel .pf-x:hover{background:var(--hov)}
+.keel .pf-cap{padding:10px 18px 4px}
+.keel .pf-done{color:var(--muted)}
+.keel .pf-day{display:flex;align-items:center;gap:14px;height:30px;margin:6px 10px 2px;padding:0 8px;border-radius:7px;background:var(--sunk);font-size:12px}
+.keel .pf-day .tag{font-weight:500}
+.keel .pf-hint{display:flex;align-items:center;gap:8px;margin:10px;padding:8px 10px;border-radius:8px;background:var(--sunk);font-size:12px}
+.keel .pf-line{padding:2px 18px 6px}
+.keel .pf-pop{display:flex;flex-direction:column;gap:8px;width:280px;box-sizing:border-box;padding:12px 14px}
+.keel .pf-prow{display:flex;align-items:center;gap:8px}
+.keel .pf-pf{width:96px}
+.keel .pf-tl{display:inline-flex;align-items:center;min-height:22px;min-width:24px;cursor:pointer}
+.keel .pf-hint2{color:var(--accent-ink);min-width:0}
+.keel .pf-th{cursor:default;user-select:none;-webkit-user-select:none}
+.keel .pf-grip{position:absolute;right:-4px;top:-6px;bottom:-6px;width:9px;z-index:2;cursor:col-resize}
+.keel .pf-head{position:sticky;overflow:visible}
+.keel .pf-src{opacity:.35}
+.keel .pf-ins{position:absolute;top:4px;bottom:4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--accent);z-index:4}
+.keel .pf-float{position:absolute;top:3px;height:22px;display:flex;align-items:center;padding:0 10px;border-radius:6px;background:var(--panel);box-shadow:0 0 0 .5px var(--line),0 4px 14px rgba(0,0,0,.25);font-size:11px;font-weight:600;z-index:5;pointer-events:none}
+.keel .pf-tbl .pf-pin{position:sticky;left:0;z-index:1;background:inherit}
+.keel .pf-tbl .tr:not(.on):not(.cur){background-color:var(--bg)}
+.keel .pf-head .pf-pin{position:sticky;left:0;z-index:4;background:var(--bg)}
+.keel .pf-ec{align-self:stretch;display:flex;align-items:center;justify-content:flex-end;margin:2px 0;border-radius:5px;cursor:default}
+.keel .pf-tbl .tr .pf-csel{box-shadow:inset 0 0 0 1.5px var(--tint)}
+.keel .pf-cin{width:100%;height:22px;box-sizing:border-box}
+.keel .pf-pc{display:inline-flex;align-items:center;gap:2px;flex:none;font-size:12px;color:var(--accent-ink)}
+.keel .pf-tbl .tr .pf-ec{padding:0 2px}
+.keel .pf-pend .pf-sym b{font-style:italic}
+.keel .pf-l2{display:flex;align-items:center;height:20px;margin:0 4px;padding:0 10px 0 26px;border-radius:5px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
+.keel .pf-l2:hover{background:var(--hov)}
+.keel .pf-l2.on{background:var(--sel-row);color:var(--on-sel)}
+.keel .pf-list,.keel .pf-work{display:flex;flex-direction:column;width:100%;height:100%;min-height:0}
+.keel .pf-lscroll{flex:1 1 0;min-height:0;overflow-y:auto}
+.keel .pf-lcap{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;flex:none}
+.keel .pf-lr{display:flex;align-items:center;gap:6px;height:28px;margin:0 6px;padding:0 6px;border-radius:6px;cursor:default;font-size:13px}
+.keel .pf-lr:hover{background:var(--hov)}
+.keel .pf-lr.on{background:var(--sel-row);color:var(--on-sel)}
+.keel .pf-lr.on *{color:inherit}
+.keel .pf-lc{padding-left:28px;font-size:12px;height:24px}
+.keel .pf-lg b{font-weight:600}
+.keel .pf-lq{width:44px;flex:none}
+.keel .pf-lr .num:last-child{min-width:70px;text-align:right}
+.keel .pf-disc{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;flex:none;cursor:pointer}
+.keel .pf-dot{width:6px;height:6px;border-radius:3px;background:var(--accent);flex:none}
+.keel .pf-wsec{display:flex;flex-direction:column;padding-bottom:4px}
+.keel .pf-wsec .pf-lcap{cursor:default}
+.keel .pf-wr{display:flex;flex-direction:column;gap:1px;margin:0 6px;padding:4px 8px;border-radius:6px;cursor:default}
+.keel .pf-wr:hover{background:var(--hov)}
+.keel .pf-wr.on{background:var(--sel)}
+.keel .pf-wl{display:flex;align-items:center;gap:6px;min-width:0}
+.keel .pf-wr .pf-acts{justify-content:flex-start;height:0;overflow:hidden}
+.keel .pf-wr:hover .pf-acts,.keel .pf-wr.on .pf-acts{height:24px}
+.keel .pf-wempty{padding:2px 16px 6px}
+.keel .pf-chooser{display:flex;flex-direction:column;gap:8px;width:520px;box-sizing:border-box;padding:12px 14px}
+.keel .pf-chs{display:flex;gap:12px;min-height:0}
+.keel .pf-chc{display:flex;flex-direction:column;gap:1px;flex:1 1 0;min-width:0;max-height:300px;overflow-y:auto}
+.keel .pf-chr{padding-left:12px;border-left:.5px solid var(--line)}
+.keel .pf-cgh{margin-top:6px}
+.keel .pf-cc{display:flex;align-items:center;gap:6px;height:26px;padding:0 4px;border-radius:5px;background:var(--panel)}
+.keel .pf-cc:hover{background:var(--hov)}
+.keel .pf-cc-drag{position:relative;z-index:2;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.keel .pf-cgrip{display:inline-flex;align-items:center;justify-content:center;width:20px;height:22px;cursor:grab;color:var(--muted)}
+.keel .pf-bar{flex-wrap:nowrap}
+.keel .pf-bar>*{flex:none}
+.keel .pf-bar>.pf-hint2{flex:0 1 auto}
+.keel .pf-tbl .th.asc,.keel .pf-tbl .th.desc{padding-right:20px}
+
+/* a selected row is filled with the accent colour: the order chip on it needs its own fill, or its text disappears in the light appearance */
+.keel .tr.on .pf-chip{background:rgba(255,255,255,.24);color:#fff}
+.keel .tr.on .pf-chip:hover{box-shadow:inset 0 0 0 1px rgba(255,255,255,.7)}

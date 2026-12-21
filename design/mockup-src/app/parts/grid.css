@@ -1,0 +1,61 @@
+.keel .gr{display:flex;flex-direction:column;width:100%;height:100%;min-width:0;background:var(--bg);color:var(--text)}
+.keel .gr-bar{display:flex;align-items:center;gap:8px;flex:none;height:44px;padding:0 8px;min-width:0}
+.keel .gr-tabs{grid-auto-columns:auto;flex:none}
+.keel .gr-tab{gap:4px;min-width:28px;cursor:default}
+.keel .gr-more{padding:0 7px}
+.keel .gr-outmark{opacity:.75}
+.keel .gr-ren{width:96px;height:20px;margin:0 -4px;padding:0 6px;border:0;border-radius:999px;outline:2px solid var(--tint);background:var(--panel);color:var(--text);font:inherit}
+.keel .gr-ren~.ell{display:none}
+.keel .gr-ivs .seg-i{min-width:30px}
+.keel .gr-pull{flex:none;padding-right:20px}
+.keel .gr-lens{display:flex;align-items:center;gap:6px;height:22px;padding:0 2px;font-size:12px;white-space:nowrap}
+.keel .gr-add{gap:4px}
+.keel .gr-count{margin-left:3px;color:var(--muted);font-size:11px}
+.keel .gr-note{flex:none;height:28px;margin:0 8px 8px}
+.keel .gr-area{position:relative;flex:none;margin:0 8px 8px}
+.keel .gr-tile{position:absolute;display:flex;flex-direction:column;overflow:hidden;border-radius:8px;background:var(--panel);box-shadow:0 0 0 .5px var(--line);transition:left .18s,top .18s,width .18s,height .18s}
+.keel.motion-off .gr-tile{transition:none}
+.keel .gr-tile.sel{box-shadow:0 0 0 2px var(--tint)}
+.keel .gr-tile.lens{z-index:1}
+.keel .gr-head{display:flex;align-items:center;gap:6px;flex:none;height:30px;padding:0 6px 0 9px;min-width:0;white-space:nowrap}
+.keel .gr-hl{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;overflow:hidden}
+.keel .gr-sym{font-size:13px;font-weight:600}
+.keel .gr-last{font-size:13px}
+.keel .gr-chg{font-size:12px}
+.keel .gr-iv{display:flex;align-items:center;justify-content:center;min-width:28px;height:20px;padding:0 5px;border-radius:5px;background:var(--ctl);font-size:11px;font-weight:600}
+.keel .gr-iv:hover{background:var(--hov)}
+.keel .gr-iv.fixed{background:none;color:var(--muted);font-weight:400}
+.keel .gr-acts{visibility:hidden}
+.keel .gr-tile:hover .gr-acts,.keel .gr-tile.sel .gr-acts{visibility:visible}
+.keel .gr-acts{position:absolute;right:6px;top:32px;z-index:2;display:flex;gap:2px;padding:2px;border-radius:7px;background:var(--panel)}
+.keel .gr-acts .btn,.keel .gr-acts .gr-x{background:var(--ctl)}
+.keel .gr-marks{position:absolute;left:8px;top:32px;z-index:1;display:flex;gap:4px;pointer-events:auto}
+.keel .gr-marks:empty{display:none}
+.keel .gr-tile.narrow .gr-iv.fixed{display:none}
+.keel .gr-x{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:5px;color:var(--muted)}
+.keel .gr-x:hover{background:var(--hov);color:var(--text)}
+.keel .gr-x.off{opacity:.4;pointer-events:none}
+.keel .gr-plot{flex:1 1 0;min-height:0;width:100%;display:block}
+.keel .gr-line{fill:none;stroke-width:1.4;vector-effect:non-scaling-stroke}
+.keel .gr-line.up{stroke:var(--up)}
+.keel .gr-line.down{stroke:var(--down)}
+.keel .gr-areaf{fill:var(--accent);opacity:.07}
+.keel .gr-base{fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3;opacity:.6;vector-effect:non-scaling-stroke}
+.keel .gr-cross{fill:none;stroke:var(--text);stroke-width:1;stroke-dasharray:3 3;opacity:.55;vector-effect:non-scaling-stroke}
+.keel .gr-tile.frozen .gr-last,.keel .gr-tile.frozen .gr-plot{opacity:.55}
+.keel .gr-empty{position:absolute;left:0;top:0;right:0;bottom:0}
+.keel .gr-pop{display:flex;flex-direction:column;gap:8px;width:320px;padding:10px}
+.keel .gr-res-list{display:flex;flex-direction:column;min-height:28px}
+.keel .gr-res{height:28px;margin:0;gap:8px}
+.keel .gr-res.on{background:var(--tint);color:var(--on-tint)}
+.keel .gr-res.on .gr-kind{color:inherit}
+.keel .gr-in{opacity:.55}
+.keel .gr-rsym{flex:none;width:46px}
+.keel .gr-kind{flex:none;color:var(--muted);font-size:11px}
+.keel .gr-hint{padding:6px 7px;color:var(--muted);font-size:12px}
+.keel .gr-foot{color:var(--muted);font-size:11px;padding:0 4px}
+.keel .gr-out{position:absolute;display:flex;flex-direction:column;border-radius:12px;overflow:hidden;background:var(--bg)}
+.keel .gr-otitle{display:flex;align-items:center;gap:8px;flex:none;height:44px;padding:0 10px 0 80px;position:relative}
+.keel .gr-otitle .win-ctl{left:14px;top:15px}
+.keel .gr-ott{text-align:center}
+.keel .gr-oarea{margin:0 8px 8px}

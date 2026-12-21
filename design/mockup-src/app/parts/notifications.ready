@@ -1,0 +1,1 @@
+bell, overlay (popover Notifications | Alerts with filters, mark read, dismiss with Undo, risk alerts), page (Base 900 x 796, three columns, reader with primary action, keys Up/Down/Return/U/Delete), alerts (220 wide); KA.vals: notifications: {page: {box: {w, h}}}

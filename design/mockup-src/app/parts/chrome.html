@@ -1,0 +1,24 @@
+<!-- chrome: menu bar, connection banner, note row, and the overlays (menus, context menu, alert, help tag) -->
+<!-- @@FRAG:mbar -->
+<div class="mbar cr-bar" data-ov="menu"><sc-for list="{{chrome.titles}}" as="m" hint-placeholder-count="8"><div class="{{m.cls}}" data-k="{{m.k}}" onMouseDown="{{m.press}}" onMouseEnter="{{m.enter}}">{{m.title}}</div></sc-for><div class="mbar-clock">{{chrome.clock}}</div></div>
+<!-- @@/FRAG -->
+<!-- @@FRAG:banner -->
+<sc-if value="{{chrome.banner.on}}" hint-placeholder-val="{{ false }}"><div class="{{chrome.banner.cls}}" data-k="banner"><sc-if value="{{chrome.banner.lost}}" hint-placeholder-val="{{ false }}"><svg class="ic"><use href="#k-wifi-off"/></svg></sc-if><sc-if value="{{chrome.banner.back}}" hint-placeholder-val="{{ false }}"><svg class="ic"><use href="#k-check"/></svg></sc-if><sc-if value="{{chrome.banner.view}}" hint-placeholder-val="{{ false }}"><svg class="ic"><use href="#k-eye"/></svg></sc-if><div class="grow cr-bn"><b>{{chrome.banner.title}}</b> {{chrome.banner.text}} <span class="muted">{{chrome.banner.sub}}</span></div><sc-for list="{{chrome.banner.buttons}}" as="b" hint-placeholder-count="2"><div class="btn sm" data-k="{{b.k}}" onClick="{{b.pick}}">{{b.label}}</div></sc-for></div></sc-if>
+<!-- @@/FRAG -->
+<!-- note: a part includes it with as=<part> and puts note: KA.note(A, '<area>') in its values -->
+<!-- @@FRAG:note -->
+<sc-if value="{{chrome.note.on}}" hint-placeholder-val="{{ false }}"><div class="{{chrome.note.cls}}" data-k="note"><sc-if value="{{chrome.note.err}}" hint-placeholder-val="{{ false }}"><svg class="ic s"><use href="#k-error"/></svg></sc-if><sc-if value="{{chrome.note.warn}}" hint-placeholder-val="{{ false }}"><svg class="ic s"><use href="#k-warning"/></svg></sc-if><span class="grow">{{chrome.note.text}}</span><sc-if value="{{chrome.note.canUndo}}" hint-placeholder-val="{{ false }}"><div class="btn plain sm" data-k="note-undo" data-tip="{{chrome.note.undoLabel}}" onClick="{{chrome.note.undo}}">Undo</div></sc-if><div class="btn plain sm icon" data-k="note-x" data-tip="Dismiss" onClick="{{chrome.note.dismiss}}"><svg class="ic s"><use href="#k-xmark"/></svg></div></div></sc-if>
+<!-- @@/FRAG -->
+<!-- m1: one menu panel; the overlay includes it four times -->
+<!-- @@FRAG:m1 -->
+<sc-if value="{{chrome.on}}" hint-placeholder-val="{{ false }}"><div class="{{chrome.cls}}" data-ov="menu" style="{{chrome.style}}"><sc-for list="{{chrome.rows}}" as="it" hint-placeholder-count="6"><sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="mi-sep"></div></sc-if><sc-if value="{{it.head}}" hint-placeholder-val="{{ false }}"><div class="mi-head">{{it.label}}</div></sc-if><sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><div data-tip="{{it.why}}" onMouseEnter="{{it.enter}}" onMouseUp="{{it.press}}"><div class="{{it.cls}}" data-k="{{it.k}}" onMouseUp="{{it.pick}}">{{it.label}}<span class="mi-k">{{it.key}}</span></div></div></sc-if></sc-for></div></sc-if>
+<!-- @@/FRAG -->
+<!-- @@FRAG:overlay -->
+<sc-if value="{{chrome.back}}" hint-placeholder-val="{{ false }}"><div class="menu-back cr-back"></div></sc-if>
+<!-- @@PART:chrome.m1 as=chrome.menu -->
+<!-- @@PART:chrome.m1 as=chrome.menu.sub -->
+<!-- @@PART:chrome.m1 as=chrome.ctx -->
+<!-- @@PART:chrome.m1 as=chrome.ctx.sub -->
+<sc-if value="{{chrome.alert.on}}" hint-placeholder-val="{{ false }}"><div class="{{chrome.alert.cls}}" data-k="alert-scrim"><div class="alert a-pop" data-k="alert"><div class="alert-title">{{chrome.alert.title}}</div><div class="alert-msg">{{chrome.alert.text}}</div><sc-if value="{{chrome.alert.sup.on}}" hint-placeholder-val="{{ false }}"><div class="alert-opt" data-k="alert-opt" onClick="{{chrome.alert.sup.flip}}"><span class="{{chrome.alert.sup.cls}}"></span><span>{{chrome.alert.sup.label}}</span></div></sc-if><div class="alert-btns"><sc-for list="{{chrome.alert.buttons}}" as="b" hint-placeholder-count="2"><div class="{{b.cls}}" data-k="{{b.k}}" onClick="{{b.pick}}">{{b.label}}</div></sc-for></div></div></div></sc-if>
+<sc-if value="{{chrome.tip.on}}" hint-placeholder-val="{{ false }}"><div class="tip cr-tip" data-k="tip" style="left: {{chrome.tip.x}}px; top: {{chrome.tip.y}}px">{{chrome.tip.text}}</div></sc-if>
+<!-- @@/FRAG -->

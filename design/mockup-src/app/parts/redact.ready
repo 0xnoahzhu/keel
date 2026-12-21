@@ -1,0 +1,1 @@
+CSS only: the locked window (root classes is-locked / is-opening from core.js). No fragments, no behaviour. This file exists so that tools/qshell.sh builds the part into Q-Peek (copied from kit/app-snap/peek-l6-stock, round 6 lock).

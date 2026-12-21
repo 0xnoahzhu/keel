@@ -1,0 +1,58 @@
+<!-- @@FRAG:main -->
+<div class="gr" data-k="grid">
+  <sc-if value="{{grid.bar}}" hint-placeholder-val="{{ true }}"><div class="gr-bar" data-k="grid-bar">
+    <div class="tabs sm gr-tabs" data-k="grid-sets"><sc-for list="{{grid.tabs}}" as="s" hint-placeholder-count="3"><div class="{{s.cls}}" data-k="{{s.k}}" data-tip="{{s.tip}}" onClick="{{s.pick}}" onDoubleClick="{{s.dbl}}" onContextMenu="{{s.menu}}"><sc-if value="{{s.ren}}" hint-placeholder-val="{{ false }}"><input class="gr-ren" aria-label="Set name" data-k="grid-ren" autofocus value="{{grid.renText}}" onChange="{{grid.renType}}" onKeyDown="{{grid.renKey}}" onBlur="{{grid.renBlur}}"></sc-if><span class="ell">{{s.name}}</span><sc-if value="{{s.out}}" hint-placeholder-val="{{ false }}"><svg class="ic s gr-outmark"><use href="#k-pop-out"/></svg></sc-if></div></sc-for>
+      <sc-if value="{{grid.more}}" hint-placeholder-val="{{ false }}"><div class="tab gr-tab gr-more" data-k="grid-more" data-tip="Show the other sets, New Set… and Manage Sets…" onClick="{{grid.moreMenu}}">{{grid.moreLabel}}<svg class="ic s"><use href="#k-chevron-down"/></svg></div></sc-if>
+      <sc-if value="{{grid.moreAll}}" hint-placeholder-val="{{ true }}"><div class="tab gr-tab gr-more" data-k="grid-more" data-tip="New Set… and Manage Sets…" onClick="{{grid.moreMenu}}"><svg class="ic s"><use href="#k-chevron-down"/></svg></div></sc-if>
+    </div>
+    <div class="grow"></div>
+    <sc-if value="{{grid.replaying}}" hint-placeholder-val="{{ false }}"><span class="tag warn gr-rp" data-k="grid-replay" data-tip="The tiles show this moment. Back to Today is in the replay timeline.">{{grid.replayText}}</span></sc-if>
+    <div class="seg sm gr-ivs" data-k="grid-ivs"><sc-for list="{{grid.ivs}}" as="i" hint-placeholder-count="5"><div class="{{i.cls}}" data-k="{{i.k}}" data-tip="{{i.tip}}" onClick="{{i.pick}}">{{i.label}}</div></sc-for></div>
+    <div class="pull sm gr-pull" data-k="grid-sync" data-tip="Choose what the tiles share: interval, crosshair" onClick="{{grid.sync}}">Sync</div>
+    <span class="cr-why" data-tip="{{grid.lensTip}}"><div class="gr-lens" data-k="grid-lens" onClick="{{grid.lens}}"><span class="{{grid.lensCls}}"></span><span>Lens</span></div></span>
+    <sc-if value="{{grid.lensPinned}}" hint-placeholder-val="{{ false }}"><div class="btn sm plain" data-k="grid-unpin" data-tip="Unpin the lens (Esc)" onClick="{{grid.unpin}}">Unpin</div></sc-if>
+    <div class="pull sm gr-pull" data-k="grid-arrange" data-tip="Change the order of the tiles" onClick="{{grid.arrange}}">{{grid.arrLabel}}</div>
+    <span class="cr-why" data-tip="{{grid.addWhy}}"><div class="{{grid.addCls}}" data-k="grid-add" onClick="{{grid.add}}"><svg class="ic s"><use href="#k-plus"/></svg>Add Symbol<span class="gr-count num">{{grid.count}}</span></div></span>
+    <div class="btn sm icon" data-k="grid-popout" data-tip="{{grid.popTip}}" onClick="{{grid.popOut}}"><svg class="ic s"><use href="#k-pop-out"/></svg></div>
+  </div></sc-if>
+  <sc-if value="{{grid.noteOn}}" hint-placeholder-val="{{ false }}"><div class="gr-note"><!-- @@PART:chrome.note as=grid --></div></sc-if>
+  <div class="gr-area" style="{{grid.area}}" onMouseLeave="{{grid.leave}}">
+    <sc-for list="{{grid.tiles}}" as="t" hint-placeholder-count="4"><div class="{{t.cls}}" data-k="{{t.k}}" style="{{t.style}}" onClick="{{t.pick}}" onDoubleClick="{{t.open}}" onMouseEnter="{{t.enter}}" onContextMenu="{{t.menu}}">
+      <sc-if value="{{t.big}}" hint-placeholder-val="{{ false }}"><!-- @@PART:chart.main as=t.chart --></sc-if>
+      <sc-if value="{{t.small}}" hint-placeholder-val="{{ true }}"><div class="gr-head">
+        <span class="gr-hl"><b class="gr-sym" data-tip="{{t.name}}">{{t.sym}}</b><span class="num gr-last">{{t.last}}</span><span class="{{t.chgCls}}">{{t.chg}}</span></span>
+        <div class="{{t.ivCls}}" data-k="{{t.k}}-iv" data-tip="{{t.ivTip}}" onClick="{{t.stepIv}}">{{t.iv}}</div>
+      </div>
+      <span class="gr-acts"><div class="btn plain sm icon gr-go" data-tip="Open on Trade (double-click, Return)" onClick="{{t.openBtn}}"><svg class="ic s"><use href="#k-arrow-up-right"/></svg></div>
+        <span class="cr-why gr-xw" data-tip="{{t.xTip}}"><div class="{{t.xCls}}" data-k="{{t.k}}-x" onClick="{{t.remove}}"><svg class="ic s"><use href="#k-xmark"/></svg></div></span></span>
+      <span class="gr-marks"><sc-if value="{{t.delayed}}" hint-placeholder-val="{{ false }}"><span class="tag" data-tip="Delayed quote: 15 to 20 minutes">Delayed</span></sc-if>
+        <sc-if value="{{t.index}}" hint-placeholder-val="{{ false }}"><span class="tag" data-tip="An index cannot be traded">Index</span></sc-if>
+        <sc-if value="{{t.frozen}}" hint-placeholder-val="{{ false }}"><span class="tag warn" data-tip="Not connected: the last price is frozen">Frozen</span></sc-if></span>
+      <svg class="gr-plot" viewBox="{{t.vb}}" preserveAspectRatio="none" onMouseMove="{{t.move}}" onMouseLeave="{{t.leave}}"><path class="gr-areaf" d="{{t.area}}"></path><path class="gr-base" d="{{t.base}}"></path><path class="{{t.lineCls}}" d="{{t.line}}"></path><sc-if value="{{t.cross}}" hint-placeholder-val="{{ false }}"><path class="gr-cross" d="{{t.crossD}}"></path></sc-if></svg></sc-if>
+    </div></sc-for>
+    <sc-if value="{{grid.empty}}" hint-placeholder-val="{{ false }}"><div class="empty gr-empty" data-k="grid-empty"><div class="t-title3">No Charts</div><div>{{grid.emptyText}}</div><sc-if value="{{grid.emptyAdd}}" hint-placeholder-val="{{ false }}"><div class="btn sm" data-k="grid-empty-add" onClick="{{grid.add}}">Add Symbol…</div></sc-if></div></sc-if>
+  </div>
+</div>
+<!-- @@/FRAG -->
+<!-- @@FRAG:overlay -->
+<sc-if value="{{grid.addPop.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop gr-pop" data-ov="pop" data-k="grid-addpop" style="{{grid.addPop.style}}">
+  <div class="{{grid.addPop.arrowCls}}" style="{{grid.addPop.arrowStyle}}"></div>
+  <label class="field search"><svg class="ic"><use href="#k-search"/></svg><input aria-label="Symbol or company" placeholder="Symbol or company" data-k="grid-q" autofocus value="{{grid.addPop.q}}" onChange="{{grid.addPop.type}}"></label>
+  <div class="gr-res-list"><sc-for list="{{grid.addPop.rows}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" data-k="{{r.k}}" data-tip="{{r.tip}}" onClick="{{r.pick}}" onMouseEnter="{{r.over}}"><b class="gr-rsym">{{r.sym}}</b><span class="grow ell">{{r.name}}</span><span class="gr-kind">{{r.kind}}</span><sc-if value="{{r.inSet}}" hint-placeholder-val="{{ false }}"><svg class="ic s"><use href="#k-check"/></svg></sc-if></div></sc-for>
+    <sc-if value="{{grid.addPop.hint}}" hint-placeholder-val="{{ true }}"><div class="gr-hint">Type a symbol or a company name. Stocks, ETFs and indices.</div></sc-if>
+    <sc-if value="{{grid.addPop.none}}" hint-placeholder-val="{{ false }}"><div class="gr-hint">No stock, ETF or index matches.</div></sc-if>
+  </div>
+  <div class="gr-foot">{{grid.addPop.foot}}</div>
+</div></sc-if>
+<sc-for list="{{grid.outs}}" as="w" hint-placeholder-count="0"><div class="{{w.cls}}" data-k="{{w.k}}" style="{{w.style}}" onMouseDown="{{w.front}}">
+  <div class="gr-otitle" onMouseDown="{{w.drag}}"><div class="win-ctl"><i></i><i></i><i></i></div><span class="t-head grow gr-ott">{{w.title}}</span>
+    <div class="{{w.topCls}}" data-k="{{w.k}}-top" data-tip="Keep this window above the main window" onClick="{{w.keepTop}}">{{w.topLabel}}</div>
+    <div class="btn sm" data-k="{{w.k}}-back" data-tip="Close this window and show the set on the Charts page" onClick="{{w.back}}">Back to Main Window</div></div>
+  <div class="gr-area gr-oarea" style="{{w.area}}">
+    <sc-for list="{{w.tiles}}" as="t" hint-placeholder-count="2"><div class="{{t.cls}}" data-k="o{{t.k}}" style="{{t.style}}" onClick="{{t.pick}}" onDoubleClick="{{t.open}}" onContextMenu="{{t.menu}}">
+      <div class="gr-head"><b class="gr-sym" data-tip="{{t.name}}">{{t.sym}}</b><span class="num gr-last">{{t.last}}</span><span class="{{t.chgCls}}">{{t.chg}}</span><sc-if value="{{t.frozen}}" hint-placeholder-val="{{ false }}"><span class="tag warn">Frozen</span></sc-if><span class="grow"></span><span class="gr-iv fixed">{{t.iv}}</span></div>
+      <svg class="gr-plot" viewBox="{{t.vb}}" preserveAspectRatio="none" onMouseMove="{{t.move}}" onMouseLeave="{{t.leave}}"><path class="gr-areaf" d="{{t.area}}"></path><path class="gr-base" d="{{t.base}}"></path><path class="{{t.lineCls}}" d="{{t.line}}"></path><sc-if value="{{t.cross}}" hint-placeholder-val="{{ false }}"><path class="gr-cross" d="{{t.crossD}}"></path></sc-if></svg>
+    </div></sc-for>
+  </div>
+</div></sc-for>
+<!-- @@/FRAG -->

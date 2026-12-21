@@ -1,0 +1,100 @@
+<!-- options: the option chain (main) and the strategy builder (builder); overlay: the column chooser -->
+<!-- @@FRAG:main -->
+<div class="{{options.cls}}" data-k="options"><sc-if value="{{options.on}}" hint-placeholder-val="{{ true }}">
+<div class="op-main">
+  <div class="op-head">
+    <div class="op-h1">
+      <span class="t-title3 em">{{options.head.sym}}</span><span class="muted ell op-name">{{options.head.name}}</span>
+      <span class="num op-lastpx" data-k="op-last">{{options.head.last}}</span><span class="{{options.head.chgCls}}">{{options.head.chg}}</span>
+      <sc-if value="{{options.head.frozen}}" hint-placeholder-val="{{ false }}"><span class="tag warn" data-k="op-frozen" data-tip="{{options.head.frozenTip}}">{{options.head.frozenText}}</span></sc-if>
+      <sc-if value="{{options.head.delayed}}" hint-placeholder-val="{{ false }}"><span class="tag warn" data-k="op-delayed" data-tip="No real-time subscription for this exchange: quotes are 15 minutes old">Delayed 15 min</span></sc-if>
+      <div class="grow"></div>
+      <sc-if value="{{options.head.tradable}}" hint-placeholder-val="{{ true }}"><span class="cr-why" data-tip="{{options.head.why}}"><div class="{{options.head.tradeCls}}" data-k="op-buy-sh" data-tip="{{options.head.buyTip}}" onClick="{{options.head.buy}}">Buy Shares</div></span>
+      <span class="cr-why" data-tip="{{options.head.why}}"><div class="{{options.head.tradeCls}}" data-k="op-sell-sh" data-tip="{{options.head.sellTip}}" onClick="{{options.head.sell}}">Sell Shares</div></span></sc-if>
+    </div>
+    <sc-if value="{{options.live}}" hint-placeholder-val="{{ true }}"><div class="op-h2">
+      <span data-tip="{{options.head.ivTip}}"><span class="muted">IV</span> <span class="num">{{options.head.iv}}</span></span>
+      <span class="op-ivr" data-tip="{{options.head.ivrTip}}"><span class="muted">IV rank</span><span class="op-bar"><i style="{{options.head.ivBar}}"></i></span><span class="num">{{options.head.ivRank}}</span><span class="muted">{{options.head.ivWord}}</span></span>
+      <span data-tip="{{options.head.emTip}}"><span class="muted">Expected move</span> <span class="num">{{options.head.em}}</span> <span class="muted">by {{options.head.emExp}}</span></span>
+      <span class="ell op-vol" data-tip="{{options.head.volTip}}">{{options.head.vol}}</span>
+      <div class="grow"></div>
+      <span class="muted op-cap" data-tip="{{options.head.greeksTip}}">Greeks: IB model</span>
+    </div></sc-if>
+    <sc-if value="{{options.head.replay}}" hint-placeholder-val="{{ false }}"><div class="op-line" data-k="op-replay">{{options.head.replayText}}</div></sc-if>
+  </div>
+  <sc-if value="{{options.index}}" hint-placeholder-val="{{ false }}"><div class="empty op-empty" data-k="op-index"><div class="t-head">No option chain</div><div>{{options.idx.text}}</div><div class="btn" data-k="op-proxy" onClick="{{options.idx.go}}">{{options.idx.label}}</div></div></sc-if>
+  <sc-if value="{{options.live}}" hint-placeholder-val="{{ true }}">
+    <div class="op-chips">
+      <sc-if value="{{options.chips.more}}" hint-placeholder-val="{{ false }}"><div class="{{options.chips.lCls}}" data-k="op-exp-left" data-tip="Show earlier expiries" onClick="{{options.chips.left}}"><svg class="ic s"><use href="#k-chevron-left"/></svg></div></sc-if>
+      <div class="op-chipwin"><sc-for list="{{options.chips.items}}" as="e" hint-placeholder-count="6"><div class="{{e.cls}}" data-k="{{e.k}}" data-tip="{{e.tip}}" onClick="{{e.pick}}"><b>{{e.label}}</b><span class="op-dte">{{e.dte}}</span><span class="num op-em">{{e.em}}</span><sc-if value="{{e.earn}}" hint-placeholder-val="{{ false }}"><span class="tag warn" data-tip="Earnings (est.) fall before this expiry">E</span></sc-if></div></sc-for></div>
+      <sc-if value="{{options.chips.more}}" hint-placeholder-val="{{ false }}"><div class="{{options.chips.rCls}}" data-k="op-exp-right" data-tip="Show later expiries" onClick="{{options.chips.right}}"><svg class="ic s"><use href="#k-chevron-right"/></svg></div></sc-if>
+    </div>
+    <div class="op-grp"><span class="t-head">Calls</span><span class="grow op-gx muted ell" data-tip="{{options.grp.expTip}}">{{options.grp.exp}}</span><span class="t-head">Puts</span><div class="btn sm plain" data-k="op-cols" data-tip="Choose the chain's columns" onClick="{{options.chain.colsBtn}}">Columns</div></div>
+    <div class="tbl scroll-y op-tbl" data-k="op-chain" tabIndex="0" style="{{options.chain.tmpl}}" onFocus="{{options.chain.focus}}" onBlur="{{options.chain.blur}}">
+      <div class="tbl-head stick op-th" onContextMenu="{{options.chain.colMenu}}"><sc-for list="{{options.chain.ths}}" as="h" hint-placeholder-count="15"><div class="{{h.cls}}" data-tip="{{h.tip}}">{{h.t}}</div></sc-for></div>
+      <div class="tbl-body op-body"><sc-for list="{{options.rows}}" as="r" hint-placeholder-count="12">
+        <sc-if value="{{r.k}}" hint-placeholder-val="{{ true }}"><div class="{{r.cls}}"><sc-for list="{{r.cells}}" as="x" hint-placeholder-count="15"><div class="{{x.cls}}" data-k="{{x.k}}" data-tip="{{x.tip}}" onClick="{{x.click}}" onContextMenu="{{x.menu}}"><sc-for list="{{x.tags}}" as="g" hint-placeholder-count="1"><span class="{{g.cls}}" data-tip="{{g.tip}}">{{g.t}}</span></sc-for><span class="op-v">{{x.t}}</span></div></sc-for></div></sc-if>
+        <sc-if value="{{r.spot}}" hint-placeholder-val="{{ false }}"><div class="{{r.cls}}" data-k="op-spot"><div class="op-sl" style="{{r.lStyle}}"><span class="muted ell">{{r.stk}}</span><div class="btn sm" data-k="op-buy100" data-tip="{{r.buyTip}}" onClick="{{r.buy}}">Buy 100 sh</div></div><div class="num op-spx" data-tip="The stock's last price">{{r.px}}</div><div class="op-sr" style="{{r.rStyle}}"><div class="btn sm" data-k="op-sell100" data-tip="{{r.sellTip}}" onClick="{{r.sell}}">Sell 100 sh</div></div></div></sc-if>
+      </sc-for></div>
+    </div>
+  </sc-if>
+</div>
+<sc-if value="{{options.split}}" hint-placeholder-val="{{ false }}"><div class="op-side"><!-- @@PART:options.builder --></div></sc-if>
+</sc-if></div>
+<!-- @@/FRAG -->
+<!-- @@FRAG:builder -->
+<sc-if value="{{options.b.on}}" hint-placeholder-val="{{ true }}"><div class="op-b scroll-y" tabIndex="-1" data-k="op-builder">
+  <div class="op-bh"><span class="t-head">Strategy</span><span class="ell grow op-bname">{{options.b.name}}</span><span class="muted">{{options.b.count}}</span></div>
+  <!-- @@PART:chrome.note as=options -->
+  <div class="op-tpls"><sc-for list="{{options.b.tpls}}" as="t" hint-placeholder-count="6"><div class="{{t.cls}}" data-k="{{t.k}}" data-tip="{{t.tip}}" onClick="{{t.pick}}">{{t.t}}</div></sc-for></div>
+  <sc-if value="{{options.b.empty}}" hint-placeholder-val="{{ false }}"><div class="op-bempty muted" data-k="op-bempty">{{options.b.emptyText}}</div></sc-if>
+  <sc-if value="{{options.b.has}}" hint-placeholder-val="{{ true }}">
+    <div class="gbox op-legs"><sc-for list="{{options.b.legs}}" as="l" hint-placeholder-count="2"><div class="op-leg" data-k="{{l.k}}" onContextMenu="{{l.menu}}">
+      <div class="{{l.sideCls}}" data-tip="{{l.sideTip}}" onClick="{{l.flip}}">{{l.side}}</div>
+      <div class="op-step"><div class="btn sm icon" data-tip="Take one off" onClick="{{l.minus}}"><svg class="ic s"><use href="#k-minus"/></svg></div><span class="num op-q">{{l.qty}}</span><div class="btn sm icon" data-tip="Add one more" onClick="{{l.plus}}"><svg class="ic s"><use href="#k-plus"/></svg></div></div>
+      <span class="grow ell">{{l.words}}</span><span class="num op-lpx">{{l.px}}</span>
+      <div class="btn sm icon plain" data-tip="Remove this leg" onClick="{{l.remove}}"><svg class="ic s"><use href="#k-xmark"/></svg></div>
+    </div></sc-for>
+    <sc-if value="{{options.b.hasHeld}}" hint-placeholder-val="{{ false }}"><div class="op-held muted">{{options.b.heldLine}}</div></sc-if></div>
+    <sc-if value="{{options.b.chart.on}}" hint-placeholder-val="{{ true }}"><div class="gbox op-pay">
+      <div class="{{options.b.chart.readCls}}" data-k="op-read">{{options.b.chart.read}}</div>
+      <div class="op-plot" data-k="op-plot" onMouseMove="{{options.b.chart.move}}" onMouseLeave="{{options.b.chart.leave}}">
+        <svg class="op-svg" viewBox="0 0 300 110" preserveAspectRatio="none">
+          <rect class="op-band" x="{{options.b.chart.bandX}}" y="0" width="{{options.b.chart.bandW}}" height="110"></rect>
+          <path class="op-zero" d="{{options.b.chart.zero}}"></path><path class="op-spotl" d="{{options.b.chart.spot}}"></path>
+          <path class="op-today" d="{{options.b.chart.today}}"></path><path class="op-exp" d="{{options.b.chart.exp}}"></path>
+        </svg>
+        <sc-for list="{{options.b.chart.dots}}" as="d" hint-placeholder-count="2"><i class="op-dot" style="{{d.style}}" data-tip="{{d.tip}}"></i></sc-for>
+        <sc-if value="{{options.b.chart.hasCursor}}" hint-placeholder-val="{{ false }}"><i class="op-cursor" style="{{options.b.chart.cursor}}"></i></sc-if>
+        <span class="op-ylab op-ytop num">{{options.b.chart.mx}}</span><span class="op-ylab op-ybot num">{{options.b.chart.mn}}</span>
+      </div>
+      <div class="op-key"><span><i class="op-k1"></i>At expiry</span><span><i class="op-k2"></i>Today</span><span><i class="op-k3"></i>Expected move</span></div>
+    </div></sc-if>
+    <div class="gbox op-figs"><sc-for list="{{options.b.fig}}" as="f" hint-placeholder-count="9"><div class="op-fig" data-tip="{{f.tip}}"><span class="op-fl">{{f.l}}</span><span class="{{f.cls}}">{{f.v}}</span></div></sc-for></div>
+    <sc-if value="{{options.b.hasWarns}}" hint-placeholder-val="{{ false }}"><div class="op-warns"><sc-for list="{{options.b.warns}}" as="w" hint-placeholder-count="1"><div class="op-warn"><svg class="ic s"><use href="#k-warning"/></svg><span>{{w.t}}</span></div></sc-for></div></sc-if>
+    <div class="gbox op-net">
+      <div class="op-nr"><span class="op-nl">{{options.b.net.kind}}</span><input class="{{options.b.net.fieldCls}}" aria-label="Net limit price" data-k="op-net" value="{{options.b.net.value}}" onChange="{{options.b.net.change}}" onKeyDown="{{options.b.net.key}}"><div class="seg sm"><sc-for list="{{options.b.net.picks}}" as="p" hint-placeholder-count="3"><div class="{{p.cls}}" data-k="{{p.k}}" data-tip="{{p.tip}}" onClick="{{p.pick}}">{{p.t}}</div></sc-for></div></div>
+      <sc-if value="{{options.b.net.bad}}" hint-placeholder-val="{{ false }}"><div class="field-err" data-k="op-net-err">{{options.b.net.badText}}</div></sc-if>
+      <div class="op-model muted" data-tip="IB's option model (calculateOptionPrice)">{{options.b.net.model}}</div>
+      <sc-if value="{{options.b.net.hasImplied}}" hint-placeholder-val="{{ false }}"><div class="op-model" data-k="op-implied" data-tip="IB's option model (calculateImpliedVolatility)">{{options.b.net.implied}}</div></sc-if>
+      <div class="op-nr"><span class="op-nl">Time in force</span><div class="seg sm"><sc-for list="{{options.b.net.tifs}}" as="p" hint-placeholder-count="2"><div class="{{p.cls}}" data-k="{{p.k}}" data-tip="{{p.tip}}" onClick="{{p.pick}}">{{p.t}}</div></sc-for></div></div>
+      <div class="op-ro" data-k="op-hours" data-tip="Trading hours: IB takes option orders in regular hours only">{{options.b.hours}}</div>
+      <div class="op-ro muted" data-k="op-margin" data-tip="{{options.b.marginTip}}">{{options.b.margin}}</div>
+    </div>
+    <div class="op-foot">
+      <span class="cr-why" data-tip="{{options.b.clearWhy}}"><div class="{{options.b.clearCls}}" data-k="op-clear" onClick="{{options.b.clear}}">Clear</div></span>
+      <div class="grow"></div>
+      <span class="cr-why" data-tip="{{options.b.why}}"><div class="{{options.b.reviewCls}}" data-k="op-review" onClick="{{options.b.review}}">Review…</div></span>
+    </div>
+    <sc-if value="{{options.b.whyText}}" hint-placeholder-val="{{ false }}"><div class="op-whyt" data-k="op-why">{{options.b.whyText}}</div></sc-if>
+  </sc-if>
+</div></sc-if>
+<!-- @@/FRAG -->
+<!-- @@FRAG:overlay -->
+<sc-if value="{{options.cols.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop op-pop" data-ov="pop" data-k="op-colpop" style="{{options.cols.style}}">
+  <div class="{{options.cols.arrowCls}}" style="{{options.cols.arrowStyle}}"></div>
+  <div class="t-head op-pt">Columns</div>
+  <sc-for list="{{options.cols.items}}" as="c" hint-placeholder-count="11"><div class="{{c.cls}}" data-k="{{c.k}}" data-tip="{{c.tip}}" onClick="{{c.pick}}"><span class="{{c.box}}"></span><span>{{c.t}}</span></div></sc-for>
+  <sc-if value="{{options.cols.hasDropped}}" hint-placeholder-val="{{ false }}"><div class="op-drop muted">{{options.cols.dropped}}</div></sc-if>
+</div></sc-if>
+<!-- @@/FRAG -->

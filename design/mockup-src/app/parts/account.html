@@ -1,0 +1,43 @@
+<!-- account: the account figures. tiles (layout row 640-1200 x 76, column 200-320 wide, line 28 high from 520), detail (one or two lines), whatif (the stress test pane), overlay (the margin outlook popover) -->
+<!-- @@FRAG:tiles -->
+<div class="{{account.tiles.cls}}" data-k="ac-tiles"><sc-for list="{{account.tiles.items}}" as="t" hint-placeholder-count="6"><div class="{{t.tcls}}" data-k="{{t.k}}" data-tip="{{t.tip}}" onClick="{{t.click}}"><div class="ac-cap">{{t.cap}}</div><div class="ac-val"><span class="{{t.cls}}">{{t.val}}</span><sc-if value="{{t.hasSub}}" hint-placeholder-val="{{ false }}"><span class="{{t.subCls}}">{{t.sub}}</span></sc-if><sc-if value="{{t.hasScen}}" hint-placeholder-val="{{ false }}"><span class="ac-scen num">{{t.scen}}</span></sc-if></div><sc-if value="{{t.bar}}" hint-placeholder-val="{{ false }}"><div class="ac-barrow"><div class="{{t.barCls}}"><i style="{{t.barStyle}}"></i></div><span class="ac-word">{{t.word}}</span></div></sc-if></div></sc-for><div class="{{account.tiles.stampCls}}" data-k="ac-stamp">{{account.tiles.stamp}}</div></div>
+<!-- @@/FRAG -->
+<!-- @@FRAG:detail -->
+<div class="ac-detail" data-k="ac-detail"><sc-for list="{{account.detail.items}}" as="d" hint-placeholder-count="7"><span class="ac-di" data-k="{{d.k}}" data-tip="{{d.tip}}"><span class="muted">{{d.cap}}</span><span class="num">{{d.val}}</span></span></sc-for></div>
+<!-- @@/FRAG -->
+<!-- @@FRAG:whatif -->
+<sc-if value="{{account.whatif.on}}" hint-placeholder-val="{{ false }}"><div class="ac-wi" data-k="ac-wi">
+  <div class="ac-wi-ctl">
+    <div class="ac-wi-h"><span class="t-head grow">What If</span><div class="btn sm" data-k="ac-wi-reset" data-tip="Set the market move back to 0%" onClick="{{account.whatif.reset}}">Reset</div><div class="btn sm" data-k="ac-wi-close" data-tip="Close What If (Esc)" onClick="{{account.whatif.close}}">Close</div></div>
+    <div class="ac-wi-row"><span class="grow">Market move</span><label class="field sm num ac-wi-f"><input aria-label="Market move in percent" data-k="ac-wi-move" value="{{account.whatif.moveText}}" onChange="{{account.whatif.type}}" onBlur="{{account.whatif.commit}}" onKeyDown="{{account.whatif.keyDown}}"></label><span class="muted">%</span></div>
+    <div class="ac-wi-sl" data-k="ac-wi-slider" data-tip="Drag to set the market move" onPointerDown="{{account.whatif.press}}"><div class="slider"><i class="slider-fill" style="{{account.whatif.fill}}"></i><i class="slider-knob" style="{{account.whatif.knob}}"></i></div></div>
+    <div class="ac-wi-ticks t-sub muted"><span>−20%</span><span>0</span><span>+20%</span></div>
+    <div class="ac-wi-steps"><sc-for list="{{account.whatif.steps}}" as="s" hint-placeholder-count="4"><div class="{{s.cls}}" data-k="{{s.k}}" onClick="{{s.pick}}">{{s.label}}</div></sc-for></div>
+    <div class="t-sub muted" data-tip="IB Gateway has no beta: Keel computes it against SPY from IB daily bars">Each position moves with the market times its beta (computed by Keel from IB daily bars). Nothing else is simulated.</div>
+  </div>
+  <div class="ac-wi-chart">
+    <div class="ac-wi-ct"><span class="t-callout ell grow">{{account.whatif.title}}</span><sc-if value="{{account.whatif.hasFocus}}" hint-placeholder-val="{{ false }}"><div class="btn mini" data-k="ac-wi-all" data-tip="Show the whole account again" onClick="{{account.whatif.allAcct}}">Whole Account</div></sc-if></div>
+    <div class="ac-wi-plot"><svg class="ac-wi-svg" viewBox="0 0 400 150" preserveAspectRatio="none"><path class="ac-wi-zero" d="{{account.whatif.zeroY}}"/><path class="ac-wi-cur" d="{{account.whatif.curX}}"/><path class="ac-wi-line" d="{{account.whatif.d}}"/></svg>
+      <span class="ac-wi-yh t-sub muted num">{{account.whatif.yHi}}</span><span class="ac-wi-yl t-sub muted num">{{account.whatif.yLo}}</span><span class="{{account.whatif.curCls}}" style="{{account.whatif.curStyle}}">{{account.whatif.curLabel}}</span></div>
+    <div class="ac-wi-ticks t-sub muted"><span>−20%</span><span>Market move</span><span>+20%</span></div>
+  </div>
+  <div class="ac-wi-side">
+    <div class="ac-wi-sum"><span class="muted">P&amp;L at {{account.whatif.move}}</span><span class="{{account.whatif.totalCls}}">{{account.whatif.total}}</span></div>
+    <div class="ac-wi-h2 t-sub muted">Largest contributors</div>
+    <sc-for list="{{account.whatif.top}}" as="c" hint-placeholder-count="5"><div class="{{c.rcls}}" data-k="{{c.k}}" onClick="{{c.pick}}"><span class="grow ell">{{c.label}}</span><span class="{{c.cls}}">{{c.pnl}}</span><span class="num muted ac-wi-share">{{c.share}}</span></div></sc-for>
+    <div class="ac-wi-h2 t-sub muted" data-tip="IB previews margin for one order at a time, so Keel estimates these from the stress test">Margin after (Keel estimate)</div>
+    <sc-for list="{{account.whatif.after}}" as="a" hint-placeholder-count="3"><div class="ac-crow"><span class="grow">{{a.cap}}</span><span class="num">{{a.val}}</span></div></sc-for>
+  </div>
+</div></sc-if>
+<!-- @@/FRAG -->
+<!-- @@FRAG:overlay -->
+<sc-if value="{{account.pop.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop ac-pop" data-ov="pop" data-k="ac-pop" style="{{account.pop.style}}"><div class="{{account.pop.arrowCls}}" style="{{account.pop.arrowStyle}}"></div>
+  <div class="t-head">Margin outlook</div>
+  <div class="ac-pb"><div class="ac-pr"><span class="grow">{{account.pop.la.title}}</span></div><div class="ac-pr"><span class="muted grow">Excess liquidity {{account.pop.la.when}}</span><span class="num">{{account.pop.la.val}}</span></div><div class="t-sub muted">{{account.pop.la.help}}</div></div>
+  <div class="ac-pb"><div class="ac-pr"><span class="grow">{{account.pop.pe.title}}</span></div><div class="ac-pr"><span class="muted grow">Excess liquidity then</span><span class="num">{{account.pop.pe.val}}</span></div><div class="t-sub muted">{{account.pop.pe.help}}</div></div>
+  <div class="ac-pr" data-tip="{{account.pop.cushionHelp}}"><span class="grow">Cushion <span class="muted">(IB’s figure)</span></span><span class="num">{{account.pop.cushion}}</span></div>
+  <div class="ac-pr" data-tip="{{account.pop.tradesHelp}}"><span class="grow">Day trades left today</span><span class="num">{{account.pop.trades}}</span></div>
+  <div class="ac-dts t-sub muted"><span class="grow">The next four days</span><sc-for list="{{account.pop.next}}" as="d" hint-placeholder-count="4"><span class="ac-dt"><span>{{d.day}}</span> <span class="num">{{d.n}}</span></span></sc-for></div>
+  <div class="t-sub muted">{{account.pop.stamp}}</div>
+</div></sc-if>
+<!-- @@/FRAG -->

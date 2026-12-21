@@ -1,0 +1,1 @@
+main (layout 'sections' 200-340 wide in a glass sidebar, or layout 'tabs' 240-360 in a pane as a second instance with as=<alias>); overlay (popovers watchlist.add and watchlist.alert, sheet watchlist.lists). Options: layout, box {w,h}. Shell passes watchlist: {layout: 'sections', box: {w: 220, h: 812}}.

@@ -1,0 +1,78 @@
+/* widget hours: the order's "Trading hours" control (prefix hr-). docs/HOURS-SPEC.md section 2. */
+.keel .hr { display: flex; flex-direction: column; min-width: 200px; cursor: default; }
+.keel .hr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+.keel .hr-label { font-size: 11px; line-height: 14px; color: var(--muted); }
+.keel .hr-date { font-size: 10px; line-height: 13px; color: var(--faint); white-space: nowrap; }
+.keel .hr-rows { display: flex; flex-direction: column; margin: 0 -6px; }
+.keel .hr-row { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 6px; border-radius: 6px; }
+.keel .hr-row:hover { background: var(--hov); }
+.keel .hr-row.off:hover, .keel .hr-row.ro:hover { background: none; }
+.keel .hr-row .radio { flex: none; pointer-events: none; }
+.keel .hr-name { flex: 1; min-width: 0; font-size: 13px; line-height: 16px; white-space: nowrap; color: var(--text); }
+.keel .hr-row.on .hr-name { font-weight: 600; }
+.keel .hr-row.off .hr-name, .keel .hr-mrow.off .hr-name { color: var(--faint); }
+.keel .hr-row.bad .hr-name { color: var(--down); }
+.keel .hr-why { margin: -1px 6px 5px 30px; font-size: 11px; line-height: 14px; color: var(--muted); }
+/* the coverage bar: one trade date, 8 PM to 8 PM, five sessions in proportion; a covered session is filled, the others are outlines */
+.keel .hr-mini { position: relative; flex: none; width: 96px; height: 6px; }
+.keel .hr-sg { position: absolute; top: 0; bottom: 0; font-style: normal; }
+.keel .hr-sg::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; right: 1px; border-radius: 2px; background: rgba(var(--text-rgb), .08); box-shadow: inset 0 0 0 1px rgba(var(--text-rgb), .26); }
+.keel .hr-sg:last-of-type::before { right: 0; }
+.keel .hr-sg.on::before { background: var(--accent); box-shadow: none; }
+.keel .hr-sg.shut::before { background: repeating-linear-gradient(135deg, rgba(var(--text-rgb), .20) 0, rgba(var(--text-rgb), .20) 1.5px, transparent 1.5px, transparent 4px); box-shadow: none; }
+.keel .hr-row.off .hr-sg.on::before, .keel .hr-mrow.off .hr-sg.on::before { background: rgba(var(--text-rgb), .34); }
+.keel .hr-row.off .hr-mini, .keel .hr-mrow.off .hr-mini { opacity: .6; }
+.keel .hr-now { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); box-shadow: 0 0 0 1px rgba(var(--bg-rgb), .85); }
+.keel .hr-big { position: relative; margin-top: 7px; }
+.keel .hr-nowrow { position: relative; height: 13px; }
+.keel .hr-nowlab { position: absolute; bottom: 2px; transform: translateX(-50%); font-size: 9.5px; line-height: 11px; font-weight: 600; letter-spacing: .01em; color: var(--text); white-space: nowrap; }
+.keel .hr-nowlab.l { transform: none; }
+.keel .hr-nowlab.r { transform: translateX(-100%); }
+.keel .hr-bar { position: relative; height: 10px; }
+.keel .hr-bar .hr-sg::before { border-radius: 3px; }
+.keel .hr-bar .hr-now { top: -3px; bottom: -3px; }
+.keel .hr-sgname { display: none; }
+.keel .hr-ticks { position: relative; height: 13px; margin-top: 3px; }
+.keel .hr-tk { position: absolute; top: 0; transform: translateX(-50%); font-size: 9.5px; line-height: 12px; color: var(--faint); white-space: nowrap; }
+.keel .hr-tk.first { transform: none; }
+.keel .hr-tk.last { transform: translateX(-100%); }
+.keel .hr-tk.tight { display: none; }
+.keel .hr-status { margin-top: 5px; font-size: 12px; line-height: 15px; color: var(--text); }
+.keel .hr-line { margin-top: 4px; font-size: 11px; line-height: 14px; color: var(--muted); }
+.keel .hr-line.warn { color: var(--warn); }
+.keel .hr-line.err { color: var(--down); }
+.keel .hr-opt { display: flex; align-items: center; min-height: 24px; }
+.keel .hr-opt .hr-name { font-weight: 600; }
+/* wide: session names inside the bar, every tick labelled */
+.keel .hr.wide .hr-rows { max-width: 380px; }
+.keel .hr.wide .hr-bar { height: 24px; }
+.keel .hr.wide .hr-bar .hr-sg::before { border-radius: 5px; right: 2px; }
+.keel .hr.wide .hr-bar .hr-sg:last-of-type::before { right: 0; }
+.keel .hr.wide .hr-sgname { display: block; position: absolute; left: 0; right: 2px; top: 0; bottom: 0; text-align: center; font-size: 11px; line-height: 24px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.keel .hr.wide .hr-sg.on .hr-sgname { color: var(--on-accent); font-weight: 600; }
+.keel .hr.wide .hr-bar .hr-now { top: -4px; bottom: -4px; }
+.keel .hr.wide .hr-nowrow { height: 16px; }
+.keel .hr.wide .hr-nowlab { font-size: 11px; line-height: 13px; bottom: 5px; }
+.keel .hr.wide .hr-ticks { height: 15px; margin-top: 5px; }
+.keel .hr.wide .hr-tk { font-size: 11px; line-height: 14px; color: var(--muted); }
+.keel .hr.wide .hr-tk.tight { display: block; transform: none; }
+.keel .hr.wide .hr-status { font-size: 13px; line-height: 16px; margin-top: 8px; }
+/* the pop-up form */
+.keel .hr-popup { display: flex; align-items: center; gap: 8px; width: 100%; }
+.keel .hr-popup .hr-name { font-weight: 400; }
+.keel .hr-menu { display: flex; flex-direction: column; min-width: 292px; padding: 5px; }
+.keel .hr-mrow { position: relative; padding: 6px 10px 7px 26px; border-radius: 8px; }
+.keel .hr-mrow:hover { background: var(--accent); }
+.keel .hr-mrow:hover .hr-name, .keel .hr-mrow:hover .hr-m2 { color: var(--on-accent); }
+.keel .hr-mrow:hover .hr-sg.on::before { background: var(--on-accent); }
+.keel .hr-mrow:hover .hr-sg::before { box-shadow: inset 0 0 0 1px rgba(255,255,255,.5); }
+.keel .hr-mrow:hover .hr-now { background: var(--on-accent); box-shadow: 0 0 0 1px var(--accent); }
+.keel .hr-mrow.off:hover { background: none; }
+.keel .hr-mrow.off:hover .hr-name { color: var(--faint); }
+.keel .hr-mrow.off:hover .hr-m2 { color: var(--muted); }
+.keel .hr-mrow.off:hover .hr-sg.on::before { background: rgba(var(--text-rgb), .34); }
+.keel .hr-mrow.off:hover .hr-sg::before { box-shadow: inset 0 0 0 1px rgba(var(--text-rgb), .20); }
+.keel .hr-mrow.on::before { content: ''; position: absolute; left: 9px; top: 10px; width: 9px; height: 5px; border-left: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); color: var(--text); }
+.keel .hr-mrow.on:hover::before { color: var(--on-accent); }
+.keel .hr-m1 { display: flex; align-items: center; gap: 12px; }
+.keel .hr-m2 { margin-top: 2px; font-size: 11px; line-height: 14px; color: var(--muted); max-width: 272px; }

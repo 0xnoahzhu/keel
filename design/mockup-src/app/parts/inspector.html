@@ -1,0 +1,50 @@
+<!-- inspector: what core's selection points at (symbol, position, order, fill, alert), with its commands. Fragment main: 280 to 640 wide, the full height it is given; the body scrolls; from 520 px the figure rows form two columns -->
+<!-- @@FRAG:main -->
+<div class="{{inspector.cls}}" data-k="insp">
+<sc-if value="{{inspector.head}}" hint-placeholder-val="{{ true }}"><div class="insp-head" data-k="insp-head">
+<div class="grow insp-ht"><div class="insp-cap">{{inspector.cap}}</div><div class="insp-title ell"><b>{{inspector.title}}</b> <span class="muted">{{inspector.sub}}</span></div></div>
+<sc-if value="{{inspector.canClose}}" hint-placeholder-val="{{ true }}"><div class="btn sm plain icon" data-k="insp-close" data-tip="Clear the selection (Esc)" onClick="{{inspector.close}}"><svg class="ic s"><use href="#k-xmark"/></svg></div></sc-if>
+</div></sc-if>
+<sc-if value="{{inspector.btnsOn}}" hint-placeholder-val="{{ true }}"><div class="insp-acts" data-k="insp-acts"><sc-for list="{{inspector.btns}}" as="b" hint-placeholder-count="4"><span class="cr-why insp-bw" data-tip="{{b.why}}"><div class="{{b.cls}}" data-k="{{b.k}}" onClick="{{b.run}}">{{b.label}}</div></span></sc-for></div></sc-if>
+<div class="scroll-y insp-body" tabIndex="-1" data-k="insp-body">
+<sc-if value="{{inspector.draftsOn}}" hint-placeholder-val="{{ false }}"><div class="insp-drafts" data-k="insp-drafts">
+<sc-for list="{{inspector.drafts}}" as="d" hint-placeholder-count="1"><div class="insp-draft" data-k="{{d.k}}"><span class="grow ell" data-tip="{{d.text}}"><b>Draft</b> · {{d.text}}</span><div class="btn mini" data-k="{{d.rk}}" onClick="{{d.resume}}">Resume</div><div class="btn mini plain" data-k="{{d.xk}}" onClick="{{d.discard}}">Discard</div></div></sc-for>
+<sc-if value="{{inspector.draftMoreOn}}" hint-placeholder-val="{{ false }}"><div class="link t-callout insp-dmore" data-k="insp-dmore" onClick="{{inspector.draftMore}}">{{inspector.draftMoreText}}</div></sc-if>
+<!-- @@PART:chrome.note as=inspector.dn -->
+</div></sc-if>
+<sc-if value="{{inspector.moment.on}}" hint-placeholder-val="{{ false }}"><div class="gbox-t">This Moment · {{inspector.moment.when}}</div><div class="gbox insp-box" data-k="insp-moment">
+<sc-for list="{{inspector.moment.rows}}" as="m" hint-placeholder-count="3"><div class="{{m.cls}}" data-k="{{m.k}}" onClick="{{m.pick}}"><span class="link num insp-t" data-tip="Replay this moment" onClick="{{m.replay}}">{{m.time}}</span><span class="grow insp-mt">{{m.text}}</span></div></sc-for>
+<sc-if value="{{inspector.moment.empty}}" hint-placeholder-val="{{ false }}"><div class="insp-line muted">Nothing happened in the hour before this moment.</div></sc-if>
+</div></sc-if>
+<sc-if value="{{inspector.quote.on}}" hint-placeholder-val="{{ true }}"><div class="gbox insp-box insp-q" data-k="insp-quote">
+<div class="insp-qrow"><span class="{{inspector.quote.lastCls}}" data-k="insp-last">{{inspector.quote.last}}</span><svg class="{{inspector.quote.sparkCls}}" width="72" height="22" viewBox="0 0 72 22"><path class="insp-base" d="{{inspector.quote.base}}"/><path d="{{inspector.quote.spark}}"/></svg><div class="grow"></div><sc-if value="{{inspector.quote.delayed}}" hint-placeholder-val="{{ false }}"><span class="tag warn" data-tip="No live data subscription for this symbol: prices are 15 to 20 minutes old">Delayed</span></sc-if></div>
+<div class="{{inspector.quote.chgCls}}">{{inspector.quote.chg}}</div>
+<sc-if value="{{inspector.quote.frozen}}" hint-placeholder-val="{{ false }}"><div class="insp-line warn" data-k="insp-frozen">{{inspector.quote.frozenText}}</div></sc-if>
+<sc-if value="{{inspector.quote.extOn}}" hint-placeholder-val="{{ false }}"><div class="insp-line num" data-k="insp-ext">{{inspector.quote.ext}}</div></sc-if>
+<sc-if value="{{inspector.quote.ba}}" hint-placeholder-val="{{ true }}"><div class="insp-fact"><span class="insp-l">Bid × Ask</span><span class="num">{{inspector.quote.bidAsk}}</span></div>
+<div class="insp-fact"><span class="insp-l">Sizes</span><span class="num muted">{{inspector.quote.sizes}}</span></div></sc-if>
+<div class="insp-fact"><span class="insp-l">Day range</span><span class="num insp-lo">{{inspector.quote.lo}}</span><span class="insp-range" data-tip="Where the last price sits in today's range"><i style="{{inspector.quote.rangeStyle}}"></i></span><span class="num">{{inspector.quote.hi}}</span></div>
+<div class="insp-fact"><span class="insp-l">Volume</span><span class="num" data-tip="{{inspector.quote.volTip}}">{{inspector.quote.vol}}</span></div>
+</div></sc-if>
+<sc-for list="{{inspector.groups}}" as="g" hint-placeholder-count="2">
+<div class="gbox-t">{{g.title}}</div>
+<div class="gbox insp-box" data-k="{{g.k}}">
+<div class="insp-facts"><sc-for list="{{g.facts}}" as="f" hint-placeholder-count="3"><div class="insp-fact"><span class="insp-l">{{f.label}}</span><sc-if value="{{f.link}}" hint-placeholder-val="{{ false }}"><span class="link num" data-k="{{f.k}}" data-tip="{{f.tip}}" onClick="{{f.run}}">{{f.text}}</span></sc-if><sc-if value="{{f.plain}}" hint-placeholder-val="{{ true }}"><span class="{{f.cls}}" data-tip="{{f.tip}}">{{f.text}}</span></sc-if></div></sc-for></div>
+<sc-for list="{{g.lines}}" as="l" hint-placeholder-count="1"><div class="{{l.cls}}" data-k="{{l.k}}">{{l.text}}</div></sc-for>
+<sc-for list="{{g.items}}" as="o" hint-placeholder-count="1"><div class="{{o.cls}}" data-k="{{o.k}}" onClick="{{o.pick}}">
+<div class="insp-it"><span class="grow">{{o.text}}</span><span class="{{o.stateCls}}">{{o.state}}</span></div>
+<sc-if value="{{o.hasNote}}" hint-placeholder-val="{{ false }}"><div class="muted t-callout">{{o.note}}</div></sc-if>
+<sc-if value="{{o.hasBtns}}" hint-placeholder-val="{{ false }}"><div class="insp-btns"><sc-for list="{{o.btns}}" as="b" hint-placeholder-count="2"><span class="cr-why" data-tip="{{b.why}}"><div class="{{b.cls}}" data-k="{{b.k}}" onClick="{{b.run}}">{{b.label}}</div></span></sc-for></div></sc-if>
+</div></sc-for>
+</div>
+</sc-for>
+<sc-if value="{{inspector.hoursOn}}" hint-placeholder-val="{{ false }}"><div class="gbox-t">Trading Hours</div><div class="gbox insp-box insp-hr"><!-- @@PART:hours.bar as=inspector.hours --></div></sc-if>
+<sc-if value="{{inspector.mod.on}}" hint-placeholder-val="{{ false }}"><div class="gbox insp-box insp-mod" data-k="insp-mod">
+<div class="insp-fact"><span class="insp-l">{{inspector.mod.pxLabel}}</span><label class="field sm num insp-fld"><input aria-label="New price" data-k="insp-mod-px" value="{{inspector.mod.px}}" onChange="{{inspector.mod.onPx}}"></label></div>
+<div class="insp-fact"><span class="insp-l">Quantity</span><label class="field sm num insp-fld"><input aria-label="New quantity" data-k="insp-mod-qty" value="{{inspector.mod.qty}}" onChange="{{inspector.mod.onQty}}"></label></div>
+<div class="insp-btns"><div class="btn sm" data-k="insp-mod-x" onClick="{{inspector.mod.cancel}}">Cancel</div><span class="cr-why" data-tip="{{inspector.mod.why}}"><div class="{{inspector.mod.okCls}}" data-k="insp-mod-ok" onClick="{{inspector.mod.ok}}">Review Change…</div></span></div>
+</div></sc-if>
+<!-- @@PART:chrome.note as=inspector -->
+</div>
+</div>
+<!-- @@/FRAG -->

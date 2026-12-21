@@ -1,0 +1,98 @@
+Part review: the one review sheet (guide: kit/app/guide/review.md). Fragment overlay only; core opens it with A.do.review(spec).
+
+<!-- @@FRAG:overlay -->
+<sc-if value="{{review.on}}" hint-placeholder-val="{{ false }}"><div class="scrim rv-scrim" data-k="rv-scrim"><div class="sheet a-sheet rv" data-k="review">
+  <div class="rv-top"><span class="{{review.modeCls}}" data-k="rv-mode">{{review.mode}}</span><span class="muted">Account {{review.account}}</span></div>
+  <div class="sheet-title rv-title" data-k="rv-title">{{review.title}}</div>
+  <div class="sheet-body rv-body scroll-y" tabIndex="-1">
+    <div class="t-title3 em rv-sentence" data-k="rv-sentence">{{review.sentence}}</div>
+    <sc-if value="{{review.tyOn}}" hint-placeholder-val="{{ false }}"><div class="well rv-ty" data-k="rv-type"><sc-for list="{{review.ty}}" as="r" hint-placeholder-count="3"><div class="rv-tyr" data-k="{{r.k}}"><span class="muted">{{r.label}}</span><span>{{r.value}}</span></div></sc-for></div></sc-if>
+    <sc-if value="{{review.isModify}}" hint-placeholder-val="{{ false }}"><div class="well rv-tbl" data-k="rv-changes">
+      <div class="rv-tr rv-th"><span></span><span class="num">Before</span><span class="num">After</span></div>
+      <sc-for list="{{review.changes}}" as="c" hint-placeholder-count="1"><div class="rv-tr"><span>{{c.label}}</span><span class="num muted">{{c.from}}</span><span class="num em">{{c.to}}</span></div></sc-for>
+    </div></sc-if>
+    <sc-if value="{{review.cancelsOn}}" hint-placeholder-val="{{ false }}"><div class="rv-line rv-strong" data-k="rv-cancels">{{review.cancels}}</div></sc-if>
+    <sc-if value="{{review.realizedOn}}" hint-placeholder-val="{{ false }}"><div class="rv-line">{{review.realized}}</div></sc-if>
+    <sc-if value="{{review.brkOn}}" hint-placeholder-val="{{ false }}"><div class="rv-line rv-strong" data-k="rv-brk">{{review.brk}}</div></sc-if>
+    <sc-if value="{{review.brkNumsOn}}" hint-placeholder-val="{{ false }}"><div class="rv-line" data-k="rv-brk-nums">{{review.brkNums}}</div></sc-if>
+    <sc-if value="{{review.isCombo}}" hint-placeholder-val="{{ false }}"><div class="well rv-legs" data-k="rv-legs">
+      <sc-for list="{{review.legs}}" as="l" hint-placeholder-count="2"><div class="rv-leg" data-k="{{l.k}}"><span class="{{l.sideCls}}">{{l.side}}</span><span class="num">{{l.qty}}</span><span class="grow">{{l.what}}</span><span class="num">{{l.px}}</span></div></sc-for>
+      <div class="rv-leg rv-legsum"><span class="grow em">{{review.net}}</span><span class="muted">Largest loss</span><span class="num down">{{review.maxLoss}}</span><span class="muted">Largest gain</span><span class="num up">{{review.maxGain}}</span></div>
+    </div></sc-if>
+    <sc-if value="{{review.isExercise}}" hint-placeholder-val="{{ false }}"><div class="well rv-ex" data-k="rv-ex"><div class="em">{{review.exAction}}</div><div class="rv-line">{{review.exLine}}</div><div>{{review.exWhat}}</div></div></sc-if>
+    <sc-if value="{{review.hoursOn}}" hint-placeholder-val="{{ true }}"><div class="rv-hours" data-k="rv-hours"><!-- @@PART:hours.bar as=review.hours --></div></sc-if>
+    <div class="rv-pv" data-k="rv-preview">
+      <div class="rv-cap"><span class="tag info">{{review.pv.caption}}</span></div>
+      <sc-if value="{{review.pv.asking}}" hint-placeholder-val="{{ false }}"><div class="rv-ask" data-k="rv-asking"><span class="spin"></span><span class="muted">{{review.pvAsk}}</span></div></sc-if>
+      <sc-if value="{{review.pv.ok}}" hint-placeholder-val="{{ true }}"><div class="rv-tbl rv-pvt">
+        <sc-if value="{{review.pv.head}}" hint-placeholder-val="{{ true }}"><div class="rv-tr4 rv-th"><span></span><span class="num">Before</span><span class="num">Change</span><span class="num">After</span></div></sc-if>
+        <sc-for list="{{review.pv.rows}}" as="r" hint-placeholder-count="4"><div class="rv-tr4" data-k="{{r.k}}"><span>{{r.label}}</span><span class="num muted">{{r.a}}</span><span class="num">{{r.b}}</span><span class="num em">{{r.c}}</span></div></sc-for>
+        <sc-for list="{{review.pv.lines}}" as="r" hint-placeholder-count="1"><div class="rv-l2" data-k="{{r.k}}"><span class="grow">{{r.label}}</span><span class="num em">{{r.value}}</span></div></sc-for>
+        <sc-if value="{{review.pv.extOn}}" hint-placeholder-val="{{ false }}"><div class="rv-line" data-k="rv-ext">{{review.pv.ext}}</div></sc-if>
+      </div></sc-if>
+      <sc-if value="{{review.pv.refused}}" hint-placeholder-val="{{ false }}"><div class="rv-ref" data-k="rv-refusal"><div class="rv-reftext">{{review.refusal}}</div>
+        <sc-if value="{{review.fixesOn}}" hint-placeholder-val="{{ false }}"><div class="rv-fixes"><sc-for list="{{review.fixes}}" as="f" hint-placeholder-count="2"><div class="btn" data-k="{{f.k}}" onClick="{{f.run}}">{{f.label}}</div></sc-for></div></sc-if>
+        <sc-if value="{{review.noSend}}" hint-placeholder-val="{{ false }}"><div class="rv-line">This order cannot be sent.</div></sc-if>
+      </div></sc-if>
+    </div>
+    <sc-if value="{{review.sugOn}}" hint-placeholder-val="{{ false }}"><div class="rv-sug" data-k="rv-sug"><span class="grow">{{review.sug}}</span><sc-if value="{{review.sugOk}}" hint-placeholder-val="{{ true }}"><div class="btn sm" data-k="rv-sug-use" onClick="{{review.useSug}}">Use This Size</div></sc-if></div></sc-if>
+    <sc-if value="{{review.warnsOn}}" hint-placeholder-val="{{ false }}"><div class="rv-warns"><sc-for list="{{review.warns}}" as="w" hint-placeholder-count="1">
+      <sc-if value="{{w.must}}" hint-placeholder-val="{{ true }}"><div class="{{w.cls}}" data-k="{{w.k}}" onClick="{{w.tick}}"><span class="{{w.chk}}"></span><span class="grow">{{w.text}}</span></div></sc-if>
+      <sc-if value="{{w.plain}}" hint-placeholder-val="{{ false }}"><div class="{{w.cls}}" data-k="{{w.k}}"><svg class="ic s"><use href="#k-warning"/></svg><span class="grow">{{w.text}}</span></div></sc-if>
+    </sc-for></div></sc-if>
+  </div>
+  <div class="sheet-foot rv-foot"><sc-if value="{{review.whyOn}}" hint-placeholder-val="{{ false }}"><span class="rv-why muted" data-k="rv-why">{{review.why}}</span></sc-if>
+    <div class="{{review.cancelCls}}" data-k="rv-cancel" data-tip="Back to the ticket, nothing lost (Esc)" onClick="{{review.cancel}}">Cancel</div>
+    <span class="cr-why" data-tip="{{review.confirmTip}}"><div class="{{review.confirmCls}}" data-k="rv-confirm" onClick="{{review.confirm}}">{{review.confirmLabel}}<sc-if value="{{review.arming}}" hint-placeholder-val="{{ false }}"><i class="rv-arm"></i></sc-if></div></span>
+  </div>
+</div></div></sc-if>
+<!-- @@/FRAG -->
+
+<!-- @@FRAG:win -->
+<!-- the review inside the order window (board Q-T-Window): the same content as the sheet, without its scrim and card; the window draws the title and the buttons (fragment foot) -->
+<sc-if value="{{review.on}}" hint-placeholder-val="{{ true }}"><div class="rv rv-win" data-k="review">
+  <div class="rv-body rv-wbody scroll-y" tabIndex="-1">
+    <div class="t-title3 em rv-sentence" data-k="rv-sentence">{{review.sentence}}</div>
+    <sc-if value="{{review.tyOn}}" hint-placeholder-val="{{ false }}"><div class="well rv-ty" data-k="rv-type"><sc-for list="{{review.ty}}" as="r" hint-placeholder-count="3"><div class="rv-tyr" data-k="{{r.k}}"><span class="muted">{{r.label}}</span><span>{{r.value}}</span></div></sc-for></div></sc-if>
+    <sc-if value="{{review.isModify}}" hint-placeholder-val="{{ false }}"><div class="well rv-tbl" data-k="rv-changes">
+      <div class="rv-tr rv-th"><span></span><span class="num">Before</span><span class="num">After</span></div>
+      <sc-for list="{{review.changes}}" as="c" hint-placeholder-count="1"><div class="rv-tr"><span>{{c.label}}</span><span class="num muted">{{c.from}}</span><span class="num em">{{c.to}}</span></div></sc-for>
+    </div></sc-if>
+    <sc-if value="{{review.cancelsOn}}" hint-placeholder-val="{{ false }}"><div class="rv-line rv-strong" data-k="rv-cancels">{{review.cancels}}</div></sc-if>
+    <sc-if value="{{review.realizedOn}}" hint-placeholder-val="{{ false }}"><div class="rv-line">{{review.realized}}</div></sc-if>
+    <sc-if value="{{review.brkOn}}" hint-placeholder-val="{{ false }}"><div class="rv-line rv-strong" data-k="rv-brk">{{review.brk}}</div></sc-if>
+    <sc-if value="{{review.brkNumsOn}}" hint-placeholder-val="{{ false }}"><div class="rv-line" data-k="rv-brk-nums">{{review.brkNums}}</div></sc-if>
+    <sc-if value="{{review.isCombo}}" hint-placeholder-val="{{ false }}"><div class="well rv-legs" data-k="rv-legs">
+      <sc-for list="{{review.legs}}" as="l" hint-placeholder-count="2"><div class="rv-leg" data-k="{{l.k}}"><span class="{{l.sideCls}}">{{l.side}}</span><span class="num">{{l.qty}}</span><span class="grow">{{l.what}}</span><span class="num">{{l.px}}</span></div></sc-for>
+      <div class="rv-leg rv-legsum"><span class="grow em">{{review.net}}</span><span class="muted">Largest loss</span><span class="num down">{{review.maxLoss}}</span><span class="muted">Largest gain</span><span class="num up">{{review.maxGain}}</span></div>
+    </div></sc-if>
+    <sc-if value="{{review.isExercise}}" hint-placeholder-val="{{ false }}"><div class="well rv-ex" data-k="rv-ex"><div class="em">{{review.exAction}}</div><div class="rv-line">{{review.exLine}}</div><div>{{review.exWhat}}</div></div></sc-if>
+    <sc-if value="{{review.hoursOn}}" hint-placeholder-val="{{ true }}"><div class="rv-hours" data-k="rv-hours"><!-- @@PART:hours.bar as=review.hours --></div></sc-if>
+    <div class="rv-pv" data-k="rv-preview">
+      <div class="rv-cap"><span class="tag info">{{review.pv.caption}}</span></div>
+      <sc-if value="{{review.pv.asking}}" hint-placeholder-val="{{ false }}"><div class="rv-ask" data-k="rv-asking"><span class="spin"></span><span class="muted">{{review.pvAsk}}</span></div></sc-if>
+      <sc-if value="{{review.pv.ok}}" hint-placeholder-val="{{ true }}"><div class="rv-tbl rv-pvt">
+        <sc-if value="{{review.pv.head}}" hint-placeholder-val="{{ true }}"><div class="rv-tr4 rv-th"><span></span><span class="num">Before</span><span class="num">Change</span><span class="num">After</span></div></sc-if>
+        <sc-for list="{{review.pv.rows}}" as="r" hint-placeholder-count="4"><div class="rv-tr4" data-k="{{r.k}}"><span>{{r.label}}</span><span class="num muted">{{r.a}}</span><span class="num">{{r.b}}</span><span class="num em">{{r.c}}</span></div></sc-for>
+        <sc-for list="{{review.pv.lines}}" as="r" hint-placeholder-count="1"><div class="rv-l2" data-k="{{r.k}}"><span class="grow">{{r.label}}</span><span class="num em">{{r.value}}</span></div></sc-for>
+        <sc-if value="{{review.pv.extOn}}" hint-placeholder-val="{{ false }}"><div class="rv-line" data-k="rv-ext">{{review.pv.ext}}</div></sc-if>
+      </div></sc-if>
+      <sc-if value="{{review.pv.refused}}" hint-placeholder-val="{{ false }}"><div class="rv-ref" data-k="rv-refusal"><div class="rv-reftext">{{review.refusal}}</div>
+        <sc-if value="{{review.fixesOn}}" hint-placeholder-val="{{ false }}"><div class="rv-fixes"><sc-for list="{{review.fixes}}" as="f" hint-placeholder-count="2"><div class="btn" data-k="{{f.k}}" onClick="{{f.run}}">{{f.label}}</div></sc-for></div></sc-if>
+        <sc-if value="{{review.noSend}}" hint-placeholder-val="{{ false }}"><div class="rv-line">This order cannot be sent.</div></sc-if>
+      </div></sc-if>
+    </div>
+    <sc-if value="{{review.sugOn}}" hint-placeholder-val="{{ false }}"><div class="rv-sug" data-k="rv-sug"><span class="grow">{{review.sug}}</span><sc-if value="{{review.sugOk}}" hint-placeholder-val="{{ true }}"><div class="btn sm" data-k="rv-sug-use" onClick="{{review.useSug}}">Use This Size</div></sc-if></div></sc-if>
+    <sc-if value="{{review.warnsOn}}" hint-placeholder-val="{{ false }}"><div class="rv-warns"><sc-for list="{{review.warns}}" as="w" hint-placeholder-count="1">
+      <sc-if value="{{w.must}}" hint-placeholder-val="{{ true }}"><div class="{{w.cls}}" data-k="{{w.k}}" onClick="{{w.tick}}"><span class="{{w.chk}}"></span><span class="grow">{{w.text}}</span></div></sc-if>
+      <sc-if value="{{w.plain}}" hint-placeholder-val="{{ false }}"><div class="{{w.cls}}" data-k="{{w.k}}"><svg class="ic s"><use href="#k-warning"/></svg><span class="grow">{{w.text}}</span></div></sc-if>
+    </sc-for></div></sc-if>
+  </div>
+</div></sc-if>
+<!-- @@/FRAG -->
+<!-- @@FRAG:foot -->
+<sc-if value="{{review.on}}" hint-placeholder-val="{{ true }}"><div class="rv-foot rv-wfoot"><sc-if value="{{review.whyOn}}" hint-placeholder-val="{{ false }}"><span class="rv-why muted" data-k="rv-why">{{review.why}}</span></sc-if>
+    <div class="{{review.cancelCls}}" data-k="rv-cancel" data-tip="Back to the ticket, nothing lost (Esc)" onClick="{{review.cancel}}">Cancel</div>
+    <span class="cr-why" data-tip="{{review.confirmTip}}"><div class="{{review.confirmCls}}" data-k="rv-confirm" onClick="{{review.confirm}}">{{review.confirmLabel}}<sc-if value="{{review.arming}}" hint-placeholder-val="{{ false }}"><i class="rv-arm"></i></sc-if></div></span>
+  </div></sc-if>
+<!-- @@/FRAG -->

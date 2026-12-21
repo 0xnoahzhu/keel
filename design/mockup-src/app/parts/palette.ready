@@ -1,0 +1,1 @@
+field (mode 'search' 160-420 or 'address' 320-720, inside .tb with pointer-events:auto); overlay (popover 'palette': Order via KD.parseOrder with Open Ticket/Review…, Symbols, Commands, Time, Pages, Recent). Cmd-K handled by the part. Shell passes palette: {mode: 'search'}.

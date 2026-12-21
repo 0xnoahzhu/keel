@@ -1,0 +1,123 @@
+/* part lock (prefix lk-): what sits over the locked window. The window's redaction is the part redact (redact.css): never restyle it here.
+   SHARED (keep in a variant): .lk (the layer), .lk-scrim, the Reset alert, the cell/dot/shake/message behaviour classes at the end.
+   DESIGN Chart (key chart, round 5): .lk-page and its children: an opaque page made of the app's toolbar row, its Trade chart at rest and a strip with the way in. */
+
+/* the layer: the window's area (under the menu bar, which stays above at z 109); takes every pointer event so nothing of the app is reached */
+.keel .lk{position:absolute;left:0;top:var(--mbar,24px);width:1440px;height:876px;z-index:100;border-radius:var(--r-win);overflow:hidden;user-select:none;-webkit-user-select:none;cursor:default}
+.keel .lk-scrim{position:absolute;inset:0;background:rgba(0,0,0,.08);animation:lk-fade .25s cubic-bezier(.4,0,.2,1);transition:opacity .3s cubic-bezier(.4,0,.2,1)}
+.keel.light .lk-scrim{background:rgba(0,0,0,.07)}
+.keel .lk.out .lk-scrim{opacity:0}
+@keyframes lk-fade{from{opacity:0}}
+
+/* ---------- design Chart (key chart, r13/LOCK5.md): an opaque page of the app, its chart at rest ---------- */
+/* Coordinates are the layer's (its top is the window's top, y 24 of the board). Everything is drawn with the app's own classes:
+   win-ctl (traffic lights), tb / tb-title / tb-sub (the toolbar's title block), ch / ch-plot / ch-svg / ch-grid / ch-cross / ch-tx ch-xt / ch-ttag (the Trade chart),
+   field material for the places (--ctl-f, --bord-c, --r-ctl), btn lgc (the large capsule), link. */
+.keel .lk.d-chart{background:var(--bg);animation:lk-fade .22s cubic-bezier(.4,0,.2,1);transition:opacity .16s cubic-bezier(.4,0,1,1)}
+.keel .lk.d-chart.out{opacity:0}
+.keel .lk.d-chart .lk-scrim{display:none}
+.keel .lk-page{position:absolute;inset:0;color:var(--text)}
+/* toolbar row: the title block only (Keel, the date), led by the app's mark */
+.keel .lk-tb{gap:0}
+.keel .lk-lead{flex:none;width:96px}
+.keel .lk-mark{flex:none;display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:var(--r-ctl);background:var(--sunk);box-shadow:inset 0 0 0 .5px var(--line);font-size:13px;line-height:16px;font-weight:600;color:var(--muted)}
+.keel .lk-title{margin-left:10px}
+/* the chart: the Trade chart's plot at rest (the grid, a time axis that keeps now in the middle; no price gutter, there is no price); the crosshair stands at now (x 720 of the window), both its lines stop at the clock */
+.keel .lk-ch{position:absolute;left:14px;top:68px;width:1412px;height:616px}
+.keel .lk-plot{height:616px}
+.keel .lk-clear{fill:var(--bg)}
+.keel .lk-ttag{left:674px;width:64px}
+/* the clock: in the plot, on the crosshair; hours right of the colon's column, minutes left, the period hangs outside (the colon stays on x = 720) */
+.keel .lk-time{position:absolute;left:0;top:295px;width:1440px;display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;font-size:96px;line-height:96px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;pointer-events:none}
+.keel .lk-hh{justify-self:end}
+.keel .lk-colon{position:relative;top:-.11em;padding:0 .02em}
+.keel .lk-mm{position:relative;justify-self:start}
+.keel .lk-per{margin-left:8px;font-size:17px;line-height:22px;font-weight:600;letter-spacing:0;color:var(--muted)}
+/* the strip under the chart (where the Trade page has its lower panels): a hairline above, the way in centred on x = 720 */
+.keel .lk-strip{position:absolute;left:0;right:0;top:696px;bottom:0;display:flex;flex-direction:column;align-items:center;padding-top:26px;box-sizing:border-box}
+.keel .lk-strip::before{content:"";position:absolute;left:14px;right:14px;top:0;height:1px;background:var(--line)}
+.keel .lk-strip .lk-cell{width:32px;height:36px;border-radius:var(--r-ctl);background:var(--ctl-f);box-shadow:var(--bord-c)}
+.keel .lk-strip .lk-cell.cur{box-shadow:var(--bord-c);outline:3px solid var(--focus);outline-offset:1px}
+.keel .lk-strip .lk-cell i{width:8px;height:8px}
+.keel .lk-strip .lk-msg{margin-top:8px}
+.keel .lk-strip .lk-touch{margin-top:12px;gap:6px}
+.keel .lk-tid{width:17px;height:17px;flex:none}
+.keel .lk-forgot{margin-top:4px;padding:4px 8px;border:0;background:none;font:inherit;font-size:12px;line-height:16px}
+
+/* ---------- shared behaviour classes (a variant keeps them and may resize them) ---------- */
+.keel .lk-cells{display:flex;gap:8px}
+.keel .lk-cell{position:relative;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:var(--text);transition:box-shadow .14s}
+.keel .lk-cell.cur{box-shadow:inset 0 0 0 1px var(--faint),var(--bord-c)}
+.keel .lk-cell i{display:block;border-radius:50%;background:currentColor;opacity:0;transform:scale(.4);transition:opacity .12s,transform .16s cubic-bezier(.3,1.5,.5,1)}
+.keel .lk-cell.on i{opacity:1;transform:none}
+.keel .lk-cells.bad{animation:lk-shake .38s cubic-bezier(.36,.07,.19,.97)}
+@keyframes lk-shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-7px)}40%,60%{transform:translateX(7px)}}
+.keel .lk-cells.off .lk-cell{opacity:.45}
+/* one message line of fixed height: the label, or one message at a time */
+.keel .lk-msg{height:16px;max-width:100%;font-size:12px;line-height:16px;color:var(--muted);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.keel .lk-msg.bad{color:var(--c-r-ink)}
+.keel .lk-msg.warn{color:var(--warn-ink)}
+.keel .lk-msg.note{color:var(--text)}
+.keel .lk-touch.busy .lk-tid{animation:lk-pulse .7s ease-in-out infinite alternate}
+@keyframes lk-pulse{from{opacity:.35}to{opacity:1}}
+/* the Reset alert (Forgot PIN?) */
+.keel .lk-rscrim{position:absolute;inset:0;background:var(--scrim)}
+.keel .lk-alert{position:absolute;left:50%;top:50%;width:300px;box-sizing:border-box;padding:20px 18px 16px;transform:translate(-50%,-50%);text-align:center;font-size:12px;line-height:16px;user-select:text;-webkit-user-select:text}
+.keel .lk-alert h3{margin:0 0 8px;font-size:13px;line-height:16px;font-weight:600}
+.keel .lk-alert p{margin:0 0 8px}
+.keel .lk-alert .field{width:100%;box-sizing:border-box;margin:4px 0 12px}
+.keel .lk-abtns{display:flex;gap:8px}
+.keel .lk-abtns .btn{flex:1}
+/* Reduce Motion: nothing moves */
+@media (prefers-reduced-motion:reduce){.keel .lk,.keel .lk *{animation:none!important;transition:none!important}}
+.keel.motion-off .lk,.keel.motion-off .lk *{animation:none!important;transition:none!important}
+
+/* round 6: candles on the lock chart, drawn as the app's chart draws them (chart.css .ch-ub/.ch-db): rising hollow, filled when the user chose filled candles
+   (prefs.hollow false: class lk-filled); --up and --down follow the up/down swap (root class ud-swap). A drawing, not anyone's prices. */
+.keel .lk-k{stroke-width:1}
+.keel .lk-k.u{fill:var(--bg);stroke:var(--up)}
+.keel .lk-filled .lk-k.u{fill:var(--up)}
+.keel .lk-k.d{fill:var(--down);stroke:var(--down)}
+.keel .lk-w{fill:none;stroke-width:1}
+.keel .lk-w.u{stroke:var(--up)}
+.keel .lk-w.d{stroke:var(--down)}
+/* one focus mark only: the lock draws its own (the cell cursor; .foc on the Stock board), so the browser's :focus-visible ring stays off its buttons */
+.keel .lk-touch:focus-visible:not(.foc),.keel .lk-forgot:focus-visible:not(.foc){outline:0}
+/* the app's mark: 4.5:1 in light too (review F5) */
+.keel.light .lk-mark{color:var(--ink2)}
+/* the mark is the chosen icon's four candlesticks (flat, on the 26 px grid): three in the mark's colour, the last in the accent */
+.keel .lk-mk{display:block;width:26px;height:26px;flex:none}
+.keel .lk-mk-g{fill:currentColor}
+.keel .lk-mk-a{fill:var(--accent)}
+/* the only time on the screen: the chart's own time tag on the time axis, under the line of now (owner, 2026-12-21: the centre clock goes, the axis time is enough) */
+.keel .lk-now{position:absolute;left:1104px;top:651px;transform:translateX(-50%);display:flex;align-items:baseline;height:30px;padding:0 10px;border-radius:7px;background:var(--text);color:var(--bg);font-size:17px;line-height:30px;font-weight:600;letter-spacing:0;white-space:nowrap;pointer-events:none}
+.keel .lk-now .lk-hh,.keel .lk-now .lk-mm{justify-self:auto}
+.keel .lk-now .lk-colon{top:-.09em;padding:0 .03em}
+.keel .lk-now .lk-per{margin-left:4px;font-size:11px;line-height:14px;font-weight:600;color:inherit;opacity:.66}
+
+/* round 6, Stock: one group of candles per stock; the chosen one shows. The last candle, the tag and the labels near it are lock.js's. */
+.keel .lk-s{display:none}
+.keel .lk-ch.s-AAPL .s-AAPL,.keel .lk-ch.s-AMZN .s-AMZN,.keel .lk-ch.s-AVGO .s-AVGO,.keel .lk-ch.s-GOOGL .s-GOOGL,.keel .lk-ch.s-META .s-META,.keel .lk-ch.s-MSFT .s-MSFT,.keel .lk-ch.s-NVDA .s-NVDA,.keel .lk-ch.s-TSLA .s-TSLA,.keel .lk-ch.s-TSM .s-TSM{display:block}
+/* the price labels and the tag's text start on one column (x 1369 of the board) */
+.keel .lk-yt{left:1355px;width:52px;text-align:left}
+.keel .lk-px{position:absolute;left:1349px;height:20px;padding:0 6px;border-radius:5px;background:var(--text);color:var(--bg);font-size:12px;line-height:20px;font-weight:600;white-space:nowrap}
+/* the picker: one fixed width, a long name ends in an ellipsis; secondary text in the toolbar's secondary inks (--ink2 dark, --muted-g light: 4.5:1 on the capsule) */
+.keel .lk-pickw{position:relative;flex:none;margin-left:auto;margin-right:6px;pointer-events:auto}
+.keel .lk-pick{gap:7px;width:236px;height:28px;padding:0 10px 0 13px;justify-content:flex-start}
+.keel .lk-psym{flex:none;font-weight:600}
+.keel .lk-pname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:var(--ink2)}
+.keel .lk-pchev{flex:none;width:8px;height:12px;margin-left:1px;fill:none;stroke:var(--ink2);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.keel.light .lk-pname{color:var(--muted-g)}
+.keel.light .lk-pchev{stroke:var(--muted-g)}
+/* the menu: one highlight only, the one the pointer and the arrow keys move (.on); the kit's :hover highlight is switched off here */
+.keel .lk-menu{right:0;top:34px;min-width:250px}
+.keel .lk-menu .mi{padding-left:26px;gap:10px;cursor:default}
+.keel .lk-menu .mi:hover:not(.on){background:none;color:inherit}
+.keel .lk-msym{flex:none;min-width:52px;font-weight:600;text-align:left}
+.keel .lk-mname{color:var(--ink2)}
+.keel .lk-menu .mi.on{background:var(--tint);color:var(--on-tint)}
+.keel .lk-menu .mi.on .lk-mname{color:var(--on-tint)}
+.keel .lk-mback{position:absolute;inset:0;z-index:5}
+/* one focus mark only: a click gives the picker DOM focus, and the next key would draw the browser's ring beside the cell cursor; the lock's own ring is .foc */
+.keel .lk-pick:focus-visible:not(.foc){outline:0}
+/* the last-price line is the app's (chart.css .ch-lastl, a fine dotted line); lk-cross only marks it as the lock's own line */

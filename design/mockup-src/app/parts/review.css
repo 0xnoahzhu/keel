@@ -1,0 +1,51 @@
+/* part review (prefix rv-): the review sheet; the kit's scrim, sheet and well first */
+.keel .rv{display:flex;flex-direction:column;width:520px;max-height:720px}
+.keel .rv-top{display:flex;align-items:center;gap:8px;padding:16px 20px 0}
+.keel .rv-title{padding-top:8px}
+.keel .rv-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;padding-bottom:4px}
+.keel .rv-sentence{line-height:21px}
+.keel .rv-line{font-size:12px;line-height:15px;color:var(--muted)}
+.keel .rv-strong{color:var(--text)}
+.keel .rv-tbl{display:flex;flex-direction:column;padding:4px 10px}
+.keel .rv-tr,.keel .rv-tr4{display:grid;align-items:center;gap:8px;min-height:22px}
+.keel .rv-tr{grid-template-columns:1fr 100px 100px}
+.keel .rv-tr4{grid-template-columns:1fr 92px 84px 92px}
+.keel .rv-th{min-height:18px;font-size:11px;color:var(--muted)}
+.keel .rv-th .num{color:var(--muted)}
+.keel .rv-tr .num,.keel .rv-tr4 .num{font-size:13px}
+.keel .rv-legs{display:flex;flex-direction:column;padding:4px 10px}
+.keel .rv-leg{display:flex;align-items:center;gap:8px;min-height:24px}
+.keel .rv-legsum{margin-top:2px;box-shadow:inset 0 .5px 0 var(--sep)}
+.keel .rv-ex{display:flex;flex-direction:column;gap:3px;padding:8px 10px}
+.keel .rv-hours{padding:2px 0}
+.keel .rv-pv{display:flex;flex-direction:column;gap:6px}
+.keel .rv-pvt{padding:0}
+.keel .rv-ask{display:flex;align-items:center;gap:8px;min-height:28px}
+.keel .rv-ref{display:flex;flex-direction:column;gap:8px;padding:8px 10px;border-radius:var(--r-ctl);background:var(--c-r-soft)}
+.keel .rv-reftext{color:var(--c-r-ink);line-height:17px}
+.keel .rv-fixes{display:flex;gap:6px}
+.keel .rv-sug{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:var(--r-ctl);background:var(--sunk)}
+.keel .rv-warns{display:flex;flex-direction:column;gap:4px}
+.keel .rv-warn{display:flex;align-items:flex-start;gap:8px;min-height:28px;padding:6px 10px;border-radius:var(--r-ctl);background:var(--sunk);line-height:16px}
+.keel .rv-warn .chk,.keel .rv-warn .ic{margin-top:0}
+.keel .rv-warn.rv-hot{background:var(--warn-soft);box-shadow:inset 0 0 0 1px var(--warn)}
+.keel .rv-foot{gap:8px;padding:16px 20px}
+.keel .rv-l2{display:flex;align-items:center;gap:8px;min-height:22px}
+.keel .rv-l2 .num{font-size:13px}
+.keel .rv-foot .cr-why{flex:none}
+.keel .rv-foot>.btn{margin-left:auto}
+.keel .rv-why{flex:1 1 auto;min-width:0;font-size:12px;line-height:15px}
+.keel .rv-ok{position:relative;min-width:96px;overflow:hidden}
+.keel .rv-live{background-color:var(--warn-soft);color:var(--warn-ink);box-shadow:inset 0 0 0 1px var(--warn),var(--bord-c)}
+.keel .rv-arm{position:absolute;left:14px;right:14px;bottom:4px;height:2px;border-radius:1px;background:currentColor;opacity:.7;transform-origin:left center;animation:rv-arm .6s linear both}
+.keel.motion-off .rv-arm{animation:none;transform:scaleX(1)}
+@keyframes rv-arm{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+/* the review inside the order window (board Q-T-Window): it fills the window's form side; the window's own foot holds the buttons */
+.keel .rv.rv-win{width:100%;height:100%;max-height:none;min-height:0}
+.keel .rv-wbody{padding:14px 20px 12px;gap:12px}
+.keel .rv-wfoot{display:flex;align-items:center;gap:8px;padding:0;flex:1 1 auto;min-width:0;justify-content:flex-end}
+.keel .rv-wfoot>.btn{margin-left:0}
+
+/* the rows a type adds (r13/ORDER-WINDOW-TYPES.md 4.2) */
+.keel .rv-ty{display:flex;flex-direction:column;gap:4px;padding:8px 12px}
+.keel .rv-tyr{display:grid;grid-template-columns:96px 1fr;gap:10px;align-items:baseline}

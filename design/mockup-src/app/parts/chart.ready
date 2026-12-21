@@ -1,0 +1,1 @@
+head (480+ wide, 40-48 high), main full (360-1200 x 220-760), tile (from 200 x 140), mini, overlay (interval pull-down). Options: id, sym, mode, box, interval, sync {cross}, onRemove. Measure and patterns, empty state, replay order lines now work too.

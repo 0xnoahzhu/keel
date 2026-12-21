@@ -1,0 +1,541 @@
+/* Keel app kit, part "portfolio": Positions / Orders / Filled / Cancelled. Fragments main, list, working, overlay.
+   Options {tabs, only, bar, edit, wording, tree, sections}. Slice st.portfolio. Popovers portfolio.modify, portfolio.columns. CSS prefix pf- */
+(() => {
+const F = KD.fmt, M = '−', D = '–';
+const sg = (v, d = 2) => (v == null ? D : F.sg(v, d)), nn = (v, d = 2) => (v == null ? D : F.n(v, d)), pc = v => (v == null ? '' : v >= 0 ? ' up' : ' down');
+const SES = {early: 'Early', overnight: 'Overnight', pre: 'Pre-market', regular: 'Regular', after: 'After-hours'};
+const TABS = [['positions', 'Positions'], ['orders', 'Orders'], ['filled', 'Filled'], ['cancelled', 'Cancelled']];
+const KINDS = {positions: 'position', orders: 'order', filled: 'fill', cancelled: 'cancel'};
+const isOpt = p => p.kind === 'OPT';
+const optName = p => p.sym + ' ' + p.expiry.replace(/ \d{4}$/, '') + ' ' + F.n(p.strike, 0) + (p.right === 'P' ? ' Put' : ' Call');
+// the column model: Symbol is pinned first; w is the default (and the smallest) width
+const COLS = [
+  {id: 'sym', label: 'Symbol', g: 'Position', w: 150, pin: true},
+  {id: 'qty', label: 'Qty', g: 'Position', w: 56, num: true, v: p => p.qty, t: p => (isOpt(p) ? (p.qty < 0 ? 'Short ' : 'Long ') + F.n(Math.abs(p.qty), 0) : F.n(p.qty, 0))},
+  {id: 'avg', label: 'Avg cost', g: 'Price', w: 62, num: true, v: p => p.avg, t: p => nn(p.avg)},
+  {id: 'last', label: 'Last', g: 'Price', w: 58, num: true, live: true, v: p => p.last, t: p => nn(p.last)},
+  {id: 'day', label: 'Day P&L', g: 'P&L', w: 76, num: true, live: true, pnl: true, v: p => p.dayPnl, t: p => sg(p.dayPnl)},
+  {id: 'unr', label: 'Unrealized', g: 'P&L', w: 126, num: true, live: true, pnl: true, v: p => p.unrealized, t: p => sg(p.unrealized) + (p.unrealizedPct == null ? '' : '  ' + F.pct(p.unrealizedPct))},
+  {id: 'mv', label: 'Market value', g: 'Position', w: 88, num: true, live: true, v: p => p.marketValue, t: p => nn(p.marketValue)},
+  {id: 'pct', label: '% Net liq', g: 'Risk', w: 62, num: true, live: true, v: p => p.pctNetLiq, t: p => (p.pctNetLiq == null ? D : F.n(p.pctNetLiq, 1) + '%')},
+  {id: 'cost', label: 'Cost basis', g: 'Position', w: 90, num: true, v: p => p.avg * p.qty * (p.mult || 1), t: p => nn(p.avg * p.qty * (p.mult || 1))},
+  {id: 'bid', label: 'Bid', g: 'Price', w: 66, num: true, live: true, q: 'bid'},
+  {id: 'ask', label: 'Ask', g: 'Price', w: 66, num: true, live: true, q: 'ask'},
+  {id: 'range', label: 'Day range', g: 'Price', w: 118, num: true, live: true, q: 'range'},
+  {id: 'vol', label: 'Volume', g: 'Price', w: 76, num: true, live: true, q: 'vol'},
+  {id: 'real', label: 'Realized today', g: 'P&L', w: 96, num: true, pnl: true},
+  {id: 'bwd', label: 'Beta-weighted delta', g: 'Risk', w: 130, num: true, live: true, v: p => p.betaWeightedDelta, t: p => (p.betaWeightedDelta == null ? D : F.n(p.betaWeightedDelta, 0) + ' SPY'), tip: 'The position’s delta in SPY shares, weighted by beta. Beta is computed by Keel from IB daily bars; IB Gateway has no beta'},
+  {id: 'beta', label: 'Beta', g: 'Risk', w: 56, num: true, v: p => p.beta, t: p => nn(p.beta), tip: 'Against SPY, computed by Keel from IB daily bars; IB Gateway has no beta'},
+  {id: 'delta', label: 'Delta', g: 'Risk', w: 64, num: true, v: p => (isOpt(p) ? p.delta * p.qty * p.mult : p.qty), t: p => F.n(isOpt(p) ? p.delta * p.qty * p.mult : p.qty, 0)},
+  {id: 'gamma', label: 'Gamma', g: 'Risk', w: 64, num: true, v: p => (isOpt(p) ? p.gamma * p.qty * p.mult : null), t: p => (isOpt(p) ? F.n(p.gamma * p.qty * p.mult, 2) : D)},
+  {id: 'theta', label: 'Theta', g: 'Risk', w: 64, num: true, v: p => (isOpt(p) ? p.theta * p.qty * p.mult : null), t: p => (isOpt(p) ? sg(p.theta * p.qty * p.mult) : D)},
+  {id: 'vega', label: 'Vega', g: 'Risk', w: 64, num: true, v: p => (isOpt(p) ? p.vega * p.qty * p.mult : null), t: p => (isOpt(p) ? sg(p.vega * p.qty * p.mult) : D)},
+  {id: 'mm', label: 'Maint. margin (Keel estimate)', g: 'Risk', w: 150, num: true, v: p => mm(p), t: p => nn(mm(p), 0), tip: 'IB sends no margin per position: Keel estimates it (25% of a stock, 20% of the underlying for a short option)'},
+  {id: 'dte', label: 'Days to expiry', g: 'Position', w: 100, num: true, v: p => (isOpt(p) ? p.dte : null), t: p => (isOpt(p) ? String(p.dte) : D)},
+  {id: 'iv', label: 'IV', g: 'Risk', w: 60, num: true, v: p => (isOpt(p) ? KD.SY[p.sym].iv : null), t: p => (isOpt(p) ? F.n(KD.SY[p.sym].iv * (KD.SY[p.sym].iv < 2 ? 100 : 1), 1) + '%' : D)},
+];
+const mm = p => (isOpt(p) ? (p.qty < 0 ? Math.abs(p.qty) * p.mult * p.underlyingLast * 0.2 : 0) : Math.abs(p.marketValue) * 0.25);
+const CI = {}; COLS.forEach(c => {CI[c.id] = c;});
+const DEF = ['sym', 'qty', 'avg', 'last', 'day', 'unr', 'mv', 'pct'];
+const SCEN = [{id: 'sym'}, {id: 'qty'}, {id: 'last'}, {id: 'spx', label: 'Scenario price', w: 100, num: true}, {id: 'spnl', label: 'Scenario P&L', w: 100, num: true, pnl: true}, {id: 'share', label: 'Share of the move', w: 116, num: true}];
+const colList = s => (s.cols || DEF).filter(id => CI[id]);
+const widthOf = (s, id) => Math.max(CI[id].w, Math.min(640, (s.widths && s.widths[id]) || CI[id].w));
+// the column model's pure moves (tests use them)
+const model = {
+  move: (cols, id, to) => {const a = cols.filter(x => x !== id); to = Math.max(1, Math.min(a.length, to)); if (id === 'sym') return cols.slice(); a.splice(to, 0, id); return a;},
+  hide: (cols, id) => (id === 'sym' ? cols.slice() : cols.filter(x => x !== id)),
+  show: (cols, id) => (cols.includes(id) || !CI[id] ? cols.slice() : [...cols, id]),
+  width: (id, w) => Math.max(CI[id].w, Math.min(640, Math.round(w))),
+};
+const qcell = (A, p, k) => {
+  if (isOpt(p)) return D;
+  const q = A.q(p.sym); if (!q) return D;
+  return k === 'bid' ? nn(q.bid) : k === 'ask' ? nn(q.ask) : k === 'range' ? nn(q.low) + ' ' + D + ' ' + nn(q.high) : F.vol(q.volume);
+};
+const realBy = A => A.memo('pf.real', [KA.fills(A)], () => {const o = {}; const t = KA.fills(A).find(d => d.day === 0); (t ? t.rows : []).forEach(f => {if (f.realized != null) o[f.und || f.sym] = (o[f.und || f.sym] || 0) + f.realized;}); return o;});
+
+const scen = A => (KA.parts.account && KA.parts.account.scenario ? KA.parts.account.scenario(A) : null);
+const selIs = (A, kind, id) => {const s = A.st.sel; return !!s && s.kind === kind && s.id === id;};
+const gate = A => A.can.trade;
+const btn = (label, k, run, why, extra) => ({label, k, run: e => {if (e && e.stopPropagation) e.stopPropagation(); if (!why) run(e);}, cls: 'btn sm' + (why ? ' off' : '') + (extra || ''), why: why || ''});
+
+// ---- Positions
+const posActs = (A, p) => {
+  const g = gate(A), why = g.ok ? '' : g.why, opt = isOpt(p), sym = p.sym, long = p.qty > 0;
+  const chain = () => A.do.symbol(sym, {page: 'trade', view: 'options'}), oc = opt ? {expiryId: p.expiryId, strike: p.strike, right: p.right} : null; // an option row's Add and Reduce open the option ticket for its contract (r13/ORDER-WINDOW-TYPES.md 2.5)
+  return [
+    btn('Add', 'pf-add-' + p.id, opt ? () => A.do.ticket({sym, opt: oc, side: long ? 'BUY' : 'SELL', qty: 1}) : () => A.do.ticket({sym, side: long ? 'BUY' : 'SELL'}), why),
+    btn('Reduce', 'pf-red-' + p.id, opt ? () => A.do.ticket({sym, opt: oc, side: long ? 'SELL' : 'BUY', qty: 1}) : () => A.do.ticket({sym, side: long ? 'SELL' : 'BUY', qty: Math.min(100, Math.abs(p.qty))}), why),
+    btn('Close…', 'pf-close-' + p.id, () => A.do.review({kind: 'close', positionId: p.id}), why),
+    btn('Options', 'pf-opt-' + p.id, chain, ''),
+  ];
+};
+const posMenu = (A, p) => e => {
+  const g = gate(A), off = !g.ok, sym = p.sym, a = posActs(A, p), it = (x, label) => (off && x !== a[3] ? {label, off: true, why: g.why} : {label, run: () => x.run()});
+  const os = p.orders || [];
+  A.do.select('position', p.id);
+  A.do.ctx(e, [it(a[0], 'Add to Position…'), it(a[1], 'Reduce Position…'), it(a[2], 'Close Position…'), {sep: true},
+    {label: 'Show ' + sym + ' on Chart', run: () => A.do.symbol(sym, {page: 'trade', view: 'chart'})}, {label: 'Open ' + sym + ' Option Chain', run: () => a[3].run()},
+    os.length ? {label: 'Show Orders for ' + sym, run: () => A.put('portfolio', {tab: 'orders', symFilter: sym})} : {label: 'Show Orders for ' + sym, off: true, why: 'No working orders on ' + sym + '.'}]);
+};
+// the order window's types (r13/ORDER-WINDOW-TYPES.md): the price an order is shown and changed by, and its field in a modify ('px' or 'stop'; a trailing order's trail is changed in the window)
+const MAINK = x => (/^(MIT|LIT)$/.test(x.type) ? 'stop' : 'px');
+const NOPX = x => /^(MTL|MIDPRICE|REL|SNAP MID|SNAP MKT|MOC)$/.test(x.type) || (x.type === 'MKT'); // priced by the market: no distance
+const trNow = (A, x) => {const q = A.q(x.sym), a = !x.trail || !q ? 0 : x.trail.amt > 0 ? +x.trail.amt : (q.last * (+x.trail.pct || 0)) / 100; return x.initStop > 0 ? +x.initStop : a ? Math.round((q.last + ((x.type === 'TRAIL MIT' ? x.side !== 'BUY' : x.side === 'BUY') ? a : -a)) * 100) / 100 : null;};
+// the field a working order of each type is changed by in the Modify popover (review M2; the same map as the preview's inline Modify): key, label, value now; null: quantity only
+const MODK = x => {const t = x.type, tp = x.trail && x.trail.pct != null && !(x.trail.amt > 0);
+  return /^(MKT|MTL|MOC|SNAP MID|SNAP MKT)$/.test(t) ? {key: null, label: '', cur: null} : /^(MIT|LIT)$/.test(t) ? {key: 'stop', label: 'Trigger price', cur: x.stop} : /^TRAIL/.test(t) ? {key: 'trail', label: tp ? 'Trailing %' : 'Trailing amount', cur: x.trail ? (tp ? x.trail.pct : x.trail.amt) : null, pct: tp}
+  : /^(MIDPRICE|REL)$/.test(t) ? {key: 'px', label: 'Price cap', cur: x.px} : {key: 'px', label: t === 'STP' ? 'Stop price' : 'Limit price', cur: x.px};};
+const CHIP = x => ((KD.ORDER_MENU || []).find(e => e.id === (KD.entryOf ? KD.entryOf(x.type, x.tif) : x.type)) || {}).chip || x.type;
+const lvlOf = (x, A) => (x.kind === 'opt' ? null : x.type === 'STP LMT' ? x.stop : /^(MIT|LIT)$/.test(x.type) ? x.stop : /^TRAIL/.test(x.type) ? (A ? trNow(A, x) : x.initStop) : NOPX(x) ? null : x.px);
+const lvlDist = (x, A) => {const v = lvlOf(x, A), q = A && A.q(x.sym); if (v == null || !q || !q.last) return D; const d = (v / q.last - 1) * 100; return F.n(Math.abs(d), 1) + '% ' + (d < 0 ? 'below' : 'above') + ' last';};
+// a short title that tells the types apart in a narrow column: the present words for limit, market and stop orders, the type's chip for the others ('Buy TRAIL LMT', 'Buy LIT · limit 182.50')
+const titleOf = x => (/^(LMT|MKT|STP)$/.test(x.type) && x.tif !== 'OPG' ? x.title : (x.side === 'BUY' ? 'Buy ' : 'Sell ') + CHIP(x) + (/^(STP LMT|LIT|LMT)$/.test(x.type) && x.px != null ? ' · limit ' + nn(x.px) : x.type === 'LOC' ? ' ' + nn(x.px) : ''));
+const pxCell = (x, A) => {const tn = /^TRAIL/.test(x.type) && A ? trNow(A, x) : null;
+  if (x.type === 'STP LMT' || x.type === 'LIT') return nn(x.stop); // the stop or the trigger: the level that sets it off (the limit is in the title)
+  return /^TRAIL/.test(x.type) ? (tn == null ? 'Trailing' : nn(tn)) : x.type === 'MIT' ? nn(x.stop) : /^SNAP/.test(x.type) ? 'Snap' : x.type === 'MIDPRICE' ? (x.px == null ? 'Mid' : 'Mid ≤ ' + nn(x.px)) : x.type === 'REL' ? (x.px == null ? 'Relative' : 'Rel ≤ ' + nn(x.px)) : x.type === 'MOC' ? 'At close' : x.px == null ? (x.tif === 'OPG' ? 'At open' : 'Market') : nn(x.px);};
+// the order in one short sentence: "Sell 600 at 172.00 stop, GTC · 6.7% below"
+const shortSentence = x => {
+  const ty = x.type, w = ty === 'STP' ? ' stop' : ty === 'LMT' ? ' limit' : ty === 'STP LMT' ? ' stop limit' : ' ' + ty.toLowerCase();
+  return (x.side === 'BUY' ? 'Buy ' : 'Sell ') + F.n(x.qty - (x.filled || 0), 0) + ' at ' + (x.px == null ? 'market' : nn(x.px) + w) + ', ' + x.tif + (x.distancePct == null ? '' : ' · ' + F.n(Math.abs(x.distancePct), 1) + '% ' + (x.distancePct < 0 ? 'below' : 'above'));
+};
+// the working orders of a position as Entry / Stop / Target (inline amend)
+const legsOf = (p, os) => {
+  const out = p.qty > 0 ? 'SELL' : 'BUY', L = {entry: [], stop: [], target: []};
+  os.forEach(x => (x.side !== out ? L.entry : /^(STP|TRAIL)/.test(x.type) ? L.stop : L.target).push(x));
+  for (const k in L) L[k].sort((a, b) => Math.abs((a.px || 0) - p.last) - Math.abs((b.px || 0) - p.last));
+  return L;
+};
+const EDIT = ['entry', 'stop', 'target'], ECOL = {entry: {id: 'entry', label: 'Entry', w: 148, num: true}, stop: {id: 'stop', label: 'Stop', w: 148, num: true}, target: {id: 'target', label: 'Target', w: 148, num: true}};
+// a typed price: a number, bid, ask, last, or +1% / -2% of the cell's price
+const parsePx = (t, q, base) => {
+  t = String(t).trim().toLowerCase().replace(M, '-').replace(/,/g, '');
+  if (q && (t === 'bid' || t === 'ask' || t === 'last')) return q[t];
+  const m = /^([+-]\d+(\.\d+)?)%$/.exec(t); if (m && base) return Math.round(base * (1 + +m[1] / 100) * 100) / 100;
+  const v = parseFloat(t); return isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
+};
+const qtyWords = (p, t) => {const n = parseInt(String(t).replace(/,/g, ''), 10); if (!(n >= 0) || n === Math.abs(p.qty)) return {ok: false, text: 'Type the quantity you want to hold.'}; const d = n - Math.abs(p.qty), long = p.qty > 0, buy = long ? d > 0 : d < 0; return {ok: true, n: Math.abs(d), side: buy ? 'BUY' : 'SELL', text: (buy ? 'Buy ' : 'Sell ') + F.n(Math.abs(d), 0) + ' to reach ' + F.n(n, 0) + ' (Return parks a draft)'};};
+const setCols = (A, patch, text) => {const s = A.st.portfolio, prev = {cols: s.cols, widths: s.widths}; A.put('portfolio', patch); A.do.note({where: 'columns', text, undo: {label: 'Undo Column Change', run: () => A.put('portfolio', prev)}});};
+const sortVal = (A, id, p) => {const c = CI[id]; if (!c) return 0; if (c.q) {const q = isOpt(p) ? null : A.q(p.sym); return !q ? -Infinity : id === 'range' ? q.high : id === 'vol' ? q.volume : q[c.q];} return id === 'sym' ? p.sym : c.v ? c.v(p) : 0;};
+const SUM = {day: 1, unr: 1, mv: 1, pct: 1, cost: 1, bwd: 1, delta: 1, gamma: 1, theta: 1, vega: 1, mm: 1};
+// the rows of Positions; also used by the list fragment
+const positions = (A, o, s) => {
+  const P = KA.positions(A), sc = scen(A), st = A.st, frz = !st.conn.up && !st.replay.on, real = realBy(A), ed = !!o.edit && !sc, sent = o.wording === 'sentence' && !sc;
+  const base = sc ? SCEN : colList(s).map(id => CI[id]), cols = ed ? [base[0], base[1], ECOL.entry, ECOL.stop, ECOL.target].concat(base.slice(2)) : base;
+  const OR = ed ? KA.orders(A) : null;
+  return A.memo('pf.pos' + (ed ? 'e' : '') + (sent ? 's' : ''), [P, sc, st.sel, s.cols, s.widths, s.filter, s.sort, s.hold, s.drag, s.cell, s.edit, frz, A.can.trade, real, OR, ed && st.draft, ed && st.parked], () => {
+    const ws = cols.map(c => (sc || ECOL[c.id] ? c.w || CI[c.id].w : widthOf(s, c.id))), tmpl = ws.map(w => w + 'px').join(' ') + ' minmax(198px,1fr)', minW = ws.reduce((a, b) => a + b, 0) + 216;
+    const sort = !sc && s.sort && CI[s.sort.key] ? s.sort : null, dr = s.drag;
+    const head = cols.map((c, i) => {const d = CI[c.id], id = c.id, movable = !sc && !ECOL[id] && id !== 'sym', srt = sort && sort.key === id;
+      return {k: 'pf-th-' + id, col: id, label: c.label || d.label, cls: 'th pf-th' + (c.num || (d && d.num) ? ' num' : '') + (i ? '' : ' pf-pin') + (srt ? ' sort ' + sort.dir : '') + (dr && dr.id === id ? ' pf-src' : ''),
+        tip: (d && d.tip) || (sc || ECOL[id] ? '' : 'Sort by ' + (c.label || d.label) + '. Drag to move the column'), grip: movable || id === 'sym' && !sc, press: sc || ECOL[id] ? null : e => headPress(A, e, id), gripPress: e => gripPress(A, e, id), gripReset: e => {e.stopPropagation(); if (s.widths[id]) setCols(A, {widths: {...s.widths, [id]: undefined}}, (c.label || d.label) + ' is back to its default width.');}};});
+    const sr = {}; if (sc) sc.rows.forEach(r => {sr[r.id] = r;});
+    const cell = (c, p, i) => {
+      const src = dr && dr.id === c.id ? ' pf-src' : '';
+      if (sc) {const r = sr[p.id];
+        if (c.id === 'spx') return {t: r && r.price != null ? nn(r.price) : D, cls: 'num'};
+        if (c.id === 'spnl') return {t: r ? sg(r.pnl) : D, cls: 'num' + pc(r && r.pnl)};
+        if (c.id === 'share') return {t: r ? F.n(r.share, 1) + '%' : D, cls: 'num'};}
+      const d = CI[c.id];
+      if (d.id === 'real') {const v = real[p.sym]; return {t: v == null || isOpt(p) ? D : sg(v), cls: 'num' + pc(v) + src};}
+      const t = d.q ? qcell(A, p, d.q) : d.t(p), v = d.v ? d.v(p) : null;
+      return {t, cls: 'num' + (d.pnl ? pc(v) : '') + (d.live && frz ? ' pf-fz' : '') + src};
+    };
+    const plain = x => ({plain: true, editing: false, pend: false, more: '', hasMore: false, pick: null, dbl: null, ...x});
+    const ecell = (p, col, list, i) => {
+      const x = list[0], on = s.cell && s.cell.pid === p.id && s.cell.col === col, editing = on && s.edit && s.edit.pid === p.id && s.edit.col === col;
+      const pend = x && x.pending && (x.pending.px || x.pending.stop);
+      return {k: 'c' + i, t: x ? nn(x.px) : '', cls: 'num pf-ec' + (on ? ' pf-csel' : ''), plain: !editing && !pend, editing, pend: !editing && !!pend, from: x ? nn(x.px) : '', to: pend ? nn(pend) : '',
+        drop: e => {e.stopPropagation(); A.do.pending(x.id, null);}, review: e => {e.stopPropagation(); A.do.review({kind: 'modify', orderId: x.id});},
+        more: list.length > 1 ? '+' + (list.length - 1) : '', hasMore: list.length > 1, tip: x ? x.lineLabel + (list.length > 1 ? ' and ' + (list.length - 1) + ' more' : '') : 'Double-click to add ' + (col === 'entry' ? 'an ' : 'a ') + col + ' order (parked as a draft)',
+        text: editing ? s.edit.text : '', type: ev => A.put('portfolio', {edit: {...A.st.portfolio.edit, text: ev.target.value}}), keys: ev => editKey(A, ev, p, col),
+        pick: ev => {ev.stopPropagation(); A.do.select('position', p.id); A.put('portfolio', {cell: {pid: p.id, col}});}, dbl: ev => {ev.stopPropagation(); startEdit(A, p, col, ev.currentTarget);}};
+    };
+    const rowOf = (p, sub) => {
+      const os = p.orders || [], first = os[0], on = selIs(A, 'position', p.id), dl = KD.SY[p.sym] && KD.SY[p.sym].dataType === 'delayed';
+      const L = ed ? legsOf(p, os) : null;
+      const cells = cols.slice(1).map((c, i) => (ed && ECOL[c.id] ? ecell(p, c.id, L[c.id], i) : ed && c.id === 'qty' ? qcellEdit(A, s, p, i, cell(c, p, i)) : plain({k: 'c' + i, ...cell(c, p, i)})));
+      return {k: 'pf-p-' + p.id, sub: false, total: false, line: true, l2: false, cls: 'tr pf-tr' + (on ? ' on' : '') + (sub ? ' pf-child' : ''),
+        sym: isOpt(p) ? optName(p) : p.sym, name: isOpt(p) ? p.longLabel || p.name : p.name, delayed: dl, hasChip: !!first && !sent && !ed, tag: '', hasTag: false,
+        chip: first ? first.title : '', chipMore: os.length > 1 ? '+' + (os.length - 1) : '', hasMore: os.length > 1, chipTip: first ? 'Show the working orders on ' + p.sym + ': ' + os.map(x => x.lineLabel).join(', ') : '',
+        openChip: e => {e.stopPropagation(); A.put('portfolio', {tab: 'orders', symFilter: p.sym}); A.do.select('order', first.id);},
+        cells, acts: sc ? [] : posActs(A, p), hasActs: !sc,
+        pick: () => {A.do.select('position', p.id); if (s.cell && s.cell.pid !== p.id) A.put('portfolio', {cell: null, edit: null});}, dbl: () => A.do.symbol(p.sym, {page: 'trade'}), menu: posMenu(A, p)};
+    };
+    const want = p => s.filter === 'stocks' ? !isOpt(p) : s.filter === 'options' ? isOpt(p) : true;
+    let groups = [];
+    const by = {};
+    P.filter(want).forEach(p => {if (!by[p.sym]) {by[p.sym] = []; groups.push(p.sym);} by[p.sym].push(p);});
+    if (sort) {
+      const gv = g => {const L = by[g]; return SUM[sort.key] ? L.reduce((a, p) => a + (+sortVal(A, sort.key, p) || 0), 0) : sortVal(A, sort.key, L[0]);};
+      const V = {}; groups.forEach(g => {V[g] = gv(g);});
+      groups = groups.slice().sort((a, b) => (V[a] < V[b] ? -1 : V[a] > V[b] ? 1 : 0) * (sort.dir === 'desc' ? -1 : 1));
+      if (s.hold && CI[sort.key].live) {const ix = g => {const i = s.hold.indexOf(g); return i < 0 ? 1e6 : i;}; groups = groups.slice().sort((a, b) => ix(a) - ix(b));}
+    }
+    const rows = [];
+    const blank = cols.slice(1).map((c, i) => plain({k: 'c' + i, t: '', cls: ''}));
+    const totRow = (k, label, T, cls) => ({k, sub: true, total: cls === 'tot', line: false, l2: false, cls: 'tr pf-' + cls, sym: label, cells: cols.slice(1).map((c, i) => {const id = c.id, v = id === 'day' ? T.dayPnl : id === 'unr' ? T.unrealized : id === 'mv' ? T.marketValue : id === 'pct' ? T.pctNetLiq : id === 'bwd' ? T.betaWeightedDelta : id === 'spnl' ? T.spnl : null;
+      return {k: 'c' + i, t: v == null ? '' : id === 'pct' ? F.n(v, 1) + '%' : id === 'bwd' ? F.n(v, 0) + ' SPY' : id === 'mv' ? nn(v) : sg(v), cls: 'num' + (id === 'day' || id === 'unr' || id === 'spnl' ? pc(v) : '') + (frz && v != null && id !== 'spnl' ? ' pf-fz' : '')};})});
+    const spnl = L => (sc ? L.reduce((a, p) => a + ((sr[p.id] && sr[p.id].pnl) || 0), 0) : null);
+    const groupRow = (k, label) => ({k, sub: false, total: false, line: false, l2: false, grp: true, sym: label});
+    // edit mode: the pencilled new orders on top
+    if (ed) {
+      const drafts = [st.draft].concat(Object.keys(st.parked || {}).map(k => st.parked[k])).filter(Boolean);
+      if (drafts.length) {rows.push(groupRow('pf-g-pend', 'Pending: drafts not yet sent'));
+        drafts.forEach(d => {const isOpen = st.draft && st.draft.id === d.id, stp = /^STP/.test(d.type), px = d.entry;
+          rows.push({k: 'pf-dr-' + d.sym, sub: false, total: false, line: true, l2: false, cls: 'tr pf-tr pf-pend' + (selIs(A, 'draft', d.sym) ? ' on' : ''), sym: d.sym, name: isOpen ? 'The open draft' : 'A parked draft', hasChip: false, delayed: false, tag: 'pending', hasTag: true,
+            cells: cols.slice(1).map((c, i) => plain({k: 'c' + i, t: c.id === 'qty' ? (d.side === 'BUY' ? '+' : M) + F.n(d.qty || 0, 0) : c.id === 'entry' ? (!stp && px ? nn(px) : '') : c.id === 'stop' ? (stp && px ? nn(px) : d.stop ? nn(d.stop) : '') : c.id === 'target' ? (d.target ? nn(d.target) : '') : '', cls: 'num'})),
+            acts: [btn('Resume', 'pf-res-' + d.sym, () => A.do.resume(d.sym), ''), btn('Discard', 'pf-dis-' + d.sym, () => A.do.discard(d.sym), '')], hasActs: true,
+            pick: () => A.do.select('draft', d.sym), dbl: () => A.do.resume(d.sym), menu: e => {A.do.select('draft', d.sym); A.do.ctx(e, [{label: 'Resume Draft', run: () => A.do.resume(d.sym)}, {label: 'Discard Draft', run: () => A.do.discard(d.sym)}]);}});});}
+    }
+    groups.forEach(g => {const L = by[g]; L.forEach(p => {rows.push(rowOf(p, L.length > 1));
+      if (sent) (p.orders || []).forEach(x => rows.push({k: 'pf-s-' + x.id, sub: false, total: false, line: false, l2: true, cls: 'pf-l2' + (selIs(A, 'order', x.id) ? ' on' : ''), text: shortSentence(x), tip: x.sentence, pick: () => A.do.select('order', x.id), menu: ordMenu(A, x), dbl: e => modify(A, x, e)}));});
+      if (L.length > 1) rows.push(totRow('pf-sub-' + g, g + ' subtotal', {...KD.totals(L), spnl: spnl(L)}, 'subt'));});
+    if (ed) {
+      const held = {}; P.forEach(p => {held[p.sym] = 1;});
+      const lone = OR.filter(x => !held[x.sym] && x.status !== 'Inactive');
+      if (lone.length) {rows.push(groupRow('pf-g-lone', 'Working, no position'));
+        lone.forEach(x => {const stp = /^STP/.test(x.type), buy = x.side === 'BUY';
+          rows.push({k: 'pf-w-' + x.id, sub: false, total: false, line: true, l2: false, cls: 'tr pf-tr' + (selIs(A, 'order', x.id) ? ' on' : ''), sym: x.sym, name: x.sentence, hasChip: false, delayed: false, tag: x.title, hasTag: true,
+            cells: cols.slice(1).map((c, i) => plain({k: 'c' + i, t: c.id === 'qty' ? (buy ? '+' : M) + F.n(x.qty, 0) : c.id === 'entry' ? (!stp ? nn(x.px) : '') : c.id === 'stop' ? (stp ? nn(x.px) : '') : '', cls: 'num'})),
+            acts: [btn('Modify…', 'pf-wm-' + x.id, e => modify(A, x, e), x.can.modify ? '' : x.why), btn('Cancel…', 'pf-wc-' + x.id, () => A.do.askCancel(x.id), x.can.cancel ? '' : x.why)], hasActs: true,
+            pick: () => A.do.select('order', x.id), dbl: e => modify(A, x, e), menu: ordMenu(A, x)});});}
+    }
+    const shown = groups.reduce((a, g) => a.concat(by[g]), []);
+    const T = {...KD.totals(shown), spnl: spnl(shown)};
+    return {tblStyle: '--cols: ' + tmpl + '; min-width: ' + minW + 'px', head, rows, groups, total: totRow('pf-total', 'Total · ' + shown.length + (shown.length === 1 ? ' position' : ' positions'), T, 'tot'), ids: shown.map(p => p.id), empty: !shown.length,
+      emptyText: P.length ? 'No ' + (s.filter === 'options' ? 'option' : 'stock') + ' positions. Choose All to see the others.' : 'No positions yet. Positions appear here when an order fills.',
+      live: !!(sort && CI[sort.key].live), drag: dr ? {on: true, chip: 'left: ' + dr.x + 'px', line: 'left: ' + dr.lineX + 'px', label: (CI[dr.id] || {}).label || ''} : {on: false},
+      enter: () => {if (sort && CI[sort.key].live && !A.st.portfolio.hold) A.put('portfolio', {hold: groups});}, leave: () => {if (A.st.portfolio.hold) A.put('portfolio', {hold: null});}};
+  });
+};
+const qcellEdit = (A, s, p, i, base) => {
+  const on = s.cell && s.cell.pid === p.id && s.cell.col === 'qty', editing = on && s.edit && s.edit.pid === p.id && s.edit.col === 'qty';
+  return {k: 'c' + i, ...base, cls: base.cls + ' pf-ec' + (on ? ' pf-csel' : ''), plain: !editing, editing, pend: false, from: '', to: '', more: '', hasMore: false, tip: isOpt(p) ? '' : 'Double-click to change the quantity (parked as a draft)',
+    text: editing ? s.edit.text : '', type: ev => A.put('portfolio', {edit: {...A.st.portfolio.edit, text: ev.target.value}}), keys: ev => editKey(A, ev, p, 'qty'),
+    pick: ev => {ev.stopPropagation(); A.do.select('position', p.id); A.put('portfolio', {cell: {pid: p.id, col: 'qty'}});}, dbl: ev => {ev.stopPropagation(); startEdit(A, p, 'qty', ev.currentTarget);}};
+};
+// the field takes the keyboard when it appears (el: the cell, or the row's scroller for Return)
+const focusIn = (A, el) => {if (el && el.querySelector) A.after('pf.focus', 0, () => {const i = el.querySelector('[data-k=pf-cell-in]'); if (i) {i.focus(); i.select();}});};
+const startEdit = (A, p, col, el) => {
+  if (isOpt(p) && col === 'qty') return false;
+  const L = legsOf(p, p.orders || []), x = col === 'qty' ? null : L[col][0];
+  A.do.select('position', p.id);
+  A.put('portfolio', {cell: {pid: p.id, col}, edit: {pid: p.id, col, text: col === 'qty' ? String(Math.abs(p.qty)) : x ? (x.pending && x.pending.px ? x.pending.px : x.px).toFixed(2) : ''}});
+  focusIn(A, el || (typeof document !== 'undefined' && document.activeElement && document.activeElement.closest ? document.activeElement.closest('.pf-scroll') : null));
+  return true;
+};
+const commitEdit = (A, p, col) => {
+  const s = A.st.portfolio, t = s.edit ? s.edit.text : '', long = p.qty > 0, q = A.q(p.sym);
+  A.put('portfolio', {edit: null});
+  if (col === 'qty') {const w = qtyWords(p, t); if (!w.ok) return false; A.do.ticket({sym: p.sym, side: w.side, qty: w.n}); A.do.closeTicket(); A.do.note({where: 'orders', text: 'Parked a draft: ' + (w.side === 'BUY' ? 'Buy ' : 'Sell ') + F.n(w.n, 0) + ' ' + p.sym + '. It shows under Pending; nothing was sent.'}); return true;}
+  const L = legsOf(p, p.orders || []), x = L[col][0], v = parsePx(t, q, x ? x.px : p.last);
+  if (!v) {A.do.note({where: 'orders', text: 'Type a price, or bid, ask, last or a percentage such as +1%.', kind: 'warn'}); return false;}
+  if (x) {if (v === x.px) return false; A.do.pending(x.id, {px: v}); return true;}
+  const side = col === 'entry' ? (long ? 'BUY' : 'SELL') : long ? 'SELL' : 'BUY';
+  A.do.ticket({sym: p.sym, side, type: col === 'stop' ? 'STP' : 'LMT', qty: col === 'entry' ? 100 : Math.abs(p.qty), entry: v}); A.do.closeTicket();
+  A.do.note({where: 'orders', text: 'Parked a draft: ' + (side === 'BUY' ? 'Buy ' : 'Sell ') + p.sym + ' ' + (col === 'stop' ? 'stop ' : 'limit ') + nn(v) + '. It shows under Pending; nothing was sent.'});
+  return true;
+};
+const editKey = (A, e, p, col) => {
+  const k = e.key;
+  if (k === 'Escape') {e.preventDefault(); e.stopPropagation(); A.put('portfolio', {edit: null}); return;}
+  if (k === 'Enter') {e.preventDefault(); e.stopPropagation(); commitEdit(A, p, col); return;}
+  if (k !== 'ArrowUp' && k !== 'ArrowDown') return;
+  e.preventDefault();
+  const t = A.st.portfolio.edit.text, st = (k === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1);
+  if (col === 'qty') {A.put('portfolio', {edit: {...A.st.portfolio.edit, text: String(Math.max(0, (parseInt(t, 10) || 0) + st))}}); return;}
+  const v = parsePx(t, A.q(p.sym), p.last) || p.last;
+  A.put('portfolio', {edit: {...A.st.portfolio.edit, text: (Math.round((v + st * 0.01) * 100) / 100).toFixed(2)}});
+};
+// header: a press that does not move sorts; a drag past 4 px moves the column; the edge resizes
+const sortClick = (A, id) => {const s = A.st.portfolio.sort, n = !s || s.key !== id ? {key: id, dir: 'asc'} : s.dir === 'asc' ? {key: id, dir: 'desc'} : null; A.put('portfolio', {sort: n, hold: null});};
+const headPress = (A, e, id) => {
+  const head = e.currentTarget.parentElement, sc = e.currentTarget.closest('.pf-scroll'), k0 = head.getBoundingClientRect().width / head.offsetWidth;
+  const geo = () => {const hr = head.getBoundingClientRect(); return [...head.children].filter(x => x.getAttribute('data-col')).map(x => {const r = x.getBoundingClientRect(); return {id: x.getAttribute('data-col'), l: (r.left - hr.left) / k0, r: (r.right - hr.left) / k0};});};
+  A.drag(e, {threshold: 4,
+    move: p => {
+      if (id === 'sym') return;
+      if (sc) {const r = sc.getBoundingClientRect(); if (p.e.clientX > r.right - 32) sc.scrollLeft += 14; else if (p.e.clientX < r.left + 32) sc.scrollLeft -= 14;}
+      const hr = head.getBoundingClientRect(), x = (p.e.clientX - hr.left) / k0, G = geo().filter(c => c.id !== id && CI[c.id]);
+      let to = G.filter(c => (c.l + c.r) / 2 < x).length; to = Math.max(1, to);
+      const lineX = to < G.length ? G[to].l : G[G.length - 1].r;
+      A.put('portfolio', {drag: {id, x: Math.round(x - 30), to, lineX: Math.round(lineX)}});
+    },
+    end: r => {const d = A.st.portfolio.drag; A.put('portfolio', {drag: null}); if (!r.moved) {if (!r.cancelled) sortClick(A, id); return;} if (r.cancelled || !d) return;
+      const s = A.st.portfolio, cols = colList(s), n = model.move(cols, id, d.to); if (n.join() !== cols.join()) setCols(A, {cols: n}, 'Moved ' + CI[id].label + '.');}});
+};
+const gripPress = (A, e, id) => {
+  e.stopPropagation();
+  const s = A.st.portfolio, w0 = widthOf(s, id), prev = s.widths;
+  A.drag(e, {threshold: 1, cursor: 'col-resize',
+    move: p => A.put('portfolio', {widths: {...A.st.portfolio.widths, [id]: model.width(id, w0 + p.dx)}}),
+    end: r => {if (r.cancelled) A.put('portfolio', {widths: prev}); else if (r.moved) {const now = A.st.portfolio.widths; A.put('portfolio', {widths: prev}); setCols(A, {widths: now}, CI[id].label + ' is ' + widthOf(A.st.portfolio, id) + ' px wide.');}}});
+};
+// the column chooser (popover portfolio.columns)
+const chooser = (A, s) => {
+  const p = A.st.ui.pop; if (!p || p.id !== 'portfolio.columns') return {on: false};
+  const cols = colList(s), cd = s.cdrag;
+  const shown = cols.map((id, i) => ({k: 'pf-cc-' + id, label: CI[id].label, pin: id === 'sym', free: id !== 'sym', cls: 'pf-cc' + (cd && cd.id === id ? ' pf-cc-drag' : ''), style: cd && cd.id === id ? 'transform: translateY(' + cd.dy + 'px)' : '',
+    hide: () => setCols(A, {cols: model.hide(colList(A.st.portfolio), id)}, CI[id].label + ' is hidden.'),
+    grip: e => A.drag(e, {threshold: 3, move: q => A.put('portfolio', {cdrag: {id, dy: q.dy}}), end: r => {A.put('portfolio', {cdrag: null}); if (!r.moved || r.cancelled) return; const c = colList(A.st.portfolio), to = Math.max(1, Math.min(c.length - 1, i + Math.round(r.dy / 28))); if (to !== i) setCols(A, {cols: model.move(c, id, to)}, 'Moved ' + CI[id].label + '.');}}),
+    up: () => i > 1 && setCols(A, {cols: model.move(colList(A.st.portfolio), id, i - 1)}, 'Moved ' + CI[id].label + '.'), down: () => i < cols.length - 1 && setCols(A, {cols: model.move(colList(A.st.portfolio), id, i + 1)}, 'Moved ' + CI[id].label + '.'),
+    menu: e => A.do.ctx(e, id === 'sym' ? [{label: 'Symbol Is Always First', off: true, why: 'The symbol column stays first.'}] : [{label: 'Move Up', off: i <= 1, why: 'It is already next to Symbol.', run: () => setCols(A, {cols: model.move(colList(A.st.portfolio), id, i - 1)}, 'Moved ' + CI[id].label + '.')}, {label: 'Move Down', off: i >= cols.length - 1, why: 'It is already last.', run: () => setCols(A, {cols: model.move(colList(A.st.portfolio), id, i + 1)}, 'Moved ' + CI[id].label + '.')}, {sep: true}, {label: 'Hide Column', run: () => setCols(A, {cols: model.hide(colList(A.st.portfolio), id)}, CI[id].label + ' is hidden.')}])}));
+  const groups = ['Position', 'Price', 'P&L', 'Risk'].map(g => ({k: 'pf-cg-' + g.replace(/\W/g, ''), label: g, items: COLS.filter(c => c.g === g && !cols.includes(c.id)).map(c => ({k: 'pf-ca-' + c.id, label: c.label, tip: c.tip || '', add: () => setCols(A, {cols: model.show(colList(A.st.portfolio), c.id)}, c.label + ' is shown.')}))})).filter(g => g.items.length);
+  return {on: true, ...KA.place(A, {w: 520, h: 420}, {side: 'bottom', align: 'end'}), shown, groups, none: !groups.length,
+    reset: () => setCols(A, {cols: null, widths: {}}, 'Columns are back to the default order and widths.'), isDefault: !s.cols && !Object.keys(s.widths).some(k => s.widths[k]), done: () => A.do.close('pop'), note: KA.note(A, 'columns')};
+};
+// ---- Orders
+// IB marks the mock data never produces (shown with the demo's "IB marks" switch; listed in the guide as mock-only)
+const OUTSIDE = 'Placed in another app. Keel can only cancel it with Cancel all.';
+const MOCK = {o2: {note: x => 'IBKR capped this order\u2019s price at ' + nn(Math.round(x.px * 0.9985 * 100) / 100) + '; it may not fill'}, o3: {note: () => 'Held: IBKR is locating shares to borrow'}, o4: {other: true}};
+const FILLMARK = {liq: 'Liquidated by IBKR', rev: 'Price may be revised by IBKR'};
+const distWords = o => (o.distancePct == null ? D : F.n(Math.abs(o.distancePct), 1) + '% ' + (o.distancePct < 0 ? 'below' : 'above') + ' last');
+const ordMenu = (A, o) => e => {
+  const row = e && e.currentTarget; // the form opens beside the row the menu belongs to
+  A.do.select('order', o.id);
+  A.do.ctx(e, [o.can.modify ? {label: 'Modify…', run: () => modify(A, o, row)} : {label: 'Modify…', off: true, why: o.why},
+    o.can.cancel ? {label: 'Cancel Order…', run: () => A.do.askCancel(o.id)} : {label: 'Cancel Order…', off: true, why: o.why},
+    {sep: true}, {label: 'Show on Chart', run: () => A.do.symbol(o.sym, {page: 'trade', view: 'chart'})}, {label: 'Show Only ' + o.sym, run: () => A.put('portfolio', {symFilter: o.sym})}]);
+};
+const modify = (A, o, e) => {
+  if (o.pending) return A.do.review({kind: 'modify', orderId: o.id});
+  const mf = MODK(o); A.put('portfolio', {modPx: mf.key == null || mf.cur == null ? '' : F.n(mf.cur, 2).replace(/,/g, ''), modQty: String(o.qty)});
+  // beside what was pressed (a button, a row; an element that has left the page falls back to the middle), with the price ready for typing (review of 2026-12-20)
+  const el = e && (e.currentTarget || e), at = el && el.getBoundingClientRect && (el.isConnected !== false) ? el : null;
+  const r = A.do.pop('portfolio.modify', at || {x: 700, y: 400, w: 10, h: 10}, o.id);
+  if (r) A.after('portfolio.modfocus', 60, () => {const f = typeof document !== 'undefined' && document.querySelector('[data-k=pf-mod-px]'); if (f) {f.focus(); f.select();}});
+  return r;
+};
+// Done today: today's fills and cancellations and the rejected orders, newest first (shared by Orders and the working fragment)
+const doneToday = A => {
+  const st = A.st, O = KA.orders(A), FL = KA.fills(A), C = KA.cancelled(A);
+  return A.memo('pf.done', [O, FL, C, st.sel], () => {
+    const today = FL.find(d => d.day === 0), ct = C.find(d => d.day === 0), done = [];
+    (today ? today.rows : []).forEach(r => done.push({id: r.id, min: r.day * 1440 + r.minute, kind: 'fill', title: r.side === 'BOT' ? 'Bought' : 'Sold', qty: F.n(r.qty, 0), sym: r.opt && r.opt.label ? r.opt.label : r.und || r.sym, px: nn(r.px), state: 'Filled', note: 'Filled · ' + (r.venue || ''), day: r.day, minute: r.minute}));
+    (ct ? ct.rows : []).forEach(r => done.push({id: r.id, min: r.day * 1440 + r.minute, kind: 'cancel', title: r.title || (r.side === 'BUY' ? 'Buy ' : 'Sell ') + (r.type === 'LMT' ? 'limit ' : r.type === 'STP' ? 'stop ' : '') + nn(r.px), qty: F.n(r.qty, 0), sym: r.sym, px: nn(r.px), state: 'Cancelled', note: r.reason || '', day: r.day, minute: r.minute}));
+    O.filter(x => x.status === 'Inactive').forEach(x => done.push({id: x.id, min: 1e9, kind: 'order', title: x.title, qty: F.n(x.qty, 0), sym: x.sym, px: nn(x.px), state: 'Rejected', note: x.stateNote, rej: true, day: 0, minute: null}));
+    done.sort((a, b) => b.min - a.min);
+    return done.map(d => {const on = selIs(A, d.kind, d.id), replay = () => A.do.replay(d.day, d.minute);
+      return {k: 'pf-d-' + d.id, id: d.id, kind: d.kind, cls: 'tr pf-tr pf-done' + (on ? ' on' : ''), wcls: 'pf-wr pf-done' + (on ? ' on' : ''), title: d.title, sym: d.sym, px: d.px, state: d.state, qty: d.qty, stateText: d.note || d.state, stateTip: d.state + (d.note ? ': ' + d.note : ''), stateCls: 'pf-state' + (d.rej ? ' pf-err' : ''),
+        line: d.title + ' ' + d.qty + ' ' + d.sym + (d.px && d.px !== D ? ' at ' + d.px : ''),
+        time: d.minute == null ? '' : F.hm(d.minute), hasTime: d.minute != null, replay: e => {if (e && e.stopPropagation) e.stopPropagation(); replay();},
+        rej: !!d.rej, clear: e => {e.stopPropagation(); A.do.clearOrder(d.id);},
+        pick: () => A.do.select(d.kind, d.id), dbl: () => A.do.symbol(d.sym, {page: 'trade'}),
+        menu: e => {A.do.select(d.kind, d.id); A.do.ctx(e, [d.minute == null ? {label: 'Replay This Moment', off: true, why: 'IBKR rejected it before it worked.'} : {label: 'Replay This Moment', run: replay}, {label: 'Show on Chart', run: () => A.do.symbol(d.sym, {page: 'trade', view: 'chart'})}].concat(d.rej ? [{sep: true}, {label: 'Clear Rejected Order', run: () => A.do.clearOrder(d.id)}] : []));}};
+    });
+  });
+};
+const orders = (A, o, s) => {
+  const st = A.st, O = KA.orders(A), FL = KA.fills(A), C = KA.cancelled(A), g = gate(A), f = s.symFilter;
+  const sent = o.wording === 'sentence', mk = !!s.marks;
+  return A.memo('pf.ord' + (sent ? 's' : ''), [O, FL, C, st.sel, f, g, s.armAll, mk], () => {
+    const live = O.filter(x => x.status !== 'Inactive' && (!f || x.sym === f)), rej = O.filter(x => x.status === 'Inactive' && (!f || x.sym === f));
+    const work = live.map(x => {
+      const on = selIs(A, 'order', x.id), part = x.filled > 0, m = mk ? MOCK[x.id] : null, other = x.source === 'other' || !!(m && m.other), mw = other ? OUTSIDE : x.can.modify ? '' : x.why, cw = other && !x.can.cancel ? OUTSIDE : x.can.cancel ? '' : x.why;
+      const note = m && m.note ? m.note(x) : x.stateNote || x.state;
+      return {k: 'pf-o-' + x.id, cls: 'tr pf-tr' + (on ? ' on' : ''), title: sent ? shortSentence(x) : titleOf(x), titleTip: x.title, detail: sent ? x.sentence : x.detail, other, otherTip: OUTSIDE, sym: x.kind === 'opt' && x.opt && x.opt.label ? x.opt.label : x.sym, // an option order names its contract
+        qty: part ? F.n(x.filled, 0) + ' / ' + F.n(x.qty, 0) : F.n(x.qty, 0), part, bar: part ? 'width: ' + ((x.filled / x.qty) * 100).toFixed(0) + '%' : '', qtyTip: part ? 'Partial: ' + F.n(x.filled, 0) + ' of ' + F.n(x.qty, 0) + ' filled' : '',
+        px: x.kind === 'opt' && x.px != null && !NOPX(x) ? nn(x.px) : pxCell(x, A), dist: x.kind === 'opt' || NOPX(x) ? D : /^TRAIL/.test(x.type) ? (x.trail ? 'trails ' + (x.trail.pct != null && !(x.trail.amt > 0) ? +x.trail.pct + ' %' : nn(x.trail.amt)) : D) : lvlDist(x, A), distTip: x.distanceText || '', tif: x.tif, hours: x.hoursMark || '', hasHours: !!x.hoursMark, hoursTip: x.hoursText || '',
+        state: x.state, stateText: note, stateTip: note, noPending: !x.pendingText, stateCls: 'pf-state' + (x.cancelling || (m && m.note) ? ' pf-warn' : ''),
+        placed: x.placed || '', hasPending: !!x.pendingText, pending: x.pendingText, reviewPending: e => {e.stopPropagation(); A.do.review({kind: 'modify', orderId: x.id});}, dropPending: e => {e.stopPropagation(); A.do.pending(x.id, null);},
+        acts: [btn('Modify…', 'pf-mod-' + x.id, e => modify(A, x, e), mw), btn('Cancel…', 'pf-can-' + x.id, () => A.do.askCancel(x.id), cw)],
+        chart: e => {e.stopPropagation(); A.do.symbol(x.sym, {page: 'trade', view: 'chart'});},
+        pick: () => A.do.select('order', x.id), dbl: e => (x.can.modify ? modify(A, x, e) : null), menu: ordMenu(A, x)};
+    });
+    const drows = doneToday(A).filter(d => !f || d.sym === f);
+    const n = live.filter(x => x.can.cancel).length;
+    return {work, done: drows, hasDone: drows.length > 0, hasWork: work.length > 0, noWork: !work.length, ids: work.map(x => x.k).concat(drows.map(x => x.k)), sel: live.map(x => ['order', x.id]).concat(drows.map(d => [d.kind, d.id])),
+      emptyText: f ? 'No working orders on ' + f + '.' : 'No working orders. Orders you place appear here until they fill or are cancelled.',
+      filter: f || '', hasFilter: !!f, clearFilter: () => A.put('portfolio', {symFilter: null}),
+      armed: !!s.armAll, notArmed: !s.armAll, cancelAllCls: 'btn sm' + (n && g.ok ? '' : ' off'), cancelAllWhy: !g.ok ? g.why : n ? '' : 'No order can be cancelled.',
+      cancelAll: () => {if (n && g.ok) A.put('portfolio', {armAll: true});}, armLabel: 'Cancel ' + n + (n === 1 ? ' Order?' : ' Orders?'),
+      keep: () => A.put('portfolio', {armAll: false}), confirmAll: () => {A.put('portfolio', {armAll: false}); A.do.askCancelAll();}};
+  });
+};
+
+// ---- Filled
+const RANGE = {today: 1, '2d': 2, '7d': 7};
+const SRC = {ib: 'Today (from IBKR)', keel: 'Recorded by Keel', statement: 'IB statement'};
+const filled = (A, o, s) => {
+  const FL = KA.fills(A), st = A.st, n = RANGE[s.range] || 1;
+  return A.memo('pf.fill', [FL, st.sel, s.range, s.marks], () => {
+    const days = FL.filter(d => d.day > -n), rows = [];
+    days.forEach(d => {
+      const com = d.rows.reduce((a, r) => a + (r.commission || 0), 0), rl = d.rows.reduce((a, r) => a + (r.realized || 0), 0);
+      rows.push({k: 'pf-fd' + d.day, head: true, row: false, label: d.label, count: d.rows.length + (d.rows.length === 1 ? ' fill' : ' fills'), com: 'Commission ' + nn(com), real: 'Realized ' + sg(rl), realCls: 'num' + pc(rl), src: d.day === 0 && d.source === 'ib' ? SRC.ib : SRC[d.source] || d.sourceLabel, srcTip: d.sourceNote});
+      d.rows.forEach((r, ri) => {const on = selIs(A, 'fill', r.id), other = r.day !== d.day, wait = r.commission == null || (s.marks && d.day === 0 && ri === 0);
+        const fm = d.day === -4 && r.side === 'SLD' && r.sym === 'AMD' ? FILLMARK.liq : d.day === -1 && r.session === 'after' ? FILLMARK.rev : '';
+        rows.push({k: 'pf-f-' + r.id, head: false, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: (other ? F.dayLabel(r.day).slice(0, 3) + ' ' : '') + F.hm(r.minute), timeTip: other ? 'This fill at ' + F.dayLabel(r.day) + ' ' + F.hm(r.minute) + ' ET belongs to the trade date ' + d.label + ': a trade date starts at 8:00 PM the evening before' : 'Replay this moment',
+          sym: r.sym, side: r.side === 'BOT' ? 'Bought' : 'Sold', sideCls: r.side === 'BOT' ? 'up' : 'down', qty: F.n(r.qty, 0), px: nn(r.px), venue: (SES[r.session] || r.session) + ' · ' + r.venue,
+          com: wait ? 'waiting for IBKR' : nn(r.commission), comCls: wait ? 'muted t-callout' : 'num', mark: fm, hasMark: !!fm, markTip: fm === FILLMARK.liq ? 'IB closed this position itself (IB-initiated liquidation)' : fm ? 'IBKR flagged this price as pending a revision; a corrected fill may follow' : '', real: r.realized == null ? '' : sg(r.realized), realCls: 'num' + pc(r.realized),
+          replay: e => {e.stopPropagation(); A.do.replay(r.day, r.minute);}, pick: () => A.do.select('fill', r.id), dbl: () => A.do.symbol(r.und || r.sym, {page: 'trade'}),
+          menu: e => {A.do.select('fill', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute)}, {label: 'Show on Chart', run: () => A.do.symbol(r.und || r.sym, {page: 'trade', view: 'chart'})}]);}});
+      });
+    });
+    return {rows, ids: rows.filter(r => r.row).map(r => r.k.slice(5)), hint: n >= 7, hintText: 'Older fills come from IB statements. Set up Flex Query in Settings > Advanced, or import a statement file.', setup: () => A.do.settings('advanced', 'flex'),
+      ranges: [['today', 'Today'], ['2d', '2 days'], ['7d', '7 days']].map(([id, label]) => ({k: 'pf-r-' + id, label, cls: 'seg-i' + (s.range === id ? ' on' : ''), pick: () => A.put('portfolio', {range: id})})), empty: !days.length || !days[0].rows.length && days.length === 1};
+  });
+};
+// ---- Cancelled
+const cancelled = (A, o, s) => {
+  const C = KA.cancelled(A), st = A.st;
+  return A.memo('pf.can', [C, st.sel], () => {
+    const rows = [];
+    C.forEach(d => {
+      rows.push({k: 'pf-cd' + d.day, head: true, row: false, label: d.label, count: d.rows.length + (d.rows.length === 1 ? ' order' : ' orders'), src: d.day === 0 && d.source === 'ib' ? SRC.ib : SRC[d.source] || d.sourceLabel, srcTip: d.sourceNote});
+      d.rows.forEach(r => {const on = selIs(A, 'cancel', r.id);
+        rows.push({k: 'pf-c-' + r.id, head: false, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.hm(r.minute), sym: r.sym, order: r.title || (r.side === 'BUY' ? 'Buy ' : 'Sell ') + (r.type === 'LMT' ? 'limit ' : r.type === 'STP' ? 'stop ' : r.type + ' ') + nn(r.px), qty: F.n(r.qty, 0), tif: r.tif, reason: r.reason || '',
+          replay: e => {e.stopPropagation(); A.do.replay(r.day, r.minute);}, pick: () => A.do.select('cancel', r.id), dbl: () => A.do.symbol(r.sym, {page: 'trade'}),
+          menu: e => {A.do.select('cancel', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute)}, {label: 'Show on Chart', run: () => A.do.symbol(r.sym, {page: 'trade', view: 'chart'})}]);}});
+      });
+    });
+    return {rows, line: 'Today’s cancellations come from IBKR; earlier days were recorded by Keel since Nov 18. Older cancellations exist nowhere, not even in IB statements.'};
+  });
+};
+// the modify popover
+const modPop = (A, s) => {
+  const p = A.st.ui.pop; if (!p || p.id !== 'portfolio.modify') return {on: false};
+  const o = KA.orders(A).find(x => x.id === p.arg); if (!o) return {on: false};
+  const px = parseFloat(String(s.modPx).replace(/,/g, '')), qty = parseInt(s.modQty, 10), g = gate(A);
+  const mf = MODK(o), patch = {}; if (mf.key && isFinite(px) && px > 0 && px !== mf.cur) patch[mf.key] = mf.key === 'trail' ? (mf.pct ? {pct: px} : {amt: px}) : px; if (qty > 0 && qty !== o.qty) patch.qty = qty;
+  const why = !g.ok ? g.why : !o.can.modify ? o.why : !Object.keys(patch).length ? (mf.key ? 'Change the ' + mf.label.toLowerCase() + ' or the quantity first.' : 'Change the quantity first: the market sets this order\u2019s price.') : '';
+  const go = () => {if (!why) {A.do.close('pop'); A.do.review({kind: 'modify', orderId: o.id, patch});}};
+  const nudge = (k, d) => e => {if (e.key === 'Enter') {e.preventDefault(); go(); return;} if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault();
+    const st = (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1);
+    if (k === 'px') A.put('portfolio', {modPx: Math.max(0.01, (isFinite(px) ? px : mf.cur || 0) + st * d).toFixed(2)}); else A.put('portfolio', {modQty: String(Math.max(1, (qty || o.qty) + st * d))});};
+  return {on: true, ...KA.place(A, {w: 280, h: 176}, {side: 'bottom', align: 'end'}), title: 'Modify ' + o.title, detail: o.detail, pxLabel: mf.label, pxOn: !!mf.key, pxNone: !mf.key, pxNote: 'The market sets this order\u2019s price: only its quantity can change here.',
+    px: s.modPx, qty: s.modQty, typePx: e => A.put('portfolio', {modPx: e.target.value}), typeQty: e => A.put('portfolio', {modQty: e.target.value}), keyPx: nudge('px', 0.01), keyQty: nudge('qty', 1),
+    why, okCls: 'btn sm pri' + (why ? ' off' : ''), ok: go, cancel: () => A.do.close('pop'), line: 'Nothing changes at IBKR until you confirm in the review.'};
+};
+
+// ---- list: compact positions for a sidebar or navigator (220 to 360 wide); {tree: true} adds lines and orders under each underlying
+const list = (A, o, s) => {
+  const P = KA.positions(A), st = A.st, tree = !!o.tree, frz = !st.conn.up && !st.replay.on;
+  return A.memo('pf.list' + (tree ? 't' : ''), [P, st.sel, s.closed, frz], () => {
+    const rows = [], T = KD.totals(P), R0 = {pos: false, grp: false, ord: false, none: false, disc: '', mark: false, warn: false, child: false};
+    const posRow = (p, child) => {const on = selIs(A, 'position', p.id), os = p.orders || [];
+      return {...R0, pos: true, k: 'pf-l-' + p.id, cls: 'pf-lr' + (on ? ' on' : '') + (child ? ' pf-lc' : ''), sym: child ? (isOpt(p) ? optName(p).replace(p.sym + ' ', '') : F.n(Math.abs(p.qty), 0) + ' shares') : isOpt(p) ? optName(p) : p.sym,
+        qty: isOpt(p) ? (p.qty < 0 ? M : '') + F.n(Math.abs(p.qty), 0) : child ? '' : F.n(p.qty, 0), day: sg(p.dayPnl), dayCls: 'num' + pc(p.dayPnl) + (frz ? ' pf-fz' : ''),
+        mark: !child && !tree && os.length > 0, markTip: os.map(x => x.lineLabel).join(', '), pick: () => A.do.select('position', p.id), dbl: () => A.do.symbol(p.sym, {page: 'trade'}), menu: posMenu(A, p)};};
+    if (!tree) P.forEach(p => rows.push(posRow(p, false)));
+    else {
+      const by = {}, order = []; P.forEach(p => {if (!by[p.sym]) {by[p.sym] = []; order.push(p.sym);} by[p.sym].push(p);});
+      order.forEach(sym => {const L = by[sym], open = !(s.closed && s.closed[sym]), day = L.reduce((a, p) => a + p.dayPnl, 0), os = L.reduce((a, p) => a.concat(p.orders || []), []);
+        rows.push({...R0, grp: true, k: 'pf-lg-' + sym, cls: 'pf-lr pf-lg', sym, disc: 'disc' + (open ? ' open' : ''), day: sg(day), dayCls: 'num' + pc(day) + (frz ? ' pf-fz' : ''), toggle: e => {e.stopPropagation(); A.put('portfolio', {closed: {...A.st.portfolio.closed, [sym]: open}});}, discTip: (open ? 'Collapse ' : 'Expand ') + sym,
+          pick: () => A.do.select('position', L[0].id), dbl: () => A.do.symbol(sym, {page: 'trade'}), menu: posMenu(A, L[0])});
+        if (!open) return;
+        L.forEach(p => {rows.push(posRow(p, true));
+          const lg = legsOf(p, p.orders || []);
+          if (!isOpt(p) && !lg.stop.length) rows.push({...R0, none: true, k: 'pf-ln-' + p.id, text: 'No stop'});});
+        os.forEach(x => {const near = x.px && Math.abs(x.px - (A.q(x.sym) || {}).last) / x.px < 0.02, on = selIs(A, 'order', x.id);
+          rows.push({...R0, ord: true, k: 'pf-lo-' + x.id, cls: 'pf-lr pf-lc' + (on ? ' on' : ''), text: x.lineLabel, warn: !!near, warnTip: near ? 'The last price is within 2% of this order' : '', tip: x.sentence, pick: () => A.do.select('order', x.id), dbl: e => modify(A, x, e), menu: ordMenu(A, x)});});
+      });
+    }
+    return {rows, cap: P.length + (P.length === 1 ? ' position' : ' positions'), total: sg(T.dayPnl), totalCls: 'num' + pc(T.dayPnl) + (frz ? ' pf-fz' : ''), empty: !P.length, emptyText: 'No positions yet. They appear here when an order fills.'};
+  });
+};
+// ---- working: compact orders in sections (drafts, working, done today)
+const working = (A, o, s) => {
+  const st = A.st, O = KA.orders(A), secs = Array.isArray(o.sections) && o.sections.length ? o.sections : ['working'], sent = o.wording === 'sentence', g = gate(A);
+  return A.memo('pf.work' + secs.join() + (sent ? 's' : ''), [O, st.sel, st.draft, st.parked, s.wclosed, doneToday(A), g], () => {
+    const out = secs.map(id => {
+      let rows = [], title = '';
+      if (id === 'drafts') {title = 'Drafts';
+        const ds = [st.draft].concat(Object.keys(st.parked || {}).map(k => st.parked[k])).filter(Boolean);
+        rows = ds.map(d => {const open = st.draft && st.draft.id === d.id, on = selIs(A, 'draft', d.sym);
+          return {k: 'pf-wd-' + d.sym, cls: 'pf-wr' + (on ? ' on' : ''), text: (d.side === 'BUY' ? 'Buy ' : 'Sell ') + F.n(d.qty || 0, 0) + ' ' + d.sym + (d.type === 'MKT' ? ' at market' : d.entry ? ' ' + (d.type === 'STP' ? 'stop ' : 'limit ') + nn(d.entry) : ''), sub: open ? 'Open in the ticket' : 'Parked', hasSub: true, tag: '', hasTag: false, partial: '', hasPartial: false,
+            acts: [btn('Resume', 'pf-wres-' + d.sym, () => A.do.resume(d.sym), open ? 'This draft is already open.' : ''), btn('Discard', 'pf-wdis-' + d.sym, () => A.do.discard(d.sym), '')], hasActs: true,
+            pick: () => A.do.select('draft', d.sym), dbl: () => A.do.resume(d.sym), menu: e => {A.do.select('draft', d.sym); A.do.ctx(e, [{label: 'Resume Draft', off: open, why: 'This draft is already open.', run: () => A.do.resume(d.sym)}, {label: 'Discard Draft', run: () => A.do.discard(d.sym)}]);}};});
+      } else if (id === 'working') {title = 'Working';
+        rows = O.filter(x => x.status !== 'Inactive').map(x => {const on = selIs(A, 'order', x.id);
+          return {k: 'pf-ww-' + x.id, cls: 'pf-wr' + (on ? ' on' : ''), text: sent ? shortSentence(x) + ' ' + x.sym : x.title + ' · ' + x.sym, sub: x.state + ' · ' + distWords(x), hasSub: true, tag: x.hoursMark || '', hasTag: !!x.hoursMark, tagTip: x.hoursText || '',
+            partial: x.filled > 0 ? 'Partial ' + F.n(x.filled, 0) + ' / ' + F.n(x.qty, 0) : '', hasPartial: x.filled > 0,
+            acts: [btn('Modify…', 'pf-wwm-' + x.id, e => modify(A, x, e), x.can.modify ? '' : x.why), btn('Cancel…', 'pf-wwc-' + x.id, () => A.do.askCancel(x.id), x.can.cancel ? '' : x.why)], hasActs: true,
+            pick: () => A.do.select('order', x.id), dbl: e => modify(A, x, e), menu: ordMenu(A, x)};});
+      } else if (id === 'done') {title = 'Done today';
+        rows = doneToday(A).map(d => ({k: 'pf-wx-' + d.id, cls: d.wcls, text: d.line, sub: d.stateText + (d.time ? ' · ' + d.time : ''), hasSub: true, tag: '', hasTag: false, partial: '', hasPartial: false,
+          acts: d.hasTime ? [btn('Replay This Moment', 'pf-wxr-' + d.id, () => d.replay(), '')] : [], hasActs: d.hasTime, pick: d.pick, dbl: d.dbl, menu: d.menu}));
+      }
+      const open = !(s.wclosed && s.wclosed[id]);
+      return {k: 'pf-ws-' + id, title, count: String(rows.length), rows: open ? rows : [], disc: 'disc' + (open ? ' open' : ''), toggle: () => A.put('portfolio', {wclosed: {...A.st.portfolio.wclosed, [id]: open}}), discTip: (open ? 'Collapse ' : 'Expand ') + title,
+        empty: open && !rows.length, emptyText: id === 'drafts' ? 'No drafts. A ticket you close keeps its draft here.' : id === 'working' ? 'No working orders.' : 'Nothing filled, cancelled or rejected today.'};
+    });
+    return {sections: out};
+  });
+};
+const tabCounts = (A, s) => {
+  const P = KA.positions(A), O = KA.orders(A).filter(x => x.status !== 'Inactive'), FL = KA.fills(A).find(d => d.day === 0), C = KA.cancelled(A).find(d => d.day === 0);
+  return {positions: P.length, orders: O.length, filled: FL ? FL.rows.length : 0, cancelled: C ? C.rows.length : 0};
+};
+const main = (A, o, s) => {
+  const st = A.st, tab = o.only || s.tab, rp = st.replay.on, frz = !st.conn.up && !rp;
+  const counts = A.memo('pf.counts', [KA.positions(A), KA.orders(A), KA.fills(A), KA.cancelled(A)], () => tabCounts(A, s));
+  const out = {tab, isPos: tab === 'positions', isOrd: tab === 'orders', isFill: tab === 'filled', isCan: tab === 'cancelled',
+    tabs: o.tabs === false || o.only ? [] : TABS.map(([id, label]) => ({k: 'pf-tab-' + id, label, n: String(counts[id]), cls: 'tab' + (tab === id ? ' on' : ''), pick: () => A.put('portfolio', {tab: id, armAll: false})})),
+    hasTabs: o.tabs !== false && !o.only, bar: o.bar !== false,
+    frozen: frz, frozenText: frz ? A.T.frozenSince(st.conn.lostAt) : '', // the banner above says that orders cannot be sent
+    replay: rp, replayText: rp ? 'Positions as of ' + F.dayLabel(st.replay.day) + ', ' + F.hm(st.replay.minute) + ' ET' : '',
+    filters: [['all', 'All'], ['stocks', 'Stocks'], ['options', 'Options']].map(([id, label]) => ({k: 'pf-flt-' + id, label, cls: 'seg-i' + (s.filter === id ? ' on' : ''), pick: () => A.put('portfolio', {filter: id})})),
+    whatIf: !!scen(A), note: KA.note(A, 'orders'), cn: {note: KA.note(A, 'columns')},
+    columns: e => A.do.pop('portfolio.columns', e), colsOff: !!scen(A), colsCls: 'btn sm' + (scen(A) ? ' off' : ''), colsWhy: scen(A) ? 'What If uses its own columns. Close What If to choose columns.' : ''};
+  out.pos = out.isPos ? positions(A, o, s) : KA.NONE;
+  out.hint = out.isPos && s.hold && out.pos.live ? 'Order held while you point here. Numbers keep updating.' : '';
+  if (out.isPos && s.edit) {const p = KA.positions(A).find(x => x.id === s.edit.pid); out.hint = s.edit.col === 'qty' && p ? qtyWords(p, s.edit.text).text : 'Return pencils the change; nothing is sent from a cell. Esc leaves it.';}
+  out.hasHint = !!out.hint;
+  out.ord = out.isOrd ? orders(A, o, s) : KA.NONE;
+  out.fill = out.isFill ? filled(A, o, s) : KA.NONE;
+  out.can = out.isCan ? cancelled(A, o, s) : KA.NONE;
+  return out;
+};
+// keys: Up / Down move the selection inside the table that has it; Return runs its default action
+const listOf = (A, s) => {
+  const tab = s.tab, v = KA.vals(A, {portfolio: {}}).portfolio;
+  if (tab === 'positions') return v.pos.ids.map(id => ['position', id]);
+  if (tab === 'orders') return v.ord.sel || [];
+  if (tab === 'filled') return v.fill.ids.map(id => ['fill', id]);
+  return v.can.rows.filter(r => r.row).map(r => ['cancel', r.k.slice(5)]);
+};
+KA.part('portfolio', {
+  init: () => ({tab: 'positions', filter: 'all', symFilter: null, range: 'today', cols: null, widths: {}, sort: null, hold: null, drag: null, cdrag: null, cell: null, edit: null, closed: {}, wclosed: {}, armAll: false, marks: false, modPx: '', modQty: ''}),
+  model, COLS, DEF, parsePx, qtyWords, shortSentence,
+  vals: (A, o) => {
+    o = o || {};
+    const s = A.st.portfolio;
+    return {...main(A, o, s), pop: modPop(A, s), cols: chooser(A, s), list: o.list === false ? KA.NONE : list(A, o, s), working: working(A, o, s)};
+  },
+  cmd: (A, id, arg) => {
+    if (id === 'portfolio.tab' && TABS.some(t => t[0] === arg)) return A.put('portfolio', {tab: arg, armAll: false}), true;
+    if (id === 'portfolio.filter') return A.put('portfolio', {symFilter: arg || null}), true;
+    if (id === 'cancelAll') {A.put('portfolio', {tab: 'orders', armAll: true}); return true;}
+    if (id === 'portfolio.columns') return A.do.pop('portfolio.columns', arg || {x: 900, y: 200, w: 10, h: 10}), true;
+    if (id === 'portfolio.resetColumns') return setCols(A, {cols: null, widths: {}}, 'Columns are back to the default order and widths.'), true;
+    if (id === 'portfolio.marks') return A.put('portfolio', {marks: !A.st.portfolio.marks}), true;
+    return false;
+  },
+  key: (A, e) => {
+    const sel = A.st.sel, s = A.st.portfolio;
+    if (!sel || KU.typing(e) || A.st.ui.pop || A.st.ui.sheet) return false;
+    if (s.cell && sel.kind === 'position' && sel.id === s.cell.pid && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Enter')) {
+      const C = ['qty', 'entry', 'stop', 'target'], i = C.indexOf(s.cell.col), p = KA.positions(A).find(x => x.id === sel.id);
+      if (e.key === 'Enter') return p ? (startEdit(A, p, s.cell.col), true) : false;
+      A.put('portfolio', {cell: {pid: sel.id, col: C[Math.max(0, Math.min(3, i + (e.key === 'ArrowRight' ? 1 : -1)))]}});
+      return true;
+    }
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'Enter') return false;
+    const L = listOf(A, s), i = L.findIndex(x => x[0] === sel.kind && x[1] === sel.id);
+    if (i < 0) return false;
+    if (e.key === 'Enter') {
+      const v = KA.vals(A, {portfolio: {}}).portfolio, k = s.tab === 'positions' ? 'pf-p-' : s.tab === 'filled' ? 'pf-f-' : s.tab === 'cancelled' ? 'pf-c-' : null;
+      const rows = s.tab === 'positions' ? v.pos.rows : s.tab === 'filled' ? v.fill.rows : s.tab === 'cancelled' ? v.can.rows : v.ord.work.concat(v.ord.done);
+      const r = rows.find(x => x.k === (k ? k + sel.id : x.k) && (k || x.k.endsWith('-' + sel.id)));
+      if (r && r.dbl) r.dbl();
+      return true;
+    }
+    const j = Math.max(0, Math.min(L.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+    A.do.select(L[j][0], L[j][1]);
+    return true;
+  },
+  esc: A => {const s = A.st.portfolio; if (s.edit) return A.put('portfolio', {edit: null}), true; if (s.cell) return A.put('portfolio', {cell: null}), true; if (s.armAll) return A.put('portfolio', {armAll: false}), true; return false;},
+});
+})();

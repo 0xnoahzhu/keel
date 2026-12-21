@@ -1,0 +1,65 @@
+<!-- detail: what Keel knows about one symbol beyond its chart. main = tabs Book / News / Facts / Activity; book, tape, news, facts, activity each fill the box they are given -->
+<!-- @@FRAG:main -->
+<div class="dt" data-k="{{detail.k}}">
+<div class="dt-top"><div class="tabs sm dt-tabs"><sc-for list="{{detail.tabs}}" as="t" hint-placeholder-count="4"><div class="{{t.cls}}" data-k="{{t.k}}" onClick="{{t.pick}}">{{t.label}}</div></sc-for></div><span class="muted ell dt-title">{{detail.title}}</span></div>
+<sc-if value="{{detail.isBook}}" hint-placeholder-val="{{ true }}"><div class="{{detail.bodyCls}}"><div class="dt-cell dt-cbook"><!-- @@PART:detail.book --></div><div class="dt-cell dt-ctape"><!-- @@PART:detail.tape --></div></div></sc-if>
+<sc-if value="{{detail.isNews}}" hint-placeholder-val="{{ false }}"><div class="dt-body"><!-- @@PART:detail.news --></div></sc-if>
+<sc-if value="{{detail.isFacts}}" hint-placeholder-val="{{ false }}"><div class="dt-body"><!-- @@PART:detail.facts --></div></sc-if>
+<sc-if value="{{detail.isAct}}" hint-placeholder-val="{{ false }}"><div class="dt-body"><!-- @@PART:detail.activity --></div></sc-if>
+</div>
+<!-- @@/FRAG -->
+<!-- @@FRAG:book -->
+<sc-if value="{{detail.book.on}}" hint-placeholder-val="{{ true }}"><div class="{{detail.book.cls}}" data-k="{{detail.book.k}}">
+<div class="dt-h"><span class="t-head">Order book</span><sc-if value="{{detail.book.delayed}}" hint-placeholder-val="{{ false }}"><span class="tag warn">Delayed</span></sc-if><span class="grow"></span><span class="muted t-callout">{{detail.book.asOf}}</span></div>
+<sc-for list="{{detail.book.notes}}" as="x" hint-placeholder-count="0"><div class="dt-line dt-warnline" data-k="{{x.k}}">{{x.t}}</div></sc-for>
+<sc-if value="{{detail.book.none}}" hint-placeholder-val="{{ false }}"><div class="dt-none" data-k="dt-book-none">{{detail.book.noneText}}</div></sc-if>
+<sc-if value="{{detail.book.lad}}" hint-placeholder-val="{{ true }}"><div class="{{detail.book.ladCls}}">
+<div class="dt-asks"><div class="dt-ch dt-lv"><span class="num dt-p">{{detail.book.askHead}}</span><span class="num dt-s">Size</span><span class="dt-v">Venue</span></div><sc-for list="{{detail.book.asksTop}}" as="r" hint-placeholder-count="5"><div class="{{r.cls}}" data-k="{{r.k}}" data-tip="{{r.tip}}" onClick="{{r.pick}}"><i class="dt-bar" style="{{r.bar}}"></i><span class="num dt-p">{{r.px}}</span><span class="num dt-s">{{r.size}}</span><span class="dt-v">{{r.venue}}</span></div></sc-for></div>
+<div class="dt-spread num">{{detail.book.spread}}</div>
+<div class="dt-bids"><div class="dt-ch dt-lv dt-bh"><span class="num dt-p">Bid</span><span class="num dt-s">Size</span><span class="dt-v">Venue</span></div><sc-for list="{{detail.book.bids}}" as="r" hint-placeholder-count="5"><div class="{{r.cls}}" data-k="{{r.k}}" data-tip="{{r.tip}}" onClick="{{r.pick}}"><i class="dt-bar" style="{{r.bar}}"></i><span class="num dt-p">{{r.px}}</span><span class="num dt-s">{{r.size}}</span><span class="dt-v">{{r.venue}}</span></div></sc-for></div>
+</div></sc-if>
+<div class="grow"></div>
+<sc-for list="{{detail.book.lines}}" as="l" hint-placeholder-count="3"><div class="dt-line dt-wrap muted" data-k="{{l.k}}" data-tip="{{l.tip}}">{{l.t}}</div></sc-for>
+</div></sc-if>
+<!-- @@/FRAG -->
+<!-- @@FRAG:tape -->
+<sc-if value="{{detail.tape.on}}" hint-placeholder-val="{{ true }}"><div class="{{detail.tape.cls}}" data-k="{{detail.tape.k}}" onMouseEnter="{{detail.tape.enter}}" onMouseLeave="{{detail.tape.leave}}">
+<div class="dt-h"><span class="t-head">Time &amp; sales</span><sc-if value="{{detail.tape.delayed}}" hint-placeholder-val="{{ false }}"><span class="tag warn">Delayed</span></sc-if><sc-if value="{{detail.tape.halted}}" hint-placeholder-val="{{ false }}"><span class="tag err">Halted (IB flag)</span></sc-if><span class="grow"></span><span class="{{detail.tape.capCls}}" data-k="dt-tape-cap" data-tip="Time &amp; sales · 5 streams max (shared with TWS)">{{detail.tape.caption}}</span></div>
+<sc-for list="{{detail.tape.notes}}" as="x" hint-placeholder-count="0"><div class="dt-line dt-warnline" data-k="{{x.k}}">{{x.t}}</div></sc-for>
+<sc-if value="{{detail.tape.none}}" hint-placeholder-val="{{ false }}"><div class="dt-none" data-k="dt-tape-none">{{detail.tape.noneText}}</div></sc-if>
+<sc-if value="{{detail.tape.list}}" hint-placeholder-val="{{ true }}"><div class="dt-ch dt-cht"><span>Time ET</span><span class="num">Price</span><span class="num">Size</span><span>Venue</span></div>
+<div class="dt-prs"><sc-for list="{{detail.tape.rows}}" as="p" hint-placeholder-count="8"><div class="dt-pr" data-k="{{p.k}}" data-tip="{{p.tip}}"><span class="num dt-tm">{{p.time}}</span><span class="{{p.pxCls}}">{{p.px}}</span><span class="num">{{p.size}}</span><span class="dt-v">{{p.venue}}</span></div></sc-for></div>
+<div class="dt-line muted dt-legend"><span class="up">▲ at ask</span><span class="down">▼ at bid</span><span>• between</span></div></sc-if>
+</div></sc-if>
+<!-- @@/FRAG -->
+<!-- @@FRAG:news -->
+<sc-if value="{{detail.news.on}}" hint-placeholder-val="{{ true }}"><div class="dt-news" data-k="{{detail.news.k}}">
+<sc-if value="{{detail.news.list}}" hint-placeholder-val="{{ true }}">
+<div class="dt-h"><span class="t-head">News</span><span class="grow"></span><span class="muted ell t-callout" data-k="dt-news-cap">{{detail.news.caption}}</span></div>
+<sc-if value="{{detail.news.empty}}" hint-placeholder-val="{{ false }}"><div class="dt-none">{{detail.news.emptyText}}</div></sc-if>
+<div class="scroll-y dt-scroll" tabIndex="-1"><sc-for list="{{detail.news.rows}}" as="n" hint-placeholder-count="5"><div class="{{n.cls}}" data-k="{{n.k}}" onClick="{{n.pick}}" onContextMenu="{{n.menu}}"><div class="dt-nh">{{n.head}}</div><div class="dt-nm muted t-callout">{{n.meta}}</div></div></sc-for></div>
+</sc-if>
+<sc-if value="{{detail.news.reader.on}}" hint-placeholder-val="{{ false }}"><div class="dt-reader" data-k="dt-reader">
+<div class="dt-h"><div class="btn sm" data-k="dt-back" data-tip="Go back to the headlines (Esc)" onClick="{{detail.news.reader.back}}"><svg class="ic s"><use href="#k-chevron-left"/></svg>Back</div><span class="grow"></span><span class="link t-callout" data-k="dt-unread" onClick="{{detail.news.reader.unread}}">Mark as Unread</span><span class="link t-callout" data-k="dt-art-replay" onClick="{{detail.news.reader.replay}}">Replay This Moment</span></div>
+<div class="scroll-y dt-scroll dt-art" tabIndex="-1"><div class="t-title3 em sel-text">{{detail.news.reader.head}}</div><div class="muted t-callout dt-am">{{detail.news.reader.meta}} · {{detail.news.reader.syms}}</div><sc-for list="{{detail.news.reader.paras}}" as="p" hint-placeholder-count="3"><p class="t-body sel-text">{{p.t}}</p></sc-for></div>
+</div></sc-if>
+</div></sc-if>
+<!-- @@/FRAG -->
+<!-- @@FRAG:facts -->
+<sc-if value="{{detail.facts.on}}" hint-placeholder-val="{{ true }}"><div class="dt-facts" data-k="{{detail.facts.k}}">
+<sc-for list="{{detail.facts.notes}}" as="x" hint-placeholder-count="0"><div class="dt-line dt-warnline" data-k="{{x.k}}">{{x.t}}</div></sc-for>
+<div class="scroll-y dt-scroll" tabIndex="-1"><sc-for list="{{detail.facts.secs}}" as="g" hint-placeholder-count="4"><div class="dt-sec" data-k="{{g.k}}"><div class="dt-sh">{{g.head}}</div>
+<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" data-k="{{r.k}}" data-tip="{{r.tip}}"><span class="dt-fl muted">{{r.label}}</span>
+<sc-if value="{{r.plain}}" hint-placeholder-val="{{ true }}"><span class="dt-fv num">{{r.value}}</span><sc-if value="{{r.now}}" hint-placeholder-val="{{ false }}"><span class="tag info">Now</span></sc-if></sc-if>
+<sc-if value="{{r.link}}" hint-placeholder-val="{{ false }}"><span class="dt-fv link" onClick="{{r.go}}">{{r.value}}</span></sc-if>
+<sc-if value="{{r.range}}" hint-placeholder-val="{{ false }}"><span class="dt-rg"><span class="num">{{r.lo}}</span><span class="dt-rb"><i class="dt-rm" style="{{r.mark}}"></i></span><span class="num">{{r.hi}}</span></span></sc-if>
+</div></sc-for></div></sc-for></div>
+</div></sc-if>
+<!-- @@/FRAG -->
+<!-- @@FRAG:activity -->
+<sc-if value="{{detail.activity.on}}" hint-placeholder-val="{{ true }}"><div class="{{detail.activity.cls}}" data-k="{{detail.activity.k}}">
+<sc-if value="{{detail.activity.empty}}" hint-placeholder-val="{{ false }}"><div class="empty" data-k="dt-act-empty"><span>{{detail.activity.emptyText}}</span><span class="cr-why" data-tip="{{detail.activity.emptyWhy}}"><div class="{{detail.activity.emptyCls}}" data-k="dt-act-go" onClick="{{detail.activity.emptyGo}}">{{detail.activity.emptyAct}}</div></span></div></sc-if>
+<div class="scroll-y dt-scroll" tabIndex="-1"><sc-for list="{{detail.activity.groups}}" as="g" hint-placeholder-count="2"><div class="dt-sec" data-k="{{g.k}}"><div class="dt-sh">{{g.head}}</div>
+<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" data-k="{{r.k}}" data-tip="{{r.tip}}" onClick="{{r.pick}}" onDoubleClick="{{r.open}}" onContextMenu="{{r.menu}}"><span class="num dt-at" data-tip="{{r.timeTip}}" onClick="{{r.timeGo}}">{{r.time}}</span><span class="tag">{{r.word}}</span><span class="grow ell">{{r.text}}</span><sc-if value="{{r.sel}}" hint-placeholder-val="{{ false }}"><span class="link t-callout dt-rp" data-k="dt-act-replay" onClick="{{r.replay}}">Replay This Moment</span></sc-if><span class="muted t-callout dt-src">{{r.source}}</span></div></sc-for></div></sc-for></div>
+</div></sc-if>
+<!-- @@/FRAG -->

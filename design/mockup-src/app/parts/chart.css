@@ -1,0 +1,131 @@
+/* chart (prefix ch-) */
+.keel .ch{position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-width:0;background:var(--bg);outline:none;overflow:hidden}
+.keel .ch-head{display:flex;align-items:center;gap:12px;width:100%;height:100%;max-height:48px;min-height:40px;padding:0 12px;overflow:hidden;white-space:nowrap}
+.keel .ch-id{display:flex;align-items:baseline;gap:6px;flex:0 1 auto;min-width:60px;max-width:220px}
+.keel .ch-name{min-width:0}
+.keel .ch-px{display:flex;align-items:baseline;gap:8px;flex:none}
+.keel .ch-last{font-size:20px;line-height:24px;font-weight:600}
+.keel .ch-dim{color:var(--muted)}
+.keel .ch-arr{font-size:9px}
+.keel .ch-marks{display:flex;gap:4px;flex:none}
+.keel .ch-stats{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;flex:1 1 0;min-width:0;height:18px;overflow:hidden}
+.keel .ch-st{flex:none}
+.keel .ch-acts{display:flex;align-items:center;gap:6px;flex:none}
+.keel .ch-idx{max-width:300px;white-space:normal;line-height:14px;font-size:12px}
+.keel .ch-bar{display:flex;align-items:center;gap:6px;flex:none;height:32px;padding:0 10px;white-space:nowrap}
+.keel .ch-sep{width:1px;height:16px;margin:0 2px;background:var(--line)}
+.keel .ch-pull{height:20px;padding:0 22px 0 8px;border-radius:5px;font-size:11px}
+.keel .ch-pull.on{background-color:var(--tint);color:var(--on-tint)}
+.keel .ch-ro{display:flex;align-items:center;gap:10px;flex:none;height:22px;padding:0 10px;font-size:12px;white-space:nowrap;overflow:hidden}
+.keel .ch-ro > *{flex:none}
+.keel .ch-rot{min-width:150px}
+.keel .ch-mak{flex:none}
+.keel .ch-plot{position:relative;flex:none;width:100%}
+.keel .ch-svg{position:absolute;left:0;top:0;display:block;overflow:hidden}
+.keel .ch-band{fill:var(--sunk)}
+.keel .ch-txl{position:absolute;inset:0;pointer-events:none}
+.keel .ch-tx{position:absolute;font-size:11px;line-height:14px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.keel .ch-sept{color:var(--text);font-weight:600}
+.keel .ch-grid{stroke:var(--grid);stroke-width:1;fill:none}
+.keel .ch-sepl{stroke:var(--faint);stroke-dasharray:3 3;fill:none}
+.keel .ch-vu{fill:rgba(var(--up-rgb),.3)}
+.keel .ch-vd{fill:rgba(var(--down-rgb),.3)}
+.keel .ch-uw{stroke:var(--up);fill:none}
+.keel .ch-dw{stroke:var(--down);fill:none}
+.keel .ch-ub{fill:var(--bg);stroke:var(--up);stroke-width:1}
+.keel .ch-filled .ch-ub{fill:var(--up)}
+.keel .ch-db{fill:var(--down);stroke:var(--down);stroke-width:1}
+.keel .ch-fz .ch-ub,.keel .ch-fz .ch-db,.keel .ch-fz .ch-uw,.keel .ch-fz .ch-dw{opacity:.55}
+.keel .ch-ma{fill:none;stroke-width:1.3}
+.keel .ch-ma5{stroke:var(--muted);stroke-dasharray:2 2;color:var(--muted)}
+.keel .ch-ma10{stroke:var(--accent);stroke-dasharray:4 2;color:var(--accent-ink)}
+.keel .ch-ma20{stroke:var(--accent);color:var(--accent)}
+.keel .ch-ma50{stroke:var(--warn);color:var(--warn-ink)}
+.keel .ch-ma200{stroke:var(--text);stroke-opacity:.55;color:var(--muted)}
+.keel .ch-mak .num{color:var(--text)}
+.keel .ch-vp{fill:rgba(var(--accent-rgb),.18)}
+.keel .ch-line{fill:none;stroke-width:1}
+.keel .ch-l-avg{stroke:var(--accent)}
+.keel .ch-l-ord{stroke-dasharray:5 4}
+.keel .ch-buy{stroke:var(--up)}
+.keel .ch-sell{stroke:var(--down)}
+.keel .ch-l-alert{stroke:var(--warn);stroke-dasharray:2 3}
+.keel .ch-l-entry{stroke:var(--text);stroke-dasharray:6 3}
+.keel .ch-l-stop{stroke:var(--down)}
+.keel .ch-l-target{stroke:var(--up)}
+.keel .ch-z-loss{fill:rgba(var(--down-rgb),.12)}
+.keel .ch-z-gain{fill:rgba(var(--up-rgb),.12)}
+.keel .ch-zt{color:var(--text);font-size:12px;font-weight:600}
+.keel .ch-lastl{stroke:var(--muted);stroke-dasharray:1 3;fill:none}
+.keel .ch-hl{stroke:var(--muted);fill:none}
+.keel .ch-cross{stroke:var(--muted);stroke-dasharray:3 3;fill:none;pointer-events:none}
+.keel .ch-link{stroke:var(--accent);stroke-dasharray:3 3;fill:none}
+.keel .ch-pincol{fill:rgba(var(--accent-rgb),.3)}
+.keel .ch-pint{color:var(--text);font-weight:600;padding:0 4px;border-radius:4px;background:var(--panel)}
+.keel .ch-xt{width:60px;text-align:center}
+.keel .ch-maj{color:var(--text);font-weight:600}
+.keel .ch-labs{position:absolute;right:0;top:0;height:100%;pointer-events:none}
+.keel .ch-lt,.keel .ch-ptag{position:absolute;left:2px;right:2px;display:flex;flex-direction:column;align-items:flex-start;padding:1px 4px;border-radius:4px;font-size:11px;line-height:16px;color:#fff;pointer-events:auto}
+.keel .ch-lt-up{background:var(--up)}
+.keel .ch-lt-dn{background:var(--down)}
+.keel .ch-lt-fz{background:var(--faint);color:var(--bg)}
+.keel .ch-cd{font-size:11px;line-height:13px;opacity:.9}
+.keel .ch-ptag{background:var(--text);color:var(--bg);pointer-events:none}
+.keel .ch-ttag{position:absolute;bottom:0;width:120px;height:17px;border-radius:4px;background:var(--text);color:var(--bg);font-size:11px;line-height:17px;text-align:center;pointer-events:none}
+.keel .ch-llay{position:absolute;left:0;top:0;height:0}
+.keel .ch-lab{position:absolute;right:4px;display:flex;align-items:center;gap:3px;height:20px;white-space:nowrap}
+.keel .ch-labt{display:flex;align-items:center;gap:3px;height:20px;padding:0 6px;border-radius:5px;background:var(--panel);box-shadow:0 0 0 1px var(--line);font-size:11px;cursor:default}
+.keel .ch-l-avg .ch-labt{box-shadow:0 0 0 1px var(--accent);color:var(--accent-ink)}
+.keel .ch-buy .ch-labt{box-shadow:0 0 0 1px var(--up);color:var(--up-ink)}
+.keel .ch-sell .ch-labt{box-shadow:0 0 0 1px var(--down);color:var(--down-ink)}
+.keel .ch-l-alert .ch-labt{box-shadow:0 0 0 1px var(--warn);color:var(--warn-ink)}
+.keel .ch-l-stop .ch-labt{background:var(--down);color:#fff;box-shadow:none}
+.keel .ch-l-target .ch-labt{background:var(--up);color:#fff;box-shadow:none}
+.keel .ch-l-entry .ch-labt{background:var(--text);color:var(--bg);box-shadow:none}
+.keel .ch-lab-sel .ch-labt{outline:2px solid var(--focus)}
+.keel .ch-drag .ch-labt{cursor:ns-resize}
+.keel .ch-grip{display:none;opacity:.7}
+.keel .ch-drag:hover .ch-grip,.keel .ch-dragging .ch-grip{display:block}
+.keel .ch-labt .num{text-align:left}
+.keel .ch-note{position:absolute;left:10px;top:6px;max-width:60%;z-index:2}
+.keel .ch-note .note{box-shadow:0 0 0 .5px var(--line),0 4px 14px rgba(0,0,0,.18)}
+.keel .ch-th{display:flex;align-items:center;gap:6px;flex:none;height:26px;padding:0 6px 0 8px;font-size:12px;white-space:nowrap;overflow:hidden}
+.keel .ch-th .ch-last{font-size:13px;line-height:16px}
+.keel .ch-thiv{min-width:28px}
+.keel .ch-rm{visibility:hidden}
+.keel .ch-tile:hover .ch-rm{visibility:visible}
+.keel .ch-tile .ch-ro{height:20px;font-size:11px;gap:7px}
+.keel .ch-tile .ch-rot{min-width:0}
+.keel .ch-mbase{stroke:var(--faint);stroke-dasharray:2 2;fill:none}
+.keel .ch-mline{fill:none;stroke-width:1.3}
+.keel .ch-mline.up{stroke:var(--up)}
+.keel .ch-mline.down{stroke:var(--down)}
+.keel .ch-ivpop{width:300px;padding:8px 10px}
+.keel .ch-ivg{padding:4px 0}
+.keel .ch-ivh{display:flex;justify-content:space-between;gap:8px;height:18px;align-items:center}
+.keel .ch-ivrow{display:flex;flex-wrap:wrap;gap:4px}
+.keel .ch-ivi{display:flex;align-items:center;gap:2px;height:24px;padding:0 2px 0 7px;border-radius:6px;background:var(--ctl);font-size:12px}
+.keel .ch-ivi:hover{background-image:linear-gradient(var(--hov),var(--hov))}
+.keel .ch-ivi.on{background:var(--tint);color:var(--on-tint)}
+.keel .ch-star{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:4px;opacity:.55}
+.keel .ch-star:hover{opacity:1;background:var(--hov)}
+.keel .ch-star.on{opacity:1;color:var(--warn)}
+.keel .ch-ivi.on .ch-star.on{color:inherit}
+.keel .ch-ext{color:var(--text)}
+.keel .ch-lab .btn{background-color:var(--panel)}
+.keel .ch-tp{fill:none;stroke:var(--accent);stroke-width:1.5}
+.keel .ch-tdash{stroke-dasharray:4 3}
+.keel .ch-tbox{fill:rgba(var(--accent-rgb),.14);stroke:var(--accent);stroke-dasharray:3 3}
+.keel .ch-tmark{color:var(--accent-ink);font-weight:600;min-width:40px;text-align:center}
+.keel .ch-res{position:absolute;left:10px;bottom:30px;z-index:2;min-width:220px;max-width:60%;padding:6px 10px 8px;border-radius:8px;background:var(--panel);box-shadow:0 0 0 .5px var(--line),0 4px 14px rgba(0,0,0,.18);font-size:12px;line-height:17px}
+.keel .ch-resh{display:flex;align-items:center;gap:8px;height:22px}
+.keel .ch-rule-no{color:var(--warn-ink)}
+.keel .ch-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--muted);background:var(--bg)}
+
+/* the order window's type lines (r13/ORDER-WINDOW-TYPES.md 5): stops and triggers, marks that move with the quote, the trail band */
+.keel .ch-l-stp{stroke:var(--down);stroke-dasharray:4 3}
+.keel .ch-l-stp .ch-labt{background:var(--down);color:#fff;box-shadow:none}
+.keel .ch-l-peg{stroke:var(--text-2, var(--text));stroke-dasharray:1 3;opacity:.8}
+.keel .ch-l-peg .ch-labt{background:var(--panel);color:var(--text);box-shadow:0 0 0 1px var(--line),0 1px 3px rgba(0,0,0,.18)} /* opaque, so it reads over the candles (review S6); the dotted line says it moves */
+.keel .ch-z-trail{fill:rgba(var(--down-rgb),.07)}
+.keel .ch-z-none{fill:none}

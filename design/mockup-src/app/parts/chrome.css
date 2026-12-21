@@ -1,0 +1,13 @@
+/* chrome (prefix cr-): only what the glass kit lacks. The menu bar, menus and help tags stay above the lock cover (100) */
+.keel .cr-bar{z-index:109}
+.keel .cr-back{z-index:108}
+.keel .cr-menu{z-index:110}
+.keel .cr-menu .mi-k:empty{display:none}
+.keel .cr-kb .mi:hover:not(.on){background:none;color:inherit}
+.keel .cr-scrim{z-index:66}
+.keel .cr-tip{z-index:120;max-width:300px;white-space:normal}
+.keel .cr-bn{min-width:0;line-height:16px}
+.keel .cr-bn b{font-weight:600}
+.keel.cr-locked .win{pointer-events:none}
+/* cr-why: the wrapper of a dimmed control carries its data-tip (a plain inline span would not take the pointer) */
+.keel .cr-why{display:inline-flex}

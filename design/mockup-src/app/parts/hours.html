@@ -1,0 +1,72 @@
+Widget hours: the order's "Trading hours" control (docs/HOURS-SPEC.md). View-model: KHR.vals(host), read under the name "hours"
+(a host that keeps it elsewhere includes a fragment with an alias, for example  @@PART:hours.main as=ticket.hours ).
+Fragments: main (the four choices as a list, each with its coverage bar; the large bar; the status sentence),
+button (the same in one row: a pop-up button; the host shows fragment "menu" in its own popover when hours.menuOpen),
+menu (the four choices with their sentences, for a popover or a menu), bar (the large bar and the sentence alone, read-only),
+big (internal: the large bar).
+
+<!-- @@FRAG:big -->
+<div class="hr-big">
+  <div class="hr-nowrow"><sc-if value="{{hours.big.nowOn}}" hint-placeholder-val="{{ true }}"><span class="{{hours.big.nowCls}}" style="left: {{hours.big.nowL}}">Now</span></sc-if></div>
+  <div class="hr-bar"><sc-for list="{{hours.big.segs}}" as="g" hint-placeholder-count="5"><i class="{{g.cls}}" style="left: {{g.l}}; width: {{g.w}}" data-tip="{{g.tip}}"><span class="hr-sgname">{{g.name}}</span></i></sc-for><sc-if value="{{hours.big.nowOn}}" hint-placeholder-val="{{ true }}"><b class="hr-now" style="left: {{hours.big.nowL}}"></b></sc-if></div>
+  <div class="hr-ticks"><sc-for list="{{hours.big.ticks}}" as="t" hint-placeholder-count="6"><span class="{{t.cls}}" style="left: {{t.l}}">{{t.label}}</span></sc-for></div>
+</div>
+<div class="{{hours.statusCls}}">{{hours.status}}</div>
+<sc-for list="{{hours.lines}}" as="l" hint-placeholder-count="0"><div class="{{l.cls}}">{{l.text}}</div></sc-for>
+<!-- @@/FRAG -->
+
+<!-- @@FRAG:main -->
+<div class="{{hours.cls}}" data-k="hours">
+  <div class="hr-head"><span class="hr-label">Trading hours</span><span class="hr-date">{{hours.dateText}}</span></div>
+  <sc-if value="{{hours.isOption}}" hint-placeholder-val="{{ false }}">
+    <div class="hr-opt"><span class="hr-name">Regular hours</span></div>
+    <div class="hr-status">{{hours.optionText}}</div>
+  </sc-if>
+  <sc-if value="{{hours.choose}}" hint-placeholder-val="{{ true }}">
+    <div class="hr-rows">
+      <sc-for list="{{hours.shown}}" as="r" hint-placeholder-count="4">
+        <div class="{{r.cls}}" onClick="{{r.pick}}" data-tip="{{r.tip}}" data-k="{{r.dk}}">
+          <span class="{{r.radio}}"></span><span class="hr-name">{{r.label}}</span>
+          <span class="hr-mini"><sc-for list="{{r.segs}}" as="g" hint-placeholder-count="5"><i class="{{g.cls}}" style="left: {{g.l}}; width: {{g.w}}"></i></sc-for><sc-if value="{{r.nowOn}}" hint-placeholder-val="{{ true }}"><b class="hr-now" style="left: {{r.nowL}}"></b></sc-if></span>
+        </div>
+        <sc-if value="{{r.showWhy}}" hint-placeholder-val="{{ false }}"><div class="hr-why">{{r.why}}</div></sc-if>
+      </sc-for>
+    </div>
+    <!-- @@PART:hours.big -->
+  </sc-if>
+</div>
+<!-- @@/FRAG -->
+
+<!-- @@FRAG:button -->
+<div class="{{hours.cls}}" data-k="hours">
+  <div class="hr-head"><span class="hr-label">Trading hours</span><span class="hr-date">{{hours.dateText}}</span></div>
+  <sc-if value="{{hours.isOption}}" hint-placeholder-val="{{ false }}">
+    <div class="hr-opt"><span class="hr-name">Regular hours</span></div>
+    <div class="hr-status">{{hours.optionText}}</div>
+  </sc-if>
+  <sc-if value="{{hours.choose}}" hint-placeholder-val="{{ true }}">
+    <div class="{{hours.popCls}}" onClick="{{hours.openMenu}}" data-k="hours-pop">
+      <span class="hr-name">{{hours.sel.label}}</span>
+      <span class="hr-mini"><sc-for list="{{hours.sel.segs}}" as="g" hint-placeholder-count="5"><i class="{{g.cls}}" style="left: {{g.l}}; width: {{g.w}}"></i></sc-for><sc-if value="{{hours.sel.nowOn}}" hint-placeholder-val="{{ true }}"><b class="hr-now" style="left: {{hours.sel.nowL}}"></b></sc-if></span>
+    </div>
+    <!-- @@PART:hours.big -->
+  </sc-if>
+</div>
+<!-- @@/FRAG -->
+
+<!-- @@FRAG:menu -->
+<div class="hr-menu" data-k="hours-menu">
+  <sc-for list="{{hours.rows}}" as="r" hint-placeholder-count="4">
+    <div class="{{r.mcls}}" onClick="{{r.pickClose}}" data-k="{{r.dk}}">
+      <div class="hr-m1"><span class="hr-name">{{r.label}}</span><span class="hr-mini"><sc-for list="{{r.segs}}" as="g" hint-placeholder-count="5"><i class="{{g.cls}}" style="left: {{g.l}}; width: {{g.w}}"></i></sc-for><sc-if value="{{r.nowOn}}" hint-placeholder-val="{{ true }}"><b class="hr-now" style="left: {{r.nowL}}"></b></sc-if></span></div>
+      <div class="hr-m2">{{r.sub}}</div>
+    </div>
+  </sc-for>
+</div>
+<!-- @@/FRAG -->
+
+<!-- @@FRAG:bar -->
+<div class="{{hours.cls}}" data-k="hours-bar">
+  <!-- @@PART:hours.big -->
+</div>
+<!-- @@/FRAG -->

@@ -1,0 +1,68 @@
+/* part redact (prefix rd-): THE LOCKED WINDOW. Shared by every lock design of round 4 (r13/LOCK4.md, "How the locked window is built"). A design never edits this file.
+   Root classes, set by core.js from A.st.lock:  .keel.is-locked  while Keel is locked  ·  .keel.is-locked.is-opening  during the unlock wave (lock.phase 'out').
+   Everything below is scoped to .win (the window). The lock group lives outside .win (the overlay of the part lock) and is never redacted.
+   How a text becomes a bar: the text turns transparent and a thick underline, pulled up over the glyphs, is drawn in a neutral tone. The underline is exactly as wide
+   as the text and scales with the font (larger figures, larger bars). Colours: the kit's colour variables are made neutral inside the window, so nothing keeps a gain,
+   loss, warning or selection colour. SVG pictures (charts, sparklines, the timeline) keep only their grid. */
+.keel{--rd-bar:color-mix(in srgb,var(--text) 26%,var(--bg));--rd-n-rgb:124,124,132;--rd-sel:rgba(255,255,255,.10);--rd-glyph:var(--muted)}
+.keel.light{--rd-bar:color-mix(in srgb,var(--text) 17%,var(--bg));--rd-n-rgb:133,133,139;--rd-sel:rgba(0,0,0,.07)}
+
+/* 1. colour: neutral variables inside the window (while locked; they return at the start of the unlock wave, under the bars) */
+.keel.is-locked:not(.is-opening) .win{
+--up:rgb(var(--rd-n-rgb));--down:rgb(var(--rd-n-rgb));--warn:rgb(var(--rd-n-rgb));--accent:rgb(var(--rd-n-rgb));--c-g:rgb(var(--rd-n-rgb));--c-r:rgb(var(--rd-n-rgb));--red:rgb(var(--rd-n-rgb));--danger:rgb(var(--rd-n-rgb));
+--up-ink:var(--muted);--down-ink:var(--muted);--warn-ink:var(--muted);--accent-ink:var(--muted);--c-g-ink:var(--muted);--c-r-ink:var(--muted);
+--up-rgb:var(--rd-n-rgb);--down-rgb:var(--rd-n-rgb);--warn-rgb:var(--rd-n-rgb);--accent-rgb:var(--rd-n-rgb);--c-g-rgb:var(--rd-n-rgb);--c-r-rgb:var(--rd-n-rgb);--tint-rgb:var(--rd-n-rgb);
+--up-soft:transparent;--down-soft:transparent;--warn-soft:transparent;--accent-soft:transparent;--c-g-soft:transparent;--c-r-soft:transparent;
+--tint:var(--rd-sel);--g-tint:var(--rd-sel);--on-tint:var(--text);--on-accent:var(--text);--sel:transparent;--sel-row:transparent;--sel-row-dim:transparent;--on-sel:var(--text);--focus:transparent}
+
+/* 2. every text becomes a bar */
+.keel.is-locked .win :not(svg,svg *),.keel.is-locked .win :not(svg,svg *)::before,.keel.is-locked .win :not(svg,svg *)::after{
+text-decoration-line:underline!important;text-decoration-style:solid!important;text-decoration-thickness:.6em!important;text-underline-offset:-.66em!important;text-decoration-skip-ink:none!important;
+text-underline-position:from-font!important;text-shadow:none!important;caret-color:transparent!important;cursor:default!important;
+transition:color .25s cubic-bezier(.4,0,.2,1),text-decoration-color .25s cubic-bezier(.4,0,.2,1),background-color .25s,border-color .25s,box-shadow .25s!important}
+.keel.is-locked:not(.is-opening) .win :not(svg,svg *),.keel.is-locked:not(.is-opening) .win :not(svg,svg *)::before,.keel.is-locked:not(.is-opening) .win :not(svg,svg *)::after{
+color:transparent!important;-webkit-text-fill-color:transparent!important;text-decoration-color:var(--rd-bar)!important}
+.keel.is-locked .win ::placeholder{color:transparent!important;-webkit-text-fill-color:transparent!important}
+/* fields: their value is not text with an underline: a bar is painted inside the field instead */
+.keel.is-locked:not(.is-opening) .win input{background-image:linear-gradient(var(--rd-bar),var(--rd-bar))!important;background-repeat:no-repeat!important;background-size:min(55%,140px) .6em!important;background-position:0 55%!important}
+/* the unlock wave: the bars go and the texts come back, starting at the lock group (the page), then the toolbar, then the sidebar (450 ms at most in all) */
+.keel.is-locked.is-opening .win{--rd-d:60ms}
+.keel.is-locked.is-opening .win .pk-page,.keel.is-locked.is-opening .win .pk-gal,.keel.is-locked.is-opening .win .pk-panel{--rd-d:60ms}
+.keel.is-locked.is-opening .win .pk-top,.keel.is-locked.is-opening .win .pk-strip,.keel.is-locked.is-opening .win .pf-foot{--rd-d:110ms}
+.keel.is-locked.is-opening .win .tb{--rd-d:150ms}
+.keel.is-locked.is-opening .win .lg-side,.keel.is-locked.is-opening .win .lg-insp{--rd-d:210ms}
+.keel.is-locked.is-opening .win :not(svg,svg *),.keel.is-locked.is-opening .win :not(svg,svg *)::before,.keel.is-locked.is-opening .win :not(svg,svg *)::after{
+text-decoration-color:transparent!important;transition:color .22s cubic-bezier(.2,0,0,1) var(--rd-d,0ms),text-decoration-color .2s cubic-bezier(.4,0,1,1) var(--rd-d,0ms),background-color .22s var(--rd-d,0ms),border-color .22s var(--rd-d,0ms),box-shadow .22s var(--rd-d,0ms),visibility 0s var(--rd-d,0ms)!important}
+
+/* 3. pictures: charts, sparklines, the timeline and every other drawing keep only the plot's frame and grid. Status glyphs go; navigation and toolbar glyphs stay, dimmed */
+.keel.is-locked:not(.is-opening) .win svg:not(.ic):not(.side-ic) *:not(defs):not(.ch-grid){visibility:hidden}
+.keel.is-locked .win :is(svg.ic,svg.side-ic){color:var(--rd-glyph)!important;opacity:.55;transition:opacity .25s}
+.keel.is-locked:not(.is-opening) .win svg.ic{visibility:hidden}
+.keel.is-locked:not(.is-opening) .win :is(.tb,.pk-nav) svg.ic{visibility:visible}
+.keel.is-locked.is-opening .win :is(svg.ic,svg.side-ic){opacity:1}
+
+/* 4. what says something without words: badges, chips, tags, markers, levels, meters, dots, banners and hints */
+.keel.is-locked:not(.is-opening) .win :is([data-k=banner],.note,.badge,.pk-hint,.pf-hint,.nt-bd,.nt-dot,.pf-prog,.pf-acts,.pf-ins,.dt-bar,.dt-rm,.ch-labs,.ch-lab,.ch-pint,.pk-mk,.pk-lg i,.pk-lv>:not(.pk-lv-base),.pk-t-held,.pk-t-bell,.tl-ev i,.tl-knob,.wl-dot,.wl-wtag,.wl-chip,.nt-row.act::before,.ac-meter,.ac-bar,.insp-range i,.op-dot,.op-bar>i,.hr-now,.hr-nowlab){visibility:hidden!important}
+/* the trading-hours bars (ticket, inspector) would show the session: every segment takes one tone; the preview panel's close button goes grey like an inactive window's */
+.keel.is-locked:not(.is-opening) .win .hr-sg{background:var(--rd-bar)!important;box-shadow:none!important}
+.keel.is-locked:not(.is-opening) .win .pk-panel .win-ctl{filter:grayscale(1) opacity(.55)}
+.keel.is-locked:not(.is-opening) .win :is(.tag,.pf-chip,.lg-chip,.ch-lt,.ch-ptag,.nt-gl,.insp-draft,.tl-bl,.wl-line){background:transparent!important;box-shadow:none!important}
+/* no selection: rows, tiles and cells lose their highlight (the variables above take the fill; these take the rings) */
+.keel.is-locked:not(.is-opening) .win :is(.pk-t.cur,.gr-tile.sel,.nt-row.ctx,.nt-arow.ctx){box-shadow:0 0 0 .5px var(--line)!important}
+.keel.is-locked:not(.is-opening) .win :is(.pk-t-ln.on,.ac-crow.ac-cur,.wl-row.cur,.pf-l2.on){background:none!important}
+
+/* 5. the toolbar while locked: the Peek eye is shut, the padlock is engaged (both drawn by the board: .rd-eye-open / .rd-eye-shut inside the eye button) */
+.keel .win .rd-eye-shut{display:none}
+.keel.is-locked:not(.is-opening) .win .rd-eye-open{display:none}
+.keel.is-locked:not(.is-opening) .win .rd-eye-shut{display:block}
+.keel.is-locked:not(.is-opening) .win [data-k=tb-eye]{background:none}
+.keel.is-locked .win [data-k=tb-lock]{background:var(--g-sel)}
+.keel.is-locked .win [data-k=tb-lock] svg.ic{color:var(--ink)!important;opacity:.9}
+
+/* 6. nothing in the window takes the pointer (core: .cr-locked .win), hovers or scrolls; the app's keys are swallowed by the part lock */
+.keel.is-locked .win,.keel.is-locked .win *{pointer-events:none!important;user-select:none!important;-webkit-user-select:none!important}
+.keel.is-locked .win :is(:hover,:focus,:focus-visible){outline:none!important}
+
+/* 7. Reduce Motion: no closing, no wave */
+@media (prefers-reduced-motion:reduce){.keel.is-locked .win *,.keel.is-locked .win *::before,.keel.is-locked .win *::after{transition:none!important}}
+.keel.motion-off.is-locked .win *,.keel.motion-off.is-locked .win *::before,.keel.motion-off.is-locked .win *::after{transition:none!important}

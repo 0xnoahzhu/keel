@@ -1,0 +1,73 @@
+/* part ticket (prefix tk-): only what the glass kit lacks. The form fills its box: width 280 to 400, the body scrolls, the actions stay */
+.keel .tk{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;color:var(--text)}
+.keel .tk-body{flex:1 1 auto;min-height:0;padding:0 12px 8px}
+.keel .tk-g{display:flex;flex-direction:column;gap:4px;padding:9px 0;box-shadow:inset 0 -.5px 0 var(--sep)}
+.keel .tk-g:last-child{box-shadow:none}
+.keel .tk-head{gap:3px;padding-top:6px}
+.keel .tk-mod{color:var(--accent)}
+.keel .tk-symrow{display:flex;align-items:baseline;gap:8px;min-width:0}
+.keel .tk-px{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}
+.keel .tk-px>span{white-space:nowrap}
+.keel .tk-px.tk-fz .num{opacity:.5}
+.keel .tk-last{font-size:15px;line-height:20px;font-weight:600}
+.keel .tk-frow{display:flex;align-items:center;gap:6px;min-height:24px;min-width:0}
+.keel .tk-lab{flex:none;color:var(--text);white-space:nowrap}
+.keel .tk-word{font-weight:600}
+.keel .tk-seg{flex:none}
+.keel .tk-seg .seg-i{font-size:12px}
+.keel .tk-full{display:flex;width:100%}
+.keel .tk-full .seg-i{flex:1 1 0;min-width:0;padding:0 4px}
+.keel .tk-dim{opacity:.4}
+.keel .tk-seg .seg-i.tk-dim:hover{background:none}
+.keel .tk-in{width:96px;font-size:13px}
+.keel .tk-st{display:flex;gap:2px;flex:none}
+.keel .tk-st .btn.icon.sm{width:20px;height:20px}
+.keel .tk-fld{display:flex;flex-direction:column;gap:3px}
+.keel .tk-line{font-size:11px;line-height:14px;color:var(--muted)}
+.keel .tk-faint{color:var(--muted)}
+.keel .tk-err{color:var(--c-r-ink)}
+.keel .tk-sum{font-size:13px;line-height:16px;color:var(--text);text-align:left}
+.keel .tk-quick{display:flex;justify-content:flex-end;gap:4px}
+.keel .tk-quick .btn{min-width:44px}
+.keel .tk-swrow{display:flex;align-items:center;gap:6px;min-height:24px;cursor:default}
+.keel .tk-swrow.tk-dim{opacity:1}
+.keel .tk-swrow.tk-dim .tk-lab,.keel .tk-swrow.tk-dim .sw{opacity:.4}
+.keel .tk-disc{gap:4px;cursor:default}
+.keel .tk-pop{min-width:118px}
+.keel .tk-hours{padding-bottom:10px}
+.keel .tk-foot{gap:2px}
+.keel .tk-sentence{margin-bottom:6px;padding:6px 8px;border-radius:6px;background:var(--sunk);font-weight:600;line-height:17px}
+.keel .tk-ft-t{margin:2px 0;font-size:11px;line-height:14px;font-weight:600;color:var(--muted)}
+.keel .tk-ft{display:flex;align-items:baseline;gap:8px;min-height:20px}
+.keel .tk-ftl{display:flex;flex-direction:column;flex:1 1 auto;min-width:0}
+.keel .tk-fts{font-size:11px;line-height:13px;color:var(--muted)}
+.keel .tk-ft .num{flex:none;font-size:13px}
+.keel .tk-warn{padding:4px 8px;border-radius:6px;font-size:11px;line-height:14px}
+.keel .tk-warn.tk-w{background:var(--warn-soft);color:var(--warn-ink)}
+.keel .tk-warn.tk-i{background:var(--sunk);color:var(--muted)}
+.keel .tk-note{flex:none;padding:0 10px}
+.keel .tk-note .note{margin-bottom:6px}
+.keel .tk-acts{display:flex;flex-direction:column;gap:6px;flex:none;padding:8px 12px 12px;box-shadow:inset 0 .5px 0 var(--sep)}
+.keel .tk-arow{display:flex;align-items:center;gap:6px}
+.keel .tk-rv{min-width:92px}
+.keel .tk-why{text-align:right}
+.keel .tk-empty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px 14px}
+.keel .tk-more{display:flex;flex-direction:column;gap:5px;padding-top:4px}
+.keel .tk-sub{display:flex;flex-direction:column;gap:3px;padding-top:6px;box-shadow:inset 0 .5px 0 var(--sep)}
+.keel .tk-sub.tk-dim .tk-fld{opacity:.4;pointer-events:none}
+.keel .tk-sep{padding-top:6px;box-shadow:inset 0 .5px 0 var(--sep)}
+.keel .tk-cond{font-weight:600;line-height:16px}
+.keel .tk-pop2{display:flex;flex-direction:column;gap:8px;padding:12px}
+.keel .tk-ptitle{font-weight:600}
+.keel .tk-days{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.keel .tk-days .tk-day{flex-direction:column;height:36px;gap:0;padding:0}
+.keel .tk-dw{font-size:11px;line-height:13px}
+.keel .tk-in2{width:72px}
+
+/* the read-only time in force of Market and Limit on Open (r13/ORDER-WINDOW-TYPES.md section 7) */
+.keel .tk-ro{font-size:12px;line-height:22px;padding:0 8px;border-radius:6px;background:rgba(127,127,127,.12);color:var(--text)}
+.keel .tk-pop{min-width:196px;justify-content:space-between} /* as wide as Trailing Market if Touched */
+/* repair of 2026-12-21: the type pop-up takes the keyboard (Tab, then Space, Return or Down), with the system focus ring; a More from IB setting that no longer fits shows on, in red */
+.keel .tk-pop:focus{outline:none}
+.keel .tk-pop:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 45%,transparent);outline:none}
+.keel .sw.on.tk-bad{background:var(--down)}

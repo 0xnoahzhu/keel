@@ -1,0 +1,145 @@
+<!-- portfolio: Positions / Orders / Filled / Cancelled. main (560-1200 wide, from 300 high), list and working (220-360 wide), overlay (the modify popover, the column chooser) -->
+<!-- @@FRAG:main -->
+<div class="pf" data-k="pf">
+  <sc-if value="{{portfolio.bar}}" hint-placeholder-val="{{ true }}"><div class="pf-bar">
+    <sc-if value="{{portfolio.hasTabs}}" hint-placeholder-val="{{ true }}"><div class="tabs sm pf-tabs"><sc-for list="{{portfolio.tabs}}" as="t" hint-placeholder-count="4"><div class="{{t.cls}}" data-k="{{t.k}}" onClick="{{t.pick}}">{{t.label}}<span class="pf-n">{{t.n}}</span></div></sc-for></div></sc-if>
+    <sc-if value="{{portfolio.isPos}}" hint-placeholder-val="{{ true }}"><div class="seg sm" data-k="pf-filter"><sc-for list="{{portfolio.filters}}" as="f" hint-placeholder-count="3"><div class="{{f.cls}}" data-k="{{f.k}}" onClick="{{f.pick}}">{{f.label}}</div></sc-for></div></sc-if>
+    <sc-if value="{{portfolio.isOrd}}" hint-placeholder-val="{{ false }}"><sc-if value="{{portfolio.ord.hasFilter}}" hint-placeholder-val="{{ false }}"><div class="chip on" data-k="pf-symchip" data-tip="Show the orders of every symbol" onClick="{{portfolio.ord.clearFilter}}">{{portfolio.ord.filter}} only<svg class="ic s"><use href="#k-xmark"/></svg></div></sc-if></sc-if>
+    <sc-if value="{{portfolio.isFill}}" hint-placeholder-val="{{ false }}"><div class="seg sm" data-k="pf-range"><sc-for list="{{portfolio.fill.ranges}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}">{{r.label}}</div></sc-for></div></sc-if>
+    <sc-if value="{{portfolio.hasHint}}" hint-placeholder-val="{{ false }}"><span class="pf-hint2 t-callout ell" data-k="pf-hold">{{portfolio.hint}}</span></sc-if>
+    <div class="grow"></div>
+    <sc-if value="{{portfolio.replay}}" hint-placeholder-val="{{ false }}"><span class="tag warn" data-k="pf-replay">{{portfolio.replayText}}</span></sc-if>
+    <sc-if value="{{portfolio.frozen}}" hint-placeholder-val="{{ false }}"><span class="pf-frz t-callout" data-k="pf-frozen">{{portfolio.frozenText}}</span></sc-if>
+    <sc-if value="{{portfolio.isPos}}" hint-placeholder-val="{{ true }}"><span class="cr-why" data-tip="{{portfolio.colsWhy}}"><div class="{{portfolio.colsCls}}" data-k="pf-columns" onClick="{{portfolio.columns}}">Columns…</div></span></sc-if>
+    <sc-if value="{{portfolio.isOrd}}" hint-placeholder-val="{{ false }}"><sc-if value="{{portfolio.ord.armed}}" hint-placeholder-val="{{ false }}"><div class="btn sm" data-k="pf-keep" onClick="{{portfolio.ord.keep}}">Keep</div><div class="btn sm danger" data-k="pf-cancel-all-ok" onClick="{{portfolio.ord.confirmAll}}">{{portfolio.ord.armLabel}}</div></sc-if></sc-if>
+    <sc-if value="{{portfolio.ord.notArmed}}" hint-placeholder-val="{{ false }}"><span class="cr-why" data-tip="{{portfolio.ord.cancelAllWhy}}"><div class="{{portfolio.ord.cancelAllCls}}" data-k="pf-cancel-all" onClick="{{portfolio.ord.cancelAll}}">Cancel All…</div></span></sc-if>
+  </div></sc-if>
+  <!-- @@PART:chrome.note as=portfolio -->
+  <!-- @@PART:chrome.note as=portfolio.cn -->
+  <sc-if value="{{portfolio.isPos}}" hint-placeholder-val="{{ true }}"><div class="pf-scroll scroll-y" tabIndex="-1" data-k="pf-pos">
+    <div class="tbl hover pf-tbl" style="{{portfolio.pos.tblStyle}}">
+      <div class="tbl-head pf-head"><sc-for list="{{portfolio.pos.head}}" as="h" hint-placeholder-count="8"><div class="{{h.cls}}" data-k="{{h.k}}" data-col="{{h.col}}" data-tip="{{h.tip}}" onPointerDown="{{h.press}}">{{h.label}}<sc-if value="{{h.grip}}" hint-placeholder-val="{{ false }}"><i class="pf-grip" data-k="pf-grip" data-tip="Drag to resize. Double-click for the default width" onPointerDown="{{h.gripPress}}" onDoubleClick="{{h.gripReset}}"></i></sc-if></div></sc-for><div class="th"></div>
+        <sc-if value="{{portfolio.pos.drag.on}}" hint-placeholder-val="{{ false }}"><i class="pf-ins" style="{{portfolio.pos.drag.line}}"></i><span class="pf-float" style="{{portfolio.pos.drag.chip}}">{{portfolio.pos.drag.label}}</span></sc-if></div>
+      <div class="tbl-body pf-body" onMouseEnter="{{portfolio.pos.enter}}" onMouseLeave="{{portfolio.pos.leave}}">
+        <sc-for list="{{portfolio.pos.rows}}" as="r" hint-placeholder-count="8">
+          <sc-if value="{{r.grp}}" hint-placeholder-val="{{ false }}"><div class="pf-cap t-sub muted" data-k="{{r.k}}">{{r.sym}}</div></sc-if>
+          <sc-if value="{{r.line}}" hint-placeholder-val="{{ true }}"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}">
+            <span class="pf-sym pf-pin" data-tip="{{r.name}}"><b class="ell">{{r.sym}}</b><sc-if value="{{r.delayed}}" hint-placeholder-val="{{ false }}"><span class="tag warn" data-tip="Delayed 15 minutes: no live data subscription for this exchange">Delayed</span></sc-if><sc-if value="{{r.hasTag}}" hint-placeholder-val="{{ false }}"><span class="tag info">{{r.tag}}</span></sc-if><sc-if value="{{r.hasChip}}" hint-placeholder-val="{{ false }}"><span class="pf-chip" data-k="pf-chip" data-tip="{{r.chipTip}}" onClick="{{r.openChip}}">{{r.chip}}<sc-if value="{{r.hasMore}}" hint-placeholder-val="{{ false }}"><span class="pf-more">{{r.chipMore}}</span></sc-if></span></sc-if></span>
+            <sc-for list="{{r.cells}}" as="c" hint-placeholder-count="7"><span class="{{c.cls}}" data-tip="{{c.tip}}" onClick="{{c.pick}}" onDoubleClick="{{c.dbl}}"><sc-if value="{{c.plain}}" hint-placeholder-val="{{ true }}">{{c.t}}<sc-if value="{{c.hasMore}}" hint-placeholder-val="{{ false }}"><span class="pf-more"> {{c.more}}</span></sc-if></sc-if><sc-if value="{{c.editing}}" hint-placeholder-val="{{ false }}"><input class="field sm num pf-cin" aria-label="New value" data-k="pf-cell-in" value="{{c.text}}" onChange="{{c.type}}" onKeyDown="{{c.keys}}" autofocus></sc-if><sc-if value="{{c.pend}}" hint-placeholder-val="{{ false }}"><span class="pf-pc"><svg class="ic s"><use href="#k-pencil"/></svg><span data-k="pf-pc-val" data-tip="Double-click to type a new value. Review it in the Changes list.">{{c.from}} → {{c.to}}</span><span class="pf-x" data-k="pf-pc-x" data-tip="Drop this change" onClick="{{c.drop}}"><svg class="ic s"><use href="#k-xmark"/></svg></span></span></sc-if></span></sc-for>
+            <span class="pf-acts"><sc-for list="{{r.acts}}" as="b" hint-placeholder-count="4"><span class="cr-why" data-tip="{{b.why}}"><div class="{{b.cls}}" data-k="{{b.k}}" onClick="{{b.run}}">{{b.label}}</div></span></sc-for></span>
+          </div></sc-if>
+          <sc-if value="{{r.l2}}" hint-placeholder-val="{{ false }}"><div class="{{r.cls}}" data-k="{{r.k}}" data-tip="{{r.tip}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}">{{r.text}}</div></sc-if>
+          <sc-if value="{{r.sub}}" hint-placeholder-val="{{ false }}"><div class="{{r.cls}}" data-k="{{r.k}}"><span class="pf-sym pf-pin muted">{{r.sym}}</span><sc-for list="{{r.cells}}" as="c" hint-placeholder-count="7"><span class="{{c.cls}}">{{c.t}}</span></sc-for><span></span></div></sc-if>
+        </sc-for>
+        <sc-if value="{{portfolio.pos.empty}}" hint-placeholder-val="{{ false }}"><div class="pf-empty muted">{{portfolio.pos.emptyText}}</div></sc-if>
+      </div>
+      <div class="pf-foot"><div class="{{portfolio.pos.total.cls}}" data-k="pf-total"><span class="pf-sym pf-pin">{{portfolio.pos.total.sym}}</span><sc-for list="{{portfolio.pos.total.cells}}" as="c" hint-placeholder-count="7"><span class="{{c.cls}}">{{c.t}}</span></sc-for><span></span></div></div>
+    </div>
+  </div></sc-if>
+  <sc-if value="{{portfolio.isOrd}}" hint-placeholder-val="{{ false }}"><div class="pf-scroll scroll-y" tabIndex="-1" data-k="pf-orders">
+    <div class="tbl hover pf-tbl pf-otbl">
+      <div class="tbl-head pf-head"><div class="th">Order</div><div class="th">Symbol</div><div class="th num">Qty</div><div class="th num">Price</div><div class="th">Distance</div><div class="th">TIF</div><div class="th">Hours</div><div class="th">State</div><div class="th">Placed</div><div class="th"></div></div>
+      <div class="tbl-body pf-body">
+        <sc-for list="{{portfolio.ord.work}}" as="r" hint-placeholder-count="4"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}">
+          <span data-tip="{{r.detail}}"><b>{{r.title}}</b><sc-if value="{{r.other}}" hint-placeholder-val="{{ false }}"> <span class="tag" data-tip="{{r.otherTip}}">outside Keel</span></sc-if></span>
+          <span>{{r.sym}}</span>
+          <span class="num pf-q" data-tip="{{r.qtyTip}}">{{r.qty}}<sc-if value="{{r.part}}" hint-placeholder-val="{{ false }}"><i class="pf-prog"><i style="{{r.bar}}"></i></i></sc-if></span>
+          <span class="num">{{r.px}}</span>
+          <span class="muted t-callout" data-tip="{{r.distTip}}">{{r.dist}}</span>
+          <span>{{r.tif}}</span>
+          <span><sc-if value="{{r.hasHours}}" hint-placeholder-val="{{ false }}"><span class="tag info" data-tip="{{r.hoursTip}}">{{r.hours}}</span></sc-if></span>
+          <span class="{{r.stateCls}}" data-tip="{{r.stateTip}}"><sc-if value="{{r.hasPending}}" hint-placeholder-val="{{ false }}"><span class="pf-pendc"><span class="link ell" data-k="pf-pend" onClick="{{r.reviewPending}}">{{r.pending}}</span><span class="pf-x" data-k="pf-pend-x" data-tip="Drop this change" onClick="{{r.dropPending}}"><svg class="ic s"><use href="#k-xmark"/></svg></span></span></sc-if><sc-if value="{{r.noPending}}" hint-placeholder-val="{{ true }}">{{r.stateText}}</sc-if></span>
+          <span class="muted">{{r.placed}}</span>
+          <span class="pf-acts"><sc-for list="{{r.acts}}" as="b" hint-placeholder-count="2"><span class="cr-why" data-tip="{{b.why}}"><div class="{{b.cls}}" data-k="{{b.k}}" onClick="{{b.run}}">{{b.label}}</div></span></sc-for><div class="btn sm icon" data-tip="Show on Chart" onClick="{{r.chart}}"><svg class="ic s"><use href="#k-chart-line"/></svg></div></span>
+        </div></sc-for>
+        <sc-if value="{{portfolio.ord.noWork}}" hint-placeholder-val="{{ false }}"><div class="pf-empty muted">{{portfolio.ord.emptyText}}</div></sc-if>
+        <sc-if value="{{portfolio.ord.hasDone}}" hint-placeholder-val="{{ true }}"><div class="pf-cap t-sub muted">Done today: filled, cancelled or rejected (from IBKR)</div>
+          <sc-for list="{{portfolio.ord.done}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}">
+            <span data-tip="{{r.title}}"><b>{{r.title}}</b></span><span>{{r.sym}}</span><span class="num">{{r.qty}}</span><span class="num">{{r.px}}</span><span></span><span></span><span></span>
+            <span class="{{r.stateCls}}" data-tip="{{r.stateTip}}">{{r.stateText}}</span>
+            <span><sc-if value="{{r.hasTime}}" hint-placeholder-val="{{ true }}"><span class="link pf-tl" data-tip="Replay this moment" onClick="{{r.replay}}">{{r.time}}</span></sc-if></span>
+            <span class="pf-acts"><sc-if value="{{r.hasTime}}" hint-placeholder-val="{{ true }}"><div class="btn sm" onClick="{{r.replay}}">Replay This Moment</div></sc-if><sc-if value="{{r.rej}}" hint-placeholder-val="{{ false }}"><div class="btn sm" onClick="{{r.clear}}">Clear</div></sc-if></span>
+          </div></sc-for></sc-if>
+      </div>
+    </div>
+  </div></sc-if>
+  <sc-if value="{{portfolio.isFill}}" hint-placeholder-val="{{ false }}"><div class="pf-scroll scroll-y" tabIndex="-1" data-k="pf-filled">
+    <div class="tbl hover pf-tbl pf-ftbl">
+      <div class="tbl-head pf-head"><div class="th">Time (ET)</div><div class="th">Symbol</div><div class="th">Side</div><div class="th num">Qty</div><div class="th num">Price</div><div class="th">Session and venue</div><div class="th num">Commission</div><div class="th num">Realized P&amp;L</div><div class="th"></div></div>
+      <div class="tbl-body pf-body">
+        <sc-for list="{{portfolio.fill.rows}}" as="r" hint-placeholder-count="5">
+          <sc-if value="{{r.head}}" hint-placeholder-val="{{ false }}"><div class="pf-day" data-k="{{r.k}}"><b>{{r.label}}</b><span class="muted">{{r.count}}</span><span class="muted num">{{r.com}}</span><span class="{{r.realCls}}">{{r.real}}</span><span class="grow"></span><span class="tag" data-tip="{{r.srcTip}}">{{r.src}}</span></div></sc-if>
+          <sc-if value="{{r.row}}" hint-placeholder-val="{{ true }}"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}">
+            <span><span class="link num pf-tl" data-tip="{{r.timeTip}}" onClick="{{r.replay}}">{{r.time}}</span></span><span><b>{{r.sym}}</b></span><span class="{{r.sideCls}}">{{r.side}}<sc-if value="{{r.hasMark}}" hint-placeholder-val="{{ false }}"> <span class="tag warn" data-tip="{{r.markTip}}">{{r.mark}}</span></sc-if></span><span class="num">{{r.qty}}</span><span class="num">{{r.px}}</span><span class="muted">{{r.venue}}</span><span class="{{r.comCls}}">{{r.com}}</span><span class="{{r.realCls}}">{{r.real}}</span>
+            <span class="pf-acts"><div class="btn sm" onClick="{{r.replay}}">Replay This Moment</div></span>
+          </div></sc-if>
+        </sc-for>
+        <sc-if value="{{portfolio.fill.hint}}" hint-placeholder-val="{{ false }}"><div class="pf-hint" data-k="pf-hint"><svg class="ic s"><use href="#k-info"/></svg><span class="grow">{{portfolio.fill.hintText}}</span><div class="btn sm" onClick="{{portfolio.fill.setup}}">Settings…</div></div></sc-if>
+      </div>
+    </div>
+  </div></sc-if>
+  <sc-if value="{{portfolio.isCan}}" hint-placeholder-val="{{ false }}"><div class="pf-scroll scroll-y" tabIndex="-1" data-k="pf-cancelled">
+    <div class="pf-line t-callout muted">{{portfolio.can.line}}</div>
+    <div class="tbl hover pf-tbl pf-ctbl">
+      <div class="tbl-head pf-head"><div class="th">Time (ET)</div><div class="th">Symbol</div><div class="th">Order</div><div class="th num">Qty</div><div class="th">TIF</div><div class="th">Reason</div><div class="th"></div></div>
+      <div class="tbl-body pf-body">
+        <sc-for list="{{portfolio.can.rows}}" as="r" hint-placeholder-count="5">
+          <sc-if value="{{r.head}}" hint-placeholder-val="{{ false }}"><div class="pf-day" data-k="{{r.k}}"><b>{{r.label}}</b><span class="muted">{{r.count}}</span><span class="grow"></span><span class="tag" data-tip="{{r.srcTip}}">{{r.src}}</span></div></sc-if>
+          <sc-if value="{{r.row}}" hint-placeholder-val="{{ true }}"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}">
+            <span><span class="link num pf-tl" data-tip="Replay this moment" onClick="{{r.replay}}">{{r.time}}</span></span><span><b>{{r.sym}}</b></span><span>{{r.order}}</span><span class="num">{{r.qty}}</span><span>{{r.tif}}</span><span class="muted">{{r.reason}}</span>
+            <span class="pf-acts"><div class="btn sm" onClick="{{r.replay}}">Replay This Moment</div></span>
+          </div></sc-if>
+        </sc-for>
+      </div>
+    </div>
+  </div></sc-if>
+</div>
+<!-- @@/FRAG -->
+<!-- @@FRAG:list -->
+<div class="pf-list" data-k="pf-list">
+  <div class="pf-lcap"><span class="t-sub muted grow">{{portfolio.list.cap}}</span><span class="{{portfolio.list.totalCls}}" data-tip="Day P&amp;L of all positions">{{portfolio.list.total}}</span></div>
+  <div class="pf-lscroll scroll-y" tabIndex="-1">
+    <sc-for list="{{portfolio.list.rows}}" as="r" hint-placeholder-count="8">
+      <sc-if value="{{r.grp}}" hint-placeholder-val="{{ false }}"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}"><span class="pf-disc" data-k="pf-disc" data-tip="{{r.discTip}}" onClick="{{r.toggle}}"><i class="{{r.disc}}"></i></span><b class="grow ell">{{r.sym}}</b><span class="{{r.dayCls}}">{{r.day}}</span></div></sc-if>
+      <sc-if value="{{r.pos}}" hint-placeholder-val="{{ true }}"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}"><span class="grow ell">{{r.sym}}</span><sc-if value="{{r.mark}}" hint-placeholder-val="{{ false }}"><span class="pf-dot" data-tip="{{r.markTip}}"></span></sc-if><span class="num pf-lq">{{r.qty}}</span><span class="{{r.dayCls}}">{{r.day}}</span></div></sc-if>
+      <sc-if value="{{r.ord}}" hint-placeholder-val="{{ false }}"><div class="{{r.cls}}" data-k="{{r.k}}" data-tip="{{r.tip}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}"><span class="grow ell">{{r.text}}</span><sc-if value="{{r.warn}}" hint-placeholder-val="{{ false }}"><span class="pf-warn" data-tip="{{r.warnTip}}"><svg class="ic s"><use href="#k-warning"/></svg></span></sc-if></div></sc-if>
+      <sc-if value="{{r.none}}" hint-placeholder-val="{{ false }}"><div class="pf-lr pf-lc muted" data-k="{{r.k}}">{{r.text}}</div></sc-if>
+    </sc-for>
+    <sc-if value="{{portfolio.list.empty}}" hint-placeholder-val="{{ false }}"><div class="pf-empty muted">{{portfolio.list.emptyText}}</div></sc-if>
+  </div>
+</div>
+<!-- @@/FRAG -->
+<!-- @@FRAG:working -->
+<div class="pf-work scroll-y" tabIndex="-1" data-k="pf-working">
+  <sc-for list="{{portfolio.working.sections}}" as="sec" hint-placeholder-count="2"><div class="pf-wsec" data-k="{{sec.k}}">
+    <div class="pf-lcap" onClick="{{sec.toggle}}"><span class="pf-disc" data-tip="{{sec.discTip}}"><i class="{{sec.disc}}"></i></span><span class="t-sub muted grow">{{sec.title}}</span><span class="t-sub muted num">{{sec.count}}</span></div>
+    <sc-for list="{{sec.rows}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}">
+      <div class="pf-wl"><span class="grow ell">{{r.text}}</span><sc-if value="{{r.hasTag}}" hint-placeholder-val="{{ false }}"><span class="tag info" data-tip="{{r.tagTip}}">{{r.tag}}</span></sc-if></div>
+      <div class="pf-wl t-callout muted"><span class="grow ell">{{r.sub}}</span><sc-if value="{{r.hasPartial}}" hint-placeholder-val="{{ false }}"><span class="num">{{r.partial}}</span></sc-if></div>
+      <sc-if value="{{r.hasActs}}" hint-placeholder-val="{{ false }}"><div class="pf-wl pf-acts"><sc-for list="{{r.acts}}" as="b" hint-placeholder-count="2"><span class="cr-why" data-tip="{{b.why}}"><div class="{{b.cls}}" data-k="{{b.k}}" onClick="{{b.run}}">{{b.label}}</div></span></sc-for></div></sc-if>
+    </div></sc-for>
+    <sc-if value="{{sec.empty}}" hint-placeholder-val="{{ false }}"><div class="pf-wempty t-callout muted">{{sec.emptyText}}</div></sc-if>
+  </div></sc-for>
+</div>
+<!-- @@/FRAG -->
+<!-- @@FRAG:overlay -->
+<sc-if value="{{portfolio.cols.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop pf-chooser" data-ov="pop" data-k="pf-chooser" style="{{portfolio.cols.style}}"><div class="{{portfolio.cols.arrowCls}}" style="{{portfolio.cols.arrowStyle}}"></div>
+  <div class="pf-prow"><span class="t-head grow">Columns</span><span class="cr-why" data-tip="Restore the default order and widths"><div class="btn sm" data-k="pf-cols-reset" onClick="{{portfolio.cols.reset}}">Reset to Default</div></span><div class="btn sm pri" data-k="pf-cols-done" onClick="{{portfolio.cols.done}}">Done</div></div>
+  <div class="pf-chs">
+    <div class="pf-chc"><div class="t-sub muted">Shown, in order</div>
+      <sc-for list="{{portfolio.cols.shown}}" as="c" hint-placeholder-count="8"><div class="{{c.cls}}" data-k="{{c.k}}" style="{{c.style}}" onContextMenu="{{c.menu}}"><sc-if value="{{c.free}}" hint-placeholder-val="{{ true }}"><span class="pf-cgrip" data-tip="Drag to reorder" onPointerDown="{{c.grip}}"><svg class="ic s"><use href="#k-grip"/></svg></span></sc-if><sc-if value="{{c.pin}}" hint-placeholder-val="{{ false }}"><span class="pf-cgrip faint"></span></sc-if><span class="grow ell">{{c.label}}</span><sc-if value="{{c.pin}}" hint-placeholder-val="{{ false }}"><span class="t-sub muted">Always first</span></sc-if><sc-if value="{{c.free}}" hint-placeholder-val="{{ true }}"><span class="pf-x" data-k="pf-cc-hide" data-tip="Hide this column" onClick="{{c.hide}}"><svg class="ic s"><use href="#k-xmark"/></svg></span></sc-if></div></sc-for>
+    </div>
+    <div class="pf-chc pf-chr"><sc-for list="{{portfolio.cols.groups}}" as="g" hint-placeholder-count="4"><div class="t-sub muted pf-cgh">{{g.label}}</div><sc-for list="{{g.items}}" as="c" hint-placeholder-count="3"><div class="pf-cc" data-k="{{c.k}}" data-tip="{{c.tip}}"><span class="grow ell">{{c.label}}</span><span class="pf-x" data-k="pf-ca-add" data-tip="Show this column" onClick="{{c.add}}"><svg class="ic s"><use href="#k-plus"/></svg></span></div></sc-for></sc-for><sc-if value="{{portfolio.cols.none}}" hint-placeholder-val="{{ false }}"><div class="t-callout muted">Every column is shown.</div></sc-if></div>
+  </div>
+  <div class="t-sub muted">Changes apply at once. Drag a header in the table to move it, or its edge to resize it.</div>
+  <!-- @@PART:chrome.note as=portfolio.cols -->
+</div></sc-if>
+<sc-if value="{{portfolio.pop.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop pf-pop" data-ov="pop" data-k="pf-modify" style="{{portfolio.pop.style}}"><div class="{{portfolio.pop.arrowCls}}" style="{{portfolio.pop.arrowStyle}}"></div>
+  <div class="t-head">{{portfolio.pop.title}}</div><div class="t-callout muted">{{portfolio.pop.detail}}</div>
+  <sc-if value="{{portfolio.pop.pxOn}}" hint-placeholder-val="{{ true }}"><div class="pf-prow"><span class="grow">{{portfolio.pop.pxLabel}}</span><input class="field sm num pf-pf" aria-label="{{portfolio.pop.pxLabel}}" data-k="pf-mod-px" value="{{portfolio.pop.px}}" onChange="{{portfolio.pop.typePx}}" onKeyDown="{{portfolio.pop.keyPx}}" autofocus></div></sc-if>
+  <sc-if value="{{portfolio.pop.pxNone}}" hint-placeholder-val="{{ false }}"><div class="pf-prow muted" data-k="pf-mod-nopx">{{portfolio.pop.pxNote}}</div></sc-if>
+  <div class="pf-prow"><span class="grow">Quantity</span><input class="field sm num pf-pf" aria-label="Quantity" data-k="pf-mod-qty" value="{{portfolio.pop.qty}}" onChange="{{portfolio.pop.typeQty}}" onKeyDown="{{portfolio.pop.keyQty}}"></div>
+  <div class="t-sub muted">{{portfolio.pop.line}}</div>
+  <div class="pf-prow"><span class="grow"></span><div class="btn sm" data-k="pf-mod-cancel" onClick="{{portfolio.pop.cancel}}">Cancel</div><span class="cr-why" data-tip="{{portfolio.pop.why}}"><div class="{{portfolio.pop.okCls}}" data-k="pf-mod-ok" onClick="{{portfolio.pop.ok}}">Review…</div></span></div>
+</div></sc-if>
+<!-- @@/FRAG -->
