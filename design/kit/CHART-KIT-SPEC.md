@@ -1,0 +1,82 @@
+# Keel chart kit (`kit/keel-chart.js`, global `KC`) and UI helper kit (`kit/keel-ui.js`, global `KU`): specification
+
+Keel is a native SwiftUI macOS trading client for Interactive Brokers, designed as interactive HTML mockups ("boards", 1440 x 900) on a design canvas. Nine boards by different designers are about to be built. Every one of them needs a candle chart with the same overlays, a multi-chart grid, small sparklines, an option payoff sketch, a depth ladder, and the same handful of interaction mechanics (dragging a price line, placing a menu inside the window, friendly price input, Esc backing out one level). If every designer writes these from scratch, the boards will be uneven and buggy. These two small kits give all boards the same correct geometry and mechanics; the boards keep full control of layout and look.
+
+All paths are relative to `<design working tree>`. Read `docs/BUILD-RULES.md` first (the board format, the build tool kbuild, the screenshot and real-input tool kshot) and `kit/DATA-KIT-SPEC.md` (the data kit `KD` that supplies bars, quotes, depth, option chains; its file `kit/keel-data.js` is being written by someone else right now and may appear while you work).
+
+## Shared rules for both kits
+- One file each, containing exactly one top-level statement: `const KC = (() => { ... return {...}; })();` between `/* KEEL-CHART-KIT:BEGIN v1 */` and `/* KEEL-CHART-KIT:END */` (and `const KU = ...` between `/* KEEL-UI-KIT:BEGIN v1 */` and `/* KEEL-UI-KIT:END */`). The build step pastes the kits, in the order data, chart, ui, before `class Component extends DCLogic` in each board's script.
+- Classic JavaScript (ES2020), no TypeScript, no imports, no `require`. Deterministic: no `Math.random()`, no `Date.now()`, no argument-less `new Date()`.
+- `KC` is pure geometry: numbers in, numbers and SVG path strings out. No DOM, no colours, no HTML, no dependence on `KD` (it takes bars and values as arguments), loadable in Node.
+- `KU` may touch `document` and `window`, but only inside functions (the file must still load in Node; guard with `typeof document`).
+- Fast: boards call these from `renderVals()` on every render. Build path strings with array joins; round coordinates to one decimal; memoize inside the board, not in the kit (the kit stays stateless) except where noted.
+- Coordinates are in board pixels (the 1440 x 900 space). A "box" is `{x, y, w, h}` inside the SVG the board draws.
+- Sizes: `keel-chart.js` at most 34 KB, `keel-ui.js` at most 14 KB. One comment line per public function.
+
+## Bars (input shape, as produced by `KD.bars`)
+`{t, day, minute, o, h, l, c, v, session, label}`: `day` is the trading-day offset (0 = today), `minute` the bar's start as minute of day in New York time, `session` is `'overnight' | 'pre' | 'regular' | 'after'`, `label` a short time label.
+
+## KC: chart geometry
+
+### `KC.frame(bars, box, opts)` → everything for one price chart
+`opts` (all optional): `volume` (true), `volFrac` (0.18: share of the height for the volume strip at the bottom), `padTop` (16), `padBottom` (8), `axisW` (0: the board reserves its own gutter; the frame fills the box), `ma` (array of periods, for example `[20, 50]`), `include` (array of prices that must stay inside the price range: average cost, order lines, a ticket's stop and target), `from` / `to` (visible bar index range; default all), `gapRight` (bars of empty space after the last bar, default 2), `maxBarW` (14), `minStep` (2), `dp` (decimals for labels, default 2), `mode` (`'candles'` or `'line'`), `prevClose` (number, for the line mode baseline), `ticksY` (about how many price ticks, default 6), `interval` (`'5m'` ...: used for time labels).
+Returns:
+```
+{ box, plot: {x,y,w,h}, vol: {x,y,w,h} | null,
+  n, from, to, step, barW, min, max,
+  x(i), y(price), priceAt(y), indexAt(x),              // functions; indexAt clamps to the nearest visible bar
+  paths: { upBody, downBody, upWick, downWick,         // candles: bodies are closed rect subpaths, wicks are line subpaths
+           volUp, volDown,                             // volume bars as rect subpaths
+           ma: { '20': 'M...', '50': 'M...' },         // one polyline per requested period, starting where the average exists
+           line, area },                               // close line and the closed area under it (for mode 'line' and for mini charts)
+  yTicks: [{y, price, label}],                         // "nice" prices (1, 2, 2.5, 5 steps), never closer than 28 px
+  xTicks: [{x, label, major}],                         // time labels that never overlap (at least 64 px apart); major = a new day
+  bands: [{x, w, session}],                            // runs of bars outside the regular session, for session shading
+  seps: [{x, label}],                                  // day boundaries inside intraday charts
+  hi: {i, x, y, price, label, side}, lo: {...},        // highest high and lowest low among the visible bars; side 'l' | 'r' says where the label fits
+  last: {i, x, y, price, label, up} }                  // the last visible bar's close
+```
+Invariants: a doji still gets a body at least 1 px high; bodies are `barW` wide centred on `x(i)`; `barW = clamp(step * 0.68, 1, maxBarW)`; price range = visible lows / highs plus `include`, padded by 4 %; nothing returns NaN for 0, 1 or 2 bars (return empty paths for 0 bars); `y(priceAt(y)) = y` within 0.01.
+
+### Overlays and read-outs
+- `KC.levels(frame, items, opts)` → for horizontal price lines (average cost, working orders, alerts, the ticket's entry / stop / target). `items`: `[{id, price, ...anything}]`. Returns the items with `y` (the true y, clamped to the plot), `labelY` (label positions spread so that labels never overlap; `opts.gap` default 20 px, order preserved), and `off: 'above' | 'below' | null` when the price is outside the visible range (the line is then pinned to the plot edge so it stays reachable).
+- `KC.zone(frame, a, b)` → `{y, h}` of the rectangle between two prices (the red and green risk / reward zones).
+- `KC.cross(frame, px, py)` → `{i, x, y, price, priceLabel, inside}` for a pointer position (x snapped to the bar centre, y free).
+- `KC.readout(bars, i, opts)` → `{time, o, h, l, c, chg, chgPct, vol, dir}` as display strings (thousands separators, the real minus sign U+2212, `dir` +1 / −1 / 0 for colouring; change is against the previous bar's close, or `opts.prevClose` for the first bar). `opts.dp`.
+- `KC.profile(bins, frame, maxW)` → volume at price: `bins` is `[{price, size}]` (from `KD.volumeProfile`); returns `{rows: [{y, h, w, poc}], path}` with widths scaled so the largest bin is `maxW`, drawn from the right edge of the plot leftwards; `poc` marks the largest bin.
+- `KC.countdown(interval, minute)` → time left in the current bar as `'2:14'` (for `'1D'`: time to the 4:00 PM close as `'2h 08m'`).
+- `KC.timeAt(bars, i)` → `{day, minute}`; `KC.indexAtTime(bars, day, minute)` → the index of the bar containing that moment (so crosshairs can be synchronised between charts with different intervals).
+
+### Small charts and layouts
+- `KC.spark(values, w, h, opts)` → `{line, area, lastX, lastY, baseY, up}`; `opts.base` (previous close: gives `baseY` and decides `up`), `opts.pad` (2).
+- `KC.mini(bars, box, opts)` → a light version of `frame` for grid cells and thumbnails: `{paths: {line, area, upBody, downBody, upWick, downWick}, last, hi, lo, baseY, x, y, indexAt}`; `opts.mode` `'line'` (default) or `'candles'`, `opts.prevClose`.
+- `KC.grid(n, box, gap)` → the Charts-page layout rule as cells `[{x, y, w, h, row, col}]`: 1, 2 or 3 charts side by side; 4 → 2 x 2; 5 to 6 → 3 x 2; 7 to 9 → 3 x 3; 10 to 12 → 4 x 3; 13 to 16 → 4 x 4; when the last row is not full, its cells widen to fill the row (no empty slots). `gap` default 8.
+- `KC.lens(n, box, gap, focus, factor)` → the same cells with the focused cell's row and column enlarged by `factor` (default 1.9) and the others shrunk to fit, so the pointed-at chart becomes big without leaving the grid. `focus = -1` returns the plain grid.
+- `KC.payoff(points, box, opts)` → for the option payoff sketch: `points` is `[{px, atExpiry, today}]` (from `KD.payoff`); returns `{expiry, today, profit, loss, zeroY, x(px), y(v), pxAt(x), breakevens: [{x, px}], yTicks, xTicks}` where `profit` and `loss` are closed areas between the expiry line and zero (above and below).
+- `KC.depth(book, opts)` → for the depth ladder: `book` is `{bids: [{px, size, mm}], asks: [...]}` (from `KD.depth`); returns `{bids: [{px, size, cum, w, mm}], asks: [...], spread, mid, maxCum}` with `w` from 0 to 1 by cumulative size (`opts.by` `'cum'` default or `'size'`).
+- `KC.range(lo, hi, v)` → position 0..1 of a value in a range, clamped (the 52-week range marker, a day-range bar).
+- `KC.dayAxis(box, hours)` → the 24-hour replay timeline: `hours` is `[{key, from, to}]` in minutes of a trading day starting at the overnight open (from `KD.HOURS`; use overnight 1200–1440 and 0–230, break 230–240, pre 240–570, regular 570–960, after 960–1200 as the default when omitted); returns `{x(minute), minuteAt(x), bands: [{x, w, key}], ticks: [{x, label}]}` with time running left to right from 8:00 PM of the previous evening to 8:00 PM.
+- `KC.spread(marks, minGap)` → generic one-dimensional label de-collision: `marks` `[{pos}]` sorted or not; returns positions pushed apart to at least `minGap` while staying as close as possible to the originals and inside optional `lo` / `hi` bounds (used for event dots on a timeline and for price labels).
+- `KC.nice(min, max, n)` → `{step, ticks: [numbers]}`; `KC.snap(price, tick)`; `KC.fmt(v, dp)` (thousands separators, U+2212).
+
+## KU: interaction helpers
+- `KU.pt(e, rootEl, w)` → `{x, y, k}`: the pointer position in the board's own pixel space even when the canvas shows the board scaled (`k = rect.width / (w || 1440)`), from a mouse or pointer event.
+- `KU.drag(e, h)` → starts a drag from a `pointerdown` / `mousedown` event: listens on `document` for move and up (so the drag survives leaving the element), reports nothing until the pointer has travelled `h.threshold` (default 3) px, then calls `h.start()` once, `h.move({x, y, dx, dy, e})` (board pixels when `h.root` is given), and `h.end({moved, cancelled})`; Esc cancels (`cancelled: true`); prevents text selection during the drag and restores it; returns a function that aborts the drag. A press without movement ends with `moved: false` so the board can treat it as a click.
+- `KU.combo(e)` → a normalised shortcut string for a keydown event: modifiers in the order `Meta+Ctrl+Alt+Shift+`, then the key: letters upper case, `Enter`, `Escape`, `Space`, `ArrowUp`..., `?`, `/`, digits. (`Meta+Shift+L`, `Alt+ArrowLeft`, `B`.)
+- `KU.typing(e)` → true when the event target is an input, textarea, select or contenteditable (plain-letter shortcuts must be ignored then).
+- `KU.place(anchor, size, opts)` → where to put a popover or menu so it stays inside the window: `anchor` `{x, y, w, h}` (the button's box in board pixels; for a context menu pass the pointer as a 0 x 0 box), `size` `{w, h}`, `opts` `{side: 'bottom' | 'top' | 'right' | 'left' (preferred), align: 'start' | 'center' | 'end', gap: 6, bounds: {x: 8, y: 8, w: 1424, h: 884}}`; returns `{x, y, side (after flipping), origin (CSS transform-origin pointing at the anchor), arrow (offset of the anchor centre along the popover edge)}`.
+- `KU.price(text, ctx)` → forgiving price input: a number (`184`, `184.5`, `1,204.50`), a word (`bid`, `ask`, `mid`, `last`), a relative move (`+0.5%`, `-1%`, `+1`, `-0.25` against `ctx.ref`, default `ctx.last`); `ctx` `{bid, ask, last, ref, tick}`; returns `{ok, value (snapped to the tick), note ('ask 184.37', '+0.5% from 184.35') | error ('Type a price, or bid / ask / mid / last, or +1% ...')}`.
+- `KU.qty(text, mode, ctx)` → forgiving quantity input for `mode` `'shares' | 'usd' | 'risk'`: `100`, `1.5k`, `$5000`, `5,000`, `25%` (of the position when `ctx.position`, else of buying power); returns `{ok, value, note | error}`.
+- `KU.step(value, dir, tick, big)` → the next value for arrow keys or the scroll wheel: one tick, ten ticks when `big`; snapped; never below one tick.
+- `KU.convertQty(from, to, v, ctx)` → converts a quantity between shares, dollars and dollars at risk (`ctx` `{entry, stop}`) so switching the mode keeps the meaning instead of clearing the field.
+- `KU.esc(levels)` → "Esc backs out exactly one level": `levels` is an ordered array of `[isOpen, close]` pairs from the innermost (a menu) to the outermost (the selection); closes the first open one and returns true, or returns false when nothing was open.
+- `KU.keepOrder(prevIds, rows, idOf)` → rows re-ordered to follow `prevIds` (new rows appended): used to freeze a sorted table while the pointer is over it.
+- `KU.ticker(fn, opts)` → the price-tick driver that keeps an untouched board idle: returns `{poke(), stop(), running()}`; `poke()` (call it from the root's `onPointerMove`) starts an interval (`opts.every` 1500 ms) if none is running and restarts the idle countdown; after `opts.idle` (30000 ms) without a poke the interval stops by itself.
+- `KU.undo()` → a tiny undo queue behind Edit › Undo (⌘Z) and the inline Undo notes: `{push({label, undo}) → id, take(id) → runs the undo and removes it, drop(id), list()}`; the board shows the latest entry as an inline `note` that stays until the next action (no timers, no toasts).
+- `KU.clamp(v, lo, hi)`, `KU.lerp(a, b, t)`, `KU.cx(...)` (joins class names, skipping falsy values).
+
+## Deliverables
+1. `kit/keel-chart.js` and `kit/keel-ui.js`.
+2. Tests `kit/t_chart.js` and `kit/t_ui.js` (Node; run with `node kit/t_chart.js`): load the file with `new Function(src + '; return KC;')()`, check every invariant above with synthetic bars (0, 1, 2, 30, 400 bars; flat prices; a single huge wick; prices around 0.5, 25, 180, 6800), check that no returned number is NaN / undefined / Infinity, that labels never overlap (yTicks, xTicks, levels, spread), that `grid` covers the box exactly for n = 1..16 with no overlaps and no gaps beyond `gap`, that `place` keeps every popover inside the bounds for anchors in all four corners, and that `price` / `qty` accept every example in this document. Print `all passed (N checks)`.
+3. A demo board `src/GK-Chart.src.html` (built with `node tools/kbuild.js GK-Chart`; it uses `/* @@KIT-JS@@ */`, which pastes `kit/keel-data.js` when it exists, then `kit/keel-chart.js`, then `kit/keel-ui.js`; until the data kit exists, guard with `typeof KD !== 'undefined'` and fall back to a small deterministic bar generator inside the demo). The demo proves the kits in the real runtime with real input, in a plain dark style (palette: background #1E1E20, panel #252528, lines #38383D, text #E6E6EA, muted #9C9CA3, accent #86ABE2, up #4CC47F, down #F2766B, warn #D9A55B; 13 px system font, tabular figures). It shows: (a) a large candle chart (about 900 x 460) with session shading, day separators, volume, two moving averages, the visible high and low marks, the last-price tag with the bar countdown, an average-cost line, two working-order lines and an alert line with non-overlapping labels, the volume-at-price overlay, a crosshair with price and time tags and the read-out row following the pointer, an interval switcher, and a draggable stop line and target line (drag the label; a numeric field beside the chart shows the same price and accepts `KU.price` words; arrow keys step it); (b) a multi-chart grid with a count stepper from 1 to 16 and the lens on hover, with crosshairs synchronised across cells by time; (c) a row of sparklines, the option payoff sketch with a hover read-out, a depth ladder, a 52-week range bar and the 24-hour replay axis with session bands and event dots; (d) a button that opens a menu placed by `KU.place` near each corner of the window, and an Esc stack demo. Verify it by looking: screenshots at 1x and 2x crops, pointer hover, a real drag through kshot, the audit, a clean console.
+4. `kit/CHART-KIT.md`: the guide for board builders, under 220 lines: what the kits are for, each function with its signature and one line, and three copy-ready examples that match the board format exactly (markup with `{{holes}}` plus the `renderVals()` code): a full price chart with overlays and a crosshair; a draggable order line with its numeric twin; the Charts grid with the lens. Say clearly what stays the board's job (layout, colours through the style kit's CSS variables, state).

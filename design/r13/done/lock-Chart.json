@@ -1,0 +1,70 @@
+{
+  "board": "Q-Lock-Chart",
+  "built": true,
+  "pictures": [
+    "shots/lk-chart-dark.png",
+    "shots/lk-chart-light.png",
+    "shots/lk-chart-thumbs.png",
+    "shots/lk-chart-r3-clock.png",
+    "shots/lk-chart-r4-light-clock.png",
+    "shots/lk-chart-r3-title.png",
+    "shots/lk-chart-r3-axis.png",
+    "shots/lk-chart-r3-typing.png",
+    "shots/lk-chart-r4-light-typing.png",
+    "shots/lk-chart-r4-light-pin.png",
+    "shots/lk-chart-r3-wrong.png",
+    "shots/lk-chart-r4-wrong-shake.png",
+    "shots/lk-chart-light-wrong.png",
+    "shots/lk-chart-r3-wait.png",
+    "shots/lk-chart-wait.png",
+    "shots/lk-chart-touch.png",
+    "shots/lk-chart-forgot-hover.png",
+    "shots/lk-chart-t1-checking.png",
+    "shots/lk-chart-t2-beat-300.png",
+    "shots/lk-chart-t2-beat-380.png",
+    "shots/lk-chart-t2-beat.png",
+    "shots/lk-chart-r3-unlocked.png",
+    "shots/lk-chart-light-unlocked.png"
+  ],
+  "idea": "Empty chart. The lock cover is Keel's own chart pane with every price taken out, so only the time is left. The whole window is the plot. It has the app's grid, a time axis at the bottom (11 AM, 12 PM, 1 PM, 3 PM, 4 PM at 240 px per hour, with 1:52 PM on x = 720) and a price axis on the right that has tick marks and no numbers. The app's own crosshair (dashed 3 3, muted) crosses at the colon. Its vertical line runs from the top of the plot, through both colon dots, down to the time axis. There it ends in the app's crosshair time tag (a filled tag in the text colour), which reads 1:52 PM and covers the 2 PM label, as a real chart would. The horizontal line carries the clock: it stops 38 px short of the hours on the left and of PM on the right. The clock is 176 px system type, weight 600, with tabular figures and a long soft shadow. The colon is drawn as two 20 px dots centred on the crossing. A soft field of the theme's blue lights up 'now', and the grid fades out in that light, so the numerals stand on clear paper. The grid stays clear at the edges. The date is set where a chart has its title: top left, under the window controls, at 26 px semibold, next to the K stand-in mark. The unlock controls sit under the time axis, where Peek keeps a chart's controls. They are the label, then a glass capsule built like the chart's range control (six segments with hairline dividers, and a grey selection pill that slides from cell to cell and holds the accent caret, the only thing that moves at rest), then the message line, a glass Touch ID capsule and a quiet Forgot PIN? text button. Typing makes each dot pop in and the pill slide along. A wrong PIN shakes the capsule, clears the dots, sends the pill back to the first cell and shows Incorrect PIN in the kit's danger colour. Wait dims the capsule and shows the countdown text. While the PIN is checked, a small wave runs through the six dots. Unlock happens in two steps. In the 260 ms 'ok' beat the dots turn accent blue, and the clock, crosshair, title and controls fade in 0.2 s, so only the empty grid and its axes remain. Then the cover fades in 0.45 s while the grid swells by 2.5 % from the crossing, and the blank Peek silhouette scales from 0.985 to 1 underneath. With Reduce Motion (the media query or the root class motion-off), nothing animates. The mark is a stand-in only: a 44 px rounded square in the panel tone with the letter K. No icon has been designed.",
+  "colonX": 720,
+  "mark": "Stand-in only: a 44 x 44 rounded square (radius 11) in the panel tone with a hairline and the letter K, left of the date in the chart-title position. It is not an icon design.",
+  "texts": [
+    "01 / 52 / PM (the clock; the colon is two drawn dots)",
+    "Friday, December 4 (the date, in the title position)",
+    "K (in the app-mark stand-in)",
+    "1:52 PM (the crosshair time tag on the time axis)",
+    "11 AM, 12 PM, 1 PM, 3 PM, 4 PM (hour labels on the time axis: times of day only)",
+    "Enter 6-character PIN",
+    "Incorrect PIN / Too many attempts. Try again in 0:30 / Caps Lock is on / Spaces can't be used (messages, from KLK, one at a time)",
+    "Unlock with Touch ID (Touch ID… while it is asked)",
+    "Forgot PIN?",
+    "Outside the cover: menu bar Keel, File, Edit, View, Trade, Window, Help (all but Keel dimmed), Fri Dec 4  1:52 PM; after unlocking: Unlocked. Keel is exactly where you left it. / Lock Keel ⌘L; the canvas strip: Canvas controls, Appearance, Dark, Light, Show, Locked, Typing, Wrong PIN, Wait, Unlocked"
+  ],
+  "transition": "From an accepted PIN: KLK 'checking' (320 ms, a small wave runs through the six dots), then 'ok' for 260 ms: the dots turn accent blue, and the clock, crosshair, time tag, title, window controls and unlock controls fade in 0.2 s, leaving only the empty grid, the axes and the hour labels (the grid stays for a beat). Then 'out' for 500 ms: the cover fades in 0.45 s while the grid scales by 1.025 from the crosshair crossing, and the blank Peek silhouette below goes from scale 0.985 and opacity 0.4 to 1. After that the cover is removed and the app is exactly where it was, with the 'Unlocked' note. With Reduce Motion, nothing animates. Photographed: lk-chart-t1-checking.png, lk-chart-t2-beat-300.png (the beat: empty grid only), lk-chart-t2-beat-380.png and lk-chart-t2-beat.png (mid-fade, the grid over the incoming app).",
+  "ruleCollisions": [
+    "In a real chart, the horizontal crosshair ends in a price tag on the price axis. Rule 1 (no prices, nothing that could be taken for market data) wins: the line meets the bare axis. I first drew a small bright notch there and removed it, because it could read as a 'current level' marker.",
+    "The brief asks for the theme's grid colour. The kit's --grid (#29292D on #1E1E20 in dark, #ECECEF on #F5F5F7 in light) hardly shows at full size and vanishes in the quarter-size thumbnail, which LOCK.md requires to still read. The grid therefore uses board variables between --grid and --line: #323238 in dark, #DDDDE3 in light.",
+    "Timing: LOCK-SPEC asks for a transition of about 0.4 to 0.5 s, and the brief asks the grid to stay for a beat. KLK's fixed phases give a 260 ms beat plus a 0.45 s fade, so about 0.7 s passes from an accepted PIN to the app. The fade itself is 0.45 s. lock.js was not changed.",
+    "FORMAT.md says 'no global key handlers, no timers'. LOCK.md says to use the stand-alone template, which listens for keys on the document and drives KLK with setTimeout. I followed LOCK.md, as the more specific rule for lock boards. The only CSS motion at rest is the caret.",
+    "Rule 2 (two-digit hours) is kept by the clock (01:52). The crosshair time tag reads '1:52 PM', the app's own chart and menu-bar format, because it is an axis read-out and not the clock. Please confirm.",
+    "KLK's forgot() sets reset: true. Since no alert is drawn this round, that would silently swallow all typing. The board therefore draws Forgot PIN? with hover, pressed and keyboard-focus states but does not call KLK.forgot. LOCK.md allows this for now."
+  ],
+  "notDone": [
+    "The Reset Keel alert behind Forgot PIN? is not drawn (LOCK.md allows that this round).",
+    "The state 'Touch ID did not unlock Keel. Enter your PIN.' is not reachable: KLK in the mockup never fails Touch ID. The message would appear in the same message line.",
+    "Caps Lock is on and Spaces can't be used were not photographed. They use the same message line as Incorrect PIN, in the neutral muted colour.",
+    "The 'Unlock with: PIN only' setting (no Touch ID button) is not shown. The board always offers Touch ID.",
+    "Not checked with the g-contrast, g-reduced or g-clear root classes, or on a Retina (dpr 2) render of the whole board. All pictures are local headless renders at dpr 1, with 2x crops.",
+    "Not placed on canvas page r13, and docs/STATUS.md was not updated (not my files)."
+  ],
+  "doubts": [
+    "The horizontal dashed crosshair at clock height could, for a moment, remind a trader of the app's dotted last-price line. It has no tag, it is paired with the vertical line through the colon, it uses the crosshair's dash rather than the last-price dot, and there are no candles. I judge it reads as a crosshair, but the owner should look.",
+    "The hour labels include 4 PM. It is shown exactly like every other hour, with no session shading, no day separator and no special line at 9:30 or 4:00, so nothing marks a session. Still, the owner should check that no one reads 'the chart ends near the close' into it.",
+    "The 2 PM grid line runs 32 px right of the vertical crosshair, above and below the clock (the lit area hides it behind the numerals). A real chart does this. Some may see it as a second line.",
+    "With tabular figures and right-aligned hours, the gap between '1' and the colon (about 54 px) is wider than the gap between the colon and '5' (about 32 px). This follows from the clock rule (tabular figures, colon fixed on 720). Correcting it would break the rule.",
+    "In light mode the blue light field is very gentle. The glass capsules read mainly through their rims and shadows rather than through what lies behind them.",
+    "Colon centre measured with getBoundingClientRect of the two drawn dots: x = 720.0 in Locked, Typing, Wrong PIN and Wait (both dots), and y = 354 on screen, the crossing of the crosshair at window y 330.5. The digits' ink was measured from pixels and moved 3 px to centre on the same line."
+  ],
+  "rounds": 5
+}

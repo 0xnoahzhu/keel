@@ -1,0 +1,141 @@
+{
+  "apps": [
+    {
+      "app": "IBKR Desktop",
+      "stockTicket": [
+        "Rapid Order Entry ticket: three buttons 'Limit', 'Market', 'Stop'; more types are in the drop-down under 'Stop' (lessons: Stop Limit, MidPrice, Pegged to Midpoint, Snap to Market).",
+        "Drop-down items named word for word in single lessons: 'Stop Limit', 'MidPrice', 'Snap Market', 'Pegged to Midpoint'.",
+        "IBKR Desktop Order Types course, lesson order (types the course says are 'available on the IBKR Desktop platform'): Limit, Market, Stop, MidPrice, Market to Limit, Stop Limit, Market if Touched, Limit if Touched, Relative, Pegged to Midpoint, Snap to Market, Snap to Midpoint, Snap to Primary, Market on Close, Limit on Close (15).",
+        "Advanced Desktop Order Types and Algorithms course: Trailing Stop, Trailing Stop Limit, Trailing Market if Touched, Trailing Limit if Touched (chosen in the 'Description panel' of the Advanced Order Ticket), Bracket Orders.",
+        "Total named for Desktop: 19 order types plus bracket.",
+        "Full Order Ticket guide: order types named stop, stop limit, trailing stop, trailing stop limit; 'only order types that are valid for the selected asset' appear.",
+        "Times in force (full ticket guide): DAY, GTC, OPG ('market or limit at the open'), IOC, GTD, DTC, EARLY, EARLY + DAY.",
+        "Attach (full ticket guide): Profit Taker (limit or relative order), Stop Loss (stop order); both together make a bracket.",
+        "Advanced button (guide): Stop Loss, Profit Taker, Bracket Orders, Iceberg, One Cancels Other (OCO), Hedge Orders, algorithms.",
+        "Conditional orders: a search excerpt said a Desktop support reply calls them 'not available on IBKR Desktop yet'. Source not read: unconfirmed."
+      ],
+      "optionTicket": [
+        "Unconfirmed. No Desktop page gives an option-ticket list. The full ticket guide says only types valid for the asset appear, and mentions 'Options relative to stock' only for the Aux Price field."
+      ],
+      "algos": [
+        "Full ticket guide, in page order: Adaptive, Arrival Price, Close Price, Dark Ice, Percentage of Volume, Price Variant Percentage of Volume, Size Variant Percentage of Volume, TWAP, Time Variant percentage of Volume, VWAP (10).",
+        "The Advanced Desktop course has the same ten algo lessons (VWAP as 'VWAP (Best Efforts)')."
+      ],
+      "source": "https://www.ibkrguides.com/ibkrdesktop/parameters-order-ticket.htm ; https://www.ibkrguides.com/ibkrdesktop/advanced.htm ; https://ibkrcampus.com/campus/trading-course/ibkr-desktop-order-type/ ; https://ibkrcampus.com/campus/trading-course/advanced-desktop-order-types-and-algorithms/ ; https://ibkrcampus.com/campus/trading-lessons/ibkr-desktop-stop-limit-orders/ ; https://ibkrcampus.com/campus/trading-lessons/ibkr-desktop-snap-to-market/ ; https://ibkrcampus.com/campus/trading-lessons/ibkr-desktop-midprice-order/ ; https://ibkrcampus.com/campus/trading-lessons/ibkr-desktop-pegged-to-midpoint-order/ ; https://ibkrcampus.com/campus/trading-lessons/trailing-stop-for-desktop/ (all read 2026-12-21)",
+      "confidence": "Pieced together from several official pages. The three buttons and four drop-down items are read word for word. The other types come from course lesson titles, not from a picture of the drop-down. The drop-down order is unconfirmed. The lessons carry no date. The option ticket is unconfirmed. Desktop's named list comes to 19, which is 'a dozen or more'."
+    },
+    {
+      "app": "Trader Workstation (Mosaic Order Entry and Classic Order Ticket)",
+      "stockTicket": [
+        "Mosaic Order Entry panel: 'LMT' is the default; 'Click the arrow at the bottom of the menu to see more choices'. The full drop-down is not listed on any page I read.",
+        "Mosaic guide: Adaptive is a toggle beside Bid and Ask; MidPrice named; One-cancels-all, profit-taking, hedging and bracket orders named.",
+        "Mosaic times in force (guide, 2026-12-07): Day, Day + Pre-Market, Day + Outside RTH, Early (replaces Overnight), Early + Day (replaces Overnight + Day).",
+        "Classic Order Ticket: 'Valid order types are determined by the underlying, exchange and security type selected'. No full list. Types named in the text: TRAIL LIMIT, VOL, Stop, Stop limit, Trailing stop, Relative, Iceberg, Discretionary, Options relative to stock, Combo, Conditional, Scale, VWAP, Adjustable stops, Block, Sweep-to-Fill, Hidden, AON, OCA, Relative + Market, Limit + Market, Trailing Relative + Market, Trailing Limit + Market, Pegged to Stock.",
+        "Classic ticket times in force (2026-12-07): DAY, GTC, OPG, IOC, GTD, DTC, EARLY, EARLY + DAY; also names MOO, LOO, FOK, MOC, LOC.",
+        "TWS Order Types guide (the catalogue, not the drop-down), 'Basic Order Types' in page order: Limit, MidPrice, Market, Market-to-Limit, Stop, Stop Limit, Trail, Trail Limit, Relative, Retail Price Improvement, PEG Best, Market-On-Close, Limit-On-Close, Adaptive, IB Algo, Limit if Touched, Market if Touched, MidPrice Orders (18). Trail and Trail Limit are marked 'Mosaic, Classic TWS, and Mobile'.",
+        "The same guide lists about 40 advanced order types, 6 hedging orders, 7 attributes, 5 volatility orders and 12 times-in-force entries. Out of scope there: Currency Conversion, Attach an FX Order, Funari (Tokyo), Request for Quote (bonds, non-US options), Stop with Protection (futures), Spread (futures part)."
+      ],
+      "optionTicket": [
+        "Unconfirmed as a ticket list. Guide entries marked for options: Pegged to Stock, Price Improvement Auction (BOX), the five Volatility orders (Pegged to Primary/Market/Midpoint/Surface Volatility, Volatility Trading), Box Top, Block (minimum 50 contracts), Fill or Kill ('typically options'). Classic ticket names VOL and 'Options relative to stock'."
+      ],
+      "algos": [
+        "TWS Algorithmic Trading guide (2026-10-29), page order: Accumulate Distribute, Adaptive Algo, Arrival Price, Close Price Strategy, Dark Ice, MidPrice, Percentage of Volume Strategy, Price Variant Percentage of Volume Strategy, Size Variant Percentage of Volume Strategy, Time Variant Percentage of Volume Strategy, TWAP, VWAP, Minimize Impact (for Options), Balance Impact and Risk (for Options) (14).",
+        "For options the page marks only Minimize Impact and Balance Impact and Risk as 'options only'; Accumulate Distribute lists options too."
+      ],
+      "source": "https://ibkrguides.com/traderworkstation/mosaic-order-entry-panel.htm ; https://www.ibkrguides.com/traderworkstation/classic-order-ticket.htm ; https://www.ibkrguides.com/traderworkstation/order-types.htm ; https://www.ibkrguides.com/traderworkstation/algos.htm ; https://ibkrcampus.com/campus/trading-lessons/getting-started-with-the-order-entry-panel/ (all read 2026-12-21)",
+      "confidence": "Catalogue and algo list read as lists on an official page. The Mosaic and Classic drop-down contents are unconfirmed: no page lists them. The 18 'Basic Order Types' in the guide come to 'a dozen or more', but that is a catalogue, not a ticket."
+    },
+    {
+      "app": "IBKR Mobile (iOS and Android)",
+      "stockTicket": [
+        "FAQ 'What order types are available in IBKR Mobile?', basic order types: Limit, MidPrice, Market, Stop, Stop Limit, Market if Touched, Limit if Touched, Trail, Trail Limit, Relative, Market on Close, Limit on Close, Market on Open, Limit on Open (14).",
+        "Same FAQ: tap 'Ask IBot' at the bottom of the Order Type selector for more order types and algos; IBot commands 'Change to Trail MIT' and 'Change to Trail LIT'.",
+        "Same FAQ, times in force: two search excerpts differ. One: Day, GTC, At the Opening (MOO/LOO), Outside Regular Trading Hours. Other: Day, Good Till Cancelled, At the Opening, Market on Open, Limit on Open.",
+        "iPhone Order Ticket guide (2026-12-18): editable fields Order Type, Quantity, Time-in-force, Price, Fractional. Time-in-force table: Day, Day + Pre-Market (footnote: Pre-Market only in TWS and IBKR Desktop), Day + Outside RTH, Day + 24/7 Trading, 24/7. The 24/7 entries may concern products outside scope: unconfirmed.",
+        "Attach (iPhone guide, 2026-11-12; Android tablet guide): Profit Taker, Stop Loss, Bracket.",
+        "Android lesson: 'Show More Options' reveals more order types, time-in-force and display size; no list.",
+        "An older UK FAQ, per a search excerpt, lists only Limit, Market, Relative, Stop, Trailing Stop, Stop Limit."
+      ],
+      "optionTicket": [
+        "Unconfirmed. The iPhone options lesson says only 'choose the order type', 'choose the Time-in-Force', attach Profit Taker, Stop Loss or Bracket; display size for spreads. No list."
+      ],
+      "algos": [
+        "FAQ (search excerpts): Arrival Price, DarkIce, Adaptive, TWAP, VWAP, Close Price, Percentage of Volume, plus variant algos; more through 'Ask IBot' (for example Accumulate/Distribute). Exact list and order unconfirmed."
+      ],
+      "source": "https://www.interactivebrokers.com/support/faq/content/order-types-available-ibkr-mobile-50647979 (HTTP 403 to my fetch; content seen only through search-engine excerpts, 2026-12-21) ; https://www.ibkrguides.com/iphone/order-ticket.htm ; https://ibkrguides.com/iphone/attached.htm ; https://ibkrcampus.com/campus/trading-lessons/trading-using-ibkr-mobile-on-the-android/ ; https://ibkrcampus.com/campus/trading-lessons/options-on-the-iphone/ (read 2026-12-21)",
+      "confidence": "The 14 basic types are a list on an official FAQ, but I could not open the page (403). I saw it only through search excerpts, so treat it as pieced together. The algo list, the TIF list and the iOS-versus-Android difference are unconfirmed. This is the app whose list comes to 'a dozen or more' most plainly: 14 in one picker, plus 'Ask IBot'."
+    },
+    {
+      "app": "Client Portal (web)",
+      "stockTicket": [
+        "FAQ 'How do I place a stop loss order in Client Portal?' (search excerpt): Limit, MidPrice, Market, Stop, Stop Limit, Trailing Stop, Trailing Stop Limit, Market on Close, Limit on Close (9). It adds that more advanced types are in Desktop TWS or IBKR Mobile.",
+        "A second FAQ version (search excerpt) leaves out Trailing Stop and Trailing Stop Limit (7). The two disagree.",
+        "Order Ticket guide (2026-12-18): 'Choose the order type'; no list. Time-in-force table: Day, Day + Pre-Market (footnote: TWS and IBKR Desktop only), Day + Outside RTH, Day + 24/7 Trading.",
+        "Attach: Profit Taker and/or Stop Loss under 'Attach Orders' (FAQ excerpt; Campus comment).",
+        "Conditional orders: not available, 'supported in TWS only' (FAQ excerpt; date unconfirmed)."
+      ],
+      "optionTicket": [
+        "Unconfirmed. The guide says the ticket trades options; no option list found."
+      ],
+      "algos": [
+        "None listed. The Campus lesson says 'algo order types, and more are only accessed within the Trader Workstation'. MidPrice is offered as an order type (US stocks and ETFs, SMART, per search excerpt)."
+      ],
+      "source": "https://www.interactivebrokers.com/support/faq/content/place-stop-loss-order-client-35807652 (HTTP 403; search excerpts only, 2026-12-21) ; https://www.ibkrguides.com/clientportal/trade/trade-button.htm ; https://www.ibkrguides.com/clientportal/trade/trade.htm ; https://ibkrcampus.com/campus/trading-lessons/client-portal-order-entry/ (read 2026-12-21)",
+      "confidence": "Pieced together. The FAQ list was seen through search excerpts only, and two versions disagree (9 or 7). It does not reach a dozen."
+    },
+    {
+      "app": "Summary for the owner's question (not an app)",
+      "stockTicket": [
+        "The mockup has 7 types: LMT, MKT, STP, STP LMT, TRAIL, MOC, LOC.",
+        "IBKR Mobile lists 14, which is 'a dozen or more'. The mockup lacks 7 of them: MidPrice, Market if Touched, Limit if Touched, Trail Limit, Relative, Market on Open, Limit on Open.",
+        "IBKR Desktop names 19. Beyond Mobile's 14 it adds Market to Limit, Pegged to Midpoint, Snap to Market, Snap to Midpoint, Snap to Primary, Trailing Market if Touched and Trailing Limit if Touched. It drops Market on Open and Limit on Open as types; it offers OPG as a time in force instead.",
+        "Client Portal has 7 or 9. The TWS catalogue has 18 'basic' types; its ticket drop-down is not listed anywhere I read."
+      ],
+      "optionTicket": [
+        "No app's option ticket list was found on an official page: unconfirmed for all four."
+      ],
+      "algos": [
+        "The mockup has Adaptive only. Desktop lists 10 algos, TWS 14 (two for options only), Mobile about 7 plus IBot, Client Portal none."
+      ],
+      "source": "As above, plus kit/v11/keel-data.js (from the task text; not re-read)",
+      "confidence": "Pieced together from the rows above."
+    }
+  ],
+  "pagesRead": [
+    "https://www.ibkrguides.com/ibkrdesktop/parameters-order-ticket.htm (2026-12-21)",
+    "https://www.ibkrguides.com/ibkrdesktop/rapid-order-entry.htm (2026-12-21; names no order types)",
+    "https://www.ibkrguides.com/ibkrdesktop/advanced.htm (2026-12-21)",
+    "https://ibkrcampus.com/campus/trading-lessons/introduction-to-desktop-order-types/ (2026-12-21)",
+    "https://ibkrcampus.com/campus/trading-course/ibkr-desktop-order-type/ (2026-12-21)",
+    "https://ibkrcampus.com/campus/trading-course/advanced-desktop-order-types-and-algorithms/ (2026-12-21)",
+    "https://ibkrcampus.com/campus/trading-lessons/ibkr-desktop-stop-limit-orders/ (2026-12-21)",
+    "https://ibkrcampus.com/campus/trading-lessons/ibkr-desktop-snap-to-market/ (2026-12-21)",
+    "https://ibkrcampus.com/campus/trading-lessons/ibkr-desktop-midprice-order/ (2026-12-21)",
+    "https://ibkrcampus.com/campus/trading-lessons/ibkr-desktop-pegged-to-midpoint-order/ (2026-12-21)",
+    "https://ibkrcampus.com/campus/trading-lessons/trailing-stop-for-desktop/ (2026-12-21)",
+    "https://www.ibkrguides.com/traderworkstation/order-types.htm (2026-12-21)",
+    "https://ibkrguides.com/traderworkstation/mosaic-order-entry-panel.htm (2026-12-21; updated 2026-12-07)",
+    "https://www.ibkrguides.com/traderworkstation/classic-order-ticket.htm (2026-12-21; updated 2026-12-07)",
+    "https://www.ibkrguides.com/traderworkstation/algos.htm (2026-12-21; updated 2026-10-29)",
+    "https://ibkrcampus.com/campus/trading-lessons/getting-started-with-the-order-entry-panel/ (2026-12-21)",
+    "https://www.ibkrguides.com/iphone/order-ticket.htm (2026-12-21; updated 2026-12-18)",
+    "https://ibkrguides.com/iphone/attached.htm (2026-12-21; updated 2026-11-12)",
+    "https://ibkrcampus.com/campus/trading-lessons/trading-using-ibkr-mobile-on-the-android/ (2026-12-21)",
+    "https://ibkrcampus.com/campus/trading-lessons/options-on-the-iphone/ (2026-12-21)",
+    "https://www.ibkrguides.com/clientportal/trade/trade.htm (2026-12-21)",
+    "https://www.ibkrguides.com/clientportal/trade/trade-button.htm (2026-12-21; updated 2026-12-18)",
+    "https://ibkrcampus.com/campus/trading-lessons/client-portal-order-entry/ (2026-12-21)",
+    "Search-engine excerpts only (page fetch returned HTTP 403): https://www.interactivebrokers.com/support/faq/content/order-types-available-ibkr-mobile-50647979 and https://www.interactivebrokers.com/support/faq/content/place-stop-loss-order-client-35807652"
+  ],
+  "notChecked": [
+    "IBKR's order-type matrix (https://www.interactivebrokers.com/en/trading/ordertypes.php and its mirrors on portal., investors., brokerage.ibkr.com, .com.au): every fetch returned HTTP 403. Search excerpts say it tags each type by platform (TWS, Desktop, Mobile, Client Portal) and that two versions disagree (for example Relative + Market, Snap to Midpoint). Not used.",
+    "The IBKR Mobile and Client Portal FAQ pages themselves (HTTP 403). Their lists come only from search excerpts.",
+    "The actual drop-down order in every app. No page shows a full picker, so all orders are lesson or page order.",
+    "Any app's option ticket. No official page lists the order types offered for a US equity option.",
+    "iOS versus Android differences in IBKR Mobile.",
+    "Whether IBKR Desktop now offers conditional orders (only an unread support reply, seen through a search excerpt).",
+    "IBKR release notes for Desktop, Mobile or Client Portal: searched once, none found.",
+    "Screenshots of the apps: none looked at. Nothing was signed in to.",
+    "Whether each listed type is accepted by the TWS API through IB Gateway: not checked here; see ord-types.md and IB-INTERFACES.md section 7."
+  ]
+}

@@ -1,0 +1,83 @@
+{
+ "lens": "rules",
+ "method": "Static scan of the six src/F-*.src.html files by script (buttons, aria, svg, animations, reduced-motion block, hidden states, script use, sc-for/sc-if hints, non-ASCII characters) plus reading of each logic block; kshot runs on port 8767: whole picture + audit, a DOM probe (buttons with names and rects, forbidden words, emoji, running animations), one behaviour sequence per board (hover and press New Order, Trade, bell, lock, one row action; hover a watchlist row and a position row; click Trade, Charts, Portfolio, bell, lock, New Order, Orders, Filled, Cancelled, Positions, Stocks, Options, All, one list chip) with element rectangles compared before and after and the final picture compared pixel by pixel with the first; a second run with Chrome's --force-prefers-reduced-motion.",
+ "boards": {
+  "Expressive": {
+   "verdict": "Clean through this lens: all owner rules kept, format kept, everything claimed reacts, nothing sticks (picture after the whole sequence is pixel-identical to the first).",
+   "findings": []
+  },
+  "Clay": {
+   "verdict": "Owner rules kept, but two real defects: the buoy keeps bobbing under reduced motion, and the row actions stay on a row after one of them is clicked.",
+   "findings": [
+    {
+     "id": "rules-Clay-1",
+     "severity": "error",
+     "where": "The buoy in the hero porthole, about x 697 y 178 (src/F-Clay.src.html line 130 and the reduced-motion block near line 199)",
+     "what": "The board's one idle animation does not stop under prefers-reduced-motion, although FORMAT.md requires it and r12/done/Clay.json says 'off under prefers-reduced-motion'. The animation is declared on '.fc-port .fc-buoy' (two classes) and switched off on '.fc-buoy' (one class), so the switch-off loses.",
+     "evidence": "kshot run with Chrome --force-prefers-reduced-motion: matchMedia('(prefers-reduced-motion: reduce)').matches = true and document.getAnimations() = ['fc-bob:running']. The same run on Pop, Pixel, Sketch and Candy returns no animation.",
+     "fix": "In the reduced-motion block write '.fc-port .fc-buoy { animation: none; }'."
+    },
+    {
+     "id": "rules-Clay-2",
+     "severity": "should",
+     "where": "Position rows, right end x 1168 to 1401 (seen on the AAPL row, y 537)",
+     "what": "After one of Add / Reduce / Close / Options is clicked, the four actions stay on that row and its weight bar stays hidden when the pointer has left; pointing at another row then shows two rows with actions. It lasts until something else is clicked. Cause: lines 186 and 187 also show the actions on ':focus-within', and a mouse click leaves focus on the button.",
+     "evidence": "shots/rv-rules-clay-after1-crop.png (pointer parked at 720,895 after pressing Reduce on AAPL: actions still shown, bar gone); pixel difference to the first picture in x 1140 to 1397, y 480 to 554; gone again in rv-rules-clay-after2.png after other clicks.",
+     "fix": "Replace '.fc-prow:focus-within' by '.fc-prow:has(:focus-visible)' in both rules (keyboard still reveals the actions, a mouse click no longer pins them)."
+    },
+    {
+     "id": "rules-Clay-3",
+     "severity": "nice",
+     "where": "Hero porthole: the buoy svg (line 308) and the P&L curve svg (line 323)",
+     "what": "Two decorative svgs carry no aria-hidden (FORMAT.md: decorative svg gets aria-hidden=\"true\"). The other svgs of the board are either hidden or labelled.",
+     "evidence": "DOM probe: two svg elements with neither aria-hidden nor role/aria-label at 676,152 (45 x 52) and 588,138 (142 x 132).",
+     "fix": "Add aria-hidden=\"true\" to both (or role=\"img\" and a label on the curve if it is meant as information)."
+    }
+   ]
+  },
+  "Pop": {
+   "verdict": "Owner rules and format kept and every press releases; one rule is bent: the hover actions take the place of the row's working-order sticker.",
+   "findings": [
+    {
+     "id": "rules-Pop-1",
+     "severity": "should",
+     "where": "Positions table, WORKING ORDER column, x 1165 to 1387, on the four rows that carry a sticker (NVDA y 392, AAPL y 432, META y 512, AMD y 632)",
+     "what": "Pointing at a row hides its order sticker (line 185: '.fp-row:hover .fp-tag { opacity: 0 }') and puts Add / Reduce / Close / Options there. The designer lists this as open and points to the ticket strip; I rate it higher because the owner's rule is that the actions cover nothing needed at that moment, and a resting order on the same position (Sell limit 238.00 on AAPL) is exactly what one checks before Reduce or Close. The ticket strip is about 320 px lower (y 754).",
+     "evidence": "shots/rv-rules-pop-row-hover.png (AAPL: sticker gone, actions in its place) and the last strip of shots/rv-rules-opt-hover-montage.png (NVDA). The other five boards keep the order tag visible on a hovered row.",
+     "fix": "On hover hide the grey company name instead and show the actions there (as F-Candy does), or move the sticker into the company-name place on hover; the sticker stays readable either way."
+    },
+    {
+     "id": "rules-Pop-2",
+     "severity": "nice",
+     "where": "Net liquidation block: the pink arrow at about x 615 y 215 and the line 'Friday afternoon, up a little.' at x 558 y 144",
+     "what": "The board's largest decoration is an upward arrow that bursts out of the Day P&L pill, with a comment on the day. Mild today, but it is a cheer for a green day and nothing says what a red day shows; the owner's rule is no rewarding and no judging of the day.",
+     "evidence": "shots/rv-rules-pop.png and shots/rv-rules-marks-montage.png (arrow enlarged).",
+     "fix": "State in the board's note what a loss day shows (for example the arrow turned down in plain ink and the line 'Friday afternoon, down a little.'), or drop the sentence and keep the arrow as a shape without direction."
+    }
+   ]
+  },
+  "Pixel": {
+   "verdict": "Clean through this lens: rules and format kept, hover and press feel as reported, nothing sticks or moves; the caret stops under reduced motion.",
+   "findings": []
+  },
+  "Sketch": {
+   "verdict": "Clean through this lens: rules and format kept, Positions and Orders switch and switch back, presses release, the boat stops under reduced motion.",
+   "findings": []
+  },
+  "Candy": {
+   "verdict": "Rules and format kept, Positions and Orders switch and switch back, nothing sticks; one small look-alike of a control the owner removed.",
+   "findings": [
+    {
+     "id": "rules-Candy-1",
+     "severity": "nice",
+     "where": "Session capsule, the sun at x 305 y 119 (svg at line 365)",
+     "what": "The sun for 'Regular hours' sits in a raised glossy disc drawn like the board's pressable jelly buttons, directly under the toolbar. It is not a button and does nothing, and a round sun button is what a light/dark switch looks like: the owner removed that switch. The svg also lacks aria-hidden.",
+     "evidence": "shots/rv-rules-candy-sun.png (enlarged 3x); the DOM probe lists no button at that place; the designer's own words: 'a sun in a jelly button'.",
+     "fix": "Draw the sun flat inside the capsule (no disc, no gloss, as F-Expressive does) and add aria-hidden=\"true\" to the svg."
+    }
+   ]
+  }
+ },
+ "overall": "Owner rules: on all six boards there is no gateway 'connected' indicator, no light/dark switch, no buttons on watchlist rows (DOM and hover pictures), PAPER and U•••4821 are in the top bar, the bell (label 'Notifications, 3 new') is directly followed by the padlock (gap 2 to 10 px), Settings is a gear, nothing but stocks, ETFs, one listed option and the read-only index strip, no advice, no streaks, levels or confetti, no emoji characters (non-ASCII is only · × • − ⌘ ▲), no real logos (letters in shapes, each board's own boat or keel mark). Position rows: all six show Add, Reduce, Close, Options on hover with no text overlap (closest gaps 7 px on A, 9 px on F); only C hides something useful (its order sticker). Format: all markup literal, logic blocks only return data and tab state, no DOM building, no key handlers or timers, every sc-for and sc-if has its hint, every icon-only button has an aria-label, at most one idle animation per board (A has none). Reduced motion measured with Chrome forced: B fails, the other five stop. Behaviour: every control tested reacts on hover and press on all six; after the full click sequence the picture is identical to the first on A, C, D, E, F (apart from the idle animation) and no element moved; only B pins its row actions after a click. Tabs: B switches all four, A, E and F switch Positions and Orders and back, C and D switch nothing, which the notes on the canvas already tell the owner. Shared small points, not listed per board: the three alert-bell svgs of C and E have an aria-label but no role=\"img\"; A (scalloped seal), B (smiling buoy on the P&L water), C (pink arrow) and F (sparkle at the end of the P&L line) all dress a green day festively and none shows a red day: whichever style is chosen needs its loss-day form decided before it is deepened.",
+ "notChecked": "The hosted canvas and its Play button (only the local runtime on port 8767). Keyboard: Tab order, focus rings, focus reaching the hidden row actions. Hover-state contrast. The Day P&L badge, tiles, tickets and sticky notes were not pressed. Filled and Cancelled were clicked but only B has views for them. The sources were scanned by script and read in parts, not line by line. One console message appeared once in a forced-reduced-motion run of Candy; its text was not captured and two repeat runs were clean."
+}

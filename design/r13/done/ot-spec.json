@@ -1,0 +1,88 @@
+{
+  "specFile": "r13/ORDER-WINDOW-TYPES.md",
+  "stockTypes": [
+    "Basic: Limit (LMT), Market (MKT), Market to Limit (MTL), MidPrice (MIDPRICE)",
+    "Stops: Stop (STP), Stop Limit (STP LMT)",
+    "Trailing: Trailing Stop (TRAIL), Trailing Stop Limit (TRAIL LIMIT), Trailing Market if Touched (TRAIL MIT, paper-accepted, not in IB's API pages)",
+    "If Touched: Market if Touched (MIT), Limit if Touched (LIT)",
+    "Open and Close: Market on Open (MKT + tif OPG, menu id MKT+OPG), Limit on Open (LMT + tif OPG, menu id LMT+OPG), Market on Close (MOC), Limit on Close (LOC)",
+    "Pegged: Relative (REL), Snap to Midpoint (SNAP MID, paper-accepted), Snap to Market (SNAP MKT, paper-accepted)"
+  ],
+  "optionTypes": [
+    "Enabled (10): Limit, Market, Market to Limit, Stop, Stop Limit, Trailing Stop, Trailing Stop Limit, Market if Touched, Limit if Touched, Relative",
+    "Shown dimmed in the same positions with a reason (8): MidPrice (for stocks and ETFs only), Market on Open and Limit on Open (IB refuses opening-auction orders for options routed SMART), Market on Close and Limit on Close (Options cannot use Market on Close / Limit on Close), Trailing Market if Touched, Snap to Midpoint, Snap to Market (Not for options yet: IB has accepted it for stocks only. It waits for a test on an option.)",
+    "Option stop and touched types carry the line: Triggers on the bid and ask (IBKR's default for options)."
+  ],
+  "groups": [
+    "Basic: Limit, Market, Market to Limit, MidPrice",
+    "Stops: Stop, Stop Limit",
+    "Trailing: Trailing Stop, Trailing Stop Limit, Trailing Market if Touched",
+    "If Touched: Market if Touched, Limit if Touched",
+    "Open and Close: Market on Open, Limit on Open, Market on Close, Limit on Close",
+    "Pegged: Relative, Snap to Midpoint, Snap to Market",
+    "One flat pop-up menu with these six section headers and separators, fixed order, no submenu and no More types part; type-select by letters; opens with the chosen entry over the button; about 620 px tall"
+  ],
+  "newFields": [
+    "Form F1 Limit price (lmtPrice): default ask (buy) / bid (sell); Stop Limit's limit defaults to its stop, Limit if Touched's to its trigger",
+    "Form F2 Stop price (auxPrice): default last + 1 % (buy) / last - 1 % (sell); STP keeps it in draft.entry, STP LMT in draft.trigger, as stored today",
+    "Form F3 Trigger price (auxPrice) for Market if Touched and Limit if Touched: default last - 1 % (buy) / + 1 % (sell); draft.trigger",
+    "Form F4 Trail by $ / %, Trailing amount (auxPrice) or Trailing % (trailingPercent): default 1 % of last; draft.trail as today",
+    "Form F5 Starts at (trailStopPrice) for the three trailing types: filled in, follows the quote until edited; draft.initStop (new)",
+    "Form F6 Limit offset (lmtPriceOffset) for Trailing Stop Limit: default 0.1 % of last, at least one increment; draft.lmtOffset (new)",
+    "Form F7 Offset (auxPrice, or percentOffset for Relative only) for Relative and the two Snap types: default one increment (Relative) / 0.00 (Snap); draft.offset and draft.offsetMode 'amt' | 'pct' (new)",
+    "Form F8 Price cap (lmtPrice, optional) for MidPrice and Relative; draft.cap (new)",
+    "draft.tifBefore (new): the time in force to restore when leaving Market on Open / Limit on Open",
+    "KD additions: KD.ORDER_GROUPS, KD.ORDER_MENU (18 entries with id, group, label, word, phrase, chip, api {type, tif}, note, fields, stk, opt, optWhy, rthOnly, extNote, tifs {stk, opt}, bracket, cond, iceberg, adjust, evidence, ref), KD.entryOf(type, tif), KD.orderCheck(order); KD.ticket, parseOrder, describeOrder, reviewWarnings and whatIf extended for the new types with the same return shapes",
+    "KD.ORDER_TYPES (seven entries) and KD.hoursCheck stay exactly as they are"
+  ],
+  "decisionsTaken": [
+    "D1 One flat menu with six section headers, no More types part: a pop-up holds no submenus (LIQUID-GLASS-RULES section 8), 18 rows fit the screen, and a hidden part slows the search the owner asked about.",
+    "D2 The same 18-entry layout in the stock and option tickets, the 8 entries options cannot use dimmed in place with a reason: HOURS-SPEC keeps unusable choices visible with a reason, the same positions keep the hand's memory, and an absent entry gives no reason.",
+    "D3 Title-case, spelled-out labels (Trailing Market if Touched, not Trailing MIT): HIG menu style and consistency with Market if Touched beside it.",
+    "D4 Fixed order plus type-select, no recent section: a reordering menu breaks habit.",
+    "D5 Trading hours, time in force and Stop and target make type entries inert, both ways (the owner's rule, HOURS-SPEC line 68); More from IB settings are kept and flagged in red with Review off instead, because their control sits behind a disclosure.",
+    "D6 Market on Close and Limit on Close are inert under GTC, IOC or GTD instead of switching to DAY: never change a choice silently; Market on Open and Limit on Open differ because OPG is part of what they are.",
+    "D7 Extended hours allowed for Stop, Trailing Stop, Trailing Stop Limit, Limit if Touched, Relative and Snap to Midpoint, with a grey note that no IB answer is on record and the preview checks it: HOURS-SPEC ranks the owner's app (which allows them) above IBKR's FAQ.",
+    "D8 Trailing Market if Touched takes DAY, GTC, GTD, IOC: unconfirmed in the document; the owner's app treats it like Market if Touched.",
+    "D9 Stop and target cannot be attached to a trailing type: a trailing order is itself the exit and has no fixed reference for risk and reward (no IB refusal on record).",
+    "D10 A limit price never carries into a stop or trigger field on a type switch (today it does): a different meaning starts from a stated default.",
+    "D11 Quote-based defaults: stops and trails 1 % from the last price, triggers 1 % on the near side, limit offset 0.1 %, Relative offset one increment, Snap offsets 0: round numbers the person adjusts; none is IB's.",
+    "D12 Trailing types show Starts at filled in and following the quote: IB's API examples send trailStopPrice, and the person sees where the stop begins.",
+    "D13 Paper-accepted, undocumented types get one grey line under the pop-up and one review row Checked by: the IB preview; no warning to tick, no icon: briefly and without alarm.",
+    "D14 The Market on Close / Limit on Close cut-off is a warning, not an inert rule: its times rest on search excerpts.",
+    "D15 The option ticket is a minimal mode of the same window in this run (contracts only, no Stop and target, read-only hours line): the option menu needs a form and the window has none for options today.",
+    "D16 B and S open an option only when the chain's keyboard cursor is on an option price cell; elsewhere they open the stock as today. Chain cells get Buy and Sell context-menu items; option rows' Add and Reduce open the option ticket.",
+    "D17 No order lines on the stock chart for option orders: premiums are not stock prices.",
+    "D18 Peg and snap marks are drawn but cannot be dragged: they move with every quote; offset and cap are what the person sets.",
+    "D19 KD.ORDER_TYPES and KD.hoursCheck stay unchanged; the window reads added names (KD.ORDER_MENU, KD.orderCheck): about a dozen app copies and t_data.js (seven order types, the hoursCheck grid) read the present ones.",
+    "D20 Market's note in the window's menu becomes Fills at once at whatever price is there: the present Regular hours only contradicts HOURS-SPEC line 69.",
+    "D21 Group names Basic, Stops, Trailing, If Touched, Open and Close, Pegged: short forms of the document's groups.",
+    "Market on Open and Limit on Open: stored only as the API pair (MKT or LMT with tif OPG); the menu entry is derived from the pair every time; OPG leaves the time-in-force control, which shows a read-only line while they are chosen; the previous time in force is remembered and restored, and the window says so."
+  ],
+  "differencesFromTheDocument": [
+    "The option ticket shows the same 18-entry layout with 8 entries dimmed, not a list of 10; the 10 offered are exactly the document's.",
+    "No More types part: all 18 entries are visible under six section headers (the document suggested the rest sit behind a More types part of the same menu).",
+    "The label is Trailing Market if Touched, not Trailing MIT.",
+    "Stop and target cannot be attached to the trailing types; the document is silent on it.",
+    "Nothing the document marks offer-later or not offered is offered; every type it offers for the two menus is in them."
+  ],
+  "forBuilders": [
+    "Builder 1 (data and typed orders): kit/v11/keel-data.js through a copy under tmp/ot/, moved into place in one step, then node tools/kd-check.js at once (on failure put the previous file back first; keep kit/v11/keel-data.before-ordertypes.js); a new section in kit/v11/t_data.js (no present assertion changed); a new subsection of kit/v11/DATA-KIT.md; kit/app-snap/peek-t-window/parts/palette.js.",
+    "Builder 2 (the window), all in kit/app-snap/peek-t-window/: core.js (dpatch, orderOf, mpatch, ticket action, orderView chip), parts/ticket.js, .html, .css, parts/review.js and .html, parts/hours.js, parts/chart.js, parts/inspector.js, parts/options.js and parts/portfolio.js (option entry points only), parts/chrome.js (menu type-select and the inert-press help tag only).",
+    "Land KD.ORDER_MENU, KD.ORDER_GROUPS, KD.entryOf and KD.orderCheck first (additions only) so Builder 2 can work against those names; then ticket, parseOrder, describeOrder, reviewWarnings, whatIf.",
+    "Keep KD.ORDER_TYPES (seven) and KD.hoursCheck exactly as they are; KD.orderCheck starts from hoursCheck and adds the rules of sections 1.5, 2.2 and 2.4.",
+    "Watch: core.js dpatch drops types not in KD.ORDER_TYPES; ticket.js PX, PXLAB and fieldOf know seven types and fieldOf maps problems by regular expression (use the {field, text} problems of KD.orderCheck); ticket.js sets opt: false always; chart.js lineItems draws d.entry for every type; palette.js draftOf puts a typed stop into the bracket's stop; chrome.js menuKey has no type-select but rows() already supports head rows; the window's hours.js must call KD.orderCheck; new quote defaults must follow the quote while the draft is untouched, as fresh() does.",
+    "The sentences of Market on Close, Limit on Close and the OPG pair change for every board that uses KD.describeOrder; no test asserts them; say so in the report.",
+    "Checks: kd-check and the kit's tests all passing, with a new section that checks every inert sentence word for word; build with zsh tools/tshell.sh Q-T-Window kit/app-snap/peek-t-window; screenshots with KEEL_PORT=8768 node tools/kshot.js Q-T-Window --w 1440 --h 900 with a clean console, covering the two menus, each type, R5 and R6 with the menu open, Market on Open's read-only line, a dragged trailing stop, the MIT review with W4, the Snap to Midpoint review, a typed mit order, dark and light.",
+    "Never touch kit/app-snap/peek/, src/Q-Peek.src.html, r13/panel*, r13/kinds/, Q-P-* and Q-L6-* boards, tools/, project/canvas.json, r13/mkpage.py, r13/notes/, Tape or ref/app/. List every file changed."
+  ],
+  "leftForLater": [
+    "Offer-later types of ORDER-TYPES.md: Trailing Limit if Touched; Trailing MIT, Snap to Midpoint and Snap to Market for options (an option test); Snap to Primary; Pegged to Midpoint and Pegged to Best (IBKR ATS venue); Pegged to Benchmark; Pegged to Stock and Volatility; combo with per-leg prices and relative combos; Accumulate / Distribute; DTC; Day + Pre-Market; standalone OCA; direct routing; delta hedge; scale orders; the undocumented flags; minimum quantity on options.",
+    "Combo Market for spreads.",
+    "The algos beyond IB Adaptive: VWAP, TWAP, Arrival Price, Close Price, Dark Ice, Percentage of Volume and its three variants, Minimise Impact, Balance Impact and Risk.",
+    "New More from IB items: trigger method as a choice, all or none, hidden, discretionary amount, sweep to fill.",
+    "In the option ticket: Stop and target, $ and Risk $ sizing, the option's own book, typed option orders, and a one-leg strategy-builder order going to the option ticket instead of a one-leg combination.",
+    "Market on Close / Limit on Close cut-off as an inert rule, once IB's times come from a better source than search excerpts.",
+    "Open questions: the sign of the Snap offsets; Trailing MIT's times in force; a stop and target under MidPrice, Relative, Snap, Market to Limit and the touched types; ORDER-TYPES.md section 7 questions 2, 5, 7, 8 and 10."
+  ]
+}

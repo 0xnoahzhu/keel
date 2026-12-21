@@ -1,0 +1,109 @@
+{
+ "boards": [
+  {
+   "board": "Q-P-Symbol",
+   "built": true,
+   "rounds": 4,
+   "shows": "Kind 3: AMZN, a stock that is not held, selected in the sidebar list Mine. The answer line is the price and the day's move: 217.61, ▲ +4.41, +2.07%. Under it: 'Not held · in Mine, Macro'. The right column shows bid × ask, volume, the session and the time, not the last again. The stage is AMZN's chart with three rail entries: 52-week high 220.99 ('1.6% above · set Jun 3'), Last, and Previous close 213.20 ('change counts from here'). The six facts are Volume (84% of a usual day), Regular range bar, Open (+1.17% gap), VWAP (0.7% below last), Implied vol. (historical 28.8%) and the 52-week range bar. The tabs are Overview, Book (depth and time and sales), News and Details. Details has five groups: Quote, Volume, The year, Options and shorting, Symbol. The commands are Buy… B, Sell… S, Alert… and Options O. The foot says the change counts from Thursday's 4:00 PM close while the 1D chart starts at 8:00 PM. The slice is the app's sidebar, edge to edge, with Add symbol, All and Held closed, and Mine and Macro open. Rows show a dot when held, a bell when there is an alert, the last and the change. AMZN is selected in Mine, and the rows have no hover buttons. Beside the sidebar is a strip of the Trade page behind it, still on NVDA, so you can see that previewing does not change the page (R4).",
+   "ownDetail": "The year's high is part of today's story. The rail entry for the 52-week high gives the day it was set ('1.6% above · set Jun 3'; Keel finds the day in the daily bars). On 1D a marker shows the moment of today's high ('High at 12:40 PM'), so you see that the stock came within reach of its year high and then pulled back. On 1Y the marker moves to the day the 52-week high was set ('52-week high · Jun 3'), at the point where the line touches the dashed level. Two smaller details: when no headline names AMZN, the News tab says so; and the foot explains what the change is measured from.",
+   "pictures": [
+    "shots/k3-final-dark.png",
+    "shots/k3-final-light.png",
+    "shots/k3-r3-book.png",
+    "shots/k3-r3-news.png",
+    "shots/k3-r3-details.png",
+    "shots/k3-r3-details2.png",
+    "shots/k3-r3-ldetails.png",
+    "shots/k3-r2-5d.png",
+    "shots/k3-r2-1m.png",
+    "shots/k3-r3-1y.png",
+    "shots/k3-r3-lhover.png",
+    "shots/k3-r3-tip-alert.png",
+    "shots/k3-r3-tip-vol.png",
+    "shots/k3-ref-dark.png",
+    "shots/k3-ref-book.png",
+    "shots/k3-ref-details.png",
+    "shots/k3-ref-light.png"
+   ],
+   "deviations": [
+    "The slice is the sidebar at its real place: edge to edge at the window's left, 226 px wide. The 420 px slice column is therefore split. The sidebar comes first, then a 194 px strip of the Trade page behind it (NVDA's header and day line), with the hint card under that strip. To do this, the board's own rule '.qs-slice.qx-slice' moves the shared slice to x 238 and makes it 194 wide.",
+    "No earnings date, beta or analyst rating, because the brief rules them out. PANEL.md section 5 would allow an estimated earnings date; the brief wins.",
+    "Section 3.1 puts next dividend, shortable shares and the lists in Overview's facts. They are in Details instead; the lists are also in the kind sentence. The six facts on Overview are the ones that answer 'what is it doing today'.",
+    "Markers depend on the range: today's high only on 1D, the day the 52-week high was set only on 1Y. On 5D and 1M the tag hid the day labels and repeated the candle.",
+    "The foot explains what the change is measured from. PANEL.md does not give kind 3 a foot. It is kept so the panel stays 582 px high when you walk onto a held row."
+   ],
+   "missingInShared": [
+    "slice.css has no sidebar or watchlist rows, only the table. Stand-ins: qx-side (background --g-fill-pane, edge --g-div), qx-sh (section heads), qx-row on the kit's 'row on', qx-dot, qx-bell, qx-last, qx-pct. On a selected row, qx-row.on resets the change colour to inherit. Without that, green or red text sat on the blue selection.",
+    "There is no shared piece for 'the page behind the panel'. Stand-ins: qx-page, qx-pt, qx-pe, qx-pq, qx-pc, a small KC.frame line with the session bands.",
+    "The kshot audit and the W.9 check do not catch a fact value squeezed by flex (on kind 7 a value and its note ran together and the audit said nothing). I checked .qp-v and .qp-fs widths with an eval and looked at the pictures."
+   ],
+   "typedFigures": [
+    "None of the figures shown is typed. The constants 'AMZN', 'NVDA' (the page behind) and the list id 'mine' only pick which rows to show. The rail's word 'change counts from here' and the labels are words, not figures."
+   ],
+   "notDone": [
+    "The right-click menu of a watchlist row is not drawn (the brief does not ask for it).",
+    "The pager chevrons and the hint are not wired to walk the list (the same as on the reference board)."
+   ],
+   "doubts": [
+    "The Trade page strip beside the sidebar adds a second line chart (NVDA) next to the panel's AMZN chart. I kept it because it shows rule R4, but the owner may find it busy. Without it the slice would be the sidebar and empty space.",
+    "The 'Volume' fact uses the reference's measure, QP.usualPct (since 8:00 PM against a usual whole day): 84%. Against recent days at the same time AMZN is busier than usual: about 1.09× the last four trade dates by 1:52 PM, computed from KD bars. That second figure is not shown.",
+    "The owner's message that started this run was about the lock screen: of the lock screens, the one with the empty chart (Q-Lock-Chart) is the best, but it is still not good enough. This step drew kinds 3 and 7 and did not touch the lock screen. Someone still has to answer that message."
+   ]
+  },
+  {
+   "board": "Q-P-Contract",
+   "built": true,
+   "rounds": 4,
+   "shows": "Kind 7: one option contract, NVDA Dec 18 185 Call, previewed from the option chain. The answer line: 6.83 ask, with the pill '683.00 a contract'. The sentence under it: 'Breakeven 191.83 at expiry · Δ 0.51 · 14 days left'. The right column is NVDA's quote. The stage shows the payoff of one contract at expiry: a solid line with the gain and loss areas. Dashed verticals are named 'Strike 185' and 'Breakeven 191.83'. The rail has three entries: 'At 201.74 +991.00, top of the expected move', 'Zero 0.00 at breakeven 191.83' and 'Max loss −683.00 at 185.00 or below'. The control at the right of the tab row is Payoff | Price. Price shows NVDA's 1D chart with Last, Strike 185.00 and Breakeven 191.83. The six facts: Bid × ask (mid 6.76), Implied vol. (IV rank 38), Delta (like 51 shares), Theta (−25.55 a day), Volume, Open interest. Details has six groups: Cost at the ask (with max gain 'No limit' and the chance of a gain at expiry from implied vol.), Quote, Greeks per share (IB model), For one contract, Contract (with KD's sentence 'Options trade in regular hours only.'), and NVDA by Dec 18 (the expected move and range). The commands are Buy… B, Sell… S, Add to Strategy and Open Chain. The foot: 'Options trade in regular hours only: until 4:00 PM ET today.' The slice is a piece of the chain at Dec 18. Expiry tabs Dec 11 to Dec 31 show their days left. A context line reads 'NVDA 184.35 · IV 48.0% · expected move ± 17.39 by Dec 18'. Calls bid and ask are at the left, the strike in the middle, puts bid and ask at the right, for strikes 172.5 to 197.5. NVDA's price divides the rows, in-the-money halves are shaded with a small legend, and the 185 call half is selected.",
+   "ownDetail": "The expected move by expiry is shaded behind the payoff, from 166.96 to 201.74, with dashed edges labelled by price. The tag under today's price reads 'Now 184.35 ± 17.39 by Dec 18'. Its dot sits on the loss floor, just left of the strike. The rail's top entry, 'At 201.74 +991.00', draws its dashed line from the exact point where the payoff crosses the band's upper edge, so you can see at one look where the breakeven sits inside the move the market prices in, and what the call makes at the top of that move. The same expected move appears in the chain's header line, so the band in the panel ties back to the list.",
+   "pictures": [
+    "shots/k7-final-dark.png",
+    "shots/k7-final-light.png",
+    "shots/k7-final-price.png",
+    "shots/k7-final-details.png",
+    "shots/k7-r2-stage.png",
+    "shots/k7-r2-details3.png",
+    "shots/k7-r3-ldetails.png",
+    "shots/k7-r3-lprice.png",
+    "shots/k7-r3-lhover.png",
+    "shots/k7-r3-tip.png",
+    "shots/k7-r4-opentip.png"
+   ],
+   "deviations": [
+    "The dotted 'today' value curve of the proved call (ZZ-P-Payoff) is left out. It had no name the rail could give it, and the question is about the payoff at expiry. Its points are also dropped from the scale, so the scale fits the expiry line.",
+    "The price range is NVDA's last ± 1.35 × the expected move (160.87 to 207.83), not ± 10%, so the shaded band sits in the middle.",
+    "'Today 184.35' is a marker tag on the time axis, not a third vertical with a tag at the top. At 184.35 it sat 5 px from the strike's vertical, and the two top tags collided.",
+    "The rail has one more level than section 3.2 lists: 'At 201.74 +991.00' (the gain at the top of the expected move), drawn with from: x so its line starts at the payoff.",
+    "Section 3.1's Overview facts also list last, gamma, vega, days left, breakeven and the cost of one contract. These are in the head, the sentence, the rail or Details.",
+    "Kind 7 gets a foot with the options hours sentence from KD. PANEL.md does not specify one."
+   ],
+   "missingInShared": [
+    "slice.css has no option chain: no strike column, no in-the-money shading, no selected half row, no line for the underlying's price. Stand-ins: qx-chain (cells padded and right-aligned, the strike centred and bold), qx-itm (background --qp-band), qx-sel with qx-l and qx-r (--sel-row with --on-sel, rounded at the outer ends), qx-sides (the Calls | Puts heading), qx-spot (the NVDA 184.35 line in the accent colour), qx-ctx (the chain's header line), qx-legend.",
+    "No shared class for a neutral shaded band or its dashed edges among the paths of mode 'none' (there are only qp-pf-gain and qp-pf-loss). Stand-ins: qx-em (fill --qp-band) and qx-emr (stroke --qp-seam, dasharray 2 3).",
+    "panel-tabs.html does not show the tooltips (g.tip) of the range or seg control, so Payoff | Price has no tooltip.",
+    "The audit missed a fact value squeezed into its note ('191.834.1% above' in Details). I fixed it by shortening the label to 'Breakeven'."
+   ],
+   "typedFigures": [
+    "None of the figures shown is typed. The constants SYM 'NVDA', EXP '20261218' and STRIKE 185 name the contract, as the brief does. The multiplier is computed as strategyStats.net ÷ ask (= 100). The zero level's text is n2(0). The time zone comes from KD.HOURS.tz. The factor 1.35 sets the picture's price range: it is a layout choice and is not shown."
+   ],
+   "notDone": [
+    "The chain cells are not clickable (Buy at the ask, Sell at the bid). The hint's walk is not wired. The same holds for every board of this round.",
+    "The 'Open Chain' command is kept as section 3.1 names it, although the slice already is the chain (see doubts)."
+   ],
+   "doubts": [
+    "What Return should do when the preview comes from the chain itself. I followed section 3.1: 'Open the chain at this contract, with the ticket'. In this context that is close to Buy… B, and 'Open Chain' is redundant here, though not when the same kind is previewed from a strategy or a position.",
+    "'Chance of a gain at expiry 32%' (KD.strategyStats pop, a model figure from implied volatility) is shown in Details. It is not advice, but the owner may prefer to leave it out.",
+    "Theta on Overview is shown in red as a signed cost (−25.55 a day), with F.signed. Someone may read red as 'bad news' rather than as a cost."
+   ]
+  }
+ ],
+ "kdFindings": [
+  "Kind 7: KD.strategyStats gives per-contract Greeks that differ slightly from the chain's per-share Greeks × 100: theta −25.55 against −0.256 × 100 = −25.60, vega 14.44 against 0.144 × 100 = 14.40. The chain rounds to 3 decimals. The board shows the chain's per share and strategyStats' per contract, so Details shows both figures.",
+  "Kind 7: KD.chain gives no bid or ask sizes and no contract multiplier. The board computes the multiplier as strategyStats.net ÷ ask.",
+  "Kind 3: none of the six headlines KD.news('AMZN', 6) returns names AMZN (mentions false); all are market-wide. The News tab says so in its source line.",
+  "Kind 3: the 52-week low 164.94 is the first bar of KD's 252 daily bars (Dec 4, 2025), at the very edge of the window. The 52-week high 220.99 is Jun 3. Both agree with SY.week52Low and week52High.",
+  "Kind 3: two different 'usual volume' bases exist in KD. QP.usualPct uses avgVolume as a whole day (AMZN 84%). The HOT_BY_VOLUME scanner uses 0.6777 of avgVolume by 1:52 PM (1.24×). AMZN's own last four trade dates had done about 66.9% of their volume by 1:52 PM (1.09× today). AMZN is not in the HOT_BY_VOLUME rows.",
+  "KD gives AMZN a beta and an estimated earnings date (Feb 4 2027). Neither is shown, as the brief rules them out."
+ ],
+ "consoleClean": true
+}

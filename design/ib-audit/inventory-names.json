@@ -1,0 +1,7520 @@
+{
+ "protobuf": [
+  {
+   "name": "AccountDataEnd",
+   "file": "tws-api/protobuf/account-data-end.md",
+   "bytes": 315,
+   "fields": [
+    {
+     "name": "accountName",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AccountDataRequest",
+   "file": "tws-api/protobuf/account-data-request.md",
+   "bytes": 430,
+   "fields": [
+    {
+     "name": "subscribe",
+     "type": "bool"
+    },
+    {
+     "name": "acctCode",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AccountSummaryEnd",
+   "file": "tws-api/protobuf/account-summary-end.md",
+   "bytes": 347,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AccountSummaryRequest",
+   "file": "tws-api/protobuf/account-summary-request.md",
+   "bytes": 606,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "group",
+     "type": "string"
+    },
+    {
+     "name": "tags",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AccountSummary",
+   "file": "tws-api/protobuf/account-summary.md",
+   "bytes": 611,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "tag",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    },
+    {
+     "name": "currency",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AccountUpdateMultiEnd",
+   "file": "tws-api/protobuf/account-update-multi-end.md",
+   "bytes": 351,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AccountUpdateMulti",
+   "file": "tws-api/protobuf/account-update-multi.md",
+   "bytes": 683,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "modelCode",
+     "type": "string"
+    },
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    },
+    {
+     "name": "currency",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AccountUpdateTime",
+   "file": "tws-api/protobuf/account-update-time.md",
+   "bytes": 323,
+   "fields": [
+    {
+     "name": "timeStamp",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AccountUpdatesMultiRequest",
+   "file": "tws-api/protobuf/account-updates-multi-request.md",
+   "bytes": 592,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "modelCode",
+     "type": "string"
+    },
+    {
+     "name": "ledgerAndNLV",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AccountValue",
+   "file": "tws-api/protobuf/account-value.md",
+   "bytes": 484,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    },
+    {
+     "name": "currency",
+     "type": "string"
+    },
+    {
+     "name": "accountName",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AllOpenOrdersRequest",
+   "file": "tws-api/protobuf/all-open-orders-request.md",
+   "bytes": 273,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "ApiConfig",
+   "file": "tws-api/protobuf/api-config.md",
+   "bytes": 464,
+   "fields": [
+    {
+     "name": "precautions",
+     "type": "ApiPrecautionsConfig"
+    },
+    {
+     "name": "settings",
+     "type": "ApiSettingsConfig"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ApiPrecautionsConfig",
+   "file": "tws-api/protobuf/api-precautions-config.md",
+   "bytes": 1629,
+   "fields": [
+    {
+     "name": "bypassOrderPrecautions",
+     "type": "bool"
+    },
+    {
+     "name": "bypassBondWarning",
+     "type": "bool"
+    },
+    {
+     "name": "bypassNegativeYieldConfirmation",
+     "type": "bool"
+    },
+    {
+     "name": "bypassCalledBondWarning",
+     "type": "bool"
+    },
+    {
+     "name": "bypassSameActionPairTradeWarning",
+     "type": "bool"
+    },
+    {
+     "name": "bypassFlaggedAccountsWarning",
+     "type": "bool"
+    },
+    {
+     "name": "bypassPriceBasedVolatilityWarning",
+     "type": "bool"
+    },
+    {
+     "name": "bypassRedirectOrderWarning",
+     "type": "bool"
+    },
+    {
+     "name": "bypassNoOverfillProtection",
+     "type": "bool"
+    },
+    {
+     "name": "bypassRouteMarketableToBBO",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ApiSettingsConfig",
+   "file": "tws-api/protobuf/api-settings-config.md",
+   "bytes": 5658,
+   "fields": [
+    {
+     "name": "readOnlyApi",
+     "type": "bool"
+    },
+    {
+     "name": "totalQuantityForMutualFunds",
+     "type": "bool"
+    },
+    {
+     "name": "downloadOpenOrdersOnConnection",
+     "type": "bool"
+    },
+    {
+     "name": "includeVirtualFxPositions",
+     "type": "bool"
+    },
+    {
+     "name": "prepareDailyPnL",
+     "type": "bool"
+    },
+    {
+     "name": "sendStatusUpdatesForVolatilityOrders",
+     "type": "bool"
+    },
+    {
+     "name": "encodeApiMessages",
+     "type": "string"
+    },
+    {
+     "name": "socketPort",
+     "type": "int32"
+    },
+    {
+     "name": "useNegativeAutoRange",
+     "type": "bool"
+    },
+    {
+     "name": "createApiMessageLogFile",
+     "type": "bool"
+    },
+    {
+     "name": "includeMarketDataInLogFile",
+     "type": "bool"
+    },
+    {
+     "name": "exposeTradingScheduleToApi",
+     "type": "bool"
+    },
+    {
+     "name": "splitInsuredDepositFromCashBalance",
+     "type": "bool"
+    },
+    {
+     "name": "sendZeroPositionsForTodayOnly",
+     "type": "bool"
+    },
+    {
+     "name": "letApiAccountRequestsSwitchSubscription",
+     "type": "bool"
+    },
+    {
+     "name": "useAccountGroupsWithAllocationMethods",
+     "type": "bool"
+    },
+    {
+     "name": "loggingLevel",
+     "type": "string"
+    },
+    {
+     "name": "masterClientId",
+     "type": "int32"
+    },
+    {
+     "name": "bulkDataTimeout",
+     "type": "int32"
+    },
+    {
+     "name": "componentExchSeparator",
+     "type": "string"
+    },
+    {
+     "name": "showForexDataIn1_10Pips",
+     "type": "bool"
+    },
+    {
+     "name": "allowForexTradingIn1_10Pips",
+     "type": "bool"
+    },
+    {
+     "name": "roundAccountValuesToNearestWholeNumber",
+     "type": "bool"
+    },
+    {
+     "name": "sendMarketDataInLotsForUsStocks",
+     "type": "bool"
+    },
+    {
+     "name": "showAdvancedOrderRejectInUi",
+     "type": "bool"
+    },
+    {
+     "name": "rejectMessagesAboveMaxRate",
+     "type": "bool"
+    },
+    {
+     "name": "maintainConnectionOnIncorrectFields",
+     "type": "bool"
+    },
+    {
+     "name": "compatibilityModeNasdaqStocks",
+     "type": "bool"
+    },
+    {
+     "name": "sendInstrumentTimezone",
+     "type": "string"
+    },
+    {
+     "name": "sendForexDataInCompatibilityMode",
+     "type": "bool"
+    },
+    {
+     "name": "maintainAndResubmitOrdersOnReconnect",
+     "type": "bool"
+    },
+    {
+     "name": "historicalDataMaxSize",
+     "type": "int32"
+    },
+    {
+     "name": "autoReportNettingEventContractTrades",
+     "type": "bool"
+    },
+    {
+     "name": "optionExerciseRequestType",
+     "type": "string"
+    },
+    {
+     "name": "allowLocalhostOnly",
+     "type": "bool"
+    },
+    {
+     "name": "trustedIPs",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AttachedOrders",
+   "file": "tws-api/protobuf/attached-orders.md",
+   "bytes": 595,
+   "fields": [
+    {
+     "name": "slOrderId",
+     "type": "int32"
+    },
+    {
+     "name": "slOrderType",
+     "type": "string"
+    },
+    {
+     "name": "ptOrderId",
+     "type": "int32"
+    },
+    {
+     "name": "ptOrderType",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "AutoOpenOrdersRequest",
+   "file": "tws-api/protobuf/auto-open-orders-request.md",
+   "bytes": 454,
+   "fields": [
+    {
+     "name": "autoBind",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CalculateImpliedVolatilityRequest",
+   "file": "tws-api/protobuf/calculate-implied-volatility-request.md",
+   "bytes": 882,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "optionPrice",
+     "type": "double"
+    },
+    {
+     "name": "underPrice",
+     "type": "double"
+    },
+    {
+     "name": "impliedVolatilityOptions",
+     "type": "ImpliedVolatilityOptionsEntry"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CalculateImpliedVolatilityRequest.ImpliedVolatilityOptionsEntry",
+   "file": "tws-api/protobuf/calculate-implied-volatility-request.md",
+   "bytes": 882,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CalculateOptionPriceRequest",
+   "file": "tws-api/protobuf/calculate-option-price-request.md",
+   "bytes": 856,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "volatility",
+     "type": "double"
+    },
+    {
+     "name": "underPrice",
+     "type": "double"
+    },
+    {
+     "name": "optionPriceOptions",
+     "type": "OptionPriceOptionsEntry"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CalculateOptionPriceRequest.OptionPriceOptionsEntry",
+   "file": "tws-api/protobuf/calculate-option-price-request.md",
+   "bytes": 856,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelAccountSummary",
+   "file": "tws-api/protobuf/cancel-account-summary.md",
+   "bytes": 350,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelAccountUpdatesMulti",
+   "file": "tws-api/protobuf/cancel-account-updates-multi.md",
+   "bytes": 355,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelCalculateImpliedVolatility",
+   "file": "tws-api/protobuf/cancel-calculate-implied-volatility.md",
+   "bytes": 362,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelCalculateOptionPrice",
+   "file": "tws-api/protobuf/cancel-calculate-option-price.md",
+   "bytes": 356,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelContractData",
+   "file": "tws-api/protobuf/cancel-contract-data.md",
+   "bytes": 348,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelHeadTimestamp",
+   "file": "tws-api/protobuf/cancel-head-timestamp.md",
+   "bytes": 349,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelHistogramData",
+   "file": "tws-api/protobuf/cancel-histogram-data.md",
+   "bytes": 349,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelHistoricalData",
+   "file": "tws-api/protobuf/cancel-historical-data.md",
+   "bytes": 350,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelHistoricalTicks",
+   "file": "tws-api/protobuf/cancel-historical-ticks.md",
+   "bytes": 351,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelMarketData",
+   "file": "tws-api/protobuf/cancel-market-data.md",
+   "bytes": 346,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelMarketDepth",
+   "file": "tws-api/protobuf/cancel-market-depth.md",
+   "bytes": 425,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "isSmartDepth",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelNewsBulletins",
+   "file": "tws-api/protobuf/cancel-news-bulletins.md",
+   "bytes": 272,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "CancelOrderRequest",
+   "file": "tws-api/protobuf/cancel-order-request.md",
+   "bytes": 533,
+   "fields": [
+    {
+     "name": "orderId",
+     "type": "int32"
+    },
+    {
+     "name": "orderCancel",
+     "type": "OrderCancel"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelPnLSingle",
+   "file": "tws-api/protobuf/cancel-pn-l-single.md",
+   "bytes": 345,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelPnL",
+   "file": "tws-api/protobuf/cancel-pn-l.md",
+   "bytes": 339,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelPositionsMulti",
+   "file": "tws-api/protobuf/cancel-positions-multi.md",
+   "bytes": 350,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelPositions",
+   "file": "tws-api/protobuf/cancel-positions.md",
+   "bytes": 268,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "CancelRealTimeBars",
+   "file": "tws-api/protobuf/cancel-real-time-bars.md",
+   "bytes": 348,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelScannerSubscription",
+   "file": "tws-api/protobuf/cancel-scanner-subscription.md",
+   "bytes": 355,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelTickByTick",
+   "file": "tws-api/protobuf/cancel-tick-by-tick.md",
+   "bytes": 346,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelWshEventData",
+   "file": "tws-api/protobuf/cancel-wsh-event-data.md",
+   "bytes": 348,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CancelWshMetaData",
+   "file": "tws-api/protobuf/cancel-wsh-meta-data.md",
+   "bytes": 347,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ComboLeg",
+   "file": "tws-api/protobuf/combo-leg.md",
+   "bytes": 1562,
+   "fields": [
+    {
+     "name": "conId",
+     "type": "int32"
+    },
+    {
+     "name": "ratio",
+     "type": "int32"
+    },
+    {
+     "name": "action",
+     "type": "string"
+    },
+    {
+     "name": "exchange",
+     "type": "string"
+    },
+    {
+     "name": "openClose",
+     "type": "int32"
+    },
+    {
+     "name": "shortSalesSlot",
+     "type": "int32"
+    },
+    {
+     "name": "designatedLocation",
+     "type": "string"
+    },
+    {
+     "name": "exemptCode",
+     "type": "int32"
+    },
+    {
+     "name": "perLegPrice",
+     "type": "double"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CompletedOrder",
+   "file": "tws-api/protobuf/completed-order.md",
+   "bytes": 462,
+   "fields": [
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "order",
+     "type": "Order"
+    },
+    {
+     "name": "orderState",
+     "type": "OrderState"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CompletedOrdersEnd",
+   "file": "tws-api/protobuf/completed-orders-end.md",
+   "bytes": 271,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "CompletedOrdersRequest",
+   "file": "tws-api/protobuf/completed-orders-request.md",
+   "bytes": 389,
+   "fields": [
+    {
+     "name": "apiOnly",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ConfigRequest",
+   "file": "tws-api/protobuf/config-request.md",
+   "bytes": 343,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ConfigResponse",
+   "file": "tws-api/protobuf/config-response.md",
+   "bytes": 728,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "lockAndExit",
+     "type": "LockAndExitConfig"
+    },
+    {
+     "name": "messages",
+     "type": "MessageConfig"
+    },
+    {
+     "name": "api",
+     "type": "ApiConfig"
+    },
+    {
+     "name": "orders",
+     "type": "OrdersConfig"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ContractDataEnd",
+   "file": "tws-api/protobuf/contract-data-end.md",
+   "bytes": 345,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ContractDataRequest",
+   "file": "tws-api/protobuf/contract-data-request.md",
+   "bytes": 443,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ContractData",
+   "file": "tws-api/protobuf/contract-data.md",
+   "bytes": 597,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "contractDetails",
+     "type": "ContractDetails"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CurrentTimeInMillisRequest",
+   "file": "tws-api/protobuf/current-time-in-millis-request.md",
+   "bytes": 279,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "CurrentTimeInMillis",
+   "file": "tws-api/protobuf/current-time-in-millis.md",
+   "bytes": 385,
+   "fields": [
+    {
+     "name": "currentTimeInMillis",
+     "type": "int64"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CurrentTimeRequest",
+   "file": "tws-api/protobuf/current-time-request.md",
+   "bytes": 271,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "CurrentTime",
+   "file": "tws-api/protobuf/current-time.md",
+   "bytes": 364,
+   "fields": [
+    {
+     "name": "currentTime",
+     "type": "int64"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "DepthMarketDataDescription",
+   "file": "tws-api/protobuf/depth-market-data-description.md",
+   "bytes": 904,
+   "fields": [
+    {
+     "name": "exchange",
+     "type": "string"
+    },
+    {
+     "name": "secType",
+     "type": "string"
+    },
+    {
+     "name": "listingExch",
+     "type": "string"
+    },
+    {
+     "name": "serviceDataType",
+     "type": "string"
+    },
+    {
+     "name": "aggGroup",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "DisplayGroupList",
+   "file": "tws-api/protobuf/display-group-list.md",
+   "bytes": 448,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "groups",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "DisplayGroupUpdated",
+   "file": "tws-api/protobuf/display-group-updated.md",
+   "bytes": 578,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contractInfo",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ErrorMessage",
+   "file": "tws-api/protobuf/error-message.md",
+   "bytes": 728,
+   "fields": [
+    {
+     "name": "id",
+     "type": "int32"
+    },
+    {
+     "name": "errorTime",
+     "type": "int64"
+    },
+    {
+     "name": "errorCode",
+     "type": "int32"
+    },
+    {
+     "name": "errorMsg",
+     "type": "string"
+    },
+    {
+     "name": "advancedOrderRejectJson",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ExecutionDetailsEnd",
+   "file": "tws-api/protobuf/execution-details-end.md",
+   "bytes": 349,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ExecutionDetails",
+   "file": "tws-api/protobuf/execution-details.md",
+   "bytes": 494,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "execution",
+     "type": "Execution"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ExecutionFilter",
+   "file": "tws-api/protobuf/execution-filter.md",
+   "bytes": 1261,
+   "fields": [
+    {
+     "name": "clientId",
+     "type": "int32"
+    },
+    {
+     "name": "acctCode",
+     "type": "string"
+    },
+    {
+     "name": "time",
+     "type": "string"
+    },
+    {
+     "name": "symbol",
+     "type": "string"
+    },
+    {
+     "name": "secType",
+     "type": "string"
+    },
+    {
+     "name": "exchange",
+     "type": "string"
+    },
+    {
+     "name": "side",
+     "type": "string"
+    },
+    {
+     "name": "lastNDays",
+     "type": "int32"
+    },
+    {
+     "name": "specificDates",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ExecutionRequest",
+   "file": "tws-api/protobuf/execution-request.md",
+   "bytes": 454,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "executionFilter",
+     "type": "ExecutionFilter"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ExerciseOptionsRequest",
+   "file": "tws-api/protobuf/exercise-options-request.md",
+   "bytes": 1448,
+   "fields": [
+    {
+     "name": "orderId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "exerciseAction",
+     "type": "int32"
+    },
+    {
+     "name": "exerciseQuantity",
+     "type": "int32"
+    },
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "override",
+     "type": "bool"
+    },
+    {
+     "name": "manualOrderTime",
+     "type": "string"
+    },
+    {
+     "name": "customerAccount",
+     "type": "string"
+    },
+    {
+     "name": "professionalCustomer",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "FAReplace",
+   "file": "tws-api/protobuf/fa-replace.md",
+   "bytes": 526,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "faDataType",
+     "type": "int32"
+    },
+    {
+     "name": "xml",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "FARequest",
+   "file": "tws-api/protobuf/fa-request.md",
+   "bytes": 377,
+   "fields": [
+    {
+     "name": "faDataType",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "FamilyCodesRequest",
+   "file": "tws-api/protobuf/family-codes-request.md",
+   "bytes": 271,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "FamilyCodes",
+   "file": "tws-api/protobuf/family-codes.md",
+   "bytes": 332,
+   "fields": [
+    {
+     "name": "familyCodes",
+     "type": "FamilyCode"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "GlobalCancelRequest",
+   "file": "tws-api/protobuf/global-cancel-request.md",
+   "bytes": 481,
+   "fields": [
+    {
+     "name": "orderCancel",
+     "type": "OrderCancel"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HeadTimestampRequest",
+   "file": "tws-api/protobuf/head-timestamp-request.md",
+   "bytes": 742,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "useRTH",
+     "type": "bool"
+    },
+    {
+     "name": "whatToShow",
+     "type": "string"
+    },
+    {
+     "name": "formatDate",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HeadTimestamp",
+   "file": "tws-api/protobuf/head-timestamp.md",
+   "bytes": 413,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "headTimestamp",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistogramDataEntry",
+   "file": "tws-api/protobuf/histogram-data-entry.md",
+   "bytes": 368,
+   "fields": [
+    {
+     "name": "price",
+     "type": "double"
+    },
+    {
+     "name": "size",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistogramDataRequest",
+   "file": "tws-api/protobuf/histogram-data-request.md",
+   "bytes": 644,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "useRTH",
+     "type": "bool"
+    },
+    {
+     "name": "timePeriod",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalDataBar",
+   "file": "tws-api/protobuf/historical-data-bar.md",
+   "bytes": 783,
+   "fields": [
+    {
+     "name": "date",
+     "type": "string"
+    },
+    {
+     "name": "open",
+     "type": "double"
+    },
+    {
+     "name": "high",
+     "type": "double"
+    },
+    {
+     "name": "low",
+     "type": "double"
+    },
+    {
+     "name": "close",
+     "type": "double"
+    },
+    {
+     "name": "volume",
+     "type": "string"
+    },
+    {
+     "name": "WAP",
+     "type": "string"
+    },
+    {
+     "name": "barCount",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalDataEnd",
+   "file": "tws-api/protobuf/historical-data-end.md",
+   "bytes": 584,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "startDateStr",
+     "type": "string"
+    },
+    {
+     "name": "endDateStr",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalDataRequest",
+   "file": "tws-api/protobuf/historical-data-request.md",
+   "bytes": 1632,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "endDateTime",
+     "type": "string"
+    },
+    {
+     "name": "barSizeSetting",
+     "type": "string"
+    },
+    {
+     "name": "duration",
+     "type": "string"
+    },
+    {
+     "name": "useRTH",
+     "type": "bool"
+    },
+    {
+     "name": "whatToShow",
+     "type": "string"
+    },
+    {
+     "name": "formatDate",
+     "type": "int32"
+    },
+    {
+     "name": "keepUpToDate",
+     "type": "bool"
+    },
+    {
+     "name": "chartOptions",
+     "type": "ChartOptionsEntry"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalDataRequest.ChartOptionsEntry",
+   "file": "tws-api/protobuf/historical-data-request.md",
+   "bytes": 1632,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalDataUpdate",
+   "file": "tws-api/protobuf/historical-data-update.md",
+   "bytes": 503,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "historicalDataBar",
+     "type": "HistoricalDataBar"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalData",
+   "file": "tws-api/protobuf/historical-data.md",
+   "bytes": 432,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "historicalDataBars",
+     "type": "HistoricalDataBar"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalNewsEnd",
+   "file": "tws-api/protobuf/historical-news-end.md",
+   "bytes": 429,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "hasMore",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalNewsRequest",
+   "file": "tws-api/protobuf/historical-news-request.md",
+   "bytes": 1172,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "conId",
+     "type": "int32"
+    },
+    {
+     "name": "providerCodes",
+     "type": "string"
+    },
+    {
+     "name": "startDateTime",
+     "type": "string"
+    },
+    {
+     "name": "endDateTime",
+     "type": "string"
+    },
+    {
+     "name": "totalResults",
+     "type": "int32"
+    },
+    {
+     "name": "historicalNewsOptions",
+     "type": "HistoricalNewsOptionsEntry"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalNewsRequest.HistoricalNewsOptionsEntry",
+   "file": "tws-api/protobuf/historical-news-request.md",
+   "bytes": 1172,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalNews",
+   "file": "tws-api/protobuf/historical-news.md",
+   "bytes": 749,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "time",
+     "type": "string"
+    },
+    {
+     "name": "providerCode",
+     "type": "string"
+    },
+    {
+     "name": "articleId",
+     "type": "string"
+    },
+    {
+     "name": "headline",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalSchedule",
+   "file": "tws-api/protobuf/historical-schedule.md",
+   "bytes": 843,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "startDateTime",
+     "type": "string"
+    },
+    {
+     "name": "endDateTime",
+     "type": "string"
+    },
+    {
+     "name": "timeZone",
+     "type": "string"
+    },
+    {
+     "name": "historicalSessions",
+     "type": "HistoricalSession"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalTicksBidAsk",
+   "file": "tws-api/protobuf/historical-ticks-bid-ask.md",
+   "bytes": 503,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "historicalTicksBidAsk",
+     "type": "HistoricalTickBidAsk"
+    },
+    {
+     "name": "isDone",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalTicksLast",
+   "file": "tws-api/protobuf/historical-ticks-last.md",
+   "bytes": 494,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "historicalTicksLast",
+     "type": "HistoricalTickLast"
+    },
+    {
+     "name": "isDone",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalTicksRequest",
+   "file": "tws-api/protobuf/historical-ticks-request.md",
+   "bytes": 1422,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "startDateTime",
+     "type": "string"
+    },
+    {
+     "name": "endDateTime",
+     "type": "string"
+    },
+    {
+     "name": "numberOfTicks",
+     "type": "int32"
+    },
+    {
+     "name": "whatToShow",
+     "type": "string"
+    },
+    {
+     "name": "useRTH",
+     "type": "bool"
+    },
+    {
+     "name": "ignoreSize",
+     "type": "bool"
+    },
+    {
+     "name": "miscOptions",
+     "type": "MiscOptionsEntry"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalTicksRequest.MiscOptionsEntry",
+   "file": "tws-api/protobuf/historical-ticks-request.md",
+   "bytes": 1422,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "HistoricalTicks",
+   "file": "tws-api/protobuf/historical-ticks.md",
+   "bytes": 479,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "historicalTicks",
+     "type": "HistoricalTick"
+    },
+    {
+     "name": "isDone",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "IdsRequest",
+   "file": "tws-api/protobuf/ids-request.md",
+   "bytes": 362,
+   "fields": [
+    {
+     "name": "numIds",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "CopyFrom",
+   "file": "tws-api/protobuf/important-protobuf-functions/copy-from.md",
+   "bytes": 789,
+   "fields": [],
+   "aux": true
+  },
+  {
+   "name": "Understanding Protobuf Behavior",
+   "file": "tws-api/protobuf/important-protobuf-functions/introduction.md",
+   "bytes": 305,
+   "fields": [],
+   "aux": true
+  },
+  {
+   "name": "Introduction",
+   "file": "tws-api/protobuf/introduction.md",
+   "bytes": 1056,
+   "fields": [],
+   "aux": true
+  },
+  {
+   "name": "LockAndExitConfig",
+   "file": "tws-api/protobuf/lock-and-exit-config.md",
+   "bytes": 549,
+   "fields": [
+    {
+     "name": "autoLogoffTime",
+     "type": "string"
+    },
+    {
+     "name": "autoLogoffPeriod",
+     "type": "string"
+    },
+    {
+     "name": "autoLogoffType",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ManagedAccountsRequest",
+   "file": "tws-api/protobuf/managed-accounts-request.md",
+   "bytes": 275,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "ManagedAccounts",
+   "file": "tws-api/protobuf/managed-accounts.md",
+   "bytes": 348,
+   "fields": [
+    {
+     "name": "accountsList",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketDataRequest",
+   "file": "tws-api/protobuf/market-data-request.md",
+   "bytes": 996,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "genericTickList",
+     "type": "string"
+    },
+    {
+     "name": "snapshot",
+     "type": "bool"
+    },
+    {
+     "name": "regulatorySnapshot",
+     "type": "bool"
+    },
+    {
+     "name": "marketDataOptions",
+     "type": "MarketDataOptionsEntry"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketDataRequest.MarketDataOptionsEntry",
+   "file": "tws-api/protobuf/market-data-request.md",
+   "bytes": 996,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketDataTypeRequest",
+   "file": "tws-api/protobuf/market-data-type-request.md",
+   "bytes": 332,
+   "fields": [
+    {
+     "name": "marketDataType",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketDataType",
+   "file": "tws-api/protobuf/market-data-type.md",
+   "bytes": 409,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "marketDataType",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketDepthData",
+   "file": "tws-api/protobuf/market-depth-data.md",
+   "bytes": 737,
+   "fields": [
+    {
+     "name": "position",
+     "type": "int32"
+    },
+    {
+     "name": "operation",
+     "type": "int32"
+    },
+    {
+     "name": "side",
+     "type": "int32"
+    },
+    {
+     "name": "price",
+     "type": "double"
+    },
+    {
+     "name": "size",
+     "type": "string"
+    },
+    {
+     "name": "marketMaker",
+     "type": "string"
+    },
+    {
+     "name": "isSmartDepth",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketDepthExchangesRequest",
+   "file": "tws-api/protobuf/market-depth-exchanges-request.md",
+   "bytes": 280,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "MarketDepthExchanges",
+   "file": "tws-api/protobuf/market-depth-exchanges.md",
+   "bytes": 437,
+   "fields": [
+    {
+     "name": "depthMarketDataDescriptions",
+     "type": "DepthMarketDataDescription"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketDepthL2",
+   "file": "tws-api/protobuf/market-depth-l-2.md",
+   "bytes": 418,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "marketDepthData",
+     "type": "MarketDepthData"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketDepthRequest",
+   "file": "tws-api/protobuf/market-depth-request.md",
+   "bytes": 868,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "numRows",
+     "type": "int32"
+    },
+    {
+     "name": "isSmartDepth",
+     "type": "bool"
+    },
+    {
+     "name": "marketDepthOptions",
+     "type": "MarketDepthOptionsEntry"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketDepthRequest.MarketDepthOptionsEntry",
+   "file": "tws-api/protobuf/market-depth-request.md",
+   "bytes": 868,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketDepth",
+   "file": "tws-api/protobuf/market-depth.md",
+   "bytes": 416,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "marketDepthData",
+     "type": "MarketDepthData"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketRuleRequest",
+   "file": "tws-api/protobuf/market-rule-request.md",
+   "bytes": 319,
+   "fields": [
+    {
+     "name": "marketRuleId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MarketRule",
+   "file": "tws-api/protobuf/market-rule.md",
+   "bytes": 419,
+   "fields": [
+    {
+     "name": "marketRuleId",
+     "type": "int32"
+    },
+    {
+     "name": "priceIncrements",
+     "type": "PriceIncrement"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MatchingSymbolsRequest",
+   "file": "tws-api/protobuf/matching-symbols-request.md",
+   "bytes": 446,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "pattern",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "MessageConfig",
+   "file": "tws-api/protobuf/message-config.md",
+   "bytes": 745,
+   "fields": [
+    {
+     "name": "id",
+     "type": "int32"
+    },
+    {
+     "name": "title",
+     "type": "string"
+    },
+    {
+     "name": "message",
+     "type": "string"
+    },
+    {
+     "name": "defaultAction",
+     "type": "string"
+    },
+    {
+     "name": "enabled",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "NewsArticleRequest",
+   "file": "tws-api/protobuf/news-article-request.md",
+   "bytes": 843,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "providerCode",
+     "type": "string"
+    },
+    {
+     "name": "articleId",
+     "type": "string"
+    },
+    {
+     "name": "newsArticleOptions",
+     "type": "NewsArticleOptionsEntry"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "NewsArticleRequest.NewsArticleOptionsEntry",
+   "file": "tws-api/protobuf/news-article-request.md",
+   "bytes": 843,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "NewsArticle",
+   "file": "tws-api/protobuf/news-article.md",
+   "bytes": 570,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "articleType",
+     "type": "int32"
+    },
+    {
+     "name": "articleText",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "NewsBulletin",
+   "file": "tws-api/protobuf/news-bulletin.md",
+   "bytes": 536,
+   "fields": [
+    {
+     "name": "newsMsgId",
+     "type": "int32"
+    },
+    {
+     "name": "newsMsgType",
+     "type": "int32"
+    },
+    {
+     "name": "newsMessage",
+     "type": "string"
+    },
+    {
+     "name": "originatingExch",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "NewsBulletinsRequest",
+   "file": "tws-api/protobuf/news-bulletins-request.md",
+   "bytes": 341,
+   "fields": [
+    {
+     "name": "allMessages",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "NewsProvidersRequest",
+   "file": "tws-api/protobuf/news-providers-request.md",
+   "bytes": 273,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "NewsProviders",
+   "file": "tws-api/protobuf/news-providers.md",
+   "bytes": 349,
+   "fields": [
+    {
+     "name": "newsProviders",
+     "type": "NewsProvider"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "NextValidId",
+   "file": "tws-api/protobuf/next-valid-id.md",
+   "bytes": 310,
+   "fields": [
+    {
+     "name": "orderId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "OpenOrder",
+   "file": "tws-api/protobuf/open-order.md",
+   "bytes": 510,
+   "fields": [
+    {
+     "name": "orderId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "order",
+     "type": "Order"
+    },
+    {
+     "name": "orderState",
+     "type": "OrderState"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "OpenOrdersEnd",
+   "file": "tws-api/protobuf/open-orders-end.md",
+   "bytes": 266,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "OpenOrdersRequest",
+   "file": "tws-api/protobuf/open-orders-request.md",
+   "bytes": 270,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "OrderAllocation",
+   "file": "tws-api/protobuf/order-allocation.md",
+   "bytes": 934,
+   "fields": [
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "position",
+     "type": "string"
+    },
+    {
+     "name": "positionDesired",
+     "type": "string"
+    },
+    {
+     "name": "positionAfter",
+     "type": "string"
+    },
+    {
+     "name": "desiredAllocQty",
+     "type": "string"
+    },
+    {
+     "name": "allowedAllocQty",
+     "type": "string"
+    },
+    {
+     "name": "isMonetary",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "OrderBound",
+   "file": "tws-api/protobuf/order-bound.md",
+   "bytes": 430,
+   "fields": [
+    {
+     "name": "permId",
+     "type": "int64"
+    },
+    {
+     "name": "clientId",
+     "type": "int32"
+    },
+    {
+     "name": "orderId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "OrderCondition",
+   "file": "tws-api/protobuf/order-condition.md",
+   "bytes": 1547,
+   "fields": [
+    {
+     "name": "type",
+     "type": "int32"
+    },
+    {
+     "name": "isConjunctionConnection",
+     "type": "bool"
+    },
+    {
+     "name": "isMore",
+     "type": "bool"
+    },
+    {
+     "name": "conId",
+     "type": "int32"
+    },
+    {
+     "name": "exchange",
+     "type": "string"
+    },
+    {
+     "name": "symbol",
+     "type": "string"
+    },
+    {
+     "name": "secType",
+     "type": "string"
+    },
+    {
+     "name": "percent",
+     "type": "int32"
+    },
+    {
+     "name": "changePercent",
+     "type": "double"
+    },
+    {
+     "name": "price",
+     "type": "double"
+    },
+    {
+     "name": "triggerMethod",
+     "type": "int32"
+    },
+    {
+     "name": "time",
+     "type": "string"
+    },
+    {
+     "name": "volume",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "OrderStatus",
+   "file": "tws-api/protobuf/order-status.md",
+   "bytes": 1021,
+   "fields": [
+    {
+     "name": "orderId",
+     "type": "int32"
+    },
+    {
+     "name": "status",
+     "type": "string"
+    },
+    {
+     "name": "filled",
+     "type": "string"
+    },
+    {
+     "name": "remaining",
+     "type": "string"
+    },
+    {
+     "name": "avgFillPrice",
+     "type": "double"
+    },
+    {
+     "name": "permId",
+     "type": "int64"
+    },
+    {
+     "name": "parentId",
+     "type": "int32"
+    },
+    {
+     "name": "lastFillPrice",
+     "type": "double"
+    },
+    {
+     "name": "clientId",
+     "type": "int32"
+    },
+    {
+     "name": "whyHeld",
+     "type": "string"
+    },
+    {
+     "name": "mktCapPrice",
+     "type": "double"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "OrdersConfig",
+   "file": "tws-api/protobuf/orders-config.md",
+   "bytes": 374,
+   "fields": [
+    {
+     "name": "smartRouting",
+     "type": "OrdersSmartRoutingConfig"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "OrdersSmartRoutingConfig",
+   "file": "tws-api/protobuf/orders-smart-routing-config.md",
+   "bytes": 991,
+   "fields": [
+    {
+     "name": "seekPriceImprovement",
+     "type": "bool"
+    },
+    {
+     "name": "preOpenReroute",
+     "type": "bool"
+    },
+    {
+     "name": "doNotRouteToDarkPools",
+     "type": "bool"
+    },
+    {
+     "name": "defaultAlgorithm",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "PlaceOrderRequest",
+   "file": "tws-api/protobuf/place-order-request.md",
+   "bytes": 557,
+   "fields": [
+    {
+     "name": "orderId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "order",
+     "type": "Order"
+    },
+    {
+     "name": "attachedOrders",
+     "type": "AttachedOrders"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "PnLRequest",
+   "file": "tws-api/protobuf/pn-l-request.md",
+   "bytes": 504,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "modelCode",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "PnLSingleRequest",
+   "file": "tws-api/protobuf/pn-l-single-request.md",
+   "bytes": 569,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "modelCode",
+     "type": "string"
+    },
+    {
+     "name": "conId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "PnLSingle",
+   "file": "tws-api/protobuf/pn-l-single.md",
+   "bytes": 707,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "position",
+     "type": "string"
+    },
+    {
+     "name": "dailyPnL",
+     "type": "double"
+    },
+    {
+     "name": "unrealizedPnL",
+     "type": "double"
+    },
+    {
+     "name": "realizedPnL",
+     "type": "double"
+    },
+    {
+     "name": "value",
+     "type": "double"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "PnL",
+   "file": "tws-api/protobuf/pn-l.md",
+   "bytes": 575,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "dailyPnL",
+     "type": "double"
+    },
+    {
+     "name": "unrealizedPnL",
+     "type": "double"
+    },
+    {
+     "name": "realizedPnL",
+     "type": "double"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "PortfolioValue",
+   "file": "tws-api/protobuf/portfolio-value.md",
+   "bytes": 842,
+   "fields": [
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "position",
+     "type": "string"
+    },
+    {
+     "name": "marketPrice",
+     "type": "double"
+    },
+    {
+     "name": "marketValue",
+     "type": "double"
+    },
+    {
+     "name": "averageCost",
+     "type": "double"
+    },
+    {
+     "name": "unrealizedPNL",
+     "type": "double"
+    },
+    {
+     "name": "realizedPNL",
+     "type": "double"
+    },
+    {
+     "name": "accountName",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "PositionEnd",
+   "file": "tws-api/protobuf/position-end.md",
+   "bytes": 264,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "PositionMultiEnd",
+   "file": "tws-api/protobuf/position-multi-end.md",
+   "bytes": 346,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "PositionMulti",
+   "file": "tws-api/protobuf/position-multi.md",
+   "bytes": 723,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "position",
+     "type": "string"
+    },
+    {
+     "name": "avgCost",
+     "type": "double"
+    },
+    {
+     "name": "modelCode",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "Position",
+   "file": "tws-api/protobuf/position.md",
+   "bytes": 555,
+   "fields": [
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "position",
+     "type": "string"
+    },
+    {
+     "name": "avgCost",
+     "type": "double"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "PositionsMultiRequest",
+   "file": "tws-api/protobuf/positions-multi-request.md",
+   "bytes": 515,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "modelCode",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "PositionsRequest",
+   "file": "tws-api/protobuf/positions-request.md",
+   "bytes": 269,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "QueryDisplayGroupsRequest",
+   "file": "tws-api/protobuf/query-display-groups-request.md",
+   "bytes": 355,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "RealTimeBarTick",
+   "file": "tws-api/protobuf/real-time-bar-tick.md",
+   "bytes": 855,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "time",
+     "type": "int64"
+    },
+    {
+     "name": "open",
+     "type": "double"
+    },
+    {
+     "name": "high",
+     "type": "double"
+    },
+    {
+     "name": "low",
+     "type": "double"
+    },
+    {
+     "name": "close",
+     "type": "double"
+    },
+    {
+     "name": "volume",
+     "type": "string"
+    },
+    {
+     "name": "WAP",
+     "type": "string"
+    },
+    {
+     "name": "count",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "RealTimeBarsRequest",
+   "file": "tws-api/protobuf/real-time-bars-request.md",
+   "bytes": 969,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "barSize",
+     "type": "int32"
+    },
+    {
+     "name": "whatToShow",
+     "type": "string"
+    },
+    {
+     "name": "useRTH",
+     "type": "bool"
+    },
+    {
+     "name": "realTimeBarsOptions",
+     "type": "RealTimeBarsOptionsEntry"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "RealTimeBarsRequest.RealTimeBarsOptionsEntry",
+   "file": "tws-api/protobuf/real-time-bars-request.md",
+   "bytes": 969,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ReceiveFA",
+   "file": "tws-api/protobuf/receive-fa.md",
+   "bytes": 442,
+   "fields": [
+    {
+     "name": "faDataType",
+     "type": "int32"
+    },
+    {
+     "name": "xml",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ReplaceFAEnd",
+   "file": "tws-api/protobuf/replace-fa-end.md",
+   "bytes": 423,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "text",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "RerouteMarketDataRequest",
+   "file": "tws-api/protobuf/reroute-market-data-request.md",
+   "bytes": 467,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "conId",
+     "type": "int32"
+    },
+    {
+     "name": "exchange",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "RerouteMarketDepthRequest",
+   "file": "tws-api/protobuf/reroute-market-depth-request.md",
+   "bytes": 468,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "conId",
+     "type": "int32"
+    },
+    {
+     "name": "exchange",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ScannerDataElement",
+   "file": "tws-api/protobuf/scanner-data-element.md",
+   "bytes": 721,
+   "fields": [
+    {
+     "name": "rank",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "marketName",
+     "type": "string"
+    },
+    {
+     "name": "distance",
+     "type": "string"
+    },
+    {
+     "name": "benchmark",
+     "type": "string"
+    },
+    {
+     "name": "projection",
+     "type": "string"
+    },
+    {
+     "name": "comboKey",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ScannerData",
+   "file": "tws-api/protobuf/scanner-data.md",
+   "bytes": 522,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "scannerDataElement",
+     "type": "ScannerDataElement"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ScannerParametersRequest",
+   "file": "tws-api/protobuf/scanner-parameters-request.md",
+   "bytes": 277,
+   "fields": [],
+   "aux": false
+  },
+  {
+   "name": "ScannerParameters",
+   "file": "tws-api/protobuf/scanner-parameters.md",
+   "bytes": 328,
+   "fields": [
+    {
+     "name": "xml",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ScannerSubscriptionRequest",
+   "file": "tws-api/protobuf/scanner-subscription-request.md",
+   "bytes": 498,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "scannerSubscription",
+     "type": "ScannerSubscription"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ScannerSubscription",
+   "file": "tws-api/protobuf/scanner-subscription.md",
+   "bytes": 3002,
+   "fields": [
+    {
+     "name": "numberOfRows",
+     "type": "int32"
+    },
+    {
+     "name": "instrument",
+     "type": "string"
+    },
+    {
+     "name": "locationCode",
+     "type": "string"
+    },
+    {
+     "name": "scanCode",
+     "type": "string"
+    },
+    {
+     "name": "abovePrice",
+     "type": "double"
+    },
+    {
+     "name": "belowPrice",
+     "type": "double"
+    },
+    {
+     "name": "aboveVolume",
+     "type": "int64"
+    },
+    {
+     "name": "marketCapAbove",
+     "type": "double"
+    },
+    {
+     "name": "marketCapBelow",
+     "type": "double"
+    },
+    {
+     "name": "moodyRatingAbove",
+     "type": "string"
+    },
+    {
+     "name": "moodyRatingBelow",
+     "type": "string"
+    },
+    {
+     "name": "spRatingAbove",
+     "type": "string"
+    },
+    {
+     "name": "spRatingBelow",
+     "type": "string"
+    },
+    {
+     "name": "maturityDateAbove",
+     "type": "string"
+    },
+    {
+     "name": "maturityDateBelow",
+     "type": "string"
+    },
+    {
+     "name": "couponRateAbove",
+     "type": "double"
+    },
+    {
+     "name": "couponRateBelow",
+     "type": "double"
+    },
+    {
+     "name": "excludeConvertible",
+     "type": "bool"
+    },
+    {
+     "name": "averageOptionVolumeAbove",
+     "type": "int64"
+    },
+    {
+     "name": "scannerSettingPairs",
+     "type": "string"
+    },
+    {
+     "name": "stockTypeFilter",
+     "type": "string"
+    },
+    {
+     "name": "scannerSubscriptionFilterOptions",
+     "type": "ScannerSubscriptionFilterOptionsEntry"
+    },
+    {
+     "name": "scannerSubscriptionOptions",
+     "type": "ScannerSubscriptionOptionsEntry"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ScannerSubscription.ScannerSubscriptionFilterOptionsEntry",
+   "file": "tws-api/protobuf/scanner-subscription.md",
+   "bytes": 3002,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "ScannerSubscription.ScannerSubscriptionOptionsEntry",
+   "file": "tws-api/protobuf/scanner-subscription.md",
+   "bytes": 3002,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "SecDefOptParameterEnd",
+   "file": "tws-api/protobuf/sec-def-opt-parameter-end.md",
+   "bytes": 351,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "SecDefOptParameter",
+   "file": "tws-api/protobuf/sec-def-opt-parameter.md",
+   "bytes": 935,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "exchange",
+     "type": "string"
+    },
+    {
+     "name": "underlyingConId",
+     "type": "int32"
+    },
+    {
+     "name": "tradingClass",
+     "type": "string"
+    },
+    {
+     "name": "multiplier",
+     "type": "string"
+    },
+    {
+     "name": "expirations",
+     "type": "string"
+    },
+    {
+     "name": "strikes",
+     "type": "double"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "SecDefOptParamsRequest",
+   "file": "tws-api/protobuf/sec-def-opt-params-request.md",
+   "bytes": 740,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "underlyingSymbol",
+     "type": "string"
+    },
+    {
+     "name": "futFopExchange",
+     "type": "string"
+    },
+    {
+     "name": "underlyingSecType",
+     "type": "string"
+    },
+    {
+     "name": "underlyingConId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "SetServerLogLevelRequest",
+   "file": "tws-api/protobuf/set-server-log-level-request.md",
+   "bytes": 349,
+   "fields": [
+    {
+     "name": "logLevel",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "SmartComponentsRequest",
+   "file": "tws-api/protobuf/smart-components-request.md",
+   "bytes": 439,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "bboExchange",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "SmartComponents",
+   "file": "tws-api/protobuf/smart-components.md",
+   "bytes": 577,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "smartComponents",
+     "type": "SmartComponent"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "SoftDollarTiersRequest",
+   "file": "tws-api/protobuf/soft-dollar-tiers-request.md",
+   "bytes": 352,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "SoftDollarTiers",
+   "file": "tws-api/protobuf/soft-dollar-tiers.md",
+   "bytes": 424,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "softDollarTiers",
+     "type": "SoftDollarTier"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "StartApiRequest",
+   "file": "tws-api/protobuf/start-api-request.md",
+   "bytes": 424,
+   "fields": [
+    {
+     "name": "clientId",
+     "type": "int32"
+    },
+    {
+     "name": "optionalCapabilities",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "SubscribeToGroupEventsRequest",
+   "file": "tws-api/protobuf/subscribe-to-group-events-request.md",
+   "bytes": 419,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "groupId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "SymbolSamples",
+   "file": "tws-api/protobuf/symbol-samples.md",
+   "bytes": 485,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contractDescriptions",
+     "type": "ContractDescription"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "TickByTickData",
+   "file": "tws-api/protobuf/tick-by-tick-data.md",
+   "bytes": 562,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "tickType",
+     "type": "int32"
+    },
+    {
+     "name": "historicalTickLast",
+     "type": "HistoricalTickLast"
+    },
+    {
+     "name": "historicalTickBidAsk",
+     "type": "HistoricalTickBidAsk"
+    },
+    {
+     "name": "historicalTickMidPoint",
+     "type": "HistoricalTick"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "TickByTickRequest",
+   "file": "tws-api/protobuf/tick-by-tick-request.md",
+   "bytes": 719,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "tickType",
+     "type": "string"
+    },
+    {
+     "name": "numberOfTicks",
+     "type": "int32"
+    },
+    {
+     "name": "ignoreSize",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "TickGeneric",
+   "file": "tws-api/protobuf/tick-generic.md",
+   "bytes": 471,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "tickType",
+     "type": "int32"
+    },
+    {
+     "name": "value",
+     "type": "double"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "TickNews",
+   "file": "tws-api/protobuf/tick-news.md",
+   "bytes": 775,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "timestamp",
+     "type": "int64"
+    },
+    {
+     "name": "providerCode",
+     "type": "string"
+    },
+    {
+     "name": "articleId",
+     "type": "string"
+    },
+    {
+     "name": "headline",
+     "type": "string"
+    },
+    {
+     "name": "extraData",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "TickOptionComputation",
+   "file": "tws-api/protobuf/tick-option-computation.md",
+   "bytes": 955,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "tickType",
+     "type": "int32"
+    },
+    {
+     "name": "tickAttrib",
+     "type": "int32"
+    },
+    {
+     "name": "impliedVol",
+     "type": "double"
+    },
+    {
+     "name": "delta",
+     "type": "double"
+    },
+    {
+     "name": "optPrice",
+     "type": "double"
+    },
+    {
+     "name": "pvDividend",
+     "type": "double"
+    },
+    {
+     "name": "gamma",
+     "type": "double"
+    },
+    {
+     "name": "vega",
+     "type": "double"
+    },
+    {
+     "name": "theta",
+     "type": "double"
+    },
+    {
+     "name": "undPrice",
+     "type": "double"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "TickPrice",
+   "file": "tws-api/protobuf/tick-price.md",
+   "bytes": 566,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "tickType",
+     "type": "int32"
+    },
+    {
+     "name": "price",
+     "type": "double"
+    },
+    {
+     "name": "size",
+     "type": "string"
+    },
+    {
+     "name": "attrMask",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "TickReqParams",
+   "file": "tws-api/protobuf/tick-req-params.md",
+   "bytes": 754,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "minTick",
+     "type": "string"
+    },
+    {
+     "name": "bboExchange",
+     "type": "string"
+    },
+    {
+     "name": "snapshotPermissions",
+     "type": "int32"
+    },
+    {
+     "name": "lastPricePrecision",
+     "type": "string"
+    },
+    {
+     "name": "lastSizePrecision",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "TickSize",
+   "file": "tws-api/protobuf/tick-size.md",
+   "bytes": 460,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "tickType",
+     "type": "int32"
+    },
+    {
+     "name": "size",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "TickSnapshotEnd",
+   "file": "tws-api/protobuf/tick-snapshot-end.md",
+   "bytes": 345,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "TickString",
+   "file": "tws-api/protobuf/tick-string.md",
+   "bytes": 470,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "tickType",
+     "type": "int32"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "UnsubscribeFromGroupEventsRequest",
+   "file": "tws-api/protobuf/unsubscribe-from-group-events-request.md",
+   "bytes": 363,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "UpdateConfigRequest",
+   "file": "tws-api/protobuf/update-config-request.md",
+   "bytes": 955,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "lockAndExit",
+     "type": "LockAndExitConfig"
+    },
+    {
+     "name": "messages",
+     "type": "MessageConfig"
+    },
+    {
+     "name": "api",
+     "type": "ApiConfig"
+    },
+    {
+     "name": "orders",
+     "type": "OrdersConfig"
+    },
+    {
+     "name": "acceptedWarnings",
+     "type": "UpdateConfigWarning"
+    },
+    {
+     "name": "resetAPIOrderSequence",
+     "type": "bool"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "UpdateConfigResponse",
+   "file": "tws-api/protobuf/update-config-response.md",
+   "bytes": 704,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "status",
+     "type": "string"
+    },
+    {
+     "name": "message",
+     "type": "string"
+    },
+    {
+     "name": "changedFields",
+     "type": "string"
+    },
+    {
+     "name": "errors",
+     "type": "string"
+    },
+    {
+     "name": "warnings",
+     "type": "UpdateConfigWarning"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "UpdateConfigWarning",
+   "file": "tws-api/protobuf/update-config-warning.md",
+   "bytes": 435,
+   "fields": [
+    {
+     "name": "messageId",
+     "type": "int32"
+    },
+    {
+     "name": "title",
+     "type": "string"
+    },
+    {
+     "name": "message",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "UpdateDisplayGroupRequest",
+   "file": "tws-api/protobuf/update-display-group-request.md",
+   "bytes": 584,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "contractInfo",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "UserInfoRequest",
+   "file": "tws-api/protobuf/user-info-request.md",
+   "bytes": 345,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "UserInfo",
+   "file": "tws-api/protobuf/user-info.md",
+   "bytes": 424,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "whiteBrandingId",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "VerifyCompleted",
+   "file": "tws-api/protobuf/verify-completed.md",
+   "bytes": 382,
+   "fields": [
+    {
+     "name": "isSuccessful",
+     "type": "bool"
+    },
+    {
+     "name": "errorText",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "VerifyMessageApi",
+   "file": "tws-api/protobuf/verify-message-api.md",
+   "bytes": 339,
+   "fields": [
+    {
+     "name": "apiData",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "VerifyMessageRequest",
+   "file": "tws-api/protobuf/verify-message-request.md",
+   "bytes": 343,
+   "fields": [
+    {
+     "name": "apiData",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "VerifyRequest",
+   "file": "tws-api/protobuf/verify-request.md",
+   "bytes": 402,
+   "fields": [
+    {
+     "name": "apiName",
+     "type": "string"
+    },
+    {
+     "name": "apiVersion",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "WshEventDataRequest",
+   "file": "tws-api/protobuf/wsh-event-data-request.md",
+   "bytes": 1066,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "conId",
+     "type": "int32"
+    },
+    {
+     "name": "filter",
+     "type": "string"
+    },
+    {
+     "name": "fillWatchlist",
+     "type": "bool"
+    },
+    {
+     "name": "fillPortfolio",
+     "type": "bool"
+    },
+    {
+     "name": "fillCompetitors",
+     "type": "bool"
+    },
+    {
+     "name": "startDate",
+     "type": "string"
+    },
+    {
+     "name": "endDate",
+     "type": "string"
+    },
+    {
+     "name": "totalLimit",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "WshEventData",
+   "file": "tws-api/protobuf/wsh-event-data.md",
+   "bytes": 426,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "dataJson",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "WshMetaDataRequest",
+   "file": "tws-api/protobuf/wsh-meta-data-request.md",
+   "bytes": 348,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    }
+   ],
+   "aux": false
+  },
+  {
+   "name": "WshMetaData",
+   "file": "tws-api/protobuf/wsh-meta-data.md",
+   "bytes": 413,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "dataJson",
+     "type": "string"
+    }
+   ],
+   "aux": false
+  }
+ ],
+ "ref": [
+  {
+   "name": "AccountSummaryTags",
+   "file": "tws-api/ref/account-summary-tags.md",
+   "bytes": 13066,
+   "fields": [
+    {
+     "name": "AccountType",
+     "type": "string"
+    },
+    {
+     "name": "NetLiquidation",
+     "type": "string"
+    },
+    {
+     "name": "TotalCashValue",
+     "type": "string"
+    },
+    {
+     "name": "SettledCash",
+     "type": "string"
+    },
+    {
+     "name": "AccruedCash",
+     "type": "string"
+    },
+    {
+     "name": "BuyingPower",
+     "type": "string"
+    },
+    {
+     "name": "EquityWithLoanValue",
+     "type": "string"
+    },
+    {
+     "name": "PreviousDayEquityWithLoanValue",
+     "type": "string"
+    },
+    {
+     "name": "GrossPositionValue",
+     "type": "string"
+    },
+    {
+     "name": "ReqTEquity",
+     "type": "string"
+    },
+    {
+     "name": "ReqTMargin",
+     "type": "string"
+    },
+    {
+     "name": "SMA",
+     "type": "string"
+    },
+    {
+     "name": "InitMarginReq",
+     "type": "string"
+    },
+    {
+     "name": "MaintMarginReq",
+     "type": "string"
+    },
+    {
+     "name": "AvailableFunds",
+     "type": "string"
+    },
+    {
+     "name": "ExcessLiquidity",
+     "type": "string"
+    },
+    {
+     "name": "Cushion",
+     "type": "string"
+    },
+    {
+     "name": "FullInitMarginReq",
+     "type": "string"
+    },
+    {
+     "name": "FullMaintMarginReq",
+     "type": "string"
+    },
+    {
+     "name": "FullAvailableFunds",
+     "type": "string"
+    },
+    {
+     "name": "FullExcessLiquidity",
+     "type": "string"
+    },
+    {
+     "name": "LookAheadNextChange",
+     "type": "string"
+    },
+    {
+     "name": "LookAheadInitMarginReq",
+     "type": "string"
+    },
+    {
+     "name": "LookAheadMaintMarginReq",
+     "type": "string"
+    },
+    {
+     "name": "LookAheadAvailableFunds",
+     "type": "string"
+    },
+    {
+     "name": "LookAheadExcessLiquidity",
+     "type": "string"
+    },
+    {
+     "name": "HighestSeverity",
+     "type": "string"
+    },
+    {
+     "name": "DayTradesRemaining",
+     "type": "string"
+    },
+    {
+     "name": "Leverage",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "ComboLeg",
+   "file": "tws-api/ref/combo-leg.md",
+   "bytes": 404,
+   "fields": [
+    {
+     "name": "Price",
+     "type": "double"
+    }
+   ]
+  },
+  {
+   "name": "CommissionAndFeesReport",
+   "file": "tws-api/ref/commission-and-fees-report.md",
+   "bytes": 710,
+   "fields": [
+    {
+     "name": "execId",
+     "type": "string"
+    },
+    {
+     "name": "commissionAndFees",
+     "type": "double"
+    },
+    {
+     "name": "currency",
+     "type": "string"
+    },
+    {
+     "name": "realizedPNL",
+     "type": "double"
+    },
+    {
+     "name": "bondYield",
+     "type": "double"
+    },
+    {
+     "name": "yieldRedemptionDate",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "ContractDescription",
+   "file": "tws-api/ref/contract-description.md",
+   "bytes": 458,
+   "fields": [
+    {
+     "name": "contract",
+     "type": "Contract"
+    },
+    {
+     "name": "derivativeSecTypes",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "ContractDetails",
+   "file": "tws-api/ref/contract-details.md",
+   "bytes": 7274,
+   "fields": [
+    {
+     "name": "marketName",
+     "type": "string"
+    },
+    {
+     "name": "minTick",
+     "type": "string"
+    },
+    {
+     "name": "orderTypes",
+     "type": "string"
+    },
+    {
+     "name": "validExchanges",
+     "type": "string"
+    },
+    {
+     "name": "priceMagnifier",
+     "type": "int32"
+    },
+    {
+     "name": "underConId",
+     "type": "int32"
+    },
+    {
+     "name": "longName",
+     "type": "string"
+    },
+    {
+     "name": "contractMonth",
+     "type": "string"
+    },
+    {
+     "name": "industry",
+     "type": "string"
+    },
+    {
+     "name": "category",
+     "type": "string"
+    },
+    {
+     "name": "subcategory",
+     "type": "string"
+    },
+    {
+     "name": "timeZoneId",
+     "type": "string"
+    },
+    {
+     "name": "tradingHours",
+     "type": "string"
+    },
+    {
+     "name": "liquidHours",
+     "type": "string"
+    },
+    {
+     "name": "evRule",
+     "type": "string"
+    },
+    {
+     "name": "evMultiplier",
+     "type": "double"
+    },
+    {
+     "name": "secIdList",
+     "type": "SecIdListEntry"
+    },
+    {
+     "name": "aggGroup",
+     "type": "int32"
+    },
+    {
+     "name": "underSymbol",
+     "type": "string"
+    },
+    {
+     "name": "underSecType",
+     "type": "string"
+    },
+    {
+     "name": "marketRuleIds",
+     "type": "string"
+    },
+    {
+     "name": "realExpirationDate",
+     "type": "string"
+    },
+    {
+     "name": "stockType",
+     "type": "string"
+    },
+    {
+     "name": "minSize",
+     "type": "string"
+    },
+    {
+     "name": "sizeIncrement",
+     "type": "string"
+    },
+    {
+     "name": "suggestedSizeIncrement",
+     "type": "string"
+    },
+    {
+     "name": "fundName",
+     "type": "string"
+    },
+    {
+     "name": "fundFamily",
+     "type": "string"
+    },
+    {
+     "name": "fundType",
+     "type": "string"
+    },
+    {
+     "name": "fundFrontLoad",
+     "type": "string"
+    },
+    {
+     "name": "fundBackLoad",
+     "type": "string"
+    },
+    {
+     "name": "fundBackLoadTimeInterval",
+     "type": "string"
+    },
+    {
+     "name": "fundManagementFee",
+     "type": "string"
+    },
+    {
+     "name": "fundClosed",
+     "type": "bool"
+    },
+    {
+     "name": "fundClosedForNewInvestors",
+     "type": "bool"
+    },
+    {
+     "name": "fundClosedForNewMoney",
+     "type": "bool"
+    },
+    {
+     "name": "fundNotifyAmount",
+     "type": "string"
+    },
+    {
+     "name": "fundMinimumInitialPurchase",
+     "type": "string"
+    },
+    {
+     "name": "fundMinimumSubsequentPurchase",
+     "type": "string"
+    },
+    {
+     "name": "fundBlueSkyStates",
+     "type": "string"
+    },
+    {
+     "name": "fundBlueSkyTerritories",
+     "type": "string"
+    },
+    {
+     "name": "fundDistributionPolicyIndicator",
+     "type": "string"
+    },
+    {
+     "name": "fundAssetType",
+     "type": "string"
+    },
+    {
+     "name": "cusip",
+     "type": "string"
+    },
+    {
+     "name": "issueDate",
+     "type": "string"
+    },
+    {
+     "name": "ratings",
+     "type": "string"
+    },
+    {
+     "name": "bondType",
+     "type": "string"
+    },
+    {
+     "name": "coupon",
+     "type": "double"
+    },
+    {
+     "name": "couponType",
+     "type": "string"
+    },
+    {
+     "name": "convertible",
+     "type": "bool"
+    },
+    {
+     "name": "callable",
+     "type": "bool"
+    },
+    {
+     "name": "puttable",
+     "type": "bool"
+    },
+    {
+     "name": "descAppend",
+     "type": "string"
+    },
+    {
+     "name": "nextOptionDate",
+     "type": "string"
+    },
+    {
+     "name": "nextOptionType",
+     "type": "string"
+    },
+    {
+     "name": "nextOptionPartial",
+     "type": "bool"
+    },
+    {
+     "name": "bondNotes",
+     "type": "string"
+    },
+    {
+     "name": "ineligibilityReasonList",
+     "type": "IneligibilityReason"
+    },
+    {
+     "name": "eventContract1",
+     "type": "string"
+    },
+    {
+     "name": "eventContractDescription1",
+     "type": "string"
+    },
+    {
+     "name": "eventContractDescription2",
+     "type": "string"
+    },
+    {
+     "name": "minAlgoSize",
+     "type": "string"
+    },
+    {
+     "name": "lastPricePrecision",
+     "type": "string"
+    },
+    {
+     "name": "lastSizePrecision",
+     "type": "string"
+    },
+    {
+     "name": "settlementMethod",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "ContractDetails.SecIdListEntry",
+   "file": "tws-api/ref/contract-details.md",
+   "bytes": 7274,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "Contract",
+   "file": "tws-api/ref/contract.md",
+   "bytes": 2751,
+   "fields": [
+    {
+     "name": "conId",
+     "type": "int32"
+    },
+    {
+     "name": "symbol",
+     "type": "string"
+    },
+    {
+     "name": "secType",
+     "type": "string"
+    },
+    {
+     "name": "lastTradeDateOrContractMonth",
+     "type": "string"
+    },
+    {
+     "name": "strike",
+     "type": "double"
+    },
+    {
+     "name": "right",
+     "type": "string"
+    },
+    {
+     "name": "multiplier",
+     "type": "double"
+    },
+    {
+     "name": "exchange",
+     "type": "string"
+    },
+    {
+     "name": "primaryExch",
+     "type": "string"
+    },
+    {
+     "name": "currency",
+     "type": "string"
+    },
+    {
+     "name": "localSymbol",
+     "type": "string"
+    },
+    {
+     "name": "tradingClass",
+     "type": "string"
+    },
+    {
+     "name": "secIdType",
+     "type": "string"
+    },
+    {
+     "name": "secId",
+     "type": "string"
+    },
+    {
+     "name": "description",
+     "type": "string"
+    },
+    {
+     "name": "issuerId",
+     "type": "string"
+    },
+    {
+     "name": "deltaNeutralContract",
+     "type": "DeltaNeutralContract"
+    },
+    {
+     "name": "includeExpired",
+     "type": "bool"
+    },
+    {
+     "name": "comboLegsDescrip",
+     "type": "string"
+    },
+    {
+     "name": "comboLegs",
+     "type": "ComboLeg"
+    },
+    {
+     "name": "lastTradeDate",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "DeltaNeutralContract",
+   "file": "tws-api/ref/delta-neutral-contract.md",
+   "bytes": 583,
+   "fields": [
+    {
+     "name": "conId",
+     "type": "int32"
+    },
+    {
+     "name": "delta",
+     "type": "double"
+    },
+    {
+     "name": "price",
+     "type": "double"
+    }
+   ]
+  },
+  {
+   "name": "Execution",
+   "file": "tws-api/ref/execution.md",
+   "bytes": 2362,
+   "fields": [
+    {
+     "name": "orderId",
+     "type": "int32"
+    },
+    {
+     "name": "execId",
+     "type": "string"
+    },
+    {
+     "name": "time",
+     "type": "string"
+    },
+    {
+     "name": "acctNumber",
+     "type": "string"
+    },
+    {
+     "name": "exchange",
+     "type": "string"
+    },
+    {
+     "name": "side",
+     "type": "string"
+    },
+    {
+     "name": "shares",
+     "type": "string"
+    },
+    {
+     "name": "price",
+     "type": "double"
+    },
+    {
+     "name": "permId",
+     "type": "int64"
+    },
+    {
+     "name": "clientId",
+     "type": "int32"
+    },
+    {
+     "name": "isLiquidation",
+     "type": "bool"
+    },
+    {
+     "name": "cumQty",
+     "type": "string"
+    },
+    {
+     "name": "avgPrice",
+     "type": "double"
+    },
+    {
+     "name": "orderRef",
+     "type": "string"
+    },
+    {
+     "name": "evRule",
+     "type": "string"
+    },
+    {
+     "name": "evMultiplier",
+     "type": "double"
+    },
+    {
+     "name": "modelCode",
+     "type": "string"
+    },
+    {
+     "name": "lastLiquidity",
+     "type": "int32"
+    },
+    {
+     "name": "isPriceRevisionPending",
+     "type": "bool"
+    },
+    {
+     "name": "submitter",
+     "type": "string"
+    },
+    {
+     "name": "optExerciseOrLapseType",
+     "type": "int32"
+    }
+   ]
+  },
+  {
+   "name": "FamilyCode",
+   "file": "tws-api/ref/family-code.md",
+   "bytes": 359,
+   "fields": [
+    {
+     "name": "accountId",
+     "type": "string"
+    },
+    {
+     "name": "familyCode",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "HistogramData",
+   "file": "tws-api/ref/histogram-data.md",
+   "bytes": 441,
+   "fields": [
+    {
+     "name": "reqId",
+     "type": "int32"
+    },
+    {
+     "name": "histogramDataEntries",
+     "type": "HistogramDataEntry"
+    }
+   ]
+  },
+  {
+   "name": "HistoricalSession",
+   "file": "tws-api/ref/historical-session.md",
+   "bytes": 645,
+   "fields": [
+    {
+     "name": "startDateTime",
+     "type": "string"
+    },
+    {
+     "name": "endDateTime",
+     "type": "string"
+    },
+    {
+     "name": "refDate",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "HistoricalTickBidAsk",
+   "file": "tws-api/ref/historical-tick-bid-ask.md",
+   "bytes": 648,
+   "fields": [
+    {
+     "name": "time",
+     "type": "int64"
+    },
+    {
+     "name": "tickAttribBidAsk",
+     "type": "TickAttribBidAsk"
+    },
+    {
+     "name": "priceBid",
+     "type": "double"
+    },
+    {
+     "name": "priceAsk",
+     "type": "double"
+    },
+    {
+     "name": "sizeBid",
+     "type": "string"
+    },
+    {
+     "name": "sizeAsk",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "HistoricalTickLast",
+   "file": "tws-api/ref/historical-tick-last.md",
+   "bytes": 791,
+   "fields": [
+    {
+     "name": "time",
+     "type": "int64"
+    },
+    {
+     "name": "tickAttribLast",
+     "type": "TickAttribLast"
+    },
+    {
+     "name": "price",
+     "type": "double"
+    },
+    {
+     "name": "size",
+     "type": "string"
+    },
+    {
+     "name": "exchange",
+     "type": "string"
+    },
+    {
+     "name": "specialConditions",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "HistoricalTick",
+   "file": "tws-api/ref/historical-tick.md",
+   "bytes": 413,
+   "fields": [
+    {
+     "name": "time",
+     "type": "int64"
+    },
+    {
+     "name": "price",
+     "type": "double"
+    },
+    {
+     "name": "size",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "IneligibilityReason",
+   "file": "tws-api/ref/ineligibility-reason.md",
+   "bytes": 495,
+   "fields": [
+    {
+     "name": "id",
+     "type": "string"
+    },
+    {
+     "name": "description",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "Introduction",
+   "file": "tws-api/ref/introduction.md",
+   "bytes": 544,
+   "fields": []
+  },
+  {
+   "name": "NewsProvider",
+   "file": "tws-api/ref/news-provider.md",
+   "bytes": 410,
+   "fields": [
+    {
+     "name": "providerCode",
+     "type": "string"
+    },
+    {
+     "name": "providerName",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "OrderCancel",
+   "file": "tws-api/ref/order-cancel.md",
+   "bytes": 893,
+   "fields": [
+    {
+     "name": "manualOrderCancelTime",
+     "type": "string"
+    },
+    {
+     "name": "extOperator",
+     "type": "string"
+    },
+    {
+     "name": "manualOrderIndicator",
+     "type": "int32"
+    }
+   ]
+  },
+  {
+   "name": "Introduction",
+   "file": "tws-api/ref/order-conditions/execution-condition.md",
+   "bytes": 824,
+   "fields": [
+    {
+     "name": "Exchange",
+     "type": "string"
+    },
+    {
+     "name": "SecType",
+     "type": "string"
+    },
+    {
+     "name": "Symbol",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "Margin Condition",
+   "file": "tws-api/ref/order-conditions/margin-condition.md",
+   "bytes": 764,
+   "fields": [
+    {
+     "name": "Percent",
+     "type": "integer"
+    },
+    {
+     "name": "IsMore",
+     "type": "boolean"
+    }
+   ]
+  },
+  {
+   "name": "PercentChangeCondition",
+   "file": "tws-api/ref/order-conditions/percentage-condition.md",
+   "bytes": 694,
+   "fields": [
+    {
+     "name": "Value",
+     "type": "string"
+    },
+    {
+     "name": "ChangePercent",
+     "type": "double"
+    }
+   ]
+  },
+  {
+   "name": "Introduction",
+   "file": "tws-api/ref/order-conditions/price-condition.md",
+   "bytes": 719,
+   "fields": [
+    {
+     "name": "Value",
+     "type": "override string"
+    },
+    {
+     "name": "Price",
+     "type": "string"
+    },
+    {
+     "name": "TriggerMethod",
+     "type": "TriggerMethod"
+    }
+   ]
+  },
+  {
+   "name": "Time Condition",
+   "file": "tws-api/ref/order-conditions/time-condition.md",
+   "bytes": 694,
+   "fields": [
+    {
+     "name": "Value",
+     "type": "string"
+    },
+    {
+     "name": "Time",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "Volume Condition",
+   "file": "tws-api/ref/order-conditions/volume-condition.md",
+   "bytes": 460,
+   "fields": [
+    {
+     "name": "Value",
+     "type": "string"
+    },
+    {
+     "name": "Volume",
+     "type": "int"
+    }
+   ]
+  },
+  {
+   "name": "OrderState",
+   "file": "tws-api/ref/order-state.md",
+   "bytes": 3395,
+   "fields": [
+    {
+     "name": "status",
+     "type": "string"
+    },
+    {
+     "name": "initMarginBefore",
+     "type": "double"
+    },
+    {
+     "name": "maintMarginBefore",
+     "type": "double"
+    },
+    {
+     "name": "equityWithLoanBefore",
+     "type": "double"
+    },
+    {
+     "name": "initMarginChange",
+     "type": "double"
+    },
+    {
+     "name": "maintMarginChange",
+     "type": "double"
+    },
+    {
+     "name": "equityWithLoanChange",
+     "type": "double"
+    },
+    {
+     "name": "initMarginAfter",
+     "type": "double"
+    },
+    {
+     "name": "maintMarginAfter",
+     "type": "double"
+    },
+    {
+     "name": "equityWithLoanAfter",
+     "type": "double"
+    },
+    {
+     "name": "commissionAndFees",
+     "type": "double"
+    },
+    {
+     "name": "minCommissionAndFees",
+     "type": "double"
+    },
+    {
+     "name": "maxCommissionAndFees",
+     "type": "double"
+    },
+    {
+     "name": "commissionAndFeesCurrency",
+     "type": "string"
+    },
+    {
+     "name": "marginCurrency",
+     "type": "string"
+    },
+    {
+     "name": "initMarginBeforeOutsideRTH",
+     "type": "double"
+    },
+    {
+     "name": "maintMarginBeforeOutsideRTH",
+     "type": "double"
+    },
+    {
+     "name": "equityWithLoanBeforeOutsideRTH",
+     "type": "double"
+    },
+    {
+     "name": "initMarginChangeOutsideRTH",
+     "type": "double"
+    },
+    {
+     "name": "maintMarginChangeOutsideRTH",
+     "type": "double"
+    },
+    {
+     "name": "equityWithLoanChangeOutsideRTH",
+     "type": "double"
+    },
+    {
+     "name": "initMarginAfterOutsideRTH",
+     "type": "double"
+    },
+    {
+     "name": "maintMarginAfterOutsideRTH",
+     "type": "double"
+    },
+    {
+     "name": "equityWithLoanAfterOutsideRTH",
+     "type": "double"
+    },
+    {
+     "name": "suggestedSize",
+     "type": "string"
+    },
+    {
+     "name": "rejectReason",
+     "type": "string"
+    },
+    {
+     "name": "orderAllocations",
+     "type": "OrderAllocation"
+    },
+    {
+     "name": "warningText",
+     "type": "string"
+    },
+    {
+     "name": "completedTime",
+     "type": "string"
+    },
+    {
+     "name": "completedStatus",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "Order",
+   "file": "tws-api/ref/order.md",
+   "bytes": 20604,
+   "fields": [
+    {
+     "name": "clientId",
+     "type": "int32"
+    },
+    {
+     "name": "orderId",
+     "type": "int32"
+    },
+    {
+     "name": "permId",
+     "type": "int64"
+    },
+    {
+     "name": "parentId",
+     "type": "int32"
+    },
+    {
+     "name": "action",
+     "type": "string"
+    },
+    {
+     "name": "totalQuantity",
+     "type": "string"
+    },
+    {
+     "name": "displaySize",
+     "type": "int32"
+    },
+    {
+     "name": "orderType",
+     "type": "string"
+    },
+    {
+     "name": "lmtPrice",
+     "type": "double"
+    },
+    {
+     "name": "auxPrice",
+     "type": "double"
+    },
+    {
+     "name": "tif",
+     "type": "string"
+    },
+    {
+     "name": "account",
+     "type": "string"
+    },
+    {
+     "name": "settlingFirm",
+     "type": "string"
+    },
+    {
+     "name": "clearingAccount",
+     "type": "string"
+    },
+    {
+     "name": "clearingIntent",
+     "type": "string"
+    },
+    {
+     "name": "allOrNone",
+     "type": "bool"
+    },
+    {
+     "name": "blockOrder",
+     "type": "bool"
+    },
+    {
+     "name": "hidden",
+     "type": "bool"
+    },
+    {
+     "name": "outsideRth",
+     "type": "bool"
+    },
+    {
+     "name": "sweepToFill",
+     "type": "bool"
+    },
+    {
+     "name": "percentOffset",
+     "type": "double"
+    },
+    {
+     "name": "trailingPercent",
+     "type": "double"
+    },
+    {
+     "name": "trailStopPrice",
+     "type": "double"
+    },
+    {
+     "name": "minQty",
+     "type": "int32"
+    },
+    {
+     "name": "goodAfterTime",
+     "type": "string"
+    },
+    {
+     "name": "goodTillDate",
+     "type": "string"
+    },
+    {
+     "name": "ocaGroup",
+     "type": "string"
+    },
+    {
+     "name": "orderRef",
+     "type": "string"
+    },
+    {
+     "name": "rule80A",
+     "type": "string"
+    },
+    {
+     "name": "ocaType",
+     "type": "int32"
+    },
+    {
+     "name": "triggerMethod",
+     "type": "int32"
+    },
+    {
+     "name": "activeStartTime",
+     "type": "string"
+    },
+    {
+     "name": "activeStopTime",
+     "type": "string"
+    },
+    {
+     "name": "faGroup",
+     "type": "string"
+    },
+    {
+     "name": "faMethod",
+     "type": "string"
+    },
+    {
+     "name": "faPercentage",
+     "type": "string"
+    },
+    {
+     "name": "volatility",
+     "type": "double"
+    },
+    {
+     "name": "volatilityType",
+     "type": "int32"
+    },
+    {
+     "name": "continuousUpdate",
+     "type": "bool"
+    },
+    {
+     "name": "referencePriceType",
+     "type": "int32"
+    },
+    {
+     "name": "deltaNeutralOrderType",
+     "type": "string"
+    },
+    {
+     "name": "deltaNeutralAuxPrice",
+     "type": "double"
+    },
+    {
+     "name": "deltaNeutralConId",
+     "type": "int32"
+    },
+    {
+     "name": "deltaNeutralOpenClose",
+     "type": "string"
+    },
+    {
+     "name": "deltaNeutralShortSale",
+     "type": "bool"
+    },
+    {
+     "name": "deltaNeutralShortSaleSlot",
+     "type": "int32"
+    },
+    {
+     "name": "deltaNeutralDesignatedLocation",
+     "type": "string"
+    },
+    {
+     "name": "scaleInitLevelSize",
+     "type": "int32"
+    },
+    {
+     "name": "scaleSubsLevelSize",
+     "type": "int32"
+    },
+    {
+     "name": "scalePriceIncrement",
+     "type": "double"
+    },
+    {
+     "name": "scalePriceAdjustValue",
+     "type": "double"
+    },
+    {
+     "name": "scalePriceAdjustInterval",
+     "type": "int32"
+    },
+    {
+     "name": "scaleProfitOffset",
+     "type": "double"
+    },
+    {
+     "name": "scaleAutoReset",
+     "type": "bool"
+    },
+    {
+     "name": "scaleInitPosition",
+     "type": "int32"
+    },
+    {
+     "name": "scaleInitFillQty",
+     "type": "int32"
+    },
+    {
+     "name": "scaleRandomPercent",
+     "type": "bool"
+    },
+    {
+     "name": "scaleTable",
+     "type": "string"
+    },
+    {
+     "name": "hedgeType",
+     "type": "string"
+    },
+    {
+     "name": "hedgeParam",
+     "type": "string"
+    },
+    {
+     "name": "algoStrategy",
+     "type": "string"
+    },
+    {
+     "name": "algoParams",
+     "type": "AlgoParamsEntry"
+    },
+    {
+     "name": "algoId",
+     "type": "string"
+    },
+    {
+     "name": "smartComboRoutingParams",
+     "type": "SmartComboRoutingParamsEntry"
+    },
+    {
+     "name": "whatIf",
+     "type": "bool"
+    },
+    {
+     "name": "transmit",
+     "type": "bool"
+    },
+    {
+     "name": "overridePercentageConstraints",
+     "type": "bool"
+    },
+    {
+     "name": "openClose",
+     "type": "string"
+    },
+    {
+     "name": "origin",
+     "type": "int32"
+    },
+    {
+     "name": "shortSaleSlot",
+     "type": "int32"
+    },
+    {
+     "name": "designatedLocation",
+     "type": "string"
+    },
+    {
+     "name": "exemptCode",
+     "type": "int32"
+    },
+    {
+     "name": "deltaNeutralSettlingFirm",
+     "type": "string"
+    },
+    {
+     "name": "deltaNeutralClearingAccount",
+     "type": "string"
+    },
+    {
+     "name": "deltaNeutralClearingIntent",
+     "type": "string"
+    },
+    {
+     "name": "discretionaryAmt",
+     "type": "double"
+    },
+    {
+     "name": "optOutSmartRouting",
+     "type": "bool"
+    },
+    {
+     "name": "startingPrice",
+     "type": "double"
+    },
+    {
+     "name": "stockRefPrice",
+     "type": "double"
+    },
+    {
+     "name": "delta",
+     "type": "double"
+    },
+    {
+     "name": "stockRangeLower",
+     "type": "double"
+    },
+    {
+     "name": "stockRangeUpper",
+     "type": "double"
+    },
+    {
+     "name": "notHeld",
+     "type": "bool"
+    },
+    {
+     "name": "orderMiscOptions",
+     "type": "OrderMiscOptionsEntry"
+    },
+    {
+     "name": "solicited",
+     "type": "bool"
+    },
+    {
+     "name": "randomizeSize",
+     "type": "bool"
+    },
+    {
+     "name": "randomizePrice",
+     "type": "bool"
+    },
+    {
+     "name": "referenceContractId",
+     "type": "int32"
+    },
+    {
+     "name": "peggedChangeAmount",
+     "type": "double"
+    },
+    {
+     "name": "isPeggedChangeAmountDecrease",
+     "type": "bool"
+    },
+    {
+     "name": "referenceChangeAmount",
+     "type": "double"
+    },
+    {
+     "name": "referenceExchangeId",
+     "type": "string"
+    },
+    {
+     "name": "adjustedOrderType",
+     "type": "string"
+    },
+    {
+     "name": "triggerPrice",
+     "type": "double"
+    },
+    {
+     "name": "adjustedStopPrice",
+     "type": "double"
+    },
+    {
+     "name": "adjustedStopLimitPrice",
+     "type": "double"
+    },
+    {
+     "name": "adjustedTrailingAmount",
+     "type": "double"
+    },
+    {
+     "name": "adjustableTrailingUnit",
+     "type": "int32"
+    },
+    {
+     "name": "lmtPriceOffset",
+     "type": "double"
+    },
+    {
+     "name": "conditions",
+     "type": "OrderCondition"
+    },
+    {
+     "name": "conditionsCancelOrder",
+     "type": "bool"
+    },
+    {
+     "name": "conditionsIgnoreRth",
+     "type": "bool"
+    },
+    {
+     "name": "modelCode",
+     "type": "string"
+    },
+    {
+     "name": "extOperator",
+     "type": "string"
+    },
+    {
+     "name": "softDollarTier",
+     "type": "SoftDollarTier"
+    },
+    {
+     "name": "cashQty",
+     "type": "double"
+    },
+    {
+     "name": "mifid2DecisionMaker",
+     "type": "string"
+    },
+    {
+     "name": "mifid2DecisionAlgo",
+     "type": "string"
+    },
+    {
+     "name": "mifid2ExecutionTrader",
+     "type": "string"
+    },
+    {
+     "name": "mifid2ExecutionAlgo",
+     "type": "string"
+    },
+    {
+     "name": "dontUseAutoPriceForHedge",
+     "type": "bool"
+    },
+    {
+     "name": "isOmsContainer",
+     "type": "bool"
+    },
+    {
+     "name": "discretionaryUpToLimitPrice",
+     "type": "bool"
+    },
+    {
+     "name": "autoCancelDate",
+     "type": "string"
+    },
+    {
+     "name": "filledQuantity",
+     "type": "string"
+    },
+    {
+     "name": "refFuturesConId",
+     "type": "int32"
+    },
+    {
+     "name": "autoCancelParent",
+     "type": "bool"
+    },
+    {
+     "name": "shareholder",
+     "type": "string"
+    },
+    {
+     "name": "imbalanceOnly",
+     "type": "bool"
+    },
+    {
+     "name": "routeMarketableToBbo",
+     "type": "int32"
+    },
+    {
+     "name": "parentPermId",
+     "type": "int64"
+    },
+    {
+     "name": "usePriceMgmtAlgo",
+     "type": "int32"
+    },
+    {
+     "name": "duration",
+     "type": "int32"
+    },
+    {
+     "name": "postToAts",
+     "type": "int32"
+    },
+    {
+     "name": "advancedErrorOverride",
+     "type": "string"
+    },
+    {
+     "name": "manualOrderTime",
+     "type": "string"
+    },
+    {
+     "name": "minTradeQty",
+     "type": "int32"
+    },
+    {
+     "name": "minCompeteSize",
+     "type": "int32"
+    },
+    {
+     "name": "competeAgainstBestOffset",
+     "type": "double"
+    },
+    {
+     "name": "midOffsetAtWhole",
+     "type": "double"
+    },
+    {
+     "name": "midOffsetAtHalf",
+     "type": "double"
+    },
+    {
+     "name": "customerAccount",
+     "type": "string"
+    },
+    {
+     "name": "professionalCustomer",
+     "type": "bool"
+    },
+    {
+     "name": "bondAccruedInterest",
+     "type": "string"
+    },
+    {
+     "name": "includeOvernight",
+     "type": "bool"
+    },
+    {
+     "name": "manualOrderIndicator",
+     "type": "int32"
+    },
+    {
+     "name": "submitter",
+     "type": "string"
+    },
+    {
+     "name": "deactivate",
+     "type": "bool"
+    },
+    {
+     "name": "postOnly",
+     "type": "bool"
+    },
+    {
+     "name": "allowPreOpen",
+     "type": "bool"
+    },
+    {
+     "name": "ignoreOpenAuction",
+     "type": "bool"
+    },
+    {
+     "name": "seekPriceImprovement",
+     "type": "int32"
+    },
+    {
+     "name": "whatIfType",
+     "type": "int32"
+    },
+    {
+     "name": "hedgeMaxSize",
+     "type": "int32"
+    },
+    {
+     "name": "conditionsIncludeOvernight",
+     "type": "bool"
+    },
+    {
+     "name": "includeEarly",
+     "type": "bool"
+    },
+    {
+     "name": "conditionsIncludeEarly",
+     "type": "bool"
+    }
+   ]
+  },
+  {
+   "name": "Order.AlgoParamsEntry",
+   "file": "tws-api/ref/order.md",
+   "bytes": 20604,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "Order.OrderMiscOptionsEntry",
+   "file": "tws-api/ref/order.md",
+   "bytes": 20604,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "Order.SmartComboRoutingParamsEntry",
+   "file": "tws-api/ref/order.md",
+   "bytes": 20604,
+   "fields": [
+    {
+     "name": "key",
+     "type": "string"
+    },
+    {
+     "name": "value",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "PriceIncrement",
+   "file": "tws-api/ref/price-increment.md",
+   "bytes": 409,
+   "fields": [
+    {
+     "name": "lowEdge",
+     "type": "double"
+    },
+    {
+     "name": "increment",
+     "type": "double"
+    }
+   ]
+  },
+  {
+   "name": "SmartComponent",
+   "file": "tws-api/ref/smart-component.md",
+   "bytes": 441,
+   "fields": [
+    {
+     "name": "bitNumber",
+     "type": "int32"
+    },
+    {
+     "name": "exchange",
+     "type": "string"
+    },
+    {
+     "name": "exchangeLetter",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "SoftDollarTier",
+   "file": "tws-api/ref/soft-dollar-tier.md",
+   "bytes": 617,
+   "fields": [
+    {
+     "name": "Name",
+     "type": "string"
+    },
+    {
+     "name": "Value",
+     "type": "string"
+    },
+    {
+     "name": "DisplayName",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "Introduction",
+   "file": "tws-api/ref/tag-value.md",
+   "bytes": 493,
+   "fields": [
+    {
+     "name": "Tag",
+     "type": "string"
+    },
+    {
+     "name": "Value",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "TickAttribBidAsk",
+   "file": "tws-api/ref/tick-attrib-bid-ask.md",
+   "bytes": 444,
+   "fields": [
+    {
+     "name": "bidPastLow",
+     "type": "bool"
+    },
+    {
+     "name": "askPastHigh",
+     "type": "bool"
+    }
+   ]
+  },
+  {
+   "name": "TickAttribLast",
+   "file": "tws-api/ref/tick-attrib-last.md",
+   "bytes": 407,
+   "fields": [
+    {
+     "name": "pastLimit",
+     "type": "bool"
+    },
+    {
+     "name": "unreported",
+     "type": "bool"
+    }
+   ]
+  },
+  {
+   "name": "WshEventData",
+   "file": "tws-api/ref/wsh-event-data.md",
+   "bytes": 3080,
+   "fields": [
+    {
+     "name": "ConId",
+     "type": "int"
+    },
+    {
+     "name": "Filter",
+     "type": "string"
+    },
+    {
+     "name": "FillWatchlist",
+     "type": "boolean"
+    },
+    {
+     "name": "FillPortfolio",
+     "type": "boolean"
+    },
+    {
+     "name": "FillCompetitors",
+     "type": "boolean"
+    },
+    {
+     "name": "StartDate",
+     "type": "string"
+    },
+    {
+     "name": "EndDate",
+     "type": "string"
+    },
+    {
+     "name": "TotalLimit",
+     "type": "int"
+    }
+   ]
+  }
+ ],
+ "orderTypes": [
+  {
+   "title": "Adjustable Stops",
+   "file": "tws-api/order-types/adjustable-stop-orders.md",
+   "bytes": 9416,
+   "tables": 0
+  },
+  {
+   "title": "Dark Sweep",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/dark-sweep.md",
+   "bytes": 1534,
+   "tables": 0
+  },
+  {
+   "title": "Fox Alpha",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/fox-alpha.md",
+   "bytes": 3252,
+   "tables": 0
+  },
+  {
+   "title": "Fox Blaster",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/fox-blaster.md",
+   "bytes": 2036,
+   "tables": 0
+  },
+  {
+   "title": "Fox Dark Attack",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/fox-dark-attack.md",
+   "bytes": 1967,
+   "tables": 0
+  },
+  {
+   "title": "Fox River Algorithms",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/fox-river-algorithms.md",
+   "bytes": 1099,
+   "tables": 0
+  },
+  {
+   "title": "Fox River Pyramid",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/fox-river-pyramid.md",
+   "bytes": 5553,
+   "tables": 0
+  },
+  {
+   "title": "Fox Smart Order Router",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/fox-smart-order-router.md",
+   "bytes": 1751,
+   "tables": 0
+  },
+  {
+   "title": "Fox Spotlight",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/fox-spotlight.md",
+   "bytes": 1547,
+   "tables": 0
+  },
+  {
+   "title": "Fox TWAP",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/fox-twap.md",
+   "bytes": 3088,
+   "tables": 0
+  },
+  {
+   "title": "Fox VWAP",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/fox-vwap.md",
+   "bytes": 3224,
+   "tables": 0
+  },
+  {
+   "title": "Percent of Volume (POV)",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/percent-of-volume-pov.md",
+   "bytes": 2701,
+   "tables": 0
+  },
+  {
+   "title": "TWAP (Fox River)",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/twap-fox-river.md",
+   "bytes": 2754,
+   "tables": 0
+  },
+  {
+   "title": "VWAP (Fox River)",
+   "file": "tws-api/order-types/algorithmic-orders/fox-river-algos/vwap-fox-river.md",
+   "bytes": 2890,
+   "tables": 0
+  },
+  {
+   "title": "Accumulate/Distribute (Alt.)",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/accumulate-distribute-alt.md",
+   "bytes": 5426,
+   "tables": 0
+  },
+  {
+   "title": "Accumulate/Distribute",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/accumulate-distribute.md",
+   "bytes": 5869,
+   "tables": 0
+  },
+  {
+   "title": "Adaptive Algo",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/adaptive-algo.md",
+   "bytes": 1715,
+   "tables": 0
+  },
+  {
+   "title": "ArrivalPrice",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/arrival-price.md",
+   "bytes": 5453,
+   "tables": 0
+  },
+  {
+   "title": "Balance Impact Risk",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/balance-impact-risk.md",
+   "bytes": 2614,
+   "tables": 0
+  },
+  {
+   "title": "Close Price",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/close-price.md",
+   "bytes": 3380,
+   "tables": 0
+  },
+  {
+   "title": "DarkIce",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/dark-ice.md",
+   "bytes": 3496,
+   "tables": 0
+  },
+  {
+   "title": "Midprice",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/midprice.md",
+   "bytes": 1576,
+   "tables": 0
+  },
+  {
+   "title": "Minimise Impact",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/minimise-impact.md",
+   "bytes": 1407,
+   "tables": 0
+  },
+  {
+   "title": "Percentage of Volume",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/percentage-of-volume.md",
+   "bytes": 3524,
+   "tables": 0
+  },
+  {
+   "title": "Price Variant Percentage",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/price-variant-percentage.md",
+   "bytes": 4641,
+   "tables": 0
+  },
+  {
+   "title": "Size Variant Percentage",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/size-variant-percentage.md",
+   "bytes": 3613,
+   "tables": 0
+  },
+  {
+   "title": "Time Variant Percentage",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/time-variant-percentage.md",
+   "bytes": 3475,
+   "tables": 0
+  },
+  {
+   "title": "TWAP",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/twap.md",
+   "bytes": 3947,
+   "tables": 0
+  },
+  {
+   "title": "VWAP",
+   "file": "tws-api/order-types/algorithmic-orders/ib-algorithms/vwap.md",
+   "bytes": 4639,
+   "tables": 0
+  },
+  {
+   "title": "Bolt",
+   "file": "tws-api/order-types/algorithmic-orders/quantitative-brokers-algorithms/bolt.md",
+   "bytes": 4391,
+   "tables": 0
+  },
+  {
+   "title": "Closer",
+   "file": "tws-api/order-types/algorithmic-orders/quantitative-brokers-algorithms/closer.md",
+   "bytes": 585,
+   "tables": 0
+  },
+  {
+   "title": "Octane",
+   "file": "tws-api/order-types/algorithmic-orders/quantitative-brokers-algorithms/octane.md",
+   "bytes": 2471,
+   "tables": 0
+  },
+  {
+   "title": "Quantitative Brokers Algorithms",
+   "file": "tws-api/order-types/algorithmic-orders/quantitative-brokers-algorithms/quantitative-brokers-algorithms.md",
+   "bytes": 469,
+   "tables": 0
+  },
+  {
+   "title": "Strobe",
+   "file": "tws-api/order-types/algorithmic-orders/quantitative-brokers-algorithms/strobe.md",
+   "bytes": 3382,
+   "tables": 0
+  },
+  {
+   "title": "Understanding Algorithmic Orders",
+   "file": "tws-api/order-types/algorithmic-orders/understanding-algorithmic-orders.md",
+   "bytes": 1886,
+   "tables": 0
+  },
+  {
+   "title": "Auction Orders",
+   "file": "tws-api/order-types/auction-orders.md",
+   "bytes": 7023,
+   "tables": 0
+  },
+  {
+   "title": "Block",
+   "file": "tws-api/order-types/block.md",
+   "bytes": 1402,
+   "tables": 0
+  },
+  {
+   "title": "Box Top",
+   "file": "tws-api/order-types/box-top.md",
+   "bytes": 1166,
+   "tables": 0
+  },
+  {
+   "title": "Bracket Orders",
+   "file": "tws-api/order-types/bracket-orders.md",
+   "bytes": 9825,
+   "tables": 0
+  },
+  {
+   "title": "Combo Limit with Price per Leg",
+   "file": "tws-api/order-types/combo-limit-with-price-per-leg.md",
+   "bytes": 2941,
+   "tables": 0
+  },
+  {
+   "title": "Combo Limit",
+   "file": "tws-api/order-types/combo-limit.md",
+   "bytes": 2064,
+   "tables": 0
+  },
+  {
+   "title": "Combo Market",
+   "file": "tws-api/order-types/combo-market.md",
+   "bytes": 1995,
+   "tables": 0
+  },
+  {
+   "title": "Discretionary",
+   "file": "tws-api/order-types/discretionary.md",
+   "bytes": 1602,
+   "tables": 0
+  },
+  {
+   "title": "Forex Cash Quantity Order",
+   "file": "tws-api/order-types/forex-cash-quantity-order.md",
+   "bytes": 1139,
+   "tables": 0
+  },
+  {
+   "title": "Hedging",
+   "file": "tws-api/order-types/hedging.md",
+   "bytes": 4913,
+   "tables": 0
+  },
+  {
+   "title": "IBKRATS Order Types",
+   "file": "tws-api/order-types/ibkrats-order-types.md",
+   "bytes": 5757,
+   "tables": 0
+  },
+  {
+   "title": "Limit If Touched",
+   "file": "tws-api/order-types/limit-if-touched.md",
+   "bytes": 1661,
+   "tables": 0
+  },
+  {
+   "title": "Limit On Close",
+   "file": "tws-api/order-types/limit-on-close.md",
+   "bytes": 1298,
+   "tables": 0
+  },
+  {
+   "title": "Limit On Open",
+   "file": "tws-api/order-types/limit-on-open.md",
+   "bytes": 1508,
+   "tables": 0
+  },
+  {
+   "title": "Limit Order With Manual Order Time",
+   "file": "tws-api/order-types/limit-order-with-manual-order-time.md",
+   "bytes": 3439,
+   "tables": 0
+  },
+  {
+   "title": "Limit Order",
+   "file": "tws-api/order-types/limit-order.md",
+   "bytes": 1390,
+   "tables": 0
+  },
+  {
+   "title": "Limitations of TWS API Orders",
+   "file": "tws-api/order-types/limitations.md",
+   "bytes": 2883,
+   "tables": 0
+  },
+  {
+   "title": "Market If Touched",
+   "file": "tws-api/order-types/market-if-touched.md",
+   "bytes": 1894,
+   "tables": 0
+  },
+  {
+   "title": "Market On Close",
+   "file": "tws-api/order-types/market-on-close.md",
+   "bytes": 1125,
+   "tables": 0
+  },
+  {
+   "title": "Market On Open",
+   "file": "tws-api/order-types/market-on-open.md",
+   "bytes": 1279,
+   "tables": 0
+  },
+  {
+   "title": "Market Order",
+   "file": "tws-api/order-types/market-order.md",
+   "bytes": 1305,
+   "tables": 0
+  },
+  {
+   "title": "Market to Limit",
+   "file": "tws-api/order-types/market-to-limit.md",
+   "bytes": 1321,
+   "tables": 0
+  },
+  {
+   "title": "Market with Protection",
+   "file": "tws-api/order-types/market-with-protection.md",
+   "bytes": 1419,
+   "tables": 0
+  },
+  {
+   "title": "OCA Types",
+   "file": "tws-api/order-types/oca-types.md",
+   "bytes": 1128,
+   "tables": 0
+  },
+  {
+   "title": "One Cancels All",
+   "file": "tws-api/order-types/one-cancels-all.md",
+   "bytes": 4933,
+   "tables": 0
+  },
+  {
+   "title": "Order Conditioning",
+   "file": "tws-api/order-types/order-conditioning.md",
+   "bytes": 13601,
+   "tables": 0
+  },
+  {
+   "title": "Passive Relative",
+   "file": "tws-api/order-types/passive-relative.md",
+   "bytes": 2324,
+   "tables": 0
+  },
+  {
+   "title": "Pegged to Benchmark",
+   "file": "tws-api/order-types/pegged-to-benchmark.md",
+   "bytes": 5185,
+   "tables": 0
+  },
+  {
+   "title": "Pegged To Market",
+   "file": "tws-api/order-types/pegged-to-market.md",
+   "bytes": 1793,
+   "tables": 0
+  },
+  {
+   "title": "Pegged To Primary / Relative",
+   "file": "tws-api/order-types/pegged-to-primary-relative.md",
+   "bytes": 1767,
+   "tables": 0
+  },
+  {
+   "title": "Pegged To Stock",
+   "file": "tws-api/order-types/pegged-to-stock.md",
+   "bytes": 2392,
+   "tables": 0
+  },
+  {
+   "title": "Relative Limit Combo",
+   "file": "tws-api/order-types/relative-limit-combo.md",
+   "bytes": 2120,
+   "tables": 0
+  },
+  {
+   "title": "Relative Market Combo",
+   "file": "tws-api/order-types/relative-market-combo.md",
+   "bytes": 1979,
+   "tables": 0
+  },
+  {
+   "title": "Scale Orders",
+   "file": "tws-api/order-types/scale-orders.md",
+   "bytes": 2029,
+   "tables": 0
+  },
+  {
+   "title": "Stop Limit",
+   "file": "tws-api/order-types/stop-limit.md",
+   "bytes": 1785,
+   "tables": 0
+  },
+  {
+   "title": "Stop with Protection",
+   "file": "tws-api/order-types/stop-with-protection.md",
+   "bytes": 1761,
+   "tables": 0
+  },
+  {
+   "title": "Stop",
+   "file": "tws-api/order-types/stop.md",
+   "bytes": 1681,
+   "tables": 0
+  },
+  {
+   "title": "Sweep to Fill",
+   "file": "tws-api/order-types/sweep-to-fill.md",
+   "bytes": 1579,
+   "tables": 0
+  },
+  {
+   "title": "Trailing Stop Limit",
+   "file": "tws-api/order-types/trailing-stop-limit.md",
+   "bytes": 2880,
+   "tables": 0
+  },
+  {
+   "title": "TWS API: Trailing Stop",
+   "file": "tws-api/order-types/trailing-stop.md",
+   "bytes": 2143,
+   "tables": 0
+  },
+  {
+   "title": "Volatility",
+   "file": "tws-api/order-types/volatility.md",
+   "bytes": 2610,
+   "tables": 0
+  }
+ ],
+ "contracts": [
+  {
+   "title": "Bonds",
+   "file": "tws-api/contracts/bonds.md",
+   "bytes": 1267,
+   "tables": 0
+  },
+  {
+   "title": "CFDs",
+   "file": "tws-api/contracts/cf-ds.md",
+   "bytes": 1201,
+   "tables": 0
+  },
+  {
+   "title": "Combos & Spreads",
+   "file": "tws-api/contracts/combos-spreads.md",
+   "bytes": 11772,
+   "tables": 0
+  },
+  {
+   "title": "Commodities",
+   "file": "tws-api/contracts/commodities.md",
+   "bytes": 1232,
+   "tables": 0
+  },
+  {
+   "title": "How to Find Contract Details",
+   "file": "tws-api/contracts/contract-management/how-to-find-contract-details.md",
+   "bytes": 701,
+   "tables": 0
+  },
+  {
+   "title": "Smart Routing",
+   "file": "tws-api/contracts/contract-management/smart-routing.md",
+   "bytes": 1960,
+   "tables": 0
+  },
+  {
+   "title": "The Value Exchange",
+   "file": "tws-api/contracts/contract-management/the-value-exchange.md",
+   "bytes": 773,
+   "tables": 0
+  },
+  {
+   "title": "Contracts specified by CUSIP, FIGI, or ISIN",
+   "file": "tws-api/contracts/contracts-specified-by-cusip-figi-or-isin.md",
+   "bytes": 1125,
+   "tables": 0
+  },
+  {
+   "title": "Cryptocurrency",
+   "file": "tws-api/contracts/cryptocurrency.md",
+   "bytes": 1101,
+   "tables": 0
+  },
+  {
+   "title": "Event Contract",
+   "file": "tws-api/contracts/event-contracts.md",
+   "bytes": 5580,
+   "tables": 0
+  },
+  {
+   "title": "Futures Options",
+   "file": "tws-api/contracts/futures-options.md",
+   "bytes": 2246,
+   "tables": 0
+  },
+  {
+   "title": "Futures",
+   "file": "tws-api/contracts/futures.md",
+   "bytes": 4479,
+   "tables": 0
+  },
+  {
+   "title": "FX Pairs",
+   "file": "tws-api/contracts/fx-pairs.md",
+   "bytes": 1350,
+   "tables": 0
+  },
+  {
+   "title": "Index",
+   "file": "tws-api/contracts/indices.md",
+   "bytes": 480,
+   "tables": 0
+  },
+  {
+   "title": "Introduction",
+   "file": "tws-api/contracts/introduction.md",
+   "bytes": 1206,
+   "tables": 0
+  },
+  {
+   "title": "Market Indicators",
+   "file": "tws-api/contracts/market-indicators.md",
+   "bytes": 2355,
+   "tables": 0
+  },
+  {
+   "title": "Mutual Funds",
+   "file": "tws-api/contracts/mutual-funds.md",
+   "bytes": 1567,
+   "tables": 0
+  },
+  {
+   "title": "Options",
+   "file": "tws-api/contracts/options.md",
+   "bytes": 2232,
+   "tables": 0
+  },
+  {
+   "title": "Stocks",
+   "file": "tws-api/contracts/stocks.md",
+   "bytes": 3248,
+   "tables": 0
+  },
+  {
+   "title": "Warrants",
+   "file": "tws-api/contracts/warrants.md",
+   "bytes": 3091,
+   "tables": 0
+  }
+ ],
+ "doc": [
+  {
+   "title": "Family Codes",
+   "file": "tws-api/doc/accounts/family-codes.md",
+   "bytes": 2478,
+   "tables": 0
+  },
+  {
+   "title": "Account and Portfolio Introduction",
+   "file": "tws-api/doc/accounts/index.md",
+   "bytes": 867,
+   "tables": 0
+  },
+  {
+   "title": "Managed Accounts",
+   "file": "tws-api/doc/accounts/managed-accounts.md",
+   "bytes": 1861,
+   "tables": 0
+  },
+  {
+   "title": "Positions by Model",
+   "file": "tws-api/doc/accounts/model-positions.md",
+   "bytes": 6558,
+   "tables": 0
+  },
+  {
+   "title": "Model Account Update",
+   "file": "tws-api/doc/accounts/models.md",
+   "bytes": 6822,
+   "tables": 0
+  },
+  {
+   "title": "Profit & Loss",
+   "file": "tws-api/doc/accounts/pnl.md",
+   "bytes": 10614,
+   "tables": 0
+  },
+  {
+   "title": "Positions",
+   "file": "tws-api/doc/accounts/positions.md",
+   "bytes": 5339,
+   "tables": 0
+  },
+  {
+   "title": "Account Summary",
+   "file": "tws-api/doc/accounts/summary.md",
+   "bytes": 12615,
+   "tables": 0
+  },
+  {
+   "title": "Account Updates",
+   "file": "tws-api/doc/accounts/updates.md",
+   "bytes": 53340,
+   "tables": 0
+  },
+  {
+   "title": "White Branding",
+   "file": "tws-api/doc/accounts/white-branding.md",
+   "bytes": 1968,
+   "tables": 0
+  },
+  {
+   "title": "TWS Configuration For API Use",
+   "file": "tws-api/doc/api-settings.md",
+   "bytes": 731,
+   "tables": 0
+  },
+  {
+   "title": "TWS API Architecture",
+   "file": "tws-api/doc/architecture.md",
+   "bytes": 3499,
+   "tables": 0
+  },
+  {
+   "title": "IB Bulletins",
+   "file": "tws-api/doc/bulletins.md",
+   "bytes": 3191,
+   "tables": 0
+  },
+  {
+   "title": "Broken API socket connection",
+   "file": "tws-api/doc/connectivity/broken-api-socket-connection.md",
+   "bytes": 1628,
+   "tables": 0
+  },
+  {
+   "title": "Connectivity Behavior",
+   "file": "tws-api/doc/connectivity/connectivity-behavior.md",
+   "bytes": 897,
+   "tables": 0
+  },
+  {
+   "title": "EReader Behavior with the TWS API",
+   "file": "tws-api/doc/connectivity/e-reader-thread.md",
+   "bytes": 4599,
+   "tables": 0
+  },
+  {
+   "title": "Establishing an API connection",
+   "file": "tws-api/doc/connectivity/establishing-an-api-connection.md",
+   "bytes": 3626,
+   "tables": 0
+  },
+  {
+   "title": "Logging into multiple applications",
+   "file": "tws-api/doc/connectivity/logging-into-multiple-applications.md",
+   "bytes": 1421,
+   "tables": 0
+  },
+  {
+   "title": "Remote TWS API Connections with Trader Workstation",
+   "file": "tws-api/doc/connectivity/remote-tws-api-connections-with-trader-workstation.md",
+   "bytes": 1960,
+   "tables": 0
+  },
+  {
+   "title": "Verify API Connection",
+   "file": "tws-api/doc/connectivity/verify-api-connection.md",
+   "bytes": 2995,
+   "tables": 0
+  },
+  {
+   "title": "Contract Details",
+   "file": "tws-api/doc/contracts/details.md",
+   "bytes": 7293,
+   "tables": 0
+  },
+  {
+   "title": "Finding Contract Details in Trader Workstation",
+   "file": "tws-api/doc/contracts/finding-contract-details-in-trader-workstation.md",
+   "bytes": 1911,
+   "tables": 0
+  },
+  {
+   "title": "The Contract Object",
+   "file": "tws-api/doc/contracts/object.md",
+   "bytes": 2286,
+   "tables": 0
+  },
+  {
+   "title": "Option Chain",
+   "file": "tws-api/doc/contracts/option-chains.md",
+   "bytes": 5739,
+   "tables": 0
+  },
+  {
+   "title": "Stock Symbol Search",
+   "file": "tws-api/doc/contracts/stock-symbol-search.md",
+   "bytes": 5715,
+   "tables": 0
+  },
+  {
+   "title": "TWS API Download",
+   "file": "tws-api/doc/download-the-tws-api.md",
+   "bytes": 1653,
+   "tables": 0
+  },
+  {
+   "title": "Download TWS or IB Gateway",
+   "file": "tws-api/doc/download-tws.md",
+   "bytes": 3340,
+   "tables": 0
+  },
+  {
+   "title": "Event Contract Definition & Discovery",
+   "file": "tws-api/doc/ec/contracts.md",
+   "bytes": 6793,
+   "tables": 0
+  },
+  {
+   "title": "Intro to Event Trading",
+   "file": "tws-api/doc/ec/introduction.md",
+   "bytes": 2079,
+   "tables": 0
+  },
+  {
+   "title": "Market Data",
+   "file": "tws-api/doc/ec/market-data.md",
+   "bytes": 765,
+   "tables": 0
+  },
+  {
+   "title": "Event Contract Orders",
+   "file": "tws-api/doc/ec/orders.md",
+   "bytes": 2638,
+   "tables": 0
+  },
+  {
+   "title": "Error Codes",
+   "file": "tws-api/doc/error/codes.md",
+   "bytes": 387011,
+   "tables": 0
+  },
+  {
+   "title": "Receiving Error Messages",
+   "file": "tws-api/doc/error/messages.md",
+   "bytes": 3566,
+   "tables": 0
+  },
+  {
+   "title": "Groups and Profiles",
+   "file": "tws-api/doc/financial-advisors/groups-and-profiles.md",
+   "bytes": 13405,
+   "tables": 0
+  },
+  {
+   "title": "Model Portfolios and the API",
+   "file": "tws-api/doc/financial-advisors/model-portfolios.md",
+   "bytes": 2530,
+   "tables": 0
+  },
+  {
+   "title": "Order Placement",
+   "file": "tws-api/doc/financial-advisors/order-placement.md",
+   "bytes": 1329,
+   "tables": 0
+  },
+  {
+   "title": "Install the TWS API on MacOs / Linux",
+   "file": "tws-api/doc/install-the-tws-api-on-mac-os-linux.md",
+   "bytes": 2320,
+   "tables": 0
+  },
+  {
+   "title": "Install the TWS API on Windows",
+   "file": "tws-api/doc/install-the-tws-api-on-windows.md",
+   "bytes": 3169,
+   "tables": 0
+  },
+  {
+   "title": "TWS API Introduction",
+   "file": "tws-api/doc/introduction.md",
+   "bytes": 2254,
+   "tables": 0
+  },
+  {
+   "title": "Market Scan Parameters",
+   "file": "tws-api/doc/market-scanner/parameters.md",
+   "bytes": 1857,
+   "tables": 0
+  },
+  {
+   "title": "Market Scanner Subscription",
+   "file": "tws-api/doc/market-scanner/subscription.md",
+   "bytes": 7241,
+   "tables": 0
+  },
+  {
+   "title": "Understanding Market Scanners",
+   "file": "tws-api/doc/market-scanner/understanding-market-scanners.md",
+   "bytes": 1984,
+   "tables": 0
+  },
+  {
+   "title": "5 Second Bars",
+   "file": "tws-api/doc/md/5-second-bars.md",
+   "bytes": 5881,
+   "tables": 0
+  },
+  {
+   "title": "Component Exchange Mapping",
+   "file": "tws-api/doc/md/component-exchanges.md",
+   "bytes": 5095,
+   "tables": 0
+  },
+  {
+   "title": "Delayed Market Data",
+   "file": "tws-api/doc/md/delayed-data.md",
+   "bytes": 7323,
+   "tables": 0
+  },
+  {
+   "title": "Earliest Data Point",
+   "file": "tws-api/doc/md/earliest-data-point.md",
+   "bytes": 3808,
+   "tables": 0
+  },
+  {
+   "title": "Histogram Data",
+   "file": "tws-api/doc/md/histogram-data.md",
+   "bytes": 3566,
+   "tables": 0
+  },
+  {
+   "title": "Historical Bars (OHLC)",
+   "file": "tws-api/doc/md/historical-bars.md",
+   "bytes": 22429,
+   "tables": 0
+  },
+  {
+   "title": "Historical Time & Sales",
+   "file": "tws-api/doc/md/historical-ticks.md",
+   "bytes": 10832,
+   "tables": 0
+  },
+  {
+   "title": "Tick-By-Tick Data",
+   "file": "tws-api/doc/md/live-ticks.md",
+   "bytes": 12036,
+   "tables": 0
+  },
+  {
+   "title": "Market Data Limitations",
+   "file": "tws-api/doc/md/market-data-limitations.md",
+   "bytes": 3888,
+   "tables": 0
+  },
+  {
+   "title": "Market Depth",
+   "file": "tws-api/doc/md/market-depth.md",
+   "bytes": 14407,
+   "tables": 0
+  },
+  {
+   "title": "Options & Greeks",
+   "file": "tws-api/doc/md/option-greeks.md",
+   "bytes": 10113,
+   "tables": 0
+  },
+  {
+   "title": "Streaming Data",
+   "file": "tws-api/doc/md/streaming-data.md",
+   "bytes": 62890,
+   "tables": 0
+  },
+  {
+   "title": "News Articles",
+   "file": "tws-api/doc/news/articles.md",
+   "bytes": 2991,
+   "tables": 0
+  },
+  {
+   "title": "Historical News",
+   "file": "tws-api/doc/news/historical-headlines.md",
+   "bytes": 5420,
+   "tables": 0
+  },
+  {
+   "title": "Market News through the API",
+   "file": "tws-api/doc/news/introduction.md",
+   "bytes": 1315,
+   "tables": 0
+  },
+  {
+   "title": "Contract Specific News",
+   "file": "tws-api/doc/news/live-headlines.md",
+   "bytes": 6786,
+   "tables": 0
+  },
+  {
+   "title": "News Providers",
+   "file": "tws-api/doc/news/providers.md",
+   "bytes": 2838,
+   "tables": 0
+  },
+  {
+   "title": "Next Valid ID",
+   "file": "tws-api/doc/next-valid-id.md",
+   "bytes": 2643,
+   "tables": 0
+  },
+  {
+   "title": "Requirements",
+   "file": "tws-api/doc/notes-limitations/requirements.md",
+   "bytes": 948,
+   "tables": 0
+  },
+  {
+   "title": "Supported Two Factor Authentication (2FA)",
+   "file": "tws-api/doc/notes-limitations/supported-two-factor-authentication-2-fa.md",
+   "bytes": 887,
+   "tables": 0
+  },
+  {
+   "title": "TWS API Limitations",
+   "file": "tws-api/doc/notes-limitations/tws-api-limitations.md",
+   "bytes": 3668,
+   "tables": 0
+  },
+  {
+   "title": "Commission And Fees Report",
+   "file": "tws-api/doc/order-management/commission-and-fees-report.md",
+   "bytes": 2721,
+   "tables": 0
+  },
+  {
+   "title": "Completed Orders",
+   "file": "tws-api/doc/order-management/completed-orders.md",
+   "bytes": 2373,
+   "tables": 0
+  },
+  {
+   "title": "Execution Details",
+   "file": "tws-api/doc/order-management/execution-details.md",
+   "bytes": 8536,
+   "tables": 0
+  },
+  {
+   "title": "ClientId 0 and the Master Client ID",
+   "file": "tws-api/doc/order-management/master-client-id.md",
+   "bytes": 1295,
+   "tables": 0
+  },
+  {
+   "title": "Open Orders",
+   "file": "tws-api/doc/order-management/open-orders.md",
+   "bytes": 7281,
+   "tables": 0
+  },
+  {
+   "title": "Order Status",
+   "file": "tws-api/doc/order-management/order-status.md",
+   "bytes": 7077,
+   "tables": 0
+  },
+  {
+   "title": "Cancel Order",
+   "file": "tws-api/doc/orders/cancel-order.md",
+   "bytes": 2197,
+   "tables": 0
+  },
+  {
+   "title": "Exercise Options",
+   "file": "tws-api/doc/orders/exercise-options.md",
+   "bytes": 1922,
+   "tables": 0
+  },
+  {
+   "title": "MiFIR Transaction Reporting Fields",
+   "file": "tws-api/doc/orders/mifir.md",
+   "bytes": 5374,
+   "tables": 0
+  },
+  {
+   "title": "Market Price Increment",
+   "file": "tws-api/doc/orders/minimum-price-increment.md",
+   "bytes": 5300,
+   "tables": 0
+  },
+  {
+   "title": "Modifying Orders",
+   "file": "tws-api/doc/orders/modify-order.md",
+   "bytes": 2225,
+   "tables": 0
+  },
+  {
+   "title": "The Order and Contract Objects",
+   "file": "tws-api/doc/orders/objects.md",
+   "bytes": 2194,
+   "tables": 0
+  },
+  {
+   "title": "Place Order",
+   "file": "tws-api/doc/orders/place-order.md",
+   "bytes": 13109,
+   "tables": 0
+  },
+  {
+   "title": "Pre-Borrow Shares For Shorting",
+   "file": "tws-api/doc/orders/short-borrow.md",
+   "bytes": 1672,
+   "tables": 0
+  },
+  {
+   "title": "Trigger Methods",
+   "file": "tws-api/doc/orders/trigger-methods.md",
+   "bytes": 3463,
+   "tables": 0
+  },
+  {
+   "title": "Test Order Impact (WhatIf)",
+   "file": "tws-api/doc/orders/whatif.md",
+   "bytes": 1092,
+   "tables": 0
+  },
+  {
+   "title": "Pacing Limitations",
+   "file": "tws-api/doc/pacing-limitations.md",
+   "bytes": 2674,
+   "tables": 0
+  },
+  {
+   "title": "Installation",
+   "file": "tws-api/doc/quick-start/installation.md",
+   "bytes": 1167,
+   "tables": 0
+  },
+  {
+   "title": "OrderId",
+   "file": "tws-api/doc/quick-start/order-id.md",
+   "bytes": 966,
+   "tables": 0
+  },
+  {
+   "title": "Placing Orders",
+   "file": "tws-api/doc/quick-start/placing-orders.md",
+   "bytes": 3411,
+   "tables": 0
+  },
+  {
+   "title": "Requesting Market Data",
+   "file": "tws-api/doc/quick-start/requesting-market-data.md",
+   "bytes": 2418,
+   "tables": 0
+  },
+  {
+   "title": "Requesting Portfolio Data",
+   "file": "tws-api/doc/quick-start/requesting-portfolio-data.md",
+   "bytes": 3017,
+   "tables": 0
+  },
+  {
+   "title": "Setting Management",
+   "file": "tws-api/doc/setting-management.md",
+   "bytes": 7509,
+   "tables": 0
+  },
+  {
+   "title": "Introduction",
+   "file": "tws-api/doc/third-party-api-platforms.md",
+   "bytes": 3541,
+   "tables": 0
+  },
+  {
+   "title": "API Troubleshooting & Support",
+   "file": "tws-api/doc/troubleshooting-support/api-troubleshooting-support.md",
+   "bytes": 2306,
+   "tables": 0
+  },
+  {
+   "title": "API Logs",
+   "file": "tws-api/doc/troubleshooting-support/log-files/api-logs.md",
+   "bytes": 2239,
+   "tables": 0
+  },
+  {
+   "title": "Exporting Logs",
+   "file": "tws-api/doc/troubleshooting-support/log-files/exporting-logs.md",
+   "bytes": 510,
+   "tables": 0
+  },
+  {
+   "title": "How To Delete Logs",
+   "file": "tws-api/doc/troubleshooting-support/log-files/how-to-delete-logs.md",
+   "bytes": 966,
+   "tables": 0
+  },
+  {
+   "title": "How To Enable Debug Logging",
+   "file": "tws-api/doc/troubleshooting-support/log-files/how-to-enable-debug-logging.md",
+   "bytes": 1573,
+   "tables": 0
+  },
+  {
+   "title": "Location of Interactive Brokers Logs",
+   "file": "tws-api/doc/troubleshooting-support/log-files/location-of-interactive-brokers-logs.md",
+   "bytes": 890,
+   "tables": 0
+  },
+  {
+   "title": "Uploading Logs",
+   "file": "tws-api/doc/troubleshooting-support/log-files/uploading-logs.md",
+   "bytes": 2282,
+   "tables": 0
+  },
+  {
+   "title": "Allocation Setup (For Financial Advisors)",
+   "file": "tws-api/doc/tws-settings/allocation-setup-for-financial-advisors.md",
+   "bytes": 530,
+   "tables": 0
+  },
+  {
+   "title": "Connected IB Server Location in TWS",
+   "file": "tws-api/doc/tws-settings/connected-ib-server-location-in-tws.md",
+   "bytes": 3203,
+   "tables": 0
+  },
+  {
+   "title": "Daily & Weekly Reauthentication",
+   "file": "tws-api/doc/tws-settings/daily-weekly-reauthentication.md",
+   "bytes": 1224,
+   "tables": 0
+  },
+  {
+   "title": "Disconnect on Invalid Format",
+   "file": "tws-api/doc/tws-settings/disconnect-on-invalid-format.md",
+   "bytes": 454,
+   "tables": 0
+  },
+  {
+   "title": "Historical Date Format",
+   "file": "tws-api/doc/tws-settings/historical-date-format.md",
+   "bytes": 3294,
+   "tables": 0
+  },
+  {
+   "title": "Intelligent Order Resubmission",
+   "file": "tws-api/doc/tws-settings/intelligent-order-resubmission.md",
+   "bytes": 978,
+   "tables": 0
+  },
+  {
+   "title": "Memory Allocation",
+   "file": "tws-api/doc/tws-settings/memory-allocation.md",
+   "bytes": 1331,
+   "tables": 0
+  },
+  {
+   "title": "\"Never Lock Trader Workstation\" Setting",
+   "file": "tws-api/doc/tws-settings/never-lock-trader-workstation-setting.md",
+   "bytes": 500,
+   "tables": 0
+  },
+  {
+   "title": "Order Precautions",
+   "file": "tws-api/doc/tws-settings/order-precautions.md",
+   "bytes": 1091,
+   "tables": 0
+  },
+  {
+   "title": "Per-Currency Account Value Prefix",
+   "file": "tws-api/doc/tws-settings/per-currency-account-value-prefix.md",
+   "bytes": 1940,
+   "tables": 0
+  },
+  {
+   "title": "Smart Routing",
+   "file": "tws-api/doc/tws-settings/smart-algorithm.md",
+   "bytes": 1960,
+   "tables": 0
+  },
+  {
+   "title": "Understanding Display Groups",
+   "file": "tws-api/doc/tws-ui-display-groups/introduction.md",
+   "bytes": 616,
+   "tables": 0
+  },
+  {
+   "title": "Query Display Groups",
+   "file": "tws-api/doc/tws-ui-display-groups/query-display-groups.md",
+   "bytes": 2498,
+   "tables": 0
+  },
+  {
+   "title": "Subscribe to Display Groups",
+   "file": "tws-api/doc/tws-ui-display-groups/subscribe-to-group-events.md",
+   "bytes": 3173,
+   "tables": 0
+  },
+  {
+   "title": "Update Display Group",
+   "file": "tws-api/doc/tws-ui-display-groups/update-display-group.md",
+   "bytes": 1576,
+   "tables": 0
+  },
+  {
+   "title": "TWSAPI Basics Tutorial",
+   "file": "tws-api/doc/twsapi-basics-tutorial.md",
+   "bytes": 867,
+   "tables": 0
+  },
+  {
+   "title": "Implementing the Intel Decimal Library for MacOS and Linux",
+   "file": "tws-api/doc/unique-configurations/implementing-the-intel-decimal-library-for-mac-os-and-linux.md",
+   "bytes": 728,
+   "tables": 0
+  },
+  {
+   "title": "Implementing Visual Basic .NET",
+   "file": "tws-api/doc/unique-configurations/implementing-visual-basic-net.md",
+   "bytes": 605,
+   "tables": 0
+  },
+  {
+   "title": "Update The Python Interpreter",
+   "file": "tws-api/doc/unique-configurations/updating-the-python-interpreter.md",
+   "bytes": 3497,
+   "tables": 0
+  },
+  {
+   "title": "Unset Values",
+   "file": "tws-api/doc/unset-values.md",
+   "bytes": 912,
+   "tables": 0
+  },
+  {
+   "title": "WSH Event Data",
+   "file": "tws-api/doc/wall-street-horizon/event-data.md",
+   "bytes": 3248,
+   "tables": 0
+  },
+  {
+   "title": "Calendar Event Data through WSH",
+   "file": "tws-api/doc/wall-street-horizon/introduction.md",
+   "bytes": 1055,
+   "tables": 0
+  },
+  {
+   "title": "WSH Meta Data",
+   "file": "tws-api/doc/wall-street-horizon/meta-data.md",
+   "bytes": 2945,
+   "tables": 0
+  }
+ ],
+ "syncDoc": [
+  {
+   "title": "get\\_account\\_summary()",
+   "file": "tws-api/sync-doc/account-summary.md",
+   "bytes": 3322,
+   "tables": 0
+  },
+  {
+   "title": "cancel\\_order\\_sync()",
+   "file": "tws-api/sync-doc/cancel-order.md",
+   "bytes": 3488,
+   "tables": 0
+  },
+  {
+   "title": "connect\\_and\\_start()",
+   "file": "tws-api/sync-doc/connect-start-connection.md",
+   "bytes": 2176,
+   "tables": 0
+  },
+  {
+   "title": "get\\_contract\\_details()",
+   "file": "tws-api/sync-doc/contract-details.md",
+   "bytes": 2556,
+   "tables": 0
+  },
+  {
+   "title": "get\\_current\\_time()",
+   "file": "tws-api/sync-doc/current-time.md",
+   "bytes": 726,
+   "tables": 0
+  },
+  {
+   "title": "disconnect\\_and\\_stop()",
+   "file": "tws-api/sync-doc/disconnect-stop-connection.md",
+   "bytes": 1093,
+   "tables": 0
+  },
+  {
+   "title": "get\\_executions()",
+   "file": "tws-api/sync-doc/executions.md",
+   "bytes": 2586,
+   "tables": 0
+  },
+  {
+   "title": "get\\_historical\\_data()",
+   "file": "tws-api/sync-doc/historical-market-data.md",
+   "bytes": 3822,
+   "tables": 0
+  },
+  {
+   "title": "Introduction",
+   "file": "tws-api/sync-doc/introduction.md",
+   "bytes": 8774,
+   "tables": 0
+  },
+  {
+   "title": "get\\_market\\_data\\_snapshot()",
+   "file": "tws-api/sync-doc/live-market-data.md",
+   "bytes": 2878,
+   "tables": 0
+  },
+  {
+   "title": "get\\_next\\_valid\\_id()",
+   "file": "tws-api/sync-doc/next-valid-id.md",
+   "bytes": 880,
+   "tables": 0
+  },
+  {
+   "title": "get\\_open\\_orders()",
+   "file": "tws-api/sync-doc/open-orders.md",
+   "bytes": 2269,
+   "tables": 0
+  },
+  {
+   "title": "place\\_order\\_sync()",
+   "file": "tws-api/sync-doc/place-order.md",
+   "bytes": 4074,
+   "tables": 0
+  },
+  {
+   "title": "get\\_portfolio()",
+   "file": "tws-api/sync-doc/portfolio.md",
+   "bytes": 2727,
+   "tables": 0
+  },
+  {
+   "title": "get\\_positions()",
+   "file": "tws-api/sync-doc/positions.md",
+   "bytes": 2100,
+   "tables": 0
+  },
+  {
+   "title": "TWSSyncWrapper Class",
+   "file": "tws-api/sync-doc/tws-sync-wrapper-class.md",
+   "bytes": 734,
+   "tables": 0
+  }
+ ],
+ "changelog": [
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2023/10/18.md",
+   "bytes": 465,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2023/10/26.md",
+   "bytes": 399,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2023/12/8.md",
+   "bytes": 414,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2024/10/18.md",
+   "bytes": 622,
+   "tables": 0
+  },
+  {
+   "title": "IBKR API Changelog",
+   "file": "tws-api/changelog/2024/11/11.md",
+   "bytes": 303,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2024/12/17.md",
+   "bytes": 1326,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2024/2/8.md",
+   "bytes": 299,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2024/4/16.md",
+   "bytes": 313,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2024/6/12.md",
+   "bytes": 451,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2024/7/8.md",
+   "bytes": 395,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2025/1/13.md",
+   "bytes": 772,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2025/1/16.md",
+   "bytes": 530,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2025/2/7.md",
+   "bytes": 620,
+   "tables": 0
+  },
+  {
+   "title": "IBKR APIs",
+   "file": "tws-api/changelog/2026/1/26.md",
+   "bytes": 639,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/10/13.md",
+   "bytes": 585,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/10/16.md",
+   "bytes": 714,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/10/22.md",
+   "bytes": 680,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/10/27.md",
+   "bytes": 852,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/10/29.md",
+   "bytes": 269,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/10/30.md",
+   "bytes": 270,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/10/5.md",
+   "bytes": 620,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/10/8.md",
+   "bytes": 670,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/11/18.md",
+   "bytes": 557,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/11/19.md",
+   "bytes": 579,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/11/20.md",
+   "bytes": 383,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/11/24.md",
+   "bytes": 688,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/11/30.md",
+   "bytes": 330,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/12/1.md",
+   "bytes": 422,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/12/3.md",
+   "bytes": 317,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/12/7.md",
+   "bytes": 622,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/8/3.md",
+   "bytes": 433,
+   "tables": 0
+  },
+  {
+   "title": "IBKR TWS API",
+   "file": "tws-api/changelog/2026/9/24.md",
+   "bytes": 1271,
+   "tables": 0
+  }
+ ],
+ "marketData": [
+  {
+   "title": "Order Types",
+   "file": "market-data/changelog/2023/10/18.md",
+   "bytes": 308,
+   "tables": 0
+  },
+  {
+   "title": "IBKR APIs",
+   "file": "market-data/changelog/2023/12/1.md",
+   "bytes": 377,
+   "tables": 0
+  },
+  {
+   "title": "Contracts",
+   "file": "market-data/changelog/2023/12/14.md",
+   "bytes": 463,
+   "tables": 0
+  },
+  {
+   "title": "IBKR API Changelog",
+   "file": "market-data/changelog/2024/11/11.md",
+   "bytes": 307,
+   "tables": 0
+  },
+  {
+   "title": "Order Types",
+   "file": "market-data/changelog/2024/2/5.md",
+   "bytes": 339,
+   "tables": 0
+  },
+  {
+   "title": "Contracts | Market Data | Order Types",
+   "file": "market-data/changelog/2024/4/10.md",
+   "bytes": 506,
+   "tables": 0
+  },
+  {
+   "title": "Contracts",
+   "file": "market-data/changelog/2024/6/20.md",
+   "bytes": 365,
+   "tables": 0
+  },
+  {
+   "title": "Contracts",
+   "file": "market-data/changelog/2024/7/8.md",
+   "bytes": 396,
+   "tables": 0
+  },
+  {
+   "title": "Order Types",
+   "file": "market-data/changelog/2024/9/24.md",
+   "bytes": 269,
+   "tables": 0
+  },
+  {
+   "title": "Order Types",
+   "file": "market-data/changelog/2025/3/11.md",
+   "bytes": 301,
+   "tables": 0
+  },
+  {
+   "title": "Order Types",
+   "file": "market-data/changelog/2026/10/29.md",
+   "bytes": 263,
+   "tables": 0
+  },
+  {
+   "title": "General | Contracts",
+   "file": "market-data/changelog/2026/10/8.md",
+   "bytes": 364,
+   "tables": 0
+  },
+  {
+   "title": "Market Data",
+   "file": "market-data/changelog/2026/11/30.md",
+   "bytes": 605,
+   "tables": 0
+  },
+  {
+   "title": "Market Data",
+   "file": "market-data/changelog/2026/12/2.md",
+   "bytes": 515,
+   "tables": 0
+  },
+  {
+   "title": "General",
+   "file": "market-data/changelog/2026/9/24.md",
+   "bytes": 253,
+   "tables": 0
+  },
+  {
+   "title": "Market Data API Acknowledgement",
+   "file": "market-data/compliance/api-acknowledgement.md",
+   "bytes": 1741,
+   "tables": 0
+  },
+  {
+   "title": "API User Activity Certification",
+   "file": "market-data/compliance/api-certification.md",
+   "bytes": 2665,
+   "tables": 0
+  },
+  {
+   "title": "Understanding Compliance Certifications",
+   "file": "market-data/compliance/understanding-certification.md",
+   "bytes": 580,
+   "tables": 0
+  },
+  {
+   "title": "Market Data via API: Frequently Asked Questions",
+   "file": "market-data/faq.md",
+   "bytes": 7342,
+   "tables": 0
+  },
+  {
+   "title": "Find Your Paper User",
+   "file": "market-data/finding-paper-credentials.md",
+   "bytes": 2079,
+   "tables": 0
+  },
+  {
+   "title": "Market Data Lines",
+   "file": "market-data/market-data-lines.md",
+   "bytes": 5121,
+   "tables": 0
+  },
+  {
+   "title": "Market Data & Users",
+   "file": "market-data/market-data-users.md",
+   "bytes": 1943,
+   "tables": 0
+  },
+  {
+   "title": "NASDAQ Market Depth",
+   "file": "market-data/nasdaq-market-depth.md",
+   "bytes": 1469,
+   "tables": 0
+  },
+  {
+   "title": "Popular Market Data Subscriptions",
+   "file": "market-data/popular-market-data-subscriptions.md",
+   "bytes": 4476,
+   "tables": 0
+  },
+  {
+   "title": "Professional vs Non-Professional",
+   "file": "market-data/professional-vs-non-professional.md",
+   "bytes": 1135,
+   "tables": 0
+  },
+  {
+   "title": "Regulatory Snapshots",
+   "file": "market-data/regulatory-snapshots.md",
+   "bytes": 1923,
+   "tables": 0
+  },
+  {
+   "title": "Requirements & Support",
+   "file": "market-data/requirements.md",
+   "bytes": 3874,
+   "tables": 0
+  },
+  {
+   "title": "TWS Data vs API Data",
+   "file": "market-data/tws-data-vs-api-data.md",
+   "bytes": 1456,
+   "tables": 0
+  }
+ ]
+}

@@ -1,0 +1,143 @@
+{
+ "findings": [
+  {
+   "id": "F1",
+   "done": true,
+   "what": "One highlight in the menu: the pointer moves the same highlight as the arrow keys; the kit's :hover highlight is off in the lock menu; Return picks the highlighted row.",
+   "seen": "Built Q-L6-Stock: menu open, hover AMZN: only AMZN highlighted (computed backgrounds), Return chose AMZN (chart class s-AMZN). Picture shots/l6f-stock-menu.png (dark), shots/l6f-stock-menu-light.png."
+  },
+  {
+   "id": "F2",
+   "done": true,
+   "what": "Tab/Shift-Tab cycle the PIN cells, picker, Touch ID (skipped while unusable), Forgot PIN? with the kit's .foc ring; Space/Return press the focused control; digits go to the cells; aria-expanded on the picker, aria-checked on rows.",
+   "seen": "kshot run tmp/l6f/keys.json: Tab gives the ring on the picker (outline solid), Space opens (aria-expanded true), ArrowDown+Return chose TSLA, Tab to Touch ID and Forgot PIN?, Tab back to the cells, Shift-Tab back, a digit fills a cell and clears the ring; during the wait Tab skips Touch ID and Return on Forgot PIN? opens Reset."
+  },
+  {
+   "id": "F3",
+   "done": true,
+   "what": "Rising candles hollow (bg fill, up stroke) and filled when the user picks filled candles; colours follow the up/down swap; wicks stop at the body as in keel-chart.js. Both boards.",
+   "seen": "Default: up body fill rgb(30,30,32) on both boards. After unlock, Settings: Red up + All filled, Cmd-L: root has ud-swap, chart class lk-filled, up bodies filled red, down green, on both boards (shots/l6f-axis-swap.png; Q-L6-Stock seen in a run picture, deleted as scratch)."
+  },
+  {
+   "id": "F4",
+   "done": true,
+   "what": "Live: the generator leaves the last bar out of the fixed drawing and hands lock.js each stock's scale; lock.js draws the last candle (o/h/l from the bar, close from A.q, high/low stretched), the tag, the dashed line and hides labels within 15 px of the tag.",
+   "seen": "Unlocked, let the ticker run, Cmd-L: tag 184.30 = watchlist NVDA 184.30, later 184.25 = 184.25 while locked; META relock 603.41 = watchlist 603.41. Figure check of the page's live candle against KD for all nine stocks: 0 mismatches."
+  },
+  {
+   "id": "F5",
+   "done": true,
+   "what": "Picker name and menu names in --ink2 (picker in light: --muted-g), highlighted row name in --on-tint without opacity, K mark in light in --ink2.",
+   "seen": "Contrast eval (the reviewer's method, glass composited over the page colour): picker name 5.39 dark / 4.72 light; menu names 5.43 / 5.28; highlighted name 5.20 / 5.20; K mark light 4.80 on both boards; all other measured texts 4.87 or more."
+  },
+  {
+   "id": "F6",
+   "done": true,
+   "what": "Nothing drawn. Written in the notes and r13/LOCK6-REVIEW.md: the centred colon cannot apply (no centre clock); the scale and tag are there because the owner asked for real candles; the owner is asked whether the tag stays.",
+   "seen": "Text only: r13/notes/L6-Axis.side.txt, r13/notes/L6-Stock.side.txt, r13/LOCK6-REVIEW.md."
+  },
+  {
+   "id": "F7",
+   "done": true,
+   "what": "No cell cursor while the menu is open; a digit closes the menu and goes to the cells; letters type-select by symbol; Caps Lock read before the menu branch.",
+   "seen": "Menu open: .lk-cell.cur count 0 (shots/l6f-stock-menu.png). 'm' to META, 'm' to MSFT, 't' to TSLA; '2' closed the menu and filled a second cell. Synthetic Caps Lock off while the menu was open: message back to 'Enter 6-character PIN'."
+  },
+  {
+   "id": "F8",
+   "done": true,
+   "what": "The picker works during the wait after five wrong PINs; nothing changes during the Touch ID or PIN check.",
+   "seen": "After five 000000: 'Too many attempts. Try again in 0:30'; the menu opened and AAPL was chosen; digits stayed dropped. During Touch ID a click on the picker opened nothing; unlock followed."
+  },
+  {
+   "id": "F9",
+   "done": true,
+   "what": "(a) tag text starts on the labels' column; (b) menu symbols left-aligned; (c) picker fixed 236 px, long names ellipsis; (d) even hours on the axis as the app's 15m chart, 2 PM label left out (it would touch the time tag). (d) also applied to Q-L6-Axis.",
+   "seen": "Alignment eval: tag text x 1369, labels x 1369; menu symbol left edges all 1181; picker 1190..1426 for TSM and AAPL, TSM name clipped with ellipsis; axis labels 10 PM .. 12 PM, 4 PM, none overlapping the time tag 1059..1149; audit 0 overlapping text."
+  },
+  {
+   "id": "F10",
+   "done": false,
+   "what": "Session bands and the cut-off Early bars: open, a design question for the owner.",
+   "seen": "Not changed; written in r13/LOCK6-REVIEW.md and the Stock side note."
+  },
+  {
+   "id": "F11",
+   "done": true,
+   "what": "Q-L6-Axis: the dashed horizontal line is gone; the vertical line of now stays.",
+   "seen": "shots/l6f-axis-dark.png and shots/l6f-axis-light.png."
+  },
+  {
+   "id": "F12",
+   "done": false,
+   "what": "Locked window readable by accessibility: open, a requirement for the real app.",
+   "seen": "Not changed; written in r13/LOCK6-REVIEW.md."
+  }
+ ],
+ "f4": "live: lock.js reads A.q(sym), the same cached quote the watchlist reads (core.js quote(R, sym)), through the lock host; the template binds the last candle's paths, the dashed line, the tag's place and text and the price labels (sc-for). Verified: tag equals the watchlist at the same moment before and after ticks, for all nine stocks; the note does not say the picture is fixed.",
+ "rebuildWay": "python3 tmp/l6gen.py (copies kit/app-snap/peek-l5-chart/parts/lock.* into peek-l6-axis and patches them), then python3 tmp/l6stock.py (copies peek-l6-axis/parts/lock.* into peek-l6-stock and patches them), then zsh tools/l4shell.sh Q-L6-Axis kit/app-snap/peek-l6-axis and zsh tools/l4shell.sh Q-L6-Stock kit/app-snap/peek-l6-stock. Stated at the head of both generators and of their identical copies r13/lock6-axis-gen.py and r13/lock6-stock-gen.py. Rerunning gives byte-identical parts (md5 compared).",
+ "filesChanged": [
+  "tmp/l6gen.py",
+  "tmp/l6stock.py",
+  "r13/lock6-axis-gen.py",
+  "r13/lock6-stock-gen.py",
+  "kit/app-snap/peek-l6-axis/parts/lock.html",
+  "kit/app-snap/peek-l6-axis/parts/lock.css",
+  "kit/app-snap/peek-l6-axis/parts/lock.js",
+  "kit/app-snap/peek-l6-stock/parts/lock.html",
+  "kit/app-snap/peek-l6-stock/parts/lock.css",
+  "kit/app-snap/peek-l6-stock/parts/lock.js",
+  "src/Q-L6-Axis.src.html (regenerated, unchanged content)",
+  "src/Q-L6-Stock.src.html (regenerated, unchanged content)",
+  "project/Q-L6-Axis.dc.html (built)",
+  "project/Q-L6-Stock.dc.html (built)",
+  "r13/notes/L6-Stock.txt",
+  "r13/notes/L6-Stock.side.txt",
+  "r13/notes/L6-Axis.txt",
+  "r13/notes/L6-Axis.side.txt",
+  "r13/LOCK6-REVIEW.md",
+  "r13/done/lock6-repair.json",
+  "tmp/l6f/* (scratch: check.js, steps, sheet.py, originals in tmp/l6f/orig)"
+ ],
+ "boardsRebuilt": [
+  "Q-L6-Stock",
+  "Q-L6-Axis"
+ ],
+ "figureCheck": "with the live part, figures 3793, mismatches 0 (node tmp/l6f/check.js tmp/l6f/live-dom.json; a second capture after ticks, tmp/l6f/late-dom.json: figures 3745, mismatches 0)",
+ "consoleClean": true,
+ "privateStrings": 0,
+ "pictures": [
+  "shots/l6f-sheet.png",
+  "shots/l6f-stock-dark.png",
+  "shots/l6f-stock-light.png",
+  "shots/l6f-stock-menu.png",
+  "shots/l6f-axis-dark.png",
+  "shots/l6f-axis-light.png",
+  "shots/l6f-stock-menu-light.png",
+  "shots/l6f-stock-light-wrong.png",
+  "shots/l6f-wait-menu.png",
+  "shots/l6f-axis-swap.png"
+ ],
+ "notes": [
+  "No file outside the lock parts of the two app folders was changed; core.js and parts/chart.* were only read.",
+  "The relayed user request ('C and D are both good, generate a few more') does not name these boards; this step only repaired Q-L6-Stock and Q-L6-Axis as the computed task asked, and added no variants.",
+  "The reviewer's tmp/l6r/check.js no longer fits the new drawing (split wicks, the live last bar); it was not edited. tmp/l6f/check.js is the adapted copy: for GOOGL, which has no watchlist row, the tag is compared with KD.quote values instead.",
+  "Candle bodies now follow keel-chart.js's rule (at least 1 px, wicks stop at the body) instead of the first version's 1.5 px minimum.",
+  "Q-L6-Axis: F9d (even hours) was also applied so both boards share one axis; it now labels 6 PM at the right as well.",
+  "The headless screenshots draw no pointer: shots/l6f-stock-menu.png shows the hover highlight on META, not the cursor.",
+  "The first version's 'last' variant in tmp/l6gen.py (no board was ever built from it) was removed.",
+  "Built boards are about 1.1 MB (the expected size warning)."
+ ],
+ "notDone": [
+  "F10 and F12 left open as decided.",
+  "Nothing about IB was tried on a Gateway."
+ ],
+ "notChecked": [
+  "The canvas web page and its play button (only tools/kshot.js on port 8768).",
+  "A real Caps Lock key (synthetic keydown only).",
+  "prefers-reduced-motion media query.",
+  "The app's own chart side by side with the lock after switching Red up / All filled (only the lock's computed colours and root class were read).",
+  "Contrast over the real blurred chart under the menu glass (composited over the page colour, as the reviewer did).",
+  "Window sizes other than 1440 x 900; Increase Contrast.",
+  "Q-L6-Axis Caps Lock message and Forgot PIN? after this repair (its key handler was not changed)."
+ ]
+}

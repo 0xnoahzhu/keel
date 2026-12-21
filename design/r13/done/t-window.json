@@ -1,0 +1,77 @@
+{
+  "board": "Q-T-Window",
+  "built": true,
+  "consoleClean": true,
+  "howItWorks": "Start a draft in any of the usual ways: press B or S, click Buy or Sell on the chart head, use a row's Add or Reduce, choose Buy/Sell in a tile's menu, or type an order such as 'buy msft 20 @ 450' into the search field. A large window (1040 x 680) opens in the middle of the app and the app behind it dims. Its top line says what you are doing ('Buy NVDA' in green, 'Sell NVDA' in red), with the live price, the bid and ask, and PAPER plus the account at the right. The left half shows that symbol's chart with the order's lines on it (drag the Buy, Stop or Target label up or down to change the price) and the order book under it. The right half is the order form in two columns: side, size, order type, price, and stop and target on the left; time in force, trading hours and More from IB on the right. The bottom shows what the order does if it fills (amount, position after, buying power after, loss at the stop, gain at the target, commission, margin), then Clear and Close on the left, the order as one sentence, and Review on the right. Press Return or click Review: the form gives way to the review inside the same window (the same review as before: the sentence, the trading-hours bar, IB's margin preview, warnings to tick). Confirm stays grey for 0.6 s, then arms. Return or Confirm sends it: the window closes and the working order appears on the chart and in Portfolio. Cancel (or Esc) in the review goes back to the form with nothing lost. Esc or Close on the form closes the window and keeps the draft; pressing B on the same symbol brings it back with every value. While the window is open, B and S switch its side, and Space and the arrow keys do nothing to the page behind.",
+  "whereThingsWent": "The right drawer is gone from every page, together with its toolbar row and its toggle. Orders: the order window, which also hosts every review (new order, Close position, Modify of a working order, a combination). Modify… on an order tile opens the window in its modify mode; dragging a working order's line on the Trade chart and clicking 'Modify…' opens the window at 'Review Change'. Multi-leg orders are built in the strategy builder, which is now a 340 px column inside the option chain's own page (the options part's split layout, under the toolbar, so no glass control covers it); its Review opens the order window as 'Review Combo' (picture t-window-combo-review.png). The toolbar's trailing end is now [Back to Today, only while replaying] [bell, Lock] [search field], running to the window's right edge. View > Inspector (Option-Command-I) is still in the kit's menu: in this board it shows or hides the order window.",
+  "feature": [
+    "Section 4, B / S or Buy / Sell anywhere opens the ticket: kept, it opens the order window (B, S, chart Buy/Sell, row Add/Reduce, tile menus, typed order in search all checked except tile menus).",
+    "Section 4, three lines on the chart (entry, stop, target), dragged by their labels, numbers follow: kept, on the window's own chart (drag checked: 184.19 -> 186.95, the field followed). The page's chart behind also shows them.",
+    "Section 4, red and green zones between stop and target: kept (the chart part draws them in the window).",
+    "Section 4, three ways to size (shares, dollars, risk dollars): kept, unchanged part.",
+    "Section 4, the impact at the bottom (percent of net liquidation, position and average after, buying power after, loss at the stop, gain at the target in R): kept, now a row along the window's bottom; commission and initial margin estimate also there.",
+    "Section 4 / 9.2, trading hours: kept, the four options with their coverage bars, dimmed options with reasons, 'Working now. Ends at ...' sentence; the Market + Extended note and option-only line come from the same part (not re-checked here).",
+    "Section 4, Return opens the review; Confirm arms after 0.6 s; warnings must be ticked: kept (Return checked; arming checked at 0.3 s grey and armed at 1.2 s; a tick-required short-sale warning checked).",
+    "Section 8, one review for every order with PAPER/LIVE and the account at the top: kept; PAPER and the account are in the window's head on the form and on the review.",
+    "Section 4, after Confirm the order becomes a solid Working line and can be modified by dragging or cancelled: kept (sent order appears on the Trade chart; Modify by drag opens the review in the window).",
+    "Section 6, combination orders by net price through the same review: kept; built beside the chain, reviewed in the window.",
+    "Clear (with Undo), Close keeps the draft, Esc keeps the draft, More from IB (Adaptive, condition, good after, iceberg, stop adjustment): kept, same part; only Clear/Close/Esc were exercised."
+  ],
+  "statesChecked": [
+    {"state": "Trade, dark, B: the window with the form", "ok": true, "picture": "shots/t-window-trade-b.png"},
+    {"state": "Trade, dark, review while arming (Confirm grey, 'Confirm arms in a moment')", "ok": true, "picture": "shots/t-window-trade-review-arming.png"},
+    {"state": "Trade, dark, review armed", "ok": true, "picture": "shots/t-window-trade-review.png"},
+    {"state": "Trade, dark, after Return sent it: window gone, working line on the chart, Portfolio count 5", "ok": true, "picture": "shots/t-window-trade-sent.png"},
+    {"state": "Portfolio, light, S then Stop and target on", "ok": true, "picture": "shots/t-window-pf-light-bracket.png"},
+    {"state": "Portfolio, light, review with a warning to tick", "ok": true, "picture": "shots/t-window-pf-light-review.png"},
+    {"state": "Charts, dark, B with stop and target", "ok": true, "picture": "shots/t-window-charts-b.png"},
+    {"state": "Charts, dark, entry line dragged in the window", "ok": true, "picture": "shots/t-window-charts-dragged.png"},
+    {"state": "Charts, Esc closes and keeps the draft (pencil mark on NVDA in the sidebar)", "ok": true, "picture": "shots/t-window-charts-esc.png"},
+    {"state": "Charts, B again: the draft comes back at 186.95", "ok": true, "picture": "shots/t-window-charts-back.png"},
+    {"state": "Portfolio, row Add (mouse)", "ok": true, "picture": "shots/t-window-pf-add.png"},
+    {"state": "Portfolio, row Close...: Close Position review in the window", "ok": true, "picture": "shots/t-window-pf-close-review.png"},
+    {"state": "Order typed into the search field", "ok": true, "picture": "shots/t-window-search-order.png"},
+    {"state": "Trade, light, chart Sell, quantity typed, order type menu over the window", "ok": true, "picture": "shots/t-window-trade-light-typemenu.png"},
+    {"state": "Trade, light, Stop limit with the missing stop price blocking Review", "ok": true, "picture": "shots/t-window-trade-light-stoplimit.png"},
+    {"state": "Trade, light, review, warning ticked, Return sent it", "ok": true, "picture": "shots/t-window-trade-light-sent.png"},
+    {"state": "Option chain with the strategy builder in the page (no drawer)", "ok": true, "picture": "shots/t-window-chain-builder.png"},
+    {"state": "Combination review in the window", "ok": true, "picture": "shots/t-window-combo-review.png"},
+    {"state": "Working order dragged on the Trade chart, Review Change in the window", "ok": true, "picture": "shots/t-window-modify-review.png"},
+    {"state": "Modify... from an order tile: the window in modify mode", "ok": true, "picture": "shots/t-window-modify-form.png"}
+  ],
+  "lightChecked": true,
+  "pictures": [
+    "shots/t-window-trade-b.png",
+    "shots/t-window-charts-b.png",
+    "shots/t-window-trade-review.png",
+    "shots/t-window-pf-light-bracket.png",
+    "shots/t-window-trade-light-review.png",
+    "shots/t-window-chain-builder.png",
+    "shots/t-window-combo-review.png",
+    "shots/t-window-modify-form.png",
+    "shots/t-window-trade-sent.png"
+  ],
+  "betterThanDrawer": "Better: nothing overlaps any more (no glass toolbar over a drawer); the form has room for two columns, so side, size, type, price, stop and target, time in force and trading hours are all visible at once without scrolling; the order's chart and book sit next to the form on every page, also on Portfolio and Charts where the drawer had no chart beside it; the review happens in the same place, so the eye does not jump to a new sheet; the page keeps its full width when no order is being drafted. Worse: the window covers the page, so you cannot watch your own table or grid while you fill it in, and you cannot click another symbol in the list without closing it first (Esc keeps the draft, B brings it back); it is a modal step for something traders repeat many times a day, which Apple's guidance would rather put in a panel or an inspector (rules sheet section 5; the owner's choice wins, rule 6); the window's chart is smaller (424 x 286) than the Trade page's chart, so dragging a line is less precise; a big modal is one more click (Close or Esc) between orders.",
+  "stillWeak": [
+    "No visible 'sent' confirmation where you are: after Confirm the window closes; the proof is the working line on the chart, the Portfolio count and the bell's notification. The core's 'Sent to IBKR' note shows only in Portfolio's Orders. Same as the drawer prototype, but more noticeable when a big window simply disappears.",
+    "After Esc the kept draft is only hinted (a pencil on the symbol's sidebar row, a 'parked draft' row in Portfolio > Orders). There is no resume control near the toolbar, because the brief fixed the toolbar's trailing end.",
+    "The window's chart is a tile: its line labels sit over the newest candles on the right, and the readout drops the volume to fit 424 px.",
+    "For a combination, the left side still shows the underlying's chart and book, not the payoff diagram; the payoff stays in the builder behind the window.",
+    "The impact row spaces its cells by content, so the gaps between cells are uneven; with Extended hours an eighth cell appears and cells may truncate (with a tooltip).",
+    "Popovers of the form (GTD date, condition, compact hours) still open to the left of their button, as the part places them; in the right column they cover the left column. Not looked at.",
+    "The build is 1.1 MB, over the builder's 900 KB warning (the Q-Peek board it copies is the same size)."
+  ],
+  "notDone": [
+    "Tile and watchlist context menus (Buy..., Sell..., Place Again...) were not clicked; they call the same A.do.ticket and should open the window.",
+    "Trailing stop, MOC/LOC, GTD date popover, conditions, iceberg and the IOC/FOK/OPG rules were not exercised in the window.",
+    "Option single-leg orders, Exercise, refusals with fix buttons, replay (Buy/Sell disabled) and a lost connection with the window open were not checked.",
+    "No narrow-window or smaller-screen behaviour: the window is a fixed 1040 x 680 inside the 1440 x 900 board.",
+    "The window cannot be moved or resized; it is drawn as a centred sheet."
+  ],
+  "doubts": [
+    "The brief said 'about 880 x 600'. I made it 1040 x 680 so the form fits in two columns of the drawer's width with no scrolling. The owner may find it too large.",
+    "Esc and Close keep the draft, so a stray B on the same symbol brings back an old draft. That is how the drawer prototype behaved too.",
+    "View > Inspector now toggles the order window, because the kit's menu still lists that command. It may be better to drop the menu item.",
+    "Clicking the dimmed area outside the window does nothing, as a Mac sheet behaves. The owner may expect a click outside to close it."
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "boards": [
+    {
+      "board": "Q-Lock-Keel",
+      "colonX": "720.0 in Locked, Typing, Wrong PIN and Wait, dark and light (both drawn colon points, getBoundingClientRect centre). Hours '01' end at x 692, minutes start at x 748; 'PM' is absolutely placed outside the minutes (x 1007 to 1043) and does not move the colon.",
+      "texts": ["01", "52", "PM", "Friday, December 4", "K (app-mark stand-in)", "Enter 6-character PIN", "Unlock with Touch ID (Touch ID… while it runs)", "Forgot PIN?", "Incorrect PIN", "Too many attempts. Try again in 0:30", "Spaces can’t be used", "Caps Lock is on (from KLK, not photographed)"],
+      "statusInfoFound": [
+        "None in text: every text on the cover is the time, the date, the mark, the label, a message, Touch ID or Forgot PIN? (collected from the text nodes in all four states, dark and light).",
+        "Drawn things: the waterline, a soft light field, three light rays, a hull profile with station lines, two dashed waterlines, fin keel, bulb and rudder. None is shaped like a price line or candles; the dashed waterlines are horizontal and short, under the hull only. Judged ornament.",
+        "Red on the cover besides the message: the six PIN segments turned red for 0.42 s on a wrong PIN. Removed (see findings)."
+      ],
+      "findings": [
+        {"what": "On a wrong PIN the six segments turned the danger red; the binding rule allows red on the cover only for the error message.", "kind": "rule", "fixed": true, "how": "Removed the rule '.is-bad .wl-cell::before { background: var(--danger) }'. The capsule still shakes, the cells clear and 'Incorrect PIN' shows in red."},
+        {"what": "Light appearance: 'Incorrect PIN' and the wait message measured 4.44 to 4.49 : 1 against the light water (var(--c-r-ink)).", "kind": "contrast", "fixed": true, "how": "Board variable --wl-err: var(--danger) in dark, #9B2619 in light (the kit's own light high-legibility danger ink, from .g-clear). Now 5.25 to 5.27 : 1."},
+        {"what": "The root class motion-off did not stop the 'Unlocked' note's entrance animation (prefers-reduced-motion did).", "kind": "motion", "fixed": true, "how": "Added '.keel.motion-off .wl-unote > div' to the motion-off rule."},
+        {"what": "After unlocking, the blank Peek silhouette had no window controls, so the window looked unfinished next to the app (Peek shows its traffic lights).", "kind": "finish", "fixed": true, "how": "Added the kit's .win-ctl to the silhouette (z-index 1 inside it)."},
+        {"what": "The audit reports two overlappingText items: the date's line box against the clock's line box.", "kind": "audit", "fixed": false, "how": "False alarm: the date's ink ends about 30 px above the figures' tops; checked in the full picture."},
+        {"what": "Tabular '1' leaves a visibly wider gap left of the colon (about 52 px of air) than right of it (about 32 px).", "kind": "taste", "fixed": false, "how": "Follows from the binding clock rule (tabular figures, colon fixed at 720). Left as is."},
+        {"what": "The hull drawing is very faint: at quarter size, and in light especially, it nearly vanishes, so the thumbnail reads as 'a clock on a line over blue'.", "kind": "taste", "fixed": false, "how": "Designer's choice of a quiet ornament; left. A step more stroke opacity in light would help the thumbnail."},
+        {"what": "Touch ID stays active during the 30 s wait (only the cells are inert).", "kind": "taste", "fixed": false, "how": "The spec makes only the cells inert; the designer flagged it. Left."},
+        {"what": "The canvas strip's Show highlight reads 'Typing' during a real unlock transition; the Wait state set from the strip does not count down (it does when reached by five wrong PINs).", "kind": "canvas", "fixed": false, "how": "Harmless canvas behaviour; left."},
+        {"what": "Under Reduce Motion nothing animates, but KLK's fixed phases (320 ms check, 260 ms ok, 500 ms out) still hold the motionless cover about 0.76 s before it goes.", "kind": "motion", "fixed": false, "how": "Comes from kit/app/parts/lock.js, which is not this board's file."}
+      ],
+      "behaviourOk": true,
+      "consoleClean": true,
+      "lowestContrast": "Forgot PIN? in light, 4.75 : 1 (12 px). Others: label 5.14 (light) / 7.16 (dark); message 5.25 (light) / 7.61 (dark); date 7.73 (light) / 10.72 (dark). Measured: computed text colour composited over the background sampled from the picture next to the text.",
+      "picturesDark": ["shots/lkc-keel-dark-1.png", "shots/lkc-keel-states-dark.png", "shots/lkc-keel-clock-a.png", "shots/lkc-keel-transition.png", "shots/lkc-keel-b-unlocked.png", "shots/lkc-keel-dark-unlocked-2.png", "shots/lkc-keel-quarter.png"],
+      "picturesLight": ["shots/lkc-keel-light-0.png", "shots/lkc-keel-states-light.png", "shots/lkc-keel-light-t-ok.png", "shots/lkc-keel-light-t-mid.png", "shots/lkc-both-light-unlocked.png", "shots/lkc-keel-q-light.png"],
+      "best": [
+        "An idea that could belong to no other app: the waterline runs through the colon, the lower colon point floats half under water, and a keel hangs below the clock. It explains the name without a word, and it stays ornament.",
+        "The unlock tells the same story: the PIN segments close into one line, the water sinks and the app surfaces. The glass capsule sits on real depth (the water), and the light appearance is as finished as the dark one."
+      ],
+      "weakest": [
+        "The signature is too quiet: the hull strokes nearly disappear at thumbnail size and in light, and at full size the station lines and dashed waterlines are fussy; the rudder at the left reads as a stray mark. What remains at a glance is a clock on a horizon, close to the rejected r11 'Mirror' horizon.",
+        "Half the window is saturated navy. It is derived from the theme's blue, but Peek never shows that much blue (blue is only accent and selection there), so the cover is bluer than the app it locks. The thin weight-300 figures with a gradient fill are elegant but lighter in hand than the app's type."
+      ],
+      "fitsTheme": "Mostly. Look: graphite air, the kit's glass capsules, system type with tabular figures, the one blue, kit radii; the large field of navy water is more colour than the app uses. What the app is: strongly, through the keel and the waterline.",
+      "showAsIs": "Yes, after the repairs above. Tell the owner the hull is deliberately faint."
+    },
+    {
+      "board": "Q-Lock-Chart",
+      "colonX": "720.0 in Locked, Typing, Wrong PIN and Wait, dark and light (both drawn colon dots). Hours '01' end at x 688, minutes start at x 752; 'PM' is absolutely placed after the minutes (x 989 to 1039) and does not move the colon.",
+      "texts": ["01", "52", "PM", "Friday, December 4", "K (app-mark stand-in)", "1:52 PM (crosshair time tag: the time)", "Enter 6-character PIN", "Unlock with Touch ID (Touch ID… while it runs)", "Forgot PIN?", "Incorrect PIN", "Too many attempts. Try again in 0:30", "Spaces can’t be used", "Caps Lock is on (from KLK, not photographed)"],
+      "statusInfoFound": [
+        "Hour labels on the time axis: '11 AM', '12 PM', '1 PM', '3 PM', '4 PM'. They are not among the allowed texts, and an axis that runs to 4 PM gives the cover the shape of a trading day. Removed; the hour ticks stay.",
+        "Drawn things: an empty grid, a price axis with ticks and no figures, a time axis with ticks, a dashed crosshair (vertical through the colon, horizontal at clock height, stopped short of the clock). No price line, no candles, no price tag, no session shading.",
+        "Kept on judgement and flagged: the horizontal crosshair line. It carries no tag and is paired with the vertical line, so I read it as the cursor. Still, a dashed horizontal across an empty price grid is the nearest thing on these two boards to 'a level'. The owner should look.",
+        "Kept: the '1:52 PM' tag. It is the time (allowed), shown as the app's axis read-out with one-digit hours; it repeats the clock."
+      ],
+      "findings": [
+        {"what": "Time-axis hour labels 11 AM, 12 PM, 1 PM, 3 PM, 4 PM on the cover: not allowed texts, and they suggest a trading session.", "kind": "status-info", "fixed": true, "how": "Removed the labels from the markup, the .lkc-tx rule and the JS that built them; the ticks and grid stay."},
+        {"what": "'Forgot PIN?' in light measured 4.15 : 1 on the lit floor; the label 4.61 : 1, just over the floor.", "kind": "contrast", "fixed": true, "how": "Board variable --lkc-quiet: var(--muted) in dark, #5A5A60 in light, used by the label and Forgot PIN?. Now 5.36 and 5.95 : 1; dark unchanged."},
+        {"what": "'Unlock with Touch ID' was a div with role=button: not reachable by keyboard.", "kind": "a11y", "fixed": true, "how": "Made it a <button> (same classes; the kit resets button font and colour); its icon got aria-hidden."},
+        {"what": "The canvas strip's Appearance and Show items were divs.", "kind": "a11y", "fixed": true, "how": "Made them <button>s in radiogroups, as the other board has."},
+        {"what": "The menu bar clock collapsed the double space of 'Fri Dec 4  1:52 PM'.", "kind": "finish", "fixed": true, "how": "white-space: pre on .lkc-mbar .mbar-clock."},
+        {"what": "The 2 PM grid line runs 32 px right of the vertical crosshair, above and below the clock, so two near-parallel lines read as a mistake.", "kind": "taste", "fixed": false, "how": "The designer's choice (a real chart does this); left."},
+        {"what": "With the hour labels gone, the band between the time axis and the PIN label is a little empty, and the time tag stands alone on the axis.", "kind": "taste", "fixed": false, "how": "Left; the tag now reads more clearly as 'now'."},
+        {"what": "Tabular '1' leaves a wider gap left of the colon (about 54 px) than right of it (about 32 px).", "kind": "taste", "fixed": false, "how": "Follows from the binding clock rule; left."},
+        {"what": "The caret's infinite blink keeps running on the hidden pill (opacity 0) in Wait and after six characters.", "kind": "motion", "fixed": false, "how": "Invisible and harmless; ended under Reduce Motion and motion-off. Left."},
+        {"what": "Under Reduce Motion, KLK's fixed phases hold the motionless cover about 0.76 s before it goes.", "kind": "motion", "fixed": false, "how": "Comes from kit/app/parts/lock.js, not this board's file."}
+      ],
+      "behaviourOk": true,
+      "consoleClean": true,
+      "lowestContrast": "Forgot PIN? in dark, 5.21 : 1 (12 px). Others: label 5.95 (light) / 5.77 (dark); Forgot PIN? 5.36 (light); message 5.75 (light) / 8.02 (dark); date 15.46 (light) / 13.37 (dark); PM 4.42 (light, 34 px semibold: large text, 3 : 1 applies). Measured: computed text colour over the background sampled from the picture.",
+      "picturesDark": ["shots/lkc-chart-dark-1.png", "shots/lkc-chart-states-dark.png", "shots/lkc-chart-transition.png", "shots/lkc-chart-b-unlocked.png", "shots/lkc-chart-quarter.png"],
+      "picturesLight": ["shots/lkc-chart-light-typing.png", "shots/lkc-chart-states-light.png", "shots/lkc-chart-light-t-ok.png", "shots/lkc-chart-light-t-mid.png", "shots/lkc-chart-light-unlocked.png", "shots/lkc-chart-q-light.png"],
+      "best": [
+        "It speaks the app's own visual language, which is what 'fitting the theme' asks: the chart grid, the dashed crosshair, the time tag, a PIN capsule built like the range control, the date set as a chart title. Of the two boards, this is the one that looks most surely drawn by the same hand as Peek.",
+        "The clock is the most legible of the two: 176 px semibold with a long soft shadow on cleared paper reads instantly at quarter size, in dark and in light, and the colon sitting on the crosshair's crossing is a precise, satisfying detail."
+      ],
+      "weakest": [
+        "It is a chart. On a trading app's lock screen, an empty price grid with a horizontal line across it sits right at the edge of the owner's 'nothing mistakable for market data', and at a glance from across the room it can read as 'the chart failed to load' rather than 'locked'. The 1:52 PM tag repeats the clock.",
+        "The backdrop is flat graphite with a weak blue glow, so the glass capsules have little behind them to bend; the light appearance's grid is faint. Small frictions add up: the 2 PM line beside the crosshair, the crosshair's broken ends, the controls hanging under the axis apart from the clock."
+      ],
+      "fitsTheme": "Look: yes, closely (graphite, the kit's grid and line colours, the one blue, kit glass and type). What the app is: yes, almost too literally; the chart is the app's content, not its character.",
+      "showAsIs": "Yes, after the repairs, with the note that the owner should judge whether an empty chart reads as 'no status'. It is a useful contrast to Waterline."
+    }
+  ]
+}

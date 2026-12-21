@@ -1,0 +1,197 @@
+{
+ "board": "Q-L4-Glass",
+ "built": true,
+ "consoleClean": true,
+ "howItWorks": "One root class. core.js (kit copy kit/app-snap/peek-lock) adds is-locked to the board root while A.st.lock.on, and is-opening while lock.phase is \"out\" (the unlock wave). parts/redact.css (a new part, CSS only) is scoped to .keel.is-locked .win: every text turns transparent and gets a thick underline pulled up over its glyphs in a tone between --sunk and --line, so each text becomes a bar of its own width and size; fields get a painted bar; the kit colour variables (up, down, warn, accent, tint, selection, and their rgb/ink/soft forms) become one neutral grey inside the window; every SVG that is not a glyph keeps only .ch-grid; badges, dots, hints, banners, row buttons, chart level tags, depth bars, range and session markers are hidden; tags lose their fill; selection is off; nav and toolbar glyphs stay dimmed; the board swaps the Peek eye for a shut eye; the padlock shows the on fill; pointer-events none on the window; keys are swallowed by KLK.key; chrome.js dims every menu title but Keel. Transitions are CSS only: 250 ms close; unlock wave by region delays (--rd-d) within 450 ms. The lock group is the part lock (lock.html fragment group, lock.css, lock.js KLK v4 with design key l4glass). Build: zsh tools/l4shell.sh Q-L4-Glass kit/app-snap/peek-lock.",
+ "pagesChecked": [
+  {
+   "page": "Portfolio list, Positions (dark)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-portfolio.png"
+  },
+  {
+   "page": "Portfolio list, Positions (light)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-portfolio-light.png"
+  },
+  {
+   "page": "Portfolio gallery (dark)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-gallery.png"
+  },
+  {
+   "page": "Portfolio gallery (light)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-gallery-light.png"
+  },
+  {
+   "page": "Portfolio Orders tab (dark)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-orders.png"
+  },
+  {
+   "page": "Portfolio Orders tab (light)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-orders-light.png"
+  },
+  {
+   "page": "Portfolio Filled tab (dark)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-filled.png"
+  },
+  {
+   "page": "Portfolio Filled tab (light)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-filled-light.png"
+  },
+  {
+   "page": "Portfolio Cancelled tab (dark)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-cancelled.png"
+  },
+  {
+   "page": "Portfolio Cancelled tab (light)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-cancelled-light.png"
+  },
+  {
+   "page": "Trade (dark)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-trade.png"
+  },
+  {
+   "page": "Trade (light)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-trade-light.png"
+  },
+  {
+   "page": "Charts (dark)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-charts.png"
+  },
+  {
+   "page": "Charts (light)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-charts-light.png"
+  },
+  {
+   "page": "Notifications (dark)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-notifs.png"
+  },
+  {
+   "page": "Notifications (light)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-notifs-light.png"
+  },
+  {
+   "page": "Portfolio with the preview panel open (dark)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r3-preview.png"
+  },
+  {
+   "page": "Portfolio with the preview panel open (light)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r3-preview-light.png"
+  },
+  {
+   "page": "Trade with the order ticket open (dark)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-ticket.png"
+  },
+  {
+   "page": "Trade with the order ticket open (light)",
+   "readableTextLeft": "none: text check found 0 visible texts with a non-transparent colour in .win (the same check finds 318 unlocked)",
+   "colourLeft": "none: 0 pixels near the kit gain/loss colours, 0 saturated pixels in the window outside the lock group (main traffic lights excluded)",
+   "picture": "shots/l4-r5-ticket-light.png"
+  }
+ ],
+ "lockGroup": "One floating group with the kit .lg Liquid Glass recipe (the toolbar capsules' fill, rims and blur) at 12 px radius (the preview panel's), 320 px wide, padding 24/24/14, centred on the window (group centre x 720, y 462). Over a scrim of 18% black (dark) or 7% (light). From the top: the mark, 44 px square, radius 10, --sunk with a hairline, K 22 px semibold --muted; the time 01:52 at 64 px semibold tabular (the Net liquidation figure is 22 px semibold), line 68, grid 1fr auto 1fr so the colon is the centre column, PM 13 px medium --muted hanging right; the date 13/16 --muted; six places 34 x 38, radius 6 (--r-ctl), --ctl-f fill and --bord-c hairline, 8 px gaps, a 9 px dot for a typed character, the next place with a faint inner ring; one message line 12/16 (label \"Enter 6-character PIN\" or one message; red for Incorrect PIN and the wait, warn colour for Caps Lock); the kit button .btn.lgc (28 px capsule) with a 17 px Touch ID glyph and \"Unlock with Touch ID\"; \"Forgot PIN?\" in the kit .link style at 12 px.",
+ "colonX": "Colon box centre 720.0 (DOM: left 711.52, width 16.97). Colon ink in the picture: x 715 to 724, centre 720 (dark); 716 to 724, centre 720.5 (light, anti-aliasing).",
+ "texts": [
+  "01",
+  "52",
+  "PM",
+  "Friday, December 4",
+  "Enter 6-character PIN (or one message in its place: Incorrect PIN / Too many attempts. Try again in 0:30 / Caps Lock is on / Spaces can’t be used)",
+  "Unlock with Touch ID",
+  "Forgot PIN?",
+  "K (the mark)",
+  "Menu bar: Keel, and dimmed File Edit View Trade Window Help Simulate; the clock Fri Dec 4 1:52 PM"
+ ],
+ "transition": "Lock (Cmd-L or the toolbar padlock): the group rises in 250 ms; in the window each text gets its bar in its own colour and both settle to the bar tone in 250 ms while fills fade to grey; pictures empty at once. Unlock: the sixth dot stays 110 ms, then is-opening for 450 ms: the group and scrim fade in about 130 ms, then bars fade and texts and fills come back in a wave from the lock group outwards: the page at 60 ms, its top rows and the footer at 110, the toolbar at 150, the sidebar and inspector at 210, each 220 ms; then core unlocks and the app is where it was. Reduce Motion or Settings motion-off: instant. Seen frozen mid-way: shots l4-r5-opening-100, l4-r5-opening-260, l4-r4-closing-110.",
+ "lightChecked": true,
+ "pictures": [
+  "shots/l4-app-portfolio.png",
+  "shots/l4-app-gallery.png",
+  "shots/l4-app-trade.png",
+  "shots/l4-app-trade-light.png",
+  "shots/l4-r5-portfolio.png",
+  "shots/l4-r5-portfolio-light.png",
+  "shots/l4-r5-gallery.png",
+  "shots/l4-r5-trade.png",
+  "shots/l4-r5-trade-light.png",
+  "shots/l4-r5-charts.png",
+  "shots/l4-r5-notifs-light.png",
+  "shots/l4-r3-preview.png",
+  "shots/l4-r3-preview-light.png",
+  "shots/l4-r5-ticket.png",
+  "shots/l4-r4-group.png",
+  "shots/l4-r4-typing.png",
+  "shots/l4-r4-wrong.png",
+  "shots/l4-r4-caps.png",
+  "shots/l4-r4-wait.png",
+  "shots/l4-r4-group-light.png",
+  "shots/l4-r4-wrong-light.png",
+  "shots/l4-r4-wait-light.png",
+  "shots/l4-r4-states-sheet.png",
+  "shots/l4-r5-opening-100.png",
+  "shots/l4-r5-opening-260.png",
+  "shots/l4-r4-closing-110.png",
+  "shots/l4-r4-locked-trade.png",
+  "shots/l4-r4-locked-gallery.png",
+  "shots/l4-r5-charts-notifs-sheet.png"
+ ],
+ "forVariants": "Copy kit/app-snap/peek-lock to kit/app-snap/peek-lock-<key> and src/Q-L4-Glass.src.html to src/Q-L4-<Key>.src.html. Change only: parts/lock.html fragment group (overlay only if needed), the design section of parts/lock.css, DESIGN in parts/lock.js; in the board the title, prefs.lockDesign and, if the design needs it, the start page or view in the KA.init line (lock: {on: true} is already there). Leave alone parts/redact.css, core.js, chrome.js, the other parts and the rest of the board. Build with zsh tools/l4shell.sh Q-L4-<Key> kit/app-snap/peek-lock-<key>. Hide the group under .lk.out in about 150 ms so the unlock wave is seen. Step files in tmp/l4 (pages.js, motion.js, freeze.js, readable.js, colors.py) work for any board. Full text: r13/LOCK4.md, last section.",
+ "stillWeak": [
+  "The bars have square ends: they are underlines, which CSS cannot round. SwiftUI placeholders are rounded. Rounding would need a measured overlay in JS.",
+  "The bars are faint on the dark sidebar glass and in light; readable as structure, but the locked page is very quiet.",
+  "The wave is by region (page, toolbar, sidebar), not by true distance from the group, so inside the page all rows come back together.",
+  "The dark glass group reads as a lighter grey slab over the dimmed page; it is the kit recipe, but it is a little heavy next to the toolbar capsules.",
+  "The closing transition is quick and mostly reads as a fade: the moment where text and bar share a colour is short.",
+  "Some small structure that says a little survives: switches keep their on/off position, radio buttons their choice, segmented controls which segment is selected (as a grey fill), a vertical item marker in Notifications.",
+  "Wide figures and the gallery tiles keep their exact layout, so the number of rows and tiles of the account can be counted (the honest note in LOCK4.md already says the real app would use a fixed template)."
+ ],
+ "notDone": [
+  "Starting the board with the preview panel open was not tested (opening it, then locking, was).",
+  "The Reset alert (Forgot PIN?) was not looked at in this round; its markup now uses the kit .alert, .field and .btn classes.",
+  "The Touch ID path (button, 760 ms, unlock) was not shot.",
+  "No review against docs/LOCK-SPEC.md beyond the behaviour kept from the old KLK.",
+  "The canvas was not updated (not in my brief): the board is built in project/ only."
+ ],
+ "doubts": [
+  "The scrim is 18% (dark) and 7% (light); the brief allows up to 25%. A lighter scrim would show more of the window but weaken the group.",
+  "The colon is centred on its box; its ink centre is 720 in dark and 720.5 in light by anti-aliasing.",
+  "The menu bar Simulate title is dimmed too while locked (it is a mockup control); before, Simulate stayed active.",
+  "The panel radius (12 px) on a 320 px group: the kit's alert radius (20 px) might look more native for a floating group."
+ ]
+}

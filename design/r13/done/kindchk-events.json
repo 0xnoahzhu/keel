@@ -1,0 +1,76 @@
+{
+  "boards": [
+    {
+      "board": "Q-P-Notification",
+      "figuresCompared": 34,
+      "figureMismatches": [],
+      "typedLiterals": [],
+      "measured": "The panel is 520 x 582 on Overview, Details and every range (1D, 5D, 1M, 1Y), the same as Q-P-Position. The regions are bar 38, head 94, tab row 28, body 336, commands 50, foot 28, as in the reference. Content edges are at 16 and 504 inside the panel: close dot, eyebrow, answer, sentence, tabs, stage, facts and first command start at 16; Open, range, rail prices, fact values and More end at 504. Both rail prices end at 504. The type scale matches PANEL.md (answer 26/32/600, sentence 13/18, fact labels 12, values 13, commands 13/500, foot 12). The smallest text is 11 px. Weakest contrast, by computed colours: dark 5.2:1 (the slice's selected row text, and shared 1D/Dark controls); light 4.65:1 (shared tab counts), with the board's own text at 4.8:1 or more (list times and kinds 4.87). Stage text is 6.1 dark and 4.87 light, as in the reference. The shared files are all older than the board (newest is panel.css and panel.js at 02:35; the board is from 02:49).",
+      "findings": [
+        {"what": "On Overview, the reason for the rejection ('the stop price is above the last price') was only in a tooltip on 'IBKR said: Error 201'. The time was shown three times (the sentence, the marker, the 'Rejected at' fact) and the code twice. Now the first fact spans both columns and reads 'IBKR said: The stop price is above the last price', with 'Error 201' as its note and the time in its tooltip. 'Rejected at' is gone. Still three rows, and the height is unchanged.", "kind": "judgement", "fixed": true, "evidence": "shots/kc1-n-dark.png (before), shots/kc7-Notification-overview-dark.png and shots/kc6-n-tip.png (after)"},
+        {"what": "With More open, More's own tooltip ('Replay This Moment, I've Handled It, Delete Notification') appears beside the menu and is partly hidden by it. The reference board has the same bug, but its shorter tooltip is fully hidden under its menu. The fix belongs in the shared files.", "kind": "behaviour", "fixed": false, "evidence": "shots/kc5-n-more.png against shots/kc5-pos-more.png"},
+        {"what": "Every figure matches KD: n1 at 9:35 AM, Sell 50 AAPL stop 220.00, last then 218.40, gap 220.00 − 218.40 = 1.60, last 221.26, the stop now (221.26 − 220.00) / 221.26 = 0.57%, shown as '0.6% below', held 300 @ 214.50, no working stop, Sell limit 238.00 × 100 working, pager 7 of 10 (newest first), Needs Action 2, All 10, Unread 3. Rail, facts, Details and foot are all computed from KD.NOTIFS, quote, positionRows and ORDERS.", "kind": "figures", "fixed": false, "evidence": "node lookups of KD.NOTIFS, KD.quote('AAPL'), KD.positionRows, KD.ORDERS; kshot text step"},
+        {"what": "Pattern kept: shared fragments; qx- classes only for the two-line notification rows and the warn bracket; no shared file edited. The bracket from the price then to the stop shows the reason in the picture, and it reads well.", "kind": "pattern", "fixed": false, "evidence": "source read; measurement eval"},
+        {"what": "'Fix and Send Again…' opens the ticket, ends in an ellipsis and sends nothing. Its name contains 'Send', though, and the owner may want to judge that. The name comes from KD's goLabel and the app's notification part.", "kind": "wording", "fixed": false, "evidence": "tooltip text 'Open the order ticket with this stop, to change it and send it again'"}
+      ],
+      "consoleClean": true,
+      "opinion": "Yes, at one look: the panel says what was refused, why, and what it left behind (no stop at IB; one sell limit working), and the bracket on the chart shows the reason. The 'what to do' text is only on Details. On Overview the command and the foot carry it. Its weakest point is that the More tooltip shows beside the open menu, which is a shared bug.",
+      "pictures": ["shots/kc7-Notification-overview-dark.png", "shots/kc7-Notification-overview-light.png", "shots/kc7-Notification-details-dark.png", "shots/kc7-Notification-details-light.png", "shots/kc2-n-5d.png", "shots/kc2-n-1m.png", "shots/kc2-n-1y.png", "shots/kc5-n-more.png"]
+    },
+    {
+      "board": "Q-P-Day",
+      "figuresCompared": 48,
+      "figureMismatches": [],
+      "typedLiterals": ["Fixed: the Zero level's price text was the string '0.00'. It is now fm.n(0, 2).", "Fixed: the Today tile scaled its curve by a typed 96 (15-minute steps in 24 hours). It is now computed from the trade date's span."],
+      "measured": "The panel is 520 x 582 on Overview and Details (Details scrolls inside the body: 512 of 336), the same as Q-P-Position. The regions are identical. There is no range control, so the tab row has only the tabs. Edges are 16 and 504, and all three rail prices end at 504. Type scale as in PANEL.md; the smallest text is 11 px. Weakest contrast: dark 5.52:1 (red figures on the tiles and facts), light 4.65:1 (shared tab counts), with the board's own 'Trade dates · 5 with fills' at 4.87:1. Stage text is 6.1 dark and 4.87 light. The shared files are older than the board.",
+      "findings": [
+        {"what": "Trade-date hours came from the wrong session. The end of the trade date ('At 8:00 PM' on the rail, 'Runs … to Thu 8:00 PM', the Fills note) used the first session's START hour (Early, 8:00 PM). For Thursday this happens to match the end. For a Monday the Early session starts at Sun 6:00 PM, so it would print 6:00 PM. It now uses the last session's end (After-hours, 8:00 PM). The text drawn is unchanged.", "kind": "rules", "fixed": true, "evidence": "KD.dayInfo(-4).sessions early starts Sun 1080; src diff"},
+        {"what": "The tooltip of 'Realized' said 'Closed today…' on a past trade date. It now reads 'Closed on this trade date, against the average cost'.", "kind": "wording", "fixed": true, "evidence": "source line of F.signed('Realized')"},
+        {"what": "Figures all match KD: −972.28 = dayInfo(-1).pnl = accountAt(-1, 4:00 PM); realized +904.00; unrealized change −972.28 − 904.00 = −1,876.28; 4 fills (3 bought, 1 sold); commissions 0.50 + 1 + 1 + 1 = 3.50; net liq. at the close 247,030.40; at the end −837.94; at the start −275.07 and 247,727.61. The fills (Wed 8:14 PM MSFT 450.41 Early, 1:20 AM AMD 136.40 Overnight, 3:12 PM MSFT 448.20 Regular +904.00, 4:50 PM NVDA 178.21 After-hours) are right. Tiles: Today +1,809.90 (3 fills, IB Gateway), Dec 2 +682.67 (2), Dec 1 +2,443.61 (1), Nov 30 −701.53 (2), IB statement. Pager 2 of 5.", "kind": "figures", "fixed": false, "evidence": "node: KD.dayInfo(0..-4), KD.FILLS, KD.accountAt"},
+        {"what": "The four fill tags push every time label off the 1D axis, so the stage has no times, only session names. A trader cannot read when a fill happened on Overview; the Details table has the times. This needs a shared change (keep some time labels, or give markers a tooltip).", "kind": "judgement", "fixed": false, "evidence": "shots/kc3-d-stage2x.png"},
+        {"what": "The hint card says ↑ ↓ while the pager's tooltips say ← → (walk: 'gallery'). Both keys walk a two-column gallery, so it is not wrong, but the card should name ← → too. That needs a shared change (QP.hint with keys).", "kind": "pattern", "fixed": false, "evidence": "shots/kc7-Day-overview-dark.png"},
+        {"what": "The loss area turns the plot's top two thirds faintly red in Light. It reads as 'below zero all day', which is true, but it tints the session bands. This is the designer's own doubt; I left it.", "kind": "judgement", "fixed": false, "evidence": "shots/kc7-Day-overview-light.png"}
+      ],
+      "consoleClean": true,
+      "opinion": "It answers 'how did that day go' at once (−972.28 at the close, 4 fills) and shows where in the trade date each fill sat, including the Wednesday-evening one. The answer is pinned to the 4:00 PM close and the 8:00 PM figure is shown beside it, which is honest. Its weakest point is the empty time axis on the stage.",
+      "pictures": ["shots/kc7-Day-overview-dark.png", "shots/kc7-Day-overview-light.png", "shots/kc7-Day-details-dark.png", "shots/kc7-Day-details-light.png", "shots/kc3-d-stage2x.png"]
+    },
+    {
+      "board": "Q-P-Index",
+      "figuresCompared": 47,
+      "figureMismatches": ["None against KD. Inside KD, SPY does not follow SPX: SPY is 613.30, +2.52% (prev. close 598.22), while SPX is 6,842.10, +1.12%. The panel shows both side by side under 'SPY follows this index'. This is a data question, and the designer reported it too."],
+      "typedLiterals": ["Fixed: SPY's last was formatted with a typed 2 decimals. It now uses fm.dp(proxy)."],
+      "measured": "The panel is 520 x 582 on every range, the same as Q-P-Position. It has a tab row with the range control alone, and the side column at 298.5 to 504. Edges are 16 and 504; both rail prices end at 504. The answer line '6,842.10 ▲ +75.78 +1.12%' fits its 266 px budget, and the audit found no clipping. Type scale as in PANEL.md; the smallest text is 11 px. Weakest contrast: dark 4.88:1 (VIX's red change in the strip on --sunk); light 4.65:1 (shared tab counts), with the strip and board text at 4.8:1 or more. The shared files are older than the board.",
+      "findings": [
+        {"what": "VIX's tooltip explained a design rule to the user ('a rising VIX is drawn red'). It now gives the name and the previous close (15.34), from KD.", "kind": "wording", "fixed": true, "evidence": "shots/kc7-Index-viktip.png"},
+        {"what": "Figures match KD: 6,842.10, +75.78, +1.12%, Regular range 6,807.74 – 6,881.44, prev. close 6,766.32 (1.108%, shown as '1.1% below'), open 6,836.56, gap 6,836.56 − 6,766.32 = +70.24, 960 − 832 = 128 min, shown as '2h 08m left', 52 weeks 5,774.55 – 7,031.06, VIX 15.82 +3.10% (red: rising VIX), NDX +1.46%, RUT +0.88%, pager 1 of 4, the slice's eight positions and total +27,074.20.", "kind": "figures", "fixed": false, "evidence": "node: KD.quote for SPX, SPY, NDX, RUT, VIX; KD.strip(0); KD.totals"},
+        {"what": "The hint card is a copy of r13/slice-hint.html with ← → instead of ↑ ↓. W.10 forbids copying a fragment, but the shared card is wrong for a horizontal strip, so I kept the stand-in and asked for QP.hint to take its keys.", "kind": "pattern", "fixed": false, "evidence": "src/Q-P-Index.src.html line 51"},
+        {"what": "No order path: one command, Open SPY; the foot is KD's block sentence 'An index cannot be traded. Trade SPY or its options.' A rising VIX is red, and the other indexes are green when up. Session name and hours come from KD.HOURS.regular.", "kind": "rules", "fixed": false, "evidence": "shots/kc7-Index-overview-dark.png"}
+      ],
+      "consoleClean": true,
+      "opinion": "Yes: the level and the change are the answer line, and the facts add the open gap, the time left in the Regular session, the 52-week position, SPY and VIX. It is clearly view only. Its weakest point is the data: SPY's +2.52% beside SPX's +1.12% contradicts the sentence 'SPY follows this index', and a trader will see it at once.",
+      "pictures": ["shots/kc7-Index-overview-dark.png", "shots/kc7-Index-overview-light.png", "shots/kc4-i-5d.png", "shots/kc4-i-1m.png", "shots/kc4-i-1y.png", "shots/kc7-Index-viktip.png"]
+    }
+  ],
+  "sharedFileRequests": [
+    "r13/panel-cmds.html or panel.css: hide More's tooltip while its menu is open (p.cmds.menuOpen). On Q-P-Notification it shows beside the menu. The reference has the same bug, hidden by its shorter text.",
+    "r13/slice-hint.html and QP.hint: let a board give the walk keys (← → for a strip or a gallery). Q-P-Index copies the card as a stand-in; Q-P-Day shows ↑ ↓ while its pager says ← →.",
+    "QP.stage: let o.paths be a function of the frame. Q-P-Notification (the bracket) and Q-P-Day (the gain and loss areas) call QP.stage twice to get it.",
+    "QP.stage, markers: when tags push out every time label (Q-P-Day's four fills), keep the time labels that do not touch, or give markers a tooltip with time and price.",
+    "Shared markup is missing for a two-line notification row, a gallery tile with a List | Gallery switch, and the market strip. Each is a qx- stand-in in its board.",
+    "qp-mr (small table) has no up and down tones; Q-P-Day adds .qx-mt .up and .down. F.text cannot colour part of a value (Index: SPY and VIX colour the level with the change).",
+    "KD: SPY (613.30, +2.52%, prev. close 598.22) does not follow SPX (+1.12%), though the panel says it does. Align SPY's previous close and last with SPX's change.",
+    "KD: NOTIFS n1 has no structured order (side, quantity, type, price, TIF). The board parses its title. goLabel is in sentence case without an ellipsis.",
+    "KD: Thursday's MSFT sale (50 @ 448.20) shows realized +904.00, though 50 MSFT were bought at 450.41 the evening before, in the same trade date. That is realized against the average cost; IB reports realized by tax lot. Decide which one Keel shows."
+  ],
+  "notChecked": [
+    "Keyboard walking (Space, arrows, Return, Esc): these boards do not run it.",
+    "Hover and pressed states of every slice row, tile and strip cell. I hovered only the facts and More.",
+    "Every tooltip on the stage (session ticks and bands). I read their texts with an eval, but did not shoot them.",
+    "5D, 1M and 1Y of Q-P-Notification and Q-P-Index in Light (I shot them in Dark only).",
+    "Contrast of the marker tags on the stage (drawn in SVG). I measured the HTML text of the board, the session names, time labels and rail lines. I did not measure the tags' text against their capsules, except by eye.",
+    "The List | Gallery switch on Q-P-Day does not switch, as the designer says.",
+    "I ran kbuild on Q-P-Position (not my file) only to measure it. Its source is unchanged, and no shared file changed since its previous build."
+  ],
+  "summary": "I checked Q-P-Notification, Q-P-Day and Q-P-Index cold, in Dark and Light, on every tab and range, and on More. All three keep the pattern exactly: a 520 x 582 panel with the reference's regions, edges at 16 and 504, rail prices on 504, nothing under 11 px, the shared fragments, and no edit to a shared file. Every figure I compared (about 129) matches KD; the console is clean; the audit finds no clipping. Repairs in the board sources: Notification now shows IBKR's reason on Overview instead of in a tooltip. Day takes the end of the trade date from the last session's end and no longer from the first session's start, and its 'Realized' tooltip no longer says 'today'. Day's '0.00' and its typed 96 are computed. Index's VIX tooltip gives data instead of a design rule, and SPY's decimals are computed. Open items: More's tooltip shows beside the open menu (a shared bug); the hint card's walk keys; Day's empty time axis; and a KD contradiction between SPY and SPX."
+}

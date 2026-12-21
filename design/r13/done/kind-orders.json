@@ -1,0 +1,132 @@
+{
+ "boards": [
+  {
+   "board": "Q-P-Order",
+   "built": true,
+   "rounds": 3,
+   "shows": "Answer line: Buy 200 @ 134.00, limit, pill Working; sentence: Good till cancelled, Extended hours, 0 of 200 filled. Stage: AMD's day with the limit line starting at the moment the order was placed (dot and tag 'Placed 10:05 AM') and a second dot at the lowest price since then (tag 'Closest 137.58'), whose dotted stem crosses the limit line: the gap still to go. Rail: Last 141.12; Buy limit x 200 134.00, 5.0% below, working, closest 3.58 above; Average cost 129.40, held 400. Facts: State chip, Placed, Trading hours (EXT), Left today (a small meter: 6 h 8 min of the order's hours left on this trade date), Cost at the limit 26,800.00, After a fill 600 @ 130.93. Details: the order sentence, IB order id, time in force, state; the trading-hours coverage bar with KD's two sentences; against the market (last, bid x ask, distance, closest since placed, Regular range); if it fills (position, average cost, cost, IB's commission estimate from whatIf). Commands: Modify..., Cancel Order..., Open on Trade. Foot: after Cancel Order..., it may still fill until IB confirms. Slice: Portfolio > Orders, 4 working orders, AMD selected.",
+   "ownDetail": "The limit line begins exactly under the 'Placed 10:05 AM' dot (before that there was no order), and the closest point since then drops its dotted stem through the limit line, so the gap still to go is drawn, not only written. On Overview a small meter shows the time left in the order's trading hours today.",
+   "pictures": [
+    "shots/k4-final-ov.png",
+    "shots/k4-final-det.png",
+    "shots/k4-final-det2.png",
+    "shots/k4-final-5d.png",
+    "shots/k4-final-1m.png",
+    "shots/k4-final-1y.png",
+    "shots/k4-final-light.png",
+    "shots/k4-final-light-det.png",
+    "shots/k4-r3-stage-z.png",
+    "shots/k4-r3-tip.png"
+   ],
+   "deviations": [
+    "The limit line is drawn from the moment of placing (QP.stage span.from), not across the whole plot as kind 1 draws its stop: the order did not exist before 10:05 AM. On 1M and 1Y this leaves only a short run after today's candle.",
+    "Added a second marker on 1D, 'Closest 137.58' (the lowest low since placing), and a third rail line 'closest 3.58 above'; on 5D, 1M and 1Y only the Placed marker is drawn, because both moments crowd the last bars there.",
+    "Overview facts differ from the proof: Left today (meter) and After a fill replace Filled, From the last price and IB order id (those are in the sentence, the rail and Details).",
+    "Details has no 'last change' history: KD has no modification history of an order (PANEL 3.3).",
+    "The proof's foot 'Placed in Keel; working at IBKR' was dropped: KD does not record where an order was placed. The foot is now KD's PendingCancel note.",
+    "Return and Open say 'Show this order on Orders', as PANEL 3.1 says, although the slice already is the Orders tab."
+   ],
+   "missingInShared": [
+    "QP.stage spreads marker tags in the order of their clamped positions, not of their dots: a wide tag near the right edge was pushed left past its neighbour and the two tags swapped sides (seen with 'Closest 3.58 above limit'). Worked around by a shorter tag ('Closest 137.58'); no qx- rule needed.",
+    "F.meter has no way to say what the bar measures (progress or time left); the tooltip says it."
+   ],
+   "typedFigures": [],
+   "notDone": [
+    "Contrast was not measured numerically; the board uses only kit and --qp- colours and was checked by eye in both appearances.",
+    "Walking with the arrow keys is not built (the board is one row's panel), as on the reference board."
+   ],
+   "doubts": [
+    "The 'Left today' meter may be read as progress rather than time left; its tooltip names it.",
+    "The accent dot of 'Closest' sits on the accent price line; it could be read as the now dot at a glance (it carries a ring and a tag).",
+    "The coverage bar's after 8:00 PM part on a Friday: KD's sentence says 'every trading day', which is right; nothing on the board claims a Friday-night session.",
+    "The owner's message that started this run was about the lock screen (Q-Lock-Chart 'still not right'); this step drew the order boards only, as assigned."
+   ]
+  },
+  {
+   "board": "Q-P-Fill",
+   "built": true,
+   "rounds": 2,
+   "shows": "Answer line: Sold 50 @ 222.80, 12:48 PM; sentence: Realized +412.60, ARCA, commission 2.40. Stage: AAPL's day with one dot at 12:48 PM and 222.80: its stem drops to the tag 'Sold 12:48 PM' on the time axis, and a dashed line runs from the dot to the rail entry 'Sold x 50 222.80, 0.7% above, ARCA'. Rail also: Last 221.26, Average cost 214.50 (held 300). Facts: Realized +412.60, Net proceeds 11,137.60, Venue, Commission, Session (hours in a tooltip), In the day (the fill as the dot on the Regular range bar 218.28 to 223.91). Details: the fill (side, quantity, price, time, proceeds, net, venue, session, its own 5-minute bar as a small range with the fill as the dot); the position before and after (350 -> 300, average cost, realized); the record (Source chip 'IB Gateway', trade date, KD's source note). Commands: Replay This Moment, Sell Again... (S), Show Order. Foot: 'This sale left 300 AAPL held, average cost 214.50.' Slice: Portfolio > Filled, grouped by trade date with each date's source, the AAPL fill selected.",
+   "ownDetail": "The fill is drawn as one moment with its two coordinates: from the dot, the time drops to the axis tag and the price runs right to its own rail entry. The price line starts at the fill, not before it. On Overview the fill also sits as the dot on the day's range bar (near the top of the day).",
+   "pictures": [
+    "shots/k5-final-ov.png",
+    "shots/k5-final-det.png",
+    "shots/k5-final-det2.png",
+    "shots/k5-final-5d.png",
+    "shots/k5-final-1m.png",
+    "shots/k5-final-1y.png",
+    "shots/k5-final-light.png",
+    "shots/k5-final-light-det.png",
+    "shots/k5-r1-stage-z.png",
+    "shots/k5-r1-stage-zl.png"
+   ],
+   "deviations": [
+    "Rail: added the fill as a level ('Sold x 50 222.80', a down-tone line from the fill's moment to the rail); PANEL 3.2 lists only Last and Average cost.",
+    "The marker tag is 'Sold 12:48 PM' (3.2: 'Sold 50 @ 222.80 · 12:48 PM'): quantity and price are on the rail entry the dot points to.",
+    "Source moved from Overview to Details with its note (as the brief asks); Overview facts Time and Source are replaced by Net proceeds and In the day.",
+    "The foot is the position after the sale instead of the source note (the note is on Details).",
+    "'Show Order' stays, as PANEL 3.3 says, though KD has no order reference for a fill."
+   ],
+   "missingInShared": [
+    "The 'In the day' range reuses F.range with the fill as the dot; kind 1 uses the same bar with the last as the dot. A shared variant naming what the dot is would help when walking between kinds."
+   ],
+   "typedFigures": [],
+   "notDone": [
+    "Contrast not measured numerically (kit colours only, checked by eye).",
+    "No Buy-side fill was drawn; the code switches words and tones for a buy but this was not looked at."
+   ],
+   "doubts": [
+    "'0.7% above' on the fill's rail entry is measured against the last price, as every rail distance is; a trader might read it as the fill against something else."
+   ]
+  },
+  {
+   "board": "Q-P-Cancelled",
+   "built": true,
+   "rounds": 3,
+   "shows": "Answer line: Sell 100 @ 195.00, limit, plain pill Cancelled; sentence: Cancelled by you in Keel, 11:05 AM, IB Gateway. Stage: NVDA's day; the sell limit line runs from the start of the trade date to 11:05 AM, ends in a short cap and a dotted drop to the 'Cancelled 11:05 AM' dot on the price line, then continues only as a faint dotted run to the rail ('Sell limit x 100 195.00, 5.8% above, cancelled'). Its first 32 px fade in, with a tooltip: the record has no time of placing. Rail also: Last 184.35. Facts: Price at the cancel 181.91, Time in force, High until cancelled 182.81 (10:20 AM), High since 185.83 (1:05 PM), Proceeds at the limit 19,500.00, Held now 600 shares. Details: the order (sentence, type, quantity, limit, time in force, Placed: not in the record), how it ended (time, reason, price at the cancel, highs before and after with their distance to the limit), the record (source chip, trade date, KD's note). One command: Place Again... (tooltip lists the values). Foot: Place Again... opens the ticket; nothing is sent. Slice: Portfolio > Cancelled, grouped by trade date with sources, 4 rows, NVDA selected.",
+   "ownDetail": "The limit line ends where the order ended: a cap at 11:05 AM and a dotted drop into the cancel's dot, then only a faint run to the rail. Its start fades in, because the record has no time of placing (tooltip says so).",
+   "pictures": [
+    "shots/k6-final-ov.png",
+    "shots/k6-final-det.png",
+    "shots/k6-final-det2.png",
+    "shots/k6-final-5d.png",
+    "shots/k6-final-1m.png",
+    "shots/k6-final-1y.png",
+    "shots/k6-final-light.png",
+    "shots/k6-final-light-det.png",
+    "shots/k6-r2-stage-z.png",
+    "shots/k6-r2-5d-z.png",
+    "shots/k6-r2-1m-z.png",
+    "shots/k6-r1-tip.png"
+   ],
+   "deviations": [
+    "The line starts at the start of today's trade date on 1D and 5D, and at today's candle on 1M and 1Y (so on daily ranges only the dotted run after the cancel shows). It never starts at an invented time.",
+    "The order sentence is built from the record (side, quantity, type, limit, time in force) and names no trading hours: KD.CANCELLED has none, and describeOrder would add 'regular hours (until 4:00 PM ET)' by default.",
+    "Overview facts do not repeat the sentence (time and reason); they show the prices around the order instead (at the cancel, highs before and after).",
+    "The foot is the Place Again consequence; the source note is on Details."
+   ],
+   "missingInShared": [
+    "No way to show that a span's start is unknown: qx-start / qx-fade (a 32 px fade in the well's own band colours, plus a hover target with a qp-tip).",
+    "No end mark for a span and no link from it to its marker: qx-end / qx-cap (a 1.5 px cap in the line's tone and a dotted drop that reuses the shared class qp-mks plain).",
+    "The stage builder does not return the span's x positions; the board parses them from the level's path ('M x y H x'). A field such as levels[i].x0 / x1 would be safer."
+   ],
+   "typedFigures": [],
+   "notDone": [
+    "Contrast not measured numerically (kit colours only, checked by eye)."
+   ],
+   "doubts": [
+    "'High since 185.83' is after the cancel; it is a fact, but the owner may find it reads as hindsight.",
+    "The fade at the start of the line is subtle on 5D, where the line starts mid-plot."
+   ]
+  }
+ ],
+ "kdFindings": [
+  "KD.CANCELLED has no time of placing and no trading hours; describeOrder(c) then defaults to regular hours ('until 4:00 PM ET') and to state 'Working' (no status field), so a board must not use its sentence or state for a cancelled order.",
+  "KD.FILLS has no order reference (no order id), so a fill cannot name its order (PANEL 3.3).",
+  "KD.ORDERS has no modification history ('last change') and no record of where an order was placed (the first proof's 'Placed in Keel' had no source).",
+  "QP.ptabs counts only today's Filled (3) and Cancelled (2), while the slices list older trade dates too (pagers 1 of 7 and 1 of 4).",
+  "KD.whatIf(order) for an order that already works is used only for IB's commission estimate (0.70 to 1.30); its margin figures describe placing it again and are not shown.",
+  "KD.positionRows carries beta and betaWeightedDelta, which IB Gateway does not provide; not used on these boards."
+ ],
+ "consoleClean": true
+}

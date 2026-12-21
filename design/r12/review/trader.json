@@ -1,0 +1,99 @@
+{
+ "lens": "trader",
+ "method": "Each board photographed at 1x (shots/rv-trader-<key>.png) and read whole; doubtful areas enlarged from the 1x pixels (shots/rv-trader-<key>-1x-*.png). Every text run read out of the page (text, box, font, size, colour, rotation) and compared with r12/CONTENT.md line by line. Column right edges and widths taken from the glyph boxes of the eight rows and the total. Contrast measured from pixels: a 3x picture with text and a second with the text made transparent; text colour = median of the pixels that changed most, ground = the same pixels in the second picture; lowest value per board kept. The same done with the pointer on the AAPL position row and on the AAPL watchlist row. Orders tab clicked on Expressive, Clay, Sketch, Candy; Filled and Cancelled on Clay.",
+ "boards": {
+  "Expressive": {
+   "verdict": "Reads cleanly and every figure is right; one cramped header pair, nothing else through this lens.",
+   "measured": "All CONTENT.md figures present and equal. Eight number columns: one right edge each (306, 378, 450, 536, 630, 692, 794, 852), total row on the same edges, equal widths for equal-length figures. Lowest contrast 5.00 (gain green #086C3A on #DCE0F9: '+412.60' tile and '6 up'); hovered rows 6.53 or more. Smallest text 11.5 px, none rotated.",
+   "findings": [
+    {
+     "id": "trader-Expressive-1",
+     "severity": "nice",
+     "where": "Positions table header, 'Market value' and '% Net liq' (x 718 to 852, y 500)",
+     "what": "The two headers are 7.9 px apart while every other header gap is 22 to 54 px, so at 1x they read as one label 'Market value % Net liq'.",
+     "evidence": "Glyph boxes: 'Market value' ends at x 794, '% Net liq' starts at 801.9. Picture shots/rv-trader-heads-1x.png (upper strip).",
+     "fix": "Write 'Mkt value', or move the % Net liq column about 12 px to the right (the share-bar column has the room)."
+    }
+   ]
+  },
+  "Clay": {
+   "verdict": "The still picture is correct and comfortable to read; the only fault is a gain drawn grey in the Filled view.",
+   "measured": "All CONTENT.md figures present and equal, also in the Orders and Filled views. Columns: one right edge each (598, 668, 738, 822, 912, 976, 1076, 1144), total on the same edges; Nunito figures tabular. Lowest contrast 5.08 (VIX red #B12A3A on #EFE3D0), gain green lowest 5.20; hovered position row 5.27 (loss red on #ECE5FD). Smallest text 11.5 px; only the option token letter is rotated.",
+   "findings": [
+    {
+     "id": "trader-Clay-1",
+     "severity": "should",
+     "where": "Filled view (after pressing the Filled tab), first line, right end: '+412.60 realized' (x 1284, y 466)",
+     "what": "A realized gain is drawn in the grey second ink #5A4C6B instead of gain green; CONTENT.md asks for green gains in every place. Seen only after the board is started and Filled is pressed.",
+     "evidence": "Computed colour rgb(90, 76, 107) for the run '+412.60 realized'; picture shots/rv-trader-clay-filled.png.",
+     "fix": "Colour the figure '+412.60' with the gain green #0B6B3F and leave the word 'realized' grey."
+    }
+   ]
+  },
+  "Pop": {
+   "verdict": "Figures right and the mono columns are the most rigidly aligned of the six, but the slashed zero turns into an 8 on the tilted order stickers.",
+   "measured": "All CONTENT.md figures present and equal (true minus signs in the text). Columns: one right edge each (578, 650, 720, 806, 900, 966, 1078, 1150). Lowest contrast 4.90 (gain green #0A7A3E on the pale yellow #FFF4BD of the selected watchlist row and of a hovered position row); everything else 5.4 or more. Smallest text 11.5 px. VIX is red on the tape (#FF9A9A), not green as the designer's open list says.",
+   "findings": [
+    {
+     "id": "trader-Pop-1",
+     "severity": "should",
+     "where": "Prices on the eight order stickers: table column at x 1234 (y 381, 423, 502, 623) and the ticket strip at y 766 (x 508, 755, 1000, 1247)",
+     "what": "JetBrains Mono 700 at 12 px has a slashed zero; on stickers turned 1.2 to 2 degrees the slash fills the counter and '172.00' and '238.00' read like '172.88' and '238.88' at 1x. The upright table (13 px, weight 500) stays readable, but 0 and 8 are the closest pair of digits on any of the six boards ('+4,688.00', '588.00').",
+     "evidence": "shots/rv-trader-pop-1x-sticker.png and rv-trader-pop-1x-tags.png (1x pixels enlarged), rv-trader-pop-1x-rows.png for the upright table. Tried font-feature-settings zero, ss01, ss19, cv01, cv05 in a temporary overlay: the zero does not change in this build of the font (shots/rv-trader-pop-zerotest.png).",
+     "fix": "Set the sticker prices in Bricolage Grotesque 700 with tabular-nums (already loaded, plain zero), or keep the price span upright; if Pop is chosen, pick a mono with a plain zero for the table too."
+    },
+    {
+     "id": "trader-Pop-2",
+     "severity": "nice",
+     "where": "Positions table header (y 354): 'MARKET VALUE' / '% NET LIQ' and 'QTY' / 'AVG COST'",
+     "what": "Gaps of 8.4 px and 10.2 px between capital-letter headers; they read as 'MARKET VALUE % NET LIQ' and 'QTY AVG COST'.",
+     "evidence": "Glyph boxes: 1078 to 1086.4 and 578 to 588.2; shots/rv-trader-heads-1x.png (lower strip).",
+     "fix": "Write 'MKT VALUE' and 'AVG', or drop the header letter-spacing by about 0.3 px."
+    },
+    {
+     "id": "trader-Pop-3",
+     "severity": "nice",
+     "where": "Hovered position row, x 1165 to 1390 (seen on the AAPL row, y 431)",
+     "what": "The four row actions take the place of the order sticker, so 'Sell limit 238.00' disappears from the row exactly when the pointer is on it. The designer lists this as open; I rate it higher because Pop is the only board where pointing at a row removes a figure from it (the others swap a bar or the company name), and the resting order is what one wants in view before pressing Close.",
+     "evidence": "shots/rv-trader-pop-hrow.png and row 3 of shots/rv-trader-hover-rows.png.",
+     "fix": "Let the actions replace the grey company name instead (as Candy does), and leave the sticker where it is."
+    }
+   ]
+  },
+  "Pixel": {
+   "verdict": "Figures right and, in my reading at 1x, VT323 at 22 px keeps 3/8, 5/6 and 1/7 apart; the one misreadable sign is the ampersand of 'DAY P&L'.",
+   "measured": "All CONTENT.md figures present and equal. Columns: one right edge each (560, 634, 708, 796, 894, 956, 1056, 1130), total on the same edges. Lowest contrast 5.61 (tab counts #C2BDF0 on #3A3690); company names 5.93, hovered row 5.22; salmon loss on hovered row 5.27. Smallest text 11 px (Silkscreen labels), none rotated. I agree with the designer's own rating of the uneven VT323 stems: rough, not misleading.",
+   "findings": [
+    {
+     "id": "trader-Pixel-1",
+     "severity": "should",
+     "where": "Label 'DAY P&L' in the day P&L well (x 430, y 142) and in the table header (x 741, y 304)",
+     "what": "Silkscreen's ampersand at 11 px looks like a euro or dollar sign: the label reads 'DAY P€L'. It sits over the second most important figure of the page, and a currency sign is the wrong thing to suggest on this board.",
+     "evidence": "shots/rv-trader-pixel-1x-amp.png (1x pixels enlarged 5 times); also visible in shots/rv-trader-pixel-1x-tbl.png.",
+     "fix": "Write 'DAY P/L' (or 'DAY PNL'), or set the ampersand alone in VT323."
+    }
+   ]
+  },
+  "Sketch": {
+   "verdict": "Figures, columns and contrast are right, but the handwritten 7, 9 and 5 of Shantell Sans make the numbers the slowest to read of the six.",
+   "measured": "All CONTENT.md figures present and equal, also in the Orders view. Columns: one right edge each (570, 650, 730, 826, 926, 994, 1104, 1188); figures tabular. Lowest contrast 5.31 (gain green on the shaded watchlist row #EAE7DE), loss red 5.55 on paper, 5.23 on a hovered row. Smallest text 12 px. VIX is red, not green as the designer's open list says. Tilted notes and the quote card (1.1 to 1.8 degrees, 12.5 px) stay readable at 1x.",
+   "findings": [
+    {
+     "id": "trader-Sketch-1",
+     "severity": "should",
+     "where": "Every number set in Shantell Sans at 12.5 to 14.5 px: ledger (y 522 to 850), watchlist (x 106 to 220, y 208 to 426), index tape (y 142), quote card (y 709 to 860), fine print (y 390 to 412)",
+     "what": "The 7 has a crossbar, the 9 is drawn like a 'q' and the 5 like an 'S'. At 1x '66,378.00', '346.77', '+91.40', '+4.99%', '21,604.55' and the alert price '190.00' need a second look. The designer lists this as a matter of taste; I rate it higher because CONTENT.md rules out a decorative face for numbers and a 7 or a 9 stands in every one of the eight position rows and in the order prices 172.00 and 596.00.",
+     "evidence": "shots/rv-trader-sketch-1x-tbl.png, rv-trader-sketch-1x-wl.png, rv-trader-sketch-1x-quote.png, rv-trader-sketch-1x-strip.png (1x pixels enlarged).",
+     "fix": "Keep Shantell Sans for words and set the figures in a plain tabular face (for example Nunito 600/700 with tabular-nums); the hand feeling stays in the labels, notes and outlines."
+    }
+   ]
+  },
+  "Candy": {
+   "verdict": "Fine through this lens: every figure right, columns aligned, signs and colours consistent, nothing under 4.5 : 1 even on the glass.",
+   "measured": "All CONTENT.md figures present and equal, also in the Orders view. Columns: one right edge each (597, 657, 719, 803, 895, 953, 1045, 1111), total on the same edges; Nunito figures tabular. Lowest contrast 5.37 (gain green #08683A on #E8E0FF, total row); grey labels 5.50 at the darkest glass (#BBDEF6); loss red on its rose pill 6.04, also when hovered. Smallest text 11 px (bell count), none rotated.",
+   "findings": []
+  }
+ },
+ "overall": "No wrong, missing or contradictory figure on any of the six boards: account, smaller line, eight positions with all columns, total, order tags, four working orders, market strip, seven lists with counts, nine rows of Mine and the session line all equal CONTENT.md, and what was added (bars, meters, '6 up, 2 down', '2 h 08 min to go') is derived from it. All six tables keep one right edge per column with equal-width digits. Gains are green and losses red with + and a true minus everywhere; the rising VIX is red on all six (the open lists of Pop and Sketch still say green); the option row is clearly an option on all six. No text under 11 px, and nothing under 4.5 : 1 in the still pictures or in the hovered rows (lowest: Pop 4.90, Expressive 5.00, Clay 5.08, Sketch 5.31, Candy 5.37, Pixel 5.61). What remains is digit and sign shape: Sketch's handwritten 7, 9 and 5 (the one real all-day reading problem), Pop's slashed zero on tilted stickers, Pixel's ampersand that looks like a currency sign, and one grey gain in Clay's Filled view. For reading all day I would rank Candy, Clay and Expressive first, then Pop and Pixel, then Sketch until its figures change face.",
+ "notChecked": "Only headless Chrome on port 8767: not the hosted canvas, not Safari, not a real 2x display (1x and a 3x re-render only). Hover measured on one position row and one watchlist row per board; press states, tab hovers and the Orders/Filled views were read for figures but not measured for contrast. Contrast of drawn marks (bells, triangles, bars) not measured. No colour-blind simulation. Legibility verdicts at 1x are my reading of the pictures, not a test with people."
+}

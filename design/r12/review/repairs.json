@@ -1,0 +1,29 @@
+{
+ "Clay": {
+  "rules-Clay-1": "fixed 2026-12-20 23:56: the switch-off now names the same two classes as the animation",
+  "rules-Clay-2": "fixed 23:56: the actions follow :hover and keyboard focus (:has(:focus-visible)), no longer a mouse click",
+  "rules-Clay-3": "partly 23:56: aria-hidden on the buoy; the curve is still unlabelled",
+  "trader-Clay-1": "fixed 23:56: the realized gain in the Filled view is gain green"
+ },
+ "Pop": {
+  "owner-Pop-1": "fixed 23:56: every Q (the QQQ ticker in both lists and in the company name, the chip, the Qty column head) is set in Helvetica Neue, whose Q has a tail; the other letters stay in Bricolage Grotesque",
+  "trader-Pop-1": "fixed 23:56: the prices on the order stickers are set in Bricolage Grotesque 700 with tabular digits (a plain zero)",
+  "_lead": [
+   "A rising VIX was green on the tape; it is light red now, 23:20"
+  ]
+ },
+ "Pixel": {
+  "trader-Pixel-1": "fixed 23:56: the ampersand of Day P&L is set in VT323 (both places)",
+  "_lead": [
+   "Stock symbols moved from Jersey 10 (its V reads as U) to VT323, 23:30",
+   "The badge says PAPER in capitals in the markup, 23:56"
+  ]
+ },
+ "Sketch": {
+  "owner-Sketch-1": "fixed 23:56 for the ledger, its total and the watchlist: those figures are set in Nunito 600 with tabular digits; words, big figures and the small account strip stay in Shantell Sans",
+  "trader-Sketch-1": "partly 23:56: ledger, total and watchlist as above; the index tape, the quote card and the fine print are still in Shantell Sans",
+  "_lead": [
+   "A rising VIX was green; it is red now, 23:20"
+  ]
+ }
+}

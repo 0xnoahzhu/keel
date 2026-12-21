@@ -1,0 +1,60 @@
+{
+  "fixedFile": "kit/v11/keel-data.fixed.js",
+  "definitionUsed": "IB's daily P&L for a position (reqPnLSingle dailyPnL; account: reqPnL): the change in the position's value since the previous close, today's fills included, commissions not. day P&L = multiplier x [(quantity carried into the trade date - quantity sold today) x (last - previous close) + each buy today q x (last - fill) + each sale today q x (fill - previous close)], computed as qty now x last - qty carried x previous close - net cost of today's fills (also covers the short put). Quantity carried = the position at 8:00 PM Thursday, when today's trade date starts. Written in this tree only as the API rows: docs/IB-CAPABILITIES.md 'Account P&L' and 'Position P&L' (reqPnL -> pnl(dailyPnL, ...), reqPnLSingle -> pnlSingle(pos, dailyPnL, ...), current day only), docs/IB-INTERFACES.md 2.6 and section 5 (citing IB's tws-api/doc/accounts/pnl.md), and KD's own ACCOUNT_HELP.dayPnl ('counted from yesterday's close (IB: Daily P&L)'). No document in the tree writes the formula out; it is the brief's. IB's own page was not read (its mirror is in the Tape repository). Rounding: each position to the cent, account and totals = sum of rounded rows. Day % = dayPnl / (net liq - dayPnl) = 5,640.20 / 243,200.10 = 2.32%.",
+  "checkOnOld": "node tools/kd-check.js kit/v11/keel-data.js: 18 FAILED (80 checks). Fails: all eight position day P&L rows (NVDA 750.49 vs 3,295.00, AAPL -304.72 vs -1,617.00, MSFT 91.40 vs 435.60, META -42.88 vs -204.40, SPY 632.95 vs 3,016.00 at its old previous close, QQQ 300.78 vs 1,433.00, AMD 362.99 vs 1,623.00, the put has no previous close), 'computed, not stored' (moving NVDA's last or its 9:41 AM fill price does not move its day P&L), ticks 0-40 rows vs formula, the replay from Thu 4:01 PM to now, SPY +2.52% vs SPX +1.12%, QQQ +2.75% vs NDX +1.46%, IWM +1.38% vs RUT +0.88%, SPX/SPY 11.1562, SPX daily closes 11.16-11.31 x SPY.",
+  "checkOnFixed": "node tools/kd-check.js kit/v11/keel-data.fixed.js: all passed (82 checks). Account day P&L 5,640.20 = sum of rows = totals() = account() at ticks 0-40; accountAt(-1, 960) net liq 243,200.10 = 248,840.30 - 5,640.20; 10,496 position-moments from Thu 4:01 PM to now follow the formula with fills counted from their minute; past 60 days' P&L unchanged (Thu -972.28); account values, prices, orders, fills, alerts, notifications, news unchanged; SPY +1.12% / QQQ +1.46% / IWM +0.88% equal to SPX / NDX / RUT; SPX 6,151.40 = 10.0300 x SPY, +1.12%; NDX, RUT, VIX as before.",
+  "changedOnScreen": [
+    {"what": "Account day P&L (ACCOUNT, account(), totals(), dayInfo(0), today's calendar cell, accountAt now)", "before": "+1,809.90", "after": "+5,640.20"},
+    {"what": "Account day percent", "before": "0.73%", "after": "2.32%"},
+    {"what": "NVDA day P&L", "before": "+750.49", "after": "+3,295.00"},
+    {"what": "AAPL day P&L", "before": "-304.72", "after": "-1,617.00"},
+    {"what": "MSFT day P&L", "before": "+91.40", "after": "+435.60"},
+    {"what": "META day P&L", "before": "-42.88", "after": "-204.40"},
+    {"what": "SPY day P&L", "before": "+632.95", "after": "+1,358.00"},
+    {"what": "QQQ day P&L", "before": "+300.78", "after": "+770.00"},
+    {"what": "AMD day P&L", "before": "+362.99", "after": "+1,623.00"},
+    {"what": "TSLA Dec 18 340 P day P&L / day change / previous close", "before": "+18.89 / -1.04% / none", "after": "-20.00 / +1.13% / 8.85"},
+    {"what": "Net liquidation at Thursday's close (and every past moment)", "before": "247,030.40", "after": "243,200.10 (every past moment 3,830.30 lower)"},
+    {"what": "SPY previous close / change / %", "before": "598.22 / +15.08 / +2.52%", "after": "606.51 / +6.79 / +1.12%"},
+    {"what": "SPY open / high / low / VWAP / volume", "before": "606.60 / 614.19 / 605.53 / 609.41 / 51.40M", "after": "611.21 / 616.07 / 609.04 / 612.17 / 46.25M"},
+    {"what": "QQQ previous close / change / %", "before": "521.00 / +14.33 / +2.75%", "after": "527.63 / +7.70 / +1.46%"},
+    {"what": "QQQ open / high / low / VWAP / volume", "before": "530.44 / 536.91 / 527.02 / 532.06 / 34.75M", "after": "534.14 / 537.97 / 529.27 / 534.31 / 31.79M"},
+    {"what": "IWM previous close / change / %", "before": "232.98 / +3.22 / +1.38%", "after": "234.14 / +2.06 / +0.88%"},
+    {"what": "IWM open / high / low / VWAP / volume", "before": "234.88 / 237.45 / 233.75 / 235.50 / 27.03M", "after": "235.53 / 237.76 / 234.29 / 235.89 / 26.15M"},
+    {"what": "SPX last / previous close / change", "before": "6,842.10 / 6,766.32 / +75.78 (+1.12%)", "after": "6,151.40 / 6,083.27 / +68.13 (+1.12%)"},
+    {"what": "SPX 52-week high / low", "before": "7,031.06 / 5,774.55", "after": "6,320.25 / 5,191.25"},
+    {"what": "SPY / QQQ / IWM 52-week high / low", "before": "621.67/510.57, 540.52/410.36, 252.33/211.15", "after": "630.18/517.61, 547.38/415.58, 253.59/212.19"},
+    {"what": "NDX today open / high / low (follows QQQ's new path)", "before": "21,608.22 / 21,724.24 / 21,396.92", "after": "21,556.42 / 21,707.28 / 21,365.12"},
+    {"what": "RUT today open / high / low", "before": "2,405.67 / 2,427.28 / 2,392.98", "after": "2,403.49 / 2,426.23 / 2,391.22"},
+    {"what": "Strip after the close (SPY, QQQ, IWM)", "before": "+2.52%, +2.75%, +1.38%", "after": "+1.12%, +1.46%, +0.88%"},
+    {"what": "Scanners", "before": "SPY 5th most active; IWM 5th hot by volume; QQQ 7th gap up", "after": "SPY 7th most active; IWM and QQQ drop out of the other two lists; others move up"},
+    {"what": "Articles h1-h16", "before": "S&P 500 near 6,800; ETF percents twice their indexes'", "after": "S&P 500 near 6,100; each ETF's percent equal to its index's"},
+    {"what": "Replay of today's day P&L (accountAt) at 9:30 AM / 11:40 AM", "before": "646.42 / 1,257.55", "after": "1,291.60 / 3,928.50"},
+    {"what": "Replay of Thursday after the close, 6:20 PM", "before": "-828.94", "after": "-568.58 (Thursday's tile stays -972.28)"},
+    {"what": "Bars, sparks, moving averages, volume profiles, volatility history of SPY, QQQ, IWM, SPX, NDX, RUT", "before": "", "after": "about 204,000 values; listed line by line by tools/kd-diff.js"}
+  ],
+  "changedCount": 249190,
+  "unchangedCount": 4622442,
+  "switchSteps": [
+    "cp kit/v11/keel-data.js kit/v11/keel-data.before-kdfix.js (backup)",
+    "cp kit/v11/keel-data.fixed.js kit/v11/keel-data.js, then remove keel-data.fixed.js once the boards are checked",
+    "node tools/kd-check.js kit/v11/keel-data.js must print 'all passed (82 checks)'",
+    "Update kit/v11/t_data.js pins (23 checks: ACCOUNT.dayPnl, seven position day P&L values and the put's array, SPX last, SY chg of SPY/QQQ/IWM, dayInfo(0) and calendar cell, 'fresh results', the Semis subset, the net-liquidation step limit 260, now 602.60) and regenerate kit/v11/_work/v10-fingerprint.json",
+    "Update texts quoting old figures: kit/v11/DATA-KIT.md lines 40, 48, 116; r13/PANEL.md lines 184, 280, 288; src/G-Kit.src.html line 604",
+    "Rebuild every board built on kit/v11 that embeds KD (at least Q-Peek, Q-P-Position, Q-P-Position-a/-b/-c, Q-P-Proof, Q-P-Proof2; G- and ZZ- boards if built from kit/v11) with node tools/kbuild.js <Board> --kit kit/v11, look at them, run the docs/CANVAS.md section 7 copy and update to the canvas"
+  ],
+  "notDone": [
+    "No board was built or looked at (building into project/ was not allowed); nothing was checked on screen.",
+    "The kit's tests, guides, r13/PANEL.md and src/G-Kit.src.html still quote the old figures (not my files; listed in KD-FIX.md section 8).",
+    "kit/keel-data.js (the v1.0 kit) keeps the stored constants.",
+    "IB's own reqPnL page was not read; the formula is the brief's, and nothing in this tree writes it out."
+  ],
+  "doubts": [
+    "The brief's wording 'quantity held at the previous close' would count AAPL's 50 sold shares twice (350 x move + 50 x (fill - prev)); I used the part still held (300), which is the same as IB's change in value. So AAPL is -1,617.00 (the change in value); the literal reading would give -1,859.00.",
+    "SPY and QQQ: to keep Thursday 'slightly lower' (two headlines and the kit's test) and NDX's history, I scaled their non-fill story prices by the previous close's factor. Cost: SPY on Mon Nov 30 and QQQ on Tue Dec 1 now dip about 1.6% to their unchanged fill prices in the morning (the old dips were 0.2% and 0.4%), and SPX/NDX show it. The alternative (move only Wednesday's close) keeps those mornings but makes Wednesday +2.9% / +4.1% and shifts NDX's older history by -1.26%.",
+    "The option's previous close 8.85 is the kit's Black-Scholes mark at Thursday's close, not an IB figure: the put rises 0.10 while delta alone says 0.46 and one day of theta takes about 0.26 back.",
+    "The replay of Thursday after the close (4:00 to 8:00 PM) changes: it now adds the full move since the close instead of 0.21 of it. Thursday's tile (-972.28) is unchanged. Whether IB's daily P&L moves after the close and resets at 8:00 PM or at midnight is untested (docs/IB-INTERFACES.md section 5).",
+    "The ETFs' volume today falls 3 to 10% because the kit ties volume to the size of the day's move; this reshuffles three scanner lists. NDX and RUT history differs from before by cent rounding only (at most 0.016% on a daily close, 0.7 on a 52-week figure).",
+    "The replay now moves up to 602.60 in a minute; the kit's own smoothness test (limit 260) was tuned to the 0.21 scaling and will fail until its limit is changed."
+  ]
+}

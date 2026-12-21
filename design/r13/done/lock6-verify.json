@@ -1,0 +1,125 @@
+{
+ "verdict": "The repair holds. I rebuilt both boards, and the generators reproduce the lock parts byte for byte. F1 to F5 and F7 to F9 and F11 now behave as the lead decided, in dark and light. F10 and F12 are left open, as decided. My own figure check of the rendered page found 0 mismatches in 16,348 figures over 28 captures. It covered all nine stocks, before and after the app ticked, while locked and after Cmd-L, with default settings and with Red up + All filled. The tag always equals the watchlist and KD.quote at the same tick. tmp/l6bars.json still equals KD.bars for all nine. The console was clean in every run. The built boards hold none of the private strings. One statement in L6-Stock.side.txt is false against r13/LOCK6-IB.md (must). Another is imprecise (minor). One visible flaw remains: two focus rings at once when the picker is opened with the mouse and then used with the keyboard (should). The rebuild from scratch also depends on tmp/l6bars.json, and no written step makes that file (should). Note for the lead: the relayed request ('C and D are both good, generate a few more') names no lock board. This step only verified Q-L6-Stock and Q-L6-Axis.",
+ "perFinding": [
+  {
+   "id": "F1",
+   "fixed": true,
+   "evidence": "Built Q-L6-Stock, tmp/l6v/keys.out and figs.out. Menu open (NVDA chosen), hover AMZN: only AMZN has a background, NVDA keeps only the tick. Return chose AMZN (chart s-AMZN). After ArrowDown x2 (GOOGL), hovering TSLA moved the one highlight to TSLA, and ArrowDown then went on to TSM. Same in light. Pictures: shots/l6v-stock-menu-dark.png, shots/l6v-stock-menu-light.png."
+  },
+  {
+   "id": "F2",
+   "fixed": true,
+   "evidence": "From a fresh lock, Tab puts the .foc ring (3 px focus colour) on the picker, then on Touch ID, then on Forgot PIN?, then back to the cells (cursor back). Shift-Tab goes the other way. Space and Return on the focused picker open the menu, with aria-expanded true. The chosen row has aria-checked true and the others false. A digit goes to the cells and clears the ring. During the wait, Tab skips Touch ID, and Return on Forgot PIN? opens Reset. Pictures: shots/l6v-foc-pick.png, shots/l6v-menu-kbd.png. One flaw is left with the browser's own focus ring (remaining R1)."
+  },
+  {
+   "id": "F3",
+   "fixed": true,
+   "evidence": "Computed styles, default dark: the lock's rising bodies have fill rgb(30,30,32) and stroke rgb(76,196,127), and falling bodies are rgb(242,118,107). That is the same as the app's own .ch-ub/.ch-db on NVDA 15m. Light: rising fill rgb(245,245,247), stroke rgb(30,132,73). After unlock, Settings, Red up + All filled, Cmd-L: the root has ud-swap, the chart has lk-filled, rising bodies are filled red and falling ones green. This holds on both boards (shots/l6v-stock-swap-filled.png, shots/l6v-axis-swap.png, shots/l6v-axis-swap-light.png). Back to Green up + Hollow rising, it is hollow green again. Side by side with the app: shots/l6v-style-cmp.png."
+  },
+  {
+   "id": "F4",
+   "fixed": true,
+   "evidence": "tmp/l6v/check.js on the rendered DOM of 28 captures, tick by tick. Captures: at load (t 0 to 6), after unlocking and letting the app tick, Cmd-L, all nine stocks again (t 7 to 12), still locked later (t 17 and 18: the tag changed while locked), and META after viewing it in the app at 15m. In every capture the tag equals the watchlist row(s) under the lock and KD.quote(sym, t).last. For GOOGL, which has no row, t comes from the other rows. The live last candle (o/h/l from the bar, close from the quote, high and low stretched), its colour, the dashed line, the tag's place and the hidden labels near the tag all match. The note does not say the picture is fixed, which is correct."
+  },
+  {
+   "id": "F5",
+   "fixed": true,
+   "evidence": "Every text of the lock layer, measured two ways: computed (ancestor backgrounds) and against the screenshot's own pixels behind each text. Stock dark: picker name 5.39, menu names 5.43, highlighted row name and symbol 5.20, K 4.96, labels 6.10. Stock light: picker name 4.72 (the lowest), menu names 5.28, highlighted 5.20, K 4.80, axis and price labels 4.87, 'Enter 6-character PIN' 4.87. Messages: Caps Lock 7.52 (dark), the wait 6.01/6.12, Incorrect PIN 6.12 (light), Spaces 10.86. Axis: the same values. Below 4.5 are only disabled controls (Touch ID during the wait 2.12/1.83, the disabled Reset Keel button 1.67/1.84) and texts covered by the menu or the Reset scrim."
+  },
+  {
+   "id": "F6",
+   "fixed": true,
+   "evidence": "Text only. L6-Axis.side.txt says the centred-colon rule cannot apply because there is no centre clock. L6-Stock.side.txt asks whether the last-price tag stays: the old rule said no prices, and real candles are prices. r13/LOCK6-REVIEW.md row F6 and its questions say both. Nothing new is drawn."
+  },
+  {
+   "id": "F7",
+   "fixed": true,
+   "evidence": "Menu open: no .lk-cell.cur (0). Typing '2' with the menu open closed it and filled a second cell, and '3' a third. Letters: m gives META, m again MSFT, a AAPL, a again AMZN, z no move. A synthetic Caps Lock on gave 'Caps Lock is on'. Caps Lock off sent while the menu was open set the message back to 'Enter 6-character PIN'. No real Caps Lock key was used."
+  },
+  {
+   "id": "F8",
+   "fixed": true,
+   "evidence": "After five 000000: 'Too many attempts. Try again in 0:30'. The menu opened, AAPL was chosen, digits were still dropped, and Touch ID stayed inert (shots/l6v-wait-menu.png). During Touch ID (the 760 ms check) and during the PIN check, a click on the picker opened nothing. Tab and a digit changed nothing, and the unlock followed."
+  },
+  {
+   "id": "F9",
+   "fixed": true,
+   "evidence": "(a) The tag's text starts at x 1369, the same as the price labels' text. (b) All nine menu symbols start at x 1180.9. (c) The picker spans 1190..1426 for TSM and for AAPL, and the TSM name is cut with an ellipsis (shots/l6v-pick-TSM.png). (d) The axis reads 10 PM .. 12 PM, then 4 PM (Axis adds 6 PM), even hours as the app's 15m chart (shots/l6v-live-meta-app.png). Each label sits on its grid line, 7.5 px left of the centre of the bar that starts at that hour. None touches the time tag. Audit: 0 overlapping text on both boards."
+  },
+  {
+   "id": "F10",
+   "fixed": false,
+   "evidence": "Not changed, as decided: no session bands, and the axis starts at 9 PM, so the Early bars of 8:00 to 8:45 PM are not drawn. It is written in r13/LOCK6-REVIEW.md and in the Stock side note ('the chart does not mark the trading sessions')."
+  },
+  {
+   "id": "F11",
+   "fixed": true,
+   "evidence": "Q-L6-Axis dark and light: there is no horizontal dashed line, and the vertical dashed line of now stays (shots/l6v-axis-dark.png, shots/l6v-axis-light.png)."
+  },
+  {
+   "id": "F12",
+   "fixed": false,
+   "evidence": "Not changed, as decided. It is written in r13/LOCK6-REVIEW.md as a requirement for the real app."
+  }
+ ],
+ "remaining": [
+  {
+   "id": "R1",
+   "severity": "should",
+   "board": "Q-L6-Stock",
+   "what": "Two focus rings at once. If the picker is opened with the mouse, the button keeps DOM focus. Once a key is pressed after that (arrows and Return, Esc, letters, digits, Tab), the browser's :focus-visible ring (3 px) is drawn on the picker. It stays after the menu closes, together with the PIN cell's cursor ring. After Tab it also stays together with the Touch ID or Forgot PIN? ring. This is the F7 complaint (two focus marks) by another path. Q-L6-Stock and Q-L6-Axis have the same flaw on Forgot PIN? (click it, Esc): Forgot PIN? ring plus the cell cursor. The board this round started from, Q-L5-Chart, has it too, so that part is older.",
+   "howToSee": "Click the picker, press ArrowDown, Return, type 12: shots/l6v-two-rings.png shows a ring on the picker and on the third cell (eval: outline solid 3px, :focus-visible true, cur 1). tmp/l6v/keys.out tab2: shots/l6v-foc-touch.png has rings on both the picker and Touch ID.",
+   "suggestedFix": "In lock.js or lock.css (through tmp/l6stock.py): keep DOM focus off the lock's buttons (preventDefault on mousedown, or blur when the menu closes), or switch off :focus-visible on .lk-pick, .lk-touch and .lk-forgot inside the lock, so that only .foc and the cell cursor draw focus."
+  },
+  {
+   "id": "R2",
+   "severity": "must",
+   "board": "Q-L6-Stock (note)",
+   "what": "False statement about IB in r13/notes/L6-Stock.side.txt: '• In the documentation: the scanner can filter by \"market value above\", so all above 1 trillion can be had automatically'. r13/LOCK6-IB.md (Q1 row scanCode, and 'The note the owner sees' item 1) says the filter is documented, but that 'all' come out is not supported. No known scan code is sure to return every stock. The filter may need market-data subscriptions, and the stock-type setting is untested.",
+   "howToSee": "Read r13/notes/L6-Stock.side.txt line 4 against r13/LOCK6-IB.md lines 32 and 168.",
+   "suggestedFix": "'• In the documentation: the scanner can filter by \"market value above\".' and, under 'Not tried by anyone': 'Whether all stocks above the line can be had depends on the scan list IB gives; not tried.'"
+  },
+  {
+   "id": "R3",
+   "severity": "should",
+   "board": "Q-L6-Stock and Q-L6-Axis (rebuild)",
+   "what": "'From scratch' depends on tmp/l6bars.json, which no written step makes. l6stock.py reads it, but neither generator head, r13/LOCK6-REVIEW.md nor any script says how to dump KD.bars into it. kit/v11/keel-data.js is being changed by others right now: its time is 05:39, after my build at 05:28. Today the dump still equals KD.bars for all nine stocks, and KD.quote agrees. If the bars change, the fixed candles would go stale while the live last candle follows the new quotes.",
+   "howToSee": "grep -rl l6bars tmp r13 tools: only readers, no writer. ls -l tmp/l6bars.json (04:43) kit/v11/keel-data.js (05:39).",
+   "suggestedFix": "Make the dump step 0 of the written way: a node one-liner that loads kit/v11/keel-data.js and writes tmp/l6bars.json, or have l6stock.py call it. Name it at the head of both generator copies and in LOCK6-REVIEW.md."
+  },
+  {
+   "id": "R4",
+   "severity": "minor",
+   "board": "Q-L6-Stock (note)",
+   "what": "Imprecise in L6-Stock.side.txt: '15-minute candles of the day can be had, with pre-market, after-hours and overnight' is listed under 'In the documentation'. LOCK6-IB.md line 110 says the night bars were seen only as 1-hour bars by Tape, and 15-minute bars at night were not tried. The Early hour (8 to 9 PM) has never come from SMART.",
+   "howToSee": "r13/notes/L6-Stock.side.txt line 4 against r13/LOCK6-IB.md line 110.",
+   "suggestedFix": "Add: 'Nobody has tried 15-minute candles at night; the hour from 8 to 9 PM probably cannot be had.'"
+  },
+  {
+   "id": "R5",
+   "severity": "minor",
+   "board": "Q-L6-Stock",
+   "what": "The lock's last-price line is drawn with the crosshair's 3 px dashes. The app's last-price line on the same chart is a finer dotted line. The app's tag is also coloured by the day's change, while the lock's is neutral. The colour is already among the owner's open questions (whether the tag stays).",
+   "howToSee": "shots/l6v-style-cmp.png: the lock on the left, the app's NVDA 15m on the right.",
+   "suggestedFix": "Use the app's last-price line style (chart.css .ch-lastl) for the lock's line, or leave it until the owner answers whether the tag stays."
+  }
+ ],
+ "figuresCompared": 16348,
+ "figureMismatches": 0,
+ "noteErrors": [
+  "r13/notes/L6-Stock.side.txt: '• In the documentation: the scanner can filter by \"market value above\", so all above 1 trillion can be had automatically' is false against r13/LOCK6-IB.md: that all of them come out is not supported (R2, must).",
+  "r13/notes/L6-Stock.side.txt: '15-minute candles of the day can be had, with pre-market, after-hours and overnight' under 'In the documentation' leaves out that night 15-minute bars were never tried and the 8 to 9 PM hour does not come from SMART (R4, minor)."
+ ],
+ "consoleClean": true,
+ "privateStrings": 0,
+ "notChecked": [
+  "The canvas web page and its Play button. Everything was driven through tools/kshot.js on port 8768.",
+  "A real Caps Lock key. Only synthetic keydown events with modifierCapsLock were used, on both boards.",
+  "The prefers-reduced-motion media query, Increase Contrast, and window sizes other than 1440 x 900.",
+  "The drawn candles of Q-L6-Axis against any data: they are a drawing. Only their style, the axis, the time tag and the missing horizontal line were checked.",
+  "The Reset Keel flow to the end (typing RESET).",
+  "How the lock behaves after the app's ticker goes idle (30 s without input). The longest locked stretch I watched was about 8 s of ticks.",
+  "Anything at IB or on a Gateway. IB statements in the notes were checked only against r13/LOCK6-IB.md and LOCK6-IB.zh.md.",
+  "Plain-Chinese wording was read by me only. The notes use no gendered pronoun for the owner and say nothing about the owner beyond the four sentences, except the times 04:26 and 04:33 of their messages."
+ ]
+}

@@ -1,0 +1,56 @@
+{
+ "done": true,
+ "mark": "The chosen icon's four candlesticks as a flat inline SVG on the same 26 px rounded square the K sat on (background --sunk, hairline --line, radius --r-ctl, unchanged). Three candles in currentColor (the mark's colour: --muted in dark, --ink2 in light, as review item F5 set for the K), the fourth in --accent. Drawn on a whole-pixel grid from icon-layers.svg by tmp/mark2/mark.py: at 26 px, 3 px bodies, 2 px gaps, 1 px wicks centred on the bodies, candles from x 4 to 22 and y 5 to 21. Heights and positions follow the icon: rising in steps, the third lower and shorter than the second (the pause), the blue fourth the highest; the wicks stand 2 px above and below each body. The same rule gives hinted drawings for 16 px (2 px bodies, 1 px gaps, wicks as fainter stubs of body width at 50 % opacity), 20 px (3/1/1 px) and 32 px (5 px bodies, 2 px gaps, 1 px wicks). Checked at 16, 20, 26 and 32 px in dark and light at 1x, enlarged 4x without smoothing (shots/m2-mark-zoom.png); every edge falls on a whole pixel. Measured contrast against the square: dark grey 4.96:1, dark blue 5.75:1, light grey 4.80:1, light blue 4.37:1. Simplified against the icon: no glass, gradients, rims, shadows or highlights; square body corners (the icon's rounded corners vanish at 3 px); wicks are square 1 px stubs instead of rounded bars (3.8 % of the square at 26 px against the icon's 4.6 %); the candles fill 69 % of the square's width (the icon 77 %), so the square keeps a margin as the K had; at 16 px the wicks are faint stubs because a 1 px wick cannot sit in the middle of a 2 px body; at 20 px the group sits 1 px right of centre (3 px left margin, 2 px right). Only the 26 px drawing is used in a board; the other three exist in tmp/mark2/mark.py for later use.",
+ "placesChanged": [
+  "Lock screen, top left (class lk-mark, 26 px), boards Q-L6-Stock and Q-L6-Axis: the K replaced by the flat mark, through the generators (tmp/l6gen.py writes the SVG and its three CSS rules; tmp/l6stock.py inherits them). Record copies r13/lock6-axis-gen.py and r13/lock6-stock-gen.py are identical to the running copies.",
+  "Lock screen in the prototype Q-Peek: the same, by copying lock.html, lock.css, lock.js, redact.css and redact.html from kit/app-snap/peek-l6-stock/parts as r13/done/lock1-build.json says (byte-identical copies).",
+  "About Keel window, prototype Q-Peek (kit/app-snap/peek/parts/settings.html and settings.css): the K on a blue gradient replaced by the chosen icon itself, the 128 px cut-out drawn at 64 px, dark or light with the appearance, as two data URIs in settings.css; the element has role img and the label 'Keel app icon'.",
+  "About Keel window in the two lock boards (kit/app-snap/peek-l6-stock and peek-l6-axis, settings part): the same change, so no board of round 6 shows the K. Patched by tmp/mark2/about.py, not by the lock generators (they write only lock.*)."
+ ],
+ "placesLeft": [
+  "Menu bar: the bold word Keel is text, as the brief says; unchanged.",
+  "Notifications (popover and page): the category 'Keel' uses the kit's refresh glyph (k-refresh) like the other categories use theirs. It is a kind glyph, not the app mark; the in-app list shows no app icon, and macOS's own notification banners are not mocked. Unchanged.",
+  "Board Q-T-Window (kit/app-snap/peek-t-window, read-only for this job) still has the K in its About window.",
+  "Older lock boards Q-L4-*, Q-L5-* and Q-Lock-*: left alone as the brief says (K on the lock and in About).",
+  "Other built boards that still draw the K in About (not in this job's files): G-Base, G-Base-ref, G-Base-rev, G-Navigator, G-Peek, G-Pencil, G-Sentence, G-Start, G-Transport, Q-T-Bar, Q-T-Panel, ZZ-Core, ZZ-KD-Peek, ZZ-KD-PeekOld, ZZ-Notif. Also Q-L6-List and ZZ-L6-Stock-0750 (K on the lock and in About); I did not make them and did not touch them.",
+  "tmp/a-base (read-only): the K stays in the common base."
+ ],
+ "lockFixes": [
+  "(a) The end of the wait after five wrong PINs: lock.js's count() now clears the note and the red state when the wait reaches 0, so the message line returns to 'Enter 6-character PIN'. Done in tmp/l6gen.py (one more replacement), so both lock boards and the prototype have it. Operated: prototype dark and board Q-L6-Stock light: 'Incorrect PIN', then 'Too many attempts. Try again in 0:30', 0:15 after 15 s, and after 31.5 s 'Enter 6-character PIN' with the cells and Touch ID active again (tmp/mark2/waitend-pair.png); then 123456 unlocked.",
+  "(b) Focus after unlocking, prototype only (kit/app-snap/peek/core.js): the lock action remembers the element that had the keyboard focus (and its data-k); the unlock action calls a new refocus(), which waits through core's own timer until the root class is-locked is gone (16 ms steps, at most about half a second) and focuses that element again, unless something outside the lock took the focus meanwhile. Operated: click MSFT in the watchlist (focus wl-list), Cmd-L (focus: body), 123456: focus back on wl-list, the selected row shows the active selection colour, and ArrowDown at once moved the selection MSFT to AMZN. Again with Touch ID: focus back, ArrowDown moved AMZN to META. Then Space opened the preview (META) and B the order window; Esc closed the order window."
+ ],
+ "boardsRebuilt": [
+  "Q-L6-Axis (zsh tools/l4shell.sh Q-L6-Axis kit/app-snap/peek-l6-axis, 1164 KB)",
+  "Q-L6-Stock (zsh tools/l4shell.sh Q-L6-Stock kit/app-snap/peek-l6-stock, 1203 KB)",
+  "Q-Peek (zsh tools/qshell.sh Q-Peek, 1459 KB; the size warning is the expected one)"
+ ],
+ "lockSameAsBoard": "Identical. The prototype locked with Cmd-L and board Q-L6-Stock at rest, 1440 x 900, compared pixel by pixel: no differing pixel in dark and none in light. Compared with this morning's verified pictures of Q-L6-Stock (shots/lock1v-ref-l6-dark.png and -light.png), the only difference is the mark's box (x 100 to 118, y 42 to 58): everything else the review repaired is unchanged on screen. The lock parts in kit/app-snap/peek/parts are byte-identical to the board's, and running both generators again reproduces them exactly.",
+ "pictures": [
+  "shots/m2-mark-lock-dark.png",
+  "shots/m2-mark-lock-light.png",
+  "shots/m2-mark-zoom.png",
+  "shots/m2-mark-about.png"
+ ],
+ "consoleClean": true,
+ "privateStrings": 0,
+ "rebuild": "python3 tmp/l6gen.py; python3 tmp/l6stock.py; zsh tools/l4shell.sh Q-L6-Axis kit/app-snap/peek-l6-axis; zsh tools/l4shell.sh Q-L6-Stock kit/app-snap/peek-l6-stock; then cp kit/app-snap/peek-l6-stock/parts/{lock.html,lock.css,lock.js,redact.css,redact.html} kit/app-snap/peek/parts/ and zsh tools/qshell.sh Q-Peek. The About icon (settings parts) and the focus repair (core.js) are plain edits, not generated; tmp/mark2/about.py made the About change once and is not part of the rebuild. Backup of every file before this job: tmp/mark2/backup/.",
+ "problems": [
+  "The blue candle in light reaches 4.37:1 against the square: above the 3:1 asked of graphics, below the 4.5:1 that review item F5 set for the K as text. I kept the kit's --accent as the brief asks; a darker blue would reach 4.5:1 if the owner wants it.",
+  "The brief's data URIs in About go against r13/FORMAT.md ('no data: URIs'); I followed the brief. The two cut-outs add about 60 KB to each of the three boards.",
+  "Rebuilding the two lock boards also took in the shared kit's changes made since they were last built at 05:47 (kit/v11/keel-data.js: optionQuote and order-type wording from the order-types work). Their lock pictures did not change except the mark.",
+  "The focus repair is in the prototype's core.js only. The lock boards' core.js still drops the focus on lock; they start locked and open Trade after unlocking, so there is nothing to give back there.",
+  "The About window shows the masked mock account badge 'U•••4821 PAPER' (from KA.badge, there before this job). Rule 4 of the brief says no account number in a board; it is masked mock data, but the lead may want to check it. Not changed.",
+  "The audit of the About window reports one overlapping text: the sentence and its hole 'IB Gateway 10.53'. r13/FORMAT.md names this as a false alarm. The 3 clipped texts in every run are the sidebar's last row (AVGO) cut by the window's bottom edge, as before."
+ ],
+ "notChecked": [
+  "Rendering at device pixel ratio 2 (a Retina screen): all pictures were taken at 1x.",
+  "The mark in the kit's increased-contrast appearance and with Reduce Motion or motion-off.",
+  "The Caps Lock message, Forgot PIN? and the Reset alert, Unlock with PIN only.",
+  "Locking on the Trade, Charts and Notifications pages and in gallery view; only Portfolio with the watchlist focused was locked and unlocked.",
+  "Focus restore when the focus was in a field or in the order window at lock time (only the watchlist list was tried).",
+  "Window sizes other than 1440 x 900.",
+  "The Q-L6-Axis board was looked at locked in dark and light and its About in light; its PIN flow was not run again (same lock.js as Q-L6-Stock apart from the picker).",
+  "The data tests of kit/v11 (kd-check, t_data, t_ui, t_chart) were not run again: kit/v11 was not touched.",
+  "The canvas page itself (project/canvas.json) was not opened; I drove the board files only."
+ ]
+}

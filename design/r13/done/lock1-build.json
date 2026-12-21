@@ -1,0 +1,84 @@
+{
+  "done": true,
+  "how": "The round-6 'pick a stock' lock parts were copied unchanged from kit/app-snap/peek-l6-stock/parts into kit/app-snap/peek/parts: lock.html, lock.css, lock.js, redact.css, redact.html. They are byte-identical to the lock board's copies and need no patch. One-time changes around them: core.js (the out.app line adds the root classes is-locked and is-opening, as in the lock copy); chrome.js (two lines: while locked the other menu titles stay but are dimmed, Keel keeps Lock Keel and Quit; the file is now identical to the lock copy); ORDER.txt (redact after strip); a new parts/redact.ready so that tools/qshell.sh builds the part (qshell builds only chrome, strip, hours, lock and the .ready parts); src/Q-Peek.src.html (the Quick Look button carries the open and shut eye of the lock boards, the preview panel stays open under the lock, prefs.lockDesign removed). The prototype still starts unlocked. To redo after the generators run again: python3 tmp/l6gen.py, python3 tmp/l6stock.py (as r13/LOCK6-REVIEW.md says), then cp kit/app-snap/peek-l6-stock/parts/lock.html lock.css lock.js into kit/app-snap/peek/parts/ (also redact.css and redact.html if they changed), then zsh tools/qshell.sh Q-Peek. Nothing has to be patched after the copy. A backup of the app folder, the source and the old build is in tmp/peek-before-lock1/.",
+  "changedFiles": [
+    "kit/app-snap/peek/parts/lock.html",
+    "kit/app-snap/peek/parts/lock.css",
+    "kit/app-snap/peek/parts/lock.js",
+    "kit/app-snap/peek/parts/redact.css (new)",
+    "kit/app-snap/peek/parts/redact.html (new)",
+    "kit/app-snap/peek/parts/redact.ready (new, a build marker)",
+    "kit/app-snap/peek/parts/ORDER.txt",
+    "kit/app-snap/peek/parts/chrome.js",
+    "kit/app-snap/peek/core.js",
+    "kit/app-snap/peek/parts/settings.js",
+    "kit/app-snap/peek/parts/settings.html",
+    "kit/app-snap/peek/parts/settings.css",
+    "kit/app-snap/peek/STAMP.txt (one line added)",
+    "src/Q-Peek.src.html",
+    "project/Q-Peek.dc.html (built)",
+    "tmp/peek-before-lock1/ (backup)",
+    "tmp/lock1/ (scratch pictures and step files)",
+    "shots/lock1-locked-dark.png, lock1-menu.png, lock1-locked-light.png, lock1-settings.png, lock1-after-unlock.png",
+    "r13/done/lock1-build.json"
+  ],
+  "removedFromSettings": [
+    "settings.js: the list DESIGNS (Glass Clock, Mirror, Lens, Poster, Frosted Window, Plain)",
+    "settings.js: the preference lockDesign in OWN, and the line reading it in the privacy pane",
+    "settings.js: the block isDesigns / k 'sg-designs' titled 'Lock Screen', and the isDesigns default in setVals",
+    "settings.html: the isDesigns fragment (six preview tiles)",
+    "settings.css: .sg-prevs.six, .sg-lprev and its children, the six .sg-l-* preview styles, the .sg-lprev.on half of the selection ring rule"
+  ],
+  "otherMentionsRemoved": [
+    "src/Q-Peek.src.html: prefs.lockDesign 'glass' in KA.init",
+    "parts/lock.js, lock.html, lock.css: the old six-design lock (designs, names, silhouette) replaced by the round-6 lock, which has one design",
+    "Searched the app folder, the source and the built file: no command in the search field, menu item, help text, tooltip or shortcut offered a lock design; the built file has 0 hits for lockDesign, 'Lock Screen', 'Glass Clock', 'Frosted Window', isDesigns, sg-lprev"
+  ],
+  "seen": [
+    "Built with zsh tools/qshell.sh Q-Peek: no error (the size warning, 1345 KB, was there before at 1340 KB).",
+    "Starts unlocked on Portfolio. Cmd-L locks; the toolbar Lock button locks; Keel > Lock Keel locks (light appearance).",
+    "The locked picture is pixel-identical to the Q-L6-Stock board's start picture (image difference: none).",
+    "Locked menu bar: all titles dimmed except Keel; the Keel menu holds only Lock Keel (dimmed) and Quit Keel; View opens no items.",
+    "Picker by mouse: one highlight follows the pointer; MSFT chosen. By keyboard: Tab, Shift-Tab ring (lock-touch, lock-pick), Return and Space open the menu, arrows, letter keys (t to TSM, a to AAPL then AMZN), Return chooses, Esc closes, a digit closes the menu and goes to the cells.",
+    "000000 gives 'Incorrect PIN' with the shake; five wrong PINs give 'Too many attempts. Try again in 0:30'; during the wait the picker opens and chooses (TSLA) and typing is ignored.",
+    "123456 unlocks and Touch ID unlocks, both straight into the same page with the preview panel still open and the same symbol; the order window open before locking is still open after unlock and Esc closes it.",
+    "Relock after unlock shows the stock chosen before (MSFT, then GOOGL).",
+    "Last-price tag follows the app quote: 184.35, 184.18, 184.11, 184.25 while the app's own NVDA row read the same values; the last candle and the dotted line move with it.",
+    "Settings General: Candles All filled and Rise and fall Red up, then lock: candles filled and red rising (zoomed picture).",
+    "Settings Privacy and Security: Unlock (Unlock with, PIN, Lock automatically, Lock sound), Sharing, About the Lock; no Lock Screen block; nothing clipped in the window; the groups follow one another with the normal spacing, the free space is at the bottom of the fixed-height window.",
+    "Rest of the app: Space on a position row (MSFT) opens the preview, B opens the order window (Buy MSFT), Esc closes the order window, the next Esc closes the preview.",
+    "Audit on every run: 0 overlapping text, 0 small targets; 3 clipped texts are the sidebar's last row cut by the window's bottom edge (AVGO), the same before the change.",
+    "Console: no errors or warnings on any run."
+  ],
+  "pictures": [
+    "shots/lock1-locked-dark.png",
+    "shots/lock1-menu.png",
+    "shots/lock1-locked-light.png",
+    "shots/lock1-settings.png",
+    "shots/lock1-after-unlock.png"
+  ],
+  "consoleClean": true,
+  "privateStrings": 0,
+  "noteLines": [
+    "There is only one lock screen: the candlestick lock screen of round 6, 'choose a stock', now in the prototype; ⌘L, the lock button in the toolbar or the Keel menu lock it, and after unlocking with Touch ID or the PIN (123456; 000000 is a wrong one) one is back where one was.",
+    "The stocks with a market value above one trillion dollars are chosen at the top right of the lock screen; the six styles under 'Lock Screen' in the settings are gone, the settings no longer offer a choice of lock screen.",
+    "The prototype does not simulate locking by itself; 'Lock automatically' is only a setting."
+  ],
+  "problems": [
+    "The automatic lock does not exist in the prototype, before or now: 'Lock automatically' is a setting only, and no timer or Simulate item locks the app. I added none; it can be added if the lead wants it.",
+    "While locked the Simulate menu is now dimmed too (the lock boards' rule: only Keel stays). So Hold Prices and Next Price Tick cannot be used while locked; the mock prices still tick on pointer activity, and the lock follows them.",
+    "After unlock the keyboard focus is not given back to the list that had it (a selected sidebar row shows the inactive selection colour until clicked). Core's lock action blurs the focused element; that was so before and I did not change core's lock action.",
+    "The open points of r13/LOCK6-REVIEW.md stay open: F10 (session bands, the Early bars), F12 (accessibility of the locked window), closed-market and lost-connection states of the lock chart.",
+    "The user's message relayed with this run is about alerts (one sound, then whether to keep sounding, and which alert conditions exist), not the lock; the owner's lock sentence quoted in the task was not in that relayed message. I did only the assigned lock step and touched nothing about alerts."
+  ],
+  "notChecked": [
+    "Reduce Motion and Settings' motion-off (the unlock wave without motion).",
+    "Forgot PIN? and the Reset alert.",
+    "Unlock with: PIN only (Touch ID hidden).",
+    "Caps Lock message and Backspace.",
+    "Locking on the Trade, Charts and Notifications pages and in gallery view (only Portfolio, with and without the preview panel and the order window, was locked).",
+    "The readable-text and colour checks of round 4 (tmp/l4/readable.js, colors.py) were not run; the lock page is opaque over the window, and the locked picture equals the lock board's.",
+    "Contrast was not measured again (the lock parts are the reviewed ones, unchanged).",
+    "The canvas page itself (project/canvas.json) was not touched or opened; only the board file was built and driven."
+  ]
+}

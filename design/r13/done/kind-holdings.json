@@ -1,0 +1,117 @@
+{
+  "boards": [
+    {
+      "board": "Q-P-OptionPos",
+      "built": true,
+      "rounds": 4,
+      "shows": "Kind 2: the short TSLA Dec 18 340 Put (short 2) selected in Portfolio, Positions. The answer line is +170.00 unrealized +8.67%. Under it: 'Short 2 @ 9.80 · mark 8.95 · 14 days left'. At the right is TSLA's quote. The stage is TSLA's own chart, not the option's. Its rail lists Last 346.77, Strike 340.00 (2.0% below), Alert below 340.00 ('same price as the strike') and Breakeven 330.20 (4.8% below, 'loss below it at expiry'). The strike and the alert are two entries whose leaders fork from one line. Under the stage is a 'Time left' row, then four facts: Time decay +58.00 a day, Day P&L +18.89, Delta +76 shares of TSLA, To buy back 1,808.00 at 9.04. Tabs: Overview and Details. Details has Position, Greeks (a contract, from IB), For the position, Expiry and assignment (with the assignment sentence and IB's PostExpiration margin), Alert (with Keel's alert note) and Contract. Commands: Buy to Close… (C), Open Chain (O), Alert…. Foot: 'Below 340.00 at the Dec 18 close: assigned 200 TSLA for 68,000.00.' The slice is the reference's Positions table with the option row selected (8 of 8). Ranges 1D, 5D, 1M and 1Y all draw.",
+      "ownDetail": "The time left, as a row of day cells under the chart. There is one cell per calendar day from today to Fri, Dec 18. A trading day is a small bar, a day without trading is a dot. Today is filled and the expiry day has a ring. Next to the cells: '14 days to Fri, Dec 18'. The tooltip gives the trading days left (11, from KD.dayInfo) and when the last one ends (KD.dayInfo(14).closeMinute). A second detail: the strike and the alert share one price, so on that shared line the dashes alternate, grey for the strike and amber for the alert, and the two leaders fork from it.",
+      "pictures": [
+        "shots/k2-dark.png", "shots/k2-light.png", "shots/k2-details.png", "shots/k2-details-2.png", "shots/k2-details-3.png",
+        "shots/k2-stage-a.png", "shots/k2-pair.png", "shots/k2-timetip.png", "shots/k2-5d.png", "shots/k2-1m.png", "shots/k2-1y.png",
+        "shots/k2-cmdtip.png", "shots/k2-rowhover.png"
+      ],
+      "deviations": [
+        "Overview has the Time left row plus four facts, not six facts. The row takes the place of the third fact row, so the stage, the row and the facts are still 330 of the 336 body.",
+        "The foot is shortened to fit about 75 characters: 'Below 340.00 at the Dec 18 close: assigned 200 TSLA for 68,000.00.' The full sentence from 3.1 is on Details, under Expiry and assignment.",
+        "The breakeven's rail entry has a third line, 'loss below it at expiry'. The alert's second line says 'same price as the strike' instead of a distance.",
+        "Buy to Close… has the key C, the same key as the slice's Close…. Alert… has no key.",
+        "There is no earnings date. The reference board shows one marked (est.), but this brief says IB Gateway provides no earnings dates.",
+        "The hint card says 'Open in the chain', because Return opens the chain at this contract."
+      ],
+      "missingInShared": [
+        "Two levels at one price: the shared stage draws both dashed lines on the same y, so only the second line shows. Stand-in: I wrapped the stage include in div.qx-pair. In it, the plain and warn lines get stroke-dasharray 6 6, and the warn line gets offset 6, so the dashes alternate. A shared option for 'coinciding levels' would help kind 2 and any other kind with an alert on an order price.",
+        "QP.F cannot make a fact row with custom content inside it (here, the day cells). Stand-in: the row is written by hand with the shared classes qp-f wide, qp-fl, qp-fv, qp-v and qp-fs, plus qx-days and qx-d. Wrapper .qx-tf puts the 8 px gap before the row, and the facts block after it has margin 0."
+      ],
+      "typedFigures": [],
+      "notDone": [],
+      "doubts": [
+        "At 1x the alternating dashes of the strike and alert line read mostly as amber. The fork of the two leaders carries the meaning. It is clear when enlarged (k2-pair.png).",
+        "The eyebrow names the option ('TSLA Dec 18 340 Put  Tesla Inc'), but the right column is TSLA's quote. The Last rail entry says 'TSLA · Regular · 1:52 PM' to tie them together. A reader may still take 346.77 for the option's price at first.",
+        "'Margin after Dec 18 117,180.00' is IB's PostExpiration figure for the whole account, not for this position. The row says so in its note."
+      ]
+    },
+    {
+      "board": "Q-P-Several",
+      "built": true,
+      "rounds": 3,
+      "shows": "Kind 11: NVDA, AAPL and MSFT selected together in Portfolio, Positions (all three rows selected). Title bar: '3 positions · Selection', with Open and no pager. The answer line is +537.17 day P&L, with the pill '92.9% of net liq.'. Under it: '3 positions · unrealized +9,492.00 · value 231,174.00'. There is no right column. The stage draws the three lines rebased to percent on one scale: NVDA solid accent, MSFT dashed in the text colour, AAPL dotted muted. No line uses the gain or loss colours. Each line's legend is on the rail at its end: name, percent, last price. A thin solid 0% baseline has its own entry ('Prev. close, each line's 0%' on 1D; 'Range start' and the date on the other ranges). Under the stage, a small table: Symbol (with its line's swatch), Day P&L, Unrealized, Market value, Net liq. The range control stands alone: 1D, 5D, 1M and 1Y all draw. Command: Open as Charts. Foot: what the lines are measured from.",
+      "ownDetail": "Each row of the small table starts with a short sample of its line's style (solid, dotted, dashed). So the table is the chart's legend too, and the rows can be matched to the lines without colour. The 0% baseline is drawn as a thin solid hairline, not dashed, so the three line styles are the only dashes on the plot. On 1Y its rail entry names the start date with the year (Thu, Dec 4 2025), so it cannot be mistaken for today.",
+      "pictures": [
+        "shots/k11-dark.png", "shots/k11-light.png", "shots/k11-stage-a.png", "shots/k11-1d.png", "shots/k11-5d.png", "shots/k11-1m.png", "shots/k11-1y.png", "shots/k11-cmdtip.png"
+      ],
+      "deviations": [
+        "The small table has no sum row. Stage (232) plus a header and three rows (100) fill the 336 body only with a 4 px gap. The sums are in the head instead: day P&L in the answer, the share of net liquidation in the pill, unrealized and market value in the sentence.",
+        "The rail's second lines show each symbol's last price, not its day P&L, because the day P&L is in the table right below. The rail percent is the change over the chosen range.",
+        "A fourth rail entry, the 0% baseline, is added. It is not in 3.2.",
+        "A foot is added: 'Each line is its change from its previous close, in percent.' (1D), or 'from the first bar of the range' (the other ranges).",
+        "The kind sentence adds 'value 231,174.00' after the unrealized figure."
+      ],
+      "missingInShared": [
+        "qp-mt has margin-top 8, so stage + small table measure 340, over the 336 body. Stand-in: .qx-mt margin-top 4. Also, its last row's hairline doubled the command row's edge: .qx-mt .qp-mr:last-child has no hairline.",
+        "There is no swatch for a small-table row. Stand-in: I reused the rail's svg.qp-sw with the class qp-ln qp-lnN inside a span.qx-sym.",
+        "A 'plain' level is dashed with 5 4. That looks too much like MSFT's dashed qp-ln2 line. Stand-in: the stage include is wrapped in div.qx-zero, and .qx-zero .qp-lv.plain is solid, 1 px, in --qp-seam. A shared 'baseline' level tone would serve kinds 9 and 11."
+      ],
+      "typedFigures": [],
+      "notDone": [],
+      "doubts": [
+        "The table sits 4 px under the stage, where the other kinds have 8 px.",
+        "The answer +537.17 is the sum of KD's position day P&L figures. The brief says these will be corrected (see kdFindings). The board computes the sum when it renders, so the answer follows the corrected data.",
+        "1M and 1Y rebase to the range's first bar, so the rail percents there are not day changes. The foot says so, but a trader reading the head's 'day P&L' could mix them up."
+      ]
+    },
+    {
+      "board": "Q-P-Ticket",
+      "built": true,
+      "rounds": 5,
+      "shows": "Kind 12: Portfolio, Positions, NVDA, after pressing B. Three panes stand side by side in the window: a narrow slice (196 px), the panel (520 px, unchanged) and the order ticket (224 px, docked at the window's right edge). Panel title 'NVDA · Ticket', with no pager and no Open. The answer line is 'Buy 100 @ 184.36 draft', with the pill '1.5 R'. Under it: 'Risk 786.00 · reward 1,164.00 · Day, Regular hours'. At the right is NVDA's quote. The stage is NVDA's chart with the draft's lines: Target 196.00 (6.3% above, 'reward +1,164.00'), Entry 184.36 ('Buy limit · draft'), Last 184.35, Stop 176.50 (4.3% below, 'risk −786.00'). Each draft line has a handle. Facts: Cost 18,436.00 (7.4% of net liq.), Margin change +4,609.00 initial (IB what-if), Stop order 'Sell stop 176.50', Target order 'Sell limit 196.00', Position after 700 @ 177.37, Existing order 'Sell stop 172.00' (its tooltip says it covers only the 600 held now). Command: Discard Draft. Foot: 'Draft. Nothing is sent until you confirm in the review.' The ticket is a quiet opaque pane. It shows Buy | Sell; Quantity 100 shares; Order type Limit; Limit price 184.36; Time in force Day; Trading hours Regular hours; the Stop and target checkbox (on) with Stop 176.50 −4.3% and Target 196.00 +6.3%; KD's hours status sentence; then Cost, Risk to the stop, Reward at the target, Reward to risk 1.48, Buying power after; the button 'Review Buy…'; and the commission range from IB's what-if. The review sheet is not drawn. The ranges 1D, 5D, 1M and 1Y all draw.",
+      "ownDetail": "A slim ruler on the chart: a vertical bar where the draft's lines end, from the target to the entry (green) and from the entry to the stop (red). The heights of its two parts show the 1.5 R in a single look. Handles sit on the three lines at the ruler. Each has a hover halo, a pressed fill and a tooltip ('Drag to move the stop · 176.50'). Where the lines crowd together (1Y) the handles are left out and only the ruler stays.",
+      "pictures": [
+        "shots/k12-dark.png", "shots/k12-light.png", "shots/k12-stage-a.png", "shots/k12-tk-a.png", "shots/k12-handle-hover.png", "shots/k12-handle-press.png",
+        "shots/k12-review-tip.png", "shots/k12-rowhover.png", "shots/k12-5d.png", "shots/k12-1m.png", "shots/k12-1y.png"
+      ],
+      "deviations": [
+        "R1 says the table keeps Symbol, the order chip, Qty, Last and Unrealized while the ticket is open. On a 1000 px board, with the panel at 520 and the ticket at 224, only 196 px are left. The table keeps Symbol and Unrealized. In a 1440 px window the other columns would fit.",
+        "In the narrow slice, the Portfolio tabs become one pop-up button, 'Positions 8'. Its tooltip lists all four tabs with their counts.",
+        "In the narrow slice, the hover actions are icon buttons (plus, minus, xmark, options). Their names (Add…, Reduce…, Close…, Options) are in the aria-label and in the tooltip with the key cap. Four named buttons need about 230 px, which the slice does not have.",
+        "In the narrow table, the option row reads 'TSLA 340 P': the strike and right are muted and 12 px, and the expiry is left out.",
+        "The panel's home moves left (x 220 in the window, through .qx-dock) so the ticket can stand at the right edge.",
+        "The kind sentence is 'Risk 786.00 · reward 1,164.00 · Day, Regular hours'. 'Nothing is sent until the review' moved to the foot, as the brief asks, to keep the sentence under about 300 px.",
+        "The rail's Target and Stop carry the reward and the risk as a third line, because 'reward 1,164.00' plus the distance is over the 24-character limit of line 2.",
+        "The panel has one command, Discard Draft. Review Buy… is in the ticket only (PANEL 3.1)."
+      ],
+      "missingInShared": [
+        "There is no shared layout for the panel beside a ticket. Stand-ins: .qx-dock (the panel at 220,12 inside the window), .qx-narrow (a 196 px slice), and .qx-tk (the ticket pane) with all of its rows (.qx-row, .qx-in, .qx-u, .qx-s, .qx-go, .qx-note).",
+        "There is no compact form of the Portfolio tab row (qs-ptabs needs about 390 px). Stand-in: the kit's popup sm, with a qp-tip tooltip.",
+        "There is no narrow form of the slice's hover actions. Stand-in: btn sm icon inside qs-acts, with .qx-narrow .qs-acts .btn{width:24px;padding:0}.",
+        "qs-total gets its columns from an inline --cols. Stand-in: .qx-narrow .qs-total{grid-template-columns:1fr 84px}.",
+        "The stage has no hook for marks drawn at a level (handles). Stand-in: an overlay .qx-hs over the stage include, placed with stage.frame.y(price). This works because QP.stage returns frame.",
+        "Draft levels (entry, stop and target of an unsent order) have no tone of their own. They use 'up' and 'down', like working orders, so on the chart a draft looks like a placed order. Only the rail text ('draft') and the handles tell them apart. Consider a shared 'draft' level style."
+      ],
+      "typedFigures": [
+        "The draft's inputs are constants in the board (DRAFT): quantity 100, stop 176.50, target 196.00, order type LMT, time in force DAY, trading hours regular, bracket on. They stand for what the trader typed into the ticket, as PANEL 3.1 row 12 gives them. KD has no stored draft. The entry 184.36 is not typed: it is KD.quote('NVDA').ask. Every derived figure comes from KD.ticket(draft) and KD.whatIf(...) when the board renders: shares, cost, risk, reward, R, position after, buying power after, margin change and commission."
+      ],
+      "notDone": [
+        "The review sheet is not drawn, as the brief says (the foot and the button's tooltip say it comes first)."
+      ],
+      "doubts": [
+        "The icon-only hover actions in the narrow slice bend the owner's decision that position rows show Add…, Reduce…, Close…, Options on hover. The names are kept in the tooltips and labels, but the owner should say whether that is acceptable or whether the slice should drop the actions while the ticket is open.",
+        "On 1M the ruler and handles cover the last two candles.",
+        "Under Trading hours the ticket shows KD.hoursStatus('regular', 'DAY'): 'Working now. Ends at 4:00 PM ET.' That is the spec's sentence for the control, but for a draft that has not been sent, 'Working now' can read as if the order were live.",
+        "The pill rounds KD's rMultiple 1.48 to '1.5 R'. The ticket shows 1.48."
+      ]
+    }
+  ],
+  "kdFindings": [
+    "Position day P&L does not match change × quantity for the three stocks of kind 11. NVDA: 750.49 against 5.96 × 600 = 3,576.00. AAPL: −304.72 against −4.84 × 300 = −1,452.00. MSFT: 91.40 against 3.63 × 120 = 435.60. Kind 11's answer +537.17 is their sum. Every board computes it from KD, so it will follow the corrected data.",
+    "The option position row in KD.positionRows carries delta −0.38, gamma 0.012, theta −0.29 and vega 0.31 a contract. They agree with KD.chain('TSLA', '20261218').rows[340].put. The position figures are computed: delta +76 shares, time decay +58.00 a day, vega −62.00, gamma −2.4.",
+    "KD.ALERTS a3 (TSLA below 340.00) sits exactly on the put's strike, as PANEL 3.2 expects.",
+    "KD has no date when the TSLA put position was opened. So the option's whole life cannot be drawn: the time-left row starts today.",
+    "Trading days to expiry come from KD.dayInfo(0..14): 11, today included. EXPIRIES gives 14 calendar days.",
+    "KD.ticket(draft) returns risk 786.00, reward 1,164.00 and rMultiple 1.48 only with bracket:true (confirmed). It also gives positionAfter 700 @ 177.3657, buyingPowerAfter 363,814 and pctNetLiq 7.41. KD.whatIf gives an initial margin change of +4,609.00 and commission 0.35 – 0.65.",
+    "KD.hoursStatus(hours, tif) speaks of a working order ('Working now. Ends at 4:00 PM ET.'). The ticket has no wording for a draft that has not been sent.",
+    "This brief says IB Gateway provides no earnings dates, but KD.SY[sym].earnings exists and the reference board Q-P-Position shows it on Details, marked (est.). PANEL.md section 5 allows it 'as the data gives it'. I left it out of kind 2. The two documents disagree.",
+    "KD.fmt.dayLabel gives no year, so 'Thu, Dec 4' (one year ago, the 1Y range start) reads like today's date. Kind 11 adds the year itself."
+  ],
+  "consoleClean": true
+}

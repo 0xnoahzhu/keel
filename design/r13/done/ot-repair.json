@@ -1,0 +1,88 @@
+{
+ "fixed": [
+  "M1 Option ticket built: B or S on a chain price cell, the cell's context menu (Buy/Sell {contract}…), and Add/Reduce on option positions in the portfolio, the inspector and the tiles open the window in contracts. It has the option head, the option's quote panel in place of the book, the chart with no order lines, the 0.01/0.05 price step (KD.optionQuote), the 10-type menu with 8 dimmed, an option footer, the 'Double bid/ask' Triggers-on review row and W9. Checked on the board: all 10 types chosen, reviewed and sent, buy dark and sell light; also chosen in light.",
+  "M2 The Modify popover changes the field that sets the order off: Limit, Stop or Trigger price, Trailing amount or %, or Price cap. Market, MTL, MOC, MOO and Snap orders change quantity only, with a note. Checked on the board for Trailing Stop, Market on Close and Relative.",
+  "M3 Order rows and gallery tiles name each type's own level and its distance from that level (for example 'Relative · bid + 0.01', 'Stop 185.95', 'Trigger 182.36', 'At the close'). Tile words were shortened so they are not cut off. Checked on the board (Orders table and Portfolio gallery).",
+  "S1 The type pop-up takes focus. Tab from Quantity reaches it, and Space, Return or the arrows open the menu. Checked on the board.",
+  "S2 A carried limit on the far side of a Stop Limit stop or a Limit if Touched trigger starts at the stop or trigger, with a one-line note. Checked on the board (stock buy and sell, option).",
+  "S3 The IB preview of a Market or pegged order is asked at the price the review shows (the review's reference price), not at the opening tick.",
+  "S4 The review rows and warnings are priced at the moment the review opens, the same moment as the sentence. Rows use rv.tick, and KD.reviewWarnings takes qTick. Checked: the trailing sentence and rows match, and W4 names the same last price as the rows.",
+  "S5 A trailing order stores initStop. Once working, it moves only the way it may (a ratchet in the mock). Modify mode says 'Stop now' or 'Trigger now'. Checked: a working buy trailing stop went from 186.02 to 185.95 and never rose over 15 s.",
+  "S6 The Market, Mid, peg and Snap marks have an opaque bordered label and read over the candles. Checked in a picture.",
+  "S7 The auction note sits at the plot's foot, clear of the 'Pre-market' band name. An option ticket's chart says 'Option prices are not drawn on the stock chart.' Checked in a picture.",
+  "S8 Orders titles use the type chip where words would be cut ('Buy TRAIL LMT', 'Buy LIT · limit 184.11'), with the sentence as the tip. Price and Distance come from the same level. Cancelled rows keep the window's words ('Buy relative, the bid + 0.01'). Option rows name their contract.",
+  "S9 An IB Adaptive set on a type that does not take it shows on, in red, with 'Click the switch to remove it.'; one click removes it and Review comes back. Checked on the board.",
+  "S10 'moc gtc' and 'loc … ext' now block in KD.parseOrder with the orderCheck sentences. 'moo gtc' warns 'Ignored GTC…'. 'mkt opg' reads 'market on open' with W2. A blocked typed order shows no Review button, and Review… never closes the palette silently: it opens the window when review cannot proceed. Checked: the palette shows the block line for 'buy 100 nvda moc gtc'.",
+  "S11 While a price field is in error, the quantity line, Amount, Buying power after and Margin show '—' or nothing instead of figures built on the bad price. Checked on the board with a trail of 250.",
+  "S12 The window's footer sentence wraps to two lines instead of being cut. Checked in a picture.",
+  "S13 In the mock, Market if Touched and Limit if Touched fill when the trigger trades, and option Market and Limit orders fill at the option's ask or bid. Checked: a buy MIT with its trigger already reached filled at once.",
+  "Also done: N2 (OPG leaves the modify time-in-force control), N3 (unticked W warnings in the form footer), and N6 (the menu opens at the chosen entry where space allows).",
+  "Found and fixed during the checks: the option 'short sale' wording (it now says the order opens a short option position), the buy-side 'more than you are short' warning firing with no position, the Relative review row's offset, '− 0.00' in the Snap sentences, the default stop and trigger landing on the market for options (now 1 % and at least three price steps away, rounded away from the market), working-order chart labels running off the window's chart, and the option quote note being cut at 900 px."
+ ],
+ "notFixed": [],
+ "filesChanged": [
+  "kit/v11/keel-data.js (safe procedure; kd-check passed after each install; previous copies in tmp/ot/rep/)",
+  "kit/v11/t_data.js",
+  "kit/v11/DATA-KIT.md",
+  "kit/app-snap/peek-t-window/core.js",
+  "kit/app-snap/peek-t-window/parts/chart.js",
+  "kit/app-snap/peek-t-window/parts/chart.css",
+  "kit/app-snap/peek-t-window/parts/chrome.js",
+  "kit/app-snap/peek-t-window/parts/inspector.js",
+  "kit/app-snap/peek-t-window/parts/options.js",
+  "kit/app-snap/peek-t-window/parts/palette.js",
+  "kit/app-snap/peek-t-window/parts/portfolio.js",
+  "kit/app-snap/peek-t-window/parts/portfolio.html",
+  "kit/app-snap/peek-t-window/parts/review.js",
+  "kit/app-snap/peek-t-window/parts/ticket.js",
+  "kit/app-snap/peek-t-window/parts/ticket.html",
+  "kit/app-snap/peek-t-window/parts/ticket.css",
+  "src/Q-T-Window.src.html",
+  "r13/ORDER-WINDOW-TYPES.md",
+  "r13/notes/T-Window.txt",
+  "r13/notes/T-Window.side.txt",
+  "project/Q-T-Window.dc.html (built)",
+  "shots/ot-sheet-stock.png, shots/ot-sheet-option.png, shots/ot-menu.png, shots/ot-review.png, shots/ot-menu-stk-raw.png, shots/ot-menu-opt-raw.png, shots/ot-stk-*-NN.png, shots/ot-opt-*-NN.png",
+  "r13/done/ot-repair.json"
+ ],
+ "dataChecks": "node tools/kd-check.js kit/v11/keel-data.js: all passed (85 checks). kit/v11/t_data.js: 39691 checks passed. t_ui.js: 89642 checks passed. t_chart.js: 61629 checks passed. Each new keel-data.js was first tested as a copy under tmp/ot/rep/kdtest/, then moved into place in one step, with kd-check run at once. keel-data.before-ordertypes.js is kept and untouched. The file is 142,891 bytes (139.5 KiB of the 140 KiB budget in t_data.js), which leaves almost no room. KD.parseOrder was checked in node for moc gtc, mkt opg, moo gtc, loc ext, loo and opg.",
+ "boardsRebuilt": [
+  "Q-T-Window (zsh tools/tshell.sh Q-T-Window kit/app-snap/peek-t-window; 1,214,686 bytes, the size warning is expected)"
+ ],
+ "sheets": [
+  "shots/ot-sheet-stock.png (2400x4398: 18 stock types, dark and light, labelled)",
+  "shots/ot-sheet-option.png (2400x2710: 10 option types, dark and light, labelled)",
+  "shots/ot-menu.png (stock and option menus side by side)",
+  "shots/ot-review.png (review of Market if Touched with W4)"
+ ],
+ "notes": [
+  "Final pass on the last build, through kshot on port 8768. Stock buy, dark: all 18 types chosen, reviewed and sent (18 reviews, 18 confirms). Stock buy, light: all 18 chosen. Stock sell, light: all 18 chosen, reviewed and sent. Option buy, dark: all 10 chosen, reviewed and sent. Option buy, light: all 10 chosen. Option sell, light: all 10 chosen, reviewed and sent. Console clean in every run.",
+  "Audit on the last build: no overlapping text, no ellipsis, no small targets. Two clipped-text findings remain. The sidebar's AVGO row sits off the bottom at 900 px (it was there before). The chain's strike cell cuts '185.0' once a '+1C' held tag is added after buying that contract (an older chain layout; not changed here).",
+  "grep -c on project/Q-T-Window.dc.html: '(home folder path)' 0, '/private/tmp' 0, the account name 0, '<link ' 0, 'fetch(' 0, 'XMLHttpRequest' 0, '@import' 0.",
+  "In the mock data, option bid and ask are not always on the 0.05 step (for example 4.51 and 4.57). The order fields round to the step. At IB, quotes sit on the step.",
+  "The relayed request (all stocks above $1 trillion market value, user chooses) is about the lock screen's Q-L6 boards, which this run may not touch. Nothing was done for it.",
+  "Nothing was sent to IB, no Gateway was contacted and nothing was signed in to. The hosted canvas was not opened; only the locally built board was checked."
+ ],
+ "consoleClean": true,
+ "privateStrings": 0,
+ "leftForLater": [
+  "N1 The modify footer names a trail change only as '→ changed'.",
+  "N4 Grey qualifiers for unsettled facts (Trailing MIT's times in force, the direction of the Snap offset, W6 cut-off times).",
+  "N5 Two errors at once on an emptied trigger field.",
+  "N7 The bracket joining the Stop Limit lines; dragging a working trailing line.",
+  "Algos beyond IB Adaptive (VWAP, TWAP, and the others).",
+  "The 'offer later' types, including Trailing MIT, Snap to Midpoint and Snap to Market for options.",
+  "In the option ticket: Stop and target, $ and Risk $ sizing, the option's own book, typed option orders.",
+  "The mock fills only Market and Limit option orders; other option types stay working.",
+  "keel-data.js is at 139.5 of 140 KiB: the next data addition needs a budget decision.",
+  "The relayed lock-screen request (Q-L6 boards were out of bounds for this run)."
+ ],
+ "notChecked": [
+  "Anything at IB: no Gateway and no real order. The document's open questions stay open.",
+  "The hosted canvas (only the local build on port 8768 was checked).",
+  "Modify and cancel of every type: only Trailing Stop, Market on Close and Relative were tried in the Modify popover, and Relative was cancelled. Option orders were not modified or cancelled.",
+  "Dragging lines on the chart for the new types in this repair run.",
+  "The menu at window heights other than 900 px.",
+  "Other boards that read keel-data.js (only the kit's tests were run for them)."
+ ]
+}

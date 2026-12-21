@@ -1,0 +1,178 @@
+{
+ "board": "Q-T-Panel (project/Q-T-Panel.dc.html, source src/Q-T-Panel.src.html, app copy kit/app-snap/peek-t-panel)",
+ "built": true,
+ "consoleClean": true,
+ "howItWorks": "The preview panel (Space) and the order ticket are now one panel at the right of the content. Press B or S, click Buy or Sell (chart head, the panel's own Buy… and Sell…), click Add or Reduce on a Portfolio row, or type an order in the search field: the panel opens, or turns, to its Order side. On top is the symbol's chart with the order's price line (and stop and target lines); drag a line and the fields follow. Under the chart, the left column is what you enter (bid and ask, side, size, order type, price, stop and target); the right column is what it does (the order as a sentence, the amount, position after, buying power, commission, margin). Below them are time in force, trading hours with the coverage bars, and More from IB. Review... (or Return) replaces the form with the summary in the same panel; the chart stays above it. Confirm arms after 0.6 s. After Confirm the panel stays open on its Preview side, with the new working order and a 'Sent to IBKR' line. Esc (or the red dot) closes the panel and parks the draft; B, S or Resume bring it back with every field as it was. Click another row while a draft is open: the panel previews that row, and an 'Order' button with a dot in its title bar takes you back to the draft. By keyboard: B puts the cursor in the quantity, Up and Down step it, Tab goes to the price, Esc leaves the field, S switches the side, Return opens the review, Return confirms.",
+ "whereThingsWent": "The right drawer and its toolbar row are gone from every page. The ticket is the panel's Order side: docked at the content's right edge (600 wide while ordering, 520 to preview, under the toolbar, never under its glass), or floating where the user drags it (it keeps its right edge when it widens). Multi-leg orders: on the option chain the same panel shows the Strategy builder (440 wide, its side named 'Strategy'). A combo's review also opens in the panel (shots/t-panel-strategy.png, shots/t-panel-combo-review.png). Close… on a Portfolio row reviews in the panel too. The toolbar's trailing end is now [Back to Today, while replaying] [bell, Lock] [search field]; nothing else. View > Show Inspector became 'Show Panel / Hide Panel' (same key).",
+ "feature": [
+  "Section 4, start of the ticket: B / S and Buy / Sell anywhere open it, now in the panel instead of the right column: kept.",
+  "Section 4, three lines on the chart (order, stop, target), dragged by their labels, fields in sync, red and green zones: kept. Dragged in the panel's chart and in the Trade chart; checked by a drag (shots/t-panel-trade-drag.png, t-panel-trade-bracket.png). The Charts grid tiles show no draft line (as before).",
+  "Section 4, size three ways (Shares / $ / Risk $): kept (the part's own field).",
+  "Section 4, effect at the bottom (share of net liq, position and average after, buying power left, loss at stop, R at target): kept, moved to the right column beside the fields so it is visible without scrolling.",
+  "Section 4 / 9.2, trading hours: the four options with coverage bars, disabled options with reasons, the start and end sentence: kept (the part's hours block, full form). Below the first screen on the docked panel; scroll needed.",
+  "Section 4, Return opens the review, Confirm only after 0.6 s, must-tick warnings: kept; the review is inside the panel, not a sheet (shots/t-panel-review-arming.png, t-panel-kb-review.png with a must-tick warning).",
+  "Section 4, after Confirm the order becomes a solid Working line and can be modified or cancelled: kept (shots/t-panel-sent.png).",
+  "Time in force, order types, Bid/Mid/Ask, More from IB, GTD, conditions: kept (same part fragments).",
+  "Modify mode of a working order (Modify… on a gallery tile): wired to the Order side; not exercised in a picture.",
+  "Strategy builder, combo review: kept, in the panel on the option chain."
+ ],
+ "statesChecked": [
+  {
+   "state": "Trade, dark, B: order side docked, two columns",
+   "ok": true,
+   "picture": "shots/t-panel-hero.png"
+  },
+  {
+   "state": "Trade, drag of the order line in the panel chart",
+   "ok": true,
+   "picture": "shots/t-panel-trade-drag.png"
+  },
+  {
+   "state": "Trade, stop and target on, zones on both charts",
+   "ok": true,
+   "picture": "shots/t-panel-trade-bracket.png"
+  },
+  {
+   "state": "Trade, form scrolled to time in force and hours",
+   "ok": true,
+   "picture": "shots/t-panel-trade-scrolled.png"
+  },
+  {
+   "state": "Review in the panel, arming underline",
+   "ok": true,
+   "picture": "shots/t-panel-review-arming.png"
+  },
+  {
+   "state": "Review in the panel, armed",
+   "ok": true,
+   "picture": "shots/t-panel-review.png"
+  },
+  {
+   "state": "Sent: preview side with the new working order and the Sent line",
+   "ok": true,
+   "picture": "shots/t-panel-sent.png"
+  },
+  {
+   "state": "Keyboard: B, type 250, Tab, Down x3",
+   "ok": true,
+   "picture": "shots/t-panel-kb-fields.png"
+  },
+  {
+   "state": "Keyboard: Esc, S, Return: review with a must-tick warning",
+   "ok": true,
+   "picture": "shots/t-panel-kb-review.png"
+  },
+  {
+   "state": "Portfolio, row Add: order side beside the tables",
+   "ok": true,
+   "picture": "shots/t-panel-pf-add.png"
+  },
+  {
+   "state": "Portfolio, Esc closes the panel and parks the draft",
+   "ok": true,
+   "picture": "shots/t-panel-pf-esc.png"
+  },
+  {
+   "state": "Portfolio, S brings the draft back (side changed, quantity kept)",
+   "ok": true,
+   "picture": "shots/t-panel-pf-order-again.png"
+  },
+  {
+   "state": "Portfolio, another row selected: preview with Order button and dot",
+   "ok": true,
+   "picture": "shots/t-panel-pf-other.png"
+  },
+  {
+   "state": "Portfolio, Reduce, review, Confirm, filled",
+   "ok": true,
+   "picture": "shots/t-panel-pf-sent.png"
+  },
+  {
+   "state": "Charts, B on the selected tile, order type menu",
+   "ok": true,
+   "picture": "shots/t-panel-charts-type.png"
+  },
+  {
+   "state": "Light, order typed in the search field (buy aapl 50 @ 220)",
+   "ok": true,
+   "picture": "shots/t-panel-light-search.png"
+  },
+  {
+   "state": "Light, review in the panel, then Esc back to the form",
+   "ok": true,
+   "picture": "shots/t-panel-light-back.png"
+  },
+  {
+   "state": "Light, Trade, panel Buy… button",
+   "ok": true,
+   "picture": "shots/t-panel-light-trade-order.png"
+  },
+  {
+   "state": "Light, Charts, sent",
+   "ok": true,
+   "picture": "shots/t-panel-light-charts-sent.png"
+  },
+  {
+   "state": "Floating panel, order side (600 x 780)",
+   "ok": true,
+   "picture": "shots/t-panel-float-order.png"
+  },
+  {
+   "state": "Option chain: Strategy side, empty",
+   "ok": true,
+   "picture": "shots/t-panel-chain.png"
+  },
+  {
+   "state": "Option chain: bull call spread in the builder",
+   "ok": true,
+   "picture": "shots/t-panel-strategy.png"
+  },
+  {
+   "state": "Option chain: combo review in the panel",
+   "ok": true,
+   "picture": "shots/t-panel-combo-review.png"
+  },
+  {
+   "state": "Notifications page with the panel (preview only)",
+   "ok": true,
+   "picture": "shots/t-panel-notifs.png"
+  }
+ ],
+ "lightChecked": true,
+ "pictures": [
+  "shots/t-panel-hero.png",
+  "shots/t-panel-pf-other.png",
+  "shots/t-panel-review.png",
+  "shots/t-panel-sent.png",
+  "shots/t-panel-trade-bracket.png",
+  "shots/t-panel-strategy.png",
+  "shots/t-panel-light-search.png",
+  "shots/t-panel-float-order.png",
+  "shots/t-panel-kb-fields.png"
+ ],
+ "betterThanDrawer": "Better: one surface instead of two side columns (Q-Peek could show the drawer and the docked preview at once, leaving about 394 px of content). The ticket now has its own chart with the draggable price line right above the fields, so the price can be set on any page, including Portfolio, where the drawer had no chart. Two columns of the ticket's own width put the consequences (cost, position after, buying power) beside the inputs instead of 600 px further down. The panel sits under the toolbar, so the glass controls no longer cover it (the owner's 02:49 complaint). Apple's guidance favours a panel for repeated entry (LIQUID-GLASS-RULES section 5). Worse: while ordering the panel is 600 wide, so the content beside it is narrower than beside the old 300 drawer (Trade chart about 586 wide, Positions table drops columns). The form still scrolls: trading hours and More from IB are below the first screen. The review is no longer modal: the rest of the window stays clickable while it is open (the rules say only the confirmation should be modal). The panel's title bar carries more (title, Preview/Order switch, pager, Open).",
+ "stillWeak": [
+  "Trading hours and time in force sit below the first screen of the docked panel (and more so when stop and target are on); the user must scroll to see the coverage bars.",
+  "The review in the panel is not modal: rows, pages and the chart stay clickable behind it. The core keeps menus dimmed, but a click elsewhere is possible.",
+  "While ordering the content beside the panel is narrow (about 614 px with the sidebar). The Trade chart's tool row needed tighter spacing to fit; the Positions table loses columns.",
+  "Order type and the Shares / $ / Risk $ switch are not reachable by keyboard (pop-up and segment are not focusable); the rest of the stock flow works by keyboard.",
+  "The ticket's own Close button parks the draft but leaves the panel open on its Preview side, while Esc and the red dot close the whole panel: two slightly different closes.",
+  "A combo's review shows the underlying's stock chart above it, without the legs drawn.",
+  "The Charts grid tiles do not show the draft line (only the panel chart and the Trade chart do).",
+  "Modify mode on the Order side (from a gallery tile's Modify…) is wired but I did not exercise it in a picture.",
+  "The board file is 1108 KB; the build warns that it is over 900 KB."
+ ],
+ "notDone": [
+  "No picture of modify mode (a working order edited on the Order side).",
+  "No picture of Risk $ sizing or a market order's hours warning in the panel (the part is unchanged, so they should behave as in Q-Peek, but I did not look).",
+  "Gallery view (tiles) with the Order side not checked.",
+  "Replay (Back to Today in the toolbar) with a draft not checked.",
+  "The canvas page (project/canvas.json) was not touched: adding the board to page r13 is the lead's step."
+ ],
+ "doubts": [
+  "Is 600 px too wide? It is what two columns at the ticket's own width need; a 520 single column would scroll much more.",
+  "Esc parks the draft and closes the panel in one step. An alternative is that Esc first returns to Preview; I chose one step because the owner asked that Esc close and keep the draft.",
+  "The chart on the Order side is 260 high because the chart part hides line labels below 260; a lower chart would free about 60 px for the form but lose the draggable labels.",
+  "After Confirm the panel stays open (pinned) on Preview, showing the new order. Some may expect it to close."
+ ]
+}

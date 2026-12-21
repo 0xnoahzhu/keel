@@ -1,0 +1,10 @@
+# build output
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+
+# official IB API source: local reference only, never commit or redistribute
+reference/

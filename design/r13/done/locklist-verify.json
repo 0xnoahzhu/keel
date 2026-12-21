@@ -1,0 +1,105 @@
+{
+ "verdict": "The board holds, with one repair. I operated Q-L6-List myself (headless Chrome, 1440 x 900, port 8768) and compared it with ZZ-L6-Stock-0750. The fixed list, adding, removing, search, full list, scrolling and the keys work as the specification says. One accident was real: a double click on a remove control removed two symbols. I repaired it in the generator, rebuilt, and checked again. At rest the board is pixel-identical to the reference in dark and light, and the lock's other behaviours match the reference pixel for pixel. Console clean and audit clean in every run.",
+ "findings": [
+  {
+   "severity": "should",
+   "what": "A double click on a remove control removed two symbols. After the first click the next row slid up under the pointer, and the second click removed it too. Command-Z put back only the last one, so the first was lost.",
+   "howToSee": "Open the menu, double-click the minus of AMD. Before the repair AMD and SPY were both gone; Command-Z brought back SPY only.",
+   "fixed": true,
+   "how": "In tmp/l6list/gen.py (inside a '# list:' block) the remove control ignores the second click of a double click (event.detail > 1). Regenerated, copied to r13/lock6-list-gen.py, rebuilt. Checked: a double click removes AMD only; a single click still removes; Command-Z still works. Noted in r13/LOCK-LIST.md section 9 item 10."
+  },
+  {
+   "severity": "minor",
+   "what": "Return pressed while 'Searching…' shows, when only rows to add will match, does nothing. The user must press Return again after the answer comes.",
+   "howToSee": "Open the menu, type 'cost' and Return at once: the menu stays open; COST appears highlighted under Add; a second Return adds it.",
+   "fixed": false,
+   "how": "Left as is. It is a small timing case of the mock (400 ms). The real app could keep a pending Return and act when IB answers. For the lead to decide."
+  },
+  {
+   "severity": "minor",
+   "what": "The mock symbol search matches a word of the company name from the first letter ('mi' offers MU, 's' offers CRM and DIA). IB matches a word of the company name only 'for longer strings' (contracts-options.md line 132). The specification did not say this.",
+   "howToSee": "Type 'mi' or 's' in the field.",
+   "fixed": true,
+   "how": "Added one line to r13/LOCK-LIST.md section 2.3: for one or two letters the real Add group may be shorter; the length is not documented; untested. The board is unchanged."
+  },
+  {
+   "severity": "minor",
+   "what": "The specification gave the time of the earlier rule as 04:33. docs/DECISIONS.md line 154 gives 04:32 (message #160).",
+   "howToSee": "r13/LOCK-LIST.md section 1.",
+   "fixed": true,
+   "how": "Changed to 04:32, with the message number."
+  },
+  {
+   "severity": "minor",
+   "what": "Removing by the mouse has no visible way back. Command-Z is the only undo, one level deep, and only while the menu is open. Otherwise the user types the symbol again (it shows under Add at once).",
+   "howToSee": "Remove AMD by its control; close the menu; Command-Z does nothing then.",
+   "fixed": false,
+   "how": "Left as is: no toasts in the project, and the lead's design asks for no confirmation. Reported only."
+  },
+  {
+   "severity": "minor",
+   "what": "The generator's header comment (line 2, base text) still speaks of stocks whose market value is above one trillion dollars, and it still prints 'Q-L6-Stock lock parts written'. Neither reaches the board.",
+   "howToSee": "head -3 tmp/l6list/gen.py",
+   "fixed": false,
+   "how": "Left unchanged to keep the three-way merge into the real generator small; the merge should replace that comment."
+  },
+  {
+   "severity": "minor",
+   "what": "The lock's mock search finds only its fixed catalogue of 24. The app's own Cmd-K mock behind the lock finds other symbols too (for example SMCI for 'mi').",
+   "howToSee": "Unlock, Cmd-K, type 'mi'; compare with the lock menu.",
+   "fixed": false,
+   "how": "Mock only; the specification says the catalogue is fixed. Reported only."
+  }
+ ],
+ "ownerWords": "Part 1, a fixed list: the group 'Built-In' holds the nine symbols by symbol order, the same in every state; code and specification say it changes only with an app update (evidence: built board, lock.js comment, LOCK-LIST.md 2.2 and 7). Part 2, the list cannot be deleted: built-in rows have no remove control (0 elements data-k lock-rm-NVDA etc.); Command-Delete and Command-fn-Delete on TSLA and META did nothing; Delete and Backspace with an empty field did nothing to the list; a right-click on a row and a drag of a row out of the menu changed nothing (all run on the board, menu state read after each). Part 3, the user can add symbols: by symbol ('mi' then MU, 'brk.b', 'brk b'), by a word of the name ('prologis', 'berk', 'micro'); a symbol already in the list shows only under In the List ('spy'); up to 20, then a dimmed Add group with one line; own symbols can be removed by the control and by Command-Delete. Part 4, no market-value rule: the built board has 0 hits for 'trillion', 'Market cap' and 'market value'; its 3 hits for 'Market value' are the app's portfolio parts (a position's value), the same 3 as in the reference; every text of the menu, its accessible names and the lock.js comment were read and none speaks of market value.",
+ "regressions": "Same step list run on Q-L6-List and on ZZ-L6-Stock-0750, screenshots compared pixel by pixel: wrong PIN 000000 ('Incorrect PIN'), Tab x4 and Shift-Tab (focus ring on picker, Touch ID, Forgot PIN?, cells), Forgot PIN? sheet and Cancel, five wrong PINs and the 30-second wait, 123456 typed during the wait (ignored), the picker during the wait choosing AAPL, unlocking with 123456 after the wait, Settings Candles 'All filled' and 'Rise and fall' 'Red up', Cmd-L (AAPL kept, filled red-up candles), Touch ID by click, Cmd-L again: all 13 lock pictures identical to the reference, also after my rebuild. The two unlocked-app pictures differ by 62 px in the toolbar (a timing difference in the app window, not the lock). The last-price tag moves with the mock quote on both boards (221.55 at one moment, 221.35 and 221.27 six seconds later on the two runs: same behaviour, different tick phase). Touch ID by keys (Tab, Tab, Space) was not rerun by me; Tab to Touch ID then Enter unlocked in one of my runs.",
+ "keyboardRun": "Keys only: Tab puts the ring on the picker, Return opens the menu with the focus in the field and the highlight on the chart's symbol. 'mi' shows In the List (AMD, MSFT), Searching…, then Add (MU NASDAQ); Down twice and Return adds MU and shows its chart. Digits '1', '2', '3' go to the field and no PIN cell fills; the cells show no cursor while the menu is open. After clicking a group header the focus stays in the field. Esc with text clears the field and keeps the menu; Esc on an empty field closes it. Down x3 and Command-Delete removes AMD, highlight to SPY; Command-Delete on built-in META does nothing; Delete and Backspace on the empty field do nothing to the list. Command-Z puts back the last removed symbol. Tab closes the menu and rings Touch ID; Shift-Tab twice returns to the cells and '5' fills the first cell. 18 additions by typing filled the list to 20; Up wraps to the last row and scrolls it into view; 'q' shows the full line and dimmed QCOM and QQQ that neither Return nor a click takes; 'jpm' and Command-Delete removed JPM and it showed under Add at once; then QCOM was offered again. Everything the mouse can do (choose, add, remove, close) the keys can do.",
+ "contrast": "Measured from 2x pictures (ink from the glyph pixels, background from the menu next to it). Dark menu (background about rgb 58,58,61): company names, group headers, placeholder and the remove control rgb(180,180,185), 5.4 to 5.5:1; the exchange 5.1:1 (background 63,63,66 there). Light menu (background about 245,246,247): the same parts rgb(102,102,107), 5.2 to 5.3:1; the exchange 5.15:1. Highlighted row: white on rgb(61,109,179), 5.2:1, for the name and the remove control. The full-list line: white on the dark menu, 11.3:1. Dimmed rows (list full, not choosable): about 2.3:1 at 1x, on purpose. The menu is translucent, so the background varies a little with the chart behind it.",
+ "sameAtRest": "Identical. Q-L6-List and ZZ-L6-Stock-0750 at rest, 1440 x 900, after 2500 ms: 0 differing pixels in dark and 0 in light, checked before and after my rebuild.",
+ "specAgainstIB": "Checked each IB statement of r13/LOCK-LIST.md section 6 against the cited lines. reqMatchingSymbols, start of a ticker or a word of the name for longer strings, up to 16, at least 1 s apart: contracts-options.md line 132, stands. ContractDescription fields: line 134, stands. Company name in Contract.description of search answers: line 38, stands (no second request needed). Concurrent searches dropped silently, Tape one at a time, one per second, cached 5 minutes: IB-INTERFACES.md line 164 and contracts-options.md lines 132 and 315, stand. IND and CRYPTO also returned: contracts-options.md lines 134, 327, 340, stand; which primaryExch values come back is marked untested. Candles reqHistoricalData SMART, 1 D, 15 mins, TRADES, useRTH 0, keepUpToDate: LOCK6-IB.md Q5, documented; 15-minute night bars and keepUpToDate marked untested; whether keepUpToDate holds a line marked unknown; SMART from 9:00 PM and no Early hour: Q5 and HOURS-SPEC line 79; flat no-volume bars for empty buckets: md-hist.md line 338, stands; 'drawn as nothing' is said to be Keel's own rule. reqMktData one line per stream, cancelMktData frees it: md-live.md lines 13 and 21, stand; lines shared with TWS: IB-INTERFACES.md line 136 (it says not fixed at 100; 'at least 100' is a fair reading). No live data: 2188, 162, 354, 10089 or nothing: LOCK6-IB.md Q6, marked untested; delayed data documented for quotes not bars: Q6 line 125. No scanner and no market-value figure needed: Q1 and Q2. The delisted-symbol case is marked as reasoning. Nothing asks for anything outside US stocks and ETFs (STK in USD on a US primary exchange). Session times in 2.6 follow HOURS-SPEC (trade date from 8:00 PM, overnight from 9:00 PM); the mock bars use the same boundaries. Open points: four, each a real question with a default; few enough.",
+ "filesChangedOutsideScope": [],
+ "noteLines": [
+  "New board Q-L6-List: the stock menu at the top right of the lock screen is now a fixed list. The nine built-in ones (Built-In) cannot be deleted, the ones the user added (Added by You) can, 20 at most.",
+  "How to try it: click the NVDA button at the top right, or Tab to it and press Return; just type to search, Return chooses or adds; the minus at the right of a row you added, or Command-Delete, deletes it; Esc first clears, then closes.",
+  "Checked: with the menu closed it is pixel for pixel the same as the reference board ZZ-L6-Stock-0750 in dark and light; PIN, wrong PIN, the wait after five wrong ones, Touch ID, Forgot PIN, Cmd-L and the Tab focus ring match the reference board.",
+  "Checked: the words trillion, Market cap and market value are not on the board (the 3 remaining Market value belong to the positions page, the same on the reference board); no errors in the console, the audit found nothing.",
+  "One repair: a double click on the minus of a row used to delete two (the next row slides under the pointer). Now a double click deletes only one.",
+  "Not repaired: Return while 'Searching…' has no results yet does not add anything, it has to be pressed again; after deleting with the mouse, Command-Z takes back only one step.",
+  "Not checked: the real IB Gateway, VoiceOver, other window sizes, Chinese input methods, the look on the canvas page (only local renders were seen)."
+ ],
+ "openPoints": [
+  "Return during 'Searching…': keep it as is (press again) or act when IB answers?",
+  "The four open points of r13/LOCK-LIST.md section 10 stand as the builder wrote them (which nine ship, the limit of 20, whether Reset Keel clears the user's own symbols, a built-in symbol dropped by an update)."
+ ],
+ "consoleClean": true,
+ "privateStrings": 0,
+ "pictures": [
+  "shots/llv-sheet.png",
+  "shots/llv-f-dark.png",
+  "shots/llv-f-light.png",
+  "shots/llv-f-search.png",
+  "shots/llv-f-added.png",
+  "shots/llv-f-full.png",
+  "shots/llv-f-fullq.png",
+  "shots/llv-pld.png",
+  "shots/llv-empty.png",
+  "shots/llv-hover-rm.png",
+  "shots/llv-berk.png",
+  "shots/llv-rest-L2-d.png",
+  "shots/llv-rest-L2-l.png",
+  "shots/llv-reg-M-07.png",
+  "shots/llv-reg-M-09.png",
+  "shots/llv-reg-M-13.png"
+ ],
+ "notChecked": [
+  "A real IB Gateway: symbol search answers, primaryExch values, 15-minute night bars, keepUpToDate, data lines, missing permissions",
+  "VoiceOver or any screen reader (only the ARIA attributes were read)",
+  "The board on the canvas page itself (only the local render on port 8768)",
+  "Other window sizes, Reduce Motion, Increase Contrast",
+  "Input methods for non-Latin text in the field; paste into the field",
+  "Keeping the list across app launches (the mockup has no launches)",
+  "Touch ID by Tab, Tab, Space after my rebuild",
+  "Whether files outside the builder's list were written by the builder: files changed in the last hour outside its list belong to the other two jobs by their names; r13/done/locklist-build.json is presumably the builder's report",
+  "The empty night intervals of PLD were judged by eye against the mock bars, not against IB data"
+ ]
+}

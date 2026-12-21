@@ -1,0 +1,56 @@
+{
+  "key": "OneBit",
+  "built": true,
+  "appearance": "light",
+  "fonts": [
+    "Geneva 12/13 px with font smoothing off: all interface text, labels, row symbols, letter tokens (system face, crisp and unsmoothed in the picture)",
+    "Monaco 12/13 px with font smoothing off: every number in columns (monospaced, digits of equal width), chart read-out, axis",
+    "Silkscreen (Google Fonts) 16 px: window titles, NVDA in the chart header, PAPER stamp; 32 px for Net liquidation 248,840.30, 24 px for Day P&L and the price 184.35, 16 px for the four account figures"
+  ],
+  "palette": [
+    "#000000 ink: lines, text, hard 2 px shadows, inverted selection and header rows",
+    "#ffffff paper: window and pane grounds",
+    "50% black/white checker (2x2 px): desktop, sea under the boat, share bars, Excess liquidity gauge",
+    "25% diagonal pixel hatch (4x4 SVG pattern): ground of the app window between the panes",
+    "6.25% dot dither (4x4): hover fill of buttons, tabs and list rows",
+    "#00782f gain green (5.63:1 on white): gains, up candles (hollow, green outline), up volume (green dots), last-price tag",
+    "#c4141c loss red (6.06:1 on white): losses, down candles (solid), down volume (red checker), rising VIX",
+    "#63e592 / #ff958c gain and loss on the inverted (black) selected rows (13.15:1 and 9.93:1 on black)",
+    "#e0262b / #e0a400 / #14a03c dithered 50% in the three window buttons only (the content list requires red, yellow, green buttons)"
+  ],
+  "layout": "Own menu bar on top (pixel sailboat, Keel File Edit View Trade Window Help, Fri Dec 4 1:52 PM) over a 50% dithered desktop. One app window with a pinstriped title bar (three dithered colour boxes, KEEL · PORTFOLIO in a white box), a toolbar (Portfolio/Trade/Charts segmented, search with ⌘K keycap, U•••4821 + black PAPER stamp, bell with 3, lock next to it, gear, New Order as the double-outlined default button) and a session/market strip (Regular hours, closes 4:00 PM ET; SPX NDX RUT VIX, view only). Inside, on a hatched ground, four small document windows with pinstriped title bars and hard shadows: ACCOUNT (356 px, top left: big net liquidation, Day P&L beside a framed pixel sailboat, four figures, the seven small figures with dotted leaders, the 3-minute note), NVDA · DAILY (1036 px, top right, the K-line), PORTFOLIO (bottom, folder tabs Positions 8 / Orders 4 / Filled 3 / Cancelled 2, All/Stocks/Options, inverted header bar, eight rows, total) and WATCHLISTS (bottom right, seven lists with counts, all nine rows of Mine).",
+  "kline": "All 60 daily candles in one crisp-edged SVG, plot 960 x 240 px plus a 42 px volume band and month labels (Sep Oct Nov Dec), price axis on the right (150 to 190 by 10). Up candles hollow with a 1 px green outline, down candles solid red, 9 px bodies on a 16 px step, 1 px wicks, bodies at least 2 px. Grid of single-pixel dots (1 on, 4 off) at the round prices and month starts. 20-day average a solid 1 px black line, 5-day average dotted; values in the legend (178.59, 177.31). Volume dithered: up bars green outline with sparse green dots, down bars red checker. Levels as dashed black lines with labels in small boxes at the left: Alert 190.00 with a pixel bell (white box), Avg cost 176.20 (dotted box, dotted line), Sell stop 172.00 · 600 (inverted black box with a flag, long dashes); last price 184.35 in a green tag on the axis with a short green dotted lead from today's candle. Header: NVDA · NVIDIA Corp · 184.35 ▲ +5.96 (+3.34%), Bid × Ask, alert above 190.00, 5m 15m 1h 1D 1W with 1D inverted; read-out line for Fri Dec 4. Hover: a dotted vertical hairline over the candle and its date in a black box under the plot.",
+  "fun": [
+    "A friendly 1-bit sailboat (3 px pixels, about 90 x 70 px) beside the Day P&L: white main sail with a pixel K, dithered jib, pennant, black hull with white portholes, on a checkered sea; it bobs 3 px and the wave crests swap in two frames (steps, the only animation, off under reduced motion)",
+    "Every panel is a little document window of its own: pinstriped title bar, close box, title in a white box in the Silkscreen pixel face, 1 px black frame, hard 2 px black shadow, on a hatched ground inside the app window, which sits on a checkered desktop with stepped pixel screen corners",
+    "PAPER as a black stamp with a double outline; New Order as the double-outlined default button; segmented controls and folder tabs with rounded 1 px outlines",
+    "Big figures in Silkscreen: 248,840.30 at 32 px, +1,809.90 in green at 24 px",
+    "Positions table with character: black inverted header bar, letter tokens in little shadowed boxes (hatched token for the option), round order-tag pills with a pixel flag, dithered share bars (full = 50% of net liq), NVDA selected as an inverted row tied to the chart",
+    "Own pixel icons drawn as SVG rects: sailboat, bell, padlock, gear, magnifier, clock, flag, small alert bell, up/down triangles"
+  ],
+  "interactions": [
+    "Position row hover: 1 px black frame, its token inverts, and Add / Reduce / Close / Options appear on the right over the Order column (also on the inverted NVDA row, in white outlines)",
+    "Buttons (New Order, bell, lock, gear, segmented controls, tabs, row actions): hover fills with a dot dither (labels keep a white backing), press inverts to white on black; row actions also shift 1 px into their shadow",
+    "Tabs Positions / Orders switch the table: Orders shows the four working orders with terms and distance from last",
+    "Chart: the candle under the pointer gets a dotted vertical hairline and its date in a black box",
+    "Watchlist rows: hover frame, press inverts; no hover buttons. Menu titles invert on hover; window close boxes fill black on hover"
+  ],
+  "checked": [
+    "Built with kbuild, no errors; kshot: no console errors, audit 0 clipped, 0 overlapping text, 0 small targets, nothing outside 1440 x 900",
+    "Looked at the whole picture (shots/f-onebit.png) and four quarters at scale 2 (f-onebit-a..d.png) over five rounds; fixed: panes overflowing their windows, index strip wrapping, option stamp running into Qty, boat too small, level-label icons thrown to the corner, Silkscreen letter tokens (A, S, Q looked odd, now Geneva bold), hover actions covering the % sign, crowded title bar",
+    "Fonts: font test in the picture (f-onebit-fonts.png): Geneva and Monaco render crisp and unsmoothed with smoothing off; Silkscreen loaded; NVDA AMZN AVGO MSFT META VIX QQQ read correctly in Geneva, Monaco and Silkscreen; Geneva and Monaco digits equal width",
+    "Chart enlarged (f-onebit-chart.png) and measured from the page: axis 5 px per dollar (190 at y 223, 180 at 273); today's body 251 to 268 = 184.4 to 181.0, wick 244 to 272 = 185.8 to 180.2 (data 184.35/180.95, 185.83/180.33); Sell stop line at 313.5 = 172.00, below the lowest low since Nov 18 (bottom at 311); alert line at 223.5 = 190.00, above the highest high (244)",
+    "Hover and press pictures looked at: f-onebit-hover-row.png, f-onebit-hover-sel.png, f-onebit-hover-new.png, f-onebit-press-new.png, f-onebit-hover-candle.png, f-onebit-orders.png",
+    "Contrast (WCAG): black on white 21:1 (all text, no grey text at all); gain green #00782f on white 5.63:1; loss red #c4141c on white 6.06:1; #63e592 on black 13.15:1; #ff958c on black 9.93:1; white on the green last tag 5.63:1",
+    "All figures of CONTENT.md and CONTENT-2.md checked by script against the page text (none missing) and the eight position rows read in order from the page text, value by value"
+  ],
+  "open": [
+    "The three window buttons carry red, yellow and green (dithered) because the content list asks for them; yellow is the one colour outside the two inks plus green and red",
+    "The selected NVDA row is inverted, so its gains are drawn in a lighter green (#63e592) on black: a second green, kept for contrast",
+    "Hover on segmented buttons puts a sparse 6.25% dot dither directly behind the label; readable in the pictures, but a little noisy",
+    "The row actions leave only about 8 px to the % Net liq value on hover; the order tag is hidden while the actions show",
+    "Filled 3 and Cancelled 2 tabs and the All/Stocks/Options filter are drawn but do nothing; Filled-today lines and the selected-stock panel beyond the chart header are not shown",
+    "Not checked: the board inside the hosted canvas (only the local 8767 preview), how the 1-pixel dithers look when the canvas scales the board down (moire is possible), Retina rendering of the unsmoothed system faces"
+  ],
+  "rounds": 5
+}

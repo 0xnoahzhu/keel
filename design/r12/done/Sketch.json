@@ -1,0 +1,66 @@
+{
+ "key": "Sketch",
+ "built": true,
+ "appearance": "light",
+ "fonts": [
+  "Caveat 500/700 (Google Fonts, loaded): handwriting for the wordmark, page tabs, headings (Friday Dec 4, Watchlists, Working orders, Total), ledger tabs and all margin notes",
+  "Shantell Sans 400/500/600/700 (Google Fonts, loaded): every number and all labels, buttons, tags and sticky notes; tabular digits tested on 248,840.30 and on the columns (one right edge per column)",
+  "-apple-system 13px: only the macOS menu bar above the window"
+ ],
+ "palette": [
+  "#FBF7EB paper ground with a faint dot grid (#DAD2BC)",
+  "#FFFDF6 card white: search slip, account label, ticker tape, index card, icon buttons",
+  "#D8C39A kraft cover: the toolbar band (desk #B9A273 behind the dog-ear)",
+  "#1E2A4A blue-black ink: body text, numbers, outlines",
+  "#565C6E pencil grey: small labels, column headers, pencil notes, hatching",
+  "#2747A6 ballpoint blue: New Order button, pen underlines, the ring on the total, margin notes, bell count",
+  "#156B3B green ink: gains (always with +)",
+  "#BC2D1C red ink: losses only (always with −)",
+  "#FFE14D highlighter yellow: behind net liquidation, under the current page tab, row hover tint",
+  "#FFE57A / #C2DFF3 sticky notes and #F1E0A6 / #CFE3F4 tape tags: yellow = sell orders, blue = buy orders",
+  "#A04208 stamp ink: the PAPER stamp",
+  "#C2D0E5 pale blue: ruled lines of the ledger and margin lines"
+ ],
+ "layout": "A kraft-paper toolbar on top (window buttons, sailboat and Keel wordmark, Portfolio/Trade/Charts as index tabs with Portfolio joined to the page, search slip with ⌘K, taped account label U•••4821 with PAPER stamp, bell 3 next to lock, gear, New Order). Below it one dotted notebook page: a narrow left strip with the watchlists (Mine open with nine rows, other lists with counts) and the NVDA quote on a taped index card; the wide main page has the date and session line, the index strip as a torn ticker tape, then net liquidation under highlighter with Day P&L and a pencil sparkline, four hand-inked boxes (unrealized, realized today, excess liquidity with a hatched meter, buying power), the four working orders as sticky notes top right, a two-line fine-print grid, and under the tabs a full-width ruled ledger of the eight positions with a right-hand margin that holds pencil-hatched bars for each share of net liquidation and, on hover, the row actions.",
+ "fun": [
+  "Net liquidation 248,840.30 sits under a yellow highlighter swipe; the current page tab has the same swipe",
+  "Working orders are four sticky notes a degree or two off straight (yellow sells, blue buys); the same orders appear in the ledger as torn masking-tape tags",
+  "The index strip is a piece of torn ticker tape labelled 'just for context'; the account label is taped to the cover and carries a rubber-stamp PAPER",
+  "Blue-pen marks: a hand ring around the total 195.3% with an arrow note 'of net liquidation', an arrow note '2 puts, sold short' on the option row, '2 h 08 min to go' beside the session, underlines under 'Regular hours' and 'Mine'",
+  "Pencil work: the day's P&L sparkline with 'open' and 'now', hatched share-of-net-liq bars in the ledger margin, the hatched excess-liquidity meter, a note with a curved arrow 'as of 1:50 PM · the broker updates these about every 3 minutes', 'the fine print'",
+  "Hand-inked boxes and buttons with wobbly outlines (SVG turbulence on outline layers only, text untouched), a hand-ruled header line and an accountant's double rule above the total",
+  "A small sailboat with a keel fin beside the wordmark bobs gently (the one idle animation); a dog-eared page corner with 'page 1 · Portfolio'"
+ ],
+ "interactions": [
+  "Position rows: hover tints the row with highlighter and swaps the margin bar for four pencilled buttons Add, Reduce, Close, Options; each lifts and tilts on hover and fills with pencil hatching when pressed",
+  "New Order: lifts and tilts on hover with a longer ink shadow; pressed it drops onto its shadow and fills with hatching",
+  "Bell, lock, gear and the search slip: lift on hover, press down and hatch-fill when pressed",
+  "Sticky notes: straighten, lift and grow their shadow on hover, like a note being picked up; settle when pressed",
+  "Page tabs Trade and Charts rise on hover and dip when pressed",
+  "Ledger tabs: hover lifts the word and pencils a faint underline; clicking Positions or Orders switches the ledger between the eight positions and the four working orders (Filled and Cancelled only have the hover feel)",
+  "Filter pills All/Stocks/Options, watchlist list rows, '+ New list' and the account boxes: small lift or shade on hover; watchlist symbol rows only get a tint, no buttons"
+ ],
+ "checked": [
+  "Build: node tools/kbuild.js F-Sketch printed no error; kshot printed 'console: no errors or warnings' on every run",
+  "Audit of the final picture: clippedText 0, nothing outside the window, overlappingText 1 which is the false alarm between the session sentence and its own bold words 'Regular hours'",
+  "Looked at shots/f-sketch.png whole in five rounds and at the four enlarged quarters f-sketch-a/b/c/d.png; fixed a clipped ticker tape, a wrapped note over the fine print, an overflowing fine-print line (now a 4-column grid), a meter over its label, a quote card with overlapping lines, unintended italic tags, numbers touching the margin line and a pen ring that crossed a digit",
+  "Fonts: document.fonts reports Caveat 500/700 and Shantell Sans 400/500/600/700 loaded; computed font of 248 text runs is Shantell Sans, 23 Caveat, 8 menu-bar system; smallest text 12 px (the ⌘K key cap)",
+  "Figures: a script searched the rendered text for 165 required strings from CONTENT.md (account, small line, eight positions, total, tabs, market strip, watchlists, Mine rows, four orders, session, NVDA quote): none missing; the nine ledger rows were read back cell by cell and match",
+  "Column alignment measured: each of the eight number columns has one single right edge across all eight rows",
+  "Interaction pictures looked at: f-sketch-hover-row.png (actions on a row), f-sketch-hover-act.png and f-sketch-press-act.png (Reduce hovered and pressed), f-sketch-hover-new.png and f-sketch-press-new.png (New Order), f-sketch-hover-bell.png and f-sketch-press-bell.png, f-sketch-hover-note.png (sticky note lifted), f-sketch-hover-tab.png, f-sketch-orders.png (Orders tab after a click, Trade tab hovered)",
+  "Contrast (WCAG, computed from the hex values): ink on paper 13.20; pencil grey labels on paper 6.22, on card 6.55, on the shaded watchlist row 5.42; gain green on paper 6.13, on card 6.45, on hovered row 5.84; loss red on paper 5.55, on hovered row 5.29; blue notes on paper 7.72; PAPER stamp 6.30; white on New Order 8.27; sticky text on yellow 9.66 and on blue 8.74; ink on tape tags 10.74; tab text on Trade/Charts tabs 8.25/8.16; unselected ledger tab 7.45",
+  "Bell and lock are adjacent (8 px apart); no connection indicator, no light/dark switch, no hover buttons on watchlist rows, no emoji, no logos, no script-built markup (grep for innerHTML/appendChild/document.write: 0)"
+ ],
+ "open": [
+  "The style brief asked for a red-pen circle on the total; CONTENT.md reserves red for losses and warnings, so the ring and all pen marks are ballpoint blue. This is my reading of the conflict, not a decision of the owner.",
+  "VIX +3.10% is coloured green by its sign; the present Apple-style page shows it red. Not decided anywhere I read.",
+  "Additions that are not in CONTENT.md: the hatched share-of-net-liq bars in the ledger margin (hidden on the hovered row while the actions show), '2 h 08 min to go' (computed from 1:52 PM and the 4:00 PM close given in CONTENT.md, not from HOURS-SPEC), '+ New list', the page number and dog-ear. 'Filled today' lines and an allocation chart are not shown.",
+  "Only Positions and Orders switch; Filled, Cancelled, the filter pills, page tabs and every button are feel only. The Orders view leaves the lower half of the page empty.",
+  "The two lower sticky notes carry less text and have blank lower halves; the left strip has a quiet gap between the lists and the NVDA card.",
+  "Sticky notes, the index card and the PAPER stamp are rotated 1 to 4 degrees, so their small text is slightly softer than the upright ledger at 1x; I judged it readable on the 1x and 2x pictures, not on a real display.",
+  "Shantell Sans draws 7 with a crossbar and a hand-written 9; tidy and tabular, but more characterful than a plain UI face. Whether that is comfortable for all-day reading is a matter for the owner's eye.",
+  "Not checked: the board on the real canvas or after pressing Play there, behaviour without network (fallback would be Comic Sans MS / Chalkboard SE and Bradley Hand), prefers-reduced-motion (written, not exercised), keyboard focus states (none designed).",
+  "The wobbly outlines rely on an inline SVG filter referenced by url(#...); it rendered in the local preview on port 8767. If a host does not resolve it, the boxes fall back to plain irregular-radius outlines."
+ ],
+ "rounds": 5
+}

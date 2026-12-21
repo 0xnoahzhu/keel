@@ -1,0 +1,102 @@
+{
+  "boards": [
+    {
+      "board": "Q-P-Notification",
+      "built": true,
+      "rounds": 4,
+      "shows": "Kind 8: the 'Order rejected' notification on the Notifications page. On the left is the page's list: Needs Action 2, All 10, Unread 3. The rows are grouped Today, Yesterday and This Week, newest first. Each row has a kind glyph, the title, the time and kind, a 'Needs action' word and an unread dot. Our row is selected and still unread. In the panel, the answer line reads 'Order rejected' with an 'Unread' pill. The sentence under it reads 'Sell 50 AAPL stop 220.00 · 9:35 AM · IBKR error 201'. The stage is AAPL's chart: the rejection is a warn marker at 9:35 AM at the price then (218.40). The stop is drawn only as a dotted ghost line that starts at that moment, because it never went live. The rail has two entries. 'Last' is 221.26. 'Sell stop × 50' is 220.00, marked 'rejected · never live' and '1.60 above the last then'. The facts: Rejected at, IBKR said (Error 201, with the reason as a tooltip), Order (a chip), Last price then, Held now (300 shares @ 214.50), Stop at IB (None, in warn). The Details tab has: What happened (the lead), What to do (the todo), Facts (the notification's own list), Now (last, held, the stop price against the last, working orders) and Notification (kind, state). The commands are 'Fix and Send Again…' and 'Mark as Read', and More holds Replay This Moment, I've Handled It and Delete Notification. The foot reads 'Held 300 AAPL with no stop at IB; Sell limit 238.00 × 100 is working.' It is computed from the positions and the orders.",
+      "ownDetail": "The reason for the rejection is drawn on the chart. At 9:35 AM a short warn bracket rises from the marker (the price then, 218.40) to the stop price (220.00). The stop's dotted ghost line starts at the top of the bracket and runs to the rail, whose third line says the same in words: '1.60 above the last then'. A sell stop must sit below the last price, and the picture shows it sat above.",
+      "pictures": ["shots/k8-final-dark.png", "shots/k8-final-light.png", "shots/k8-final-details.png", "shots/k8-r2-5d.png", "shots/k8-r2-1m.png", "shots/k8-r2-1y.png", "shots/k8-r1-stage.png", "shots/k8-details-end.png", "tmp/kinds-events/k8-tips.png"],
+      "deviations": [
+        "The command is 'Fix and Send Again…'. KD's goLabel is 'Fix and send again'. The board puts it in title case and adds an ellipsis because it opens the order ticket. The app's own notifications part names it the same way (kit/app/parts/notifications.js GO.ticketStop).",
+        "The title-bar glyph uses the kit's 'error' icon with the warn tone, so it matches the warn marker for a rejection (W.4). The answer line has no word, as 3.2 says.",
+        "Rail line 1 reads 'Sell stop × 50', not 'Rejected stop' (that is over the rail's line-1 limit). 'rejected · never live' moved to line 2.",
+        "The list on the left is not the kit's 30-px table. Notifications are two-line rows (title, then time · kind · Needs action), 40 high, with qx- classes, as on the app's Notifications page.",
+        "The More menu (Replay This Moment, I've Handled It, Delete Notification) takes its names from the app's notification context menu. It is not in 3.1."
+      ],
+      "missingInShared": [
+        "QP.stage cannot draw a board's own path in price mode that depends on the frame (the bracket needs frame.y(stop) and the marker's x). Stand-in: QP.stage is called twice. The first call gives the frame and the marker; the second passes o.paths with the qx-gap class. Suggest: let o.paths take a function of the frame.",
+        "There is no shared markup for a two-line list row with a glyph and an unread dot (the Notifications page). Stand-in: the qx-nr, qx-gl, qx-nt, qx-ns and qx-dot classes, with qs-day as the group headings.",
+        "KD has no app words or icons for notification kinds (NOTIF_KINDS holds plural group names). Stand-in: the singular words and icons copied from kit/app/parts/notifications.js (KW1 and the glyph fragment)."
+      ],
+      "typedFigures": [],
+      "notDone": [
+        "The 'Fix and Send Again…' ticket itself is not drawn. Return's target is only named in the tooltip of Open."
+      ],
+      "doubts": [
+        "The kit's glyph is the 'error' icon on a warn ground, while the app's notification part colours a rejection red. I chose warn so the glyph matches the stage marker.",
+        "The ghost stop line is faint in Light by design (qp-lv ghost at .55). The owner may want it stronger.",
+        "'Mark as Read' has the tooltip 'Previewing leaves it unread'. That is my reading of 'previewing is not opening' (R4), not an owner decision."
+      ]
+    },
+    {
+      "board": "Q-P-Day",
+      "built": true,
+      "rounds": 4,
+      "shows": "Kind 9: Thu, Dec 3 in Portfolio › Filled, shown as a gallery of trade dates. On the left are the Portfolio tabs (Filled on), a 'Trade dates · 5 with fills' row with a List | Gallery switch, and five tiles. Each tile shows its date, its fill count, its day P&L ('so far' for today), the day's curve in small and its source label. Thu, Dec 3 is selected. In the panel, the eyebrow reads 'Thu, Dec 3 · Recorded by Keel'. The answer line reads '−972.28 day P&L at the close' with a '4 fills' pill. The sentence reads 'Realized +904.00 · trade date from Wed 8:00 PM'. There is no range control. The stage is the account's day P&L every 5 minutes, from Wed 8:00 PM to Thu 7:59 PM, drawn as a 1D chart of pseudo-bars. Its sessions are shaded and named as on a price chart. A faint area lies between the curve and zero (gain or loss). The 4 fills are dots on the curve: +50 MSFT, +200 AMD, −50 MSFT, +50 NVDA. The rail has three entries: Zero 0.00, At 8:00 PM −837.94, and Day P&L −972.28 'at the 4:00 PM close'. The facts: Realized, Unrealized change, Fills (3 bought · 1 sold), Commissions, Net liq. at the close, Source (chip). Details holds the fills as a small table (time, fill, price, session, realized, and a sum row). Under it a line reads 'The Wed 8:14 PM fill counts on Thu, Dec 3: its trade date began at Wed 8:00 PM.' Then come The day (close, end, start, net liq.), Trade date (its span, Regular hours) and Record (source). The only command is Replay This Day. The foot is the source's note from KD.SOURCES.",
+      "ownDetail": "The answer is shown where it was measured. The Day P&L level is solid only from the start of the trade date to the 4:00 PM close, and dotted after it. A plain dot sits on the curve at 4:00 PM, where the line passes through it. The curve runs on through After-hours to −837.94, so the board does not hide that the two figures differ. It shows which one the answer is. In the slice, each tile carries its own day's curve in small: the gallery is a row of the panel's stage in miniature.",
+      "pictures": ["shots/k9-final-dark.png", "shots/k9-final-light.png", "shots/k9-final-details.png", "shots/k9-details-light.png", "shots/k9-r2-dark.png", "shots/k9-r3-dend.png", "shots/k9-r3-tiles.png", "tmp/kinds-events/k9-tips.png"],
+      "deviations": [
+        "The stage uses pseudo-bars with range '1D' and mode 'none' (the kind-11 path of W.4), not the 'custom' call of ZZ-P-DayCurve. This way the session bands, names, ticks, time labels and markers come from the shared builder exactly as on a price chart.",
+        "The answer's word is 'day P&L at the close' (3.2 has 'day P&L'). The 4:00 PM figure and the 8:00 PM figure differ, and W.4 asks the board to name which one the answer is.",
+        "The kind sentence is 'Realized +904.00 · trade date from Wed 8:00 PM', not 3.2's 'Thu, Dec 3 · Recorded by Keel', which repeats the eyebrow word for word.",
+        "The area between the curve and zero uses qx-gain and qx-loss at .09 opacity, not qp-pf-gain and qp-pf-loss at .14. At .14 the loss area over the session bands turned the whole plot into a red block.",
+        "With four fill tags on the time axis, the builder drops every time label on 1D (each one touches a tag). The session names at the top and the tick tooltips are still there."
+      ],
+      "missingInShared": [
+        "r13/slice-hint.html hard-codes ↑ ↓. In a gallery, ← → also walk (R3). I kept the fragment here (↑ ↓ are valid in a two-column gallery), so the card does not mention ← →. Suggest: QP.hint(open, walk, keys).",
+        "There is no shared gallery markup (tiles, a selected tile, a List | Gallery switch). Stand-in: the qx-vrow, qx-view, qx-grid, qx-tile, qx-th, qx-tv, qx-spark and qx-ts classes.",
+        "QP.stage in mode 'none' with bars draws no area under its lines. Stand-in: a second QP.stage call with o.paths built from the first call's frame (qx-gain, qx-loss).",
+        "There is no fragment for a Details table with its heading. The qp-grp heading and the qp-mt table are written in the board, as W.8 says. qp-mr has no up and down text tones. Stand-in: .qx-mt .up and .qx-mt .down, plus the qx-mt column widths.",
+        "Markers cannot carry a tooltip. A fill's time and price could go there, now that the tags push out the time labels."
+      ],
+      "typedFigures": [],
+      "notDone": [
+        "The List | Gallery switch shows its states and tooltips, but it does not switch to a list. The list view is Q-P-Proof2's.",
+        "Today's tile ends at 1:52 PM. Its 'so far' figure is KD.accountAt at NOW."
+      ],
+      "doubts": [
+        "The loss area makes the stage read 'under water all day' at one look, but it adds a tint over the session bands. The owner may prefer the line alone.",
+        "The gallery holds only the trade dates that have fills (5). Fri, Nov 27 (a half day with day P&L but no fills) is left out, because this is the Filled tab. The Filled tab's count (3) is today's fills, from QP.ptabs.",
+        "'Unrealized change' is the day P&L at the close less realized. That is my label for the move in what was held."
+      ]
+    },
+    {
+      "board": "Q-P-Index",
+      "built": true,
+      "rounds": 3,
+      "shows": "Kind 10: SPX in the market strip, view only. On the left, the strip sits at the top of the slice with four cells: SPX ▲ +1.12% (selected), NDX ▲ +1.46%, RUT ▲ +0.88%, and VIX ▲ +3.10% in red, because a rising VIX is drawn red. Each cell has its name and level as a tooltip. Beside the panel the cells keep their code and change; the panel shows the level. Below the strip is the page it sits on (Portfolio › Positions, nothing selected, with the usual hover actions). In the panel, the answer line reads '6,842.10 ▲ +75.78' with a '+1.12%' pill. The side column shows the Regular range 6,807.74 – 6,881.44 and the session with the time. The sentence reads 'View only · SPY follows this index'. There are no tabs; the range control stands alone. The stage is SPX's chart, with Last 6,842.10 and Prev. close 6,766.32 on the rail. The facts: Open, Gap at the open (+70.24), Regular session (a meter, '2h 08m left'), 52 weeks (a range bar), SPY (613.30 ▲ +2.52%) and VIX (15.82 ▲ +3.10% in red). The only command is Open SPY. The foot is KD's block sentence with the ETF named: 'An index cannot be traded. Trade SPY or its options.'",
+      "ownDetail": "An index is calculated in Regular hours only, so its panel shows how much of today's Regular session is left: a small meter of the part gone and '2h 08m left'. Both are computed from KD.HOURS.regular and KD.NOW, and the tooltip names the hours. The 1D chart ends at 1:52 PM, and the meter says how long until the index stops.",
+      "pictures": ["shots/k10-final-dark.png", "shots/k10-final-light.png", "shots/k10-r1-dark.png", "shots/k10-r2-light.png", "shots/k10-r2-5d.png", "shots/k10-r2-1m.png", "shots/k10-r2-1y.png", "tmp/kinds-events/k10-ranges.png", "tmp/kinds-events/k10-tips.png"],
+      "deviations": [
+        "The strip cells beside the panel show code and change only, not the last level (R1: the narrower list keeps what matters and the panel shows the rest). The app's strip cell shows the last too.",
+        "The 52-week fact is labelled '52 weeks'. '52-week range' with an index's 4-digit prices runs into its bar in a 232-px column.",
+        "The hint card is a stand-in (see missingInShared) that shows ← →, because the strip is walked sideways.",
+        "The facts colour the whole value of SPY and VIX ('613.30 ▲ +2.52%'), not only the change: F.text has one tone per value."
+      ],
+      "missingInShared": [
+        "r13/slice-hint.html hard-codes the ↑ ↓ key caps, which are wrong for the horizontal strip. Stand-in: the same card written in the board with ← →, classes 'qs-hint qx-hint'. Suggest: QP.hint(open, walk, keys).",
+        "There is no shared markup for the market strip. Stand-in: qx-strip and qx-sc, with the selected cell in the kit's --sel-row and --on-sel and the change's colour dropped on the selected cell (the arrow and sign stay).",
+        "F.text cannot colour part of a value (a level followed by a coloured change)."
+      ],
+      "typedFigures": [],
+      "notDone": [],
+      "doubts": [
+        "SPY's figures from KD contradict 'SPY follows this index': SPY is +2.52% while SPX is +1.12% (see kdFindings). The board shows them as KD gives them.",
+        "Below the strip, the Positions page is context only. Whether the owner wants the strip previewed from the toolbar row or from some other place is not decided in PANEL.md."
+      ]
+    }
+  ],
+  "kdFindings": [
+    "KD.NOTIFS n1 has no structured order (side, quantity, type, price, time in force). The board parses 'Sell 50 AAPL stop 220.00' from its title and 'Last price then 218.40' from its facts text. The 218.40 agrees with AAPL's 5-minute bar that closes at 9:35 AM (218.40). The day's low is 218.28.",
+    "KD.NOTIFS goLabel 'Fix and send again' is in sentence case without an ellipsis, while the app's command is 'Fix and Send Again…' (kit/app/parts/notifications.js). KD.NOTIF_KINDS gives plural group names only, with no singular words or icons.",
+    "SPY does not follow SPX in KD: SPY 613.30 is +2.52% (prevClose 598.22) while SPX 6,842.10 is +1.12%. SPY/SPX = 0.0896, and the previous closes give 0.0884. A panel that says 'SPY follows this index' shows them side by side.",
+    "KD.dayInfo(-1).pnl (−972.28) equals KD.accountAt at Thu 4:00 PM. The account's curve then runs on to −837.94 at 7:59 PM, and it starts at −275.07 at Wed 8:00 PM (day P&L is measured against the previous close, so the trade date does not start at zero). The same holds for Dec 2, Dec 1 and Nov 30.",
+    "KD.accountAt for a later moment of today returns the current value (1,809.90 at 4:00 PM and at 7:59 PM), so a curve of today must stop at KD.NOW. The Today tile does.",
+    "KD has no commission total per trade date. The board sums KD.FILLS (3.50 for Thu, Dec 3). Realized at the close (904.00) equals the one MSFT sale's realized.",
+    "Thursday's MSFT sale (50 @ 448.20) shows realized +904.00, though 50 MSFT were bought at 450.41 the evening before, in the same trade date. That is realized against the average cost, which may surprise a reader of the fills table.",
+    "QP.ptabs counts Filled as today's fills (3), while the Filled gallery shows 5 trade dates. KD.dayInfo(-7) (Fri, Nov 27, a half day) has day P&L −508.97 but no fills.",
+    "Every figure on the three boards is computed in panelVals or renderVals from KD, so they will follow the corrected day P&L when the boards are rebuilt."
+  ],
+  "consoleClean": true
+}

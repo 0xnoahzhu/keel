@@ -1,0 +1,187 @@
+# Keel feature specification (the owner's approved feature set)
+
+This is the feature set distilled from the conversations with the owner ("workflow-first"). The text below is the owner-facing description, translated from the Chinese text the owner approved. Every item must still exist in every new design; WHERE it lives and HOW you reach it may change. Section 8 (in English) lists the shared rules. Sections 1 to 8 are the text approved for the r6 design on 2026-12-05; section 9 holds what changed afterwards and wins where they differ. What IB Gateway offers beyond this text is in `docs/IB-INTERFACES.md` (the current reference; `docs/IB-FEATURES.md` was the first list and is superseded).
+
+## 1. Top bar, command bar, market strip, notifications (bell)
+Shared top bar: Portfolio / Trade / Charts (⌘1–⌘3); the option chain is opened from the Options entry on each page or from ⌘K; in the middle is the ⌘K command bar; on the right are the current trading session, PAPER / LIVE, the notification bell, the lock (⌘L) and settings. The IB Gateway connection status is no longer shown all the time; a notification tells you when it disconnects.
+
+There is no light/dark switch button: by default the appearance follows macOS; when needed, use ⌘⇧L, the menu View › Appearance, ⌘K and type dark / light, or Settings › General › Theme. In the prototype, click the screen once and then press ⌘⇧L to switch it as well.
+
+⌘K command bar (click the search field to try it):
+• Type a symbol or a company name: jump to the chart or the option chain, or directly to Buy / Sell
+• Type an order directly in one line: buy nvda 100 @ 184 · sell aapl 50 stp 220 · buy nvda $5000 · close nvda · buy 200 amd mkt
+• The pull-down first shows the parsed result: side, quantity, price (with no price typed, it defaults to the ask / bid), the amount as a share of net liquidation, the risk at the stop; a note points out each of these: selling more than the position, a stop on the wrong side, a market order, a price too far from the current price
+• ⏎ opens the order page for review; an order is never placed directly in one step
+
+The second row is the market strip (on every page): SPX / NDX / RUT / VIX / US 10-year Treasury, showing only the symbol, the last value and the change, updated live (the sentence of explanation on the right has been removed); a rise in VIX shows in red (fear is rising)
+• The day's mini chart is off by default: at launch each line costs one historical data request, which competes with the charts for IB's allowance of 60 requests per 10 minutes; when you want it, turn it on in Settings › General › Market strip › Mini chart (once on, the day's chart appears beside it; the dashed line is the previous close)
+• After the cash indices close (overnight, pre-market and after-hours) they change automatically to the matching futures ES / NQ / RTY, so the overnight market can be seen with 23-hour trading too
+• A click on any of them opens it in Trade; Edit on the right goes to Settings › General › Market strip, where you can change which ones show (at most 8), hide the whole strip, or turn on the mini chart
+
+Notifications (the bell; reference: Tape's notification panel):
+• The number on the bell is the unread count; it turns red when something is urgent (lost connection, rejected order, an option at risk of assignment)
+• The panel has two tabs: Notifications and Alerts. Notifications is grouped by Today / Yesterday and can be filtered by All / Unread / Trading / Connection; a click on an entry jumps to the matching place (fill → Filled, order → Orders, price alert → chart, option risk → option chain), ✕ on hover clears it, Mark all read marks everything as read, and the top right corner goes to Settings › Notifications
+• Alerts: all price alerts (a switch to pause, delete, how far each is from its trigger), and below them the risk alerts computed automatically from the positions
+• IB Gateway disconnected: a notice that does not go away by itself opens at the top right; it states since what time, to the minute, the prices and P&L on screen are frozen, that working orders stay live at IBKR, and in how many seconds Keel reconnects automatically; you can reconnect now or open the connection settings; when Keel is in the background, it also sends a macOS system notification. After the reconnect the notice turns green, says how long the connection was lost and what was caught up, and goes away by itself after 5 seconds
+• The automatic restart of IB Gateway every night is recorded as an entry too, without interrupting you
+
+Try it: click the bell → Simulate a lost connection at the very bottom → Reconnect now
+
+## 2. Portfolio (Cmd-1, the default launch page)
+Portfolio · positions and orders (⌘1, the default launch page)
+
+As after signing in at IBKR, you first see all positions and working orders; Settings › General › Open at launch can change it to Trade or the last page
+
+• Four tabs at the top: Positions / Orders / Filled / Cancelled; each fills the whole page, so orders no longer take room from the positions
+• Account figures: net liquidation, day P&L, unrealized, realized today, excess liquidity (with a thin cushion bar below it, green / yellow / red), buying power; in small type on the row below: cash (a negative figure is marked "margin loan"), stock value, option value, initial / maintenance margin, leverage, accrued dividends, with explanations on hover; while What if is open, all of these show → the scenario value
+• The positions table updates live all the time, and the "Last" cell flashes green / red when the price changes; while it is sorted by a column that changes, the row order is locked as long as the pointer is over the table (a line at the top says so): only the numbers update, and the rows are sorted again after the pointer leaves, so you do not click the wrong row
+• You choose the columns yourself: Columns in the toolbar opens the column chooser; on the left are the columns shown now (hold and drag to change the order, ✕ hides one), on the right the columns that can be added, grouped by Position / Price / P&L / Risk: cost basis, bid and ask, day range, volume, realized today, beta-weighted delta (converted to SPY shares), Beta, Vega, Gamma, maintenance margin and so on; Reset to default restores the defaults. The table header follows the same rules as Tape: hold a column name and drag it sideways more than 4px and it starts to move; the original column fades, a floating column name follows the pointer, a blue vertical line marks where it will land, and it lands only when you let go; dragging to either side of the table scrolls it sideways automatically, and Esc cancels; without a drag it is a click that sorts (ascending → descending → off). Drag a column's right edge to change its width: the minimum is the column's default width, the maximum is 640px; the rightmost column gives up or takes up the difference first, and when it cannot give any more, the table gets wider and can scroll sideways, with the Symbol column fixed on the left; a double-click on the edge restores the default width, Esc undoes it; a hidden column remembers its own width, and Reset to default restores the widths too. Symbol is always the first column; while What if is open, the table uses its own reduced set of columns
+• Click a column head to sort; group by underlying with subtotals (NVDA = stock + options); show only stocks or only options; a totals row at the bottom
+• A position that has a working order shows it right beside the name (such as NVDA "Sell stop 172.00"); a click on it jumps to Orders and shows only that symbol
+• Hover over a position row and Add / Reduce / Close / Options appear on the right: Close opens the review directly, with a reminder that the stop attached to this position will be canceled
+• Orders (working orders that have not filled yet): distance from the current price, partial fill 150 / 400, modify / cancel (cancel asks for confirmation once more), cancel all takes two clicks; Filled: fill price, exchange / overnight, commission, realized P&L
+• What if… opens the stress test on the right; a click on a row selects only that row, and What-if draws one line for this underlying's stock + options combined
+
+Try it: click the working-order tag beside NVDA → cancel the order → go back to Positions → hover over MSFT and click Close
+
+• Filled is grouped by day, with one subtotal row per day (number of fills, commission, realized P&L) and a choice of Today / 2 days / 7 days: the last one or two days come from IB Gateway; older days come only from IB statements (Flex Query or an imported statement file) and are marked "IB statement". When this is not set up, a banner is shown; Keel's own records are never passed off as the complete history
+• Cancelled: only the current day's orders come from IB Gateway, and the statements have no canceled orders either; Keel saves them itself every day from the day of the first connection; there are none from before that, and the page says so
+
+## 3. Trade: watchlist, chart, day replay (Cmd-2)
+Trade · watch the market, rewind, place orders (⌘2)
+
+• Watchlist on the left: tabs All / My grid / Macro / Semis / Index ETFs / Held. My grid, Macro and so on are the same objects as the sets in Charts: change one side and the other changes too; Held is made automatically from the positions
+• You manage the lists yourself: double-click a tab to rename it in place; right-click a tab → Rename / Move left / Move right / Manage lists… / Delete list…; Manage lists… is in the pull-down too. In the Manage panel, drag the dots on the left to reorder (or ⌥↑ ⌥↓ while renaming), type directly to rename, and ✕ asks for confirmation before it deletes (the symbols are still in the other lists, and the Charts set of the same name is deleted too). All and Held are automatic: they cannot be renamed or deleted, only shown / hidden
+• The lists take only one row: those that fit are shown directly, those that do not fit go into a pull-down at the end (which shows +3); the pull-down also has "+ New list". When the selected list is in the pull-down, the last tab shows its name directly and is highlighted
+• Columns: symbol, last price, change amount (Chg), change % (Chg %); click a column head to sort, and the third click goes back to your own order. Blue dot = held, bell = has an alert
+• Columns can be dragged and resized, as in Tape's watchlist: hold a column name and drag it sideways more than 4px to move it (Symbol stays fixed as the first column), and a blue line marks where it will land; drag a column's right edge to resize it, within limits for each column (Symbol 72–160, Last 48–132, Chg 44–120, Chg % 52–120px); the width shows while you drag, and at the limit it says min / max / no room. The rightmost column has no handle and takes the remaining width automatically; when another column gets wider it gives way first, and this stops at its minimum width; a double-click on the edge restores the default, Esc undoes it
+• Right-click a row (no hovering to find buttons): the menu opens at the pointer, and upward near the bottom; Open in Charts, Option Chain, Add Alert… (default +3%), Move to List, Remove from List. "+ Add symbol" at the bottom searches by symbol or company name, and ⏎ adds it; ⇤ collapses the watchlist (⌘⇧W)
+• Intervals (reference: Tape): seconds (1s–45s), minutes (1m–30m), hours (1h–4h), day / week / month / quarter / year, and the ranges 1M, 3M, YTD, 1Y, 5Y, Max. The toolbar holds only the common ones; click ★ in ▾ to pin one to the toolbar
+• Moving averages MA 5 / 10 / 20 / 50 / 200; volume can be turned off. Volume bars are green / red for up / down (as in Tape)
+• Reading one candle: the row above the chart shows the time, open, high, low, close, change and Vol of the candle under the pointer; one click pins it (Pinned), it stays when the pointer moves away, and its volume bar lights up with the number on it; another click or Esc unpins it. The volume area can be clicked directly too
+• The highest and the lowest price in the visible range are each marked with a leader line and the price (as in Tape), and they follow when you pan or change the interval. When there are not enough 1h or 4h candles, the days before are added in front automatically, with date separators between them
+• Measure: ruler, price range, time range; Patterns: triangle / wedge / channel, Elliott wave (3 · 5 · 8 waves, with rule checks), head and shoulders / double top and double bottom (neckline and target price). Drag over a stretch of the chart to get the result; Esc exits
+• The timeline can replay any past trading day: ‹ › or ⌥← ⌥→ goes one day at a time, and a click on the date opens the calendar: each cell is that day's P&L, a deeper color is a larger amount, holidays are grayed out, ½ is a half day
+• The timeline can be collapsed: ⌄ at the top left or ⌘⇧R; collapsed, only one row is left (date, that day's P&L, number of events, Live / Back to today) and the chart gets taller; another click expands it
+• The "This moment" card at the bottom of the right column appears only during a replay (a past day, or today dragged back away from Live) and shows what happened near the playhead; it does not show while live, and the right column is all for the positions
+• While a past day is replayed: the title shows Replaying, and Buy / Sell are grayed out; the candles, the account, the positions and the events are all that day's; Back to today returns to today
+• Past days: the candles come from IB's historical data; fills and daily P&L come from IB Gateway for the last one or two days, and from IB statements (Flex Query) for older days; canceled orders exist only from the time Keel began to save them
+• Trading hours are data, not hard-coded: they are read from the contract trading hours that IB returns, so a later change to 23-hour trading needs no change in the code
+
+Try it: Play → change the interval a few times, drag a wave, click the calendar to go back to a day last month
+
+## 4. Trade: the order ticket
+Trade · with the order ticket open
+
+• Press B / S on the Trade page, or click Buy / Sell anywhere: the right column becomes the order ticket, and three lines appear on the chart at the same time: entry, stop, target
+• Drag the labels of these three lines up and down to change the prices directly, and the numbers in the ticket follow; the area between the stop and the target is filled red / green
+• Three ways to set the quantity: Shares / $ / Risk $ ("lose at most $500 on this trade": the number of shares is computed automatically from the distance between the entry and the stop)
+• The bottom of the ticket shows the effect live: the share of net liquidation, the position and the average price after the fill, the buying power left, the loss if the stop is hit, and the gain in R at the target
+• Trading hours: Regular / + Pre-market and after-hours / + Overnight; a market order fills in regular hours only, and a note says to use a limit instead
+• ⏎ opens the review (the same review sheet; Confirm can be clicked only after 0.6 seconds, and risks must be ticked); after you confirm, it becomes a solid Working line, and in Working you can modify the order (back on the chart, by dragging) or cancel it
+
+Try it: Play → drag the stop line, switch to Risk $, Review → Confirm
+
+## 5. Charts: the multi-chart grid (Cmd-3)
+Charts · the multi-chart grid you put together yourself
+
+• The charts always fill the whole page: 1 / 2 / 3 in one row, 4 as 2×2, 5–6 as 3×2, 7–9 as 3×3, 10–12 as 4×3, 13–16 as 4×4; when the last row is not full, its charts are widened automatically, with no gap left
+• Symbols are added with "+ Add symbol" in the toolbar (or A), which takes no place in the grid; search by symbol or company name, ⏎ adds one after another, at most 16, and the button shows 9/16 beside it; any stock, ETF, future or index that can be found at IB is allowed
+• With up to 4, every chart shows full candles; with more, they are sparklines, and the Lens enlarges them to show candles
+• Hover over a chart and ✕ at its top right removes it; you can create several sets (+), such as My grid and Macro, which are the same objects as the Watchlist lists on the Trade page; Held / With alerts are automatic sets that follow the account
+• Lens: point at a chart, and its row and column are enlarged to full candles; a click pins it, the arrow keys move it; Arrange can reorder by change, by nearest to an alert, or by position size
+• What each chart shows (reference: TradingView's multi-chart layout):
+  – Title: symbol, last price, the day's change, interval (a small button; a click changes to the next one); outside regular hours it is marked Pre-market / After-hours / Overnight (the time in the prototype is during regular hours, so this cannot be seen now); hover over the symbol for the company name
+  – Large charts have one more row, the readout: the time, open, high, low, close, change and Vol of the candle under the pointer; when the pointer is on none, it is the latest candle, marked Latest. Small charts show the time and the close on the right of the title
+  – Crosshair sync: point at a candle in one chart, and the other charts draw a dashed line at the same moment; different intervals are aligned by time too (a 15-minute chart lands on the candle that contains that moment, a daily chart on that day)
+  – Lines: the average price of the position (solid blue, labeled Avg and the number of shares), working orders (dashed, buy green / sell red, labeled with type, price and quantity), alerts (dashed yellow); large charts have labels, small charts only the lines
+  – Price axis: the last-price label + the time left until this candle closes (for a daily candle, the time until the market close), with a dotted line across the chart; the highest and the lowest price in the visible range are marked with leader lines; at the bottom is translucent volume
+• 1m / 5m / 15m / 1h / 1D in the toolbar changes all charts at once; Sync ▾ can turn off "Interval" sync and "Crosshair" sync separately; with interval sync off, each chart can have its own interval
+• IB Gateway disconnected: every chart is marked Frozen, the last-price label turns gray, the countdown stops at Frozen, and a notice at the top states since what time it is frozen and that working orders stay live at IBKR; you can reconnect now (in the prototype, ⌘⇧D simulates a lost connection)
+• Pop out: the current set pops out into its own window (the one on the right), which can be dragged to another screen; the main window goes on showing Trade / Portfolio as usual, and the tab of this set carries ⧉
+• The child window has Keep on top and Back to main window; several sets can be popped out at the same time, and each remembers its own place and size
+• The sets and the watchlist lists of Trade are the same objects (My grid / Macro / Semis / Index ETFs): double-click a set's name to rename it, right-click → Rename / Move left / Move right / Manage sets… / Delete set…; in Manage sets, drag the dots to reorder. Rename, reorder or delete on either side, and the other side follows. Held and With alerts are automatic and can only be shown / hidden
+• The set tabs take only one part of the toolbar: those that do not fit go into a pull-down at the end (+2), which also has New set and Manage sets
+
+Try it: Play → move the pointer over NVDA and watch the crosshair in the other charts → turn off Interval in Sync, click the interval of AAPL to change it to 15m, and point again → ⌘⇧D simulates a lost connection
+
+## 6. Options: chain and strategy builder
+Options · option chain + strategy builder
+
+It is not in the top navigation: open it from Options in the chart header of Trade, from Options on hover over a position row in Portfolio, or by typing a symbol in ⌘K; what opens is the option chain of that stock
+
+• At the top: the current price of the underlying, IV, IV rank, and the expected move ±$ computed for the selected expiry date
+• The expiry dates are a row of chips, each with the days left and the expected move for that date; ← → changes the expiry date
+• Option chain: Call on the left, Put on the right, strikes in the middle. The in-the-money area has a light background; the current price is a blue line inserted in the middle of the chain; the ±1σ expected move is marked with two dashed yellow lines, and the strikes inside the range have yellow bars on both sides
+• Contracts you already hold are marked right on the strike (Jan 16 200C shows +5); those with a working order are marked W
+• Click Ask = buy this leg, click Bid = sell this leg; another click on the same cell adds to the quantity, and a click on the opposite side offsets it
+• On the right is the strategy builder: the side and the quantity of each leg can be changed, and each leg can be deleted; a template can also be applied with one click. Covered call and protective put directly use the 600 shares of NVDA you hold
+• Payoff chart: the solid line is at expiry, the dashed line is today; the yellow band is the expected move; the yellow dots are the breakevens. Moving the pointer over the chart shows "how much you gain/lose when NVDA is at X"
+• Nine cells below: net debit/credit, largest profit/loss, breakeven, chance of profit, buying power used, Delta / Theta / Vega; a note points out a naked short Call, a possible assignment, and an expiry within 8 days
+• It is submitted as one combination order at the net price and confirmed in the same review sheet
+• Stock: Buy shares / Sell shares at the top go to the order page; the current-price row in the middle of the chain has Buy 100 sh / Sell 100 sh, which add a stock leg to the strategy, so you can build a Buy-write (buy the stock and sell a Call at the same time) or a Collar
+
+Try it: click Iron condor → move the pointer over the chart → Review
+
+## 7. Notifications: the full reading page (Cmd-Shift-N)
+Notifications · the full reading page (⌘⇧N)
+
+The bell panel is for a quick look; to read in detail, click See all at the top right of the panel, or press ⌘⇧N, to come to this full page.
+
+• Left column: Needs action / All / Unread, and below them by type: Fills, Orders, Rejected, Price alerts, Option risk, Connection, Keel
+• Needs action is open by default: it holds only what can still lose you money (a rejected stop order, an option that expires today and is in the money). When you are done, click I've handled it, or go straight to the action, and it leaves this list
+• Middle column: grouped by Today / Yesterday / This week; unread ones are bold with a blue dot, and those that need action have a red bar on the left
+• Right column: everything about one notification. One sentence that says what happened → what to do → buttons that go straight there (Fix and send again, Open the option chain…) → table of details → timeline
+• A price alert comes with the chart at that time and the alert line; a lost connection comes with a timeline that shows how long it was lost, how many retries there were, and whether any fill was missed meanwhile
+• Keyboard: ↑↓ switches the notification, ⏎ runs the main button, U read/unread, ⌫ deletes
+• Deleting a notification does not delete the trading record: the fills and orders are still in Portfolio; notifications are kept on this Mac for 90 days
+
+## 8. Shared rules (never change these)
+- Portfolio is the default launch page; the owner must see ALL positions and working orders at a glance right after launch, as in IBKR's own apps.
+- PAPER / LIVE and the account are always visible. No always-on connection indicator: a lost connection is announced by a notification that does not go away by itself, and by "Frozen" marks on prices.
+- Sending an order always goes through the same review sheet: PAPER / LIVE and the account at the top; a plain-language summary; IB what-if margin and commission; warnings that must be ticked; the Confirm button arms 0.6 s after the sheet appears; Return confirms, Esc cancels. Nothing ever sends an order in one click or one keystroke.
+- Trading hours are data from IB contract details, not hard-coded: overnight 8:00 PM to 3:50 AM ET, a 10-minute break, pre-market 4:00 to 9:30 AM, regular 9:30 AM to 4:00 PM, after-hours 4:00 to 8:00 PM.
+- Day replay: any past trading day can be replayed (bars from IB historical data; fills of the last day or so from IB, older ones from IB statements). While replaying, Buy / Sell are disabled and everything shows that day's state; "Back to today" returns to live.
+- Watchlist lists and Charts sets are the same objects (rename or reorder in one place and the other follows). "All" and "Held" are automatic.
+- Every feature must be buildable on the IB Gateway API plus Keel's own local computation and storage. Say so in the UI where a user might wonder ("Keel watches this while it is open", "sent to IB as a price-conditioned order", "computed by Keel from IB daily bars").
+- English UI copy, no emoji, tabular figures, calm visuals. Do not imitate the look or mechanics of other trading apps.
+
+## 9. Addendum of 2026-12-13 (four later instructions of the owner and one clarification; where sections 1 to 8 differ, this section wins)
+The owner-facing wording was written for the notes on the canvas and is translated here; it is new and not yet confirmed by the owner.
+
+### 9.1 Scope: stocks and options only
+Only US stocks (ETFs included) and their options. Futures, forex, bonds, crypto, funds and multi-currency are all left out: they no longer appear in lists, search, sample data, settings or UI copy.
+- Market strip (section 1): SPX / NDX / RUT / VIX by default, read-only, as background information; "US 10-year Treasury" is removed. Outside regular hours, SPX / NDX / RUT change to the matching ETFs: SPY / QQQ / IWM (they trade at night too), and the strip says that they are ETFs; VIX shows its last value and is marked Closed. They no longer change to the futures ES / NQ / RTY.
+- Not yet put to the owner: the market-strip line above is the assistant's reading of "stocks and options only" (the four indices stay as read-only context; the 10-year yield and the futures go). The owner has neither been told nor asked.
+- "+ Add symbol" in Charts (section 5) and adding to the watchlist: any stock, ETF or index that can be found at IB (an index is read-only; no orders can be placed on it).
+- Section 8 "Trading hours are data …": the hours quoted there are superseded by `docs/HOURS-SPEC.md`.
+
+### 9.2 The order's trading hours after the 23-hour change (replaces the "Trading hours" line of section 4)
+Trading hours: one of four choices, with the names Tape uses now: Regular hours / Extended hours / Early / Early + Day.
+• Beside each choice is a "trading-day coverage bar": from 8 PM the evening before to 8 PM that day, divided into the five segments Early, Overnight, Pre-market, Regular and After-hours; the segments this choice covers are solid, and "now" is marked; one sentence below states when this order starts and when it ends
+• Choices that do not combine are not hidden: they are grayed out, with the reason stated (the two Early choices take only limit orders and DAY, and cannot carry a stop and target / iceberg / condition / good-after time; IOC / FOK / OPG work in regular hours only; Early and Early + Day both need IB Gateway 10.53 or later). No choice is ever changed silently
+• Options trade in regular hours only: this field becomes one read-only line of explanation
+• An order that is already working cannot change its trading hours (IBKR's rule): the only way is to cancel it and place it again, and the interface says so
+• When Extended hours is chosen for a market order, a note says: a market order fills in regular hours only; use a limit to trade outside them
+• The trading day starts at 8 PM the evening before: day P&L, the groups in Filled, the day separators on the charts and the replay timeline all go by the trading day; a fill on Thursday at 8:14 PM belongs to Friday
+• Session names for quotes: Early / Overnight / Pre-market / Regular / After-hours / Closed; "Overnight" is only the name of a part of the night and no longer an order choice
+Full rules, sentences and the mock model: `docs/HOURS-SPEC.md`.
+
+### 9.3 Where older fills come from (an open point; sections 2 and 3 stay valid until it is tested)
+IB's request for fills has a new parameter, "last N days (at most 7)" (only from server version 200 of the protocol; Tape does not use it at present), but IB's own documentation still says: IB Gateway returns only the current day's fills. The two statements contradict each other, and nobody has tried it on a real Gateway. So the design must hold in both cases: Keel asks IB for the last 7 days; Filled marks for every day where that day's data actually comes from (IB Gateway / Keel's own records / IB statement), and none is passed off as another. In Cancelled, still only the current day's orders come from IB Gateway.
+
+### 9.4 The lock screen is redesigned
+The earlier lock screen is redone as a whole (the original layout and style are not kept). The behavior does not change: no status information of any kind is shown; the clock has two-digit hours, and its colon is on the window's horizontal center line; Touch ID or a 6-digit PIN, and unlocking goes straight back to the interface as it was. Several designs are offered to choose from. Details: `docs/LOCK-SPEC.md`.
+
+### 9.5 The top bar in the Liquid Glass round (canvas page r11)
+- The Lock button stays in the window toolbar (on 2026-12-05 you asked explicitly: "the lock button has to be added"): one click locks at once; the Keel menu has Lock Keel (⌘L) as well.
+- Settings no longer has a toolbar button: the rule of macOS 27 is that settings open only from the app menu (Keel › Settings…, ⌘,). This differs from r6 (which has a gear at the top right); it is a point where Apple's rules and the original design disagree, and it needs your confirmation; if the gear button is to stay, it can be added back.
+- Unchanged: the current trading session, PAPER / LIVE and the account are always visible in the window; the notification bell is in the toolbar; the IB Gateway connection status is not shown all the time; there is no light/dark switch button.
+
+### 9.6 Other changes from sections 1 to 8 in the Liquid Glass round (canvas page r11)
+They follow Apple's macOS 27 rules (`docs/LIQUID-GLASS-RULES.md`). The owner was told of the first four in a progress message on 2026-12-06 and has not answered; each can be reverted.
+- Settings: Keel › Settings… (⌘,) opens a separate settings window, with one page per category; in r6 it is a page inside the window.
+- Lost connection and reconnect (replaces the kind of notice in the "IB Gateway disconnected" item of section 1): no floating notice. When the connection is lost, a banner that does not go away by itself appears at the top of the content area, Frozen is marked beside the prices, and the bell records an entry; from the banner you can still reconnect now or open the connection settings. After the reconnect the banner states how long the connection was lost and what was caught up, and stays until you close it; it no longer goes away by itself after 5 seconds.
+- Undo: Edit › Undo (⌘Z), and at the same time a notice with Undo appears beside the place of the action; it stays until the next action in that area or until you close it; in the r6 prototype it is a notice that goes away by itself after a few seconds.
+- Shortcut to collapse the watchlist: ⌃⌘S (the system's standard sidebar shortcut); in r6 it is ⌘⇧W (which closes the window on a Mac).
+- Important information and controls are not placed at the very bottom edge of the window (the bottom edge of a window is often dragged off the screen).

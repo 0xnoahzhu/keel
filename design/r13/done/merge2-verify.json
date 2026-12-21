@@ -1,0 +1,143 @@
+{
+ "verdict": "Both jobs hold up when operated. I found no fault that the merge itself or the mark job created, except one gap in the mark job's focus repair, which I repaired. The prototype's order window gives the same text as board Q-T-Window in all 38 runs I made (18 stock types and 10 option types, dark, buy; 6 stock and 4 option types, light, sell): form, review, ticked warnings, the Orders and Filled tabs, character for character. Every one of the 38 was reviewed, confirmed, closed and listed as 'Sent to IBKR'. 382 figures recomputed from the window's own numbers agree, except one display rounding (MidPrice). The type rules of r13/ORDER-WINDOW-TYPES.md (R2, R4 to R8, the OPG pair, the mirror lines) give the same entries and the same sentences as on the board. Everything the prototype had before the merge (nine previews, keys, Return, replay, Open as Charts, index strip, pages, gallery, search, notifications, six Settings panes) gives the same text as a build of the pre-merge sources. The lock in the prototype is pixel-identical to Q-L6-Stock in dark and light, and the lock boards differ from this morning's verified pictures only inside the mark's box. The mark is crisp (flat colours, whole pixels) and reads as the chosen icon. Several faults remain that come from the order-window work and are the same on Q-T-Window; they are listed below and were not changed, so that the two copies stay equal.",
+ "findings": [
+  {
+   "severity": "should",
+   "what": "Focus after unlocking came back only when the app was locked with Cmd-L. Locked with the toolbar's Lock button, the focus came back to the Lock button itself; locked with Keel > Lock Keel, it went to the page body. In both cases an arrow key did not move the list selection after unlocking. Cause: the press moved the focus before the lock action read it.",
+   "howToSee": "Click MSFT in the sidebar, click the toolbar's lock button (or Keel > Lock Keel), type 123456 or use Touch ID, press Down. Before the repair the active element was 'tb-lock' or the body and MSFT stayed selected (tmp/merge2v/lock-dark.txt, steps b8, b9).",
+   "fixed": true,
+   "how": "kit/app-snap/peek/core.js: the pointer handler keeps the focused element from before a press on a menu entry or on the Lock button (R.downFocus; cleared on any key); the lock action uses it when the focus at lock time is the body or the Lock button. Rebuilt Q-Peek with zsh tools/qshell.sh Q-Peek. After: wl-list gets the focus back for all three ways and Down moves AMZN to META at once (tmp/merge2v/lock2-dark.txt, lock2-light.txt). Backup in tmp/merge2v/backup/. One line added to STAMP.txt."
+  },
+  {
+   "severity": "should",
+   "what": "Adding to the short TSLA Dec 18 340 Put (Add... on the row or the gallery tile) says the account holds none. Form: 'You hold none of this contract: selling writes it (a short option).' Review warning (must be ticked): 'You hold no TSLA Dec 18 340 Put: this opens a short option position, and IBKR may assign you.' The same window says 'Position after -3 contracts, average 9.49', which is right ((2 x 9.80 + 8.86) / 3). Same on Q-T-Window.",
+   "howToSee": "Portfolio > Positions, right-click the TSLA put row, Add to Position..., read the line under Side, then Review.",
+   "fixed": false,
+   "how": "Not changed. The side line is in ticket.js (shared with the read-only board) and the warning comes from KD.reviewWarnings in kit/v11 (read-only). Better words: 'adds to your short position of 2'."
+  },
+  {
+   "severity": "should",
+   "what": "Selling an option to open: the form says 'Margin: In the review · IB preview', and the review then says 'Margin: IBKR sent no margin change for this order'. For a short call that is not believable, and it contradicts the form. Same on Q-T-Window.",
+   "howToSee": "Trade > Options, click the 185 Call cell, press S, Review: shots/m2v-opt-s-light-TRAIL-LIMIT-r.png.",
+   "fixed": false,
+   "how": "Not changed: the mock IB preview is in kit/v11 (read-only). The mock preview should return an initial and maintenance margin change for short options."
+  },
+  {
+   "severity": "should",
+   "what": "The order preview (Space on a working order) does not know the new types. A Relative order reads 'Buy 100 / rel'; a Limit if Touched reads 'Buy 100 @ 184.36 / lit', its chart line 'Buy lit x 100' at the limit, and 'Ask above the limit 0.00', with no word of the trigger 182.50; a trailing stop shows no stop level (186.19). Market on close reads well.",
+   "howToSee": "Send a Trailing Stop, a Relative and a Limit if Touched, then Portfolio > Orders, select 'Buy TRAIL', Space, Down, Down (tmp/merge2v/extra.txt, shots/m2v-x-orderpreview.png).",
+   "fixed": false,
+   "how": "Not changed: the preview code (r13/kinds, panel) belongs to neither job. It needs the window's words and levels for the new types."
+  },
+  {
+   "severity": "minor",
+   "what": "MidPrice: the quantity line reads '= $18,435.50 at 184.35'. 100 x 184.35 is 18,435.00; the amount uses the midpoint 184.355, and the price is shown rounded to two places. Same on Q-T-Window.",
+   "howToSee": "Order type MidPrice, NVDA 100 (tmp/merge2v/runs/Q-Peek-stk-b-dark-MIDPRICE.txt).",
+   "fixed": false,
+   "how": "Not changed, so that the prototype's ticket.js stays equal to the board's. Fix in both copies at once: ticket.js line 85, show t.price with three places when it has a half cent."
+  },
+  {
+   "severity": "minor",
+   "what": "The mock option quotes are not on the option price step the window states. NVDA Dec 11 185 Call: bid 4.63, ask 4.72, 'Price step 0.05 (from IBKR)'. The window opens a buy limit at 4.72, which IB would not accept on a 0.05 step. The TSLA put quotes (8.86 / 9.04) are off the step too.",
+   "howToSee": "Option ticket head and quote panel: shots/m2v-rules-Q-Peek-optmenu.png.",
+   "fixed": false,
+   "how": "Not changed: the quotes come from kit/v11 (read-only)."
+  },
+  {
+   "severity": "minor",
+   "what": "Orders table names new types by IB codes: 'Buy TRAIL', 'Buy REL', 'Buy MOC', and 'Buy LIT · limit 184.36' is cut by 19 px (a newly clipped text in the audit; none before, because there were no LIT orders). The column has room to spare on the right. Same on Q-T-Window.",
+   "howToSee": "shots/m2v-x-orders.png; audit in tmp/merge2v/extra.txt step 64.",
+   "fixed": false,
+   "how": "Not changed (portfolio part shared with the board)."
+  },
+  {
+   "severity": "minor",
+   "what": "Market on Open: the form's footer shows 'Market order: it fills at whatever price is there.' while its review shows 'Market on Open: it fills at the opening price, whatever it is.' Market on Close shows no such line in the form. Same on Q-T-Window.",
+   "howToSee": "Form and review texts in tmp/merge2v/runs/Q-Peek-stk-b-dark-MKT-OPG.txt and ...-MOC.txt.",
+   "fixed": false,
+   "how": "Not changed."
+  },
+  {
+   "severity": "minor",
+   "what": "Option trailing stop starts one price step (0.05) from the last price (4.70 against 4.65), while an option Stop starts three steps away (4.80). Decision D11 asks for 'at least three price steps' for stops and triggers; it does not say whether a trail counts. Same on Q-T-Window.",
+   "howToSee": "Option ticket, Trailing Stop: 'trailing stop 0.05 behind (now 4.70)'.",
+   "fixed": false,
+   "how": "Not changed; a question for the specification."
+  },
+  {
+   "severity": "minor",
+   "what": "Leftover K marks outside these jobs' files: board Q-L6-List (rebuilt by another job at 08:25) still has the K on its lock and the old blue About icon; the older boards listed in the mark report keep theirs.",
+   "howToSee": "grep 'linear-gradient(160deg,#4F7BC0' project/Q-L6-List.dc.html.",
+   "fixed": false,
+   "how": "Not changed: not in these jobs' files."
+  }
+ ],
+ "orderTypes": "Prototype, operated by me with prices held: 18 stock types and 10 option types chosen from the type menu, reviewed (warnings ticked) and confirmed in dark as a buy; 6 stock types (Limit, Stop Limit, Trailing Stop, Limit if Touched, Market on Close, Relative) and 4 option types (Stop, Trailing Stop Limit, Market if Touched, Relative) in light as a sell. 38 of 38 closed the review and showed 'Sent to IBKR: ...' on Orders. The same 38 runs on Q-T-Window: form text, review text, ticked warnings, Orders and Filled text identical character for character (38 of 38). Three pairs of window pictures compared: 0 differing pixels in 3 pictures, 28 to 102 pixels at most 24 of 255 in the other 3, all where the glass shows the page behind. The rules: Extended hours makes exactly the 9 R5 entries inert; GTC makes Market on Close and Limit on Close inert; Early and Early + Day make all 17 entries but Limit inert with the R4 sentences (Regular or Extended for the 8 types, Regular only for the others, DAY for Limit on Open); Stop and target makes the 3 trailing and 2 opening entries inert; the option menu dims the 8 entries with the exact reasons; FOK dims all but Limit and Market. Market on Open replaces the time in force by 'At the open (OPG), part of Market on Open.', remembers GTC and gives it back ('Time in force back to GTC.'). Identical on Q-T-Window.",
+ "previews": "Same text as a build of the pre-merge sources (tmp/peek-before-merge2), step for step, including the six Settings panes: Space on a position (MSFT), an option position (TSLA put), a symbol (AMZN), a working order (AMD), a fill (NVDA f2), cancelled orders (NVDA c1, META c2), a notification ('Order rejected · Sell 50 AAPL stop 220.00'), the index (SPX, Right to NDX) and several rows ('Preview: 3 positions'). Down/Up move the preview; B opens 'Buy MSFT' over the panel and Esc closes the window first, then the panel; S and C likewise; O opens Trade; Return on the fill starts the replay ('Replaying Fri, Dec 4', 'Back to Today'); Open as Charts opens Charts; the three pages, the gallery, the search field, the notifications panel all respond. Console clean.",
+ "lock": "Cmd-L, the toolbar button and Keel > Lock Keel lock in dark and light. 000000 gives 'Incorrect PIN'; five give 'Too many attempts. Try again in 0:30'; typing during the wait is ignored; after 31.5 s the line reads 'Enter 6-character PIN' and 123456 unlocks (also on Q-L6-Axis). Touch ID unlocks. The picker by mouse (AAPL) and by keys (Space, Down, Down, Up, Enter gives TSLA; 'a' gives AAPL then AMZN; Esc closes) behaves exactly as on Q-L6-Stock. Same page, same preview panel and the same open order window come back. Focus: with Cmd-L it came back to the list; with the toolbar button or the Keel menu it did not, repaired (finding 1); now Down moves the selection at once for all three. Pixels: the prototype locked at rest equals Q-L6-Stock at rest, 0 differing pixels in dark and light, before and after my repair. Privacy and Security has no Lock Screen block.",
+ "mark": "The lock's top-left square on Q-Peek, Q-L6-Stock and Q-L6-Axis shows four flat candlesticks, no K left in the three built boards (grep for the K markup and the old gradient: 0). In the picture every candle pixel is one flat colour (no smoothed edges): dark grey (156,156,163) and blue (134,171,226), light grey (102,102,107) and blue (61,109,179); 63 grey and 28 blue pixels, as the SVG path gives. Contrast against the square: dark 4.89 and 5.67, light 4.76 and 4.33 (above 3:1 for graphics; light blue below 4.5:1). Side by side with the icon (shots/m2v-mark-vs-icon.png): same four candles rising in steps, the third lower, the blue fourth highest. About Keel shows the chosen icon (the two data URIs decode to icon-dark-128.png and icon-light-128.png), light in light, on all three boards. The lock boards differ from their builds before the mark job and from this morning's verified pictures (lock1v-ref-l6-dark/light, the open menu, AAPL) only inside x 100-118, y 42-58. Both generators, run again in a sandbox copy, reproduce the lock parts and sources byte for byte.",
+ "figuresChecked": "382 checks over the 38 runs: amount = quantity x reference price (stocks) or premium x 100 x contracts (options); the quantity line; the % of net liquidation (248,840.30); position after; average cost ((600 x 176.20 + q x p) / (600 + q) for buys, 176.20 for sells; option averages); buying power after (382,250 minus or plus the amount); initial margin 25 % and maintenance 20 % of the amount; the review's Before + Change = After for initial margin, maintenance margin and equity with loan; the review's change equal to the form's margin line; the review's sentence and footer equal to the form's. All agree except the MidPrice quantity line (finding 5). By hand: the stop and trigger defaults (last +/- 1 % rounded away from the market: 186.20, 182.50; options 3 steps: 4.80, 4.50), the trails (1.84; start 186.19 and 182.51), the trailing limit (0.18 past: 186.37), Relative (184.35 + 0.01; options 4.63 + 0.05 shown as 4.70 on the step), the TSLA put average after Add (9.49).",
+ "filesChangedOutsideScope": [],
+ "scope": {
+  "differFromPreMerge (tmp/peek-before-merge2)": {
+   "kit/app-snap/peek/core.js": "merge (my own three-way merge with git merge-file gives the same file, 0 conflicts) + the mark job's focus repair + my repair of it",
+   "kit/app-snap/peek/parts/chrome.js": "merge (my three-way merge gives the same file)",
+   "chart.css, chart.js, chrome.html, hours.js, inspector.js, options.js, palette.js, portfolio.html, portfolio.js, review.css, review.html, review.js, ticket.css, ticket.html, ticket.js": "merge: each byte-identical to kit/app-snap/peek-t-window, and the pre-merge copy was the base copy",
+   "lock.css, lock.html, lock.js": "mark job: byte-identical to kit/app-snap/peek-l6-stock/parts",
+   "settings.css, settings.html": "mark job: the About icon (two data URIs, role img)",
+   "STAMP.txt": "one line from each job and one from me",
+   "src/Q-Peek.src.html": "merge: the added and removed lines are exactly those of the board source since tmp/a-base",
+   "project/Q-Peek.dc.html": "the build; a side build of the current sources in my scratch is byte-identical"
+  },
+  "lockBoardsSincePreMark (tmp/mark2/backup)": "tmp/l6gen.py and r13/lock6-axis-gen.py (mark and wait-end message; the record copy equals the running copy), kit/app-snap/peek-l6-stock and peek-l6-axis: lock.*, settings.css, settings.html, STAMP.txt; project/Q-L6-Stock and Q-L6-Axis builds. All belong to the mark job. src/Q-L6-*.src.html, tmp/l6stock.py and tmp/l6bars.json are unchanged in content.",
+  "untouched": "kit/v11, kit/app-snap/peek-t-window, tmp/a-base: no file newer than 07:30. r13/notes: files from 07:30-07:34 (before the merge backup at 07:36) and A-Add.* at 08:31 (alerts job). r13/alerts, r13/ALERTS*.md, Q-A-* files: changed by the alerts job; none contains anything of these two jobs (grep for their markers: 0). Another job (lock list) changed Q-L6-List files and r13/LOCK-LIST.md between 08:14 and 08:30."
+ },
+ "noteLines": [
+  "New: the prototype now has all order types (18 for stocks, 10 for options) and the order window for options; the top left of the lock screen and 'About Keel' use the four candles of the chosen icon.",
+  "Checked: 38 orders (buys in dark, sells in light) can all be reviewed and sent, the texts are word for word those of Q-T-Window; 382 figures recalculated and equal, only one price in the MidPrice row shows one decimal too few.",
+  "Checked: the existing previews, keys, replay, tabs, gallery, search, notifications and the six settings pages are as before the merge; the lock screen is pixel for pixel that of Q-L6-Stock, and the lock boards changed only inside the box of the icon.",
+  "Repaired: after locking with the lock button in the toolbar or the Keel menu, the keyboard focus did not return to the list on unlocking; now the arrow keys move the selected row at once after unlocking, whichever of the three ways was used to lock.",
+  "Not repaired (old problems of the order window, the same on both boards): adding to a short option says 'You hold no position'; the review of an option sold to open shows no margin; the order preview does not know the new types; the mock option quotes are not on 0.05 steps.",
+  "Not checked: Retina 2x, high contrast and reduced motion, window sizes other than 1440×900, the canvas page itself."
+ ],
+ "consoleClean": true,
+ "privateStrings": 0,
+ "pictures": [
+  "shots/m2v-mark-vs-icon.png",
+  "shots/m2v-about-six.png",
+  "shots/m2v-lk-peek-dark.png",
+  "shots/m2v-lk-peek-light.png",
+  "shots/m2v-lk-l6s-dark.png",
+  "shots/m2v-lk-l6s-light.png",
+  "shots/m2v-lk-l6a-dark.png",
+  "shots/m2v-lk-l6a-light.png",
+  "shots/m2v-lk-menu.png",
+  "shots/m2v-lk-aapl.png",
+  "shots/m2v-lf-wait-pair.png",
+  "shots/m2v-rules-Q-Peek-optmenu.png",
+  "shots/m2v-stk-b-dark-TRAIL-LIMIT-f.png",
+  "shots/m2v-opt-s-light-TRAIL-LIMIT-r.png",
+  "shots/m2v-x-orders.png",
+  "shots/m2v-x-orderpreview.png",
+  "shots/m2v-x-gallery.png",
+  "shots/m2v-x-tile-add.png",
+  "shots/m2v-rest-pos.png",
+  "shots/m2v-rest-several.png",
+  "shots/m2v-rest-replay.png",
+  "shots/m2v-rest-gallery.png",
+  "shots/m2v-rest-privacy.png",
+  "working pictures: shots/m2v-{stk,opt}-{b,s}-{dark,light}-<type>-{f,r}.png (76), shots/m2v-tw-*.png (6), shots/m2v-lf-*.png, shots/m2v-lf2-*.png, shots/m2v-lk-*-before-*.png, shots/m2v-about-<board>-<appearance>.png"
+ ],
+ "notChecked": [
+  "Retina (device pixel ratio 2): all pictures at 1x.",
+  "The increased-contrast appearance, Reduce Motion and motion-off, for the mark and the lock.",
+  "Window sizes other than 1440 x 900.",
+  "Modify mode inside the order window, typed orders in the search field, and dragging order lines on the chart: not run by me in the prototype (the shared parts are byte-identical to the board's).",
+  "Option sells only for 4 types, option light buys not at all; the other 6 option types only as a dark buy.",
+  "Every picture enlarged: I looked at about 15 of the 76 window pictures and judged the rest by text and audit.",
+  "Caps Lock message, Forgot PIN?, the Reset alert and 'Unlock with: PIN only'.",
+  "The kit's data tests (kd-check, t_data, t_ui, t_chart): kit/v11 has no file newer than 07:30, so not run.",
+  "The canvas page itself (project/canvas.json); I drove the board files only. Whether the record docs (docs/STATUS.md) should be updated is for the lead.",
+  "Who rewrote src/Q-L6-*.src.html and the lock parts at 08:12:38: the content is identical to the mark job's output, so it does not matter; most likely the mark job's own reproduction run."
+ ]
+}

@@ -1,0 +1,50 @@
+{
+  "board": "Q-P-Position-a",
+  "built": true,
+  "size": "1000 x 720, dark by default; panel 520 x 588",
+  "rounds": 7,
+  "pictures": [
+    "shots/apos-final-dark.png",
+    "shots/apos-final-dark-x2.png",
+    "shots/apos-final-light.png",
+    "shots/apos-final-1m.png",
+    "shots/apos-final-book.png",
+    "shots/apos-final-news.png",
+    "shots/apos-final-news-light.png",
+    "shots/apos-r5-1y.png",
+    "shots/apos-r7-open.png",
+    "shots/apos-r7-close.png",
+    "shots/apos-r6-light-a.png"
+  ],
+  "approach": "Quiet: one opaque surface (--panel on the page's --bg) with the window radius, a hairline and the kit's long window shadow. Hairlines separate the title bar, the lower area and the foot. There is no fill or card inside. The accent is used only for the kind glyph's ground, the alert line and the day-range marker. Green and red are used only for direction, each with a sign or arrow. Every left edge in the panel sits on x 16: symbol, tabs, chart, buttons, facts and foot. Every right edge sits on x 504: price, bid x ask, the 1Y button, the last-price tag and the fact values. The type scale is 17 (symbol, price), 15 (news lead), 13 (body, values), 12 (labels, sentences) and 11 (axis, chips, headings). The panel's charm is in small details. The day range is a slim bar with an accent marker. The working order is a neat chip in the head. The level chips carry small icons (bell, briefcase, shield). Tooltips rest 0.45 s, then fade in, with key caps (B, S, Esc, Return, arrows) or the menu path where the app has no key. The panel grows from the selected row in 180 ms and tabs cross-fade in 120 ms, both CSS only and off under Reduce Motion or motion-off. The chart is the stage. On 1D it shows 5-minute candles from 4:00 AM to 4:00 PM ET, with the Pre-market band shaded and the session names (from KD.HOURS) in a thin header row above the plot. The axis is pixel-snapped (3 px per bar, 2 px bodies). Each level is a dashed line with its chip at the left end. A chip moves right past any bar it would cover, never into the last hour (1D) or the last eighth, and stays at least 4 px from other chips. If bars cover its line everywhere (1M avg cost; 1Y alert and stop), the chip goes to a small legend in the header row with a sample of its line, so no chip ever sits on a candle. The range control works for 1D, 5D (30-minute bars, regular hours, with day separators), 1M (daily bars, hollow rising candles) and 1Y (weekly bars). On Book, the stage holds a 9-level depth ladder with neutral size bars growing from the centre, and the lower area holds 10 prints in two columns with a direction arrow. On News, the stage holds the lead NVDA story (headline, provider, time, symbols, the article's paragraphs) and the lower area holds earlier headlines. The actions row and the foot stay in place on every tab. The slice shows the Positions tab row with KD counts (8, 4, 3, 2), and the table has Symbol with order chip, Qty, Last and Unrealized. NVDA is selected (focused tint). Pointing at a row shows Add, Reduce, Close… and Options at its right edge, each with a tooltip. The total row's hairline lines up with the panel foot's hairline. Appearance Dark | Light sits in the bottom margin. Contract: all panel markup is inside .qp-panel, including its tooltip. Panel CSS is between /* QP-PANEL-CSS */ and /* /QP-PANEL-CSS */ with the qp- prefix. Slice and board CSS use the qs- prefix. All panel values come from panelVals(st), with the helper qpChart(range, levels, last).",
+  "anatomyChanges": [
+    "Head line 2 also carries the working order as a chip ('Sell stop 172.00', shield glyph, tooltip with the full sentence and 'Working · held at IB until 172.00 trades'). That is where the kind-1 content 'the order on it as a chip' lives. It matches the chip in the table row.",
+    "Quantity 600 and average cost 176.20 are not repeated as fact rows. They are in the head sentence 'Held 600 @ 176.20', and the average cost is also the chart's 'Avg cost 176.20' chip. Dropping the repeats lets the facts form two even columns of five rows and keeps the panel at 588 px (limit 600).",
+    "Facts are two calm columns of five 24 px rows under small headings. Quote (left): Bid x ask size 600 x 4,000; Day range 180.33 [bar] 185.83; Volume 171.79M; Of a usual day 94%; Previous close 178.39 (added, IB tick 9). Position (right): Market value; Unrealized +4,890.00 +4.63%; Day P&L; Share of net liq. 44.5%; If the stop fills −2,520.00 vs cost. The PANEL sentence 'If the stop fills at 172.00: −2,520.00 against cost' became this last row; the 172.00 is in the chip directly above it in the head.",
+    "Bid x ask prices (184.35 x 184.36) stay in head line 2 at the right, as in PANEL. The sizes moved to the facts.",
+    "The chart's range control sits at the right end of the tabs row, directly above the stage's top right corner, not inside the stage. Inside the stage the 190.00 alert line runs near the top and would have collided with it. It is hidden (layout kept) on Book and News.",
+    "Inside the 208 px stage: a 16 px header row (session names on 1D, months on 1M, the year on 1Y; the legend of chips that found no free place on their line), a 164 px plot, an axis row, and a 56 px price axis on the right with the last-price tag.",
+    "On Book and News the tab content fills both the stage slot and the facts slot. The actions row stays between them at the same height on every tab, so the panel never changes size."
+  ],
+  "kdDifferences": [
+    "None found. Every figure PANEL.md gives for kind 1 matches KD: 184.35 x 184.36, sizes 600 x 4,000, day range 180.33–185.83, volume 171.79M (quote, trade date), 94% of avgVolume 182.4M, quantity 600, average cost 176.20, market value 110,610.00, unrealized +4,890.00 (+4.63%), day P&L +750.49, 44.5% of net liquidation 248,840.30, the stop 172.00 x 600, the alert above 190.00, and −2,520.00 at the stop. The tab counts come from KD: Positions 8, Orders 4, Filled 3 (FILLS day 0), Cancelled 2 (CANCELLED day 0).",
+    "Added from KD (IB provides these): Previous close 178.39 (fact row), the Book's 9 depth levels (KD.depth) and 10 prints (KD.prints), and the article paragraphs of the lead story (KD.article h2)."
+  ],
+  "notDone": [
+    "The More pull-down does not open a menu: as briefed, buttons only show hover and pressed states and a tooltip. The tooltip names its two items, Add Stop and Target… and Alert….",
+    "Close… and Options have no key in the app's menus (KG: Trade › Close Position…, Trade › Option Chain), so their tooltips show the menu path instead of a key cap. No new shortcut was invented.",
+    "1D does not show the Early and Overnight sessions of the trade date (8:00 PM–4:00 AM). The 1D window runs 4:00 AM to the end of the session now running (4:00 PM): 144 five-minute slots at 3 px each. The full 24-hour trade date would give 1.5 px per bar, which is not legible as candles at 520 px.",
+    "The News tab leaves out KD headline h7 ('Analyst actions: morning summary of rating and price-target changes'), because project rule 5 excludes analyst ratings.",
+    "The range change re-draws the chart but has no cross-fade of its own. Only the tab change cross-fades.",
+    "Walking (pager, arrow keys), Return and the row clicks are not wired, by the brief: this is the design sheet. The slice rows' hover buttons and the panel's buttons do nothing.",
+    "Not checked: g-contrast, g-clear and inactive modes, and the canvas page itself. Checked: local renders on port 8768 in dark and light, all three tabs, all four ranges, hover tooltips. The audit reported no clipped, ellipsised or overlapping text, and no console errors."
+  ],
+  "doubts": [
+    "The 1D chart is honest but vertically compressed. Every level line is inside the price scale (172.00 to 190.00 plus padding), so the day's 6.86-dollar move takes about 56 px of the 164 px plot. The alternative is to fit the scale to the bars and pin off-scale levels to the plot edge as chips with an arrow and their distance ('Sell stop 172.00 x 600 · 6.7% below'). That would roughly double the candles' height, but on 1D no level would be drawn as a line. I kept the lines because PANEL.md asks for them. The lead should choose.",
+    "Moving quantity and average cost out of the fact rows (they stay in the head sentence and on the chart) may read as dropping them. If they must be fact rows, a sixth row per column brings the panel to 612 px, over the 600 limit, unless Previous close and one other row go.",
+    "The legend fallback for chips (1M: Avg cost; 1Y: Alert and Sell stop) is my own rule, added to keep chips off candles on long ranges. PANEL.md only says chips sit at the left end of their line.",
+    "The row hover buttons use the app's names from kit/app/parts/portfolio.js ('Add', 'Reduce', 'Close…', 'Options'). The panel uses PANEL's 'Add…', 'Reduce…', 'Close…', 'Options'. The two sets differ in their ellipses; they should be made one.",
+    "'Of a usual day 94%' compares today's volume so far with KD's average daily volume (a full day), as PANEL does. A by-this-time comparison (KD's HOT_BY_VOLUME rule) would say 1.39x instead.",
+    "The panel uses var(--panel) on the page's var(--bg): one step lighter in dark, white on #F5F5F7 in light. A reviewer may want the content colour --bg for the body itself."
+  ]
+}

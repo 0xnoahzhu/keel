@@ -1,0 +1,61 @@
+{
+ "done": true,
+ "how": "Backup first: kit/app-snap/peek and src/Q-Peek.src.html copied to tmp/peek-before-merge2/ (checked equal with diff -r). App folder: I compared every file of tmp/a-base/app (base), kit/app-snap/peek-t-window (board) and kit/app-snap/peek (prototype). Only core.js and parts/chrome.js changed on both sides. I merged them with git merge-file on plain copies in tmp/merge2/; both merged with 0 conflicts. The changes do not touch each other: the prototype changed the out.app root classes in core.js (lock round 6) and the locked menu bar in chrome.js; the board changed the order types, the option ticket, the fill engine, the review and the menu pop-up (type-select, inert entries, opening at the chosen entry). I read both diffs to check this. Changed on the board side only, taken from the board: chart.css, chart.js, chrome.html, hours.js, inspector.js, options.js, palette.js, portfolio.html, portfolio.js, review.css, review.html, review.js, ticket.css, ticket.html, ticket.js. Changed on the prototype side only, kept as they were: lock.css, lock.html, lock.js, redact.css/html/ready, settings.css/html/js, strip.html/js, ORDER.txt. STAMP.txt got one line about this merge. Board source: Q-Peek is a different file from Q-T-Window, so I made a diff of tmp/a-base/Q-T-Window.src.html against the current src/Q-T-Window.src.html (11 hunks) and applied it to Q-Peek with patch and no fuzz. 8 hunks applied cleanly (option-quote CSS, tw-sent on two lines, the book or the option quote in the window, twOpt in the layout values, PK.lvl and the tile wording, Add and Reduce on option tiles). 3 hunks did not apply because the Q-Peek lines around them differ (a 'Q-Peek' comment, the panel's pkChart and inspector lines, the actSel function). I applied them by hand at the same places: the twOpt line after twSym, '!L.twOpt' on twBook, and in twVals bookOn/optOn, PK.optHead in the review and form branches, the option title, and the new PK.optHead function. No preview code, lock, redact or settings part was touched. Build: zsh tools/qshell.sh Q-Peek built project/Q-Peek.dc.html (1399 KB). The size warning is the expected one. Data checks, run read-only against kit/v11: kd-check passed (85 checks), t_data.js passed (39691), t_ui.js passed (89642), t_chart.js passed (61629). keel-data.js was the same before and after the runs.",
+ "filesMerged": [
+  "kit/app-snap/peek/core.js (three-way, 0 conflicts)",
+  "kit/app-snap/peek/parts/chrome.js (three-way, 0 conflicts)",
+  "kit/app-snap/peek/parts/chart.css, chart.js, chrome.html, hours.js, inspector.js, options.js, palette.js, portfolio.html, portfolio.js, review.css, review.html, review.js, ticket.css, ticket.html, ticket.js (changed on the board side only: taken from peek-t-window)",
+  "src/Q-Peek.src.html (the board source's 11 changes since the base: 8 by patch, 3 by hand)",
+  "kit/app-snap/peek/STAMP.txt (one line)",
+  "project/Q-Peek.dc.html (built)"
+ ],
+ "conflicts": [
+  "No text conflicts in core.js or chrome.js. Both sides changed different lines, and I read both diffs to check that they do not depend on each other.",
+  "Source hunk 'twOpt after twSym': the context differed only in a comment ('Q-T-Window:' vs 'Q-Peek:'). Applied by hand.",
+  "Source hunk 'twBook': the Q-Peek lines around it differ (the panel's pkChart and inspector carry '!pk.qk'). Added only '!L.twOpt &&' to twBook and left the prototype's lines as they were.",
+  "Source hunk 'twVals and optHead': Q-Peek's actSel next to it is the prototype's own longer version (it adds '…' to Add and Reduce on stock rows). Kept the prototype's actSel. Applied the four twVals changes and put PK.optHead before it."
+ ],
+ "tests": "Data kit, read-only: kd-check 85 passed; t_data 39691, t_ui 89642, t_chart 61629 passed. Note: kit/v11/keel-data.js is now 142,919 bytes; the order-window report gave 142,891. Another job changed it since then. I did not touch it, and the checks pass on it.",
+ "seen": [
+  "Stock, dark, buy, all 18 types: chosen from the type menu, reviewed, warnings ticked, confirmed. The review closed after Confirm all 18 times. The form sentences read as expected, for example 'Buy 100 NVDA, trailing stop 1.84 behind (now 186.04), day order, regular hours (until 4:00 PM ET)' and 'Buy 100 NVDA, market on open, in the opening auction at 9:30 AM ET on Mon, Dec 7'. Contact sheet shots/m2-stock-sheet.png. Audit: 0 clipped text in the window (3 off-window sidebar rows only). Console clean.",
+  "Stock, light, sell, six types (Limit, Stop Limit, Trailing Stop, Limit if Touched, Market on Close, Relative): all six sent. The short-sale warning was shown and ticked each time, because 600 shares are already in a working sell stop. Console clean.",
+  "Option NVDA Dec 11 185 Call, dark, buy, all 10 types: chosen, reviewed, sent, with 10 of 10 reviews closed. Market showed the warning 'Market order: it fills at whatever price is there.' Sheet shots/m2-option-sheet.png. Audit: one clipped '185.0' at (674,470), cut by 14 px; the board's own run has exactly the same entry. Console clean.",
+  "The type menu (shots/m2-menu.png): six groups (Basic, Stops, Trailing, If Touched, Open and Close, Pegged), 18 entries, with a tick on Limit.",
+  "Option ticket entries: B with the chain cell 185 Call ask gives 'Buy NVDA Dec 11 185 Call', limit 4.60; S on the 185 Put bid gives 'Sell NVDA Dec 11 185 Put', limit 5.18. The cell's context menu has 'Buy NVDA Dec 11 185 Call…' and 'Sell … Call…'; both open the option ticket. Add on the TSLA put position row opens 'Sell TSLA Dec 18 340 Put' (the position is short 2) and Reduce opens 'Buy TSLA Dec 18 340 Put'. Both were sent and show in Filled at CBOE. The same steps on Q-T-Window gave the same titles and limits (4.60, 5.18, 4.67, 5.27).",
+  "Modify popover: Trailing Stop shows 'Trailing amount' and Quantity. Market on Close says 'The market sets this order's price: only its quantity can change here.' Relative shows 'Price cap' and Quantity. These are the texts the order-window report describes.",
+  "Typed order 'buy msft 20 @ 450': the search shows 'Buy 20 MSFT limit 450.00', Day, Regular hours, $9,000.00, with Open Ticket and Review… buttons. Return opens the window. Review… then Confirm sends it, and Orders shows 'Buy limit 450.00 MSFT 20'. 'buy 100 nvda moc gtc' shows the block line 'Market on Close is a DAY order only.' with no Review or Open Ticket button. Return does nothing and no order is made.",
+  "Previews with Space: MSFT position ('Preview: MSFT, position'), TSLA put ('option position'), AMZN in the sidebar ('stock'), AMD working order, AAPL fill, NVDA cancelled order, a notification ('Order rejected · Sell 50 AAPL stop 220.00'). The index: with the panel open, a click on SPX gives 'SPX, index, view only' and Right moves to NDX. Several rows: NVDA, then Cmd-click AAPL and MSFT, gives 'Preview: 3 positions'.",
+  "Keys with the MSFT preview open: B opens 'Buy MSFT' over the panel (shots/m2-preview.png). Esc closes the window and the panel stays; a second Esc closes the panel. S gives 'Sell MSFT'. C gives the 'Close Position' review, and two Escs close it and then the panel. O opens the Trade page. All new-type orders also show in Orders and in the Gallery tiles with the new words ('At the close', 'Trigger 182.70', 'Stop 185.95').",
+  "Lock: Cmd-L with the AMD order preview open on Portfolio > Orders, then 123456: back on Portfolio, Orders tab, same preview. Cmd-L with the order window open on Trade (Trailing Stop chosen) hides the window behind the lock screen. After 123456 the same window with Trailing Stop is back.",
+  "Settings (Cmd-,): all six panes open with their content: General, Trading, Notifications, Privacy and Security, Connection, Data Budget.",
+  "Light picture shots/m2-light.png: option ticket, Stop Limit, quote panel in place of the book.",
+  "Every run printed 'console: no errors or warnings'."
+ ],
+ "sameAsOrderWindowBoard": "The same. With Hold Prices on, I ran the same steps on both boards and read the whole window's text (head, form, footer, then the review). Six types: stock Stop Limit, Trailing Stop and Limit if Touched; option Market, Trailing Stop Limit and Relative. All 12 texts are identical, character for character (91 to 131 lines each). Pictures of the window (1040 x 680) for stock Stop Limit and option Relative differ in only 11 to 99 scattered pixels, at most 24 of 255 in one channel. These lie where the glass window shows the page behind it, which differs between the boards. No text or layout differs.",
+ "pictures": [
+  "shots/m2-menu.png",
+  "shots/m2-stock-sheet.png",
+  "shots/m2-option-sheet.png",
+  "shots/m2-preview.png",
+  "shots/m2-light.png",
+  "working pictures: shots/m2-stk-dark-01..18.png, shots/m2-opt-dark-01..10.png, shots/m2s-stk-light-01..06.png, shots/m2-x-*.png"
+ ],
+ "consoleClean": true,
+ "privateStrings": 0,
+ "problems": [
+  "Found, not fixed (same on board Q-T-Window, so it comes from the order-window work): Add on the short TSLA put warns 'You hold no TSLA Dec 18 340 Put: this opens a short option position'. The account is already short 2 of them. Better words: 'adds to your short position'.",
+  "Found, not fixed (same on Q-T-Window): in Portfolio > Filled the name 'TSLA Dec 18 340 Put' is cut by 12 px.",
+  "Found, not fixed (same on Q-T-Window): the Orders table shows new types by their IB codes: 'Buy TRAIL', 'Buy MOC', 'Buy REL', 'Buy LIT · limit 1…'. The tiles use words.",
+  "Found, outside my files: the order preview (Space on an order, r13/kinds code) names the new types by lower-case codes, e.g. 'Buy 100 rel', 'Buy 100 @ 184.55 lit', 'Buy lit × 100'. Market on close and trailing stop read well. The preview code needs the window's words for the new types.",
+  "Behaviour seen on both boards: when a tooltip is showing, the first Esc closes the tooltip, not the window or the preview. So after a right-click entry or a hover, it can take one Esc more than expected.",
+  "The search hint row says '↩ to open' even when the typed order is blocked and Return does nothing (same palette part as the board)."
+ ],
+ "notChecked": [
+  "Modify mode inside the order window (the 'Stop now' line for trailing orders); only the Modify popover was checked.",
+  "Options in light, and the option types as a sell. The option run was dark buy only; option sells were checked only through the chain context menu and Reduce/Add on the TSLA put.",
+  "The 8 dimmed option entries and their reasons, beyond seeing them in the menu on the board earlier; I did not hover each one in the prototype.",
+  "Every picture enlarged: I looked at the two contact sheets, the menu, the preview, the light picture, a few single forms and the order tiles. I did not look at all 34 single pictures one by one.",
+  "Lock: wrong PIN and the 30-second wait were not run again (lock parts unchanged since lock1-verify).",
+  "Gallery Add…/Reduce… on the TSLA option tile (the source change) was not clicked; the row's Add and Reduce were."
+ ]
+}

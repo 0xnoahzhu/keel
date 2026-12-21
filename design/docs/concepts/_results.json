@@ -1,0 +1,696 @@
+{
+ "notes": [
+  {
+   "key": "pencil",
+   "name": "Pencil",
+   "tagline": "Change a number where it stands. Nothing leaves until you review the change list.",
+   "file": "docs/concepts/pencil.md",
+   "toolbarCentre": "The centre holds the tabs-role control Portfolio | Trade | Charts. The toolbar is told apart by a prominent text button at the trailing end, \"Review N Changes\" (Cmd-Return), which exists only while something is pending, next to a [bell | Changes] group whose Changes item is badged with the pending count.",
+   "sidebar": "There is no sidebar. The watchlist is an opaque, hideable 280 px pane on Trade only, holding the owner's lists and IB scanner lists.",
+   "inspector": "A Changes pane on every page: an edge-to-edge glass inspector, 300 px wide (x 1140-1440), with tabs Changes | What If. It has one entry per pencilled change: before -> after, effect, an hours coverage bar, the IB preview, and Review / Discard. Selecting an entry opens its form: quantity with unit, type, prices, time in force, Trading hours and More from IB.",
+   "ticketHome": "There is no ticket form. The editable cells are the ticket: Entry, Stop, Target and Qty on Portfolio's position rows, the same cells in Trade's plan row, and the dashed chart lines. Each edit is pencilled into the Changes pane and sent only through the review sheet, one change at a time.",
+   "tradingHoursControl": "A Trading hours pop-up in the selected change's form lists the four choices: Regular hours, Extended hours, Early + Day and Early. Each shows IB's caption and its next window, read from the contract's hours; choices that cannot apply stay dimmed and say why. Every order entry has a 240 x 6 px bar for the 20:00-to-20:00 trade date with the covered sessions filled and a \"now\" tick. On a working order the field is locked and offers \"Pencil a Replacement\" (a cancel plus a new order). A quote's session is a tag beside its last price.",
+   "lockScreen": "An opaque deep petrol-teal backdrop with a faint ledger grid and a soft radial glow, a 120 pt tabular clock whose colon sits on the window's centre line, and one glass \"Unlock with Touch ID\" capsule. Typing turns the capsule into six PIN cells drawn like table cells; on success the grid lines slide into the table's row lines and Portfolio fades in (200 ms).",
+   "signature": [
+    "Edit in the cell: Return, E or double-click on a Stop, Target, Entry or Qty cell; Return pencils the change as before -> after with a change bar, and nothing is sent",
+    "The plan row is the ticket: B, then Tab through Qty -> Entry -> Stop -> Target; each cell draws its dashed line, and the unit pop-up converts the quantity",
+    "Lines are cells: dragging an order line's label pencils the new price and leaves a ghost tick at the old one; it never transmits",
+    "One change list: drafts persist across pages and relaunch; an order changed at IB meanwhile is marked out of date and must be updated before review",
+    "Quantity is a number you correct: Qty 600 -> 400 pencils a sell of 200, 0 pencils the close, and an emptied Stop cell pencils the stop's cancellation",
+    "Review N Changes: one sheet steps through the changes ('1 of 2'); Confirm arms after 0.6 s each time; Skip keeps one pending; the result shows in the cell",
+    "What If uses the same grammar: every figure gains '-> scenario', and 'Include pending changes' stresses the book after the pencilled orders"
+   ],
+   "sharedWithBase": [
+    "24 px menu bar and toolbar shell (tabs-role control, bell group, Cmd-K search)",
+    "Market strip (SPX/NDX/RUT/VIX; SPY/QQQ/IWM out of hours)",
+    "Account figure tiles with hero net liquidation",
+    "Portfolio tab view Positions | Orders | Filled | Cancelled and its table",
+    "Review sheet with IB preview and 0.6 s arming",
+    "Chart with lines, session bands, replay timeline and calendar",
+    "Depth and Tape, News, Facts, History tab contents",
+    "Charts grid",
+    "Option chain and strategy builder",
+    "Bell popover and Notifications page",
+    "Watchlist table contents and scanner lists",
+    "Settings window and data budget",
+    "Cmd-K parse preview"
+   ],
+   "ownSurfaces": [
+    "Editable plan columns (Entry*, Stop*, Target*, Qty*) with before -> after, change bar, pending tag and in-cell order states and reject notes",
+    "Changes inspector with diff entries, coverage bar, per-entry IB preview, form and Out-of-date state",
+    "Trade plan row (quote with session tag + Qty | Entry | Stop | Target | Risk cells) replacing the ticket",
+    "Pending dashed lines with ghost ticks for the old price on the chart",
+    "Conditional 'Review N Changes' toolbar button and the multi-change review sheet stepping '1 of N' with Skip",
+    "Trading hours pop-up inside the change form, with locked state and the linked 'Pencil a Replacement' pair",
+    "Watchlist as an opaque pane on Trade instead of a sidebar",
+    "Pencil lock screen (ledger-grid teal backdrop, PIN as table cells, grid-to-rows unlock)"
+   ],
+   "risks": [
+    "Editing in a ticking table: the edited row must freeze and typing must never start an edit by accident",
+    "Only one Stop and one Target cell per position: a second stop needs a count chip, and option rows and combos must use the pane's form",
+    "Reviewing five changes one by one may feel slow, and 300 px is tight for the diffs plus a coverage bar",
+    "Pencil a Replacement (a cancel plus a new order) leaves a gap with no working order that must be shown honestly",
+    "Cells, chart lines and the change list must stay in step in both directions, which is hard to fake on one interactive board",
+    "In-place editing of ticking cells and draggable lines is the hardest part to mock up convincingly"
+   ]
+  },
+  {
+   "key": "start",
+   "name": "Start Page",
+   "tagline": "Go anywhere from one field, come back with Back. Your book is the start page.",
+   "file": "docs/concepts/start.md",
+   "toolbarCentre": "A 520 x 36 unified glass field (Cmd-K / Cmd-L) acts as address and order line together. When idle it shows the page icon, the page title (for example \"NVDA - NVIDIA Corp\") and a session capsule (\"Regular, closes 4:00 PM\", \"Replaying Dec 8\"). It sits between a leading [Back | Forward] glass group and a trailing [bell | ticket] group plus the prominent New Order button.",
+   "sidebar": "There is no sidebar. Lists live in an opaque favourites bar (y 52-84) under the toolbar: Held, All, Mine, Macro, Semis, Index ETFs, an IB Scanners folder and \">>\" overflow, with the market strip at its trailing end. The symbol page has an opaque, hideable 240 px list pane showing the list you came from.",
+   "inspector": "A trailing edge-to-edge glass inspector (x 1160-1440, full height) holds only the order ticket. It is closed until B, S, N, an order line or Add / Reduce / Close opens it, and it holds up to 3 parked drafts in a header pop-up.",
+   "ticketHome": "The ticket lives in the inspector and is window state, not page state. It survives Back / Forward and page changes (\"Draft: Buy 88 AMZN\"; on another symbol's page \"AMZN, not this page. Show AMZN\"). An order line typed in the field fills it, and Cmd-Return opens the standard review sheet.",
+   "tradingHoursControl": "The ticket has a \"Trading hours\" pop-up with Regular hours / Extended hours / Early + Day / Early. Each row prints its next window from contract hours, and inert rows stay dimmed with their reason. Under it a 248 x 8 coverage bar spans the 20:00-to-20:00 trade date in four segments, with the covered ones filled and a now caret, plus a status line. Order lines accept rth / ext / early / early+day. Quote session shows in the field's capsule and as \"Pre / After / Early / Closed\" tags on price cells.",
+   "lockScreen": "A deep petrol-teal backdrop with three blurred, mint-edged page silhouettes (history cards) receding in depth. A centred 120 pt rounded tabular clock has its colon on the window's centre line. The unified field itself comes down from the toolbar to become a 360 x 44 glass \"Touch ID or PIN\" capsule with six dots. On success the capsule rises back into the toolbar and the page you left returns at its scroll position (cross-fade under Reduce Motion). No status information at all.",
+   "signature": [
+    "The field knows where you are: idle shows page title + session capsule; typing gives Top hit / Symbols / Pages / Order / Commands suggestions",
+    "Order lines are recognised, never sent: an Order token and parse card with % of net liq, risk, IB preview and warnings; Return fills the ticket, Cmd-Return opens review",
+    "Back means back: every drill-down (symbol, chain, list, order, past day) is a page; Back restores scroll, selection, tab, interval and expiry; Cmd-click opens a new window",
+    "Favourites bar = the lists: click opens the list page, double-click renames, drag reorders, drop a row to add, right-click to manage, undoable removals",
+    "List or Gallery: one list page toggles between the full-width watchlist table and the approved Charts grid (Cmd-3)",
+    "The draft travels with the window: the ticket survives navigation, can show its own page, and parks up to 3 drafts",
+    "Time is part of the address: @10:30, @last tue or a clicked day opens a read-only replay day page; Back returns to live"
+   ],
+   "sharedWithBase": [
+    "Chart (candles, lines, measure / patterns, volume at price, session bands)",
+    "Review sheet",
+    "Option chain and strategy builder",
+    "Notifications page and bell popover",
+    "Settings window",
+    "Order ticket form contents incl. Trading hours pop-up, coverage bar and More from IB",
+    "Charts grid with Lens / Sync / Arrange (used as Gallery view)",
+    "Symbol facts / Book / Tape / News panels",
+    "Positions / Orders / Filled / Cancelled tables and Columns editor"
+   ],
+   "ownSurfaces": [
+    "Unified field with idle title + session capsule, suggestion list and order parse card",
+    "Back / Forward history model with per-page restored state and history menu",
+    "Favourites bar of lists with overflow and the market strip on the same row",
+    "Start page: account tiles with a hero tile, a Working column of order chips on the positions table, and a hideable shelf of small tiles (Fills 7 days, Alerts near trigger, Next events, Lists)",
+    "List page with List / Gallery toggle and list bar",
+    "Symbol page layout: list pane, timeline above the chart, symbol column",
+    "Day page (Portfolio @ date / time) as a history entry",
+    "Order page (one order's life cycle)",
+    "Draft parking in the ticket header",
+    "Lock screen with the field-to-capsule morph"
+   ],
+   "risks": [
+    "The field carries address, search, order parsing, time and session: its idle look must stay calm, and a parse card must never look like a sent order",
+    "Defining what counts as a page: too many history entries make Back tedious, too few make it surprising",
+    "With the ticket open the symbol page is tight (chart about 860 px, list pane auto-hidden); the favourites bar and market strip share one row and overflow at 1160 px",
+    "Hard to build as one board: per-page restored state, an order-and-time parser, and the lock morph of the field"
+   ]
+  },
+  {
+   "key": "harbor",
+   "name": "Harbor",
+   "tagline": "The plain macOS 27 trading window: quotes on the left, your work in the middle, details and the ticket on the right.",
+   "file": "docs/concepts/harbor.md",
+   "toolbarCentre": "A tabs-role control, Portfolio | Trade | Charts (Cmd-1/2/3), centred at x 606-834. The bare title and status text sit at its leading side. Trailing are a [bell | inspector] glass group, a prominent New Order button and the Cmd-K search field.",
+   "sidebar": "An edge-to-edge glass sidebar, 300 px wide (240-400), that is the live watchlist on every page, as in Apple's Stocks. An Add Symbol search sits at the top, then a column strip (Symbol | Last | Chg | Chg %), then collapsible sections: Market, Held, the user's lists and IB scanner lists. Rows are 28 px with 13 px signed tabular figures, and nothing sits at the bottom.",
+   "inspector": "A 280 px trailing glass inspector that follows the selection. With no ticket open it shows: on Portfolio, the position (its orders, a spark line, facts) or the Account view (margin outlook, cushion, SMA, day trades left) and What If; on Trade, the position, or This Moment above the position as it was during replay; on Charts, it is hidden by default.",
+   "ticketHome": "The inspector turns into the ticket in place (B, S, New Order, a hover button), and the chart shows draggable entry, stop and target lines. If you change symbol or page, the ticket is parked as a draft: a pinned row at the top of the inspector with Resume and Discard, a D mark on the sidebar row, and a Trade > Resume Draft list. Drafts survive relaunch. In the option chain the inspector becomes the strategy ticket.",
+   "tradingHoursControl": "A \"Trading hours\" pop-up in the ticket with four rows: Regular hours, Extended hours, Early + Day, Early. Each row shows its next window from the contract hours, and inert rows stay dimmed with the reason. Under it is a 240 x 10 coverage bar from 20:00 to 20:00 (Early | Pre-market | Regular | After market), with covered segments filled, the pause hatched and a \"now\" tick, plus a status line. Option tickets show a read-only \"Regular hours only\" line. A quote's session is shown in the quote header tag (with the trade date and a countdown), as PM / AH / E suffixes in the sidebar, and as chart bands.",
+   "lockScreen": "A harbour at dusk filling the whole window: a petrol sky deepening to ink, a hairline horizon on the window's centre line and darker water in three soft bands. A 128 px \"09:41\" clock has its colon on the horizon and a faint blurred reflection in the water. One glass capsule reads \"Unlock with Touch ID\", with a \"Use PIN\" text button that morphs the capsule into six slots. To unlock, the horizon sinks and the backdrop fades down (240 ms), then the restored window appears.",
+   "signature": [
+    "One watchlist, every page: a sidebar row drives Trade, selects the position on Portfolio and lenses the tile on Charts; arrow keys walk the list, double-click opens Trade, and the right-click commands are mirrored in the menus",
+    "Select to read, B to act: the inspector shows the selection and turns into the ticket in place; Esc backs out one level",
+    "The draft stays: changing symbol or page parks the ticket as a visible draft (pinned inspector row, sidebar mark, Resume Draft menu) that survives relaunch",
+    "Lines are fields: entry, stop and target chart lines drag their labels and the fields follow; a working order's line asks Modify... before anything is sent",
+    "Book under the chart: a detail tab view (Book with ladder plus time and sales, News, Facts, Activity); clicking a book level sets the limit price",
+    "The hero explains itself: clicking any account tile opens Account in the inspector (plain sentence, margin outlook, cushion, SMA, day trades left); What If turns it into stress tests",
+    "Sections are sets: on Charts the selected sidebar section is the grid; renames and reorders stay in sync and scanner sections open as sets"
+   ],
+   "sharedWithBase": [
+    "Edge-to-edge glass sidebar watchlist with sections and column strip",
+    "Toolbar layout (title, tabs control, bell/inspector group, New Order, search)",
+    "Inspector shell with details / ticket / draft row / Account and What If views",
+    "Order ticket with trading-hours pop-up and coverage bar",
+    "Portfolio account tiles and Positions/Orders/Filled/Cancelled tables",
+    "Trade chart with draggable order lines",
+    "Replay timeline under the chart with trade-date session scale and calendar popover",
+    "Detail tab view (Book, News, Facts, Activity)",
+    "Option chain and payoff panel with strategy ticket in the inspector",
+    "Charts grid with lens, sync, pop-out",
+    "Review sheet",
+    "Cmd-K search with parse preview",
+    "Bell popover and Notifications page",
+    "Settings window",
+    "Harbour lock screen"
+   ],
+   "ownSurfaces": [
+    "Harbor is the canonical base: every surface listed is built first here and the other concepts depart from it",
+    "Draft-parking row in the inspector and the D mark in the sidebar",
+    "Account inspector view opened from the tiles (margin outlook)",
+    "Sidebar sections doubling as Charts sets, including scanner sections",
+    "Harbour-at-dusk lock screen with the clock reflected in the water"
+   ],
+   "risks": [
+    "Only 860 px of content between sidebar and inspector: Portfolio fits about eight columns, and the option chain must trim columns or hide the inspector",
+    "Four quote columns on 300 px of glass may not read well at the clearest glass setting or in light mode; Chg may need to be off by default",
+    "Parking the ticket as a draft when the selection changes must be unmistakable, or users will think the ticket vanished",
+    "Deliberately unsurprising, so its value depends on polish across three panes, four pages and the replay state, which makes a large interactive board"
+   ]
+  },
+  {
+   "key": "transport",
+   "name": "Transport",
+   "tagline": "One clock for the whole window: scrub it back and every page shows that moment; one click returns to Live.",
+   "file": "docs/concepts/transport.md",
+   "toolbarCentre": "A 464 x 36 glass transport capsule at x 598-1062: Previous Day, a date pop-up (ticking seconds at Live, which opens a calendar popover), a 252 px linear trade-date scrubber (20:00 to 20:00 ET, tinted by session, with a now tick and a playhead) and Next Day. Beside it sits a separate 72 px Live button that becomes the single tinted \"Return to Live\" (Cmd-T) when the window is away from Live.",
+   "sidebar": "An edge-to-edge glass sidebar, 220 px wide. It has page rows (Portfolio, Trade, Charts, Notifications with its Needs Action / All / Unread children) and a Days section: the last 7 trade dates with signed P&L and a source word (IB or Keel), Today shown as \"Live\", plus an \"Earlier...\" row that opens the calendar.",
+   "inspector": "A 280 px trailing glass inspector on Trade with tabs Position | Book | News | Info. A This Moment tab (events near the playhead) is added when the window is away from Live. On Portfolio the inspector holds What If.",
+   "ticketHome": "B or S turns the Trade inspector into the ticket, with three draggable lines on the chart. Away from Live the ticket greys out and keeps the draft, says \"Trading is off while viewing Tue 10:30\", and offers Return to Live, which restores the draft exactly.",
+   "tradingHoursControl": "A Trading Hours pop-up in the ticket with Regular hours, Extended hours, Early and Early + Day, each showing IBKR's caption and its next window. Rows that cannot be used stay visible, dimmed, with the reason as a second line. Under the pop-up a 248 x 10 coverage bar uses the scrubber's own scale; while the menu is open, the toolbar scrubber draws the hovered row's coverage as a bracket on its track. A quote's session is printed in the chart header and the inspector with a countdown and the trade date; Early quotes are tagged EARLY.",
+   "lockScreen": "A deep petrol-to-ink backdrop with a hairline rail across the window's horizontal centre line. A 112 pt two-digit clock sits on the rail, with the rail running exactly through the colon. Below it are a round glass Touch ID button and a \"Use PIN\" option that morphs into a six-dot capsule. On unlock the rail contracts into the toolbar scrubber and the digits shrink into the date pop-up. No status information of any kind is shown.",
+   "signature": [
+    "One clock: drag the scrubber, type 10:30 or press Opt-arrows, and Portfolio, Trade, Charts, the chain and Notifications all show that moment; Cmd-Z undoes a move.",
+    "Live is unmistakable: ticking seconds, the playhead on the now tick and a solid-dot Live label; away from Live there is a time band, an 'as of' subtitle and a tinted Return to Live (Cmd-T, Esc, or the band).",
+    "Event lanes in a 120 px drop-down timeline (P&L line, fills, order events, alerts, news, connection gaps): a click jumps there and selects the row, a double-click opens it, and Opt-Cmd-arrows step through events.",
+    "Every time stamp (fill, order, notification, headline) links to its moment.",
+    "Span: Opt-drag the scrubber or press I / O to bracket two moments; Portfolio shows Span P&L, charts shade the span and Filled lists only that span.",
+    "Since then: the chart is cut at the playhead to avoid hindsight, Show What Came Next draws later bars at 30%, and Portfolio gains a Since Then column.",
+    "The draft waits: a ticket open while scrubbing greys out with the reason and is restored exactly at Live."
+   ],
+   "sharedWithBase": [
+    "Live chart (with cut-at-playhead added)",
+    "Order review sheet",
+    "Live option chain and strategy builder",
+    "Notifications page and bell popover",
+    "Settings window",
+    "Charts grid with Lens and Pop Out",
+    "Cmd-K popover and parser (plus time phrases)",
+    "Column editor",
+    "What If inspector",
+    "Market strip",
+    "Account tiles and positions table (live form)"
+   ],
+   "ownSurfaces": [
+    "Toolbar transport capsule (prev/next day, date pop-up, scrubber) and the Live / Return to Live button",
+    "Calendar popover with day P&L shading and source per day",
+    "Time band (as-of strip)",
+    "Expanded 120 px timeline with event lanes and span bracket",
+    "Days section in the sidebar",
+    "As-of Portfolio: reconstructed quantities and figures with source lines, Since Then and Span P&L columns, after-the-playhead rule in Filled",
+    "Chart cut at the playhead with Show What Came Next",
+    "This Moment inspector tab",
+    "Past option chain states (Keel snapshot, load-prices-on-demand, expired empty state)",
+    "Inert ticket and draft-kept state, (Live Only) menu items",
+    "Trading-hours coverage bracket drawn on the toolbar scrubber",
+    "Lock screen with centre rail"
+   ],
+   "risks": [
+    "The toolbar holds four glass groups plus a 464 px custom control; below about 1280 px the scrubber must collapse to a date button, which needs to be specified.",
+    "Reconstructing a past Portfolio (later fills, splits, expiries, cash) is error-prone; every figure needs a visible source line.",
+    "Past option chains are mostly empty or cost many IB requests (no chain history, nothing for expired options).",
+    "Past watchlist prices cost one history request per symbol under the 60-per-10-minutes pacing limit, so large lists wait.",
+    "As one interactive board, all mock data must be driven by a single shared 'moment' model, or pages will contradict each other.",
+    "Esc returning to Live may surprise users; the band must state it."
+   ]
+  },
+  {
+   "key": "sentence",
+   "name": "Sentence",
+   "tagline": "An order is one plain sentence whose words are its controls.",
+   "file": "docs/concepts/sentence.md",
+   "toolbarCentre": "Only two plain glass text buttons, Buy and Sell (fixed space between, x 760-920), which open the composer with a sentence about the selected symbol. The page title and the account / PAPER / session status sit bare on the leading side; the bell and the search field (\"Search or write an order\", Cmd-K) are trailing.",
+   "sidebar": "An edge-to-edge glass sidebar, 240 px. It has page rows (Portfolio, Trade, Charts, Notifications) and then sections: Working (each working order as a short sentence), Drafts (unsent sentences), Lists (All, Held, My grid, Macro, Semis, Index ETFs) and IB Scanners. A list feeds the Trade watchlist pane and the Charts set.",
+   "inspector": "None. Position details, Depth and Tape, News, Facts and History live in a tab view under the Trade chart. The ticket is the composer row at the top of the content.",
+   "ticketHome": "An opaque composer row slides in at the top of the content (y 80, under the market strip) and pushes the page down. It is 124 px (up to 196 with option legs) and has three lines: the token sentence; an effect line with the IB what-if preview and the coverage bar; and a clause line with \"add stop / target / trailing / condition / IB algo\" plus Discard, Save Draft and Review.... Its price tokens are drawn as chart lines that can be dragged.",
+   "tradingHoursControl": "A token in the sentence: \"in Regular hours / Extended hours / Early + Day / Early only\". Clicking it opens a popover with the four rows. Each row shows the IBKR caption, the next real window from the contract's hours and a 240 x 8 coverage bar for the 20:00-to-20:00 trade date with a now mark. Choices that do not combine are dimmed but stay visible, with their reason. The effect line repeats the chosen bar and says \"Working now until 20:00 ET\" or \"Starts 09:30 ET\". For market, stop, algo and option orders the token turns into plain text with the reason.",
+   "lockScreen": "A deep petrol-teal field with a soft mint light behind the clock and one hairline rule across the window at the clock's baseline. The clock (168 px, two-digit hours, colon at 720/438) sits on that rule. A short second rule holds one glass \"Unlock with Touch ID\" capsule and \"Use PIN\"; the PIN shows as six token underlines that fill with dots. On unlock the rules rise to the top edge and the app slides down like a composer folding away. No status information.",
+   "signature": [
+    "Tokens are controls: click for a popover (field + stepper, words like bid/ask) or a pop-up menu. Tab or arrows walk the tokens, typing replaces a value, Up/Down steps it, Opt-Down opens its choices.",
+    "Clauses join and leave: ghost words on the clause line add a stop, target, trailing stop, condition or IB algo as readable clauses; the xmark or Cmd-Delete removes one and Cmd-Z restores it.",
+    "Errors underline the word: a red dotted underline blocks and a grey one warns, like a spelling check, with the note and a Fix button pointing at the token; IB rejects return to the same token.",
+    "Lines are the sentence's prices: every price token is a chart line labelled with its words, and the two light up together. Dragging a line rewrites the token and never sends anything.",
+    "One wording everywhere: the Cmd-K parse, the composer, order rows, the sidebar Working list, notifications, the review headline and History (past tense) all use the same sentence. It copies out as text and parses back in when pasted.",
+    "Modify by rewriting: double-clicking a working order's sentence opens it in modify mode. Fixed parts (verb, symbol, trading hours) are plain text, and changes read '176.50 (was 172.00)'.",
+    "Options and strategies as sentences with legs: chain Bid/Ask clicks write indented leg lines under a net-price head sentence, and each leg's tokens can be edited."
+   ],
+   "risks": [
+    "Long sentences (a bracket plus a condition plus an algo, or four legs) wrap and push the chart down to its 320 px minimum on an 876 px window.",
+    "Tokens in running text are smaller targets than form fields, so keyboard walking must be flawless or it feels fiddly.",
+    "Order sentences in table rows are wide and slower to scan across than columns.",
+    "The token editor (popovers, parsing, two-way chart lines, modify mode) is the heaviest part to build as one interactive board.",
+    "Cmd-K parsing can be ambiguous (for example 'sell nvda 200' with 600 held); it must always show how it read the input and never guess silently."
+   ],
+   "sharedWithBase": [
+    "Chart (candles, bands, replay timeline)",
+    "Review sheet (only its headline becomes the sentence)",
+    "Option chain grid and payoff chart",
+    "Charts grid",
+    "Notifications page and bell popover",
+    "Settings window",
+    "Market strip",
+    "Account tiles with hero figure",
+    "Positions/Filled/Cancelled tables",
+    "Depth ladder, time and sales, Facts card, News reader"
+   ],
+   "ownSurfaces": [
+    "Composer row with the token sentence, effect line and clause line",
+    "Token popovers and pop-up menus, including the Trading hours popover with coverage bars",
+    "Error and warning underlines with notes anchored to tokens",
+    "Sentence rendering for order rows, the position sub-lines, the sidebar Working/Drafts lists and past-tense History",
+    "Cmd-K suggestion list that shows the parse as a sentence",
+    "Modify mode (fixed parts shown as plain text, 'was' diffs)",
+    "Multi-leg sentence written from chain clicks",
+    "Two-way link between chart lines and tokens",
+    "Sidebar with Working, Drafts, Lists and IB Scanners sections",
+    "Trade tab view under the chart (Position, Depth and Tape, News, Facts, History) replacing the inspector",
+    "Ruled-line lock screen"
+   ]
+  },
+  {
+   "key": "peek",
+   "name": "Peek",
+   "tagline": "Space shows anything. Return opens it. Esc puts it back.",
+   "file": "docs/concepts/peek.md",
+   "toolbarCentre": "The view-mode control, icon segments List | Gallery | Grid (112 px), next to a symbol group [Quick Look (eye) | Arrange pull-down]. Grid is the approved Charts page of the same list. The bell and inspector group and the Cmd-K search sit trailing, and there is no primary button.",
+   "sidebar": "An edge-to-edge glass sidebar of places, 212 px wide, as in Finder: Portfolio, Trade, Charts, Notifications, then a Lists section (All, Held, Mine, Macro, Semis, Index ETFs; these are also the Charts sets) and an IB Scanners section. It has no symbol rows.",
+   "inspector": "A trailing glass inspector (x 1160-1440), hidden until needed. Its tabs are Ticket | What If. It never shows the plain selection, because the Quick Look panel does that.",
+   "ticketHome": "The order ticket lives in the inspector. B, S, C or M in a peek opens it prefilled. The peek panel stays open, retitled \"NVDA . Ticket\" and pinned to the draft, and its chart carries the draggable entry, stop and target lines. On Trade the main chart takes the lines and the panel closes.",
+   "tradingHoursControl": "In the ticket, a \"Trading hours\" pop-up offers four rows (Regular hours, Extended hours, Early + Day, Early), each showing its window from the contract hours. Under it sit a 248 x 12 coverage bar of the 20:00-to-20:00 trade date with a \"now\" tick, and a status line. Rows that cannot be used stay listed, dimmed, with the reason; options get a read-only line. A working order's peek shows the same bar read-only, and a session chip marks the quote on the panel header, the Trade header and the Gallery tiles.",
+   "lockScreen": "\"Closed peek\": a deep petrol-teal backdrop with a faint perspective field of empty tile outlines (an empty Gallery), and one opaque 520 x 300 card in the centre holding only the clock, 104 pt, with the colon on the window's centre line. Below the card is a glass \"Unlock with Touch ID\" capsule, plus \"Use PIN\", which morphs into six cells. On unlock the card expands to fill the window, the way Return opens a peek.",
+   "signature": [
+    "Space peeks any selected row in a 640 x 540 Quick Look panel (chart, facts, kind-specific actions); also reachable from the toolbar eye button, an eye button on the selected row, View > Quick Look and the context menu",
+    "Walk with the panel open: the arrow keys move the selection and the panel follows without covering the Symbol column",
+    "One panel layout per kind: position, symbol, working order, fill, option contract, notification, past day, each with its own facts and actions",
+    "Peek hands over to the ticket: B/S/C/M opens the inspector ticket and the panel becomes the draft's chart with draggable lines",
+    "One list, three views: List, Gallery (228x150 chart tiles; positions grouped by underlying, orders with distance, fills as trade-date tiles), Grid = the approved Charts page with Lens",
+    "Peek several: multi-select plus Space shows rebased % day lines and the combined P&L",
+    "Time is peekable: Space on a fill, day tile or calendar cell previews the moment; R or Return replays it on Trade"
+   ],
+   "sharedWithBase": [
+    "Chart (candles, session bands, order and avg lines, volume at price, VWAP)",
+    "Review sheet with IB preview",
+    "Option chain and strategy builder",
+    "Notifications reading page and bell popover",
+    "Settings window",
+    "Market strip",
+    "Account tiles (hero net liq) and the Positions/Orders/Filled/Cancelled tables",
+    "Charts grid with Lens (shown as the Grid view)",
+    "Replay timeline and calendar",
+    "Order ticket form contents (in the inspector)",
+    "Book / Time and Sales / News / Facts tabs on Trade"
+   ],
+   "ownSurfaces": [
+    "Quick Look panel with seven kind-specific layouts, its index of i of n, and tabs Overview | Book | News",
+    "Multi-peek compare state",
+    "Panel-as-ticket-chart state (pinned to the draft, Follow Selection)",
+    "Gallery view for positions, orders, filled days, lists and scanners",
+    "List | Gallery | Grid view-mode control and the Arrange pull-down",
+    "Peek (eye) button on the selected row",
+    "Finder-style sidebar of places with Lists and IB Scanners sections",
+    "Trade list column (narrowing to 184 px when the inspector is open)",
+    "Read-only path bar",
+    "Closed-peek lock screen"
+   ],
+   "risks": [
+    "Space collides with replay play/pause and type-to-select; the focus rules must be exact and visible",
+    "The panel covers the P&L columns while you walk the list; it must keep clear of the selected row and remember its position",
+    "Seven panel layouts, multi-peek and the ticket hand-over are a lot of state for one interactive board",
+    "Gallery of a 50-row scanner list strains the 100 market-data-line budget; off-screen tiles must pause and say so",
+    "On Trade, the list column plus the inspector leave only about 700 px of chart"
+   ]
+  },
+  {
+   "key": "navigator",
+   "name": "Navigator",
+   "tagline": "Index on the left, one place in the middle, its details on the right. Every place has a path.",
+   "file": "docs/concepts/navigator.md",
+   "toolbarCentre": "An activity viewer (Xcode-style): a 360 x 36 glass capsule button centred at x 540-900 showing the current session and its edge (\"Regular, closes 16:00 ET\"), the latest event (\"Filled: Sell 200 AMD at 141.10, 1:52 PM\") and a 2 px trade-date bar (20:00 to 20:00) with a now tick. Clicking it opens a popover log of the trade date's events, and each line opens its row.",
+   "sidebar": "An edge-to-edge glass navigator (260 px) with a tabs-role control of four indexes: Positions (underlyings with options and working orders as children, warning marks near stops), Lists (the user's lists plus IB Scanners), Orders (Drafts, Working, Filled for 7 trade dates, Cancelled) and Alerts (Needs action, price alerts, risk, notifications). Each tab shows a count and is switched with Ctrl-Cmd-1 to 4. A click selects a row and fills the inspector; a double-click opens it in the focused editor.",
+   "inspector": "A 280 px edge-to-edge glass inspector with a tabs-role control Ticket | Info | Depth | News that follows the selection. Info holds the position, symbol facts and the margin outlook; Depth holds the ladder and time and sales; News holds headlines and a reader. It is hidden with Opt-Cmd-I.",
+   "ticketHome": "The inspector's Ticket tab. B or S opens it for the selected symbol (or the focused editor's symbol), and the chart draws entry, stop and target lines. A half-filled ticket becomes a Draft in the Orders navigator when the selection changes. For an option combo the legs come from the chain editor and the Ticket holds the combo order.",
+   "tradingHoursControl": "A \"Trading hours\" pop-up in the Ticket with four rows: Regular hours, Extended hours, Early + Day and Early. Each row shows IB's caption and its next window taken from the contract's hours. Rows that do not combine stay dimmed with the reason on a second line. Under the pop-up a 248 x 10 coverage bar of the 20:00-to-20:00 trade date fills the covered sessions and marks now, with a start/end line under it. The same bar appears at 2 px inside the toolbar activity viewer. Options get a read-only \"Regular hours only\" line, and quotes outside regular hours carry a session tag (Pre, After, Early with venue EARLY, Paused, Closed).",
+   "lockScreen": "A deep petrol-teal backdrop with a fine mint graticule of meridians and parallels curved like a globe, fading into a vignette. The equator hairline lies on the window's horizontal centre and the \"14:32\" clock's colon sits where it crosses the central meridian. A 64 px round glass Touch ID button sits on the meridian below, with a \"Use PIN\" text button that swaps the glyph for six dots. On unlock the graticule parts along the meridian like an editor splitting open (240 ms; a fade under Reduce Motion). No status information.",
+   "signature": [
+    "Four indexes: navigator tabs Positions / Lists / Orders / Alerts with counts and state marks keep the book and working orders one click away on every page; switching never changes the editor.",
+    "The jump bar: each path level (Account > area > symbol > view > day) is a menu of its siblings with live figures. Choosing a sibling keeps the levels below (AMD stays on Option Chain > Jan 16), and Ctrl-Cmd-Down walks to the next symbol in the same view.",
+    "Split with: the Split Editor button or an Opt-click on any row opens a second editor for sensible pairs (chart and chain, chart and depth/tape, two charts, Portfolio). Same-symbol pairs are linked, and a closed editor goes onto Back.",
+    "Inspector follows selection: B/S opens the Ticket tab at ask/bid with draggable chart lines, a click on a Depth level sets the limit, and changing selection keeps the ticket as a Draft.",
+    "A day is a place: Opt-Left walks one editor back a trade date (the day chip reads 'Fri Dec 4 (replay)' and trading is off there), so live can sit beside last Tuesday in a split.",
+    "The activity viewer: the toolbar centre always shows the session and the latest event; a click opens the trade date's event log, and a reject stays red until it is opened. No toasts."
+   ],
+   "sharedWithBase": [
+    "chart (candles, lines, overlays, volume at price, VWAP, fill markers)",
+    "Charts grid with Lens, Sync and Pop Out",
+    "option chain and strategy builder",
+    "review sheet",
+    "Ticket form contents (quantity units, order type, Trading hours menu and coverage bar, More from IB, IB preview)",
+    "Depth ladder and time and sales",
+    "symbol facts / Info card",
+    "News list and reader",
+    "market strip",
+    "account tiles and positions/orders/filled/cancelled tables",
+    "notifications list and reading pane, bell popover",
+    "replay timeline and calendar",
+    "Cmd-K command bar",
+    "Settings window",
+    "lost-connection banner and Frozen marks"
+   ],
+   "ownSurfaces": [
+    "sidebar navigator with four tabs (Positions tree with order children and marks, Lists with scanners, Orders with Drafts/Working/Filled-by-day/Cancelled, Alerts that also serve as the notifications page's first column)",
+    "jump bar per editor with sibling menus and a day level/chip",
+    "two-editor split with link toggle, focus underline, Close Editor and per-editor Back/Forward history",
+    "per-editor replay state (one editor live, the other on a past day)",
+    "toolbar activity viewer capsule with its event-log popover and mini trade-date bar",
+    "inspector shell with four tabs (Ticket, Info, Depth, News) following the selection",
+    "Depth and Tape as a full editor",
+    "lock screen with graticule backdrop and split-open unlock"
+   ],
+   "risks": [
+    "Width: with the inspector open, split editors are 450 px, while the chain wants 520, so chart beside chain often needs the inspector hidden; Charts grids above 9 tiles get small in 900 px.",
+    "Four navigators, four inspector tabs and a path can read as a dense IDE. It stays calm only if the default is one editor, the Positions navigator and Info, and the jump bar stays one quiet row.",
+    "Per-editor history and per-editor day must agree with one shared inspector and one draft; when split, the Ticket must state which editor it serves.",
+    "Hard to build as one interactive board: any two editors, live sibling menus in the jump bar, and navigator marks kept in step with tables and chart lines add up to a lot of state.",
+    "Users who are not developers may not recognise the jump bar's levels as menus; it needs chevrons with hover affordances and the Ctrl-Cmd-J command."
+   ]
+  }
+ ],
+ "critique": {
+  "perConcept": [
+   {
+    "key": "harbor",
+    "verdict": "build with the listed changes",
+    "missingFeatures": [
+     "Lost connection: no persistent banner, no Frozen marks on prices, tiles or charts, no Reconnect, no macOS notification while Keel is in the background",
+     "Pinned bar read-out (hover OHLC line, click to pin, volume bar lit) and the high / low leader lines on the chart",
+     "Moving averages 5/10/20/50/200 and the volume toggle are only 'overlays'; the interval star-pinning is not described",
+     "List management: Manage Lists..., Move Left/Right, Delete List... with its confirmation, the +N overflow and + New List are not specified for sidebar sections; how All and Held are shown or hidden is unclear",
+     "Bell popover contents: the Notifications | Alerts tabs, the All/Unread/Trading/Connection filters, Mark All Read, and risk alerts derived from positions",
+     "Filled: the Today / 2 days / 7 days selector and a source label on each day",
+     "Market strip Edit (which symbols, up to 8, mini chart) and 'click opens Trade'; the strip only exists as a sidebar section, so it vanishes when the sidebar is hidden",
+     "Charts: per-tile Frozen state and the crosshair / interval Sync detail",
+     "Row-order freeze while the pointer is over a sorted table",
+     "Language setting"
+    ],
+    "ruleProblems": [
+     "The toolbar has five glass shapes (sidebar toggle; tabs; [bell | inspector]; prominent New Order; search) against about three",
+     "Rule sheet section 1 lists 'the watchlist' among things never drawn as glass. A four-column watchlist with sortable, draggable, resizable column headers inside the glass sidebar is beyond what a source list is. Keep the rows as plain source-list rows and drop the header strip, or justify it from Stocks and test it at the clearest glass setting in light mode",
+     "The trading-hours control resets an invalid choice to Regular hours; HOURS-SPEC says nothing is ever switched silently and the incompatible order types go inert instead"
+    ],
+    "requiredChanges": [
+     "Remove US10Y from the Market section (it is out of scope, and IB has no such instrument)",
+     "Merge [bell | inspector] and New Order, or move the inspector toggle into View only, so the toolbar has at most three groups beside the tabs",
+     "Replace the sidebar column-header strip with a sort pop-up in the sidebar's section menu; keep column drag and resize for the content tables only",
+     "Draw the lost-connection banner (top of the content, persistent, Reconnect / Connection Settings) and the Frozen marks on sidebar rows, tiles and chart price labels",
+     "Add the pinned read-out row above the chart, the high / low leaders, and an MA / Volume menu in the chart bar",
+     "Specify list management on sidebar section headers (context menu with Rename, Move Up/Down, Manage Lists..., Delete List...), and a + New List button at the top of the sidebar, not at its bottom",
+     "Change the hours control to five segments in the owner's order, and make incompatible choices go inert instead of resetting (see tradingHours)"
+    ],
+    "overlap": [
+     "Close to V-Sidebar (source-list watchlist plus inspector ticket) and P5 Portfolio + inspector. Acceptable because Harbor is the declared reference, but its distinction rests on the toolbar tabs and having nothing on the bottom edge",
+     "Its horizon lock screen (a hairline through the colon) is shared in spirit by Sentence, Transport and Navigator"
+    ],
+    "strongest": "One watchlist on every page, plus an inspector that shows the selection and turns into the ticket in place with a visible parked draft: the plainest true-to-macOS-27 shell, and the natural canonical frame."
+   },
+   {
+    "key": "pencil",
+    "verdict": "build with the listed changes",
+    "missingFeatures": [
+     "Cmd-K typed orders (buy nvda 100 @ 184 ...) with the parse preview; only search is mentioned",
+     "Measure and Patterns, the pinned bar read-out, high / low leaders, moving averages and the volume toggle",
+     "Realized Today and the secondary account line (cash / margin loan, stock and option values, margins, leverage, accrued dividends) with hover explanations",
+     "Working orders for symbols you do not hold (e.g. Buy 200 AMD limit 134 with no position), and a second stop or target per position: the Plan columns only cover one Entry / Stop / Target per held row",
+     "Click on a working order goes to Orders filtered to that symbol",
+     "List management, and the shared lists / Charts sets (rename, reorder and delete syncing both ways); the watchlist pane exists only on Trade",
+     "Charts grid specifics (Lens, Sync, Arrange, Pop Out, 9/16) beyond 'the approved grid'",
+     "Day replay calendar contents (P&L shading, holidays, half days) and the This Moment card",
+     "Lost connection banner, reconnect and Frozen marks are only named",
+     "Theme: View > Appearance (Auto / Light / Dark)",
+     "Language setting"
+    ],
+    "ruleProblems": [
+     "With nothing pending the toolbar centre is the same Portfolio | Trade | Charts tabs as Harbor, so the two cannot be told apart at a glance at launch",
+     "The trading-hours control falls back to Regular hours when an edit invalidates it; HOURS-SPEC requires the inert-and-say-why behaviour"
+    ],
+    "requiredChanges": [
+     "Make the toolbar centre distinctive: keep the tabs, and add next to them a bare centred status 'No pencilled changes' / '2 changes pencilled' that becomes the prominent Review 2 Changes button (a single item, so no empty glass shape is left when it goes away)",
+     "Add a 'Pending' group and a 'Working, no position' group in Positions, plus a count chip on a Stop or Target cell when there are several orders, so every working order is visible at launch",
+     "Let Cmd-K parse a typed order into a pencilled change (never sent; Return selects it in Changes)",
+     "Add the chart tools (Measure, Patterns, MA menu, pinned read-out, high / low leaders), the Realized Today tile and the secondary account line",
+     "Specify the watchlist pane's list tabs with their overflow, the context menu and Manage Lists..., synced with the Charts sets",
+     "Make a Qty cell edit unmistakable as an order ('Sell 200 to reach 400') before Return, and never start an edit from a stray keystroke"
+    ],
+    "overlap": [
+     "Its tabs-plus-inspector toolbar reads like Harbor's; fix it as above",
+     "The plan row on Trade is near the base design's ticket; the Changes list is what makes Pencil distinct, so the list must be visible on Portfolio at launch"
+    ],
+    "strongest": "Amending in the cell where the number is read, with every pencilled edit collected in one Changes list with IB's preview and sent only through review. This fits a trader's most frequent job (moving a stop, trimming size) and is new against all nineteen."
+   },
+   {
+    "key": "sentence",
+    "verdict": "build with the listed changes",
+    "missingFeatures": [
+     "What If: Sentence has no inspector and gives What If no home",
+     "Measure and Patterns, the pinned bar read-out, high / low leaders, moving averages and the volume toggle",
+     "Charts: Lens, Arrange, Pop Out and the 9/16 count are not mentioned (only the interval / Sync row)",
+     "This Moment card during replay; the replay calendar's P&L shading, holidays and half days",
+     "Market strip Edit and settings",
+     "Lost connection: only Frozen / Delayed marks are named, with no banner or reconnect",
+     "Hover actions Add / Reduce / Options (only Close is shown); the column chooser is listed but has no column for the order sentences",
+     "Manage Lists... and Delete List confirmation, the overflow, + New List",
+     "Theme and language"
+    ],
+    "ruleProblems": [
+     "The market strip includes US10Y, which is out of scope and not an IB instrument",
+     "The trading-hours token label 'in Early only' is not the owner's label 'Early'",
+     "Market and stop orders are forced to 'in Regular hours'; HOURS-SPEC allows a market order with Extended hours plus a warning",
+     "An invalidated choice is reset to Regular hours with a note; the spec says the incompatible types are inert instead",
+     "The ticket lives in a content row that pushes the page down rather than in an inspector or panel. This is acceptable as a pane, but on Trade the chart must keep its 320 px minimum and the review must stay a sheet",
+     "Two text buttons, Buy and Sell, sit in the customisable toolbar centre, which is the first area to collapse into overflow; give them a fixed place that does not overflow"
+    ],
+    "requiredChanges": [
+     "Give What If a home: a 'What If' scope in the Portfolio pane bar that replaces the tiles and table columns with scenario values, opened from the Trade menu",
+     "Remove US10Y; use the owner's exact labels 'Regular hours / Extended hours / Early / Early + Day' in the hours token",
+     "Let a market order take 'in Extended hours' with a grey underline warning instead of locking it",
+     "Add the chart tool row (Measure, Patterns, MA, pinned read-out) and the Charts toolbar items (Lens, Sync, Arrange, Add Symbol 9/16, Pop Out)",
+     "Open the sidebar with the Working section first, so Sentence's sidebar is visibly different from Peek's and Transport's",
+     "Define a short form of the sentence for table rows (Order Wording > Short) and use it by default in Orders, so the rows still scan"
+    ],
+    "overlap": [
+     "With Start: Start's parse card is also a plain sentence ('Buy 88 AMZN limit 217.60, stop ..., Extended hours'). Let Start's card be a compact field summary that hands over to a form ticket, and leave the sentence grammar to Sentence",
+     "With older designs: J-Ledger, P2 Command-first and V-Modal's command line. The tokens must remain the editable ticket after typing, or Sentence collapses into those",
+     "Its sidebar of pages plus lists is nearly the same as Peek's and Transport's"
+    ],
+    "strongest": "One wording of an order that serves as Cmd-K input, ticket, row, chart-line labels and review headline, with errors underlined on the word that caused them. Unusually honest about what will be sent."
+   },
+   {
+    "key": "transport",
+    "verdict": "build with the listed changes",
+    "missingFeatures": [
+     "Watchlist list management and the shared lists / Charts sets (rename, reorder, Manage, Delete, overflow)",
+     "Charts grid tools (Lens, Sync, Arrange, Add Symbol 9/16, Pop Out) are not named",
+     "Measure, Patterns, MA, volume toggle, pinned read-out, high / low leaders",
+     "The ticket's three quantity modes and its impact footer are implied, not specified; hover Add / Reduce / Close / Options on positions is unclear",
+     "Lost connection: only 'connection gaps hatched' in a timeline lane, with no live banner, Frozen marks or Reconnect",
+     "How Settings and Lock are reached (the Keel menu, Cmd-L) is not stated",
+     "Bell popover tabs and filters; market strip Edit",
+     "Theme and language"
+    ],
+    "ruleProblems": [
+     "The toolbar has about five glass shapes (sidebar toggle; a 464 px custom transport capsule; Live; [bell | inspector]; search)",
+     "The scrubber track is tinted per session inside a glass toolbar group; bars should stay monochrome, so use fills and hatching, or one tint with session labels",
+     "Cmd-T for Go to Live takes a standard macOS shortcut (New Tab, Show Fonts)",
+     "Esc returning to Live breaks the 'Esc backs out one level' rule when it is the only thing open",
+     "The hours control resets to Regular hours on invalidation (see tradingHours)"
+    ],
+    "requiredChanges": [
+     "Fold Live into the transport group (as its last segment, turning into the tinted Return to Live only when away), so the toolbar has three groups beside the sidebar toggle; specify the collapsed date-button form below 1280 px",
+     "Draw the scrubber's session segments in monochrome steps; keep accent only on the playhead",
+     "Rebind Go to Live to Opt-Cmd-L (or Cmd-Return in the date pop-up) and drop Esc-to-Live",
+     "Cut the past option chain (no IB history; costly MIDPOINT requests) to 'IB keeps no option chain history' plus the Keel snapshot only; keep Span and Since Then as optional View items, not core",
+     "Put a reconstructed past Net Liquidation behind its source line or show 'No account figure for this moment'; never reconstruct silently",
+     "State Lock (Keel > Lock Keel, Cmd-L) and Settings (Cmd-,); add the live lost-connection banner and Frozen marks",
+     "Name the Charts toolbar items and the list management on the watchlist pane"
+    ],
+    "overlap": [
+     "With V-Split's shared clock and the base replay, and its event lanes, Span P&L and 'What Came Next' drift toward the rejected J-DayArc 'trading-day river'. Keep the lanes as the replay timeline, not a new journey",
+     "With Navigator ('a day is a path level, per editor') and Start ('@10:30' in the address): three concepts make time a navigation object; Transport must remain the only one where time is window state in the toolbar centre",
+     "Its lock screen rail through the colon repeats Harbor's horizon"
+    ],
+    "strongest": "The trade date (20:00 to 20:00 with its sessions) as the scale of a window-wide clock, so replay, sessions and the coverage bar of the order's trading hours are literally one axis; the only one of the seven with the owner's order of the four choices."
+   },
+   {
+    "key": "navigator",
+    "verdict": "build with the listed changes",
+    "missingFeatures": [
+     "Column chooser (Columns...) on the Portfolio tables",
+     "Hover actions Add / Reduce / Close / Options on position rows (only right-click is described)",
+     "Realized Today and the secondary account line",
+     "Cmd-K typed orders with the parse preview (only 'amzn' lookup is shown)",
+     "Charts: Arrange",
+     "Measure, Patterns, MA, volume toggle, pinned read-out, high / low leaders",
+     "This Moment during replay; the calendar's P&L shading, holidays and half days",
+     "List management (rename, reorder, Manage, Delete) in the Lists navigator, and the sync with Charts sets",
+     "Lost connection banner, Frozen marks and Reconnect",
+     "How Settings and Lock are reached",
+     "Theme and language"
+    ],
+    "ruleProblems": [
+     "The market strip wireframe shows US10Y",
+     "A leading Back / Forward group plus Cmd-[ and Cmd-] duplicates Start's core idea",
+     "The activity viewer is a glass capsule full of status text; it is defensible only as a button that opens the log, and the session text inside must never be the only place the session is shown",
+     "The trading-hours control resets an invalid choice to Regular hours"
+    ],
+    "requiredChanges": [
+     "Move history into each editor's jump bar (leading chevrons, as Xcode does) and remove the toolbar Back / Forward group, so the toolbar reads activity viewer + [split | inspector | bell] + search and Start keeps the browser history",
+     "Remove US10Y",
+     "Add Columns... to the Portfolio pane bar, hover row actions, and the Realized Today tile with the secondary line",
+     "Specify Cmd-K order parsing into the Ticket tab",
+     "State Lock (Cmd-L) and Settings (Cmd-,) in the Keel menu, and add the lost-connection banner across both editors",
+     "Default the window to one editor, the Positions navigator and the Info inspector; show the split only on demand"
+    ],
+    "overlap": [
+     "With Start: Back / Forward and history (fixed above)",
+     "With Harbor: also a three-pane window with an inspector ticket. The sidebar navigator tabs and the jump bar must be visible at launch, otherwise the two look the same",
+     "With V-Split (two linked panes) and V-Columns (a path): keep the split optional and the path a single 28 px row"
+    ],
+    "strongest": "Positions and working orders sit in a navigator one click away on every page, with sibling-menu jumps ('the same view of the next symbol') and a split chart-beside-chain. It solves 'I lose my book when I look at a chart' without a dock."
+   },
+   {
+    "key": "start",
+    "verdict": "build with the listed changes",
+    "missingFeatures": [
+     "Top-level Portfolio / Trade / Charts switching is not visible anywhere (no tabs, no sidebar rows); it relies on Cmd-1/2/3, the field and Back",
+     "What If: listed in the tab view, but where its stress test opens is not specified (the inspector is the ticket only)",
+     "Ticket quantity modes are implied through Cmd-K 'risk 500' and not specified in the inspector form",
+     "Measure, Patterns, MA, volume toggle, pinned read-out, high / low leaders",
+     "This Moment during replay; the calendar is not mentioned ('@last tue' only)",
+     "Lost connection banner, Frozen marks and Reconnect",
+     "Theme and language"
+    ],
+    "ruleProblems": [
+     "Cmd-L is given to Open Location and Lock moves to Ctrl-Shift-Cmd-L; the owner's LOCK-SPEC fixes Lock Keel at Cmd-L",
+     "The market strip includes US10Y",
+     "Day P&L sits as bare text in the toolbar: allowed only with a sign and checked over scrolled content",
+     "The lock capsule 'Touch ID or PIN' does not offer an explicit 'Unlock with Touch ID' button, which LOCK-SPEC requires before Touch ID is asked",
+     "The trading-hours control resets an invalid choice to Regular hours"
+    ],
+    "requiredChanges": [
+     "Keep Cmd-L for Lock Keel; the field is Cmd-K only (with Opt-Cmd-F as the standard 'jump to search field')",
+     "Show the three areas as pinned items at the leading end of the favourites bar (Portfolio, Trade, Charts) or in the field's idle page menu, so top-level navigation is visible",
+     "Remove US10Y",
+     "Give What If a page ('Portfolio / What If') you can go back from",
+     "Remove the List | Gallery switch from list pages: a list page is a table and Cmd-3 opens the same list as the Charts grid page. This leaves view modes to Peek",
+     "Make the parse card a compact field summary (side, quantity, price, stop, target, risk) rather than Sentence's prose",
+     "Split the lock capsule into an 'Unlock with Touch ID' button with PIN cells that accept typing anywhere",
+     "Keep the start-page shelf optional and below the table; do not let it grow into a briefing (J-Brief)"
+    ],
+    "overlap": [
+     "With Navigator: Back / Forward (resolved in Navigator's changes)",
+     "With Peek: the List / Gallery view of a list (resolved above)",
+     "With Sentence: an order typed as a sentence (resolved above)",
+     "With Transport and Navigator: time as navigation ('@10:30'); fine as an address token",
+     "Older designs: V-Tabs (browser feel) and P2 Command-first; the start-page shelf leans toward J-Brief"
+    ],
+    "strongest": "One field that says where you are (symbol, session, Replaying) and takes an address or an order line, plus Back that truly restores scroll, selection and tab. Look-ups branch from the book and come home."
+   },
+   {
+    "key": "peek",
+    "verdict": "build with the listed changes",
+    "missingFeatures": [
+     "Cmd-K typed orders with the parse preview (only lookup plus Space is shown)",
+     "The bell popover (Notifications | Alerts tabs, filters, Mark All Read, simulate lost connection): only the toolbar badge and the page are described",
+     "Hover actions on position rows (the actions are only in the peek, the context menu and the menu bar)",
+     "Measure, Patterns, MA, volume toggle, pinned read-out, high / low leaders",
+     "This Moment during replay; the calendar contents",
+     "Watchlist column drag / resize; list overflow +N",
+     "Lost connection banner, Frozen marks and Reconnect",
+     "How Settings and Lock are reached",
+     "Theme and language"
+    ],
+    "ruleProblems": [
+     "The market strip wireframe shows US10Y",
+     "'An eye button on the selected row' plus 'Show Peek Buttons' risks hover buttons on watchlist rows, which the owner ruled out. Keep it to the selected row only, never on hover, and never in the watchlist column",
+     "Space collides with chart and replay play / pause and with type-to-select; the focus rules must be visible",
+     "The Quick Look panel rests over live table columns (P&L) at rest. As a standard panel window this is allowed, but its default position must avoid the selected row and the P&L columns",
+     "The bottom path bar is acceptable only as secondary text; '41 of 100 data lines' must also be in Settings or a popover",
+     "The trading-hours control resets an invalid choice to Regular hours"
+    ],
+    "requiredChanges": [
+     "Remove US10Y",
+     "Add the bell popover anchored to the Notifications toolbar button",
+     "Add Cmd-K order parsing into the inspector ticket",
+     "Add hover Add / Reduce / Close / Options on position rows (FEATURE-SPEC); no row buttons in the watchlist column",
+     "Specify a Space focus rule: the chart or timeline keeps Space for play only when it has the focus ring; the toolbar eye always peeks",
+     "State Lock (Cmd-L) and Settings (Cmd-,) in the Keel menu",
+     "Keep the view modes List | Gallery | Grid unique to Peek (Start drops its toggle)"
+    ],
+    "overlap": [
+     "With V-Rows (Space expands a row) and V-Columns (Finder logic). Peek is distinct because the page never moves, but it must not expand rows in place",
+     "Gallery tiles resemble K-Film / K-Wall",
+     "Its sidebar of pages and lists matches Sentence's and Transport's; the view-mode centre and the floating panel carry the difference"
+    ],
+    "strongest": "Checking is free: Space on any row (position, order, fill, contract, notification, past day) previews it with the same actions, arrows walk the list, and Return opens it. Reviewing eight positions costs eight key presses and no navigation."
+   }
+  ],
+  "sharedSurfaces": [
+   "Menu bar model (KG.menus) with shortcuts and the Help > Keyboard Shortcuts cheat sheet: one model, with only each concept's View and Trade additions varying",
+   "Market strip component: SPX / NDX / RUT / VIX (no US10Y); SPY / QQQ / IWM marked 'ETF' outside regular hours; VIX shows 'Closed'; Edit opens Settings > General > Market strip; a click opens Trade; Frozen state",
+   "Account figures: hero tile plus five tiles (Net liquidation, Day P&L, Unrealized, Realized today, Excess liquidity with a capacity bar, Buying power), the secondary line with hover explanations, the What-If '-> scenario' state and the margin outlook popover",
+   "Portfolio tab view: Positions / Orders / Filled / Cancelled tables with the column chooser, Tape-rule column drag and resize, sort with row freeze, grouping by underlying with subtotals, Stocks / Options filter, total row, hover row actions, Filled by trade date with per-day source labels (IB Gateway / recorded by Keel / IB statement), Cancelled 'recorded by Keel'",
+   "Working-order object: one chip, one chart line and one notification form with the same context menu, the hours mark (EXT / EARLY / EARLY+DAY) and the life-cycle states (Sending, Working: held at IB, Partial 150/400, Cancelling: may still fill)",
+   "Chart view: candles (rising hollow), intervals with star-pinning, MA 5/10/20/50/200, volume toggle, session bands, day separator at 20:00 with the trade date, high / low leaders, pinned read-out, Measure and Patterns, avg / order / alert lines, draggable entry / stop / target lines with an explicit commit for working orders, Frozen state",
+   "Day-replay timeline (one trade date, 20:00 to 20:00, Monday from Sunday 18:00), the calendar popover with P&L shading, holidays and half days, the This Moment card and the Replaying state that disables Buy / Sell with its reason",
+   "Order ticket form (independent of where it is hosted): quantity in shares / $ / risk $ with conversion, type, TIF, the Trading hours control, the impact footer, More from IB (trail, bracket + OCA, Adaptive, conditions), the Draft marker with Resume / Discard. Harbor, Navigator, Transport, Start and Peek host it in an inspector; Pencil in the Changes pane; Sentence's token popovers reuse its rows",
+   "Trading hours control: four rows in the owner's order with per-row coverage bars, the large selected bar, the status sentence and the inert reasons, driven by KD.coverage / KD.hoursStatus; plus the option ticket's read-only line",
+   "Review sheet: one component (PAPER / LIVE and account, plain sentence, IB what-if margin and commission, tick-to-acknowledge warnings, Confirm armed after 0.6 s, Return / Esc, Cancel Order / Keep Order alert with no default button)",
+   "Charts grid page: the fill layout rules for 1 to 16 tiles, Lens, Sync (interval / crosshair), Arrange, Add Symbol with 9/16, set tabs with overflow, and the Pop Out auxiliary window with Keep on Top",
+   "Option chain plus strategy builder: header with IV, IV rank and expected move; expiry chips; the chain with held (+5) and W marks; bid / ask leg clicks; templates; payoff with expected-move band; the nine figures; Buy 100 sh rows",
+   "Notifications: the bell popover (Notifications | Alerts) and the full reading page (Needs Action / All / Unread, list, reader), Shift-Cmd-N",
+   "Lost-connection surfaces: a persistent in-content banner (frozen since, orders still live at IBKR, Reconnect, Connection Settings), Frozen marks on every price, a macOS notification when Keel is in the background, and a reconnected state that stays until dismissed or the next event (FEATURE-SPEC's 5-second auto-dismiss must be dropped)",
+   "Cmd-K search and typed-order parser with the preview (side, quantity, price, % of net liquidation, risk, warnings); Return only opens the ticket or review",
+   "List / set model and its management UI: Rename, Move, Manage Lists... sheet, Delete with confirmation and inline Undo, automatic All / Held / With alerts, scanner lists",
+   "Symbol detail panes: Depth + Time and Sales (a level click sets the price), News, Facts (52-week, volume, dividend, shortable / fee, IV vs HV, hours, earnings (est.))",
+   "Lock screen behaviour shell: six PIN cells that take typing anywhere, an 'Unlock with Touch ID' button, the message priority list, lockout timer, Forgot PIN? reset alert, reduced menu bar and the 0.4-0.5 s transition hook. Only the backdrop and composition vary per concept",
+   "Settings window (General with Theme, Market strip, Open at launch, Language; Trading with default trading hours Regular / Extended; Notifications; Privacy & Security; Data budget)",
+   "Inline Undo note plus Edit > Undo <operation>; row context menus",
+   "Mock data kit (KD) on one mock clock (Fri Dec 4 2026, 1:52 PM ET, so 'last Tuesday' is Dec 1). Structure the canonical design as Harbor's shell built from these components, with each other concept being a different shell (toolbar centre, sidebar role, ticket host) around the same parts"
+  ],
+  "lockScreens": [
+   {
+    "key": "harbor",
+    "summary": "Harbour at dusk: a petrol-to-ink sky, a hairline horizon on the centre line through the colon, a faint reflection in banded water, a glass 'Unlock with Touch ID' capsule and a Use PIN step. It follows LOCK-SPEC's own 'Horizon' direction almost verbatim. It needs: typing anywhere to reach the PIN cells (no Use PIN click), Forgot PIN?, the lockout and Caps Lock messages, a light variant, and 0.4-0.5 s timing instead of 240 ms.",
+    "quality": "real design"
+   },
+   {
+    "key": "pencil",
+    "summary": "Petrol backdrop with a faint 28 px ledger grid and a glow behind a 120 pt rounded clock; the glass Touch ID capsule becomes six cell-like PIN slots when typing starts (correct); the grid lines slide into table rows on unlock. It needs Forgot PIN?, lockout and Caps Lock messages, a light variant and 0.4-0.5 s timing; the grid must stay below about 5% so it never reads as an empty spreadsheet.",
+    "quality": "real design"
+   },
+   {
+    "key": "sentence",
+    "summary": "Petrol and mint glow with grain; a full-width rule under a 168 px clock 'waiting for words'; PIN cells as token underlines. It is a horizontal line through or under the colon, like Harbor, Transport and Navigator, so drop the full-width rule and let the six underlines be the only lines. It needs typing anywhere instead of a Use PIN click, Forgot PIN?, the lockout message, a light variant and 0.4-0.5 s timing.",
+    "quality": "real design"
+   },
+   {
+    "key": "transport",
+    "summary": "Petrol-to-ink gradient with a hairline rail through the colon, a round glass Touch ID button and a PIN capsule; the unlock morphs the rail into the scrubber. It is the third horizontal-line idea: switch to the 'Porthole' direction (a dial ring whose mark is the minute), which fits a time concept better. It needs typing anywhere, Forgot PIN?, the lockout message, a light variant and 0.4-0.5 s timing.",
+    "quality": "real design"
+   },
+   {
+    "key": "navigator",
+    "summary": "Globe graticule in thin mint lines with the clock at the equator / meridian crossing, a 64 px round glass Touch ID button and a Use PIN swap; the graticule parts like a split editor on unlock. It is distinctive but busy; reduce the line contrast. The note never says how Lock is reached. It needs typing anywhere, PIN messages, Forgot PIN?, a light variant and 0.4-0.5 s timing.",
+    "quality": "real design"
+   },
+   {
+    "key": "start",
+    "summary": "Receding blurred page silhouettes (the 'Frosted window' direction without data) with the unified field descended as a 'Touch ID or PIN' capsule that rises back into the toolbar on unlock. A good, distinct idea, but it needs a separate explicit 'Unlock with Touch ID' button, Lock back on Cmd-L (not Ctrl-Shift-Cmd-L), the full message set, Forgot PIN? and a light variant.",
+    "quality": "real design"
+   },
+   {
+    "key": "peek",
+    "summary": "An opaque Quick-Look-style card holding only the clock over a 4% field of empty tile outlines, with a glass Touch ID capsule and a Use PIN morph; the card expands into the window on unlock. The most distinct of the seven. It needs typing anywhere, Forgot PIN?, the lockout and Caps Lock messages, a light variant, 0.4-0.5 s timing, and a statement of how Lock is reached.",
+    "quality": "real design"
+   }
+  ],
+  "tradingHours": "They are consistent with each other but not with the binding spec. All seven offer the four choices in a Trading hours pop-up separate from Time in Force, each showing IBKR's caption and its next window. All draw a 20:00-to-20:00 coverage bar with a now mark and a status line, keep inert rows visible with a reason, make a working order read-only, give options a read-only 'Regular hours only' line, and none uses Overnight as an order choice. But they all follow IB-SESSIONS rather than HOURS-SPEC, which declares itself the single source (the owner's Tape wins), and FEATURE-SPEC 9.2. The deviations:\n(1) They draw four segments (Early | Pre-market 21:00-09:30 | Regular | After market) instead of five (Early 1 h, Overnight 7 h, Pre-market 4:00-9:30, Regular, After-hours) with the ticks 8 PM, 9 PM, 4 AM, 9:30, 4 PM, 8 PM. Overnight is required as a session name, just not as an order choice.\n(2) They say 'After market' instead of 'After-hours'.\n(3) Only Transport lists the owner's order (Regular, Extended, Early, Early + Day); the other six put Early + Day before Early. Sentence also mislabels Early as 'in Early only'.\n(4) HOURS-SPEC gives each of the four rows its own small bar plus a large selected bar; only Sentence comes close, and the rest draw one bar under the pop-up.\n(5) All seven reset an invalidated choice to Regular hours. HOURS-SPEC says nothing is switched silently: the incompatible types, TIFs, stop / target, iceberg, condition and good-after-time go inert instead, with the mirrored sentences, and the inert reasons for DAY-only, iceberg, condition, GAT and IOC / FOK / OPG are missing everywhere.\n(6) A market order with Extended hours should be selectable with a warning; Sentence locks it.\n(7) None shows the EXT / EARLY / EARLY+DAY mark on working-order chips and rows, the review-sheet wording 'extended hours (until 8:00 PM ET)', or the Settings default (Regular or Extended only).\n(8) Times and dates are inconsistent: 24-hour text ('Starts 09:30 ET Mon') against the spec's 12-hour sentences ('Working now. Ends at 4:00 PM ET.'), and mixed mock dates (Dec 8, 11, 14, 15) against the mock clock of Fri Dec 4 2026, 1:52 PM, when tonight has no Early session.\nQuote-session display is broadly right in all seven (a tag by the price, the trade date when it differs, chart bands, the day line at 20:00), but it too must use the five names.",
+  "overall": "The seven are, for the most part, genuinely different ideas that stay inside the product: none invents a decision queue or risk budget. All keep Portfolio first with positions and working orders, PAPER / LIVE in the toolbar, review through one sheet with its arming delay, and no toasts. Harbor is a sound canonical shell. Pencil, Sentence, Peek and Start each have a signature a trader would recognise immediately.\n\nThe weaknesses are shared rather than individual:\n- Every note quietly drops the chart toolset (Measure, Patterns, MAs, the pinned read-out, the high / low leaders).\n- Nobody designs the lost-connection state beyond the word Frozen.\n- Theme and language are almost absent.\n- Five notes still carry US10Y.\n- Three never say how Lock or Settings are reached.\n- All seven built the trading-hours control from IB-SESSIONS instead of the owner's HOURS-SPEC, so the five-segment bar, the Overnight session name, the owner's order of choices and the never-switch-silently rule are wrong everywhere. This is one fix in one shared component.\n\nThe real overlaps to cut before building:\n- Pencil looks like Harbor at launch: same tabs in the toolbar centre.\n- Navigator and Start both own Back / Forward: move Navigator's history into its jump bar.\n- Start and Peek both have List / Gallery: give view modes to Peek only.\n- Start's parse card and Sentence both write orders as prose.\n- Sentence, Transport and Peek share a pages-plus-lists sidebar.\n- Four of the lock screens are a hairline through the colon; Transport should take the porthole dial and Sentence should lose its rule.\n\nTransport is the riskiest: it has too many toolbar groups, uses Cmd-T, and its past chains and reconstructed net liquidation strain IB's history budget and drift toward the rejected Day Arc. Scope it down rather than rework it.\n\nThe lock screens are real designs, not placeholders, but none covers the full LOCK-SPEC state set:\n- typing anywhere\n- Forgot PIN?\n- lockout\n- light mode\n- the 0.4-0.5 s transition\n\nBuild the shared components once (listed above), on one mock clock, and let each concept differ only in shell, toolbar centre and ticket host."
+ }
+}

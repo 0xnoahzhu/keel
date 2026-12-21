@@ -1,0 +1,57 @@
+{
+  "board": "Q-P-Position-c",
+  "built": true,
+  "size": "1000 x 720 (panel 520 x 596 closed, 600 with More Facts open)",
+  "rounds": 6,
+  "approach": "Story. The head's largest line is the answer to the first question, \"+4,890.00 unrealized\" (30 px, gain colour) with a +4.63% pill, then the sentence \"Held 600 @ 176.20 · 44.5% of net liquidation\"; the quote (184.35, ▲ +5.96 +3.34%, Regular chip, 184.35 × 184.36) sits smaller at the right. The stage is a rounded well: the chart at the left (1D = the whole trade date from 8:00 PM as a line of 5-minute closes with a soft area fill and labelled Overnight / Pre-market / Regular bands; 5D = 30-minute line with the five trade dates named; 1M = daily candles, hollow rising; 1Y = daily line) and a labelled rail at the right listing the levels from top to bottom: Alert above 190.00 (3.1% above), Last 184.35 (Regular · 1:52 PM), Average cost 176.20 (4.4% below), Sell stop × 600 172.00 (6.7% below · held at IB, −2,520.00 against cost). Each dashed level line ends in a curved leader to its rail entry; entries are spread so none touches another, so no label ever sits on the chart. Under it six facts in roomy two-column rows (Market value, Day P&L, Share of net liq. with a meter, Volume with 94% of a usual day, the order as a chip, Day range as a bar), then a More Facts disclosure that opens in place (Position, Quote, Order on this position, Symbol). Commands are capsule buttons with key caps (Add… B, Reduce… S, Close… C, Options O, More ▾ with Add Stop and Target…, Alert…), fixed at the bottom on every tab, with the foot \"Closing cancels Sell stop 172.00 × 600.\" Book: depth ladder (best 8 of 10 a side, size bars, spread and mid) beside Time and Sales (15 prints). News: six headlines with an NVDA or Market tag, provider and time. Tabs, range (all four), More Facts, the More pull-down and Appearance Dark | Light all work from component state; tooltips are CSS only (0.6 s rest), no timers.",
+  "anatomyChanges": [
+    "Head: the largest line is unrealized P&L (30 px) with its percent pill; symbol and company name are a small eyebrow above it; last price (20 px), change, session chip and bid × ask move to a right-hand column instead of line 1 right / line 2 right.",
+    "Kind sentence extended: \"Held 600 @ 176.20 · 44.5% of net liquidation\".",
+    "The chart's range control (1D | 5D | 1M | 1Y) sits at the right end of the tabs row, directly above the chart's top right, instead of inside the chart.",
+    "Stage: no level chips on the chart. A rail of 164 px at the stage's right names every level top to bottom (alert, last, average cost, stop) with its distance from the last price and, for the stop, the money against cost; curved leaders join each dashed line to its entry. The last price is the rail's filled tag. Consequence: the plot is 292 px wide. The section-2 rule about chips at the left end of their lines does not apply because there are no chips.",
+    "Stage: no volume strip; 1D is drawn as a line with an area fill (5-minute closes) over the whole trade date from 8:00 PM, not as candles; candles are used for 1M.",
+    "Order of regions changed: the commands row moved from between stage and facts to the bottom of the panel (above the foot), so the commands stay visible on Overview, Book and News; the tab switch replaces the stage-and-facts region only.",
+    "Facts: six in two columns with 30 px rows and no group headings; the rest behind \"More Facts\", which opens in place: the panel grows to its 600 px cap and the region under the tabs scrolls, brought to the six facts' top.",
+    "Book and News each fill the stage-and-facts region (Book: ladder 214 px + Time and Sales; News: six headlines and a source line).",
+    "Commands are 30 px capsule buttons with a key cap; More is a pull-down that opens a menu (its items do nothing)."
+  ],
+  "kdDifferences": [
+    "No figure differs from PANEL.md at tick 0: 184.35 × 184.36, sizes 600 × 4,000, day range 180.33 to 185.83, volume 171.79M, quantity 600, average 176.20, market value 110,610.00, unrealized +4,890.00 (+4.63%), day P&L +750.49, share 44.45% shown as 44.5%, stop 172.00 × 600, alert above 190.00, if the stop fills −2,520.00 against cost.",
+    "\"94% of usual\" is quote volume 171,793,848 (the whole trade date so far, overnight included) against SY.NVDA.avgVolume 182,400,000 (a usual whole day); I wrote \"94% of a usual day\" because KD's own by-now comparison (HOT_BY_VOLUME method, avgVolume × 0.6777) would give 1.39× usual.",
+    "Added facts that KD provides or Keel computes: cost basis 105,720.00 (600 × 176.20), open 180.40, previous close 178.39, VWAP 182.75, last size 200, the order sentence from describeOrder, state Held at IB with ORDER_STATES note, placed Nov 18 · IB id 4021, 52-week range 171.40 to 288.12 (bar with last and average cost), implied volatility 48.0%, historical volatility 36.8%, next dividend 0.01 on Mar 10 2027, earnings Feb 24, after close (est.), shortable shares 68.40M, exchange Nasdaq.",
+    "Keys: B and S come from KG's Trade menu (Buy, Sell); C (Close…) and O (Options) come from docs/concepts/peek.md and are not yet in KG's menus.",
+    "Tab counts come from KD: Positions 8 (positionRows), Orders 4 (ORDERS), Filled 3 (FILLS['0']), Cancelled 2 (CANCELLED['0']).",
+    "Row buttons in the slice use the app's existing labels from kit/app/parts/portfolio.js (Add, Reduce, Close…, Options) while the panel uses PANEL.md's Add…, Reduce…, Close…, Options: the two disagree on the ellipsis and should be made one."
+  ],
+  "notDone": [
+    "Motion of section 2 not drawn: the panel growing from the row (180 ms) and the walking cross-fade; only a 120 ms fade on tab switch and on More Facts (ended under motion-off and prefers-reduced-motion).",
+    "Pager chevrons, Open, Close and the commands do nothing (design sheet); Space, arrows, Return and Esc are not wired.",
+    "Not looked at with ud-swap, Increase Contrast, Clear glass or Inactive; only Dark and Light.",
+    "The slice's tabs other than Positions do not switch."
+  ],
+  "doubts": [
+    "Moving the commands to the bottom departs from the anatomy's region order; the lead may prefer them between stage and facts as section 2 says.",
+    "The rail costs the chart 196 px of width; in 1Y the levels crowd the bottom fifth and the leaders fan out steeply (readable, but long).",
+    "PANEL.md says \"1D: 5-minute bars\"; I drew the 5-minute closes as a line with area fill for the Story look and kept candles for 1M. Showing the whole trade date from 8:00 PM makes the regular session only the right quarter of the 1D chart.",
+    "A 30 px green P&L headline is the loudest thing in the panel; it states a fact, but the owner should judge whether it reads as encouraging.",
+    "After More Facts opens, componentDidUpdate scrolls the panel body with document.querySelector: it works in the kshot runtime but depends on one panel per document.",
+    "Tooltips are CSS ::after with attr(data-tip) and a 0.6 s delay; the slice's row buttons reuse the panel class qp-tt.",
+    "The keyboard hint card at the bottom of the slice is a teaching aid of this board, not a part of the specified Portfolio page.",
+    "Evidence: local renders by tools/kshot.js against the server on port 8768 (Chrome headless); build and runs printed no console error; audit: no clipped text, one overlappingText false alarm (\"Total · 8 positions\", a hole inside the sentence)."
+  ],
+  "pictures": [
+    "shots/cpos-dark.png",
+    "shots/cpos-dark-head.png",
+    "shots/cpos-dark-1m-more.png",
+    "shots/cpos-dark-book.png",
+    "shots/cpos-dark-news.png",
+    "shots/cpos-light.png",
+    "shots/cpos-light-stage.png",
+    "shots/cpos-light-news.png",
+    "shots/cpos-r4-5d.png",
+    "shots/cpos-dark-1y.png",
+    "shots/cpos-r5-tip.png",
+    "shots/cpos-r5-menu.png",
+    "shots/cpos-r6-rowtip.png"
+  ]
+}

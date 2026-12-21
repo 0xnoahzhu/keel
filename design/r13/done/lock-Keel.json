@@ -1,0 +1,59 @@
+{
+  "board": "Q-Lock-Keel",
+  "built": true,
+  "rounds": 6,
+  "mark": "Stand-in only: a 44 px rounded square (radius 10.5) in a neutral panel tone with the letter K, centred at the top of the air (window y 150). It is not an icon design.",
+  "idea": "Waterline. A single 1 px hairline crosses the whole window at its exact vertical centre (window y 438, screen y 462). Above it is air: the theme's graphite (#1E1E20 family) lit softly from above. Below it is deep water: the same graphite sinking into the theme's blue (#3D6DB3 family), with a soft band of light just under the surface. The clock (system font, weight 300, 208 px, tabular figures) stands on the line, so its baseline is the waterline. The colon is drawn as two points, and its lower point floats on the line, half in the air and half in the water (the submerged half takes the water's blue), so the line literally runs through the colon. Centred under the clock is a naval architect's profile of what lies below a yacht's waterline, in thin low-contrast accent-blue strokes: the canoe body (628 px long), nine station lines, two dashed waterlines, a fin keel on the colon's axis with a bulb at its foot, and a spade rudder aft. Someone who knows the word sees a keel; anyone else sees a quiet ornament. Under the hull: the label, then the PIN element as a Liquid Glass capsule (the kit's lg-cap at the clear end of the glass slider, so the water shows through it). Its six cells are six short segments of a line. The current cell is the accent blue, and each typed character drops a dot onto its segment with a small bob, like a float landing on water: the same image as the colon's floating point. Then the message line, a glass Touch ID capsule and the quiet Forgot PIN? button. At rest the only movement is the light in the water, a slow 26 s drift. Wrong PIN: the capsule shakes, its six segments go red for 0.42 s, and 'Incorrect PIN' appears in the danger colour. Wait: the segments dim to 38% and the countdown message shows. Dark and light both use the kit's variables plus a small set of artwork variables derived from the graphite and the blue.",
+  "colonX": 720,
+  "texts": [
+    "01", "52", "PM",
+    "Friday, December 4",
+    "K (the mark stand-in)",
+    "Enter 6-character PIN",
+    "Unlock with Touch ID (KLK shows 'Touch ID…' while the mock Touch ID runs)",
+    "Forgot PIN?",
+    "Incorrect PIN",
+    "Too many attempts. Try again in 0:30",
+    "Caps Lock is on",
+    "Spaces can’t be used"
+  ],
+  "transition": "The sixth character puts KLK in 'checking' for 320 ms. Then 'ok' for 260 ms: the six segments close their gaps into one continuous accent-blue line and the dots fade, so the line is complete. Then 'out' for 500 ms: the whole water body (hull, glass and all) sinks to the bottom of the window in 0.48 s with cubic-bezier(.62,0,.32,1). The air fades over 0.46 s. The clock, date and mark fade out in 0.16 to 0.18 s while dropping slightly, so the line never sinks with a clock left floating above it. The blank Peek silhouette underneath rises 26 px from 55% opacity to rest in 0.5 s: the app surfaces as the water leaves it. Locking (Lock Keel ⌘L) mirrors this: the water rises from the bottom, the air fades in, and the clock appears 0.16 s later. Under Reduce Motion (the media query and the root class motion-off) every animation and transition is off and the cover simply goes. Mid-transition pictures were frozen with the Web Animations API at 230 ms into 'out': shots/lk-keel-dark-unlock-mid.png and shots/lk-keel-light-unlock-mid.png.",
+  "pictures": [
+    "shots/lk-keel-dark.png",
+    "shots/lk-keel-light.png",
+    "shots/lk-keel-dark-a.png",
+    "shots/lk-keel-dark-top.png",
+    "shots/lk-keel-r5-hull-l.png",
+    "shots/lk-keel-r5-ui-l.png",
+    "shots/lk-keel-dark-typing.png",
+    "shots/lk-keel-dark-wrong.png",
+    "shots/lk-keel-dark-wait.png",
+    "shots/lk-keel-light-wait.png",
+    "shots/lk-keel-dark-unlock-mid.png",
+    "shots/lk-keel-light-unlock-mid.png",
+    "shots/lk-keel-dark-unlocked.png",
+    "shots/lk-keel-thumb.png",
+    "shots/lk-keel-r5-thumb-l.png",
+    "shots/lk-keel-r6-bio.png"
+  ],
+  "ruleCollisions": [
+    "Brief says the line 'runs through the colon' and the clock 'stands on' it. A font colon sits wholly above the baseline, so the colon is drawn as two circles: the upper one at mid-figure height, the lower one centred on the waterline. Its centre is still exactly x = 720.",
+    "KLK's success beat is described as green. In the kit, green means up / Buy only, so the accepted state uses the theme's accent blue.",
+    "FORMAT.md says no global key handlers and no timers. As LOCK.md directs, the board uses the template's document key listener and KLK's own timers, and nothing else.",
+    "The brief says 'slow soft light' in the water, and LOCK.md says at most one thing moves at rest: the light is one layer (three soft rays and one surface bloom) drifting ±46 px over 26 s. The cursor cell does not pulse."
+  ],
+  "notDone": [
+    "The Reset Keel alert is not drawn (LOCK.md: not needed this round). Forgot PIN? has hover and pressed states but its click does nothing, deliberately: KLK's forgot() would set reset = true and then swallow all typing with no visible alert.",
+    "The message 'Touch ID did not unlock Keel. Enter your PIN.' (docs/LOCK-SPEC.md) is not produced: KLK has no such state.",
+    "Caps Lock is on and Spaces can’t be used were not photographed. They come from KLK, use the same message slot and style as the others, and the space message was not triggered in a shot.",
+    "The PIN-only setting (no Touch ID button) was not shown: the board always offers Touch ID."
+  ],
+  "doubts": [
+    "Touch ID stays active during the 30 s wait. The spec makes only the cells inert, but the earlier lock designs dimmed Touch ID as well. Changing it is one line.",
+    "The audit reports two 'overlappingText' items: the date's box against the clock figures' ascent box. This is a false alarm: the date's descenders end at screen y 283 and the figures' tops are at about y 312, with clear space between them in every picture.",
+    "Measured with getBoundingClientRect, not guessed: the colon's centre is x = 720.0 in Locked, Typing, Wrong PIN, Wait, dark and light. The clock's baseline and the waterline are both at screen y 462.0, and the lower colon point's centre is at y 462.0.",
+    "Contrast was estimated from the colours, not measured: 'Forgot PIN?' in light is about 5.0 : 1 and the light-theme error text about 4.7 : 1. Both are near the 4.5 : 1 floor.",
+    "The canvas strip's 'Show' highlight is computed from the state, so during a real unlock it reads 'Typing' until the cover leaves.",
+    "Headless Chrome did not paint the glass capsules in full-window screenshots while the water layer kept a filled transform animation. The entrance animations therefore use fill-mode backwards; the glass now renders in every shot. Real browsers on the canvas were not checked."
+  ]
+}

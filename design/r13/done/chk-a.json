@@ -1,0 +1,104 @@
+{
+  "board": "Q-P-Position-a",
+  "figuresCompared": 190,
+  "mismatchesFound": 1,
+  "findings": [
+    {
+      "what": "News tab, 'Earlier' list was out of time order: Thu 1:30 PM came before today's 11:35 AM and 8:45 AM, because KD.news returns items that mention NVDA first. The figures themselves were right.",
+      "severity": "medium (fact order)",
+      "fixed": true,
+      "how": "The same three headlines are now sorted newest first by day and minute (11:35 AM, 8:45 AM, Thu 1:30 PM)."
+    },
+    {
+      "what": "Literal colour rgba(255,255,255,.18) on the order chip in the selected table row. That breaks the 'kit variables only' rule. The white text on it measured 3.66:1, under 4.5.",
+      "severity": "medium (rule 5 + contrast)",
+      "fixed": true,
+      "how": ".qs-tbl .tr.on .qs-oc is now transparent with an inset 1px var(--on-sel) outline. Its text sits on the selection tint at about 5.2:1, the same as the row's own text."
+    },
+    {
+      "what": "Tab counts (Positions 8, Orders 4, ...) in var(--muted) measured 3.69 (dark) and 3.57 (light) on the selected tab, and 4.31 on the unselected tabs in light.",
+      "severity": "medium (contrast)",
+      "fixed": true,
+      "how": ".qs-n is now var(--text) at opacity .72 (the author's own caption treatment). All counts measure 4.5:1 or more in both appearances."
+    },
+    {
+      "what": "Gain/loss text used the fill colours var(--up)/var(--down) instead of the kit's text colours. The slice total +27,074.20 measured 4.33:1 in light.",
+      "severity": "medium (contrast)",
+      "fixed": true,
+      "how": ".qs-total .num, .qp-up and .qp-dn now use var(--up-ink)/var(--down-ink), as the kit's own .up/.down classes do. Chart fills keep var(--up)/var(--down)."
+    },
+    {
+      "what": "Tooltip second lines (menu paths such as 'Trade › Close Position…', and the order state note) in var(--muted) on the tip background measured 4.15:1 in dark.",
+      "severity": "low (contrast)",
+      "fixed": true,
+      "how": ".qp-tip em is now var(--text) at opacity .78, which measures over 6:1 in dark and over 7:1 in light."
+    },
+    {
+      "what": "The row hover buttons read 'Add' and 'Reduce' with no ellipsis, while the panel reads 'Add…' and 'Reduce…'. Both open the order ticket, so the rule says their labels end with an ellipsis, and one board showed two names for one command. The author raised this as a doubt. Note: kit/app/parts/portfolio.js still says 'Add' and 'Reduce'.",
+      "severity": "low (command names)",
+      "fixed": true,
+      "how": "The row buttons are now 'Add…', 'Reduce…', 'Close…', 'Options'. The longer labels made 'Add…' touch the 'Sell limit 238.00' chip on AAPL, so .qs-acts .btn padding went from 8px to 6px. The gap is now 12 px or more on AAPL, META and NVDA (measured)."
+    },
+    {
+      "what": "Mock-data inconsistency, not the board's fault: KD gives NVDA day P&L +750.49, but 600 x (184.35 - 178.39) = +3,576.00 for a position held since before today. The board shows KD's figure, as PANEL.md asks.",
+      "severity": "note for the lead (KD)",
+      "fixed": false,
+      "how": "Left as is. The board must agree with KD; the data kit should be fixed instead, or say why the figure differs (for example, shares added today)."
+    },
+    {
+      "what": "Taste, left as the author drew it: the 1D price scale includes the 190.00 alert and the 172.00 stop, so the day's move fills only about a third of the plot and the hero chart looks flat.",
+      "severity": "taste",
+      "fixed": false,
+      "how": "Not changed. The author's own doubt names the alternative: pin levels that are off the scale to the edge as chips."
+    },
+    {
+      "what": "Taste: 1D and 5D candles are 2 px solid bodies, so up and down differ by colour only. 1M and 1Y use hollow up bodies. Quantity and average cost appear only in the head sentence and the chart chip, not as fact rows. 'vs cost' after -2,520.00 breaks the column's right edge. The 'Earlier' headlines barely stand apart from their meta lines, with about 45 px left empty below them. 1D stops at 4 PM (no after-hours or overnight).",
+      "severity": "taste",
+      "fixed": false,
+      "how": "Recorded for the lead's comparison; not redesigned."
+    },
+    {
+      "what": "Checked and found correct: head 184.35, +5.96, +3.34% with arrow; bid x ask 184.35 x 184.36; Regular (KD.sessionInfo, tooltip 'Regular, closes 4:00 PM ET'); Held 600 @ 176.20; order chip and its sentence; pager 1 of 8; sizes 600 x 4,000; day range 180.33 to 185.83 (marker at 73.1%); 171.79M; 94% (171.79M / 182.4M); previous close 178.39; market value 110,610.00; unrealized +4,890.00 (+4.63%, recomputed); share 44.5% (110,610 / 248,840.30); stop -2,520.00 ((172 - 176.2) x 600); foot sentence. Slice: tab counts 8/4/3/2, all 8 rows (qty, last, unrealized, chips), total +27,074.20. Chart, all four ranges: last tag 184.35; 1D high 185.83 and low 178.97 (from 4 AM); 5D 185.86 / 174.53; 1M 194.57 / 172.78; 1Y 288.12 / 171.40 (= the 52-week range); the lines at 190.00, 176.20 and 172.00 sit at the right heights against the axis labels (checked at 2x); the pre-market band ends at 9:30; the axis dates are right. Book: 9 x 2 levels from KD.depth. Prints: 10 from KD.prints, with the correct side arrows. News: lead h2 with its KD.article paragraphs; the analyst-actions items (BRFUPDN) excluded. No beta, ratings, fundamentals or earnings date shown.",
+      "severity": "ok",
+      "fixed": true,
+      "how": "Values looked up with node from kit/v11/keel-data.js and recomputed by hand."
+    }
+  ],
+  "consoleClean": true,
+  "picturesDark": [
+    "shots/achk-d1.png",
+    "shots/achk-1d.png",
+    "shots/achk-5d.png",
+    "shots/achk-1m.png",
+    "shots/achk-1y.png",
+    "shots/achk-book.png",
+    "shots/achk-news.png",
+    "shots/achk-news-x2.png",
+    "shots/achk-hov-row.png",
+    "shots/achk-hov-btn.png",
+    "shots/achk-hov-chip.png",
+    "shots/achk-hov-rg.png",
+    "shots/achk-hov-nvda.png",
+    "shots/achk-hov-row2.png",
+    "shots/achk-final-dark.png",
+    "shots/achk-final-facts-x2.png",
+    "shots/achk-final-head-x2.png"
+  ],
+  "picturesLight": [
+    "shots/achk-light.png",
+    "shots/achk-final-news-light.png",
+    "shots/achk-final-book-light.png",
+    "shots/achk-tip-light.png"
+  ],
+  "best": [
+    "Disciplined geometry. Every left edge in the panel is on x 16 and every right edge on x 504. Numbers are tabular and right-aligned, the type steps are 17/15/13/12/11, and the panel stays 588 px tall on every tab. It reads like a real AppKit panel, not a web card.",
+    "An honest, well-placed chart. Level lines sit at exact prices. The chips (bell, briefcase, shield) use the empty pre-market at the left. Where candles cover a line everywhere, its chip falls back to a legend in the header row, so no chip ever sits on a candle. The pre-market band and session names come from KD.HOURS. All four ranges work.",
+    "The position is tied to its protection. The 'Sell stop 172.00' chip in the head, the matching dashed line, the row 'If the stop fills -2,520.00 vs cost' and the foot 'Closing cancels Sell stop 172.00 x 600' tell one consistent story without advice. The Book (centre-out size bars, bold best level) and Time and Sales are clean and legible."
+  ],
+  "weakest": [
+    "The stage is flat. With 172 to 190 on the scale, the day's 5.50-dollar move fills about a third of the 164 px plot, and 2 px candles make a thin texture. The panel's hero region has the least visual energy.",
+    "The lower half is a plain spreadsheet. Two even columns of label and value, a News tab that is mostly a wall of body text, and 'Earlier' rows whose headline and meta barely differ, with dead space below them. Quiet tips into inert here.",
+    "Small seams: bid and ask prices sit in the head but their sizes in the facts. 'vs cost' breaks the right edge of the numbers. 1D ends at 4 PM, so the after-hours and overnight sessions the project stresses are missing. Up and down candles on 1D and 5D differ by colour only."
+  ],
+  "charm": "Well made but leaning stiff. The craft is high and nothing is wrong to the eye, but the charm is all in small accents: the tinted kind glyph, the iconed level chips, the accent marker on the day-range bar, the key caps in tooltips. The large surfaces (chart, facts, news) are correct and calm rather than inviting. A demanding Mac designer would call it a very good, slightly cold utility panel. It would come alive with a taller-feeling chart (scale fitted to the bars) and a little more hierarchy in the facts."
+}

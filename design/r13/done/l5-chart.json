@@ -1,0 +1,30 @@
+{
+ "board": "Q-L5-Chart",
+ "built": true,
+ "consoleClean": true,
+ "picture": "The whole window is one flat graphite page with the app's own chrome: the traffic lights where the app has them, and in the toolbar row a small K square with the title 'Keel' and, under it, 'Friday, December 4'. Below, the Trade chart is drawn empty: its faint horizontal grid, the empty price gutter on the right, and the time axis from 4 AM to 10 PM. The crosshair stands at now as a dashed vertical line in the middle of the window, with the chart's own dark-on-light tag '1:52 PM' on the time axis. The clock 01:52 (PM small beside it) stands in the plot on that line, with the colon on the line. Under the chart, past a hairline, sit the six PIN places, one message line, the 'Unlock with Touch ID' button and the 'Forgot PIN?' link, all centred.",
+ "matchCheck": "Pixels, Q-Peek Trade vs my board. Dark: page ground #1E1E20 / #1E1E20; hairline #38383D / #38383D; grid line #242427 (half-pixel row) / #242427; red traffic light #F6695F / #F6695F. Light: ground #F5F5F7 / #F5F5F7; hairline #DEDEE3 / #DEDEE3; grid #F1F1F3 / #F1F1F3. No glass group to compare: the brief gives this design no toolbar items, so the lock has no glass at all. Fonts in the lock layer (eval): 13/700 title (the kit's tb-title is 700, not 600), 11/400 date and time-axis labels, 13/600 the K, 11 the tag, 12/400 message and link, 13/400 button, 15/600 PM, plus the clock 72/600 tabular. All are in Q-Peek's measured set (9 to 20 px). Radii: 6 px (--r-ctl: places, mark), 4 px (chart time tag), 999 px (btn lgc), 50% (traffic lights, dots): all the app's. Side by side at one third (shots/l5-chart-side-dark.png, -light.png): same ground, chrome, type and hairlines. The lock reads as an empty page of the same app, not a poster. It is much emptier than the Trade page, and that is the difference the eye sees first. Four rounds: (1) the tag read '01:52 PM', the colon sat 4 px low, the crosshair gap was uneven -> fixed; (2) PM sat below the baseline, the time-axis labels touched the strip's hairline -> PM made inline on the baseline, plot shortened 8 px, 12 px now between tag and hairline; (3) the clock at 80 px was too much of a poster beside the app's 20 px figures -> 72 px; strip spacing evened out (26 top); (4) checked the light appearance, the toolbar and strip at 2x, and the motion frames; no further change.",
+ "colon": "Colon ink x 715 to 725, centre 720.0 (dark and light). Vertical: colon ink centre y 370.0, digit ink centre y 369.5 in dark (370.0 / 370.0 in light). The dashed crosshair at x 720 stops 16 px above the digits and resumes 16 px below them.",
+ "texts": ["Keel", "Friday, December 4", "K", "4 AM", "6 AM", "8 AM", "10 AM", "12 PM", "1:52 PM", "4 PM", "6 PM", "8 PM", "10 PM", "01:52", "PM", "Enter 6-character PIN", "Unlock with Touch ID", "Forgot PIN?"],
+ "behaviour": "Operated with kshot. Typing 123 fills three places with dots; the next place has the app's blue focus ring. Backspace clears them. 000000 shakes and shows 'Incorrect PIN' in red on the one message line. Five wrong tries give 'Too many attempts. Try again in 0:30', the places dim and Touch ID goes off; after 30.5 s typing works again. Touch ID -> 'Touch ID...' -> unlock. The lock layer fades in 160 ms and the redaction wave runs under it, so the empty chart crossfades into the filled Trade chart (frames shots/l5-chart-open-80.png, -open-200.png). The board then sits on the Trade page, unlocked (root class 'keel '). Cmd-L locks again (root 'cr-locked is-locked'); 123456 unlocks; the toolbar padlock locks again. Forgot PIN? opens the Reset alert over the lock, and Escape closes it. Under Reduce Motion the shared rule switches off the layer's fade and the shake.",
+ "lightChecked": true,
+ "rounds": 4,
+ "pictures": ["shots/l5-chart-final-dark.png", "shots/l5-chart-final-light.png", "shots/l5-chart-typing.png", "shots/l5-chart-wrong.png", "shots/l5-chart-side-dark.png", "shots/l5-chart-side-light.png", "shots/l5-chart-wait.png", "shots/l5-chart-forgot.png", "shots/l5-chart-motion.png"],
+ "stillWeak": [
+  "At one third of its size the page is mostly empty. The app's grid colour (--grid) is so faint, light mode especially, that the chart barely reads as a chart. The big clock is nearly the only thing seen.",
+  "The toolbar row has nothing to its right. The app's toolbar is full of glass groups, so the top looks bare next to it. The brief asked for no other items.",
+  "The strip under the chart (places, message, capsule button, link, stacked in the centre) still reads a little like a sign-in form, not like one of the Trade page's lower panels.",
+  "The grid lines run behind the clock's digits; at 2x you see faint lines between the strokes.",
+  "The 58 px price gutter on the right is empty (prices are forbidden), so the grid ends 72 px before the window's right edge and only 14 px from its left edge."
+ ],
+ "notDone": [
+  "Reduce Motion was not tested in a real browser setting. It relies on the shared CSS rule and on KLK.",
+  "No glass group could be sampled for the match check: this design has none."
+ ],
+ "doubts": [
+  "The kit's toolbar title is 13 px weight 700, while LOCK5.md says semibold. I kept the app's class as it is.",
+  "The chart's time tag (ch-ttag) is 120 px wide in the app. I narrowed it to 64 px for '1:52 PM' and wrote that text into the fragment: KLK gives only the two-digit '01'.",
+  "Unlocking now goes to the Trade page (nav page 'trade' in the board), so the empty chart turns into the real chart. Q-L4-Glass started on Portfolio.",
+  "The time axis runs from 4 AM to 10 PM at 64 px per hour, so that 1:52 PM falls on x = 720. These are times of day, not session names, but the span is my choice."
+ ]
+}

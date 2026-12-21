@@ -1,0 +1,200 @@
+{
+ "boards": [
+  {
+   "board": "Q-P-Order",
+   "figuresCompared": 31,
+   "figureMismatches": [],
+   "typedLiterals": [],
+   "measured": "Panel 520 x 582 on Overview at 1D, 5D, 1M, 1Y and on Details, dark and light (body 336), the same as Q-P-Position (582). Panel at board 456,24. Content left edges 16 (close dot, eyebrow, facts, well 8 to 512), right edges 504 (Open, quote column, range control, facts); rail prices all right-aligned on 504. Smallest text 11 px. No slice cell ellipsised. Weakest text in the panel: 5.2:1 dark, 5.3:1 light; stage labels 6.1:1 dark, 4.87:1 light (session names and time labels, the same as the reference board). Slice: the EXT mark inside the selected row’s order chip is 4.15:1 dark and 3.77:1 light (shared slice.css gives it opacity .8): below 4.5. Board margin text (Appearance, caption) sits on a gradient my script cannot read; not judged.",
+   "findings": [
+    {
+     "what": "The Overview fact \"State: Working\" repeated the pill of the answer line and said nothing new. Replaced by \"Ask above the limit 7.12\" (a buy limit fills against the ask; a sell shows the bid), computed from KD.quote, with the ask and time in the tooltip.",
+     "kind": "judgement",
+     "fixed": true,
+     "evidence": "kc1-ov-d.png before, kc46-order-ov-d.png after; ask 141.12 - 134.00 = 7.12"
+    },
+    {
+     "what": "\"Left today 6 h 8 min\" beside a good-till-cancelled order reads as time until the order expires. Relabelled \"Can still fill today\"; the tooltip names the end of its hours from KD (TRADING_HOURS.until).",
+     "kind": "wording",
+     "fixed": true,
+     "evidence": "kc46-order-tip.png; 8:00 PM - 1:52 PM = 6 h 8 min, meter 368 of 1380 covered minutes"
+    },
+    {
+     "what": "The 1D marker tag \"Closest 137.58\" put a price on the time axis. Now \"Closest 11:35 AM\" (the moment); the price and the gap stay on the rail (closest 3.58 above) and on Details. The two tags did not swap sides.",
+     "kind": "pattern",
+     "fixed": true,
+     "evidence": "kc46-order-ov-d.png; lowest 5-minute low since 10:05 AM is 137.58 at 11:35 AM"
+    },
+    {
+     "what": "Details \"Commission 0.70 - 1.30\" did not say it is IB’s what-if estimate (R12). Relabelled \"Commission, IB est.\".",
+     "kind": "wording",
+     "fixed": true,
+     "evidence": "kc46-order-det2-l.png; KD.whatIf commissionMin/Max"
+    },
+    {
+     "what": "The \"Can still fill today\" tooltip I first wrote ran to x 1173 of the 1000 board; shortened. Every tooltip of the board now stays inside the board (forced visible and measured).",
+     "kind": "behaviour",
+     "fixed": true,
+     "evidence": "tmp/kindchk-orders/tips.js on all ranges and Details: []"
+    },
+    {
+     "what": "On 5D, 1M and 1Y the limit line starts at the placing moment, so it is only a few px long; the rail carries the order. Accepted as the designer argued (the order did not exist before).",
+     "kind": "judgement",
+     "fixed": false,
+     "evidence": "kc46-order-5d-d.png, kc46-order-1m-d.png"
+    },
+    {
+     "what": "EXT mark in the slice’s order chip below 4.5:1 in both appearances (shared slice.css). Not repaired here: shared file.",
+     "kind": "contrast",
+     "fixed": false,
+     "evidence": "computed: 4.15:1 dark, 3.77:1 light"
+    }
+   ],
+   "consoleClean": true,
+   "opinion": "Yes at one look: the answer line says what the order is and that it is working, the stage shows the limit 5.0% under the market with the closest approach drawn through it, and the facts now say how far the ask must fall and how long it can still fill today. Weakest point: on 5D, 1M and 1Y the limit line is a stub after the last bar, so only the rail tells the story there. Side by side with Q-P-Position it is the same panel.",
+   "pictures": [
+    "shots/kc46-order-ov-d.png",
+    "shots/kc46-order-ov-l.png",
+    "shots/kc46-order-det-d.png",
+    "shots/kc46-order-det-l.png",
+    "shots/kc46-order-det2-d.png",
+    "shots/kc46-order-det2-l.png",
+    "shots/kc46-order-5d-d.png",
+    "shots/kc46-order-1m-d.png",
+    "shots/kc46-order-1y-d.png",
+    "shots/kc46-order-tip.png"
+   ]
+  },
+  {
+   "board": "Q-P-Fill",
+   "figuresCompared": 30,
+   "figureMismatches": [],
+   "typedLiterals": [
+    "Slice: each trade date’s source label was typed as a mapping (today = IB Gateway, earlier = Recorded by Keel). Now read from the fills’ own source field in KD.FILLS. The labels shown are unchanged."
+   ],
+   "measured": "Panel 520 x 582 on Overview at 1D, 5D, 1M, 1Y and on Details, dark and light (body 336), the same as Q-P-Position (582). Panel at board 456,24. Content left edges 16 (close dot, eyebrow, facts, well 8 to 512), right edges 504 (Open, quote column, range control, facts); rail prices all right-aligned on 504. Smallest text 11 px. No slice cell ellipsised. Weakest text in the panel: 5.2:1 dark, 5.3:1 light; stage labels 6.1:1 dark, 4.87:1 light (as the reference board). Slice weakest 4.65:1 light (the tab counts, shared).",
+   "findings": [
+    {
+     "what": "The fact \"In the day 218.28 - 223.91\" is the Regular session’s range, but the 1D chart beside it starts at 8:00 PM and goes higher (224.87 overnight). R12 asks the label to say so. Relabelled \"Regular range\" (as kind 1); the tooltip says the dot is the fill, not the last.",
+     "kind": "rules",
+     "fixed": true,
+     "evidence": "KD: quote high 223.91, trade date 5-minute high 224.87; kc2-ov-d.png before, kc46-fill-ov-l.png after"
+    },
+    {
+     "what": "Its tooltip ran past the board (x 1076 of 1000). Shortened; every tooltip now stays inside the board.",
+     "kind": "behaviour",
+     "fixed": true,
+     "evidence": "tips.js: []"
+    },
+    {
+     "what": "The slice’s Session column was blank for Regular fills, which reads as missing data. Now every row names its session from KD.HOURS.",
+     "kind": "judgement",
+     "fixed": true,
+     "evidence": "kc46-fill-ov-l.png"
+    },
+    {
+     "what": "Source labels of the slice’s date headings were a typed mapping, not the data.",
+     "kind": "figures",
+     "fixed": true,
+     "evidence": "src/Q-P-Fill.src.html renderVals"
+    },
+    {
+     "what": "Three of six Overview facts (Realized, Venue, Commission) repeat the kind sentence. Not changed: the pattern does the same on kind 1, and nothing better from IB is missing.",
+     "kind": "judgement",
+     "fixed": false,
+     "evidence": "kc46-fill-ov-d.png"
+    },
+    {
+     "what": "The Filled tab counts 3 (today) while the slice shows 7 fills over two trade dates and the pager says 1 of 7. Shared QP.ptabs; left as is.",
+     "kind": "judgement",
+     "fixed": false,
+     "evidence": "kc46-fill-ov-d.png"
+    }
+   ],
+   "consoleClean": true,
+   "opinion": "Yes: the answer line is the fill, the dot at 12:48 PM near the top of the day answers \"where in the day\", and Details gives the fill’s own 5-minute bar, the position before and after and the source with its note. Weakest point: \"0.7% above\" on the fill’s rail entry is measured against the last price, which a trader may misread. It is the same panel as Q-P-Position.",
+   "pictures": [
+    "shots/kc46-fill-ov-d.png",
+    "shots/kc46-fill-ov-l.png",
+    "shots/kc46-fill-det-d.png",
+    "shots/kc46-fill-det-l.png",
+    "shots/kc46-fill-det2-d.png",
+    "shots/kc46-fill-det2-l.png",
+    "shots/kc46-fill-5d-d.png",
+    "shots/kc46-fill-1m-d.png",
+    "shots/kc46-fill-1y-d.png"
+   ]
+  },
+  {
+   "board": "Q-P-Cancelled",
+   "figuresCompared": 26,
+   "figureMismatches": [],
+   "typedLiterals": [],
+   "measured": "Panel 520 x 582 on Overview at 1D, 5D, 1M, 1Y and on Details, dark and light (body 336), the same as Q-P-Position (582). Panel at board 456,24. Content left edges 16 (close dot, eyebrow, facts, well 8 to 512), right edges 504 (Open, quote column, range control, facts); rail prices all right-aligned on 504. Smallest text 11 px. No slice cell ellipsised. Weakest text in the panel: 5.2:1 dark, 5.3:1 light; stage labels 6.1:1 dark, 4.87:1 light. qx- rules use kit variables only (--down, --up, --qp-band, --qp-well).",
+   "findings": [
+    {
+     "what": "The start tooltip said \"the line starts with the chart\", which is wrong on 5D (it starts with today’s trade date, mid-plot). Now: \"the line starts with this trade date, 8:00 PM the evening before\" (the hour from KD.dayInfo).",
+     "kind": "wording",
+     "fixed": true,
+     "evidence": "kc6-5d-tip.png"
+    },
+    {
+     "what": "On 5D the 32 px fade covered the whole short line (about 32 px), so the line looked faint end to end; on 5D its tooltip ran to x 1270. The fade is now at most a third of the drawn line, the tooltip is anchored to its right end when the line starts mid-plot, and on 1M and 1Y (a line of no length) the start mark is not drawn.",
+     "kind": "behaviour",
+     "fixed": true,
+     "evidence": "kc46-cancelled-5d-tip.png; tips.js: []; 1M: 0 start marks"
+    },
+    {
+     "what": "\"High until cancelled\" and \"High since\" covered this trade date only, while a good-till-cancelled order may have worked for days (R12). Overview: \"High to 11:05 AM\", \"High since 11:05 AM\" (times from KD), the moments in the tooltip; Details: \"High this trade date to 11:05 AM\" with a tooltip saying the order may have worked earlier.",
+     "kind": "rules",
+     "fixed": true,
+     "evidence": "kc46-cancelled-ov-d.png, kc46-cancelled-det-d.png"
+    },
+    {
+     "what": "Details \"Placed: Not in the record\" carried an unverified claim about IB’s completed orders. Now: \"The record holds the cancel, not the time the order was placed\".",
+     "kind": "rules",
+     "fixed": true,
+     "evidence": "docs/IB-INTERFACES.md line 74 does not state it"
+    },
+    {
+     "what": "The kind sentence \"Cancelled by you in Keel · 11:05 AM · IB Gateway\" puts the record’s source right after \"in Keel\"; it can read as a contradiction. Kept: it is PANEL 3.2 row 6 word for word.",
+     "kind": "judgement",
+     "fixed": false,
+     "evidence": "kc46-cancelled-ov-d.png"
+    }
+   ],
+   "consoleClean": true,
+   "opinion": "Yes: quiet, one command, and the picture says it plainly: the sell limit stood 13.09 above the price when it was cancelled and the day never came near it. Weakest point: on 1M and 1Y the line has no length, so the stage says little there. Same panel as Q-P-Position.",
+   "pictures": [
+    "shots/kc46-cancelled-ov-d.png",
+    "shots/kc46-cancelled-ov-l.png",
+    "shots/kc46-cancelled-det-d.png",
+    "shots/kc46-cancelled-det-l.png",
+    "shots/kc46-cancelled-det2-d.png",
+    "shots/kc46-cancelled-det2-l.png",
+    "shots/kc46-cancelled-5d-d.png",
+    "shots/kc46-cancelled-1m-d.png",
+    "shots/kc46-cancelled-1y-d.png",
+    "shots/kc46-cancelled-5d-tip.png"
+   ]
+  }
+ ],
+ "sharedFileRequests": [
+  "r13/slice.css: \".qs-chip i { opacity: .8 }\" puts the EXT mark at 4.15:1 (dark) and 3.77:1 (light) on the chip. Use opacity 1, or another way to set the mark apart.",
+  "r13/panel-fact.html / QP.F: a fact’s tooltip is centred on its row. In the right column a tooltip wider than about 260 px runs past the panel, and past the board above about 310 px. The reference board already does: Q-P-Position’s Regular range tooltip runs to x 1010 of 1000. Anchor right-column tooltips at the right end (qp-tr), or add a tip-anchor option.",
+  "QP.stage: return a level’s span ends (x0, x1). Q-P-Cancelled reads them back out of the path string. Also give a shared form for \"start unknown\" (fade) and \"ended here\" (cap and drop): kind 6 draws them with qx-.",
+  "QP.F.range: a variant that names what the dot is. Kind 1’s dot is the last price, kind 5’s is the fill, on the same \"Regular range\" bar.",
+  "QP.ptabs: the Filled and Cancelled counts are today’s (3, 2), while those lists show several trade dates (7 and 4 rows, pager \"1 of 7\"). PANEL should say which count a tab shows.",
+  "PANEL.md 3.2 rows 4 and 5 differ from the boards. Row 4: the Closest marker and its rail line 3. Row 5: Source and its note are on Details (as the brief asked), not on Overview or in the foot; the marker tag is \"Sold 12:48 PM\"; and the fill has its own rail entry. Update the table to the boards, or the boards to the table."
+ ],
+ "notChecked": [
+  "Walking with the arrow keys and the pager chevrons: not built on these boards, as on the reference board.",
+  "The More button: none of the three kinds has one.",
+  "Tooltips were not each looked at by hovering. They were forced visible and measured for position; I hovered and looked at four (Can still fill today, Ask above the limit, the cancelled line’s start on 1D and 5D).",
+  "Buy-side fill, sell-side working order and buy-side cancelled order: these branches of the code were not rendered.",
+  "The board margin (Appearance and the caption) sits on a gradient. My contrast script cannot read it, so its contrast was not judged. It comes from the shared board-foot.html.",
+  "Reduce Motion, the gallery view, and the Return and Space keys.",
+  "Whether IB Gateway reports \"Cancelled by you in Keel\" as a reason: Keel would keep that itself (it sent the cancel). Not checked against IB-INTERFACES beyond line 74."
+ ],
+ "summary": "I checked three boards: Q-P-Order, Q-P-Fill and Q-P-Cancelled. I shot each one cold in dark and light, on every tab and range, and compared 87 figures with KD. No figure was wrong. Fill had one typed mapping (the source of each trade date), now read from KD. The pattern holds on all three: 520 x 582, the same as the reference board; edges at 16 and 504; nothing under 11 px; the console is clean; the audit reports nothing. Repairs, all in the three sources: R12 labels (Regular range on Fill; trade-date highs on Cancelled; IB est. on the commission); a duplicate State fact replaced by Ask above the limit; Left today renamed; the Closest tag now gives a time; tooltips that ran past the board are shortened; the cancelled line’s start mark and fade work on 5D, 1M and 1Y; an unverified claim about IB was removed. Not repaired (shared): the EXT mark in the slice chip is under 4.5:1, and right-column fact tooltips can leave the board (the reference board too). Shared files are older than this round; I did not edit them. Pictures: shots/kc46-*."
+}

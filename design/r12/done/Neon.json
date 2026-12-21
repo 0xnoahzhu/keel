@@ -1,0 +1,65 @@
+{
+  "key": "Neon",
+  "built": true,
+  "appearance": "dark",
+  "fonts": [
+    "Tilt Neon 400: only the 'Keel' sign in the title bar (30 px, cyan glow, the one flickering sign) and the 'NVDA' heading of the chart panel (30 px). Both checked in the 1x picture: V and N read correctly.",
+    "Oxanium 400-700: everything else. Net liquidation 46 px with glow, day P&L 26 px with glow, account tiles 20 px, the price 24 px; table, watchlist, axis and labels 11-14.5 px with no glow. Chosen by measurement: digits, plus and true minus all 7.52 px wide at 13 px, so number columns align digit by digit.",
+    "Chakra Petch was used in the first rounds and dropped: measured in the page, it has no tabular figures (ten 1s 46.6 px, ten 8s 79.8 px, with or without tabular-nums). Rajdhani was also tested and has no tabular figures; Exo 2 has them only with tnum.",
+    "System face (-apple-system) only for the cmd-K key cap, because the command sign is not in Oxanium."
+  ],
+  "palette": [
+    "#0B0720 to #160B33 night ground (vertical gradient, violet glow rising from the bottom)",
+    "rgba(28,15,66,.86) to rgba(20,11,50,.9) dark glass panels (measured #170D38)",
+    "#3DF5FF cyan: neon outlines of the Account and K-line panels, page pills, the 20-day average, the alert line, selection, the bell count",
+    "#9B6BFF violet: neon outlines of the Positions and Watchlist panels, table tabs, filter, list chips, horizon grid rules",
+    "#B79BFF light violet: 5-day average, avg-cost line, buy-order tags, the OPTION chip",
+    "#FFE14D warm yellow: New Order (always lit), PAPER badge, top of the sun",
+    "#FFC23D / #FF8F45 / #B86BFF: the striped sun's gradient (no pink or magenta anywhere)",
+    "#3DFF9A neon green: gains, up candles, last-price tag",
+    "#FF4D5E hot red: losses, down candles, the rising VIX, the sell-stop line",
+    "#EDE9FF body text and neutral numbers",
+    "#C9C0EE secondary text",
+    "#B9AEE6 axis labels",
+    "#A79DD8 smallest labels (column heads in caps, company names, counts)"
+  ],
+  "layout": "Full-bleed Mac window, 1440 x 900. Title bar (54 px): window buttons, a small neon boat and the flickering 'Keel' sign, page pills Portfolio (lit) / Trade / Charts, the command field with cmd-K, U•••4821 and a yellow PAPER badge, bell (3) with the Lock button next to it, a gear, and the always-lit yellow New Order pill; a cyan-violet neon tube runs under the bar. Session strip (32 px): a small neon 'Regular hours' sign, closes 4:00 PM ET, Fri Dec 4 · 1:52 PM ET on the left; INDEXES · VIEW ONLY and SPX, NDX, RUT, VIX on the right. Upper row: on the left the Account panel (452 x 380, cyan outline): as-of note in its title, then the hero (a striped 80s sun sinking into a perspective horizon grid, with net liquidation 248,840.30 and day P&L in front of it), four tiles (Unrealized, Realized today, Excess liquidity with 'comfortable', Buying power) and the seven smaller figures in two columns. On the right the K-line panel (944 x 380, cyan outline): NVDA heading, quote, bid x ask, timeframe pills with 1D lit, the read-out line with the two average values, then the chart. Lower row: the Positions panel (1106 x 404, violet outline) with tabs Positions 8 / Orders 4 / Filled 3 / Cancelled 2, a hint line, the All / Stocks / Options filter, a glowing header bar, eight rows with letter tokens and share bars and order tags, and a total bar; the Watchlist panel (290 x 404, violet outline) with the seven lists as chips (Mine lit) and Mine's nine rows, NVDA marked as the charted symbol.",
+  "kline": "All 60 daily candles in an 856 x 228 px price area (4.85 px per dollar, axis 145 to 192), with a 38 px volume band and month labels under it: chart area 856 x 274 px in total. Candles are neon tubes: an 8 px body with a pale core and a coloured glow, and a 2 px glowing wick centred in it, with at least 6 px between candles. Today's candle glows a little stronger. Volume bars are dim tubes (outline and 16% fill in the candle's colour). The 20-day average is a glowing cyan curve (a wide faint stroke under a bright 1.8 px core); the 5-day average is a thin light-violet line. Levels are dashed neon lines with outlined tag labels: Alert above 190.00 (cyan, with a bell), Avg cost 176.20 · 600 sh (quiet dotted violet, label moved right so it does not stack on the stop), Sell stop 172.00 · 600 · GTC (red). The last price 184.35 is a green tag pointing at the axis. The grid is faint violet, months are marked by faint dashed verticals, and a thin violet horizon line separates price from volume. Hover: the candle's column lights up faintly, a cyan hairline runs through it and the candle brightens.",
+  "fun": [
+    "The hero: a yellow-to-orange-to-violet striped sun sinking behind a perspective neon horizon grid, with the net liquidation figure glowing in front of it like an arcade marquee. Visible at first glance in the still picture.",
+    "The 'Keel' wordmark is a Tilt Neon tube sign with a small neon boat; it flickers twice every 7 seconds (the only idle animation, stopped under prefers-reduced-motion).",
+    "The K-line is drawn as neon tubes: bright-cored candles, a glowing cyan average curve and dashed neon level lines with tube-outlined tags.",
+    "Every panel is dark glass with a 1.5 px neon outline and an outer glow: cyan for the account and chart, violet for the table and watchlist.",
+    "Positions have round neon letter tokens (NVDA lit solid cyan because it is charted; the short put has a dashed square token and an OPTION chip), share-of-net-liquidation tubes going from violet to cyan, and order tags with a little flag.",
+    "'Regular hours' is a small neon sign in the session strip; PAPER is a yellow badge."
+  ],
+  "interactions": [
+    "Neon pills (page tabs, table tabs, + Add, timeframe, filter and list chips): the outline switches on when hovered (translucent fill, stronger glow, white label); when pressed they dim (opacity about 0.6, glow off, 1 px down). The current choice is lit solid.",
+    "New Order: always lit yellow; hovered it gets brighter with a wider glow; pressed it dims and sinks 1 px.",
+    "Icon buttons (bell, lock, gear) and the command field: hover lights the outline and the glow.",
+    "Position rows: on hover the row gets a cyan outline and glow, the token grows a little, and Add, Reduce, Close, Options appear as neon pills in place of the share tube and the order tag (they never cover a number); each of them has the same hover and press feel.",
+    "Tabs over the table switch views: Positions (the eight rows), Orders (the four working orders with terms and distance), Filled (the three fills, +412.60 realized in green). Cancelled 2 has hover and press feel only.",
+    "K-line: the candle under the pointer is marked (column glow, hairline, brighter candle).",
+    "Watchlist rows: a background change on hover only; no hover buttons."
+  ],
+  "checked": [
+    "Build: node tools/kbuild.js F-Neon prints no error. kshot: no console errors or warnings. Final audit: clippedText 0, ellipsisText 0, overlappingText 0, smallTargets 0, nothing outside 1440 x 900.",
+    "Looked at the whole picture and the four enlarged quarters (f-neon.png, f-neon-a/b/c/d.png) in six rounds. Faults found and fixed along the way: the total row overlapped the option row; the account's small figures were clipped; month labels sat on the volume bars; the table was wider than its panel; two pairs of column heads were under 16 px apart, then '% NET LIQ' wrapped and later collided with 'MKT VALUE'; the letter tokens rendered in italics; the floor grid was uneven (redrawn as SVG converging on the sun); in the Filled view the realized gain showed cyan instead of green; the watchlist chips wrapped onto the column head after the font change; the +0.73% pill touched the sun.",
+    "Fonts actually loaded (document.fonts): Tilt Neon 400, Oxanium 400/500/600/700. Equal digit width measured in the DOM (see fonts). Column heads measured: every gap between neighbouring heads is 22 px or more. Right edges of the market value cells are identical in all eight rows.",
+    "K-line read from the page (bounding boxes converted with the plot's own scale): today's body 180.87 to 184.37 (data 180.95 to 184.35) and wick 180.25 to 185.82 (data 180.33 to 185.83), within half a pixel. The stop line at 172.00 (y 266) is below the lowest low since Nov 18 (y 263). The alert line (y 179) is above the highest candle top (y 199). 60 candles, minimum gap 6 px, wicks centred (body 1340 to 1348, wick 1343 to 1345). Looked at the chart at scale 2 (f-neon-kline.png).",
+    "Hover and press photographed and looked at: f-neon-hover-row.png (META row with the four actions; the 9.7% figure stays visible), f-neon-hover-act.png (Reduce hovered), f-neon-hover-btn.png and f-neon-press-btn.png (page pills), f-neon-hover-new.png and f-neon-press-new.png (New Order), f-neon-hover-candle.png, f-neon-orders.png and f-neon-filled.png (tab views).",
+    "Contrast (WCAG, foreground hex against ground pixels sampled from the picture): body #EDE9FF on panel 15.4; secondary #C9C0EE 10.7; smallest label #A79DD8 on panel 7.4, on tile 7.7, on hovered row 6.5, on strip 7.9; axis #B9AEE6 on plot 8.2 to 8.9; gain #3DFF9A on panel 13.9, on hovered row 12.3, on total bar 12.8; loss #FF4D5E on panel 5.7, on hovered row 5.0, on strip 6.1; stop label #FF7C89 on plot 7.3; text on New Order/PAPER yellow 14.2; on lit cyan 14.7; on lit violet 5.6; count on the lit Mine chip 4.8; last-price tag 15.0. These were measured before the font switch; the colours did not change.",
+    "Content: the board's text was extracted with kshot and every figure of CONTENT.md and CONTENT-2.md searched in it: account figures, the seven smaller figures, four indexes, all columns of the eight positions, the total, tags, nine Mine rows, seven lists with counts, the session line, the chart header and read-out, the three levels and the averages. Nothing missing (months appear in capitals through CSS). The four working orders and three fills were checked in their tab pictures.",
+    "Must-not list: no connection indicator, no light/dark switch, no hover buttons on watchlist rows, no other asset classes, no logos, no emoji, no advice, no pink or magenta decoration."
+  ],
+  "open": [
+    "Cancelled 2 does not switch (there is no data for cancelled orders); All / Stocks / Options and the timeframe pills only have hover and press feel.",
+    "The chart's read-out line stays on today; it does not follow the hovered candle (CSS hover only marks the candle).",
+    "The four working orders are visible only behind the Orders tab (plus the order tags on the rows and the stop line on the chart), not on the home picture itself.",
+    "On hover the four row actions take the place of the share tube and the order tag of that row; the tag can still be read on the other rows and on the chart, but not on the hovered row.",
+    "The flicker of the Keel sign was not photographed (a still picture cannot show it); its reduced-motion rule is written but was not tested in a reduced-motion browser.",
+    "Contrast was sampled at representative points, not at every pixel; glow halos behind the big figures were not measured. The pressed-state dim labels (about 0.6 opacity) are intentionally low and were not measured.",
+    "VIX +3.10% is drawn red with an up arrow, as the brief and FORMAT.md say (rising fear)."
+  ],
+  "rounds": 6
+}

@@ -1,0 +1,149 @@
+{
+ "board": "Q-P-Position-c",
+ "figuresCompared": 243,
+ "mismatchesFound": 0,
+ "findings": [
+  {
+   "what": "Selected slice row: the order chip used literal colours (#fff on rgba(255,255,255,.24)) and its text was 3.26:1 against the blue row, below 4.5:1, in both appearances.",
+   "severity": "high",
+   "fixed": true,
+   "how": ".tr.on .qs-chip now uses var(--accent-soft) / var(--accent-ink), like the unselected chips (contrast passes in dark and light)."
+  },
+  {
+   "what": "Hover buttons on the selected slice row used literal colours (rgba(255,255,255,.22), #fff). With the literals removed, the kit default gave 4.02:1 in dark.",
+   "severity": "medium",
+   "fixed": true,
+   "how": ".qs-tbl .tr.on .qs-acts .btn now uses var(--panel) / var(--text). Measured: passes in dark and light."
+  },
+  {
+   "what": "Key caps (11 px) in the command buttons came to 4.16:1 in dark and 4.28:1 in light (kit .kbd colour --ink2 on --ctl-f over the button).",
+   "severity": "medium",
+   "fixed": true,
+   "how": ".qp-cmd .kbd colour set to var(--text)."
+  },
+  {
+   "what": "Slice hint card in light: muted text on --sunk came to 4.45:1 and its key caps to 4.26:1.",
+   "severity": "medium",
+   "fixed": true,
+   "how": "Hint text set to var(--ink2) and its key caps to var(--text). Both pass in both appearances."
+  },
+  {
+   "what": "Slice tab counts (11 px, muted): 3.69:1 on the selected tab in dark, 3.57:1 in light, and 4.31:1 on the unselected tabs in light.",
+   "severity": "medium",
+   "fixed": true,
+   "how": "Counts set to var(--ink2), and to var(--text) on the selected tab. All pass."
+  },
+  {
+   "what": "The News tab listed headlines in KD.news relevance order with no heading, so Thursday 1:30 PM came between two Today items. It looked like a sorting bug.",
+   "severity": "medium",
+   "fixed": true,
+   "how": "Sorted newest first (day, then minute). The same six KD headlines are shown; only the order changed."
+  },
+  {
+   "what": "In More Facts, the order sentence broke between '4:00' and 'PM ET'.",
+   "severity": "low",
+   "fixed": true,
+   "how": "A non-breaking space now goes before AM/PM in the sentence taken from KD."
+  },
+  {
+   "what": "Slice row hover buttons read 'Add' and 'Reduce' with no ellipsis, while the panel reads 'Add…' and 'Reduce…'. Both open the order ticket, so the section-5 ellipsis rule and the app's existing labels (kit/app/parts/portfolio.js: Add, Reduce, Close…) conflict. The author flagged this too.",
+   "severity": "medium",
+   "fixed": false,
+   "how": "I tried 'Add…' and 'Reduce…' on the row. The wider buttons then touched the order chips (seen at 2x), so I reverted. The lead or owner should decide the names app-wide."
+  },
+  {
+   "what": "KD inconsistency, not a board error: Day P&L +750.49 (KD and PANEL.md) does not match the change times quantity (+5.96 x 600 = +3,576.00). Both figures appear in the panel.",
+   "severity": "low",
+   "fixed": false,
+   "how": "Left as in KD. Reported for the data owner."
+  },
+  {
+   "what": "Day range 180.33 to 185.83 is the regular-session range, but the 1D chart covers the whole trade date from 8:00 PM and its line dips to 177.55 overnight. The fact is not labelled as regular-session, so the two seem to disagree.",
+   "severity": "low",
+   "fixed": false,
+   "how": "Left, because the figure agrees with KD and PANEL.md. Suggestion: a note such as 'regular session' or a matching scope."
+  },
+  {
+   "what": "Chart verified for every range: last 184.35 at the right y; 1D closes 177.55 to 185.78; 5D 175.65 to 184.81; 1M candle high 194.57, low 172.78; 1Y closes 173.50 to 282.47. The alert 190.00, average 176.20 and stop 172.00 lines sit at the heights their prices give, within 0.1 px. Rail distances (3.1% above, 4.4% and 6.7% below) and -2,520.00 recomputed. The x labels match the bars.",
+   "severity": "info",
+   "fixed": true,
+   "how": "No change needed."
+  },
+  {
+   "what": "Literal colours left: the close dot's glyph rgba(0,0,0,.62), the panel and window shadows, and #000 in the scroll mask. These follow the kit's own idiom; none of them is text on a ground.",
+   "severity": "low",
+   "fixed": false,
+   "how": "Left and recorded."
+  },
+  {
+   "what": "In 1D, the 'Early' band (8:00 to 9:00 PM, 12 bars, about 16 px) has a separator but no label. The 52-week bar's tick for the average cost is also unlabelled.",
+   "severity": "low",
+   "fixed": false,
+   "how": "Left, a matter of taste. A tooltip or a legend word would fix both."
+  },
+  {
+   "what": "When More Facts is open the chart scrolls away, but the 1D | 5D | 1M | 1Y control stays in the tabs row and now acts on a chart that is out of sight.",
+   "severity": "low",
+   "fixed": false,
+   "how": "Left: the author's layout. Noted for the lead."
+  },
+  {
+   "what": "Departures from the PANEL.md anatomy, chosen by the author and listed in the report: commands at the bottom instead of between stage and facts; a level rail with leaders instead of chips on the lines; 1D drawn as a line with area fill instead of 5-minute bars; range control in the tabs row; no y-axis labels.",
+   "severity": "taste",
+   "fixed": false,
+   "how": "Left on purpose: not a redesign."
+  },
+  {
+   "what": "The 30 px green '+4,890.00 unrealized' headline is the loudest thing in the panel. It states a fact with a sign, so it breaks no rule, but the owner should judge whether it reads as rewarding.",
+   "severity": "taste",
+   "fixed": false,
+   "how": "Left and recorded."
+  },
+  {
+   "what": "The audit's only overlap, 'Total · 8 positions', is the known false alarm: a hole inside the same sentence. The hover-button overlaps it reports while a row is pointed at are the intended overlay with its fade.",
+   "severity": "info",
+   "fixed": true,
+   "how": "No change needed."
+  }
+ ],
+ "consoleClean": true,
+ "clippedText": 0,
+ "picturesDark": [
+  "shots/cchk-final-dark.png",
+  "shots/cchk-z-head.png",
+  "shots/cchk-z-stage.png",
+  "shots/cchk-z-foot.png",
+  "shots/cchk-5d.png",
+  "shots/cchk-1m.png",
+  "shots/cchk-1y.png",
+  "shots/cchk-book.png",
+  "shots/cchk-final-news.png",
+  "shots/cchk-final-more-d.png",
+  "shots/cchk-menu.png",
+  "shots/cchk-hover-row-d.png",
+  "shots/cchk-hover-close.png"
+ ],
+ "picturesLight": [
+  "shots/cchk-final-light.png",
+  "shots/cchk-z-stage-l.png",
+  "shots/cchk-z-1y-l.png",
+  "shots/cchk-final-book-l.png",
+  "shots/cchk-news-l.png",
+  "shots/cchk-final-more-l.png",
+  "shots/cchk-hover-row-l.png",
+  "shots/cchk-hover-row2-l.png",
+  "shots/cchk-hover-cmd-l.png",
+  "shots/cchk-hover-more-l.png"
+ ],
+ "best": [
+  "The level rail. Every level (alert, last, average cost, stop) is named with its price, its distance from the last price and, for the stop, the money against cost. Curved leaders join each dashed line to its entry, so no label ever covers the price line. The geometry is exact: every line sits at the height its price gives.",
+  "The Story head answers the first question first: +4,890.00 unrealized with its +4.63% pill, then 'Held 600 @ 176.20 · 44.5% of net liquidation', with the quote calmly at the right. The type hierarchy is clear and the numbers are tabular.",
+  "Depth of real content. All three tabs are drawn from KD: a depth ladder with size bars, spread and mid beside 15 prints, and six headlines with provider and time. Commands with key caps stay put on every tab. More Facts opens in place, with honest IB facts (IV and HV, dividend, shortable shares, earnings marked est.)."
+ ],
+ "weakest": [
+  "The chart is cramped: the plot is only 292 of 488 px because the rail takes the rest. It has no price axis. In 1Y the levels crowd the bottom fifth and the leaders fan out steeply, and the narrow Early band carries an unexplained separator.",
+  "Several departures from the anatomy have to be accepted together: commands below the facts, the range control in the tabs row (left stranded when More Facts scrolls the chart away), and 1D as a line rather than bars. Each is defensible; together they make this board the hardest of the three to line up against the spec.",
+  "Outside the stage it is a fairly conventional key-value sheet. The 30 px green P&L headline is loud for a quick look and edges toward rewarding. The left slice is mostly empty space and a teaching card, and its Add and Reduce labels disagree with the panel's."
+ ],
+ "charm": "It has charm, mostly from the stage. The calm area fill, the soft session bands and the curved leaders running into a tidy rail of labelled levels feel crafted, not stiff, and the head reads like a sentence rather than a form. Below the stage it relaxes into a competent, slightly generic facts sheet, so the charm is concentrated in the top half rather than carried through the whole panel."
+}

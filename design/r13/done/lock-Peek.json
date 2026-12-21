@@ -1,0 +1,49 @@
+{
+  "board": "Q-Lock-Peek",
+  "built": true,
+  "pictures": [
+    "shots/lk-peek-dark.png", "shots/lk-peek-light.png",
+    "shots/lk-peek-dark-zoom.png", "shots/lk-peek-light-zoom.png",
+    "shots/lk-peek-dark-small.png", "shots/lk-peek-light-small.png",
+    "shots/lk-peek-dark-typing.png", "shots/lk-peek-light-typing.png",
+    "shots/lk-peek-dark-wrong-shake.png", "shots/lk-peek-light-wrong.png",
+    "shots/lk-peek-dark-wait.png", "shots/lk-peek-light-wait.png",
+    "shots/lk-peek-unlock-mid-dark.png", "shots/lk-peek-unlock-mid-light.png",
+    "shots/lk-peek-dark-unlocked.png", "shots/lk-peek-light-unlocked.png"
+  ],
+  "idea": "Closed Peek: the lock screen is a preview that will not open. One Peek preview panel floats in the middle of the window. It has the panel's real anatomy: opaque var(--bg) content panel, radius 12, a hairline and a long two-layer soft shadow. Its 38 px title bar has a dimmed, inert window-control dot at the left and the centred title 'Keel'; the pager's place on the right stays empty. The head, where a preview has its symbol line, holds the stand-in mark and the date. The stage, where a preview has its chart, holds the clock: 156 px semibold, tabular, in content ink, with 'PM' hanging outside at the right. The command row is the unlock element: one line that is either the label or the current message, six 46x54 field-style cells (kit focus ring on the next cell; filled cells pop a dot), and a push button 'Unlock with Touch ID'. A sunk foot band holds 'Forgot PIN?'. Behind the panel the window is an empty Gallery: a 7x7 grid of blank 226x150 tile outlines (Gallery geometry: 14 px gaps, radius 10, one tile centred under the panel) at about 3-7 % contrast, masked to fade out toward the edges, under one soft light field in the theme's blue (dark) or white with a hint of blue (light). The only resting motion is that light breathing over 16 s. Every colour comes from the kit variables; the backdrop has its own small set of --qlp- variables for dark and light.",
+  "mark": "Stand-in only: a 40 px rounded square (radius 10) in a neutral panel tone with a bold K, at the left of the head line. This is not an icon design.",
+  "colonX": 720,
+  "texts": [
+    "Keel (panel title: the app's name)",
+    "Friday, December 4 (date)",
+    "01 : 52 PM (time)",
+    "Enter 6-character PIN (label)",
+    "Incorrect PIN / Too many attempts. Try again in 0:30 / Caps Lock is on / Spaces can't be used (messages, shown one at a time in the label's line, right above the cells)",
+    "Unlock with Touch ID (and KLK's own busy label 'Touch ID…' while the mock prompt runs)",
+    "Forgot PIN?"
+  ],
+  "transition": "Peek's Return-to-open. First KLK's beats: 'checking' (320 ms) greys the six dots, then 'ok' (260 ms) turns the cells and dots the accent blue. Then 'out' (500 ms): the panel is a window-sized layer clipped to the panel rect, and the clip grows from the panel rect (round 12) to the whole window (round 0) in 0.42 s on cubic-bezier(.3,.7,.12,1). The lock contents fade out (0.2 s) while scaling to 1.1. A blank silhouette of the Peek window inside the panel fades in (0.24 s, from 0.1 s) and lines up exactly with the real window underneath. The panel's shadow fades in 0.14 s. When KLK removes the cover at 0.5 s the app is already showing, so nothing jumps. Under prefers-reduced-motion (and the root class motion-off) every animation and transition is off and the cover simply disappears. Mid-way pictures were taken with the transitions paused at 140 ms: shots/lk-peek-unlock-mid-dark.png and -light.png.",
+  "ruleCollisions": [
+    "Title: the brief asks for 'Keel · Locked', but LOCK.md's 'done' list allows only the time, the date, the app's name, the label, the messages and the two buttons on the cover. 'Locked' is none of these, so the rule won and the title is just 'Keel'.",
+    "Mark: the brief suggests the kind glyph in the title bar, but LOCK.md rule 3 sets the stand-in at 40 to 64 px, which a 38 px title bar cannot hold. The rule won: the 40 px stand-in sits at the left of the head line, where a preview shows what kind of thing it is.",
+    "Title bar height: the brief and this board use 38 px, while Q-Peek's real preview bar is 36 px. I followed the brief; the 2 px difference is not visible.",
+    "FORMAT.md says no global key handlers and no timers, but LOCK.md has every lock board use the template's document keydown listener and KLK's setTimeout-based host.after(). I followed LOCK.md and the G-Lock template."
+  ],
+  "notDone": [
+    "'Forgot PIN?' has hover and pressed states but does nothing when clicked. The brief allows this; calling KLK's forgot() would open a reset state this board does not draw.",
+    "'Caps Lock is on' was not photographed, because the screenshot tool cannot turn Caps Lock on. It uses the same line and style as 'Spaces can't be used', which was photographed.",
+    "The Reduce Motion path was not rendered: the screenshot tool does not emulate prefers-reduced-motion. It is checked only by reading the CSS.",
+    "The Wait state is static at 0:30 when set from the strip; the countdown runs only after five real wrong PINs (KLK's own timer).",
+    "Locking (the reverse transition) is not animated; Cmd-L and the 'Lock Keel ⌘L' button bring the cover back at once.",
+    "There is no sound."
+  ],
+  "doubts": [
+    "This is the closest of the possible directions to the earlier Frost design (a card in the middle). What sets it apart is the preview anatomy (title bar, head, command row, foot), the empty-gallery backdrop and the grow-to-open transition. At a quarter size the gallery grid is faint, so the 'card' reading may dominate for the owner.",
+    "The head is left-aligned, as in a preview, while the clock and the unlock element are centred. This was deliberate, to keep the preview's anatomy; someone may read it as uneven.",
+    "The six cells use the kit's text-field look and the button is a content push button (not glass), because the panel is content and the kit says controls on content are never glass. So the lock has little Liquid Glass; the only glass appears in the unlocked silhouette.",
+    "The ok beat uses the accent blue rather than green, because the kit keeps green for rising prices and Buy.",
+    "Contrast was judged from the palette values (muted #9C9CA3 on #1E1E20, #6B6B70 on #F5F5F7, both above 4.5:1), not measured pixel by pixel."
+  ],
+  "rounds": 6
+}

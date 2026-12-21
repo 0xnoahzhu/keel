@@ -1,0 +1,145 @@
+{
+ "lens": "owner",
+ "method": "Each board photographed at 1440x900 (shots/rv-owner-<key>.png), as a 0.33 thumbnail, and in 2x parts (-a..-d); all six placed side by side in shots/rv-owner-sheet.png; one hovered position row per board; Expressive Orders tab. Hue counts and pixel samples were taken from these pictures. The scores and the ranking are my judgement, not the owner's.",
+ "boards": {
+  "Expressive": {
+   "verdict": "The strongest first glance of the six (110 px yellow figure on deep blue) and the calmest to work in, but friendly rather than cute, and below the hero it is a tidy one-colour table.",
+   "cute": 6,
+   "allDay": 8,
+   "raiseMost": "Carry the hero's deep blue and one playful shape into the lower half (finding 1).",
+   "findings": [
+    {
+     "id": "owner-Expressive-1",
+     "severity": "should",
+     "where": "Everything below the ribbon, y 430 to 890 (positions container x 16 to 1116, right cards x 1128 to 1424)",
+     "what": "Below the hero the board has one hue. The yellow, the deep blue and the scallop never come back, so the largest area, the table, is the stiff part: eight equal white bars with pale lilac share bars.",
+     "evidence": "rv-owner-sheet.png and rv-owner-expressive.png; counted in the picture for y > 430: 61% near-white, 37% the same blue-violet, 2% green, no warm colour",
+     "fix": "Echo the hero once below: Total bar in the deep blue #191D5C with light figures (gain in the mint #C3F1D2), and tokens in two or three tonal hues instead of one lilac."
+    },
+    {
+     "id": "owner-Expressive-2",
+     "severity": "nice",
+     "where": "Hero, between the cents '.30' and the Day P&L badge, x 560 to 565, y 190 to 250",
+     "what": "The big figure almost touches the scalloped badge at the board's focal point; it looks like a near collision.",
+     "evidence": "eval: .fx-nl right edge 560, badge box left 562 and its shape starts about 2.5 px inside, so the gap is about 5 px; rv-owner-expressive-a.png",
+     "fix": "Badge 174 to about 156 px, or figure width axis 85 to 82, for a gap of 16 px or more."
+    }
+   ]
+  },
+  "Clay": {
+   "verdict": "The cutest board that still reads as a serious tool: soft pillows, plain Nunito figures, a small smiling buoy; its risk is paleness, the lower half is cream on cream and the mascot is too small to notice.",
+   "cute": 8,
+   "allDay": 8,
+   "raiseMost": "Make the buoy big enough to be seen in the still picture (finding 1).",
+   "findings": [
+    {
+     "id": "owner-Clay-1",
+     "severity": "should",
+     "where": "Buoy at about 697,177 inside the porthole (x 590 to 730, y 140 to 270)",
+     "what": "The only character on the board is 44 x 51 px (body about 32 px). Side by side with the other five it is a yellow dot, so in the first seconds the board reads as a pastel dashboard and its best idea is missed.",
+     "evidence": "src/F-Clay.src.html line 308 (svg width 44, height 51); rv-owner-clay-thumb.png, rv-owner-sheet.png, rv-owner-clay-a.png",
+     "fix": "Draw the buoy about 1.5 times larger (66 x 76) in the same porthole: move it left and lift the 'Day P&L so far' label."
+    },
+    {
+     "id": "owner-Clay-2",
+     "severity": "nice",
+     "where": "Market strip, y 72 to 108, x 432 to 1424",
+     "what": "Four wells of about 240 px in beige #EFE3D0, each with 60 to 80 px of nothing between the name and the value: the dullest stripe sits in the second line of the board, above the coloured pillows.",
+     "evidence": "rv-owner-clay.png, rv-owner-clay-b.png; pixel 1300,90 = #efe3d0",
+     "fix": "Size the wells to their content (about 170 px) or put the four indexes in one well; spend the width on the session chip."
+    }
+   ]
+  },
+  "Pop": {
+   "verdict": "Loud and funny at once (stickers, starburst, pink arrow, tickets) and unmistakable among the six; fun more than cute, and the black outlines and hard shadows everywhere would tire over a day.",
+   "cute": 7,
+   "allDay": 6,
+   "raiseMost": "Fix the Q, which makes a ticker look wrong (finding 1).",
+   "findings": [
+    {
+     "id": "owner-Pop-1",
+     "severity": "should",
+     "where": "Watchlist 'QQQ' at 60,601; table 'QQQ' at 360,591 and 'Invesco QQQ Trust'; column heads 'QTY' at 566,354 and '% NET LIQ' at 1118,354",
+     "what": "Bricolage draws Q as an O with a bar under it: the ticker reads as an underlined 'OOO', like a link or a rendering fault, and QTY reads OTY. The designer filed it as taste; I rate it higher because a ticker is the one word that must not be misread and it shows three times.",
+     "evidence": "rv-owner-pop-c.png (2x), rv-owner-pop-hover.png",
+     "fix": "Set tickers and column heads in JetBrains Mono 800 (already loaded), or choose a display face whose Q has a tail."
+    },
+    {
+     "id": "owner-Pop-2",
+     "severity": "nice",
+     "where": "Four account cards (x 682 to 1400, y 120 to 208) and the quote price at 44,714",
+     "what": "The big figures are monospaced: where the style is strongest, the top band, they read like a code editor next to the Bricolage 248,840.30.",
+     "evidence": "rv-owner-pop-b.png; r12/done/Pop.json says Bricolage digits measure equal width",
+     "fix": "Bricolage 700 for these five big figures; keep the mono in the table and the lists."
+    },
+    {
+     "id": "owner-Pop-3",
+     "severity": "nice",
+     "where": "Watchlist rows, x 36 to 272, y 285 to 620",
+     "what": "The only list without the letter chips: nine plain text rows with hairlines, the most generic block of the board, at the top left where the eye starts.",
+     "evidence": "rv-owner-pop.png, rv-owner-pop-c.png",
+     "fix": "Add the table's chips (yellow square, sky circle) before each symbol; there are about 55 px free between symbol and price."
+    }
+   ]
+  },
+  "Pixel": {
+   "verdict": "The most consistent world of the six and lovingly drawn, but dark, dense and text-heavy: at a glance it is a retro terminal, not a cute page, and pixel type for every figure is the hardest to read all day.",
+   "cute": 6,
+   "allDay": 5,
+   "raiseMost": "More colour and a larger picture, so that it reads as a game screen and not as a terminal (finding 1).",
+   "findings": [
+    {
+     "id": "owner-Pixel-1",
+     "severity": "should",
+     "where": "Whole board seen small; night scene at x 28 to 116, y 135 to 199",
+     "what": "It is the only dark board and the densest (276 text runs), and 94% of its pixels are one indigo: in the first seconds it reads as a terminal, close to the present dark page. What makes it an arcade (the 88 x 64 scene, tiles, block bars) is too small to see at that size.",
+     "evidence": "rv-owner-sheet.png, rv-owner-pixel-thumb.png; hue count from rv-owner-pixel.png; src/F-Pixel.src.html line 262 (svg 88 x 64)",
+     "fix": "Give each panel's title strip its own colour (cream, sky, mint, lilac) and widen the scene to about 176 x 64 (more sea and stars)."
+    }
+   ]
+  },
+  "Sketch": {
+   "verdict": "The one most likely to raise a smile close up (highlighter, sticky notes, pen arrows that say something), and fully in character; the hand-drawn digits are what keeps it from being an all-day tool.",
+   "cute": 8,
+   "allDay": 6,
+   "raiseMost": "Calmer digits in the watchlist and the ledger (finding 1).",
+   "findings": [
+    {
+     "id": "owner-Sketch-1",
+     "severity": "should",
+     "where": "Watchlist figures (x 106 to 220, y 218 to 426) and all ledger columns (x 540 to 1190, y 520 to 850)",
+     "what": "Shantell Sans draws 7 with a crossbar and a hook and 9 as an open hand shape. At 14 to 15 px, '346.77', '217.61', '602.78', '498.00' need a second look, and a 7 or 9 is in most rows. The designer left it to the owner's eye; through this lens it is what limits the board for a day's work.",
+     "evidence": "rv-owner-details.png (1x crops), rv-owner-sketch-a.png and -c.png (2x)",
+     "fix": "Keep Shantell for labels and the big figures; set the watchlist and ledger digits in a plainer rounded tabular face (for example Nunito 600) and compare."
+    },
+    {
+     "id": "owner-Sketch-2",
+     "severity": "nice",
+     "where": "Sticky notes, x 1055 to 1418, y 115 to 378",
+     "what": "The 363 x 263 px block of yellow and blue notes is the most saturated area and competes with the highlighted net liquidation for the first look; its lower edge sits about 8 px above the 'Initial margin' line.",
+     "evidence": "rv-owner-sketch.png, rv-owner-sketch-b.png, rv-owner-sheet.png",
+     "fix": "Make the four notes about 15% smaller; the fine print below gets air and the highlighter wins the first look."
+    }
+   ]
+  },
+  "Candy": {
+   "verdict": "The prettiest at first glance (jelly tokens, glossy pills, colour behind glass, a paper boat) and comfortable to read, but its skeleton is the present Apple page, so it may be read as the same design with sweets on top.",
+   "cute": 8,
+   "allDay": 7,
+   "raiseMost": "Let one thing leave the grid, so that it is not the present page recoloured (finding 1).",
+   "findings": [
+    {
+     "id": "owner-Candy-1",
+     "severity": "nice",
+     "where": "Whole layout compared with shots/base-home.png; boat at about 140,790",
+     "what": "Same zones in the same places as the page the owner calls stiff: watchlist sidebar, capsule toolbar, index strip, figure tiles, table, right column. The fun is on the surface only, and the one illustration is about 100 px at the foot of the sidebar.",
+     "evidence": "rv-owner-candy.png beside shots/base-home.png; rv-owner-candy-c.png",
+     "fix": "Break the grid once: backdrop shapes with visible edges (real jelly blobs) instead of an airbrushed gradient, or a larger boat scene in the hero tile."
+    }
+   ]
+  }
+ },
+ "overall": "Ranking for 'cute and fun, and still a tool' (my judgement): 1 Clay, 2 Candy, 3 Expressive, 4 Sketch, 5 Pop, 6 Pixel. I expect the owner to like Clay and Candy best: both answer 'cute' within three seconds (soft shapes, sweet colour, a small character or boat) and keep every number in plain Nunito. Expressive is the outsider: closest to design.google, best for a long day, and its giant figure could be mixed into Clay. Sketch and Pop are the most fun but the most tiring; Pixel is the most original and the least cute. No board has an error through this lens. In every board the positions table is the stiffest part.",
+ "notChecked": "The hosted canvas page and its Play button; a real Retina display (only 2x crops); more than one hover per board and the Expressive Orders tab; colour-blind view; the figures themselves (another lens); the owner's actual taste: scores and ranking are my judgement.",
+ "pictures": "shots/rv-owner-<key>.png, -thumb.png, -a..-d.png, -hover.png; rv-owner-expressive-orders.png; rv-owner-sheet.png (six side by side); rv-owner-details.png (1x and enlarged crops)"
+}

@@ -1,0 +1,174 @@
+{
+ "verdict": "Not ready to show the owner yet. Three must items: during a replay the panel mixes the replay moment with live prices; Open as Charts ignores the selection; Add Stop and Target... opens an invalid plain stop order. The rest holds up. The prototype's panel shows the same text as the kind board for all nine kinds that were brought over (16 text blocks; the only difference is the notification's read state, which is expected). The twelve kind boards build and look exactly as before: 48 pictures compared, 0 pixels differ. 83 figures recomputed from KD all match. The console is clean in every run.",
+ "findings": [
+  {
+   "id": "F1",
+   "severity": "must",
+   "kind": "wrong figure (replay)",
+   "what": "During a replay the panel mixes two moments. The answer and the facts use the replay moment. The quote column, the rail, the distances and the 1D chart stay live. Example at 9:41 AM, after Return on the NVDA fill f2: the panel shows +3,000.00 unrealized, market value 108,720.00 and Day P&L +1,405.00 (all at 181.20). The same panel shows the quote '184.35 ▲ +5.96 +3.34%', the rail 'Last 184.35 · Regular · 1:52 PM', 'Alert above 190.00 3.1% above', and a series running to 1:52 PM. On Notifications, Replay This Moment (12:48) leaves 'Last 221.26 · 1:52 PM' in the panel while the sidebar shows AAPL 222.80. The first cut's chart part followed the replay, so this is a regression.",
+   "howToSee": "Portfolio > Filled, select f2, Space, Return (the replay starts), go to Portfolio > Positions, click NVDA, Space. Pictures: shots/p3r-replay-pos-panel.png, shots/p3r-nt-replay.png, shots/p3r-replay-trade-panel.png"
+  },
+  {
+   "id": "F2",
+   "severity": "must",
+   "kind": "broken command",
+   "what": "Several rows: 'Open as Charts' (and Return) only switches to the Charts page. That page shows the 'Mine' list (9 symbols), not the selected positions. PANEL.md 3.1 row 11 says the selection opens 'as a Charts grid'. The builder reported this, but it is still a command that does not do what its name says.",
+   "howToSee": "Positions: click NVDA, Cmd-click MSFT and AAPL, Space, click Open as Charts. Picture: shots/p3r-several-charts.png"
+  },
+  {
+   "id": "F3",
+   "severity": "must",
+   "kind": "broken command",
+   "what": "Position > More > 'Add Stop and Target...' opens a plain Sell STOP for all 600 shares at the last price (184.35). The 'Stop and target' switch is off and no target is set. The window opens in an error state ('A sell stop must sit below the market (184.35), or IBKR rejects it.') with Review disabled. NVDA already has a 600-share sell stop at 172.00, so this would add a second one. Cause: qpGo.stop = ticket({side, type:'STP', qty: n}) with no price and no bracket.",
+   "howToSee": "Space on NVDA, More, Add Stop and Target... Picture: shots/p3r-pos-stoptarget.png"
+  },
+  {
+   "id": "F4",
+   "severity": "should",
+   "kind": "keys",
+   "what": "The panel shows the key caps C and O (Close..., Options; Buy to Close... C; Open Chain O; the stock kind's Options O), but pressing C or O does nothing in the prototype. PK.hooks.key has no handler for them. B and S do work. R10 says a key cap appears only where the app has the key.",
+   "howToSee": "Space on NVDA, press c: no review opens; press o: the page stays on Portfolio and the panel stays open (run c3)"
+  },
+  {
+   "id": "F5",
+   "severity": "should",
+   "kind": "unusable control",
+   "what": "If Details was chosen on a kind that has it, an Overview-only kind (Index, Several rows) then shows its range control hidden (class 'seg qp-range qp-hide'). 1D/5D/1M/1Y cannot be changed until the user goes back to a kind with tabs and picks Overview. PK.qp falls back to Overview for 'on', but the range control keeps the stored tab.",
+   "howToSee": "Space on NVDA, click Details, click SPX in the strip (or Cmd-click MSFT): there is no range control. Picture: shots/p3r-index-after-details.png"
+  },
+  {
+   "id": "F6",
+   "severity": "should",
+   "kind": "command lands wrong",
+   "what": "Option position: 'Open Chain' and Return open the TSLA chain at the default expiry, Dec 11, not at the held Dec 18 340 Put. PANEL.md 3.1 says Return opens 'the option chain at this contract'. The option-risk notification's 'Open the Option Chain' does the same.",
+   "howToSee": "Select the TSLA Dec 18 340 Put row, Space, click Open Chain. Picture: shots/p3r-opt-chain.png"
+  },
+  {
+   "id": "F7",
+   "severity": "should",
+   "kind": "misleading picture",
+   "what": "Rows of an earlier date (cancelled c4 of Dec 1, the Dec 1 TSLA price-alert notification, and by the same code older fills) draw that date's 1D series. It ends at Dec 1 8 PM near 603, with the now-dot halo. The rail meanwhile shows today's 'Last 613.30 · Regular · 1:52 PM' as a level above the line's end. So the dot that looks like 'now' is not the last price.",
+   "howToSee": "Portfolio > Cancelled, walk to the Dec 1 SPY sell stop, Space. Picture: shots/p3r-can-c4.png"
+  },
+  {
+   "id": "F8",
+   "severity": "should",
+   "kind": "inconsistent data",
+   "what": "The Book tab is drawn at tick 0 while the head and Details follow the moving quotes. In one run the Book showed bid 184.35 / ask 184.36 (mid 184.355) while Details showed 184.18 × 184.19. The panel's Book also shows 'Best 8 of 10 a side' with venues spelled NSDQ, while the Trade page's book for the same symbol shows 2 levels ('Depth lines 2 of 3, shared with TWS') with NASDAQ. The app shows two different books.",
+   "howToSee": "Without Hold Prices: Space on NVDA, wait, then compare the Book tab with Details. Compare with the Trade page's Book. Run b1; picture shots/p3r-trade-walk.png"
+  },
+  {
+   "id": "F9",
+   "severity": "should",
+   "kind": "visible flaw",
+   "what": "Several rows with more than three positions: the chart still draws three lines. The table shows three rows and cuts off the rest (META, SPY, TSLA put) with no visible scroll cue. Every selected row also shows its Add/Reduce/Close.../Options buttons at once (six rows of buttons).",
+   "howToSee": "Positions: NVDA, Shift+Down twice, Shift-click SPY, Cmd-click the TSLA put. Pictures: shots/p3r-several-6.png, shots/p3r-several-light.png"
+  },
+  {
+   "id": "F10",
+   "severity": "should",
+   "kind": "keys",
+   "what": "Esc while the panel's More menu is open closes the whole panel, not just the menu.",
+   "howToSee": "Space on NVDA, click More, press Esc: the panel is gone (run q1)"
+  },
+  {
+   "id": "F11",
+   "severity": "should",
+   "kind": "visible flaw",
+   "what": "The stock kind now serves any row. A far 52-week high squashes its 1D chart. NVDA's 52-week high is 288.12 (56.3% above), so the day's line is a thin band at the bottom of the plot. The AMZN board never shows this, because AMZN is near its high.",
+   "howToSee": "On Trade or Charts, preview NVDA. Pictures: shots/p3r-reg-charts-panel.png, shots/p3r-chain-panel.png"
+  },
+  {
+   "id": "F12",
+   "severity": "should",
+   "kind": "wrong words",
+   "what": "The stock kind says 'Not held · in Mine' for TSLA although the account is short 2 TSLA Dec 18 340 Puts. 'held' counts shares only (symbol.js line 12). The Sell tip then says 'Sell TSLA short'.",
+   "howToSee": "Sidebar Mine: AMZN, Space, Down twice to TSLA (run g1)"
+  },
+  {
+   "id": "F13",
+   "severity": "should",
+   "kind": "clipped",
+   "what": "The 'Regular range' fact's tooltip runs past the panel's right edge and is cut at the window's edge ('...9:30 AM to 4:00 P'). This is a known shared finding and is still open.",
+   "howToSee": "Rest the pointer on the Regular range fact. Picture: shots/p3r-pos-alert.png"
+  },
+  {
+   "id": "F14",
+   "severity": "should",
+   "kind": "wording/layout",
+   "what": "Connection and Keel-restart notifications: the eyebrow reads 'NVDA  No symbol: NVDA for the time' and the answer line is only the kind word 'Connection'. The two facts are laid out unevenly: the first is half-width with an empty right half, the second is full-width.",
+   "howToSee": "Notifications > All, walk to 'IB Gateway connection lost', Space. Picture: shots/p3r-nt-a4.png"
+  },
+  {
+   "id": "F15",
+   "severity": "should",
+   "kind": "behaviour change needing a decision",
+   "what": "Builder 1 changed the strip part (kit/app-snap/peek/parts/strip.html and strip.js; these are the only part files that differ from tmp/a-base). A single click on SPX/NDX/RUT/VIX now only selects the cell, even with the panel closed. Before, it opened Trade; now a double-click does. Nobody has asked the owner.",
+   "howToSee": "Close the panel, click NDX: nothing happens except the cell's highlight (run h1)"
+  },
+  {
+   "id": "F16",
+   "severity": "minor",
+   "kind": "naming (pre-existing)",
+   "what": "The position rows' hover buttons say 'Add' and 'Reduce'. The panel says 'Add...' and 'Reduce...'. PANEL.md W.9 and R10 ask for the same names. The wording is the portfolio part's, which this run did not touch.",
+   "howToSee": "Any position row. Picture: shots/p3r-pos-nvda-dark.png"
+  },
+  {
+   "id": "F17",
+   "severity": "minor",
+   "kind": "wording",
+   "what": "Cancelled kind foot: 'Place Again... opens the order ticket with these values'. The prototype now has the order window, not a ticket.",
+   "howToSee": "Cancelled > Sell limit 195.00, Space"
+  },
+  {
+   "id": "F18",
+   "severity": "minor",
+   "kind": "pre-existing",
+   "what": "An order notification's 'Show in Orders' opens the Orders tab without selecting the order's row. This comes from the notifications part's own button.",
+   "howToSee": "Notifications > All > 'Buy limit 134.00 × 200 AMD placed', Space, Show in Orders (run u1)"
+  },
+  {
+   "id": "F19",
+   "severity": "minor",
+   "kind": "tone",
+   "what": "VIX 'Gap at the open 0.00' is drawn in the gain colour.",
+   "howToSee": "Strip: VIX, Space. Picture: shots/p3r-index-vix.png"
+  },
+  {
+   "id": "F20",
+   "severity": "minor",
+   "kind": "clipped (likely pre-existing)",
+   "what": "The audit reports 'Last trade 1:52 PM ET' clipped in the Trade page's chart head (SPY, panel closed). The chart part is identical to tmp/a-base, so this is probably not new. Not proven.",
+   "howToSee": "Strip SPX, Space, Return; then audit (run h2)"
+  }
+ ],
+ "kindsOperated": [
+  "Position (kind 1)",
+  "Option position (kind 2)",
+  "Symbol (kind 3)",
+  "Working order (kind 4)",
+  "Fill (kind 5)",
+  "Cancelled order (kind 6)",
+  "Notification (kind 8)",
+  "Index (kind 10)",
+  "Several rows (kind 11)"
+ ],
+ "figuresCompared": 83,
+ "mismatches": [
+  "No claim in either builder report was contradicted by what I saw. Text sameness, board pixel sameness, console clean, Return on orders and cancelled orders, and the walks all check out.",
+  "Omissions: neither report mentions F1 (replay mixes moments), F3 (Add Stop and Target... opens an invalid stop), F4 (C and O do nothing), F5 (the range control vanishes after Details) or F10 (Esc with More open).",
+  "Builder 1 lists 'Esc closes' as operated. It does, but it also closes the panel when the More menu is open (F10).",
+  "Builder 2 could not confirm the row after Return on c3. I confirmed it on c4: the row pf-c-c4 is selected on the Cancelled tab."
+ ],
+ "notChecked": [
+  "Kinds 7 (option contract), 9 (trading day) and 12 (ticket): not brought over, so not reviewed in the prototype. Their boards are unchanged (0 pixels).",
+  "Multi-selection in Gallery (not built). Floating panel in Gallery (floating checked in List only).",
+  "Every range on every kind: I ran 1D/5D/1M/1Y on the position, 5D on Several, 1M on VIX. Other kinds only on 1D.",
+  "Chart hover: tried once on the position. The pattern's stage has no hover readout, so there was nothing to check.",
+  "Notification commands not run: I've Handled It, Mark as Read clicked directly (only its label change was seen), Show NVDA Chart, Show in Filled.",
+  "Fill of an earlier date and option fills (the Filled tab shows today by default). Long options and calls (the data has none).",
+  "Whether tools/, project/canvas.json or other boards were edited: not verified (no baseline). Part files compared with tmp/a-base: only strip.html and strip.js differ.",
+  "Contrast ratios in light: judged by eye only, not measured.",
+  "The order window's new order types (another assistant's work)."
+ ]
+}

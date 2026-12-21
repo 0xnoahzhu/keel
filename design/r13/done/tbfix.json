@@ -1,0 +1,67 @@
+{
+  "built": true,
+  "consoleClean": true,
+  "whatChanged": [
+    "src/Q-Peek.src.html markup: the drawer toggle left the bell/Lock group and now sits alone in a new toolbar row over the drawer (div.tb.pk-dtb, data-k dtb). That row also holds the drawer title. This way no glass group lies across the drawer's edge.",
+    "src/Q-Peek.src.html style: the content toolbar ends at right 44px when the drawer is closed (toggle 36 + 8 gap) and at right var(--w-insp) when it is open. Its search field therefore ends 8 px before the toggle or the drawer.",
+    "src/Q-Peek.src.html style: the drawer row is 44 px wide when closed and the drawer's width when open, with padding-right 8, so the toggle stays at x 1396-1432 in every state.",
+    "src/Q-Peek.src.html style: the drawer title uses the kit's tb-title type (700 weight, 16 px line), one line. It starts on the drawer's text edge: 14 px for the empty ticket and the strategy builder, 12 px for a drafted ticket.",
+    "src/Q-Peek.src.html style: the search field may shrink from 232 to 168 px (flex 0 1 232px, min-width 168px).",
+    "src/Q-Peek.src.html style: as a last resort past that point, the title gets a tiny shrink weight and the session words at the end of its second line can end in an ellipsis. In the measured states this never shows. It only shows with a longer replay line (tested by injecting the longest session text).",
+    "src/Q-Peek.src.html view-model: winCls adds pk-open while the drawer shows. New inspTitle ('Order Ticket' or 'Strategy Builder', from the toggle's tooltips) and inspTitleCls."
+  ],
+  "filesChanged": [
+    "src/Q-Peek.src.html",
+    "project/Q-Peek.dc.html (built by tools/qshell.sh)",
+    "r13/TOOLBAR-FIX.md",
+    "r13/toolbar-fix.diff",
+    "r13/done/tbfix.json",
+    "shots/tbf-*.png"
+  ],
+  "measures": [
+    {"state": "Portfolio, drawer closed", "drawerLeft": "none", "groups": "lead 0-212, title 233-523, modes 738-815, eye 823-859, bell+Lock 1075-1148, search 1156-1388 (232); drawer row: toggle 1396-1432", "anythingAcrossTheEdge": false, "picture": "shots/tbf-pf-closed.png"},
+    {"state": "Portfolio, drawer open", "drawerLeft": "1140", "groups": "lead 0-212, title 233-523, modes 610-687, eye 695-731, bell+Lock 819-892, search 900-1132 (232); drawer row: 'Order Ticket' text at 1154, toggle 1396-1432", "anythingAcrossTheEdge": false, "picture": "shots/tbf-pf-open.png"},
+    {"state": "Trade chart, drawer open", "drawerLeft": "1140", "groups": "same as Portfolio open; title text 1154 = ticket text 1154", "anythingAcrossTheEdge": false, "picture": "shots/tbf-trade-open.png, shots/tbf-trade-open-z.png"},
+    {"state": "Trade chart, drawer closed", "drawerLeft": "none", "groups": "same as Portfolio closed", "anythingAcrossTheEdge": false, "picture": "shots/tbf-trade-closed.png, shots/tbf-trade-closed-z.png"},
+    {"state": "Option chain, strategy builder (drawer 340)", "drawerLeft": "1100", "groups": "lead 0-212, title 233-523, eye 633-669, bell+Lock 779-852, search 860-1092 (232); drawer row: 'Strategy Builder' text at 1114 (builder text 1114), toggle 1396-1432", "anythingAcrossTheEdge": false, "picture": "shots/tbf-chain-builder.png, shots/tbf-chain-builder-z.png"},
+    {"state": "Option chain, order ticket (drawer 340)", "drawerLeft": "1100", "groups": "same as builder; title 'Order Ticket' at 1114", "anythingAcrossTheEdge": false, "picture": "shots/tbf-chain-ticket-z.png"},
+    {"state": "Ticket opened with B on Trade", "drawerLeft": "1140", "groups": "same as Trade open; 'Order Ticket' text at 1152 = the drafted ticket's text edge 1152", "anythingAcrossTheEdge": false, "picture": "shots/tbf-ticket-b.png, shots/tbf-ticket-b-z.png"},
+    {"state": "Charts, drawer open / closed", "drawerLeft": "1140 / none", "groups": "open: eye 653-689, bell+Lock 819-892, search 900-1132; closed: eye 781-817, bell+Lock 1075-1148, search 1156-1388, toggle 1396-1432", "anythingAcrossTheEdge": false, "picture": "shots/tbf-charts-open.png, shots/tbf-charts-closed.png"},
+    {"state": "Notifications, drawer open / closed", "drawerLeft": "1140 / none", "groups": "as Charts", "anythingAcrossTheEdge": false, "picture": "shots/tbf-notifs-open.png, shots/tbf-notifs-closed.png"},
+    {"state": "Sidebar collapsed, drawer open", "drawerLeft": "1140", "groups": "lead 0-144, title 165-455, eye 619-655, bell+Lock 819-892, search 900-1132 (232); toggle 1396-1432", "anythingAcrossTheEdge": false, "picture": "shots/tbf-noside-open.png, shots/tbf-noside-open-z.png"},
+    {"state": "Replaying, option chain, drawer open", "drawerLeft": "1100", "groups": "title 233-621, eye 637-673, Back to Today 689-790, bell+Lock 798-871, search 879-1092 (213)", "anythingAcrossTheEdge": false, "picture": "shots/tbf-replay-chain.png, shots/tbf-replay-chain-z.png"},
+    {"state": "Replaying, Trade chart, drawer open (the tightest found)", "drawerLeft": "1140", "groups": "title 233-621, modes 637-714, eye 722-758, Back to Today 774-875, bell+Lock 883-956, search 964-1132 (168)", "anythingAcrossTheEdge": false, "picture": "shots/tbf-replay-chart-open.png, shots/tbf-replay-chart-open-z.png"},
+    {"state": "Same, longest session line injected by eval (stress test)", "drawerLeft": "1140", "groups": "unchanged x; the title's second line ends in an ellipsis", "anythingAcrossTheEdge": false, "picture": "shots/tbf-worst-title.png"},
+    {"state": "Preview panel open (Portfolio, AAPL, Space) with drawer open", "drawerLeft": "1140", "groups": "as Portfolio open; panel 606-1126 y90, beside the drawer", "anythingAcrossTheEdge": false, "picture": "shots/tbf-peek-open.png"},
+    {"state": "Light, Trade, drawer closed / open / chain", "drawerLeft": "none / 1140 / 1100", "groups": "same x as dark", "anythingAcrossTheEdge": false, "picture": "shots/tbf-light-closed.png, shots/tbf-light-closed-z.png, shots/tbf-light-open.png, shots/tbf-light-open-z.png, shots/tbf-light-chain-z.png"}
+  ],
+  "popovers": "Bell popover (drawer open, Trade): it opens under the bell at 471-851, y 72-592. It is right-aligned to the bell, wholly over the content, and nothing is cut. Search list after typing 'nv' (drawer open, Trade): 492-1132, y 74-294, right-aligned to the field, over the content. Cmd-K on the option chain (drawer 340): 656-1296, centred under the field (the part centres when the field's centre is under x 1000). It overlaps the drawer by 196 px and lies on top of it: elementFromPoint inside the overlap returns the popover, z-index 60. Drawer closed (light): the search list is at 748-1388, inside the window. All of them start below the toolbar row (y 72 or later), so they never cover the drawer's title or toggle.",
+  "drawerTopRow": "Drawer open with the ticket or its empty state: 'Order Ticket' at the leading end, the toggle alone at the trailing end (1396-1432, glass circle like the sidebar's toggle, 8 px from the window's edge). Drawer open with the strategy builder (option chain): 'Strategy Builder', the same toggle. Drawer closed: only the toggle, at the same x, with no title. Title and toggle are both centred at y 50. Nothing else is in that row.",
+  "lightChecked": true,
+  "portNote": "r13/TOOLBAR-FIX.md",
+  "pictures": [
+    "shots/tbf-pf-closed.png", "shots/tbf-pf-open.png", "shots/tbf-trade-open.png", "shots/tbf-trade-open-z.png", "shots/tbf-trade-closed.png", "shots/tbf-trade-closed-z.png",
+    "shots/tbf-chain-builder.png", "shots/tbf-chain-builder-z.png", "shots/tbf-chain-ticket.png", "shots/tbf-chain-ticket-z.png", "shots/tbf-ticket-b.png", "shots/tbf-ticket-b-z.png",
+    "shots/tbf-charts-open.png", "shots/tbf-charts-closed.png", "shots/tbf-notifs-open.png", "shots/tbf-notifs-closed.png", "shots/tbf-noside-open.png", "shots/tbf-noside-open-z.png",
+    "shots/tbf-replay-chain.png", "shots/tbf-replay-chain-z.png", "shots/tbf-replay-chart-open.png", "shots/tbf-replay-chart-open-z.png", "shots/tbf-worst-title.png",
+    "shots/tbf-peek-open.png", "shots/tbf-bell-open.png", "shots/tbf-search-open.png", "shots/tbf-cmdk-chain.png",
+    "shots/tbf-light-closed.png", "shots/tbf-light-closed-z.png", "shots/tbf-light-closed-search.png", "shots/tbf-light-open.png", "shots/tbf-light-open-z.png", "shots/tbf-light-chain-z.png"
+  ],
+  "stillWeak": [
+    "Left and right margins in the drawer row are not equal. The title starts 14 px (12 px for a drafted ticket) from the drawer's edge. The toggle's glass ends 8 px from the window's edge (its icon centre is 26 px in). The brief fixed both numbers. It reads well in the pictures, but the margins are not mathematically equal.",
+    "The strategy builder now has 'Strategy Builder' in the drawer row and its own 'Strategy' heading 46 px below. That repeats a word. I left it because the drawer's content was not to change.",
+    "In the tightest replay states the search field is 213 or 168 px wide, and its placeholder truncates ('Search or type an or…', 'Search or typ…'). The ⌘K hint stays.",
+    "Cmd-K on the option chain centres the search list under the field, so it covers part of the strategy builder. Everywhere else the list is right-aligned. The centring rule is in the palette part (kit/app-snap/peek); I did not change it.",
+    "The title can switch between 12 and 14 px insets (drafted ticket or not). This follows the drawer's own text, but the title shifts 2 px when a draft opens.",
+    "The ellipsis fallback on the title's second line was only checked with an injected long string, not by replaying to a real day with the longest session line."
+  ],
+  "notDone": [
+    "kit/app-snap/peek was not changed: no part change was needed.",
+    "The lock boards (Q-L4-*) were not changed. The note r13/TOOLBAR-FIX.md describes how to port the change.",
+    "No canvas copy and no STATUS update. Those are the lead's."
+  ],
+  "doubts": [
+    "Pre-existing audit items, not caused by this change: on Notifications with the drawer open, two row titles in the list column are cut ('TSLA Dec 18 340 P is 2.0% out of th…', 'Order rejected · Sell 50 AAPL stop 220…'). The sidebar's last rows are clipped at the window's bottom. The content width with the drawer open is the same as before, so these were there before.",
+    "Whether the owner wants a visible divider in the toolbar row at the drawer's edge: the drawer's glass already runs up through the toolbar row, so I added none."
+  ]
+}

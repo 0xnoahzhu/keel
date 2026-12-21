@@ -1,0 +1,83 @@
+{
+  "board": "Q-T-Bar",
+  "built": true,
+  "consoleClean": true,
+  "howItWorks": "Press B or S, or click Buy or Sell, a row's Add or Reduce, or type an order in the search field and choose Open Ticket. A bar slides up along the bottom of the content pane. It is 60 px high and reads left to right: the symbol and its price, Buy or Sell, the size, the order type, the price, the time in force, the trading hours, stop and target, More, the cost, then Clear, close and Review. The page above it gets shorter, so the chart and the tables stay whole. Each item with a small up-chevron opens its details upward in a popover. Shares opens the size choices (shares, dollars, risk dollars, 25/50/All when selling) and what the side does to your position. Limit opens a chart of the symbol with the order line, which you drag to set the price, and Bid, Mid and Ask buttons. Time in force, Trading hours (the four choices with their coverage bars), Stop and target, More from IB and Cost (what the order does to the account) each open the same way. By keyboard: B, then Tab to the size field, type the size, Tab to the price, type it, then Return. Return opens the review. The bar rises into a wider summary and the window dims behind it. It shows the sentence, the hours bar, IB's preview table and any warnings to tick. Confirm becomes active after 0.6 s. Return or a click sends it (to nothing: it is a mockup). The working order then appears on the chart. Esc backs out one step at a time: popover, review, then the bar. The draft is kept, and a slim note row offers Resume. B on the same symbol brings the draft back too.",
+  "whereThingsWent": "Every page: the right drawer is gone. The order ticket is now the bar at the bottom of the content pane. It spans the whole pane, also under the docked preview panel, which now ends above the bar. Option chain: the strategy builder moved to the same place. With no legs it is one line of templates. With legs it is a band about 196 px high with four columns: the legs, the payoff chart, the nine figures, and the net price with time in force, hours, margin, Clear and Review. A stock draft opened on the chain (Buy Shares) stacks under that band. Multi-leg orders are built there, and their review rises the same way as a stock order's (picture t-bar-chain-review-a.png). Toolbar: the drawer's toggle and the drawer's own toolbar row are removed. The trailing end is now [Back to Today, while replaying] [bell, Lock] [search field], running to the window's edge. The View menu's inspector command now shows or hides the bar (hiding keeps the draft).",
+  "feature": [
+    "Section 4, B / S and Buy / Sell open the order form: kept. They open the bar instead of the right column, on every page.",
+    "Section 4, three lines on the chart (order price, stop, target), draggable labels that keep the fields in step, red/green zones: kept on Trade (main chart). On Portfolio and Charts the same chart with draggable lines is in the Limit popover. Dragged and checked on Portfolio (184.19 to 187.92; the bar and the cost followed).",
+    "Section 4, three ways to size (shares / dollars / risk dollars, with Add Stop when risk needs a stop): kept, in the Shares popover. The ticket part's own group.",
+    "Section 4, live effect at the bottom (share of net liq, position and average after, buying power after, loss at the stop, gain at the target in R, commission, margin): kept. The cost is in the bar; the rest is in the Cost popover (the ticket part's footer group).",
+    "Section 4, Return opens the review, Confirm arms after 0.6 s, must-tick warnings: kept. The review part's values; drawn in the risen bar instead of a sheet. Checked the arming picture and the armed picture.",
+    "Section 4, after Confirm a solid Working line, modify by dragging, cancel: kept (unchanged parts). The modify-mode ticket from a Gallery tile also opens in the bar, with Discard Change and Review Change.",
+    "Section 9.2, four trading-hours choices with coverage bars, the Now mark and the sentence: kept, in the Trading hours popover. The bar shows the chosen one with its small coverage bar.",
+    "Section 9.2, unavailable choices greyed with the reason, never changed silently; options regular hours only (read-only); working orders cannot change hours; market order with extended hours warning: kept, because the bar uses the ticket and hours parts unchanged. Not every rule was clicked through in this round.",
+    "Order types, time in force with GTD date, IB Adaptive, conditions, good after, iceberg, adjustments, trigger method: kept (type menu opens upward; the rest are in the Time in force and More popovers).",
+    "Draft parking and Resume: kept. Close and Esc park a touched draft; the note row offers Resume <symbol>.",
+    "Strategy builder (templates, legs, payoff, figures, net price with Bid/Mid/Ask, TIF, hours, margin, Clear with Undo, Review): kept, as the chain's band."
+  ],
+  "statesChecked": [
+    {"state": "Trade, dark, draft from B", "ok": true, "picture": "shots/t-bar-trade-draft.png"},
+    {"state": "Portfolio, dark, draft from B", "ok": true, "picture": "shots/t-bar-pf-draft.png"},
+    {"state": "Charts, dark, Sell from S, then stop and target on", "ok": true, "picture": "shots/t-bar-charts-bracket.png"},
+    {"state": "Portfolio with the preview panel docked and a draft", "ok": true, "picture": "shots/t-bar-pf-peek-bar.png"},
+    {"state": "Limit popover with chart, price line dragged on Portfolio", "ok": true, "picture": "shots/t-bar-pf-drag-a.png"},
+    {"state": "Shares popover", "ok": true, "picture": "shots/t-bar-pop-qty.png"},
+    {"state": "Trading hours popover", "ok": true, "picture": "shots/t-bar-pop-hours.png"},
+    {"state": "Stop and target popover", "ok": true, "picture": "shots/t-bar-pop-brk.png"},
+    {"state": "Cost popover (effect on the account)", "ok": true, "picture": "shots/t-bar-pop-cost.png"},
+    {"state": "More from IB popover", "ok": true, "picture": "shots/t-bar-pop-more.png"},
+    {"state": "Order type menu opening upward", "ok": true, "picture": "shots/t-bar-type-menu.png"},
+    {"state": "Review while arming (0.6 s)", "ok": true, "picture": "shots/t-bar-review-arming.png"},
+    {"state": "Review armed", "ok": true, "picture": "shots/t-bar-review.png"},
+    {"state": "Sent: working line on the chart, bar gone", "ok": true, "picture": "shots/t-bar-sent.png"},
+    {"state": "Keyboard only: B, Tab, 250, Tab, 183.5, Return, Return", "ok": true, "picture": "shots/t-bar-kb-review.png"},
+    {"state": "Esc closes the bar and keeps the draft; note row with Resume", "ok": true, "picture": "shots/t-bar-charts-closed.png"},
+    {"state": "Order typed in the search field, then Open Ticket (light)", "ok": true, "picture": "shots/t-bar-light-pf-typed.png"},
+    {"state": "Light: typing in the bar, review, sent (Trade)", "ok": true, "picture": "shots/t-bar-light-review.png"},
+    {"state": "Light: Charts with the Limit popover chart", "ok": true, "picture": "shots/t-bar-light-charts-px.png"},
+    {"state": "Modify a working order from a Gallery tile, in the bar, with its chart", "ok": true, "picture": "shots/t-bar-modify-pop.png"},
+    {"state": "Option chain, no legs: template line", "ok": true, "picture": "shots/t-bar-chain-empty.png"},
+    {"state": "Option chain with legs: four-column band", "ok": true, "picture": "shots/t-bar-chain-legs-a.png"},
+    {"state": "Option chain: combo review in the risen bar", "ok": true, "picture": "shots/t-bar-chain-review-a.png"}
+  ],
+  "lightChecked": true,
+  "pictures": [
+    "shots/t-bar-trade-draft.png",
+    "shots/t-bar-pf-drag-a.png",
+    "shots/t-bar-review.png",
+    "shots/t-bar-pop-cost.png",
+    "shots/t-bar-pf-peek-bar.png",
+    "shots/t-bar-chain-legs-a.png",
+    "shots/t-bar-chain-review-a.png",
+    "shots/t-bar-light-review.png",
+    "shots/t-bar-light-charts-px.png",
+    "shots/t-bar-modify-pop.png",
+    "shots/t-bar-charts-closed.png"
+  ],
+  "betterThanDrawer": "Better: nothing covers the right side any more, so the glass toolbar no longer overlaps a drawer (the owner's first complaint). The chart, the order book and the tables keep their full width; only about 60 px of height goes. The whole order reads as one sentence along the bottom, so you can check it at a glance. The everyday case (side, size, price, Return) needs no popover at all, and works from the keyboard. Details open only when you ask, upward from the item they belong to. On Portfolio and Charts you still get a chart with a draggable price line, which the drawer did not give there. Worse: the details are one click further away than in the drawer, where everything was visible at once (stop and target values, the effect on the account, the hours bars). The bar costs height on every page while a draft is open, and on the option chain the strategy band takes about 196 px. The bar is close to full: a stop-limit order with stop and target, with the sidebar shown, only just fits (it drops Clear and the price change). It is not the large popup window the owner suggested; it is the 'better way' answer to their second sentence.",
+  "stillWeak": [
+    "On Trade the bar and the chart do not point at each other: the price line is on the chart far above the bar. A small link (highlighting the line when the price field has focus) is not done.",
+    "On Charts the grid tiles do not draw the draft line; the line can only be dragged in the Limit popover's chart.",
+    "The note row left after closing uses the app's note pill, centred, with a Resume button beside it. It looks like a toast. It should read as part of the bar.",
+    "The order type menu is moved above the bar by giving the part a shifted point. It works, but it is a trick on the board side.",
+    "The GTD date picker and the condition editor are the ticket part's own popovers. They open from inside a bar popover, which replaces it (one popover at a time). They land beside where the first popover was, not upward from the bar.",
+    "In the strategy band two lines end in an ellipsis with a help tag (the payoff read-out and the margin note). The audit counts them as clipped.",
+    "The strategy band and a stock bar stacked on the chain take 256 px together.",
+    "The More popover repeats the 'More from IB' disclosure row from the ticket part."
+  ],
+  "notDone": [
+    "Not every hours rule of section 9.2 was clicked through (Early with a stop, IOC outside regular hours, market order with extended hours). They come from the unchanged ticket and hours parts, so they should behave as in Q-Peek, but I did not check them in the bar.",
+    "Replay, delayed data, frozen (lost connection) and view-only states were not shot.",
+    "Sidebar hidden (wider bar) was not shot.",
+    "The options-only states of the bar (an option contract as the draft) were not tested.",
+    "The canvas copy and page registration (project/canvas.json) were not touched, as instructed."
+  ],
+  "doubts": [
+    "The review now rises in the bar instead of the review sheet. The rules prefer a sheet only for confirmations; this is still modal (the window dims, Esc and Return work as before), but it is not a system sheet. The owner may prefer the familiar sheet.",
+    "The 3 px coloured edge (green Buy, red Sell, blue modify or strategy) is my addition, to show at a glance that an order is open. It is not from Apple's guidance.",
+    "The bar is a content-layer strip (opaque, hairline above), like a window's bottom bar. The popovers are glass. I chose this to avoid glass on glass; a glass bar would look more like the toolbar.",
+    "In one run the review captured 184.19 and the order was later sent at 184.25. That was after Esc and a second review, so I believe it was correct (the untouched draft follows the market). I did not prove it."
+  ]
+}

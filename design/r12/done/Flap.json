@@ -1,0 +1,58 @@
+{
+  "key": "Flap",
+  "built": true,
+  "appearance": "dark",
+  "fonts": [
+    "Barlow Condensed 500/600/700: signage face for all labels, tabs, column heads (amber capitals), company names, wording, buttons, KEEL wordmark",
+    "Azeret Mono 400/500/700/800: every number in tables, the account's small line, the chart read-out and price axis, stock symbols, the LED index strip and the chart's LED price. Chosen from a test sheet of 11 monospaced faces because its zero is plain (JetBrains Mono's dotted zero and Roboto Mono's slashed zero read as 8 under the LED treatment)",
+    "B612 Mono 700: the characters on the split-flap tiles (plain zero, wide open shapes)",
+    "Doto was loaded and tried for the LED text and rejected by the picture: its full stop sits like a comma or plus (6,842.10 read as 6,842+10). A round-hole mask over ordinary mono text at 15 px was also tried and was unreadable, so only the K-line itself is a true dot matrix"
+  ],
+  "palette": [
+    "#17181A board ground (charcoal)",
+    "#1F2124 module face, #33363B bezel, #0E0F10 LED wells and table head bands, #1C1E21 alternate rows, #2A2D32 hovered row",
+    "#25282C unlit LED dots, #2F3237 faint grid rows in the chart",
+    "#EEE9DC off-white: figures, flap characters, selected tab plate, symbol tokens",
+    "#BDB7AB secondary text, #A29D93 smallest grey labels and company names",
+    "#FFB224 amber: information (labels, column heads, order tags, share lamps, average line, alert line, PAPER, selected watchlist and timeframe)",
+    "#46D483 gains green (text, flap characters, last-price tag); #3FE08A up-candle LEDs, #2C9F61 up volume",
+    "#FF6A5F losses red (text, VIX rise); #FF5148 down-candle LEDs, #B8433C down volume",
+    "#FFD12E yellow key action: New Order, the Add action, the logo plate",
+    "#E8E2D2 sell-stop dotted row, #9A958C average-cost dotted row"
+  ],
+  "layout": "Full-bleed Mac window. A 52 px title bar: window buttons, yellow K logo and KEEL, the three pages as a segmented signage control (Portfolio lit white), the search field with a magnifier pictogram and cmd-K keycap, then U•••4821 with an amber PAPER plate, bell (3) and padlock side by side, gear, yellow New Order. A 40 px platform strip: 'NOW' + flap clock 1:52 PM ET, green lamp, 'Regular hours · close 4:00 PM ET', Fri Dec 4; beside it an LED well with the four indexes (view only). Upper row: the Account module (500 px) as a flap board, label left, tiles right-aligned so every decimal lines up, remarks in a third column; the seven smaller figures in a 4+3 grid under a rule. Next to it the K-line module (896 px): NVDA header with LED price and timeframe keys, the read-out line with Bid x Ask, the 800 x 230 dot-matrix chart with price axis, a 6-row LED volume strip and month labels. Lower row: the positions as a departures table (1084 px) with tabs Positions/Orders/Filled/Cancelled and the All/Stocks/Options filter, a black header band in amber capitals, eight rows, total and a hint line; right of it the Watchlist module with the seven lists as plates (Mine lit) and Mine's nine rows.",
+  "kline": "A true LED dot matrix: pitch 5 px, 160 x 46 dots for the chart (800 x 230 px), 160 x 6 for volume. The last 40 trading days (Oct 9 to Dec 4), each candle 3 dots wide with a 1-dot gap, wick 1 dot in the middle column; one row = 0.85 from 192.00 down, and every candle and wick is snapped to whole dots (a body lights every row its open-close range touches). Candles are crisp rectangles under a mask of round holes in the well colour, the unlit dot layer showing beneath. The 20-day average is one amber dot per dot column, drawn behind the candles. Levels are dotted rows: Alert above 190.00 amber with a bell plate, Avg cost 176.20 grey, Sell stop · 600 172.00 off-white; their labels are plates at the left end where the candles are far below. Price axis on the right with round values and a green 184.35 tag; faint grid rows at every 5. Pointing at a candle lights a dim amber dot column through it, brightens it and rewrites the read-out line for that day.",
+  "fun": [
+    "Split-flap tiles with a hinge line through each character, side notches and a lighter top half: net liquidation and day P&L big, the other four account figures smaller, all right-aligned so the decimal points stand in one column down the board.",
+    "The chart is an LED panel: round lit dots for candles, a single-dot amber average line, dotted level rows; it reads as candles at 1x and as LEDs enlarged.",
+    "Platform-sign strip: 'NOW 1:52 PM ET · Regular hours · close 4:00 PM ET' with flap tiles and a green lamp; the clock's colon is two amber lamps that blink (the one idle animation).",
+    "Positions as a departures board: black header band with amber capitals, white station-sign letter tokens (the option gets a hollow amber token and an OPTION plate), order tags in amber like timetable remarks with a lamp, share of net liquidation as a row of ten small lamps.",
+    "Glowing LED index line (amber symbols, white values, green/red changes with triangles), pictogram keys in rounded squares, a yellow key action."
+  ],
+  "interactions": [
+    "Position rows: hover lightens the row and shows Add (yellow), Reduce, Close, Options over the share lamps and order column; the % net liq figure stays visible.",
+    "K-line: the candle under the pointer brightens, a dim amber dot column marks it, and the read-out line shows that day's date, O H L C, change and volume (state stays on the last candle pointed at).",
+    "Tabs: Positions and Orders switch the table (Orders shows the four working orders); all tabs, filter keys, timeframe keys, page tabs and watchlist plates lighten on hover and sink 1 px when pressed.",
+    "Title-bar keys (bell, lock, gear) and New Order: hover lighter, press sinks 1 px with an inner shadow.",
+    "Watchlist rows: hover lightens only, no buttons."
+  ],
+  "checked": [
+    "Whole picture f-flap.png and four quarters at scale 2 (f-flap-a/b/c/d.png) looked at over five look-and-fix rounds; audit: 0 clipped, 0 overlapping, 0 small targets; no console errors.",
+    "Fonts judged in the picture and on a test sheet (f-flap-fonts.png): Barlow Condensed, Azeret Mono and B612 Mono load; NVDA AMZN AVGO MSFT META VIX QQQ clear in Azeret Mono at 1x; Doto rejected for its full stop.",
+    "K-line geometry read from the page (eval of bounding boxes): today's body spans 184.35 to 180.95 on the axis exactly; its wick 186.05 to 180.10 (snapped to whole dots, within one dot of 185.83 / 180.33); the sell-stop row spans 172.45 to 171.60 and every candle since Nov 18 ends at or above 172.45; the alert row 190.30 to 189.45, highest candle dot 186.05; avg cost row 176.70 to 175.85.",
+    "Enlarged chart (f-flap-z2.png) and hovered candle Nov 2 (f-flap-hover-candle.png): wicks centred, candles never touch, labels clear of candles and of each other, last tag on the axis.",
+    "Hovered position row (f-flap-hover-row.png), hovered and pressed New Order (f-flap-hover-btn.png, f-flap-press-btn.png), Orders tab (f-flap-orders.png) looked at.",
+    "WCAG contrast: body #EEE9DC on #1F2124 13.3; smallest grey #A29D93 on #1F2124 6.0, on hovered row 5.1; gain green #46D483 on #1F2124 8.5; loss red #FF6A5F on #1F2124 5.8, on hovered row 4.9; amber on well 10.6; PAPER 10.3; New Order 12.2.",
+    "Every figure checked against CONTENT.md via the page's visible text: account six figures and seven small figures, eight positions with all columns and tags, total, watchlist nine rows and seven lists, four indexes, NVDA header and read-out."
+  ],
+  "open": [
+    "The chart shows the last 40 days, not all 60 (a 3-dot body at 5 px pitch needs 20 px per candle).",
+    "Dot snapping moves wick ends and levels by up to one dot (0.85): the wick reads 186.05 / 180.10 instead of 185.83 / 180.33, and the stop row sits directly under the Nov 19-24 lows with no empty dot between.",
+    "The index strip and the LED price are glowing ordinary mono text on a dotted well, not a true dot matrix: masked text was unreadable at that size.",
+    "Only the colon blinks; no tile flips (a flip with an unchanged digit felt false).",
+    "Hovered row actions cover the share lamps and the order tag of that row; the read-out keeps the last hovered candle instead of returning to today when the pointer leaves.",
+    "The Orders view leaves empty space under four rows; Filled and Cancelled tabs are not drawn.",
+    "Only checked in headless Chrome at 1x and 2x; not on the canvas itself."
+  ],
+  "rounds": 5
+}

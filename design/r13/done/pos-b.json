@@ -1,0 +1,52 @@
+{
+  "board": "Q-P-Position-b",
+  "built": true,
+  "size": "1000 x 720, dark by default; the panel is 520 x 600",
+  "rounds": 7,
+  "pictures": [
+    "shots/bpos-final-dark.png",
+    "shots/bpos-final-light.png",
+    "shots/bpos-final-book.png",
+    "shots/bpos-final-news.png",
+    "shots/bpos-final-1m.png",
+    "shots/bpos-r4-5d.png",
+    "shots/bpos-r4-1y.png",
+    "shots/bpos-r7-book-light.png",
+    "shots/bpos-r7-news-light.png",
+    "shots/bpos-hover-row.png",
+    "shots/bpos-r5-tip.png",
+    "shots/bpos-r5-top.png",
+    "shots/bpos-r5-facts.png"
+  ],
+  "approach": "INSTRUMENTS. Every picture is computed from KD and has its number beside it. (1) Title bar: a briefcase glyph on an accent-tinted ground, then 'NVDA · Position', the pager '1 of 8' with two chevron buttons, and Open. (2) Stage: a baseline area chart against the previous close (178.39). The line and its soft fill are green above that close and red below it. The last price has a soft glow, a dotted run to the axis and a filled tag. The stop, average-cost and alert lines are dashed, each with a tinted chip and an icon (shield, scale, bell). 1D 5D 1M 1Y all work: 1M is hollow/filled daily candles, 5D has day separators. (3) Facts, Overview: a full-width PRICE RULER from Stop 172.00 through Avg 176.20 and Last 184.35 to Alert 190.00, on one linear scale. The segment stop-to-avg is red (below cost), avg-to-last is a green gradient, last-to-alert is dashed green (still ahead). Above the ruler is the P&L against cost if NVDA trades at that price (−2,520.00 at the stop, +8,280.00 at the alert). The unrealized P&L is the one large signed figure (+4,890.00 +4.63%), over its own green segment and labelled 'Unrealized'. Under each marker are the price and the distance from last in percent. Below the ruler are two columns. Position: a ring for the share of net liquidation (44.5%), then quantity, market value, day P&L, and the order chip 'Sell stop 172.00 × 600 · Held at IB'. Quote: the bid/ask sizes as a split bar (600 | 4,000), the day range and the 52-week range as bars with a marker, and volume as a filled bar of a usual full day (94%) with a tick where a usual day stands by 1:52 PM. (4) Book: a mirrored depth ladder (green bid bars grow left, red ask bars grow right from the price column, with market makers), the spread, and a split bar of the shares on 10 levels a side (49,500 bid | 42,200 offered). Below: time and sales (10 prints, side arrow, size bar, venue) and a tick picture of the last 14 prints (price against seconds; dot area by size, colour by side). (5) News: today's line with numbered pins at each headline's minute, and dotted stems to the price then. The headline list below carries the same numbers; the NVDA headlines are bold with an NVDA tag. Yesterday's headline has an empty pin. (6) The actions row and the foot keep their places on all three tabs, so switching tabs never moves the commands. Tab switches cross-fade in 120 ms; the panel grows in 180 ms; both stop under Reduce Motion (the kit's rules). The slice at the left uses kit classes: account figures, the four tabs with counts from KD, the 8 position rows, NVDA selected, order chips, a total row and a key hint. Pointing at a row hides its Qty, Last and Unrealized and shows Add…, Reduce…, Close…, Options at the right edge. Every button has a tooltip and hover/pressed states and does nothing else. The 'Appearance: Dark | Light' control in the bottom margin toggles the root's light class. All panel markup is inside .qp-panel, all its CSS is under qp- between the QP-PANEL-CSS markers, and every value comes from panelVals(st). Only the click handlers for tabs and ranges are attached in renderVals.",
+  "anatomyChanges": [
+    "Head is 54 px, not about 52.",
+    "The range control 1D | 5D | 1M | 1Y sits at the right end of the tabs row, not at the stage's top right. The chart then has the full 184 px stage (the stage is 184, not 208). On Book and News that place shows a short muted note instead ('Ten price levels a side', 'Headlines from IB news providers').",
+    "1D runs from 4:00 AM (start of the pre-market) to the end of the session now running (4:00 PM), with the pre-market band shaded. It does not start at 8:00 PM: on the full 24-hour trade date the regular session was only about 80 px wide. The early and overnight sessions of the trade date are visible in 5D (30-minute bars over 5 trade dates). The axis end follows KD.sessionInfo, so after 4 PM it would run to 8 PM.",
+    "Level chips sit at the left end of their line where that covers no price, no other level line and no other chip, and the last hour stays clear. Otherwise a chip moves to the first free place to the right. Where there is none (1M: Avg 176.20 among the candles; 1Y: Avg and Stop, 5 px apart), the level becomes a tinted tag on the price axis instead of a chip. The axis tags are pushed apart, and the last-price tag may move a little, with its dotted run bending to it.",
+    "Facts are not label/value rows only. A full-width price ruler (about 72 px) comes first, then two columns with headings Position and Quote, four 24 px rows each. Average cost and unrealized P&L appear in the ruler, not as rows. The order sits as a chip in the Position column, not in its own group.",
+    "A hairline separates the actions row from the facts. The foot keeps its hairline.",
+    "Panel body is --panel (the content colour one step above --bg), so the panel reads as a window over the pane."
+  ],
+  "kdDifferences": [
+    "No figure in PANEL.md differs from KD. Checked: last 184.35, +5.96 +3.34%, bid × ask 184.35 × 184.36, sizes 600 × 4,000, day range 180.33 to 185.83, volume 171.79M, quantity 600, average 176.20, market value 110,610.00, unrealized +4,890.00 (+4.63%), day P&L +750.49, share of net liquidation 44.5% (110,610.00 / 248,840.30 = 44.45%, KD.positionRows pctNetLiq 44.45), stop 172.00 × 600, alert above 190.00, and −2,520.00 if the stop fills.",
+    "'94% of usual' is volume ÷ avgVolume (171.79M / 182.40M), a whole usual day. KD's own scanner (HOT_BY_VOLUME) measures volume against a usual day BY NOW and reports NVDA at 1.4× usual. I show both: the bar is filled to 94% of a full day, a tick marks 67.77% (DATA-KIT's usual share by 1:52 PM), and the tooltip gives the 1.4×. The 0.6777 is written into the board from DATA-KIT; KD does not export it.",
+    "Additions computed from KD: P&L against cost at the alert price (+8,280.00), the distances from last (stop −6.70%, average −4.42%, alert +3.06%), the 52-week range 171.40 to 288.12 (KD.SY, IB tick 165), the book totals within 10 levels (49,500 bid, 42,200 offered), and the spread 0.01.",
+    "Tab counts are from KD: Positions 8, Orders 4, Filled 3 (FILLS['0']), Cancelled 2 (CANCELLED['0']). The bell badge 3 is the unread count in KD.NOTIFS."
+  ],
+  "notDone": [
+    "Motion is described in CSS only: the panel grows from its own left edge with transform-origin, not literally out of the selected row (that needs the row's position, which belongs to the prototype). Walking with the arrow keys and the pager are not wired: they are buttons with tooltips only, as the brief asked.",
+    "The More pull-down does not open a menu. Its tooltip names 'Add Stop and Target…, Alert…'.",
+    "Tooltips appear immediately on hover, with no macOS delay (the board uses no timers).",
+    "Not checked: g-clear, g-contrast, inactive and ud-swap. Only the default dark and the light class were looked at.",
+    "The Book ladder shows depth but no cumulative-depth line, and its rows are 14 px."
+  ],
+  "doubts": [
+    "1D starting at 4:00 AM instead of the 8:00 PM trade-date start is a judgement for readability. The owner cares about 23-hour trading, so the lead may prefer the full trade date (the code had it in round 2, and it is a small change in qpSeries).",
+    "Axis tags replacing chips on 1M (Avg) and 1Y (Avg, Stop) go beyond PANEL's 'chip at the LEFT end' rule. The alternative was chips covering candles or other level lines.",
+    "Bid and ask sizes, depth bars and prints use the green and red as buy and sell side. PANEL allows green/red only for Buy/Sell and rising/falling, and I read bid/ask as buy/sell side. A stricter reading would make them neutral.",
+    "The 'Close…' tooltip cannot name a key: Trade › Close Position… has none in KG.menus, so the tooltip names the menu path instead.",
+    "The toolbar's notification badge uses the kit's own 10 px tb-badge, below the 11 px floor. It is the kit's standard component, not mine.",
+    "The 'P&L against cost at each price' reading of the ruler (−2,520 / +4,890 / +8,280) is my choice. Distances between neighbouring markers (−2,520 / +4,890 / +3,390) would be the other honest reading. It is one line to change in panelVals."
+  ]
+}

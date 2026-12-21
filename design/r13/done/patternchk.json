@@ -1,0 +1,183 @@
+{
+ "buildsClean": true,
+ "consoleClean": true,
+ "measures": [
+  "Q-P-Position, every tab (Overview at 1D/5D/1M/1Y, Book, News, Details), dark: panel 520 x 582 on all of them; body at y 168, 336 high (scrollHeight 336 on Book, 562 on Details, which scrolls); command row at y 504 on every tab; range control at x 368-504, y 134, kept with visibility hidden on Book/News/Details; tabs x 16-336.6.",
+  "Left edges at x 16: close dot, eyebrow, tabs, stage, well, facts, first command, foot icon, Details group headings, Book, News. Right edges at x 504: Open, quote column, range control, rail prices, fact values (columns end at 248 and 504), last command / More, time-and-sales, group headings.",
+  "Plot: the 1D/5D/1Y series path spans x 16.7-347.3 in the panel (332 px of 488); 1M candles 32.8-331.2 (the kit's candle inset and gapRight). Well x 16-360 (344). Rail text x 366-504 (138).",
+  "Answer line 26 px and the largest text in the panel (max font 26). Smallest text anywhere on the board 11 px (count chips, key caps, axis, rail detail). No text under 11.",
+  "Rail pitch (top to top): 1D 47/67/36, 5D 47/67/36, 1M 38/47/36, 1Y 36/36/36; gaps never under 5 px; the widest rail line 1 is exactly 138 px (\"Sell stop x 600\" 86 + 5 + \"172.00\" 47).",
+  "Contrast, text colour against the ground sampled from the pictures (both appearances; Overview 1D, Book, News, Details top and scrolled to the end; Proof and Proof2 at 1D, 1M, Details): lowest 4.53 (light: 11 px session names on the session band, ground 237,237,239), then 4.66 (light: slice count chips), 4.87 (light: time labels on the well), 5.20 (white on accent: 1D, Last tag); every other text 5.3 or more. Dark: lowest 5.20.",
+  "Q-P-Proof2: 582 high on Overview (all four ranges) and Details; same edges; audit clean (0 clipped, 0 ellipsis, 0 overlapping); slice cells checked for kit ellipsis with scrollWidth: none."
+ ],
+ "figuresCompared": 262,
+ "mismatchesFound": 0,
+ "findings": [
+  {
+   "what": "The answer-line budget in PANEL.md was wrong: W.5 limited only the value (about 18 characters) and ignored the word and the pill. Kind 5's answer as specified in 3.2 ('Sold 50 @ 222.80 · 12:48 PM · +412.60 realized') measures 407 px and ran under the quote column in Proof2; kind 11's ('+537.17 · day P&L of 3 positions · 92.9% of net liq.') measures 371 px. Nothing caught it: .qp-ans was not clipped, so the audit stayed silent.",
+   "severity": "important",
+   "fixed": true,
+   "how": "panel.css: .qp-ans may run 56 px past its column (beside the short change line) and is cut beyond that (overflow hidden), so the audit reports it; an empty word or pill takes no room. PANEL.md W.5 gives the real budget (368 px for value + word + pill) with measured examples; 3.2 rows 5 and 11 shortened (kind 5 without the pill, realized in the sentence and facts; kind 11 word 'day P&L', '3 positions' moved to the sentence). The first proof's 'Buy 200 @ 134.00 limit Working' (330 px) renders exactly as before."
+  },
+  {
+   "what": "Marker tags showed a time of day on the daily ranges (Proof: 'Placed 10:05 AM' on a 1M candle chart; Proof2: 'Sold 50 @ 222.80 · 12:48 PM' on 1M and 1Y). Builder's doubt 5.",
+   "severity": "important",
+   "fixed": true,
+   "how": "panel.js QP.stage: markers accept dayLabel, shown on 1M and 1Y. Proof uses 'Placed today', Proof2 'Sold 50 @ 222.80 · today'. Documented in W.4."
+  },
+  {
+   "what": "A rail text too long for the 138 px rail pushed the price past the content edge x 504 without any warning; the rail's text limits and its capacity were not written anywhere.",
+   "severity": "important",
+   "fixed": true,
+   "how": "panel.css: the rail label, line 2 and line 3 end in an ellipsis (the audit reports ellipsis text) and the price never shrinks. W.4 'Rail limits': about 22 characters on line 1, 24 on lines 2-3, at most six 2-line entries (or five with one 3-line), two levels at one price give two entries."
+  },
+  {
+   "what": "The slice table's markup (tbl-head, th, tbl-body with padding-top 5px) and its column arithmetic were only in the reference board's code. The kit cuts a too-narrow cell with an ellipsis that the kshot audit does not report; Proof2's first slice cut 'Wed 8:14 PM', 'Pre-market' and every price without the audit noticing.",
+   "severity": "important",
+   "fixed": true,
+   "how": "PANEL.md W.9: the markup, the width rule (widest text plus about 20 px), measured widths, and an eval one-liner that lists cut cells (added to W.11's checks)."
+  },
+  {
+   "what": "A list grouped by trade date (Filled, Cancelled; KD groups fills by trade date and DATA-KIT asks for the source label per day) had no shared class for its day heading; Proof2 first needed CSS of its own (qx-day).",
+   "severity": "nit",
+   "fixed": true,
+   "how": "slice.css: qs-day (28 high, date at the left, source label muted at the right); W.9 documents it; Proof2 now has no CSS of its own."
+  },
+  {
+   "what": "PANEL.md said a Details group heading 'takes a <span> at its right for a muted note', but QP.group had no note and the copied block had no hole for it.",
+   "severity": "nit",
+   "fixed": true,
+   "how": "panel.js QP.group(title, rows, note) → {title, rows, note, hasNote}; the reference board's block and W.6 carry the <sc-if> for the note (no visible change on Q-P-Position, which uses no note)."
+  },
+  {
+   "what": "F.text tones 'warn' and 'accent' drew nothing (the kit has no global .warn text rule); marker tones other than up/down/warn/plain draw no dot; F.chip's default icon was a sell arrow (arrow-down-right) for any chip. None of this was documented.",
+   "severity": "nit",
+   "fixed": true,
+   "how": "panel.css .qp-v.warn/.accent and marker 'accent'; F.chip defaults to 'info'; W.4 and W.6 list the tones."
+  },
+  {
+   "what": "Literal colours outside --qp- variables in the shared CSS: the board surface's shadow rgba(0,0,0,.22) in slice.css and the close glyph rgba(0,0,0,.62) in panel.css (decision 10).",
+   "severity": "nit",
+   "fixed": true,
+   "how": "Moved into --qp-surface-shadow and --qp-close-ink, defined for dark and light; every literal value is listed in PANEL.md section 2 'Colours'. Pixel-identical result."
+  },
+  {
+   "what": "PANEL.md contradicted itself on kind 5: 3.2 put 'the order' on Details while 3.3 says KD.FILLS has no order reference.",
+   "severity": "nit",
+   "fixed": true,
+   "how": "3.2 row 5 rewritten to what Proof2 draws; 3.3 says Show Order stays as a command because IB's execution report carries the order id, though KD does not."
+  },
+  {
+   "what": "Slice hover button 'Close…': its tooltip, centred, ran to within a few px of the panel's edge.",
+   "severity": "nit",
+   "fixed": true,
+   "how": "Q-P-Position: the two right-hand hover buttons anchor their tooltips at their right end."
+  },
+  {
+   "what": "PANEL.md was silent on: a panel without a foot (its height), the kind sentence's and foot's length, the Details tab being shorter than the body, the 'Total · positions / 8' audit false alarm.",
+   "severity": "nit",
+   "fixed": true,
+   "how": "Written into sections 2, W.6 and W.11."
+  },
+  {
+   "what": "The leaders are only 12 px (plot end 332 → knots 344). On 1Y, where NVDA's four levels sit in the lowest fifth of the scale, the leaders become four near-vertical parallel strokes against the well's rim; C's 25-30 px leaders curved visibly. The arithmetic is fixed by decision 2 (rail + gap ≤ 156 px, and the rail needs its full 138 px for 'Sell stop × 600 172.00'), so it cannot be lengthened without breaking a settled decision.",
+   "severity": "important",
+   "fixed": false,
+   "how": "Documented in W.4 as expected. The lead could allow the plot 320 px (rail + gap 168) to get 24 px leaders, or shorten rail line 1 (e.g. 'Stop × 600')."
+  },
+  {
+   "what": "The head, the fact block, the Details groups, Book and News are copy-and-paste blocks in every board, so any later fix (like the group note added in this check) must be repeated in twelve boards. The builder states that loops cannot be fragments; that holds only for loops over data not under p. The fact block loops over p.facts, Details over p.details, the head reads p.head and p.q: all three can be fragments.",
+   "severity": "important",
+   "fixed": false,
+   "how": "Not done: this brief allowed no new files. Recommended before the eleven kinds start: r13/panel-head.html (p.head.{sym,name,ans,ansCls,word,pill,pillCls,say} + p.q), r13/panel-facts.html (loop over p.facts), r13/panel-details.html (loop over p.details with the group note)."
+  },
+  {
+   "what": "Kind 1's Day P&L +750.49 (KD.positionRows) disagrees with change × quantity 5.96 × 600 = 3,576.00 shown implicitly by the head's quote. A KD data issue, not a mismatch between board and KD.",
+   "severity": "pre_existing",
+   "fixed": false,
+   "how": "Left as KD has it (kit/ is not mine to edit); to be raised with whoever owns keel-data.js."
+  },
+  {
+   "what": "The 1D tick for the Early session (8-9 PM, 18.5 px band) is a 1.5 × 8 px stroke at the names' height; on its own at the well's top-left it reads like a stray 'I'. Its tooltip works.",
+   "severity": "nit",
+   "fixed": false,
+   "how": "Left: it follows decision 5. A notch hanging from the well's top edge would read more clearly as a marker."
+  },
+  {
+   "what": "Check of pattern.json's notDone and doubts. notDone: motion (grow from the row, walk cross-fade) still not drawn; keys, pager chevrons and Open still inert; no high-contrast check (mine neither); STATUS.md not updated (outside this brief too); old pt-* pictures still in shots/. Contrast: confirmed by sampling the pictures. The light session names are 4.53:1 as the builder computed, and the stage has no SVG text (every label is HTML), so the gap in their script did not hide anything. Kinds untested: kind 5 is now drawn (Proof2); the payoff/vlines and rebased-lines paths (kinds 7, 9, 11) are still untested on a board. Doubts: (1) rail outside the well and (2) short leaders confirmed, see worseThanC; (3) the green 26 px answer is a gain with its sign, allowed by the rules, and C had it at 30 px: I would keep it; (4) dropping 9 PM on the coverage bar is fine, since both neighbouring tooltips carry the time; (5) the time-of-day marker on 1M is settled (dayLabel); (6) the 'Total · positions / 8' overlap is a false alarm, now documented in W.11; (7) Day P&L is a KD issue, open; (8) key caps C and O come from docs/concepts/peek.md, not from KG's menus, and stay open for the lead.",
+   "severity": "nit",
+   "fixed": false,
+   "how": "Settled 5 and 6. The rest is reported here: open items for the lead."
+  }
+ ],
+ "documentGaps": [
+  "W.5 width budget counted only the value; word and pill ignored (fixed, with measured widths and a CSS guard).",
+  "Markers: tones allowed, what bar a moment lands on per range, label length, no tooltip, and nothing for daily ranges (fixed: dayLabel, W.4).",
+  "Rail: maximum text per line and maximum number of entries not given; overflow silent (fixed: W.4 Rail limits + ellipsis guard).",
+  "Slice table markup and column-width arithmetic only in the reference code; kit ellipsis invisible to the audit (fixed: W.9 + W.11 eval).",
+  "List grouped by trade date: no heading class (fixed: qs-day).",
+  "Details group note documented but not buildable (fixed: QP.group note).",
+  "Value tones for F.text and the default icon of F.chip not stated; 'warn' had no CSS (fixed).",
+  "Panel height without a foot, foot and kind-sentence length, Details shorter than the body (fixed: sections 2 and W.6).",
+  "Kind 5: 3.2 and 3.3 contradicted each other about the order (fixed).",
+  "Literal colours were not listed; two lived outside --qp- variables (fixed: section 2 Colours).",
+  "Still open: how the right column looks for kinds whose answer is the price (3 and 10): W.5 says 'bid × ask and the session instead of the last' but gives no markup; kinds 3 and 10 will each invent one.",
+  "Still open: copy blocks (head, facts, Details, Book, News) cannot receive a fix centrally; see findings."
+ ],
+ "proof2": [
+  "Built src/Q-P-Proof2.src.html → project/Q-P-Proof2.dc.html (1000 × 720): kind 5, AAPL 'Sold 50 @ 222.80', 12:48 PM, from KD.FILLS f1; slice = Portfolio › Filled grouped by trade date (Today 3 fills, IB Gateway; Thu, Dec 3 4 fills, Recorded by Keel), pager '1 of 7'; panel Overview | Details, marker on the fill at 12:48 PM / today, rail Last 221.26 and Average cost 214.50; facts Time, Realized +412.60, Venue ARCA, Commission 2.40, Session Regular (hours tooltip), Source chip (KD note as tooltip); Details: the fill and the position before (350) and after (300); commands Replay This Moment, Sell Again… (S), Show Order; foot = KD.SOURCES.ib.note.",
+  "Shared files had to change: panel.js (marker dayLabel; QP.group note; F.chip default icon), panel.css (answer-line guard and :empty word/pill; .qp-v warn/accent; rail ellipsis; marker accent; two new --qp- variables), slice.css (qs-day; surface shadow through --qp-surface-shadow).",
+  "Document was wrong: W.5 budget (kind 5's own specified answer overflowed by 39 px past the allowance); 3.2 row 5 asked for 'the order' that 3.3 says KD lacks.",
+  "Document was silent: slice table markup and widths (first attempt cut 9 cells, invisible to the audit), marker behaviour on daily ranges and its tones, the group note, F.chip's icon, rail text limits.",
+  "CSS of my own: one rule (qx-day, the trade-date heading) in the first version; now none, since qs-day moved to slice.css.",
+  "Before/after: Q-P-Position 14 states (4 ranges + Book, News, Details × dark, light) pixel-identical before and after the shared changes; Q-P-Proof identical in 6 of 10 states, the other 4 (1M and 1Y, both appearances) differ only in the marker tag, now 'Placed today' instead of 'Placed 10:05 AM' (intended)."
+ ],
+ "best": "The stage's rail. Every level is named once, with its price on the panel's right edge, its distance from the last price and its consequence, and nothing ever sits on the price line. Combined with the answer line, it gives a trader the panel's verdict in one glance, and it is built from one data structure (levels), so every kind gets it at no cost. The discipline is real too: one panel height on every tab, every edge on x 16 / x 504 (measured), tabular numerals, contrast at or above 4.53 everywhere.",
+ "weakest": [
+  "The head, the fact block, Details, Book and News are copy blocks pasted into each board, so a fix such as this check's group note has to be repeated in twelve boards. Three of them (head, facts, Details) can be fragments rooted at p; that should be done before four designers copy them.",
+  "The rail's geometry is fixed at its limit: the rail needs all 138 px for 'Sell stop × 600 172.00', and leaders are 12 px, so on a compressed scale (1Y) the leaders stand almost vertical and the curves that gave C its character disappear. Rail capacity is six 2-line entries, and the answer line has 368 px. Kinds 11 and 12 will press against these limits."
+ ],
+ "worseThanC": [
+  "Leaders: 12 px stubs instead of C's 25-30 px curves; on 1Y they are near-vertical parallel lines along the well's rim (ptc-cmp-1y-d.png). Not repaired: decision 2's arithmetic leaves no room (see findings).",
+  "The rail no longer sits inside the well, so the stage reads as a chart with a list beside it, not one enclosed object. This is the price of the decided price column on x 504, and the builder raised it as a doubt. Not repaired: decision.",
+  "The last price's rail entry lost C's filled price capsule ('Last' tag filled instead). It is calmer and aligned, but the current price is less prominent on the rail. By decision.",
+  "No other regression found: head, facts, Book, News, commands and foot match C or improve on it (ptc-cmp-*.png)."
+ ],
+ "opinion": "Yes, with two conditions. The pattern is good enough to build the eleven kinds and later the prototype: it is measurable (every decision 1-10 checks out on the rebuilt board: 582 px on every tab, edges on 16/504, a 332 px plot, 26 px answer, rail pitch ≥ 36, text ≥ 11 px and ≥ 4.53:1), its figures agree with KD (about 260 compared, 0 mismatches), and a very different kind (a fill, with a marker and a list grouped by trade date) could be written from the document. But that kind exposed budgets the document did not state (answer line, rail text, slice cells), which would have produced quietly overflowing boards in parallel. These are now written down and guarded so the audit catches them. Condition 1: turn the head, fact block and Details into fragments (panel-head/-facts/-details.html) before the fan-out, or accept twelve copies to patch by hand. Condition 2: decide whether kinds 7 (payoff, vlines) and 11 (three rebased lines) get one quick proof first; those code paths have never been drawn on a board. Charm: mostly kept. The head that answers first, the named rail and the calm opaque card are C's, and the rebuilt panel is more orderly than C. What was lost is C's sense of one enclosed instrument and its graceful leaders, most visible on 1Y. If the owner chose C for that look, the lead should show them ptc-cmp-1d-l.png and ptc-cmp-1y-d.png side by side rather than assume it survived.",
+ "readyForElevenKinds": true,
+ "pictures": [
+  "shots/ptc-cmp-1d-d.png",
+  "shots/ptc-cmp-1d-l.png",
+  "shots/ptc-cmp-1m-d.png",
+  "shots/ptc-cmp-1y-d.png",
+  "shots/ptc-cmp-book-d.png",
+  "shots/ptc-cmp-details-d.png",
+  "shots/ptc-b1-1d-d.png",
+  "shots/ptc-b1-1d-l.png",
+  "shots/ptc-b1-5d-d.png",
+  "shots/ptc-b1-1m-d.png",
+  "shots/ptc-b1-1y-d.png",
+  "shots/ptc-b1-book-l.png",
+  "shots/ptc-b1-news-d.png",
+  "shots/ptc-b1-details-d.png",
+  "shots/ptc-b0-z1.png",
+  "shots/ptc-b0-z2.png",
+  "shots/ptc-b0-1y-z.png",
+  "shots/ptc-h-row2.png",
+  "shots/ptc-h-cmd.png",
+  "shots/ptc-h-tick.png",
+  "shots/ptc-h-down.png",
+  "shots/ptc-h-more.png",
+  "shots/ptc-h-pager.png",
+  "shots/ptc-pb0-1m-d.png",
+  "shots/ptc-pb1-1m-d.png",
+  "shots/ptc-q3-1d-d.png",
+  "shots/ptc-q3-1d-l.png",
+  "shots/ptc-q3-1m-d.png",
+  "shots/ptc-q3-5d-l.png",
+  "shots/ptc-q3-details-d.png",
+  "shots/ptc-q2-slice.png",
+  "shots/ptc-q2-tip1.png",
+  "shots/ptc-q2-tip2.png"
+ ]
+}

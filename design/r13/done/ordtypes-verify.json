@@ -1,0 +1,47 @@
+{
+  "verdict": "Mostly right, with five real errors fixed. The documented counts hold (18 stock types, 13 option types, 20 in all, 14 IB algos, 34 attribute rows): every orderType string and product claim matched the local API pages and IB's old API page (re-read 2026-12-21). The errors were in what Keel should offer. Trailing LIT was marked 'offer' though its own row says 'unconfirmed'. Trailing MIT and Snap to Midpoint were put on the option ticket though IB accepted those undocumented strings for stocks only. Minimum quantity was offered for options with no source for the product. So the menus are now 18 (stock) and 10 (option), not 19 and 13, and 7 types wait, not 6. At Auction was moved to out of scope. Smaller fixes: an unsourced MOC cut-off now has sources, a combo row claimed a Gateway observation that is not recorded, the TWS 'basic' count was 18 entries but 15 types, and one Chinese name was misleading.",
+  "rowsChecked": 85,
+  "corrections": [
+    "TRAIL LIT (5.1): Keel was 'offer'; now 'offer-later'. Its row is 'unconfirmed', there is no API page and no IB answer (P1:54; local report). Added IB's reporting code TRAILLIT (ibkrguides.com reportingreference order-types.htm, read 2026-12-21).",
+    "Stock ticket menu: was 19; now 18 (TRAIL LIT removed). Sections 1, 4 and the Chinese file.",
+    "Option ticket menu: was 13; now 10. TRAIL MIT, SNAP MID and TRAIL LIT were removed. The two undocumented strings were accepted for stocks only (P1:51, P1:53, P1:188 'offered for OPT'; local report: 'acceptance recorded for the type, not per product'). They wait for an option test.",
+    "SNAP MID US options cell: was 'yes per the catalogue and Tape'; now 'unconfirmed'. Count row: was '... plus SNAP MID (accepted, undocumented) 14'; now '14, unconfirmed' (the string was accepted for stocks only).",
+    "TRAIL MIT (5.1): Keel stays 'offer' for the stock ticket only. Confidence now says 'paper, stocks'. Added the reporting code TRAILMIT.",
+    "minQty (5.3): Keel was 'offer'; now 'offer-later'. Options was 'yes (Tape: options only)'; now 'unconfirmed'. Tape sends it for options, but no option acceptance is recorded (P2:83), and IB's reference (M ref/order.md:33) and catalogue name no product. It was removed from the 'Add' list.",
+    "Offer-later types: were 6; now 7 (plus TRAIL LIT). Sections 1, 4 and the Chinese file.",
+    "MTL + tif AUC (5.1): the full row was removed and the type moved to section 8 (out of scope). The catalogue says non-US products only, and it was refused (201) for a US stock (P1:37, P1:144). It was never counted, so no count changes.",
+    "MOC sessions: the merge said 'NYSE cut-off 3:50 PM ET per the catalogue', but no report had this. Now: NYSE until 3:50 PM, Nasdaq until 3:55 PM, IBKR passes the order to NYSE at 3:45 PM ET. Sources: IBKR Campus lesson ibkr-desktop-market-on-close-order and FAQ 49256514, search excerpts only, 2026-12-21.",
+    "LMT on BAG confidence: was 'documented and observed on a Gateway (what-if 360 on Stable, eligible on 10.53)'; now 'documented; used by Tape, no IB answer quoted'. The 360 and 10.53 facts come from the mirror and IB's release notes (IBI:196), not from a Gateway observation.",
+    "Section 3, TWS: was '18 basic types'; now '18 entries under Basic Order Types, 15 distinct order types'. The 18 include Adaptive and 'IB Algo' and name MidPrice twice (ibkrguides.com traderworkstation/order-types.htm, re-read 2026-12-21; apps report).",
+    "Section 2: 'the apps ... add the trailing-if-touched and snap types' now says IBKR Desktop adds them. Mobile has them only by IBot command or not at all.",
+    "Count row for stocks: '16 were sent to a real Gateway' now reads 'used or observed ... (for STP LMT and LIT no IB answer is quoted)' (P1:14, P1:18).",
+    "Section 6, FOK: only the old API Order class was re-read, and it lists FOK with no product limit. The local copy of the reference is cut off after GTC and never names FOK. Report 2 says the online reference lists it. Added a line on SNAP MID and TRAIL MIT for options.",
+    "OCA Chinese name: was 'one or the other OCA', which is misleading because a group can hold more than two orders. Now 'One cancels all OCA (when one order fills, the rest of the group is canceled)'.",
+    "Chinese file: menus 18 and 10, 7 later; TRAIL LIT now 'to be added later'; TRAIL MIT and SNAP MID 'stocks only'; SNAP MID options 'not confirmed'; AUC 'out of scope'; minimum fill quantity later. Added a short list of the two menus."
+  ],
+  "missingAdded": [
+    "IBKR ATS Reroute to SMART (catalogue tile in report 2, no API field found): added to the 'not in the API' row, so the row count stays 34.",
+    "24/7 and Day + 24/7 times in force (IBKR Mobile, Client Portal): one line in section 8, out of scope as far as found (unconfirmed).",
+    "No other order type or algo was missing. All 76 order-type and algo pages of the local API copy are covered by the table, section 8 or the audit. Every orderType string in those pages (LMT, MKT, STP, STP LMT, TRAIL, TRAIL LIMIT, MIT, LIT, MTL, MOC, LOC, BOX TOP, REL, PASSV REL, PEG MKT, PEG MID, PEG STK, PEG BENCH, PEG BEST, VOL, REL + LMT, REL + MKT, MIDPRICE, MKT PRT, STP PRT) is in the table or listed as out of scope. Every Order field in ref/order.md that changes how an order works is covered; randomizeSize, randomizePrice and continuousUpdate are VOL-only (P2:179, P2:206-207)."
+  ],
+  "finalCounts": "Unchanged: US stocks and ETFs 18 documented (21 with SNAP MID, SNAP MKT, TRAIL MIT accepted on paper; 23 with TRAIL LIT and SNAP PRIM); US equity options 13 documented, single leg, SMART (14 if SNAP MID is counted, unconfirmed for options); 20 across both products (25 with the undocumented ones); 5 combo forms; 14 IB algos plus 12 Fox River; 34 attribute rows; 7 in the mockup. Corrected: Keel offers 18 types on the stock ticket and 10 on the option ticket, plus combo limit and combo market, and 12 of the 14 algos; 7 types are offer-later (SNAP PRIM, PEG MID, PEG BEST, PEG BENCH, PEG STK, VOL, TRAIL LIT); TRAIL MIT, SNAP MID and SNAP MKT wait for an option test before the option ticket. Table 5.1 now has 37 rows: 20 offer (18 types and 2 combos), 9 offer-later. Table 5.2: 13 rows, 10 offer (12 algos). Table 5.3: 34 rows, 21 offer, 9 offer-later.",
+  "stillUnconfirmed": [
+    "IB's order-type catalogue (ordertypes.php) and the IBKR Mobile FAQ: HTTP 403 to this check as well. Every catalogue fact (products per type, the 107 tiles) rests on report 2 alone. The Mobile list of 14 agrees with search excerpts.",
+    "The API orderType strings TRAIL LIT and Snap to Primary. Reporting codes exist (TRAILLIT, SNAPREL), but those are not API strings.",
+    "Option acceptance of SNAP MID, SNAP MKT, TRAIL MIT, TRAIL LIT, minQty, Adaptive, MinImpact and BalanceImpactRisk.",
+    "MinImpact's product: the API page names none. Options-only comes from the catalogue (report 2) and Tape.",
+    "Hidden on SMART: Tape saw it accepted on SMART, NASDAQ and ARCA (P2:85, P2:400), but the reference says NASDAQ only. Whether it really hides on SMART is unknown. It is still offered.",
+    "Extended-hours answers for MKT, STP, TRAIL, TRAIL LIMIT, LIT, REL, SNAP MID and GTD. The bracket STP child at night.",
+    "Early + Day. It is offered because the owner kept it (HOURS-SPEC), though every what-if was refused with 10378.",
+    "MOC cut-off times: seen in search excerpts only. The pages were not opened.",
+    "IBKR Desktop's 19 types and 10 algos: from report 3's lesson list, not re-read."
+  ],
+  "notChecked": [
+    "Any Gateway. Nothing was placed, previewed or connected.",
+    "Tape itself (rule 3). Its observations are as the audit quotes them.",
+    "The rows marked 'not-offered' and the Fox River row were checked only for their reason, not field by field.",
+    "The IBKR time-in-force matrix (script-rendered) and any app's option ticket or drop-down.",
+    "The IBKR Campus lesson pages for Desktop and the Client Portal FAQ (not re-fetched).",
+    "The merge's own JSON (done/ordtypes-final.json) was not edited. Its counts and its table still say 19 / 13 / 6 and the old offer values."
+  ]
+}

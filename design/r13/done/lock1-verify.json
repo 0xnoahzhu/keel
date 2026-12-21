@@ -1,0 +1,110 @@
+{
+ "verdict": "Pass. I operated the built prototype myself and found nothing broken. I made no repairs and changed no file of the builder. The lock screen in Q-Peek is the round-6 'pick a stock' lock. Its pictures are pixel-identical to board Q-L6-Stock: dark and light at rest, the open menu, AAPL, MSFT and TSM chosen, and a keyboard run. Settings has no Lock Screen block left, and no command offers a lock design. The rest of the app behaves exactly as the build before the change, and its pictures are the same. A side build from the current sources is byte-identical to project/Q-Peek.dc.html, so no rebuild was needed. Four small points are listed below; none of them comes from a fault in this job.",
+ "findings": [
+  {
+   "severity": "should",
+   "what": "While locked, the Simulate menu is now dimmed, as on the lock boards. Before the change Simulate stayed usable under the lock. So the prototype can no longer hold prices or step a tick while locked. This is a change in behaviour, not a fault: it matches Q-L6-Stock. The lead decides whether to keep Simulate usable.",
+   "howToSee": "Cmd-L, then click Simulate in the menu bar: no menu opens (0 menus, 0 items). Picture shots/lock1v-a4-simmenu.png. The Keel menu holds only Lock Keel (dimmed) and Quit Keel: shots/lock1v-a3-keelmenu.png.",
+   "fixed": false,
+   "how": "Not changed. chrome.js is identical to the lock board's copy, and the builder reported the same point."
+  },
+  {
+   "severity": "minor",
+   "what": "When the 30-second wait after five wrong PINs ends, the message line reads 'Incorrect PIN' again instead of the prompt 'Enter 6-character PIN'. The right PIN then unlocks. The lock board behaves the same, because lock.js is the same file.",
+   "howToSee": "Lock, type 000000 five times, wait 31 seconds, read the message line. Dark and light runs (steps in tmp/lock1v/flow-D.json and flow-L.json).",
+   "fixed": false,
+   "how": "Not changed: the lock parts must stay byte-identical to the lock board, and the lock boards are read-only for this check. A repair would go into the generators of round 6."
+  },
+  {
+   "severity": "minor",
+   "what": "After unlocking, keyboard focus is not given back: the selected sidebar row shows the inactive selection colour, and arrow keys do nothing until a click. This was already so in the build before the change (same result on the backup build).",
+   "howToSee": "Click MSFT in the sidebar (focus: the watchlist), Cmd-L, type 123456: the active element is the page body in both builds. Pictures shots/lock1v-focus-Q-Peek.png and shots/lock1v-focus-zz-lock1v-before.png.",
+   "fixed": false,
+   "how": "Not changed: it is older than this job and lives in core's lock action."
+  },
+  {
+   "severity": "minor",
+   "what": "In the order window, after Review then Esc (back to the form), it takes two more Esc presses to close the window. The build before the change does the same.",
+   "howToSee": "Select MSFT, B, Review, then Esc three times; the order window closes only on the third.",
+   "fixed": false,
+   "how": "Not changed: older than this job, outside the lock."
+  }
+ ],
+ "sameAsLockBoard": "The same. Pixel comparison of the full window (1440 x 900) found no differing pixel for: the locked picture at rest in dark and in light, the open menu, the lock after choosing AAPL, MSFT and TSM, the state after a keyboard run, and the focus ring after a click on the picker (review item R1). The texts are the same: 'Keel', 'Friday, December 4', the picker 'NVDA NVIDIA Corp', the time tag '01:52 PM' on the time axis, 'Enter 6-character PIN', 'Unlock with Touch ID', 'Forgot PIN?'. The menu has the heading 'Market cap above $1 trillion' and nine stocks: AAPL, AMZN, AVGO, GOOGL, META, MSFT, NVDA, TSLA, TSM. The last-price tag read 221.36 (AAPL), 451.31 (MSFT) and 196.94 (TSM) on both boards. Keyboard: the same results step by step on both boards. Tab and Shift-Tab move the ring between the picker and Touch ID. Space opens the menu on NVDA; Down Down goes to TSM; Up goes to TSLA; Enter chooses TSLA. Letters: t goes to TSM, a to AAPL, a again to AMZN. Esc closes the menu. A digit while the menu is open closes it and fills the first PIN cell. The last-price tag equals the watchlist row at the same moment: NVDA 184.35, 184.18, 184.11, 184.25; AAPL 221.29, 221.32, 221.48; META 602.75, 603.10. Settings 'All filled' and 'Red up' give filled candles with red rising bodies (root class ud-swap, chart class lk-filled; zoomed picture). The only difference is in behaviour around the lock, not on it: the board starts locked and opens Trade after unlocking, while the prototype starts unlocked and returns to where the user was.",
+ "filesChangedOutsideScope": [],
+ "consoleClean": true,
+ "privateStrings": 0,
+ "pictures": [
+  "shots/lock1v-a1-locked-dark.png",
+  "shots/lock1v-ref-l6-dark.png",
+  "shots/lock1v-a2-locked-light.png",
+  "shots/lock1v-ref-l6-light.png",
+  "shots/lock1v-Q-Peek-menu.png",
+  "shots/lock1v-Q-Peek-MSFT.png",
+  "shots/lock1v-L-b5-five.png",
+  "shots/lock1v-D-b0-before.png",
+  "shots/lock1v-D-b3-after-pin.png",
+  "shots/lock1v-c-filled-redup-z.png",
+  "shots/lock1v-s-privacy-Q-Peek.png",
+  "shots/lock1v-s-privacy-zz-lock1v-before.png",
+  "shots/lock1v-s-privacy-rows.png",
+  "shots/lock1v-pin-only.png",
+  "shots/lock1v-search-lock-Q-Peek.png",
+  "shots/lock1v-a3-keelmenu.png",
+  "shots/lock1v-a5-reset.png",
+  "shots/lock1v-a8-gallery-after.png",
+  "shots/lock1v-a9-lock-over-order.png",
+  "shots/lock1v-r5-review-Q-Peek.png"
+ ],
+ "notChecked": [
+  "Reduce Motion and the motion-off setting (the unlock wave without motion).",
+  "The Caps Lock message.",
+  "Typing RESET in the Reset alert and pressing Reset Keel. I opened the alert and pressed Cancel.",
+  "Contrast and the readable-text checks of round 4 were not run again. The lock pictures are pixel-identical to the reviewed board.",
+  "Window sizes other than 1440 x 900.",
+  "Who changed some files in protected areas after the builder finished. Changed after 07:09: kit/app-snap/peek-t-window/parts/chart.js and ticket.js (07:13-07:14), src/Q-T-Window.src.html (07:13), r13/mkpage.py (07:16), r13/alerts/conditions.json and now.json (07:22-07:26), seven r13/notes files and project/canvas.json (07:28). The builder's last file is from 07:08:56, and none of these files contains anything of the lock. They are most likely the work of the other assistants. I cannot prove that from timestamps.",
+  "The canvas page itself. I drove only the board files.",
+  "The relayed user message for this run is about alerts (one sound when the condition is reached, then whether to keep sounding; which alert conditions exist). This check was about the lock and did not touch alerts."
+ ],
+ "scopeCheck": {
+  "differFromBackup": {
+   "kit/app-snap/peek/parts/lock.html, lock.css, lock.js": "belongs: the round-6 lock, byte-identical to kit/app-snap/peek-l6-stock/parts",
+   "kit/app-snap/peek/parts/redact.css, redact.html (new)": "belongs: the locked window, byte-identical to the lock board's copies",
+   "kit/app-snap/peek/parts/redact.ready (new)": "belongs: build marker so qshell builds the part redact",
+   "kit/app-snap/peek/parts/ORDER.txt": "belongs: redact after strip; identical to the lock copy",
+   "kit/app-snap/peek/parts/chrome.js": "belongs: locked menu bar (other titles dimmed; Keel keeps Lock Keel and Quit); identical to the lock copy",
+   "kit/app-snap/peek/core.js": "belongs: one line, root classes is-locked and is-opening while locked",
+   "kit/app-snap/peek/parts/settings.js, settings.html, settings.css": "belongs: the Lock Screen chooser removed; the theme previews that share .sg-prevs, .sg-pc and .sg-prev still work",
+   "kit/app-snap/peek/STAMP.txt": "belongs: one log line",
+   "src/Q-Peek.src.html": "belongs: open and shut eye of the lock boards on the Quick Look button, the preview panel stays under the lock, prefs.lockDesign removed",
+   "project/Q-Peek.dc.html": "belongs: the build; a side build from the current sources is byte-identical"
+  },
+  "untouchedByThisJob": "kit/v11, tmp/a-base, the lock boards (kit/app-snap/peek-l6-stock, peek-l6-axis, src/Q-L6-*, project/Q-L6-*) and tools/ have no file newer than the backup. For other protected files that changed later, see notChecked.",
+  "grepBuilt": {
+   "home-folder paths": 0,
+   "temporary-folder paths": 0,
+   "gmail addresses": 0,
+   "<link ": 0,
+   "fetch(": 0,
+   "XMLHttpRequest": 0,
+   "css import rules": 0,
+   "lockDesign": 0,
+   "Lock Screen": 0,
+   "Glass Clock": 0,
+   "Frosted Window": 0,
+   "isDesigns": 0,
+   "sg-lprev": 0
+  }
+ },
+ "checksDone": [
+  "Lock by Cmd-L, the toolbar Lock button and Keel > Lock Keel, in dark and light. Each covers the whole window with the opaque lock page; nothing of the account shows.",
+  "000000 gives 'Incorrect PIN'. Five wrong PINs give 'Too many attempts. Try again in 0:30'. Typing during the wait is ignored. After the wait 123456 unlocks. Touch ID unlocks.",
+  "After unlocking: the same page, the same preview panel (MSFT) and the same layout. Same on Trade, in gallery view and with the order window open. The order window stays open after unlocking.",
+  "Backspace in the PIN cells; Forgot PIN? opens the Reset alert, and Cancel closes it. Unlock with: PIN only hides Touch ID on the lock.",
+  "Settings: all six panes compared as text with the backup build. The only difference is the removed Lock Screen block in Privacy and Security. No gap; Sharing follows Unlock directly. Unlock with, Change PIN and Lock automatically work. The search field 'lock' offers only Lock Keel.",
+  "Rest of the app, compared with the backup build: Space on a position (MSFT), on a stock in a list (TSLA), on a working order (AMD) and on a notification opens the preview. B opens Buy MSFT; Review opens Review Order; Esc returns to the form and later closes the window. Trade and Charts open. Pictures pixel-identical to the backup's, except sub-threshold text anti-aliasing in one sidebar column. The audit counts are the same: 0 overlapping text, 0 small targets. The clipped texts are the same as before: 3 (the AVGO row at the bottom edge), plus 2 truncated notification titles on the Notifications page.",
+  "Console: no error or warning in any run."
+ ],
+ "repairs": "None.",
+ "scratch": "tmp/lock1v/ (step files and outputs). Two temporary boards in project/ (a copy of the backup build, and a side build) were made for comparison and deleted again."
+}

@@ -1,0 +1,2006 @@
+{
+ "ord-flow": {
+  "area": "ord-flow",
+  "partFile": "ib-audit/parts/ord-flow.md",
+  "rows": 109,
+  "coverage": "ord-flow: 79 keys, 79 rows present, 0 missing, 30 rows not on the checklist, 0 malformed",
+  "verdicts": {
+   "KEEP": 33,
+   "PLUMBING": 29,
+   "SKIPscope": 14,
+   "SKIP": 13,
+   "ADD": 10,
+   "HOLD": 8,
+   "FIX": 2
+  },
+  "add": [
+   {
+    "interface": "Execution.isLiquidation",
+    "where": "Filled row, the fill notification, Needs action",
+    "gain": "Shows 'Liquidated by IBKR', so a forced margin sale is never read as the user's own trade",
+    "needs": "nothing; documented, decoded by Tape, not shown"
+   },
+   {
+    "interface": "OrderStatus.whyHeld ('locate') with error 404",
+    "where": "Orders row state",
+    "gain": "'Held: IBKR is locating shares to short' explains why a short sell order is not working",
+    "needs": "nothing"
+   },
+   {
+    "interface": "OrderStatus.mktCapPrice with warning 2161",
+    "where": "Orders row",
+    "gain": "'IB capped the limit at X; it may not fill' explains an unfilled marketable limit",
+    "needs": "nothing; Tape drops the field today"
+   },
+   {
+    "interface": "status:ApiPending (observed by Tape, legacy-only status)",
+    "where": "Orders row",
+    "gain": "'Held by IB Gateway, not sent to IBKR' stops the user from sending the order twice",
+    "needs": "observed on a real Gateway 2026-10-29; not on the current status page"
+   },
+   {
+    "interface": "setting:MasterClientId",
+    "where": "Settings > Connection, one instruction line",
+    "gain": "Keel then receives live fills and commissions of other API clients",
+    "needs": "a Gateway setting, no call; untested by Tape"
+   },
+   {
+    "interface": "Execution.clientId",
+    "where": "Filled row tag 'placed outside Keel'",
+    "gain": "A fill from IBKR Mobile or another client is not taken for Keel's",
+    "needs": "Master Client ID or client 0 for such fills to arrive"
+   },
+   {
+    "interface": "Execution.isPriceRevisionPending",
+    "where": "Filled row",
+    "gain": "'Price may be revised'; the correction then replaces the row",
+    "needs": "API 10.25+"
+   },
+   {
+    "interface": "Execution.orderRef (Order.orderRef)",
+    "where": "Ticket note field; Orders and Filled rows",
+    "gain": "Records why a trade was taken; also visible in TWS",
+    "needs": "nothing"
+   }
+  ],
+  "fix": [
+   {
+    "document": "IB-CAPABILITIES.md line 15 (Ten facts 2), line 106 (1.5); IB-FEATURES.md line 8, line 47, line 50",
+    "wrong": "IB Gateway returns executions for the current day only, given as verified; lastNDays and specificDates 'cannot reach past today on Gateway'",
+    "right": "Two official pages disagree. The protobuf ExecutionFilter documents lastNDays (max 7) and specificDates (within the past week) with no Gateway exception. The execution-details guide says Gateway is limited to today since midnight (7 days needs TWS's Trade Log setting) and also says 'last 24 hours'. The fields exist from server version 200, and no one has tested them on a Gateway: the answer is unknown. Keep Today as 'from IB' and design the 2-day and 7-day ranges so they can be labelled either way. Completed orders stay today only.",
+    "evidence": "ib-api-docs/tws-api/protobuf/execution-filter.md; tws-api/doc/order-management/execution-details.md; Tape src/main/ib/tws/messageIds.ts:50, encoder.ts:480-481, protoEncoder.ts:549-566, types.ts:435"
+   },
+   {
+    "document": "FEATURE-SPEC.md line 47 (also 68, 144)",
+    "wrong": "The last one or two days come from IB Gateway",
+    "right": "No official page gives one or two days: the guide says today since midnight, the reference says up to 7 days via lastNDays. Until tested only today can be labelled 'from IB'. The correction belongs in IB-FEATURES, because FEATURE-SPEC is approved text.",
+    "evidence": "same pages as above"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 300 (2.7 NEW 1); IB-FEATURES.md line 40",
+    "wrong": "A per-order 'Take control' binds the order (orderBound); Keel must connect as client 0 to see IBKR Mobile and TWS orders",
+    "right": "No request binds one chosen order. From client 0, reqOpenOrders binds every unbound open TWS order at once, and reqAutoOpenOrders(true) binds future ones. Binding cancels and resubmits each order (it loses its queue place). Any client sees other apps' orders through reqAllOpenOrders (order id 0, client 0). Client 0 is needed only to modify or cancel them one by one. Binding IBKR Mobile orders is untested. Make it an account-wide choice, not a row button.",
+    "evidence": "tws-api/doc/order-management/open-orders.md; tws-api/doc/orders/modify-order.md; Tape docs/ARCHITECTURE.md:134-136, 145-146"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 72 (1.4 Place and modify)",
+    "wrong": "Modify: change only price, size, TIF (implies any TIF change works; session not mentioned)",
+    "right": "The guide recommends price, size and TIF 'for DAY -> IOC'. Tape observed: TIF only DAY and GTC between each other or to IOC, and 462 for changes to or from GTD or OPG. The session cannot change (105 for another venue, 462 for includeOvernight). An OCA change gets 10326 or 10327, and adding or dropping an algo gets 439 or 440. Adding or removing conditions is ignored. The modify ticket must lock the session and the refused TIFs.",
+    "evidence": "tws-api/doc/orders/modify-order.md; Tape src/shared/orderTiming.ts:147-155; docs/ARCHITECTURE.md:289-292, 349-353, 375-384"
+   }
+  ],
+  "observed": [
+   {
+    "fact": "Orders placed in IBKR Mobile, TWS or the web and not bound by any API client come as order id 0, client id 0. No API client can name them: only the global cancel reaches them.",
+    "source": "tape docs/ARCHITECTURE.md:134-136"
+   },
+   {
+    "fact": "A client gets no updates of other clients' or apps' orders. Tape polls reqAllOpenOrders and reqCompletedOrders every 30 s and when Orders or Cancel all opens.",
+    "source": "tape src/main/ib/orders.ts:4-9, 197"
+   },
+   {
+    "fact": "On every connect IB sends this client's own open orders and an OpenOrdersEnd before any request. That end leaves out other apps' orders (live: order 40 of client 7, 0.6 s before the reqAllOpenOrders answer).",
+    "source": "tape src/main/ib/orders.ts:1832-1841"
+   },
+   {
+    "fact": "reqGlobalCancel cancels every open order of every account of the login, including IBKR Mobile and TWS GTC orders and protective stops.",
+    "source": "tape docs/ARCHITECTURE.md:156-171"
+   },
+   {
+    "fact": "With Read-Only API on, orders and cancels are refused with 321. At the handshake reqCompletedOrders is refused with 321, reqId -1.",
+    "source": "tape src/main/ib/connection.ts:30-33"
+   },
+   {
+    "fact": "A working order's TIF can change only DAY and GTC between each other or to IOC. 462 'Cannot change to the new Time in Force' for changes to or from GTD or OPG. A GTD expiry can change.",
+    "source": "tape src/shared/orderTiming.ts:147-155"
+   },
+   {
+    "fact": "A working order cannot change its session: 105 for another venue, 462 for includeOvernight.",
+    "source": "tape docs/ARCHITECTURE.md:289-291"
+   },
+   {
+    "fact": "A refused modify is answered with the unchanged order first, then the reason (201).",
+    "source": "tape docs/ARCHITECTURE.md:382-384"
+   },
+   {
+    "fact": "MOC and LOC modifies get no openOrder back.",
+    "source": "tape docs/ARCHITECTURE.md:333"
+   },
+   {
+    "fact": "Some rejections come after acceptance: an Inactive openOrder then 201, or PreSubmitted then a reject 0.5 s later.",
+    "source": "tape docs/ARCHITECTURE.md:297-303"
+   },
+   {
+    "fact": "After a margin rejection every order, what-if ones included, stayed ApiPending (permId 0, no openOrder, only orderStatus) until IB Gateway was quit (2026-10-29).",
+    "source": "tape src/main/ib/orders.ts:52-58"
+   },
+   {
+    "fact": "What-if answers come in parts (commission and notice, then margin), with no orderStatus. The first part can carry a placeholder commission of 0.",
+    "source": "tape docs/ARCHITECTURE.md:357, 390-398"
+   },
+   {
+    "fact": "Cancel: IB's 202 counts as cancelled. Tape waits 4 s, then reports 'sent'.",
+    "source": "tape docs/ARCHITECTURE.md:193-195"
+   },
+   {
+    "fact": "Fills of another app's or client's order never reach a non-master client as executions. They are learned from completedOrder.",
+    "source": "tape docs/ARCHITECTURE.md:211-214"
+   },
+   {
+    "fact": "The commission report arrives after the execution. Tape holds the fill notice up to 3 s for it.",
+    "source": "tape src/main/ib/orders.ts:171, 760-774"
+   },
+   {
+    "fact": "Tape requests executions with an empty filter on every connect and when Trades opens. It never sends lastNDays or specificDates: the text encoder sends INT_MAX and the protobuf encoder omits them.",
+    "source": "tape src/main/ib/orders.ts:1743-1760; tws/encoder.ts:480-481; tws/protoEncoder.ts:549-566"
+   },
+   {
+    "fact": "Bracket children take the parent's TIF. A stop-loss child with IOC or FOK is rejected (201).",
+    "source": "tape docs/ARCHITECTURE.md:280-282"
+   }
+  ],
+  "conflicts": [
+   "Executions range: protobuf ExecutionFilter (lastNDays max 7, specificDates within the past week) against the execution-details guide (Gateway: today since midnight; 'only the current day'; execDetails 'last 24 hours'). Official against official, and untested. The brief's premise that the 'today only' note is disproven is not supported: the guide backs it, the reference contradicts it.",
+   "Preset TP/SL ids: the place-order guide calls them Order attributes, the Order reference does not list them, and protobuf carries them in PlaceOrderRequest.attachedOrders (Tape constant 218; no version in the mirror).",
+   "Commission callback name: the guide heading is EWrapper.commissionReport(CommissionAndFeesReport). IB-CAPABILITIES says the callback is commissionAndFeesReport. The 10.33 changelog renames only 'commissions'.",
+   "OrderState.completedStatus: the reference lists status values; Tape's fixtures use the sentence 'Cancelled by Trader'.",
+   "Error 462 is used by IB (observed by Tape) but missing from the official error table.",
+   "Modify guide: price, size and TIF 'for DAY -> IOC' only; Tape observed DAY and GTC between each other also accepted. The observation is the stronger evidence."
+  ],
+  "open": [
+   "Does Gateway at server version 228 honour ExecutionFilter.lastNDays (up to 7) and specificDates? Test with lastNDays 7, then 2, then a specificDates past day, against an empty filter.",
+   "Which 'day' do reqExecutions and reqCompletedOrders use after 23-hour trading: midnight in which zone, or the 20:00 ET trade date?",
+   "Does client 0 with reqAutoOpenOrders(true) or reqOpenOrders bind IBKR Mobile or Client Portal orders (documented for TWS only)?",
+   "Does setting the Gateway's Master API client ID to Keel's id deliver other clients' fills and commissions live? Untested by Tape.",
+   "Values of Execution.lastLiquidity and Execution.optExerciseOrLapseType are undocumented. Do option assignments and expirations arrive as executions?",
+   "Is CommissionAndFeesReport.realizedPNL unset on opening fills?",
+   "Can AttachedOrders (presets) attach to an existing order or position? No page says so, and Gateway has no presets window."
+  ]
+ },
+ "ord-types": {
+  "area": "ord-types",
+  "partFile": "ib-audit/parts/ord-types.md",
+  "rows": 106,
+  "coverage": "ord-types: 76 keys, 76 rows present, 0 missing, 30 rows not on the checklist, 0 malformed",
+  "verdicts": {
+   "KEEP": 19,
+   "ADD": 11,
+   "FIX": 11,
+   "HOLD": 2,
+   "PLUMBING": 10,
+   "SKIPscope": 23,
+   "SKIP": 30
+  },
+  "add": [
+   {
+    "interface": "adjustable-stop-orders (triggerPrice, adjustedOrderType, adjustedStopPrice, adjustedStopLimitPrice, adjustedTrailingAmount, adjustableTrailingUnit)",
+    "where": "Chart stop line and a position's protective stop in the ticket: 'Move to break-even when 190.00 trades' or 'start trailing at +1R'",
+    "gain": "Stop management held at IB that works while Keel is closed; no watching the position",
+    "needs": "Base API only; accepted on Tape's paper account for standalone stops and bracket stop-losses (targets STP, STP LMT, TRAIL); trigger must be on the profitable side (362-364)"
+   },
+   {
+    "interface": "MIDPRICE order type",
+    "where": "Ticket price row: a 'Mid' choice beside Limit for US stocks, optional cap",
+    "gain": "Midpoint-or-better fills without re-pricing a limit",
+    "needs": "SMART-routed US stocks only; regular hours only (321 with outsideRth on Tape's paper account); 387 for options"
+   },
+   {
+    "interface": "limitations page / per-type TIF and session rules",
+    "where": "Ticket: every order type, TIF and session choice that does not combine is greyed out with a one-line reason before review",
+    "gain": "No 201/387 after Confirm, and no order silently held to 09:30 by 2109",
+    "needs": "The rule table from Tape (orderRules.ts, orderTiming.ts) and IB-SESSIONS section 3; IBKR's TIF matrix is not in the mirror"
+   },
+   {
+    "interface": "TRAIL LIMIT (trailStopPrice, auxPrice or trailingPercent, lmtPriceOffset)",
+    "where": "Ticket stop section and bracket stop-loss type, beside Trail",
+    "gain": "A trailing exit with a worst price",
+    "needs": "Always send lmtPriceOffset (preset trap, 321); whether it may run outside RTH must be tested (FAQ yes, IB-SESSIONS no)"
+   },
+   {
+    "interface": "Order.conditionsCancelOrder = true (order-conditioning)",
+    "where": "Ticket condition section: 'Cancel this order if SPY falls 2 %'",
+    "gain": "A resting limit is pulled automatically when the market turns, held at IB",
+    "needs": "Limit and MIDPRICE orders only (148)"
+   },
+   {
+    "interface": "tif IOC",
+    "where": "TIF menu for limit orders in regular hours",
+    "gain": "Take what is offered now, cancel the rest",
+    "needs": "Regular hours only (outsideRth ignored, 2109); not with a bracket; algos refuse it"
+   },
+   {
+    "interface": "IB algo Vwap",
+    "where": "Algo section of the ticket as 'Work over time' for large stock orders",
+    "gain": "Order spread to the VWAP between start and end time",
+    "needs": "US equities; regular hours; DAY only (Tape observation); low value at one-account size"
+   },
+   {
+    "interface": "IB algo Twap",
+    "where": "Same place as VWAP",
+    "gain": "Time-weighted execution with start and end time",
+    "needs": "US equities; regular hours; DAY; catchUp and conditionalPrice untested; strategyType refused (443)"
+   },
+   {
+    "interface": "MIT (market if touched)",
+    "where": "Ticket 'More' menu, as in Tape",
+    "gain": "An entry that waits for a touch on the other side of the market",
+    "needs": "Regular hours only (2109); trigger already through the market fills at once"
+   },
+   {
+    "interface": "LIT (limit if touched)",
+    "where": "Ticket 'More' menu",
+    "gain": "A limit placed only once the trigger is touched",
+    "needs": "Extended hours untested"
+   },
+   {
+    "interface": "discretionaryAmt (discretionary order)",
+    "where": "Ticket Advanced section",
+    "gain": "Hidden extra room beyond the displayed limit",
+    "needs": "LMT on stocks and options; options at most 10 % of the limit (201); not in the Early sessions; cannot be dropped on modify"
+   }
+  ],
+  "fix": [
+   {
+    "document": "FEATURE-SPEC.md line 80",
+    "wrong": "Ticket sessions 'Regular / + Pre-market and after-hours / + Overnight'",
+    "right": "Four choices since 2026-12-06: Regular (09:30-16:00), Extended hours (outsideRth, 21:00 T-1 to 20:00), Early + Day (SMART + includeEarly, 20:00-20:00, API 10.53.01), Early (exchange EARLY, 20:00-21:00, Sunday from 18:00); both Early choices DAY limit only, US stocks/ETFs only; options regular hours only",
+    "evidence": "ib-api-docs/tws-api/doc/orders/place-order.md lines 280-392; Tape src/shared/orderTiming.ts; docs/ARCHITECTURE.md lines 230-275"
+   },
+   {
+    "document": "FEATURE-SPEC.md line 143",
+    "wrong": "Hours 'overnight 8:00 PM to 3:50 AM ET, a 10-minute break, pre-market 4:00 to 9:30 AM'",
+    "right": "Outside RTH runs 21:00 (T-1) to 20:00; 20:00-21:00 is the Early session; no 03:50 break, no 04:00 start",
+    "evidence": "place-order.md lines 327-340; Tape docs/ARCHITECTURE.md lines 237-243 (AAPL tradingHours 20261207:2100-20261208:2000 seen live 2026-12-08)"
+   },
+   {
+    "document": "FEATURE-SPEC.md lines 42 and 94",
+    "wrong": "The name of the night session and the chart label 'Overnight'",
+    "right": "IBKR names: Early, Pre-market, Regular, After market; no Overnight",
+    "evidence": "place-order.md line 284 (OVERNIGHT retired); IB-SESSIONS.md lines 9, 121"
+   },
+   {
+    "document": "IB-FEATURES.md line 10",
+    "wrong": "'IB is changing the overnight windows for US stocks'",
+    "right": "The change took effect on 2026-12-06",
+    "evidence": "place-order.md lines 284, 327"
+   },
+   {
+    "document": "IB-FEATURES.md line 26 (M6)",
+    "wrong": "'at the close' listed as a time in force",
+    "right": "At the close is the order type MOC or LOC (DAY only, US stocks only); 'at the open' is TIF OPG on MKT or LMT",
+    "evidence": "tws-api/order-types/market-on-close.md, limit-on-close.md, market-on-open.md; error/codes.md line 34 (113); Tape src/shared/orderRules.ts lines 117-118, 157 (387 for options)"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 77 (also lines 438, 564)",
+    "wrong": "'REL not on paper (doc)'; 'treat SNAP orders on stocks as unsupported until tested'; SNAP strings 'from memory'",
+    "right": "Tape's paper account accepted REL, SNAP MID and SNAP MKT (IB ignores a cap on SNAP, echoes lmtPrice 0)",
+    "evidence": "Tape docs/ARCHITECTURE.md lines 338-339; src/shared/orderRules.ts lines 89-91, 121-123 (commit 2026-10-05)"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 87",
+    "wrong": "IB algos take 'TIF DAY, with GTC and GTD depending on the exchange'",
+    "right": "Every algo refused GTD, IOC and OPG (201); only Adaptive and AD accepted GTC",
+    "evidence": "Tape src/shared/orderRules.ts lines 617-619; docs/ARCHITECTURE.md line 349"
+   },
+   {
+    "document": "IB-CAPABILITIES.md lines 81 and 260",
+    "wrong": "outsideRth 'works on LMT and STP LMT with DAY, GTC or IOC'",
+    "right": "IB ignores outsideRth for IOC (2109), as for FOK and OPG; DAY or GTC keep it (GTD too per Tape)",
+    "evidence": "Tape docs/ARCHITECTURE.md line 281; ib-api-docs error/codes.md line 342"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 79",
+    "wrong": "For US stocks 'LMT takes all but AUC' (FOK included)",
+    "right": "IB refused FOK for stocks (201); FOK accepted for options only",
+    "evidence": "Tape docs/ARCHITECTURE.md lines 279-281; src/shared/orderTiming.ts line 106"
+   },
+   {
+    "document": "IB-SESSIONS.md line 87 (and lines 165-167); IB-CAPABILITIES.md line 260",
+    "wrong": "Early + Day (SMART + includeEarly) presented as a working choice",
+    "right": "Every Early + Day what-if on a real Gateway (live account, 2026-12-08), LMT DAY included, was refused with 10378 'EARLY order is not supported'; draw it with a not-enabled state until accepted",
+    "evidence": "Tape docs/ARCHITECTURE.md lines 261-271"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 268",
+    "wrong": "Conditions 'LMT, MKT, MIDPRICE, REL only (148)'",
+    "right": "Official 148 text includes Snap (line 84 of the same file has it right)",
+    "evidence": "ib-api-docs/tws-api/doc/error/codes.md line 66"
+   }
+  ],
+  "observed": [
+   {
+    "fact": "EARLY venue what-if (live, 2026-12-08): LMT DAY accepted (also with outsideRth); MKT and STP 387; GTC and IOC 201; iceberg 10255, AON 10257, sweep 10267; discretion and good-after accepted; price condition with conditionsIncludeEarly 10379",
+    "source": "tape docs/ARCHITECTURE.md lines 258-268"
+   },
+   {
+    "fact": "Every Early + Day (SMART + includeEarly) what-if refused with 10378 'EARLY order is not supported'; not confirmed on any account",
+    "source": "tape docs/ARCHITECTURE.md lines 263-271"
+   },
+   {
+    "fact": "Below server version 228 the EARLY venue is unknown (200 No security definition); includeEarly exists only in protobuf",
+    "source": "tape docs/ARCHITECTURE.md lines 246-250"
+   },
+   {
+    "fact": "Directed orders incl. the EARLY venue are refused with 10329 unless 'Bypass Redirect Order warning for Stock API orders' is on",
+    "source": "tape docs/ARCHITECTURE.md lines 283-284; docs/GUIDE.md lines 333-336"
+   },
+   {
+    "fact": "IOC, FOK, OPG, MOC, LOC, MIT, MTL ignore outsideRth (2109); MIDPRICE refuses it (321); PEG MID drops it",
+    "source": "tape docs/ARCHITECTURE.md lines 281, 332-340; src/shared/orderRules.ts lines 151-155"
+   },
+   {
+    "fact": "FOK accepted for options only (201 for stocks); OPG not for SMART-routed options; OPG only with MKT or LMT",
+    "source": "tape docs/ARCHITECTURE.md lines 279-281; src/shared/orderTiming.ts lines 105-107"
+   },
+   {
+    "fact": "Bracket children take the parent's TIF; stop child with IOC/FOK refused (201); trailing stop-loss only under LMT/STP LMT parent (328); children never take AON (10257)",
+    "source": "tape docs/ARCHITECTURE.md lines 281-282, 351"
+   },
+   {
+    "fact": "MOC/LOC DAY only (201 'Invalid time-in-force for at-the-closing order'); a modify gets no openOrder echo",
+    "source": "tape docs/ARCHITECTURE.md line 333"
+   },
+   {
+    "fact": "TRAIL LIMIT needs the initial stop and exactly one of limit price and offset (321); IB reports lmtPrice as stop + offset",
+    "source": "tape docs/ARCHITECTURE.md line 335"
+   },
+   {
+    "fact": "MIDPRICE US stocks only (387 for options, futures); PEG MID accepted on SMART, 387 on NASDAQ",
+    "source": "tape docs/ARCHITECTURE.md lines 337, 340"
+   },
+   {
+    "fact": "REL accepted on paper although the official page says not on paper; SNAP MID/MKT accepted, cap ignored (lmtPrice 0 echoed)",
+    "source": "tape docs/ARCHITECTURE.md lines 338-339"
+   },
+   {
+    "fact": "Refused on paper: MKT PRT, STP PRT, PEG MKT, PASSV REL (387); TIF AUC and AccuDistr (201); hedge children (10063)",
+    "source": "tape docs/ARCHITECTURE.md lines 359-361"
+   },
+   {
+    "fact": "IB algos: regular hours only (201); DAY only, GTC for Adaptive and AD; no good-after (201); no hidden (152), sweep/discretion (201), display size (10255), minQty (10256), AON (10257)",
+    "source": "tape docs/ARCHITECTURE.md line 349; src/shared/orderRules.ts lines 611-621"
+   },
+   {
+    "fact": "A working order's algo cannot be dropped (440) or added (439); only its parameters change",
+    "source": "tape docs/ARCHITECTURE.md line 349"
+   },
+   {
+    "fact": "TWAP refuses strategyType (443); AD wants active times as HH:MM:SS UTC (10315), else IB fills both ends at placement",
+    "source": "tape src/shared/orderRules.ts lines 221-222, 256; docs/ARCHITECTURE.md line 349"
+   },
+   {
+    "fact": "Conditions: submit only LMT, MKT, MIDPRICE, REL, SNAP; cancel only LMT, MIDPRICE (148); a modify silently ignores adding/removing/switching conditions",
+    "source": "tape docs/ARCHITECTURE.md line 350"
+   },
+   {
+    "fact": "Adjustable stop accepted on bracket stop-loss and standalone stop; trigger must be on the profitable side (362-364)",
+    "source": "tape docs/ARCHITECTURE.md line 352; src/shared/orderRules.ts lines 721-738"
+   },
+   {
+    "fact": "OCA: one type per group (201); group/type cannot change on a working order (10326/10327); combos type 3 only (359)",
+    "source": "tape docs/ARCHITECTURE.md line 353"
+   },
+   {
+    "fact": "Working order TIF: only DAY<->GTC or to IOC; to/from GTD or OPG refused (462); session cannot change (105, 462)",
+    "source": "tape docs/ARCHITECTURE.md lines 289-292; src/shared/orderTiming.ts lines 147-155"
+   },
+   {
+    "fact": "MIT/LIT trigger already through the market fills at once; ticket must start on the touched side",
+    "source": "tape docs/ARCHITECTURE.md line 341"
+   },
+   {
+    "fact": "AAPL tradingHours 20261207:2100-20261208:2000 (live 2026-12-08); liquidHours can list a whole 21:00-20:00 day, so ranges over 12 h are not the regular session",
+    "source": "tape docs/ARCHITECTURE.md lines 237-238, 276-277"
+   }
+  ],
+  "conflicts": [
+   "REL: official page says not available on paper; Tape's paper account accepted it (observation is stronger for paper).",
+   "PEG MID / PEG BEST: official IBKRATS page requires exchange IBKRATS and notHeld=true; Tape sent PEG MID on SMART and it was accepted (387 on NASDAQ).",
+   "Accumulate/Distribute: AD and AccuDistr pages give active times as 'YYYYMMDD-hh:mm:ss TMZ'; official error 10315 and Tape's observation require 'hh:mm:ss' UTC without a date.",
+   "Algo percentage bounds: pages say 0.1-0.5, Arrival Price and PctVol prose say 1-50 %; Tape uses 0.01-0.5; IB's enforced lower bound not recorded.",
+   "VWAP speedUp is in the page text but missing from the page's own code sample.",
+   "Adjustable stop: page says adjustableTrailingUnit 'amt' or '%'; Tape sends 0/1 and IB accepted. Page prose 'TRAILING LIMIT' vs code 'TRAIL LIMIT'.",
+   "MOC/LOC with non-DAY TIF: official table lists 113; Tape received 201 'Invalid time-in-force for at-the-closing order'.",
+   "TRAIL LIMIT outside RTH: an IBKR FAQ says yes (IB-SESSIONS line 43); IB-SESSIONS line 172 and IB-CAPABILITIES line 81 say regular only; Tape allows it with no recorded answer.",
+   "Extended hours for MKT, STP, TRAIL on US stocks: IB-SESSIONS says regular only; Tape sends outsideRth for them without a recorded IB answer.",
+   "Bracket in Extended hours: Tape sets outsideRth on every leg incl. the STP child; IB-SESSIONS keeps a STP stop-loss regular-only.",
+   "Options with outsideRth: IBKR FAQ says options are regular hours only; Tape does not block it and recorded nothing.",
+   "GTD with outsideRth: IB-SESSIONS allows only DAY and GTC in Extended; Tape allows GTD (no 2109 recorded).",
+   "Early sessions with good-after or discretion: a what-if on EARLY accepted both, the former OVERNIGHT venue refused good-after and dropped discretion; Tape refuses both.",
+   "Early + Day: official example LMT DAY with no outsideRth; Tape sends outsideRth on as well and got 10378 for everything."
+  ],
+  "open": [
+   "Is Early + Day (includeEarly) accepted on any account, and is the 10378 refusal account enablement, the outsideRth flag, or something else?",
+   "What does IB answer for MKT, plain STP, TRAIL and TRAIL LIMIT with outsideRth on a US stock: 2109, 411, or acceptance that triggers at night?",
+   "Does a STP bracket child with outsideRth trigger outside regular hours?",
+   "What do US stock options return with outsideRth: 411, 2109 or acceptance?",
+   "Does IB re-route a SMART PEG MID to IBKRATS; does PEG BEST work for an individual account?",
+   "Which TIF values does the EARLY venue take beyond DAY in a placed (not what-if) order; are good-after time and discretion really accepted there?",
+   "TWAP catchUp and conditionalPrice, and VWAP speedUp: accepted?",
+   "FOK is not documented anywhere in the mirror; only Tape's observation (options only) exists.",
+   "IBKR's TIF matrix, which limitations.md points to, is not in the mirror; all per-type TIF claims beyond DAY/GTC/GTD/OPG/AUC come from outside it or from Tape.",
+   "Quantitative Brokers and Fox River algos are live-only and cannot be tried on paper; no page says they are offered to individual accounts.",
+   "Errors 10063, 10255, 10256, 10257, 10267, 10378 and 10379 are not in the official error table; they are known only from Tape.",
+   "Note for the caller: the relayed user request in this run asked to redesign the lock screen; this workflow step was the IB order-type audit, which is unrelated to that request. The lock-screen redesign was not addressed here."
+  ]
+ },
+ "ord-object": {
+  "area": "ord-object",
+  "partFile": "ib-audit/parts/ord-object.md",
+  "rows": 261,
+  "verdicts": {
+   "KEEP": 66,
+   "ADD": 30,
+   "FIX": 5,
+   "HOLD": 10,
+   "PLUMBING": 32,
+   "SKIPscope": 49,
+   "SKIP": 69
+  },
+  "coverage": "ord-object: 248 keys, 248 rows present, 0 missing, 13 rows not on the checklist, 0 malformed",
+  "add": [
+   {
+    "interface": "OrderState.*OutsideRTH (nine fields: init/maint margin and equity with loan, before/change/after outside RTH)",
+    "where": "Review sheet IB preview block and ticket footer, whenever the chosen hours are Extended, Early + Day or Early",
+    "gain": "The user sees the margin IB will require at night, not only the regular-hours figure, before confirming an order that will work overnight",
+    "needs": "FULL_ORDER_PREVIEW_FIELDS (server version 195); unobserved whether IB fills them on every what-if"
+   },
+   {
+    "interface": "OrderState.rejectReason",
+    "where": "Rejected-order notice (FEATURE-SPEC s7) under IB's quoted sentence, and the review when the what-if is refused",
+    "gain": "IB's audit-trail reason instead of only an error code",
+    "needs": "server version 195"
+   },
+   {
+    "interface": "OrderState.suggestedSize",
+    "where": "Review sheet when margin or buying power is short: 'IB suggests at most N shares' with 'Use N'",
+    "gain": "Spares a refused order and a manual resize",
+    "needs": "server version 195; when IB fills it is unobserved"
+   },
+   {
+    "interface": "Adjustable stop: Order.adjustedOrderType, triggerPrice, adjustedStopPrice, adjustedStopLimitPrice, adjustedTrailingAmount, adjustableTrailingUnit",
+    "where": "Stop line in the ticket and on a working stop: 'At +1R move stop to entry'",
+    "gain": "Break-even or trailing switch held at IB, works while Keel is closed (Tape uses it on bracket stop-losses and standalone stops)",
+    "needs": "nothing beyond STP / STP LMT / TRAIL"
+   },
+   {
+    "interface": "Order.conditionsCancelOrder",
+    "where": "Conditions control beside 'Send only when...': 'Cancel if...'",
+    "gain": "Cancel a resting order when the market turns, held at IB",
+    "needs": "LMT and MIDPRICE only (148)"
+   },
+   {
+    "interface": "Order.triggerMethod and OrderCondition.triggerMethod / price-condition TriggerMethod",
+    "where": "'Triggers on ...' line beside every stop and price condition, choice under More",
+    "gain": "Shows that US option stops trigger on two consecutive bid/ask by default and stock stops on last; avoids surprise triggers",
+    "needs": "only IB-simulated stops honour it; cannot change on a working order (Tape)"
+   },
+   {
+    "interface": "Order.goodAfterTime",
+    "where": "'Start at' in the ticket's More section; status line in the review",
+    "gain": "Stage an order to start at a set time (e.g. 09:35 ET)",
+    "needs": "format yyyymmdd hh:mm:ss zone; not with IB algos or Early sessions (Tape)"
+   },
+   {
+    "interface": "Order.lmtPriceOffset (TRAIL LIMIT)",
+    "where": "Trailing choice of the ticket (IB-FEATURES M6)",
+    "gain": "Trailing exit with capped slippage; one IBKR FAQ says it can work outside RTH",
+    "needs": "initial stop (trailStopPrice) required, exactly one of limit or offset (321, Tape)"
+   },
+   {
+    "interface": "err:10378 copy",
+    "where": "Rejection notice for Early + Day",
+    "gain": "Quotes IB and offers Early or Extended hours instead",
+    "needs": "nothing"
+   },
+   {
+    "interface": "reqMarketRule price increments (guide: minimum price increment)",
+    "where": "Ticket price steppers and dragged chart lines",
+    "gain": "Prices snap to valid ticks so IB never rejects for increment",
+    "needs": "ContractDetails.marketRuleIds (other area)"
+   },
+   {
+    "interface": "Order.orderRef",
+    "where": "Ticket More section; order and fill rows",
+    "gain": "A user note that IB keeps with the order and its executions",
+    "needs": "plain text, Tape caps at 128 chars"
+   },
+   {
+    "interface": "Order.smartComboRoutingParams NonGuaranteed",
+    "where": "Strategy-builder combo review",
+    "gain": "Guaranteed combo by default, non-guaranteed choice with its legging risk stated",
+    "needs": "BAG orders only; cannot switch on a working order (Tape)"
+   },
+   {
+    "interface": "Gateway API precautions (setting)",
+    "where": "Rejection notices",
+    "gain": "Names the Gateway setting that blocked the order (e.g. 10329 redirect warning)",
+    "needs": "nothing"
+   },
+   {
+    "interface": "Gateway setting 'Maintain and resubmit orders when connection is restored'",
+    "where": "Lost-connection notice (FEATURE-SPEC s1)",
+    "gain": "Tells the user what happens to orders during an outage",
+    "needs": "Keel should still refuse to send while the Gateway has lost IB"
+   },
+   {
+    "interface": "Order.submitter",
+    "where": "Orders tagged 'placed outside Keel'",
+    "gain": "Shows which IB username placed the order",
+    "needs": "SUBMITTER (server version 198); low value"
+   }
+  ],
+  "fix": [
+   {
+    "document": "FEATURE-SPEC.md line 80 (s4)",
+    "wrong": "Sessions offered as regular / +pre-and-post / +overnight",
+    "right": "Regular 09:30-16:00; Extended (outsideRth) 21:00 previous day to 20:00, paused 20:00-21:00; Early + Day (includeEarly, unconfirmed); Early (exchange EARLY, 20:00-21:00), as IB-SESSIONS s3 recommends. No Overnight session exists.",
+    "evidence": "mirror tws-api/doc/orders/place-order.md lines 283-340 (OVERNIGHT retired 2026-12-06, window table)"
+   },
+   {
+    "document": "FEATURE-SPEC.md line 143 (s8), also line 94",
+    "wrong": "overnight 8:00 PM to 3:50 AM ET, a 10-minute break, pre-market 4:00 to 9:30 AM; chart labels 'Overnight'",
+    "right": "Outside RTH 21:00-20:00 (T+1) ET, EARLY 20:00-21:00 ET, regular 09:30-16:00; read edges from tradingHours; no 'Overnight' label",
+    "evidence": "place-order.md lines 327-340; Tape docs/ARCHITECTURE.md 237-238 (AAPL tradingHours 20261207:2100-20261208:2000 read live 2026-12-08)"
+   },
+   {
+    "document": "IB-SESSIONS.md line 106",
+    "wrong": "Early + Day row maps conditions to conditionsIgnoreRth=true and conditionsIncludeEarly=true; Early row to conditionsIncludeEarly=true",
+    "right": "Disable conditions for the Early rows until a test passes: a price condition with conditionsIncludeEarly on the EARLY venue got 10379, and on SMART + includeEarly 10378 (live what-if, 2026-12-08)",
+    "evidence": "Tape docs/ARCHITECTURE.md line 268; src/shared/orderTiming.ts lines 9-13, 101"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 260 and IB-SESSIONS.md line 87",
+    "wrong": "Early + Day (SMART + Order.includeEarly=true, 'Around the clock') presented as a working choice",
+    "right": "Mark it unconfirmed: every Early + Day what-if Tape sent on a live account on 2026-12-08, LMT DAY included, was refused with 10378 'EARLY order is not supported.'; test includeEarly without outsideRth (Tape always set both)",
+    "evidence": "Tape docs/ARCHITECTURE.md 258-271; src/main/ib/orderBuilder.ts 143-152; src/renderer/src/state/orderActions.ts 56-59; official example place-order.md 365-383 shows no tested result"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 80 (Timed activation)",
+    "wrong": "goodAfterTime, activeStartTime, activeStopTime, autoCancelDate all take 'yyyymmdd hh:mm:ss' with zone",
+    "right": "That format is documented for goodAfterTime only; activeStartTime / activeStopTime are 'start / stop time of GTC orders' with no format; autoCancelDate 'the date to auto cancel' with no format; all three untested",
+    "evidence": "mirror tws-api/ref/order.md rows goodAfterTime, activeStartTime, activeStopTime, autoCancelDate"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 91 (Combo orders)",
+    "wrong": "Per-leg prices named as Order.orderComboLegs",
+    "right": "In the protobuf API Order has no such field; the per-leg price is ComboLeg.perLegPrice inside Contract.comboLegs, and all legs must carry it if used. Keel needs net price only.",
+    "evidence": "mirror tws-api/protobuf/combo-leg.md; tws-api/ref/order.md; Tape src/main/ib/tws/protoEncoder.ts 93-128"
+   }
+  ],
+  "observed": [
+   {
+    "fact": "Early + Day (SMART + includeEarly, outsideRth on): every what-if refused with 10378 'EARLY order is not supported.' on a live account, 2026-12-08",
+    "source": "Tape docs/ARCHITECTURE.md 258-271"
+   },
+   {
+    "fact": "EARLY venue: LMT DAY accepted (also with outsideRth); MKT/STP 387; GTC/IOC 201; iceberg 10255, AON 10257, sweep 10267; discretion and good-after accepted in what-if only",
+    "source": "Tape docs/ARCHITECTURE.md 261-267"
+   },
+   {
+    "fact": "Price condition with conditionsIncludeEarly on EARLY venue: 10379 'not supported for this instrument or is not enabled for this account'",
+    "source": "Tape docs/ARCHITECTURE.md 268"
+   },
+   {
+    "fact": "Below server version 228 the EARLY venue is unknown: 200 'No security definition' for a 193 client on a 228 Gateway; includeEarly / conditionsIncludeEarly exist only in protobuf orders",
+    "source": "Tape docs/ARCHITECTURE.md 246-249; src/main/ib/tws/messageIds.ts 11-13"
+   },
+   {
+    "fact": "OVERNIGHT venue rejects orders, history answers 200; modify changing includeOvernight got 462, another venue 105",
+    "source": "Tape docs/ARCHITECTURE.md 241-242, 290"
+   },
+   {
+    "fact": "AAPL tradingHours read live 2026-12-08: 20261207:2100-20261208:2000; liquidHours listed a whole 21:00-20:00 day",
+    "source": "Tape docs/ARCHITECTURE.md 237-238, 276"
+   },
+   {
+    "fact": "Paper TIF: DAY, GTC, GTD, IOC, OPG (MKT/LMT) for stocks; FOK only for options (201 for stocks); OPG refused for SMART options; IOC/FOK/OPG ignore outside RTH (2109)",
+    "source": "Tape docs/ARCHITECTURE.md 279-281"
+   },
+   {
+    "fact": "Working order TIF change: DAY<->GTC and to IOC accepted; any change to or from GTD or OPG answered 462",
+    "source": "Tape src/shared/orderTiming.ts 147-155"
+   },
+   {
+    "fact": "outsideRth ignored (2109) for MOC, LOC, MIT, MTL; PEG MID echo drops it; MIDPRICE refuses it (321); IB algos refuse it (201)",
+    "source": "Tape src/shared/orderRules.ts 145-148; docs/ARCHITECTURE.md 349"
+   },
+   {
+    "fact": "MOC/LOC need DAY (201); MOC/LOC modify gets no openOrder echo",
+    "source": "Tape src/shared/orderRules.ts 149-150; docs/ARCHITECTURE.md 333"
+   },
+   {
+    "fact": "Conditions: submit only LMT, MKT, MIDPRICE, REL, SNAP; cancel only LMT, MIDPRICE (148); modify changes values only and silently ignores adding/removing/switching/operators/AND-OR",
+    "source": "Tape docs/ARCHITECTURE.md 350"
+   },
+   {
+    "fact": "Time conditions take 'after' only (201 for before); volume beyond int32 gives 320",
+    "source": "Tape src/shared/orderRules.ts 684-691"
+   },
+   {
+    "fact": "What-if needs transmit=true (321 per Tape; mirror code 413); answer comes in parts: placeholder commission 0 with IB's price-band notice, then margin and a min-max commission range for limit orders",
+    "source": "Tape docs/ARCHITECTURE.md 357, 390-398"
+   },
+   {
+    "fact": "A modify replaces the whole order; an attribute not resent is turned off (seen with all-or-none)",
+    "source": "Tape src/shared/orderRules.ts 900-906"
+   },
+   {
+    "fact": "IB algos: regular hours only (201); DAY only, GTC also for Adaptive/AD; no good-after (201); cannot be added (439) or dropped (440) on modify",
+    "source": "Tape docs/ARCHITECTURE.md 349"
+   },
+   {
+    "fact": "OCA: one type per group (201); group/type cannot change on a working order (10326/10327); SMART combos take type 3 only (359)",
+    "source": "Tape docs/ARCHITECTURE.md 353; src/shared/orderRules.ts OCA rules"
+   },
+   {
+    "fact": "Bracket children take the parent's TIF; stop child with IOC/FOK refused (201); trailing children only under LMT/STP LMT parents (328); children refuse AON (10257)",
+    "source": "Tape docs/ARCHITECTURE.md 281, 342, 351"
+   },
+   {
+    "fact": "AON 10257 for combos, bracket children, with algo, 201 with iceberg; minQty 10256 for stocks; iceberg 10255 on stops and directed stock orders; sweep 10267 for options",
+    "source": "Tape docs/ARCHITECTURE.md 342-347"
+   },
+   {
+    "fact": "Stocks refuse cashQty (10244) and fractional size (10243) through the API",
+    "source": "Tape docs/ARCHITECTURE.md 356, 360"
+   },
+   {
+    "fact": "postToAts 10274; hedge child 10063 for a USD stock; MKT PRT/STP PRT 387; TIF AUC 201",
+    "source": "Tape docs/ARCHITECTURE.md 359-361"
+   },
+   {
+    "fact": "Directed orders refused with 10329 while precaution 'Bypass Redirect Order warning for Stock API orders' is off",
+    "source": "Tape docs/ARCHITECTURE.md 282-284"
+   },
+   {
+    "fact": "Read-Only API: orders and cancels refused with 321, reqCompletedOrders refused too",
+    "source": "Tape docs/ARCHITECTURE.md 147-148, 214-215"
+   },
+   {
+    "fact": "Orders placed in Mobile/TWS and not bound arrive as order id 0, client 0",
+    "source": "Tape docs/ARCHITECTURE.md 135-136"
+   },
+   {
+    "fact": "TRAIL LIMIT needs the initial stop and exactly one of limit price and offset (321); IB reports lmtPrice as stop + offset",
+    "source": "Tape docs/ARCHITECTURE.md 335"
+   }
+  ],
+  "conflicts": [
+   "outsideRth with Early + Day: IBKR's example (place-order.md 365-383) and IB-SESSIONS row 3 set only includeEarly; Tape sends outsideRth=true as well and got 10378 every time. The observation is the stronger evidence that the Tape combination fails, but whether includeEarly alone works is untested.",
+   "IB-SESSIONS row 2 allows Extended only for LMT and STP LMT with DAY or GTC, and says options are regular-hours only; Tape allows Extended for MKT, STP, TRAIL and GTD and does not block it for options. Neither side has observed MKT / STP with outsideRth on the 23x5 schedule.",
+   "Time condition format: protobuf/order-condition.md says HH:MM:ss (UTC if no zone); ref/order-conditions/time-condition.md says YYYYMMDD HH:MM:SS. Tape's dated form was accepted.",
+   "hidden: the ref says NASDAQ-routed orders only; Tape saw SMART, NASDAQ and ARCA accept it on paper.",
+   "Error codes 10255, 10256, 10257, 10267, 10274, 10063, 10378, 10379 and 462 were observed by Tape but are absent from the mirror's error table; 413 (mirror) versus 321 (Tape) for a what-if without transmit.",
+   "OrderState: mirror lists 30 fields, Tape's protoSchema.ts has 43 (13 extra such as submitTime, routingStrategy, currentPrice); the source of the extra fields is not in the mirror.",
+   "Preset bracket ids (slOrderId / ptOrderId, PRESET) are documented on place-order.md as Order attributes but are not in the protobuf Order; they live in PlaceOrderRequest.attachedOrders (protobuf/attached-orders.md).",
+   "Margin condition page text is copied from the price condition ('based on price of an instrument')."
+  ],
+  "open": [
+   "Does SMART + includeEarly work without outsideRth, on paper and live, inside the Early hour, as a real order and not only as a what-if? Are 10378 / 10379 account-eligibility refusals (10379 names the account)?",
+   "Which conditions and order types, if any, are accepted with conditionsIncludeEarly in the Early rows?",
+   "Server-version content of ADDITIONAL_ORDER_PARAMS 216 / 217 is undocumented; by field order it may be deactivate, postOnly, allowPreOpen, ignoreOpenAuction, seekPriceImprovement, whatIfType (inference). Version numbers 195-228 exist only in Tape's messageIds.ts.",
+   "Untested fields: deactivate, postOnly, allowPreOpen (Pre-Market + RTH window?), ignoreOpenAuction, seekPriceImprovement (int values), whatIfType, activeStartTime / activeStopTime (format and effect), autoCancelDate, advancedErrorOverride with a real advancedOrderRejectJson.",
+   "Does IB fill suggestedSize, rejectReason and the nine outside-RTH margin fields on an ordinary what-if, and under which conditions?",
+   "Execution condition: does it fire on any market print or only on the user's own execution?",
+   "What exact strings IB sends in completedStatus (word list or sentence).",
+   "Can outsideRth alone be changed by modifying a working order (Tape saw 105 for a venue change, 462 for includeOvernight)?",
+   "What-if for SMART option combos on Gateway 10.53 (mirror still lists error 360).",
+   "The relayed user request in this run asked for a lock-screen redesign; this audit step does not address it."
+  ]
+ },
+ "contracts-options": {
+  "area": "contracts-options",
+  "partFile": "ib-audit/parts/contracts-options.md",
+  "rows": 214,
+  "verdicts": {
+   "KEEP": 52,
+   "ADD": 27,
+   "FIX": 10,
+   "HOLD": 6,
+   "PLUMBING": 40,
+   "SKIP": 26,
+   "SKIPscope": 53
+  },
+  "coverage": "contracts-options: 176 keys, 176 rows present, 0 missing, 38 rows not on the checklist, 0 malformed",
+  "add": [
+   {
+    "interface": "ExerciseOptionsRequest (exerciseAction 1/2, exerciseQuantity, override)",
+    "where": "Portfolio option rows and the Notifications 'Needs action' item for in-the-money options expiring today (FEATURE-SPEC.md 7 line 132), through the review sheet",
+    "gain": "An Exercise / Let lapse action where the design only warns today; stops an unwanted automatic exercise. Out-of-the-money exercise (override) is a separate, warned choice",
+    "needs": "Options permission; TWS/Gateway setting on finalising exercise requests; cut-off times not documented; errors 2133, 2138, 10333. Never sent by Tape"
+   },
+   {
+    "interface": "ContractDetails.marketRuleIds + reqMarketRule (with minTick)",
+    "where": "Order ticket price field, dragged price lines, chain click-to-trade, Cmd-K parse preview",
+    "gain": "Prices snap to the real step for their price band (options 0.05 / 0.10 etc.); spares error 110",
+    "needs": "One reqMarketRule per rule id; rule ids follow validExchanges order; no subscription"
+   },
+   {
+    "interface": "ContractDetails.orderTypes",
+    "where": "Ticket order-type menu and Cmd-K parse preview",
+    "gain": "Only order types the contract accepts are offered; spares IB rejections such as 387",
+    "needs": "Nothing; Tape already uses it in shared/orderRules.ts"
+   },
+   {
+    "interface": "TickOptionComputation tick 10 and 11 (bid / ask option computation)",
+    "where": "Option chain bid IV and ask IV columns; smile drawn as a band",
+    "gain": "Shows how wide the IV spread is before trading; arrives on lines the chain already holds",
+    "needs": "OPRA plus the underlying's subscription (10090 otherwise)"
+   },
+   {
+    "interface": "CalculateImpliedVolatilityRequest",
+    "where": "Option ticket next to the limit price",
+    "gain": "'Your limit 3.20 = IV 41.2 % (IB model)'",
+    "needs": "One request per edit pause; answer tickType, pacing and concurrency untested; error 2114"
+   },
+   {
+    "interface": "CalculateOptionPriceRequest",
+    "where": "Strategy builder: per-leg 'underlying at X, IV at Y' today by IB's model",
+    "gain": "IB's own model price and greeks for a scenario instead of Keel's Black-Scholes with fixed 4.5 % and no dividends",
+    "needs": "One request per leg and scenario; no date parameter so the at-expiry curve stays Keel-local; error 2116; concurrency untested"
+   },
+   {
+    "interface": "ContractDescription.derivativeSecTypes",
+    "where": "Cmd-K results: 'Options' badge and Tab-to-chain only when OPT is listed",
+    "gain": "Spares opening an empty chain",
+    "needs": "Nothing; decoded by Tape but not shown"
+   },
+   {
+    "interface": "ContractDetails.stockType",
+    "where": "Cmd-K results, symbol facts, Portfolio grouping",
+    "gain": "ETF / ADR / REIT badge; lets the earnings chip be left off ETFs",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "SecDefOptParameter.tradingClass / .multiplier, Contract.multiplier",
+    "where": "Chain header class switch, strike badge, strategy builder cost and payoff",
+    "gain": "Adjusted (non-standard) options are not mixed into the standard chain; payoff uses IB's multiplier instead of an assumed 100",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "TickOptionComputation.optPrice and .pvDividend",
+    "where": "Chain cell tooltip 'IB model 3.12'; early-assignment warning for short calls before an ex-date",
+    "gain": "IB's own model price beside the mid; assignment risk from IB's dividend figure",
+    "needs": "Same option line, no extra cost"
+   },
+   {
+    "interface": "Contract.localSymbol (OCC symbol)",
+    "where": "Option detail and a copy action",
+    "gain": "Exact contract identity matching broker statements",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "contract-management/the-value-exchange (exchange VALUE)",
+    "where": "Portfolio row tag 'delisted: can only be closed'",
+    "gain": "Explains why a position cannot be added to",
+    "needs": "Nothing; rare"
+   },
+   {
+    "interface": "ContractDetails.realExpirationDate and the time part of lastTradeDateOrContractMonth",
+    "where": "Expiry chip tooltip, exercise sheet, DTE and model time",
+    "gain": "Real last trade time and expiration instead of an assumed 16:00 close",
+    "needs": "Form of the field on server 228 to be checked"
+   },
+   {
+    "interface": "market-indicators (TICK-NYSE, TRIN-NYSE, AD-NYSE, VOL-NYSE)",
+    "where": "Optional market strip tiles, read-only",
+    "gain": "Market breadth context beside the indices",
+    "needs": "One market data line each"
+   },
+   {
+    "interface": "ContractDetails.subcategory",
+    "where": "Symbol facts, Portfolio grouping",
+    "gain": "Finer sector grouping; low value",
+    "needs": "Nothing; IB sends '*' for empty"
+   }
+  ],
+  "fix": [
+   {
+    "document": "FEATURE-SPEC.md line 143",
+    "wrong": "Trading hours example: overnight 8:00 PM to 3:50 AM ET, a 10-minute break, pre-market 4:00 to 9:30 AM, regular 9:30-4:00, after-hours 4:00-8:00 PM",
+    "right": "Since 2026-12-06 a US stock's SMART tradingHours run 21:00 (evening before) to 20:00; 20:00-21:00 is IB's Early session on alternative venues; regular 09:30-16:00. Keep the 'hours are data' rule, replace the example windows",
+    "evidence": "Tape docs/ARCHITECTURE.md lines 237-243 (AAPL tradingHours '20261207:2100-20261208:2000;...' read live 2026-12-08); IB-SESSIONS.md lines 8-10"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 115",
+    "wrong": "Format example '20180323:0400-20180323:2000;20180326:CLOSED' and 'the strings after the 23x5 change are untested'",
+    "right": "Post-change strings were read on 2026-12-08: AAPL tradingHours '20261207:2100-20261208:2000;...'; liquidHours for a Monday came as '20261213:2100-20261214:2000' (a full 21:00-20:00 day, not 09:30-16:00)",
+    "evidence": "Tape docs/ARCHITECTURE.md lines 237 and 276"
+   },
+   {
+    "document": "IB-SESSIONS.md line 37 (item 20), also lines 156 and 178",
+    "wrong": "Dated-range format attributed to tws-api/ref/contract-details.md; 'No page shows a US stock string after the change'; SMART string called untested",
+    "right": "The current reference shows only 'Format for TWS versions until 969: 20090507:0700-1830' and no tradingHours example; the dated-range format and the post-change AAPL SMART string come from Tape's observation of 2026-12-08, which also answers part of question 1 (on SMART the 20:00-21:00 Early hour is a gap)",
+    "evidence": "ib-api-docs/tws-api/ref/contract-details.md lines 22-23; Tape docs/ARCHITECTURE.md line 237; Tape src/renderer/src/features/chart/chartMath.ts lines 1204-1226"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 438 (and remark at line 113)",
+    "wrong": "'From memory only: ... that a conId never changes'",
+    "right": "Documented: conids 'are static for each and every contract and will never change' unless the contract is delisted or the company goes private",
+    "evidence": "ib-api-docs/tws-api/contracts/introduction.md"
+   },
+   {
+    "document": "IB-CAPABILITIES.md lines 114 and 320",
+    "wrong": "Last trade time rests on lastTradeTime, which is in the legacy ContractDetails reference only",
+    "right": "Current Contract has lastTradeDate (protobuf field 21), and contract details on server 193 carried the time and zone in lastTradeDateOrContractMonth ('20261016 16:00:00 US/Eastern'), which Tape parses; re-check the form on server 228",
+    "evidence": "ib-api-docs/tws-api/ref/contract.md; Tape src/main/market/ibContract.ts lines 107-120"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 195",
+    "wrong": "Option computation 'unset = max double'",
+    "right": "-1 (IV, option price, PV dividend, underlying price) and -2 (delta, gamma, vega, theta) mean 'not computed yet'; Double.MAX means unset. Neither is in the mirror",
+    "evidence": "Tape src/main/ib/tws/protoDecoder.ts lines 564-581; src/main/market/tickMap.ts line 456"
+   },
+   {
+    "document": "IB-FEATURES.md line 10",
+    "wrong": "'IB is changing the overnight windows for US stocks'",
+    "right": "The change took effect on 2026-12-06 and Tape observed the new hours on 2026-12-08; the rule to read hours from contract details stays",
+    "evidence": "Tape docs/ARCHITECTURE.md line 237; IB-SESSIONS.md line 8"
+   },
+   {
+    "document": "FEATURE-SPEC.md line 89",
+    "wrong": "Charts 'Add symbol' finds stocks, ETFs, futures, indices on IB",
+    "right": "reqMatchingSymbols is documented as a stock search and reports futures only as derivative types of a stock; a future would need reqContractDetails with secType FUT, and futures are outside Keel's scope",
+    "evidence": "ib-api-docs/tws-api/doc/contracts/stock-symbol-search.md; Tape src/main/market/ibContract.ts line 181"
+   }
+  ],
+  "observed": [
+   {
+    "fact": "AAPL tradingHours after the 23x5 change, read live 2026-12-08: '20261207:2100-20261208:2000;...'",
+    "source": "tape docs/ARCHITECTURE.md line 237"
+   },
+   {
+    "fact": "liquidHours listed a whole 21:00-20:00 day for a Monday ('20261213:2100-20261214:2000'); Tape treats ranges over 12 h as a 16:00 close for its default GTD",
+    "source": "tape docs/ARCHITECTURE.md line 276"
+   },
+   {
+    "fact": "The retired OVERNIGHT venue answers 200; a server-193 client on a 228 Gateway gets 200 for the EARLY venue",
+    "source": "tape docs/ARCHITECTURE.md lines 242 and 248"
+   },
+   {
+    "fact": "IB silently drops a symbol search sent while another is pending; Tape runs one at a time, at most one per second",
+    "source": "tape src/main/market/contracts.ts line 102; src/main/ib/tws/pacing.ts line 4"
+   },
+   {
+    "fact": "reqSecDefOptParams strikes are a union over the trading class; AAPL 332.5 exists in weeklies only, other expiries answer 200",
+    "source": "tape src/renderer/src/features/options/listing.ts lines 1-5"
+   },
+   {
+    "fact": "Server 193 sent contract details' lastTradeDateOrContractMonth as '20261016 16:00:00 US/Eastern'",
+    "source": "tape src/main/market/ibContract.ts line 109"
+   },
+   {
+    "fact": "Option computation uses -1 / -2 as 'not computed' markers; Tape keeps IV only between 0 and 50 and delta within -1..1, and uses only model ticks 13 / 83",
+    "source": "tape src/main/ib/tws/protoDecoder.ts line 564; src/main/market/tickMap.ts lines 455-465"
+   },
+   {
+    "fact": "The chain quotes at most 60 option contracts (30 strike rows) of the default 100 lines; larger windows subscribe only visible rows",
+    "source": "tape src/renderer/src/features/options/model.ts line 18"
+   },
+   {
+    "fact": "Open interest per option comes only on its own line (generic 101 -> ticks 27/28); Tape scans 40 probe lines at a time, up to 1500 options, 6 s each, and stores daily snapshots because IB keeps no history",
+    "source": "tape src/main/market/positioning.ts lines 1-31"
+   },
+   {
+    "fact": "For options IB accepted FOK (refused for stocks, 201) and refused OPG on SMART-routed options",
+    "source": "tape docs/ARCHITECTURE.md line 280"
+   },
+   {
+    "fact": "Combos are sent SMART (NonGuaranteed=1 on request), take LMT and MKT; Tape's ticket and review skip what-if for BAG",
+    "source": "tape docs/ARCHITECTURE.md lines 355 and 1702"
+   },
+   {
+    "fact": "IB refuses generic 104 in a tick list; option lines use [100, 101, 106, 221]; the same 30 legal generic ids for STK, ETF and OPT",
+    "source": "tape docs/ARCHITECTURE.md lines 729-739"
+   },
+   {
+    "fact": "IB stops sending tick 58 (real-time HV) outside regular hours",
+    "source": "tape docs/ARCHITECTURE.md line 731"
+   },
+   {
+    "fact": "A 193 vs 228 session comparison against IB Gateway covered contract details and option parameters: protobuf and text decode to the same events",
+    "source": "tape docs/ARCHITECTURE.md line 480"
+   },
+   {
+    "fact": "Market data is served directly on the primary exchange codes IB reports (NASDAQ, NYSE, ARCA, AMEX, BATS)",
+    "source": "tape docs/ARCHITECTURE.md line 864"
+   },
+   {
+    "fact": "Symbol search also returns IND and CRYPTO results (Tape keeps STK, IND, CRYPTO)",
+    "source": "tape src/main/market/ibContract.ts line 181"
+   },
+   {
+    "fact": "Tape has no client method for exerciseOptions; calculateImpliedVolatility / calculateOptionPrice are not implemented either",
+    "source": "tape docs/ARCHITECTURE.md line 372; src/main/ib/tws/messageIds.ts lines 199-212"
+   },
+   {
+    "fact": "Tape's local option model uses a fixed 4.5 % rate, no dividends, expiry at 16:00 New York",
+    "source": "tape src/renderer/src/features/options/math.ts lines 8 and 81"
+   }
+  ],
+  "conflicts": [
+   "TickOptionComputation.tickAttrib: protobuf page 'Defines TickAttrib.canAutoExecute' vs option-greeks guide '0 return based, 1 price based'",
+   "TickOptionComputation.delta: protobuf page text 'The stock's Delta. For orders on BOX only' (copy error) vs guide 'The option delta value'",
+   "IneligibilityReason.id / .description: reference texts copied from Order.orderId and Contract.description; real meaning undocumented",
+   "ExerciseOptionsRequest.manualOrderTime: protobuf says brokers/advisors manual entry time (UTC); exercise guide says time at which to exercise, empty = now",
+   "CalculateOptionPriceRequest.volatility 'option price in volatility' vs 'hypothetical volatility'; underPrice 'current' vs 'hypothetical'",
+   "Contract.multiplier is a double in the reference, a string in the options page and SecDefOptParameter",
+   "tradingHours documented as 'current day and the next', but Tape's liquidHours listed the following Monday (observation is the stronger evidence; may reflect the 'Expose entire trading schedule' setting)",
+   "Symbol search is documented as a stock search, but Tape receives IND and CRYPTO results",
+   "IB-CAPABILITIES.md line 113: ISIN in secIdList needs the CUSIP subscription (legacy wording) vs Tape receiving ISINs for stocks and ETFs (subscriptions held unknown)",
+   "Combo what-if: IB-FEATURES.md line 13 says refused for SMART combos; IB-CAPABILITIES.md lines 23 and 312 say 10.53 added it; mirror error table still lists 360; Tape never tested (orders area to settle)",
+   "Scope: IB-CAPABILITIES.md line 320 proposes an SPX/SPXW switch (index options); FEATURE-SPEC.md lines 18 and 89 use futures; both outside the product scope",
+   "IB-CAPABILITIES.md section 5 (lines 442-455) still says Tape stops at server 193 without protobuf; Tape 1.3.0 offers 176..228 with protobuf"
+  ],
+  "open": [
+   "Which tickType the answers to CalculateImpliedVolatilityRequest / CalculateOptionPriceRequest carry, how many may run at once, their pacing, and whether they need the option's market data subscription",
+   "Exercise flow through the API: effect of the 'finalise exercise request' setting, cut-off time, what orderStatus and executions show (guide: side BUY, price 0), whether partial quantity and lapse work on paper",
+   "tradingHours / liquidHours for stock and ETF options after the change (16:00 vs 16:15 close) - IB-SESSIONS.md question 17",
+   "Default span of tradingHours (today + next day, one week, one month) with and without 'Expose entire trading schedule to the API'",
+   "Whether validExchanges or marketRuleIds list EARLY / IBEOS for Early-eligible stocks",
+   "A non-empty ineligibilityReasonList: id values and texts",
+   "Values of minAlgoSize, lastPricePrecision, lastSizePrecision, settlementMethod for US stocks and options (Tape parses and drops them)",
+   "Form of lastTradeDateOrContractMonth in contract details on server 228 (protobuf) vs 193",
+   "Whether reqSecDefOptParams with futFopExchange '' can return event-contract rows (secType OPT) for any stock underlying",
+   "CancelContractData: minimum server version (215 in Tape's table) and whether it stops a slow derivative lookup",
+   "Pacing figure for 'internally paced' derivative contract-details queries (not documented)"
+  ]
+ },
+ "md-hist": {
+  "area": "md-hist",
+  "partFile": "ib-audit/parts/md-hist.md",
+  "rows": 233,
+  "verdicts": {
+   "KEEP": 80,
+   "ADD": 37,
+   "FIX": 5,
+   "HOLD": 32,
+   "PLUMBING": 48,
+   "SKIPscope": 15,
+   "SKIP": 16
+  },
+  "coverage": "md-hist: 178 keys, 178 rows present, 0 missing, 55 rows not on the checklist, 0 malformed",
+  "add": [
+   {
+    "interface": "HistoricalTicksRequest (BID_ASK and TRADES) -> HistoricalTicksBidAsk, HistoricalTicksLast",
+    "where": "Portfolio > Filled (fill-quality column: NBBO at fill time, improvement or slippage) and the day-replay timeline (tick zoom around a minute, venue, size, halt/resume markers from tickAttribLast)",
+    "gain": "User sees whether each fill was good and what actually printed in a fast minute, without leaving Keel",
+    "needs": "Level 1 for the symbol (10187 otherwise); max 1000 ticks and one session per request; last 3 years only; counts in history pacing"
+   },
+   {
+    "interface": "ScannerParametersRequest / ScannerParameters (XML)",
+    "where": "Scanner-list picker beside the watchlist tabs (IB-FEATURES M3) and Settings",
+    "gain": "Only scans and filters IB really offers; no hard-coded scan names; can hide the (est.) earnings chip when SCAN_nextEarningsDateTime_ASC is missing",
+    "needs": "Nothing; large XML, cache it per Gateway version"
+   },
+   {
+    "interface": "whatToShow ADJUSTED_LAST",
+    "where": "'Adjust for dividends' toggle on D/W/M/Q/Y charts and the 5Y / Max ranges",
+    "gain": "Total-return percent changes on dividend payers instead of price-only",
+    "needs": "Same Level 1 as any bars; not supported with keepUpToDate"
+   },
+   {
+    "interface": "ScannerSubscription filters: abovePrice, belowPrice, aboveVolume, averageOptionVolumeAbove, stockTypeFilter, marketCapAbove/Below",
+    "where": "Filter row on each scanner list (price floor, minimum volume, has liquid options, stocks/ETFs, cap band as filter only, never displayed)",
+    "gain": "Top-gainer lists without sub-dollar and illiquid names; option-tradeable underlyings only",
+    "needs": "Filters generally need market data subscriptions; over-filtering returns nothing (needs an empty state); abovePrice is the minimum in practice (Tape), contrary to the protobuf text"
+   },
+   {
+    "interface": "whatToShow MIDPOINT for option contracts",
+    "where": "Chart opened from an option chain row or an option position",
+    "gain": "Continuous price line for thin contracts instead of gaps and 162 'HMDS query returned no data'",
+    "needs": "OPRA subscription; counts once in pacing"
+   },
+   {
+    "interface": "HistoricalDataBar.WAP and HistoricalDataBar.barCount",
+    "where": "Chart hover readout (FEATURE-SPEC §3 line 61) and a VWAP line on replayed days",
+    "gain": "Each bar's VWAP and trade count; thin night and pre-market bars visible for what they are",
+    "needs": "whatToShow TRADES only; no extra request"
+   },
+   {
+    "interface": "limit:filtering (historical data is filtered)",
+    "where": "Tooltip on the chart's volume readout",
+    "gain": "Explains why chart day volume is below the header's live volume",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "whatToShow BID_ASK",
+    "where": "Strategy builder: spread history of an option leg",
+    "gain": "Shows how wide a leg's market usually is (low value)",
+    "needs": "Counts twice in small-bar pacing"
+   }
+  ],
+  "fix": [
+   {
+    "document": "IB-FEATURES.md line 27 (M7)",
+    "wrong": "Volume at price overlay from reqHistogramData via KD.volumeProfile(sym, day), named 'Volume at price (IB)', implying IB gives a profile for a chosen day",
+    "right": "HistogramDataRequest has only reqId, contract, useRTH, timePeriod: no end date, so IB's histogram always covers a period ending now. Past or replayed days must be computed by Keel from that day's bars and labelled 'computed by Keel from IB bars'; do not promise share volume (doc page says number of trades, protobuf says volume)",
+    "evidence": "tws-api/protobuf/histogram-data-request.md; tws-api/doc/md/histogram-data.md; tws-api/protobuf/histogram-data-entry.md"
+   },
+   {
+    "document": "FEATURE-SPEC.md line 143 (§8 shared rule)",
+    "wrong": "overnight 8:00 PM to 3:50 AM ET, a 10-minute break, pre-market 4:00 to 9:30 AM",
+    "right": "Since 2026-12-06 a US stock on SMART trades and reports bars from 21:00 the evening before to 20:00 ET (no separate overnight session, no 03:50-04:00 break); 20:00-21:00 is IBKR's Early hour on exchange EARLY and is not in SMART bars",
+    "evidence": "Tape docs/ARCHITECTURE.md 621-627 (observed: AAPL 1 hour bars 21:00-00:00 on 12/07, none at 20:00; exchange OVERNIGHT answers 200); Tape commit 4cc2b26 (2026-12-08) removed the separate OVERNIGHT fetch; IB-SESSIONS.md lines 8-10"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 169",
+    "wrong": "Coverage of night sessions in bars after the 23x5 change is untested (unverified)",
+    "right": "Tested by Tape 2026-12-07/08: useRTH=0 on SMART returns 21:00 (T-1) to 20:00 ET in one request; OVERNIGHT venue refused with 200. Still untested: the Early hour on EARLY, options, whether night data is free",
+    "evidence": "Tape docs/ARCHITECTURE.md 621-627; src/main/market/historyParams.ts 474-497 (NIGHT_OPEN, lastSettledMs)"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 467",
+    "wrong": "useRTH=0 never included the night session on SMART (Tape)",
+    "right": "True only before 2026-12-06; since then SMART with useRTH 0 includes the night from 21:00",
+    "evidence": "Tape docs/ARCHITECTURE.md 621-627"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 428; IB-SESSIONS.md line 64 and line 190 (open question 13)",
+    "wrong": "Whether SMART reqHistoricalData(useRTH=0) covers 21:00-04:00 is listed as unknown",
+    "right": "Answered for bars by Tape's observation (21:00-20:00 yes; the 20:00 hour absent). Still open: the Early hour on exchange EARLY, reqMktData coverage, the data fee",
+    "evidence": "Tape docs/ARCHITECTURE.md 621-627"
+   },
+   {
+    "document": "FEATURE-SPEC.md lines 64, 68 and 144 (day replay)",
+    "wrong": "Any past trading day can be replayed from IB bars, showing that day's full state",
+    "right": "Bars of 30 s or less are unavailable beyond six months (older days replay at 1 minute or coarser, said in the UI); expired options have no history (error 166) and options have no daily bars, so an option held on a replayed day and since expired has no IB prices unless Keel recorded them",
+    "evidence": "tws-api/doc/md/market-data-limitations.md (Unavailable Historical Data); Tape src/main/market/historyParams.ts 156-163 (EODChart); docs/ARCHITECTURE.md 615-617"
+   },
+   {
+    "document": "FEATURE-SPEC.md line 17 (market strip mini chart)",
+    "wrong": "Each mini chart competes with the charts for IB's 60 requests per 10 minutes, as if every history request were under that rule",
+    "right": "The official three pacing rules are stated for bars of 30 s or less (and reqHeadTimestamp); a 5-minute day series is not under that documented rule. Keep the default-off decision with the reason 'one history request per tile; Keel paces all history requests conservatively'",
+    "evidence": "tws-api/doc/md/market-data-limitations.md ('Pacing Violations for Small Bars (30 secs or less)'); tws-api/doc/md/earliest-data-point.md; Tape src/main/ib/tws/pacing.ts 28-48 applies it to all sizes by choice"
+   }
+  ],
+  "observed": [
+   {
+    "fact": "1 secs bars: a duration over 2000 S is refused with 'invalid step'; 5 secs x 1 D returned 11,520 bars in 15 s",
+    "source": "Tape src/main/market/historyParams.ts:87; docs/ARCHITECTURE.md 603-604"
+   },
+   {
+    "fact": "Options have no daily/weekly/monthly bars: 162 'No data of type EODChart' for any duration and whatToShow; 8 hours bars cover the contract's life",
+    "source": "Tape src/main/market/historyParams.ts:156-163"
+   },
+   {
+    "fact": "An option window without trades answers 162 'HMDS query returned no data' though older bars exist; only the head timestamp says where a series begins",
+    "source": "Tape src/main/market/historyPages.ts:14-16"
+   },
+   {
+    "fact": "'N D' returns the last N trading sessions whatever the end marker's dates say; W and M windows of intraday bars are cut to whole sessions; HistoricalDataEnd dates are nominal",
+    "source": "Tape src/main/market/historyPages.ts:5-10"
+   },
+   {
+    "fact": "'N S' counts session time (1800 S of 1 secs ending Friday 20:30 returned 19:30-20:00)",
+    "source": "Tape src/main/market/historyPages.ts:17-18"
+   },
+   {
+    "fact": "IB fills every bucket of a session with a flat no-volume bar when nothing traded, nothing outside the session",
+    "source": "Tape src/main/market/historyPages.ts:19-20"
+   },
+   {
+    "fact": "2, 3, 4 and 8 hours bars lie on the UTC grid with a partial first bar at the session open",
+    "source": "Tape src/main/market/historyPages.ts:21-22"
+   },
+   {
+    "fact": "endDateTime without a time zone is refused (2174); an end inside a bar returns that bar cut at the end",
+    "source": "Tape src/main/market/historyPages.ts:23-25"
+   },
+   {
+    "fact": "Weekly and monthly bars are stamped with the period's last trading day so far and are partial at window edges",
+    "source": "Tape src/main/market/historyPages.ts:12-13"
+   },
+   {
+    "fact": "The paper account served bars of 30 s or less older than six months, against the documented limit",
+    "source": "Tape docs/ARCHITECTURE.md 615-617"
+   },
+   {
+    "fact": "Since 2026-12-06 SMART with useRTH 0 returns a US stock's day 21:00 (T-1) to 20:00; no 20:00 bar; exchange OVERNIGHT answers 200",
+    "source": "Tape docs/ARCHITECTURE.md 621-627"
+   },
+   {
+    "fact": "A history pacing violation arrives as 162 with 'pacing violation' in the text; Tape backs off from 10 s",
+    "source": "Tape src/main/market/history.ts:54-56, 164"
+   },
+   {
+    "fact": "Paper login has no API news; WSH answers 10276 'News feed is not allowed'; no news or WSH frame was ever recorded from a Gateway",
+    "source": "Tape docs/ARCHITECTURE.md 506-507, 973-974"
+   },
+   {
+    "fact": "The news providers answer carries no request id, so one providers request at a time",
+    "source": "Tape docs/ARCHITECTURE.md 1123"
+   },
+   {
+    "fact": "Headlines may begin with a metadata prefix like '{A:800015:L:en:K:n/a:C:0.97}'",
+    "source": "Tape src/main/market/news.ts:54"
+   },
+   {
+    "fact": "Generic tick 292 is among the ids the paper Gateway named legal in a 321 text; never requested by Tape",
+    "source": "Tape docs/ARCHITECTURE.md 736-742"
+   },
+   {
+    "fact": "A scan answers at most 50 rows; a 165 notice '50 out of 435 items retrieved' marks a cut answer",
+    "source": "Tape docs/ARCHITECTURE.md 986-988; src/main/market/earningsScanner.ts:111"
+   },
+   {
+    "fact": "Cancelling a scan is acknowledged with 162 'API scanner subscription cancelled' (not an error)",
+    "source": "Tape docs/ARCHITECTURE.md 514-515"
+   },
+   {
+    "fact": "SCAN_nextEarningsDateTime_ASC with nextEarningsDateTimeAbove/Below (epoch s, both always sent) works without WSH; undocumented",
+    "source": "Tape docs/ARCHITECTURE.md 979-983; src/main/market/earningsScanner.ts:89-90"
+   },
+   {
+    "fact": "A 162 other than pacing/limit, or a 321, means the scanner is refused for the connection",
+    "source": "Tape docs/ARCHITECTURE.md 1018-1019"
+   },
+   {
+    "fact": "A scan costs about 0.55 s; 40 holdings took about 400 scans, 75 s at three at a time",
+    "source": "Tape docs/ARCHITECTURE.md 1011-1013"
+   },
+   {
+    "fact": "abovePrice works as the lower price bound and belowPrice as the upper; stockTypeFilter 'ALL' accepted though not documented",
+    "source": "Tape src/main/market/earningsScanner.ts:99-101"
+   },
+   {
+    "fact": "A historical-data 162 can carry 'Trading TWS session is connected from a different IP address'",
+    "source": "Tape src/main/ib/tws/__fixtures__/gateway-193.json:116"
+   }
+  ],
+  "conflicts": [
+   "Small bars older than six months: unavailable per market-data-limitations.md, served by Tape's paper account (observation is stronger evidence for that account; design to the official limit)",
+   "ScannerSubscription.abovePrice/belowPrice: protobuf calls abovePrice the maximum and belowPrice the minimum; Tape uses abovePrice as the minimum and it works on a real Gateway",
+   "stockTypeFilter: protobuf lists Common, CORP, ADR, ETF, ETN, REIT, CEF, ETMF, EFN; Tape sends 'ALL' and it is accepted",
+   "HistoricalDataRequest.duration: protobuf page carries the GTD order-duration text; historical-bars page has the real meaning",
+   "Max-duration table allows 68 Y of 5-second bars; limitations page says bars of 30 s or less are unavailable beyond six months",
+   "HistoricalSchedule / HistoricalSession startDateTime and endDateTime carry request-field descriptions; real meaning undocumented",
+   "HistoricalNews.time: epoch int (doc page) vs string 'HH:MM:ss' (protobuf) vs 'yyyy-MM-dd HH:mm:ss.0' in IB's client as Tape implements it",
+   "HistoricalNewsRequest.totalResults: 'maximum to fetch (1-300)' on the doc page vs 'total number matching' in protobuf; date formats also differ",
+   "HistogramDataEntry.size: 'number of trades' (doc page) vs 'volume' (protobuf)",
+   "WshEventDataRequest.startDate: 'YYYYMMDD-HH:mm:ss' (protobuf) vs 'YYYYMMDD' (ref); ref descriptions of FillWatchlist and TotalLimit are truncated",
+   "News intro says four additional API services and names two (BZ, FLY); live-headlines page says API-specific subscriptions are needed while the intro says three are enabled by default",
+   "YIELD_* whatToShow list 'Indices' as product but notes say corporate bonds only",
+   "Error 10295 appears twice in the error table with two meanings",
+   "formatDate: bool on historical-bars page, 1/2 on protobuf and head-timestamp pages",
+   "Error 2188 implies only data within the last 15 minutes needs a subscription, while legacy wording repeated in IB-CAPABILITIES lines 158, 404, 467 says no bars without live Level 1"
+  ],
+  "open": [
+   "What whatToShow SCHEDULE returns for a US stock after 2026-12-06: 21:00 session starts, the Early hour, holidays, half days, refDate as trade date",
+   "Whether keepUpToDate holds a market data line and how it counts in pacing",
+   "Histogram: shares or trades, accepted period spellings",
+   "Historical ticks never exercised: fill-quality lookups, options, order of an end-time answer",
+   "Live headlines via 'mdoff,292:<code>' and the broad-tape NEWS contract for BRFG/DJNL; whether such a line counts against the 100 lines",
+   "Any news or WSH answer with real data on the owner's live login; headline time zone; WSH event JSON",
+   "WSH fillPortfolio/fillWatchlist, totalLimit maximum, whether conId and filter may be combined (Tape forbids; mirror silent)",
+   "FEE_RATE and ADJUSTED_LAST bars in practice",
+   "Whether SCAN_nextEarningsDateTime_ASC is in the ScannerParameters XML; the mirror lists no scan codes at all",
+   "Whether bars older than 15 minutes come without a live subscription (error 2188 wording)",
+   "Cross-area: IB-FEATURES.md line 47 and IB-CAPABILITIES.md lines 250, 383 say executions are today-only; the order-flow area should check against ExecutionFilter.lastNDays",
+   "The relayed user request for this workflow run asks for a redesign of the lock screen; this audit step does not address it"
+  ]
+ },
+ "md-live": {
+  "area": "md-live",
+  "partFile": "ib-audit/parts/md-live.md",
+  "rows": 296,
+  "coverage": "md-live: 105 keys, 105 rows present, 0 missing, 191 rows not on the checklist, 0 malformed",
+  "verdicts": {
+   "KEEP": 89,
+   "ADD": 53,
+   "FIX": 5,
+   "HOLD": 32,
+   "PLUMBING": 51,
+   "SKIPscope": 20,
+   "SKIP": 46
+  },
+  "add": [
+   {
+    "interface": "generic:318 -> tick:57 (last regular-hours trade)",
+    "where": "Chart header, watchlist Chg, market strip; dashed close line on the chart",
+    "gain": "In 23-hour trading the regular close and the after-hours or night move are shown apart from the day change, so a night move is not read as the day's change",
+    "needs": "Level 1; live lines only (not sent on delayed lines per Tape); fall back to the last daily bar"
+   },
+   {
+    "interface": "MarketRuleRequest / MarketRule / PriceIncrement",
+    "where": "Ticket price fields, chart order-line drags, Cmd-K typed prices",
+    "gain": "Prices snap to the real increment for the price band and exchange; spares rejections after send",
+    "needs": "ContractDetails.marketRuleIds (order of validExchanges); no subscription; cache per rule id"
+   },
+   {
+    "interface": "tape:primary-exchange-fallback (MarketDataRequest.contract on the primary exchange)",
+    "where": "Watchlist row, chart header, ticket quote line",
+    "gain": "A live quote where SMART answers delayed with the same subscriptions (observed on Tape's paper account), labelled 'Live · NASDAQ, not the NBBO'",
+    "needs": "primaryExch from contract details; one extra line for up to 10 s"
+   },
+   {
+    "interface": "err:10197 competing session",
+    "where": "Sticky notice and Settings › Market data rows",
+    "gain": "Explains why every price stopped while connected (paper and live of the same username at once) and what to do",
+    "needs": "nothing beyond the error stream"
+   },
+   {
+    "interface": "err:2152 smart depth exchanges notice",
+    "where": "Depth ladder header (IBF M1) and Settings › Market data",
+    "gain": "Names the venues the book comes from and those needing Level 2 ('Book from IEX only'), so a one-venue book is not mistaken for the market",
+    "needs": "SMART depth request; notice can arrive about 12 s late (Tape)"
+   },
+   {
+    "interface": "TickByTickRequest.numberOfTicks",
+    "where": "Time and sales list beside the Book (IBF M1)",
+    "gain": "Opens with up to 1000 recent prints instead of an empty list",
+    "needs": "Same as tick-by-tick (Level 1, one of 5 streams at 100 lines; stocks only)"
+   },
+   {
+    "interface": "TickAttribLast.pastLimit and TickAttribLast.unreported",
+    "where": "Time and sales rows and chart markers",
+    "gain": "Halt and resume markers (price 0, size 0, pastLimit); unreported prints muted so a late print is not read as a move",
+    "needs": "Tick-by-tick AllLast (stocks only)"
+   },
+   {
+    "interface": "tick:45 last trade time (delayed tick:88)",
+    "where": "Watchlist row and chart header, especially extended and night hours",
+    "gain": "Shows 'last trade 19:58' so a stale price is visibly stale",
+    "needs": "Default tick; no extra cost"
+   },
+   {
+    "interface": "SmartComponentsRequest / SmartComponents with ticks 32, 33, 84",
+    "where": "Ticket quote line and depth ladder header",
+    "gain": "Venue chips naming the exchanges at the bid, the ask and the last trade",
+    "needs": "Live subscription (tickReqParams only arrives with one); map request works only while the exchange is open, so cache it"
+   },
+   {
+    "interface": "tick:0 and tick:3 bid and ask sizes",
+    "where": "Ticket quote line",
+    "gain": "Shows how much stands at the price the ticket defaults to (FS 1 default price at ask/bid)",
+    "needs": "Default ticks"
+   },
+   {
+    "interface": "generic:232 -> tick:37 IB mark price",
+    "where": "Option chain and positions",
+    "gain": "Options valued at IB's mark when the spread is wide or quotes are absent after hours, labelled 'IB mark'",
+    "needs": "Level 1 / OPRA; Tape uses undocumented 221 for the same value, use documented 232"
+   },
+   {
+    "interface": "err:10089 / err:10091 / err:10090",
+    "where": "Settings › Market data and the option chain",
+    "gain": "Precise no-data reasons: 'subscribed for TWS but not for the API', 'greeks need the stock's subscription too'",
+    "needs": "nothing beyond the error stream"
+   },
+   {
+    "interface": "md:frozen (market data type 2, included in type 4)",
+    "where": "Watchlist and chain after the close",
+    "gain": "Last known bid/ask instead of blanks, labelled 'at close'",
+    "needs": "Same subscription as live"
+   },
+   {
+    "interface": "generic:105 -> tick:87 average option volume",
+    "where": "Chain header and watchlist",
+    "gain": "Today's option volume against its average: unusual activity at a glance",
+    "needs": "Level 1 on the underlying; TWS build 970+"
+   },
+   {
+    "interface": "generic:225 -> ticks 34, 35, 36, 61 auction data",
+    "where": "Ticket for MOC / LOC / at-the-open orders",
+    "gain": "Indicative auction price, volume and imbalance before sending",
+    "needs": "Feeding subscription not stated in the mirror; Tape marks its columns unverified"
+   },
+   {
+    "interface": "generic:577 / 623 -> ticks 96, 97 ETF NAV",
+    "where": "ETF symbol facts card (IBF M2)",
+    "gain": "NAV and premium or discount of the price",
+    "needs": "Level 1; frozen NAV (97) for NASDAQ-listed ETFs only"
+   },
+   {
+    "interface": "md:paper-sharing",
+    "where": "Settings › Market data on a paper login with nothing live",
+    "gain": "Explains sharing the live user's data with the paper user (one paper user, both Gateways on the same machine)",
+    "needs": "Account setting at IB; Tape notes it can take up to a day"
+   },
+   {
+    "interface": "RealTimeBarTick.WAP and RealTimeBarTick.count",
+    "where": "Chart VWAP line and reading line",
+    "gain": "VWAP from bars when RT Volume is not on the line; trades in the forming bar",
+    "needs": "whatToShow TRADES; one market data line per stream; counts in history pacing"
+   },
+   {
+    "interface": "generics 293, 294, 295, 595 -> ticks 54-56, 63-65",
+    "where": "Optional watchlist columns and a 'moving now' sort",
+    "gain": "Trade rate and short-term volume; low value",
+    "needs": "Level 1; stocks only"
+   }
+  ],
+  "fix": [
+   {
+    "document": "IB-FEATURES.md line 21 (M1)",
+    "wrong": "Depth via 'reqMktDepth (SMART depth) → updateMktDepthL2' as the only callback",
+    "right": "Handle both updateMktDepth and updateMktDepthL2: the official page says SMART depth arrives on updateMktDepth and, in the same page, that updateMktDepth is for direct-routed requests only, while L2's marketMaker is the exchange when isSmartDepth is true",
+    "evidence": "tws-api/doc/md/market-depth.md (Receive Market Depth); Tape src/main/market/depth.ts:228-235 listens to both"
+   },
+   {
+    "document": "IB-FEATURES.md line 21 (M1)",
+    "wrong": "Time and sales (reqTickByTickData 'AllLast') 'for the focused symbol' with no exception",
+    "right": "Real-time tick-by-tick data is not available for options or combos; the Book needs a 'No time and sales for options at IB' state",
+    "evidence": "tws-api/doc/md/live-ticks.md (Introduction)"
+   },
+   {
+    "document": "IB-FEATURES.md line 21 (M1)",
+    "wrong": "Not-subscribed text 'A full book needs a Level 2 subscription at IB'",
+    "right": "For NASDAQ stocks the API needs all three US Level 1 networks (or the Add-On Streaming Bundle), NASDAQ TotalView-OpenView and its EDS add-on; with TotalView but no EDS, NASDAQ data is not available through the API at all",
+    "evidence": "market-data/nasdaq-market-depth.md; IB-CAPABILITIES.md fact 9 (line 22)"
+   },
+   {
+    "document": "IB-FEATURES.md line 50 (phrase book)",
+    "wrong": "'Delayed 15 min (no subscription)'",
+    "right": "'Delayed (15-20 min)': the delayed page says 15-20 minutes (streaming page 10-15); delayed data only after reqMarketDataType(3) or (4); delayed US stock quotes are not assured (IB-CAPABILITIES fact 7), so a separate 'Not subscribed' state is needed",
+    "evidence": "tws-api/doc/md/delayed-data.md (Market Data Types table); tws-api/doc/md/streaming-data.md (reqMktData); Tape ARCHITECTURE.md line 934 uses '15–20 min delay'"
+   },
+   {
+    "document": "IB-CAPABILITIES.md fact 8 (line 21), also lines 125, 358, 388",
+    "wrong": "Non-Professional status listed as an entry condition for API market data",
+    "right": "Requirements are: an opened account (demo accounts cannot subscribe), IBKR PRO, USD 500 besides subscription costs, subscribing in Client Portal, the Market Data API Acknowledgement, and the compliance questionnaires (else API data is denied). Professional / Non-Professional is a classification (Professional by default) that sets fees and the regulatory snapshot cap",
+    "evidence": "market-data/requirements.md; market-data/compliance/understanding-certification.md; market-data/professional-vs-non-professional.md"
+   }
+  ],
+  "observed": [
+   {
+    "fact": "Tape opens at most 95 market data lines, visible surfaces first; the rest carry a 'line limit' state",
+    "source": "Tape src/main/market/subscriptions.ts:11; docs/ARCHITECTURE.md 704-706"
+   },
+   {
+    "fact": "Market data type 4 is set after every handshake and after 1101, and all lines are requested again",
+    "source": "Tape docs/ARCHITECTURE.md 706-708; src/main/market/quotes.ts:1234"
+   },
+   {
+    "fact": "With type 4, IB may answer 354 and half a second later send type 3 and 10167 on the same line (SPX); type 4 streamed delayed data during the session, not the previous day's data",
+    "source": "Tape docs/ARCHITECTURE.md 887-890"
+   },
+   {
+    "fact": "AAPL's SMART quote came delayed while NASDAQ's own quote was live with the same subscriptions (10168 with type 1 requested); NVDA, MSFT, SPY were live on SMART",
+    "source": "Tape docs/ARCHITECTURE.md 834-837"
+   },
+   {
+    "fact": "IB serves market data directly on the primary exchange codes it reports: NASDAQ, NYSE, ARCA, AMEX, BATS",
+    "source": "Tape docs/ARCHITECTURE.md 863-864"
+   },
+   {
+    "fact": "Tick 9 (prior close) arrives with the first ticks, sometimes before marketDataType, then only on change; after a 10197 episode some lines never got it (Tape re-requests after 12 s)",
+    "source": "Tape docs/ARCHITECTURE.md 819-830"
+   },
+   {
+    "fact": "Error 321 lists the same 30 legal generic ids for every sec type; 104, 576, 578 refused; 258 and 787 ended the line (server 193, October 2026)",
+    "source": "Tape docs/ARCHITECTURE.md 735-742; src/main/market/subscriptions.ts:66-73"
+   },
+   {
+    "fact": "Generic 411 (real-time HV, tick 58) stops outside regular hours",
+    "source": "Tape docs/ARCHITECTURE.md 731"
+   },
+   {
+    "fact": "Dividends tick 59 arrives only on live lines, never on delayed ones; ',,,' means no dividend",
+    "source": "Tape docs/ARCHITECTURE.md 721-725"
+   },
+   {
+    "fact": "On delayed lines IB still sends the mark, 165 week ranges and average volume, IV, open interest and the volume rate",
+    "source": "Tape src/main/market/tickMap.ts:197-201"
+   },
+   {
+    "fact": "On an option line only the OI tick matching its right carries a value; option-volume ticks repeat its own day volume",
+    "source": "Tape src/main/market/tickMap.ts:338, 346"
+   },
+   {
+    "fact": "Generics 221 and 232 return the same mark price",
+    "source": "Tape docs/ARCHITECTURE.md 739-740"
+   },
+   {
+    "fact": "SPY SMART depth started 6-13 s after the request; a cancel sent before the first update is ignored, a later cancel answers 310, and the book holds one of the 3 slots until the session ends",
+    "source": "Tape docs/ARCHITECTURE.md 800-806"
+   },
+   {
+    "fact": "Without Level 2 subscriptions the SMART book came from IEX only; the 2152 notice lists exchanges with depth and those needing permissions, and can arrive 12 s after the request",
+    "source": "Tape src/shared/depthPermissions.ts:1-4; docs/ARCHITECTURE.md 894, 905"
+   },
+   {
+    "fact": "Error 10197 (competing live session) stops data without ending lines",
+    "source": "Tape docs/ARCHITECTURE.md 708-709, 937-940"
+   },
+   {
+    "fact": "A paper login with nothing live is fixed by sharing the live user's market data, which takes up to a day",
+    "source": "Tape docs/ARCHITECTURE.md 940-942"
+   },
+   {
+    "fact": "23-hour trading checked 2026-12-08: AAPL tradingHours 21:00-20:00; SMART useRTH 0 returns bars through the night; no SMART bar at 20:00 (Early hour)",
+    "source": "Tape docs/ARCHITECTURE.md 236-238, 621-623"
+   },
+   {
+    "fact": "The OVERNIGHT exchange now answers 200 'No security definition' for history",
+    "source": "Tape docs/ARCHITECTURE.md 623"
+   },
+   {
+    "fact": "Day volume (tick 8) treated as shares, includes extended hours, new day at IB's 20:00 roll",
+    "source": "Tape docs/ARCHITECTURE.md 1051"
+   },
+   {
+    "fact": "Tape marks its VWAP, auction, real-time HV and borrow-fee columns 'unverified' (unit or source not confirmed live)",
+    "source": "Tape src/renderer/src/features/portfolio/columns.ts:714, 726-730, 741"
+   }
+  ],
+  "conflicts": [
+   "Delayed frozen (type 4): delayed-data.md says it returns the previous day's data during the session; Tape received streaming delayed data (type 3) with it. Observation is stronger.",
+   "Generic 104 (HV, tick 23) is in the official table but was refused (321) on Tape's Gateway.",
+   "Generics 221, 614, 499 and tick 90 are not in the current table but Tape's Gateway accepts or sends them.",
+   "Volume units: mirror says US stock sizes have 'a multiplier of 100' (TickSize, tick 21); server version 220 is MARKET_DATA_VOLUMES_IN_SHARES and Tape treats tick 8 as shares.",
+   "market-depth.md contradicts itself on whether SMART depth arrives via updateMktDepth or updateMktDepthL2.",
+   "Delay length: 15-20 min (delayed-data.md table) vs 10-15 min (streaming-data.md) vs 15-minute (delayed-data.md intro).",
+   "Regulatory snapshot scope: 'US stocks and options' (streaming-data.md) vs 'not available for ETFs, Options, Futures' (regulatory-snapshots.md).",
+   "RealTimeBarTick.time: epoch seconds (5-second-bars.md) vs 'HH:MM:ss' (protobuf page, int64).",
+   "DepthMarketDataDescription.serviceDataType and MarketDepthData.position: protobuf descriptions differ from the guide's meanings.",
+   "live-ticks.md maps MIDPOINT to cancelTickByTickData and uses BID_ASK/MIDPOINT spellings for a field that takes BidAsk/MidPoint (editing errors).",
+   "Changelog 2026-10-16 says ticks '97 and 98 (ETF Nav High/Low)' removed and 'tick 99' for NASDAQ ETFs, while the table lists 96 NAV last and 97 frozen NAV for NASDAQ ETFs: numbers appear shifted by one.",
+   "IB-CAPABILITIES lines 129 and 385 cite a 'current page' for regulatory snapshots being refused on paper and paced at 1 per minute; the current mirror pages state neither.",
+   "FEATURE-SPEC.md line 18 switches the strip to ES/NQ/RTY futures overnight; futures are out of product scope (index values are read-only context)."
+  ],
+  "open": [
+   "Does reqMktData on SMART stream quotes 21:00-04:00 for stocks and ETFs? (Tape observed only bars)",
+   "What does exchange EARLY return for quotes and bars 20:00-21:00, and is it free through the API?",
+   "Does a snapshot (snapshot=true) hold a market data line for its 11 s?",
+   "Does generic 787 (odd lots) still end the line at server 228? How are ticks 112/113 (combo implied bid/ask) requested?",
+   "What do TickReqParams.lastPricePrecision and lastSizePrecision contain (server 224)?",
+   "Which TickPrice.attrMask bits arrive (canAutoExecute, pastLimit, preOpen)?",
+   "Are tick 8 / 21 / 74 and bid/ask sizes in shares at server 228 (server 220 MARKET_DATA_VOLUMES_IN_SHARES)?",
+   "Is numRows 10 accepted for SMART depth? Does reqMktDepthExchanges reflect the user's entitlements?",
+   "Does useRTH 0 on real-time bars cover the night session?",
+   "Which subscription feeds the auction ticks (generic 225)?",
+   "Real tick-by-tick allowance at 100 lines: 5 (current page) or 3 (legacy page)?",
+   "Are regulatory snapshots refused on paper accounts, and what pacing applies?",
+   "Tick 90 (delayed halted), tick 111 (borrow fee via 499): what do they mean officially?"
+  ]
+ },
+ "acct-system": {
+  "area": "acct-system",
+  "partFile": "ib-audit/parts/acct-system.md",
+  "rows": 321,
+  "verdicts": {
+   "KEEP": 64,
+   "ADD": 63,
+   "FIX": 2,
+   "HOLD": 45,
+   "PLUMBING": 64,
+   "SKIP": 47,
+   "SKIPscope": 36
+  },
+  "coverage": "acct-system: 204 keys, 204 rows present, 0 missing, 117 rows not on the checklist, 0 malformed",
+  "add": [
+   {
+    "interface": "ConfigRequest / ConfigResponse (ApiSettingsConfig, ApiPrecautionsConfig, LockAndExitConfig)",
+    "where": "Settings > Connection, a read-only 'Gateway check' run at each connect",
+    "gain": "Plain-language lines that explain silent failures: Read-Only API on, Day P&L needs 'Prepare portfolio PnL data', trading schedule limited to today and tomorrow, daily restart or logoff time, Gateway resubmits orders after an outage, precautions apply to API orders",
+    "needs": "Server version 219 (TWS API 10.44), protobuf; never tested on IB Gateway"
+   },
+   {
+    "interface": "ApiSettingsConfig.readOnlyApi (fallback err:321)",
+    "where": "Top bar beside PAPER / LIVE, ticket",
+    "gain": "'View only' badge and Buy / Sell disabled with the Gateway box to untick, known at connect instead of after the first refused order",
+    "needs": "Server 219 for the read; 321 text works on any version"
+   },
+   {
+    "interface": "err:1100, err:2110, err:1101, err:1102",
+    "where": "Sticky lost-connection notice, Frozen marks, reconnect notice",
+    "gain": "Treats a Gateway that lost IBKR (socket still up) as a lost connection; reconnect notice says whether quotes were re-requested (1101) or nothing was lost (1102)",
+    "needs": "Nothing; IB-FEATURES lists the three layers only as optional"
+   },
+   {
+    "interface": "LockAndExitConfig (autoLogoffTime, autoLogoffPeriod, autoLogoffType)",
+    "where": "Notifications (nightly restart entry), Settings > Connection",
+    "gain": "Real restart time instead of a fixed 11:45 PM; warns when Gateway is set to log off (manual login every day)",
+    "needs": "Server 219; untested on Gateway"
+   },
+   {
+    "interface": "err:2148 account margin warning",
+    "where": "Bell, Needs action",
+    "gain": "IB's own margin warning quoted; Tape drops it as an info code",
+    "needs": "Text format unknown"
+   },
+   {
+    "interface": "err:10197 and conn:one-session-per-username",
+    "where": "Notice and Settings > Connection",
+    "gain": "Says live data is going to another session; warns that a Client Portal login with the same username stops Gateway from reconnecting after the nightly reset",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "ApiSettingsConfig.prepareDailyPnL",
+    "where": "Gateway check; empty Day P&L state in the Portfolio header",
+    "gain": "Explains why reqPnL returns nothing",
+    "needs": "Server 219"
+   },
+   {
+    "interface": "ApiSettingsConfig.exposeTradingScheduleToApi",
+    "where": "Gateway check; session label and replay calendar help",
+    "gain": "Holidays and early closes beyond tomorrow need it",
+    "needs": "Server 219"
+   },
+   {
+    "interface": "ApiSettingsConfig.maintainAndResubmitOrdersOnReconnect",
+    "where": "Lost-connection notice wording",
+    "gain": "Tells whether an order sent during an outage would be held and sent later by Gateway",
+    "needs": "Server 219"
+   },
+   {
+    "interface": "AccountSummaryTags.AvailableFunds",
+    "where": "Margin outlook and review sheet",
+    "gain": "The figure IB checks a new position against; already requested by Tape but never shown",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "acct:PostExpirationMargin and acct:DayTradesRemainingT+1..T+4",
+    "where": "Margin outlook (IB-FEATURES M8)",
+    "gain": "Margin after this week's expirations beside the designed excess; day trades left today, tomorrow and later, hidden when -1",
+    "needs": "Account updates subscription"
+   },
+   {
+    "interface": "acct:AccountReady",
+    "where": "Portfolio header",
+    "gain": "Dims figures with 'IB is resetting account values' while false, instead of showing possibly wrong values",
+    "needs": "Nothing; never observed false"
+   },
+   {
+    "interface": "err:502, err:326, err:1300, ApiSettingsConfig.allowLocalhostOnly, conn:two-factor",
+    "where": "Settings > Connection first-run and reconnect help",
+    "gain": "Plain causes: Gateway not running or API off, client id taken, port changed (new port given), approve the weekly login in IB Key",
+    "needs": "Nothing (allowLocalhostOnly needs server 219)"
+   },
+   {
+    "interface": "err:399, err:404, err:10147, err:10148, err:163, err:10329",
+    "where": "Working order notes, cancel flow, review sheet",
+    "gain": "IB's sentences: 'Held by IB until 9:30', 'IB is locating shares', 'IB no longer has this order', 'blocked by a Gateway precaution', direct route refused",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "err:10089, err:10090, err:10091, err:10186",
+    "where": "Settings > Market data, option chain",
+    "gain": "Says which part of the data is not licensed for the API",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "ErrorMessage.errorTime and CurrentTimeInMillis",
+    "where": "Notification time stamps; clock offset line in Settings > Connection",
+    "gain": "IB-time stamps such as 'IBKR link lost at 21:58:04' and outage lengths; Mac clock offset",
+    "needs": "Server 194 (TWS API 10.33) and 197 (TWS API 10.34.01)"
+   },
+   {
+    "interface": "OrdersSmartRoutingConfig",
+    "where": "Settings > Trading, read-only",
+    "gain": "Shows the Gateway's SMART routing defaults (price improvement, pre-open reroute, dark pools, default algorithm)",
+    "needs": "Server 219"
+   },
+   {
+    "interface": "ApiSettingsConfig.masterClientId and conn:client-id",
+    "where": "Settings > Connection",
+    "gain": "Explains whose order updates Keel receives and what to do on 326",
+    "needs": "Server 219 for masterClientId"
+   },
+   {
+    "interface": "acct:SettledCashByDate",
+    "where": "Cash tooltip",
+    "gain": "Settlement ladder (cumulative values per date), mainly for a cash account",
+    "needs": "Documented 2026-10-29"
+   },
+   {
+    "interface": "Farm codes err:2103, err:2105, err:2157",
+    "where": "Third layer of Settings > Connection",
+    "gain": "Names a broken quotes, history or contract-definition farm",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "AccountSummaryTags.AccruedCash, acct:NetDividend, AccountSummaryTags.EquityWithLoanValue",
+    "where": "Tooltips in the Portfolio header and margin outlook",
+    "gain": "Interest accrued this month, dividends owed on shorts, the base of the margin equations",
+    "needs": "Nothing; low value"
+   }
+  ],
+  "fix": [
+   {
+    "document": "IB-FEATURES.md line 41",
+    "wrong": "Connection details include 'the nightly Gateway restart at 11:45 PM' (a fixed time)",
+    "right": "The restart or logoff time is each user's Gateway setting, readable through ConfigResponse.lockAndExit (autoLogoffTime HH:MM, autoLogoffPeriod AM/PM, autoLogoffType logoff or restart); Gateway may be set to log off instead of restart",
+    "evidence": "tws-api/protobuf/lock-and-exit-config.md; tws-api/doc/tws-settings/daily-weekly-reauthentication.md"
+   },
+   {
+    "document": "FEATURE-SPEC.md line 38",
+    "wrong": "Maintenance margin offered as a position column as if IB supplied it",
+    "right": "No position or P&L message carries margin; a per-position figure needs one what-if closing order per position and must be labelled as Keel's estimate, as IB-FEATURES.md line 53 and IB-CAPABILITIES.md line 282 already say",
+    "evidence": "tws-api/protobuf/portfolio-value.md, position.md, pn-l-single.md (no margin fields)"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 51",
+    "wrong": "Cushion: 'Tape received a fraction'",
+    "right": "Tape assumes a fraction (calc.ts line 246 multiplies by 100); its commit 5f1468e (2026-10-14) says the live test was not run against IB. The scale remains unverified; the official text says percentage",
+    "evidence": "Tape git show 5f1468e; tws-api/ref/account-summary-tags.md"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 52",
+    "wrong": "What the $LEDGER summary tags return is '(unverified for this request)'",
+    "right": "A paper Gateway answered reqAccountSummary with $LEDGER-Currency, -CashBalance, -TotalCashBalance, -AccruedCash, -StockMarketValue, -OptionMarketValue, -FutureOptionValue, -FuturesPNL, -NetLiquidationByCurrency (2026-10-04, server 193)",
+    "evidence": "Tape src/main/ib/tws/__fixtures__/gateway-193.json"
+   },
+   {
+    "document": "IB-CAPABILITIES.md lines 44 and 443",
+    "wrong": "'Tape offers v176..193' and 'handshake v176..193; protobuf from 201 is not implemented'",
+    "right": "Tape 1.3.0 offers server versions 176 to 228 and speaks protobuf from 201 (4-byte ids; requests move per group 203 to 213)",
+    "evidence": "Tape src/main/ib/tws/messageIds.ts lines 9-15; docs/ARCHITECTURE.md lines 468-485"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 359",
+    "wrong": "Gateway health check 'Fix buttons' through updateConfigProtoBuf including 'auto restart'",
+    "right": "setting-management.md names only Orders, Precautions and API settings as supported for updates, so a Lock and Exit change may be refused although UpdateConfigRequest has a lockAndExit field; any change must be an explicit, confirmed user act",
+    "evidence": "tws-api/doc/setting-management.md; tws-api/protobuf/update-config-request.md"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 41 (also line 431)",
+    "wrong": "Codes Tape has seen that are not in the table: 462, 10063, 10167, 10255",
+    "right": "Also 10168, 10349, 10378 and 10379, which Tape handles or recorded and which are absent from the 528-code table",
+    "evidence": "ib-audit/extracts/error-codes.tsv; Tape src/main/market/quotes.ts line 103, src/main/ib/errorCodes.ts line 23, docs/ARCHITECTURE.md lines 263-268"
+   }
+  ],
+  "observed": [
+   {
+    "fact": "A live account answered no Leverage tag to reqAccountSummary; it sends Leverage-S (0.89 = GPV-S / NLV-S) with account updates (October 2026)",
+    "source": "Tape src/main/ib/account.ts line 22; commit cea74bb"
+   },
+   {
+    "fact": "Paper accounts send StockMarketValue, OptionMarketValue and ExchangeRate only as $LEDGER- keys, one row per currency plus BASE; only BASE is the account total",
+    "source": "Tape docs/ARCHITECTURE.md line 1836; account.ts lines 74-80"
+   },
+   {
+    "fact": "updateAccountTime arrived as '10:19' (HH:MM, no date or zone), not an epoch value as the proto page says",
+    "source": "Tape src/main/ib/tws/__fixtures__/gateway-193.json (paper, 2026-10-04)"
+   },
+   {
+    "fact": "Handshake connection time arrives as '20261004 11:59:03 China Standard Time' in the operator's zone",
+    "source": "gateway-193.json"
+   },
+   {
+    "fact": "2100 'API client has been unsubscribed from account data.' followed an account-updates round",
+    "source": "gateway-193.json"
+   },
+   {
+    "fact": "Read-Only API appears as 321 with 'Read-Only' in the text; at the handshake it refuses reqCompletedOrders with reqId -1",
+    "source": "Tape docs/ARCHITECTURE.md lines 101-108; connection.ts line 84"
+   },
+   {
+    "fact": "2110 is what a socket connecting during an outage hears; it never hears that outage's 1100",
+    "source": "Tape docs/ARCHITECTURE.md lines 81-85"
+   },
+   {
+    "fact": "A hung Gateway keeps its local socket open; only an unanswered reqCurrentTime reveals it",
+    "source": "Tape docs/ARCHITECTURE.md lines 85-90"
+   },
+   {
+    "fact": "managedAccounts can arrive after nextValidId; Tape asks again after 2 s",
+    "source": "Tape docs/ARCHITECTURE.md lines 70-74"
+   },
+   {
+    "fact": "IB Gateway's Live / Paper switch on one port shows up as a different managedAccounts list on unchanged parameters",
+    "source": "Tape docs/ARCHITECTURE.md lines 115-117"
+   },
+   {
+    "fact": "Farm notices 2104, 2106, 2107, 2158 arrive at every handshake; 2119 'farm is connecting' precedes 2104 on first use of usfarm and usopt",
+    "source": "gateway-193.json"
+   },
+   {
+    "fact": "162 can carry 'Trading TWS session is connected from a different IP address' for history requests",
+    "source": "gateway-193.json"
+   },
+   {
+    "fact": "354 is not always final: SPX answered 354, then delayed data with 10167 half a second later on the same line",
+    "source": "Tape docs/ARCHITECTURE.md lines 888-889"
+   },
+   {
+    "fact": "During a competing session (10197) lines stay open; some resumed afterwards without a close tick",
+    "source": "Tape docs/ARCHITECTURE.md lines 708, 825-826"
+   },
+   {
+    "fact": "399 carried 'Warning: Your order will not be placed at the exchange until 2026-10-05 09:30:00 US/Eastern.' (paper)",
+    "source": "gateway-193.json"
+   },
+   {
+    "fact": "With 'Bypass Redirect Order warning' off, IB refused directly routed orders with 10329",
+    "source": "Tape docs/ARCHITECTURE.md lines 282-284"
+   },
+   {
+    "fact": "Every SMART + includeEarly what-if on the live account got 10378 'EARLY order is not supported.' (2026-12-08)",
+    "source": "Tape docs/ARCHITECTURE.md lines 258-268"
+   },
+   {
+    "fact": "462 refused a modify adding includeOvernight and TIF changes to or from GTD / OPG; 105 refused a venue change",
+    "source": "Tape docs/ARCHITECTURE.md lines 290-291"
+   },
+   {
+    "fact": "IB ignores outside RTH for IOC, FOK and OPG with 2109 (paper)",
+    "source": "Tape docs/ARCHITECTURE.md lines 280-281"
+   },
+   {
+    "fact": "Every subscription ends with the socket; Tape re-issues all requests after each handshake and after 1101",
+    "source": "Tape src/main/ib/account.ts line 267; docs/ARCHITECTURE.md lines 70-71, 707"
+   },
+   {
+    "fact": "Tape drops all 2100-2199 codes except farm status as info, so 2148 margin warnings are never shown",
+    "source": "Tape src/main/ib/errorCodes.ts line 41; connection.ts onGlobal"
+   }
+  ],
+  "conflicts": [
+   "AccountUpdateTime.timeStamp: proto page says epoch; Tape recorded '10:19' (observation is stronger evidence)",
+   "AccountSummaryTags.Leverage documented as a summary tag; a live account did not answer it (observed October 2026)",
+   "Codes 10167, 10168, 10349, 10378, 10379, 462 used by real Gateways are absent from the official 528-code table; 2186 / 2187 are documented for delayed fallback but never recorded by Tape",
+   "Summary tag spelling: summary.md PreviousEquityWithLoanValue / RegTEquity / RegTMargin against ref/account-summary-tags.md PreviousDayEquityWithLoanValue / ReqTEquity / ReqTMargin",
+   "PnLSingle unrealized and realized: guide says since inception, proto says current day; same split for PortfolioValue.unrealizedPNL",
+   "Weekly re-login: 'starts on every Monday' (daily-weekly-reauthentication.md) against 'after the Saturday-night server reset' (download-tws.md)",
+   "setting-management.md: OrdersConfig holds 'precautionary limits' but the proto has only smartRouting; it lists Orders, Precautions and API settings as supported while ConfigResponse / UpdateConfigRequest also carry lockAndExit and messages",
+   "order-precautions.md lists a 'US Stocks market data in shares' bypass with no ApiPrecautionsConfig field; the proto has bypassFlaggedAccountsWarning and bypassRouteMarketableToBBO, which the page omits",
+   "memory-allocation.md says IB Gateway lacks the 'Send ISLAND for NASDAQ' setting; ApiSettingsConfig has compatibilityModeNasdaqStocks",
+   "models.md describes ledgerAndNLV both as a light-weight request flag and as 'false to cancel', while a separate CancelAccountUpdatesMulti exists",
+   "messages.md gives errorCode, errorMsg and advancedOrderRejectJson the errorTime description; MessageConfig.id and UpdateConfigResponse.status carry copied order-field descriptions"
+  ],
+  "open": [
+   "Whether IB Gateway answers ConfigRequest, and what it returns for Lock and Exit",
+   "Whether UpdateConfigRequest can change Lock and Exit, and whether changes apply to all connected clients",
+   "Cushion scale (fraction or percentage); HighestSeverity scale; formats of AccountType, TradingType-S, LookAheadNextChange; whether Full* ever differ from plain values on a US stock / option account",
+   "When reqPnL / reqPnLSingle daily P&L resets under 23-hour trading, compared with IB-SESSIONS.md line 129 (trade date rolls at 20:00 ET)",
+   "errorTime unit (seconds or milliseconds) and the content of advancedOrderRejectJson",
+   "Which messages carry closed-today rows when sendZeroPositionsForTodayOnly is on",
+   "Whether display-group requests get any answer from IB Gateway (pages describe TWS windows only; IB-CAPABILITIES line 45 asserts TWS-only without a source)",
+   "Whether a long straddle combo trips bypassSameActionPairTradeWarning, and whether the EARLY venue counts as a direct route (10329)",
+   "What 2148 margin warnings look like, and whether AccountReady=false is ever sent during the nightly reset",
+   "Whether account, position and P&L subscriptions survive a 1101 (only market data is documented as lost)",
+   "Which zone updateAccountTime's HH:MM is in",
+   "Which summary tag spelling Gateway accepts in a request (PreviousEquityWithLoanValue or PreviousDayEquityWithLoanValue, RegT or ReqT)"
+  ]
+ },
+ "versions": {
+  "area": "versions",
+  "partFile": "ib-audit/parts/versions.md",
+  "rows": 191,
+  "coverage": "versions: 32 keys, 32 rows present, 0 missing, 159 rows not on the checklist, 0 malformed",
+  "verdicts": {
+   "KEEP": 58,
+   "ADD": 12,
+   "FIX": 9,
+   "HOLD": 11,
+   "PLUMBING": 32,
+   "SKIPscope": 19,
+   "SKIP": 50
+  },
+  "add": [
+   {
+    "interface": "ExecutionFilter.lastNDays / specificDates (server version 200), held for a test",
+    "where": "Portfolio > Filled day groups (Today / 2 days / 7 days) and the day-replay fills",
+    "gain": "Up to 7 days of fills and commissions straight from IB, without Keel having been open and without importing a statement",
+    "needs": "A test on IB Gateway first (HOLD in the table): the guide page says Gateway returns today only, but the filter reference allows up to 7 days"
+   },
+   {
+    "interface": "reqConfig / updateConfig (server versions 219 and 221; ApiSettingsConfig, ApiPrecautionsConfig, LockAndExitConfig)",
+    "where": "Settings > Connection 'Gateway check', linked from the lost-connection notice",
+    "gain": "Shows Read-Only API, socket and localhost settings, download open orders, prepare daily P&L, expose trading schedule, resubmit-on-reconnect, auto-logoff/restart time and the redirect precaution that Early orders need (10329), each with a Fix button. Spares a first order refused with 321 or 10329",
+    "needs": "API 10.43 (read) and 10.44 (update), present on Stable 10.50 and Latest 10.53; protobuf only; updates are refused while Read-Only is on"
+   },
+   {
+    "interface": "ContractDetails.ineligibilityReasonList (server version 186)",
+    "where": "Ticket header and option chain",
+    "gain": "'Your account cannot trade this' with IB's reason before the user builds an order, instead of a rejection after Confirm",
+    "needs": "API 10.30+ (both lines); Tape already decodes it"
+   },
+   {
+    "interface": "What-if for eligible SMART combos (release notes 10.53; error 360 deprecated)",
+    "where": "Strategy builder 'buying power used' and the review sheet",
+    "gain": "IB's own margin for option-option and option-stock combos instead of a per-leg estimate",
+    "needs": "Latest 10.53 Gateway; on Stable 10.50 keep the 'Keel estimate' label (error 360)"
+   },
+   {
+    "interface": "OrderState ...OutsideRTH margin fields (API 10.33, server version 195)",
+    "where": "Review sheet of Extended-hours and Early orders",
+    "gain": "IB's margin figures for outside regular hours next to the regular ones",
+    "needs": "What-if; API 10.33+"
+   },
+   {
+    "interface": "Execution.pendingPriceRevision / isPriceRevisionPending (API 10.25, server version 178)",
+    "where": "Filled rows and fill notifications",
+    "gain": "A 'price may be revised' mark until IB sends the correction",
+    "needs": "Nothing beyond API 10.25"
+   },
+   {
+    "interface": "Setting 'Maintain and resubmit orders when connection is restored' (API 10.40) read through config",
+    "where": "Lost-connection notice",
+    "gain": "The notice can say whether this Gateway resubmits orders after a drop or the nightly restart",
+    "needs": "Config request (API 10.43+)"
+   },
+   {
+    "interface": "Error 503 and warning 2172 (version too old / to be desupported)",
+    "where": "Connection states",
+    "gain": "A plain 'update IB Gateway' message instead of a silent failure",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "Gateway 10.45 one-time reset of 'Enable ActiveX and Socket Clients' and 'localhost only'",
+    "where": "Connection-failed state",
+    "gain": "Explains a refusal right after a Gateway update",
+    "needs": "Nothing"
+   },
+   {
+    "interface": "Warning 2189: algo start/end time moved to the next trading date (API 10.52)",
+    "where": "Order life cycle and review sheet for IB algo orders",
+    "gain": "The user sees that an after-hours VWAP was moved to the next day",
+    "needs": "Latest line (10.52+)"
+   },
+   {
+    "interface": "TWS Settings Best Practices (changelog 2024-06-12)",
+    "where": "Settings > Connection checklist (same surface as the Gateway check)",
+    "gain": "Lists the Gateway settings Keel depends on in one place",
+    "needs": "Config request for live values"
+   }
+  ],
+  "fix": [
+   {
+    "document": "FEATURE-SPEC.md line 94",
+    "wrong": "Chart title marks 'Pre-market / After-hours / Overnight'",
+    "right": "Sessions are Early (20:00-21:00 ET, Sunday from 18:00), Pre-market (21:00 the evening before to 09:30), Regular, After market (16:00-20:00). 'Overnight' no longer exists",
+    "evidence": "tws-api/doc/orders/place-order.md lines 280-292 and 325-339; changelog 2026/11/19.md; Tape docs/ARCHITECTURE.md 237-243"
+   },
+   {
+    "document": "FEATURE-SPEC.md line 143",
+    "wrong": "Hours 'overnight 8:00 PM to 3:50 AM ET, a 10-minute break, pre-market 4:00 to 9:30 AM'",
+    "right": "From 2026-12-06: Outside RTH 21:00 (T-1) to 20:00, EARLY 20:00-21:00 (Sunday 18:00), EARLY + DAY 20:00-20:00, all read from tradingHours",
+    "evidence": "place-order.md 327-339; release notes 10.53 (work/versions/pages/ibkrguides.com_releasenotes_prod-2026.htm.txt); Tape observed AAPL tradingHours 20261207:2100-20261208:2000 (ARCHITECTURE.md 237-238)"
+   },
+   {
+    "document": "IB-FEATURES.md line 13",
+    "wrong": "IB's what-if is refused for SMART-routed combos; label strategy buying power 'Keel estimate'",
+    "right": "On Latest 10.53, what-if works for eligible SMART combos (US OPT-OPT, OPT-STK); Stable 10.50 still refuses (error 360). Use the estimate label only on an older Gateway or for an ineligible combo",
+    "evidence": "API release notes 10.53 (prod-2026 page); IB-CAPABILITIES fact 10 (line 23)"
+   },
+   {
+    "document": "IB-CAPABILITIES.md lines 15 (fact 2), 106, 463, 472; IB-FEATURES.md lines 8, 47, 50, 53",
+    "wrong": "IB Gateway returns executions for the current day only, stated as settled; lastNDays 'cannot reach past today on Gateway'",
+    "right": "The guide page says Gateway is limited to today, but ExecutionFilter offers lastNDays (max 7) and specificDates (past week) since server version 200. Untested: mark the 2- and 7-day ranges as pending a test and keep the statement and Keel-record fallbacks. FEATURE-SPEC.md line 47 ('one or two days from IB Gateway') is equally unproven",
+    "evidence": "tws-api/doc/order-management/execution-details.md lines 14 and 78; tws-api/protobuf/execution-filter.md lines 17-18; Tape src/main/ib/tws/encoder.ts:481 sends lastNDays unset"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 14 (fact 1)",
+    "wrong": "'A pre-market-only window (\"Day + Pre-Market\") is TWS and IBKR Desktop only'",
+    "right": "The TWS/Desktop-only window is 'Pre-Market + RTH', 21:00 (T-1) to 16:00, TIF 'Day + Pre-Market'. Whether Order.allowPreOpen (API 10.41+) gives it through the API is untested; error 437 makes it exclusive with outsideRth",
+    "evidence": "Release notes 10.53 table; release notes 2025 (10.41 new order attributes); tws-api/doc/error/codes.md (437)"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 44 (and line 443, line 450)",
+    "wrong": "'Tape offers v176..193'; protobuf not implemented in Tape; night bars from exchange OVERNIGHT",
+    "right": "Since commit 5995caf (2026-12-08) Tape offers 176..228 and speaks protobuf from 201; night bars now come from SMART with useRTH 0",
+    "evidence": "Tape src/main/ib/tws/messageIds.ts:9-15; git show --stat 5995caf; ARCHITECTURE.md 468-483 and 621-625"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 467",
+    "wrong": "'useRTH=0 never included the night session on SMART (Tape)'",
+    "right": "Since 23x5, SMART with useRTH 0 returns a US stock's day from 21:00 the evening before to 20:00 (the Early hour is not in it)",
+    "evidence": "Tape docs/ARCHITECTURE.md 621-623 (observed live 2026-12-08)"
+   },
+   {
+    "document": "IB-SESSIONS.md line 101",
+    "wrong": "Disabled-row sentence 'Early orders need IB Gateway 10.53 or later. Connected: 10.50.'",
+    "right": "The API reports a server version number, not the Gateway build; say 'IB Gateway too old for Early orders (needs 10.53, the Latest release)'",
+    "evidence": "No mirror page returns the Gateway build; Tape shows 'server v{n}' (src/renderer/src/features/settings/ConnectionSection.tsx:247); the 228-to-10.53 link is Tape's table"
+   },
+   {
+    "document": "IB-CAPABILITIES.md line 462",
+    "wrong": "'What-if needs transmit=true'",
+    "right": "Not stated anywhere in the current mirror; mark it unverified and test it",
+    "evidence": "tws-api/doc/orders/whatif.md; changelog 2026/10/8.md (legacy cancel requirement removed)"
+   }
+  ],
+  "observed": [
+   {
+    "fact": "After 23x5 (checked 2026-12-08), AAPL tradingHours read 20261207:2100-20261208:2000 and SMART useRTH 0 bars cover 21:00-20:00, none at 20:00",
+    "source": "tape docs/ARCHITECTURE.md 237-238, 621-623"
+   },
+   {
+    "fact": "The OVERNIGHT venue is gone: orders rejected, historical requests answer 200 'No security definition'",
+    "source": "tape docs/ARCHITECTURE.md 241-242, 624"
+   },
+   {
+    "fact": "Below server version 228 IB does not know the EARLY venue: a 193 client on a 228 Gateway got 200 'No security definition'",
+    "source": "tape docs/ARCHITECTURE.md 246-248"
+   },
+   {
+    "fact": "includeEarly (Order field 146) and conditionsIncludeEarly (147) exist only in protobuf",
+    "source": "tape docs/ARCHITECTURE.md 246-247; src/main/ib/tws/messageIds.ts:11-12"
+   },
+   {
+    "fact": "What-if on the live account, EARLY venue: LMT DAY accepted (also with outsideRth); MKT/STP 387; GTC/IOC 201; iceberg 10255, AON 10257, sweep 10267; price condition with conditionsIncludeEarly 10379",
+    "source": "tape docs/ARCHITECTURE.md 258-268"
+   },
+   {
+    "fact": "Every SMART + includeEarly (Early + Day) what-if got 10378 'EARLY order is not supported'; Early + Day is not confirmed on any account. 10378 and 10379 are not in the mirror's error table",
+    "source": "tape docs/ARCHITECTURE.md 263, 270"
+   },
+   {
+    "fact": "Early-only orders are directed routes; with default precautions IB refuses them with 10329 until 'Bypass Redirect Order warning for Stock API orders' is on",
+    "source": "tape docs/GUIDE.md 333-336; docs/ARCHITECTURE.md 282-284"
+   },
+   {
+    "fact": "A working order cannot change its session: 105 for another venue, 462 for includeOvernight",
+    "source": "tape docs/ARCHITECTURE.md 289-290"
+   },
+   {
+    "fact": "liquidHours listed a whole 21:00-20:00 day for the following Monday (20261213:2100-20261214:2000)",
+    "source": "tape docs/ARCHITECTURE.md 276"
+   },
+   {
+    "fact": "Paper account TIFs for US stocks: DAY, GTC, GTD, IOC, OPG accepted; FOK options only (201 for stocks); outside RTH ignored for IOC, FOK, OPG (2109)",
+    "source": "tape docs/ARCHITECTURE.md 278-281"
+   },
+   {
+    "fact": "A read-only comparison of a 193 and a 228 session against IB Gateway gave the same positions, portfolio, account values, contract details, option parameters, history, orders, news providers and head timestamps",
+    "source": "tape docs/ARCHITECTURE.md 480-482"
+   },
+   {
+    "fact": "Generic 787 (odd lots) and 258 (fundamentals) ended the market data line on the 193 client",
+    "source": "tape src/main/market/subscriptions.ts:91-95"
+   },
+   {
+    "fact": "Paper accounts send per-currency account keys only with the $LEDGER- prefix",
+    "source": "tape src/main/ib/account.ts:72-97"
+   },
+   {
+    "fact": "Tape's send queue runs at 45 messages per second, halved for 10 s after error 100; IB's documented limit is market data lines / 2",
+    "source": "tape docs/ARCHITECTURE.md 492-495; tws-api/doc/pacing-limitations.md"
+   },
+   {
+    "fact": "Fields newer than server version 193 (postOnly, seekPriceImprovement, deactivate) are in Tape's protobuf schema but never sent, so nothing about them has been observed",
+    "source": "tape docs/ARCHITECTURE.md 370-371"
+   }
+  ],
+  "conflicts": [
+   "OVERNIGHT from older clients: place-order.md 288 and 344 say API 10.52.01 and below are redirected to EARLY; the 10.53 release notes say direct OVERNIGHT orders are rejected; Tape saw rejection on 2026-12-08 from a 228 client (stronger evidence). Nobody has tested a real 10.50 client.",
+   "Early + Day: the API page documents SMART + includeEarly; every attempt on the owner's live account got 10378. Tape sends outsideRth on for Early + Day while IB's example leaves it unset.",
+   "Executions: execution-details.md says Gateway returns today since midnight only; execution-filter.md offers lastNDays (max 7) and specificDates. specificDates is typed int32 but described as an array.",
+   "OrderCancel: the 2024 release notes date it to 10.30; changelog 2024-12-17 lists it under 10.33.",
+   "Config: release notes put get-config in 10.43 and update-config in 10.44; setting-management.md says viewing and modifying both start at 10.44.",
+   "Error 360 is deprecated in the 10.53 release notes but still listed without comment in error/codes.md.",
+   "ETF NAV ticks: changelog 2026-10-16 says ticks 97 and 98 (High/Low) were removed and 99 is NASDAQ-only; the streaming table shows 97 as NAV Frozen Last (NASDAQ ETFs) and has no 98 or 99. Tape's tickTypes.ts still has 98 high and 99 low.",
+   "Combo implied ticks 112/113 and the 13 new OrderState fields of 10.53 are in the release notes but not in the mirror's tick table or ref/order-state.md.",
+   "download-the-tws-api.md says the API is available only from interactivebrokers.github.io; changelog 2026-10-05 and the saved download page use download2.interactivebrokers.com.",
+   "The Sync API sample contract details still show OVERNIGHT among validExchanges and 04:00-20:00 hours (before 23x5).",
+   "Weekly re-login: download-tws.md says after the Saturday-night reset; another page cited in IB-CAPABILITIES L37 says Monday."
+  ],
+  "open": [
+   "Does reqExecutions with lastNDays or specificDates return past days on IB Gateway?",
+   "Do exchange EARLY and includeEarly work on a Stable 10.50 Gateway, and which error comes back?",
+   "Does Order.allowPreOpen give the Pre-Market + RTH window through the API? What do postOnly, ignoreOpenAuction and deactivate do for stocks and options?",
+   "Do generic 787 (odd lots) and ticks 112/113 (combo implied bid/ask) work at server version 228, and how are 112/113 requested?",
+   "Does what-if work for a SMART option combo on Latest? Does a what-if need transmit=true?",
+   "Do config read and update work against the owner's Gateway, and do the auto-logoff time and resubmit-on-reconnect setting read correctly?",
+   "What do server versions 181, 202, 214, 217, 220 and 224 change? Neither the mirror nor the release notes say; the meanings in the table are inferred from Tape's constant names.",
+   "No source links server versions 176-184, 188-190, 193, 196, 199, 200, 202, 214-217, 220 or 224 to an API release.",
+   "Which order types accept conditions in the Early hour with conditionsIncludeEarly (10379 was seen on the EARLY venue)?",
+   "The 10.43 'stage orders from API and submit from the mobile app' feature: no mirror page explains how it works.",
+   "Does the GPL licence of the API source from 10.49 constrain a client that only speaks the wire protocol? This is a decision for the owner, not a technical test."
+  ]
+ }
+}

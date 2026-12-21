@@ -1,0 +1,43 @@
+{
+  "board": "Q-L5-Quiet",
+  "built": true,
+  "consoleClean": true,
+  "picture": "The locked window is one plain page in the app's own flat ground colour, with nothing of the app showing through. At the top is the app's normal toolbar row: the three window buttons, the title 'Keel' with the date 'Friday, December 4' under it, and at the right edge one round glass button with a padlock, shown pressed. A little above the middle, everything is stacked on the window's centre line: a small grey rounded square with a K, the time '01:52' with a small grey 'PM', and six small boxes shaped like the order ticket's fields (the first has the app's blue focus ring). Under them are the line 'Enter 6-character PIN', the app's ordinary 'Unlock with Touch ID' button and a blue 'Forgot PIN?' link. There is no card, no chart, no glow and no other decoration.",
+  "matchCheck": "Sampled pixels, Q-Peek unlocked vs Q-L5-Quiet locked. Dark: page ground #1E1E20 in both; toolbar glass group #464648 in both (the app's inspector-toggle group and my padlock group sit at the same place, x 1396 to 1432); window rim #353537 in both. Light: ground #F5F5F7 in both, glass group #F7F7F9 in both, rim #FBFBFC in both. Hairline: the design has no hairline of its own; the only line is the window rim, and it matches. Fonts in the lock layer (eval): 13/700 (title, kit .tb-title), 11/400 (date, kit .tb-sub), 22/600 (K), 17/500 (PM), 13/400 (button), 12/400 (message line, link), plus the clock at 72/600. All of these are in the app's set (10, 10.5, 11, 12, 13, 17, 22 px; weights 400 to 700). One font family, the kit's system font. Radii (eval): 6 px (cells and button, --r-ctl), 10 px (mark, --r-card), 14 px (toolbar button), 999 px (toolbar group), 50% (window buttons and dots). All are the app's radii. Side by side at one third: it reads as the same window. The toolbar, ground, rim and glass are the same; the clock is the only thing bigger than anything in the app. Rounds: (1) 80 px clock, capsule Touch ID button, stack a little low -> 72 px, the app's push button (24 high, 6 px radius, like 'New Order for NVDA'), moved up. (2) The colon was 3 px low and its left gap was 17 px against 8 px on the right (the tabular 1 has air on its right) -> both digit pairs moved .0625em right, colon lifted. (3) Ink gaps mark to digits 33 px and digits to cells 39 px -> both 36 px. (4) The traffic lights and title stayed bright above the Reset alert's scrim -> the page is isolated so the scrim covers it; the button shrank to 'Touch ID…' while checking -> fixed width 176.",
+  "colon": "Colon ink x 715 to 725, centre x = 720.0 (the window's centre). Vertical: digit ink y 370 to 422 (centre 396.0), colon ink y 378 to 414 (centre 396.0): centred exactly on the digits. Horizontal gaps from the colon's ink: 13 px to the '1', 12 px to the '5' (they were 17 and 8 before the fix). PM hangs outside the minutes and does not move the colon.",
+  "texts": ["Keel", "Friday, December 4", "K", "01", ":", "52", "PM", "Enter 6-character PIN", "Unlock with Touch ID", "Forgot PIN?", "(messages, one at a time on the same line: Incorrect PIN; Too many attempts. Try again in 0:29; Touch ID… on the button; Caps Lock is on; Spaces can’t be used)", "(menu bar, shared: Keel File Edit View Trade Window Help Simulate, Fri Dec 4 1:52 PM)"],
+  "behaviour": "Operated with kshot. Typing '12' fills two places with dots, and the focus ring moves to the third. Backspace clears them. Typing 000000 gives 'Incorrect PIN' in red and the row shakes; the ring goes back to the first place. Five wrong tries give 'Too many attempts. Try again in 0:29' (counting); the places dim, the Touch ID button is disabled, and typing 123456 during the wait is ignored. Typing 123456 on a fresh board unlocks: the page fades and the app comes back under it while the redaction wave is still running (frame shots/l5-quiet-unlock-wave.png); 1.2 s later there is no lock layer and the Portfolio page is exactly as before. Cmd-L locks again. Touch ID: the button shows 'Touch ID…' at the same width, then it unlocks. The app's toolbar padlock (data-k tb-lock) locks again. Forgot PIN? opens the shared Reset alert over a dimmed page, and Esc closes it. Not run: Caps Lock (kshot does not know the key; the behaviour is the shared KLK, unchanged) and Reduce Motion (no way to emulate it in kshot; the CSS stops every animation and transition in .lk under prefers-reduced-motion and .motion-off, and KLK skips its wait).",
+  "lightChecked": true,
+  "rounds": 4,
+  "pictures": [
+    "shots/l5-quiet-dark.png",
+    "shots/l5-quiet-light.png",
+    "shots/l5-quiet-typing.png",
+    "shots/l5-quiet-wrong.png",
+    "shots/l5-quiet-side-dark.png",
+    "shots/l5-quiet-side-light.png",
+    "shots/l5-quiet-wait.png",
+    "shots/l5-quiet-forgot.png",
+    "shots/l5-quiet-unlock-wave.png",
+    "shots/l5-quiet-dark-z.png",
+    "shots/l5-quiet-light-z.png"
+  ],
+  "stillWeak": [
+    "The page is very empty: by design (the baseline of the round), but at one third the window reads as 'a blank app with a clock'. It has none of the app's density.",
+    "The clock (72/600) is still 3.3 times the app's largest figure (22/600). It is the one element the app has no precedent for.",
+    "In dark the PIN places are the ticket's fields exactly (fill --ctl-f, which is #2A2A2C on #1E1E20, and --bord-c, which is transparent in the default dark theme). On the flat ground they are faint; the blue focus ring on the next place carries most of the visibility.",
+    "The K mark (sunk fill, muted K) looks a little like a disabled control. It is a stand-in until an icon is chosen.",
+    "The title block starts at x 100, right after the traffic lights (as in a window without a sidebar). Nothing below aligns to it."
+  ],
+  "notDone": [
+    "Caps Lock message and Reduce Motion were not operated (tool limits, see behaviour).",
+    "The built file is 1067 KB (the builder warns over 900 KB). It is the whole prototype, as in round 4; I did not trim it.",
+    "Not placed on the canvas (project/canvas.json is not mine to edit)."
+  ],
+  "doubts": [
+    "LOCK5.md says the title is '13 px semibold'; the kit's .tb-title (what the app uses) is 13 px bold (700). I kept the kit class so it matches the app; the brief's wording disagrees.",
+    "The padlock glass group in the toolbar is my addition. The brief lists only the title block for Quiet, but its match check samples a toolbar glass group, and this padlock is the app's own button in its pressed state, at the place of the app's right-edge group. It is not clickable. If the owner wants the toolbar to hold only the title, delete one line in lock.html.",
+    "Touch ID is the app's plain push button (not blue). The blue appears only as the focus ring on the next PIN place and in the link. I read PIN entry as the primary action. A blue default button would be one more large accent on a quiet page.",
+    "lock.js gives the Touch ID button the class lgc (a capsule); a variant may change only DESIGN there, so lock.css sets it back to the 24 px push-button size and the 6 px radius."
+  ]
+}

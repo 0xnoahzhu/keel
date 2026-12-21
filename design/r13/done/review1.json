@@ -1,0 +1,232 @@
+{
+ "items": [
+  {
+   "id": "P1",
+   "verdict": "partly",
+   "steps": "Portfolio, Space (panel docked 906-1426 x 90-886). A hit-test eval collected every visible text element and button outside the panel, clipped by its scrolling ancestors, and checked it against the panel rectangle. Ran it on Positions, Orders, Filled, Cancelled, Trade, Charts and Notifications, and with the ticket open (hover AMD > Add) on all four tabs. Hovered all 8 position rows and measured the Add/Reduce/Close…/Options buttons. Also hid the panel by eval and took a picture of the area under it.",
+   "evidence": [
+    "Positions docked: hits 0. Every row, NVDA down to the last row TSLA Dec 18 340 Put, puts its buttons at 695-884 inside the table, which is 226-892 (shots/rv-p1-hover-last.png). The area under the panel is empty (shots/rv-p1-under-panel.png).",
+    "Orders, Filled, Cancelled and Trade docked: hits 0. With the ticket open (panel 606-1126, ticket 1140-1440), Positions, Orders, Filled and Cancelled: hits 0 (shots/rv-p1-tk-*.png).",
+    "Ticket open: the row buttons sit at 387-588 at the right edge of the table for NVDA, AAPL and TSLA put, but they cover that row's Qty, Last and Unrealized. The audit reports overlaps 'Short 2'/Add, '9.07'/Reduce, '+146.00'/Options (shots/rv-p1-ticket-hover-put.png, rv-p1-ticket-hover-put-z.png).",
+    "Charts page docked: the grid toolbar button 'Open Mine in its own window' (data-k grid-popout) spans x 893.8-913.8, half of it under the panel at 906 (shots/rv-pg-charts.png, rv-pg-charts-z.png).",
+    "Filled 7 days docked: the Side cell cuts 'Bought Price may be revised by IBKR' (f11) to 'Boug…' and 'Sold Liquidated by IBKR' (f9) to 'Sold …' (shots/rv-p3-filled-last.png, rv-p1-filled-dock-z.png). Orders docked: State 'Working · held at IB until 172.…' is cut. With the ticket open: 'Cancelled by you …' and 'Replaced by you: …' are cut (shots/rv-p1-tk-orders.png)."
+   ],
+   "note": "The column rule holds on the Portfolio tabs and on Trade. It fails on Charts, where one button lies half under the panel. The narrowed columns hide row flags (liquidation, price revision) and order states behind an ellipsis."
+  },
+  {
+   "id": "P2",
+   "verdict": "pass",
+   "steps": "Space; dragged peek-title to (700,300); measured the panel and the content column; double-clicked the title; dragged again, pressed Esc and Space; dragged, then switched the tab to Orders; double-clicked peek-bar; dragged to the top edge.",
+   "evidence": [
+    "Docked 906,90 520x796, column 694 wide, heads Symbol|Qty|Last|Day P&L|Unrealized. After the drag: panel 500,282 520x540, column 1228 wide, all 8 heads (shots/rv-p2-float.png).",
+    "Double-click: back to 906,90 520x796 and column 694 (shots/rv-p2-docked-again.png).",
+    "Floating, then Esc and Space: it reopens docked at 906,90.",
+    "Floating while switching to Orders: the panel stays floating and the table is full width (shots/rv-p2-float-orders.png). Dragged to y=60, it stops at top 82 (shots/rv-p2-drag-top.png). Gallery: floating gives 5 columns, double-click gives 2 columns again."
+   ],
+   "note": "The bar's tooltip changes from 'Drag to float…' (docked) to 'Double-click to put the preview back…' (floating)."
+  },
+  {
+   "id": "P3",
+   "verdict": "partly",
+   "steps": "Positions: clicked peek-next 8 times and read the title, the count and the selected row each time. Orders: clicked the first row, Space, then next 9 times. Filled 7 days: ArrowDown 11 times. Trade: walked Semis AMD to TSM. Then I switched tabs in List view with the panel open, and opened the ticket from a row.",
+   "evidence": [
+    "Positions 1 of 8 to 8 of 8. The chevron gets the 'off' class at both ends and an extra click stays on 8 of 8. Tooltip 'Next row (↓)' (shots/rv-p3-last.png, rv-pager-tip.png).",
+    "Orders 1 of 9 to 9 of 9 runs through the working orders, then the done rows: f1, c1, the replaced META c2, f2, f3 (shots/rv-p3-orders-end.png).",
+    "Filled 7 days: the last row f10 SPY, 12 of 12, sits at 868-896 inside a box of 381-900 (shots/rv-p3-filled-last.png). Trade: TSM is scrolled into view and selected (shots/rv-p4-walk-tsm.png).",
+    "FAIL, List view: Positions with the panel open on TSLA put, then click Orders (or Cancelled). The panel keeps 'TSLA Dec 18 340 P · Position' with no pager, no row is selected, and ArrowDown x4 does nothing (shots/rv-p3-orders-after-tab.png, rv-p3-cancelled.png).",
+    "FAIL, ticket: Space, hover AMD, Add…. The selection moves to the sidebar row wl-r-mine-AMD and the pager reads '7 of 9' (the Mine list). ArrowDown gives 'SPY · ETF 8 of 9', then 'QQQ · ETF 9 of 9'; no table row is selected (shots/rv-p1-ticket-down.png).",
+    "FAIL, Gallery: see G6. Opening the panel, opening the ticket or docking again leaves the selected tile out of view."
+   ],
+   "note": "The chevrons themselves work. The walk breaks whenever the selection is not a row of the visible list."
+  },
+  {
+   "id": "P4",
+   "verdict": "pass",
+   "steps": "Trade, Space, clicked wl-r-mine-AAPL, ArrowDown x2, peek-next, clicked wl-r-semis-AMD, ArrowDown x2, Return. Then Space, clicked META, clicked peek-open. Then Space, clicked MSFT, Esc. Then with the panel closed: clicked AMD, ArrowDown.",
+   "evidence": [
+    "The chart head stays 'NVDA' while the panel shows AAPL 2 of 9, AMZN 4 of 9, META 5 of 9, AMD 2 of 4 and TSM 4 of 4 (shots/rv-p4-preview-aapl.png, rv-p4-walk-tsm.png).",
+    "Return: chart TSM, panel closed (shots/rv-p4-return.png). Open button: chart META, panel closed. Esc after previewing MSFT: chart stays META, panel closed.",
+    "Panel closed: a click opens AMD on the chart and ArrowDown moves the chart to SPY (unchanged)."
+   ],
+   "note": ""
+  },
+  {
+   "id": "P5",
+   "verdict": "pass",
+   "steps": "Right-clicked wl-r-mine-AMD, pf-p-TSLA-P340, pf-o-o4, pf-d-c2 (the replaced META), pf-d-f3, pf-f-f2, pf-c-c4 and the gallery tiles pk-t-AMD, pk-t-o3, pk-t-c2, pk-t-d-2 and a fill line. Read the menu text and chose Quick Look. Hovered the rows and tiles and counted the buttons and the visible 'Quick Look' texts.",
+   "evidence": [
+    "Every menu starts 'Quick Look / Space'. The resulting previews: 'AMD · Stock 7 of 9', 'TSLA Dec 18 340 P · Position 8 of 8', 'Buy limit 596.00 · Order 4 of 9', 'META · Cancelled order 7 of 9', 'AMD · Fill 9 of 9', 'NVDA · Fill 2 of 3', 'SPY · Cancelled order 4 of 4' (shots/rv-p5-menu-wl.png, rv-p5-menu-pos.png, rv-p5-menu-done.png, rv-p5-menu-can.png, rv-g4-menu-day.png).",
+    "Hover: watchlist AMD and NVDA show 0 buttons. Position MSFT shows [Add, Reduce, Close…, Options]. Order o2 shows [Modify…, Cancel…]. Tile NVDA shows 0. 'Quick Look' is visible nowhere on hover (shots/rv-r-wl-hover.png, rv-r-pos-hover.png, rv-r-tile-hover.png)."
+   ],
+   "note": ""
+  },
+  {
+   "id": "P6",
+   "verdict": "partly",
+   "steps": "Cancelled tab: clicked pf-c-c1, Space, ArrowDown x3 (c2, c3, c4), and read the panel text. Filled tab: clicked pf-f-f1, Space, ArrowDown x2. Place Again… on c4, then Review… (not confirmed).",
+   "evidence": [
+    "c1: 'NVDA · Cancelled order 1 of 4', 'Sell 100 NVDA, limit 195.00, good till cancelled', Today 11:05 AM ET, 'Cancelled by you in Keel', Source Today (from IBKR), NVDA chart, Place Again… (shots/rv-p6-can-nvda.png).",
+    "c2, the replaced META order: 'Buy 20 META, limit 590.00, day order', 10:22 AM, 'Replaced by you: now 596.00', META chart (shots/rv-p6-can-meta.png). c3 AMD: Dec 3, 4:00 PM ET, 'Expired at the close (DAY order)', Recorded by Keel (shots/rv-p6-can-amd.png).",
+    "f1: 'AAPL · Fill', Sold, Today 12:48 PM ET, Regular, ARCA, 222.80, 50, commission 2.40, realized +412.60, Source Today (from IBKR) (shots/rv-p6-fill-aapl-z.png).",
+    "Place Again… on c4 opens the ticket 'Sell 200, Stop 560.00, GTC'. Orders stays at 4 and no sheet appears until Review…; the review sheet's Confirm is disabled until the warning is ticked; Esc closes it (shots/rv-place-again.png, rv-review-sheet.png).",
+    "Not as asked: a cancelled preview's chart is today's chart with the symbol's CURRENT lines, and it never shows the cancelled order's level. AMD c3 (Dec 3, limit 132.00) shows o2's 'Buy limit 134.00 × 200 · EXT'; META c2 (590.00) shows only the live 596.00 line (shots/rv-p6-can-amd.png, rv-p5-done-meta.png). A fill preview has no marker at its time and price (shots/rv-p6-fill-aapl-z.png).",
+    "c4 Source reads 'IB statement / From an imported IB statement (Flex Query)', but KD.CANCELLED c4.source is 'keel' (shots/rv-p6-can-spy.png)."
+   ],
+   "note": "Each row previews its own order or fill (R6 holds). The stage does not show the previewed order or fill on the chart."
+  },
+  {
+   "id": "G1",
+   "verdict": "pass",
+   "steps": "Clicked mode-gallery, then each pf-tab-*; read the tabs and filters; switched back to List.",
+   "evidence": [
+    "The tabs read 'Positions 8 | Orders 4 | Filled 3 | Cancelled 2' with the active one marked. All/Stocks/Options appear on Positions and Today/2 days/7 days on Filled (shots/rv-g-pos.png, rv-g-ord.png, rv-g-fill.png, rv-g-can.png)."
+   ],
+   "note": "'Cancelled 2' counts today only, while the tab shows 4 tiles across 3 days. The List has the same count, so this was there before."
+  },
+  {
+   "id": "G2",
+   "verdict": "pass",
+   "steps": "Gallery, Positions, panel closed and docked; zoomed the tiles; compared them with KD.ORDERS.",
+   "evidence": [
+    "NVDA 'Sell stop 172.00 × 600', AAPL 'Sell limit 238.00 × 100', META 'Buy limit 596.00 × 20', AMD 'Buy limit 134.00 × 200'. MSFT, SPY and QQQ show 'No stop' and no order line. This matches the 4 orders in KD.ORDERS (shots/rv-g-pos.png).",
+    "NVDA tile: 600 shares, +4,890.00 +4.63% at 184.35. (184.35-176.20)x600 = 4,890.00 and 4,890/105,720 = 4.63%. AAPL +2,028.00 +3.15% and MSFT +2,574.00 +4.99% recompute the same.",
+    "Rows of one height: without the panel 164/164; docked, each row's tiles share one height (shots/rv-g6-pos-end.png)."
+   ],
+   "note": "No stock has two working orders in the data, so a tile with several order lines was not seen."
+  },
+  {
+   "id": "G3",
+   "verdict": "pass",
+   "steps": "Gallery, Orders; zoomed; recomputed each distance from the shown last price; compared with KD.ORDERS, TIFS, TRADING_HOURS and ORDER_STATES.",
+   "evidence": [
+    "NVDA: Sell 600, stop 172.00, Held at IB, 'Stop 172.00 6.6% below last' at 184.18 ((184.18-172)/184.18 = 6.61%), Good till cancelled · Regular hours.",
+    "AMD: Buy 200, limit 134.00, Working, 5.1% below last at 141.17 (5.08%), Good till cancelled · Extended hours.",
+    "AAPL: Sell 100, limit 238.00, Working, 7.5% above at 221.36 (7.52%), GTC · Regular. META: Buy 20, limit 596.00, Working, 1.1% below at 602.48 (1.08%), Day · Regular (shots/rv-g-ord.png, rv-g-ord-peek.png, rv-g-ord-tile-z.png).",
+    "The day line carries the level as a dashed line. All 4 tiles are 150 px high."
+   ],
+   "note": "The state tags 'Held at IB' and 'Working' are 10 px text (see the findings)."
+  },
+  {
+   "id": "G4",
+   "verdict": "pass",
+   "steps": "Gallery, Filled, 7 days; read the 5 day tiles against KD.FILLS; clicked the line 'Wed 8:14 PM', Space; ArrowRight; right-clicked a tile and a fill line.",
+   "evidence": [
+    "Fri Dec 4: 3 fills, realized +412.60, commission 3.25 (2.40+0.50+0.35), IB Gateway. Thu Dec 3: 4 fills, +904.00, 3.50, Recorded by Keel, including 'Wed 8:14 PM +50 MSFT 450.41' (f12, trade date Dec 3). Wed Dec 2: 2.30, IB statement. Tue Dec 1: 1.00. Mon Nov 30: +1,429.00, 2.00. All times and prices match (shots/rv-g-fill.png).",
+    "The line selected, then Space: 'MSFT · Fill 2 of 5', Dec 2, 8:14 PM ET, Early, IBEOS, 450.41, 50, commission 1.00, Recorded by Keel (shots/rv-g4-fill-line.png).",
+    "ArrowRight goes to Wed Dec 2's newest fill, 'TSLA Dec 18 340 P · Fill', Sold 2 @ 9.80, CBOE, 1.30, IB statement."
+   ],
+   "note": "The pager counts days ('2 of 5') while the panel's title names a single fill."
+  },
+  {
+   "id": "G5",
+   "verdict": "partly",
+   "steps": "Gallery, Cancelled; read the 4 tiles; right-clicked c2; ArrowRight/Down.",
+   "evidence": [
+    "The tiles are quiet: outline only, no chart. Each has symbol, time, sentence, reason and source; all 4 are 102 px high (shots/rv-g-can.png). The menu reads 'Quick Look / Replay This Moment / Open META on Trade / Place Again…'.",
+    "The SPY tile (Dec 1) reads 'IB statement'. KD.CANCELLED c4.source is 'keel', and the tab's own sentence says older cancellations exist 'not even in IB statements'."
+   ],
+   "note": "The source label disagrees with the data on one tile. Today's tiles say 'IB Gateway' where the List and the preview say 'Today (from IBKR)'."
+  },
+  {
+   "id": "G6",
+   "verdict": "partly",
+   "steps": "Gallery: clicked NVDA, Space, ArrowRight x8, Up x2, Left, Up x3, Left; did the same in Orders, Filled (7 days) and Cancelled. An eval read the selected tile, whether it is inside gal-scroll, and whether any tile is under the panel or the ticket. Then I selected a tile in the second row and pressed Space (and the eye); opened the ticket from a tile menu; floated and docked again.",
+   "evidence": [
+    "Positions docked (2 columns): NVDA→AAPL→…→TSLA 8 of 8. Right at the end stays. Up from TSLA → QQQ → META. It stops at NVDA. hits [] in every step (shots/rv-g6-pos-end.png). Orders, Filled and Cancelled walk and stop correctly (shots/rv-g6-fill-end.png, rv-g6-can-end.png). With the ticket: 1 column, hitPanel [] and hitTicket [].",
+    "FAIL: click the TSLA tile (row 2, at 463-627), then Space. The grid reflows to 2 columns and the selected tile moves to 920-1084, outside the visible box 400-900, scrollTop 0 (shots/rv-g-open-offscreen.png). The eye button does the same with AMD.",
+    "FAIL: AMD tile selected and visible, then menu Add…. The grid goes to 1 column and AMD is out of view (vis false; shots/rv-g-ticket.png). Floated, walked to AMD, then double-clicked: docked again with AMD out of view. Ticket open and a tab switch to Orders or Cancelled: the selected o1/c1 tile is scrolled out (shots/rv-g-ticket-can.png)."
+   ],
+   "note": "The arrow keys reveal the tile they land on. A layout change (panel opens, ticket opens, docking) never does."
+  }
+ ],
+ "findings": [
+  {
+   "what": "In Gallery, a layout change hides the selected tile: opening the panel (Space or the eye), opening the ticket, or docking a floating panel again. The panel previews a tile the user cannot see (R3: the selected tile is always visible).",
+   "kind": "behaviour",
+   "steps": "Gallery, click tile pk-t-TSLA-P340 (or pk-t-AMD), press Space. Eval: the tile is at 920-1084, gal-scroll shows 400-900, scrollTop 0.",
+   "evidence": "shots/rv-g-open-offscreen.png, rv-g-ticket.png, rv-g-dock-again.png"
+  },
+  {
+   "what": "List view: switching the Portfolio tab with the panel open leaves the panel on a row of the old tab, without a pager, and the arrow keys stop working until a row is clicked.",
+   "kind": "behaviour",
+   "steps": "Portfolio, Space, then click Orders (or Cancelled), then ArrowDown x4: the title stays 'TSLA Dec 18 340 P · Position' / 'AMD · Fill', the count is empty and no row is selected.",
+   "evidence": "shots/rv-p3-orders-after-tab.png, rv-p3-cancelled.png"
+  },
+  {
+   "what": "With the ticket open from a position row, the selection jumps to the sidebar watchlist. The pager and the arrow keys then walk the Mine list (SPY · ETF, QQQ · ETF) instead of the Positions table, and the table shows no selected row. The title changes away from the ticket's symbol while the ticket stays AMD.",
+   "kind": "behaviour",
+   "steps": "Portfolio, Space, hover pf-p-AMD, click pf-add-AMD: 'AMD · Ticket 7 of 9', wl-r-mine-AMD selected. ArrowDown gives 'SPY · ETF 8 of 9'.",
+   "evidence": "shots/rv-p1-ticket-down.png, rv-p1-tk-orders.png"
+  },
+  {
+   "what": "Charts page, panel docked: the grid toolbar button 'Open Mine in its own window' (grid-popout, x 893.8-913.8) is half under the panel (left edge 906).",
+   "kind": "layout",
+   "steps": "Space, click nav-charts; eval the rectangle of [data-k=grid-popout].",
+   "evidence": "shots/rv-pg-charts.png, rv-pg-charts-z.png"
+  },
+  {
+   "what": "With the ticket open, a hovered position row's Add/Reduce/Close…/Options cover that row's Qty, Last and Unrealized values.",
+   "kind": "finish",
+   "steps": "Space, hover SPY, Add; hover pf-p-TSLA-P340; audit: overlappingText 'Short 2'/'Add', '9.07'/'Reduce', '+146.00'/'Options'.",
+   "evidence": "shots/rv-p1-ticket-hover-put-z.png"
+  },
+  {
+   "what": "The docked column cuts row information behind an ellipsis. Filled: 'Bought Price may be revised by IBKR' shows as 'Boug…' and 'Sold Liquidated by IBKR' as 'Sold …'. Orders: 'Working · held at IB until 172.…'. With the ticket also open: 'Cancelled by you …' and 'Replaced by you: …'.",
+   "kind": "finish",
+   "steps": "Filled, 7 days, click f1, Space: rows f11 and f9. Eval: scrollWidth > clientWidth on '.up' and '.down'.",
+   "evidence": "shots/rv-p1-filled-dock-z.png, rv-p3-filled-last.png, rv-p1-tk-orders.png"
+  },
+  {
+   "what": "A cancelled order's preview never draws that order's own level. It draws today's chart with the symbol's current lines, which belong to other orders. AMD c3 (Dec 3, limit 132.00) shows o2's 'Buy limit 134.00 × 200 · EXT'; META c2 (590.00) shows only the live 596.00. A fill preview has no fill marker, and an older fill (f12, Dec 2) shows today's chart.",
+   "kind": "spec",
+   "steps": "Cancelled tab, click pf-c-c3, Space; Filled tab, click pf-f-f1, Space.",
+   "evidence": "shots/rv-p6-can-amd.png, rv-p5-done-meta.png, rv-p6-fill-aapl-z.png, rv-g4-fill-line.png"
+  },
+  {
+   "what": "Wrong source label: the cancelled SPY order c4 (Dec 1) is labelled 'IB statement' in the new preview ('From an imported IB statement (Flex Query)') and on its gallery tile. KD.CANCELLED c4.source is 'keel' ('Recorded by Keel'), and the tab's own sentence says older cancellations exist 'not even in IB statements'. The label comes from the day-based source of KA.cancelled, which the List also shows.",
+   "kind": "figures",
+   "steps": "node lookup of KD.CANCELLED['-3'][0].source gives 'keel'. Board: Cancelled, click pf-c-c4, Space; Gallery Cancelled, the SPY tile.",
+   "evidence": "shots/rv-p6-can-spy.png, rv-g-can.png"
+  },
+  {
+   "what": "Text under 11 px in the new parts: the order tile state tags 'Held at IB' and 'Working' are 10 px. The Order preview's trading-hours bar labels ('Now', '8 PM', '4 AM', '9:30', '4 PM') are 9.5 px. The kit tags PAPER, '5m', 'Latest' and 'On' are 10 px.",
+   "kind": "finish",
+   "steps": "Gallery, Space, Orders; eval of computed font-size < 11 on all visible text.",
+   "evidence": "shots/rv-g-ord-peek.png"
+  },
+  {
+   "what": "In the cancelled and replaced previews, a long Reason value wraps onto two lines and touches its 'Reason' label: 'Expired at the close (DAY order)' and 'Replaced by you: now 596.00'.",
+   "kind": "finish",
+   "steps": "Cancelled, click pf-c-c3 (or c2), Space; enlarge the Ended group.",
+   "evidence": "shots/rv-p6-can-amd.png, rv-p5-done-meta.png"
+  },
+  {
+   "what": "In the META c2 preview with the ticket open, the chart chip 'Buy limit 596.00 × 20' overlaps the day-low label '596.94'.",
+   "kind": "finish",
+   "steps": "Gallery, ticket open, Cancelled, select META tile; audit overlappingText at 972,279.",
+   "evidence": "shots/rv-g-ticket-can.png"
+  },
+  {
+   "what": "On Notifications with the panel open, the panel keeps previewing 'NVDA · Position' (no pager) while the TSLA option-risk notification is selected.",
+   "kind": "behaviour",
+   "steps": "Portfolio, Space, click nav-notifications.",
+   "evidence": "shots/rv-pg-notifs.png"
+  },
+  {
+   "what": "The option position preview (TSLA Dec 18 340 P) draws only the alert 340.00 on the TSLA chart. PANEL.md section 3 row 2 asks for the strike 340.00 and the breakeven 330.20 as well.",
+   "kind": "spec",
+   "steps": "Positions, walk to TSLA put with the panel open.",
+   "evidence": "shots/rv-p3-orders-after-tab.png, rv-g6-pos-end.png"
+  },
+  {
+   "what": "The owner's rules hold: watchlist rows show no buttons on hover; position rows show Add, Reduce, Close…, Options; the tabs are 'Orders' and 'Filled'; PAPER and U•••4821 are visible on every page and in the review sheet; there is no connection indicator in the toolbar; the Lock button (x 1123) sits next to the bell (x 1086). Place Again… and Add… only open the ticket. Review… opens the review sheet with Confirm disabled until the warning is ticked. I did not confirm, and Orders stayed at 4.",
+   "kind": "rules-ok",
+   "steps": "See P5 and P6; shots of every page.",
+   "evidence": "shots/rv-r-wl-hover.png, rv-r-pos-hover.png, rv-review-sheet.png, rv-place-again.png"
+  }
+ ],
+ "figuresCompared": 135,
+ "figureMismatches": 1,
+ "consoleClean": true,
+ "summary": "Operated the built Q-Peek board (not rebuilt) through about 25 kshot runs; every run reported no console errors or warnings. Pass: P2 floating and docking, P4 Trade previews without opening, P5 Quick Look first in every right-click menu and no hover buttons, G1 Gallery tabs, G2 position tiles, G3 order tiles, G4 trading-day tiles. Partly: P1, P3, P6, G5 and G6. In Gallery, opening the panel or the ticket, or docking again, reflows the grid and leaves the selected tile out of view. In List view, switching the Portfolio tab with the panel open leaves the panel on the old row and the arrow keys stop working. Opening the ticket from a position row moves the selection to the sidebar watchlist, so the pager walks that list. On Charts one toolbar button lies half under the docked panel. Narrowed columns cut fill flags and order states. Cancelled and fill previews never draw their own level or fill marker. 135 figures were checked against KD; one mismatch: the SPY Dec 1 cancellation is labelled 'IB statement' where KD says 'keel'. The owner's rules hold, and the review sheet was opened but not confirmed."
+}

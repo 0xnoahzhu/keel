@@ -1,0 +1,73 @@
+{
+ "key": "Clay",
+ "built": true,
+ "appearance": "light",
+ "fonts": [
+  "Fredoka 500/600 (Google Fonts): wordmark, card titles, labels, page tabs, table tabs, New Order, PAPER. Words only: its digits are not equal-width (measured 115 px vs 164 px for ten 1s and ten 8s)",
+  "Nunito 700/800/900 (Google Fonts): every number and all body text, with tabular-nums (measured: ten 1s and ten 8s are both 180 px at 30 px size). The big figure 248,840.30 is Nunito 900 at 44 px",
+  "Both confirmed loaded in the picture (document.fonts: Fredoka 500, 600; Nunito 700, 800, 900)"
+ ],
+ "palette": [
+  "#F7EEE0 cream ground (the window)",
+  "#EFE3D0 sunk wells: search field, index strip, small-figures groove, tab tracks (read-only or typed into)",
+  "#FFFAF1 white clay: watchlist, allocation and positions cards, buttons",
+  "#FFD8C2 peach: account hero pillow",
+  "#CBEEDA mint: Unrealized pillow",
+  "#FFE9A4 butter: Realized today pillow, session chip; #FFF1C9 total bar; #FFD966 PAPER badge",
+  "#C9E4FA sky: Excess liquidity pillow; #D5EAFB order tags with #17446F text",
+  "#DED4FB lilac: Buying power pillow, Working orders card; #D3C6FA selected tab; #ECE5FD hovered position row",
+  "#6A4BD4 violet: key action New Order (white text 5.9:1), bell count, focus ring",
+  "#37294A ink (body text and numbers); #5A4C6B second ink (labels, notes)",
+  "#0B6B3F gain green; #B12A3A loss red-coral (also the rising VIX)",
+  "Symbol colours shared by token, ring arc and weight bar, none green or red: NVDA #B5A0F4, AAPL #93C6F2, MSFT #F5D267, META #A9B6F6, SPY #F7B48C, QQQ #95D6E0, AMD #F3A9C6, TSLA #CDB4EE, AMZN #E9C99A",
+  "Buoy character #FFE08A to #F6A02C with a #8F73EC light"
+ ],
+ "layout": "The window fills the board (no menu bar). Top bar: traffic lights, Keel mark, page tabs Portfolio/Trade/Charts in a sunk track, the search well with the ⌘K key, the violet New Order marshmallow, the account pill U•••4821 with a butter PAPER badge, gear, then bell (3) and padlock side by side. Second line: a butter session chip (sun, Regular hours, closes 4:00 PM ET, Fri Dec 4 · 1:52 PM) and four sunk read-only index wells. Left column: the Watchlists card (seven list chips with counts, Mine selected, its nine rows) above a lilac Working orders card with the four orders in full wording. Right area as a bento: a peach hero pillow (Net liquidation, Day P&L pill, the as-of note, a porthole with the day's P&L drawn as water), four small pillows 2 x 2 (Unrealized, Realized today, Excess liquidity with a pill meter, Buying power), the Allocation card with a chunky ring; under them a groove pressed into the ground with the seven smaller figures; then the wide Positions card: tabs Positions 8 / Orders 4 / Filled 3 / Cancelled 2, filter chips, eight rows with nine aligned columns plus a clay weight bar per row, and the butter total bar.",
+ "fun": [
+  "A small buoy character (round, two dot eyes, a smile, a little lilac light on top) floats at the end of the Day P&L line inside the hero card's porthole; the water level is the day's P&L. It sits in its own window, never on a number, and is one svg element to delete",
+  "Every card is an inflated pillow in its own pastel with a shadow of its own hue; raised means it can be pressed or holds things, sunk means read-only or typed into",
+  "Symbol tokens are little clay buttons with a letter; the option's token is a teardrop so the short put does not look like a stock",
+  "The allocation is a chunky shaded ring (a doughnut tube) with leverage 1.97× in its hole",
+  "Excess liquidity has a pill meter, each position a clay weight bar in the symbol's colour (the short put is a striped nub)",
+  "The session chip has a little clay sun for regular hours; the app mark is a small violet keel",
+  "Friendly plain wording: comfortable, Day P&L so far, across 8 positions"
+ ],
+ "interactions": [
+  "Position row hover: the row turns into a raised lilac pillow, rises 2 px, and Add / Reduce / Close / Options appear as four marshmallows where the weight bar was (no number is covered)",
+  "All marshmallow buttons (New Order, gear, bell, lock, list chips, filter chips, row actions, new-list plus): rise 2 px with a larger shadow on hover; on press they sink, shrink to 96% and the inset shadows flip",
+  "Page tabs and table tabs: hover lifts a pale pillow, press squishes to 95%",
+  "Table tabs really switch: Positions (table), Orders (the four full lines), Filled (the three fills), Cancelled (a one-line note)",
+  "Watchlist rows: tint and 1 px rise on hover, no buttons; working-order items rise 2 px on hover",
+  "One idle animation: the buoy bobs 2.5 px and rocks a few degrees, 3.6 s; off under prefers-reduced-motion",
+  "Keyboard focus shows a violet outline on buttons"
+ ],
+ "checked": [
+  "Build: node tools/kbuild.js F-Clay, no error. kshot: no console errors or warnings; audit 0 clipped text, 0 ellipsis, 0 overlapping text, 0 small targets (default state, hovered row, Orders, Filled and Cancelled views)",
+  "Looked at shots/f-clay.png whole and at four quarters enlarged 2x (f-clay-a/b/c/d.png) in each round, plus 3x details of the porthole and the ring",
+  "Looked at: hovered position row (f-clay-hover-row.png, f-clay-hover-opt.png for the option row), hovered and pressed row action (f-clay-hover-act.png, f-clay-press-act.png), hovered and pressed New Order (f-clay-hover-new.png, f-clay-press-new.png), hovered and pressed tab (f-clay-hover-tab.png, f-clay-press-tab.png), Orders and Filled views (f-clay-tab-orders.png, f-clay-tab-filled.png)",
+  "Fonts: document.fonts reports Fredoka 500/600 and Nunito 700/800/900 loaded; equal-width digits measured for Nunito (180 px = 180 px), Fredoka found proportional and therefore kept off all numbers",
+  "Contrast measured against background pixels sampled from the final picture: second ink on peach 5.91, on mint 6.20, on butter 6.51, on sky 5.95, on lilac 5.52 (smallest grey labels), on sunk wells 6.18, on white clay 7.53; body ink at least 9.4 on every ground; gain green on mint 5.26, on butter 5.47, on wells 5.20, on white clay 6.33, on the total bar 5.86, on the selected watchlist row 5.35; loss red on white clay 6.19, on wells 5.08; session date on butter 7.69",
+  "Contrast computed from the declared colours (not from pixels): white on violet 5.88, PAPER 8.80, order tag 8.12, option pill 9.14, loss red on the hovered row 5.27, gain green on the hovered row 6.27",
+  "Figures: the board's text was extracted and every CONTENT.md string searched for (account figures, the seven smaller figures, four indices, eight positions with nine columns each, total, order tags, nine watchlist rows, seven list counts, four working orders with their wording, session line): none missing. The eight position rows and the total were also read off the enlarged picture row by row against CONTENT.md",
+  "Must-not list: no connection indicator, no light/dark switch, no hover buttons on watchlist rows, no logos, no emoji, nothing but stocks, ETFs and one listed option"
+ ],
+ "open": [
+  "The filter chips All / Stocks / Options and the page tabs Trade / Charts only have hover and press feel; they do not change anything. The Cancelled tab shows a one-line note because CONTENT.md gives no cancelled orders",
+  "While a position row is hovered its weight bar is replaced by the four actions; the bar repeats the % Net liq number beside it, so no figure is hidden, but the bar is gone for that moment",
+  "The rising VIX (+3.10%) is drawn red, following design/docs/FEATURE-SPEC.md (a rising VIX means rising fear). CONTENT.md does not say; the other five boards may show it green",
+  "The curve in the porthole is an illustrative shape ending at today's +1,809.90, not data from CONTENT.md. The ring's arcs are proportional to the market value of the seven stocks; the legend gives the table's % of net liq; the short put is listed but has no arc",
+  "The sub-lines 'across 8 positions', 'from 1 sale' and 'margin account' are my wording, derived from the content but not in it",
+  "Left out (all optional in CONTENT.md): the macOS menu bar, the selected stock's quote (NVDA), a greeting. Filled 3 is a tab and a view, not visible in the still picture beyond its count",
+  "Order tags are all sky blue, buy and sell alike, to keep green and red for gain and loss; a buy and a sell are told apart by the words only",
+  "Tokens show one letter, so AAPL / AMD / AMZN and MSFT / META differ by colour only; the option's teardrop token may be too quiet a difference",
+  "Watchlist rows are 34 px, denser than the rest of the board, to fit nine rows above the orders card",
+  "Not checked: the board inside the real canvas page (only the local kshot runtime on port 8767), the fallback look when Google Fonts cannot be reached, reduced-motion rendering, any size other than 1440 x 900. Hover-state contrast was computed, not sampled",
+  "Pastel on cream is a low-contrast style by nature: the card edges rely on shadows; on a dim or washed-out display the pillows may run together"
+ ],
+ "rounds": 5,
+ "files": {
+  "source": "src/F-Clay.src.html",
+  "built": "project/F-Clay.dc.html",
+  "picture": "shots/f-clay.png"
+ }
+}

@@ -1,0 +1,33 @@
+{
+  "board": "Q-L5-Side",
+  "built": true,
+  "consoleClean": true,
+  "picture": "The locked window has the app's own two columns. On the left is the app's glass sidebar, 212 px wide, with the traffic lights in it. Its first row is a small grey square with a K and the word Keel. Below a hairline come the clock (01:52, with a small PM) and the date. Below another hairline come six small fields for the PIN, one message line, an 'Unlock with Touch ID' button and a 'Forgot PIN?' link. On the right the content pane rests: an empty toolbar row, then the Trade chart's grid with nothing drawn in it, a time axis from 6 AM to 10 PM, and a dashed crosshair at now with the app's time tag 'Fri, Dec 4 · 1:52 PM'.",
+  "matchCheck": "Pixels, Q-Peek Trade unlocked vs Q-L5-Side locked. Dark: page ground #1E1E20 / #1E1E20; sidebar glass #272729 / #272729; sidebar edge hairline #323234 / #323234; sidebar section hairline #444446 / #444446; chart grid #29292D / #29292D; traffic red #F6695F / #F6695F; menu bar #303239 / #303239. Light: ground #F5F5F7 / #F5F5F7; sidebar #EDEDEF / #EDEDEF; edge hairline #E2E2E3 / #E2E2E3; grid #ECECEF / #ECECEF. No toolbar glass group to sample: this design's toolbar row is empty, as the brief asks. Fonts in the lock layer (eval): 11/400 (message line, axis labels, time tag), 12/400 (Forgot PIN?), 12/600 (the K), 13/400 (date, button), 13/600 (Keel, PM), plus the clock 56/600. All of these are in the app's set (it uses 10, 11, 12, 13, 15, 17, 20, 22 px at 400 to 700). Radii: 7.5 (side-row), 5 (--r-ctl-s, the mark), 6 (--r-ctl: the six fields and the button), 4 (the chart's time tag), 50% (traffic lights, dots). All are the app's. Side by side at one third: one app. Sidebar, traffic lights, ground and hairlines are identical, and the same rows sit at the same y (the first row at 76, as Portfolio). What still differs: the pane is almost empty next to the app's dense page.",
+  "colon": "Clock 56 px semibold, tabular, left edge of ink at x 19 (the sidebar's content edge). Colon ink x 86.0 to 94.2, centre x 90.1; gap to the '1' 9.2 px, gap to the '5' 9.3 px. Vertical: colon ink centre y 163.4, digits ink centre y 162.9 to 163.5. PM ink ends at x 193.2, the right edge of the six fields (193).",
+  "texts": ["Keel", "K", "01", ":", "52", "PM", "Friday, December 4", "Enter 6-character PIN", "Unlock with Touch ID", "Forgot PIN?", "6 AM", "8 AM", "10 AM", "12 PM", "4 PM", "6 PM", "8 PM", "10 PM", "Fri, Dec 4 · 1:52 PM", "(menu bar, from the app: Keel, File, Edit, View, Trade, Window, Help, Simulate (dimmed), Fri Dec 4 1:52 PM)", "(messages in the same slot: Incorrect PIN; Too many attempts. Try again in 0:30; Caps Lock is on; Touch ID…)"],
+  "behaviour": "Checked on the board with kshot. Typing '1a3' fills three places with dots, and the fourth gets the field's blue focus ring. Backspace removes. 000000 gives a shake and 'Incorrect PIN' in red. Five wrong tries give 'Too many attempts. Try again in 0:30' over two lines of the fixed slot: the fields dim and the button is disabled. Touch ID shows 'Touch ID…' and unlocks after about 760 ms. Any other six characters unlock. Unlocking fades the opaque screen out in 180 ms while the app's redaction wave runs behind it, so you land on Portfolio exactly as it was. Cmd-L locks again (the screen fades in over 200 ms), and so does the toolbar's padlock. Light appearance via props light holds. Under motion-off the shared rules stop all motion. The console was clean on every run.",
+  "lightChecked": true,
+  "rounds": 4,
+  "pictures": ["shots/l5-side-final-dark.png", "shots/l5-side-final-light.png", "shots/l5-side-final-typing.png", "shots/l5-side-final-wrong.png", "shots/l5-side-final-sbs.png", "shots/l5-side-r2-wait.png", "shots/l5-side-r3-bio.png", "shots/l5-side-r3-open.png", "shots/l5-side-r3-padlock.png"],
+  "stillWeak": [
+    "The content pane is very empty. At one third of the size the grid (#29292D on #1E1E20, the app's own grid tone) almost disappears. What is left is a dark field with a dashed line and a bright time tag. It reads as 'calm', but it may also read as 'nothing loaded'.",
+    "The sidebar's content ends at about y 370. The lower 530 px are empty glass. This is how a short sidebar looks, but the group is small next to the big pane. A centred version was tried and was worse: the section hairlines floated in mid-air.",
+    "The chart's time tag (light fill in dark, black in light) is the brightest thing on the screen. It pulls the eye away from the sidebar, which is where the asking happens.",
+    "The wait message does not fit one line in the 174 px column at 11 px. The message slot is a fixed two lines (28 px), not one line: nothing moves, but this departs from 'one fixed line'.",
+    "The six fields are the ticket's fields (--ctl-f at 5.5% white). In dark they are very faint on the sidebar glass, just as in the ticket."
+  ],
+  "notDone": [
+    "No toolbar glass-group sample: the design has no toolbar group while locked (empty toolbar row, and no sidebar toggle in the lock sidebar).",
+    "The Reset alert (Forgot PIN?) was not re-checked visually in this design. It is the shared one from round 4, unchanged.",
+    "Reduce Motion was not run as a media emulation. Only the shared CSS rules cover it.",
+    "The Caps Lock message was not triggered (headless key state)."
+  ],
+  "doubts": [
+    "The crosshair is drawn as its vertical line only. A horizontal line through an empty plot would look like a price level, so it is left out.",
+    "The time tag uses the app's own format, 'Fri, Dec 4 · 1:52 PM', so the date appears twice (sidebar and tag). Round 5's Chart design uses '1:52 PM'.",
+    "The axis puts now (1:52 PM) at the centre of the plot (x 797), with 2-hour ticks at the app's 5-minute scale (63 px per hour), so it shows 6 AM to 10 PM. These are only times of day, with no session bands.",
+    "I changed two things in my copy of lock.js beyond DESIGN. The Touch ID button class is 'btn' (24 high, radius 6, like the ticket's buttons) instead of 'btn lgc'. The scrim was removed from the overlay fragment because the screen is opaque.",
+    "The audit reports one overlappingText ('01' and ':'). It is a false alarm: the colon is moved 3.5 px left so its ink sits centred, and the boxes overlap but the ink does not."
+  ]
+}

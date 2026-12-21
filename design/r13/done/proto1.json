@@ -1,0 +1,126 @@
+{
+  "built": true,
+  "consoleClean": true,
+  "items": [
+    {
+      "id": "P1",
+      "done": "The docked panel takes its own column. Content beside it lays out in the width that is left, and nothing sits under the panel on Positions, Orders, Filled, Cancelled, the Gallery, Trade, What-If, or Positions with the ticket also open.",
+      "how": "PK.lay works out dock = panel open and not floating, UW = content width minus (panel 520 + gutter 14), and tight = docked and table width under 600. The content column gets right: (520+14)px. The options, grid and notifications parts are given width UW. PK.fitPos picks the Positions columns by priority. The core is Symbol with the order chip, Qty, Last and Unrealized (What If: Symbol, Qty, Last, Scenario P&L). Day P&L, Avg cost, Market value and % Net liq follow as width allows. In tight mode Unrealized is narrowed to 90 px and drops its percentage, and the hover actions are laid over the hovered row's trailing cells. Orders, Filled and Cancelled use board CSS (.pk-dock / .pk-tight) that hides lower-priority columns: Orders keep Order, Symbol, Qty, Price and State; Filled keep Time, Symbol, Side, Qty, Price and Realized P&L; Cancelled keep Time, Symbol, Order, Qty and Reason. The account tiles wrap to 3 per row, or 2 per row in tight mode. The hint bar wraps. The tab bar wraps and the tabs tighten in tight mode. Docked, the panel's home is x = sidebar + UW, y = 66 (below the toolbar zone), at full height 796 inside the gutter. On Trade the chart head's Bid×Ask/Range stats and the chart readout's Vol and MA keys are hidden while docked, because they clipped.",
+      "evidence": [
+        "shots/p1-01-positions.png",
+        "shots/p1-02-positions-row5.png: SPY (row 5) is pointed at and its Add/Reduce/Close…/Options sit at the right edge of the visible table. Measure eval: hits [], hscroll 0, table right edge 892 against panel x 906, heads Symbol|Qty|Last|Day P&L|Unrealized.",
+        "shots/p1-03-orders.png: eval ok, hits [], heads Order|Symbol|Qty|Price|State",
+        "shots/p1-04-filled.png: eval ok, hits [], heads Time (ET)|Symbol|Side|Qty|Price|Realized P&L",
+        "shots/p1-05-cancelled.png: eval ok, hits [], heads Time (ET)|Symbol|Order|Qty|Reason, and the reasons are not cut",
+        "shots/p1-06-gallery.png: 8 tiles in 2 columns, eval ok with no tile under the panel",
+        "shots/p1-08-trade.png: the chart and the Book/Time & sales area are narrower, eval ok; the audit's only clipped text is the off-window sidebar row AVGO",
+        "shots/p1-09-ticket-panel.png: ticket and panel together. Heads Symbol|Qty|Last|Unrealized plus the order chip; eval ok, hits [], hscroll 0; the hovered SPY row shows its actions inside the table.",
+        "shots/p1-26-tight-orders.png, p1-27-tight-filled.png: ticket plus panel on Orders and Filled, eval ok, hits []",
+        "shots/p1-29-whatif-dock.png: What If with the panel, eval ok, hscroll 0",
+        "Panel rectangle docked: root x 906-1426, y 90-886 (ticket open: x 606-1126)"
+      ],
+      "limits": "The eval (scratchpad meas.js) collects the rectangles of table cells and heads, gallery tiles, hover actions and buttons, account tiles, the hint bar, chart boxes, the index strip, the ticket and the tab bars, and checks that none intersects the docked panel. It does not cover every element on every page; Charts and Notifications show only zero counts of those elements, so the eval proves little there. Some text inside the narrowed columns ellipsizes: the Orders State column ('Working · held at …'), the What-If head 'Share of the m…', and the What-If chart title, which belongs to the What-If part. With the sidebar hidden on Trade, the chart toolbar's last button 'Extended Hours' reaches the panel's edge (p1-30); it is not under the panel, but it is tight. The tables only reflow for the docked width; they do not respond to other window sizes (the board is fixed at 1440x876)."
+    },
+    {
+      "id": "P2",
+      "done": "Dragging the title bar detaches the panel; it floats where dropped and the content returns to full width. Double-clicking the title bar sends it home. Closing and reopening opens it docked.",
+      "how": "The title bar keeps the kit's drag. Any drop stores own.at, which turns dock mode off, so the content column goes back to full width. A double-click on the bar (onDoubleClick={{peek.home}}) clears own.at. look() always opens with at: null. The bar has a tooltip explaining drag and double-click.",
+      "evidence": [
+        "shots/p1-10-floating.png: after a drag to (700,420) the panel is at 506,352 520x540, the content column is 1228 wide, and Positions shows all 8 columns (Symbol|Qty|Avg cost|Last|Day P&L|Unrealized|Market value|% Net liq)",
+        "Double-click on the floating bar: the panel goes back to 906,90 520x796, the column is 694 wide, heads Symbol|Qty|Last|Day P&L|Unrealized (shots/p1-11-home-again.png)",
+        "Drag away, Space closes, Space reopens: the panel is at 906,90 520x796 (docked)"
+      ],
+      "limits": "While it floats, the panel can cover content. That is by design (the user chose to float it)."
+    },
+    {
+      "id": "P3",
+      "done": "The title bar shows '‹ 1 of 8 ›'. The chevrons walk like Up/Down, are disabled at the ends and have tooltips. The selected row or tile scrolls into view.",
+      "how": "PK.seq builds the walk order for the current context: Positions ids, Orders (working then done), Filled, Cancelled, the Gallery's tiles, or the open watchlist section that holds the selection. PK.step selects and reveals the row or tile without navigating. The chevrons call PK.step(-1/+1) and carry the class 'off' at the ends. Their tooltips are 'Previous row (↑)', 'Next row (↓)', 'This is the first row.' and 'This is the last row.' PK.reveal scrolls the row's scroller, allowing for the sticky head and foot.",
+      "evidence": [
+        "Eval at open: count '1 of 8', prev off, next on, prevTip 'This is the first row.'",
+        "After two clicks on next: 'MSFT · Position', '3 of 8', and the selected row is pf-p-MSFT (shots/p1-12-pager.png)",
+        "After two clicks on prev: back to '1 of 8' with prev disabled (shots/p1-13-pager-first.png); ArrowUp at the first row stays at 1",
+        "Walking down to the end: 'TSLA Dec 18 340 P · Position', '8 of 8', next off, nextTip 'This is the last row.'",
+        "Tooltip shown on hover: shots/p1-14-pager-tip.png 'Next row (↓)'",
+        "Scroll into view: on Trade, walking Semis AMD→AVGO→TSM scrolled the sidebar list (scrollTop 47) and the TSM row lies inside the scroller (868-896 within 251-900) (shots/p1-16-trade-walk-scrolled.png). In the gallery with the ticket open, ArrowDown x5 reached QQQ: scrollTop 567, tile 746-896 inside the box 491-900 (shots/p1-28-tight-gallery-walk.png)."
+      ],
+      "limits": "On Trade, when the chart's symbol is not the selected row of an open list, the pager is hidden instead of showing a count."
+    },
+    {
+      "id": "P4",
+      "done": "On Trade with the panel open, choosing a sidebar symbol by click or by arrows changes only the preview; the chart keeps its symbol. Return or Open opens the previewed symbol and closes the panel. With the panel closed, behaviour is unchanged.",
+      "how": "On Trade, while the panel is open, PK.wl swaps the watchlist's pick and open actions for non-navigating versions (listSelect + select only). The key hook sends Up/Down to PK.step. Return and the Open button call PK.open, which navigates and sets peek false. Esc (close) puts the selection back to nav.sym.",
+      "evidence": [
+        "Click on AAPL with the panel open: chart head 'NVDA', panel 'AAPL · Stock 2 of 9' (shots/p1-15-trade-preview-click.png)",
+        "Click on Semis AMD, then ArrowDown x2: chart 'NVDA', panel 'TSM · Stock 4 of 4' (shots/p1-16-trade-walk-scrolled.png)",
+        "Return: chart 'TSM', panel closed (shots/p1-17-trade-return-opened.png)",
+        "Open button after previewing META: chart 'META', panel closed",
+        "Esc after previewing MSFT: panel closed, selection back on wl-r-mine-NVDA, chart NVDA",
+        "Panel closed: clicking AMD opens AMD on the chart, and ArrowDown moves to SPY on the chart (unchanged behaviour)"
+      ],
+      "limits": ""
+    },
+    {
+      "id": "P5",
+      "done": "Quick Look is the first item, with 'Space' shown as its key, in the right-click menus of watchlist rows, position rows, working order rows, done-order rows, filled rows, cancelled rows and gallery tiles. Choosing it selects the row and opens the panel. There is no hover button anywhere, and watchlist rows carry no buttons.",
+      "how": "PK.ql wraps each row's own context menu handler: the menu is built as before, then raised again at the same point with Quick Look (key 'Space') and a separator on top. Gallery tile menus get the same first item. One kit change was needed: chrome.js clean() dropped a menu item's key, so the key column could not show 'Space'.",
+      "evidence": [
+        "Watchlist AMD: menu 'Quick Look Space / Open in Charts / Option Chain'; choosing it gives 'AMD · Stock 7 of 9' (shots/p1-18-menu-watchlist.png)",
+        "Position AAPL: 'Quick Look Space / Add to Position… / Reduce Position…' gives 'AAPL · Position 2 of 8' (shots/p1-19-menu-position.png)",
+        "Working order o3: 'Quick Look Space / Modify… / Cancel Order…' gives 'Sell limit 238.00 · Order 3 of 9'",
+        "Done order c2: first item Quick Look gives 'META · Cancelled order 7 of 9' (shots/p1-20-menu-done.png)",
+        "Filled f2: gives 'NVDA · Fill 2 of 3'",
+        "Cancelled c3: gives 'AMD · Cancelled order 3 of 4' (shots/p1-21-menu-cancelled.png)",
+        "Gallery tile META: 'Quick Look Space / Open META on Trade / Add…' gives 'META · Position 4 of 8' (shots/p1-22-menu-tile.png)",
+        "Hovering the watchlist row AMD: 0 visible buttons in the row and 0 visible 'Quick Look' texts on the page (shots/p1-33-watchlist-hover.png)"
+      ],
+      "limits": "The menu is raised twice for the same click (the kit allows one menu per native event, so the second raise uses a plain {x,y}). No flicker is visible in the pictures, but I did not test it in a live, hand-driven session."
+    },
+    {
+      "id": "P6",
+      "done": "Every row previews itself. A Cancelled row shows 'NVDA · Cancelled order', the order as a sentence, when and why it ended, its source label and the chart of its own symbol, plus 'Place Again…', which opens a prefilled ticket and sends nothing. A Filled row shows 'AAPL · Fill' with side, quantity, price, time, venue, session, commission, realized P&L, source and the chart. The unrelated-stock bug is fixed.",
+      "how": "Cause of the bug: the peek's kind table had no entry for the selection kind 'cancel' (used by cancelled and done rows). The preview therefore fell back to the page's current symbol (NVDA on Portfolio) instead of the row's symbol. PK.peekOf now handles 'cancel': it looks the row up in a memo of cancelled rows by id and previews that row's symbol. PK.canVm builds the view-model inside the inspector's existing structure, so the inside of the panel is not restyled. The title is the symbol plus 'Cancelled order'. The 'Order' group holds the KD.describeOrder sentence, without the hours clause when the record has none. The 'Ended' group holds Time (a link to replay), Reason, Quantity, Limit/Stop, Time in force and Source, with the source note as a line. The one command 'Place Again…' calls A.do.ticket with symbol, side, type, quantity, price and time in force; it is disabled if the symbol can't trade. PK.fillVm adds a 'Side' fact (Sold/Bought) to the kit's fill view.",
+      "evidence": [
+        "shots/p1-05-cancelled.png: 'NVDA · Cancelled order', 'Sell 100 NVDA, limit 195.00, good till cancelled', Time Today 11:05 AM ET, Reason 'Cancelled by you in Keel', Quantity 100, Limit price 195.00, Time in force Good till cancelled, Source 'Today (from IBKR)', the note, the NVDA chart, Place Again…",
+        "shots/p1-04-filled.png: 'AAPL · Fill' with Side Sold first, then the kit's fill facts",
+        "Done-order META c2 previews META, not NVDA; cancelled AMD c3 previews AMD ('AMD · Cancelled order 3 of 4')",
+        "shots/p1-23-place-again.png: after Place Again… the ticket opens prefilled 'Sell 100 NVDA, limit 195.00, good till cancelled, regular hours (until 4:00 PM ET)'; the Orders count stays 4 and there is no review sheet, so nothing was sent"
+      ],
+      "limits": "In the Filled preview, Venue, Session, Commission and Realized P&L come from the kit's existing fill view; I added only Side. I checked that they appear in p1-04, but did not check each value against the data file. Place Again… opens the ticket in the panel's right pane; it does not prefill hours beyond what the record holds (regular hours by default)."
+    }
+  ],
+  "filesChanged": [
+    "src/Q-Peek.src.html",
+    "src/Q-Peek.before-p1.src.html (copy of the source before work, as the brief asked)",
+    "kit/app-snap/peek/parts/chrome.js",
+    "project/Q-Peek.dc.html (build output of tools/qshell.sh)",
+    "r13/done/proto1.json",
+    "shots/p1-*.png (34 pictures)"
+  ],
+  "kitChanges": [
+    "kit/app-snap/peek/parts/chrome.js, context-menu clean(): added `key: txt(i.key),` after `label: txt(i.label),` so a context-menu item keeps its key and the menu shows 'Space' beside Quick Look. Nothing else in the kit passes key in context-menu items, so nothing else changes. This change could not be made in the board's own file, because clean() runs inside the kit's ctx action."
+  ],
+  "regressions": [
+    {"what": "Space opens and closes the panel", "ok": true, "evidence": "eval: 'NVDA · Position | 1 of 8' then 'closed'"},
+    {"what": "Toolbar eye opens and closes", "ok": true, "evidence": "click tb-eye twice: open, then closed"},
+    {"what": "Cmd-Y opens and closes", "ok": true, "evidence": "Meta+y twice: open, then closed"},
+    {"what": "Up/Down walk the rows", "ok": true, "evidence": "ArrowDown x2 from NVDA gives 'MSFT · Position | 3 of 8'"},
+    {"what": "Return opens on Trade", "ok": true, "evidence": "Trade: preview TSM, Enter, chart 'TSM', panel closed (p1-17)"},
+    {"what": "Esc closes", "ok": true, "evidence": "Escape gives 'closed'; on Trade the selection goes back to NVDA"},
+    {"what": "Ticket from the panel's Add…", "ok": true, "evidence": "insp-add with MSFT previewed opens the ticket 'Buy 100 MSFT, limit 451.12, day order, …'; the panel stays and its title reads 'MSFT · Ticket'"},
+    {"what": "Ticket from a row's hover action", "ok": true, "evidence": "hover AMD, pf-add-AMD: ticket 'Buy 100 AMD, limit 141.07, day order, …'"},
+    {"what": "Review sheet opens from the ticket (opened only)", "ok": true, "evidence": "tk-review opens 'Review Order Buy 100 AMD …' (p1-24-review.png); closed with Esc and Confirm was not pressed"},
+    {"what": "Lock (Cmd-L) covers the window", "ok": true, "evidence": "Meta+l: root has cr-locked, the lock screen covers the window, the panel is not rendered (p1-25-lock.png)"},
+    {"what": "Gallery shows tiles", "ok": true, "evidence": "8 tiles, 2 columns beside the docked panel (p1-06-gallery.png)"},
+    {"what": "No console errors", "ok": true, "evidence": "every kshot run reported '--- console: no errors or warnings'"},
+    {"what": "Build succeeds", "ok": true, "evidence": "tools/qshell.sh Q-Peek: built project/Q-Peek.dc.html (1043 KB); only the known size warning"}
+  ],
+  "notDone": [],
+  "doubts": [
+    "Column priorities in tight mode (ticket plus panel) are my judgement: Positions drop Day P&L and Unrealized's percentage; Orders keep Order/Symbol/Qty/State and drop Price; Filled keep Time/Symbol/Side/Qty/Price and drop Realized P&L; Cancelled keep Time/Symbol/Order/Qty and drop Reason.",
+    "In tight mode the hover actions are laid over the hovered row's trailing cells (Last/Unrealized) instead of taking a column. The selected row hides its actions unless it is hovered, so its values stay readable.",
+    "On Trade, while docked, the chart head hides Bid×Ask/Range and the readout hides Vol and the MA keys, because they clipped at the narrower width. These are board CSS rules on another part's elements; the owner may prefer another trim.",
+    "The panel's home extends to the window's bottom gutter (y 90-886), full height, as the brief allows.",
+    "The walk order on Orders runs through working orders and then done orders (9 rows), matching the order of the table."
+  ]
+}

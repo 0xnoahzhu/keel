@@ -1,0 +1,210 @@
+{
+ "boards": [
+  {
+   "board": "Q-Lock-Candle",
+   "colonX": "720.00 (centre of the two blue colon candles, getBoundingClientRect) in Locked, Typing, Wrong PIN and Wait, dark and light; also after re-locking. PM is absolutely placed at x 1132 and cannot move the colon. Hours two digits (01).",
+   "texts": [
+    "Friday, December 4",
+    "01:52 (drawn as candles; aria-label '01:52 PM')",
+    "PM",
+    "K (stand-in mark)",
+    "Enter 6-character PIN",
+    "Incorrect PIN",
+    "Too many attempts. Try again in 0:30",
+    "Spaces can’t be used",
+    "Caps Lock is on (wired through KLK, not seen: headless Chrome cannot set Caps Lock)",
+    "Unlock with Touch ID",
+    "Touch ID… (while Touch ID is asked)",
+    "Forgot PIN?"
+   ],
+   "statusInfoFound": [
+    "None. Texts collected with a TreeWalker over the cover in all four states, dark and light: only the allowed texts plus the K of the mark. Drawn things: candle numerals in ink (no green, no red, heights follow the glyph only), two blue colon candles, faint horizontal grid hairlines, a blue/white light field, empty candle slots in the PIN capsule. Nothing has the shape of a trading day.",
+    "Judgement noted, not changed: during the 0.24 s unlock drop the candles fall staggered over the table of the silhouette and for a moment look like a scattered candlestick chart; and the faint grid is a chart grid. Both are ornament with no data, but a trader's first read of this cover is 'chart'. The owner should decide whether that is too close to his 'no chart line, no candles' rule."
+   ],
+   "findings": [
+    {
+     "what": "Colon, digits, PM, behaviour, console, audit, contrast and Reduce Motion all pass; nothing needed repair in the source.",
+     "kind": "check",
+     "fixed": false,
+     "how": "No change made to src/Q-Lock-Candle.src.html (rebuilt only)."
+    },
+    {
+     "what": "Canvas strip 'Wait' sets wait = 30 without a countdown (stays at 0:30); five real wrong PINs do count down (seen 0:30 then 0:29).",
+     "kind": "behaviour-minor",
+     "fixed": false,
+     "how": "Left: the message is correct and the designer reported it; Q-Lock-Eye counts down from the strip, so the two boards differ."
+    },
+    {
+     "what": "Touch ID stays clickable during the 30 s wait (KLK only checks the phase); Q-Lock-Eye dims and disables it.",
+     "kind": "consistency",
+     "fixed": false,
+     "how": "Left: the spec only requires the cells to be inert. Worth one rule for all six boards."
+    },
+    {
+     "what": "The K stand-in mark is Liquid Glass although it is not a control.",
+     "kind": "taste",
+     "fixed": false,
+     "how": "Left: LOCK.md allows a neutral glass tone for the stand-in."
+    },
+    {
+     "what": "Tabular grid puts the '1' in the middle of its 5-column cell, so the gap between hours and colon is visibly wider than between colon and minutes.",
+     "kind": "taste",
+     "fixed": false,
+     "how": "Left: correct for a fixed-width clock; designer noted it."
+    },
+    {
+     "what": "A designer's test hook window.lkcSpecimen is set in componentDidMount.",
+     "kind": "code-hygiene",
+     "fixed": false,
+     "how": "Left: harmless, no console output; remove before the board goes to the canvas if the runtime objects."
+    },
+    {
+     "what": "Unlock from the sixth character to the app takes about 1.1 s (KLK checking 0.32 + ok 0.26 + out 0.5); the cover's own exit is 0.44 s.",
+     "kind": "spec-reading",
+     "fixed": false,
+     "how": "Left: KLK's timing, the same in every lock board."
+    }
+   ],
+   "behaviourOk": true,
+   "consoleClean": true,
+   "lowestContrast": "Forgot PIN? in light: 5.14:1 (#5E5E63 on sampled #E5E5EA). Others: label light 5.78, date light 5.96, PM light 5.81, message light 13.1; dark: Forgot PIN? 5.70, date 6.89, label 8.34, message 15.4. Ground sampled from the screenshot around each text, median pixel. All text 13 px or larger on the cover (strip 12 px).",
+   "picturesDark": [
+    "shots/lkc-Candle-dark.png",
+    "shots/lkc-Candle-dark-q.png",
+    "shots/lkc-Candle-d-typing-a.png",
+    "shots/lkc-Candle-b-typing.png",
+    "shots/lkc-Candle-b-wrong-shake.png",
+    "shots/lkc-candle-c-dark-wait.png",
+    "shots/lkc-Candle-b-unlock-mid.png",
+    "shots/lkc-Candle-b-unlocked.png",
+    "shots/lkc-Candle-rm-out.png"
+   ],
+   "picturesLight": [
+    "shots/lkc-Candle-light.png",
+    "shots/lkc-Candle-light-q.png",
+    "shots/lkc-Candle-l-typing-a.png",
+    "shots/lkc-candle-c-light-wrongpin.png",
+    "shots/lkc-Candle-l-wait-a.png",
+    "shots/lkc-Candle-l-mid.png",
+    "shots/lkc-Candle-l-unlocked.png"
+   ],
+   "best": [
+    "An idea no other app could have: the time is written in the chart's own alphabet on one strict grid (32 px columns, 44 px rows), the colon is the one blue, and the PIN slots are empty candle bodies that fill from the bottom, so clock and unlock element speak one language. At a quarter size it still reads 01:52 as a dot-matrix clock.",
+    "Both appearances are equally finished: white candles with a top rim on graphite in dark, graphite candles on a pale blue field in light; no green or red anywhere, the message in semibold ink instead of red."
+   ],
+   "weakest": [
+    "It is closest of all to what the owner forbade: a screen of candlesticks plus a faint chart grid will be read as a chart first, and the unlock drop briefly scatters candles over the table. Not data, but it leans on the line.",
+    "Typographically coarse next to macOS 27: a 5x7 pixel font (the 2 and the off-centre 1 are weak), heavy solid bodies with long shadows, and a tall centred stack of mark, label, capsule, Touch ID and Forgot PIN? that is the generic lock layout."
+   ],
+   "fitsTheme": "Look: yes. Graphite backdrop, one blue (the colon), the kit's Liquid Glass capsules exactly as the toolbar's, system type for the date and controls. What the app is: strongly, it can only be a trading tool. The candle bodies are heavier and brighter than anything in the Peek window, so it feels louder than the app.",
+   "showAsIs": "Yes, as one of the six, with one sentence to the owner: it is the most 'trading' of them and sits closest to his no-candles rule, so he should say whether candle-shaped numerals are acceptable."
+  },
+  {
+   "board": "Q-Lock-Eye",
+   "colonX": "719.99 (centre of the colon span) in Locked, Typing, Wrong PIN and Wait, dark and light; also after re-locking. Grid 1fr auto 1fr; PM is absolutely placed inside the minutes and does not move the colon. Hours two digits (01).",
+   "texts": [
+    "Friday, December 4",
+    "01",
+    ":",
+    "52",
+    "PM",
+    "Enter 6-character PIN",
+    "Incorrect PIN",
+    "Too many attempts. Try again in 0:30 (counts down)",
+    "Spaces can’t be used",
+    "Caps Lock is on (wired through KLK, not seen)",
+    "Unlock with Touch ID",
+    "Touch ID… (while Touch ID is asked)",
+    "Forgot PIN?",
+    "K (stand-in mark)",
+    "Keel"
+   ],
+   "statusInfoFound": [
+    "None. Texts collected over the cover in all four states, dark and light: only the allowed texts, the K and the name Keel. Drawn things: a glass disc with a closed eye and four lashes, a blue light pool and halo, a faint grain, the arcs and dots of the PIN cells. No chart, no figure but the clock."
+   ],
+   "findings": [
+    {
+     "what": "The canvas strip highlighted 'Typing' while the PIN was being checked, while Touch ID was asked and while the cover was leaving (showNow ignored KLK's phase), so the strip claimed a state that was not shown.",
+     "kind": "canvas-strip",
+     "fixed": true,
+     "how": "src/Q-Lock-Eye.src.html renderVals: showNow is '' unless phase is idle; rebuilt; seen in lkc-Eye-rm-out.png (no button lit mid-unlock)."
+    },
+    {
+     "what": "The locking animation (the opening closes to the eye, then the eye shuts) also plays every time the board loads.",
+     "kind": "taste",
+     "fixed": false,
+     "how": "Left: it is the designer's lock-in transition and reads as 'locked at launch'."
+    },
+    {
+     "what": "The 136 px glass disc is Liquid Glass though not a control.",
+     "kind": "taste",
+     "fixed": false,
+     "how": "Left: LOCK-SPEC names a glass lens as legitimate on the lock cover; it is the emblem of the idea."
+    },
+    {
+     "what": "Two emblems: the eye disc at the top and the K stand-in with 'Keel' at the foot.",
+     "kind": "taste",
+     "fixed": false,
+     "how": "Left; designer noted it. Once an icon exists one of them should go."
+    },
+    {
+     "what": "Light appearance: 'Keel' 4.77:1 and 'Forgot PIN?' 4.95:1 pass but are the closest to the limit of all texts on the two boards.",
+     "kind": "contrast",
+     "fixed": false,
+     "how": "Left: above 4.5:1 as measured."
+    },
+    {
+     "what": "Error and wait messages are red (#FF9E94 dark, #B0281C light).",
+     "kind": "colour",
+     "fixed": false,
+     "how": "Allowed: the brief's only exception is the error message."
+    },
+    {
+     "what": "The almond aperture of the unlock has a hard edge (clip-path).",
+     "kind": "taste",
+     "fixed": false,
+     "how": "Left; designer noted it."
+    },
+    {
+     "what": "Unlock from the sixth character takes about 1.1 s (KLK phases); the opening itself is 0.46 s.",
+     "kind": "spec-reading",
+     "fixed": false,
+     "how": "Left: KLK's timing, the same in every lock board."
+    }
+   ],
+   "behaviourOk": true,
+   "consoleClean": true,
+   "lowestContrast": "'Keel' in light: 4.77:1 (#626268 on sampled #E2E4EB); Forgot PIN? light 4.95:1. Others: label light 5.61, PM light 5.55, date light 8.46, message light (red) 5.62; dark: Keel 5.76, Forgot PIN? 5.97, label 6.81, date 7.22, message 8.40. Smallest cover text 12 px (Forgot PIN?, message).",
+   "picturesDark": [
+    "shots/lkc-Eye-dark.png",
+    "shots/lkc-Eye-dark-q.png",
+    "shots/lkc-Eye-d-typing-a.png",
+    "shots/lkc-Eye-b-typing.png",
+    "shots/lkc-Eye-b-wrong-shake.png",
+    "shots/lkc-eye-c-dark-wait.png",
+    "shots/lkc-Eye-b-unlock-mid.png",
+    "shots/lkc-Eye-b-unlocked.png",
+    "shots/lkc-Eye-rm-out.png"
+   ],
+   "picturesLight": [
+    "shots/lkc-Eye-light.png",
+    "shots/lkc-Eye-light-q.png",
+    "shots/lkc-Eye-l-typing-a.png",
+    "shots/lkc-eye-c-light-wrongpin.png",
+    "shots/lkc-Eye-l-wait-a.png",
+    "shots/lkc-Eye-l-mid.png",
+    "shots/lkc-Eye-l-unlocked.png"
+   ],
+   "best": [
+    "The unlock is the stronger of the two boards I checked: the closed Quick Look eye opens in the theme blue, the app is seen through the almond, and the almond grows over the window in 0.46 s. It ties the lock to Peek, the design the owner chose, and the locking mirrors it.",
+    "The clock is the most system-like: 176 px semibold SF with tabular figures, perfectly centred, readable at a quarter size, and light mode is as calm and finished as dark."
+   ],
+   "weakest": [
+    "The closed eye with four lashes is a cute pictogram (it reads as 'sleeping' or an emoji) and lacks the seriousness of a trading tool; with the K tile and 'Keel' at the foot there are two emblems and seven centred elements spread over 790 px.",
+    "Materials are flat in places: in dark the PIN capsule is a uniform grey slab, in light the disc is a pale blue blob; the blue pool plus grain behind the eye is the only depth."
+   ],
+   "fitsTheme": "Look: yes. Graphite field, one blue, the kit's glass recipe for disc, capsule and Touch ID, system type. What the app is: through Peek (Space to look) rather than through trading; it could belong to any app built around Quick Look, but for Keel's chosen design it is apt.",
+   "showAsIs": "Yes. It is complete in both appearances and its transition is a real idea; I would mention that the eye pictogram may feel playful for a trading app."
+  }
+ ]
+}

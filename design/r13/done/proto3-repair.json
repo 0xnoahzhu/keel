@@ -1,0 +1,76 @@
+{
+"fixed": [
+"F1 replay: the prototype passes the replay moment (ctx.at = A.moment, ctx.q = A.q) and every kind reads one clock (new QP.clock in r13/panel.js; kinds 1-6, 8, 10, 11 use T.q, T.si, T.hm, T.bars5). Checked on the built prototype: after Return on fill f2 (9:41 AM) NVDA shows 181.20, 'Replay 9:41 AM', rail 'Last 181.20 Regular · 9:41 AM', alert '4.9% above', the 1D series ends at 9:41; after f1 (12:48 PM) AAPL shows 222.80 and 'Replay 12:48 PM'. The replay quote's open, high, low and volume are cut at that moment. The Book tab says 'Live only' in a replay.",
+"F2 Open as Charts (and Return on kind 11): makes a list 'Selected positions' of the selected symbols (Keel's own New List action, with Undo) or reuses a list that already holds exactly them, and shows it on Charts. Checked: NVDA, MSFT, AAPL selected -> Charts shows those three tiles.",
+"F3 (partly) Position > More: 'Modify Stop…' when a stop on the exit side is working (opens that order in the order window's modify mode: 'Modify: Sell stop 172.00'), otherwise 'Add Stop…' (a GTC stop for the whole position 2% beyond the bid or ask: AAPL 'Sell 300 AAPL, stop 216.83, good till cancelled', Review enabled). No more invalid stop, no second stop on NVDA.",
+"F4 C and O: with the panel open, a key cap the panel shows runs its command (hooks.key). Checked: C on NVDA opened 'Close Position'; O on the TSLA put opened the chain at the held contract.",
+"F5 a tab the kind lacks falls back to its first tab in QP.tabs and QP.on, so the range control shows. Checked: Details on NVDA, then SPX -> class 'seg qp-range' (visible).",
+"F6 Open Chain and Return on an option position, and the option-risk notification's action, open the chain at the held expiry (Dec 18) with the cursor on the held row's ask for a short (op-Pask-340).",
+"F7 a 1D series of an earlier trade date is marked past: no now dot, the last level runs across, its rail line says 'today 1:52 PM' (kinds 5, 6, 8). Checked on cancelled c4 (Dec 1).",
+"F8 the Book uses the same tick as the head and names venues as the Trade page (NASDAQ, Cboe). The level count still differs by box height (panel 8, Trade page what fits); prices agree.",
+"F9 several rows: the other selected rows look selected (pk-msel) without their hover buttons; only the current and pointed row show buttons. With more than 3 the table scrolls with a fade and the header says 'Symbol · N more ↓'; the foot says which 3 lines are drawn ('Lines: NVDA, MSFT, AAPL. All 5 are in the table.').",
+"F10 Esc with More open closes only the menu (checked: panel stays, menu gone).",
+"F11 symbol kind: the 52-week high is a level only when it lies within the day's own range height of the series (AMZN kept, NVDA dropped: NVDA's 1D chart is no longer squashed).",
+"F12 symbol kind: a symbol with option positions and no shares says 'No shares · 1 option position · in Mine'.",
+"F13 fact tooltips anchor to their column (QP.place): 'Regular range' tip now x 1077-1410 inside the panel 906-1426.",
+"F14 connection and Keel-restart notifications: eyebrow 'IB Gateway · no symbol · NVDA's chart shows the time', answer 'Connection lost for 0:42', a fact alone in a row takes the whole row; the answer line holds the title whenever it fits beside the pill (e.g. 'NVDA crossed above 183.00').",
+"F15 strip: with the panel closed a click opens Trade as before (checked: SPX -> Trade); with the panel open a click previews the index without leaving the page (checked: NDX). Double-click always opens.",
+"F16 stock rows' hover buttons say 'Add…' and 'Reduce…' (renamed in the board's actSel; option rows keep Add/Reduce); padding narrowed so all four fit the 198 px column.",
+"F17 'order ticket' -> 'order window' in every kind (cancelled foot: 'Place Again… opens the order window with these values; nothing is sent.').",
+"F18 the order notification's action selects the order's row on Orders (checked: n7 -> pf-o-o2 selected).",
+"F19 VIX 'Gap at the open 0.00' is plain text, no gain colour."
+],
+"notFixed": [
+"F3 rest: 'Add Stop and Target…' as one exit pair (stop + target, OCA) is not offered: the order window has no exit-pair mode for an existing position, and the order window is another assistant's work. The command is now 'Add Stop…' / 'Modify Stop…'. Owner to decide whether the window should gain it.",
+"F20 'Last trade 1:52 PM ET' clipped in the Trade page's chart head: chart part, pre-existing, not touched (chart.* is on the do-not-touch list).",
+"F12 wording 'Sell TSLA short in the order window' kept: with no TSLA shares a sale of shares is a short sale; it is accurate.",
+"Kinds 7 (option contract) and 9 (trading day) are still not in the prototype (only their boards); kind 12 (the old ticket) is replaced by the order window.",
+"Shared findings not folded: two levels at one price / a 'baseline' and a 'draft' level tone / handles on levels (kinds 2, 9, 11, 12 keep qx- stand-ins); o.paths as a function and span x0/x1; QP.F custom content, part-coloured values, meter and range naming; qp-mr up/down tones; slice.css shared markup for watchlist rows, chain, notification rows, gallery tiles, strip, ticket pane; marker tags swapping sides (kind 4); kshot audit missing a squeezed fact value (tools/ is not mine); KD data gaps (SPY vs SPX, n1 structure, fills without order id, cancels without placed time, realized by lot, draft hours wording).",
+"Boards Q-P-Index and Q-P-Day still draw their own hint card with ← →: QP.hint now takes keys, but switching them would change their pictures beyond this repair; left for their designers."
+],
+"sharedFindingsFolded": [
+"Tag widths measured from the font (QP.textW, glyph table) for marker tags and vlines tags; a pushed vlines tag's elbow ends under the tag (the stray dash on kind 7 is gone)",
+"A time label is dropped only when a marker tag really touches it (kind 4 keeps '12 AM')",
+"QP.hint(open, walk, keys): walk keys are a parameter (slice-hint.html)",
+"More's tooltip hidden while its menu is open (panel-cmds.html moreCls, panel.css)",
+"Fact tooltips anchored to their column (QP.place; QP.group uses it)",
+"Range items carry tooltips (panel-tabs.html)",
+"Contrast: rail third line uses --up-ink/--down-ink (4.33:1 -> ink), slice EXT mark opacity removed",
+"Small table under a stage keeps 4 px (.qp-stage ~ .qp-mt)",
+"The right column names the quoted symbol when it differs from the eyebrow (kind 2: TSLA)",
+"PANEL.md: ptabs counts are today's; QP.away measures from the last; section 3.2 rows 2, 4, 5, 11, 12 match the boards"
+],
+"kindBoardsRebuilt": ["Q-P-Position","Q-P-OptionPos","Q-P-Symbol","Q-P-Order","Q-P-Fill","Q-P-Cancelled","Q-P-Contract","Q-P-Notification","Q-P-Ticket","Q-P-Index","Q-P-Several","Q-P-Day"],
+"kindBoardsVisiblyChanged": [
+"Q-P-Position (light: rail third line '−2,520.00 against cost' in the ink red; 559 px)",
+"Q-P-OptionPos (right column starts with 'TSLA'; 2,339 px dark, 2,877 light)",
+"Q-P-Symbol (marker tag 'High at 12:40 PM' narrower; 890 px)",
+"Q-P-Order (marker tags narrower, '12 AM' time label kept, EXT mark brighter; 2,171 px)",
+"Q-P-Fill (marker tag narrower; 641 px)",
+"Q-P-Cancelled (marker tag narrower, foot says 'order window'; 2,570 px)",
+"Q-P-Contract (vline tags narrower, stray elbow dash gone; 1,566 px)",
+"Q-P-Notification (1M marker tag narrower; 861 px on 1M only)",
+"Q-P-Day (four fill tags narrower; 2,935 px)",
+"Q-P-Ticket (light: rail third lines in ink colours; 737 px)"
+],
+"sheets": ["shots/p3-sheet-dark.png","shots/p3-sheet-light.png","shots/p3-order-window.png"],
+"notes": [
+"Every kind's content is in r13/kinds/<kind>.js and serves both its board and the prototype (no copies). Unchanged boards after the rewiring: Q-P-Index and Q-P-Several 0 px on every picture; the other ten differ only by the shared fixes named above (compared with PIL: python3 tmp/p3/cmpall.py r0 r1; before pictures shots/p3z-r0-*, after shots/p3z-r1-*). Board audits are identical to before (the three 'overlappingText 1' on Position, OptionPos, Several are the known Total-label false alarm).",
+"No order-window part, no kit/app-snap/peek/parts file, no tools/ file, no canvas.json and no other board was edited. Files changed: r13/panel.js, panel.css, slice.css, panel-head.html, panel-tabs.html, panel-cmds.html, slice-hint.html, r13/kinds/*.js, kinds/booknews.html, several-table.html, several.css, src/Q-Peek.src.html, r13/PANEL.md (version 2.3), r13/notes/Peek.txt, Peek.side.txt. Backups of the originals: tmp/p3/r-before/.",
+"Q-Peek builds at 1,308 KB (the size warning over 900 KB is expected).",
+"Prototype audits: the only clipped text is the sidebar's off-window last rows (AVGO, scrolled) and, on Notifications, the list's own row titles cut at the list's width (notifications part, pre-existing).",
+"The contact sheets show the nine kinds brought over (1, 2, 3, 4, 5, 6, 8, 10, 11), 3 x 3, each shot 1440 x 900 scaled to 776 wide; sheets are 2392 px wide.",
+"Two owner-level questions remain: whether the order window should offer a one-click stop + target exit pair (F3), and the strip click (F15) was put back to opening Trade when the panel is closed."
+],
+"consoleClean": true,
+"privateStrings": 0,
+"orderWindowPartsTouched": [],
+"notChecked": [
+"The hosted canvas: only local builds on the preview server (port 8768) were shot.",
+"Every range on every kind in the prototype: 1D everywhere, 5D on the replay position; 1M/1Y only through the kind boards.",
+"Gallery view with the panel (multi-selection, the strip's arrows in a gallery).",
+"Contrast ratios were not measured after the ink change; judged from the colour variables (ink colours are the kit's text colours for gains and losses).",
+"Kinds 7, 9, 12 in the prototype (not brought over).",
+"Notification commands other than the primary action (I've Handled It, Mark as Read) were not re-run."
+]
+}

@@ -1,0 +1,89 @@
+{
+  "boards": [
+    {
+      "board": "Q-Lock-Peek",
+      "colonX": "720.00 by getBoundingClientRect of the colon glyph (.qlp-c: left 701.91, width 36.19) in Locked, Typing, Wrong PIN (during and after the shake) and Wait, dark and light: 10 of 10 readings 720.00. Pixel check of the colon's ink in the dark and light pictures: columns 709 to 730, centre 720.0. Hours '01' two digits; 'PM' is absolutely placed after the minutes (left: 100%) and does not take part in the grid that centres the colon.",
+      "texts": [
+        "Keel (panel title: the app's name)",
+        "K (40 px stand-in for the app mark)",
+        "Friday, December 4 (date)",
+        "01, :, 52, PM (the time)",
+        "Enter 6-character PIN (label; Locked, Typing)",
+        "Incorrect PIN (message; Wrong PIN)",
+        "Too many attempts. Try again in 0:30 (message; Wait)",
+        "Unlock with Touch ID (also during the Touch ID wait, after the repair)",
+        "Forgot PIN?",
+        "Not seen but drawn in the same line: Caps Lock is on, Spaces can't be used"
+      ],
+      "statusInfoFound": [
+        "None. Collected every text node of the cover in Locked, Typing, Wrong PIN and Wait, dark and light (list above). Drawn things: a 7 x 7 grid of blank tile outlines at 3 to 7 % contrast, one soft blue light field, three grey window-control dots, the panel with a grey dot, field cells, one push button with a fingerprint glyph. No chart line, candles, figures, account, session or connection state. The unlocked silhouette has no text and no figures."
+      ],
+      "findings": [
+        {"what": "During the Touch ID wait the button read 'Touch ID…' (KLK's busy label), which is not one of the allowed texts.", "kind": "status-text rule", "fixed": true, "how": "touchLabel is now always 'Unlock with Touch ID'; the busy state still shows through the existing .busy class (muted ink). Checked: class 'qlp-touch busy', text 'Unlock with Touch ID', cover gone after 1.7 s."},
+        {"what": "In that 0.76 s busy state the label is muted #9C9CA3 on the control fill (about #3B3B3D): about 4.0 : 1.", "kind": "legibility", "fixed": false, "how": "Left: transient state of a control, not in the brief's list of texts to measure; a fix would change the designer's busy styling."},
+        {"what": "Wrong PIN draws a red rim on the six cells for the 0.42 s of the shake, besides the red message.", "kind": "rule reading", "fixed": false, "how": "Left as part of the error feedback (it clears with the cells; nothing red at rest or in Wait). The owner/lead may read 'no red except the error message' more strictly."},
+        {"what": "The strip's Unlocked button jumps straight to the unlocked state; the 0.42 s grow-to-window transition is seen only after a typed PIN or Touch ID.", "kind": "behaviour", "fixed": false, "how": "Left: the button does what it says (shows Unlocked). Q-Lock-Tiles plays the transition from the same button; harmless difference."},
+        {"what": "Locking again (Cmd-L or 'Lock Keel ⌘L') is instant, not a mirrored transition.", "kind": "motion", "fixed": false, "how": "Left: LOCK.md asks only for the unlock transition; mirroring would be new design work."},
+        {"what": "The head (K and date) is left-aligned while the clock, cells and button are centred; the empty-gallery grid is so faint it reads as a generic grid pattern, in light like tiled wallpaper; the dark backdrop is very dark and flat around the card.", "kind": "taste", "fixed": false, "how": "Left for the owner to judge; written down below."}
+      ],
+      "behaviourOk": true,
+      "consoleClean": true,
+      "lowestContrast": "Forgot PIN? in light: #6B6B70 on the foot band #EFEFF1, 4.62 : 1 (pixel-sampled). Others: label light 4.87, dark 6.10; Incorrect PIN / Too many attempts light 6.12 (#A83226 on #F5F5F7), dark 8.50; Forgot PIN? dark 5.75; date 13.37 dark, 15.46 light. Smallest text 12 px (Forgot PIN?).",
+      "picturesDark": ["shots/lkc-Peek-dark.png", "shots/lkc-Peek-dark-typing.png", "shots/lkc-Peek-dark-wrong.png", "shots/lkc-Peek-dark-wait.png", "shots/lkc-Peek-dark-mid120.png", "shots/lkc-Peek-dark-mid220.png", "shots/lkc-Peek-dark-mid120z.png", "shots/lkc-Peek-dark-unlocked.png", "shots/lkc-Peek-dark-q.png", "shots/lkc-Peek-dark-touchbusy.png", "shots/lkc-Peek-dark-states.png"],
+      "picturesLight": ["shots/lkc-Peek-light.png", "shots/lkc-Peek-light-typing.png", "shots/lkc-Peek-light-wrong.png", "shots/lkc-Peek-light-wait.png", "shots/lkc-Peek-light-mid.png", "shots/lkc-Peek-light-unlocked.png", "shots/lkc-Peek-light-q.png", "shots/lkc-Peek-light-states.png"],
+      "best": [
+        "It is unmistakably the same hand as the app: an opaque Peek preview panel with the kit's radius, hairline, title bar, field-style cells and push button, in the Graphite palette and one blue. The light appearance is especially clean and finished, not an afterthought.",
+        "The unlock is the app's own gesture: the preview's clip grows from the panel to the whole window while the blank Peek silhouette cross-fades in (seen paused at 120 and 220 ms), so the lock and the chosen design share an interaction, not just a palette."
+      ],
+      "weakest": [
+        "It reads as a modal card or login sheet in the middle of the window. At quarter size it is 'a card with a clock', close to the earlier Frost direction, and the empty-gallery grid behind is too faint to carry the idea. Depth is mostly one drop shadow.",
+        "Presence from across a room is modest: a 156 px clock inside a 608 px card, almost no Liquid Glass, a left-aligned head against centred content, and the app named three times (menu bar, panel title, K stand-in)."
+      ],
+      "fitsTheme": "Look: the closest match to the app of any lock board I have seen. Every colour is a kit variable or a graphite/blue derivative, glass only in the unlocked silhouette, type and corners as in Peek. What the app is: 'a preview that will not open' belongs to Peek's Space-to-preview idea, but says nothing about trading or the keel; it is about the layout, not the product.",
+      "showAsIs": "Yes, as the quiet, conservative option. Tell the owner it is the nearest to the earlier Frost design and that the gallery behind it is deliberately faint."
+    },
+    {
+      "board": "Q-Lock-Tiles",
+      "colonX": "720.00 by getBoundingClientRect of the drawn colon (.lt-colon: left 712, width 16) in Locked, Typing, Wrong PIN (during and after the shake) and Wait, dark and light: 10 of 10 readings 720.00, also after the repairs. Pixel check of the colon's ink: columns 712 to 727, centre 720.0. The numeral tiles are symmetric about 720 (278-474, 492-688 | 752-948, 966-1162). Hours '0' '1' two digits; 'PM' is absolutely placed at x 1178, outside the block.",
+      "texts": [
+        "K (48 px glass stand-in for the app mark)",
+        "Friday, December 4 (date, on a glass chip)",
+        "0, 1, 5, 2, PM (the time; the colon is two drawn dots)",
+        "Enter 6-character PIN (label, in every state)",
+        "Incorrect PIN (message; Wrong PIN)",
+        "Too many attempts. Try again in 0:30 (message; Wait)",
+        "Unlock with Touch ID (also while busy; the designer already fixed the label)",
+        "Forgot PIN?",
+        "Not seen but drawn in the same line: Caps Lock is on, Spaces can't be used"
+      ],
+      "statusInfoFound": [
+        "No status text. Collected every text node of the cover in Locked, Typing, Wrong PIN and Wait, dark and light (list above). Drawn things: a blue light pool, a second faint pool, three blurred light shapes, a vignette, the glass numeral tiles, date chip, mark, cells, Touch ID capsule. No chart, candles, figures, account, session or connection state. The silhouette has no text.",
+        "Not status, but a colour-rule break: the window's traffic lights were red, yellow and green over the cover in every locked state (repaired)."
+      ],
+      "findings": [
+        {"what": "The window controls showed red, yellow and green on top of the lock cover (z-index 30) in every locked state: red and green on the cover outside the error message.", "kind": "theme / colour rule", "fixed": true, "how": "The ctl div gets class 'off' while the cover is up (until the 'out' phase) and takes the kit's own inactive-window tone: rgba(255,255,255,.17) dark, rgba(0,0,0,.14) light. Back to colour in the unlocked state (measured rgb(242,90,82))."},
+        {"what": "Menu-bar clock rendered 'Fri Dec 4 1:52 PM' (the two spaces collapsed), and the unlocked button 'Lock Keel ⌘L' likewise.", "kind": "finish", "fixed": true, "how": "&nbsp;&nbsp; in both, as LOCK.md writes them."},
+        {"what": "After typing on the keyboard, the last-clicked strip button kept a focus ring, so two Show buttons looked selected at once (e.g. Locked ringed and Unlocked filled).", "kind": "finish (canvas strip)", "fixed": true, "how": ".lt-sb { outline: none } as on the other boards' strips."},
+        {"what": "Wrong PIN draws a red rim on the six cells for the 0.42 s of the shake, besides the red message.", "kind": "rule reading", "fixed": false, "how": "Left as part of the error feedback; nothing red at rest or in Wait. Same reading as on Q-Lock-Peek."},
+        {"what": "In light the error text is the board's own #8F271C, not the kit's --danger, to keep 5.15 : 1 on the blue-tinted field.", "kind": "theme", "fixed": false, "how": "Accepted: still the one error red, darkened for contrast; noted for the lead."},
+        {"what": "In Wait the cells and the Touch ID capsule are dimmed to 40 % (the capsule label about 3 : 1) and inert.", "kind": "legibility", "fixed": false, "how": "Accepted: a disabled control; the message itself is 6.2 : 1 dark, 5.3 : 1 light."},
+        {"what": "Four portrait tiles with one numeral each read as a flip clock, especially in the thumbnail; in dark the tiles read as blue cards more than glass; in light the pool makes tiles 1 and 5 blue and 0 and 2 white; the blue pool is more saturated than the app's restrained graphite.", "kind": "taste", "fixed": false, "how": "Left for the owner; written down below."}
+      ],
+      "behaviourOk": true,
+      "consoleClean": true,
+      "lowestContrast": "Incorrect PIN in light: #8F271C on about #B8CBE9 (the blue pool), 5.15 : 1 (worst sample 5.06). Others: label 7.81 dark, 6.34 light; Too many attempts 6.23 dark, 5.32 light; Forgot PIN? 6.92 dark, 5.87 light; date 9.78 dark, 15.55 light (on its chip). Smallest text 12 px (Forgot PIN? and the strip).",
+      "picturesDark": ["shots/lkc-Tiles-dark-r2.png", "shots/lkc-Tiles-dark-r2-top.png", "shots/lkc-Tiles-dark.png", "shots/lkc-Tiles-dark-typing.png", "shots/lkc-Tiles-dark-wrong.png", "shots/lkc-Tiles-dark-wait.png", "shots/lkc-Tiles-dark-mid.png", "shots/lkc-Tiles-dark-unlocked.png", "shots/lkc-Tiles-dark-q.png", "shots/lkc-Tiles-dark-states.png"],
+      "picturesLight": ["shots/lkc-Tiles-light-r2.png", "shots/lkc-Tiles-light-r2-unlocked.png", "shots/lkc-Tiles-light.png", "shots/lkc-Tiles-light-typing.png", "shots/lkc-Tiles-light-wrong.png", "shots/lkc-Tiles-light-wait.png", "shots/lkc-Tiles-light-mid.png", "shots/lkc-Tiles-light-q.png", "shots/lkc-Tiles-light-states.png"],
+      "best": [
+        "Real presence: 214 px numerals on glass tiles, readable from across a room and the clearest thumbnail at quarter size; the glass actually reads, because the blue pool and blurred shapes give it something to bend.",
+        "A transition only Keel could have: the four numeral tiles part and settle onto the Gallery's tiles of the window behind (seen paused mid-flight), and the PIN cells are the same tile in miniature, split 3 + 3 around the centre line like the clock's 2 + 2."
+      ],
+      "weakest": [
+        "It reads first as a flip clock, a familiar trope that belongs to no app in particular; the portrait tiles do not have the Gallery's landscape proportion, so the Gallery link is only visible during the unlock or in the report.",
+        "Busier and louder than the app: seven stacked layers (mark, date chip, clock, label, cells, capsule, Forgot PIN?), glass on the date chip too, and a saturated blue pool that is more expressive than Peek's quiet graphite with one blue accent; in dark the tiles turn into blue cards."
+      ],
+      "fitsTheme": "Look: partly. Same blue, the kit's glass recipe, system type with tabular figures, kit radii; but the saturated blue field and the blue-tinted tiles push the mood away from the app's graphite, where blue is a small accent. What the app is: the Gallery tiles idea ties it to the chosen design's gallery view, not to trading; the unlock flight makes that link legible.",
+      "showAsIs": "Yes, as the bold option beside the quiet Closed Peek. Tell the owner about the flip-clock resemblance and that the blue field is stronger than the app's own palette; both are adjustable without changing the idea."
+    }
+  ]
+}

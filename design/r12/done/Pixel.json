@@ -1,0 +1,71 @@
+{
+  "key": "Pixel",
+  "built": true,
+  "appearance": "dark",
+  "fonts": [
+    "Jersey 10 (20 px = 2 px font pixels): page tabs, buttons, panel titles, symbols, list names, tile letters, the word comfortable. Chosen after a test sheet: Pixelify Sans was tried first and rejected (its C reads as O, its 7 and 5 are confusable).",
+    "VT323: every number and all running text. 64 px net liquidation, 48 px day P&L, 32 px other account figures, 22 px table and watchlist numbers, 20 px secondary figures, 16 to 18 px names and notes. Compared with JetBrains Mono 13/14 and IBM Plex Mono 14 on 248,840.30 and on a column before choosing.",
+    "Silkscreen: small caps labels at 11 px (column heads, NET LIQUIDATION, DAY P&L ...), KEEL wordmark 16 px bold, PAPER badge 13 px bold, the bell count."
+  ],
+  "palette": [
+    "#17153a window ground (deep indigo)",
+    "#221f50 panel",
+    "#2b2866 panel header strip and hover",
+    "#1a1742 wells: table head, total row, small account line",
+    "#100e26 outlines, pressed buttons, score well, command field",
+    "#4d49ac 4 px panel border",
+    "#37337e dotted dividers",
+    "#f5f2ff body text and neutral numbers",
+    "#c2bdf0 muted text",
+    "#a9a4e0 smallest labels and company names",
+    "#6ff2b4 mint: gains",
+    "#ff8a7a salmon: losses (and the VIX rise)",
+    "#ffd447 coin yellow: New Order, selection pointers, alert bells, sun",
+    "#7fd3ff sky: information (order tags, energy bar, share bars, distance to last, bell count)",
+    "#fff3cf cream: PAPER badge, panel titles, sails",
+    "#c9adff lilac: option marker",
+    "#3a3690 raised button face (bevel #6661cc light, #25225e dark)"
+  ],
+  "layout": "A full-bleed Mac window. Top bar (52 px): window buttons, sailboat and KEEL, page tabs Portfolio / Trade / Charts, the command field with cmd-K in the middle, then U...4821 with the PAPER badge, bell (3) and lock side by side, gear, and the yellow New Order button. Under it a 36 px strip: sun icon, Regular hours, closes 4:00 PM ET, date and time on the left; the four indexes (view only) on the right. Then one wide Account panel like a game status window: a small night scene with a sailboat, net liquidation at 64 px, day P&L in a sunken score well, unrealized, realized today, excess liquidity with a 20-segment energy bar and the word comfortable, buying power; the as-of note sits in the panel's title strip and the seven smaller figures in a line along its bottom. Below, three columns: Watchlist (the seven lists as a two-column menu with a pointer on Mine, then Mine's nine rows), Positions in the middle as a party list (tabs and filter, eight two-line rows with letter tiles, aligned number columns, order tags on the second line, a segmented share bar, the total row and a hint line), and on the right Working orders (the four lines) above the selected stock NVDA.",
+  "fun": [
+    "A 22 x 16 pixel night scene in the account panel: a yellow-hulled sailboat with its keel under the water line, a crescent moon and three stars (the same boat, smaller, is the brand mark).",
+    "Every position has a letter tile like a party portrait, one colour per symbol (no green or red); the option row gets a hollow lilac tile and an OPTION chip. The tile hops 2 px when its row is pointed at.",
+    "Excess liquidity is an energy bar: 20 segments, 9.8 filled (122,059.00 of 248,840.30), with the word comfortable next to the figure.",
+    "Share of net liquidation is a 10-block bar under each percentage, one block = 5% (the legend is in the table's foot line).",
+    "Day P&L sits in a sunken score well with large mint digits.",
+    "PAPER is a cream paper-note badge with a little sheet-of-paper sprite, next to the account number.",
+    "Pixel sprites drawn as SVG rects: bell, padlock, gear, magnifier, command key, sun for regular hours, clock, bolt, coin, flag for working orders, plus, pointer, arrows, window buttons.",
+    "Panels have 4 px borders with notched corners and a hard 4 px shadow; dividers are dotted pixel lines; a few 2 px stars in the window bar.",
+    "Friendly wording: 'Good afternoon · 6 of 8 positions are up today', 'Point at a row for Add · Reduce · Close · Options'."
+  ],
+  "interactions": [
+    "Buttons (page tabs, table tabs, filter, Add, icon buttons): bevel with light top/left and dark bottom/right; lighter face on hover; on press the bevel inverts, the face goes dark and the label moves 2 px.",
+    "New Order: brighter yellow on hover; on press it sinks 2 px into its hard shadow and the bevel inverts.",
+    "Position rows: on hover the row lightens, gets sky side marks, the tile hops 2 px and Add, Reduce, Close, Options appear on the second line (they cover no number and not the share bar); the four buttons have the same hover and press feel.",
+    "Watchlist rows, list names and working-order lines: background change on hover (no buttons on watchlist rows).",
+    "Command field: sky outline on hover; a block caret blinks in it with steps() (the only idle animation, stopped under prefers-reduced-motion)."
+  ],
+  "checked": [
+    "Build: node tools/kbuild.js F-Pixel prints no error. kshot: no console errors or warnings. Audit on the final build: clippedText 0, overlappingText 0, smallTargets 0, nothing outside 1440 x 900.",
+    "Looked at shots/f-pixel.png (whole) and the four enlarged quarters f-pixel-a/b/c/d.png after each round; plus f-pixel-retina.png (a region at 2x density: VT323 22 px is crisp there).",
+    "Fonts really loaded (document.fonts): Jersey 10 400, Silkscreen 400 and 700, VT323 400. Glyph test: VT323 has the true minus, the multiplication sign and the middle dot; arrows and the command sign are drawn as sprites because no pixel font has them.",
+    "Hover and press photographed and looked at: f-pixel-hover-row.png (AAPL row with the four actions), f-pixel-press-act.png (Add pressed), f-pixel-hover-new.png and f-pixel-press-new.png (New Order), f-pixel-press-tab.png (Trade pressed), f-pixel-hover-watch.png. (f-pixel-hover-tab.png was taken but not looked at; the tab and New Order pictures are from round 2, those parts did not change afterwards.)",
+    "Contrast (WCAG, computed from the hex values): body text on panel 13.79; muted text on panel 8.57; smallest label #a9a4e0 on panel 6.58, on hover row 5.68, on well 7.29; mint on panel 10.90, on hovered row 8.65, in the score well 13.51; salmon on panel 6.64, on hovered row 5.27, on the strip 7.97; sky on tag 8.91; New Order text on yellow 11.63; PAPER on cream 13.28; button label on button 9.02 (hover 7.17); tile letter on the darkest tile 7.17.",
+    "Content: the board's text was extracted with kshot and every figure of CONTENT.md searched in it (account figures, the seven smaller figures, four indexes, eight positions with every column, total, tags, nine watchlist rows, seven lists with counts, four working orders, session line, NVDA quote): none missing. The eight position rows and the total were also compared by eye with the table in CONTENT.md.",
+    "Must-not list: no connection indicator, no light/dark switch, no hover buttons on watchlist rows, no other asset classes, no logos, no emoji, no advice."
+  ],
+  "open": [
+    "The tabs (Positions / Orders / Filled / Cancelled) and the filter (All / Stocks / Options) only have hover and press feel; they do not switch. The four working orders are shown in their own panel instead.",
+    "VT323 at 22 px is not a whole multiple of its 16 px grid: in a 1x picture the stems are slightly uneven. It is crisp at 2x (checked on one region only). If the owner finds the table numbers too rough, the fallback is JetBrains Mono 14 (tested, sharper, less arcade).",
+    "VIX +3.10% is drawn in salmon with an up arrow, following FEATURE-SPEC ('VIX up shows red'); CONTENT.md's plain rule would make it green. The lead should confirm.",
+    "Three short lines are not in CONTENT.md but derived from its figures: 'Good afternoon · 6 of 8 positions are up today', 'on 8 positions', '50 AAPL sold'. Remove them if only the listed facts may appear.",
+    "The energy bar and the share bars are sky blue, not green, so that green stays reserved for gains. The share bar is full at 50%: SPY (49.3%) nearly fills it and the short put (-0.7%) shows an empty bar.",
+    "Jersey 10 is not one of the fonts named in the brief (Silkscreen, Pixelify Sans, Press Start 2P); it replaced Pixelify Sans for legibility.",
+    "Company names are VT323 16 px (cap height about 10 px): the smallest text on the board, legible but small. The row actions are 20 px high buttons.",
+    "No macOS menu bar is drawn (optional); date and time are in the session strip. The window has no outer frame or rounded corners: it fills the board.",
+    "The caret blinks, so a still picture may catch it in its off phase.",
+    "Not checked: the board on the real canvas page, keyboard focus styles, a photograph under reduced motion (only the CSS rule is there), colour-blind simulation (signs and arrows accompany every colour).",
+    "The source file is literal markup, but the sprites were expanded from ASCII art by a small generator kept in the session scratchpad, which is not durable: later sprite changes mean editing the rects in src/F-Pixel.src.html by hand."
+  ],
+  "rounds": 4
+}

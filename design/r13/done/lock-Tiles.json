@@ -1,0 +1,65 @@
+{
+  "board": "Q-Lock-Tiles",
+  "built": true,
+  "mark": "Stand-in only: a 48 x 48 neutral glass rounded square with the letter K, centred above the date. It is not an icon design.",
+  "pictures": [
+    "shots/lk-tiles-dark.png",
+    "shots/lk-tiles-light.png",
+    "shots/lk-tiles-typing.png",
+    "shots/lk-tiles-r4-light-typing.png",
+    "shots/lk-tiles-r3-wrong.png",
+    "shots/lk-tiles-r4-light-wrong.png",
+    "shots/lk-tiles-r3-wait.png",
+    "shots/lk-tiles-r4-light-wait.png",
+    "shots/lk-tiles-space.png",
+    "shots/lk-tiles-r3-okbeat.png",
+    "shots/lk-tiles-unlock-mid-dark.png",
+    "shots/lk-tiles-unlock-mid.png",
+    "shots/lk-tiles-r4-light-unlocked.png",
+    "shots/lk-tiles-r4-dark-unlocked.png",
+    "shots/lk-tiles-r6-zoom.png",
+    "shots/lk-tiles-r4-ltop.png",
+    "shots/lk-tiles-small.png"
+  ],
+  "idea": "Glass tiles: the lock screen is a small Gallery made of glass. Each of the four numerals sits on its own Liquid Glass tile. The tile is the Gallery tile (226 x 150, radius 10, gap 14, 0.5 px rim) stood upright and scaled by 1.3, giving 196 x 296 with radius 13 and an 18 px gap. The hours tiles end at x 688, the minutes tiles start at x 752, and the colon (two 16 px dots) sits between them on x = 720. Numerals: system font, weight 500, 214 px, tabular figures, solid ink (white in dark, #1D1D1F in light), with no split line and no hinge. Above the clock: the K stand-in tile and a slim glass date chip. PM is 24 px semibold, hung outside the right of the block at the numerals' baseline. The six PIN cells are the same tile in miniature: 40 x 60 at a 2:3 ratio, radius 9, set 3 + 3 around the centre line like the clock's two pairs. The next cell gets the Gallery's selection ring (2 px tint). A filled cell is a pressed tile: it sinks (scale .93), fills with the theme's blue and shows a white dot. 'Unlock with Touch ID' is a glass capsule; 'Forgot PIN?' is a quiet text button with hover and pressed states. Backdrop, all in the theme's colours: graphite (#111216 dark, #E9ECF2 light), one wide soft pool of the theme's blue behind the clock and cells, a dark vignette, and three far, very blurred tiles of light so the glass has something to bend. These are plainly ornament. The pool drifts slowly over 38 s and is the only thing that moves at rest. Wrong PIN: the row shakes, every cell gets a red rim for 0.42 s and clears, and 'Incorrect PIN' appears in red. Wait: cells and Touch ID dim to 40 % and the message shows the countdown.",
+  "colonX": 720,
+  "texts": [
+    "Friday, December 4",
+    "0 1 : 5 2 (the time, four numerals on tiles; the colon is two drawn dots)",
+    "PM",
+    "K (app-mark stand-in)",
+    "Enter 6-character PIN",
+    "Incorrect PIN",
+    "Too many attempts. Try again in 0:30",
+    "Caps Lock is on",
+    "Spaces can’t be used",
+    "Unlock with Touch ID",
+    "Forgot PIN?"
+  ],
+  "transition": "Correct PIN (or the strip's Unlocked button): KLK's 'ok' beat (0.26 s), where the six pressed cells rise back to full size and glow in the tint. Then 'out' (0.5 s; the cover leaves at 0.5 s). The four numeral tiles part and settle onto the Gallery tiles of the blank Peek window behind: hours to tiles 1 and 2 (x 226 and 466), minutes to tiles 4 and 5 (x 946 and 1186), all at y 257, 226 x 150. Tile 3 opens in the middle as the gap. This uses transform and opacity only: translate plus scale(1.153, 0.507) over 0.48 s with cubic-bezier(.32,0,.18,1). The numerals fade in the first 0.14 s, the colon and PM in 0.1 s, and the glass fades out from 0.28 s to 0.48 s onto the identical blank tile underneath. Meanwhile the field fades over 0.42 s, the mark and date lift away, and the label, cells, message and buttons sink away in 0.2 s. The app is then the blank silhouette (glass sidebar 212 px with bars, toolbar capsules, metrics strip, the Gallery's 8 blank tiles with the first one still selected) with the note 'Unlocked. Keel is exactly where you left it.' and the button 'Lock Keel  ⌘L'. Locking (the button or ⌘L) mirrors it: the tiles rise from the Gallery into the clock while the field fades in. Under prefers-reduced-motion, and under the root class motion-off, every animation and transition of the cover is switched off. Photographed mid-way, with the animations paused at 0.15 s and 0.2 s: shots/lk-tiles-unlock-mid.png and lk-tiles-unlock-mid-dark.png.",
+  "ruleCollisions": [
+    "Idea vs proportions: the Gallery tile is landscape (3:2). Single numerals on landscape tiles would float in wide empty margins, so the numeral tiles are the same rectangle stood upright (2:3), with radius and gap scaled with it. The unlock flight converts them back to the landscape Gallery tile.",
+    "Texts rule vs KLK: KLK relabels the Touch ID button 'Touch ID…' while it waits. That text is not in LOCK.md's list, so the label stays 'Unlock with Touch ID' and the busy state is shown only by the fingerprint pulsing.",
+    "'Forgot PIN?' does not call KLK.forgot(): that would open the Reset alert, which this round does not draw, and KLK would then swallow all typing. The button has hover and pressed states only, as LOCK.md allows.",
+    "FORMAT.md says 'no global key handlers, no timers', but a lock board needs typing anywhere. I followed LOCK.md and the G-Lock template: one capture keydown listener on the document, and KLK's timers through host().after. The strip's Unlocked button uses the same 260/500 ms steps.",
+    "Silhouette: LOCK.md describes 'a row of blank tiles, table rows as blank bars'. Because the idea's unlock lands on the Gallery's tiles, the silhouette shows Peek in Gallery view: 8 blank tiles in two rows of the real Gallery geometry, and no table rows.",
+    "Kit motion rule (on glass animate only transform and opacity) is kept. The cost is that the scale is non-uniform during the flight, so the tiles' corner radius is briefly distorted while they fade."
+  ],
+  "notDone": [
+    "The Reset Keel alert is not drawn ('Forgot PIN?' does nothing beyond its hover and pressed states).",
+    "Reduce Motion was not checked by emulation in the browser; only the CSS (@media prefers-reduced-motion and .motion-off) is in place.",
+    "'Caps Lock is on' was not triggered (headless Chrome cannot set Caps Lock); it comes from KLK and uses the same message line, which I saw with 'Spaces can’t be used'.",
+    "The Wait state from the strip shows a static 0:30. A live countdown runs only after five real wrong PINs (KLK's timer).",
+    "Increase Contrast, Reduce Transparency and Clear/Tinted glass were not designed or checked for this cover.",
+    "'Touch ID did not unlock Keel. Enter your PIN.' is not produced by KLK in the mockup, so it was not seen.",
+    "The lock sound is not represented."
+  ],
+  "doubts": [
+    "Four big tiles with one numeral each will make some viewers think of a flip clock, especially in the thumbnail. I avoided the cues: no split line, no hinge, no paired cards, glass rather than opaque plastic, Gallery spacing. But the resemblance is not zero.",
+    "In dark, the tiles read as blue-tinted glass because the blue pool shows through. Whether that is 'glass enough' or reads as blue cards is a judgment I could only make from local renders.",
+    "The parting on unlock is asymmetric: the hours move about 30 to 50 px and the minutes about 200 px. This is because the Gallery starts right of the 212 px sidebar. It is truthful to where the tiles go, but less symmetrical than the still picture.",
+    "The K stand-in above the date makes the top stack three items (mark, date, clock). If the owner's chosen icon is larger or more colourful, the top may need rebalancing.",
+    "All judgments are from headless Chrome renders on this Mac at 1x and 2x (port 8768). Not seen on the canvas page itself, and not seen on a real display."
+  ],
+  "rounds": 6
+}

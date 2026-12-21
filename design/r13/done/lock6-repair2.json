@@ -1,0 +1,94 @@
+{
+ "findings": [
+  {
+   "id": "R1",
+   "done": true,
+   "what": "One focus mark only. The browser's :focus-visible ring is off on the picker, Touch ID and Forgot PIN? (:focus-visible:not(.foc){outline:0}). The lock's own .foc ring and the cell cursor still show. Picker rule in tmp/l6stock.py; Touch ID and Forgot PIN? rule in tmp/l6gen.py, so it applies to both boards.",
+   "seen": "Built boards, kshot tmp/l6f/r1.js, dark and light. Click picker, ArrowDown, Return, type 12: no element has an outline, cell cursor 1 (the verifier's case). Tab: the only ring is .foc on the picker, then only on Touch ID (picker still has DOM focus, no outline), then only on Forgot PIN?, then none and the cursor is back. Click Forgot PIN?, Esc, a digit: no ring, on both boards. The verifier's keys scenario run again (tmp/l6f/v2/keys.out): ringPick is now 'none' where it was 'solid'; every other field is the same as in tmp/l6v/keys.out, apart from one countdown second. Pictures: shots/l6f-r1-one-ring.png, l6f-r1-tab-touch.png, l6f-r1-tab-touch-light.png, l6f-r1-axis.png, l6f-r1-axis-light.png."
+  },
+  {
+   "id": "R2",
+   "done": true,
+   "what": "Note corrected. r13/notes/L6-Stock.side.txt now says the scanner can filter by market value. Under 'Not tried by anyone' it says whether all stocks above the line come out depends on IB's scan list and was never tried.",
+   "seen": "Text only, read against r13/LOCK6-IB.md lines 32 and 168."
+  },
+  {
+   "id": "R3",
+   "done": true,
+   "what": "tmp/l6stock.py now writes tmp/l6bars.json itself before drawing. It runs node on kit/v11/keel-data.js (read only) and writes name, quote, prevClose and KD.bars(sym,'15m') per stock. It prints whether the file changed. The four-step way at the head of both generators and in LOCK6-REVIEW.md needs nothing else.",
+   "seen": "The new dump is byte-identical to the old tmp/l6bars.json, so the bars of keel-data.js have not changed. Running both r13 copies again gives byte-identical lock parts (md5). The verifier's check reports the dump equal to KD.bars for 9 of 9 stocks."
+  },
+  {
+   "id": "R4",
+   "done": true,
+   "what": "Note corrected. 'night' is gone from 'In the documentation'. Under 'Not tried by anyone' the note now says night 15-minute bars were never tried and the 8 to 9 PM hour is unlikely to come.",
+   "seen": "Text only, read against r13/LOCK6-IB.md line 110."
+  },
+  {
+   "id": "R5",
+   "done": true,
+   "what": "The lock's last-price line now uses the app's last-price line style (chart.css .ch-lastl: --muted, a 1 3 dotted line) instead of the crosshair's 3 3 dashes. The class lk-cross stays only as a marker, so the verifier's check finds the line. The tag stays neutral on purpose: colouring it by the day's change would show a change, which the lead ruled out. Written in LOCK6-REVIEW.md and in the side note's tag question.",
+   "seen": "shots/l6f-stock-dark.png, l6f-stock-light.png, l6f-r1-tab-touch-light.png: a fine dotted line at the tag. Figure check: the line's place is unchanged (0 mismatches)."
+  }
+ ],
+ "f4": "Live, unchanged by this repair. The last candle, the tag and the last-price line follow A.q, the quote the watchlist reads. The verifier's 28 captures again show the tag equal to the watchlist at the same tick.",
+ "rebuildWay": "Four steps, from the working tree: 1 python3 tmp/l6gen.py; 2 python3 tmp/l6stock.py (it first dumps KD.bars of kit/v11/keel-data.js into tmp/l6bars.json); 3 zsh tools/l4shell.sh Q-L6-Axis kit/app-snap/peek-l6-axis; 4 zsh tools/l4shell.sh Q-L6-Stock kit/app-snap/peek-l6-stock. Written at the head of both generators and of their identical copies r13/lock6-axis-gen.py and r13/lock6-stock-gen.py, and in r13/LOCK6-REVIEW.md.",
+ "filesChanged": [
+  "tmp/l6gen.py",
+  "tmp/l6stock.py",
+  "r13/lock6-axis-gen.py",
+  "r13/lock6-stock-gen.py",
+  "kit/app-snap/peek-l6-axis/parts/lock.css (regenerated; lock.html and lock.js unchanged)",
+  "kit/app-snap/peek-l6-stock/parts/lock.html, lock.css (regenerated; lock.js unchanged)",
+  "tmp/l6bars.json (rewritten by the generator, byte-identical)",
+  "src/Q-L6-Axis.src.html, src/Q-L6-Stock.src.html (regenerated, content unchanged)",
+  "project/Q-L6-Axis.dc.html, project/Q-L6-Stock.dc.html (built)",
+  "r13/notes/L6-Stock.side.txt",
+  "r13/notes/L6-Axis.side.txt",
+  "r13/LOCK6-REVIEW.md",
+  "r13/done/lock6-repair2.json",
+  "shots/l6f-*",
+  "tmp/l6f/ (scratch: r1.js, v2/, orig2/, sheet.py, repair2.py)"
+ ],
+ "boardsRebuilt": [
+  "Q-L6-Axis",
+  "Q-L6-Stock"
+ ],
+ "figureCheck": "node tmp/l6v/check.js tmp/l6f/v2/{figs,live,prefs,style}.out -> dump equal for 9/9; captures 28; figures 16348, mismatches 0",
+ "consoleClean": true,
+ "privateStrings": 0,
+ "pictures": [
+  "shots/l6f-sheet.png",
+  "shots/l6f-stock-dark.png",
+  "shots/l6f-stock-light.png",
+  "shots/l6f-stock-menu.png",
+  "shots/l6f-axis-dark.png",
+  "shots/l6f-axis-light.png",
+  "shots/l6f-r1-one-ring.png",
+  "shots/l6f-r1-tab-touch.png",
+  "shots/l6f-r1-tab-touch-light.png",
+  "shots/l6f-r1-wait.png",
+  "shots/l6f-r1-axis.png",
+  "shots/l6f-r1-axis-light.png"
+ ],
+ "notes": [
+  "The relayed request ('C and D are both good, generate a few more') does not name these lock boards. This step only repaired Q-L6-Stock and Q-L6-Axis, as the computed task asked. I made no new variants. The lead should check which boards the owner meant by C and D.",
+  "The notes appear on the canvas through r13/mkpage.py, which is not mine to run. The changed side notes reach the page only when the lead regenerates it.",
+  "I ran the verifier's scenarios with --out tmp/l6f/v2, so the verifier's own shots/l6v-* pictures were not overwritten.",
+  "The verifier's audit runs: 0 overlapping text on both boards (3 clipped text runs, as before). Console clean in every run. The built boards have no private strings and no outside links. The only URL is the SVG namespace http://www.w3.org/2000/svg.",
+  "During the wait, clicking the disabled Touch ID gives it no DOM focus. Tab gives only the .foc ring.",
+  "In light, the app's dotted last-price line is faint (--muted, 1 px dots). That is the app's own style."
+ ],
+ "notDone": [
+  "F10 and F12 stay open, as decided.",
+  "Nothing about IB was tried on a Gateway."
+ ],
+ "notChecked": [
+  "The canvas page and its Play button. Everything ran through tools/kshot.js on port 8768.",
+  "A real Caps Lock key; only synthetic events, from the verifier's scenarios.",
+  "Keyboard focus inside the Reset sheet (its own field and buttons keep the browser's ring; not changed).",
+  "On Q-L6-Axis, the Caps Lock message after a wrong PIN still shows 'Incorrect PIN' (round 5 behaviour, not changed and not in the findings).",
+  "Window sizes other than 1440 x 900, Increase Contrast, reduced motion.",
+  "Contrast was not measured again: no text colour changed, only the line's stroke and focus outlines."
+ ]
+}

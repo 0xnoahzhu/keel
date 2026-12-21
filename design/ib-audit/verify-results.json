@@ -1,0 +1,1105 @@
+{
+ "claims": [
+  {
+   "id": "B1",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/ref/execution.md:20 `isLiquidation` bool \"Indicates the order was triggered as an IB Liquidation.\"",
+    "tws-api/doc/order-management/execution-details.md:50 \"Liquidation: integer. Identifies whether an execution occurred because of an IB-initiated liquidation.\"",
+    "tws-api/sync-doc/executions.md:47 sample execution prints \"Liquidation: 0\"",
+    "Tape src/main/ib/tws/decoder.ts:1228 `exec.liquidation = r.int();` (decoded, never mapped or shown; no UI use in src/renderer)",
+    "Tape docs/ARCHITECTURE.md:211-212 \"another app's or client's order, whose executions never reach this client\""
+   ],
+   "needs": "Any server version (old text field `liquidation` int; protobuf field 11 `isLiquidation` bool). To receive the execution at all Keel probably needs the Master API client ID set to its own client id (IB-initiated orders are not Keel's orders); not verified.",
+   "untested": "Nobody has seen a non-zero value. Unknown whether an IB liquidation execution reaches an API client at all without Master Client ID, and whether the flag covers only margin liquidations or also other IB-initiated closes (expiry/delivery-risk closes, corporate actions).",
+   "uiCopy": [
+    "Liquidated by IBKR",
+    "IBKR closed this position (IB-initiated liquidation)"
+   ],
+   "mustNotPromise": "Must not say \"margin call\" or give a reason: the docs say only \"IB-initiated liquidation\". Must not promise Keel will always show such fills (may need Master Client ID; untested).",
+   "correction": "The field marks an IB-initiated liquidation, not specifically a margin liquidation; the margin reason is an inference. The guide calls it an integer, the reference a bool.",
+   "slice": "states"
+  },
+  {
+   "id": "B2",
+   "verdict": "confirmed",
+   "evidence": [
+    "tws-api/doc/order-management/order-status.md:74 whyHeld \"used to identify an order held when TWS is trying to locate shares for a short sell. The value used to indicate this is 'locate'.\"",
+    "tws-api/doc/error/codes.md:196 404 \"Shares for this order are not immediately available for short sale. The order will be held while we attempt to locate the shares.\"",
+    "Tape src/main/ib/errorCodes.ts:21 \"404, // Shares not immediately available for short sale; the order is held, not rejected\"",
+    "Tape src/renderer/src/features/orders/model.test.ts:173 expects 'Submitted · DAY · Held: locate' (unit test with synthetic data)"
+   ],
+   "needs": "Stocks only (short sale). No subscription. The 404 text says \"TWS\"; Gateway behaviour assumed identical.",
+   "untested": "Tape has never recorded a real 'locate' whyHeld or 404 from a Gateway; only synthetic tests. Other whyHeld values are not documented (protobuf says only \"Indication of why an order was held\").",
+   "uiCopy": [
+    "Held: IBKR is locating shares to borrow",
+    "Not sent to the exchange yet. IBKR sends it once shares are found."
+   ],
+   "mustNotPromise": "Must not show an estimated time to locate, a borrow fee or a guarantee it will be sent; must not invent meanings for other whyHeld values (show them raw).",
+   "slice": "states"
+  },
+  {
+   "id": "B3",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/order-management/order-status.md:80 mktCapPrice \"If an order has been capped, this indicates the current capped price.\"",
+    "tws-api/protobuf/order-status.md:20 same wording",
+    "tws-api/doc/error/codes.md:389 2161 \"Limit price was capped to meet regulatory price controls; the order may not fill\"",
+    "Tape src/main/ib/tws/decoder.ts:710 decodes mktCapPrice; not used anywhere in Tape's UI"
+   ],
+   "needs": "Any current server version; field present in orderStatus.",
+   "untested": "Never seen non-zero on the owner's accounts. Docs do not say which orders (market vs limit), who caps (IB price management vs regulatory controls), or whether 0 / Double.MAX means not capped.",
+   "uiCopy": [
+    "Price capped at {X}",
+    "IBKR capped this order's price at {X}; it may not fill"
+   ],
+   "mustNotPromise": "Must not say \"marketable\" or explain why it was capped unless a 2161 message came with it; must not imply it will fill.",
+   "correction": "Docs say only \"if an order has been capped\"; the \"marketable order\" condition is not documented. Treat unset/0 as no cap.",
+   "slice": "states"
+  },
+  {
+   "id": "B4",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/order-management/order-status.md:10 \"Often there are duplicate `orderStatus` messages.\"",
+    "order-status.md:135 Inactive \"you are in the process of creating an order and you have not yet activated or transmitted it\"",
+    "order-status.md:137 PreSubmitted \"accepted by the system (simulated orders) or an exchange (native orders) and ... has yet to be elected\"",
+    "order-status.md:140 PendingCancel \"You may still receive an execution while your cancellation request is pending.\"",
+    "order-status.md:141 PreCancelled \"cancellation request has been accepted by the system but ... not being recognized\"",
+    "order-status.md:142 Cancelled \"This could occur unexpectedly when the destination has rejected your order.\"",
+    "Tape docs/ARCHITECTURE.md:297 \"IB rejects some orders only after taking them: an Inactive `openOrder`, then the reason (201).\"",
+    "Tape src/main/ib/orders.ts:53-55 ApiPending \"permId 0 ... seen 2026-10-29: after a margin rejection every order ... stayed ApiPending until IB Gateway was quit\""
+   ],
+   "needs": "No setting or subscription.",
+   "untested": "ApiCancelled never observed by Tape (only listed in its types). PreCancelled not handled by Tape (would map to 'Unknown'). Meaning of Inactive for an order held (not rejected) not documented.",
+   "uiCopy": [
+    "Cancel requested. May still fill until IBKR confirms.",
+    "Held by IB Gateway, not sent to IBKR"
+   ],
+   "mustNotPromise": "Must not treat PendingCancel/PreCancelled as cancelled; must not label every Inactive as \"rejected\" without IB's reason; must not present ApiPending/ApiCancelled meanings as IB-documented.",
+   "correction": "ApiPending and ApiCancelled do not appear anywhere in the mirror (ApiPending is a Tape observation: Gateway holds it locally, permId 0). The docs' Inactive meaning is \"not yet transmitted\"; Tape observed it as IB's rejection followed by 201. The list misses PreCancelled (documented) and WarnState (order-state.md:39). Duplicates are documented for orderStatus in general, not specifically for Filled.",
+   "slice": "states"
+  },
+  {
+   "id": "B5",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/ref/execution.md:19 clientId \"The API client identifier which placed the order which originated this execution.\"",
+    "tws-api/ref/execution.md:18 permId \"The PermId can be 0 for trades originating outside IB.\"",
+    "execution-details.md:30 OrderId \"The API client's order Id. May not be unique to an account.\"",
+    "tws-api/doc/order-management/master-client-id.md:10 \"Connecting without using the Master Client ID will mean only trades on the connected Client ID will be returning\"",
+    "master-client-id.md:11 ClientID 0 \"can receive trades made through Trader Workstation or through FIX\"",
+    "tws-api/doc/orders/modify-order.md:12 \"The process of order binding from the API cancels/resubmits an order working on an exchange.\"",
+    "tws-api/doc/order-management/open-orders.md:56 client 0 reqOpenOrders binds manual TWS orders; :60 rejected in Read-Only mode",
+    "Tape docs/ARCHITECTURE.md:136 IBKR Mobile/TWS/web orders \"come as order id 0, client 0: no API client can name them\"",
+    "Tape docs/ARCHITECTURE.md:212 other app's orders \"whose executions never reach this client\""
+   ],
+   "needs": "To see orders of all clients/TWS: reqAllOpenOrders (does not bind, modify-order.md:10). To get other clients' and TWS executions: Gateway's Master API client ID set to Keel's client id (or Keel connects as 0 for TWS/FIX trades). reqAutoOpenOrders only with client id 0. Submitter field from server version 198 (Tape constant).",
+   "untested": "Whether IBKR Mobile and web orders count as \"TWS\" trades for client 0 (docs name only TWS and FIX; Tape saw them as client 0 in open orders). Executions with Master Client ID set have not been tried by Tape. Binding was never done by Tape (deliberately avoided).",
+   "uiCopy": [
+    "Placed outside Keel",
+    "Placed in another app. Keel can only cancel it with Cancel all."
+   ],
+   "mustNotPromise": "Must not promise outside fills appear in Keel's fills without the Master Client ID setting; must not offer to modify/cancel outside orders individually without saying binding cancels and resubmits (losing queue place); must not use orderId as a unique key (use permId, and permId can be 0).",
+   "correction": "clientId identifies the placing API client; orderId is per client and not unique; Mobile/TWS/web orders arrive as client 0 / order 0. Fills of non-Keel orders only arrive with Master Client ID (or as client 0 for TWS/FIX trades). The 2025 Submitter field (username) is another tag source.",
+   "slice": "states"
+  },
+  {
+   "id": "B6",
+   "verdict": "partly",
+   "evidence": [
+    "execution-details.md:66 \"pendingPriceRevision: bool. Describes if the execution is still pending price revision.\"",
+    "tws-api/changelog/2023/10/18.md:8 \"pendingPriceRevision\" added to the Execution object in TWSAPI 10.25+",
+    "execution-details.md:20 correction arrives \"as an additional execDetails callback with all parameters identical except for the execID\"",
+    "execution-details.md:34 \"an ExecId ending in \\\".02\\\" would be a correction of a previous execution with an ExecId ending in \\\".01\\\"\"",
+    "Tape src/main/ib/orderMapping.ts:422 execBaseId strips after last '.'; orders.ts:742-749 replaces the stored execution by base id"
+   ],
+   "needs": "TWS API 10.25+; server version 178 (Tape MIN_SERVER_VER.PENDING_PRICE_REVISION; protobuf name isPriceRevisionPending, Tape protoSchema.ts:1056).",
+   "untested": "Nobody has seen pendingPriceRevision true or a real correction. The docs never link the flag to a later correction, nor say a correction always follows.",
+   "uiCopy": [
+    "Price may be revised by IBKR",
+    "Corrected by IBKR (replaces the earlier report)"
+   ],
+   "mustNotPromise": "Must not promise a correction will arrive or when; must not say the flag means the price will change. Combo per-leg execIds have 5 segments (execution-details.md:22): do not merge different legs.",
+   "correction": "Both facts are documented separately; the causal link (flag then correction) is an inference. \"Same id root\" holds only as \"identical except the digits after the final period\"; for a correction the docs say all other parameters are identical, so a price correction contradicting that is itself undocumented.",
+   "slice": "states"
+  },
+  {
+   "id": "B7",
+   "verdict": "confirmed",
+   "evidence": [
+    "tws-api/protobuf/execution-filter.md:17 lastNDays \"Number of previous days to receive trades for. Maximum 7.\"",
+    "execution-filter.md:18 specificDates \"Retrieve a specific date within the past week ... Array formatted as [YYYYMMDD]\"",
+    "tws-api/doc/order-management/execution-details.md:14 \"The IB Gateway is limited to only executions from the current trading day since midnight.\" and 7 days need TWS Trade Log setting",
+    "execution-details.md:78 \"Only the current day's executions can be retrieved.\"",
+    "execution-details.md:131 execDetails \"Provides the executions which happened in the last 24 hours.\"",
+    "Tape src/main/ib/tws/messageIds.ts:50 PARAMETRIZED_DAYS_OF_EXECUTIONS: 200; encoder.ts:481 sends [INT_MAX, 0] (unset)"
+   ],
+   "needs": "Server version 200 (from Tape's constant; the mirror names no version). Possibly TWS's Trade Log setting, which Gateway lacks (inference).",
+   "untested": "Nobody has sent a non-empty lastNDays or specificDates to a Gateway. Nothing in Tape settles it: Tape always asks with an empty filter. The 'last 24 hours' vs 'since midnight' wording is also unresolved.",
+   "uiCopy": [
+    "Today (from IBKR)",
+    "Earlier days: recorded by Keel"
+   ],
+   "mustNotPromise": "Must not label 2-day or 7-day history as coming from IBKR until tested on Gateway; must not call either answer verified.",
+   "slice": "states"
+  },
+  {
+   "id": "B8",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/order-management/completed-orders.md:10 \"all orders for the given day that are no longer modifiable ... executed, been rejected, or have been cancelled by the user\"",
+    "completed-orders.md:20 apiOnly \"Determines if only API orders should be returned or if TWS submitted orders should be included.\"",
+    "tws-api/ref/order-state.md:38-39 completedTime, completedStatus",
+    "Tape docs/ARCHITECTURE.md:101-102 Read-Only API: \"at the handshake it refuses `reqCompletedOrders` with reqId −1\"",
+    "Tape src/main/ib/orders.ts:65 completed orders say how: \"cancelled, rejected, expired\""
+   ],
+   "needs": "Read-Only API must be off (IB answers 321 otherwise, observed by Tape). apiOnly=false to include TWS/Mobile orders.",
+   "untested": "Whether completed orders survive a Gateway restart within the day; exact day boundary; whether expired GTD/day orders always appear.",
+   "uiCopy": [
+    "Done today: filled, cancelled or rejected (from IBKR)",
+    "Earlier cancellations: only what Keel recorded"
+   ],
+   "mustNotPromise": "Must not show past days' cancelled orders as from IBKR; must not promise completed orders when Read-Only API is on.",
+   "correction": "Scope is the given day and also includes rejected (and per Tape, expired) orders. 'Not retrievable later' is an inference: no page offers a date range for completed orders, but none says it explicitly.",
+   "slice": "states"
+  },
+  {
+   "id": "B9",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/order-management/commission-and-fees-report.md:8 \"execDetails and IBApi.EWrapper.commissionReport events will deliver ... Execution and ... CommissionAndFeesReport objects\"",
+    "tws-api/ref/commission-and-fees-report.md:10-13 execId, commissionAndFees, currency, realizedPNL \"the realized profit and loss\"",
+    "tws-api/changelog/2024/12/17.md:13 \"commissions\" renamed to \"commissionAndFees\"",
+    "tws-api/ref/order-state.md:21-22 minCommissionAndFees / maxCommissionAndFees",
+    "Tape docs/ARCHITECTURE.md:357 what-if: placeholder commission 0 first, then \"the commission (a min–max range for limit orders)\"",
+    "Tape docs/ARCHITECTURE.md:175 \"a fill waiting for its commission\"; src/main/ib/ibContract.ts:9 IB uses Double.MAX_VALUE for not set"
+   ],
+   "needs": "Commission report only for executions the client receives (own orders, or Master Client ID). What-if needs a connected account; Read-Only API off.",
+   "untested": "That realizedPNL is set only when a fill closes (docs say only 'realized profit and loss'; Tape just filters the unset sentinel). Delay between fill and commission not documented.",
+   "uiCopy": [
+    "Commission: waiting for IBKR",
+    "Est. commission $1.00 – $1.35 (IBKR what-if)"
+   ],
+   "mustNotPromise": "Must not show an estimated commission as final; must not show realized P&L as 0 when IB sent none; must not promise the commission arrives within a fixed time.",
+   "correction": "Separate delivery is documented and Tape-observed (fills wait for their commission). 'Realized P&L when the fill closes a position' is not documented. What-if: Tape saw a placeholder 0 first, then the real value or a min–max range.",
+   "slice": "states"
+  },
+  {
+   "id": "B10",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/md/historical-ticks.md:13 \"Historical tick data is only available for the last 3 years.\"",
+    "historical-ticks.md:16 \"Time & Sales data requires a Level 1, Top Of Book market data subscription.\"",
+    "historical-ticks.md:55 \"Max is 1000 per request.\"; :14 no multiple trading sessions per request",
+    "historical-ticks.md:73 \"Options and Future Options will only display a value of 1\" (sizes)",
+    "tws-api/ref/historical-tick-bid-ask.md:10 time \"The UNIX timestamp\" (seconds)",
+    "tws-api/doc/md/market-data-limitations.md:29 unavailable: \"Expired options, FOPs, warrants\"",
+    "market-data-limitations.md:46-52 15 s identical, 6 in 2 s, 60 per 10 min; \"BID_ASK historical data is counted twice\" (stated for small bars)",
+    "Tape: no reqHistoricalTicks use (only enum in src/main/ib/tws/enums.ts)"
+   ],
+   "needs": "Level 1 top-of-book subscription for the stock / OPRA for options; historical pacing; within 3 years; option must not be expired.",
+   "untested": "Never requested by Tape. Whether BID_ASK ticks are the national best (NBBO) or IB's SMART composite is not documented. Whether the small-bar pacing rules apply to ticks is not stated.",
+   "uiCopy": [
+    "Quote at fill time (to the second): bid 184.31 / ask 184.35",
+    "Quote history unavailable for expired options"
+   ],
+   "mustNotPromise": "Must not say \"NBBO\" or \"exact moment of fill\": ticks are per second and several quotes may share that second; must not show option bid/ask sizes (IB sends 1); must not promise this for expired options or fills older than 3 years.",
+   "correction": "Capability exists, but 'national best' is undocumented and resolution is one second. Expired option contracts have no historical data, so option fills lose this after expiry.",
+   "slice": "states"
+  },
+  {
+   "id": "B11",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/error/codes.md:89 201 \"Order rejected – Reason:\"; :90 202 \"Order cancelled – Reason:\"",
+    "codes.md:191 399 \"Order message error\"",
+    "codes.md:196 404 \"Shares for this order are not immediately available for short sale. The order will be held while we attempt to locate the shares.\"",
+    "codes.md:446 10147 \"Order to be canceled was not found.\"; :447 10148 \"OrderId that needs to be cancelled can not be cancelled, state:\"",
+    "codes.md:79 163 \"The price specified would violate the percentage constraint specified in the default order settings.\"",
+    "codes.md:32 110 \"The price does not conform to the minimum price variation for this contract.\"",
+    "codes.md:342 2109 \"Order Event Warning: Attribute \\\"Outside Regular Trading Hours\\\" is ignored based on the order type and destination. PlaceOrder is now processed.\"",
+    "codes.md:389 2161 \"Limit price was capped to meet regulatory price controls; the order may not fill\"",
+    "codes.md:532 10329 \"This order will be directly routed to %s.\"",
+    "codes.md:113 321 \"Server error when validating an API client request.\"; :179 387 \"Unsupported order type for this exchange and security type.\"",
+    "Tape src/main/ib/errorCodes.ts:20 399 e.g. \"Warning: your order will not be placed at the exchange until …\"",
+    "Tape docs/ARCHITECTURE.md:283-284 10329 refused with precaution 'Bypass Redirect Order warning' off; :280-281 2109 for IOC/FOK/OPG; :337 387 MIDPRICE for options; :101 321 Read-Only mode; src/main/ib/tws/__fixtures__/gateway-193.json:167 real 202 text \"Order Canceled - reason:\""
+   ],
+   "needs": "163 depends on Precautionary Settings in Gateway; 10329 on API precaution 'Bypass Redirect Order warning for Stock API orders'; 321 on Read-Only API (among other causes).",
+   "untested": "399's 'held until the open' meaning is only Tape's example, the official text is just \"Order message error\". 2161, 163, 110, 10147, 10148 not recorded by Tape. 404 not seen live.",
+   "uiCopy": [
+    "IBKR: {message as sent}",
+    "Rejected by IBKR: {reason}"
+   ],
+   "mustNotPromise": "Must not paraphrase 399 or 321 as a specific cause; 321 is a generic validation error (Read-Only mode, MIDPRICE outside RTH, etc.). Must not treat 202, 399, 404, 2109, 2161 as failures (Tape classes 202/399/404 as notices; 2100-2999 are warnings).",
+   "correction": "All listed codes exist. 399 and 321 are generic texts whose real meaning is in the appended message. 10329's official text reads as a notice, but Tape saw IB refuse the order with it when the redirect precaution is off. Also relevant: 161 \"Cancel attempted when order is not in a cancellable state\" (codes.md) and 10349 TIF set to DAY by preset (Tape errorCodes.ts:23).",
+   "slice": "states"
+  },
+  {
+   "id": "A1",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/ref/order-state.md:25 `initMarginBeforeOutsideRTH` \"The account's expected initial margin outside of regular trading hours.\" (lines 25-33: init/maint/EWL before/change/after OutsideRTH)",
+    "tws-api/changelog/2024/12/17.md:12 \"OrderState class has updated the margin fields to clarify 'initMarginBeforeOutsideRth' ... to reflect changes based on market close\" (API 10.33)",
+    "Tape src/main/ib/tws/messageIds.ts:45 \"FULL_ORDER_PREVIEW_FIELDS: 195\"; decoder.ts:934-944 decodes the nine OutsideRTH fields",
+    "Tape docs/ARCHITECTURE.md:328 paper checks ran at \"server version 193\" (below 195), and :357 what-if records only margin before/change/after and commission",
+    "Tape: no file outside the decoders reads initMarginBeforeOutsideRTH (grep of src)"
+   ],
+   "needs": "Server version 195+ (FULL_ORDER_PREVIEW_FIELDS, from Tape's IB-derived constant; the mirror only says API 10.33). No subscription. What-if must be allowed (contract orderTypes lists WHATIF).",
+   "untested": "Nobody has seen a non-empty OutsideRTH value. Tape's paper account ran at server version 193, so these fields were never sent, and Tape's later live what-ifs did not record them. Unknown: whether they are filled for every order or only some; whether they differ from the regular figures for an Extended or Early order; whether they cover the Early hour at all.",
+   "uiCopy": [
+    "Margin outside regular hours (IBKR estimate)",
+    "IBKR sent no outside-hours margin for this order"
+   ],
+   "mustNotPromise": "That the figures are specific to the order's session (they describe the account's expected margin outside RTH), that they cover the Early hour, or that they are always present. The panel must handle the fields being empty or the same as the regular figures.",
+   "slice": "orders"
+  },
+  {
+   "id": "A2",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/ref/contract-details.md:30 `marketRuleIds` \"Market rule IDs can be used to determine the minimum price increment at a given price.\"",
+    "tws-api/doc/orders/minimum-price-increment.md:30 \"market rule ID list will provide the market rule ID for the instrument in the correspond valid exchange list\"",
+    "tws-api/ref/price-increment.md:10-11 `lowEdge` \"minimum value for triggering the affiliate increment\"; `increment`",
+    "tws-api/ref/contract-details.md:11 minTick \"will only show the smallest of the different minimum tick sizes regardless of the product's price\"",
+    "error-codes.tsv 110 \"The price does not conform to the minimum price variation for this contract.\"",
+    "Tape src/main/ib/tws/__fixtures__/gateway-193.json: AAPL marketRuleIds \"4563,...\", option on CBOE \"25\"; Tape never calls reqMarketRule (audit md-live.md:223)"
+   ],
+   "needs": "reqContractDetails, then one reqMarketRule per rule id (cache it). No subscription. Pick the rule by its position in validExchanges (SMART for a SMART order).",
+   "untested": "No reqMarketRule answer has ever been seen; Tape does not send the request. The example bands (options 0.05/0.10 around 3.00; stocks 0.0001 below 1.00) are not in the mirror. US options in the penny program trade 0.01/0.05 or 0.01 throughout, so the 0.05/0.10 example is wrong for SPY, QQQ, AAPL and similar. Unknown whether the rules returned for SMART cover the Early venue.",
+   "uiCopy": [
+    "Price step 0.05 above 3.00 (from IBKR)",
+    "Snapped to IBKR's price step"
+   ],
+   "mustNotPromise": "Fixed increments such as \"options trade in 0.05\" or \"stocks 0.0001 below $1\" as general rules. Steps must come from IBKR's rule for that contract and exchange, and the mockup must not show a step as known before the rule has arrived.",
+   "slice": "orders"
+  },
+  {
+   "id": "A3",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/ref/contract-details.md:12 `orderTypes` \"Supported order types for this product.\"",
+    "Tape gateway-193.json AAPL orderTypes \"...CASHQTY,COND,...DAY,...GTC,...MIDPX,...STPLMT,...TRAILLMT,...WHATIF\" (mixes types, TIFs and attributes as codes)",
+    "Tape docs/ARCHITECTURE.md:327 \"The list is not complete (stocks list `CASHQTY`, which the API refuses with 10244), so the static rules always apply\"",
+    "Tape docs/ARCHITECTURE.md:326 MES lists no AON, MOC, LOC or MIDPX, \"exactly what IB refused for it\""
+   ],
+   "needs": "reqContractDetails. Map codes to order types (MIDPX = MIDPRICE, STPLMT = STP LMT, TRAILLMT = TRAIL LIMIT, ADJUST, COND, ALGO, ICE...).",
+   "untested": "Whether the list changes with account permissions, session (Extended or Early) or venue. It is known to list things the API refuses (CASHQTY, and FOK-style TIF tokens per product), so it is a necessary check, not a sufficient one.",
+   "uiCopy": [
+    "Not offered by IBKR for this contract",
+    "IBKR may still refuse this combination"
+   ],
+   "mustNotPromise": "That every type shown will be accepted. The list is a filter. Session, TIF, product and API-only refusals (for example 10244, 387, 201) still apply.",
+   "slice": "orders"
+  },
+  {
+   "id": "A4",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/order-types/adjustable-stop-orders.md:8 \"You can attach one-time adjustments to stop, stop limit, trailing stop and trailing stop limit orders.\"",
+    "tws-api/order-types/adjustable-stop-orders.md:10 \"You can adjust any of the parent stop order types to any other stop order type\"",
+    "tws-api/ref/order.md:102-107 adjustedOrderType, triggerPrice, adjustedStopPrice, adjustedStopLimitPrice, adjustedTrailingAmount, adjustableTrailingUnit (0 amount, 1 percent)",
+    "Tape src/main/ib/orderBuilder.ts:224 `{ triggerPrice: a.trigger, adjustedOrderType: a.type }`; ARCHITECTURE.md:352 \"on a bracket stop-loss and on a standalone stop\"",
+    "Tape src/shared/orderRules.ts:161 ADJUSTABLE_TYPES = ['STP', 'STP LMT', 'TRAIL']"
+   ],
+   "needs": "Contract orderTypes must list ADJUST. A STP, STP LMT or TRAIL order (Tape's set; the docs also name trailing stop limit).",
+   "untested": "No adjustment has been seen to fire. That it works while the client is disconnected is not stated in the mirror; it is likely, because the fields live on the IB order, but nobody has seen it. The doc page says adjustableTrailingUnit is \"amt\" or \"%\" while the reference says 0/1 (Tape sends 0/1). Tape locks the adjustable stop on modify, so changing it on a working order was not checked.",
+   "uiCopy": [
+    "At 231.00, IBKR moves this stop to 225.00 (once)",
+    "Adjustable stop, held by IBKR"
+   ],
+   "mustNotPromise": "More than one adjustment (it is one-time), a guaranteed trigger or fill, or that the adjustment can be edited later on a working order.",
+   "slice": "orders"
+  },
+  {
+   "id": "A5",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/orders/trigger-methods.md:11 \"1 – 'Double bid/ask' function, where stop orders are triggered based on two consecutive bid or ask prices.\" (0 default, 2 last, 3 double last, 4 bid/ask, 7 last or bid/ask, 8 mid-point)",
+    "trigger-methods.md:22 STK default \"Last\"; note \"The double bid/ask is used for OTC stocks\"; :25 OPT \"US OPT: Double bid/ask, Other: Last\"",
+    "trigger-methods.md:18 \"(method 7 only used in iBot alerts)\"",
+    "trigger-methods.md:38 \"These trigger methods only apply to stop orders simulated by IB. If a stop-variant is handled natively, the trigger method specified is ignored.\"",
+    "Tape docs/ARCHITECTURE.md:348 \"1–8 accepted on stops\"; :379 modify refuses trigger method changes (\"kept without a word\")"
+   ],
+   "needs": "Nothing special. It also applies to conditional orders' price conditions and to touched and trailing types.",
+   "untested": "Whether a given US stock or option stop is simulated or native (which decides whether the choice matters) cannot be read from the API. Method 7 is documented as iBot-alerts only; IB accepted it on a stop, but nobody has seen what it does there. No trigger has been observed.",
+   "uiCopy": [
+    "Trigger on: Last (IBKR default for stocks)",
+    "Used only when IBKR simulates the stop"
+   ],
+   "mustNotPromise": "That the chosen method is always honoured (it is ignored for natively held stops). Do not offer \"Last or bid/ask\" (7) as a normal stop choice. The method cannot be changed on a working order.",
+   "slice": "orders"
+  },
+  {
+   "id": "A6",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/order-types/trailing-stop-limit.md:21-24 orderType \"TRAIL LIMIT\", order.lmtPriceOffset; Tape ARCHITECTURE.md:332 initial stop required and exactly one of limit price / offset (321)",
+    "tws-api/order-types/algorithmic-orders/ib-algorithms/midprice.md:8 \"Smart-routing to US stocks only.\"; Tape ARCHITECTURE.md:337 \"regular hours only (321)\"",
+    "Tape ARCHITECTURE.md:330 MIT \"ignores outside RTH (2109), so regular hours only\"; :331 MOC/LOC \"DAY only (201 for GTC)\"",
+    "tws-api/order-types/pegged-to-primary-relative.md:8 REL \"Stocks, Options and Futures – not available on paper trading\"; Tape :338 \"accepted (IB's docs say not on paper)\"",
+    "Tape ARCHITECTURE.md:279-282 DAY, GTC, GTD, IOC, OPG for stocks; FOK options only (201); IOC/FOK/OPG ignore outside RTH (2109); bracket children take parent's TIF",
+    "tws-api/order-types/algorithmic-orders/understanding-algorithmic-orders.md:10 \"IB ALGO orders are only supported during regular trading hours.\"; Tape :349 DAY only, GTC also for Adaptive",
+    "Tape ARCHITECTURE.md:347 iceberg: limit orders only; \"stock icebergs on SMART answered 201 'multiple of lot size' at night\"",
+    "tws-api/ref/order.md:37 orderRef \"Intended for institutional customers only\"; ref/execution.md:23 \"associated with an order for its lifetime\"",
+    "tws-api/order-types/one-cancels-all.md:16 \"Multiple OCA types cannot be used in a single OCA Group.\"; Tape :353 10326/10327 on modify"
+   ],
+   "needs": "Per type: TRAIL / TRAIL LIMIT need the initial stop (trailStopPrice). MIDPRICE: SMART, US stocks. Algos: regular hours, no outsideRth. Contract orderTypes codes (TRAIL, TRAILLMT, MIDPX, MIT, LIT, MOC, LOC, REL, ICE, DIS, GAT, OCA, ALGO).",
+   "untested": "Hours (Tape observation unless noted). TRAIL and TRAIL LIMIT outside RTH: sent with outsideRth, but IB's answer was not recorded. MIDPRICE: regular only (321). MIT: regular only (2109). LIT outside RTH: not recorded. MOC/LOC: regular, DAY only. REL: hours not recorded. Algos: regular only. VWAP/TWAP: DAY only. Adaptive: DAY or GTC; never GTD, IOC, OPG or good-after time (201). TIFs: DAY/GTC/GTD/IOC/OPG accepted for stocks on paper. FOK refused for stocks (201) and is for options only. OPG only as MKT/LMT, not SMART options. IOC/FOK/OPG drop outsideRth (2109). Brackets cannot use IOC/FOK/OPG; trailing children only under LMT/STP LMT parents (328). Iceberg on SMART at night got 201 (lot size); regular hours unchecked. A note (orderRef) is documented as institutional; Tape sends it, but nobody has checked that it appears on executions. Modify cannot clear it. All of this comes from paper at server version 193.",
+   "uiCopy": [
+    "Regular hours only (IBKR)",
+    "Note is kept by IBKR and cannot be cleared later"
+   ],
+   "mustNotPromise": "FOK for stocks, outside-hours trading for MIDPRICE, MIT, MOC/LOC, IOC, OPG or IB algos, GTD or IOC for algos, or that a note always appears on fills. Do not imply a full TIF matrix: the mirror defers to IB's external TIF matrices.",
+   "slice": "orders"
+  },
+  {
+   "id": "A7",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/ref/order-state.md:34 `suggestedSize` `string` \"Suggested size of the order based on account balances.\"",
+    "tws-api/changelog/2024/12/17.md:12 \"New values such as 'rejectReason', 'orderAllocations' and 'suggestedSize' are included to improve transparency.\"",
+    "Tape src/main/ib/tws/decoder.ts:945 `s.suggestedSize = r.decimal()` behind FULL_ORDER_PREVIEW_FIELDS (195); not used anywhere else"
+   ],
+   "needs": "Server version 195+ (Tape constant).",
+   "untested": "No value has ever been seen. The docs do not say it is filled only, or at all, when a what-if fails margin; they say it is based on account balances. Unknown: its units (shares or contracts) and whether options get it.",
+   "uiCopy": [
+    "IBKR suggests at most 120 shares",
+    "(shown only when IBKR sends a size)"
+   ],
+   "mustNotPromise": "That a suggestion always comes with a margin failure, that the suggested size is sure to pass, or that it accounts for anything beyond balances.",
+   "slice": "orders"
+  },
+  {
+   "id": "A8",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/ref/order-state.md:35 `rejectReason` `string` \"Audit trail details for why the order was rejected.\"; :37 `warningText`",
+    "tws-api/protobuf/error-message.md: `advancedOrderRejectJson` \"Advanced order rejection message providing additional depth for error.\"",
+    "error-codes.tsv 201 \"Order rejected – Reason:\"",
+    "Tape docs/ARCHITECTURE.md:297 \"IB rejects some orders only after taking them: an Inactive `openOrder`, then the reason (201).\""
+   ],
+   "needs": "rejectReason needs server version 195+. The error() reason path works on every version.",
+   "untested": "rejectReason has never been seen with a value. In practice Tape got IB's reasons through error 201 (and other codes such as 387, 10255, 10378) right after an Inactive openOrder, and for what-ifs through error codes.",
+   "uiCopy": [
+    "Rejected by IBKR: <IBKR's reason>",
+    "IBKR gave no reason"
+   ],
+   "mustNotPromise": "That the reason comes in a single field or is always present. The mockup should show the error text IBKR sends, which may arrive up to a second after the status.",
+   "slice": "orders"
+  },
+  {
+   "id": "A9",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/order-types/order-conditioning.md:8 \"6 unique Order Conditions ...: Price, Time, Margin, Execution, Volume, and PercentChange.\"",
+    "error-codes.tsv 148 \"Conditional cancelation of orders is supported for Limit and MidPrice order types only.\" (submission: Limit, Market, MidPrice, Relative, Snap)",
+    "tws-api/ref/order.md:111 `conditionsIgnoreRth` \"whether or not conditions will also be valid outside Regular Trading Hours\"",
+    "Tape docs/ARCHITECTURE.md:350 \"a modify ... silently ignores adding, removing, switching submit / cancel, an operator or an AND / OR\"; time conditions \"after only\""
+   ],
+   "needs": "Cancel-when-met only on LMT or MIDPRICE orders. conditionsIgnoreRth = true for evaluation outside RTH (conditionsIncludeEarly for the Early hour: 10379 observed). Volume conditions SMART-routed. Contract orderTypes COND / CONDORDER.",
+   "untested": "That IB evaluates conditions while the client is closed is not stated in the mirror; it is likely but unobserved. No condition has been seen to fire. Conditions in the Early hour were refused (10379). Conditions cannot be added to an order that is already working: IB silently ignores it, so a cancel condition must be set when the order is placed.",
+   "uiCopy": [
+    "Cancel if SPY falls below 600 (limit and midprice orders only)",
+    "Checked in regular hours unless 'Include extended hours' is on"
+   ],
+   "mustNotPromise": "A cancel condition on stop, market or other types; adding or switching a condition on a working order; evaluation in the Early hour; or that a condition is a guaranteed stop.",
+   "slice": "orders"
+  },
+  {
+   "id": "A10",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/orders/place-order.md:337-340 \"EARLY 20:00 - 21:00\"; \"Outside RTH 21:00 - 20:00 (T+1)\"; \"EARLY + DAY 20:00 - 20:00 (T+1)\"",
+    "place-order.md:333 \"Orders submitted with the EARLY exchange should not include the `Order.outsideRth` flag.\"",
+    "place-order.md:367 \"`Contract.exchange` must be set to `SMART` and `Order.includeEarly` must be set to `True`.\" (example LMT DAY without outsideRth)",
+    "tws-api/changelog/2026/12/1.md:8 includeEarly \"should be use in TWS API 10.53.01 and above\"",
+    "Tape docs/ARCHITECTURE.md:263-268 EARLY venue: LMT DAY accepted; MKT, STP 387; GTC, IOC 201; iceberg 10255; AON 10257; sweep 10267; condition 10379; SMART+includeEarly: 10378 for everything",
+    "Tape docs/ARCHITECTURE.md:270 \"Every Early + Day request got 10378, so Early + Day is not confirmed on any account yet\"",
+    "Tape docs/ARCHITECTURE.md:250-251 \"IB's FAQ: limit orders only, DAY only, Monday–Thursday 20:00–21:00 and Sunday 18:00–21:00 ET\""
+   ],
+   "needs": "Regular: SMART, outsideRth false, 09:30-16:00 ET. Extended: outsideRth true, stocks 21:00 (prior evening) to 20:00 ET; live tradingHours 2100-2000 seen 2026-12-08. Early: exchange EARLY, LMT DAY, server version 228 (below it IB answered 200 \"No security definition\"). Early + Day: SMART + includeEarly, API 10.53.01 / server version 228, protobuf only.",
+   "untested": "Early + Day was never accepted (10378 for every what-if, live account 2026-12-08, outside the Early hour). The docs' Early + Day example leaves outsideRth off, while Tape sent it on, so outsideRth may be a cause of 10378; this is untested. 10378 and 10379 are not in IB's error table. The Sunday 18:00 start and \"no Friday\" come from IB's FAQ and are not in the mirror. An Early LMT DAY was accepted only as a what-if, never as a real order; a what-if with outsideRth also passed, despite the doc. Brackets, modifies and good-after times in Early are unchecked; Tape refuses them by choice.",
+   "uiCopy": [
+    "Early + Day: not yet accepted by IBKR on tested accounts",
+    "Early: 20:00–21:00 ET, limit DAY orders only"
+   ],
+   "mustNotPromise": "That Early + Day works, that Early accepts market, stop, GTC, IOC, iceberg, AON, sweep or conditions, or that Extended hours covers 20:00–21:00. Do not present the Sunday 18:00 start as API-documented.",
+   "slice": "orders"
+  },
+  {
+   "id": "A11",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/orders/modify-order.md:6 \"EClient.placeOrder can then be called with the same fields as the open order, except for the parameter to modify\" (same username and client ID)",
+    "error-codes.tsv 105 \"Order being modified does not match original order.\"",
+    "Tape src/shared/orderTiming.ts:149-150 \"accepted DAY <-> GTC and DAY / GTC -> IOC, and answered 462 ... for any change to or from GTD or OPG\"",
+    "Tape docs/ARCHITECTURE.md:289-291 \"A working order cannot change its session (IB answered 105 for another venue, 462 for `includeOvernight`\"",
+    "Tape src/shared/orderRules.ts:826-830 algo 440/439, OCA 10326/10327, conditions silently ignored, venue 105"
+   ],
+   "needs": "Same client ID as the placing session (or binding via client 0). The full order must be re-sent: a modify replaces the whole order.",
+   "untested": "Turning outsideRth on or off (Regular to Extended) on a working order has not been seen refused; Tape locks it by choice. A modify of an Early (EARLY venue) order is unchecked. A GTD expiry change is accepted. 462 is not in IB's error table. MOC/LOC modifies get no openOrder echo. All TIF results come from paper at server version 193.",
+   "uiCopy": [
+    "Trading hours can't be changed on a working order",
+    "Time in force: DAY ⇄ GTC, or to IOC"
+   ],
+   "mustNotPromise": "Changing the session, venue, order type, side, algo presence, OCA group or conditions on a working order, or changing to or from GTD or OPG. Do not claim IBKR refuses a Regular to Extended switch; that is Keel's own restriction until tested.",
+   "slice": "orders"
+  },
+  {
+   "id": "A12",
+   "verdict": "confirmed",
+   "evidence": [
+    "error-codes.tsv 10243 \"Fractional-sized order cannot be placed via API. Please use desktop version to place this order.\"",
+    "error-codes.tsv 10244 \"Cash Quantity cannot be used for this order\"",
+    "Tape docs/ARCHITECTURE.md:360 \"stock cash quantities and fractional shares (10244 / 10243)\"",
+    "tws-api/order-types/forex-cash-quantity-order.md:8 \"Forex orders can be placed in denomination of second currency in pair using cashQty field.\"",
+    "Tape gateway-193.json AAPL \"minSize\":0.0001, \"sizeIncrement\":0.0001 (contract data suggests fractions despite 10243)"
+   ],
+   "needs": "None. These are refusals.",
+   "untested": "Seen only on the paper account at server version 193. The error table also has fractional codes suggesting version-gated support (10285 \"upgrade to at least version 163\", 2176, 10242 modify), so a live account or a newer Gateway was not checked. cashQty is documented for forex, crypto and mutual funds only.",
+   "uiCopy": [
+    "Whole shares only",
+    "Order by amount isn't available for stocks through IB Gateway"
+   ],
+   "mustNotPromise": "Fractional shares or dollar-amount orders for stocks or options, even though contract details list minSize 0.0001.",
+   "slice": "orders"
+  },
+  {
+   "id": "C1",
+   "verdict": "confirmed",
+   "evidence": [
+    "mirror tws-api/doc/md/streaming-data.md:189 'Last RTH Trade | Last Regular Trading Hours traded price. | 318 | tickPrice | 57'",
+    "tape src/shared/sessionQuote.ts:15 '\"Today's close\" is the last regular-hours trade (tick 57). IB does not send it with delayed data'",
+    "tape src/shared/sessionQuote.ts:73 'From 20:00 IB's close (tick 9) is today's (343.829987 beside tick 57's 343.83): the day before's is no longer known.'",
+    "tape docs/ARCHITECTURE.md:730 underlying profile for stocks is '100,101,106,165,318,411,456' (318 accepted on the real Gateway)"
+   ],
+   "needs": "Live Level 1 subscription for the stock (tick 57 arrives on live lines only, not delayed 3/4). Generic tick 318 in the list. No special server version documented.",
+   "untested": "Whether tick 57 keeps coming through the 21:00-04:00 night session on SMART (Tape only observed bars at night). Delayed lines never get tick 57; Tape uses the latest daily bar close instead.",
+   "uiCopy": [
+    "Close 4:00 PM  243.10   After hours 244.02  +0.38%",
+    "Regular close unavailable on delayed data"
+   ],
+   "mustNotPromise": "Must not show a separate regular close on a delayed quote, and must not label tick 9 'previous close' after 20:00 ET, when IB rolls it to today's close.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C2",
+   "verdict": "confirmed",
+   "evidence": [
+    "mirror tws-api/doc/md/streaming-data.md:178 'Last Timestamp | Time of the last trade (in UNIX time). | – | tickString | 45' (the '–' means it is a default tick: no generic tick needed)",
+    "mirror tws-api/doc/md/streaming-data.md:220 'Delayed Last Timestamp | Delayed time of the last trade (in UNIX time) (TWS Build 970+ is required) | *RDD | 88'",
+    "tape src/main/market/tickMap.ts:425-428 ticks 45 and 88 both set 'lastTime'; tape src/renderer/src/features/chart/ChartView.tsx:673 shows it in the chart header"
+   ],
+   "needs": "No generic tick. Tick 45 comes on live lines; tick 88 on delayed lines needs TWS/Gateway build 970+ and reqMarketDataType 3/4. The value is Unix seconds.",
+   "untested": "Whether tick 45 updates for SMART night-session trades (21:00-04:00); nobody has recorded reqMktData quotes overnight. Not checked whether the delayed timestamp is the trade time or the time shifted by the delay.",
+   "uiCopy": [
+    "Last trade 7:58 PM ET",
+    "Last trade 7:58 PM ET · delayed"
+   ],
+   "mustNotPromise": "Must not imply that the quote is current, or that the time is the last quote update. It is the time of the last trade only.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C3",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/md/market-depth.md:14 'It is possible to Smart-route requests to receive aggregated data from all available exchanges.'",
+    "mirror tws-api/doc/md/market-depth.md:214 'The exchange holding the order if isSmartDepth is True, otherwise the MPID of the market maker.'",
+    "mirror market-data/market-data-lines.md:62 '| 100 | 5 | 3 | 0 |' (100 lines: tick-by-tick 5, depth 3)",
+    "mirror tws-api/doc/error/codes.md:102 309 'Max number (3) of market depth requests has been reached'",
+    "mirror market-data/nasdaq-market-depth.md:15-18 'The \"NASDAQ TotalView-OpenView\" is required... \"NASDAQ TotalView-OpenView EDS\"... is required for off-platform'",
+    "mirror tws-api/doc/error/codes.md:380 '2152 | Market depth smart depth exchanges. | -' (the official text names no exchanges)",
+    "tape src/shared/depthPermissions.ts:1-4 observed 2152: 'Exchanges - Depth: IEX; Top: BYX; ...; Need additional market data permissions - Depth: NASDAQ; BATS; ARCA; BEX; NYSE;'",
+    "tape docs/ARCHITECTURE.md:800-801 'SPY SMART depth, seen live: first updates after 6–13 s'; :894 2152 seen 12 s after the request"
+   ],
+   "needs": "A depth line: 3 per user at up to 400 market data lines, shared with TWS and other API clients. NASDAQ book: all three US L1 networks (or the US Equity and Options Add-On Streaming Bundle) plus NASDAQ TotalView-OpenView plus its EDS (API) add-on. NYSE and ARCA books: depth subscriptions whose names are not in the mirror (Tape's copy says 'NYSE OpenBook' and 'NYSE ArcaBook', but that is not an observation). Contract exchange must be SMART for isSmartDepth.",
+   "untested": "Which subscriptions the account that saw the IEX-only book had. Whether numRows above 5 is accepted for SMART depth. Whether reqMktDepthExchanges reflects the user's entitlements. Exact NYSE and ARCA subscription names and prices. A full multi-exchange book has never been seen on the owner's accounts.",
+   "uiCopy": [
+    "Book: IEX only. NASDAQ, NYSE and ARCA need depth subscriptions.",
+    "Depth lines in use: 2 of 3 (shared with TWS)"
+   ],
+   "mustNotPromise": "Must not present a book as the full market when a 2152 has arrived (or may still arrive: it can come 12 s late). Must not show depth for options or combos. Must not promise odd lots in the book. Must not quote the NYSE and ARCA subscription names as official.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C4",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/md/live-ticks.md:12 '* Real time tick-by-tick data is not available for options.'",
+    "mirror tws-api/doc/md/live-ticks.md:13 '`AllLast` has additional trade types such as combos, derivatives, and average price trades which are not included in `Last`.'",
+    "mirror tws-api/doc/md/live-ticks.md:55 'historical tick data is first returned ... (Max number of historical Ticks is 1000)'",
+    "mirror tws-api/doc/md/live-ticks.md:146 'tick attribs (bit 0 – past limit, bit 1 – unreported).'",
+    "mirror tws-api/doc/md/live-ticks.md:26 'If tick has zero price, zero size and pastLimit flag is set – this is \"Halted\" tick.'",
+    "mirror tws-api/ref/tick-attrib-last.md 'pastLimit: Indicate that a price is beyond the prior limit. unreported: Flag if the tick was initially unreported.'",
+    "mirror market-data/market-data-lines.md:62 at 100 lines Tick By Tick = 5; :77 'scale at 5% of total market data lines'"
+   ],
+   "needs": "Level 1 subscription for the stock ('Time & Sales data requires a Level 1, Top Of Book market data subscription'). One tick-by-tick slot: 5 at 100 lines (5% of lines), shared with TWS. No more than 1 request for the same instrument within 15 s. Not for options, combos, or non-CME indices.",
+   "untested": "Tape never implemented tick-by-tick, so nothing has been seen on a real Gateway. The audit notes an older page said 3 slots at 100 lines. Contents of specialConditions codes are undocumented. Whether unreported marks what users call late prints.",
+   "uiCopy": [
+    "Time & sales · 5 streams max (shared with TWS)",
+    "Halted (IB flag)"
+   ],
+   "mustNotPromise": "Must not offer time and sales for options. Must not say pastLimit alone means halted: only a zero price and zero size with pastLimit is a halt. Must not call 'unreported' a late print or explain condition codes, which IB does not document. Must not claim 'Last' includes every trade (AllLast has more).",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C5",
+   "verdict": "confirmed",
+   "evidence": [
+    "mirror tws-api/doc/md/streaming-data.md:165 'Bid Exchange | For stock and options identifies the exchange(s) posting the bid price.' (tick 32; 33 is ask; 216 tick 84 'Exchange of last traded price')",
+    "mirror tws-api/doc/md/streaming-data.md:638 'bboExchange ... can be used to decode the single letter exchange abbreviations returned to the bidExch, askExch, and lastExch fields by invoking ... reqSmartComponents()'",
+    "mirror tws-api/doc/md/component-exchanges.md 'This exchange mapping code is returned to EWrapper.tickReqParams immediately after a market data request is made by a user with market data subscriptions.'",
+    "tape src/renderer/src/features/portfolio/messages.ts:275-277 'tick 32 Bid exchange (live lines only)' ... 'tick 84 Last exchange (live lines only)'"
+   ],
+   "needs": "Live market data subscription (tickReqParams sends the map code only to subscribers; Tape saw ticks 32/33/84 on live lines only). Default ticks: no generic tick. One reqSmartComponents per map code (e.g. 'a6').",
+   "untested": "Tape shows the raw letters and never sends reqSmartComponents to a real Gateway; its decoder test uses a synthetic frame. The letter-to-exchange map for US stocks has not been seen live.",
+   "uiCopy": [
+    "At bid: NASDAQ, ARCA · At ask: NYSE",
+    "Exchanges shown on live data only"
+   ],
+   "mustNotPromise": "Must not show exchanges on delayed quotes. Must not claim sizes per exchange: the tick names which exchanges are at the price, not how much each shows.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C6",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/md/delayed-data.md:23 'Frozen market data is the last data recorded at market close... API frozen data requires the same market data subscriptions necessary for real time'",
+    "mirror tws-api/doc/md/delayed-data.md:24 'Free, delayed data is 15 – 20 minutes delayed.'; streaming-data.md:45 says '10-15 minutes delayed data'; delayed-data.md:10 says '15-minute delayed'",
+    "mirror tws-api/doc/md/delayed-data.md:10 'In the event a valid market data subscription is not active for the user, delayed market data may be requested.'",
+    "mirror tws-api/doc/md/delayed-data.md:29 'The most recent data available with the user's subscriptions will be returned regardless of the requested market data type.'",
+    "mirror tws-api/doc/error/codes.md:448 10186 'Requested market data is not subscribed. Delayed market data is not enabled'",
+    "tape docs/ARCHITECTURE.md:834-836 SMART quote came delayed (type 3, 10168) while the primary exchange line was live with the same subscriptions",
+    "tape docs/ARCHITECTURE.md:889 'with type 4 set IB often serves delayed data on the same line: SPX answered 354 and half a second later type 3 and 10167'"
+   ],
+   "needs": "Live (1) and frozen (2): a paid API market data subscription. Delayed (3) and delayed frozen (4): reqMarketDataType(3 or 4) before the request, no subscription, delayed data enabled (else 10186). Documented for US network exchanges (NYSE- and NASDAQ-listed stocks); Tape got delayed option quotes without OPRA.",
+   "untested": "Which US stocks or ETFs get no delayed data at all. The real delay (the docs say 10-15, 15, and 15-20 minutes). Tape received streaming type 3 with type 4 set during the session, whereas the docs say type 4 returns the previous day's data.",
+   "uiCopy": [
+    "Delayed 15–20 min",
+    "Market closed · last quote from 4:00 PM"
+   ],
+   "mustNotPromise": "Must not state one exact delay. Must not promise that delayed data exists for every symbol or that frozen data comes without a subscription. Must not treat type 4 as 'yesterday's data only'.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C7",
+   "verdict": "confirmed",
+   "evidence": [
+    "mirror tws-api/doc/md/streaming-data.md:219 'Average Option Volume | Average volume of the corresponding option contracts(TWS Build 970+ is required) | 105 | tickSize | 87'",
+    "mirror tws-api/doc/md/streaming-data.md:160-163 101 gives 27/28 'Call/Put option open interest', 100 gives 29/30 'Call/Put option volume for the trading day'",
+    "tape docs/ARCHITECTURE.md:1940 probe confirmed '27 / 28 and 87 contracts (27 / 28 summed over the underlying's options), 29 / 30 contracts'",
+    "tape docs/ARCHITECTURE.md:758 'optionFlow | 100 → 29 / 30, 101 → 27 / 28, 105 → 87 | STK'"
+   ],
+   "needs": "Requested on the underlying stock's line (generic 100,101,105). TWS/Gateway build 970+ for tick 87. Live data for the underlying; whether OPRA is also needed is not documented.",
+   "untested": "The window of the 'average' (not documented). Whether tick 87 or 29/30 come on delayed lines (Tape keeps open interest on delayed lines but not option volume). Exact intraday refresh rate.",
+   "uiCopy": [
+    "Options volume today 182K · avg 140K",
+    "Average period not specified by IB"
+   ],
+   "mustNotPromise": "Must not state the averaging period (e.g. '30-day average') or present the totals as per-expiry figures.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C8",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/md/streaming-data.md:167-169 ticks 34 Auction Volume, 35 Auction Price, 36 Auction Imbalance, generic 225",
+    "mirror tws-api/doc/md/streaming-data.md:193 'Regulatory Imbalance | ... used to determine which at-the-open or at-the-close orders can be entered ... | 225 | 61'",
+    "tape docs/ARCHITECTURE.md:762 'auction | 225 → 34, 35, 36, 61 | STK'",
+    "tape docs/ARCHITECTURE.md:1945-1946 auction columns 'Unverified' ... '(not delivered outside regular hours)'"
+   ],
+   "needs": "Generic tick 225 on a stock line. The required subscription is not stated anywhere in the mirror (audit open question).",
+   "untested": "Tape has not checked the units or the timing of 34/35/36/61 against TWS; nothing has been seen before the open or close on the owner's accounts. Which feed and exchange (NYSE, NASDAQ, ARCA) supplies them.",
+   "uiCopy": [
+    "Closing auction (indicative): 2.1M shares at 243.05 · imbalance 310K buy",
+    "Auction data from IB; may be missing for some listings"
+   ],
+   "mustNotPromise": "Must not name a required subscription, promise the side of the imbalance (the docs give only a size), or promise the data for every exchange or at both the open and the close.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C9",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/md/streaming-data.md:222 'ETF Nav Last | The last price of Net Asset Value (NAV). For ETFs: Calculation is based on prices of ETF's underlying securities. | 577 | 96'",
+    "mirror tws-api/doc/md/streaming-data.md:223 'ETF Nav Frozen Last | Frozen Nav Last for NASDAQ-listed ETFs | 623 | 97'",
+    "mirror tws-api/changelog/2026/10/16.md:10 'removing ticks 97 and 98 (ETF Nav High/ETF Nav Low)' and tick 99 'unique for NASDAQ ETFs' (contradicts the table)",
+    "tape docs/ARCHITECTURE.md:1947 ETF NAV columns unverified: 'no NAV tick outside regular hours'"
+   ],
+   "needs": "Generic 577 (tick 96); 623 (tick 97) applies only to NASDAQ-listed ETFs. Live data. No subscription is named.",
+   "untested": "Tape has never seen a NAV tick (it was outside regular hours). The tick numbering is uncertain: the changelog and the table disagree. Update frequency.",
+   "uiCopy": [
+    "Indicative NAV 412.31 · premium +0.04%",
+    "NAV is IB's estimate from the holdings; not the fund's official NAV"
+   ],
+   "mustNotPromise": "Must not call it the official end-of-day NAV, or show a premium or discount outside regular hours or for ETFs where IB sends no NAV.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C10",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/md/streaming-data.md:148-154 generic 165 gives ticks 15-20 (13/26/52-week low/high) and 21 'average daily trading volume over 90 days. Multiplier of 100. For stocks only.'",
+    "mirror tws-api/doc/md/streaming-data.md:239-242 tick 59 (generic 456): past 12 months, next 12 months, next dividend date, next amount",
+    "mirror tws-api/doc/md/streaming-data.md:179,221 generic 236 gives tick 46 Shortable and 89 'Shortable Shares (TWS Build 974+ is required)'",
+    "mirror tws-api/doc/md/streaming-data.md:156-157 104 gives tick 23 (30-day HV), 106 gives tick 24 (IB 30-day IV)",
+    "tape docs/ARCHITECTURE.md:729 'IB refuses 104 (tick 23) in a generic tick list' (uses 411 to tick 58); :731 'IB stops sending tick 58 outside regular hours'",
+    "tape docs/ARCHITECTURE.md:724-725 dividends: 'IB sends it only on live lines; a delayed line ... never gets it.'",
+    "tape docs/ARCHITECTURE.md:764 '499 → 111' borrow fee (not in the docs table); :1946 'Borrow fee (tick 111 read as an annual rate, not compared with TWS)'",
+    "mirror tws-api/doc/md/historical-bars.md:457-495 FEE_RATE (Stocks, ETFs), HISTORICAL_VOLATILITY and OPTION_IMPLIED_VOLATILITY (ETFs, Indices, Stocks) bars",
+    "tape docs/ARCHITECTURE.md:1940 probe: '21 shares (IB's average daily volume), 24 an annualized fraction'"
+   ],
+   "needs": "Live lines for 456 (dividends) and 411; 165 and 106 also came on delayed lines (Tape). 236 for shortable; tick 89 needs build 974+. Use 411 (tick 58), not 104, for HV. Fee rate: undocumented generic 499 (tick 111), or FEE_RATE historical bars. Dividends: 'sometimes necessary to direct-route' (streaming-data.md:246).",
+   "untested": "Units and meaning of tick 111 (an annual borrow rate?); never compared with TWS. HV tick 58 outside regular hours (not sent). Whether tick 21 is in shares or hundreds at the current server (docs say ×100, Tape's probe found shares). FEE_RATE bars have never been requested.",
+   "uiCopy": [
+    "52-wk range 164.08 – 260.10 · Avg vol (90d) 48.2M",
+    "Next dividend 0.26 on Feb 13 (IB estimate) · Borrow fee: unverified"
+   ],
+   "mustNotPromise": "Must not show dividend data on delayed quotes or call the 'next date' an ex-date with certainty (IB says only 'next dividend date'). Must not build HV on generic 104. Must not present the borrow fee as an official IB rate.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C11",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/market-scanner/understanding-market-scanners.md:14 'Scans are limited to a maximum result of 50 results per scan code, and only 10 API scans can be active at a time.'",
+    "mirror tws-api/doc/market-scanner/parameters.md 'Provides the xml-formatted parameters available from TWS market scanners (not all available in API).'",
+    "mirror tws-api/protobuf/scanner-subscription.md:14-30 abovePrice, belowPrice, aboveVolume, marketCapAbove/Below, averageOptionVolumeAbove, stockTypeFilter 'Common, CORP, ADR, ETF, ETN, REIT...'",
+    "mirror tws-api/protobuf/scanner-subscription.md:14 'abovePrice ... Set the maximum MARK price' (wrong: Tape uses it as the minimum and it works)",
+    "mirror understanding-market-scanners.md 'However to use filters, market data subscriptions are generally required.'",
+    "tape docs/ARCHITECTURE.md:981-982 'SCAN_nextEarningsDateTime_ASC on STK / STK.US.MAJOR with the filter nextEarningsDateTimeAbove=X;...Below=Y; works without WSH'; :983 'The rows carry no date'"
+   ],
+   "needs": "No subscription for plain scans. Filters generally need market data subscriptions. At most 10 active scans per user, 50 rows each.",
+   "untested": "Whether SCAN_nextEarningsDateTime_ASC appears in the reqScannerParameters XML (Tape never fetched the XML; the mirror lists no scan codes). Which filters are refused without subscriptions. Scanner rows carry no market data and no earnings date.",
+   "uiCopy": [
+    "Top 50 results (IB's limit)",
+    "Earnings date estimated from IB's scanner"
+   ],
+   "mustNotPromise": "Must not promise more than 50 rows, that the XML lists only API-usable scans, prices or volume in the scan rows (they need a separate reqMktData), or a confirmed earnings date or time from the scanner.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C12",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/md/historical-bars.md:425 'ADJUSTED_LAST data is adjusted for splits and dividends.'; :523 'TRADES data is adjusted for splits, but not dividends.'",
+    "mirror tws-api/doc/md/historical-bars.md:253 'keepUpToDate is only available for whatToShow: Trades, Midpoint, Bid, Ask'",
+    "mirror tws-api/protobuf/historical-data-bar.md:16 'WAP ... (only available for TRADES)'",
+    "tape docs/ARCHITECTURE.md:621-623 'SMART with useRTH 0 answers a US stock's whole day, 21:00 the evening before to 20:00 New York (checked live: AAPL 1 hour bars ... none at 20:00)'",
+    "mirror tws-api/doc/md/market-data-limitations.md:27,29 'Bars whose size is 30 seconds or less older than six months' and 'Expired options' unavailable",
+    "tape docs/ARCHITECTURE.md:616-617 small bars stop at six months 'IB's documented limit; this paper account served older ones'",
+    "mirror tws-api/doc/md/market-data-limitations.md:38,46-48,52 'Pacing Violations for Small Bars (30 secs or less)': identical within 15 s; 6+ same contract within 2 s; >60 in ten minutes; 'BID_ASK ... counted twice'",
+    "mirror tws-api/doc/md/5-second-bars.md:20 real-time bars 'subject to the same pacing as any historical data request'; earliest-data-point.md:15 reqHeadTimestamp follows the 30-second-bar limits"
+   ],
+   "needs": "Historical data needs the market data permission for the instrument (exact rule disputed: error 2188). HISTORICAL_VOLATILITY and OPTION_IMPLIED_VOLATILITY only for stocks, ETFs and indices. 1-second bars: at most 2000 S per request (docs, and Tape saw 'invalid step').",
+   "untested": "FEE_RATE and ADJUSTED_LAST bars have never been requested. What the 20:00-21:00 EARLY venue returns. Whether keepUpToDate holds a market data line. How the 60 per 10 minutes applies to bars larger than 30 s (the docs place it under the small-bar heading only; the FAQ says historical pacing is stricter and separate).",
+   "uiCopy": [
+    "Extended hours: 9:00 PM (prior day) – 8:00 PM ET",
+    "1-second to 30-second bars: last 6 months only"
+   ],
+   "mustNotPromise": "Must not show WAP or trade count for MIDPOINT, BID, ASK, BID_ASK, or volatility bars (WAP is TRADES only). Must not offer live-updating adjusted charts, history for expired options, or bars for the 20:00-21:00 hour.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C13",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/md/histogram-data.md:14 'EClient.reqHistogramData(requestId, contract, useRth, period)' (no end date parameter)",
+    "mirror tws-api/protobuf/histogram-data-request.md 'timePeriod | string | Range of time covered by historgram.'",
+    "mirror tws-api/doc/md/histogram-data.md:91 'number of trades at specified price level' vs protobuf/histogram-data-entry.md 'size ... Represents volume of the order data.'"
+   ],
+   "needs": "Historical data permission for the contract. The period is a duration string such as '3 days' or '1 week' (examples), tied to the historical bar size strings.",
+   "untested": "Tape never used reqHistogramData. Whether size is shares or trade count. Accepted period spellings. That the period ends 'now' is inferred from the missing end parameter, not stated.",
+   "uiCopy": [
+    "Volume profile: last 5 days (IB)",
+    "Past-day profile computed from 1-minute bars"
+   ],
+   "mustNotPromise": "Must not offer an IB histogram for an arbitrary past date range, or label the histogram values 'shares' before this is checked.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C14",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/news/introduction.md:8-12 'three API news services enabled in accounts by default': Briefing.com Analyst Actions (BRFUPDN), General Market Columns (BRFG), Dow Jones Newsletters (DJNL)",
+    "mirror tws-api/doc/news/live-headlines.md:26 'For news sources, genericTick 292 needs to be specified followed by a colon and the news provider's code.' (example 'mdoff,292:BRFG')",
+    "mirror tws-api/doc/news/live-headlines.md:186 headlines arrive via 'EWrapper.tickNews(tickerId, timeStamp, providerCode, articleId, headline, extraData)'",
+    "mirror tws-api/doc/news/live-headlines.md:16 '\"invalid tick type\" will be returned if the username has not added the appropriate API news subscription.'",
+    "mirror tws-api/doc/news/historical-headlines.md totalResults 'The maximum number of headlines to fetch (1 – 300).'",
+    "tape docs/ARCHITECTURE.md:506-507 frames follow EClient, 'none was recorded from a Gateway (the paper account has no API news). tickNews (84) and reqNewsArticle are not implemented.'"
+   ],
+   "needs": "API-specific news permissions; BRFG, BRFUPDN and DJNL are free by default per the docs; Benzinga (BZ) and The Fly (FLY) need paid API subscriptions; providers must be enabled in Gateway Global Configuration > API > News. Broad tape uses a NEWS contract such as 'BRF:BRF_ALL'.",
+   "untested": "No headline or article has been seen on a real Gateway (the paper account has none). Whether the free providers stream live headlines through 292 or only historical ones. Whether a news line counts against the 100 lines. Headline time format (docs disagree).",
+   "uiCopy": [
+    "Headlines: Briefing.com, Dow Jones (free with IB)",
+    "No news providers on this login"
+   ],
+   "mustNotPromise": "Must not promise company news, filings, or full Benzinga/Fly coverage without paid API subscriptions, or that live headlines work on paper accounts. Headlines arrive through tickNews; they are not a price tick.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C15",
+   "verdict": "partly",
+   "evidence": [
+    "mirror tws-api/doc/error/codes.md:451 '10197 | No market data during competing session' (logged into paper and live at once: live gets preference)",
+    "mirror tws-api/doc/error/codes.md:443 '10089 | API data requires subscription'; :444 '10090 | Part of requested market data is not subscribed.' (options without the underlying: no greeks); :445 '10091 | Part of requested market data requires additional subscription for API'; :448 '10186 | Requested market data is not subscribed. Delayed market data is not enabled'",
+    "mirror tws-api/doc/error/codes.md:146 '354 | Requested market data is not subscribed. Check API status by selecting the Account menu ... Market Data Subscription Manager'",
+    "mirror tws-api/doc/error/codes.md:336 '2103 | A market data farm is disconnected.'; :338 '2105 | A historical data farm is disconnected.'; :385 '2157 | Sec-def data farm connection is broken'",
+    "10167: not in the mirror or in ib-audit/extracts/error-codes.tsv; tape src/main/ib/errorCodes.ts:22 '10167, // Delayed market data is shown instead of live'; tape docs/ARCHITECTURE.md:889-890 'SPX answered 354 and half a second later type 3 and 10167'"
+   ],
+   "needs": "None (these are answers). 10197 is about the IB username being logged in to a live session elsewhere.",
+   "untested": "The official text of 10167 (only Tape's paraphrase exists). Tape's tests use 'No market data during competing live session' for 10197; the docs table says '...competing session'.",
+   "uiCopy": [
+    "Quotes paused: this IB login is active in another live session (10197)",
+    "Market data farm disconnected (2103)"
+   ],
+   "mustNotPromise": "Must not quote invented official texts: 2103 reads 'disconnected', not 'connection broken'. 2157 concerns security definitions, not quotes. 10167 has no official text in the docs.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C16",
+   "verdict": "partly",
+   "evidence": [
+    "mirror market-data/market-data-lines.md:30 'All clients initially receive 100 concurrent lines of real-time market data (which can be displayed in TWS or via the API)'",
+    "mirror market-data/market-data-lines.md:12 'In the case of the TWS API, this includes all data pulled through Trader Workstation watchlist and the API.'",
+    "mirror tws-api/doc/md/5-second-bars.md:14 'RealTimeBars also adheres to [Market Data Lines]'",
+    "mirror market-data/market-data-lines.md:58-62 depth and tick-by-tick have their own allotments (3 and 5 at 100 lines)",
+    "mirror tws-api/doc/error/codes.md:24 '101 | Max number of tickers has been reached.'",
+    "mirror tws-api/doc/pacing-limitations.md:14 '(100/2)= 50 requests per second'",
+    "tape docs/ARCHITECTURE.md:704-706 'At most 95 lines are open (IB's default limit is 100)'"
+   ],
+   "needs": "Allocation: max(100, monthly commissions / 8, equity × 100 / 1,000,000); Quote Booster packs add more. The lines are shared with TWS and every other API client of the username.",
+   "untested": "Whether depth and tick-by-tick streams also use a regular line besides their own allotment. Whether keepUpToDate history, snapshots (for their 11 s), news lines, and scanner subscriptions hold a line. Option chain rows: each streamed option quote is its own reqMktData line (by construction, not documented as such).",
+   "uiCopy": [
+    "Market data lines: 63 of 100 (shared with TWS)",
+    "Chain rows stream only while visible"
+   ],
+   "mustNotPromise": "Must not claim a fixed 100 for every account or that Keel has every line to itself. Must not say a chain can stream all strikes at once.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "C17",
+   "verdict": "confirmed",
+   "evidence": [
+    "mirror tws-api/contracts/market-indicators.md:8 'Most indicators made available within the Trader Workstation are unavailable in the API. Some indicators are an exception'",
+    "mirror tws-api/contracts/market-indicators.md:27 'Symbol = \"AD-NYSE\"' (SecType IND, Exchange NYSE): advancing = BID/BID_SIZE, declining = ASK/ASK_SIZE",
+    "mirror tws-api/contracts/market-indicators.md:45 'VOL-NYSE': bid = up volume, ask = down volume, bid size = unchanged",
+    "mirror tws-api/contracts/market-indicators.md:61 'TICK-NYSE': 'Last Price correlates to ... rising stocks minus declining stocks'",
+    "mirror tws-api/contracts/market-indicators.md:78 'TRIN-NYSE': last = (adv issues/dec issues)/(adv vol/dec vol); close = previous day's"
+   ],
+   "needs": "reqMktData on SecType IND, exchange NYSE, currency USD. Which subscription feeds them is not documented. Only these four NYSE indicators are named.",
+   "untested": "Nobody has requested them (Tape has none). Subscription and delayed availability. Whether NASDAQ equivalents (e.g. TICK-NASD) exist through the API is undocumented.",
+   "uiCopy": [
+    "NYSE TICK +412 · TRIN 0.86",
+    "Breadth: NYSE only"
+   ],
+   "mustNotPromise": "Must not promise NASDAQ or other breadth indicators, or historical breadth charts (not documented). Bid/ask fields of these contracts must not be shown as quotes.",
+   "slice": "marketdata"
+  },
+  {
+   "id": "D1",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/setting-management.md:10 \"Beginning with TWS API 10.44, users are able to view and modify TWS settings via the API... Orders, Precautions, and API Settings.\"",
+    "tws-api/doc/setting-management.md:12 \"The Read-Only setting within TWS must be manually disabled before any configuration updates will be permitted.\"",
+    "tws-api/protobuf/config-response.md:11-14 fields lockAndExit (LockAndExitConfig), messages (MessageConfig), api (ApiConfig), orders (OrdersConfig)",
+    "tws-api/protobuf/api-config.md:10-11 api = { precautions: ApiPrecautionsConfig, settings: ApiSettingsConfig }",
+    "tws-api/protobuf/api-settings-config.md:10,12,14,17,21,27,40,44,45 readOnlyApi, downloadOpenOrdersOnConnection, prepareDailyPnL, socketPort, exposeTradingScheduleToApi, masterClientId, maintainAndResubmitOrdersOnReconnect, allowLocalhostOnly, trustedIPs",
+    "tws-api/protobuf/api-precautions-config.md:10-19 bypassOrderPrecautions, bypassSameActionPairTradeWarning, bypassPriceBasedVolatilityWarning, bypassRedirectOrderWarning, bypassNoOverfillProtection, bypassRouteMarketableToBBO (+ bond ones)",
+    "tws-api/protobuf/lock-and-exit-config.md:10-12 autoLogoffTime \"HH:MM\" 12-hour; autoLogoffPeriod \"AM\"/\"PM\"; autoLogoffType \"logoff\" or \"restart\"",
+    "tws-api/protobuf/update-config-request.md:10-16 UpdateConfigRequest carries lockAndExit, messages, api, orders, acceptedWarnings, resetAPIOrderSequence",
+    "tws-api/protobuf/update-config-response.md:12-15 status, message, changedFields, errors (\"Proto path that failed to update\"), warnings",
+    "keel-work/research-sessions/pages/verify/rn-api-prod-2026.txt:167-173 IBKR release notes: 10.44 \"Support for Update-Config Request / Response\"; 10.43 \"Support for Get-Config Request / Response\"",
+    "Tape src/main/ib/tws/messageIds.ts:69,71 \"CONFIG: 219\" ... \"UPDATE_CONFIG: 221\"",
+    "Tape docs/ARCHITECTURE.md: no ConfigRequest use anywhere (grep reqConfig/ConfigRequest in src and docs: only messageIds)"
+   ],
+   "needs": "Read: server version 219 (TWS API 10.43 per release notes; the setting-management page says 10.44). Update: server version 221 (API 10.44) and Read-Only API turned off in the Gateway. Protobuf transport (server 201+).",
+   "untested": "Never sent to any Gateway by Tape or anyone in the evidence: whether IB Gateway (as opposed to TWS) answers ConfigRequest at all, whether lockAndExit is filled on Gateway, which fields come back empty, what MessageConfig ids mean, and whether UpdateConfig works or is refused. The docs speak of TWS's Global Configuration only.",
+   "uiCopy": [
+    "Gateway settings (read from IB Gateway)",
+    "Auto restart at 11:45 PM (from IB Gateway's Lock and Exit settings)"
+   ],
+   "mustNotPromise": "Must not show Keel changing Gateway settings without saying it needs Read-Only API off and server 221; must not imply every Global Configuration item is readable (only Lock and Exit, Messages, API Settings + Precautions, Orders smart routing). Must not claim 'API precautions' live under Orders: in the proto they are under api.precautions. No 'Socket port' or 'trusted IPs' editing promised as safe: changing socketPort drops the connection (1300).",
+   "correction": "Read needs server 219 / API 10.43 (release notes) or 10.44 (doc page): sources disagree. UpdateConfig needs server 221 / API 10.44 and is refused while Read-Only API is on. Exact field names: api.settings.readOnlyApi, socketPort, allowLocalhostOnly, trustedIPs, masterClientId, downloadOpenOrdersOnConnection, prepareDailyPnL, exposeTradingScheduleToApi, maintainAndResubmitOrdersOnReconnect; api.precautions.bypass*; lockAndExit.autoLogoffTime/autoLogoffPeriod/autoLogoffType. Never tested on IB Gateway.",
+   "slice": "account"
+  },
+  {
+   "id": "D2",
+   "verdict": "partly",
+   "evidence": [
+    "Tape docs/ARCHITECTURE.md:101-103 \"IB's 321 'The API interface is currently in Read-Only mode' (any request id: at the handshake it refuses reqCompletedOrders with reqId -1)\"",
+    "Tape src/main/ib/connection.test.ts:942 observed text: \"Error validating request.-'bZ' : cause - The API interface is currently in Read-Only mode.\"",
+    "Tape src/main/ib/connection.ts:30-32 \"sets readOnlyApi: IB then refuses orders and cancels.\"",
+    "tws-api/doc/error/codes.md:113 321 \"Server error when validating an API client request.\" (generic: many other causes)",
+    "tws-api/protobuf/api-settings-config.md:10 \"readOnlyApi | bool | true indicates modifications cannot be made throuh the API.\""
+   ],
+   "needs": "Config route: server version 219 (API 10.43/10.44). The 321 route works on any version (observed on Tape's connections).",
+   "untested": "Reading readOnlyApi from ConfigResponse on IB Gateway has never been done. Whether the setting change is pushed live (no) or must be re-read is unknown.",
+   "uiCopy": [
+    "View only: IB Gateway's Read-Only API is on. Orders and cancels are refused.",
+    "Turn off Read-Only API in IB Gateway > Configure > Settings > API > Settings."
+   ],
+   "mustNotPromise": "Must not treat every 321 as Read-Only (321 is a generic validation error; match the 'Read-Only' text). Must not claim the state updates live when the user flips the setting; Keel only learns at the next read, the next refusal, or the next accepted order.",
+   "correction": "Refusal covers cancels too, not just orders. The config read is documented but untested; Tape's proven fallback is the 321 that IB sends at the handshake (reqCompletedOrders, reqId -1).",
+   "slice": "account"
+  },
+  {
+   "id": "D3",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/error/codes.md:245 502 \"Couldn't connect to TWS. Confirm that 'Enable ActiveX and Socket Clients' is enabled and connection port is the same as 'Socket Port'...\"",
+    "tws-api/doc/error/codes.md:247 504 \"Not connected.\"",
+    "tws-api/doc/error/codes.md:118 326 \"Unable to connect as the client id is already in use. Retry with a unique client id.\"",
+    "tws-api/doc/error/codes.md:565 1100 \"Connectivity between IB and the TWS has been lost.\"",
+    "tws-api/doc/error/codes.md:566 1101 \"Connectivity between IB and TWS has been restored- data lost.\" (market data requests lost, must be re-submitted)",
+    "tws-api/doc/error/codes.md:567 1102 \"Connectivity between IB and TWS has been restored- data maintained.\"",
+    "tws-api/doc/error/codes.md:568 1300 \"TWS socket port has been reset and this connection is being dropped. Please reconnect on the new port – <port_num>\"",
+    "tws-api/doc/error/codes.md:343 2110 \"Connectivity between TWS and server is broken. It will be restored automatically.\"",
+    "tws-api/doc/error/codes.md:246 503 \"The TWS is out of date and must be upgraded.\"",
+    "tws-api/doc/error/codes.md:398 2172 \"The application version will be desupported; upgrade to a newer version\"",
+    "Tape src/main/ib/tws/errors.ts:1-2 \"Codes 501..586 are produced by this client itself (connection and encoding problems)\"",
+    "Tape docs/ARCHITECTURE.md:80-83 1100 / 2110 set ibLinkLost until 1101 / 1102; 2110 is what a socket connecting mid-outage hears instead of 1100",
+    "tws-api/doc/tws-settings/daily-weekly-reauthentication.md:12 \"For API users, it is recommended to choose 'Never lock Trader Workstation' and 'Auto restart'.\"",
+    "tws-api/doc/tws-settings/daily-weekly-reauthentication.md:22 \"The weekly authentication cycle starts on every Monday.\"",
+    "tws-api/doc/download-tws.md:32 \"After the nightly server reset on Saturday night it will be necessary to again enter security credentials.\""
+   ],
+   "needs": "Nothing special; Auto restart in Gateway Lock and Exit for unattended days.",
+   "untested": "1300, 326, 503 and 2172 have not been seen on the owner's Gateway in the evidence. The exact day/time of the weekly re-login is inconsistent between two IB pages (Saturday-night reset vs 'starts every Monday').",
+   "uiCopy": [
+    "IBKR link lost (1100): orders held until IB Gateway reconnects",
+    "IB Gateway restarts daily; you sign in again once a week"
+   ],
+   "mustNotPromise": "Must not show 2172 as 'version too old, cannot connect' (it is an advance desupport warning); must not present 502/504 as IB server messages (they are raised by the client library); must not promise a fixed weekly re-login day; must not say data is kept after 1101.",
+   "correction": "502 and 504 (and 503 when a client checks a feature locally) are client-library errors, not sent by IB. 2172 is a 'will be desupported' warning, not 'too old'; 503 is the 'out of date' one. 2110 is TWS<->IB server link broken (seen by Tape on sockets that connect during an outage). Weekly re-auth timing is contradictory in IB's own docs.",
+   "slice": "account"
+  },
+  {
+   "id": "D4",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/ref/account-summary-tags.md:24-37 summary tags include AvailableFunds, ExcessLiquidity, Cushion, FullInitMarginReq, FullMaintMarginReq, LookAheadNextChange, LookAhead*, SMA, DayTradesRemaining, AccruedCash, SettledCash, EquityWithLoanValue",
+    "tws-api/ref/account-summary-tags.md:26 Cushion \"Excess liquidity as a percentage of net liquidation value\"",
+    "Tape docs/ARCHITECTURE.md:1834 \"the cushion is IB's Cushion tag (a fraction: 0.942 shows '94.2% cushion')\"",
+    "tws-api/sync-doc/account-summary.md:67 example 'Cushion': '0.993764', 'LookAheadNextChange': '1760558400' (epoch seconds), 'DayTradesRemaining': '-1'",
+    "tws-api/ref/account-summary-tags.md:37 DayTradesRemaining \"a value of '-1' means user can do unlimited day trades\"",
+    "tws-api/doc/accounts/updates.md:85,105-108,167-172,184,158 account-update keys only: AccountReady, DayTradesRemainingT+1..T+4, PostExpirationExcess/Margin, SettledCashByDate, NetDividend",
+    "tws-api/doc/accounts/summary.md:10 \"every three minutes those values which have changed will be returned... cannot be changed.\"",
+    "tws-api/doc/accounts/updates.md:24 \"updates when there is a change in a position, or to an account value every 3 minutes if it has changed\"",
+    "tws-api/doc/accounts/pnl.md:26 \"For account P&L data the TWS setting 'Prepare portfolio PnL data when downloading positions' must be checked.\"",
+    "tws-api/doc/accounts/pnl.md:227 reqPnLSingle \"Updates are returned to EWrapper.pnlSingle approximately once per second.\"",
+    "Tape src/main/ib/account.ts:21-23 \"IB answers no Leverage here (a live account, October 2026): it sends it with the account updates instead\""
+   ],
+   "needs": "reqPnL: Gateway setting 'Prepare portfolio PnL data when downloading positions' (api.settings.prepareDailyPnL). Account updates: one account at a time. Key names depend on the 10.47 '$LEDGER-' prefix setting.",
+   "untested": "DayTradesRemainingT+n, PostExpiration*, SettledCashByDate, NetDividend, AccountReady=false never observed by Tape. Tape observed that a documented summary tag (Leverage) was not answered on a live account, so any tag may be missing.",
+   "uiCopy": [
+    "Updated by IB about every 3 minutes",
+    "Cushion 94.2% (IB's figure)"
+   ],
+   "mustNotPromise": "Must not show margin / available funds as real-time; must not show Cushion multiplied wrongly (IB sends a fraction, 0.942); must not assume every tag arrives; must not show PostExpiration, T+1..T+4 or SettledCashByDate in the account-summary path (they only come via account updates).",
+   "correction": "Summary tags (reqAccountSummary): AvailableFunds, ExcessLiquidity, FullInitMarginReq, FullMaintMarginReq, LookAhead* + LookAheadNextChange (epoch seconds), Cushion, SMA, DayTradesRemaining, AccruedCash, EquityWithLoanValue. Account-update keys only (reqAccountUpdates): PostExpirationMargin/Excess, DayTradesRemainingT+1..T+4, AccountReady, SettledCashByDate, NetDividend. Cushion is documented as a percentage but sent as a fraction (Tape observed, IB's own example 0.993764). P&L: account reqPnL 'real time', reqPnLSingle about once per second.",
+   "slice": "account"
+  },
+  {
+   "id": "D5",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/error/codes.md:376 2148 \"Account margin warning; the text is generated by TWS at runtime\"",
+    "Tape: no handling of or observation of 2148 (grep of src and docs finds none)"
+   ],
+   "needs": "Nothing documented beyond a connected session.",
+   "untested": "No real 2148 has been seen; its wording, frequency, request id (-1 presumably) and whether IB Gateway sends it at all are unknown.",
+   "uiCopy": [
+    "IB margin warning (IB's text shown as received)"
+   ],
+   "mustNotPromise": "Must not draw a fixed IB warning sentence, a threshold, or a guaranteed early warning before liquidation.",
+   "correction": "Code 2148 exists but IB gives no fixed text: 'the text is generated by TWS at runtime'. Never observed.",
+   "slice": "account"
+  },
+  {
+   "id": "D6",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/changelog/2024/12/17.md:10 (API 10.33) \"errorTime... a long value denoting the epoch timestamp of when the error was returned.\"",
+    "tws-api/protobuf/error-message.md:11 \"errorTime | int64 | The Unix timestamp of when the error took place\"",
+    "Tape src/main/ib/tws/messageIds.ts:44,47 ERROR_TIME: 194; CURRENT_TIME_IN_MILLIS: 197",
+    "tws-api/changelog/2025/2/7.md:10 (10.34.01) reqCurrentTimeInMillis returns \"the current epoch timestamp reflected from Trader Workstation\"",
+    "tws-api/protobuf/current-time.md: currentTime \"10 digit timestamp ... with second precision\"; current-time-in-millis.md:10 \"13 digit timestamp ... millisecond precision\""
+   ],
+   "needs": "errorTime: server 194 (API 10.33). Millisecond time: server 197 (API 10.34.01). reqCurrentTime (seconds) on all versions.",
+   "untested": "The unit of errorTime (seconds or milliseconds) is not stated; Tape decodes it but never uses it (only test fixtures). Whether the time is IB's server clock or the Gateway machine's clock is not stated ('reflected from Trader Workstation').",
+   "uiCopy": [
+    "Time reported by IB Gateway",
+    "Gateway clock differs from this Mac by 2.1 s"
+   ],
+   "mustNotPromise": "Must not call it the exchange's or IBKR server's authoritative clock; must not show millisecond precision for errorTime until its unit is seen.",
+   "correction": "Both exist, but the docs describe the Gateway's (TWS's) timestamp, not explicitly IB's server clock, and errorTime's unit is unspecified.",
+   "slice": "account"
+  },
+  {
+   "id": "D7",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/ref/contract-details.md:67 \"ineligibilityReasonList | IneligibilityReason | List of details why the account cannot trade the given security.\"",
+    "tws-api/ref/ineligibility-reason.md: id described with Order.orderId text, description as 'Description of the contract' (copy-paste; meaning undocumented)",
+    "Tape src/main/ib/tws/messageIds.ts:36 \"INELIGIBILITY_REASONS: 186\"; decoder.ts:421 decodes it from 186",
+    "ib-audit/parts/contracts-options.md:357 open item: a non-empty ineligibilityReasonList has never been seen"
+   ],
+   "needs": "Server version 186 (API 10.30 per audit).",
+   "untested": "No non-empty list ever observed; when IB fills it (permissions, region, product type?), the id values and texts are unknown.",
+   "uiCopy": [
+    "IB says your account cannot trade this: <IB's reason>"
+   ],
+   "mustNotPromise": "Must not promise that an empty list means the account can trade it, nor a catalogue of reasons; the order may still be rejected at placement.",
+   "correction": "Field exists from server 186, but its content is undocumented and never observed; treat as an optional hint, not a pre-trade guarantee.",
+   "slice": "account"
+  },
+  {
+   "id": "D8",
+   "verdict": "confirmed",
+   "evidence": [
+    "tws-api/doc/orders/exercise-options.md:19 \"exerciseAction: integer. Set to 1 to exercise the option, set to 2 to let the option lapse.\"",
+    "tws-api/doc/orders/exercise-options.md:25 \"ovrd: integer. Specifies whether your setting will override the system's natural action.\"",
+    "tws-api/doc/orders/exercise-options.md:35 \"this function is affected by a TWS setting which specifies if an exercise request must be finalized.\"",
+    "tws-api/doc/orders/exercise-options.md:11 \"Option exercise can be distinguished by price = 0\"",
+    "tws-api/protobuf/api-settings-config.md:43 optionExerciseRequestType \"Definition of how options should behave when exercised.\"",
+    "tws-api/doc/error/codes.md:361,366,536 2133, 2138 \"Exercise instruction does not follow the Global Configuration rule\", 10333 \"Option Exercise at-the-money warning\"",
+    "Tape docs/ARCHITECTURE.md:371-373 exerciseOptions \"has no client method yet\""
+   ],
+   "needs": "Option position in the account; manualOrderTime field needs API 10.26+ (brokers/advisors only). Gateway's exercise-finalize setting applies.",
+   "untested": "Never sent by Tape. No cut-off time is given anywhere in the mirror; behaviour of the 'finalize' setting, of 2138 and 10333, and how the exercise shows up afterwards (openOrder with price 0) unseen.",
+   "uiCopy": [
+    "Exercise / Do not exercise (lapse) — sent to IB as an instruction",
+    "IB's exercise cut-off applies; check IB's notice"
+   ],
+   "mustNotPromise": "Must not show a specific cut-off time, guaranteed acceptance after the close, or undo; must not imply an exercise preview of resulting shares/margin from IB.",
+   "correction": "Supported as worded; the mirror gives no cut-off time.",
+   "slice": "account"
+  },
+  {
+   "id": "D9",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/contracts/option-chains.md:12 reqSecDefOptParams \"does not have the throttling limitation\"",
+    "tws-api/doc/contracts/option-chains.md:17 \"it is possible there are combinations of strike and expiry that would not give a valid option contract.\"",
+    "tws-api/doc/contracts/option-chains.md: securityDefinitionOptionParameter(reqId, underlyingConId, tradingClass, multiplier, exchange, expirations, strikes), one callback per exchange",
+    "tws-api/doc/md/option-greeks.md:12 ticks 10, 11, 12, 13 \"return all Greeks (delta, gamma, vega, theta), the underlying price and the stock and option reference price\"",
+    "tws-api/doc/md/option-greeks.md:16 \"necessary to have market data subscriptions for both the option and the underlying contract to receive greek values.\"",
+    "Tape src/main/ib/tws/decoder.ts:182-191 \"-1 / -2 mean 'not computed yet'\": -1 for IV, optPrice, pvDividend, undPrice; -2 for delta, gamma, vega, theta"
+   ],
+   "needs": "Greeks: market data subscriptions for the option (OPRA) AND the underlying; one market data line per option quoted. Chain parameters: none documented.",
+   "untested": "The mirror never states that reqSecDefOptParams uses no market data line (it is reference data, Tape uses it freely, but no statement). The -1/-2 sentinels come from the client library (Tape), not the mirror; the mirror only documents huge 'unset' doubles generally.",
+   "uiCopy": [
+    "Greeks: IB model (needs option and stock quotes)",
+    "—  (IB has not computed this yet)"
+   ],
+   "mustNotPromise": "Must not claim every listed strike × expiry is a real contract; must not show greeks for options without both subscriptions; must not say greeks are free of line limits.",
+   "correction": "Sentinels are per field: -1 for IV, price, pvDividend, undPrice; -2 for delta, gamma, vega, theta (library convention, not mirror text). Greeks need subscriptions for both option and underlying.",
+   "slice": "account"
+  },
+  {
+   "id": "D10",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/md/option-greeks.md:226 calculateOptionPrice \"Calculates an option's price based on the provided volatility and its underlying's price.\"",
+    "tws-api/doc/md/option-greeks.md:297 calculateImpliedVolatility \"Request the calculation of the implied volatility based on hypothetical option and its underlying prices.\"",
+    "tws-api/doc/md/streaming-data.md:185 \"Custom Option Computation | Greek values are based off a user customized price. | tickOptionComputation | 53\"",
+    "tws-api/doc/error/codes.md:346-347 2114/2116 \"...calculation is supported for option securities only\"",
+    "Tape src/main/ib/messageSchema.ts:71-74 names only; never called"
+   ],
+   "needs": "An option contract; subscription requirements not documented (likely same as greeks).",
+   "untested": "Never called by Tape. Whether greeks come with the price result (tick 53 suggests so), latency, and whether it works without market data subscriptions are unseen.",
+   "uiCopy": [
+    "IB model price at 32% IV and $185.00",
+    "Implied vol from IB's model"
+   ],
+   "mustNotPromise": "Must not promise greeks from calculateOptionPrice as documented fact, nor offline use, nor interest-rate / dividend inputs (the options list is 'internal use only').",
+   "correction": "Docs promise price (from vol + underlying) and IV (from price + underlying). Greeks are only implied by the tick-53 'Custom Option Computation' row; not stated for these calls.",
+   "slice": "account"
+  },
+  {
+   "id": "D11",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/doc/md/streaming-data.md:170 \"Mark Price | The mark price is the current theoretical calculated value of an instrument... | 232 | tickPrice | 37\"",
+    "Tape docs/ARCHITECTURE.md:740 \"232 (the same mark as 221)\"",
+    "Tape docs/ARCHITECTURE.md:744-747 221 → tick 37 on stocks...; \"options carry 221 in their basic list\""
+   ],
+   "needs": "A live market data line on the option (OPRA subscription); generic 232 or 221.",
+   "untested": "Whether IB sends a mark for an option with no bid/ask or very wide quotes, and how it is computed, is undocumented and unseen.",
+   "uiCopy": [
+    "IB mark price (theoretical)"
+   ],
+   "mustNotPromise": "Must not call the mark a tradable price or a fair value guaranteed when quotes are absent.",
+   "correction": "Generic 232 (and 221, observed by Tape) gives tick 37. Its availability when quotes are wide or absent is not documented.",
+   "slice": "account"
+  },
+  {
+   "id": "D12",
+   "verdict": "partly",
+   "evidence": [
+    "keel-work/research-sessions/pages/verify/rn-api-prod-2026.txt:16-17 (IBKR release notes, not the mirror) 10.53 \"What-If requests are now supported for eligible SMART combo orders, including U.S. OPT-OPT, OPT-STK... Error 360... deprecated.\"",
+    "tws-api/doc/error/codes.md:152 360 \"No whatif check support for smart combo order.\" (still listed in the mirror)",
+    "tws-api/contracts/combos-spreads.md: \"terms like 'BAG', 'Combo', and 'Spread' are synonymous\"; \"the 'ComboLegs' field must be added\"",
+    "tws-api/order-types/combo-market.md:19 order.smartComboRoutingParams.append(TagValue(\"NonGuaranteed\", \"1\"))",
+    "Tape docs/ARCHITECTURE.md:355 \"Combos | smartComboRoutingParams NonGuaranteed=1 | kept on modify; combos take LMT and MKT\"",
+    "Tape docs/ARCHITECTURE.md:1701-1702 \"the review and the ticket both skip what-if for BAG\""
+   ],
+   "needs": "IB Gateway/TWS 10.53 (Latest line), SMART routing, an 'eligible' combo (eligibility not defined), option trading permission for the spread type.",
+   "untested": "No combo what-if has ever been sent (Tape skips it). That Stable 10.50 refuses with 360 is inferred, not observed. Whether the gate is the Gateway build or the API version, and which combos are 'eligible', are unknown.",
+   "uiCopy": [
+    "IB margin preview for this spread (IB Gateway 10.53+)",
+    "Keel estimate — IB did not preview this combo"
+   ],
+   "mustNotPromise": "Must not promise an IB margin preview for every combo or on every Gateway; must not imply a guaranteed combo fills as a unit when NonGuaranteed=1 (legs may fill separately).",
+   "correction": "The 10.53 change is from IBKR's release notes, not the mirror; the mirror still lists 360. 'Stable 10.50 refuses' is unobserved. BAG + comboLegs and NonGuaranteed=1 are confirmed (docs and Tape).",
+   "slice": "account"
+  },
+  {
+   "id": "D13",
+   "verdict": "partly",
+   "evidence": [
+    "tws-api/ref/contract.md:21 tradingClass \"The trading class name for this contract.\"",
+    "tws-api/doc/contracts/object.md:37 tradingClass \"May be used to indicate between a monthly or a weekly contract.\"",
+    "tws-api/ref/contract-details.md:31 \"realExpirationDate | string | Real expiration date.\"",
+    "Tape src/main/market/ibContract.ts:108-110 \"Server 193 sends lastTradeDateOrContractMonth as '20261016 16:00:00 US/Eastern'... older servers sent '20261016-16:00:00'\""
+   ],
+   "needs": "Contract details request per contract; nothing special.",
+   "untested": "No adjusted (non-standard) option has been examined. Whether adjusted classes always differ in tradingClass, and whether the multiplier changes (often it stays 100 while the deliverable changes), is not documented. The protobuf path (server 205+) may carry the time elsewhere (Contract.lastTradeDate); unseen.",
+   "uiCopy": [
+    "Non-standard option class (deliverable may differ): check with IB",
+    "Last trade 16:00 ET (from IB)"
+   ],
+   "mustNotPromise": "Must not promise detection of every adjusted option or show the deliverable (cash/share components); IB's API does not give it. Must not treat realExpirationDate as a time (it is a date).",
+   "correction": "Docs never say trading class / multiplier identify adjusted options; it is an inference, and the multiplier often stays 100. The time part was observed on server 193 inside lastTradeDateOrContractMonth; realExpirationDate is a date only.",
+   "slice": "account"
+  },
+  {
+   "id": "D14",
+   "verdict": "partly",
+   "evidence": [
+    "Mirror: no alert request or message exists (grep 'alert' finds only iBot trigger methods)",
+    "keel-work/research-sessions/pages/verify/rn-api-prod-2026.txt:136-143 10.47 \"De-Supported Fundamentals Data Request\" removed reqFundamentalData, fundamentalData, tick FUNDAMENTAL_RATIOS = 47",
+    "Tape docs/ARCHITECTURE.md:973-981 without WSH (10276/10277) the scanner 'nextEarningsDateTimeAbove/Below' filter \"works without WSH\"; date is inferred, rows carry no date",
+    "tws-api/doc/news/introduction.md:10 default API news includes \"Briefing.com Analyst Actions (BRFUPDN)\"",
+    "tws-api/doc/order-management/execution-details.md:14 \"The IB Gateway is limited to only executions from the current trading day since midnight.\"",
+    "tws-api/protobuf/execution-filter.md:17 lastNDays \"Number of previous days to receive trades for. Maximum 7.\"",
+    "tws-api/doc/order-management/completed-orders.md:10 reqCompletedOrders returns \"all orders for the given day that are no longer modifiable\"",
+    "tws-api/doc/error/codes.md:466 10243 \"Fractional-sized order cannot be placed via API. Please use desktop version\"; Tape ARCHITECTURE.md:360 observed 10243",
+    "Mirror: no beta tick or field (only hedgeType 'B' beta hedge, order.md:68-69)"
+   ],
+   "needs": "Earnings: WSH subscription for confirmed dates; scanner fallback needs nothing. Analyst actions: Briefing.com BRFUPDN news (enabled by default per docs). Executions beyond today: server 200 ExecutionFilter.lastNDays (≤7) — but the docs say IB Gateway only returns today.",
+   "untested": "Whether IB Gateway honours lastNDays (docs contradict each other). Whether BRFUPDN is actually on the owner's account. Whether fractional positions (transferred in) appear as decimals in positions.",
+   "uiCopy": [
+    "Price alerts are kept by Keel on this Mac, not at IBKR",
+    "Earnings date: estimated from IB's scanner (no Wall Street Horizon)"
+   ],
+   "mustNotPromise": "Must not show company fundamentals/financial statements, beta, analyst ratings or price targets from IB; must not show a confirmed earnings date without WSH; must not show cancelled orders or trade history beyond today from IB Gateway; must not offer fractional-share orders; must not imply alerts run at IBKR when Keel is closed.",
+   "correction": "Mostly right, with fixes: fundamentals removed in API 10.47. Without WSH, IB's scanner still yields an inferred earnings window (Tape uses it) but no confirmed date. Analyst ACTIONS (upgrades/downgrades headlines) do come via the default Briefing.com news feed; ratings/targets/estimates do not. Executions: IB Gateway gives today only per docs, although ExecutionFilter.lastNDays (≤7, server 200) exists; untested. Completed orders: today only. Fractional orders refused (10243, observed). No alerts API, no beta.",
+   "slice": "account"
+  }
+ ],
+ "writer": {
+  "text": "I wrote `docs/IB-INTERFACES.md`. It is **57,919 bytes**, under the 60 KB limit, and has the ten sections in the requested order.\n\n**Section 2 rows per surface (53 rows: 9 confirmed, 35 partly, 9 untested):**\n\n| Surface | Rows | Confirmed | Partly | Untested |\n|---|---|---|---|---|\n| Order ticket and review sheet | 11 | 1 | 7 | 3 |\n| Orders and Filled | 12 | 2 | 10 | 0 |\n| Chart, quotes and watchlist | 12 | 4 | 5 | 3 |\n| Book and time and sales | 3 | 1 | 1 | 1 |\n| Option chain and strategy builder | 5 | 0 | 5 | 0 |\n| Portfolio and account | 2 | 1 | 1 | 0 |\n| Notifications and connection | 5 | 0 | 4 | 1 |\n| Settings | 3 | 0 | 2 | 1 |\n\nFour things about how the document is built:\n- **No verdict was \"refuted\".** Every sceptic verdict was \"confirmed\" or \"partly\". So nothing was dropped from section 2. The parts of claims the sceptics rejected are listed in section 4.6.\n- **How I assigned \"untested\".** I gave it to a \"partly\" verdict only where the sceptic's reservation was that no Gateway had ever answered and the documentation supports the drawing. Section 2 states this rule.\n- **S D14 is in section 6, not section 2.** It covers things IB Gateway does not offer.\n- **Two disagreements are recorded, not settled:**\n  - Session names: HOURS-SPEC follows Tape (Overnight 21:00–04:00, Pre-market 04:00–09:30), while IBKR's 2026 release notes say pre-market now starts at 21:00.\n  - The Cushion scale: the parts file says Tape only assumed a fraction, and sceptic D4 says IB sends one.\n\n**Ten most valuable additions:**\n1. **Regular close beside the after-hours price** (tick 57): a night move is no longer read as the day's change.\n2. **Gateway check in Settings** (config request, server version 219): read-only state, restart or logoff time, resubmit on reconnect and other settings shown in plain words.\n3. **Margin outside regular hours in the IB preview** (nine OutsideRTH fields, server version 195), with an empty state when IBKR sends none.\n4. **Price steps from IBKR's market rules**, so prices are not refused with error 110.\n5. **Adjustable stop held at IBKR:** a one-time move to break-even that works while Keel is closed.\n6. **\"Cancel if…\" conditions** on limit and midprice orders.\n7. **The SMART book names its sources** (2152, \"IEX only\"), plus a \"no time and sales for options\" state.\n8. **Order states with IB's own reason:** locate hold, price cap, ApiPending held by Gateway, rejection reason.\n9. **Fills marked \"placed outside Keel\" and \"Liquidated by IBKR\"**, with the Master Client ID setting explained.\n10. **Stock time and sales prefilled up to 1,000 prints**, with halt and unreported marks (stocks only).\n\n**Five open tests that matter most:**\n1. **Early + Day without outsideRth.** SMART with includeEarly, LMT DAY, as a what-if and then a real 1-share order, once inside 20:00–21:00 ET and once outside. Look for 10378 against a margin answer.\n2. **Executions range.** Ask for executions with lastN"
+ }
+}

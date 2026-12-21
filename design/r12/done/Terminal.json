@@ -1,0 +1,72 @@
+{
+  "key": "Terminal",
+  "built": true,
+  "appearance": "dark",
+  "fonts": [
+    "IBM Plex Mono (Google Fonts; weights 400, 500, 600, 700 confirmed loaded): the only face. 15 px on an 18 px line for everything (advance measured 9.00 px, so 160 columns by 50 rows fill 1440 x 900 exactly); the same face at 30/36 px (two cells per character, like a terminal's double-height line) for Day P&L, NVDA and 184.35; 13 px for the Mac window title.",
+    "Menlo (system fallback) for the few glyphs Plex's Google subset lacks: the triangles ▲ ▼, the command sign ⌘ and the bar │ in the status line. Measured advance 9.03 px; they sit in padded cells, no column drifts.",
+    "Net liquidation is not type: a 5 x 7 block-digit banner of 9 x 9 px half-block cells (85 rectangles computed in renderVals).",
+    "Tested and not used: JetBrains Mono (same 9 px advance, less character), Space Mono (9.18 px advance, breaks the grid), VT323 (already the pixel board's face; soft at the size the grid needs)."
+  ],
+  "palette": [
+    "#0c0a07 ground (warm near-black)",
+    "#ffb84d amber: base text, bars, inverse-video fills (current tab, status line, New Order)",
+    "#bd8d40 dim amber: labels, column heads, trailing comments, the avg-cost chip",
+    "#ffe3ad hot amber: block digits, symbols, key figures, cursor, PAPER chip, hover of the key action",
+    "#7a5c28 pane frames; #6e5326 faint: rules of hyphens, dot leaders, bar tracks, chart grid (decoration, not text)",
+    "#4ef08a phosphor green: gains, up candles (hollow), last-price tag",
+    "#ff6159 red: losses, down candles (solid), the rising VIX",
+    "#6cc9f5 ice: the user's own orders and alerts (order tags, job numbers, stop line and chip, alert line, bells) and the 20-day average",
+    "#33250f selection bar (hovered rows, the selected watchlist row)",
+    "#1d170c tab-line band; #1a1409 prompt band; #2b2721 to #1f1c17 Mac window bar with #ff5f57 #febc2e #28c840 buttons"
+  ],
+  "layout": "A Mac window bar (two rows) over a 160 x 48 character screen. Row 2 is the tab line: boat mark and keel, the pages as 1:portfolio* 2:trade 3:charts, then on the right acct U•••4821, a PAPER chip, [bell 3] [lock] [gear] and the inverse-video [ New Order ]. Row 3 is the index strip (view only). Below, tiled panes with 1 px frames on the cell grid and titles set into the top border: left column (70 columns) = account pane (block-digit net liquidation with a small ASCII sailboat, Day P&L double height, unrealized, realized today, excess liquidity with a bracketed bar and the word comfortable, then eight key ...... value lines; the as-of note sits in the bottom border), under it watch/mine (lists with counts, nine rows, selection bar on NVDA) beside jobs · working orders (4). Right (90 columns, brighter frame): the K-line pane. Across the bottom (160 columns): positions as command output, with the tabs positions 8 / orders 4 / filled 3 / cancelled 2 and the filter set into its top border. Row 48 is the prompt (keel> with block cursor, ⌘K) and the key hints ⌘1 ⌘2 ⌘3 ⌘L; row 49 is the inverse-video status line: PAPER as the mode block, account, page, regular hours · closes 4:00 PM ET, counts, bell 3, date and clock.",
+  "kline": "Last 40 of the 60 days, one candle per two columns (18 px slot): bodies 12 px wide, wicks 2 px centred, exact in y at 9 px per dollar (192.00 at the top, 152.00 at the bottom, so one half-cell is one dollar). Up candles are hollow green, down candles solid red; volume bars in the candle's colour under a rule; the 20-day average is a dotted ice line (computed from all 60 closes, 177.31 today); the 5-day line is left out. Levels are lines of dashes on the cell rhythm with a chip at the left end and an inverse tag on the right axis: alert above 190.00 (dotted, outline chip with bell), avg cost 176.20 (dim amber), sell stop 172.00 (ice), last 184.35 as a green tag. Axis text 180.00 / 165.00 / 160.00 / 155.00, months and Monday dates under the chart, the read-out line for Fri Dec 4 above it. Chart area 720 x 360 px for price plus 54 px of volume (pane 810 x 522). [ascii] redraws the candles in 9 px half-block steps; [hi-res] is the default.",
+  "fun": [
+    "Net liquidation as a tty-clock style banner of block cells, 477 x 72 px, glowing, with scanlines running through it: the first thing the eye lands on.",
+    "The status line is an editor's: PAPER sits where vim shows its mode.",
+    "Positions read like command output: a rule of hyphens under the header, stk / etf / opt in a type column, company names as trailing # comments, (8 rows) at the foot, share of net liquidation as a bar of block cells (one cell = 5%).",
+    "Working orders are a job list: [1] sell stop NVDA 600 @ 172.00.",
+    "The window title is keel — portfolio — 160×50, which is the real size of the grid.",
+    "A five-line ASCII sailboat next to the big number, its keel in the bright colour under the waterline; a pixel boat as the brand mark.",
+    "Key ...... value dot leaders for the smaller account figures; notes and tabs set into pane borders; the bracketed progress bar [=====.....] comfortable.",
+    "A phosphor tube: warm black, amber text, slight glow on bright figures, 3 px scanlines, vignette and rounded lower corners."
+  ],
+  "interactions": [
+    "Bracket buttons ([bell 3], [lock], [gear], the row actions, [hi-res] / [ascii]): hover turns them inverse video, press turns the fill brighter with a glow.",
+    "[ New Order ] is always inverse; hover makes it hot amber, press near white with a stronger glow.",
+    "Tabs (pages, table tabs, filter, watch lists, timeframes): hover is a dim inverse bar, press bright; the current one is full inverse.",
+    "Position rows: hover gives the selection bar with thin rules, the symbol goes inverse, and [add] [reduce] [close] [options] replace the trailing # comment at the right end (no number is covered).",
+    "Watchlist rows and job entries: selection bar on hover, no buttons.",
+    "Candles: the column under the pointer gets a bar and edge lines, its candle and volume bar brighten.",
+    "[ascii] / [hi-res] switch the candle drawing (a click, state in the board).",
+    "Prompt line: bar on hover; its block cursor pulses (the one idle animation; it dims instead of vanishing so a still always shows it; stopped under prefers-reduced-motion)."
+  ],
+  "checked": [
+    "Build prints no error; kshot prints no console errors or warnings. Audit on the final build: clippedText 0, smallTargets 0, nothing outside 1440 x 900; the 10 overlappingText entries are all a parent's words against its own child span (false alarms as described in FORMAT.md).",
+    "Looked at: shots/f-terminal.png (whole, final build), the four enlarged quarters f-terminal-a/b/c/d.png, f-terminal-chart.png (chart at 2x), f-terminal-z1..z4.png (logo, boat, lower left, prompt and status line), f-terminal-half.png (the board at half size: still readable, no moiré from the scanlines).",
+    "Font test sheet (f-terminal-test.png) before designing: the symbols line in Plex, JetBrains, Space Mono, VT323 and Menlo; NVDA AMZN AVGO MSFT META VIX QQQ read correctly in Plex at 15 px and 30 px; amber base against grey-green base on table rows, amber chosen by looking.",
+    "K-line read from the page (bounding boxes): today's body 181.00 to 184.33 (data 180.95 to 184.35), wick 180.33 to 185.78 (data 180.33 to 185.83): within half a pixel, 1 px = 0.11. Nov 20 low 172.56, Nov 16 body 178.78 to 181.67. Stop line at exactly 172.00, the lowest low since Nov 18 on the chart is 172.56 (above it); alert line at 190.00, highest high 185.78 (below it); last tag centred on 184.35. 40 candles, wick 2 px centred on a 12 px body in an 18 px slot.",
+    "Hover and press photographed and looked at: f-terminal-hover-row.png (AAPL row with the four actions), f-terminal-hover-act.png and f-terminal-press-act.png ([add]), f-terminal-hover-new.png and f-terminal-press-new.png, f-terminal-hover-tab.png, f-terminal-hover-lock.png, f-terminal-hover-watch.png, f-terminal-hover-candle.png, f-terminal-ascii.png (after clicking [ascii]; clicking [hi-res] switches back).",
+    "Contrast (WCAG, from the hex values): body amber on ground 11.50; dim label 6.64 (on tab band 5.97, on prompt band 6.14, on selection bar 4.99); green 13.33 (on selection bar 10.02); red 6.69 (on selection bar 5.03); ice 10.65; hot 15.86; dark text on amber 11.50, on dim chips 6.64, on ice 10.65, on green 13.33; window title 6.45. Rendered pixels sampled from the 1x picture (scanlines and vignette included): dim labels 5.97 to 6.67 in the panes, 4.83 at the far left and right edges (measured before the vignette was lightened), green 13.41, red 6.73, body 11.57.",
+    "Content: the board's text extracted with kshot and 190 strings of CONTENT.md, CONTENT-2.md and CHART.md searched in it (account figures, seven smaller figures, four indexes, eight positions with every column, total, tags, nine watchlist rows, seven lists with counts, four orders, session, K-line header, read-out, levels, timeframes, shortcuts): none missing. The eight position rows were also compared line by line with CONTENT.md in the source data.",
+    "Must-not list: no connection indicator, no light/dark switch, no hover buttons on watchlist rows, stocks and options only, no logos, no emoji (bell, padlock, gear, boat are inline SVG), no advice, nothing that rewards trading."
+  ],
+  "open": [
+    "The chart shows the last 40 days, not all 60 (allowed by CONTENT-2; chosen so that candles are 12 px wide and survive the canvas's scaling). The 5-day average is left out.",
+    "The read-out line does not follow the hovered candle; it always shows today.",
+    "The table tabs, the filter, the watch lists and the timeframes only have hover and press feel; they do not switch. Only [ascii] / [hi-res] changes something.",
+    "[ascii] draws quantised blocks (9 px steps) as rectangles, not real half-block characters, and its up candles are solid, not hollow.",
+    "Pane borders are 1 px CSS lines on the cell grid, not box-drawing characters (Plex's Google subset has none; Menlo's were tested and join cleanly, CSS lines were crisper).",
+    "Short texts that are not in CONTENT.md, derived from its facts: 'in 2h 08m' in the status line (1:52 PM to 4:00 PM), '8 positions · 4 working orders', '600 sh' on the two level chips, the type column stk / etf / opt, '2 puts sold short', '(8 rows)', 'vs last', 'view only', and 'gtc' for good till cancelled with 'held at broker' shortened from 'held at the broker until 172.00 trades'. Remove or spell out if only the listed wording may appear.",
+    "Session and close time are only in the bottom status line (an inverse bar, but at the lower edge); there is no macOS menu bar.",
+    "On a hovered position row the four actions replace the company name (the trailing comment); every number, the order tag and the share bar stay visible.",
+    "The share bar is full at 50% (SPY 49.3% nearly fills it); the short put (−0.7%) shows an empty track. Bars are amber, not green, so green stays reserved for gains.",
+    "Negative cash (margin loan) and the option's negative market value are drawn in the neutral colour with a minus sign, not red: they are not losses.",
+    "The watch pane is tight: the third row of lists ends one cell before the frame, and there is no empty row between the lists and the nine rows.",
+    "Rules of hyphens, dot leaders, bar tracks and chart grid use the faint colour (2.76 : 1): decoration only, no text depends on them.",
+    "The hover and press pictures were taken one build before the last (which only lightened the vignette and added a focus outline); the edge contrast figure 4.83 was not measured again after the vignette was lightened.",
+    "Not checked: the board on the real canvas page, keyboard focus in a picture, a picture under reduced motion (only the CSS rule is there), colour-blind simulation (signs and arrows accompany every colour), scanlines at scales other than 1x, 2x and 0.5x, the look if Google Fonts is unreachable (Menlo would take over with a 9.03 px advance)."
+  ],
+  "rounds": 4
+}

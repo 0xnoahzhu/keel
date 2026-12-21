@@ -1,0 +1,62 @@
+{
+ "key": "Pop",
+ "built": true,
+ "appearance": "light",
+ "fonts": [
+  "Bricolage Grotesque 400-800 (Google Fonts, loaded: document.fonts reports it and the picture shows its shapes): wordmark, headings, the big net liquidation figure at 55 px, labels, tickers, buttons, stickers",
+  "JetBrains Mono 500/700/800 (Google Fonts, loaded): every figure in the table, watchlist, tape, account cards, tickets and quote; fixed-width digits, right-aligned"
+ ],
+ "palette": [
+  "#121212 ink: outlines, hard shadows, text, the index tape",
+  "#FFF7E3 off-white ground of the window",
+  "#FFFFFF cards, table, title bar",
+  "#FFD43B sun yellow: New Order (key action), current page, net liquidation block, selected watchlist, stock chips",
+  "#FF93CB bubblegum pink: PAPER sticker, notification starburst, the arrow",
+  "#8ED4FF sky: buy-order stickers, ETF chips, quote header, liquidity bar",
+  "#C9B8FF lavender: desk behind the window, sell-order stickers, session sticker, option chip and pill",
+  "#FFF4BD pale yellow: hovered row, selected watchlist row",
+  "#0A7A3E gain green (on black tape #6FE69C)",
+  "#C4122F loss red",
+  "#5C574D grey labels",
+  "#E9E1CC thin row lines"
+ ],
+ "layout": "The window sits on a lavender desk with a 3 px outline and a 6 px hard shadow. Title bar: window buttons, Keel wordmark, Portfolio / Trade / Charts, search field with ⌘K, account U•••4821 with the PAPER sticker, bell (starburst 3) and lock side by side, gear, New Order. Under it a black tape edge to edge with the four indexes, the date and time, and a lavender session sticker that hangs over the tape's lower edge. Left column: Watchlists card (seven list chips with counts, the nine rows of Mine, NVDA selected) and under it the NVDA quote card. Right: a yellow net-liquidation block with the day P&L pill, four figure cards (unrealized, realized today, excess liquidity with bar, buying power) and a dashed slip with the seven smaller figures and the as-of note; then the positions table under four folder tabs with the All / Stocks / Options filter; at the bottom a strip of four working-order tickets.",
+ "fun": [
+  "Every card is an outlined block with a hard black shadow; the window itself too",
+  "PAPER, the order tags, 'Net liquidation' and the session line are stickers turned by one to four degrees; the session sticker hangs out of the black tape",
+  "The notification count is a pink 12-point starburst that turns slowly (the only idle animation)",
+  "Working orders are tickets with a dashed tear line above the distance to the last price",
+  "A letter in a shape stands for each symbol: yellow square for a stock, sky circle for an ETF, lavender diamond for the option",
+  "Two hand-placed decorations: a pink arrow that comes out from behind the day P&L pill, and a zigzag under 'Working orders'",
+  "Folder tabs over the table, a keycap for ⌘K, a small drawn boat beside the wordmark",
+  "Wording: 'Friday afternoon, up a little.', 'comfortable', 'Extended hours too.'"
+ ],
+ "interactions": [
+  "Buttons (New Order, bell, lock, gear, add symbol, tickets, row actions): lift by 1 px on hover, and on press move by the shadow's offset while the shadow goes to 0",
+  "Position row hover: pale yellow tint, the order sticker gives way to Add, Reduce, Close, Options at the right end of the row; no figure is covered",
+  "Page tabs Trade / Charts: outline and shadow appear on hover, sink on press",
+  "Folder tabs: grow and tint on hover, drop on press; filter segments tint on hover",
+  "Watchlist rows and list chips: tint on hover, no buttons on watchlist rows",
+  "Not built: tabs do not switch to Orders, nothing opens"
+ ],
+ "checked": [
+  "Build without error; kshot console: no errors or warnings; audit: clippedText 0, overlappingText 0, smallTargets 0, nothing outside 1440 x 900",
+  "Looked at shots/f-pop.png and the four enlarged quarters f-pop-a/b/c/d.png after each of four fix rounds",
+  "Looked at f-pop-hover-row.png (hovered row with the four actions), f-pop-hover-act.png and f-pop-press-act.png, f-pop-hover-new.png and f-pop-press-new.png, f-pop-hover-tab.png, f-pop-hover-nav.png, f-pop-hover-ticket.png, f-pop-hover-watch.png",
+  "Fonts: document.fonts lists Bricolage Grotesque and JetBrains Mono 500/700/800 as loaded; Bricolage digits measured equal width (1111 = 0000 = 8888)",
+  "Contrast, computed from the colours the page reports: ink on white 18.7, grey label #5C574D on white 7.2 / on ground 6.7 / on hover tint 6.5, gain green on white 5.4 / on ground 5.1 / on hover tint 4.9, loss red on white 6.0 / on hover tint 5.5, tape green on black 12.0, ink on yellow 13.1, on pink 9.2, on sky 11.6, on lavender 10.5",
+  "Smallest text 11.5 px (keycap, list counts, sticker and column labels)",
+  "Figures: the text of the built page was read out and compared with CONTENT.md item by item: four indexes, all account figures and the seven smaller ones, eight positions with nine values each and their order tags, the total row, nine Mine rows, seven lists with counts, four tabs with counts, four working orders, the NVDA quote"
+ ],
+ "open": [
+  "VIX +3.10% is drawn green, following the rule 'a gain is green'; the present Apple-style home page shows it in red. Lead to decide",
+  "The four tabs do not switch; Orders are shown as tickets below the table instead. Filled 3 and Cancelled 2 appear as counts only, the three fills are not listed",
+  "While a row is hovered its order sticker is hidden under the four actions (the same order is still in the ticket strip)",
+  "The right end of the table (after the stickers) stays empty in the still picture: it is the room kept for the row actions",
+  "Bricolage's Q has a bar under it, so QQQ and QTY look underlined; a matter of taste, not changed",
+  "JetBrains Mono's minus sign is short; it is the real minus character and red, but less visible than the plus",
+  "Captions I added and that are not in CONTENT.md: 'on 8 positions', '50 AAPL sold', 'set by the broker', 'Friday afternoon, up a little.', the 49% liquidity bar (122,059 / 248,840)",
+  "Not checked: the board inside the real canvas page with its Play button, a reduced-motion run, keyboard focus rings (none drawn), a dark appearance (none drawn), other screen sizes"
+ ],
+ "rounds": 4
+}

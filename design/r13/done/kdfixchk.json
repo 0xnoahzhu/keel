@@ -1,0 +1,129 @@
+{
+ "verdict": "ready-after-my-repairs",
+ "invariants": [
+  {
+   "id": "I1",
+   "holds": true,
+   "evidence": "Recomputed by hand in tmp/kdv/v1.js from quantity, last, previous close and today's fills (trade date 0: AAPL sold 50 @ 222.80 at 12:48 PM, NVDA bought 100 @ 181.20 at 9:41 AM, AMD bought 50 @ 138.90 at 6:15 AM): NVDA 500x(184.35-178.39)+100x(184.35-181.20)=3,295.00; AAPL 300x(221.26-226.10)+50x(222.80-226.10)=-1,617.00; MSFT 435.60; META -204.40; SPY 200x(613.30-606.51)=1,358.00; QQQ 770.00; AMD 350x4.32+50x2.22=1,623.00; put -2x100x(8.95-8.85)=-20.00. All equal POSITIONS.dayPnl, which is now computed (dayPnlOf), not stored. Definition: IB's daily P&L (reqPnL dailyPnL, reqPnLSingle pnlSingle dailyPnL), written as API rows in docs/IB-CAPABILITIES.md 'Account P&L' and 'Position P&L' and docs/IB-INTERFACES.md 2.6 and section 5. No document in the tree writes the formula out, so the formula is the brief's. 'Quantity carried' is the position at the start of today's trade date (8:00 PM Thursday, docs/HOURS-SPEC.md), so NVDA's Thursday 4:50 PM buy of 50 is carried (500 shares). The put had no previous close: 8.85 was added, the kit's own model price at Thursday's close (positionsAt(-1,960) gives 8.85). Model check: TSLA -1.22 with delta -0.39 gives +0.465, 0.91 day of decay gives -0.36, net +0.10. That is plausible, and the replay is continuous at the close."
+  },
+  {
+   "id": "I2",
+   "holds": true,
+   "evidence": "Rows are rounded to the cent and the totals are the sum of the rounded rows. Every row is exact in cents anyway, because prices and fills have two decimals. Rows, totals(), account(), ACCOUNT.dayPnl, positionsAt(0,832) and accountAt(0,832) all give 5,640.20 at tick 0. At ticks 0-60 every row follows the formula at its tick price (v2.js), and rows = totals = account at every tick. Day % = 5,640.20 / (248,840.30 - 5,640.20) = 2.32%, and the board header shows +2.32%. accountAt(-1,960).netLiq = 243,200.10 = net liq - day P&L."
+  },
+  {
+   "id": "I3",
+   "holds": true,
+   "evidence": "KD's replay is pnlAt/plan. Today's trade date now uses dayPnlOf at the moment's price, counting a fill from its minute. Thursday 4:00-8:00 PM adds Thursday's stored -972.28 to the after-close move (old behaviour, new formula). v2.js walked every minute from Thu 8:00 PM to 1:52 PM, 8,584 position-moments: worst difference 0.00. Quantities match the fills before and after 6:15 AM (375), 9:41 AM (581) and 12:48 PM (768). Account = sum of rows; net liq = prev close + day P&L. Minute by minute, net liquidation moves exactly with the value of what is held, except one 9.00 step at Thu 8:00 PM (see collateral). This holds for today's trade date only. Past days' replays keep the old 0.21 model, because I4 fixes their tiles."
+  },
+  {
+   "id": "I4",
+   "holds": true,
+   "evidence": "dayInfo(0), the Dec (and Nov) calendar cell for today and accountAt(0,832) are 5,640.20. Today's curve ends on it. Past dayPnl() is a formula that does not depend on the positions. dayInfo for 60 trading days is unchanged (Thu -972.28, Wed +682.67, Tue +2,443.61), and accountAt at each past close equals its tile. Past net liquidation is 3,830.30 lower at every moment. That follows from I2 and I5 and is listed as collateral."
+  },
+  {
+   "id": "I5",
+   "holds": true,
+   "evidence": "v1.js/v5.js compared old and new. ACCOUNT minus dayPnl is identical. Every last price except SPX is unchanged, ticked lasts too. POSITIONS qty/avg/unrealized/mark, positionRows last/marketValue/unrealized/pctNetLiq/betaWeightedDelta, ORDERS, FILLS, CANCELLED, ALERTS, NOTIFS, NEWS and BULLETINS are all identical. For every symbol other than SPY, QQQ, IWM, SPX, NDX and RUT, quote, dayStats, bars, prints, volHistory, spark, depth and SY are identical. kit/v11/keel-data.js is untouched (mtime Dec 13)."
+  },
+  {
+   "id": "I6",
+   "holds": true,
+   "evidence": "Only the previous closes moved: SPY 598.22->606.51 (+1.12% = SPX), QQQ 521.00->527.63 (+1.46% = NDX), IWM 232.98->234.14 (+0.88% = RUT). Lasts are unchanged. v4.js/v6.js checked every interval (1m-4h, 1D, 1W, 1M; ext on and off; today and past days; multi-day 1m/5m/1h). Every bar has no NaN, no negative volume and h/l around o/c. Today's chart, spark, daily, weekly and monthly bars end at the last. The regular range contains the last. The daily bar and px(-1,960) give the new previous close. Past daily returns are unchanged to 0.004pp. No gap grew anywhere. After my repair each ETF's percent equals its index's at every minute of today, worst 0.001pp."
+  },
+  {
+   "id": "I7",
+   "holds": true,
+   "evidence": "SPX 6,151.40 = 10.0300 x SPY 613.30, previous close 6,083.27, +68.13 (+1.12%). SPX daily closes are 10.0299-10.0300 x SPY. Article h11 quotes 6,083.27. NDX 21,604.55 +1.46%, RUT 2,410.33 +0.88% and VIX are unchanged. After my repair, today's path of NDX and RUT matches the old one in level to 0.005%, and SPX's percent path to 0.0024pp. In the version as received, NDX/RUT open, high and low and the intraday path had changed (NDX open 21,608.22 -> 21,556.42)."
+  },
+  {
+   "id": "I8",
+   "holds": true,
+   "evidence": "After the repair every change follows from I1-I7 or is listed under collateral. kd-diff: 248,869 values changed, 0 'UNEXPECTED'. That tool's test is lenient, so v5.js compared all other symbols and functions directly: 0 other differences."
+  }
+ ],
+ "screenReadings": [
+  {
+   "board": "ZZ-KD-Peek",
+   "what": "Portfolio position rows at tick 0 (qty, last, day P&L)",
+   "shown": "NVDA 600 184.35 +3,295.00; AAPL 300 221.26 -1,617.00; MSFT 120 451.55 +435.60; META 40 602.78 -204.40; SPY 200 613.30 +1,358.00; QQQ 100 535.33 +770.00; AMD 400 141.12 +1,623.00; TSLA Dec 18 340 Put short 2 8.95 -20.00",
+   "expected": "the hand-computed values above",
+   "ok": true
+  },
+  {
+   "board": "ZZ-KD-Peek",
+   "what": "Total row and header Day P&L at tick 0",
+   "shown": "Total +5,640.20; header Day P&L +5,640.20 +2.32%; net liquidation 248,840.30",
+   "expected": "5,640.20; 5,640.20/(248,840.30-5,640.20)=2.32%",
+   "ok": true
+  },
+  {
+   "board": "ZZ-KD-Peek",
+   "what": "Same reading after a price tick (tick 1)",
+   "shown": "NVDA 184.18 +3,193.00; AAPL 221.36 -1,587.00; MSFT 451.56 +436.80; META 602.48 -216.40; SPY 613.12 +1,322.00; QQQ 535.58 +795.00; AMD 141.17 +1,643.00; put 9.07 -44.00; total and header +5,542.40 +2.28%",
+   "expected": "formula at the tick prices: same numbers; sum 5,542.40",
+   "ok": true
+  },
+  {
+   "board": "ZZ-KD-Peek",
+   "what": "Index strip against SPY/QQQ/IWM in the sidebar",
+   "shown": "tick 0: SPX 6,151.40 +1.12%, NDX 21,604.55 +1.46%, RUT 2,410.33 +0.88%; SPY 613.30 +1.12%, QQQ 535.33 +1.46%, IWM 236.20 +0.88%. Tick 1: SPX +1.09% / SPY +1.09%, NDX +1.51% / QQQ +1.51%, RUT +0.90% / IWM +0.85%",
+   "expected": "equal day percents (ticks move each instrument by its own small noise)",
+   "ok": true
+  },
+  {
+   "board": "ZZ-KD-Peek",
+   "what": "Trade page, SPY 5m chart (tick 1, after the repair)",
+   "shown": "SPY 613.12 +6.61 +1.09%, range 610.25-616.72, vol 46.25M; extended-hours chart from Thu 8 PM continuous into the open, no gap; last bar at 613.12; timeline reads +5,542.40",
+   "expected": "change against 606.51; regular range contains the last; chart ends at the last",
+   "ok": true
+  },
+  {
+   "board": "ZZ-KD-Peek",
+   "what": "Replay 9:40 AM (one minute before the NVDA fill), reached with the search palette '@9:40 am' (this build's Simulate menu has no replay)",
+   "shown": "after repair: Day P&L +1,301.90 +0.54%, net liq 244,502.00; NVDA 500 sh; Filled 1. Before repair same minute: NVDA 500 @ 180.86 +1,235.00, AAPL 350 -2,677.50, AMD 400 +687.00, SPY 858.00, QQQ 698.00, put -130.00, total 872.90 (all checked by hand)",
+   "expected": "accountAt(0,580) = 1,301.90 / 244,502.00",
+   "ok": true
+  },
+  {
+   "board": "ZZ-KD-Peek",
+   "what": "Replay 9:41 AM (the NVDA fill minute)",
+   "shown": "NVDA 600 @ 181.20 +1,405.00; AAPL 350 -2,653.00; MSFT +320.40; META -88.00; SPY 612.38 +1,174.00; QQQ 535.66 +803.00; AMD +719.00; put -108.00; total and header +1,572.40 +0.65%; net liq 244,772.50; Filled 2; SPX +0.97% = SPY +0.97%",
+   "expected": "500x(181.20-178.39)+100x0 = 1,405.00; sum 1,572.40; 1,572.40/(244,772.50-1,572.40)=0.65%",
+   "ok": true
+  },
+  {
+   "board": "ZZ-KD-Panel",
+   "what": "NVDA position panel (Q-P-Position-c on the fixed kit)",
+   "shown": "Day P&L +3,295.00, market value 110,610.00, last 184.35 +5.96 +3.34%",
+   "expected": "3,295.00",
+   "ok": true
+  }
+ ],
+ "collateral": [
+  "Past net liquidation is 3,830.30 lower at every moment before today (Thu close 247,030.40 -> 243,200.10). I2 and I5 require this; boards that draw an equity curve will show it.",
+  "Net liquidation steps by 9.00 at Thu 8:00 PM in the replay, the only step that is not a price move. Cause: the 50 NVDA bought Thursday 4:50 PM at 178.21, below the 178.39 close, are counted from their fill in Thursday's after-hours and from the close in today's count, while Thursday's tile stays -972.28. Not repaired: removing it would lower every earlier net liquidation by another 9.00, and IB's reset time is untested.",
+  "Past days' replays (positionsAt/accountAt on Thursday and earlier) still use the old model: each position 0.21 x its price move plus a spread share, so the day ends on its stored tile. Example: Thu 4:00 PM NVDA shows -276.60 where 450 x (178.39 - 180.60) = -994.50. This is the same kind of contradiction as A, on past days. I4 as written does not allow fixing it without storing past closes per position.",
+  "SPY dips to its fill 571.30 on Monday (open 580.33, -1.6% in 15 minutes) and QQQ to 498.00 on Tuesday (from 506.12). The intraday ranges of those days grow (SPY Mon 1.59% -> 2.27%, QQQ Tue 2.74% -> 3.65%), and SPX/NDX show the same dips. Past-day intraday P&L curves move with them, by up to 320.99 on Monday. Daily moves and tiles are unchanged.",
+  "Derived changes from the new previous closes and history: SPY/QQQ/IWM volume lower (46.25M, 31.79M, 26.15M), HV, 52-week high/low (SPX 6,320.25 / 5,191.25), and the scanners (SPY 5th -> 7th in Most active, IWM drops out of Hot by volume, QQQ 7th -> 8th in Gap up).",
+  "The replay moves with the full price change now: the largest one-minute net liquidation step is 607.60 (12:10 PM). Thursday 8:10 PM day P&L is 421.50, the real after-hours move.",
+  "kit/v11/t_data.js fails 24 of 39,410 checks against the fixed file. All are pins of old figures, plus two heuristics: smooth steps under 260, and |day P&L| at Thu 8:10 PM under 400 (now 421.50). The lead must update them as KD-FIX.md section 8 says. t_ui.js and t_chart.js pass.",
+  "Texts that quote old figures and are not data (not edited, per the brief): kit/v11/DATA-KIT.md lines 40, 48, 49 (SPY +2.52 / QQQ +2.75 / IWM +1.38; the first version missed this line) and 116. r13/PANEL.md lines 232 (-837.94, now -549.38), 301 (put day P&L +18.89, now -20.00), 327 (SPX row), 335 (NVDA note) and 251 (format example); the first version gave wrong line numbers. src/G-Kit.src.html lines 341 and 604. The r12 F-* boards hard-code the old figures but do not embed KD.",
+  "Build warning, not new: the Peek build is over 900 KB (Q-Peek is 1.1 MB too). The audit reports 3-4 sidebar rows clipped below the window fold, the same as the real board's layout."
+ ],
+ "repairs": [
+  "kit/v11/keel-data.fixed.js: ANCH pins today's opens: SPY [0, 570, 612.81], QQQ [0, 570, 535.42] (added to their lists) and a new IWM [[0, 570, 235.74]], with one comment line. Each ETF now opens as far above its new previous close as its index did (+1.04%, +1.48%, +0.68%). This keeps today's path of NDX and RUT (level) and SPX (percent) as before, to 0.005%. The version as received had changed NDX open/high/low (21,608.22 -> 21,556.42), RUT's, the 10:00 AM strip (SPX +0.92 -> +0.69%, NDX +1.53 -> +1.32%) and the articles' index figures, against I7 and I8. Nothing else in the file was changed; the version as received is kept at tmp/kdv/keel-data.fixed.as-received.js.",
+  "tools/kd-check.js: three checks added under I7 (today's path of SPX, NDX and RUT as before, with reference values from the old file). The repaired file passes all 85 checks. The version as received fails those 3, and the old file fails 18.",
+  "r13/KD-FIX.md: new figures (opens, highs, lows, VWAP, 10:00 strip, scanner, articles, replay values, kd-diff counts, t_data failures 24 including the 8:10 PM heuristic), the corrected list of texts to update (DATA-KIT.md line 49, PANEL.md lines 232/301/327/335, G-Kit line 341), and a new section 9 with the verification and its open points. The text as received is kept at tmp/kdv/KD-FIX.as-received.md."
+ ],
+ "consoleClean": true,
+ "notChecked": [
+  "The other ~18 boards that embed kit/v11 (Q-P-Position, -a, -b, Q-P-Proof, Q-P-Proof2, the Q-Lock-* and L3 boards). Only Q-Peek and Q-P-Position-c were built and looked at (as ZZ-KD- copies).",
+  "Thursday's after-hours and past-day replays on screen: these were checked in data only.",
+  "The light appearance.",
+  "IB's own pnl.md page: its mirror is in the Tape repository, which is off limits. The definition rests on the brief's formula and the API rows in docs/.",
+  "The Columns menu of the Peek table (a day-change column): the click did not open it, so per-row change was read from the sidebar and from positionRows.chgPct (put +1.13%).",
+  "tools/kd-diff.js was run but not edited. Its UNEXPECTED count is lenient, so its result was cross-checked with tmp/kdv/v5.js."
+ ],
+ "summary": "The first version of the fix is right on the day P&L. Every row, the total, the account, the history, ticks and today's replay follow IB's daily P&L formula to the cent. The board shows +5,640.20 (+2.32%), and the replays at 9:40/9:41 AM add up by hand. The ETFs follow their indexes and SPX is 10.03 x SPY. One defect, repaired: it changed today's path of NDX and RUT (and SPX's percent path), which I7 leaves as they are. Pinning today's opens of SPY, QQQ and IWM restores those paths to 0.005% and keeps every other check passing (my scripts, kd-check 85/85, kit t_ui/t_chart; the screen is consistent and the console clean). The data is ready to switch, once the lead updates t_data.js and the guide texts listed in KD-FIX.md section 8. Known remainders: a 9.00 net-liq step at Thu 8:00 PM; past-day replays on the old 0.21 model; Monday/Tuesday dips to the SPY/QQQ fills."
+}

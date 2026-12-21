@@ -1,0 +1,203 @@
+{
+ "done": [
+  "Menu keyboard (chrome.js): typing letters moves to the first enabled entry that starts with them. A pause of 1 s starts a new search. A space inside a search belongs to it, so 'market i' reaches Market if Touched (seen, shot ot2-typeselect.png). Pressing an inert entry now shows its reason at once as a help tag, and the line under the pop-up shows it in red until the next change (shot ot2-r5-inert-press.png). The inert row takes no pointer events, so the press is caught on its wrapper; this needed one attribute in chrome.html.",
+  "Typed orders (kit/v11/keel-data.js, by the safe procedure: a copy in tmp/ot2/, tested, moved in one step, kd-check passed at once; previous file kept as tmp/ot2/keel-data.prev.js, and kit/v11/keel-data.before-ordertypes.js is untouched). KD.parseOrder learns mtl, midprice [cap], mit, lit [@ limit], moo, loo, rel [amount or %] [cap], snap mid / snap mkt [offset], trail mit, and trail ... offset (Trailing Stop Limit). It adds trigger, offset, offsetMode, cap and lmtOffset where they are used. moo and loo give the stored pair MKT or LMT with OPG. The spec's blocks are there ('mit needs a trigger price, for example buy 100 nvda mit 180.', the same for lit, loc, loo, trail, trail mit and rel), as are 'Two order types typed (mit, moc): the last one, moc, is used.' and 'Ignored the price 184.00: a market-to-limit order takes no limit price.' The new types are checked by KD.orderCheck, so 'mit 180 ext' blocks with 'Market if Touched works in regular hours only.' Present types and their messages are unchanged.",
+  "palette.js: draftOf puts every number in its own field: a typed stop becomes the Stop's price (no longer the bracket's stop), plus the trigger, trail, limit offset, offset and cap. The Order fact reads '{Label} {main price}' ('Market if Touched 180.00'). Seen on the board: buy 100 nvda mit 180 opens the window set to Market if Touched with the trigger 180 (shots ot2-pal-mit.png, ot2-pal-mit-window.png).",
+  "Review rows (review.js, .html, .css): the type's rows of spec 4.2 under the sentence, for new orders and changes of stock orders, priced by KD.orderLevels. Market to Limit, MidPrice, Stop, Stop Limit, the three trailing types, Market if Touched, Limit if Touched, the four auction types, Relative and the two Snap types each have their rows. The three paper types add 'Checked by: The IB preview. This type is not in IB's API documentation.' Read on the board for all 18 types, both sides. The 0.6 s arming delay and must-tick warnings are unchanged.",
+  "Sentences in the window (core.js desc only; KD.describeOrder is untouched for the other boards): Stop Limit reads 'stop 186.01, then limit 184.17'. Trailing Stop reads 'trailing stop 1.84 behind (now 186.20)'. A working stop limit's state now names its stop, not its limit ('held at IB until 182.33 trades').",
+  "Chart in the window (chart.js, chart.css): each type draws its own lines from the levels. Limit, Limit on Open and Limit on Close draw a limit line. Stop draws a stop line. Stop Limit and Limit if Touched draw a stop or trigger line plus a limit line. Market if Touched draws a trigger line. The trailing types draw a 'Trailing stop 186.19 · 1.84 behind' line with a faint band to the last price. Dragging it sets the trail (its distance to the last price, in $ or %) and Starts at follows again (shots ot2-trail-before.png, ot2-trail-dragged.png: trail 1.84 became 4.40). Trailing Stop Limit's limit line sets the limit offset. Market and Market to Limit draw a fixed 'Market ≈' mark; MidPrice draws a 'Mid ≈' mark; Relative draws a 'Bid + 0.01 ≈' mark; the Snap types draw a 'Snaps to ≈' mark. None of these marks can be dragged (D18). MidPrice and Relative also draw a draggable Cap line. Market on Open and Market on Close draw no line, with the corner note 'No price line: it takes the auction price.'",
+  "Working orders: the chart draws the main line of every type (the limit, the stop, the trigger, or the trailing stop now). Pegged, snapped and option orders draw none. Dragging a Market if Touched line makes a pending trigger change. Trailing lines cannot be dragged in a working order. The order chip shows the trigger for Market if Touched and no price for pegged types. The Orders tab price column shows the trigger, the trailing stop now with 'trails 1.84' in the distance column, 'At open' or 'At close', 'Mid', 'Relative' or 'Snap', and no false '0.0 % above last' for types priced by the market.",
+  "Modify: mpatch (core.js) accepts the trigger of Market if Touched and Limit if Touched, the cap of MidPrice and Relative, and the trail, start, limit offset and offset of their types. The modify review lists them ('Trigger price 182.51 → 183.00'). The preview's inline Modify (inspector.js) and the Orders tab's Modify popover (portfolio.js) now name and change the right field: New trigger, New trail, New price cap, or quantity only for market-priced types. The window's own modify mode (ticket.js) builds every type's fields from the working order and writes them as its pending change. Seen on the board: Market if Touched sent, modified from the preview to 183.00, reviewed, confirmed, then cancelled; it is listed in Cancelled (shot ot2-mit-modify-review.png).",
+  "Mock engine (core.js hit): Market on Open and Limit on Open (time in force OPG) stay working until the open. Before this run they filled at once at 1:52 PM.",
+  "Checks: all 18 stock types were sent through review and confirm, buy side in dark and sell side in light, and all were listed in Orders (shots ot2-orders-all-b.png, ot2-orders-all-s.png). The console was clean in every run. Audit: no overlapping text, no small targets. The only clipped text is the sidebar row AVGO, under the window edge, as before."
+ ],
+ "typesWorking": [
+  {
+   "type": "Limit",
+   "stock": "works; sentence, line, Orders row",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Market",
+   "stock": "works; fixed 'Market ≈' mark; W1 ticked",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Market to Limit",
+   "stock": "works; review rows Now and Then",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "MidPrice",
+   "stock": "works; 'Mid ≈' mark, Price cap row and line",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": [
+    "Orders price column says 'Mid' (or 'Mid ≤ cap'); no distance"
+   ]
+  },
+  {
+   "type": "Stop",
+   "stock": "works; red stop line; review rows Stop, Then, Triggers on",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Stop Limit",
+   "stock": "works; sentence 'stop X, then limit Y'; both lines; state names the stop",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": [
+    "the limit carried from Limit can sit on the far side of the stop (W5 is listed, not blocking), as the spec's carry-over rule says"
+   ]
+  },
+  {
+   "type": "Trailing Stop",
+   "stock": "works; sentence '… behind (now X)'; line dragged sets the trail",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders; dragged on the chart",
+   "problems": [
+    "the 'now' price in the review sentence is fixed when the review opens, while the rows follow the quote, so they can differ by a few cents"
+   ]
+  },
+  {
+   "type": "Trailing Stop Limit",
+   "stock": "works; limit line drags the limit offset",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Trailing Market if Touched",
+   "stock": "works; Checked by row",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Market if Touched",
+   "stock": "works; typed, sent, modified, cancelled",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders; typed in the palette; modified from the preview; cancelled",
+   "problems": []
+  },
+  {
+   "type": "Limit if Touched",
+   "stock": "works; trigger and limit lines",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": [
+    "the Orders price column shows the limit, the distance column the trigger's distance"
+   ]
+  },
+  {
+   "type": "Market on Open",
+   "stock": "works; Auction row; stays working until the open; no price line, corner note",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Limit on Open",
+   "stock": "works; Auction and Limit rows; stays working",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Market on Close",
+   "stock": "works; Auction row; W2 ticked; corner note",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Limit on Close",
+   "stock": "works",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Relative",
+   "stock": "works; 'Bid + 0.01 ≈' mark; Now, Moves and Price cap rows",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Snap to Midpoint",
+   "stock": "works; Set at and Checked by rows",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  },
+  {
+   "type": "Snap to Market",
+   "stock": "works; Set at and Checked by rows",
+   "option": "not built: the window has no option ticket yet",
+   "operated": "sent through review in dark (buy) and light (sell); listed in Orders",
+   "problems": []
+  }
+ ],
+ "filesChanged": [
+  "kit/v11/keel-data.js: parseOrder learns the typed words of spec section 6 for the new types (additions only; present words, outputs and messages unchanged)",
+  "kit/app-snap/peek-t-window/core.js: winWords (Stop Limit and Trailing Stop sentences, the stop limit's state line), mpatch (trigger, cap, trail, start, limit offset, offset), the modify change list, the order chip price, hit (OPG orders wait for the open)",
+  "kit/app-snap/peek-t-window/parts/chrome.js: type-select in menus; an inert entry pressed shows its reason at once and calls the item's inert callback",
+  "kit/app-snap/peek-t-window/parts/chrome.html: onMouseUp on the menu row's wrapper (an inert row takes no pointer events)",
+  "kit/app-snap/peek-t-window/parts/ticket.js: the inert callback sets the red line under the pop-up; modify mode builds every type's fields; MAP for their pending change; modify mode uses KD.orderCheck",
+  "kit/app-snap/peek-t-window/parts/ticket.html: the class of the line under the pop-up (red after an inert press)",
+  "kit/app-snap/peek-t-window/parts/review.js, review.html, review.css: the type rows and the Checked by row",
+  "kit/app-snap/peek-t-window/parts/chart.js, chart.css: draftLines per type, the trail band, the auction note, the working orders' main line, drag writes (trail, limit offset, pending trigger)",
+  "kit/app-snap/peek-t-window/parts/palette.js: draftOf per type, the Order fact, the loss fact limited to limit orders",
+  "kit/app-snap/peek-t-window/parts/portfolio.js: Orders price and distance cells per type; the Modify popover changes the trigger or the cap",
+  "kit/app-snap/peek-t-window/parts/inspector.js: the preview's inline Modify changes the type's own field (trigger, trail, cap, or quantity only)",
+  "project/Q-T-Window.dc.html: rebuilt (1159 KB, the expected size warning)",
+  "shots/ot2-*.png: 13 pictures",
+  "r13/done/ot-build2.json: this report",
+  "scratch only: tmp/ot2/ (the app folder before this run in tmp/ot2/app-before/, keel-data copies, step files, run logs)"
+ ],
+ "dataChecks": "node tools/kd-check.js kit/v11/keel-data.js: all passed (85 checks). node kit/v11/t_data.js: all passed (39682 checks). node kit/v11/t_ui.js: all passed (89642 checks) incl. the data kit. node kit/v11/t_chart.js: all passed (61629 checks). The tested copy in tmp/ot2/ gave one failure only because the v1.0 fingerprint file is not next to the copy; the installed file passes.",
+ "consoleClean": true,
+ "pictures": [
+  "shots/ot2-typeselect.png",
+  "shots/ot2-r5-inert-press.png",
+  "shots/ot2-mit-review.png",
+  "shots/ot2-mit-sent.png",
+  "shots/ot2-orders.png",
+  "shots/ot2-mit-preview.png",
+  "shots/ot2-mit-modify-review.png",
+  "shots/ot2-orders-all-b.png",
+  "shots/ot2-orders-all-s.png",
+  "shots/ot2-pal-mit.png",
+  "shots/ot2-pal-mit-window.png",
+  "shots/ot2-trail-before.png",
+  "shots/ot2-trail-dragged.png"
+ ],
+ "notDone": [
+  "The option ticket (spec 2.5, D15, D16) is still not built. B and S on the chain, the chain cells' Buy and Sell, and Add and Reduce on option rows do not open it. No option type was sent, reviewed, modified or cancelled, so the option half of the 'both menus' goal is not met. The option menu exists only in the data (KD.orderCheck kind 'OPT').",
+  "The window's own modify mode (opened from an order tile with the board's PK.modify) was not driven in this run. Modify was tested through the preview's inline form and the review of the change. The Orders tab's popover was changed but not driven.",
+  "Not each type was modified and cancelled. Only Market if Touched went through modify, confirm and cancel. Trailing types can change their trail only in the preview's form (New trail), not by dragging a working line.",
+  "KD.describeOrder keeps the old words for Stop Limit and Trailing Stop, because t_data asserts them; only the window says the spec's words. Other boards still say 'stop limit 179.00'.",
+  "The hours part (hours.js) was not changed in this run. Builder 1 already gave it KD.orderCheck's mirror sentences and the W10 note; this run checked the R5 rule with Extended hours only.",
+  "Typed orders: the present 'moc gtc' rule stays a warning, not the block of spec 6. The 'mkt opg' summary still reads 'market · OPG', not 'market on open'. Options are still not typed.",
+  "Light mode: sell side seen in the review text and the Orders tab; the window itself in light was not pictured in this run (builder 1 has ot1-light-*.png).",
+  "Orders tab: the order titles of the new types are cut off by the column width ('Buy market if to…'); the full words are in the preview and the sentence.",
+  "Not touched: kit/app-snap/peek/, src/Q-Peek.src.html, src/Q-T-Window.src.html, r13/panel*, r13/kinds/, the Q-P-* and Q-L6-* boards, tools/, project/canvas.json, r13/mkpage.py, r13/notes/, Tape, ref/app/. No Gateway, no sign-in, no order anywhere.",
+  "The relayed request (all stocks above $1 trillion market value, chosen by the user) is about the lock screen's stock menu (Q-L6). This run may not touch those boards, so nothing was done for it."
+ ],
+ "forNextStage": [
+  "Option ticket: ticket.js c.opt is still always false. Start with how the window opens: B and S on a chain price cell, the chain cell context menu, and Add and Reduce on option rows (options.js, portfolio.js). Then the head and the option quote panel. KD.ticket does not price option symbols, so take the price from KD.chain. orderOf must write kind 'opt' and label; chart.js already draws nothing for d.kind 'opt' and o.kind 'opt'; review rows need 'Triggers on: Double bid/ask (IBKR default for options)'.",
+  "Window modify mode: drive the order tile's Modify… (src PK.modify, then ticket opts.modify) for a trailing, a Relative and a Limit if Touched order. ticket.js now builds their fields, and c.w maps trail, initStop, lmtOffset, offset and cap into the pending change. mpatch accepts them.",
+  "If the owner agrees to change other boards' words, move winWords (core.js) into KD.describeOrder and update the two t_data assertions (lines 767 and 1206).",
+  "Spec 6 leftovers: make 'moc gtc' / 'loc ioc' a block with orderCheck's sentence (it changes a present test's expectation), and make the 'mkt opg' summary say 'market on open'.",
+  "The step files for re-running everything are in tmp/ot2/: all.js (18 types, buy, dark), all-light.js (SIDE=s for sell), mod.js (send, modify from the preview, cancel; T and L pick the type)."
+ ]
+}

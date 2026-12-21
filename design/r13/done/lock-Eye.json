@@ -1,0 +1,54 @@
+{
+  "board": "Q-Lock-Eye",
+  "built": true,
+  "mark": "Stand-in only: a 40 px rounded square (radius 10, neutral panel gradient, hairline) with the letter K, at the foot of the cover beside the name 'Keel'. It is not an icon design.",
+  "pictures": [
+    "shots/lk-eye-dark-idle.png", "shots/lk-eye-dark-idle-a.png", "shots/lk-eye-dark-idle-b.png", "shots/lk-eye-dark-small.png",
+    "shots/lk-eye-light-idle.png", "shots/lk-eye-light-idle-a.png", "shots/lk-eye-light-idle-b.png", "shots/lk-eye-light-small.png",
+    "shots/lk-eye-dark-typing.png", "shots/lk-eye-light-typing.png",
+    "shots/lk-eye-dark-wrong.png", "shots/lk-eye-dark-wrong-mid.png", "shots/lk-eye-dark-sq.png", "shots/lk-eye-dark-sq-a.png", "shots/lk-eye-light-wrong.png", "shots/lk-eye-light-wrong-mid.png",
+    "shots/lk-eye-dark-wait.png", "shots/lk-eye-light-wait.png",
+    "shots/lk-eye-dark-ok.png", "shots/lk-eye-dark-ok-a.png", "shots/lk-eye-dark-unlock-out.png", "shots/lk-eye-light-unlock-out.png",
+    "shots/lk-eye-dark-unlocked.png", "shots/lk-eye-light-unlocked.png",
+    "shots/lk-eye-dark-lockin.png", "shots/lk-eye-dark-relock.png", "shots/lk-eye-light-relock.png"
+  ],
+  "idea": "Closed eye. The toolbar's round Quick Look button grown up: a 136 px Liquid Glass disc (the kit's .lg recipe, made a little clearer so the blue light behind it tints it) holding Quick Look's own eye drawn closed: the k-eye geometry with the upper lid lowered into a soft curve and four short lashes, stroke 3.4. It sits above the date and a 176 px semibold system-font clock (tabular figures, a faint top-to-bottom tone; PM hangs outside), on a graphite field lit by one soft pool of the theme blue behind the eye. The PIN sits in a 56 px glass capsule; each empty cell is a tiny closed lid (a small arc), each typed character turns it into a dot, the current cell's arc is blue. Touch ID is its own glass capsule, 'Forgot PIN?' a quiet text button, the K stand-in and 'Keel' sign the foot. Reactions: at rest the lid breathes very slowly (7 s, under a pixel; the only motion); each character makes the lid twitch once (0.28 s lift); a wrong PIN squeezes it shut (lid tightens and flattens, line thickens, the disc flinches, the capsule shakes, 'Incorrect PIN' in red) and lets go; while the PIN is checked or Touch ID asks, the lid lifts a hair; on success the lid lifts into Quick Look's open eye in the theme blue and the almond inside it is cut out of the cover, so the app is seen through the eye; then that almond opening grows over the whole window (0.46 s) while the eye flies forward and the clock fades: the app appears through the opening. Locking (Cmd-L) plays it backwards: the opening closes down to the eye, then the eye shuts.",
+  "colonX": 719.99,
+  "texts": [
+    "Friday, December 4",
+    "01", ":", "52", "PM",
+    "Enter 6-character PIN",
+    "Incorrect PIN",
+    "Too many attempts. Try again in 0:30 (counts down)",
+    "Caps Lock is on",
+    "Spaces can't be used (KLK's text, with a typographic apostrophe)",
+    "Unlock with Touch ID (KLK shows 'Touch ID…' while the system prompt would be up)",
+    "Forgot PIN?",
+    "K (the letter of the mark stand-in)",
+    "Keel",
+    "Outside the cover: menu bar 'Keel File Edit View Trade Window Help' (all but Keel dimmed while locked) and 'Fri Dec 4  1:52 PM'; after unlocking 'Unlocked. Keel is exactly where you left it.' and the button 'Lock Keel  ⌘L'; the strip 'Canvas controls', 'Appearance' Dark | Light, 'Show' Locked | Typing | Wrong PIN | Wait | Unlocked"
+  ],
+  "transition": "Sixth character: KLK 'checking' 0.32 s (lid lifts a hair). KLK 'ok' beat 0.26 s: the lid path morphs (CSS d) into Quick Look's open eye, lower lid and pupil appear, lashes drop away, the stroke turns the theme blue, the dots turn blue, and an almond hole exactly inside the eye is cut out of the cover with clip-path path(evenodd) so the blank app silhouette shows through the eye. KLK 'out' 0.5 s: the almond hole grows to cover the whole window in 0.46 s (accelerating), the eye scales up 7x and fades (passing through it), the clock and controls fade in 0.2 s; then the cover is removed and the app silhouette with the note remains. Locking mirrors it: the opening shrinks to the eye (0.31 s), then the eye closes (0.2 s). Reduce Motion (media query and .motion-off): every animation and transition is off, so the cover simply goes and comes. Photographed mid-way by pausing the page's animations: lk-eye-dark-ok.png (the app seen through the open eye), lk-eye-dark-unlock-out.png and lk-eye-light-unlock-out.png (0.2 s into the opening), lk-eye-dark-lockin.png (0.33 s into locking).",
+  "rounds": 5,
+  "ruleCollisions": [
+    "Transition length: LOCK.md asks 0.4 to 0.5 s. The lid opening uses KLK's existing 0.26 s confirmation beat ('ok') that every KLK design has, and the cover itself leaves in 0.46 s within KLK's 0.5 s 'out' phase. From the sixth character to the app is therefore about 1.1 s in all, as with KLK generally; the part that is the transition proper is 0.46 s.",
+    "KLK colours the success beat green; I used the theme's one blue for the opened eye and the dots, because the brief says 'one blue' and the kit keeps green for rising prices. Behaviour is unchanged.",
+    "'Forgot PIN?' is drawn with hover and pressed states but does nothing: calling KLK's forgot() would set its reset state, which swallows all typing except Escape, and no reset alert is drawn on this board (allowed by LOCK.md for this round).",
+    "The brief allowed 'perhaps' a slow breathing of the lid; I kept it (7 s, under a pixel, the only thing moving at rest), which stays inside 'at most one thing moves, slowly'."
+  ],
+  "notDone": [
+    "The reset alert behind 'Forgot PIN?' (not required this round).",
+    "The 'Touch ID did not unlock Keel. Enter your PIN.' message is not reachable: KLK in the mockup always succeeds with Touch ID.",
+    "Not checked with g-contrast, g-reduced (Reduce Transparency) or inactive window classes, and Reduce Motion was checked by reading the CSS only, not rendered with the media feature emulated.",
+    "Lock sound (two soft clicks) is not represented.",
+    "Not placed on canvas page r13 and not copied to the repository; no STATUS.md update (not asked)."
+  ],
+  "doubts": [
+    "Seen through the eye during the 'ok' beat, the dark app makes the open eye look filled (a dark almond with a blue ring) in dark mode, a white almond in light; I think that reads well as 'the eye opens onto the app', but it is a matter of taste.",
+    "The aperture has a hard edge (clip-path cannot feather); a soft edge would need a mask and was not tried.",
+    "The stand-in mark plus the eye emblem make two emblems on one screen; the K tile is kept small and low so the eye leads. Once a real icon exists, it may be better to drop the name and keep only the icon, or vice versa.",
+    "The open-eye blue (#A9C6F0 dark, #2F5A9A light) and the backdrop colours are my own variables derived from the kit's --accent / --tint and Graphite values, as LOCK.md allows for artwork; the clock, glass, type and controls use kit variables and the kit's .lg recipe.",
+    "Pictures of transition frames were taken by pausing the page's animations (and clearing KLK's pending timers) because screenshots in the headless browser take about 0.3 s; the frames are real states of the same transition, not separately drawn.",
+    "Contrast was estimated from the colours, not measured with a tool: label #A6A6AE and quiet text #9C9CA3 on the graphite field, #5E5E64 / #626268 on the light field, all judged above 4.5:1."
+  ]
+}

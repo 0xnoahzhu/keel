@@ -1,0 +1,208 @@
+{
+ "done": [
+  "Data kit (kit/v11/keel-data.js, installed twice by the safe procedure, kd-check passed both times; the earlier file kept as kit/v11/keel-data.before-ordertypes.js): added KD.ORDER_GROUPS, KD.ORDER_MENU (18 entries with group, label, phrase, chip, api pair, side notes, option note, paper note, fields with their draft keys, options yes/no/later and reasons, hours, times in force, bracket, More from IB rules, evidence), KD.ORDER_FIELDS, KD.entryOf, KD.orderCheck (R1 to R8 and the mirror, word for word), KD.orderLevels (every type's prices and field errors), KD.auctionAt. KD.ORDER_TYPES (seven) and KD.hoursCheck are unchanged.",
+  "KD.ticket learns the 11 new types (reference price of spec 2.2, field problems) and returns entry, levels and fieldProblems; Market on Close now uses the last price and no longer asks for a limit. KD.describeOrder has the spec 4.1 words for the new types and the auction words for MOC, LOC and the OPG pair. KD.reviewWarnings adds W2 to W10. KD.whatIf unchanged: the window passes the reference price.",
+  "Order window (kit/app-snap/peek-t-window): one flat menu with six section headers, 18 entries, the chosen one checked, inert entries dimmed with their sentence as help tag, placed so the chosen row sits near the button and clamped to the screen; each type's fields with defaults (D10, D11), the type line of spec 2.2, the paper line, Market on Open and Limit on Open as the stored pair MKT/LMT + OPG with the read-only time-in-force line, the earlier time in force remembered and put back with the note; times in force DAY GTC IOC GTD; Trading hours, Stop and target and More from IB read KD.orderCheck (mirror sentences, misfit lines).",
+  "core.js: dpatch accepts the menu's API types and the new draft fields (offsets may be 0); fresh drafts carry them; orderOf stores trigger, initStop, lmtOffset, offset, offsetMode, cap; the review path and ticketOf drop a leftover trail for non-trailing types; field problems come first in the Review reason; the order chip uses the menu chip (MOO, LOO, MIT...); the mock engine leaves the new types working (never fills them).",
+  "Tests: new section K in kit/v11/t_data.js (272 checks: menu, groups, option ten, entryOf, every inert sentence of R1 to R8 and the mirror word for word, field errors, levels, MOO/LOC words, W2/W4/W6); size pin raised from 125 to 140 KB. DATA-KIT.md has a new subsection.",
+  "Board built with zsh tools/tshell.sh Q-T-Window kit/app-snap/peek-t-window (1136 KB, the expected size warning) and driven on port 8768: all 18 stock types chosen one after the other (text of type note, fields, time in force and sentence read for each), stock menu open, R5 with Extended hours and the help tag, R6 with GTC, Market on Open from GTC and back, Market if Touched to Review with W4, Snap to Midpoint to Review in light mode. Console clean in every run; audit: no overlapping text; the only clipped text is the sidebar row under the window edge (AVGO), which is off-window and not mine."
+ ],
+ "typesWorking": [
+  {
+   "type": "Limit",
+   "stock": "works",
+   "option": "data only (orderCheck); no option ticket in the window",
+   "operated": "menu pick, fields, sentence",
+   "problems": []
+  },
+  {
+   "type": "Market",
+   "stock": "works",
+   "option": "data only",
+   "operated": "menu pick, type line, sentence",
+   "problems": [
+    "the footer shows the present info line 'Market order: it fills at whatever price is there.'"
+   ]
+  },
+  {
+   "type": "Market to Limit",
+   "stock": "works",
+   "option": "data only",
+   "operated": "menu pick, type line, sentence; R5 inert with Extended hours",
+   "problems": []
+  },
+  {
+   "type": "MidPrice",
+   "stock": "works (Price cap optional)",
+   "option": "inert with reason (data)",
+   "operated": "menu pick, cap field, type line",
+   "problems": []
+  },
+  {
+   "type": "Stop",
+   "stock": "works; stop default last + 1 % / - 1 %",
+   "option": "data only",
+   "operated": "menu pick, distance line, sentence",
+   "problems": []
+  },
+  {
+   "type": "Stop Limit",
+   "stock": "works; stop default; the limit carries from Limit",
+   "option": "data only",
+   "operated": "menu pick, both fields",
+   "problems": [
+    "the sentence keeps the present words 'stop limit 184.36' (spec 4.1 wants 'stop X, then limit Y'; left for the sentence stage)",
+    "a buy limit carried from Limit can sit under the stop: W5 is in the data, not yet seen in a review"
+   ]
+  },
+  {
+   "type": "Trailing Stop",
+   "stock": "works; Trail by $/%, Starts at follows the quote",
+   "option": "data only",
+   "operated": "menu pick, fields, type line",
+   "problems": [
+    "sentence keeps the present 'trailing stop 1.84' (no 'behind (now X)')",
+    "drag on the chart not built (chart stage)"
+   ]
+  },
+  {
+   "type": "Trailing Stop Limit",
+   "stock": "works; Limit offset 0.1 %",
+   "option": "data only",
+   "operated": "menu pick, fields, type line, sentence; shot ot1-trail-limit.png",
+   "problems": []
+  },
+  {
+   "type": "Trailing Market if Touched",
+   "stock": "works; paper line under the pop-up",
+   "option": "inert with reason (data)",
+   "operated": "menu pick, fields, paper line",
+   "problems": [
+    "review row 'Checked by' not built (review stage)"
+   ]
+  },
+  {
+   "type": "Market if Touched",
+   "stock": "works; trigger default last - 1 % / + 1 %",
+   "option": "data only",
+   "operated": "menu pick, typed trigger 186.50, Review with W4 ticked warning; shot ot1-mit-review-w4.png",
+   "problems": []
+  },
+  {
+   "type": "Limit if Touched",
+   "stock": "works",
+   "option": "data only",
+   "operated": "menu pick, both fields, sentence",
+   "problems": []
+  },
+  {
+   "type": "Market on Open",
+   "stock": "works; time in force becomes the read-only OPG line; GTC remembered and put back",
+   "option": "inert with reason (data)",
+   "operated": "picked from GTC, line read; back to Market if Touched gave 'Time in force back to GTC.'; shot ot1-moo-from-gtc.png",
+   "problems": [
+    "the footer still shows the present 'Market order' info line"
+   ]
+  },
+  {
+   "type": "Limit on Open",
+   "stock": "works",
+   "option": "inert with reason (data)",
+   "operated": "menu pick, read-only OPG line, sentence",
+   "problems": []
+  },
+  {
+   "type": "Market on Close",
+   "stock": "works; reference price = last",
+   "option": "inert with reason (data)",
+   "operated": "menu pick, type line, sentence",
+   "problems": []
+  },
+  {
+   "type": "Limit on Close",
+   "stock": "works",
+   "option": "inert with reason (data)",
+   "operated": "menu pick, sentence; R6 inert under GTC (shot ot1-r6-gtc-menu.png)",
+   "problems": []
+  },
+  {
+   "type": "Relative",
+   "stock": "works; offset $/%, Price cap",
+   "option": "data only",
+   "operated": "menu pick, fields, type line; shot ot1-rel.png",
+   "problems": []
+  },
+  {
+   "type": "Snap to Midpoint",
+   "stock": "works; offset 0.00 default",
+   "option": "inert with reason (data)",
+   "operated": "menu pick (sell, light), Review reached; shots ot1-light-snap-mid*.png",
+   "problems": [
+    "review row 'Checked by' not built"
+   ]
+  },
+  {
+   "type": "Snap to Market",
+   "stock": "works",
+   "option": "inert with reason (data)",
+   "operated": "menu pick, type line, sentence",
+   "problems": []
+  }
+ ],
+ "filesChanged": [
+  "kit/v11/keel-data.js: added ORDER_GROUPS, ORDER_MENU, ORDER_FIELDS, entryOf, orderCheck, orderLevels, auctionAt, menuWhat/menuWarnings; ticket, describeOrder, reviewWarnings extended; export list extended",
+  "kit/v11/keel-data.before-ordertypes.js: new, the file as it was before this run",
+  "kit/v11/t_data.js: new section K; size budget 125 to 140 KB",
+  "kit/v11/DATA-KIT.md: new subsection 'The order window's type menu'",
+  "kit/app-snap/peek-t-window/core.js: dpatch, fresh, orderOf, mpatch untouched, hit (new types stay working), orderView chip, ticketOf (orderCheck, field problems, trail stripped), openRv new-order path",
+  "kit/app-snap/peek-t-window/parts/ticket.js: the 18-entry menu, typePatch, every type's fields and type line, time in force without OPG and the read-only OPG line, More from IB from orderCheck, ctxOf (entry, orderCheck, field problems), Clear resets the new fields",
+  "kit/app-snap/peek-t-window/parts/ticket.html: paper and 'said' lines under the pop-up, unit row label, read-only OPG line, misfit lines",
+  "kit/app-snap/peek-t-window/parts/ticket.css: .tk-ro, wider .tk-pop",
+  "kit/app-snap/peek-t-window/parts/hours.js: uses KD.orderCheck when present; warning lines take {id, text}",
+  "project/Q-T-Window.dc.html: rebuilt",
+  "shots/ot1-*.png: 15 pictures",
+  "r13/done/ot-build1.json: this report",
+  "scratch only: tmp/ot/ (copies, patch scripts, step files, the files before this run in tmp/ot/app-before/)"
+ ],
+ "dataChecks": "node tools/kd-check.js kit/v11/keel-data.js: all passed (85 checks). node kit/v11/t_data.js: all passed (39682 checks). node kit/v11/t_ui.js: all passed (89642 checks) incl. the data kit. node kit/v11/t_chart.js: all passed (61629 checks).",
+ "consoleClean": true,
+ "pictures": [
+  "shots/ot1-stock-menu.png",
+  "shots/ot1-r5-extended-menu.png",
+  "shots/ot1-r5-hover.png",
+  "shots/ot1-r6-gtc-menu.png",
+  "shots/ot1-moo-from-gtc.png",
+  "shots/ot1-mkt-opg.png",
+  "shots/ot1-mtl.png",
+  "shots/ot1-trail-limit.png",
+  "shots/ot1-rel.png",
+  "shots/ot1-snap-mid.png",
+  "shots/ot1-mit-review-w4.png",
+  "shots/ot1-light-menu.png",
+  "shots/ot1-light-snap-mid.png",
+  "shots/ot1-light-snap-mid-review.png",
+  "shots/ot1-a-open.png"
+ ],
+ "notDone": [
+  "The option ticket in the window (spec 2.5, D15, D16): not built. The option menu exists only in the data (KD.orderCheck with kind 'OPT' gives the ten enabled, the eight reasons, R7 FOK, and the option tifs); the window still opens only stock tickets, so no option type was chosen or reviewed on the board.",
+  "Typing letters to jump in the menu and the help tag shown at once when an inert entry is pressed (chrome.js menuKey): not done; hovering an inert entry shows its reason.",
+  "Typed orders (parseOrder words mtl, mit, lit, moo, loo, rel, snap mid/mkt, trail mit, offset, cap; palette.js draftOf stop bug): not done.",
+  "Chart lines per type (chart.js lineItems still draws d.entry for every type; for a Stop that is now the stop, labelled as before), dragging a trailing stop: not done.",
+  "Review rows per type (spec 4.2) and the 'Checked by' row for the paper types: not done. W1 to W10 are in KD.reviewWarnings and show in the review list.",
+  "Sentences: Stop Limit and Trailing Stop keep their present words (the spec 4.1 wording would change every board; spec 11.2 names only the four auction types).",
+  "The footer still lists KD.ticket's present info line 'Market order: it fills at whatever price is there.' for Market on Open (KD orderChecks treats it as MKT).",
+  "Light mode was seen for the menu, Snap to Midpoint and its review only; the other types were checked in dark only. Sell side was checked for Snap to Midpoint only in the window (both sides in the data tests).",
+  "Not touched: src/Q-Peek.src.html, kit/app-snap/peek/, r13/panel*, r13/kinds/, Q-P-* and Q-L6-* boards, tools/, project/canvas.json, r13/mkpage.py, r13/notes/, Tape, ref/app/. tools/kd-check.js was not changed (it checks day P&L invariants and the task forbids tools/); see forNextStage for what it could check.",
+  "The relayed request (All stocks above 1 trillion, the user can choose) is about the lock screen's stock choice, not order types; this run may not touch the Q-L6 boards, so nothing was done for it."
+ ],
+ "forNextStage": [
+  "Sentence: KD.describeOrder(order).sentence covers all 18 entries. Order record fields: px (limit; MIDPRICE/REL: the cap), stop (STP LMT stop; MIT/LIT trigger; STP keeps its stop in px as before), trail, initStop, lmtOffset, offset, offsetMode, cap, tif OPG for the pair. core orderOf already writes these.",
+  "Review rows (spec 4.2): use KD.ticket(draft).levels = {entry, ref, limit, stop, trigger, start, trail, mid, peg, base, cap} and KD.ORDER_MENU entry (label, paperNote, evidence 'paper' for the 'Checked by' row, optNote). KD.auctionAt(menuId) gives {time, today, day} for the Auction row. Warnings W2 to W10 already come from KD.reviewWarnings with ids.",
+  "Chart lines (spec 5): take the prices from levels; draggable keys are the field keys in ORDER_MENU fields (entry, trigger, initStop, cap); a dragged trailing line should write trail (distance to last) as the spec says, or initStop. Peg/snap marks: levels.peg; MidPrice: levels.mid. Option orders draw nothing.",
+  "Typed orders: KD.parseOrder is unchanged; it should learn the spec 6 words and output trigger, initStop, lmtOffset, offset, offsetMode, cap; palette.js draftOf must put a typed stop into entry (STP) / trigger (STP LMT), not into the bracket. dpatch already accepts every field and type.",
+  "Menu keyboard: chrome.js menuKey needs type-select (letters, 1 s pause); rows() already supports head rows. Inert press: show the item's why as a help tag at once and set the ticket's said line.",
+  "Option ticket: KD.orderCheck({kind: 'OPT', ...}) and ORDER_MENU.tifs.opt / optNote are ready; ticket.js reads c.opt (now always false) for the FOK segment and the option note; KD.ticket does not price option contracts (INST has no option symbols): the option mode needs its own price from KD.chain.",
+  "tools/kd-check.js could check (not changed here): ORDER_MENU has 18 ids in fixed order; every entry's ticket price is finite and positive for both sides; orderCheck.inert.type has a key for each id; ORDER_TYPES stays seven.",
+  "Known data choice: when leaving Market or Limit on Open for Market or Limit on Close with a remembered GTC/IOC/GTD, the window sets DAY and says 'Time in force: DAY. Market on Close is a DAY order only.' (orderCheck does not make MOC/LOC inert in that state)."
+ ]
+}

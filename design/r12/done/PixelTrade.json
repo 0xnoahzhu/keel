@@ -1,0 +1,77 @@
+{
+  "key": "PixelTrade",
+  "built": true,
+  "appearance": "dark",
+  "fonts": [
+    "VT323: every number and all running text, and the stock symbols. 44 px last price in the chart header, 32 px NVDA, 28 px Review Buy… and Day P&L, 24 px watchlist symbols and ticket fields, 22 px watchlist figures, 20 px chart axis, tags, read-out line and toolbar figures (1m … 1W, MA 5, MA 20, MA 50, Vol), 18 px tick labels and the status sentence, 16 px company names and notes.",
+    "Jersey 10 (20 px, 24 px on Buy / Sell): page tabs, panel titles, list names, Measure, Patterns, Block / Hollow / Brick, Limit, DAY, the four Trading hours choices, tile letters. Not used for any word with v or V: it draws them like u.",
+    "Silkscreen: small caps labels at 11 px (column heads, BID × ASK, QUANTITY, CANDLES, O H L C, HI, LO, NOW, month names), 16 px for the words on the level tags (ALERT, COST, STOP: an exact 2x of its 8 px grid, so crisp), 13 px bold for the LIVE and PAPER badges, the KEEL wordmark."
+  ],
+  "palette": [
+    "#17153a window ground",
+    "#221f50 panel",
+    "#2b2866 panel header strip and hover",
+    "#1a1742 wells: toolbar, table head, cost summary",
+    "#15133a the chart's screen (a little darker than the panel); #2e2b72 its dotted grid",
+    "#100e26 outlines, pressed buttons, input wells, selected row",
+    "#4d49ac 4 px panel border",
+    "#37337e dotted dividers",
+    "#f5f2ff text and neutral numbers",
+    "#c2bdf0 muted text and axis figures",
+    "#a9a4e0 smallest labels",
+    "#6ff2b4 mint: gains, up candles, last-price tag (bevel #d2ffea light, #2fa878 dark; volume #2f8a6c)",
+    "#ff8a7a salmon: losses, down candles, the VIX rise (bevel #ffd0c8 light, #c2524b dark; volume #b05a5e)",
+    "#ffd447 coin yellow: New Order, Review Buy…, pointers, bells, the alert line and tag, the 5-day average, the now mark",
+    "#c9adff lilac: the 20-day average (#8fa0ff periwinkle swatch for the switched-off MA 50)",
+    "#7fd3ff sky: orders and information: the stop line and tag, held marks, covered trading hours, LIVE",
+    "#fff3cf cream: titles, selected words, the cost line and tag, fill marks, PAPER",
+    "#3a3690 raised button face (bevel #6661cc light, #25225e dark)"
+  ],
+  "layout": "The same window bar and session strip as the pixel home page (copied from it), with Trade as the current page. Below, three columns from y 104 to 880. Left, 200 px: the watchlist, the seven lists as a one-column menu with the pointer on Mine, then Symbol / Last / Chg % and the nine rows (a sky block in the left gutter = held, a bell at the right of the second line = alert, NVDA selected: dark with yellow side lines). Centre, 912 px: the chart panel (quote header 56 px with tile, NVDA, 184.35, change, Bid × Ask, Day range, Volume; toolbar 38 px with timeframes, MA 5 / MA 20 / MA 50 / Vol, Measure, Patterns and the Candles control; read-out line 26 px with the two average values at its right; then the plot) and under it the day strip (64 px: previous / next day, Fri, Dec 4, LIVE, Day P&L, and the day's time line with the three fills). Right, 264 px: the order ticket (Buy / Sell, Quantity, Order type, Limit price, Trading hours as four rows each with its own small coverage bar, the large coverage bar with tick labels and NOW, the status sentence and hint, Time in force, the cost summary, Review Buy… and one line saying nothing is sent yet) and under it the NVDA position (600 shares, avg cost, unrealized, sell stop working, alert).",
+  "kline": "60 daily candles on a 2 px grid: pitch 14 px (840 px), body 10 px, wick 2 px, 10 px per dollar so one 2 px step is 0.20; price pane 470 px (145.00 to 192.00), volume pane 74 px (0.25 px per million shares), screen 856 x 546 px plus a 56 px price axis; candles plus volume take 840 x 546. Three drawings switched by a class on the plot (CSS only): Block (default: mint or salmon tile with a lighter top and left and a darker bottom and right edge; bodies under 6 px stay flat), Hollow (up = 2 px outline, down = solid), Brick (courses 4 px high with 2 px joints, every second course split, wick dotted and always ending on a dot). Volume as opaque darker mint and salmon bars with a lighter cap. The 5-day (yellow) and 20-day (lilac) averages are staircases: a 14 px run per candle, the riser in the gap between bodies. Levels are 2 px dashed lines under the candles with game-label tags at the left where the chart is empty: ALERT 190.00 with the bell, COST 176.20 · 600 with a flag, STOP 172.00 · 600 with a grip and a shield (a button: resize cursor, hover and press feel). Last price 184.35 is a mint arrow tag on the axis. HI 185.83 and LO 147.29 with stepped leaders; dotted grid every 5.00 and at month starts; month names below; 200M / 100M on the volume axis.",
+  "fun": [
+    "The candles themselves: bevelled game tiles in mint and salmon on a dark screen, with the averages climbing as pixel staircases. This is what the still picture shows first.",
+    "Level tags drawn like labels in a game: sprite, word in crisp 16 px Silkscreen, figure, pixel outline and a hard shadow.",
+    "The home page's little sailboat rides on today's candle: its mast stands on the wick, at the day's high, next to the HI label. It covers no candle, line or number, and hops 2 px when today's candle is pointed at. It is small (28 x 20 px).",
+    "The last price is a pixel arrow on the axis; the held mark is the sky block of the home page's share bars; the Brick drawing stacks every candle from little bricks.",
+    "Coverage bars for trading hours on a pixel scale: 4 px per hour in the four rows, 8 px per hour in the large bar, 20 px per hour on the day strip.",
+    "Nothing rewards trading: no score, streak, level or coin for an order. The only idle animation is the blinking caret of the command field (copied from the home page)."
+  ],
+  "interactions": [
+    "Candles control: Block / Hollow / Brick switch the drawing (state in the component, a class on the plot, only CSS changes).",
+    "Pointing at a candle: its column gets a lighter band over price and volume, its volume bar brightens, and the read-out line shows that day (date, O H L C, change against the day before, volume) in place of today's.",
+    "Buy / Sell: the chosen one is sunken with a yellow icon (square with plus for Buy, round with minus for Sell); the button reads Review Buy… or Review Sell… and the summary changes to Estimated proceeds / Shares after.",
+    "STOP tag: sky outline and lighter ground on hover, sinks 2 px and loses its shadow on press, resize cursor. It is not really draggable.",
+    "Buttons as on the home page: lighter on hover, bevel inverted and label moved 2 px on press; Review Buy… and New Order sink into their hard shadow. Steppers, pickers, list names, hours rows and watchlist rows have hover and press feel only (no buttons appear on watchlist rows)."
+  ],
+  "checked": [
+    "Build prints no problem; kshot prints no console error or warning; audit on the final build: clippedText 0, overlappingText 0, smallTargets 0, root 1440 x 900.",
+    "Looked at shots/f-pixeltrade.png whole after each of 5 rounds; the four enlarged quarters (f-pixeltrade-a/b/c/d.png) all in round 2, c and d again in round 4, a on the final build (b and d of the final build were not re-read: only the watchlist changed after round 4); plus enlarged clips of the toolbar, the day strip, the volume pane, the watchlist and the ticket.",
+    "Fonts really loaded (document.fonts): Jersey 10 400, Silkscreen 400 and 700, VT323 400. Symbols NVDA AAPL MSFT AMZN META TSLA AMD SPY QQQ and VIX read correctly in VT323 in the 1x picture. Found and fixed: Jersey 10 drew Review as Reuiew and Live as Liue; bold 11 px Silkscreen was blotchy on the tags.",
+    "K-line in all three drawings at scale 2 and 3: f-pixeltrade-k-block.png, -k-hollow.png, -k-brick.png and the -r.png close-ups; 1x pictures f-pixeltrade-hollow.png and f-pixeltrade-brick.png.",
+    "Positions read from the page (bounding boxes, converted back to prices): 60 candles, pitch 14, body 10, wick 2 centred, every body inside its wick, 37 up candles as in the data. Today: body 181.0 to 184.4, wick 180.4 to 185.8 (data 180.95 / 184.35 / 180.33 / 185.83; the grid is 0.20). Sep 11, Sep 18 and Nov 16 also agree within 0.10. Stop line top edge at 172.00, lowest low since Nov 18 on the page 172.6; alert line at 190.00, highest candle 185.8; last-price tag centred on 184.4. The rows in the file are identical to CHART.md (compared by script); the averages shown are 178.59 and 177.31 as in CHART.md.",
+    "Hover and press photographed and looked at: a hovered candle (Nov 16, read-out changes), today's candle hovered (boat hops), a hovered candle in Brick, Hollow hovered and pressed, STOP tag hovered and pressed, Review Buy… hovered and pressed, the ticket with Sell chosen.",
+    "Contrast (WCAG, from the hex values): text on panel 13.79, on the chart screen 16.04; smallest label #a9a4e0 on panel 6.58, on the header strip 5.68, on the chart screen 7.65; muted on panel 8.57; mint on panel 10.90, on the screen 12.68, on the header strip 9.41; salmon on panel 6.64, on the screen 7.73, on a hovered row 5.74; STOP tag 8.91 (hover 7.30), COST tag 12.65, ALERT tag 10.08; last-price tag 11.34; Review Buy… 11.63; LIVE 10.53; yellow NOW on panel 10.70; sky on panel 9.18; button label 9.02 (hover 7.17). Graphics: volume bars against the screen 4.19 (mint) and 3.77 (salmon) after lightening the salmon from 2.92; the disabled next-day arrow 5.68 after a fix from 4.16.",
+    "TRADE.md items checked against the final picture and the extracted text: bar and strip (copied from the home page, Trade current, lock next to the bell, no connection indicator); seven lists with counts, Mine selected, nine rows with figures, held marks on NVDA AAPL MSFT META AMD SPY QQQ and none on AMZN TSLA, bells on NVDA AAPL TSLA; header figures; timeframes and chevron, MA 5 and MA 20 on, MA 50 off, Vol on, Measure, Patterns; read-out line; three levels, last tag, 185.83 and 147.29; day strip with Fri, Dec 4, LIVE, +1,809.90, 3 fills at 6:15 AM, 9:41 AM, 12:48 PM, regular band, now; ticket figures 100, Limit, 184.36, four hours choices, DAY, the sentence 'Working now. Ends at 4:00 PM ET.', 18,436.00, 363,814.00, Review Buy…; position 600 shares, 176.20, +4,890.00 (+4.63%), Sell stop 172.00 working, Alert above 190.00. No second chart, option chain or news.",
+    "HOURS-SPEC section 2: five sessions in proportion (1, 7, 5.5, 6.5, 4 hours), covered filled and the others outlined, a small bar on each of the four choices, the selected one larger with tick labels 8 PM, 9 PM, 4 AM, 9:30, 4 PM, 8 PM and a now mark, session names in tooltips and the hint line in words. The day strip uses the trade date 8 PM to 8 PM as section 3 says.",
+    "Source scan: no innerHTML, appendChild, document.write, canvas, img, iframe, data URI or emoji; one Google Fonts link."
+  ],
+  "open": [
+    "This board answers the pixel K-line question only. The owner's other request (a retro-programmer style) is not addressed here.",
+    "Prices are snapped to the 2 px grid, so a candle edge can be up to 0.10 away from its figure; the exact figures are in the read-out line. The 185.00 axis label is left out because the last-price tag sits there.",
+    "The averages are drawn over the candles. Between mid-November and today the two averages, the cost line and the candles lie within about 2 dollars and the area is busy.",
+    "Brick is the least readable of the three drawings (bodies under 6 px are a single brick or a line); it is there as the playful one.",
+    "The boat is small (28 x 20 px): the charm at first glance rests on the candles, staircases and tags, not on it. Its hop uses the CSS :has() selector, checked only in headless Chrome.",
+    "Only the Candles control and Buy / Sell change anything. Timeframes, MA and Vol toggles, Measure, Patterns, list names, steppers, pickers and the four Trading hours choices have hover and press feel but do not switch; the STOP tag cannot really be dragged. The Early + Day note about IB's refusal and the other choices' status sentences are therefore not shown.",
+    "The tags say STOP, COST and ALERT as the brief asked; 'Sell stop' and 'Avg cost' appear in the tooltips and in the position panel.",
+    "Because Jersey 10 cannot draw v, Review Buy… is in VT323 while New Order is in Jersey 10, Live is the caps badge LIVE, and the toolbar mixes VT323 (figures, Vol) with Jersey 10 (Measure, Patterns, Block, Hollow, Brick).",
+    "VT323 draws the multiplication sign like a letter X ('184.35 X 184.36'), as on the home page.",
+    "The watchlist is 200 px wide to give the chart 840 px of candles: the lists are one column (two on the home page), the alert bell sits on the second line, and the gap between symbol and last price is about 11 px.",
+    "Day strip: the now label reads 'NOW 1:52' without PM and the regular band is labelled '9:30' and '4 PM' (AM, PM and ET are in the tooltips) to keep labels apart; the band itself is quiet (about 2.5 : 1 against the panel). The three fill marks look the same; which order each was is only in the tooltips.",
+    "Not in the sheets, added by me: 'Opens a review. Nothing is sent yet.', the hint line (from HOURS-SPEC), the legend 'held / price alert set', the MA values in the read-out row, 200M / 100M, and for Sell 'Estimated proceeds 18,436.00' and 'Shares after 500' (derived).",
+    "A still picture may catch the blinking caret in its off phase.",
+    "Not checked: the board on the real canvas page, keyboard focus styles, a photograph under reduced motion (only the CSS rule is there), colour-blind simulation (signs, arrows and candle position accompany the colours; in Hollow up and down also differ by shape), a 2x density picture. The hover and press pictures of Hollow and of the STOP tag are from two builds before the last one (those parts did not change).",
+    "The source file is literal markup, but its sprites and the copy of the home page's bar were produced by a small generator kept in the session scratchpad (r12/pxtrade-gen/gen.js (moved there by the lead from the temporary folder the designer used), tpl.html, script.js), which is not durable: later changes mean editing src/F-PixelTrade.src.html by hand."
+  ],
+  "rounds": 5
+}

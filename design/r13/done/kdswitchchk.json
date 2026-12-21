@@ -1,0 +1,39 @@
+{
+  "verdict": "ready: kd-check passes, all 23 boards are built from the corrected kit, render with clean consoles, show only the new day figures, and the notes match what the boards show; I made no repairs.",
+  "kdCheck": "node tools/kd-check.js kit/v11/keel-data.js: all passed (85 checks). keel-data.js is byte-identical to keel-data.fixed.js. Independent recomputation in node (quantity carried x (last - previous close) + today's fills): NVDA 3,295.00, AAPL -1,617.00, MSFT 435.60, META -204.40, SPY 1,358.00, QQQ 770.00, AMD 1,623.00, TSLA put -20.00 (-2 x 100 x (8.95 - 8.85)); sum 5,640.20 = ACCOUNT.dayPnl = account() = totals() = dayInfo(0).pnl = accountAt(0,832).dayPnl; percent 2.32%. SPY/SPX +1.12% (ratio 10.030), QQQ/NDX +1.46%, IWM/RUT +0.88%. accountAt(-1,960).netLiq 243,200.10 = 248,840.30 - 5,640.20; every past close is 3,830.30 lower than before; past days' stored day P&L unchanged.",
+  "boards": [
+    {"board": "Q-P-Position", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Day P&L +3,295.00 (was +750.49). Against kp-P-Position-dark.png only the figure changed, plus the header pager '1 of 8', removed earlier by the owner's 12-21 decision (r13/panel.js 03:37, before the switch). Audit overlap 'Total · positions'/'8' also present in tmp/harden logs before the switch."},
+    {"board": "Q-P-OptionPos", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Day P&L -20.00 (was +18.89); otherwise only the pager. Same old overlap as Q-P-Position."},
+    {"board": "Q-P-Symbol", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Sidebar SPY +1.12%, QQQ +1.46%, IWM +0.88% (were 2.52/2.75/1.38); AMZN preview unchanged; only the pager differs otherwise."},
+    {"board": "Q-P-Order", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Only the pager differs from the before picture; no day figures on it."},
+    {"board": "Q-P-Fill", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Only the pager differs."},
+    {"board": "Q-P-Cancelled", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Only the pager differs."},
+    {"board": "Q-P-Contract", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Only the pager differs (NVDA chain contract, no day figures)."},
+    {"board": "Q-P-Notification", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Only the pager differs."},
+    {"board": "Q-P-Day", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Today +5,640.20 (was +1,809.90); Thu Dec 3 -972.28 unchanged; 8:00 PM -549.38 (was -837.94); net liq at the close 243,200.10 (was 247,030.40). Thursday's after-hours curve and the 8 PM label moved; layout the same. Checked dark and light."},
+    {"board": "Q-P-Index", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "SPX 6,151.40 +68.13 +1.12%, prev. close 6,083.27, open 6,146.47, gap +63.20, range 6,120.55-6,186.73, SPY 613.30 +1.12%. Curve shape identical to before; only levels changed."},
+    {"board": "Q-P-Several", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "+2,113.60 (= 3,295.00 - 1,617.00 + 435.60; was +537.17); rows match the kit."},
+    {"board": "Q-P-Ticket", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Pixel-identical to the before picture; no day figures on it."},
+    {"board": "Q-P-Position-a", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "No before picture. Day P&L +3,295.00, previous close 178.39; no clipping or overlap."},
+    {"board": "Q-P-Position-b", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "No before picture. Net liq 248,840.30, Day P&L +5,640.20, NVDA +3,295.00; no clipping or overlap."},
+    {"board": "Q-P-Position-c", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "No before picture. Day P&L +3,295.00; same old overlap as Q-P-Position."},
+    {"board": "Q-Peek", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Portfolio: 248,840.30, +5,640.20 +2.32%, all eight rows, total +5,640.20; strip SPX 6,151.40 +1.12%, NDX +1.46%, RUT +0.88%. Trade: replay bar +5,640.20 live (account(1) +5,542.40 after a tick, as the kit gives). Only audit item: the sidebar list's last row (AVGO) runs off the window bottom, a scrolling list."},
+    {"board": "Q-T-Window", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Ticket after b: amount 18,419.00 (100 x 184.19), 7.4% of net liq, position after 700 @ 177.34, buying power after 363,831.00 (382,250 - 18,419), initial margin +4,604.75 (25% Keel estimate). None of these depend on the switch; the kit's whatIf (unchanged by the switch) gives 4,609 at 184.36."},
+    {"board": "Q-T-Panel", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Same ticket figures as Q-T-Window; replay bar +5,542.40 at tick 1."},
+    {"board": "Q-T-Bar", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Bar cost 18,419.00; same figures."},
+    {"board": "Q-L5-Chart", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Starts locked (empty chart, no figures); 123456 unlocks to Trade; Portfolio figures the same as Q-Peek."},
+    {"board": "Q-L5-Side", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Unlocked; same figures as Q-Peek."},
+    {"board": "Q-L5-Quiet", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Unlocked; same figures as Q-Peek."},
+    {"board": "Q-L4-Glass", "consoleClean": true, "figuresOk": true, "layoutOk": true, "finding": "Unlocked; same figures as Q-Peek."}
+  ],
+  "repairs": [],
+  "notesStillWrong": [],
+  "notChecked": [
+    "The owner's relayed question ('But I still feel it is of little use, what do you think') is not answered by this check, and I cannot tell what 'it' refers to.",
+    "Before pictures exist only for 12 preview boards; Position-a/-b/-c and the 8 large boards had none, so for them 'nothing new clipped' rests on the audit and on reading the after pictures only.",
+    "Light appearance checked only on the 15 preview boards (audit on all, picture read for Q-P-Day); the large boards were seen in dark only.",
+    "Preview boards: only the first state (no other tabs or ranges). Large boards: Portfolio, Trade, Charts and Notifications text scanned for old values; Charts and Notifications pictures not read.",
+    "Old-value scan used 48 distinctive old figures from KD-FIX and kd-diff (account, positions, SPY/QQQ/SPX quote and stats, 8 PM value), not all 254k diff lines; bars, replay and article sentences are computed, not typed.",
+    "Boards outside the 23 (Q-P-Proof, G-Kit, others) not checked; nothing pushed to the hosted canvas."
+  ]
+}

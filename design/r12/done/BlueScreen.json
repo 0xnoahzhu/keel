@@ -1,0 +1,69 @@
+{
+  "key": "BlueScreen",
+  "built": true,
+  "appearance": "dark",
+  "fonts": [
+    "IBM Plex Mono 400 and 600, 15 px on an 18 px line: the one face for everything (advance exactly 9 px, so 160 x 50 character cells fill 1440 x 900). Box-drawing, arrows, the minus, the multiplication sign, the bullet and the command sign render; symbols NVDA AMZN AVGO MSFT META VIX QQQ checked in the 1x and 2x pictures.",
+    "VT323 400, 44 px on a 36 px line (two character rows): only the two large figures, net liquidation 248,840.30 and day P&L +1,809.90.",
+    "document.fonts reported IBM Plex Mono 400, IBM Plex Mono 600 and VT323 400 as loaded."
+  ],
+  "palette": [
+    "#0000A8 desktop blue, with a faint 2 px dither of #00009A",
+    "#000020 near-black navy: ground of the account, positions and watchlist windows",
+    "#000000 ground of the K-line graphics window, the command line and the shadows (at 74%)",
+    "#B4B4B4 light grey: menu bar and function-key bar (black text)",
+    "#900000 hot letters and key names on the grey bars",
+    "#A8A8A8 body text, inactive single frames, axis labels, inactive tab text",
+    "#FFFFFF figures and the active window's double frame",
+    "#8484B8 dim text: code-like aliases, company names, comments, column labels",
+    "#FFFF55 yellow: active window title block, PAPER badge, hot letter of the current page, NVDA symbol, Total, prompt, MA20 line",
+    "#00A8A8 cyan: table header stripe, selected list (Mine), selected timeframe 1D, excess-liquidity meter",
+    "#55FFFF bright cyan: alert level line and its bell, watchlist alert bells, close-box squares, share-bar cells, the word comfortable",
+    "#55FF55 gains, up candles, last-price tag; #00A800 up volume bars and the New Order push button (#3CD23C on hover)",
+    "#FF6B6B losses and VIX rise in text; #FF5555 down candles; #A80000 down volume bars",
+    "#FF66FF magenta: the user's working orders (order tags, the sell-stop level line, order list)",
+    "#8C8CFF light blue: the option token and OPTION marker",
+    "#FF5F57 #FEBC2E #28C840 the three Mac window buttons"
+  ],
+  "layout": "A 160 x 50 character screen. Row 0: light-grey menu bar with the Mac window buttons, a pixel sailboat and KEEL, the three pages (Portfolio as an inverse black bar with a yellow hot letter, Trade, Charts), the menus Order View Window Help, and at the right U•••4821, a yellow PAPER block, bell with 3, padlock, gear. Row 1 on the blue desktop: indexes (view only) and the green New Order push button with its half-cell black shadow. Rows 3-24: window 1 'Watch · Account' (cols 1-49) lists the account like a debugger watch: the two big figures in VT323, then each figure with its real name, a dim code alias and a right-aligned value, an excess-liquidity meter with 'comfortable', the seven smaller figures under 'margin & cash', and the as-of note as two // comment lines. Window 2 'Chart · NVDA · Daily' (cols 53-157), the active one with the double frame and yellow title: quote header with Bid x Ask and the timeframe choice, the read-out line, the chart, a status line and a horizontal shade scroll bar in its bottom border. Rows 26-46: window 3 'Positions · Orders' (cols 1-119) with tabs, radio-button filter, cyan header stripe, eight two-line rows and the total; window 4 'Watchlist' (cols 123-157) with the seven lists, the nine rows of Mine and the four working orders in short form. Row 48: the command line (⌘K, prompt keel:portfolio>, blinking block cursor, 'Search or type an order') and the session 'Regular hours · closes 4:00 PM ET', date and time. Row 49: function-key bar F1 Help, F2 New Order, F9 Lock, F10 Menu, then ⌘1 Portfolio ⌘2 Trade ⌘3 Charts ⌘K Command ⌘L Lock.",
+  "kline": "One inline SVG with shape-rendering crispEdges on black inside the active window: 60 daily candles over a plot area of 828 x 270 px plus 30 px of volume (svg 927 x 324). Scale 5.4 px per dollar, chosen so that every 10 dollars is exactly three character rows and the grid lines 150-190 sit on row boundaries. Bodies are 9 px crisp rectangles with a centred 1 px wick, bright green #55FF55 up and #FF5555 down; volume bars in the normal-intensity green and red. MA20 (yellow) and MA5 (white) are 1 px stepped lines, flat across each candle's column. Dotted dark-grey grid at 10-dollar steps and at month starts. Levels as dashed lines with boxed labels at the empty left side: Alert 190.00 in cyan with a pixel bell, Avg cost 176.20 in grey, Sell stop 172.00 · 600 in magenta. Price axis at the right (150.00-190.00) behind a 1 px rule, last price 184.35 as a green tag with a pointer and a dotted line from today's candle. Month labels Sep Oct Nov Dec under the volume. Read-out line in the window's second row; MA values, day range and volume in the bottom border. Hover: the candle's column lightens, a 1 px hairline appears and the candle brightens.",
+  "fun": [
+    "The whole board is one 1990-style text-mode desktop: blue dithered desktop, windows with [■] close boxes, centred titles cut into the top border, window numbers 1-4 at the right of the border, solid character-cell shadows to the right and below.",
+    "Only the chart window is 'active': double white frame and a yellow title block; the others have single grey frames, so the eye goes to the K-line first.",
+    "The account is a debugger watch window: dim aliases (netLiq, dayPnl, unrlPnl, excessLq, maintMgn...) beside the real names, and the broker note written as two // comment lines.",
+    "Net liquidation and day P&L in VT323 at two character rows high, the only large type on the screen.",
+    "Classic grey menu bar with hot letters, and a function-key bar at the bottom; PAPER is a yellow block in the menu bar that cannot be missed.",
+    "The command field is a prompt line 'keel:portfolio>' with a blinking block cursor (the one idle animation).",
+    "Positions filter as text-mode radio buttons (•) All ( ) Stocks ( ) Options; tab-like inverse bars; a cyan header stripe; letter tokens; 10-cell share bars (1 cell = 5% of net liquidation).",
+    "The chart's bottom border carries a shade-character scroll bar with the thumb at the right end, as in an early PC charting program.",
+    "A small pixel sailboat next to KEEL in the menu bar; pixel bell, padlock, gear and clock."
+  ],
+  "interactions": [
+    "New Order push button: brighter green on hover; on press the half-cell shadow disappears and the button moves one cell right.",
+    "Position rows: on hover the row turns dark blue, a yellow ► marker appears at the left and Add, Reduce, Close, Options push buttons appear on the row's second line (under the day P&L to market value columns, which are empty on that line); the buttons whiten on hover and lose their shadow and shift on press.",
+    "Tabs over the table switch: Positions 8, Orders 4 (the four working orders with time in force, distance from last and note) and Filled 3 (the three fills, +412.60 realized in green). Cancelled 2 has hover and press feel only.",
+    "Menu items, icon buttons, timeframe buttons, watchlist names, radio buttons: lighter on hover, inverse on press.",
+    "Candles: the column under the pointer lightens with a hairline and a brighter candle.",
+    "Watchlist rows and the short order lines: background change on hover only (no buttons).",
+    "Command line: cyan outline on hover."
+  ],
+  "checked": [
+    "Build without error; kshot without console errors; final audit: clippedText 0, smallTargets 0, nothing outside 1440 x 900. Remaining overlappingText: three between the VT323 figures and the dim row below (the 44 px glyph box is taller than its 36 px line; in the 2x picture the glyphs are clearly apart) and one between '( ) All' and its own yellow bullet (same element).",
+    "Looked at the whole picture after each of four rounds and at the four enlarged quarters (f-bluescreen-a/b/c/d.png, a and d retaken after the last changes) and a 4x clip of the logo.",
+    "K-line enlarged (f-bluescreen-kline.png, scale 2): wicks centred on bodies, candles do not touch, level labels and the last-price tag separate. Positions read from the page with getBoundingClientRect: today's body 180.93 to 184.26 and wick 180.37 to 185.74 on the chart's axis (target 180.95-184.35 and 180.33-185.83; differences are under 1 px at 5.4 px per dollar); the sell-stop line reads 171.94, the lowest low since Nov 18 reads 172.59 (above it); the alert line reads 189.91, the highest high reads 185.74 (below it). 60 candles drawn.",
+    "Hover and press photographed and looked at: f-bluescreen-hover-row.png (AAPL row with the four actions, Close under the pointer), f-bluescreen-hover-candle.png, f-bluescreen-hover-new.png and f-bluescreen-press-new.png, f-bluescreen-orders.png and f-bluescreen-filled.png (tabs switched by click).",
+    "Contrast (WCAG, from the hex values): body #A8A8A8 on #000020 8.65; dim labels #8484B8 on #000020 5.85, on the hovered row #00005A 5.21, on black 5.97; gain #55FF55 on #000020 15.50, on hovered row 13.79, on desktop blue 10.11; loss #FF6B6B on #000020 7.41, on hovered row 6.59, on desktop blue 4.83 (VIX); down candle #FF5555 on black 6.68; magenta orders 8.42; hot letters #900000 on #B4B4B4 4.63; black on the grey bars 10.13; black on the cyan header 7.17; black on New Order green 6.60 (hover 10.48); PAPER black on yellow 19.69; grey on desktop blue 5.64.",
+    "Content: the board's text was dumped with kshot and searched for every figure and label of CONTENT.md and CONTENT-2.md (account figures, seven smaller figures with names, four indexes, eight positions with every column, total, order tags, nine watchlist rows, seven lists with counts, tabs with counts, session line, K-line header, read-out, timeframes, three levels, MA values, month labels): none missing. The positions and the total were also compared by eye with CONTENT.md.",
+    "Must-not list: no connection indicator, no light/dark switch, no hover buttons on watchlist rows, stocks and options only, no logos, no emoji, no advice."
+  ],
+  "open": [
+    "Window frames and separators are drawn as crisp CSS lines on the cell grid, not with box-drawing characters (the 6 px double border gives two 2 px lines); they look right at 1x and 2x but are an imitation of the character frames.",
+    "The All / Stocks / Options radio buttons and the Cancelled tab do not switch (hover and press only); Cancelled has no details in CONTENT.md.",
+    "The chart's horizontal scroll bar and the window numbers are decoration; nothing scrolls.",
+    "The four working orders in the watchlist window are abbreviated (GTC / DAY); the full lines with notes are behind the Orders tab.",
+    "The desktop dither is very faint at 1x; it may disappear entirely when the canvas scales the board down.",
+    "The board was not looked at on the hosted canvas, only through kshot at 1440 x 900; the hover state of a candle does not change the read-out line (CSS only).",
+    "The menus Order, View, Window, Help and the F-key names (F1, F2, F9, F10) are this style's invention, not approved shortcuts; the approved ⌘ shortcuts are shown beside them."
+  ],
+  "rounds": 4
+}

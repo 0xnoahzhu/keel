@@ -1,0 +1,65 @@
+{
+ "key": "Candy",
+ "built": true,
+ "appearance": "light",
+ "fonts": [
+  "Nunito (Google Fonts, weights 500 to 900): every text and number in the picture. Chrome did not resolve ui-rounded or 'SF Pro Rounded' (measured: both fall back), so Nunito is what shows; in Safari on a Mac SF Pro Rounded would show instead (not rendered here).",
+  "Nunito 900 at 50 px for the net liquidation figure, 22 px for the tile figures and the greeting; its digits are of equal width (measured: ten 1s and ten 8s are both 240 px at 40 px)."
+ ],
+ "palette": [
+  "#231A3D ink: body text and numbers",
+  "#564D73 grey-plum: small labels and secondary text",
+  "#6F51F0 to #4327C2 grape jelly: New Order (key action) and the bell's count badge",
+  "#C8F9F0 to #79E4D4 teal jelly with #06484B text: what is selected (Portfolio, Positions tab, Mine chip); also the excess-liquidity tube",
+  "#08683A gain green on mint pill #E9FDF1 to #C2F2D5",
+  "#A91535 loss red on rose pill #FFF0F3 to #FFD3DC (also the rising VIX, as the approved design has it)",
+  "#FFE27A to #FFB93C butter-orange jelly with #553100 text: the PAPER badge; the same family for Sell tags (#FFF0DB/#6E3600)",
+  "#E8F3FF to #C9E2FF with #0A3B80 text: Buy tags",
+  "backdrop shapes inside the window: teal #5FE0CF, butter #FFE06E, lilac #D9A8FF, lavender #B3A1FF, peach #FFBE8C, sky #86CCFF, mint #A5F3D0 on #F6F2FC",
+  "glass: white at 62 to 84 % over the shapes, blur 26 to 30 px, saturate 1.6, white rim",
+  "symbol tokens: NVDA teal, AAPL sky, MSFT periwinkle, META orchid, SPY sunflower, QQQ tangerine, AMD cyan, TSLA bubblegum, AMZN lime (letter in the deep tone of its own hue)"
+ ],
+ "layout": "A menu bar, then one Mac window with rounded corners on a thin strip of wallpaper. Left, edge to edge under the window buttons: a glass sidebar with the greeting, the seven watchlists as jelly chips (Mine 9 selected), the nine rows of Mine (token, symbol, alert bell, last, change pill), Add symbol and a small paper boat with the words Paper account. Right of it, floating glass capsules form the toolbar: Portfolio / Trade / Charts, the search field with its key cap, the account U•••4821 with the PAPER badge, bell (3) next to the lock, a gear, and New Order. Below: a session capsule (sun, Regular hours, closes 4:00 PM ET) and the four indexes in one capsule. Then the account as a bento: one large tile (net liquidation 248,840.30, the Day P&L pill, a small line of the day) beside four tiles (Unrealized, Realized today, Excess liquidity with a jelly tube, Buying power) over a strip with the seven smaller figures and the as-of note. The lower part is the positions panel (tabs Positions 8 / Orders 4 / Filled 3 / Cancelled 2, filter All / Stocks / Options, eight rows in aligned columns, total row) with the four working orders as tickets in a column to its right.",
+ "fun": [
+  "Every symbol has a glossy jelly-bean token with its first letter in its own hue; the option's token is a rounded square instead of a circle",
+  "Gains and losses are glossy mint and rose pills with + and − (and a small triangle in the watchlist, the index capsule and the Day P&L pill)",
+  "New Order is a grape jelly pill with a highlight on top and a glow underneath; PAPER is a butter-orange jelly badge",
+  "Excess liquidity is shown as a glass tube about half full of teal jelly, with the word comfortable",
+  "A small paper boat on a puddle of sea at the foot of the sidebar stands for the paper account (the app is called Keel) and bobs slowly: the board's only idle animation",
+  "Three small four-point sparkles: after the greeting, at the end of the Day P&L line, beside the boat",
+  "The session is a sun in a jelly button with plain words; the greeting is Good afternoon",
+  "Large soft colour shapes behind the glass, so each panel takes a different tint (mint at the sidebar top, butter behind the toolbar, lilac at the right, peach at the sidebar foot)"
+ ],
+ "interactions": [
+  "Position row hover: the row lifts into a white capsule, its token tilts, and Add, Reduce, Close and Options pop in with a spring where the company name was (no number is covered); each of the four grows on hover and squishes when pressed",
+  "New Order: grows slightly and brightens on hover, squishes (scale .93 x .88) on press",
+  "Page tabs, table tabs, watchlist chips, bell, lock, gear, the + and Add symbol: the same jelly hover and press; filter segments scale on press",
+  "Tabs over the table: Positions and Orders switch (Orders shows the four orders as rows); Filled and Cancelled only react to hover and press",
+  "Watchlist rows: a soft highlight and a tilting token on hover, no buttons",
+  "Order tickets: lift 2 px on hover",
+  "All motion is CSS and stops under prefers-reduced-motion"
+ ],
+ "checked": [
+  "Build printed no error; kshot printed no console error; audit: 0 clipped text, 0 outside the window, 0 small targets, 1 overlappingText which is the known false alarm (two parts of the as-of sentence)",
+  "Looked at the whole picture and the four enlarged quarters after each of 5 rounds; the final ones are shots/f-candy.png and f-candy-a/b/c/d.png",
+  "Looked at: hovered position row (f-candy-rowhover.png, f-candy-acthover.png), New Order hovered and pressed (f-candy-newhover.png, f-candy-newpress.png), page tab hovered and pressed (f-candy-tabhover.png, f-candy-tabpress.png), Orders tab view (f-candy-orders.png), hovered ticket and watchlist row, the boat enlarged",
+  "Contrast measured from the rendered pixels (a second shot with the text made transparent, every one of 281 text runs against every pixel behind it, lowest value kept): body ink #231A3D 11.4 to 16.2 : 1; smallest grey label #564D73 5.44 : 1 at its darkest spot (#B9DDF5) up to 7.7; gain green #08683A 5.23 : 1 lowest (total row) up to 6.7; loss red #A91535 5.35 : 1 lowest on its pill; white on New Order 4.60 : 1 lowest (was 3.31, fixed); badge 3: 4.72; token letters 4.87 and more. Nothing under 4.5 : 1. Hover states were not measured.",
+  "Smallest text 11 px (the bell's count); labels are 11.5 px or more",
+  "Columns measured: in each of the eight numeric columns of the positions table all right edges are at one x (597, 657, 719, 811, 895, 953, 1045, 1111); watchlist last prices all end at x 182 and pills at 254",
+  "Fonts: document.fonts reports Nunito loaded; widths show ui-rounded and SF Pro Rounded do not resolve in Chrome",
+  "Every must-have item of CONTENT.md checked against the board's visible text dump, figure by figure: account (6 figures, the 7 smaller ones, the as-of note), 8 positions with order tags, total, 4 indexes, 7 lists with counts, 9 rows of Mine with 3 alert bells, 4 working orders, tabs and filter, session line, PAPER, U•••4821, search with ⌘K, bell 3 next to lock"
+ ],
+ "open": [
+  "Not seen in Safari: there SF Pro Rounded would replace Nunito. A width estimate from the system's SF Rounded file says the text is about as wide or narrower, but it was not rendered, and backdrop-filter was only seen in headless Chrome",
+  "VIX +3.10% is drawn in the red pill with an upward triangle, following the approved design (a rising VIX is a warning). CONTENT.md's rule alone would make it green: the lead should decide",
+  "Departures from the macOS 27 rules, on purpose for this style: content panels are glass over colour (the rules keep glass for controls and navigation), the selected tab and New Order are coloured, the window radius (32 px) is my choice so that panels sit concentric in it",
+  "The Day P&L line is an illustrative curve, not data; the sublines on 8 open positions, from 50 AAPL sold and margin account are my wording derived from CONTENT.md, not given text",
+  "The four working orders appear twice when the Orders tab is opened (table and right column); Filled and Cancelled tabs have no content; the filter does not filter",
+  "The teal of the selected state and the mint of the gain pills are neighbours: told apart by shape, sign and position, but a colour-blind check was not done",
+  "The hero is dense: the strip with seven small figures uses 11.5 px labels; it reads, but it is the least airy part",
+  "Toolbar spare width is small on the row with the session and the index capsule (about 90 px): a fifth index or a longer session text would not fit as drawn",
+  "Company names are not shown in the watchlist (only in the positions table); the selected stock's quote (NVDA) is not on the board",
+  "Inactive-window state, keyboard focus rings and dark appearance were not drawn"
+ ],
+ "rounds": 5
+}

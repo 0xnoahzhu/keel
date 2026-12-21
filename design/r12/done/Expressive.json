@@ -1,0 +1,64 @@
+{
+  "key": "Expressive",
+  "built": true,
+  "appearance": "light",
+  "fonts": [
+    "Google Sans Flex (Google Fonts, variable: wght, wdth, ROND axes; loaded, checked in the picture and with document.fonts): the only face. Roundness axis ROND 60 for interface text and table figures, ROND 100 for the wordmark, card titles and the hero figure",
+    "Google Sans Flex at 110 px, weight 720, width 85, ROND 100: the net liquidation numeral (cents at 46 px)",
+    "Fallback stack if the link fails: Roboto Flex, Outfit, system sans (not seen in the picture)"
+  ],
+  "palette": [
+    "#3D4DD6 seed (periwinkle blue): ETF tokens, meter fill, count badge, session sun and wave",
+    "#F3F3FC window ground (lightest tone of the seed)",
+    "#E8EAFB / #DCE0F9 / #C9CFF6 / #AEB7F0 tonal containers, light to strong: tiles, watchlist card, positions card, total row, share bars",
+    "#FBFBFF table and list rows; #FFFFFF floating toolbar, session pill, orders card",
+    "#191D5C deep tone: hero container, selected tab and page, option token; #272C7A inner band of the hero",
+    "#14173F body text; #454A78 secondary text and small labels",
+    "#FFD43B the one loud accent: only the New Order button and the net liquidation numeral (text on it #1E1900)",
+    "#086C3A gain (text), #C3F1D2 gain container of the day badge with #054D29 text; #065630 gain on the darker total row",
+    "#B3212F loss and warning (VIX rising, as the approved spec says)",
+    "#FF5F57 / #FEBC2E / #28C840 the three window buttons"
+  ],
+  "layout": "A full-window board, no menu bar. Top row: window buttons, a small sailboat mark and 'Keel', then one white floating pill toolbar (pages Portfolio / Trade / Charts as a connected group, the search field with ⌘K, the account chip U•••4821 with a dark folded-corner PAPER tag, bell with 3 joined to the lock, a gear), and outside it the larger yellow New Order. Below, left 1100 px: a deep-blue hero container (radius 44) with the 110 px yellow net liquidation numeral, the day P&L in a mint scalloped badge with a layered shadow shape, and an inner band holding the smaller account line in two rows; beside it a 2 x 2 cluster of tonal tiles (Unrealized, Realized today, Excess liquidity with a pill meter and 'comfortable', Buying power) whose outer corners are 40 px and inner corners 12 px. Under them a ribbon: white session pill (sun, 'Regular hours, closes 4:00 PM ET', a wavy progress line, 1:52 PM) and the four indexes as arch-topped chips. Then the positions container (radius 34): tab group, '6 up, 2 down today', filter group, column header, eight separate row segments, total bar; the last column draws each position's share of net liquidation as a pill bar. Right column 296 px: Watchlist card (seven list chips, the nine rows of Mine) and a white Working orders card with the four orders.",
+  "fun": [
+    "Net liquidation as a 110 px rounded yellow numeral on deep blue: the size alone sets the hierarchy",
+    "Day P&L sits in a 12-lobe scalloped 'cookie' badge with a second, darker scallop behind it turned by half a lobe, like a sticker",
+    "A small shape family with fixed meanings: pill = something to press or an order tag; scalloped circle = the day's result; rounded square = stock or ETF token (ETFs filled in the seed colour); soft diamond = option (the TSLA put, and the glyph in the Options filter); arch = index chips of the read-only market strip",
+    "Selection changes shape, not only colour: the current page, the Positions tab and the list 'Mine' are full pills while their neighbours are soft rectangles with small inner corners",
+    "Rows are separate rounded segments instead of ruled lines; first and last segments take the container's corner",
+    "Friendly small things: a sailboat mark, a folded paper corner on the PAPER tag, a sun for regular hours, a wavy line showing how far the session has run, a cog drawn from a dashed circle, the plain line '6 up, 2 down today'",
+    "Nothing rewards trading: no streaks, levels or confetti; no idle animation at all"
+  ],
+  "interactions": [
+    "All motion uses one spring curve (CSS linear() with overshoot); every animation is switched off under prefers-reduced-motion",
+    "New Order: on hover it morphs from a 20 px rounded rectangle to a full pill, grows 4.5 %, and its plus tile turns 90 degrees into a circle; on press it squashes to 95.5 % with tighter corners",
+    "Page group, table tabs, filter, list chips: hover rounds the inner corners, press squashes and squares them",
+    "Positions / Orders tabs really switch (click): the selected tab becomes the dark pill and the table is replaced by the four working orders; Filled and Cancelled only have hover and press feel",
+    "Position row hover: the row becomes a white pill with a ring, its token grows and tilts, the share bar gives way to Add, Reduce, Close, Options, which pop in one after another; each action has its own hover and press. No number is covered",
+    "Watchlist rows and order lines: hover turns the segment into a pill and tilts the token; no buttons appear",
+    "Day P&L badge hover: the scallop turns by half a lobe and its shadow shape counter-turns; the text stays still",
+    "Tiles round all four corners on hover; bell, lock, gear and the watchlist plus morph between circle and rounded square (the cog turns 60 degrees)"
+  ],
+  "checked": [
+    "Build: node tools/kbuild.js F-Expressive printed no error. kshot run: no console errors or warnings",
+    "Audit: clippedText 0, ellipsisText 0, smallTargets 0, nothing outside 1440 x 900. The 4 overlappingText entries are all the '6.7% below last' / '·' + {{note}} same-sentence kind that FORMAT.md calls a false alarm",
+    "Looked at shots/f-expressive.png (whole) and the four 2x quarters f-expressive-a/b/c/d.png, over 5 look-and-fix rounds",
+    "Looked at hover and press pictures: f-expressive-hover-row.png (AAPL row with the four actions; measured that Add starts 7 px right of '26.7%'), f-expressive-hover-new.png and f-expressive-press-new.png (New Order), f-expressive-hover-tab.png and f-expressive-press-tab.png (Trade), f-expressive-hover-act.png and f-expressive-press-act.png (Reduce on the option row), f-expressive-hover-badge.png, f-expressive-hover-watch.png, f-expressive-orders.png (after clicking the Orders tab)",
+    "Font: document.fonts reports Google Sans Flex loaded (wght 1-1000, wdth 25-151 %); the rounded shapes are visible in the picture. Four-digit strings 1111 / 8888 / 0000 / 4747 all measure 35.16 px at 13.5 px, so the figures are tabular",
+    "Contrast (WCAG, computed from the hex values): body #14173F on rows #FBFBFF 16.62; on container #DCE0F9 13.13; smallest grey labels #454A78 on #DCE0F9 6.42, on #E8EAFB 7.03, on #F3F3FC 7.60; gain #086C3A on rows 6.33, on #E8EAFB 5.47, on #DCE0F9 5.00; gain on the total row was 4.27 and was changed to #065630 = 5.77; loss #B3212F on rows 6.41, on #E8EAFB 5.54, on #DCE0F9 5.06; badge text #054D29 on #C3F1D2 8.02; hero small text #BCC3F7 on #272C7A 7.11; yellow numeral #FFD43B on #191D5C 10.74; New Order text #1E1900 on #FFD43B 12.34; white on #3D4DD6 6.50",
+    "Figures checked against r12/CONTENT.md one by one in the final picture: the six account figures, the note, the seven items of the smaller line, all eight positions (quantity, average cost, last, day P&L, unrealized and %, market value, % of net liquidation, order tag), the total row, the four indexes, the nine rows of Mine with bells on NVDA, AAPL and TSLA, the seven lists with counts, the four working orders, the four tab counts and the All / Stocks / Options filter",
+    "Regular hours 9:30 AM to 4:00 PM ET taken from design/docs/HOURS-SPEC.md for the session wave (1:52 PM is about 67 % through); VIX rising is red because FEATURE-SPEC says so",
+    "Must-not list: no connection indicator, no light/dark switch, no hover buttons on watchlist rows, no other asset classes, no logos (letters in shaped tokens), no advice, no emoji characters (triangles, bells, sun are inline SVG)"
+  ],
+  "open": [
+    "The arrangement is still a recognisable dashboard (hero, four tiles, table, right column). The style shows in size, shape and colour more than in an unusual composition",
+    "Company names are not shown anywhere; the selected stock's quote, Filled today and a P&L chart are left out. Filled and Cancelled tabs do not switch; the Orders view leaves the lower half of its container empty",
+    "The order notes in the right card wrap to two lines for NVDA and AMD, so the four order segments have uneven heights",
+    "The second row of the hero's smaller line is shorter than the first; the pairs are not column-aligned",
+    "ETFs differ from stocks only by a filled token, not by their own shape; the arch is used for the index chips only. 'for new orders' under Buying power and 'across 8 positions' are my wording",
+    "The sailboat mark is a placeholder drawn for this board, not an icon proposal",
+    "The font comes from Google Fonts over the network: seen loaded in the local preview only. If it fails on the canvas the board falls back to Roboto Flex / Outfit / system sans and the 110 px numeral will be wider (it may then touch the day badge). Not checked on the canvas page itself",
+    "Not checked: the board inside the real canvas with its Play button, a reduced-motion run, keyboard focus rings (none are drawn), dark appearance (not asked), colour-blind simulation of the green and red"
+  ],
+  "rounds": 5
+}

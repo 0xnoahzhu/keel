@@ -1,0 +1,52 @@
+{
+  "switched": true,
+  "kdCheck": "all passed (85 checks) for kit/v11/keel-data.js (last check line: RUT today's path as before in percent from the previous close: open 2405.63 (0.68%, before 0.69%) ... within 0.0021 points). Before the switch the old file gave 18 FAILED (83 checks).",
+  "pinsUpdated": "kit/v11/t_data.js: ACCOUNT.dayPnl 1809.9 -> 5640.2; SPX last 6842.1 -> 6151.4; SPY/QQQ/IWM chg 2.52/2.75/1.38 -> 1.12/1.46/0.88; seven position day P&L rows -> 3295/-1617/435.6/-204.4/1358/770/1623; TSLA put 18.89 -> -20; dayInfo(0), today's calendar cell, 'dayInfo hands out fresh results' 1809.9 -> 5640.2; Semis subset 750.49+362.99 -> 3295+1623; smooth net liquidation limit 260 -> 650 (largest step now 607.60); 'after 8:00 PM the day P&L counts the new day only' limit 400 -> 450 (now 421.50). Format tests that use 1809.9 and -304.72 only as sample numbers (sg plus/minus) left alone. kit/v11/_work/v10-fingerprint.json regenerated with kit/v11/_work/fingerprint.js: only SPY, QQQ, IWM bars (54 keys), totals.dayPnl, account.dayPnl and positions changed; chains and orders the same; the old file reproduced exactly from the old kit before replacing (old copy in tmp/kd2/). Tests: t_data.js all passed (39410), t_ui.js all passed (89642), t_chart.js all passed (61629).",
+  "textsUpdated": [
+    "kit/v11/DATA-KIT.md:40, day P&L +1,809.90 -> +5,640.20",
+    "kit/v11/DATA-KIT.md:48, SPX 6,842.10 -> 6,151.40",
+    "kit/v11/DATA-KIT.md:49, SPY +2.52 -> +1.12, QQQ +2.75 -> +1.46, IWM +1.38 -> +0.88",
+    "kit/v11/DATA-KIT.md:116, 'SPX +1.12% against SPY +2.52%' -> each index and its ETF show the same percent (SPX/SPY +1.12, NDX/QQQ +1.46, RUT/IWM +0.88), corrected 2026-12-21",
+    "r13/PANEL.md:184, rail example 'Previous close' with 6,766.32 -> 6,083.27",
+    "r13/PANEL.md:231, after-hours end -837.94 -> -549.38",
+    "r13/PANEL.md:245, SPX width example '6,842.10 ▲ +75.78 +1.12%' -> '6,151.40 ▲ +68.13 +1.12%' (249 px kept, marked as measured with the old figures, same character count)",
+    "r13/PANEL.md:299, kind 1 NVDA day P&L +750.49 -> +3,295.00 (not in KD-FIX's list; same kind of quote)",
+    "r13/PANEL.md:300, the put's day P&L +18.89 -> -20.00",
+    "r13/PANEL.md:325, kind 9 'At 8:00 PM -837.94' -> -549.38",
+    "r13/PANEL.md:326, SPX row 6,842.10 / +75.78 / Prev. close 6,766.32 -> 6,151.40 / +68.13 / 6,083.27",
+    "r13/PANEL.md:334, kind 1 note: +750.49 data question -> +3,295.00 with its formula (500 x 5.96 + 100 x 3.15)",
+    "src/G-Kit.src.html:341, sample numbers +750.49 / -304.72 -> +3,295.00 / -1,617.00",
+    "src/G-Kit.src.html:604, 'today +1,809.90' -> 'today +5,640.20'"
+  ],
+  "boardsBuilt": ["Q-P-Position","Q-P-OptionPos","Q-P-Symbol","Q-P-Order","Q-P-Fill","Q-P-Cancelled","Q-P-Contract","Q-P-Notification","Q-P-Day","Q-P-Index","Q-P-Several","Q-P-Ticket","Q-P-Position-a","Q-P-Position-b","Q-P-Position-c","Q-Peek","Q-T-Window","Q-T-Panel","Q-T-Bar","Q-L5-Chart","Q-L5-Side","Q-L5-Quiet","Q-L4-Glass"],
+  "boardsFailed": [],
+  "typedFiguresFound": [
+    "r13/panel.js:255, comment example of F.signed output '+750.49': a format example in a comment, not shown on a board; left as it is",
+    "r13/panel.js:38, comment 'away(184.35 -> 190, 184.35)': false match (184.35 is NVDA's unchanged last); nothing to do",
+    "No other old figure found typed in the 23 board sources, r13/panel*.html, r13/panel.js, r13/slice*.html or the parts and core.js of kit/app-snap/peek, peek-t-window, peek-t-panel, peek-t-bar, peek-l5-chart, peek-l5-side, peek-l5-quiet, peek-lock (searched for 320 old values from tools/kd-diff.js outside bars and replay, plus the percents and volumes)"
+  ],
+  "notesChanged": [
+    "r13/notes/P-Index.txt: large figure 6,842.10 ▲ +75.78 (+1.12%) -> 6,151.40 ▲ +68.13 (+1.12%)",
+    "r13/notes/P-Index.side.txt: SPY and SPX contradict each other, changes once after the switch -> mock data corrected on 12-21: SPY and SPX are now both up +1.12%, SPX is now 6,151.40",
+    "r13/notes/P-OptionPos.side.txt: Day P&L +18.89 will change when the mock data is corrected -> mock data corrected on 12-21: Day P&L is now −20.00 (was +18.89)",
+    "r13/notes/P-Position.side.txt: +750.49 does not add up, becomes +3,295.00 after the correction -> corrected on 12-21: now +3,295.00 (500 shares × 5.96 plus the 100 bought today × 3.15)",
+    "r13/notes/P-Position-c.txt: known problem +750.49 -> figure corrected: Day P&L is now +3,295.00 in all three versions, was +750.49",
+    "r13/notes/P-Several.txt: large figure +537.17 -> +2,113.60",
+    "r13/notes/P-Several.side.txt: the large figure +537.17 changes after the correction -> corrected on 12-21, AAPL loses 1,617.00, the large figure went from +537.17 to +2,113.60",
+    "r13/notes/P-Day.txt: the −837.94 at 8 PM -> −549.38",
+    "r13/notes/_sec5.note.txt: about to be corrected … changes once -> corrected on 12-21, NVDA +750.49 -> +3,295.00, today's cell +5,640.20, SPY and SPX both up +1.12%"
+  ],
+  "notDone": [
+    "kit/v11/keel-data.fixed.js was kept (not in my file list); it is now identical to keel-data.js",
+    "Boards outside the 23 that embed kit/v11 (at least Q-P-Proof, Q-P-Proof2, G-Kit and any G-/ZZ- boards) were not rebuilt; src/G-Kit.src.html was edited but G-Kit was not rebuilt",
+    "Nothing was updated to the hosted canvas and the copy in docs/CANVAS.md section 7 was not run; docs/STATUS.md not updated (not my files)",
+    "Only the 15 preview boards were shot (dark, first state, 1000x720); Q-Peek, the three order-entry boards and the four lock boards were built but not looked at; light mode, other tabs and ranges not looked at",
+    "Notes of Peek, T-*, L5-*, L4-Glass hold no changed figure (checked by search), so nothing changed there"
+  ],
+  "doubts": [
+    "The relayed request from the owner is a question ('But I still feel it is of little use, what do you think' - they feel something is not very useful and ask for an opinion). This task does not answer it; I could not tell what 'it' refers to. If it refers to this data correction, the switch is easy to undo: cp kit/v11/keel-data.before-kdfix.js kit/v11/keel-data.js, put back tmp/kd2/t_data.old.js and tmp/kd2/v10-fingerprint.old.json, and rebuild.",
+    "Two test limits were loosened rather than redesigned: smooth net liquidation 260 -> 650 and the 8:10 PM day P&L 400 -> 450. They follow KD-FIX's numbers but are my choice of new limits.",
+    "PANEL.md's 249 px width for the SPX answer line was measured on the old string; the new one has the same character count but was not measured.",
+    "The search for typed figures used values from kd-diff outside bars, positionsAt, accountAt, ma, spark, volumeProfile, volHistory and prints (plus a few replay values by hand); a typed replay value not named in KD-FIX could have been missed."
+  ]
+}

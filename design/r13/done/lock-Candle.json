@@ -1,0 +1,69 @@
+{
+ "board": "Q-Lock-Candle (src/Q-Lock-Candle.src.html -> project/Q-Lock-Candle.dc.html, 1440 x 948)",
+ "built": true,
+ "pictures": [
+  "shots/lk-candle-dark.png",
+  "shots/lk-candle-light.png",
+  "shots/lk-candle-quarter.png",
+  "shots/lk-candle-digits.png",
+  "shots/lk-candle-digits-3467.png",
+  "shots/lk-candle-digits-8901.png",
+  "shots/lk-candle-typing.png",
+  "shots/lk-candle-wrong.png",
+  "shots/lk-candle-wrong-shake.png",
+  "shots/lk-candle-wait.png",
+  "shots/lk-candle-unlock-mid.png",
+  "shots/lk-candle-r4-light-out.png",
+  "shots/lk-candle-unlocked.png",
+  "shots/lk-candle-light-unlocked.png",
+  "shots/lk-candle-light-wrong.png",
+  "shots/lk-candle-r4-space.png",
+  "shots/lk-candle-r4-bio.png",
+  "shots/lk-candle-r3-zoom.png"
+ ],
+ "idea": "K-line clock. The time is written in the chart's alphabet: each numeral is a 5 x 7 cell glyph, and in every column a run of lit cells is ONE candlestick (a rounded body 24 px wide with a 1.5 px wick 12 px above and below). Vertical strokes become long candles, horizontal strokes become rows of short candles, so 01:52 reads at once as a clock and at a second look as a row of candlesticks. The whole clock sits on one regular grid: 25 candle columns at a 32 px pitch with column 0 centred on x = 720, and rows of 44 px; empty columns separate the digits and flank the colon, so the rhythm is unbroken. Glyphs were redrawn after round 2 to avoid diagonals (a diagonal broke into floating single candles and read poorly): 2, 4, 6, 7 and 9 are squared; 7 has a one-column step. Bodies are the theme's ink with a soft vertical gradient, a top rim and the kit's long soft shadow (near-white in dark, graphite in light); never green or red, and heights follow the glyph only. The colon is the one blue accent: two short blue candles on the centre line, rows 2 and 4, which breathe slowly (opacity 1 to 0.5 over 2 s) as the only motion at rest. Backdrop: Graphite with a soft blue light behind the clock and a white bloom from the top, plus the faintest chart grid (horizontal hairlines at the clock's row pitch, radially masked). Below the clock: the K stand-in mark, the label, and the six PIN cells drawn as six empty candle slots inside a Liquid Glass capsule. A typed character fills its slot's body from the bottom, like a candle forming; the current slot has an ink outline and wick. A wrong PIN shakes the capsule and the slots empty. During the wait the slots dim to 35 %. The Touch ID button is a glass capsule, and Forgot PIN? is a quiet text button with hover and pressed fills. Messages replace the label line just above the cells, in semibold ink, not red, because red means loss in this app.",
+ "colonX": 720,
+ "texts": [
+  "Friday, December 4",
+  "01:52 (drawn as candles; the clock element carries aria-label \"01:52 PM\")",
+  "PM",
+  "K (the letter in the stand-in mark)",
+  "Enter 6-character PIN",
+  "Incorrect PIN",
+  "Too many attempts. Try again in 0:30",
+  "Caps Lock is on",
+  "Spaces can’t be used",
+  "Unlock with Touch ID",
+  "Touch ID… (KLK's label while Touch ID is asked)",
+  "Forgot PIN?",
+  "After unlocking (on the app silhouette, not the cover): Unlocked. Keel is exactly where you left it. / Lock Keel ⌘L",
+  "Menu bar: Keel File Edit View Trade Window Help, Fri Dec 4  1:52 PM; canvas strip: Canvas controls, Appearance Dark | Light, Show Locked | Typing | Wrong PIN | Wait | Unlocked"
+ ],
+ "transition": "KLK phases: checking 320 ms, then ok 260 ms (the six filled slot bodies lift 4 px; the colon stops breathing), then out 500 ms, then the cover is removed. The out transition takes 0.44 s: the date, PM, mark, label, capsule, Touch ID and Forgot PIN? fade in 0.15 s. Each candle drops 190 px and fades over 0.24 s with an ease-in, delayed by its column, from 0 ms at the far left to 200 ms at the far right, so the clock drains away from left to right like a chart scrolling. The backdrop and grid fade from 0.20 s to 0.44 s. The app silhouette comes in under it from scale 1.025 and opacity 0.4 to rest, from 0.20 s to 0.48 s. Under Reduce Motion (the media query and the kit's motion-off class) every animation is off and the cover simply disappears; checked with motion-off by eval (cover opacity 0, no running animations), not with the media query. Mid-way pictures were taken by pausing every animation at 260 to 270 ms: lk-candle-unlock-mid.png (dark), lk-candle-r4-light-out.png (light).",
+ "ruleCollisions": [
+  "The brief allows one blue accent, the colon or the current cell: I gave it to the colon. The current PIN slot is marked in ink (a brighter outline and wick), not with the system's blue focus colour.",
+  "GLASS-KIT section 9 says nothing loops at rest, but LOCK.md allows one slow motion at rest on a lock screen. I followed LOCK.md: only the blue colon breathes, and it stops under Reduce Motion.",
+  "FORMAT.md says no global key handlers and no timers. LOCK.md tells lock boards to use the G-Lock template, which has a document keydown listener and setTimeout through KLK's after(). I followed the template.",
+  "KLK's comment calls the success beat 'a green beat'. Green means gain in this app, so the beat here is a 4 px lift of the filled slots, with no colour.",
+  "Forgot PIN? does not call KLK.forgot. That function puts KLK in reset mode, which swallows all typing until Esc, and this board draws no reset alert (LOCK.md says it need not open one in this round). The button has hover and pressed states only."
+ ],
+ "notDone": [
+  "The Reset Keel alert is not drawn.",
+  "The message \"Touch ID did not unlock Keel. Enter your PIN.\" is not shown: KLK has no state for it.",
+  "\"Caps Lock is on\" is wired through KLK but not photographed: headless Chrome cannot turn Caps Lock on. \"Spaces can’t be used\" was photographed.",
+  "The Wait state shows a fixed 0:30. The canvas button sets wait = 30 directly, so the countdown does not run; after five real wrong PINs KLK's own countdown does run.",
+  "Reduce Motion was checked only through the root class motion-off, not through an emulated prefers-reduced-motion.",
+  "The app icon is a stand-in: a 44 px glass rounded square with the letter K, not an icon design.",
+  "The board is not placed on a canvas page, and docs/STATUS.md is not updated. Neither was in this brief."
+ ],
+ "doubts": [
+  "Legibility of 3: its left side is two single short candles (rows 1 and 5), so 3 is the weakest digit, though it still reads at a quarter size. All ten digits appear in lk-candle-digits.png (34:67 and 89:01 as specimens, plus 01:52).",
+  "1 is one tall candle with a one-cell flag and sits a little left in its tabular cell. That is correct for a fixed-width clock but leaves a visible gap in 01.",
+  "The specimen pictures use a test hook, window.lkcSpecimen('3467'), which sets this.state.spec. It is a global set in componentDidMount for the designer's pictures only. Remove it if the canvas runtime objects.",
+  "The PIN capsule uses the kit's default glass fill. On the dark backdrop it reads as a fairly solid grey slab, consistent with the app's toolbar capsules but heavier than the airy clock.",
+  "Wick hairlines are 1.5 px and disappear at a quarter size, so the thumbnail reads as a dot-matrix clock with capsule-shaped dots. The candlestick reading needs the full-size view.",
+  "Contrast was estimated from the palette values, not measured with a tool: the light Forgot PIN? colour was darkened to #5E5E63 to stay above 4.5:1 on about #E8E8EC."
+ ],
+ "mark": "Stand-in only: a 44 x 44 rounded square (radius 11) in the kit's Liquid Glass (lg) with a bold K, centred at x 720 above the PIN label. No icon was designed.",
+ "rounds": 5
+}

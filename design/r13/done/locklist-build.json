@@ -1,0 +1,95 @@
+{
+ "done": true,
+ "design": "Built as the lead designed it (r13/LOCK-LIST.md sections 2-5): the picker opens a menu with a field 'Find or add a symbol' on top (focused, fixed while rows scroll); empty field: groups Built-In (the nine, by symbol, no remove control) and Added by You (own symbols by symbol, each with a minus-in-circle remove control, 24x24 target, muted, white on the highlighted row; hint line when empty); with text: In the List (matches of either group), 'Searching…' until the mock IB answer (400 ms), then Add (plus glyph, symbol, name, primary exchange, at most 16), or the none line; full list (20): a line and dimmed Add rows. Removing: no question, no toast, highlight to the next row, menu stays, chart back to the built-in shown before (NVDA if none). Menu closed = the board of today, pixel-identical. Departures, each with its reason: (1) catalogue of 24 addable symbols, not about 12, so the list can be filled to 20 by real typing and still show dimmed rows; (2) the field is drawn as the Cmd-K panel's plain field, not the sidebar's glass search field, because LIQUID-GLASS-RULES section 8 forbids glass controls inside a glass menu; (3) Command-Z puts back the last removed symbol, because the rules make common destructive actions undoable instead of confirmed; (4) Command-Delete takes precedence over the field's delete-to-line-start while the menu is open; (5) removing the last row moves the highlight to the row before; (6) 'Searching…' has no header; (7) rows are 28 px like the app's search result rows, menu 392 px wide, max height 576 px so it stays clear of the time tag; (8) ARIA: dialog + combobox + listbox; a button inside an option is not valid ARIA, so the spec asks the real app for an accessibility custom action too; (9) while text is typed a removed own symbol shows at once under Add (follows from the rules, not a new control). Space in the open menu now types a space instead of choosing (needed for 'brk b').",
+ "words": [
+  "Find or add a symbol (field placeholder and accessible name; menu open)",
+  "Built-In (group header; menu open, field empty)",
+  "Added by You (group header; menu open, field empty)",
+  "Type a symbol or a company name to add your own. (menu open, field empty, no own symbols)",
+  "In the List (group header; text typed, list symbols match)",
+  "Searching… (text typed, before IB's answer)",
+  "Add (group header; text typed, IB matches not in the list)",
+  "Your list is full. Remove a symbol to add another. (text typed, 20 own symbols, under Add)",
+  "No US stock or ETF matches “xyz”. (text typed, nothing in the list and nothing from IB; the typed text inside)",
+  "Remove AMD from your list (accessible name of the remove control, the row's symbol; own rows)",
+  "Chart on the lock screen (accessible name of the open menu)",
+  "Stocks for the lock screen (accessible name of the list)",
+  "Chart on the lock screen: NVDA, NVIDIA Corp. Choose a stock (picker's accessible name, as today; every state)",
+  "Row texts: symbol, company name, and under Add the primary exchange (NASDAQ, NYSE, ARCA)"
+ ],
+ "keys": [
+  "Menu open: every character (letters, digits, Space) goes to the field; the PIN cells show no cursor",
+  "Menu open: Delete, Option-Delete, Left, Right, Command-A/C/V/X edit the field (paste works)",
+  "Menu open: Up and Down move the one highlight (wrapping), caret stays in the field, row scrolls into view",
+  "Menu open: Return chooses the highlighted row, or adds it when it is under Add",
+  "Menu open: Esc clears the field when it holds text, closes the menu when empty",
+  "Menu open: Command-Delete removes the highlighted own symbol; nothing on a built-in row",
+  "Menu open: Command-Z puts back the symbol removed last (repair)",
+  "Menu open: Tab / Shift-Tab close the menu and move the focus ring on from the picker",
+  "Menu closed (as today): Tab / Shift-Tab ring through PIN cells, picker, Touch ID, Forgot PIN?; Return or Space on the picker opens the menu; characters go to the PIN cells",
+  "Replaced: a letter no longer jumps to a symbol; a digit no longer closes the menu; Space no longer chooses a row"
+ ],
+ "ibFacts": [
+  "Symbol search is reqMatchingSymbols(reqId, pattern): start of a ticker or a word of the company name, up to 16 results, at least 1 s between calls (design/ib-audit/parts/contracts-options.md line 132); documented, used by Tape",
+  "The answer SymbolSamples holds ContractDescription rows: conId, symbol, secType, primaryExch, currency, description, issuerId, derivativeSecTypes (contracts-options.md line 134)",
+  "The company name is in the answer: Contract.description is filled in symbol search answers with the company name (contracts-options.md line 38); no second request needed for name or exchange",
+  "IB silently drops a search sent while another is pending; Tape sends one at a time, at most one per second, results cached 5 min (IB-INTERFACES.md line 164; contracts-options.md lines 132, 315); observed",
+  "The search returns IND and CRYPTO as well as STK although documented as a stock search (contracts-options.md lines 134, 327, 340); Keel keeps STK in USD on a US primary exchange; which primaryExch values come for all US listings is untested",
+  "Candles: reqHistoricalData, SMART, 1 D, 15 mins, TRADES, useRTH 0, keepUpToDate true (r13/LOCK6-IB.md Q5); documented; 15-minute night bars and keepUpToDate untested; whether keepUpToDate holds a data line unknown",
+  "SMART history starts 9:00 PM, the Early hour has never come from SMART; empty buckets come as flat bars without volume (LOCK6-IB.md Q5, md-hist.md line 338); observed; Keel draws a zero-volume bar as nothing (Keel's own rule)",
+  "reqMktData takes one market-data line per stream; cancelMktData frees it (design/ib-audit/parts/md-live.md lines 13, 21); lines shared with TWS, at least 100 (IB-INTERFACES.md line 136); the lock streams only the shown symbol and cancels it on another choice unless the app still uses it",
+  "Without a live subscription for a symbol, bars ending 15 min ago, 2188, 162, 354, 10089 or nothing may come (LOCK6-IB.md Q6); untested",
+  "The fixed list needs no reqScannerSubscription and no market-value filter (untested filter, unsettled unit: LOCK6-IB.md Q1); IB gives no market-value figure (LOCK6-IB.md Q2); none is needed now",
+  "Request bars when a stock is chosen or added, not while the highlight moves (pacing; LOCK6-IB.md Q5)"
+ ],
+ "generator": "tmp/l6list/gen.py was made from tmp/l6list/base/l6stock.py. First, with only paths changed and the node dump disabled (kept as tmp/l6list/gen-base-proof.py), its lock.html, lock.css and lock.js came out byte-identical to tmp/l6list/base/peek-l6-stock/parts and the board source identical to base Q-L6-Stock.src.html with the name changed. Then the change was added in 16 blocks, each led by a comment line '# list:' (most end with '# list: end'). Base lines changed in place (each preceded by a '# list:' line): the paths S, D; the dump call (commented out: the generator must not read kit/v11 or write tmp/l6bars.json); the bars file path; the x of a bar in block() (from the bar's time, same result for the nine, empty intervals stay empty); the group class (cid(s), BRK B -> BRK_B); the symbol loop (ALL instead of ORDER); the board source read and write. Added blocks: CAT/ALL/MINE0/cid/tmin after the bars load; one HTML block before the lock.html write (picker aria-haspopup, the new menu markup replacing the market-cap menu); one JS block before the lock.js write (comment, SC for all symbols, FIND, MAX, MINE0, init fields, the whole picker/key section replaced from 'round 6, Stock: the picker and the way in' to 'vals(h)', and the vals patches); one CSS block before the lock.css write. Everything else of l6stock.py is untouched and in its order, including the base print 'Q-L6-Stock lock parts written'. The nine candle groups and the base CSS are unchanged in the output (checked). To carry it into the real generator: three-way merge with base = tmp/l6list/base/l6stock.py, ours = the real tmp/l6stock.py, theirs = gen.py; then restore the real paths in the path blocks, keep the real dump but extend its symbol list to ALL with the 'exch' and 'kind' fields (as tmp/l6list/mkbars.py does) or have it read the new symbols' entries; the five symbols the kit does not quote come from mkbars.py's seeded walks. Record copy: r13/lock6-list-gen.py (identical).",
+ "sameAtRest": "Identical. Q-L6-List at rest vs ZZ-L6-Stock-0750 at rest, 1440 x 900, after 2500 ms, dark and light (props light): 0 differing pixels in both, checked on the final build.",
+ "seen": [
+  "Mouse: menu opens with focus in the field, highlight on NVDA, no PIN cursor; hover moves the single highlight; click AMZN shows AMZN; remove AMD by its control: menu stays, highlight on SPY; choose SPY then remove it: chart back to AMZN; empty group shows the hint line; click outside closes",
+  "Keys only: Tab rings the picker, Return opens, Down twice + Return picks TSM; 'app' + Return picks AAPL; 'brk.b' finds BRK B under Add, Return adds and shows it (class s-BRK_B); '1' goes to the field with no PIN cell filled; 'spy' only shows SPY under In the List; 'xyz' shows Searching… then the none line; Esc clears, Esc closes",
+  "Command-Delete on SPY (own, on the chart) removes it and highlights the row before; on TSLA does nothing; Command-Z puts SPY back; Tab closes and rings Touch ID; Shift-Tab twice back to the PIN cells",
+  "Search 'mi': In the List AMD, MSFT; Add MU (NASDAQ). 'costco' adds COST; its chart follows the ticking quote (988.81)",
+  "Filled to 20 by typing 18 additions (no injected state); menu 29 rows, height capped at 576 px, list scrolls (scrollTop 281 to 315), field stays at the top, Down wraps to SPY and scrolls it into view",
+  "Full: 'q' shows the full line and QCOM, QQQ dimmed with pointer-events none; Return and click do nothing; Command-Delete on JPM (found by 'jpm') removes it, JPM appears under Add; then QCOM can be added",
+  "Built-in rows have no remove control (0 matches for lock-rm-NVDA)",
+  "PLD: empty night intervals, axis range kept",
+  "Lock/unlock: 123456 unlocks, Command-L locks, list and PLD kept; 000000 'Incorrect PIN'; five wrong start 'Too many attempts. Try again in 0:30', Touch ID dimmed; picker opens during the wait and AAPL can be chosen; typed PIN ignored during the wait; Touch ID unlocks by click and by Tab, Tab, Space",
+  "Light menu checked; text inks rgb(102,102,107) on the near-white menu, about 5.3:1",
+  "Audit in every run: 0 small targets, 0 overlaps, 0 ellipses; 3 clipped texts all off-window in the redacted app window, the same 3 as the reference board"
+ ],
+ "pictures": [
+  "shots/ll-rest-dark.png",
+  "shots/ll-menu-dark.png",
+  "shots/ll-menu-light.png",
+  "shots/ll-search.png",
+  "shots/ll-added.png",
+  "shots/ll-thin.png",
+  "shots/ll-empty.png",
+  "shots/ll-full.png",
+  "shots/ll-none.png",
+  "shots/ll-sheet.png"
+ ],
+ "consoleClean": true,
+ "privateStrings": 0,
+ "openPoints": [
+  "Which symbols ship as the built-in list, now that the nine were picked under the old one-trillion rule (lead's default: keep the nine).",
+  "How many symbols of their own the user may add (lead's default: 20).",
+  "Whether Reset Keel clears the user's own symbols, since its text says it keeps lists (lead's default: keep them).",
+  "What happens when an app update drops a built-in symbol that is on the user's chart (lead's default: it moves into Added by You)."
+ ],
+ "problems": [
+  "The built board is 1250 KB and kbuild warns above 900 KB; the reference board (1170 KB) has the same warning.",
+  "The build command in the brief ends with ' .', which kbuild reads as a second board and prints 'missing src/..src.html'; the board builds; later builds were run without it.",
+  "The generator still prints the base line 'Q-L6-Stock lock parts written' (left unchanged to keep the merge small).",
+  "The built board has two hits for 'Market value' that belong to the app's portfolio part (position market value), not to the lock list; 'trillion' and 'Market cap' have 0 hits.",
+  "A button inside a listbox option is not valid ARIA; the mockup keeps the visible control and the spec asks the real app for an accessibility custom action as well."
+ ],
+ "notChecked": [
+  "A real IB Gateway (nothing connected): symbol search answers, primaryExch values, 15-minute night bars, keepUpToDate, data lines, missing permissions",
+  "VoiceOver or any screen reader",
+  "The board on the canvas page itself (only the local render on port 8768)",
+  "Other window sizes, Reduce Motion, Increase Contrast",
+  "Input methods for non-Latin text in the field",
+  "Persistence across app launches (the mockup has no launches)"
+ ]
+}
