@@ -1,0 +1,1045 @@
+import Foundation
+
+/// Market session classification across a 24-hour US equity trade date (`HOURS-SPEC.md` §1).
+public enum SessionKind: String, Sendable, Hashable, Codable, CaseIterable {
+    /// IBKR's Early session on alternative venues (`IBEOS`) while exchanges pause: `8:00 PM` to `9:00 PM` ET (Sunday from `6:00 PM` ET; none on Friday evening).
+    case early = "early"
+    /// Exchanges' overnight session: `9:00 PM` to `4:00 AM` ET (no 3:50 AM break).
+    case overnight = "overnight"
+    /// Pre-market session: `4:00 AM` to `9:30 AM` ET.
+    case pre = "pre"
+    /// Regular session: `9:30 AM` to `4:00 PM` ET (`1:00 PM` ET on a half day; `4:15 PM` ET for certain ETF options).
+    case regular = "regular"
+    /// After-hours session: `4:00 PM` to `8:00 PM` ET (`1:00 PM` to `5:00 PM` ET on a half day).
+    case after = "after"
+    /// Closed market (Friday `8:00 PM` to Sunday `6:00 PM` ET, holidays, and `5:00 PM` to `8:00 PM` ET on half days).
+    case closed = "closed"
+
+    /// Descriptive alias for `.pre`.
+    public static let preMarket: SessionKind = .pre
+    /// Descriptive alias for `.after`.
+    public static let afterHours: SessionKind = .after
+
+    /// The five active sessions of a US stock/ETF trade date in chronological order.
+    public static let orderedTradingSessions: [SessionKind] = [
+        .early, .overnight, .pre, .regular, .after
+    ]
+
+    /// Human-readable session name (`HOURS-SPEC.md` §1).
+    public var label: String {
+        switch self {
+        case .early: return "Early"
+        case .overnight: return "Overnight"
+        case .pre: return "Pre-market"
+        case .regular: return "Regular"
+        case .after: return "After-hours"
+        case .closed: return "Closed"
+        }
+    }
+
+    public var isOpen: Bool {
+        self != .closed
+    }
+
+    /// True when the market is open outside regular trading hours (`early`, `overnight`, `pre`, or `after`).
+    public var isExtendedSession: Bool {
+        switch self {
+        case .early, .overnight, .pre, .after:
+            return true
+        case .regular, .closed:
+            return false
+        }
+    }
+
+    /// Standard weekday start minute in Eastern time (`nil` for `.closed`).
+    public var standardStartMinuteET: Int? {
+        switch self {
+        case .early: return 1_200
+        case .overnight: return 1_260
+        case .pre: return 240
+        case .regular: return 570
+        case .after: return 960
+        case .closed: return nil
+        }
+    }
+
+    /// Standard weekday end minute in Eastern time (`nil` for `.closed`).
+    public var standardEndMinuteET: Int? {
+        switch self {
+        case .early: return 1_260
+        case .overnight: return 240
+        case .pre: return 570
+        case .regular: return 960
+        case .after: return 1_200
+        case .closed: return nil
+        }
+    }
+}
+
+/// The four stock and ETF order "Trading hours" choices in exact menu order (`HOURS-SPEC.md` §2).
+public enum TradingHoursChoice: String, CaseIterable, Sendable, Hashable, Codable {
+    case regular = "regular"
+    case extended = "extended"
+    case early = "early"
+    case earlyDay = "earlyDay"
+
+    /// Choices permitted in `Settings › Trading › Default trading hours` (the two Early choices are never a default).
+    public static let allowedDefaultChoices: [TradingHoursChoice] = [.regular, .extended]
+
+    /// Exact UI label (`HOURS-SPEC.md` §2).
+    public var label: String {
+        switch self {
+        case .regular: return "Regular hours"
+        case .extended: return "Extended hours"
+        case .early: return "Early"
+        case .earlyDay: return "Early + Day"
+        }
+    }
+
+    /// Exact hint line (`HOURS-SPEC.md` §2).
+    public var hint: String {
+        switch self {
+        case .regular:
+            return "Regular hours only, 9:30 AM to 4:00 PM ET."
+        case .extended:
+            return "Outside regular hours too: from 9:00 PM the evening before to 8:00 PM ET."
+        case .early:
+            return "Only IBKR's Early session, 8:00 to 9:00 PM ET (Sunday from 6:00 PM), on venues such as IBEOS while the exchanges pause. A DAY limit order, cancelled at 9:00 PM if not filled."
+        case .earlyDay:
+            return "The Early session, then the whole next trading day outside regular hours too. A DAY limit order."
+        }
+    }
+
+    /// Sessions of a trade date covered by this choice, in chronological order.
+    public var coveredSessions: [SessionKind] {
+        switch self {
+        case .regular:
+            return [.regular]
+        case .extended:
+            return [.overnight, .pre, .regular, .after]
+        case .early:
+            return [.early]
+        case .earlyDay:
+            return [.early, .overnight, .pre, .regular, .after]
+        }
+    }
+
+    public func covers(_ session: SessionKind) -> Bool {
+        switch self {
+        case .regular:
+            return session == .regular
+        case .extended:
+            return session == .overnight || session == .pre || session == .regular || session == .after
+        case .early:
+            return session == .early
+        case .earlyDay:
+            return session != .closed
+        }
+    }
+
+    /// IB `Contract.exchange` destination for orders placed with this choice.
+    public var ibExchange: String {
+        switch self {
+        case .regular, .extended, .earlyDay:
+            return "SMART"
+        case .early:
+            return "EARLY"
+        }
+    }
+
+    /// IB `Order.outsideRth` flag value (`true` for `.extended`, `false` otherwise).
+    public var outsideRth: Bool {
+        self == .extended
+    }
+
+    /// IB `Order.includeEarly` flag value (`true` for `.earlyDay`, `false` otherwise).
+    public var includeEarly: Bool {
+        self == .earlyDay
+    }
+
+    /// True for `.early` and `.earlyDay`.
+    public var requiresEarlySession: Bool {
+        self == .early || self == .earlyDay
+    }
+
+    /// Minimum IB server version required (`228` = IB Gateway 10.53+ for both Early choices; `nil` otherwise).
+    public var minimumServerVersion: Int? {
+        requiresEarlySession ? HoursSentences.earlyMinimumServerVersion : nil
+    }
+
+    /// Human-readable minimum IB Gateway release (`"10.53"` for Early choices; `nil` otherwise).
+    public var minimumGatewayRelease: String? {
+        requiresEarlySession ? "10.53" : nil
+    }
+
+    /// Whether this choice may be selected as the user's default trading hours in Settings.
+    public var canBeDefault: Bool {
+        self == .regular || self == .extended
+    }
+
+    /// Compact row/chip mark for working orders (`""`, `"EXT"`, `"EARLY"`, `"EARLY+DAY"`).
+    public var badgeMark: String {
+        switch self {
+        case .regular: return ""
+        case .extended: return "EXT"
+        case .early: return "EARLY"
+        case .earlyDay: return "EARLY+DAY"
+        }
+    }
+
+    /// Lowercase/title words used inside review-sheet order sentences (`"regular hours"`, `"extended hours"`, `"Early session"`, `"Early + Day"`).
+    public var reviewWords: String {
+        switch self {
+        case .regular: return "regular hours"
+        case .extended: return "extended hours"
+        case .early: return "Early session"
+        case .earlyDay: return "Early + Day"
+        }
+    }
+
+    /// Standing caution note carried by `.earlyDay` (`HOURS-SPEC.md` §2).
+    public var previewCautionNote: String? {
+        self == .earlyDay ? HoursSentences.earlyDayPreviewHistoryNote : nil
+    }
+
+    /// Closing minute of this choice on `tradeDate` according to `schedule` (e.g. `780`/`1020` on a half day, `960`/`1200`/`1260` on a normal day).
+    public func closingMinute(on tradeDate: TradeDate, schedule: SessionSchedule = .usEquities) -> Int {
+        switch self {
+        case .regular:
+            return schedule.regularCloseMinute(on: tradeDate) ?? 960
+        case .extended, .earlyDay:
+            return schedule.afterHoursCloseMinute(on: tradeDate) ?? 1_200
+        case .early:
+            return 1_260
+        }
+    }
+}
+
+/// Concrete time span of one session within a specific `TradeDate`.
+public struct SessionSegment: Sendable, Hashable, Codable {
+    public let kind: SessionKind
+    public let tradeDate: TradeDate
+    public let start: EasternWallTime
+    public let end: EasternWallTime
+
+    public init(
+        kind: SessionKind,
+        tradeDate: TradeDate,
+        start: EasternWallTime,
+        end: EasternWallTime
+    ) {
+        self.kind = kind
+        self.tradeDate = tradeDate
+        self.start = start
+        self.end = end
+    }
+
+    public var label: String { kind.label }
+
+    public var durationMinutes: Int {
+        max(0, end.linearMinute - start.linearMinute)
+    }
+
+    public var hoursLong: Double {
+        Double(durationMinutes) / 60.0
+    }
+
+    /// Formatted span such as `"8:00 PM – 9:00 PM"` or `"9:30 AM – 1:00 PM"`.
+    public var timeRangeLabel: String {
+        "\(start.timeLabel) \u{2013} \(end.timeLabel)"
+    }
+}
+
+/// Live session state and next-transition summary used by the toolbar and status lines (`HOURS-SPEC.md` §3).
+public struct SessionInfo: Sendable, Hashable, Codable {
+    public let kind: SessionKind
+    public let label: String
+    public let tradeDate: TradeDate
+    public let closesAtLabel: String
+    public let closesAtMinute: Int
+    public let nextKind: SessionKind
+    public let nextLabel: String
+    public let toolbarText: String
+
+    public init(
+        kind: SessionKind,
+        label: String,
+        tradeDate: TradeDate,
+        closesAtLabel: String,
+        closesAtMinute: Int,
+        nextKind: SessionKind,
+        nextLabel: String,
+        toolbarText: String
+    ) {
+        self.kind = kind
+        self.label = label
+        self.tradeDate = tradeDate
+        self.closesAtLabel = closesAtLabel
+        self.closesAtMinute = closesAtMinute
+        self.nextKind = nextKind
+        self.nextLabel = nextLabel
+        self.toolbarText = toolbarText
+    }
+}
+
+/// Data-driven US trading-hours and trade-date schedule engine (`HOURS-SPEC.md`).
+///
+/// Supports standard 23h + Early 24h US stocks/ETFs, regular-hours-only US options and indices, NYSE holiday and 1:00 PM half-day calendars, and per-contract overrides parsed from IB `ContractDetails.tradingHours` and `liquidHours`.
+public struct SessionSchedule: Sendable, Hashable, Codable {
+    /// Schedule profile distinguishing 24-hour US stocks/ETFs from regular-hours-only options and indices.
+    public enum Profile: String, Sendable, Hashable, Codable {
+        case usEquities
+        case regularHoursOnly
+    }
+
+    /// Default US stock & ETF schedule (5 sessions + `closed`, NYSE holidays & half-days, Early session enabled).
+    public static let usEquities = SessionSchedule(profile: .usEquities, hasEarlySession: true)
+
+    /// Default US equity/ETF option schedule (regular hours only, `9:30 AM – 4:00 PM` ET unless overridden by parsed contract details such as `4:15 PM` ETF options).
+    public static let usOptions = SessionSchedule(profile: .regularHoursOnly, hasEarlySession: false)
+
+    /// Default US market index schedule (regular hours only, `9:30 AM – 4:00 PM` ET).
+    public static let usIndices = SessionSchedule(profile: .regularHoursOnly, hasEarlySession: false)
+
+    public let profile: Profile
+    public let hasEarlySession: Bool
+    public let defaultRegularOpenMinute: Int
+    public let defaultRegularCloseMinute: Int
+    public let afterHoursDurationMinutes: Int
+    public let customHolidays: [TradeDate: String]
+    public let customHalfDays: Set<TradeDate>
+    public let parsedOverrides: [TradeDate: ParsedTradeDayHours]
+
+    public init(
+        profile: Profile = .usEquities,
+        hasEarlySession: Bool = true,
+        defaultRegularOpenMinute: Int = 570,
+        defaultRegularCloseMinute: Int = 960,
+        afterHoursDurationMinutes: Int = 240,
+        customHolidays: [TradeDate: String] = [:],
+        customHalfDays: Set<TradeDate> = [],
+        parsedOverrides: [TradeDate: ParsedTradeDayHours] = [:]
+    ) {
+        self.profile = profile
+        self.hasEarlySession = (profile == .usEquities) ? hasEarlySession : false
+        self.defaultRegularOpenMinute = defaultRegularOpenMinute
+        self.defaultRegularCloseMinute = defaultRegularCloseMinute
+        self.afterHoursDurationMinutes = afterHoursDurationMinutes
+        self.customHolidays = customHolidays
+        self.customHalfDays = customHalfDays
+        self.parsedOverrides = parsedOverrides
+    }
+
+    /// Builds a contract-specific `SessionSchedule`, parsing `contract.tradingHours` and `contract.liquidHours` when available.
+    public static func schedule(
+        for contract: Contract,
+        timeZoneId: String? = nil,
+        hasEarlySession: Bool? = nil
+    ) -> SessionSchedule {
+        let base: SessionSchedule
+        switch contract.kind {
+        case .stock, .etf:
+            base = SessionSchedule(
+                profile: .usEquities,
+                hasEarlySession: hasEarlySession ?? true
+            )
+        case .option:
+            base = .usOptions
+        case .index:
+            base = .usIndices
+        }
+
+        guard contract.tradingHours != nil || contract.liquidHours != nil,
+              let parsed = try? HoursParser.parse(
+                  tradingHours: contract.tradingHours,
+                  liquidHours: contract.liquidHours,
+                  timeZoneId: timeZoneId
+              ) else {
+            return base
+        }
+        return base.applying(parsedHours: parsed, hasEarlySession: hasEarlySession)
+    }
+
+    /// Returns a copy of this schedule overlaid with parsed IB `ContractDetails` schedule data.
+    public func applying(
+        parsedHours: ParsedContractHours,
+        hasEarlySession overrideEarly: Bool? = nil
+    ) -> SessionSchedule {
+        var mergedOverrides = parsedOverrides
+        for (date, summary) in parsedHours.daysByTradeDate {
+            mergedOverrides[date] = summary
+        }
+        return SessionSchedule(
+            profile: profile,
+            hasEarlySession: overrideEarly ?? hasEarlySession,
+            defaultRegularOpenMinute: defaultRegularOpenMinute,
+            defaultRegularCloseMinute: defaultRegularCloseMinute,
+            afterHoursDurationMinutes: afterHoursDurationMinutes,
+            customHolidays: customHolidays,
+            customHalfDays: customHalfDays,
+            parsedOverrides: mergedOverrides
+        )
+    }
+
+    // MARK: - Calendar & Day Classification
+
+    /// NYSE holiday name on `date`, if `date` is an observed US market holiday.
+    public func holidayName(on date: TradeDate) -> String? {
+        if let custom = customHolidays[date] {
+            return custom
+        }
+        if let parsed = parsedOverrides[date] {
+            if !parsed.isClosed {
+                return nil
+            }
+            return Self.standardNYSEHolidayName(on: date) ?? "Market Holiday"
+        }
+        return Self.standardNYSEHolidayName(on: date)
+    }
+
+    /// Whether `date` is an active US trading day.
+    public func isTradingDay(_ date: TradeDate) -> Bool {
+        if let parsed = parsedOverrides[date] {
+            return !parsed.isClosed
+        }
+        guard date.weekday.isWeekday else {
+            return false
+        }
+        return holidayName(on: date) == nil
+    }
+
+    /// Whether `date` is an early-close trading day (such as Black Friday, Christmas Eve, or July 3 / July 2).
+    public func isHalfDay(_ date: TradeDate) -> Bool {
+        guard isTradingDay(date) else { return false }
+        if customHalfDays.contains(date) {
+            return true
+        }
+        if let parsed = parsedOverrides[date] {
+            return parsed.isHalfDay
+        }
+        return Self.isStandardNYSEHalfDay(date)
+    }
+
+    /// Regular-session opening minute in Eastern time (`570` = `9:30 AM` ET on trading days; `nil` on closed days).
+    public func regularOpenMinute(on date: TradeDate) -> Int? {
+        guard isTradingDay(date) else { return nil }
+        if let parsedOpen = parsedOverrides[date]?.regularOpenMinute {
+            return parsedOpen
+        }
+        return defaultRegularOpenMinute
+    }
+
+    /// Regular-session closing minute in Eastern time (`960` = `4:00 PM` ET, `780` = `1:00 PM` ET on half days, or `975` = `4:15 PM` ET when parsed for ETF options).
+    public func regularCloseMinute(on date: TradeDate) -> Int? {
+        guard isTradingDay(date) else { return nil }
+        if let parsedClose = parsedOverrides[date]?.regularCloseMinute {
+            return parsedClose
+        }
+        return isHalfDay(date) ? 780 : defaultRegularCloseMinute
+    }
+
+    /// After-hours closing minute in Eastern time (`1200` = `8:00 PM` ET on normal days, `1020` = `5:00 PM` ET on half days).
+    public func afterHoursCloseMinute(on date: TradeDate) -> Int? {
+        guard isTradingDay(date) else { return nil }
+        if profile == .regularHoursOnly {
+            return regularCloseMinute(on: date)
+        }
+        if let parsedExtClose = parsedOverrides[date]?.extendedCloseMinute {
+            return parsedExtClose
+        }
+        guard let regClose = regularCloseMinute(on: date) else { return nil }
+        return min(TradeDate.rollMinuteET, regClose + afterHoursDurationMinutes)
+    }
+
+    /// Nearest trading day strictly before `date`.
+    public func previousTradingDay(before date: TradeDate) -> TradeDate {
+        var cursor = date.addingCalendarDays(-1)
+        for _ in 0..<30 {
+            if isTradingDay(cursor) {
+                return cursor
+            }
+            cursor = cursor.addingCalendarDays(-1)
+        }
+        return cursor
+    }
+
+    /// Nearest trading day strictly after `date`.
+    public func nextTradingDay(after date: TradeDate) -> TradeDate {
+        var cursor = date.addingCalendarDays(1)
+        for _ in 0..<30 {
+            if isTradingDay(cursor) {
+                return cursor
+            }
+            cursor = cursor.addingCalendarDays(1)
+        }
+        return cursor
+    }
+
+    // MARK: - Trade-Date Roll & Session Classification
+
+    /// Computes the `TradeDate` owning `now` (`8:00 PM` ET rolls to the next trading day; non-trading days map to the upcoming trading day).
+    public func tradeDate(at now: Date) -> TradeDate {
+        tradeDate(wallTime: EasternWallTime(date: now))
+    }
+
+    /// Computes the `TradeDate` owning `wallTime` (`HOURS-SPEC.md` §1 & §4).
+    public func tradeDate(wallTime: EasternWallTime) -> TradeDate {
+        let d = wallTime.calendarDate
+        let m = wallTime.minuteOfDay
+        let rollStart = eveningSessionStartMinute(onCalendarDay: d)
+        if isTradingDay(d) && m < rollStart {
+            return d
+        }
+        return nextTradingDay(after: d)
+    }
+
+    /// Classifies the active `SessionKind` at `now` in Eastern time.
+    public func session(at now: Date) -> SessionKind {
+        session(wallTime: EasternWallTime(date: now))
+    }
+
+    /// Classifies the active `SessionKind` at `wallTime` (`HOURS-SPEC.md` §1 & §4).
+    public func session(wallTime: EasternWallTime) -> SessionKind {
+        let d = wallTime.calendarDate
+        let m = wallTime.minuteOfDay
+
+        if profile == .regularHoursOnly {
+            guard isTradingDay(d),
+                  let open = regularOpenMinute(on: d),
+                  let close = regularCloseMinute(on: d) else {
+                return .closed
+            }
+            return (m >= open && m < close) ? .regular : .closed
+        }
+
+        let eveStart = eveningSessionStartMinute(onCalendarDay: d)
+        if m >= eveStart {
+            let tomorrow = d.addingCalendarDays(1)
+            guard isTradingDay(tomorrow) else {
+                return .closed
+            }
+            if m < 1_260 {
+                return hasEarlySession ? .early : .closed
+            }
+            return .overnight
+        }
+
+        guard isTradingDay(d) else {
+            return .closed
+        }
+        if m < 240 {
+            return .overnight
+        }
+        let regOpen = regularOpenMinute(on: d) ?? 570
+        if m < regOpen {
+            return .pre
+        }
+        let regClose = regularCloseMinute(on: d) ?? 960
+        if m < regClose {
+            return .regular
+        }
+        let afterClose = afterHoursCloseMinute(on: d) ?? min(TradeDate.rollMinuteET, regClose + afterHoursDurationMinutes)
+        if m < afterClose {
+            return .after
+        }
+        return .closed
+    }
+
+    /// Ordered session segments of `tradeDate` from the preceding evening's start (`8:00 PM` ET, or Sunday `6:00 PM` ET) to `8:00 PM` ET on `tradeDate`.
+    ///
+    /// Returns an empty array if `tradeDate` is not a trading day. On a half day, includes the trailing `5:00 PM – 8:00 PM` `.closed` segment so the trade date spans to `8:00 PM` ET.
+    public func segments(for tradeDate: TradeDate) -> [SessionSegment] {
+        guard isTradingDay(tradeDate) else { return [] }
+
+        if profile == .regularHoursOnly {
+            guard let open = regularOpenMinute(on: tradeDate),
+                  let close = regularCloseMinute(on: tradeDate),
+                  close > open else {
+                return []
+            }
+            return [
+                SessionSegment(
+                    kind: .regular,
+                    tradeDate: tradeDate,
+                    start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: open),
+                    end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: close)
+                )
+            ]
+        }
+
+        let prevDay = tradeDate.addingCalendarDays(-1)
+        let eveStart = eveningSessionStartMinute(onCalendarDay: prevDay)
+        let regOpen = regularOpenMinute(on: tradeDate) ?? 570
+        let regClose = regularCloseMinute(on: tradeDate) ?? 960
+        let afterClose = afterHoursCloseMinute(on: tradeDate) ?? min(TradeDate.rollMinuteET, regClose + afterHoursDurationMinutes)
+
+        var result: [SessionSegment] = [
+            SessionSegment(
+                kind: hasEarlySession ? .early : .closed,
+                tradeDate: tradeDate,
+                start: EasternWallTime(calendarDate: prevDay, minuteOfDay: eveStart),
+                end: EasternWallTime(calendarDate: prevDay, minuteOfDay: 1_260)
+            ),
+            SessionSegment(
+                kind: .overnight,
+                tradeDate: tradeDate,
+                start: EasternWallTime(calendarDate: prevDay, minuteOfDay: 1_260),
+                end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: 240)
+            ),
+            SessionSegment(
+                kind: .pre,
+                tradeDate: tradeDate,
+                start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: 240),
+                end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regOpen)
+            ),
+            SessionSegment(
+                kind: .regular,
+                tradeDate: tradeDate,
+                start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regOpen),
+                end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regClose)
+            ),
+            SessionSegment(
+                kind: .after,
+                tradeDate: tradeDate,
+                start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regClose),
+                end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: afterClose)
+            )
+        ]
+
+        if afterClose < TradeDate.rollMinuteET {
+            result.append(
+                SessionSegment(
+                    kind: .closed,
+                    tradeDate: tradeDate,
+                    start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: afterClose),
+                    end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: TradeDate.rollMinuteET)
+                )
+            )
+        }
+        return result
+    }
+
+    /// Toolbar session indicator and next-boundary countdown summary at `now` (`HOURS-SPEC.md` §3).
+    public func sessionInfo(at now: Date) -> SessionInfo {
+        let wall = EasternWallTime(date: now)
+        let current = session(wallTime: wall)
+        let owningTradeDate = tradeDate(wallTime: wall)
+        let transition = seekTransition(from: wall) { candidate in
+            session(wallTime: candidate) != current
+        }
+        let next = session(wallTime: transition)
+        let timeStr = transition.timeLabel
+        let crossesDayWhileClosed = (current == .closed && transition.calendarDate != wall.calendarDate)
+
+        let toolbarText: String
+        switch current {
+        case .regular:
+            toolbarText = "Regular, closes \(timeStr)"
+        case .after:
+            toolbarText = "After-hours, until \(timeStr)"
+        case .early:
+            toolbarText = "Early, until \(timeStr)"
+        case .overnight:
+            toolbarText = "Overnight, pre-market at \(timeStr)"
+        case .pre:
+            toolbarText = "Pre-market, opens \(timeStr)"
+        case .closed:
+            let dayPrefix = crossesDayWhileClosed ? "\(transition.calendarDate.weekday.fullName) " : ""
+            toolbarText = "Closed, \(next.label) opens \(dayPrefix)\(timeStr)"
+        }
+
+        let closesAtLabel = (crossesDayWhileClosed ? "\(transition.calendarDate.weekday.shortName) " : "") + timeStr
+        return SessionInfo(
+            kind: current,
+            label: current.label,
+            tradeDate: owningTradeDate,
+            closesAtLabel: closesAtLabel,
+            closesAtMinute: transition.minuteOfDay,
+            nextKind: next,
+            nextLabel: next.label,
+            toolbarText: toolbarText
+        )
+    }
+
+    // MARK: - Coverage Bar (`HOURS-SPEC.md` §2)
+
+    /// Builds the proportional coverage bar of `tradeDate` for `choice` at instant `now`.
+    public func coverage(
+        for choice: TradingHoursChoice,
+        tradeDate: TradeDate,
+        now: Date
+    ) -> CoverageBar {
+        let segs = segments(for: tradeDate)
+        guard let first = segs.first, let last = segs.last else {
+            return CoverageBar(
+                choice: choice,
+                tradeDate: tradeDate,
+                label: tradeDate.label,
+                segments: [],
+                ticks: [],
+                totalHours: 0,
+                nowPosition: nil
+            )
+        }
+
+        let startLinearMin = first.start.linearMinute
+        let endLinearMin = last.end.linearMinute
+        let spanMinutes = endLinearMin - startLinearMin
+        guard spanMinutes > 0 else {
+            return CoverageBar(
+                choice: choice,
+                tradeDate: tradeDate,
+                label: tradeDate.label,
+                segments: [],
+                ticks: [],
+                totalHours: 0,
+                nowPosition: nil
+            )
+        }
+
+        let spanSeconds = Double(spanMinutes * 60)
+        let startLinearSec = first.start.linearSecond
+        let nowWall = EasternWallTime(date: now)
+        let elapsedSeconds = nowWall.linearSecond - startLinearSec
+        let nowFraction: Double?
+        if elapsedSeconds >= 0 && Double(elapsedSeconds) < spanSeconds {
+            nowFraction = Double(elapsedSeconds) / spanSeconds
+        } else {
+            nowFraction = nil
+        }
+
+        let barSegments: [CoverageSegment] = segs.map { seg in
+            let from = Double(seg.start.linearMinute - startLinearMin) / Double(spanMinutes)
+            let to = Double(seg.end.linearMinute - startLinearMin) / Double(spanMinutes)
+            return CoverageSegment(
+                kind: seg.kind,
+                label: seg.label,
+                from: from,
+                to: to,
+                startMinute: seg.start.minuteOfDay,
+                endMinute: seg.end.minuteOfDay,
+                startLabel: seg.start.timeLabel,
+                endLabel: seg.end.timeLabel,
+                hoursLong: seg.hoursLong,
+                isCovered: choice.covers(seg.kind)
+            )
+        }
+
+        var ticks: [CoverageTick] = barSegments.map { seg in
+            CoverageTick(
+                position: seg.from,
+                label: CoverageTick.formatTickLabel(minuteOfDay: seg.startMinute)
+            )
+        }
+        ticks.append(
+            CoverageTick(
+                position: 1.0,
+                label: CoverageTick.formatTickLabel(minuteOfDay: last.end.minuteOfDay)
+            )
+        )
+
+        return CoverageBar(
+            choice: choice,
+            tradeDate: tradeDate,
+            label: tradeDate.label,
+            segments: barSegments,
+            ticks: ticks,
+            totalHours: Double(spanMinutes) / 60.0,
+            nowPosition: nowFraction
+        )
+    }
+
+    /// Convenience overload building the coverage bar for the current trade date at `now`.
+    public func coverage(
+        for choice: TradingHoursChoice,
+        now: Date
+    ) -> CoverageBar {
+        coverage(for: choice, tradeDate: tradeDate(at: now), now: now)
+    }
+
+    // MARK: - Status Sentence (`HOURS-SPEC.md` §2)
+
+    /// Computes the plain-English status sentence shown underneath the Trading hours control for `(choice, tif, now)`.
+    public func statusSentence(
+        choice: TradingHoursChoice,
+        tif: TimeInForce = .day,
+        now: Date
+    ) -> String {
+        if profile == .regularHoursOnly && choice != .regular {
+            return HoursSentences.optionsRegularOnly
+        }
+        if choice.requiresEarlySession && tif != .day {
+            return HoursSentences.earlyDayOnly
+        }
+        if choice.requiresEarlySession && !hasEarlySession {
+            return "No Early session for this symbol."
+        }
+
+        let nowWall = EasternWallTime(date: now)
+        let d = nowWall.calendarDate
+        let m = nowWall.minuteOfDay
+        let currentSession = session(wallTime: nowWall)
+        let isCoveredNow = choice.covers(currentSession)
+        let currentTradeDate = tradeDate(wallTime: nowWall)
+        let eveStart = eveningSessionStartMinute(onCalendarDay: d)
+
+        let nextStart = seekTransition(from: nowWall) { candidate in
+            choice.covers(session(wallTime: candidate))
+        }
+        let currentWindowEnd = seekTransition(from: nowWall) { candidate in
+            !choice.covers(session(wallTime: candidate)) || tradeDate(wallTime: candidate) != currentTradeDate
+        }
+
+        let startsSentencePrefix = "Starts \(relativeTimePhrase(fromDay: d, to: nextStart, atPrefix: "at "))"
+        let endPhraseNoAt = relativeTimePhrase(fromDay: d, to: currentWindowEnd, atPrefix: "")
+
+        if choice == .early {
+            if currentSession == .early {
+                return "Early session now, until \(endPhraseNoAt)."
+            }
+            let tomorrow = d.addingCalendarDays(1)
+            if m < eveStart && isTradingDay(tomorrow) {
+                return "Next Early session tonight, \(KeelFormat.timeOfDay(minute: eveStart)) to 9:00 PM ET."
+            }
+            let prefix: String
+            if m >= eveStart && isTradingDay(tomorrow) {
+                prefix = "Tonight's Early session has passed."
+            } else {
+                prefix = "No Early session tonight (\(d.weekday.fullName))."
+            }
+            return "\(prefix) The next one is \(nextStart.calendarDate.weekday.fullName) \(nextStart.timeLabel) to 9:00 PM ET."
+        }
+
+        if choice == .earlyDay {
+            if currentSession == .early {
+                return "Early session now, then works until \(endPhraseNoAt)."
+            }
+            if isCoveredNow {
+                return "Today's Early session has passed. Works now until \(endPhraseNoAt)."
+            }
+            return "\(startsSentencePrefix) with the Early session."
+        }
+
+        if tif.isRegularHoursOnly {
+            if choice == .extended {
+                return HoursSentences.rthOnlyTifs
+            }
+            if tif == .opg {
+                let nextOpen = seekTransition(from: nowWall) { candidate in
+                    isTradingDay(candidate.calendarDate)
+                        && candidate.minuteOfDay == (regularOpenMinute(on: candidate.calendarDate) ?? 570)
+                }
+                return "Waits for the opening auction \(relativeTimePhrase(fromDay: d, to: nextOpen, atPrefix: "at "))."
+            }
+            if isCoveredNow {
+                return tif == .ioc
+                    ? "Works now: fills what it can at once and cancels the rest."
+                    : "Works now: fills in full at once or is cancelled."
+            }
+            return "Outside its hours now: IB would cancel it at once."
+        }
+
+        if tif == .day {
+            if isCoveredNow {
+                return "Working now. Ends \(relativeTimePhrase(fromDay: d, to: currentWindowEnd, atPrefix: "at "))."
+            }
+            return "\(startsSentencePrefix)."
+        }
+
+        // GTC or GTD
+        let regOpenText = KeelFormat.timeOfDay(minute: defaultRegularOpenMinute)
+        let regCloseText = KeelFormat.timeOfDay(minute: defaultRegularCloseMinute)
+        let dailyWindowWords = (choice == .regular)
+            ? "from \(regOpenText) to \(regCloseText) ET"
+            : "from 9:00 PM the evening before to 8:00 PM ET"
+        let gtdSuffix = (tif == .gtd) ? " until its date" : ""
+        let recurringSpan = "every trading day \(dailyWindowWords)\(gtdSuffix)."
+
+        if isCoveredNow {
+            return "Working now, and \(recurringSpan)"
+        }
+        return "\(startsSentencePrefix), then \(recurringSpan)"
+    }
+
+    // MARK: - Internal Boundary Search & NYSE Calendar Rules
+
+    private func eveningSessionStartMinute(onCalendarDay day: TradeDate) -> Int {
+        day.weekday == .sunday ? TradeDate.sundayEarlyStartMinuteET : TradeDate.rollMinuteET
+    }
+
+    private func relativeTimePhrase(
+        fromDay anchorDay: TradeDate,
+        to target: EasternWallTime,
+        atPrefix: String
+    ) -> String {
+        let formattedTime = target.timeLabel
+        if target.calendarDate == anchorDay {
+            return "\(atPrefix)\(formattedTime) ET"
+        }
+        if target.calendarDate == anchorDay.addingCalendarDays(1) && isTradingDay(target.calendarDate) {
+            return "\(atPrefix)\(formattedTime) ET tomorrow"
+        }
+        return "\(target.calendarDate.weekday.fullName) \(formattedTime) ET"
+    }
+
+    private func candidateBoundaries(on day: TradeDate) -> [Int] {
+        var set: Set<Int> = [0, 240, 570, 780, 960, 975, 1_020, 1_080, 1_200, 1_260]
+        if let open = regularOpenMinute(on: day) {
+            set.insert(open)
+        }
+        if let close = regularCloseMinute(on: day) {
+            set.insert(close)
+        }
+        if let afterClose = afterHoursCloseMinute(on: day) {
+            set.insert(afterClose)
+        }
+        return set.sorted()
+    }
+
+    private func seekTransition(
+        from start: EasternWallTime,
+        where predicate: (EasternWallTime) -> Bool
+    ) -> EasternWallTime {
+        var day = start.calendarDate
+        var minThreshold = start.minuteOfDay
+        for _ in 0..<21 {
+            for boundary in candidateBoundaries(on: day) where boundary > minThreshold {
+                let candidate = EasternWallTime(calendarDate: day, minuteOfDay: boundary)
+                if predicate(candidate) {
+                    return candidate
+                }
+            }
+            day = day.addingCalendarDays(1)
+            minThreshold = -1
+        }
+        return EasternWallTime(calendarDate: day, minuteOfDay: 0)
+    }
+
+    // MARK: - Algorithmic US NYSE Holiday & Half-Day Rules
+
+    internal static func standardNYSEHolidayName(on date: TradeDate) -> String? {
+        guard date.weekday.isWeekday else { return nil }
+        let y = date.year
+        let m = date.month
+        let d = date.day
+
+        // 1. New Year's Day (Jan 1; observed Mon Jan 2 when Jan 1 is Sunday; NYSE does not close Fri Dec 31 when Jan 1 is Saturday)
+        if m == 1 && d == 1 {
+            return "New Year\u{2019}s Day"
+        }
+        if m == 1 && d == 2 && date.weekday == .monday {
+            return "New Year\u{2019}s Day"
+        }
+
+        // 2. Martin Luther King Jr. Day (3rd Monday of January, observed by NYSE since 1998)
+        if y >= 1998 && m == 1 && date.weekday == .monday && (15...21).contains(d) {
+            return "Martin Luther King Jr. Day"
+        }
+
+        // 3. Presidents' Day / Washington's Birthday (3rd Monday of February)
+        if m == 2 && date.weekday == .monday && (15...21).contains(d) {
+            return "Presidents\u{2019} Day"
+        }
+
+        // 4. Good Friday (2 calendar days before Easter Sunday)
+        let goodFriday = easterSunday(year: y).addingCalendarDays(-2)
+        if date == goodFriday {
+            return "Good Friday"
+        }
+
+        // 5. Memorial Day (last Monday of May)
+        if m == 5 && date.weekday == .monday && d >= 25 {
+            return "Memorial Day"
+        }
+
+        // 6. Juneteenth National Independence Day (June 19, observed by NYSE since 2022; Fri Jun 18 if Sat, Mon Jun 20 if Sun)
+        if y >= 2022 && m == 6 {
+            if (d == 19) || (d == 18 && date.weekday == .friday) || (d == 20 && date.weekday == .monday) {
+                return "Juneteenth"
+            }
+        }
+
+        // 7. Independence Day (July 4; Fri Jul 3 if Sat, Mon Jul 5 if Sun)
+        if m == 7 {
+            if (d == 4) || (d == 3 && date.weekday == .friday) || (d == 5 && date.weekday == .monday) {
+                return "Independence Day"
+            }
+        }
+
+        // 8. Labor Day (1st Monday of September)
+        if m == 9 && date.weekday == .monday && (1...7).contains(d) {
+            return "Labor Day"
+        }
+
+        // 9. Thanksgiving Day (4th Thursday of November)
+        if m == 11 && date.weekday == .thursday && (22...28).contains(d) {
+            return "Thanksgiving"
+        }
+
+        // 10. Christmas Day (Dec 25; Fri Dec 24 if Sat, Mon Dec 26 if Sun)
+        if m == 12 {
+            if (d == 25) || (d == 24 && date.weekday == .friday) || (d == 26 && date.weekday == .monday) {
+                return "Christmas"
+            }
+        }
+
+        return nil
+    }
+
+    internal static func isStandardNYSEHalfDay(_ date: TradeDate) -> Bool {
+        guard date.weekday.isWeekday, standardNYSEHolidayName(on: date) == nil else {
+            return false
+        }
+        let m = date.month
+        let d = date.day
+
+        // 1. Day after Thanksgiving (Black Friday: Friday after the 4th Thursday of November)
+        if m == 11 && date.weekday == .friday {
+            let yesterday = date.addingCalendarDays(-1)
+            if (22...28).contains(yesterday.day) {
+                return true
+            }
+        }
+
+        // 2. Christmas Eve (Dec 24 when a trading weekday, i.e., Mon–Thu; when Dec 24 is Friday, Dec 25 is Saturday so Dec 24 is the Christmas holiday itself)
+        if m == 12 && d == 24 {
+            return true
+        }
+
+        // 3. Trading session immediately before Independence Day (Jul 3 when Jul 4 is Tue–Sat; Jul 2 when Fri Jul 3 is the observed Independence Day holiday)
+        if m == 7 && d == 3 {
+            return true
+        }
+        if m == 7 && d == 2 && date.weekday == .thursday {
+            return true
+        }
+
+        return false
+    }
+
+    /// Anonymous Gregorian algorithm (Meeus/Jones/Butcher) computing Easter Sunday for `year`.
+    internal static func easterSunday(year: Int) -> TradeDate {
+        let a = year % 19
+        let b = year / 100
+        let c = year % 100
+        let d = b / 4
+        let e = b % 4
+        let f = (b + 8) / 25
+        let g = (b - f + 1) / 3
+        let h = (19 * a + b - d - g + 15) % 30
+        let i = c / 4
+        let k = c % 4
+        let l = (32 + 2 * e + 2 * i - h - k) % 7
+        let m = (a + 11 * h + 22 * l) / 451
+        let month = (h + l - 7 * m + 114) / 31
+        let day = ((h + l - 7 * m + 114) % 31) + 1
+        return TradeDate(year: year, month: month, day: day)
+    }
+}
+
+extension Contract {
+    /// Convenience accessor returning this contract's `SessionSchedule` (parsing `tradingHours` and `liquidHours` when present).
+    public func sessionSchedule(timeZoneId: String? = nil, hasEarlySession: Bool? = nil) -> SessionSchedule {
+        SessionSchedule.schedule(for: self, timeZoneId: timeZoneId, hasEarlySession: hasEarlySession)
+    }
+}
