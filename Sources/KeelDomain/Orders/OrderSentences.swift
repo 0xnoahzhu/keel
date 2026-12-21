@@ -1,0 +1,1386 @@
+import Foundation
+
+/// Clock, quote, and schedule context for formatting plain-English order sentences and review rows (`ORDER-WINDOW-TYPES.md` §4).
+public struct OrderDescriptionContext: Sendable, Hashable, Codable {
+    public let quote: Quote?
+    public let now: Date
+    public let schedule: SessionSchedule?
+    public let comboName: String?
+
+    public init(
+        quote: Quote? = nil,
+        now: Date = TestClock.canonicalNow,
+        schedule: SessionSchedule? = nil,
+        comboName: String? = nil
+    ) {
+        self.quote = quote
+        self.now = now
+        self.schedule = schedule
+        self.comboName = comboName
+    }
+}
+
+/// Resolved opening or closing auction date and time for `MKT+OPG`, `LMT+OPG`, `MOC`, and `LOC`.
+public struct OrderAuctionTiming: Sendable, Hashable, Codable {
+    public let kind: OrderAuctionKind
+    public let tradeDate: TradeDate
+    public let timeLabel: String
+    public let dayLabel: String
+    public let isToday: Bool
+    public let clauseWords: String
+
+    public init(
+        kind: OrderAuctionKind,
+        tradeDate: TradeDate,
+        timeLabel: String,
+        dayLabel: String,
+        isToday: Bool,
+        clauseWords: String
+    ) {
+        self.kind = kind
+        self.tradeDate = tradeDate
+        self.timeLabel = timeLabel
+        self.dayLabel = dayLabel
+        self.isToday = isToday
+        self.clauseWords = clauseWords
+    }
+}
+
+/// Label-value detail row inserted beneath the review sentence for specific order types (`ORDER-WINDOW-TYPES.md` §3 & §4.2).
+public struct ReviewDetailRow: Sendable, Hashable, Codable {
+    public let label: String
+    public let value: String
+
+    public init(label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+}
+
+/// Review warning item (`W1`–`W10` plus short-sale, large-size, outside-hours, close-cancel, and LIVE warnings; `ORDER-WINDOW-TYPES.md` §4.3 & §12).
+public struct ReviewWarning: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let text: String
+    /// True when the review sheet requires the trader to tick this warning's checkbox before `Confirm` can arm.
+    public let mustTick: Bool
+    /// True when this entry represents a hard block (such as an untradable index) rather than an acknowledgable warning.
+    public let isBlocking: Bool
+
+    public init(
+        id: String,
+        text: String,
+        mustTick: Bool,
+        isBlocking: Bool = false
+    ) {
+        self.id = id
+        self.text = text
+        self.mustTick = mustTick
+        self.isBlocking = isBlocking
+    }
+}
+
+/// Optional account, portfolio, and close-cancellation context when computing review warnings.
+public struct ReviewWarningContext: Sendable, Hashable, Codable {
+    public let accountNetLiquidation: Double?
+    public let accountMode: AccountMode
+    public let ordersCancelledByClose: [Order]
+    public let priceIncrementRule: PriceIncrementRule?
+
+    public init(
+        accountNetLiquidation: Double? = nil,
+        accountMode: AccountMode = .paper,
+        ordersCancelledByClose: [Order] = [],
+        priceIncrementRule: PriceIncrementRule? = nil
+    ) {
+        self.accountNetLiquidation = accountNetLiquidation
+        self.accountMode = accountMode
+        self.ordersCancelledByClose = ordersCancelledByClose
+        self.priceIncrementRule = priceIncrementRule
+    }
+}
+
+/// Full plain-English description of an order for tables, gallery tiles, Peek panels, notifications, and review sheets.
+public struct OrderDescription: Sendable, Hashable, Codable {
+    public let title: String
+    public let detail: String
+    public let chip: String
+    public let tileFootLabel: String
+    public let sentence: String
+    public let distancePercent: Double
+    public let distanceText: String
+    public let state: String
+    public let stateNote: String
+    public let hoursChoice: TradingHoursChoice
+    public let hoursMark: String
+    public let hoursText: String
+
+    public init(
+        title: String,
+        detail: String,
+        chip: String,
+        tileFootLabel: String,
+        sentence: String,
+        distancePercent: Double,
+        distanceText: String,
+        state: String,
+        stateNote: String,
+        hoursChoice: TradingHoursChoice,
+        hoursMark: String,
+        hoursText: String
+    ) {
+        self.title = title
+        self.detail = detail
+        self.chip = chip
+        self.tileFootLabel = tileFootLabel
+        self.sentence = sentence
+        self.distancePercent = distancePercent
+        self.distanceText = distanceText
+        self.state = state
+        self.stateNote = stateNote
+        self.hoursChoice = hoursChoice
+        self.hoursMark = hoursMark
+        self.hoursText = hoursText
+    }
+}
+
+/// Review confirmation arming state machine enforcing the mandatory 0.6 s delay and must-tick warning checkboxes (`FEATURE-SPEC.md` §8, `TICKET.md`).
+public struct ReviewArmingState: Sendable, Hashable, Codable {
+    /// Mandatory 0.6-second (600 ms) review arming delay before `Confirm` becomes active.
+    public static let requiredArmingDelaySeconds: Double = 0.6
+    public static let requiredArmingDuration: Duration = .milliseconds(600)
+
+    public enum PreviewPhase: String, Sendable, Hashable, Codable {
+        case asking
+        case ready
+        case refused
+    }
+
+    public var warnings: [ReviewWarning]
+    public var tickedWarningIds: Set<String>
+    public var elapsedSeconds: Double
+    public var previewPhase: PreviewPhase
+    public var refusalText: String?
+    public var problems: [String]
+    public var isSending: Bool
+    public var tradingBlockedReason: String?
+
+    public init(
+        warnings: [ReviewWarning],
+        tickedWarningIds: Set<String> = [],
+        elapsedSeconds: Double = 0.0,
+        previewPhase: PreviewPhase = .ready,
+        refusalText: String? = nil,
+        problems: [String] = [],
+        isSending: Bool = false,
+        tradingBlockedReason: String? = nil
+    ) {
+        self.warnings = warnings
+        self.tickedWarningIds = tickedWarningIds
+        self.elapsedSeconds = elapsedSeconds
+        self.previewPhase = previewPhase
+        self.refusalText = refusalText
+        self.problems = problems
+        self.isSending = isSending
+        self.tradingBlockedReason = tradingBlockedReason
+    }
+
+    public var hasWaitedArmingDelay: Bool {
+        elapsedSeconds + 1e-9 >= Self.requiredArmingDelaySeconds
+    }
+
+    public var allRequiredWarningsTicked: Bool {
+        warnings.allSatisfy { !$0.mustTick || tickedWarningIds.contains($0.id) }
+    }
+
+    public var hasBlockingWarning: Bool {
+        warnings.contains(where: \.isBlocking)
+    }
+
+    /// True only when trading is permitted, preview succeeded, no problems or blocks remain, 0.6 s has elapsed, and every `mustTick` warning is ticked.
+    public var isArmed: Bool {
+        !isSending
+            && tradingBlockedReason == nil
+            && refusalText == nil
+            && previewPhase == .ready
+            && problems.isEmpty
+            && !hasBlockingWarning
+            && hasWaitedArmingDelay
+            && allRequiredWarningsTicked
+    }
+
+    /// Verbatim status line shown next to Cancel / Confirm (`core.js` `arm`).
+    public var statusReason: String {
+        if isSending {
+            return "Sending\u{2026}"
+        }
+        if let tradingBlockedReason {
+            return tradingBlockedReason
+        }
+        if let refusalText {
+            return refusalText
+        }
+        if let firstBlock = warnings.first(where: \.isBlocking) {
+            return firstBlock.text
+        }
+        if let firstProblem = problems.first {
+            return firstProblem
+        }
+        if previewPhase == .asking {
+            return "Waiting for the IB preview\u{2026}"
+        }
+        if !hasWaitedArmingDelay {
+            return "Confirm arms in a moment\u{2026}"
+        }
+        if !allRequiredWarningsTicked {
+            return "Tick each warning to confirm."
+        }
+        return "Nothing is sent until you confirm."
+    }
+
+    public mutating func toggleTick(warningId: String) {
+        guard warnings.contains(where: { $0.id == warningId && $0.mustTick }) else { return }
+        if tickedWarningIds.contains(warningId) {
+            tickedWarningIds.remove(warningId)
+        } else {
+            tickedWarningIds.insert(warningId)
+        }
+    }
+
+    public mutating func advanceTime(by seconds: Double) {
+        guard seconds > 0 else { return }
+        elapsedSeconds += seconds
+    }
+
+    /// Sleeps for the 0.6 s review arming delay on `clock` and returns an updated copy with `elapsedSeconds >= 0.6`.
+    public func armedAfterDelay(using clock: any KeelClock) async throws -> ReviewArmingState {
+        try await clock.sleep(for: Self.requiredArmingDuration)
+        var copy = self
+        copy.elapsedSeconds = max(copy.elapsedSeconds, Self.requiredArmingDelaySeconds)
+        return copy
+    }
+}
+
+/// Plain-English order sentence generator, review detail rows, and `W1`–`W10` warning engine (`ORDER-WINDOW-TYPES.md` §4 & §12).
+public enum OrderDescriber: Sendable {
+    public static let closingAuctionCutoffWarning =
+        "IBKR must pass it on before the exchange's closing-auction cut-off: Nasdaq 3:55 PM ET; NYSE 3:50 PM ET, which IBKR passes on at 3:45 PM ET. On a half day the cut-off is earlier; the IB preview checks it."
+    public static let outsideRegularHoursWarning =
+        "Can fill outside regular hours, when prices jump and spreads are wide."
+    public static let liveAccountWarning =
+        "LIVE account: this order trades real money."
+    public static let optionDefaultTriggerWarning =
+        "Option stops trigger on the bid and ask (double bid/ask), IBKR's default for options."
+
+    // MARK: - Required Public Entry Points (`PLAN.md` T03)
+
+    /// Formats the canonical plain-English order sentence for a domain `Order` (`ORDER-WINDOW-TYPES.md` §4.1 & §12).
+    public static func sentence(
+        _ order: Order,
+        context: OrderDescriptionContext = .init()
+    ) -> String {
+        describe(order, context: context).sentence
+    }
+
+    /// Formats the canonical plain-English order sentence for an `OrderDraft` (`ORDER-WINDOW-TYPES.md` §4.1 & §12).
+    public static func sentence(
+        _ draft: OrderDraft,
+        context: OrderDescriptionContext = .init()
+    ) -> String {
+        describe(draft, context: context).sentence
+    }
+
+    /// Computes review-sheet warnings (`W1`–`W10` and short-sale/index checks) for a domain `Order` (`PLAN.md` T03).
+    public static func warnings(
+        _ order: Order,
+        quoteAtReview: Quote?,
+        position: Position? = nil
+    ) -> [ReviewWarning] {
+        warnings(order, quoteAtReview: quoteAtReview, position: position, context: .init())
+    }
+
+    /// Computes review-sheet warnings (`W1`–`W10` and short-sale/index checks) for an `OrderDraft` (`PLAN.md` T03).
+    public static func warnings(
+        _ draft: OrderDraft,
+        quoteAtReview: Quote?,
+        position: Position? = nil
+    ) -> [ReviewWarning] {
+        warnings(draft, quoteAtReview: quoteAtReview, position: position, context: .init())
+    }
+
+    // MARK: - Extended Warnings, Descriptions, and Review Rows
+
+    /// Extended review-warning evaluator for `Order` accepting account net liquidation, `PAPER`/`LIVE` mode, and close-cancellation orders.
+    public static func warnings(
+        _ order: Order,
+        quoteAtReview: Quote?,
+        position: Position?,
+        context: ReviewWarningContext
+    ) -> [ReviewWarning] {
+        evaluateWarnings(
+             descriptorInput(from: order, quote: quoteAtReview, comboName: nil),
+            quoteAtReview: quoteAtReview,
+            position: position,
+            isClosingPosition: false,
+            context: context
+        )
+    }
+
+    /// Extended review-warning evaluator for `OrderDraft` accepting account net liquidation, `PAPER`/`LIVE` mode, and close-cancellation orders.
+    public static func warnings(
+        _ draft: OrderDraft,
+        quoteAtReview: Quote?,
+        position: Position?,
+        context: ReviewWarningContext
+    ) -> [ReviewWarning] {
+        evaluateWarnings(
+            descriptorInput(from: draft, quote: quoteAtReview, rule: context.priceIncrementRule),
+            quoteAtReview: quoteAtReview,
+            position: position,
+            isClosingPosition: draft.isClosingPosition,
+            context: context
+        )
+    }
+
+    /// Produces the full `OrderDescription` (`title`, `detail`, `chip`, `tileFootLabel`, `sentence`, `distanceText`, `state`, `stateNote`) for `order`.
+    public static func describe(
+        _ order: Order,
+        context: OrderDescriptionContext = .init()
+    ) -> OrderDescription {
+        buildDescription(
+            descriptorInput(from: order, quote: context.quote, comboName: context.comboName),
+            context: context
+        )
+    }
+
+    /// Produces the full `OrderDescription` for `draft`.
+    public static func describe(
+        _ draft: OrderDraft,
+        context: OrderDescriptionContext = .init()
+    ) -> OrderDescription {
+        buildDescription(
+            descriptorInput(from: draft, quote: context.quote, rule: nil),
+            context: context
+        )
+    }
+
+    /// Builds the type-specific label–value detail rows placed beneath the review sentence (`ORDER-WINDOW-TYPES.md` §3 & §4.2).
+    public static func reviewRows(
+        _ draft: OrderDraft,
+        context: OrderDescriptionContext = .init(),
+        rule: PriceIncrementRule? = nil
+    ) -> [ReviewDetailRow] {
+        buildReviewRows(
+            descriptorInput(from: draft, quote: context.quote, rule: rule),
+            context: context,
+            rule: rule
+        )
+    }
+
+    /// Builds the type-specific label–value detail rows placed beneath the review sentence for `order`.
+    public static func reviewRows(
+        _ order: Order,
+        context: OrderDescriptionContext = .init(),
+        rule: PriceIncrementRule? = nil
+    ) -> [ReviewDetailRow] {
+        buildReviewRows(
+            descriptorInput(from: order, quote: context.quote, comboName: context.comboName),
+            context: context,
+            rule: rule
+        )
+    }
+
+    /// Resolves the opening or closing auction date, time, and clause words for `entryId` at `now` (`ORDER-WINDOW-TYPES.md` §2.2, §4.1).
+    public static func auctionTiming(
+        for entryId: OrderMenuEntryId,
+        now: Date = TestClock.canonicalNow,
+        schedule: SessionSchedule = .usEquities
+    ) -> OrderAuctionTiming? {
+        guard let auctionKind = entryId.entry.auctionKind else { return nil }
+        let wall = EasternWallTime(date: now)
+        let calDay = wall.calendarDate
+        let minute = wall.minuteOfDay
+
+        switch auctionKind {
+        case .opening:
+            let openMinToday = schedule.regularOpenMinute(on: calDay) ?? 570
+            let isSameDay = schedule.isTradingDay(calDay) && minute < openMinToday
+            let targetDate = isSameDay ? calDay : schedule.nextTradingDay(after: calDay)
+            let openMin = schedule.regularOpenMinute(on: targetDate) ?? 570
+            let timeStr = KeelFormat.timeOfDay(minute: openMin)
+            let dayStr = targetDate.label(relativeToYear: calDay.year)
+            return OrderAuctionTiming(
+                kind: .opening,
+                tradeDate: targetDate,
+                timeLabel: timeStr,
+                dayLabel: dayStr,
+                isToday: isSameDay,
+                clauseWords: "in the opening auction at \(timeStr) ET on \(dayStr)"
+            )
+        case .closing:
+            let closeMinToday = schedule.regularCloseMinute(on: calDay) ?? 960
+            let isSameDay = schedule.isTradingDay(calDay) && minute < closeMinToday
+            let targetDate = isSameDay ? calDay : schedule.nextTradingDay(after: calDay)
+            let closeMin = schedule.regularCloseMinute(on: targetDate) ?? 960
+            let timeStr = KeelFormat.timeOfDay(minute: closeMin)
+            let dayStr = targetDate.label(relativeToYear: calDay.year)
+            let clause = isSameDay
+                ? "in today's closing auction at \(timeStr) ET"
+                : "in the closing auction at \(timeStr) ET on \(dayStr)"
+            return OrderAuctionTiming(
+                kind: .closing,
+                tradeDate: targetDate,
+                timeLabel: timeStr,
+                dayLabel: dayStr,
+                isToday: isSameDay,
+                clauseWords: clause
+            )
+        }
+    }
+
+    // MARK: - Internal Normalized Input & Formatting
+
+    private struct DescriptorInput {
+        let contract: Contract
+        let comboLegs: [ComboOrderLeg]
+        let comboName: String?
+        let side: OrderSide
+        let orderType: String
+        let menuEntryId: OrderMenuEntryId?
+        let quantity: Int
+        let limitPrice: Double?
+        let stopPrice: Double?
+        let triggerPrice: Double?
+        let trailing: TrailingDistance?
+        let initialStop: Double?
+        let limitOffset: Double?
+        let offsetValue: Double?
+        let offsetMode: OrderOffsetMode
+        let priceCap: Double?
+        let tif: TimeInForce
+        let goodTillDate: String?
+        let tradingHours: TradingHoursChoice
+        let algoStrategy: String?
+        let adaptivePriority: String?
+        let conditions: [OrderConditionSpec]
+        let conditionsCancelOrder: Bool
+        let status: IBOrderStatus
+        let rejectReason: String?
+        let levels: OrderLevels
+    }
+
+    private static func descriptorInput(
+        from draft: OrderDraft,
+        quote: Quote?,
+        rule: PriceIncrementRule?
+    ) -> DescriptorInput {
+        let levels = TicketCalculator.levels(for: draft, quote: quote, rule: rule)
+        let activeConds: [OrderConditionSpec]
+        let cancelFlag: Bool
+        if let cancelCond = draft.cancelCondition {
+            activeConds = [cancelCond]
+            cancelFlag = true
+        } else {
+            activeConds = draft.conditions
+            cancelFlag = false
+        }
+        return DescriptorInput(
+            contract: draft.contract,
+            comboLegs: draft.comboLegs,
+            comboName: draft.comboName,
+            side: draft.side,
+            orderType: draft.orderType,
+            menuEntryId: draft.menuEntryId,
+            quantity: max(0, draft.quantity),
+            limitPrice: draft.limitPrice,
+            stopPrice: draft.stopPrice,
+            triggerPrice: draft.triggerPrice,
+            trailing: draft.trailing,
+            initialStop: levels.start ?? draft.initialStop,
+            limitOffset: draft.limitOffset.map(abs),
+            offsetValue: draft.offsetValue.map(abs),
+            offsetMode: draft.offsetMode,
+            priceCap: draft.priceCap,
+            tif: draft.tif,
+            goodTillDate: draft.goodTillDate,
+            tradingHours: draft.tradingHours,
+            algoStrategy: draft.algoStrategy,
+            adaptivePriority: draft.adaptivePriority?.rawValue,
+            conditions: activeConds,
+            conditionsCancelOrder: cancelFlag,
+            status: !activeConds.isEmpty ? .preSubmitted : .submitted,
+            rejectReason: nil,
+            levels: levels
+        )
+    }
+
+    private static func descriptorInput(
+        from order: Order,
+        quote: Quote?,
+        comboName: String?
+    ) -> DescriptorInput {
+        let entryId = order.menuEntryId
+        let hours = TradingHoursChoice(rawValue: order.tradingHours)
+            ?? (order.includeEarly ? .earlyDay : (order.contract.exchange == "EARLY" ? .early : (order.outsideRth ? .extended : .regular)))
+
+        let limitPrice: Double?
+        let priceCap: Double?
+        if entryId == .midPrice || entryId == .relative {
+            limitPrice = nil
+            priceCap = order.limitPrice
+        } else {
+            limitPrice = order.limitPrice
+            priceCap = nil
+        }
+
+        let stopPrice: Double? = (entryId == .stop || entryId == .stopLimit) ? (order.auxPrice ?? order.limitPrice) : nil
+        let triggerPrice: Double? = (entryId == .marketIfTouched || entryId == .limitIfTouched) ? order.auxPrice : nil
+
+        let trailing: TrailingDistance?
+        if entryId?.entry.group == .trailing {
+            if let pct = order.trailingPercent, pct > 0 {
+                trailing = .percent(pct)
+            } else if let amt = order.auxPrice, amt > 0 {
+                trailing = .amount(amt)
+            } else {
+                trailing = nil
+            }
+        } else {
+            trailing = nil
+        }
+
+        let offsetValue: Double?
+        let offsetMode: OrderOffsetMode
+        if entryId == .relative {
+            if let pctOff = order.percentOffset, pctOff > 0 {
+                offsetValue = pctOff
+                offsetMode = .percent
+            } else {
+                offsetValue = order.auxPrice.map(abs) ?? 0.0
+                offsetMode = .amount
+            }
+        } else if entryId == .snapToMidpoint || entryId == .snapToMarket {
+            offsetValue = order.auxPrice.map(abs) ?? 0.0
+            offsetMode = .amount
+        } else {
+            offsetValue = nil
+            offsetMode = .amount
+        }
+
+        let syntheticDraft = OrderDraft(
+            contract: order.contract,
+            comboLegs: order.comboLegs,
+            comboName: comboName,
+            side: order.side,
+            orderType: order.orderType,
+            quantity: order.totalQuantity,
+            limitPrice: limitPrice,
+            stopPrice: stopPrice,
+            triggerPrice: triggerPrice,
+            trailing: trailing,
+            initialStop: order.trailStopPrice,
+            limitOffset: order.limitPriceOffset.map(abs),
+            offsetValue: offsetValue,
+            offsetMode: offsetMode,
+            priceCap: priceCap,
+            tif: order.tif,
+            goodTillDate: order.goodTillDate,
+            tradingHours: hours,
+            algoStrategy: order.algoStrategy,
+            adaptivePriority: order.algoParams["adaptivePriority"].flatMap(AdaptivePriority.init(rawValue:)),
+            conditions: order.conditionsCancelOrder ? [] : order.conditions,
+            cancelCondition: order.conditionsCancelOrder ? order.conditions.first : nil,
+            goodAfterTime: order.goodAfterTime,
+            displaySize: order.displaySize
+        )
+        let levels = TicketCalculator.levels(for: syntheticDraft, quote: quote, rule: nil)
+
+        return DescriptorInput(
+            contract: order.contract,
+            comboLegs: order.comboLegs,
+            comboName: comboName,
+            side: order.side,
+            orderType: order.orderType,
+            menuEntryId: entryId,
+            quantity: order.totalQuantity,
+            limitPrice: limitPrice,
+            stopPrice: stopPrice,
+            triggerPrice: triggerPrice,
+            trailing: trailing,
+            initialStop: order.trailStopPrice ?? levels.start,
+            limitOffset: order.limitPriceOffset.map(abs),
+            offsetValue: offsetValue,
+            offsetMode: offsetMode,
+            priceCap: priceCap,
+            tif: order.tif,
+            goodTillDate: order.goodTillDate,
+            tradingHours: hours,
+            algoStrategy: order.algoStrategy,
+            adaptivePriority: order.algoParams["adaptivePriority"],
+            conditions: order.conditions,
+            conditionsCancelOrder: order.conditionsCancelOrder,
+            status: order.status,
+            rejectReason: order.rejectReason,
+            levels: levels
+        )
+    }
+
+    private static func buildDescription(
+        _ input: DescriptorInput,
+        context: OrderDescriptionContext
+    ) -> OrderDescription {
+        let schedule = context.schedule ?? SessionSchedule.schedule(for: input.contract)
+        let tradeDate = schedule.tradeDate(at: context.now)
+        let buy = input.side == .buy
+        let sideWord = input.side.label
+
+        if !input.comboLegs.isEmpty {
+            let label = "\(input.contract.symbol) \(input.comboName ?? "combination")"
+            let legWords = "\(input.comboLegs.count) \(input.comboLegs.count == 1 ? "leg" : "legs")"
+            let priceWords: String
+            if input.orderType == "MKT" {
+                priceWords = "market"
+            } else {
+                let netVal = input.limitPrice ?? 0.0
+                let netWord = buy ? "debit" : "credit"
+                priceWords = "net \(netWord) \(KeelFormat.decimal(abs(netVal)))"
+            }
+            let hoursClause = HoursSentences.reviewHoursClause(
+                choice: .regular,
+                tif: input.tif,
+                tradeDate: tradeDate,
+                schedule: schedule
+            )
+            let title = "\(sideWord) \(label)"
+            let detail = "\(legWords) \u{00B7} \(priceWords)"
+            let sentence = "\(title), \(legWords), \(priceWords), \(hoursClause)"
+            return OrderDescription(
+                title: title,
+                detail: detail,
+                chip: input.orderType == "MKT" ? "BAG MKT" : "BAG LMT",
+                tileFootLabel: priceWords,
+                sentence: sentence,
+                distancePercent: 0,
+                distanceText: "",
+                state: input.status.displayLabel,
+                stateNote: input.status.displayLabel,
+                hoursChoice: .regular,
+                hoursMark: "",
+                hoursText: TradingHoursChoice.regular.label
+            )
+        }
+
+        let entryId = input.menuEntryId
+        let what = formatWhatClause(input, quote: context.quote)
+        let titleWhat = formatTitleWhat(input)
+        let title = "\(sideWord) \(titleWhat)"
+
+        // Instrument label: stocks use symbol; options use "NVDA Dec 11 185 Call(s)" in sentence and "NVDA Dec 11 185 C" in detail (`ORDER-WINDOW-TYPES.md` §4.1 & §12).
+        let sentenceInstrument: String
+        let detailInstrument: String
+        if let opt = input.contract.option {
+            let plural = input.quantity == 1 ? "" : "s"
+            sentenceInstrument = "\(input.contract.symbol) \(opt.shortExpiryLabel) \(opt.strikeLabel) \(opt.right.label)\(plural)"
+            detailInstrument = input.contract.displayLabel
+        } else {
+            sentenceInstrument = input.contract.symbol
+            detailInstrument = input.contract.symbol
+        }
+
+        // Time-in-force and hours clause (or opening/closing auction clause).
+        let tifAndHoursClause: String
+        if let entryId, let auction = auctionTiming(for: entryId, now: context.now, schedule: schedule) {
+            tifAndHoursClause = auction.clauseWords
+        } else {
+            let tifWords: String
+            if input.tif == .gtd, let gtd = input.goodTillDate, !gtd.isEmpty {
+                tifWords = "good till \(gtd)"
+            } else {
+                tifWords = Self.tifWords(for: input.tif)
+            }
+            let hoursClause = HoursSentences.reviewHoursClause(
+                choice: input.tradingHours,
+                tif: input.tif,
+                tradeDate: tradeDate,
+                schedule: schedule
+            )
+            tifAndHoursClause = "\(tifWords), \(hoursClause)"
+        }
+
+        let algoClause: String?
+        if let algo = input.algoStrategy, !algo.isEmpty {
+            let prio: String
+            if let explicitPrio = input.adaptivePriority, !explicitPrio.isEmpty {
+                prio = explicitPrio
+            } else {
+                prio = "Normal"
+            }
+            algoClause = (algo == "Adaptive") ? "IB Adaptive (\(prio))" : algo
+        } else {
+            algoClause = nil
+        }
+
+        let conditionDescriptions = input.conditions.map { formatCondition($0, isCancel: input.conditionsCancelOrder) }
+        let conditionClause: String?
+        if !conditionDescriptions.isEmpty {
+            let prefix = input.conditionsCancelOrder ? "cancel if " : "only if "
+            conditionClause = prefix + conditionDescriptions.joined(separator: " and ")
+        } else {
+            conditionClause = nil
+        }
+
+        var sentenceParts = [
+            "\(sideWord) \(KeelFormat.integer(input.quantity)) \(sentenceInstrument)",
+            what,
+            tifAndHoursClause
+        ]
+        if let algoClause { sentenceParts.append(algoClause) }
+        if let conditionClause { sentenceParts.append(conditionClause) }
+        let fullSentence = sentenceParts.joined(separator: ", ")
+
+        let gtdSuffix: String
+        if input.tif == .gtd, let gtd = input.goodTillDate, !gtd.isEmpty {
+            gtdSuffix = " \(gtd)"
+        } else {
+            gtdSuffix = ""
+        }
+        var detailParts = ["\(KeelFormat.integer(input.quantity)) \(detailInstrument)", "\(input.tif.rawValue)\(gtdSuffix)"]
+        if !input.tradingHours.badgeMark.isEmpty {
+            detailParts.append(input.tradingHours.reviewWords)
+        }
+        if let algoClause { detailParts.append(algoClause) }
+        if let conditionClause { detailParts.append(conditionClause) }
+        let detail = detailParts.joined(separator: " \u{00B7} ")
+
+        // Distance from last price (stock/ETF orders only; option levels are premiums, §12 M3).
+        let levelForDistance = primaryTriggerOrLimitLevel(input)
+        let distancePct: Double
+        let distanceText: String
+        if input.contract.kind == .option {
+            distancePct = 0.0
+            distanceText = ""
+        } else if let lvl = levelForDistance, let last = context.quote?.last, last > 0 {
+            distancePct = TicketCalculator.round2(((lvl / last) - 1.0) * 100.0)
+            if abs(distancePct) < 0.05 {
+                distanceText = "at the market"
+            } else {
+                distanceText = "\(KeelFormat.decimal(abs(distancePct), decimals: 1))% \(distancePct < 0 ? "below" : "above") the market"
+            }
+        } else {
+            distancePct = 0.0
+            distanceText = "at the market"
+        }
+
+        // State & stateNote.
+        let stateLabel = input.status.displayLabel
+        let waitPrice = input.stopPrice ?? input.triggerPrice ?? input.initialStop ?? input.limitPrice
+        let stateNote: String
+        if input.status == .inactive {
+            let reason: String
+            if let reject = input.rejectReason, !reject.isEmpty {
+                reason = reject
+            } else {
+                reason = "IBKR gave no reason"
+            }
+            stateNote = "Rejected by IBKR: \(reason)."
+        } else if input.status == .preSubmitted && !conditionDescriptions.isEmpty {
+            stateNote = "Held at IB until \(conditionDescriptions.joined(separator: " and "))"
+        } else if input.status == .preSubmitted, let waitPrice {
+            stateNote = "Working \u{00B7} held at IB until \(KeelFormat.decimal(waitPrice)) trades"
+        } else if input.status == .pendingCancel || input.status == .preCancelled {
+            stateNote = "Cancelling: may still fill"
+        } else {
+            stateNote = stateLabel
+        }
+
+        // Chip & tile foot label (`ORDER-WINDOW-TYPES.md` §12 M3).
+        let baseChip = entryId?.entry.chip ?? input.orderType
+        let chipPrice: Double?
+        switch entryId {
+        case .midPrice, .relative, .snapToMidpoint, .snapToMarket, .market, .marketToLimit, .marketOnOpen, .marketOnClose:
+            chipPrice = nil
+        case .marketIfTouched:
+            chipPrice = input.triggerPrice
+        case .stop:
+            chipPrice = input.stopPrice
+        case .trailingStop, .trailingStopLimit, .trailingMarketIfTouched:
+            chipPrice = input.initialStop
+        default:
+            chipPrice = input.limitPrice
+        }
+        let chip = chipPrice.map { "\(baseChip) \(KeelFormat.decimal($0))" } ?? baseChip
+        let tileFoot = formatTileFootLabel(input)
+
+        return OrderDescription(
+            title: title,
+            detail: detail,
+            chip: chip,
+            tileFootLabel: tileFoot,
+            sentence: fullSentence,
+            distancePercent: distancePct,
+            distanceText: distanceText,
+            state: stateLabel,
+            stateNote: stateNote,
+            hoursChoice: input.tradingHours,
+            hoursMark: input.tradingHours.badgeMark,
+            hoursText: input.tradingHours.label
+        )
+    }
+
+    private static func formatWhatClause(_ input: DescriptorInput, quote: Quote?) -> String {
+        let buy = input.side == .buy
+        guard let entryId = input.menuEntryId else {
+            if let px = input.limitPrice ?? input.stopPrice {
+                return "\(input.orderType.lowercased()) \(KeelFormat.decimal(px))"
+            }
+            return input.orderType.lowercased()
+        }
+
+        let capClause: String
+        if let cap = input.priceCap, cap > 0 {
+            capClause = ", at \(buy ? "most" : "least") \(KeelFormat.decimal(cap))"
+        } else {
+            capClause = ""
+        }
+
+        switch entryId {
+        case .limit:
+            return "limit \(KeelFormat.decimal(input.limitPrice ?? input.levels.referencePrice))"
+        case .market:
+            return "market"
+        case .marketToLimit:
+            return "market to limit"
+        case .midPrice:
+            return "at the midpoint\(capClause)"
+        case .stop:
+            return "stop \(KeelFormat.decimal(input.stopPrice ?? input.levels.referencePrice))"
+        case .stopLimit:
+            return "stop \(KeelFormat.decimal(input.stopPrice ?? 0)), then limit \(KeelFormat.decimal(input.limitPrice ?? 0))"
+        case .trailingStop:
+            let tr = formatTrailingDistance(input.trailing)
+            let nowSuffix = input.initialStop.map { " (now \(KeelFormat.decimal($0)))" } ?? ""
+            return "trailing stop \(tr) behind\(nowSuffix)"
+        case .trailingStopLimit:
+            let tr = formatTrailingDistance(input.trailing)
+            let nowSuffix = input.initialStop.map { " (now \(KeelFormat.decimal($0)))" } ?? ""
+            return "trailing stop \(tr) behind\(nowSuffix), then limit \(KeelFormat.decimal(input.limitOffset ?? 0)) past the stop"
+        case .trailingMarketIfTouched:
+            let tr = formatTrailingDistance(input.trailing)
+            let nowSuffix = input.initialStop.map { " (trigger now \(KeelFormat.decimal($0)))" } ?? ""
+            return "trailing market if touched \(tr)\(nowSuffix)"
+        case .marketIfTouched:
+            return "market if touched \(KeelFormat.decimal(input.triggerPrice ?? 0))"
+        case .limitIfTouched:
+            return "limit if touched \(KeelFormat.decimal(input.triggerPrice ?? 0)), then limit \(KeelFormat.decimal(input.limitPrice ?? 0))"
+        case .marketOnOpen:
+            return "market on open"
+        case .limitOnOpen:
+            return "limit on open \(KeelFormat.decimal(input.limitPrice ?? 0))"
+        case .marketOnClose:
+            return "market on close"
+        case .limitOnClose:
+            return "limit on close \(KeelFormat.decimal(input.limitPrice ?? 0))"
+        case .relative:
+            let offText = formatOffset(value: input.offsetValue, mode: input.offsetMode, allowPercent: true)
+            let op = buy ? "bid +" : "ask \(KeelFormat.minusSign)"
+            return "relative, the \(op) \(offText)\(capClause)"
+        case .snapToMidpoint:
+            // Section 12: zero offset is omitted ("snap to midpoint", never "− 0.00").
+            let off = input.offsetValue ?? 0.0
+            if off > 1e-9 {
+                let sign = buy ? KeelFormat.minusSign : "+"
+                return "snap to midpoint \(sign) \(KeelFormat.decimal(off))"
+            }
+            return "snap to midpoint"
+        case .snapToMarket:
+            let off = input.offsetValue ?? 0.0
+            let anchor = buy ? "ask" : "bid"
+            if off > 1e-9 {
+                let sign = buy ? KeelFormat.minusSign : "+"
+                return "snap to market, the \(anchor) \(sign) \(KeelFormat.decimal(off))"
+            }
+            return "snap to market, the \(anchor)"
+        }
+    }
+
+    private static func formatTitleWhat(_ input: DescriptorInput) -> String {
+        guard let entryId = input.menuEntryId else {
+            return input.orderType
+        }
+        switch entryId {
+        case .limit:
+            return "limit \(KeelFormat.decimal(input.limitPrice ?? input.levels.referencePrice))"
+        case .market:
+            return "market"
+        case .stop:
+            return "stop \(KeelFormat.decimal(input.stopPrice ?? input.levels.referencePrice))"
+        case .stopLimit:
+            return "stop limit \(KeelFormat.decimal(input.limitPrice ?? input.levels.referencePrice))"
+        case .trailingStop:
+            return "trailing stop \(formatTrailingDistance(input.trailing))"
+        default:
+            return formatWhatClause(input, quote: nil)
+        }
+    }
+
+    private static func formatTileFootLabel(_ input: DescriptorInput) -> String {
+        guard let entryId = input.menuEntryId else { return input.orderType }
+        switch entryId {
+        case .stop, .stopLimit, .trailingStop, .trailingStopLimit:
+            let lvl = input.stopPrice ?? input.initialStop ?? input.levels.referencePrice
+            return "Stop \(KeelFormat.decimal(lvl))"
+        case .marketIfTouched, .limitIfTouched, .trailingMarketIfTouched:
+            let lvl = input.triggerPrice ?? input.initialStop ?? input.levels.referencePrice
+            return "Trigger \(KeelFormat.decimal(lvl))"
+        case .relative:
+            let off = formatOffset(value: input.offsetValue, mode: input.offsetMode, allowPercent: true)
+            return "Relative \u{00B7} \(input.side == .buy ? "bid +" : "ask \(KeelFormat.minusSign)") \(off)"
+        case .marketOnClose:
+            return "At the close"
+        case .limitOnClose:
+            return "Limit on close \(KeelFormat.decimal(input.limitPrice ?? 0))"
+        case .marketOnOpen, .limitOnOpen:
+            return "At the open"
+        case .midPrice:
+            return "Midpoint"
+        case .snapToMidpoint:
+            return "Snap to midpoint"
+        case .snapToMarket:
+            return "Snap to market"
+        case .limit:
+            return "Limit \(KeelFormat.decimal(input.limitPrice ?? input.levels.referencePrice))"
+        case .market, .marketToLimit:
+            return entryId.entry.label
+        }
+    }
+
+    private static func buildReviewRows(
+        _ input: DescriptorInput,
+        context: OrderDescriptionContext,
+        rule: PriceIncrementRule?
+    ) -> [ReviewDetailRow] {
+        guard input.comboLegs.isEmpty,
+              let entryId = input.menuEntryId,
+              entryId != .limit,
+              entryId != .market else {
+            return []
+        }
+
+        let entry = entryId.entry
+        let schedule = context.schedule ?? SessionSchedule.schedule(for: input.contract)
+        let isOpt = input.contract.kind == .option
+        let buy = input.side == .buy
+        let q = context.quote
+        let levels = input.levels
+
+        var rows: [ReviewDetailRow] = []
+        func addRow(_ label: String, _ value: String) {
+            rows.append(ReviewDetailRow(label: label, value: value))
+        }
+
+        func awayFromLast(_ price: Double) -> String {
+            guard let last = q?.last, last > 0 else {
+                return KeelFormat.decimal(price)
+            }
+            let diff = price - last
+            let pct = abs(diff / last) * 100.0
+            let dir = diff >= 0 ? "above" : "below"
+            return "\(KeelFormat.decimal(pct, decimals: 1)) % \(dir) the last price (\(KeelFormat.decimal(last)))"
+        }
+
+        let triggerDefaultText = isOpt
+            ? "Double bid/ask (IBKR default for options)"
+            : "Last (IBKR default for stocks)"
+        let capText = levels.cap.map { KeelFormat.decimal($0) } ?? "None"
+        let trailText = formatTrailingDistance(input.trailing)
+
+        switch entryId {
+        case .limit, .market:
+            break
+        case .marketToLimit:
+            let near = buy ? (q?.ask ?? levels.referencePrice) : (q?.bid ?? levels.referencePrice)
+            addRow("Now", "about \(KeelFormat.decimal(near)) (\(buy ? "the ask" : "the bid"))")
+            addRow("Then", "what does not fill at once waits as a limit at its first price")
+        case .midPrice:
+            if let mid = levels.midpoint {
+                addRow("Now", "midpoint \(KeelFormat.decimal(mid, decimals: 3))")
+            }
+            addRow("Price cap", capText)
+        case .stop:
+            let stp = levels.stop ?? input.stopPrice ?? 0
+            addRow("Stop", "\(KeelFormat.decimal(stp)), \(awayFromLast(stp))")
+            addRow("Then", "a market order")
+            addRow("Triggers on", triggerDefaultText)
+        case .stopLimit:
+            let stp = levels.stop ?? input.stopPrice ?? 0
+            let lmt = levels.limit ?? input.limitPrice ?? 0
+            addRow("Stop", "\(KeelFormat.decimal(stp)), \(awayFromLast(stp))")
+            addRow("Then", "a limit order at \(KeelFormat.decimal(lmt))")
+            addRow("Triggers on", triggerDefaultText)
+        case .trailingStop, .trailingStopLimit:
+            let stp = levels.start ?? input.initialStop ?? 0
+            addRow("Stop now", "\(KeelFormat.decimal(stp)), \(trailText) behind")
+            addRow("Moves", buy ? "down with the price, never up" : "up with the price, never down")
+            if entryId == .trailingStop {
+                addRow("Then", "a market order")
+            } else {
+                let lmtOff = input.limitOffset ?? 0
+                let lmtNow = levels.limit ?? (stp + (buy ? lmtOff : -lmtOff))
+                addRow("Then", "a limit order \(KeelFormat.decimal(lmtOff)) past the stop (\(KeelFormat.decimal(lmtNow)) now)")
+            }
+        case .trailingMarketIfTouched:
+            let trg = levels.start ?? input.initialStop ?? 0
+            let dir: String
+            if let last = q?.last {
+                dir = trg > last ? "above" : "below"
+            } else {
+                dir = buy ? "below" : "above"
+            }
+            addRow("Trigger now", "\(KeelFormat.decimal(trg)), \(trailText) \(dir)")
+            addRow("Moves", buy ? "up with the price, never down" : "down with the price, never up")
+            addRow("Then", "a market order")
+        case .marketIfTouched:
+            let trg = levels.trigger ?? input.triggerPrice ?? 0
+            addRow("Trigger", "\(KeelFormat.decimal(trg)), \(awayFromLast(trg))")
+            addRow("Then", "a market order")
+        case .limitIfTouched:
+            let trg = levels.trigger ?? input.triggerPrice ?? 0
+            let lmt = levels.limit ?? input.limitPrice ?? 0
+            addRow("Trigger", KeelFormat.decimal(trg))
+            addRow("Then", "a limit order at \(KeelFormat.decimal(lmt))")
+        case .marketOnOpen, .limitOnOpen:
+            if let au = auctionTiming(for: entryId, now: context.now, schedule: schedule) {
+                addRow("Auction", "opening, \(au.timeLabel) ET, \(au.dayLabel.replacingOccurrences(of: ",", with: ""))")
+            }
+            if entryId == .limitOnOpen, let lmt = input.limitPrice {
+                addRow("Limit", KeelFormat.decimal(lmt))
+            }
+        case .marketOnClose, .limitOnClose:
+            if let au = auctionTiming(for: entryId, now: context.now, schedule: schedule) {
+                let dayPart = au.isToday ? "today" : au.dayLabel.replacingOccurrences(of: ",", with: "")
+                addRow("Auction", "closing, \(au.timeLabel) ET \(dayPart)")
+            }
+            if entryId == .limitOnClose, let lmt = input.limitPrice {
+                addRow("Limit", KeelFormat.decimal(lmt))
+            }
+        case .relative:
+            let offText = (input.offsetMode == .percent)
+                ? "\(KeelFormat.decimal(input.offsetValue ?? 0, decimals: 2)) %"
+                : KeelFormat.decimal(input.offsetValue ?? 0, decimals: 2)
+            if let peg = levels.peg, let base = levels.base {
+                let stepNote: String
+                if input.offsetMode != .percent,
+                   abs(abs(peg - base) - (input.offsetValue ?? 0)) > 1e-9 {
+                    stepNote = ", on the \(KeelFormat.decimal(levels.priceIncrement)) price step"
+                } else {
+                    stepNote = ""
+                }
+                addRow(
+                    "Now",
+                    "\(KeelFormat.decimal(peg)) (\(buy ? "bid" : "ask") \(KeelFormat.decimal(base)) \(buy ? "+" : KeelFormat.minusSign) \(offText)\(stepNote))"
+                )
+            }
+            addRow("Moves", "with the \(buy ? "bid" : "ask")")
+            addRow("Price cap", capText)
+        case .snapToMidpoint, .snapToMarket:
+            if let peg = levels.peg {
+                addRow("Set at", "about \(KeelFormat.decimal(peg)) when IB receives it, then it does not move")
+            }
+        }
+
+        if isOpt && (entryId == .trailingStop || entryId == .trailingStopLimit || entryId == .marketIfTouched || entryId == .limitIfTouched) {
+            addRow("Triggers on", triggerDefaultText)
+        }
+        if entry.evidence == .paper {
+            // Section 3 & W7: undocumented paper-accepted types carry "Checked by" row (no extra warning checkbox).
+            addRow("Checked by", OrderMenu.reviewCheckedByPaperValue)
+        }
+        return rows
+    }
+
+    private static func evaluateWarnings(
+        _ input: DescriptorInput,
+        quoteAtReview: Quote?,
+        position: Position?,
+        isClosingPosition: Bool,
+        context: ReviewWarningContext
+    ) -> [ReviewWarning] {
+        var out: [ReviewWarning] = []
+        let isIndex = !input.contract.isTradable
+        let isOpt = input.contract.kind == .option
+        let buy = input.side == .buy
+
+        if isIndex {
+            out.append(
+                ReviewWarning(
+                    id: "index",
+                    text: OrderValidator.indexNotTradableReason,
+                    mustTick: false,
+                    isBlocking: true
+                )
+            )
+            return out
+        }
+
+        // W1: Market order (non-OPG; Market on Open uses W2 instead).
+        if input.menuEntryId == .market {
+            out.append(
+                ReviewWarning(
+                    id: "W1",
+                    text: TicketCalculator.marketOrderNotice,
+                    mustTick: true
+                )
+            )
+        }
+
+        // Outside regular hours warning (stocks/ETFs).
+        if !isOpt && input.tradingHours != .regular {
+            out.append(
+                ReviewWarning(
+                    id: "hours",
+                    text: outsideRegularHoursWarning,
+                    mustTick: false
+                )
+            )
+        }
+
+        // Closing position cancels working orders on that position.
+        if isClosingPosition {
+            for working in context.ordersCancelledByClose where working.contract.id == input.contract.id {
+                let workingDesc = describe(working)
+                out.append(
+                    ReviewWarning(
+                        id: "cancel-\(working.id)",
+                        text: "Closing cancels your \(workingDesc.title) \u{00D7} \(KeelFormat.integer(working.remainingQuantity)) on \(working.contract.displayLabel).",
+                        mustTick: true
+                    )
+                )
+            }
+        }
+
+        // Short sale / short option assignment warning (`ORDER-WINDOW-TYPES.md` §12).
+        let held = (position?.contract.id == input.contract.id) ? (position?.quantity ?? 0) : 0
+        if !buy && !isClosingPosition && input.comboLegs.isEmpty && input.quantity > max(0, held) {
+            let excess = input.quantity - max(0, held)
+            let text: String
+            if isOpt, let opt = input.contract.option {
+                let contractLabel = "\(input.contract.symbol) \(opt.shortExpiryLabel) \(opt.strikeLabel) \(opt.right.label)"
+                text = held > 0
+                    ? "Sells \(KeelFormat.integer(excess)) more than you hold: that part opens a short option position, and IBKR may assign you."
+                    : "You hold no \(contractLabel): this opens a short option position, and IBKR may assign you."
+            } else {
+                text = held > 0
+                    ? "Sells \(KeelFormat.integer(excess)) more than you hold: that part is a short sale."
+                    : "You hold no \(input.contract.symbol): this is a short sale."
+            }
+            out.append(ReviewWarning(id: "short", text: text, mustTick: true))
+        }
+
+        // Large order (> 25% of net liquidation).
+        if let netLiq = context.accountNetLiquidation, netLiq > 0 {
+            let notional = Double(input.quantity * input.contract.multiplier) * abs(input.levels.referencePrice)
+            let pct = (notional / netLiq) * 100.0
+            if pct > 25.0 {
+                out.append(
+                    ReviewWarning(
+                        id: "size",
+                        text: "Large order: \(KeelFormat.decimal(pct, decimals: 1))% of net liquidation.",
+                        mustTick: true
+                    )
+                )
+            }
+        }
+
+        // LIVE account warning.
+        if context.accountMode == .live {
+            out.append(ReviewWarning(id: "live", text: liveAccountWarning, mustTick: true))
+        }
+
+        // W2–W10 menu type warnings (`ORDER-WINDOW-TYPES.md` §4.3).
+        // Note: W7 is the grey "Checked by" review row in `reviewRows(_:context:)` and adds no warning line (§3 & §4.3).
+        if let entryId = input.menuEntryId {
+            let entry = entryId.entry
+
+            if entryId == .marketOnOpen {
+                out.append(
+                    ReviewWarning(
+                        id: "W2",
+                        text: "Market on Open: it fills at the opening price, whatever it is.",
+                        mustTick: true
+                    )
+                )
+            } else if entryId == .marketOnClose {
+                out.append(
+                    ReviewWarning(
+                        id: "W2",
+                        text: "Market on Close: it fills at the closing price, whatever it is.",
+                        mustTick: true
+                    )
+                )
+            }
+
+            if entryId == .marketToLimit {
+                out.append(
+                    ReviewWarning(
+                        id: "W3",
+                        text: "Market to limit: the part that does not fill at once waits as a limit at its first price.",
+                        mustTick: false
+                    )
+                )
+            }
+
+            if (entryId == .marketIfTouched || entryId == .limitIfTouched),
+               let trg = input.triggerPrice,
+               trg > 0,
+               let last = quoteAtReview?.last,
+               last > 0,
+               (buy ? trg >= last : trg <= last) {
+                let kindWord = (entryId == .marketIfTouched) ? "market" : "limit"
+                out.append(
+                    ReviewWarning(
+                        id: "W4",
+                        text: "The trigger \(KeelFormat.decimal(trg)) is already reached (last \(KeelFormat.decimal(last))): this becomes a \(kindWord) order at once.",
+                        mustTick: entryId == .marketIfTouched
+                    )
+                )
+            }
+
+            if entryId == .stopLimit || entryId == .limitIfTouched {
+                let anchor = (entryId == .limitIfTouched) ? input.triggerPrice : input.stopPrice
+                if let lmt = input.limitPrice, lmt > 0,
+                   let anchor, anchor > 0,
+                   (buy ? lmt < anchor : lmt > anchor) {
+                    let anchorName = (entryId == .limitIfTouched) ? "trigger" : "stop"
+                    let dir = buy ? "under" : "above"
+                    out.append(
+                        ReviewWarning(
+                            id: "W5",
+                            text: "The limit \(KeelFormat.decimal(lmt)) is \(dir) the \(anchorName) \(KeelFormat.decimal(anchor)): after the trigger it fills only if the price comes back to \(KeelFormat.decimal(lmt)).",
+                            mustTick: false
+                        )
+                    )
+                }
+            }
+
+            if entryId == .marketOnClose || entryId == .limitOnClose {
+                out.append(ReviewWarning(id: "W6", text: closingAuctionCutoffWarning, mustTick: false))
+            }
+
+            if (entryId == .midPrice || entryId == .relative),
+               let cap = input.priceCap,
+               cap > 0,
+               let quoteAtReview {
+                let benchmark: Double?
+                let benchmarkWords: String
+                let benchmarkDecimals: Int
+                if entryId == .relative {
+                    benchmark = buy ? quoteAtReview.bid : quoteAtReview.ask
+                    benchmarkWords = buy ? "the bid" : "the ask"
+                    benchmarkDecimals = 2
+                } else {
+                    benchmark = quoteAtReview.midpoint.map { OrderPriceGrid.cleanDecimal($0, decimals: 3) }
+                    benchmarkWords = "the midpoint"
+                    benchmarkDecimals = 3
+                }
+                if let benchmark, benchmark > 0, (buy ? cap < benchmark : cap > benchmark) {
+                    let sideDir = buy ? "under" : "above"
+                    let moveVerb = buy ? "falls" : "rises"
+                    out.append(
+                        ReviewWarning(
+                            id: "W8",
+                            text: "The price cap \(KeelFormat.decimal(cap)) is \(sideDir) \(benchmarkWords) (\(KeelFormat.decimal(benchmark, decimals: benchmarkDecimals))): it waits until \(benchmarkWords) \(moveVerb) to it.",
+                            mustTick: false
+                        )
+                    )
+                }
+            }
+
+            if isOpt && entry.optionTriggerNote != nil {
+                out.append(ReviewWarning(id: "W9", text: optionDefaultTriggerWarning, mustTick: false))
+            }
+
+            if !isOpt && input.tradingHours == .extended && entry.hasExtendedHoursUnrecordedNote {
+                out.append(
+                    ReviewWarning(
+                        id: "W10",
+                        text: "No IB answer is on record for \(entry.phrase) outside regular hours. The IB preview checks it.",
+                        mustTick: false
+                    )
+                )
+            }
+        }
+
+        return out
+    }
+
+    private static func primaryTriggerOrLimitLevel(_ input: DescriptorInput) -> Double? {
+        guard let entryId = input.menuEntryId else {
+            return input.limitPrice ?? input.stopPrice
+        }
+        switch entryId {
+        case .market, .marketToLimit, .marketOnOpen, .marketOnClose, .midPrice, .relative, .snapToMidpoint, .snapToMarket:
+            return nil
+        case .stop:
+            return input.stopPrice
+        case .stopLimit:
+            return input.limitPrice
+        case .marketIfTouched, .limitIfTouched:
+            return input.triggerPrice
+        case .trailingStop, .trailingStopLimit, .trailingMarketIfTouched:
+            return input.initialStop
+        case .limit, .limitOnOpen, .limitOnClose:
+            return input.limitPrice
+        }
+    }
+
+    private static func tifWords(for tif: TimeInForce) -> String {
+        switch tif {
+        case .day: return "day order"
+        case .gtc: return "good till cancelled"
+        case .ioc: return "immediate or cancel"
+        case .fok: return "fill or kill"
+        case .gtd: return "good till date"
+        case .opg: return "at the open"
+        }
+    }
+
+    internal static func formatTrailingDistance(_ trailing: TrailingDistance?) -> String {
+        guard let trailing else { return "0.00" }
+        switch trailing.mode {
+        case .amount:
+            return KeelFormat.decimal(trailing.value, decimals: 2)
+        case .percent:
+            return "\(cleanCompactNumber(trailing.value)) %"
+        }
+    }
+
+    internal static func formatOffset(
+        value: Double?,
+        mode: OrderOffsetMode,
+        allowPercent: Bool
+    ) -> String {
+        let raw = value ?? 0.0
+        if allowPercent && mode == .percent {
+            return "\(cleanCompactNumber(raw)) %"
+        }
+        return KeelFormat.decimal(raw, decimals: 2)
+    }
+
+    internal static func cleanCompactNumber(_ value: Double) -> String {
+        if value.rounded() == value {
+            return String(Int(value))
+        }
+        let s = String(OrderPriceGrid.cleanDecimal(value, decimals: 4))
+        return KeelFormat.normalizeMinus(s).replacingOccurrences(of: "-", with: KeelFormat.minusSign)
+    }
+
+    private static func formatCondition(_ condition: OrderConditionSpec, isCancel: Bool) -> String {
+        let sym = condition.symbol ?? "SYMBOL"
+        let px = KeelFormat.decimal(condition.threshold ?? 0.0)
+        if isCancel {
+            let verb = (condition.operator == .above) ? "rises above" : "falls below"
+            return "\(sym) \(verb) \(px)"
+        }
+        let opWord = (condition.operator == .above) ? "above" : "below"
+        return "\(sym) is \(opWord) \(px)"
+    }
+}
