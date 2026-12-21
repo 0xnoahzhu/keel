@@ -1,0 +1,1300 @@
+import Foundation
+
+/// Asset kind of an individual leg in an option strategy (`DATA-KIT.md`, `options.md`).
+public enum StrategyLegKind: String, Sendable, Hashable, Codable, CaseIterable {
+    case option = "opt"
+    case stock = "stk"
+}
+
+/// Single stock/ETF or option leg in the Option Strategy Builder (`DATA-KIT.md`, `options.md`).
+public struct StrategyLeg: Sendable, Hashable, Codable {
+    public let kind: StrategyLegKind
+    public let symbol: String?
+    public let right: OptionRight?
+    public let strike: Double?
+    public let expiryId: String?
+    /// Optional leg-specific days to expiration (for calendar/diagonal spreads; falls back to `StrategyCalculator.evaluate`'s `dte`).
+    public let dte: Double?
+    /// Signed leg quantity (`> 0` buy/long, `< 0` sell/short; in contracts for `.option`, in shares for `.stock`).
+    public let quantity: Int
+    /// Optional per-share entry/mid price (when `nil`, priced via Black-Scholes at `(spot, iv, dte)` for options or `spot` for stock).
+    public let price: Double?
+    public let bid: Double?
+    public let ask: Double?
+    public let impliedVolatility: Double?
+    public let greeks: OptionGreeks?
+    public let multiplier: Int
+    /// True when a stock leg represents already-held shares (e.g. `"600 shares (held)"` in a Covered Call or Protective Put), excluded from net cashflow and new buying-power debit (`options.md`).
+    public let isHeld: Bool
+
+    public init(
+        kind: StrategyLegKind,
+        symbol: String? = nil,
+        right: OptionRight? = nil,
+        strike: Double? = nil,
+        expiryId: String? = nil,
+        dte: Double? = nil,
+        quantity: Int,
+        price: Double? = nil,
+        bid: Double? = nil,
+        ask: Double? = nil,
+        impliedVolatility: Double? = nil,
+        greeks: OptionGreeks? = nil,
+        multiplier: Int? = nil,
+        isHeld: Bool = false
+    ) {
+        self.kind = kind
+        self.symbol = symbol.map { (try? Contract.normalizeUSSymbol($0)) ?? $0.uppercased() }
+        self.right = (kind == .option) ? right : nil
+        self.strike = (kind == .option) ? strike : nil
+        self.expiryId = (kind == .option) ? expiryId : nil
+        self.dte = (kind == .option) ? dte : nil
+        self.quantity = quantity
+        self.price = price?.isFinite == true ? price : nil
+        self.bid = bid?.isFinite == true ? bid : nil
+        self.ask = ask?.isFinite == true ? ask : nil
+        self.impliedVolatility = impliedVolatility?.isFinite == true ? impliedVolatility : nil
+        self.greeks = greeks
+        self.multiplier = multiplier ?? (kind == .stock ? 1 : 100)
+        self.isHeld = (kind == .stock) ? isHeld : false
+    }
+
+    /// Convenience factory for an option leg (`quantity > 0` long, `quantity < 0` short).
+    public static func option(
+        right: OptionRight,
+        strike: Double,
+        quantity: Int,
+        price: Double? = nil,
+        bid: Double? = nil,
+        ask: Double? = nil,
+        impliedVolatility: Double? = nil,
+        greeks: OptionGreeks? = nil,
+        dte: Double? = nil,
+        expiryId: String? = nil,
+        symbol: String? = nil,
+        multiplier: Int = 100
+    ) -> StrategyLeg {
+        StrategyLeg(
+            kind: .option,
+            symbol: symbol,
+            right: right,
+            strike: strike,
+            expiryId: expiryId,
+            dte: dte,
+            quantity: quantity,
+            price: price,
+            bid: bid,
+            ask: ask,
+            impliedVolatility: impliedVolatility,
+            greeks: greeks,
+            multiplier: multiplier,
+            isHeld: false
+        )
+    }
+
+    /// Convenience factory for a stock/ETF leg (`quantity` in shares, e.g. `100` or `600`, `isHeld = true` when covered by held shares).
+    public static func stock(
+        quantity: Int,
+        price: Double? = nil,
+        isHeld: Bool = false,
+        bid: Double? = nil,
+        ask: Double? = nil,
+        symbol: String? = nil
+    ) -> StrategyLeg {
+        StrategyLeg(
+            kind: .stock,
+            symbol: symbol,
+            quantity: quantity,
+            price: price,
+            bid: bid,
+            ask: ask,
+            multiplier: 1,
+            isHeld: isHeld
+        )
+    }
+
+    public var side: OrderSide {
+        quantity >= 0 ? .buy : .sell
+    }
+
+    /// Deduplication key matching `options.js` `legKey` (`"stk"` or `"<expiryId><right><strike>"`).
+    public var mergeKey: String {
+        switch kind {
+        case .stock:
+            return "stk"
+        case .option:
+            let exp = expiryId ?? ""
+            let r = right?.shortCode ?? "C"
+            let k = strike.map { String(format: "%.4f", $0) } ?? "0"
+            return "\(exp)|\(r)|\(k)"
+        }
+    }
+}
+
+/// Net debit/credit direction of a multi-leg strategy.
+public enum NetCashflowKind: String, Sendable, Hashable, Codable, CaseIterable {
+    case debit
+    case credit
+    case even
+}
+
+/// Per-share combination quote (`Bid` / `Mid` / `Ask`) excluding already-held shares (`options.js` `comboPx`).
+public struct ComboQuote: Sendable, Hashable, Codable {
+    public let bid: Double
+    public let mid: Double
+    public let ask: Double
+
+    public init(bid: Double, mid: Double, ask: Double) {
+        self.bid = bid
+        self.mid = mid
+        self.ask = ask
+    }
+
+    public var isDebit: Bool { mid >= 0.0 }
+
+    /// Estimates the implied volatility percentage (`1.0...300.0`) corresponding to a user-typed per-share limit price (`options.js` builder `implied`).
+    public func impliedVolatilityPercent(
+        forLimitPrice limitPrice: Double,
+        averageLegIV: Double?,
+        totalStrategyVega: Double
+    ) -> Double? {
+        guard limitPrice.isFinite, limitPrice > 0,
+              let averageLegIV, averageLegIV.isFinite,
+              abs(totalStrategyVega) > 0.01 else {
+            return nil
+        }
+        let rawPct = averageLegIV * 100.0 + ((limitPrice - abs(mid)) * 100.0) / abs(totalStrategyVega)
+        return min(300.0, max(1.0, rawPct))
+    }
+}
+
+/// Built-in 6-template catalog in the Option Strategy Builder (`DATA-KIT.md`, `options.md`).
+public enum StrategyTemplateId: String, Sendable, Hashable, Codable, CaseIterable {
+    case longCall = "long-call"
+    case coveredCall = "covered-call"
+    case protectivePut = "protective-put"
+    case bullCallSpread = "bull-call-spread"
+    case ironCondor = "iron-condor"
+    case straddle = "straddle"
+
+    public var name: String {
+        switch self {
+        case .longCall: return "Long call"
+        case .coveredCall: return "Covered call"
+        case .protectivePut: return "Protective put"
+        case .bullCallSpread: return "Bull call spread"
+        case .ironCondor: return "Iron condor"
+        case .straddle: return "Straddle"
+        }
+    }
+}
+
+/// Ready-to-apply multi-leg strategy template (`KD.templates`).
+public struct StrategyTemplate: Sendable, Hashable, Codable, Identifiable {
+    public let id: StrategyTemplateId
+    public let name: String
+    public let legs: [StrategyLeg]
+
+    public init(id: StrategyTemplateId, legs: [StrategyLeg]) {
+        self.id = id
+        self.name = id.name
+        self.legs = legs
+    }
+}
+
+/// Sampled underlying-price point along a strategy's expiration and today payoff curves (`KD.payoff`).
+public struct PayoffPoint: Sendable, Hashable, Codable {
+    public let price: Double
+    public let atExpiry: Double
+    public let today: Double?
+
+    public init(price: Double, atExpiry: Double, today: Double? = nil) {
+        self.price = price
+        self.atExpiry = atExpiry
+        self.today = today
+    }
+
+    public var px: Double { price }
+}
+
+/// Comprehensive payoff, breakeven, probability-of-profit, buying-power, greek, and risk-warning summary for a single- or multi-leg strategy (`KD.strategyStats`, `options.md`).
+public struct StrategySummary: Sendable, Hashable, Codable {
+    /// Total net debit (`> 0`) or credit (`< 0`) in USD across newly traded legs (excluding held shares).
+    public let net: Double
+    /// Per-share IB combination price (`net / 100.0`).
+    public let netPerUnit: Double
+    public let netKind: NetCashflowKind
+    /// `"debit"`, `"credit"`, or `"even"` (`DATA-KIT.md` `netLabel`).
+    public let netLabel: String
+    /// Maximum profit at expiration in USD (`nil` when `unlimitedProfit == true`).
+    public let maxProfit: Double?
+    /// Maximum loss at expiration in USD (`<= 0`, or `nil` when `unlimitedLoss == true`).
+    public let maxLoss: Double?
+    public let unlimitedProfit: Bool
+    public let unlimitedLoss: Bool
+    /// Sorted underlying prices at expiration where strategy P&L crosses zero.
+    public let breakevens: [Double]
+    /// Log-normal model probability of profit at expiration (`0.0...1.0`).
+    public let probabilityOfProfit: Double
+    /// Estimated buying power / margin requirement in USD (`Keel estimate`).
+    public let buyingPower: Double
+    /// Total share-equivalent delta across all legs.
+    public let delta: Double
+    /// Total gamma across all legs.
+    public let gamma: Double
+    /// Total daily theta in USD per calendar day across all legs.
+    public let theta: Double
+    /// Total vega in USD per 1% IV point across all legs.
+    public let vega: Double
+    /// Plain-English risk warnings (naked short call, short ITM early assignment, `<= 8` DTE steep gamma/theta).
+    public let warnings: [String]
+    /// Per-share combination `Bid`/`Mid`/`Ask` quote.
+    public let comboQuote: ComboQuote
+
+    public init(
+        net: Double,
+        netPerUnit: Double,
+        netKind: NetCashflowKind,
+        maxProfit: Double?,
+        maxLoss: Double?,
+        unlimitedProfit: Bool,
+        unlimitedLoss: Bool,
+        breakevens: [Double],
+        probabilityOfProfit: Double,
+        buyingPower: Double,
+        delta: Double,
+        gamma: Double,
+        theta: Double,
+        vega: Double,
+        warnings: [String],
+        comboQuote: ComboQuote
+    ) {
+        self.net = net
+        self.netPerUnit = netPerUnit
+        self.netKind = netKind
+        self.netLabel = netKind.rawValue
+        self.maxProfit = maxProfit
+        self.maxLoss = maxLoss
+        self.unlimitedProfit = unlimitedProfit
+        self.unlimitedLoss = unlimitedLoss
+        self.breakevens = breakevens
+        self.probabilityOfProfit = probabilityOfProfit
+        self.buyingPower = buyingPower
+        self.delta = delta
+        self.gamma = gamma
+        self.theta = theta
+        self.vega = vega
+        self.warnings = warnings
+        self.comboQuote = comboQuote
+    }
+
+    /// Shorthand matching `DATA-KIT.md` `pop`.
+    public var pop: Double { probabilityOfProfit }
+}
+
+// MARK: - StrategyCalculator
+
+/// Pure multi-leg option & stock-and-option strategy evaluator (`PLAN.md` T04, `DATA-KIT.md`, `options.md`).
+public enum StrategyCalculator: Sendable {
+    /// Evaluates cost/credit, max profit/loss, unlimited flags, breakevens, log-normal PoP, buying power, greeks, and warnings (`dte` as whole calendar days).
+    public static func evaluate(
+        legs: [StrategyLeg],
+        spot: Double,
+        iv: Double,
+        dte: Int,
+        riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
+    ) -> StrategySummary {
+        evaluate(
+            legs: legs,
+            spot: spot,
+            iv: iv,
+            dte: Double(max(0, dte)),
+            riskFreeRate: riskFreeRate
+        )
+    }
+
+    /// Evaluates cost/credit, max profit/loss, unlimited flags, breakevens, log-normal PoP, buying power, greeks, and warnings (`dte` as fractional days).
+    public static func evaluate(
+        legs: [StrategyLeg],
+        spot: Double,
+        iv: Double,
+        dte: Double,
+        riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
+    ) -> StrategySummary {
+        let activeLegs = legs.filter { $0.quantity != 0 }
+        let cleanSpot = spot.isFinite ? max(0.01, spot) : 100.0
+        let cleanIV = iv.isFinite ? max(0.001, iv) : 0.30
+        let cleanDTE = dte.isFinite ? max(0.0, dte) : 0.0
+
+        guard !activeLegs.isEmpty else {
+            return StrategySummary(
+                net: 0.0,
+                netPerUnit: 0.0,
+                netKind: .even,
+                maxProfit: 0.0,
+                maxLoss: 0.0,
+                unlimitedProfit: false,
+                unlimitedLoss: false,
+                breakevens: [],
+                probabilityOfProfit: 0.0,
+                buyingPower: 0.0,
+                delta: 0.0,
+                gamma: 0.0,
+                theta: 0.0,
+                vega: 0.0,
+                warnings: [],
+                comboQuote: ComboQuote(bid: 0.0, mid: 0.0, ask: 0.0)
+            )
+        }
+
+        let resolved = resolveContext(
+            legs: activeLegs,
+            spot: cleanSpot,
+            iv: cleanIV,
+            defaultDTE: cleanDTE,
+            riskFreeRate: riskFreeRate
+        )
+
+        let rawNet = resolved.legs.reduce(0.0) { acc, item in
+            item.leg.isHeld ? acc : (acc + Double(item.leg.quantity * item.leg.multiplier) * item.entryPrice)
+        }
+        let net = round2(rawNet)
+        let netKind: NetCashflowKind = net > 0 ? .debit : (net < 0 ? .credit : .even)
+        let comboQuote = computeComboQuote(resolved.legs)
+
+        // Asymptotic slope as underlying price S -> +infinity: stock shares + call option shares.
+        let asymptoticSlope = resolved.legs.reduce(0.0) { acc, item in
+            switch item.leg.kind {
+            case .stock:
+                return acc + Double(item.leg.quantity * item.leg.multiplier)
+            case .option:
+                if item.leg.right == .call {
+                    return acc + Double(item.leg.quantity * item.leg.multiplier)
+                }
+                return acc
+            }
+        }
+        let unlimitedProfit = asymptoticSlope > 1e-9
+        let unlimitedLoss = asymptoticSlope < -1e-9
+
+        // Build exact evaluation grid containing S = 0, every option strike, and 400 dense samples up to 2.5 * max(spot, maxStrike).
+        let optionStrikes = resolved.legs.compactMap { $0.leg.kind == .option ? $0.strike : nil }
+        let topPrice = max(cleanSpot, optionStrikes.max() ?? cleanSpot) * 2.5
+        var sampleXs: [Double] = [0.0] + optionStrikes
+        sampleXs.reserveCapacity(405 + optionStrikes.count)
+        for i in 1...400 {
+            sampleXs.append((topPrice * Double(i)) / 400.0)
+        }
+        sampleXs.sort()
+
+        // Deduplicate adjacent identical X values (`< 1e-9`).
+        var uniqueXs: [Double] = []
+        uniqueXs.reserveCapacity(sampleXs.count)
+        for x in sampleXs {
+            if let last = uniqueXs.last, abs(x - last) <= 1e-9 {
+                continue
+            }
+            uniqueXs.append(x)
+        }
+
+        let expiryYs = uniqueXs.map { x in
+            pnl(context: resolved, underlyingPrice: x, atNearestExpiry: true)
+        }
+
+        let breakevens = findZeroCrossings(xs: uniqueXs, ys: expiryYs).map(round2)
+        let deduplicatedBreakevens = deduplicateSorted(breakevens)
+
+        let maxSampleY = expiryYs.max() ?? 0.0
+        let minSampleY = expiryYs.min() ?? 0.0
+        let maxProfit: Double? = unlimitedProfit ? nil : round2(maxSampleY)
+        let maxLoss: Double? = unlimitedLoss ? nil : round2(minSampleY)
+
+        // Log-normal probability of profit over z in -4.0...+4.0 (201 Gauss-weighted nodes).
+        let evalT0 = resolved.nearestOptionT > 0 ? resolved.nearestOptionT : (1.0 / 365.0)
+        let sdT = cleanIV * evalT0.squareRoot()
+        var winWeight = 0.0
+        var totalWeight = 0.0
+        for i in 0...200 {
+            let z = -4.0 + Double(i) / 25.0
+            let w = exp(-0.5 * z * z)
+            totalWeight += w
+            let terminalSpot = cleanSpot * exp(z * sdT - 0.5 * sdT * sdT)
+            if pnl(context: resolved, underlyingPrice: terminalSpot, atNearestExpiry: true) > 0.0 {
+                winWeight += w
+            }
+        }
+        let pop = totalWeight > 0 ? ((winWeight / totalWeight) * 1_000.0).rounded() / 1_000.0 : 0.0
+
+        // Greeks across all legs (in portfolio units: share-equivalents for delta, USD/day for theta, USD/vol-pt for vega).
+        var totalDelta = 0.0
+        var totalGamma = 0.0
+        var totalTheta = 0.0
+        var totalVega = 0.0
+
+        for item in resolved.legs {
+            let units = Double(item.leg.quantity * item.leg.multiplier)
+            switch item.leg.kind {
+            case .stock:
+                totalDelta += units
+            case .option:
+                let bs = BlackScholes.evaluate(
+                    spot: cleanSpot,
+                    strike: item.strike,
+                    timeToExpiryYears: item.timeYears,
+                    volatility: item.volatility,
+                    right: item.right,
+                    riskFreeRate: riskFreeRate
+                )
+                let legDelta = item.leg.greeks?.delta ?? bs.delta
+                let legGamma = item.leg.greeks?.gamma ?? bs.gamma
+                let legTheta = item.leg.greeks?.theta ?? bs.theta
+                let legVega = item.leg.greeks?.vega ?? bs.vega
+
+                totalDelta += units * legDelta
+                totalGamma += units * legGamma
+                totalTheta += units * legTheta
+                totalVega += units * legVega
+            }
+        }
+
+        // Buying power & risk warnings (`keel-data.js` `strategyStats`).
+        let stockShares = resolved.legs.reduce(0) { acc, item in
+            item.leg.kind == .stock ? (acc + item.leg.quantity) : acc
+        }
+        let longCalls = resolved.legs.reduce(0) { acc, item in
+            (item.leg.kind == .option && item.right == .call && item.leg.quantity > 0)
+                ? (acc + item.leg.quantity)
+                : acc
+        }
+        let shortCalls = resolved.legs.reduce(0) { acc, item in
+            (item.leg.kind == .option && item.right == .call && item.leg.quantity < 0)
+                ? (acc + abs(item.leg.quantity))
+                : acc
+        }
+        let hasHeldShares = resolved.legs.contains { $0.leg.isHeld }
+
+        let buyingPower: Double
+        if unlimitedLoss {
+            buyingPower = round2(Double(max(1, shortCalls)) * 20.0 * cleanSpot + max(0.0, -net))
+        } else if hasHeldShares {
+            buyingPower = round2(max(0.0, net))
+        } else {
+            buyingPower = round2(max(net, -minSampleY, 0.0))
+        }
+
+        var warnings: [String] = []
+        let coveredCallCapacity = longCalls + max(0, stockShares / 100)
+        if shortCalls > coveredCallCapacity {
+            warnings.append("Naked short call: the loss has no limit if the stock keeps rising.")
+        }
+
+        for item in resolved.legs where item.leg.kind == .option && item.leg.quantity < 0 {
+            let isITM = (item.right == .call) ? (item.strike < cleanSpot) : (item.strike > cleanSpot)
+            if isITM {
+                let strikeText = formatStrikeForWarning(item.strike)
+                let rightWord = (item.right == .call) ? "call" : "put"
+                warnings.append("Short \(strikeText) \(rightWord) is in the money: early assignment is possible.")
+            }
+        }
+
+        let optionDTEs = resolved.legs.compactMap { item -> Int? in
+            guard item.leg.kind == .option else { return nil }
+            return Int(item.dteDays.rounded(.down))
+        }
+        if let soonestDTE = optionDTEs.min(), soonestDTE <= 8 {
+            if soonestDTE <= 0 {
+                warnings.append("Expires today: time decay and gamma are steep.")
+            } else if soonestDTE == 1 {
+                warnings.append("Expires in 1 day: time decay and gamma are steep.")
+            } else {
+                warnings.append("Expires in \(soonestDTE) days: time decay and gamma are steep.")
+            }
+        }
+
+        return StrategySummary(
+            net: net,
+            netPerUnit: round2(net / 100.0),
+            netKind: netKind,
+            maxProfit: maxProfit,
+            maxLoss: maxLoss,
+            unlimitedProfit: unlimitedProfit,
+            unlimitedLoss: unlimitedLoss,
+            breakevens: deduplicatedBreakevens,
+            probabilityOfProfit: pop,
+            buyingPower: buyingPower,
+            delta: (totalDelta * 10.0).rounded() / 10.0,
+            gamma: (totalGamma * 10_000.0).rounded() / 10_000.0,
+            theta: round2(totalTheta),
+            vega: round2(totalVega),
+            warnings: warnings,
+            comboQuote: comboQuote
+        )
+    }
+
+    /// Computes sampled `PayoffPoint` values (`atExpiry` and `today`) across `lowPrice...highPrice` (defaulting to `±20%` around `spot`, `80` points) (`KD.payoff`).
+    public static func payoff(
+        legs: [StrategyLeg],
+        spot: Double,
+        iv: Double,
+        dte: Double,
+        lowPrice: Double? = nil,
+        highPrice: Double? = nil,
+        sampleCount: Int = 80,
+        riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
+    ) -> [PayoffPoint] {
+        let count = max(1, sampleCount)
+        let cleanSpot = spot.isFinite ? max(0.01, spot) : 100.0
+        let cleanIV = iv.isFinite ? max(0.001, iv) : 0.30
+        let cleanDTE = dte.isFinite ? max(0.0, dte) : 0.0
+
+        var lo = (lowPrice?.isFinite == true ? lowPrice : nil) ?? (cleanSpot * 0.8)
+        var hi = (highPrice?.isFinite == true ? highPrice : nil) ?? (cleanSpot * 1.2)
+        lo = max(0.0, lo)
+        if hi < lo { swap(&lo, &hi) }
+
+        let activeLegs = legs.filter { $0.quantity != 0 }
+        guard !activeLegs.isEmpty else {
+            return (0..<count).map { idx in
+                let t = count > 1 ? Double(idx) / Double(count - 1) : 0.0
+                let px = round2(lo + (hi - lo) * t)
+                return PayoffPoint(price: px, atExpiry: 0.0, today: 0.0)
+            }
+        }
+
+        let resolved = resolveContext(
+            legs: activeLegs,
+            spot: cleanSpot,
+            iv: cleanIV,
+            defaultDTE: cleanDTE,
+            riskFreeRate: riskFreeRate
+        )
+
+        return (0..<count).map { idx in
+            let t = count > 1 ? Double(idx) / Double(count - 1) : 0.0
+            let px = round2(lo + (hi - lo) * t)
+            let expPnL = round2(pnl(context: resolved, underlyingPrice: px, atNearestExpiry: true))
+            let todayPnL = round2(pnl(context: resolved, underlyingPrice: px, atNearestExpiry: false))
+            return PayoffPoint(price: px, atExpiry: expPnL, today: todayPnL)
+        }
+    }
+
+    /// Stacks or offsets a leg inside an existing leg array (`options.js` `addLeg`): clicking the same cell increments quantity, clicking the opposite cell offsets, and reaching `0` removes the leg.
+    public static func addingLeg(
+        _ leg: StrategyLeg,
+        quantityDelta: Int,
+        to existing: [StrategyLeg]
+    ) -> [StrategyLeg] {
+        guard quantityDelta != 0 else { return existing }
+        let key = leg.mergeKey
+        guard let index = existing.firstIndex(where: { $0.mergeKey == key }) else {
+            let inserted = StrategyLeg(
+                kind: leg.kind,
+                symbol: leg.symbol,
+                right: leg.right,
+                strike: leg.strike,
+                expiryId: leg.expiryId,
+                dte: leg.dte,
+                quantity: quantityDelta,
+                price: leg.price,
+                bid: leg.bid,
+                ask: leg.ask,
+                impliedVolatility: leg.impliedVolatility,
+                greeks: leg.greeks,
+                multiplier: leg.multiplier,
+                isHeld: leg.isHeld
+            )
+            return existing + [inserted]
+        }
+
+        let current = existing[index]
+        let newQty = current.quantity + quantityDelta
+        guard newQty != 0 else {
+            var copy = existing
+            copy.remove(at: index)
+            return copy
+        }
+
+        let updated = StrategyLeg(
+            kind: current.kind,
+            symbol: current.symbol,
+            right: current.right,
+            strike: current.strike,
+            expiryId: current.expiryId,
+            dte: current.dte,
+            quantity: newQty,
+            price: leg.price ?? current.price,
+            bid: leg.bid ?? current.bid,
+            ask: leg.ask ?? current.ask,
+            impliedVolatility: leg.impliedVolatility ?? current.impliedVolatility,
+            greeks: leg.greeks ?? current.greeks,
+            multiplier: current.multiplier,
+            isHeld: (current.kind == .stock && newQty > 0) ? current.isHeld : false
+        )
+        var copy = existing
+        copy[index] = updated
+        return copy
+    }
+
+    /// Generates the 6 canonical Strategy Builder templates (`Long call`, `Covered call`, `Protective put`, `Bull call spread`, `Iron condor`, `Straddle`), automatically utilizing round lots of `heldShares` (`>= 100`) when present (`KD.templates`).
+    public static func templates(
+        symbol: String,
+        spot: Double,
+        iv: Double,
+        dte: Double,
+        expiryId: String = "20261218",
+        strikeStep: Double? = nil,
+        heldShares: Int = 0,
+        riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
+    ) -> [StrategyTemplate] {
+        guard spot.isFinite, spot > 0, iv.isFinite, iv > 0 else { return [] }
+        let normalizedSym = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
+        let step = strikeStep ?? OptionChain.defaultStrikeStep(forSpot: spot)
+        let T = BlackScholes.timeToExpiryYears(dte: max(0.0, dte))
+        let em = spot * iv * T.squareRoot()
+
+        func nearestStrike(_ x: Double) -> Double {
+            round2((x / step).rounded() * step)
+        }
+
+        let k0 = nearestStrike(spot)
+        let farOffset = Double(min(8, max(5, Int(ceil(em / step))))) * step
+        func clampAbove(_ x: Double) -> Double {
+            round2(min(max(nearestStrike(x), k0 + step), k0 + farOffset))
+        }
+        func clampBelow(_ x: Double) -> Double {
+            round2(min(max(nearestStrike(x), max(step, k0 - farOffset)), max(step, k0 - step)))
+        }
+
+        let callWingShort = clampAbove(spot + em)
+        let putWingShort = clampBelow(spot - em)
+        let lots = max(1, max(0, heldShares) / 100)
+        let usesHeld = heldShares >= 100
+
+        func makeOption(_ right: OptionRight, _ strike: Double, _ qty: Int) -> StrategyLeg {
+            let logM = log(strike / spot)
+            let skewIV = iv * (1.0 + 2.2 * logM * logM - 0.12 * logM)
+            let px = round2(
+                BlackScholes.evaluate(
+                    spot: spot,
+                    strike: strike,
+                    timeToExpiryYears: T,
+                    volatility: skewIV,
+                    right: right,
+                    riskFreeRate: riskFreeRate
+                ).price
+            )
+            return StrategyLeg.option(
+                right: right,
+                strike: strike,
+                quantity: qty,
+                price: px,
+                impliedVolatility: skewIV,
+                dte: dte,
+                expiryId: expiryId,
+                symbol: normalizedSym
+            )
+        }
+
+        let stockLeg = StrategyLeg.stock(
+            quantity: lots * 100,
+            price: spot,
+            isHeld: usesHeld,
+            symbol: normalizedSym
+        )
+
+        return [
+            StrategyTemplate(
+                id: .longCall,
+                legs: [makeOption(.call, k0, 1)]
+            ),
+            StrategyTemplate(
+                id: .coveredCall,
+                legs: [stockLeg, makeOption(.call, clampAbove(spot + em * 0.8), -lots)]
+            ),
+            StrategyTemplate(
+                id: .protectivePut,
+                legs: [stockLeg, makeOption(.put, clampBelow(spot - em * 0.8), lots)]
+            ),
+            StrategyTemplate(
+                id: .bullCallSpread,
+                legs: [makeOption(.call, k0, 1), makeOption(.call, round2(k0 + 2.0 * step), -1)]
+            ),
+            StrategyTemplate(
+                id: .ironCondor,
+                legs: [
+                    makeOption(.put, round2(max(step, putWingShort - 2.0 * step)), 1),
+                    makeOption(.put, putWingShort, -1),
+                    makeOption(.call, callWingShort, -1),
+                    makeOption(.call, round2(callWingShort + 2.0 * step), 1)
+                ]
+            ),
+            StrategyTemplate(
+                id: .straddle,
+                legs: [makeOption(.call, k0, 1), makeOption(.put, k0, 1)]
+            )
+        ]
+    }
+
+    // MARK: - Internal Payoff Evaluation Helpers
+
+    private struct ResolvedLeg {
+        let leg: StrategyLeg
+        let right: OptionRight
+        let strike: Double
+        let dteDays: Double
+        let timeYears: Double
+        let volatility: Double
+        let entryPrice: Double
+    }
+
+    private struct ResolvedStrategyContext {
+        let spot: Double
+        let riskFreeRate: Double
+        let nearestOptionT: Double
+        let legs: [ResolvedLeg]
+    }
+
+    private static func resolveContext(
+        legs: [StrategyLeg],
+        spot: Double,
+        iv: Double,
+        defaultDTE: Double,
+        riskFreeRate: Double
+    ) -> ResolvedStrategyContext {
+        var nearestT = Double.greatestFiniteMagnitude
+        var tempLegs: [ResolvedLeg] = []
+        tempLegs.reserveCapacity(legs.count)
+
+        for leg in legs {
+            let legDTE = max(0.0, leg.dte ?? defaultDTE)
+            let legT = BlackScholes.timeToExpiryYears(dte: legDTE)
+            let right = leg.right ?? .call
+            let strike = max(0.01, leg.strike ?? spot)
+            let legVol: Double
+            if let explicitIV = leg.impliedVolatility, explicitIV > 0 {
+                legVol = explicitIV
+            } else {
+                legVol = iv
+            }
+
+            let entryPrice: Double
+            if let explicitPrice = leg.price {
+                entryPrice = explicitPrice
+            } else if leg.kind == .stock {
+                entryPrice = spot
+            } else {
+                entryPrice = BlackScholes.evaluate(
+                    spot: spot,
+                    strike: strike,
+                    timeToExpiryYears: legT,
+                    volatility: legVol,
+                    right: right,
+                    riskFreeRate: riskFreeRate
+                ).price
+            }
+
+            if leg.kind == .option && legT < nearestT {
+                nearestT = legT
+            }
+
+            tempLegs.append(
+                ResolvedLeg(
+                    leg: leg,
+                    right: right,
+                    strike: strike,
+                    dteDays: legDTE,
+                    timeYears: legT,
+                    volatility: legVol,
+                    entryPrice: entryPrice
+                )
+            )
+        }
+
+        let resolvedNearestT = nearestT.isFinite && nearestT < Double.greatestFiniteMagnitude ? nearestT : 0.0
+        return ResolvedStrategyContext(
+            spot: spot,
+            riskFreeRate: riskFreeRate,
+            nearestOptionT: resolvedNearestT,
+            legs: tempLegs
+        )
+    }
+
+    private static func pnl(
+        context: ResolvedStrategyContext,
+        underlyingPrice x: Double,
+        atNearestExpiry: Bool
+    ) -> Double {
+        var sum = 0.0
+        for item in context.legs {
+            let units = Double(item.leg.quantity * item.leg.multiplier)
+            let theoreticalValue: Double
+            switch item.leg.kind {
+            case .stock:
+                theoreticalValue = x
+            case .option:
+                let remainingT = max(0.0, item.timeYears - (atNearestExpiry ? context.nearestOptionT : 0.0))
+                theoreticalValue = BlackScholes.evaluate(
+                    spot: x,
+                    strike: item.strike,
+                    timeToExpiryYears: remainingT,
+                    volatility: item.volatility,
+                    right: item.right,
+                    riskFreeRate: context.riskFreeRate
+                ).price
+            }
+            sum += units * (theoreticalValue - item.entryPrice)
+        }
+        return sum
+    }
+
+    private static func computeComboQuote(_ resolvedLegs: [ResolvedLeg]) -> ComboQuote {
+        let active = resolvedLegs.filter { !$0.leg.isHeld }
+        guard !active.isEmpty else {
+            return ComboQuote(bid: 0.0, mid: 0.0, ask: 0.0)
+        }
+
+        var mid = 0.0
+        var buyNatural = 0.0
+        var sellNatural = 0.0
+
+        for item in active {
+            let unitRatio = item.leg.kind == .stock
+                ? (Double(item.leg.quantity) / 100.0)
+                : Double(item.leg.quantity)
+            let legMid = item.entryPrice
+            let legBid = item.leg.bid ?? legMid
+            let legAsk = item.leg.ask ?? legMid
+
+            mid += unitRatio * legMid
+            buyNatural += unitRatio * (item.leg.quantity > 0 ? legAsk : legBid)
+            sellNatural += unitRatio * (item.leg.quantity > 0 ? legBid : legAsk)
+        }
+
+        let rMid = round2(mid)
+        let rBid = round2(rMid >= 0 ? sellNatural : buyNatural)
+        let rAsk = round2(rMid >= 0 ? buyNatural : sellNatural)
+        return ComboQuote(bid: rBid, mid: rMid, ask: rAsk)
+    }
+
+    /// Finds exact zero-crossings of a piecewise-linear curve `(xs, ys)` without falsely reporting tangent touches or flat zero wings (`KC-18`).
+    internal static func findZeroCrossings(xs: [Double], ys: [Double]) -> [Double] {
+        let n = min(xs.count, ys.count)
+        guard n >= 2 else { return [] }
+        let zeroEps = 1e-9
+
+        var crossings: [Double] = []
+        var i = 1
+        while i < n {
+            let prev = ys[i - 1]
+            let curr = ys[i]
+
+            if abs(prev) > zeroEps && abs(curr) > zeroEps {
+                if (prev < 0 && curr > 0) || (prev > 0 && curr < 0) {
+                    let t = -prev / (curr - prev)
+                    crossings.append(xs[i - 1] + (xs[i] - xs[i - 1]) * t)
+                }
+                i += 1
+            } else if abs(curr) <= zeroEps {
+                // Find the entire contiguous zero run [zeroStart...zeroEnd].
+                let zeroStart = abs(prev) <= zeroEps ? (i - 1) : i
+                var zeroEnd = i
+                while zeroEnd + 1 < n && abs(ys[zeroEnd + 1]) <= zeroEps {
+                    zeroEnd += 1
+                }
+                let beforeIdx = zeroStart - 1
+                let afterIdx = zeroEnd + 1
+                if beforeIdx >= 0 && afterIdx < n {
+                    let beforeVal = ys[beforeIdx]
+                    let afterVal = ys[afterIdx]
+                    if (beforeVal < -zeroEps && afterVal > zeroEps) || (beforeVal > zeroEps && afterVal < -zeroEps) {
+                        crossings.append(0.5 * (xs[zeroStart] + xs[zeroEnd]))
+                    }
+                }
+                i = zeroEnd + 1
+            } else {
+                i += 1
+            }
+        }
+        return crossings.sorted()
+    }
+
+    private static func deduplicateSorted(_ values: [Double]) -> [Double] {
+        var out: [Double] = []
+        for v in values {
+            if let last = out.last, abs(v - last) < 0.005 {
+                continue
+            }
+            out.append(v)
+        }
+        return out
+    }
+
+    private static func formatStrikeForWarning(_ strike: Double) -> String {
+        if strike.rounded() == strike {
+            return KeelFormat.decimal(strike, decimals: 0)
+        }
+        return KeelFormat.decimal(strike, decimals: 1)
+    }
+
+    internal static func round2(_ value: Double) -> Double {
+        guard value.isFinite else { return 0.0 }
+        let r = (value * 100.0).rounded() / 100.0
+        return r == 0.0 ? 0.0 : r
+    }
+}
+
+// MARK: - Option Payoff Sketch Geometry (`KC.payoff`)
+
+/// Breakeven coordinate along an option payoff chart (`KC.payoff`).
+public struct PayoffBreakevenMark: Sendable, Hashable, Codable {
+    public let x: Double
+    public let price: Double
+
+    public init(x: Double, price: Double) {
+        self.x = x
+        self.price = price
+    }
+
+    public var px: Double { price }
+}
+
+/// Y-axis signed P&L tick on an option payoff chart (`KC.payoff`).
+public struct PayoffValueTick: Sendable, Hashable, Codable {
+    public let y: Double
+    public let value: Double
+    public let label: String
+
+    public init(y: Double, value: Double, label: String) {
+        self.y = y
+        self.value = value
+        self.label = label
+    }
+}
+
+/// X-axis underlying-price tick on an option payoff chart (`KC.payoff`).
+public struct PayoffPriceTick: Sendable, Hashable, Codable {
+    public let x: Double
+    public let price: Double
+    public let label: String
+
+    public init(x: Double, price: Double, label: String) {
+        self.x = x
+        self.price = price
+        self.label = label
+    }
+}
+
+/// Interpolated hover readout on an option payoff chart (`KC.payoff.at`).
+public struct PayoffHoverReadout: Sendable, Hashable, Codable {
+    public let price: Double
+    public let atExpiry: Double
+    public let today: Double
+    public let x: Double
+    public let yExpiry: Double
+    public let yToday: Double
+
+    public init(
+        price: Double,
+        atExpiry: Double,
+        today: Double,
+        x: Double,
+        yExpiry: Double,
+        yToday: Double
+    ) {
+        self.price = price
+        self.atExpiry = atExpiry
+        self.today = today
+        self.x = x
+        self.yExpiry = yExpiry
+        self.yToday = yToday
+    }
+}
+
+/// Framework-free option payoff chart geometry (`KC.payoff` in `CHART-KIT-SPEC.md`).
+public struct PayoffChartGeometry: Sendable, Hashable, Codable {
+    public let box: ChartBox
+    public let expiry: String
+    public let today: String
+    public let profit: String
+    public let loss: String
+    public let zeroY: Double
+    public let breakevens: [PayoffBreakevenMark]
+    public let yTicks: [PayoffValueTick]
+    public let xTicks: [PayoffPriceTick]
+
+    internal let minPrice: Double
+    internal let maxPrice: Double
+    internal let maxValue: Double
+    internal let pad: Double
+    internal let kx: Double
+    internal let ky: Double
+    internal let sortedPoints: [PayoffPoint]
+    internal let hasToday: Bool
+
+    public init(
+        box: ChartBox,
+        expiry: String,
+        today: String,
+        profit: String,
+        loss: String,
+        zeroY: Double,
+        breakevens: [PayoffBreakevenMark],
+        yTicks: [PayoffValueTick],
+        xTicks: [PayoffPriceTick],
+        minPrice: Double,
+        maxPrice: Double,
+        maxValue: Double,
+        pad: Double,
+        kx: Double,
+        ky: Double,
+        sortedPoints: [PayoffPoint],
+        hasToday: Bool
+    ) {
+        self.box = box
+        self.expiry = expiry
+        self.today = today
+        self.profit = profit
+        self.loss = loss
+        self.zeroY = zeroY
+        self.breakevens = breakevens
+        self.yTicks = yTicks
+        self.xTicks = xTicks
+        self.minPrice = minPrice
+        self.maxPrice = maxPrice
+        self.maxValue = maxValue
+        self.pad = pad
+        self.kx = kx
+        self.ky = ky
+        self.sortedPoints = sortedPoints
+        self.hasToday = hasToday
+    }
+
+    public func x(forPrice px: Double) -> Double {
+        let clean = px.isFinite ? px : minPrice
+        return box.x + (clean - minPrice) * kx
+    }
+
+    public func y(forValue val: Double) -> Double {
+        let clean = val.isFinite ? val : 0.0
+        return box.y + pad + (maxValue - clean) * ky
+    }
+
+    public func price(atX xx: Double) -> Double {
+        guard kx > 0 else { return minPrice }
+        let clean = xx.isFinite ? xx : box.x
+        let raw = minPrice + (clean - box.x) / kx
+        return min(max(raw, minPrice), maxPrice)
+    }
+
+    /// Interpolates the expiration and today P&L values under pointer `xx` (`KC.payoff.at`).
+    public func readout(atX xx: Double) -> PayoffHoverReadout {
+        let px = price(atX: xx)
+        guard !sortedPoints.isEmpty else {
+            return PayoffHoverReadout(
+                price: px,
+                atExpiry: 0.0,
+                today: 0.0,
+                x: ChartGeometry.round1(x(forPrice: px)),
+                yExpiry: zeroY,
+                yToday: zeroY
+            )
+        }
+        if sortedPoints.count == 1 {
+            let only = sortedPoints[0]
+            let td = only.today ?? only.atExpiry
+            return PayoffHoverReadout(
+                price: px,
+                atExpiry: only.atExpiry,
+                today: td,
+                x: ChartGeometry.round1(x(forPrice: px)),
+                yExpiry: ChartGeometry.round1(y(forValue: only.atExpiry)),
+                yToday: ChartGeometry.round1(y(forValue: td))
+            )
+        }
+
+        var idx = 1
+        while idx < sortedPoints.count - 1 && sortedPoints[idx].price < px {
+            idx += 1
+        }
+        let a = sortedPoints[idx - 1]
+        let c = sortedPoints[idx]
+        let t = (c.price > a.price) ? ((px - a.price) / (c.price - a.price)) : 0.0
+        let expVal = a.atExpiry + (c.atExpiry - a.atExpiry) * t
+        let tdVal: Double
+        if hasToday, let aT = a.today, let cT = c.today {
+            tdVal = aT + (cT - aT) * t
+        } else {
+            tdVal = expVal
+        }
+
+        return PayoffHoverReadout(
+            price: px,
+            atExpiry: expVal,
+            today: tdVal,
+            x: ChartGeometry.round1(x(forPrice: px)),
+            yExpiry: ChartGeometry.round1(y(forValue: expVal)),
+            yToday: ChartGeometry.round1(y(forValue: tdVal))
+        )
+    }
+}
+
+extension ChartGeometry {
+    /// Builds option payoff curves (`expiry`, `today`), closed `profit`/`loss` fill areas against `zeroY`, breakeven markers, and non-overlapping signed Y / price X ticks (`KC.payoff`).
+    public static func payoff(
+        points: [PayoffPoint],
+        box: ChartBox,
+        padding: Double = 10.0,
+        targetYTicks: Int = 4,
+        targetXTicks: Int = 5
+    ) -> PayoffChartGeometry {
+        let b = box.sanitized
+        let pts = points
+            .filter { $0.price.isFinite && $0.atExpiry.isFinite }
+            .sorted { $0.price < $1.price }
+        let n = pts.count
+        let hasToday = n > 0 && pts.allSatisfy { ($0.today?.isFinite == true) }
+        let pad = min(max(padding.isFinite ? padding : 10.0, 0.0), b.height / 2.0)
+
+        var lo = 0.0
+        var hi = 0.0
+        for p in pts {
+            lo = min(lo, p.atExpiry)
+            hi = max(hi, p.atExpiry)
+            if hasToday, let td = p.today {
+                lo = min(lo, td)
+                hi = max(hi, td)
+            }
+        }
+        if hi == lo {
+            lo -= 1.0
+            hi += 1.0
+        }
+
+        let p0 = n > 0 ? pts[0].price : 0.0
+        let p1 = (n > 0 && pts[n - 1].price > p0) ? pts[n - 1].price : (p0 + 1.0)
+        let kx = b.width / max(1e-9, p1 - p0)
+        let ky = max(1.0, b.height - 2.0 * pad) / max(1e-9, hi - lo)
+
+        func xAt(_ px: Double) -> Double { b.x + (px - p0) * kx }
+        func yAt(_ val: Double) -> Double { b.y + pad + (hi - val) * ky }
+        func pt(_ px: Double, _ yy: Double) -> String {
+            "\(svgNumber(round1(xAt(px)))) \(svgNumber(yy))"
+        }
+
+        let zeroY = round1(yAt(0.0))
+
+        let expiryPath: String
+        if n > 1 {
+            expiryPath = "M" + pts.map { pt($0.price, round1(yAt($0.atExpiry))) }.joined(separator: "L")
+        } else {
+            expiryPath = ""
+        }
+
+        let todayPath: String
+        if hasToday && n > 1 {
+            todayPath = "M" + pts.map { pt($0.price, round1(yAt($0.today ?? 0.0))) }.joined(separator: "L")
+        } else {
+            todayPath = ""
+        }
+
+        let rawCrossings = StrategyCalculator.findZeroCrossings(
+            xs: pts.map(\.price),
+            ys: pts.map(\.atExpiry)
+        )
+        let breakevens = rawCrossings.map { px in
+            let roundedPx = (px * 10_000.0).rounded() / 10_000.0
+            return PayoffBreakevenMark(x: round1(xAt(roundedPx)), price: roundedPx)
+        }
+
+        // Strict segment cuts for profit/loss closed polygon areas.
+        var segmentCuts = Array<Double?>(repeating: nil, count: n)
+        if n >= 2 {
+            for i in 1..<n {
+                let a = pts[i - 1].atExpiry
+                let c = pts[i].atExpiry
+                if a * c < 0.0 {
+                    segmentCuts[i] = pts[i - 1].price + ((pts[i].price - pts[i - 1].price) * a) / (a - c)
+                }
+            }
+        }
+
+        func closedArea(sign: Double) -> String {
+            guard n > 1 else { return "" }
+            var d: [String] = []
+            var hasPositive = false
+            for i in 0..<n {
+                if let cut = segmentCuts[i] {
+                    d.append(pt(cut, zeroY))
+                }
+                let v = pts[i].atExpiry * sign
+                if v > 0.0 {
+                    hasPositive = true
+                }
+                d.append(pt(pts[i].price, v > 0.0 ? round1(yAt(pts[i].atExpiry)) : zeroY))
+            }
+            guard hasPositive else { return "" }
+            return "M\(pt(p0, zeroY))L\(d.joined(separator: "L"))L\(pt(p1, zeroY))Z"
+        }
+
+        let profitPath = closedArea(sign: 1.0)
+        let lossPath = closedArea(sign: -1.0)
+
+        var yTicks: [PayoffValueTick] = []
+        if b.height > 12.0 {
+            let yScale = pixelTicks(
+                min: hi - (b.height - 6.0 - pad) / ky,
+                max: hi - (6.0 - pad) / ky,
+                pixelsPerUnit: ky,
+                targetCount: max(1, targetYTicks),
+                minPixelsApart: 24.0
+            )
+            let yDp = stepDecimals(yScale.step)
+            yTicks = yScale.ticks.map { v in
+                PayoffValueTick(
+                    y: round1(yAt(v)),
+                    value: v,
+                    label: KeelFormat.signed(v, decimals: yDp)
+                )
+            }
+        }
+
+        var xTicks: [PayoffPriceTick] = []
+        if n > 0 && b.width > 24.0 && kx > 0 {
+            let xScale = pixelTicks(
+                min: p0 + 12.0 / kx,
+                max: p1 - 12.0 / kx,
+                pixelsPerUnit: kx,
+                targetCount: max(1, targetXTicks),
+                minPixelsApart: 56.0
+            )
+            let xDp = stepDecimals(xScale.step)
+            xTicks = xScale.ticks.map { px in
+                PayoffPriceTick(
+                    x: round1(xAt(px)),
+                    price: px,
+                    label: KeelFormat.decimal(px, decimals: xDp)
+                )
+            }
+        }
+
+        return PayoffChartGeometry(
+            box: b,
+            expiry: expiryPath,
+            today: todayPath,
+            profit: profitPath,
+            loss: lossPath,
+            zeroY: zeroY,
+            breakevens: breakevens,
+            yTicks: yTicks,
+            xTicks: xTicks,
+            minPrice: p0,
+            maxPrice: p1,
+            maxValue: hi,
+            pad: pad,
+            kx: kx,
+            ky: ky,
+            sortedPoints: pts,
+            hasToday: hasToday
+        )
+    }
+}

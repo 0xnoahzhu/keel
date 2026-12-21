@@ -1,0 +1,371 @@
+import Foundation
+import Testing
+@testable import KeelDomain
+
+@Suite("KeelDomain T04 — Futu/TDX Indicators, Option Chain, and Multi-Leg Strategy Payoff")
+struct IndicatorAndOptionTests {
+
+    // MARK: - 1. Futu / TDX Technical Indicator Parity (`MA`, `EMA`, `MACD`, `RSI`, `KDJ`, `Bollinger`)
+
+    @Test("MA, EMA, MACD, RSI, KDJ, and Bollinger match Futu / TDX reference recurrences")
+    func futuTDXIndicatorParity() {
+        let baseDate = TradeDate.canonicalMockToday
+        let rawBars: [(o: Double, h: Double, l: Double, c: Double)] = [
+            (180.0, 182.0, 179.0, 181.0),
+            (181.0, 183.5, 180.5, 183.0),
+            (183.0, 184.0, 181.0, 182.0),
+            (182.0, 185.0, 181.5, 184.5),
+            (184.5, 186.0, 183.0, 185.0),
+            (185.0, 185.5, 182.0, 182.5),
+            (182.5, 184.0, 181.0, 183.5),
+            (183.5, 187.0, 183.0, 186.5),
+            (186.5, 188.0, 185.0, 187.0),
+            (187.0, 187.5, 184.0, 184.5),
+            (184.5, 186.0, 183.5, 185.5),
+            (185.5, 189.0, 185.0, 188.5),
+            (188.5, 190.0, 187.0, 189.0),
+            (189.0, 189.5, 186.0, 186.5),
+            (186.5, 188.0, 185.5, 187.5),
+            (187.5, 191.0, 187.0, 190.5),
+            (190.5, 192.0, 189.0, 191.0),
+            (191.0, 191.5, 188.0, 188.5),
+            (188.5, 190.0, 187.5, 189.5),
+            (189.5, 193.0, 189.0, 192.5),
+            (192.5, 194.0, 191.0, 193.0),
+            (193.0, 193.5, 190.0, 190.5),
+            (190.5, 192.0, 189.5, 191.5),
+            (191.5, 195.0, 191.0, 194.5),
+            (194.5, 196.0, 193.0, 195.0),
+            (195.0, 195.5, 192.0, 192.5),
+            (192.5, 194.0, 191.5, 193.5),
+            (193.5, 197.0, 193.0, 196.5),
+            (196.5, 198.0, 195.0, 197.0),
+            (197.0, 199.0, 196.0, 198.5)
+        ]
+
+        let bars: [Bar] = rawBars.enumerated().map { idx, item in
+            Bar(
+                timestamp: baseDate.easternDate(minuteOfDay: 570 + idx * 5),
+                open: item.o,
+                high: item.h,
+                low: item.l,
+                close: item.c,
+                volume: 50_000,
+                interval: .minute5
+            )
+        }
+        let closes = bars.map(\.close)
+
+        // 1. MA(5) and MA(20): nil before period - 1, exact arithmetic mean thereafter
+        let ma5 = Indicators.ma(bars, period: 5)
+        #expect(ma5.count == bars.count)
+        #expect(ma5[0...3].allSatisfy { $0 == nil })
+        let expectedMA5At4 = closes[0...4].reduce(0.0, +) / 5.0
+        #expect(abs((ma5[4] ?? 0) - expectedMA5At4) <= 1e-12)
+        let expectedMA5Last = closes[(closes.count - 5)...].reduce(0.0, +) / 5.0
+        #expect(abs((ma5[ma5.count - 1] ?? 0) - expectedMA5Last) <= 1e-12)
+        #expect(Indicators.ma([Bar](), period: 20).isEmpty)
+
+        // 2. EMA(12): TDX/Futu bar-0 seed (`Y[0] = X[0]`, `Y[i] = (2*X[i] + (N-1)*Y[i-1]) / (N+1)`)
+        let ema12 = Indicators.ema(bars, period: 12)
+        #expect(ema12.count == bars.count)
+        #expect(ema12[0] == closes[0])
+        var refEMA12 = closes[0]
+        for i in 1..<closes.count {
+            refEMA12 = (2.0 * closes[i] + 11.0 * refEMA12) / 13.0
+            #expect(abs(ema12[i] - refEMA12) <= 1e-12)
+        }
+
+        // 3. MACD(12, 26, 9): DIF = EMA(12) - EMA(26), DEA = EMA(DIF, 9), TDX MACD stick = (DIF - DEA) * 2
+        let macd = Indicators.macd(bars, fast: 12, slow: 26, signal: 9)
+        #expect(macd.count == bars.count)
+        let ema26 = Indicators.ema(closes, period: 26)
+        var refDEA = 0.0
+        for i in 0..<closes.count {
+            let expectedDIF = ema12[i] - ema26[i]
+            refDEA = (i == 0) ? expectedDIF : ((2.0 * expectedDIF + 8.0 * refDEA) / 10.0)
+            let expectedBar = (expectedDIF - refDEA) * 2.0
+            #expect(abs(macd[i].dif - expectedDIF) <= 1e-12)
+            #expect(abs(macd[i].dea - refDEA) <= 1e-12)
+            #expect(abs(macd[i].histogram - expectedBar) <= 1e-12)
+            #expect(abs(macd[i].rawSpread - (expectedDIF - refDEA)) <= 1e-12)
+        }
+
+        // 4. RSI(6) & RSI(14): TDX `SMA(MAX(C - LC, 0), N, 1) / SMA(ABS(C - LC), N, 1) * 100`
+        let rsi6 = Indicators.rsi(bars, period: 6)
+        #expect(rsi6.count == bars.count)
+        #expect(rsi6[0] == nil)
+        var refUp = max(0.0, closes[1] - closes[0])
+        var refAbs = abs(closes[1] - closes[0])
+        #expect(abs((rsi6[1] ?? -1) - ((refUp / refAbs) * 100.0)) <= 1e-12)
+        for i in 2..<closes.count {
+            let d = closes[i] - closes[i - 1]
+            refUp = (max(0.0, d) + 5.0 * refUp) / 6.0
+            refAbs = (abs(d) + 5.0 * refAbs) / 6.0
+            let want = (refUp / refAbs) * 100.0
+            #expect(abs((rsi6[i] ?? -1) - want) <= 1e-11)
+        }
+        // Edge behaviors: strictly rising -> 100, strictly falling -> 0, flat -> 50
+        #expect(Indicators.rsi([10.0, 11.0, 12.0, 13.0], period: 6).dropFirst().allSatisfy { abs(($0 ?? 0) - 100.0) <= 1e-9 })
+        #expect(Indicators.rsi([13.0, 12.0, 11.0, 10.0], period: 6).dropFirst().allSatisfy { abs($0 ?? 1) <= 1e-9 })
+        #expect(Indicators.rsi([10.0, 10.0, 10.0], period: 6).dropFirst().allSatisfy { abs(($0 ?? 0) - 50.0) <= 1e-9 })
+
+        // 5. KDJ(9, 3, 3): `RSV` over `max(0, i-8)...i`, `K` & `D` seeded at 50, `J = 3K - 2D`
+        let kdj = Indicators.kdj(bars, period: 9, kSmooth: 3, dSmooth: 3)
+        #expect(kdj.count == bars.count)
+        var refK = 50.0
+        var refD = 50.0
+        for i in 0..<bars.count {
+            let slice = bars[max(0, i - 8)...i]
+            let hh = slice.map(\.high).max() ?? 0
+            let ll = slice.map(\.low).min() ?? 0
+            let rsv = hh == ll ? 50.0 : ((bars[i].close - ll) / (hh - ll)) * 100.0
+            refK = (2.0 * refK + rsv) / 3.0
+            refD = (2.0 * refD + refK) / 3.0
+            let refJ = 3.0 * refK - 2.0 * refD
+            #expect(abs(kdj[i].rsv - rsv) <= 1e-11)
+            #expect(abs(kdj[i].k - refK) <= 1e-11)
+            #expect(abs(kdj[i].d - refD) <= 1e-11)
+            #expect(abs(kdj[i].j - refJ) <= 1e-11)
+        }
+
+        // 6. Bollinger Bands (20, 2): Futu population std-dev default (`/ N`) and TDX sample std-dev (`/ (N - 1)`)
+        let bollPop = Indicators.bollinger(bars, period: 20, width: 2.0, useSampleStdDev: false)
+        let bollTDX = Indicators.bollinger(bars, period: 20, width: 2.0, useSampleStdDev: true)
+        #expect(bollPop[0..<19].allSatisfy { $0 == nil })
+        if let lastPop = bollPop[29], let lastTDX = bollTDX[29] {
+            let window = Array(closes[10...29])
+            let mean = window.reduce(0.0, +) / 20.0
+            let sumSq = window.reduce(0.0) { $0 + ($1 - mean) * ($1 - mean) }
+            let sdPop = (sumSq / 20.0).squareRoot()
+            let sdSample = (sumSq / 19.0).squareRoot()
+            #expect(abs(lastPop.middle - mean) <= 1e-12)
+            #expect(abs(lastPop.upper - (mean + 2.0 * sdPop)) <= 1e-12)
+            #expect(abs(lastPop.lower - (mean - 2.0 * sdPop)) <= 1e-12)
+            #expect(abs(lastTDX.upper - (mean + 2.0 * sdSample)) <= 1e-12)
+        } else {
+            Issue.record("Expected non-nil Bollinger Bands at index 29")
+        }
+    }
+
+    // MARK: - 2. Black-Scholes, Implied Volatility Solver & OptionChainModel
+
+    @Test("Black-Scholes put-call parity, IV solver, expiry classification, and OptionChain rules")
+    func blackScholesAndOptionChainModel() throws {
+        let spot = 184.35
+        let strike = 185.0
+        let T = BlackScholes.timeToExpiryYears(dte: 14, currentMinuteET: 832)
+        let iv = 0.48
+        let r = 0.04
+
+        let call = BlackScholes.evaluate(spot: spot, strike: strike, timeToExpiryYears: T, volatility: iv, right: .call, riskFreeRate: r)
+        let put = BlackScholes.evaluate(spot: spot, strike: strike, timeToExpiryYears: T, volatility: iv, right: .put, riskFreeRate: r)
+
+        // Put-call parity: C - P = S - K * e^(-rT)
+        let lhs = call.price - put.price
+        let rhs = spot - strike * exp(-r * T)
+        #expect(abs(lhs - rhs) <= 1e-6)
+        #expect(abs((call.delta - put.delta) - 1.0) <= 1e-6)
+        #expect(abs(call.gamma - put.gamma) <= 1e-9)
+        #expect(abs(call.vega - put.vega) <= 1e-9)
+        #expect(call.theta < 0 && put.theta <= 0)
+
+        // Implied volatility solver recovers exact input sigma
+        let solvedCallIV = BlackScholes.impliedVolatility(targetPrice: call.price, spot: spot, strike: strike, timeToExpiryYears: T, right: .call, riskFreeRate: r)
+        let solvedPutIV = BlackScholes.impliedVolatility(targetPrice: put.price, spot: spot, strike: strike, timeToExpiryYears: T, right: .put, riskFreeRate: r)
+        #expect(abs((solvedCallIV ?? 0) - iv) <= 1e-5)
+        #expect(abs((solvedPutIV ?? 0) - iv) <= 1e-5)
+
+        // Expiry classification & earnings spanning (`AVGO` earnings Dec 10 after close)
+        let avgoEarnings = EarningsEstimate(dateLabel: "Dec 10 2026", shortLabel: "Dec 10", daysToEarnings: 6, timing: .afterClose)
+        let dec11 = OptionExpirySummary.make(
+            tradeDate: TradeDate(year: 2026, month: 12, day: 11),
+            spot: 171.40,
+            impliedVolatility: 0.42,
+            earnings: avgoEarnings
+        )
+        let dec18 = OptionExpirySummary.make(
+            tradeDate: TradeDate(year: 2026, month: 12, day: 18),
+            spot: 171.40,
+            impliedVolatility: 0.42,
+            earnings: avgoEarnings
+        )
+        #expect(dec11.kind == .weekly && dec11.spansEarnings)
+        #expect(dec18.kind == .monthly && dec18.expectedMove > dec11.expectedMove)
+
+        // Index contracts (`SPX`) have no option chain; stock/ETF contracts build coherent 15..21-strike chains
+        let spx = try Contract.index("SPX", proxyETFSymbol: "SPY")
+        #expect(OptionChain.buildModelChain(for: spx, expiryDate: TradeDate(year: 2026, month: 12, day: 18), spot: 6_151.40, impliedVolatility: 0.14) == nil)
+
+        let nvda = try Contract.stock("NVDA")
+        let chainOpt = OptionChain.buildModelChain(
+            for: nvda,
+            expiryDate: TradeDate(year: 2026, month: 12, day: 18),
+            spot: 184.35,
+            impliedVolatility: 0.48,
+            historicalIVs: [0.35, 0.40, 0.50, 0.65, 0.48],
+            adjustedNonStandardStrikes: [167.5],
+            omitOutermostStrikeGreeks: true
+        )
+        let chain = try #require(chainOpt)
+        #expect((15...21).contains(chain.rows.count))
+        #expect(chain.rows[chain.atmIndex].strike == 185.0)
+        #expect(chain.ivRank == 43 && chain.ivRankBand == .mid)
+
+        if let adjRow = chain.rows.first(where: { abs($0.strike - 167.5) < 1e-6 }) {
+            #expect(adjRow.isAdjustedNonStandard)
+            #expect(adjRow.call.impliedVolatility == nil)
+            #expect(adjRow.call.missingGreeksReason == "Not offered by IBKR for this contract")
+        }
+        #expect(chain.rows.last?.call.missingGreeksReason == "IB has not computed this yet")
+
+        // Penny-pilot increment (`SPY` -> 0.01 even above $3; `NVDA` >= $3 -> 0.05, < $3 -> 0.01)
+        let atmCall = chain.rows[chain.atmIndex].call
+        #expect(atmCall.priceIncrement(forUnderlyingSymbol: "NVDA") == 0.05)
+        #expect(atmCall.priceIncrement(forUnderlyingSymbol: "SPY") == 0.01)
+
+        // Responsive column dropping keeps Bid & Ask on narrow panes
+        let narrowCols = OptionChain.fittingColumns(availableWidth: 260.0)
+        #expect(narrowCols == [.bid, .ask])
+        let wideCols = OptionChain.fittingColumns(availableWidth: 1_000.0)
+        #expect(wideCols == OptionChainColumn.defaultColumns)
+    }
+
+    // MARK: - 3. Iron Condor, Covered Call, Multi-Leg Strategy Payoff & Payoff Sketch Geometry
+
+    @Test("Iron condor, covered call (held vs new shares), canonical TSLA short put, and payoff sketch geometry")
+    func multiLegStrategyPayoffAndBreakevens() throws {
+        // 1. Iron Condor on NVDA (spot 184.35):
+        // +1 175P @ 1.40, -1 180P @ 2.55, -1 190C @ 2.45, +1 195C @ 1.50 -> Net credit = 2.10 ($210)
+        let ironCondorLegs: [StrategyLeg] = [
+            .option(right: .put, strike: 175.0, quantity: 1, price: 1.40, bid: 1.38, ask: 1.42),
+            .option(right: .put, strike: 180.0, quantity: -1, price: 2.55, bid: 2.52, ask: 2.58),
+            .option(right: .call, strike: 190.0, quantity: -1, price: 2.45, bid: 2.42, ask: 2.48),
+            .option(right: .call, strike: 195.0, quantity: 1, price: 1.50, bid: 1.48, ask: 1.52)
+        ]
+        let condor = StrategyCalculator.evaluate(legs: ironCondorLegs, spot: 184.35, iv: 0.48, dte: 14)
+        #expect(condor.net == -210.0)
+        #expect(condor.netPerUnit == -2.10)
+        #expect(condor.netKind == .credit && condor.netLabel == "credit")
+        #expect(!condor.unlimitedProfit && !condor.unlimitedLoss)
+        #expect(condor.maxProfit == 210.0)
+        #expect(condor.maxLoss == -290.0)
+        #expect(condor.buyingPower == 290.0)
+        #expect(condor.breakevens == [177.90, 192.10])
+        // Narrow ±0.41σ wings at 48% IV have ~32% PoP; ±1σ template iron condor below has >50% PoP.
+        #expect(condor.probabilityOfProfit > 0.25 && condor.probabilityOfProfit < 0.40)
+        #expect(condor.warnings.isEmpty)
+
+        // 2. Covered Call with 600 HELD NVDA shares (`isHeld: true`) vs Buy-Write with 100 NEW shares (`isHeld: false`)
+        let coveredHeldLegs: [StrategyLeg] = [
+            .stock(quantity: 600, price: 184.35, isHeld: true, symbol: "NVDA"),
+            .option(right: .call, strike: 195.0, quantity: -6, price: 2.15, symbol: "NVDA")
+        ]
+        let coveredHeld = StrategyCalculator.evaluate(legs: coveredHeldLegs, spot: 184.35, iv: 0.48, dte: 14)
+        #expect(coveredHeld.net == -1_290.0) // 600 held shares excluded from net cashflow
+        #expect(coveredHeld.netKind == .credit)
+        #expect(coveredHeld.buyingPower == 0.0) // Held shares require no new buying power
+        #expect(!coveredHeld.unlimitedProfit && !coveredHeld.unlimitedLoss)
+        #expect(coveredHeld.maxProfit == 7_680.0) // ((195 - 184.35) + 2.15) * 600
+        #expect(coveredHeld.maxLoss == -109_320.0) // -(184.35 - 2.15) * 600 at S = 0
+        #expect(coveredHeld.breakevens == [182.20]) // 184.35 - 2.15
+        #expect(coveredHeld.theta > 0 && coveredHeld.delta > 0 && coveredHeld.delta < 600.0)
+        #expect(coveredHeld.warnings.isEmpty)
+
+        let buyWriteLegs: [StrategyLeg] = [
+            .stock(quantity: 100, price: 184.35, isHeld: false, symbol: "NVDA"),
+            .option(right: .call, strike: 195.0, quantity: -1, price: 2.15, symbol: "NVDA")
+        ]
+        let buyWrite = StrategyCalculator.evaluate(legs: buyWriteLegs, spot: 184.35, iv: 0.48, dte: 14)
+        #expect(buyWrite.net == 18_220.0)
+        #expect(buyWrite.netKind == .debit)
+        #expect(buyWrite.buyingPower == 18_220.0)
+        #expect(buyWrite.breakevens == [182.20])
+
+        // 3. Canonical Held TSLA Dec 18 340 Put (`-2 @ 8.95`, canonical greeks)
+        let tslaGreeks = OptionGreeks(impliedVolatility: 0.456, delta: -0.38, gamma: 0.012, theta: -0.29, vega: 0.31)
+        let tslaShortPut = StrategyCalculator.evaluate(
+            legs: [.option(right: .put, strike: 340.0, quantity: -2, price: 8.95, greeks: tslaGreeks, symbol: "TSLA")],
+            spot: 346.77,
+            iv: 0.456,
+            dte: 14
+        )
+        #expect(tslaShortPut.net == -1_790.0 && tslaShortPut.netLabel == "credit")
+        #expect(tslaShortPut.maxProfit == 1_790.0)
+        #expect(tslaShortPut.maxLoss == -66_210.0)
+        #expect(tslaShortPut.breakevens == [331.05])
+        #expect(tslaShortPut.delta == 76.0 && tslaShortPut.theta == 58.0 && tslaShortPut.vega == -62.0)
+
+        // 4. Naked Short ITM Call near expiry triggers all three verbatim warnings
+        let nakedITMCall = StrategyCalculator.evaluate(
+            legs: [.option(right: .call, strike: 180.0, quantity: -1, price: 6.50)],
+            spot: 184.35,
+            iv: 0.48,
+            dte: 5
+        )
+        #expect(nakedITMCall.unlimitedLoss && nakedITMCall.maxLoss == nil)
+        #expect(nakedITMCall.warnings.contains("Naked short call: the loss has no limit if the stock keeps rising."))
+        #expect(nakedITMCall.warnings.contains("Short 180 call is in the money: early assignment is possible."))
+        #expect(nakedITMCall.warnings.contains("Expires in 5 days: time decay and gamma are steep."))
+
+        // 5. All 6 Strategy Templates + Leg Stacking/Offsetting
+        let templates = StrategyCalculator.templates(
+            symbol: "NVDA",
+            spot: 184.35,
+            iv: 0.48,
+            dte: 14,
+            heldShares: 600
+        )
+        #expect(templates.map(\.id) == StrategyTemplateId.allCases)
+        let ccTpl = try #require(templates.first { $0.id == .coveredCall })
+        #expect(ccTpl.legs[0].quantity == 600 && ccTpl.legs[0].isHeld && ccTpl.legs[1].quantity == -6)
+        let icTpl = try #require(templates.first { $0.id == .ironCondor })
+        let icTplStats = StrategyCalculator.evaluate(legs: icTpl.legs, spot: 184.35, iv: 0.48, dte: 14)
+        #expect(icTplStats.breakevens.count == 2 && icTplStats.probabilityOfProfit > 0.50)
+
+        var builtLegs: [StrategyLeg] = []
+        let leg185C = StrategyLeg.option(right: .call, strike: 185.0, quantity: 1, price: 6.83, expiryId: "20261218")
+        builtLegs = StrategyCalculator.addingLeg(leg185C, quantityDelta: 1, to: builtLegs)
+        builtLegs = StrategyCalculator.addingLeg(leg185C, quantityDelta: 1, to: builtLegs)
+        #expect(builtLegs.count == 1 && builtLegs[0].quantity == 2)
+        builtLegs = StrategyCalculator.addingLeg(leg185C, quantityDelta: -2, to: builtLegs)
+        #expect(builtLegs.isEmpty)
+
+        // 6. Payoff Curve & Payoff Sketch Geometry (`KC.payoff` + tangent-zero immunity + Codable round-trip)
+        let condorCurve = StrategyCalculator.payoff(
+            legs: ironCondorLegs,
+            spot: 184.35,
+            iv: 0.48,
+            dte: 14.0,
+            lowPrice: 168.0,
+            highPrice: 200.0,
+            sampleCount: 81
+        )
+        #expect(condorCurve.count == 81)
+        let payoffBox = ChartBox(x: 60, y: 500, width: 380, height: 190)
+        let sketch = ChartGeometry.payoff(points: condorCurve, box: payoffBox)
+        #expect(!sketch.expiry.isEmpty && !sketch.today.isEmpty)
+        #expect(!sketch.profit.isEmpty && !sketch.loss.isEmpty)
+        #expect(sketch.breakevens.count == 2)
+        #expect(abs(sketch.breakevens[0].price - 177.90) <= 0.02)
+        #expect(abs(sketch.breakevens[1].price - 192.10) <= 0.02)
+        #expect(sketch.yTicks.allSatisfy { $0.value > 0 ? $0.label.hasPrefix("+") : ($0.value < 0 ? $0.label.hasPrefix("\u{2212}") : $0.label == "0") })
+        let hover = sketch.readout(atX: sketch.x(forPrice: 184.35))
+        #expect(abs(hover.price - 184.35) <= 1e-6 && abs(hover.atExpiry - 210.0) <= 0.1)
+
+        // Touching zero without crossing sign is NOT a false breakeven (`KC-18`)
+        let touchPoints = [
+            PayoffPoint(price: 1, atExpiry: -5, today: 0),
+            PayoffPoint(price: 2, atExpiry: 0, today: 0),
+            PayoffPoint(price: 3, atExpiry: 5, today: 0),
+            PayoffPoint(price: 4, atExpiry: 0, today: 0),
+            PayoffPoint(price: 5, atExpiry: 5, today: 0)
+        ]
+        let touchSketch = ChartGeometry.payoff(points: touchPoints, box: payoffBox)
+        #expect(touchSketch.breakevens.map(\.price) == [2.0])
+
+        let encoded = try JSONEncoder().encode(condor)
+        let decoded = try JSONDecoder().decode(StrategySummary.self, from: encoded)
+        #expect(decoded == condor)
+    }
+}
