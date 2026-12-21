@@ -76,21 +76,26 @@ const risks = A => A.memo('nt.risks', [KA.positions(A), KA.account(A), A.st.sel]
     menu: e => A.do.ctx(e, [{label: r.chain ? 'Open the Option Chain' : 'Show ' + r.sym + ' Chart', run: () => A.do.symbol(r.sym, {page: 'trade', view: r.chain ? 'options' : 'chart'})},
       {label: 'Show in Portfolio', run: () => {A.do.select('position', r.pos); A.do.go('portfolio');}}])}));
 });
-const alertRows = A => A.memo('nt.alerts', [KA.alerts(A), A.st.sel, A.st.conn.up, A.st.ui.ctx], () => KA.alerts(A).map(a => {
+// a row: the sentence, its note, its state and Repeat (r13/ALERTS2.md); st.notifications.alSym shows one symbol's alerts (the chart head's count opens it so)
+const alertRows = A => A.memo('nt.alerts', [KA.alerts(A), A.st.sel, A.st.conn.up, A.st.ui.ctx, A.st.notifications.alSym], () => KA.alerts(A).filter(a => !A.st.notifications.alSym || a.sym === A.st.notifications.alSym).map(a => {
   const sel = isSel(A.st, 'alert', a.id);
   const q = A.q(a.sym);
-  return {id: a.id, k: 'nt-al-' + a.id, sym: a.sym, delayed: !!q && q.dataType === 'delayed', what: (a.op === 'above' ? 'above ' : 'below ') + F.n(a.px, 2), dist: a.on ? a.distanceText : 'Paused', on: a.on,
+  return {id: a.id, k: 'nt-al-' + a.id, sym: a.sym, delayed: !!q && q.dataType === 'delayed', what: a.text, note: a.note, hasNote: !!a.note,
+    dist: (a.on || a.hit != null ? a.state : 'Paused') + ' \u00b7 ' + a.repeat + (a.on && a.hit == null && a.level ? ' \u00b7 ' + F.n(Math.abs(a.distancePct), 1) + '% away' : ''), on: a.on,
+    edit: a.spec ? e => {stop(e); A.do.close('pop'); A.cmd('alert', {edit: a.id});} : null, hasEdit: !!a.spec,
     cls: 'nt-arow' + (sel ? ' cur' : '') + (a.on ? '' : ' paused') + (A.st.ui.ctx && A.st.ui.ctx.src === a.id ? ' ctx' : ''), swCls: 'sw' + (a.on ? ' on' : ''), swTip: a.on ? 'Pause this alert' : 'Turn this alert back on',
     pick: () => A.do.select('alert', a.id), open: () => A.do.symbol(a.sym, {page: 'trade', view: 'chart'}),
     toggle: e => {stop(e); A.do.toggleAlert(a.id);}, del: e => {stop(e); A.do.deleteAlert(a.id);},
-    menu: e => A.do.ctx(e, [{label: 'Show ' + a.sym + ' Chart', run: () => A.do.symbol(a.sym, {page: 'trade', view: 'chart'})}, {label: 'Turned On', chk: a.on, run: () => A.do.toggleAlert(a.id)},
+    menu: e => A.do.ctx(e, [{label: 'Show ' + a.sym + ' Chart', run: () => A.do.symbol(a.sym, {page: 'trade', view: 'chart'})}, a.spec ? {label: 'Edit\u2026', run: () => {A.do.close('pop'); A.cmd('alert', {edit: a.id});}} : {label: 'Edit\u2026', off: true, why: 'Drag its tag on the chart to move it.'}, {label: 'Turned On', chk: a.on, run: () => A.do.toggleAlert(a.id)},
       {sep: true}, {label: 'Delete Alert', danger: true, run: () => A.do.deleteAlert(a.id)}], {src: a.id})};
 }));
 const alertsVals = A => {
   const al = alertRows(A), rk = risks(A), c = conn(A);
   return {rows: al, has: al.length > 0, none: !al.length, risks: rk, hasRisks: rk.length > 0, noRisks: !rk.length, note: KA.note(A, 'alerts'), foot: KD.ALERT_NOTE,
     frozen: !c.up, frozenText: !c.up ? 'Frozen since ' + c.lostAt + ': distances wait for IB Gateway.' : '',
-    countA: String(al.length), countR: String(rk.length), add: () => A.cmd('alert')};
+    countA: String(al.length), countR: String(rk.length), add: () => {const sy = A.st.notifications.alSym; A.do.close('pop'); A.cmd('alert', sy ? {sym: sy} : undefined);},
+    symOn: !!A.st.notifications.alSym, symChip: (A.st.notifications.alSym || '') + ' only', allSyms: () => A.put('notifications', {alSym: null}),
+    emptyText: A.st.notifications.alSym ? 'No alerts on ' + A.st.notifications.alSym + '.' : 'No alerts. Add one from a chart or with Add Alert.'};
 };
 // the reader of one notification
 const timeline = (A, n) => {
@@ -160,7 +165,7 @@ const bellVals = A => {
   const n = KA.notifs(A), urg = n.urgent || n.items.some(x => act(x) && x.unread);
   return {count: n.unread ? String(n.unread) : '', has: n.unread > 0 || urg, urgent: urg, badgeCls: 'tb-badge nt-bd' + (urg ? ' urg' : ''),
     cls: 'tb-btn' + (st0(A) ? ' on' : ''), tip: 'Show notifications' + (n.unread ? ' (' + n.unread + ' unread' + (urg ? ', one needs action' : '') + ')' : ''),
-    label: 'Notifications' + (n.unread ? ', ' + n.unread + ' unread' : ''), open: e => A.do.pop('notifications.pop', e)};
+    label: 'Notifications' + (n.unread ? ', ' + n.unread + ' unread' : ''), open: e => {A.put('notifications', {alSym: null}); A.do.pop('notifications.pop', e);}};
 };
 const st0 = A => !!A.st.ui.pop && A.st.ui.pop.id === 'notifications.pop';
 // the list the keys walk: the popover's while it is open, else the page's while it is shown
@@ -173,7 +178,7 @@ const walk = (A, d) => {
   return true;
 };
 KA.part('notifications', {
-  init: () => ({tab: 'notifs', cat: 'action'}),
+  init: () => ({tab: 'notifs', cat: 'action', alSym: null}),
   vals: (A, opts) => {
     const o = opts && typeof opts === 'object' ? opts : {};
     return {bell: bellVals(A), pop: st0(A) ? popVals(A) : {on: false}, page: o.page === false ? {} : pageVals(A, o.page && typeof o.page === 'object' ? o.page : {}), alerts: alertsVals(A)};

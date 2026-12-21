@@ -97,6 +97,10 @@ if (rec.length) out.push({cap: 'Recent', rows: rec});
 out.push({cap: 'Try an order', rows: EXAMPLES.map(x => ({label: x, mono: true, sub: 'Type it, or press Return here', hasSub: true, run: () => A.put('palette', {q: x, i: 0})}))});
 return out;
 }
+// "alert nvda" (or "nvda alert", or "alert" alone for the current symbol): the New Alert window for that symbol (r13/ALERTS2.md)
+const am = /^(?:alerts?\s*([a-z.]*)|([a-z.]+)\s+alerts?)$/i.exec(t), as = am && ((am[1] || am[2] || '').toUpperCase() || A.st.nav.sym);
+if (am && KD.SY[as]) out.push({cap: 'Alert', rows: [{label: 'New Alert for ' + as + '\u2026', sub: 'A price, a move, volume, an indicator or an event', hasSub: true, keys: KG.keys({key: '\u2325\u2318A'}).map(x => ({t: x})), hasKeys: true, off: false, why: '',
+  run: () => {remember(A, 'cmd', 'alert', 'Add Alert\u2026'); close(A); A.cmd('alert', {sym: as});}}]});
 const tp = parseTime(t);
 const o = !tp && KD.parseOrder(t);
 if (o) out.push({cap: 'Order', rows: [orderRow(A, o)]});

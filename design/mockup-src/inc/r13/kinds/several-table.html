@@ -1,0 +1,9 @@
+<!-- r13/kinds/several-table.html : kind 11's small table under the stage (the legend of the lines too). Holes: p.tableHead, p.tableRowsCls, p.table[{dk, sym, swCls, chg, cCls, day, dCls, unr, uCls, pct}] (QK11).
+     More than three rows scroll inside the table (class more: a fade at the bottom), under its header. -->
+        <div class="qp-mt qx-mt" style="--cols: 1fr 66px 84px 94px 58px">
+          <div class="qp-mh"><span>{{p.tableHead}}</span><span class="r">Day</span><span class="r">Day P&amp;L</span><span class="r">Unrealized</span><span class="r">Net liq.</span></div>
+          <div class="{{p.tableRowsCls}}"><sc-for list="{{p.table}}" as="t" hint-placeholder-count="3"><div class="qp-mr" data-k="{{t.dk}}">
+            <span class="qx-sym"><svg class="qp-sw" viewBox="0 0 18 6" aria-hidden="true"><path class="{{t.swCls}}" d="M1 3H17"/></svg>{{t.sym}}</span>
+            <span class="{{t.cCls}}">{{t.chg}}</span><span class="{{t.dCls}}">{{t.day}}</span><span class="{{t.uCls}}">{{t.unr}}</span><span class="r">{{t.pct}}</span>
+          </div></sc-for></div>
+        </div>

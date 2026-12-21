@@ -1,0 +1,21 @@
+<!-- r13/kinds/booknews.html : the Book and News tabs of a symbol (kinds 1 and 3). Holes: p.on.book, p.on.news, p.book (QP.book), p.news (QP.news), p.newsSrc -->
+      <sc-if value="{{p.on.book}}" hint-placeholder-val="{{ false }}"><div class="qp-swap qp-book">
+        <div class="qp-lad">
+          <div class="qp-bt">Depth<span>{{p.book.src}}</span></div>
+          <sc-if value="{{p.book.hasNote}}" hint-placeholder-val="{{ false }}"><div class="qp-bnote">{{p.book.note}}</div></sc-if>
+          <div class="qp-bhd"><span>Venue</span><span class="qp-r">Price</span><span class="qp-r">Size</span></div>
+          <sc-for list="{{p.book.asks}}" as="b" hint-placeholder-count="8"><div class="qp-brow ask"><i class="qp-szb" style="width: {{b.w}}%"></i><span class="qp-bv">{{b.mm}}</span><span class="qp-r">{{b.px}}</span><span class="qp-r">{{b.size}}</span></div></sc-for>
+          <div class="qp-spread">{{p.book.spread}}</div>
+          <sc-for list="{{p.book.bids}}" as="b" hint-placeholder-count="8"><div class="qp-brow bid"><i class="qp-szb" style="width: {{b.w}}%"></i><span class="qp-bv">{{b.mm}}</span><span class="qp-r">{{b.px}}</span><span class="qp-r">{{b.size}}</span></div></sc-for>
+        </div>
+        <div class="qp-tns">
+          <div class="qp-bt">Time and Sales<span>Newest first</span></div>
+          <div class="qp-bhd"><span>Time</span><span class="qp-r">Price</span><span class="qp-r">Size</span><span>Venue</span><span class="qp-r">At</span></div>
+          <sc-for list="{{p.book.prints}}" as="t" hint-placeholder-count="15"><div class="qp-prow"><span class="qp-pv">{{t.time}}</span><span class="qp-r">{{t.px}}</span><span class="qp-r">{{t.size}}</span><span class="qp-pv">{{t.venue}}</span><span class="qp-pv qp-r">{{t.at}}</span></div></sc-for>
+        </div>
+      </div></sc-if>
+
+      <sc-if value="{{p.on.news}}" hint-placeholder-val="{{ false }}"><div class="qp-swap qp-news">
+        <sc-for list="{{p.news}}" as="n" hint-placeholder-count="6"><div class="qp-n"><div class="qp-nh">{{n.headline}}</div><div class="qp-nm"><span class="{{n.tagCls}}">{{n.tag}}</span><span>{{n.meta}}</span></div></div></sc-for>
+        <div class="qp-src">{{p.newsSrc}}</div>
+      </div></sc-if>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<!-- C1 construction layers, measured from the dark picture as drawn. Flat fills, dark appearance colours. Wick width 4.6% of the tile (31.92 px). -->
+<g id="tile" data-fill-top="#323136" data-fill-bottom="#1B1B1D"><rect id="tile-shape" x="165" y="165.5" width="694" height="694" rx="155" fill="#26262A"/></g>
+<g id="grey-candles" fill="#59595E" data-rim="#9FA0A5">
+ <g id="candle-1">
+  <rect id="candle-1-wick-upper" x="280.04" y="476.2" width="31.92" height="141.85" rx="15.96"/>
+  <rect id="candle-1-wick-lower" x="280.04" y="618.05" width="31.92" height="142.05" rx="15.96"/>
+  <rect id="candle-1-body" x="244.4" y="544.4" width="103.2" height="147.3" rx="20.5"/>
+ </g>
+ <g id="candle-2">
+  <rect id="candle-2-wick-upper" x="423.74" y="354" width="31.92" height="175.35" rx="15.96"/>
+  <rect id="candle-2-wick-lower" x="423.74" y="529.35" width="31.92" height="175.15" rx="15.96"/>
+  <rect id="candle-2-body" x="388.1" y="422.5" width="103.2" height="213.7" rx="20.5"/>
+ </g>
+ <g id="candle-3">
+  <rect id="candle-3-wick-upper" x="567.29" y="380.3" width="31.92" height="137.7" rx="15.96"/>
+  <rect id="candle-3-wick-lower" x="567.29" y="518" width="31.92" height="138.2" rx="15.96"/>
+  <rect id="candle-3-body" x="531.6" y="448.5" width="103.3" height="139" rx="20.5"/>
+ </g>
+</g>
+<g id="blue-candle" fill="#81A6DE" data-rim="#BED6F9">
+ <g id="candle-4">
+  <rect id="candle-4-wick-upper" x="710.89" y="262.9" width="31.92" height="185.25" rx="15.96"/>
+  <rect id="candle-4-wick-lower" x="710.89" y="448.15" width="31.92" height="185.45" rx="15.96"/>
+  <rect id="candle-4-body" x="675.2" y="331.1" width="103.3" height="234.1" rx="20.5"/>
+ </g>
+</g>
+</svg>

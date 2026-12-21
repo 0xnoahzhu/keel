@@ -1,0 +1,80 @@
+/* Part alertwin: the New Alert window (prefix aw-). The order window's family: a large opaque sheet over the dimmed app; menus and pop-ups stay above it */
+.keel .aw-scrim{align-items:center}
+.keel .sheet.aw{position:relative;display:flex;flex-direction:column;width:1180px;height:744px}
+.keel .aw-head{display:flex;align-items:center;gap:10px;flex:none;height:52px;padding:0 20px;box-sizing:border-box;box-shadow:inset 0 -.5px 0 var(--sep);white-space:nowrap}
+.keel .aw-title{flex:none;font-size:17px;line-height:22px;font-weight:700}
+.keel .aw-subj{font-weight:600}
+.keel .aw-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.keel .aw-q{display:flex;align-items:baseline;gap:8px;flex:none;padding-left:12px;box-shadow:inset .5px 0 0 var(--sep)}
+.keel .aw-last{font-size:15px;line-height:20px;font-weight:600}
+.keel .aw-body{display:flex;flex:1 1 0;min-height:0}
+.keel .aw-ctx{display:flex;flex-direction:column;flex:none;width:500px;min-height:0;padding:10px 12px 0;box-sizing:border-box;box-shadow:inset -.5px 0 0 var(--sep)}
+.keel .aw-cap{display:flex;align-items:baseline;gap:8px;flex:none;height:22px;white-space:nowrap}
+.keel .aw-cnt{font-weight:600;color:var(--warn-ink)}
+.keel .aw-range,.keel .aw-keys{font-size:11px;overflow:hidden;text-overflow:ellipsis}
+.keel .aw-keys{margin-left:auto}
+.keel .aw-chart{position:relative;flex:none;margin-top:6px}
+.keel .aw-svg,.keel .aw-psvg{position:absolute;left:0;top:0;display:block;overflow:hidden}
+.keel .aw-zone{fill:rgba(var(--warn-rgb),.16)}
+.keel .aw-avg{fill:none;stroke:var(--tint);stroke-width:1.5}
+.keel .aw-lvl{fill:none;stroke:var(--warn);stroke-width:1.2;stroke-dasharray:5 3}
+.keel .aw-mk{fill:var(--panel);stroke:var(--warn);stroke-width:1.5}
+.keel .aw-mk.on{fill:var(--warn)}
+.keel .aw-labs{position:absolute;right:0;top:0;width:52px;height:348px;pointer-events:none}
+.keel .aw-labs .ch-lt{left:2px;right:2px}
+.keel .aw-tag{position:absolute;left:0;right:0;display:flex;align-items:center;gap:2px;height:18px;padding:0 3px;border-radius:4px;background:var(--panel);box-shadow:0 0 0 1px var(--warn);color:var(--warn-ink);font-size:11px;font-variant-numeric:tabular-nums;pointer-events:auto}
+.keel .aw-tag .ic{width:11px;height:11px;flex:none}
+.keel .aw-pane{position:relative;flex:none;height:92px;margin-top:4px;box-shadow:inset 0 .5px 0 var(--sep)}
+.keel .aw-pane .aw-psvg{top:16px}
+.keel .aw-pane .ch-tx{margin-top:16px}
+.keel .aw-pn{position:absolute;left:0;top:2px;font-size:11px;line-height:14px}
+.keel .aw-pl{fill:none;stroke-width:1.3}
+.keel .aw-pl1{stroke:var(--tint)}
+.keel .aw-pl2{stroke:var(--warn)}
+.keel .aw-pref{fill:none;stroke:var(--faint);stroke-dasharray:2 3}
+.keel .aw-when{display:flex;flex-direction:column;gap:4px;flex:none;padding:8px 0 0}
+.keel .aw-wt{font-size:12px;line-height:16px}
+.keel .aw-leg{display:flex;align-items:center;gap:5px;font-size:11px;line-height:14px;white-space:nowrap}
+.keel .aw-lg{display:inline-block;width:8px;height:8px;margin-left:4px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--warn)}
+.keel .aw-lg.on{background:var(--warn)}
+.keel .aw-lg:first-child{margin-left:0}
+.keel .aw-why{padding:8px 0 0;font-size:12px;line-height:16px}
+.keel .aw-acct{flex:1 1 0;display:flex;align-items:center;justify-content:center;padding:0 30px;text-align:center}
+.keel .aw-form{display:flex;flex-direction:column;flex:1 1 0;min-width:0;min-height:0;padding:10px 20px 0;box-sizing:border-box}
+.keel .aw-grid{display:flex;flex-direction:column;gap:5px;flex:none;padding:6px 0 10px}
+.keel .aw-g{display:flex;align-items:flex-start;gap:8px}
+.keel .aw-gt{flex:none;width:78px;padding-top:4px;font-size:11px;line-height:14px;font-weight:600;color:var(--muted)}
+.keel .aw-gc{display:flex;flex-wrap:wrap;gap:5px 6px;flex:1 1 0;min-width:0}
+.keel .aw-pair,.keel .aw-one{display:inline-flex;flex:none}
+.keel .aw-kb{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;background:var(--ctl);color:var(--text);font-size:12px;white-space:nowrap;box-shadow:var(--bord-c);cursor:default}
+.keel .aw-kb:hover{background-image:linear-gradient(var(--hov),var(--hov))}
+.keel .aw-pair .aw-kb:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
+.keel .aw-pair .aw-kb+.aw-kb{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:1px}
+.keel .aw-kb.on{background-color:var(--tint);color:var(--on-tint);font-weight:600}
+.keel .aw-kb.off{opacity:.45}
+.keel .aw-sent{flex:none;padding:10px 12px 9px}
+.keel .aw-say{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;font-size:15px;line-height:26px;font-weight:600}
+.keel .aw-fld{display:inline-flex;align-items:center;gap:2px}
+.keel .aw-num{height:24px;font-size:14px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.keel .aw-num.aw-bad{box-shadow:0 0 0 2px var(--down)}
+.keel .aw-st{display:inline-flex;flex-direction:column;justify-content:center;height:24px}
+.keel .aw-sb{display:flex;align-items:center;justify-content:center;width:14px;height:12px;border-radius:3px;color:var(--muted)}
+.keel .aw-sb:hover{background:var(--hov);color:var(--text)}
+.keel .aw-sb .ic{width:10px;height:10px}
+.keel .aw-suf{font-weight:600}
+.keel .aw-pick{font-size:14px;font-weight:600}
+.keel .aw-now{padding-top:3px;font-size:12px;line-height:16px}
+.keel .aw-row{display:flex;align-items:center;gap:8px;flex:none;min-height:30px;padding-top:9px}
+.keel .aw-rl{flex:none;width:78px;font-size:11px;line-height:14px;font-weight:600;color:var(--muted)}
+.keel .aw-rules{display:flex;gap:6px;flex:1 1 0}
+.keel .aw-rb{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1 1 0;height:40px;border-radius:8px;background:var(--ctl);box-shadow:var(--bord-c);cursor:default}
+.keel .aw-rb:hover{background-image:linear-gradient(var(--hov),var(--hov))}
+.keel .aw-rb.on{background-color:var(--tint);color:var(--on-tint)}
+.keel .aw-rn{font-size:13px;line-height:17px;font-weight:600}
+.keel .aw-rc{font-size:11px;line-height:14px;opacity:.8}
+.keel .aw-rt{flex:none;padding:5px 0 0 86px;font-size:11px;line-height:14px}
+.keel .aw-hsub{font-size:11px}
+.keel .aw-note{flex:1 1 0;min-width:0}
+.keel .aw-acts{display:flex;align-items:center;gap:8px;flex:none;height:56px;padding:0 20px;box-sizing:border-box;box-shadow:inset 0 .5px 0 var(--sep)}
+.keel .aw-foot{font-size:11px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.keel .aw-add{min-width:104px}

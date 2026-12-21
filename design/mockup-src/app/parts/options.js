@@ -169,7 +169,8 @@ KA.part('options', {
               const oc = {expiryId: exp.id, strike: r.strike, right}; // the option ticket for this contract (r13/ORDER-WINDOW-TYPES.md 2.5); the strategy builder keeps spreads
               A.do.ctx(e, [{label: 'Buy ' + nm + '…', run: () => A.do.ticket({sym, side: 'BUY', opt: oc})}, {label: 'Sell ' + nm + '…', run: () => A.do.ticket({sym, side: 'SELL', opt: oc})}, {sep: true}, {label: 'Buy 1 ' + nm, run: () => setSym(A, sym, {legs: addLeg(slice(A, sym).legs, leg, 1), name: ''})}, {label: 'Sell 1 ' + nm, run: () => setSym(A, sym, {legs: addLeg(slice(A, sym).legs, leg, -1), name: ''})},
                 q0 ? {label: 'Remove From Strategy', run: () => setSym(A, sym, {legs: addLeg(slice(A, sym).legs, leg, -q0), name: ''})} : {label: 'Remove From Strategy', off: true, why: 'This contract is not in the strategy.'},
-                {sep: true}, h > 0 && pos ? {label: 'Exercise…', run: () => A.cmd('options.exercise', pos.id)} : {label: 'Exercise…', off: true, why: h < 0 ? 'Only a long option can be exercised: you are short this contract.' : 'You hold none of this contract.'},
+                {sep: true}, {label: 'Add Alert\u2026', run: () => A.cmd('alert', pos ? {sym, subj: 'opt', pos: pos.id} : {sym, subj: 'opt', opt: {sym, ...oc, label: sym + ' ' + exp.label + ' ' + r.strike + ' ' + right}})},
+                h > 0 && pos ? {label: 'Exercise…', run: () => A.cmd('options.exercise', pos.id)} : {label: 'Exercise…', off: true, why: h < 0 ? 'Only a long option can be exercised: you are short this contract.' : 'You hold none of this contract.'},
                 {label: 'Columns…', run: () => A.do.pop('options.cols', e)}]);
             }};
         });

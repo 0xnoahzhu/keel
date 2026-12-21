@@ -1,0 +1,7 @@
+<!-- r13/panel-cmds.html : the command row and the foot. Holes: p.cmds.{list[{label, key, hasKey, tip, dk, cls, pick}], hasMore, moreTip, moreCls (with 'open' while the menu shows: its tooltip is hidden then), menuOpen, menu[{label, pick}], toggle, stop} (QP.cmds); p.foot.{show, text, icon} (QP.foot) -->
+<div class="qp-cmds">
+  <sc-for list="{{p.cmds.list}}" as="c" hint-placeholder-count="4"><button class="{{c.cls}}" onClick="{{c.pick}}" data-k="{{c.dk}}">{{c.label}}<sc-if value="{{c.hasKey}}" hint-placeholder-val="{{ true }}"><i class="kbd">{{c.key}}</i></sc-if><span class="qp-tip" aria-hidden="true">{{c.tip}}<sc-if value="{{c.hasKey}}" hint-placeholder-val="{{ true }}"><i class="kbd">{{c.key}}</i></sc-if></span></button></sc-for>
+  <sc-if value="{{p.cmds.hasMore}}" hint-placeholder-val="{{ true }}"><button class="{{p.cmds.moreCls}}" aria-haspopup="menu" onClick="{{p.cmds.toggle}}" onMouseDown="{{p.cmds.stop}}" data-k="cmd-more">More<svg class="ic"><use href="#k-chevron-down"/></svg><span class="qp-tip" aria-hidden="true">{{p.cmds.moreTip}}</span></button></sc-if>
+  <sc-if value="{{p.cmds.menuOpen}}" hint-placeholder-val="{{ false }}"><div class="menu qp-menu a-pop" role="menu" onMouseDown="{{p.cmds.stop}}"><sc-for list="{{p.cmds.menu}}" as="m" hint-placeholder-count="2"><div class="mi" role="menuitem" onClick="{{m.pick}}">{{m.label}}</div></sc-for></div></sc-if>
+</div>
+<sc-if value="{{p.foot.show}}" hint-placeholder-val="{{ true }}"><div class="qp-foot"><svg class="ic"><use href="#k-{{p.foot.icon}}"/></svg>{{p.foot.text}}</div></sc-if>

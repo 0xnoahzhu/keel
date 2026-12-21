@@ -1,0 +1,20 @@
+<!-- r13/panel-head.html : the head (eyebrow, answer line, kind sentence, right column). Holes: p.head = QP.head({...}) →
+     {cls, sym, name, ans, ansCls, word, wordCls, pill, pillCls, say, hasQuote, hasSide, q.{last, chg, chgCls, session, sessionTip, ba, time, rows[{k, v}], sym, hasSym}}
+     Right column: hasQuote → last, change, session and bid × ask (QP.quote); hasSide → for a kind whose answer IS the last price (a stock not held, an index):
+     key-value rows and the session, never the last again (QP.side); hasSym: the column quotes another symbol than the eyebrow's (kind 2), so it names it; neither → no right column, the answer line may use the whole width (class noq). -->
+<div class="{{p.head.cls}}">
+  <div class="qp-hl">
+    <div class="qp-eye"><b>{{p.head.sym}}</b><span>{{p.head.name}}</span></div>
+    <div class="qp-ans"><span class="{{p.head.ansCls}}">{{p.head.ans}}</span><span class="{{p.head.wordCls}}">{{p.head.word}}</span><span class="{{p.head.pillCls}}">{{p.head.pill}}</span></div>
+    <div class="qp-say">{{p.head.say}}</div>
+  </div>
+  <sc-if value="{{p.head.hasQuote}}" hint-placeholder-val="{{ true }}"><div class="qp-hr">
+    <div class="qp-last"><sc-if value="{{p.head.q.hasSym}}" hint-placeholder-val="{{ false }}"><span class="qp-qsym">{{p.head.q.sym}}</span></sc-if>{{p.head.q.last}}</div>
+    <div class="{{p.head.q.chgCls}}">{{p.head.q.chg}}</div>
+    <div class="qp-ba"><span class="qp-sess">{{p.head.q.session}}</span><span>{{p.head.q.ba}}</span></div>
+  </div></sc-if>
+  <sc-if value="{{p.head.hasSide}}" hint-placeholder-val="{{ false }}"><div class="qp-hr qp-hside">
+    <sc-for list="{{p.head.q.rows}}" as="r" hint-placeholder-count="2"><div class="qp-hk"><span>{{r.k}}</span>{{r.v}}</div></sc-for>
+    <div class="qp-ba"><span class="qp-sess">{{p.head.q.session}}</span><span>{{p.head.q.time}}</span></div>
+  </div></sc-if>
+</div>

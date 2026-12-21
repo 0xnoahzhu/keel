@@ -1,0 +1,11 @@
+/* r13/kinds/optionpos.css : kind 2's own rules (prefix qx-): the strike and the alert at one price drawn as alternating dashes; the time-left row */
+.keel .qx-pair .qp-lv.plain,.keel .qx-pair .qp-lv.warn{stroke-dasharray:6 6}
+.keel .qx-pair .qp-lv.warn{stroke-dashoffset:6}
+.keel .qx-tf + .qp-facts{margin-top:0}
+.keel .qx-tf{margin-top:8px}
+.keel .qx-days{display:flex;align-items:center;gap:3px;flex:none;height:16px}
+.keel .qx-d{flex:none;width:12px;height:8px;border-radius:2px;box-shadow:inset 0 0 0 1px var(--qp-seam)}
+.keel .qx-d.off{width:4px;height:4px;border-radius:2px;background:var(--qp-track);box-shadow:none}
+.keel .qx-d.now{background:var(--accent);box-shadow:none}
+.keel .qx-d.end{box-shadow:inset 0 0 0 1.5px var(--text)}
+.keel .qx-tsep{width:1px;height:14px;margin:0 3px;background:var(--sep)}

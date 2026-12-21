@@ -121,3 +121,8 @@
 /* one focus mark only: a click gives the picker DOM focus, and the next key would draw the browser's ring beside the cell cursor; the lock's own ring is .foc */
 .keel .lk-pick:focus-visible:not(.foc){outline:0}
 /* the last-price line is the app's (chart.css .ch-lastl, a fine dotted line); lk-cross only marks it as the lock's own line */
+
+/* lockset: the candles of every symbol one can add; the menu has a largest height and scrolls (the shown row is put in view when it opens) */
+.keel .lk-ch.s-AMD .s-AMD,.keel .lk-ch.s-ARM .s-ARM,.keel .lk-ch.s-BAC .s-BAC,.keel .lk-ch.s-BRK_B .s-BRK_B,.keel .lk-ch.s-COST .s-COST,.keel .lk-ch.s-CRM .s-CRM,.keel .lk-ch.s-DIA .s-DIA,.keel .lk-ch.s-DIS .s-DIS,.keel .lk-ch.s-INTC .s-INTC,.keel .lk-ch.s-IWM .s-IWM,.keel .lk-ch.s-JPM .s-JPM,.keel .lk-ch.s-LLY .s-LLY,.keel .lk-ch.s-MRVL .s-MRVL,.keel .lk-ch.s-MU .s-MU,.keel .lk-ch.s-NFLX .s-NFLX,.keel .lk-ch.s-ORCL .s-ORCL,.keel .lk-ch.s-PFE .s-PFE,.keel .lk-ch.s-PLD .s-PLD,.keel .lk-ch.s-PLTR .s-PLTR,.keel .lk-ch.s-QCOM .s-QCOM,.keel .lk-ch.s-QQQ .s-QQQ,.keel .lk-ch.s-SPY .s-SPY,.keel .lk-ch.s-UBER .s-UBER,.keel .lk-ch.s-V .s-V,.keel .lk-ch.s-WMT .s-WMT,.keel .lk-ch.s-XOM .s-XOM{display:block}
+.keel .lk-menu{max-height:576px;overflow-y:auto;overscroll-behavior:contain}
+.keel .lk-menu .lk-sep{flex:none}

@@ -1,0 +1,31 @@
+<!-- r13/panel-stage.html : the stage (the well with the plot, the leaders, the rail). Holes: p.stage.* as QP.stage returns them -->
+<div class="qp-stage">
+  <div class="qp-well">
+    <svg class="qp-svg" viewBox="0 0 488 232" aria-hidden="true">
+      <defs><linearGradient id="qpFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--accent); stop-opacity: var(--qp-area)"/><stop offset="1" style="stop-color: var(--accent); stop-opacity: 0"/></linearGradient></defs>
+      <sc-for list="{{p.stage.bands}}" as="b" hint-placeholder-count="3"><rect class="qp-band" x="{{b.x}}" y="0" width="{{b.w}}" height="{{p.stage.bandH}}"/></sc-for>
+      <sc-for list="{{p.stage.grid}}" as="g" hint-placeholder-count="4"><path class="qp-grid" d="{{g.d}}"/></sc-for>
+      <sc-for list="{{p.stage.seps}}" as="s" hint-placeholder-count="2"><path class="qp-seam" d="{{s.d}}"/></sc-for>
+      <sc-for list="{{p.stage.levels}}" as="l" hint-placeholder-count="4"><path class="{{l.lineCls}}" d="{{l.line}}"/><path class="{{l.ghostCls}}" d="{{l.ghost}}"/></sc-for>
+      <sc-if value="{{p.stage.isLine}}" hint-placeholder-val="{{ true }}"><path d="{{p.stage.area}}" fill="url(#qpFill)"/><path class="qp-line" d="{{p.stage.line}}"/></sc-if>
+      <sc-if value="{{p.stage.isCandles}}" hint-placeholder-val="{{ false }}"><path class="qp-wu" d="{{p.stage.upWick}}"/><path class="qp-wd" d="{{p.stage.downWick}}"/><path class="qp-cu" d="{{p.stage.upBody}}"/><path class="qp-cd" d="{{p.stage.downBody}}"/></sc-if>
+      <sc-for list="{{p.stage.vlines}}" as="v" hint-placeholder-count="0"><path class="{{v.cls}}" d="{{v.d}}"/></sc-for>
+      <sc-for list="{{p.stage.lines}}" as="n" hint-placeholder-count="0"><path class="{{n.cls}}" d="{{n.d}}"/></sc-for>
+      <sc-for list="{{p.stage.markers}}" as="m" hint-placeholder-count="0"><path class="{{m.stemCls}}" d="{{m.stem}}"/><circle class="{{m.ringCls}}" cx="{{m.x}}" cy="{{m.y}}" r="7.5"/><circle class="{{m.cls}}" cx="{{m.x}}" cy="{{m.y}}" r="4"/></sc-for>
+      <sc-if value="{{p.stage.hasNow}}" hint-placeholder-val="{{ true }}"><circle class="qp-halo" cx="{{p.stage.nowX}}" cy="{{p.stage.nowY}}" r="7"/><circle class="qp-now" cx="{{p.stage.nowX}}" cy="{{p.stage.nowY}}" r="3.5"/></sc-if>
+    </svg>
+  </div>
+  <svg class="qp-svg" viewBox="0 0 488 232" aria-hidden="true"><sc-for list="{{p.stage.levels}}" as="l" hint-placeholder-count="4"><path class="{{l.leadCls}}" d="{{l.lead}}"/><circle class="{{l.knotCls}}" cx="{{l.kx}}" cy="{{l.ky}}" r="3.5"/></sc-for></svg>
+  <sc-for list="{{p.stage.names}}" as="b" hint-placeholder-count="2"><span class="qp-bn qp-tt" style="left: {{b.x}}px">{{b.label}}<span class="qp-tip" aria-hidden="true">{{b.tip}}</span></span></sc-for>
+  <sc-for list="{{p.stage.ticks}}" as="t" hint-placeholder-count="1"><span class="qp-tick qp-tt qp-tl" style="left: {{t.x}}px" role="img" aria-label="{{t.tip}}"><span class="qp-tip" aria-hidden="true">{{t.tip}}</span></span></sc-for>
+  <sc-for list="{{p.stage.vlines}}" as="v" hint-placeholder-count="0"><sc-if value="{{v.hasLabel}}" hint-placeholder-val="{{ false }}"><span class="{{v.labCls}}" style="left: {{v.x}}px">{{v.label}}</span></sc-if></sc-for>
+  <sc-for list="{{p.stage.xLabels}}" as="x" hint-placeholder-count="4"><span class="qp-xl" style="left: {{x.x}}px">{{x.label}}</span></sc-for>
+  <sc-for list="{{p.stage.markers}}" as="m" hint-placeholder-count="0"><sc-if value="{{m.hasLabel}}" hint-placeholder-val="{{ false }}"><span class="qp-ml" style="left: {{m.lx}}px; top: {{m.ly}}px">{{m.label}}</span></sc-if></sc-for>
+  <sc-for list="{{p.stage.rail}}" as="e" hint-placeholder-count="4">
+    <div class="{{e.cls}}" style="top: {{e.top}}px">
+      <div class="qp-r1"><sc-if value="{{e.hasSwatch}}" hint-placeholder-val="{{ false }}"><svg class="qp-sw" viewBox="0 0 18 6" aria-hidden="true"><path class="{{e.swatchCls}}" d="M1 3H17"/></svg></sc-if><sc-if value="{{e.hasIcon}}" hint-placeholder-val="{{ false }}"><svg class="{{e.iconCls}}"><use href="#k-{{e.icon}}"/></svg></sc-if><sc-if value="{{e.isLast}}" hint-placeholder-val="{{ false }}"><span class="qp-rtag">{{e.label}}</span></sc-if><sc-if value="{{e.isLevel}}" hint-placeholder-val="{{ true }}"><span>{{e.label}}</span></sc-if><span class="qp-rp">{{e.price}}</span></div>
+      <div class="qp-r2">{{e.l2}}</div>
+      <sc-if value="{{e.hasL3}}" hint-placeholder-val="{{ false }}"><div class="{{e.l3Cls}}">{{e.l3}}</div></sc-if>
+    </div>
+  </sc-for>
+</div>

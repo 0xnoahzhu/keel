@@ -1,0 +1,8 @@
+<!-- r13/panel-bar.html : the title bar. Holes: p.bar.{glyph, glyphCls, title, kind, hasOpen, openTip, close, openIt, drag, home} (QP.bar; the four functions do nothing on a kind board).
+     No pager: the owner removed "‹ 10 of 19 ›" on 2026-12-21 (click the row beside the panel, or use the arrow keys). -->
+<div class="qp-bar" data-k="peek-bar" onPointerDown="{{p.bar.drag}}" onDoubleClick="{{p.bar.home}}">
+  <button class="qp-close qp-tt qp-tl" aria-label="Close" data-k="peek-close" data-nodrag="1" onClick="{{p.bar.close}}"><svg class="ic"><use href="#k-xmark"/></svg><span class="qp-tip" aria-hidden="true">Close<i class="kbd">Esc</i></span></button>
+  <span class="{{p.bar.glyphCls}}" aria-hidden="true"><svg class="ic s"><use href="#k-{{p.bar.glyph}}"/></svg></span>
+  <span class="qp-title"><b>{{p.bar.title}}</b> <span>· {{p.bar.kind}}</span></span>
+  <sc-if value="{{p.bar.hasOpen}}" hint-placeholder-val="{{ true }}"><button class="btn qp-open qp-tt qp-tr" data-k="peek-open" data-nodrag="1" onClick="{{p.bar.openIt}}">Open<span class="qp-tip" aria-hidden="true">{{p.bar.openTip}}<i class="kbd">Return</i></span></button></sc-if>
+</div>

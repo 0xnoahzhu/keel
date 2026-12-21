@@ -1,0 +1,8 @@
+/* r13/kinds/cancelled.css : kind 6's own (a cancelled order): where the order's line ends, a short cap and a dotted drop to the cancel's dot (it continues the marker's own stem);
+   the start of the line is not recorded, so its first 32 px fade in (the well's own band colours, nothing new) and carry a tooltip */
+.keel .qx-start{position:absolute;width:36px;height:20px;margin-top:-10px;z-index:2}
+.keel .qx-end{position:absolute;left:16px;top:0;width:488px;height:232px;overflow:visible;pointer-events:none}
+.keel .qx-cap{fill:none;stroke-width:1.5;stroke-linecap:round}
+.keel .qx-cap.down{stroke:var(--down)}
+.keel .qx-cap.up{stroke:var(--up)}
+.keel .qx-fade{position:absolute;left:0;top:7px;width:32px;height:6px;background:linear-gradient(90deg,var(--qp-band),transparent),linear-gradient(90deg,var(--qp-well),transparent)}

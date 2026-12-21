@@ -25,7 +25,7 @@ return [
 {label: 'Open in Charts', run: () => d.symbol(sym, {page: 'charts'})},
 idx ? {label: 'Option Chain', off: true, why: ixWhy + ' ' + y.proxy + ' has a chain.'} : {label: 'Option Chain', run: () => d.symbol(sym, {page: 'trade', view: 'options'})},
 {sep: true}, trade('BUY'), trade('SELL'),
-q ? {label: 'Set Alert at +3%', run: () => d.alertAt(sym, Math.round(q.last * 103) / 100)} : {label: 'Set Alert at +3%', off: true, why: 'No price yet.'},
+{label: 'Add Alert\u2026', run: () => A.cmd('alert', {sym})}, // the New Alert window (part alertwin); replaces the old +3 % item
 {sep: true},
 lists.length ? {label: 'Move to List', sub: lists.map(t => ({label: t.name, off: t.syms.includes(sym), why: 'Already in ' + t.name + '.', run: () => {d.listAdd(t.id, sym); if (!fixed) d.listRemove(l.id, sym);}}))} : {label: 'Move to List', off: true, why: 'Make a list of your own first.'},
 fixed ? {label: 'Remove from List', off: true, why: l.scanner ? 'IB’s scanner decides what this list holds.' : l.name + ' is automatic: Keel fills it.'} : {label: 'Remove from List', run: () => d.listRemove(l.id, sym)},

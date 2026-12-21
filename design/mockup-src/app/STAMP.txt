@@ -1,0 +1,10 @@
+snapshot taken 01:41:16
+
+02:12 watchlist.js esc hook fixed (SW/W were private to the closure); chrome.js with the hook guard copied from kit/app
+12-20 20:5x portfolio.css: order chip readable on a selected row (light appearance)
+12-20 21:0x portfolio list (tree): double-click on an underlying header opens the symbol on Trade
+12-20 21:35 to 22:00 repairs after the seven reviews, made in kit/app and here alike: core.js (move selects the symbol; follow stops under a review), parts review, chrome, ticket, portfolio, inspector. List: docs/VARIANTS-AS-BUILT.md, 'Repairs to the shared parts'.
+12-21 07:1x lock round 6 'pick a stock' brought in (lock.*, redact.* from peek-l6-stock; core.js out.app root classes; chrome.js locked menu bar); Settings: Lock Screen chooser removed. Backup: tmp/peek-before-lock1/.
+12-21 merge2: order types and the option ticket from peek-t-window, three-way against tmp/a-base (core.js and chrome.js merged; chart, hours, inspector, options, palette, portfolio, review, ticket parts taken from peek-t-window). Backup: tmp/peek-before-merge2/.
+12-21 mark2: the app's mark (the chosen icon's four candlesticks, flat SVG) replaces the K on the lock (lock.* copied again from peek-l6-stock after tmp/l6gen.py and tmp/l6stock.py); the wait after five wrong PINs ends on the prompt; About Keel shows the chosen icon (128 px cut-outs, dark/light, data URIs in settings.css); core.js gives the keyboard focus back after unlocking (refocus). Backup: tmp/mark2/backup/.
+12-21 merge2v (check): core.js focus after unlocking also when locked from the toolbar's Lock button or Keel > Lock Keel (the press moved the focus; onDown keeps the focus from before the press, lock uses it). Backup: tmp/merge2v/backup/.

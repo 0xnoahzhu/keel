@@ -75,6 +75,7 @@ const posMenu = (A, p) => e => {
   const os = p.orders || [];
   A.do.select('position', p.id);
   A.do.ctx(e, [it(a[0], 'Add to Position…'), it(a[1], 'Reduce Position…'), it(a[2], 'Close Position…'), {sep: true},
+    {label: 'Add Alert\u2026', run: () => A.cmd('alert', p.kind === 'OPT' ? {sym, subj: 'opt', pos: p.id} : {sym, subj: 'pos'})}, {sep: true},
     {label: 'Show ' + sym + ' on Chart', run: () => A.do.symbol(sym, {page: 'trade', view: 'chart'})}, {label: 'Open ' + sym + ' Option Chain', run: () => a[3].run()},
     os.length ? {label: 'Show Orders for ' + sym, run: () => A.put('portfolio', {tab: 'orders', symFilter: sym})} : {label: 'Show Orders for ' + sym, off: true, why: 'No working orders on ' + sym + '.'}]);
 };
@@ -296,7 +297,8 @@ const ordMenu = (A, o) => e => {
   A.do.select('order', o.id);
   A.do.ctx(e, [o.can.modify ? {label: 'Modify…', run: () => modify(A, o, row)} : {label: 'Modify…', off: true, why: o.why},
     o.can.cancel ? {label: 'Cancel Order…', run: () => A.do.askCancel(o.id)} : {label: 'Cancel Order…', off: true, why: o.why},
-    {sep: true}, {label: 'Show on Chart', run: () => A.do.symbol(o.sym, {page: 'trade', view: 'chart'})}, {label: 'Show Only ' + o.sym, run: () => A.put('portfolio', {symFilter: o.sym})}]);
+    {sep: true}, {label: 'Add Alert\u2026', run: () => A.cmd('alert', {sym: o.sym, subj: KA.positions(A).some(p => p.kind !== 'OPT' && p.sym === o.sym) ? 'pos' : 'sym'})},
+    {label: 'Show on Chart', run: () => A.do.symbol(o.sym, {page: 'trade', view: 'chart'})}, {label: 'Show Only ' + o.sym, run: () => A.put('portfolio', {symFilter: o.sym})}]);
 };
 const modify = (A, o, e) => {
   if (o.pending) return A.do.review({kind: 'modify', orderId: o.id});

@@ -1,0 +1,49 @@
+/* lockset (new part, 2026-12-21): part "locklist", Settings > Privacy and Security > Lock Screen Stocks, drawn as macOS 27 System Settings draws an
+   editable list (Open at Login): rows in the group box, a small bar with plus and minus under them, the count at its trailing end. Prefix ll-. */
+.keel .ll-built{padding-top:9px;padding-bottom:9px}
+.keel .ll-bsyms{margin-top:3px;font-size:12px;line-height:15px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.keel .ll-h{margin:0 10px;padding:10px 0 6px;font-size:13px;line-height:16px}
+/* the list: the rows of the group box; the selection is grey (cur) and turns to the tint (on) while the list has the keyboard */
+.keel .ll-list{display:flex;flex-direction:column;gap:2px;margin:0 6px;padding:2px 0 4px;border-radius:8px;outline:0}
+.keel .ll-list:focus-visible{outline:3px solid var(--focus);outline-offset:-1px}
+/* with a row selected the accent selection shows where the keyboard is (as a macOS list does): no ring then */
+.keel .ll-list:focus-visible:has(.ll-row.on){outline:0}
+.keel .ll-row{display:flex;align-items:center;gap:10px;flex:none;height:28px;padding:0 8px;border-radius:6px;cursor:default}
+.keel .ll-row.cur{background-color:var(--sel-row-dim)}
+.keel .ll-row.on{background-color:var(--sel-row);color:var(--on-sel)}
+.keel .ll-row.on .ll-name,.keel .ll-row.on .ll-ex{color:inherit}
+.keel .ll-sym{flex:none;min-width:54px;font-weight:600;text-align:left}
+.keel .ll-name{color:var(--muted)}
+.keel .ll-ex{flex:none;color:var(--muted);font-size:12px}
+.keel .ll-empty{display:flex;align-items:center;justify-content:center;height:56px;color:var(--muted)}
+/* plus and minus: square symbol buttons under the rows (LIQUID-GLASS-RULES 9: add and remove buttons of a table), 26 x 24 targets, a hairline between them */
+.keel .ll-bar{display:flex;align-items:center;height:32px;margin:0 6px;padding:0 0 4px}
+.keel .ll-bar .cr-why{display:inline-flex}
+.keel .ll-bar .btn.ll-b{width:26px;height:24px;padding:0;background-color:transparent;box-shadow:none;color:var(--text)}
+.keel .ll-bar .btn.ll-b:hover:not(.off){background-color:var(--hov)}
+.keel .ll-bar .btn.ll-b.act{background-color:var(--sel-row-dim)}
+.keel .ll-bar .btn.ll-b.off{background-color:transparent}
+.keel .ll-div{display:block;width:1px;height:14px;margin:0 2px;background:var(--line)}
+.keel .ll-count{margin-right:6px;font-size:12px;color:var(--muted)}
+.keel .ll-line{margin:0 10px;padding:8px 0 10px;font-size:12px;line-height:15px;color:var(--text)}
+.keel .ll-foot{padding:6px 10px 0}
+/* the popover: a search field and the answers of IB's symbol search (mock), as the Charts page's add popover draws them */
+.keel .ll-pop{display:flex;flex-direction:column;gap:8px;padding:10px}
+.keel .ll-q{flex:none}
+.keel .ll-res{display:flex;flex-direction:column;min-height:28px;overflow-y:auto}
+.keel .ll-r{flex:none;height:28px;margin:0;gap:8px;cursor:default}
+.keel .ll-r:hover:not(.on){background:none}
+.keel .ll-r.on{background:var(--tint);color:var(--on-tint)}
+.keel .ll-r.on .ll-name,.keel .ll-r.on .ll-ex{color:inherit}
+/* a result that is in the list already: dimmed to the muted ink (still 4.5:1), not choosable */
+.keel .ll-in,.keel .ll-in .ll-name{color:var(--muted)}
+.keel .ll-in .ll-sym{font-weight:500}
+.keel .ll-hint{padding:6px 7px;color:var(--muted);font-size:12px;line-height:15px}
+/* light: the muted ink on the group box measured 4.49:1; the group-box ink (--muted-g) keeps the muted texts of this group above 4.5:1 */
+.keel.light .ll-bsyms,.keel.light .ll-name,.keel.light .ll-ex,.keel.light .ll-count,.keel.light .ll-empty,.keel.light .ll-in,.keel.light .ll-in .ll-name,.keel.light .ll-hint{color:var(--muted-g)}
+/* the grey selection (keyboard elsewhere): the muted ink measured 3.8:1 (dark) and 4.2:1 (light) on it, so a selected row's name and exchange take the text ink (8.3:1, 11.6:1) (verifier, 12-21) */
+.keel .ll-row.cur .ll-name,.keel .ll-row.cur .ll-ex{color:var(--text)}
+.keel.light .ll-row.on .ll-name,.keel.light .ll-row.on .ll-ex,.keel.light .ll-r.on .ll-name,.keel.light .ll-r.on .ll-ex{color:inherit}
+/* the popover is glass, lighter than the window: its secondary texts use the secondary ink of glass surfaces (--ink2), as the lock menu does (4.5:1 and more) */
+.keel .ll-pop .ll-name,.keel .ll-pop .ll-ex,.keel .ll-pop .ll-hint,.keel .ll-pop .ll-in,.keel .ll-pop .ll-in .ll-name{color:var(--ink2)}
+.keel .ll-pop .ll-r.on .ll-name,.keel .ll-pop .ll-r.on .ll-ex{color:inherit}

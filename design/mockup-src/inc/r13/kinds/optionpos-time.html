@@ -1,0 +1,7 @@
+<!-- r13/kinds/optionpos-time.html : kind 2's time-left row above its facts. Holes: p.time.{label, days[{cls}], value, note, aria, tip} (QK2) -->
+        <div class="qp-facts qx-tf">
+          <div class="qp-f wide qp-tt qp-up" data-k="time-left"><span class="qp-fl">{{p.time.label}}</span><span class="qp-fv">
+            <span class="qx-days" role="img" aria-label="{{p.time.aria}}"><sc-for list="{{p.time.days}}" as="d" hint-placeholder-count="15"><i class="{{d.cls}}"></i></sc-for></span>
+            <span class="qx-tsep"></span><span class="qp-v">{{p.time.value}}</span><span class="qp-fs">{{p.time.note}}</span>
+          </span><span class="qp-tip" aria-hidden="true">{{p.time.tip}}</span></div>
+        </div>

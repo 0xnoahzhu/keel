@@ -1,0 +1,5 @@
+<!-- r13/panel-tabs.html : the tab row with the chart's range control. Holes: p.tabs.{show, hasTabs, list[{label, cls, sel, dk, pick}], hasRange, rangeCls, rangeLabel, ranges[{label, cls, dk, tip, pick}]} (QP.tabs); each range or picture choice carries its tooltip -->
+<sc-if value="{{p.tabs.show}}" hint-placeholder-val="{{ true }}"><div class="qp-tabsrow">
+  <sc-if value="{{p.tabs.hasTabs}}" hint-placeholder-val="{{ true }}"><div class="tabs sm qp-tabs" role="tablist"><sc-for list="{{p.tabs.list}}" as="t" hint-placeholder-count="4"><div class="{{t.cls}}" role="tab" aria-selected="{{t.sel}}" onClick="{{t.pick}}" data-k="{{t.dk}}">{{t.label}}</div></sc-for></div></sc-if>
+  <sc-if value="{{p.tabs.hasRange}}" hint-placeholder-val="{{ true }}"><div class="{{p.tabs.rangeCls}}" role="radiogroup" aria-label="{{p.tabs.rangeLabel}}"><sc-for list="{{p.tabs.ranges}}" as="g" hint-placeholder-count="4"><div class="{{g.cls}}" role="radio" onClick="{{g.pick}}" data-k="{{g.dk}}">{{g.label}}<span class="qp-tip" aria-hidden="true">{{g.tip}}</span></div></sc-for></div></sc-if>
+</div></sc-if>

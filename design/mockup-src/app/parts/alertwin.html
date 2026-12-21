@@ -1,0 +1,78 @@
+Part alertwin: the New Alert window (guide: r13/ALERTS2.md). Fragment overlay only; opened with A.cmd('alert', arg) or KA.parts.alertwin.open(A, arg).
+
+<!-- @@FRAG:overlay -->
+<sc-if value="{{alertwin.on}}" hint-placeholder-val="{{ false }}"><div class="scrim aw-scrim" data-k="aw-scrim"><div class="sheet a-sheet aw" data-k="aw" role="dialog" aria-label="{{alertwin.title}}">
+  <div class="aw-head" data-k="aw-head">
+    <span class="aw-title" data-k="aw-title">{{alertwin.title}}</span>
+    <div class="pull aw-subj" data-k="aw-subj" data-tip="{{alertwin.subjTip}}" onClick="{{alertwin.subjOpen}}">{{alertwin.subj}}</div>
+    <span class="muted aw-name" data-tip="{{alertwin.name}}">{{alertwin.name}}</span>
+    <sc-if value="{{alertwin.hasQ}}" hint-placeholder-val="{{ true }}"><div class="aw-q" data-k="aw-quote"><span class="num aw-last" data-tip="Last price, live">{{alertwin.last}}</span><span class="{{alertwin.chgCls}}">{{alertwin.chg}}</span></div></sc-if>
+    <div class="grow"></div>
+  </div>
+  <div class="aw-body">
+    <div class="aw-ctx" data-k="aw-ctx">
+      <div class="aw-cap"><b>Preview</b><span class="aw-cnt" data-k="aw-count">{{alertwin.pv.head}}</span><span class="muted aw-range">{{alertwin.pv.range}}</span></div>
+      <sc-if value="{{alertwin.chart.on}}" hint-placeholder-val="{{ true }}">
+      <div class="aw-chart" data-k="aw-chart" style="{{alertwin.chart.boxStyle}}">
+        <svg class="aw-svg" style="{{alertwin.chart.svgStyle}}">
+          <sc-for list="{{alertwin.chart.bands}}" as="b" hint-placeholder-count="4"><rect class="ch-band" x="{{b.x}}" y="0" width="{{b.w}}" height="{{b.h}}"></rect></sc-for>
+          <sc-for list="{{alertwin.chart.yt}}" as="t" hint-placeholder-count="5"><path class="ch-grid" d="{{t.gd}}"></path></sc-for>
+          <sc-for list="{{alertwin.chart.seps}}" as="s" hint-placeholder-count="4"><path class="ch-sepl" d="{{s.d}}"></path></sc-for>
+          <sc-if value="{{alertwin.chart.zone.on}}" hint-placeholder-val="{{ false }}"><rect class="aw-zone" x="0" y="{{alertwin.chart.zone.y}}" width="{{alertwin.chart.zone.w}}" height="{{alertwin.chart.zone.h}}"></rect></sc-if>
+          <path class="ch-vu" d="{{alertwin.chart.f.vu}}"></path><path class="ch-vd" d="{{alertwin.chart.f.vd}}"></path>
+          <path class="ch-uw" d="{{alertwin.chart.f.upW}}"></path><path class="ch-dw" d="{{alertwin.chart.f.downW}}"></path>
+          <path class="ch-ub" d="{{alertwin.chart.f.up}}"></path><path class="ch-db" d="{{alertwin.chart.f.down}}"></path>
+          <sc-if value="{{alertwin.chart.line.on}}" hint-placeholder-val="{{ false }}"><path class="aw-avg" d="{{alertwin.chart.line.d}}"></path></sc-if>
+          <sc-if value="{{alertwin.chart.lvl.on}}" hint-placeholder-val="{{ false }}"><path class="aw-lvl" d="{{alertwin.chart.lvl.d}}"></path></sc-if>
+          <sc-for list="{{alertwin.chart.marks}}" as="m" hint-placeholder-count="3"><circle class="{{m.cls}}" cx="{{m.cx}}" cy="{{m.cy}}" r="4.5"></circle></sc-for>
+        </svg>
+        <div class="ch-txl">
+          <sc-for list="{{alertwin.chart.yt}}" as="t" hint-placeholder-count="5"><span class="ch-tx" style="{{t.style}}">{{t.label}}</span></sc-for>
+          <sc-for list="{{alertwin.chart.xt}}" as="t" hint-placeholder-count="5"><span class="{{t.cls}}" style="{{t.style}}">{{t.label}}</span></sc-for>
+        </div>
+        <div class="aw-labs">
+          <sc-if value="{{alertwin.chart.last.on}}" hint-placeholder-val="{{ true }}"><span class="{{alertwin.chart.last.cls}}" style="{{alertwin.chart.last.style}}" data-tip="Last price">{{alertwin.chart.last.label}}</span></sc-if>
+          <sc-if value="{{alertwin.chart.lvl.vis}}" hint-placeholder-val="{{ false }}"><span class="aw-tag" data-k="aw-lvl-tag" style="{{alertwin.chart.lvl.tagStyle}}" data-tip="The alert's level"><svg class="ic s"><use href="#k-bell"/></svg>{{alertwin.chart.lvl.tag}}</span></sc-if>
+        </div>
+      </div>
+      <sc-if value="{{alertwin.chart.pane.on}}" hint-placeholder-val="{{ false }}"><div class="aw-pane" data-k="aw-pane">
+        <span class="aw-pn muted">{{alertwin.chart.pane.name}}</span>
+        <svg class="aw-psvg" style="{{alertwin.chart.pane.svgStyle}}">
+          <sc-for list="{{alertwin.chart.pane.refs}}" as="r" hint-placeholder-count="1"><path class="aw-pref" d="{{r.d}}"></path></sc-for>
+          <sc-for list="{{alertwin.chart.pane.lines}}" as="l" hint-placeholder-count="2"><path class="{{l.cls}}" d="{{l.d}}"></path></sc-for>
+        </svg>
+        <sc-for list="{{alertwin.chart.pane.refs}}" as="r" hint-placeholder-count="1"><span class="ch-tx" style="{{r.style}}">{{r.label}}</span></sc-for>
+      </div></sc-if>
+      </sc-if>
+      <sc-if value="{{alertwin.acctOn}}" hint-placeholder-val="{{ false }}"><div class="empty aw-acct" data-k="aw-acct">{{alertwin.acctText}}</div></sc-if>
+      <div class="aw-when" data-k="aw-when">
+        <sc-if value="{{alertwin.pv.has}}" hint-placeholder-val="{{ true }}"><div class="aw-wt">{{alertwin.pv.when}}</div>
+          <div class="aw-leg muted"><span class="aw-lg on"></span>Sounds<span class="aw-lg"></span>True, but kept quiet by Repeat<span class="grow"></span>{{alertwin.pv.bars}}</div></sc-if>
+      </div>
+      <sc-if value="{{alertwin.pv.why}}" hint-placeholder-val="{{ false }}"><div class="aw-why muted" data-k="aw-why">{{alertwin.pv.why}}</div></sc-if>
+    </div>
+    <div class="aw-form" data-k="aw-form">
+      <div class="aw-cap"><b>Alert me when</b><span class="muted aw-keys">← → to choose · Tab to edit · 1 2 3 Repeat</span></div>
+      <div class="aw-grid" data-k="aw-grid">
+        <sc-for list="{{alertwin.grid}}" as="g" hint-placeholder-count="6"><div class="aw-g" data-k="{{g.k}}"><span class="aw-gt">{{g.title}}</span><div class="aw-gc">
+          <sc-for list="{{g.cells}}" as="cl" hint-placeholder-count="3"><div class="{{cl.cls}}" data-k="{{cl.k}}"><sc-for list="{{cl.items}}" as="i" hint-placeholder-count="2"><div class="{{i.cls}}" data-k="{{i.k}}" data-tip="{{i.tip}}" onClick="{{i.pick}}">{{i.label}}</div></sc-for></div></sc-for>
+        </div></div></sc-for>
+      </div>
+      <div class="well aw-sent" data-k="aw-sent">
+        <div class="aw-say"><sc-for list="{{alertwin.tokens}}" as="t" hint-placeholder-count="3"><sc-if value="{{t.isText}}" hint-placeholder-val="{{ true }}"><span>{{t.text}}</span></sc-if><sc-if value="{{t.isNum}}" hint-placeholder-val="{{ false }}"><span class="aw-fld"><input class="{{t.cls}}" style="{{t.style}}" aria-label="Value" data-k="{{t.kf}}" data-awf="{{t.f}}" data-tip="{{t.tip}}" value="{{t.text}}" onChange="{{t.type}}" onFocus="{{t.focus}}" onBlur="{{t.blur}}"><span class="aw-st"><span class="aw-sb" data-k="{{t.kf}}-up" onClick="{{t.up}}"><svg class="ic s"><use href="#k-chevron-up"/></svg></span><span class="aw-sb" data-k="{{t.kf}}-dn" onClick="{{t.dn}}"><svg class="ic s"><use href="#k-chevron-down"/></svg></span></span><sc-if value="{{t.hasSuf}}" hint-placeholder-val="{{ false }}"><span class="aw-suf">{{t.suf}}</span></sc-if></span></sc-if><sc-if value="{{t.isPick}}" hint-placeholder-val="{{ false }}"><span class="pull aw-pick" data-k="{{t.kf}}" onClick="{{t.open}}">{{t.label}}</span></sc-if></sc-for></div>
+        <sc-if value="{{alertwin.hasNow}}" hint-placeholder-val="{{ true }}"><div class="muted aw-now" data-k="aw-now">{{alertwin.now}}</div></sc-if>
+      </div>
+      <div class="aw-row"><span class="aw-rl">Repeat</span><div class="aw-rules" data-k="aw-rules"><sc-for list="{{alertwin.rules}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" data-k="{{r.k}}" data-tip="{{r.tip}}" onClick="{{r.pick}}"><span class="aw-rn">{{r.label}}</span><sc-if value="{{r.hasCount}}" hint-placeholder-val="{{ true }}"><span class="aw-rc num">{{r.count}}</span></sc-if></div></sc-for></div></div>
+      <div class="aw-rt muted">{{alertwin.ruleTip}}</div>
+      <div class="aw-row"><span class="aw-rl">Hours</span><sc-if value="{{alertwin.hoursOn}}" hint-placeholder-val="{{ true }}"><div class="pull aw-hours" data-k="aw-hours" onClick="{{alertwin.hoursOpen}}">{{alertwin.hours}}</div><span class="muted aw-hsub">{{alertwin.hoursSub}}</span></sc-if><sc-if value="{{alertwin.acctOn}}" hint-placeholder-val="{{ false }}"><span class="muted">Any time Keel is open</span></sc-if></div>
+      <div class="aw-row"><span class="aw-rl">Note</span><input class="field aw-note" aria-label="Note" data-k="aw-note" placeholder="Note, for example take-profit line" value="{{alertwin.note}}" onChange="{{alertwin.noteType}}"></div>
+    </div>
+  </div>
+  <div class="aw-acts" data-k="aw-acts">
+    <span class="muted aw-foot">{{alertwin.foot}}</span>
+    <div class="grow"></div>
+    <div class="btn" data-k="aw-cancel" data-tip="Close without adding (Esc)" onClick="{{alertwin.cancel}}">Cancel</div>
+    <div class="btn pri aw-add" data-k="aw-add" data-tip="{{alertwin.text}} (Return)" onClick="{{alertwin.add}}">{{alertwin.addLabel}}</div>
+  </div>
+</div></div></sc-if>
+<!-- @@/FRAG -->

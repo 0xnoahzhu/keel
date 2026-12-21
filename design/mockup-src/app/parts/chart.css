@@ -129,3 +129,7 @@
 .keel .ch-l-peg .ch-labt{background:var(--panel);color:var(--text);box-shadow:0 0 0 1px var(--line),0 1px 3px rgba(0,0,0,.18)} /* opaque, so it reads over the candles (review S6); the dotted line says it moves */
 .keel .ch-z-trail{fill:rgba(var(--down-rgb),.07)}
 .keel .ch-z-none{fill:none}
+
+/* the head's Alert… button carries a bell; the count beside it opens this symbol's alerts (r13/ALERTS2.md) */
+.keel .ch-alert .ic{width:12px;height:12px;color:var(--warn)}
+.keel .ch-aln{min-width:22px;padding:0 6px;margin-left:-3px;font-variant-numeric:tabular-nums;color:var(--warn-ink)}

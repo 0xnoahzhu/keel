@@ -1,0 +1,27 @@
+lockset (new part, 2026-12-21): part "locklist", the lock screen's stock list (r13/LOCK-SYMBOLS.md). Its values come from KLL (locklist.js) through the part settings.
+Fragments: group (the group Lock Screen Stocks of Settings > Privacy and Security; included by settings.html inside its blocks loop as the block b),
+pop (the add popover at the plus button; included by settings.html's overlay as settings.ll). The lock screen's menu is part lock's own (lock.html, generated).
+
+<!-- @@FRAG:group -->
+<div class="gbox-t">{{locklist.title}}</div>
+<div class="gbox ll-box" data-k="{{locklist.k}}">
+<div class="form-row ll-built" data-k="ll-built"><div class="form-label">Built-in<div class="form-help ll-bsyms" data-tip="{{locklist.builtTip}}">{{locklist.built}}</div></div></div>
+<div class="ll-h hair-t" id="ll-h">Added by You</div>
+<div class="{{locklist.listCls}}" role="listbox" tabIndex="0" aria-labelledby="ll-h" aria-activedescendant="{{locklist.actId}}" data-k="ll-list" onFocus="{{locklist.onFocus}}" onBlur="{{locklist.onBlur}}" onKeyDown="{{locklist.onKey}}"><sc-for list="{{locklist.rows}}" as="r" hint-placeholder-count="2"><div class="{{r.cls}}" id="{{r.k}}" role="option" aria-selected="{{r.sel}}" data-k="{{r.k}}" onClick="{{r.pick}}"><b class="num ll-sym">{{r.sym}}</b><span class="grow ell ll-name">{{r.name}}</span><span class="ll-ex">{{r.ex}}</span></div></sc-for><sc-if value="{{locklist.empty}}" hint-placeholder-val="{{ false }}"><div class="ll-empty" data-k="ll-empty">No symbols added yet</div></sc-if></div>
+<div class="ll-bar" data-k="ll-bar"><span class="cr-why" data-tip="{{locklist.addWhy}}"><button class="{{locklist.addCls}}" aria-label="Add a symbol" aria-disabled="{{locklist.addDis}}" aria-haspopup="dialog" data-k="ll-add" onClick="{{locklist.add}}" onKeyDown="{{locklist.addKey}}"><svg class="ic s" aria-hidden="true"><use href="#k-plus"/></svg></button></span><i class="ll-div" aria-hidden="true"></i><span class="cr-why" data-tip="{{locklist.rmWhy}}"><button class="{{locklist.rmCls}}" aria-label="Remove the selected symbol" aria-disabled="{{locklist.rmDis}}" data-k="ll-rm" onClick="{{locklist.rm}}" onKeyDown="{{locklist.rmKey}}"><svg class="ic s" aria-hidden="true"><use href="#k-minus"/></svg></button></span><span class="grow"></span><span class="ll-count num" aria-label="{{locklist.countLabel}}" data-k="ll-count">{{locklist.count}}</span></div>
+<sc-if value="{{locklist.hasLine}}" hint-placeholder-val="{{ false }}"><div class="ll-line hair-t" data-k="ll-line" aria-live="polite">{{locklist.line}}</div></sc-if>
+</div>
+<div class="form-help ll-foot" data-k="ll-foot">{{locklist.foot}}</div>
+<!-- @@/FRAG -->
+
+<!-- @@FRAG:pop -->
+<sc-if value="{{locklist.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop ll-pop" data-ov="pop" data-k="ll-pop" role="dialog" aria-label="Add a symbol to Lock Screen Stocks" style="{{locklist.style}}">
+  <div class="{{locklist.arrowCls}}" style="{{locklist.arrowStyle}}"></div>
+  <label class="field search ll-q"><svg class="ic" aria-hidden="true"><use href="#k-search"/></svg><input role="combobox" aria-label="Symbol or company name" placeholder="Symbol or company name" data-k="ll-q" autofocus spellcheck="false" autocomplete="off" aria-autocomplete="list" aria-expanded="true" aria-controls="ll-res" aria-activedescendant="{{locklist.actId}}" value="{{locklist.q}}" onChange="{{locklist.type}}" onKeyDown="{{locklist.onKey}}"></label>
+  <div class="ll-res" id="ll-res" tabIndex="-1" role="listbox" aria-label="Search results" data-k="ll-res" style="{{locklist.listStyle}}" onMouseDown="{{locklist.keep}}"><sc-for list="{{locklist.rows}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" id="{{r.id}}" role="option" aria-disabled="{{r.dis}}" data-k="{{r.k}}" data-tip="{{r.tip}}" onClick="{{r.pick}}" onMouseEnter="{{r.over}}"><b class="num ll-sym">{{r.sym}}</b><span class="grow ell ll-name">{{r.name}}</span><span class="ll-ex">{{r.ex}}</span></div></sc-for>
+    <sc-if value="{{locklist.hint}}" hint-placeholder-val="{{ true }}"><div class="ll-hint" data-k="ll-hint">Type a symbol or a company name.</div></sc-if>
+    <sc-if value="{{locklist.searching}}" hint-placeholder-val="{{ false }}"><div class="ll-hint" data-k="ll-searching" aria-live="polite">Searching…</div></sc-if>
+    <sc-if value="{{locklist.none}}" hint-placeholder-val="{{ false }}"><div class="ll-hint" data-k="ll-none" aria-live="polite">{{locklist.noneText}}</div></sc-if>
+  </div>
+</div></sc-if>
+<!-- @@/FRAG -->

@@ -1,0 +1,9 @@
+/* r13/kinds/several.css : kind 11's own rules (prefix qx-): the 0% baseline, the small table 4 px under the stage, a row's swatch */
+.keel .qx-zero .qp-lv.plain{stroke-dasharray:none;stroke-width:1;stroke:var(--qp-seam)}
+.keel .qx-mt{margin-top:4px}
+.keel .qx-mt .qp-mr:last-child{box-shadow:none}
+.keel .qx-sym{display:flex;align-items:center;gap:8px;font-weight:600}
+.keel .qx-mt .qp-sw{width:18px}
+/* more than three rows: they scroll inside the table, three rows high, with a fade at the bottom while there is more below */
+.keel .qx-mrows.more{max-height:78px;overflow-y:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(#000 calc(100% - 16px),transparent);mask-image:linear-gradient(#000 calc(100% - 16px),transparent)}
+.keel .qx-mrows.more::-webkit-scrollbar{display:none}

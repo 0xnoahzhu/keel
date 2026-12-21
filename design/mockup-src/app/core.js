@@ -335,6 +335,11 @@ return n;
 const px = tk > (o.fillTick != null ? o.fillTick : o.sentTick != null ? o.sentTick : -1) ? hit(o, q) : 0;
 return px ? fillO(w, o, px) : 0;
 };
+// alerts: what the engine tests (an alert of before this step: the last price against px), the quote's fields, the re-arm band (0.05 %, at least a cent), the sessions of each Hours choice
+const alertTest = a => (a.test !== undefined ? a.test : a.px ? {f: 'last', op: a.op, v: a.px} : null);
+const AF = {last: q => q.last, bid: q => q.bid, ask: q => q.ask, bidSize: q => q.bidSize, askSize: q => q.askSize, volume: q => q.volume, turnover: q => q.volume * (q.vwap || q.last)};
+const aBand = L => max(Math.ceil(abs(L) * 0.0005 * 100 - 1e-9) / 100, 0.01);
+const AH = {ext: ['pre', 'regular', 'after'], reg: ['regular'], all: ['early', 'overnight', 'pre', 'regular', 'after']};
 // engine: one step per live order per tick; returns fills
 const engine = w => {
 const tk = w.tick, len = w.book.orders.length;
@@ -342,11 +347,18 @@ let n = 0, al = null;
 follow(w);
 if (!w.conn.up) return 0;
 for (let i = 0; i < len; i++) {const o = w.book.orders[i]; if (LIVE[o.status]) n += stepO(w, o, tk);}
-w.alerts.forEach((a, i) => {
-const q = a.on && KD.quote(a.sym, tk);
-if (!q || !(a.op === 'above' ? q.last >= a.px : q.last <= a.px)) return;
-(al || (al = w.alerts.slice()))[i] = {...a, on: false, hit: tk};
-if (w.prefs.nAlerts !== false) notify(w, {kind: 'price', sym: a.sym, title: a.sym + (a.op === 'above' ? ' crossed above ' : ' fell below ') + fx(a.px), body: 'Last price ' + fx(q.last) + '. The alert is now off.', go: 'chart'});
+w.alerts.forEach((a, i) => { // alerts (r13/ALERTS2.md): a field of the quote against a level; Only Once turns itself off, Once a Day waits for the next trading day, Every Time re-arms past the band and keeps the quiet time
+const t = alertTest(a), q = a.on && !a.done && t && KD.quote(a.sym, tk);
+if (!q || (a.hours && !AH[a.hours].includes(N.session))) return;
+const v = AF[t.f](q), bd = /^(last|bid|ask)$/.test(t.f) ? aBand(t.v) : 0, side = v >= t.v ? 1 : -1;
+const met = t.op === 'above' ? v >= t.v : t.op === 'below' ? v <= t.v : t.op === 'in' ? v >= t.v && v <= t.v2 : side !== (a.side || side);
+const set = p => {(al || (al = w.alerts.slice()))[i] = {...a, ...p};};
+if (!met) {if (a.armed === false && (t.op === 'above' ? v <= t.v - bd : t.op === 'below' ? v >= t.v + bd : t.op === 'in' ? v < t.v - aBand(t.v) || v > t.v2 + aBand(t.v2) : true)) set({armed: true}); return;}
+if (a.armed === false || (a.rule === 'every' && a.hit != null && tk - a.hit < (a.quiet == null ? 5 : a.quiet) * 40)) return;
+const rule = a.rule || 'off', at = F.hm(N.minute + floor(tk * 1.5 / 60));
+set({on: rule !== 'off', done: rule === 'day', armed: false, hit: tk, hitAt: at, hits: (a.hits || 0) + 1, side: t.op === 'cross' ? side : a.side});
+if (w.prefs.nAlerts !== false) notify(w, {kind: 'price', sym: a.sym, title: a.text ? a.text + (a.note ? ' \u00b7 ' + a.note : '') : a.sym + (a.op === 'above' ? ' crossed above ' : ' fell below ') + fx(a.px),
+  body: (a.note ? a.note + ' \u00b7 ' : '') + 'Last ' + (t.f === 'last' ? 'price ' : t.f + ' ') + (/^(last|bid|ask)$/.test(t.f) ? fx(v) : f0(v)) + '. ' + (rule === 'off' ? 'The alert is now off.' : rule === 'day' ? 'It can sound again next trading day.' : 'It watches on.'), go: 'chart', lead: a.note || ''});
 });
 if (al) w.alerts = al;
 return n;
@@ -558,13 +570,22 @@ pending: (R, w, id, patch) => {const o = live1(w, id), p = o && isObj(patch) ? m
 clearOrder: (R, w, id) => {const n = w.book.orders.filter(o => o.id !== id || o.status !== 'Inactive'); return n.length < w.book.orders.length && (B(w, {orders: n}), true);},
 // alerts, lists
 alertAt: (R, w, sym, px, id) => {
-const old = w.alerts.find(x => x.id === id), s = old ? old.sym : sym, q = isSym(s) && KD.quote(s, qtick(w)), p = r2(num(px) || 0), a = q && p && {id: old ? id : nextId(w, 'z'), mode: 'keel', day: 0, ...old, sym: s, op: p >= q.last ? 'above' : 'below', px: p, on: true, hit: null};
+const old = w.alerts.find(x => x.id === id), s = old ? old.sym : sym, q = isSym(s) && KD.quote(s, qtick(w)), p = r2(num(px) || 0), op = p >= q.last ? 'above' : 'below';
+const a = q && p && {id: old ? id : nextId(w, 'z'), mode: 'keel', day: 0, ...old, sym: s, op, px: p, on: true, hit: null, done: false, armed: true, ...(old && old.kind ? {kind: op === 'above' ? 'up' : 'down', test: {f: 'last', op, v: p}, text: s + (op === 'above' ? ' rises above ' : ' falls below ') + fx(p), spec: null} : null)};
 if (!a || (old && old.px === p)) return false;
 w.alerts = old ? w.alerts.map(x => (x === old ? a : x)) : w.alerts.concat([a]);
-return pushUndo(R, w, old ? 'Move Alert' : 'Add Alert', w => {w.alerts = old ? w.alerts.map(x => (x.id === id ? old : x)) : w.alerts.filter(x => x.id !== a.id);}, 'alerts', 'Alert ' + (old ? 'moved' : 'added') + ': ' + s + ' ' + a.op + ' ' + fx(p) + '.');
+return pushUndo(R, w, old ? 'Move Alert' : 'Add Alert', w => {w.alerts = old ? w.alerts.map(x => (x.id === id ? old : x)) : w.alerts.filter(x => x.id !== a.id);}, 'alerts', 'Alert ' + (old ? 'moved' : 'added') + ': ' + s + (a.op === 'above' ? ' rises above ' : ' falls below ') + fx(p) + '.');
 },
-toggleAlert: (R, w, id) => {const a = w.alerts.find(x => x.id === id), flip = w => {w.alerts = w.alerts.map(x => (x.id === id ? {...x, on: !x.on} : x));}; return !!a && (flip(w), pushUndo(R, w, a.on ? 'Turn Alert Off' : 'Turn Alert On', flip, 'alerts'));},
-deleteAlert: (R, w, id) => {const i = w.alerts.findIndex(x => x.id === id), a = w.alerts[i]; if (!a) return false; w.alerts = w.alerts.filter(x => x !== a); return pushUndo(R, w, 'Delete Alert', w => {if (!w.alerts.some(x => x.id === id)) w.alerts = insert(w.alerts, i, a);}, 'alerts', 'Alert deleted: ' + a.sym + ' ' + a.op + ' ' + fx(a.px) + '.');},
+// alertAdd(rec, id): a New Alert from the alert window (part alertwin builds rec: kind, text, note, rule, hours, px, test, quiet, spec); with id it replaces that alert
+alertAdd: (R, w, rec, id) => {
+if (!isObj(rec) || !isSym(rec.sym)) return false;
+const old = id ? w.alerts.find(x => x.id === id) : null, q = KD.quote(rec.sym, qtick(w)), t = rec.test, side = t && t.op === 'cross' ? (q.last >= t.v ? 1 : -1) : null;
+const a = {mode: 'keel', day: 0, ...rec, id: old ? old.id : nextId(w, 'z'), op: t && t.f === 'last' && /^(above|below)$/.test(t.op) ? t.op : rec.px != null && rec.px >= q.last ? 'above' : 'below', on: true, hit: null, done: false, armed: true, side, hits: 0, made: F.hm(N.minute + floor(w.tick * 1.5 / 60))};
+w.alerts = old ? w.alerts.map(x => (x === old ? a : x)) : w.alerts.concat([a]);
+return pushUndo(R, w, old ? 'Change Alert' : 'Add Alert', w => {w.alerts = old ? w.alerts.map(x => (x.id === a.id ? old : x)) : w.alerts.filter(x => x.id !== a.id);}, 'alerts', 'Alert ' + (old ? 'changed' : 'added') + ': ' + a.text + (a.note ? ' (' + a.note + ')' : '') + '.');
+},
+toggleAlert: (R, w, id) => {const a = w.alerts.find(x => x.id === id), flip = w => {w.alerts = w.alerts.map(x => (x.id === id ? {...x, on: !x.on, done: false, armed: true} : x));}; return !!a && (flip(w), pushUndo(R, w, a.on ? 'Turn Alert Off' : 'Turn Alert On', flip, 'alerts'));},
+deleteAlert: (R, w, id) => {const i = w.alerts.findIndex(x => x.id === id), a = w.alerts[i]; if (!a) return false; w.alerts = w.alerts.filter(x => x !== a); return pushUndo(R, w, 'Delete Alert', w => {if (!w.alerts.some(x => x.id === id)) w.alerts = insert(w.alerts, i, a);}, 'alerts', 'Alert deleted: ' + (a.text || a.sym + ' ' + a.op + ' ' + fx(a.px)) + '.');},
 listAdd: (R, w, id, sym) => {const l = LI(w, id); if (!l || l.auto || !isSym(sym) || l.syms.includes(sym)) return false; setList(w, id, {syms: l.syms.concat([sym])}); return pushUndo(R, w, 'Add ' + sym + ' to ' + l.name, w => {const l = LI(w, id); if (l) setList(w, id, {syms: l.syms.filter(s => s !== sym)});}, 'lists', 'Added ' + sym + ' to ' + l.name + '.');},
 listRemove: (R, w, id, sym) => {const l = LI(w, id), i = l && !l.auto ? l.syms.indexOf(sym) : -1; if (i < 0) return false; setList(w, id, {syms: l.syms.filter(s => s !== sym)}); return pushUndo(R, w, 'Remove ' + sym + ' from ' + l.name, w => {const l = LI(w, id); if (l && !l.syms.includes(sym)) setList(w, id, {syms: insert(l.syms, i, sym)});}, 'lists', 'Removed ' + sym + ' from ' + l.name + '.');},
 listRename: (R, w, id, name) => {const l = LI(w, id), n = txt(name).trim().slice(0, 40); if (!l || l.auto || !n || n === l.name) return false; setList(w, id, {name: n}); return pushUndo(R, w, 'Rename List', w => setList(w, id, {name: l.name}), 'lists');},
@@ -735,7 +756,13 @@ return st.lists.items.map(l => {const syms = own(auto, l.id) && l.auto ? auto[l.
 });
 };
 // alerts(A): the alerts with their distance
-const alerts = A => {const R = A._r, st = S(R); return memo(R, 'alerts', [st.alerts, qdep(st)], () => st.alerts.map(a => {const q = quote(R, a.sym), d = r2((a.px / q.last - 1) * 100); return {...a, name: KD.SY[a.sym].name, last: q.last, distancePct: d, distanceText: !a.on ? (a.hit != null ? 'Triggered' : 'Off') : fx(abs(d), 1) + '% ' + (d < 0 ? 'below' : 'above') + ' the market'};}));};
+// each also gets its sentence (text), Repeat (repeat), state ('Watching', 'Sounded 1:53 PM, off'), and whether the mock sounds it (sounds); px is null for a kind without a price level
+const REP = {off: 'Only Once', day: 'Once a Day', every: 'Every Time'};
+const alerts = A => {const R = A._r, st = S(R); return memo(R, 'alerts', [st.alerts, qdep(st)], () => st.alerts.map(a => {
+const q = quote(R, a.sym), lv = a.px != null && a.px > 0, d = lv ? r2((a.px / q.last - 1) * 100) : null, rule = a.rule || 'off', text = a.text || a.sym + (a.op === 'above' ? ' rises above ' : ' falls below ') + fx(a.px);
+const state = a.hit != null ? 'Sounded ' + (a.hitAt || 'today') + (rule === 'off' ? ', off' : rule === 'day' ? ', again next trading day' : a.on ? ', watching' : ', off') : a.on ? 'Watching' : 'Off';
+return {...a, op: lv ? a.op : text.replace(/^\S+ /, ''), name: KD.SY[a.sym].name, last: q.last, distancePct: d, text, rule, repeat: REP[rule], note: a.note || '', state, sounds: !!alertTest(a), level: lv,
+distanceText: !a.on ? (a.hit != null ? 'Triggered' : 'Off') : lv ? fx(abs(d), 1) + '% ' + (d < 0 ? 'below' : 'above') + ' the market' : 'Watching'};}));};
 // notifs(A): {items, unread, needsAction, urgent}
 const notifs = A => {const R = A._r, st = S(R), rp = st.replay; return memo(R, 'notifs', [st.notifs.items, rp.on && rp, st.conn.up], () => {const items = st.notifs.items.filter(asOf(rp)); return {items, unread: items.filter(n => n.unread).length, needsAction: items.filter(n => n.needsAction).length, urgent: !st.conn.up};});};
 // tkOf(draft, tick): KD.ticket of a stock draft; an option draft's figures from its contract (KD.optionQuote, KD.orderLevels, KD.orderCheck with kind OPT)

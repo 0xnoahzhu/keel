@@ -44,8 +44,8 @@ lines: p ? [] : [{text: 'No position.', cls: 'insp-line muted', k: 'insp-nopos'}
 const os = KA.orders(A, sym);
 gs.push({title: 'Working Orders', k: 'insp-g-ord', facts: [], lines: os.length ? [] : [{text: 'No working orders.', cls: 'insp-line muted', k: 'insp-noord'}], items: os.map(o => orderItem(A, o, sel))});
 const al = KA.alerts(A).filter(a => a.sym === sym);
-gs.push({title: 'Alerts', k: 'insp-g-al', facts: [], lines: al.length ? [] : [{text: 'No alerts. Set Alert… adds one.', cls: 'insp-line muted', k: 'insp-noal'}],
-items: al.map(a => ({k: 'insp-a-' + a.id, cls: 'insp-item', text: (a.op === 'above' ? 'Above ' : 'Below ') + F.n(a.px, 2), state: a.on ? 'On' : 'Paused', stateCls: 'tag', note: a.distanceText, hasNote: true, hasBtns: false, btns: [], pick: () => A.do.select('alert', a.id)}))});
+gs.push({title: 'Alerts', k: 'insp-g-al', facts: [], lines: al.length ? [] : [{text: 'No alerts. Add Alert… adds one.', cls: 'insp-line muted', k: 'insp-noal'}],
+items: al.map(a => ({k: 'insp-a-' + a.id, cls: 'insp-item', text: a.text.replace(/^\S+ /, ''), state: a.on ? 'On' : 'Paused', stateCls: 'tag', note: a.state + (a.note ? ' \u00b7 ' + a.note : ''), hasNote: true, hasBtns: false, btns: [], pick: () => A.do.select('alert', a.id)}))});
 const mo = A.moment, ns = KD.news(sym, 12).filter(n => mo.live || n.day * 1440 + n.minute <= mo.day * 1440 + mo.minute).slice(0, 3);
 gs.push({title: 'Headlines', k: 'insp-g-news', facts: [], lines: [], items: ns.map(n => ({k: 'insp-n-' + n.id, cls: 'insp-item insp-news', text: n.headline, state: '', stateCls: 'insp-none', note: n.providerName + ' · ' + (n.day === 0 ? '' : KD.fmt.dayShort(n.day) + ' ') + n.time, hasNote: true, hasBtns: true, pick: () => {},
 btns: [btn('Replay This Moment', 'insp-nr-' + n.id, () => A.do.replay(n.day, n.minute), '', 'plain')]}))});
@@ -90,16 +90,16 @@ lines: [{text: 'Source: ' + (SRC[f.source] || f.source) + '.', cls: 'insp-line m
 {title: 'From IBKR', k: 'insp-g-fib', facts: [fact('Liquidated by IBKR', f.liquidation ? 'Yes' : 'No', f.liquidation ? 'insp-w' : 'muted'), fact('Price', f.pendingRevision ? 'Price may be revised by IBKR' : 'Final', f.pendingRevision ? 'insp-w' : 'muted')], lines: [], items: []}];
 btns = [btn('Show on Chart', 'insp-chart', () => A.do.symbol(f.sym, {page: 'trade', view: 'chart'})), btn('Replay This Moment', 'insp-replay', () => A.do.replay(f.day, f.minute))];
 } else if (kind === 'alert' && KA.alerts(A).find(a => a.id === id)) {
-const a = KA.alerts(A).find(x => x.id === id); cap = 'Alert'; sym = a.sym; title = a.sym + (a.op === 'above' ? ' above ' : ' below ') + F.n(a.px, 2); note = 'alerts';
-groups = [{title: 'Alert', k: 'insp-g-alert', facts: [fact('Price', F.n(a.px, 2)), fact('Last', F.n(a.last, dp(a.sym))), fact('Distance', a.distanceText, ''), fact('State', a.on ? 'On' : 'Paused', '')], lines: [{text: 'Keel watches this while it is open.', cls: 'insp-line muted', k: 'insp-watch'}], items: []}];
+const a = KA.alerts(A).find(x => x.id === id); cap = 'Alert'; sym = a.sym; title = a.text; note = 'alerts';
+groups = [{title: 'Alert', k: 'insp-g-alert', facts: (a.level ? [fact('Level', F.n(a.px, 2)), fact('Distance', a.distanceText, '')] : []).concat([fact('Last', F.n(a.last, dp(a.sym))), fact('Repeat', a.repeat, ''), fact('State', a.state, '')], a.note ? [fact('Note', a.note, '')] : []), lines: [{text: 'Keel watches this while it is open.', cls: 'insp-line muted', k: 'insp-watch'}], items: []}];
 qsym = a.sym;
-btns = [btn(a.on ? 'Pause' : 'Resume', 'insp-pause', () => A.do.toggleAlert(a.id)), btn('Delete', 'insp-del', () => A.do.deleteAlert(a.id)), btn('Show Symbol', 'insp-sym', () => {A.do.symbol(a.sym); A.do.select('symbol', a.sym);})];
+btns = [...(a.spec ? [btn('Edit…', 'insp-edit', () => A.cmd('alert', {edit: a.id}))] : []), btn(a.on ? 'Pause' : 'Resume', 'insp-pause', () => A.do.toggleAlert(a.id)), btn('Delete', 'insp-del', () => A.do.deleteAlert(a.id)), btn('Show Symbol', 'insp-sym', () => {A.do.symbol(a.sym); A.do.select('symbol', a.sym);})];
 } else {
 kind = 'symbol'; const y = KD.SY[sym]; cap = y.type === 'IND' ? 'Index' : y.type === 'ETF' ? 'ETF' : 'Stock'; title = sym; sub = y.name; qsym = sym;
 groups = symGroups(A, sym, st.sel);
 const ix = !y.tradable;
 btns = [btn('Buy…', 'insp-buy', () => A.do.ticket({sym, side: 'BUY'}), trade(sym), 'up'), btn('Sell…', 'insp-sell', () => A.do.ticket({sym, side: 'SELL'}), trade(sym), 'down'),
-btn('Options', 'insp-opt', () => A.do.symbol(sym, {page: 'trade', view: 'options'}), ix ? IX : ''), btn('Set Alert…', 'insp-alert', e => A.do.pop('watchlist.alert', e, {sym}))];
+btn('Options', 'insp-opt', () => A.do.symbol(sym, {page: 'trade', view: 'options'}), ix ? IX : ''), btn('Add Alert…', 'insp-alert', () => A.cmd('alert', {sym}))];
 if (ix) groups.unshift({title: 'Read Only', k: 'insp-g-ix', facts: [], lines: [{text: IX + ' ' + y.proxy + ' follows it.', cls: 'insp-line', k: 'insp-ix'}], items: [{k: 'insp-proxy', cls: 'insp-item link', text: 'Open ' + y.proxy, state: '', stateCls: 'insp-none', note: '', hasNote: false, hasBtns: false, btns: [], pick: () => {A.do.symbol(y.proxy); A.do.select('symbol', y.proxy);}}]});
 }
 if (kind === 'position') qsym = pos && pos.kind === 'STK' ? pos.sym : null;

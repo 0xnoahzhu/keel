@@ -1,0 +1,10 @@
+<!-- r13/panel-details.html : the groups of the Details tab and the end spacer. Holes: p.details = [QP.group(title, rows, note, { cov })] →
+     g.{title, hasNote, note, hasCov, cov.{segs[{cls, left, width, tip}], hasNow, now, ticks[{cls, left, label}]}, rows[rows made by QP.F]} -->
+<sc-for list="{{p.details}}" as="g" hint-placeholder-count="3">
+  <div class="qp-grp">{{g.title}}<sc-if value="{{g.hasNote}}" hint-placeholder-val="{{ false }}"><span class="qp-grp-n">{{g.note}}</span></sc-if></div>
+  <sc-if value="{{g.hasCov}}" hint-placeholder-val="{{ false }}"><div class="qp-cov"><div class="qp-cov-bar"><sc-for list="{{g.cov.segs}}" as="s" hint-placeholder-count="5"><i class="{{s.cls}}" style="left: {{s.left}}%; width: {{s.width}}%"><span class="qp-tip" aria-hidden="true">{{s.tip}}</span></i></sc-for><sc-if value="{{g.cov.hasNow}}" hint-placeholder-val="{{ true }}"><i class="qp-cov-now" style="left: {{g.cov.now}}%"></i></sc-if></div><sc-for list="{{g.cov.ticks}}" as="t" hint-placeholder-count="6"><span class="{{t.cls}}" style="left: {{t.left}}%">{{t.label}}</span></sc-for></div></sc-if>
+  <div class="qp-facts"><sc-for list="{{g.rows}}" as="f" hint-placeholder-count="4">
+<!-- @@INC:r13/panel-fact.html -->
+  </sc-for></div>
+</sc-for>
+<div class="qp-end"></div>

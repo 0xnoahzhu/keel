@@ -1,0 +1,1322 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Keel · Peek · prototype (order window)</title><script src="./support.js"></script></head><body>
+<x-dc><helmet><style>
+/* @@KIT-CSS@@ */
+/* @@APP-CSS@@ */
+/* @@INC:r13/panel.css@@ */
+/* @@INC:r13/kinds/optionpos.css@@ */
+/* @@INC:r13/kinds/several.css@@ */
+/* @@INC:r13/kinds/cancelled.css@@ */
+/* @@INC:r13/kinds/notification.css@@ */
+body { margin: 0; }
+/* ── the Peek shell's own classes (prefix pk-) ── */
+.keel .pk-win{--w-side:212px;--w-insp:300px}
+.keel .pk-win.pk-wide{--w-insp:340px}
+/* sidebar: the four places, then the lists */
+.keel .pk-nav{flex:none;padding:0 0 6px;box-shadow:inset 0 -1px 0 var(--g-div)}
+.keel .pk-side-body{flex:1;min-height:0;display:flex;flex-direction:column}
+/* the owner's decision: watchlist rows carry no button of their own; their commands are in the right-click menu */
+.keel .pk-side-body .wl-rmore,.keel .pk-list .wl-rmore{display:none}
+/* content column */
+.keel .pk-col{position:absolute;left:0;right:0;top:52px;bottom:0;display:flex;flex-direction:column;min-height:0}
+.keel .pk-strip{display:flex;align-items:center;flex:none;height:28px;padding:0 4px 0 6px;box-shadow:inset 0 -1px 0 var(--line)}
+.keel .pk-strip-l{flex:1 1 0;min-width:0;height:28px}
+.keel .pk-in{box-sizing:border-box;width:100%;max-width:1228px;padding:0 14px;display:flex;flex-direction:column;min-height:0}
+.keel .pk-top{flex:none}
+.keel .pk-grow{flex:1}
+.keel .pk-page{flex:1;min-height:0;display:flex;flex-direction:column}
+.keel .pk-tiles{flex:none;height:76px}
+.keel .pk-detail{flex:none;padding:4px 0 8px}
+.keel .pk-hint{flex:none;margin:0 0 8px}
+.keel .pk-hint .ic{color:var(--muted)}
+.keel .pk-whatif{flex:none;height:250px}
+.keel .pk-fill{flex:1;min-height:0;display:flex;flex-direction:column}
+/* Trade: the list column, then the symbol */
+.keel .pk-row{flex:1;min-height:0;display:flex}
+.keel .pk-list{flex:none;width:300px;display:flex;flex-direction:column;min-height:0;box-shadow:inset -1px 0 0 var(--line)}
+.keel .pk-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.keel .pk-main.gut{margin:0 14px}
+.keel .pk-head{flex:none;height:44px}
+.keel .pk-chart{flex:none}
+.keel .pk-tl{flex:none;height:40px}
+/* View › Hide Details (the bar's chevron): the chart takes the lower half's height; for 200 ms after a press the chart's box eases to its new height and the lower half fades in */
+.keel .pk-main.pk-anim .pk-chart{overflow:hidden;transition:height .2s ease}
+.keel .pk-main.pk-anim .pk-det{animation:pk-det-in .2s ease}
+@keyframes pk-det-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.keel.motion-off .pk-main.pk-anim .pk-chart{transition:none}
+.keel.motion-off .pk-main.pk-anim .pk-det{animation:none}
+@media (prefers-reduced-motion:reduce){.keel .pk-main.pk-anim .pk-chart{transition:none}.keel .pk-main.pk-anim .pk-det{animation:none}}
+/* expiry buttons: the three figures fit the button */
+.keel .pk-chain .op-chip{gap:4px;padding:0 6px}
+.keel .pk-chain .op-chip .op-dte,.keel .pk-chain .op-chip .op-em{font-size:11px}
+/* the bell's badge: the count alone on red when something needs attention */
+.keel .pk-win .tb .nt-bd.urg::before{content:none}
+.keel .pk-win .tb .nt-bd.urg{padding:0 4px;border-radius:8px}
+.keel .pk-right{flex:1;min-height:0;display:flex;flex-direction:column}
+/* toolbar */
+.keel .pk-sub{display:flex;align-items:center;gap:5px}
+.keel .pk-modes .seg-i{padding:0 9px}
+.keel .pk-search{flex:0 1 232px;display:flex;min-width:168px}
+.keel .pk-search:empty{display:none}
+/* Q-Peek: no drawer. The toolbar runs to the window's trailing edge: [Back to Today, while replaying] [bell, Lock] [search field] */
+.keel .pk-win>.tb{right:0}
+/* last resort when even a 168 search field leaves too little room (a long replay line beside the wide drawer): the session words at the end of the
+   title's second line end in an ellipsis. The tiny shrink weight keeps the title whole until the search field has reached 168. */
+.keel .pk-win>.tb>.tb-title{flex:0 .00001 auto;min-width:160px}
+.keel .pk-sub>span{flex:none}
+.keel .pk-sub>span:last-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* Gallery: one tile per position, working order, trade date of fills, cancelled order (Portfolio) or symbol (Trade). One anatomy for every kind:
+   head (18) and sub line (16), the picture, then lines of 16, then a foot of 14. Tiles of one row share the row's height (grid stretch). */
+.keel .pk-gal-head{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;flex:none;min-height:36px;padding:4px 10px;box-sizing:border-box}
+.keel .pk-gal-head .pf-tabs{flex:none}
+.keel .pk-gal-head .seg{flex:none}
+.keel .pk-gal-note{flex:0 1 auto;min-width:0;text-align:right}
+.keel .pk-gal{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:repeat(auto-fill,226px);grid-auto-rows:auto;gap:14px;align-content:start;padding:2px 2px 14px}
+.keel .pk-gal-empty{grid-column:1/-1;padding:24px 4px}
+.keel .pk-t{box-sizing:border-box;display:flex;flex-direction:column;width:226px;min-width:0;padding:9px 12px 8px;border-radius:10px;background:var(--panel);box-shadow:0 0 0 .5px var(--line)}
+.keel .pk-t.cur{box-shadow:0 0 0 2px var(--tint)}
+.keel .pk-t-top{display:flex;align-items:center;gap:6px;flex:none;height:18px;white-space:nowrap}
+.keel .pk-t-top>b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.keel .pk-t-row{display:flex;align-items:center;gap:6px;flex:none;height:16px;font-size:12px;white-space:nowrap}
+.keel .pk-t-row .tag{flex:none}
+.keel .pk-t-row .pk-ra{margin-left:auto}
+.keel .pk-t-held{flex:none;width:6px;height:6px;border-radius:50%;background:var(--muted)}
+.keel .pk-t-bell{flex:none;color:var(--muted)}
+.keel .pk-t-line{flex:none;margin:5px 0 4px;overflow:hidden}
+.keel .pk-t .ch{background:none}
+.keel .pk-t.fz .pk-t-px,.keel .pk-t.fz .pk-t-line{opacity:.55}
+.keel .pk-ol-svg{display:block}
+.keel .pk-olv{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:4 3}
+.keel .pk-olv.stp{stroke:var(--warn)}
+.keel .pk-lv{position:relative;flex:none;height:8px;margin:0 4px 4px}
+.keel .pk-t-day .pk-lv{margin:9px 4px 9px}
+.keel .pk-lv-base{position:absolute;left:-4px;right:-4px;top:3px;height:2px;border-radius:1px;background:var(--line)}
+.keel .pk-lv-day{position:absolute;top:2px;height:4px;border-radius:2px;background:var(--faint)}
+.keel .pk-lv-avg{position:absolute;top:-1px;width:0;height:10px;margin-left:-1px;border-left:2px solid var(--text)}
+.keel .pk-lv-stop,.keel .pk-lv-lmt{position:absolute;top:-1px;width:0;height:10px;margin-left:-1px;border-left:2px dashed var(--warn)}
+.keel .pk-lv-lmt{border-left-color:var(--muted)}
+.keel .pk-lv-last{position:absolute;top:0;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--accent)}
+/* a fill on the trade date's strip: a triangle up for bought, down for sold */
+.keel .pk-lv-f{position:absolute;top:0;width:8px;height:8px;margin-left:-4px}
+.keel .pk-lv-f.up{background:var(--up);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.keel .pk-lv-f.down{background:var(--down);clip-path:polygon(0 0,100% 0,50% 100%)}
+.keel .pk-lg{display:flex;align-items:center;gap:10px;flex:none;height:14px;font-size:11px;line-height:14px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.keel .pk-lg i{display:inline-block;width:0;height:9px;margin-right:4px;vertical-align:-1px;border-left:2px solid var(--text)}
+.keel .pk-lg b{font-weight:400;color:var(--text)}
+/* the tile's lines: working orders and option legs under a position, the order's level, the fills of a day, the reason of a cancellation */
+.keel .pk-t-ln{display:flex;align-items:center;gap:6px;flex:none;height:16px;margin:0 -4px;padding:0 4px;border-radius:4px;font-size:12px;line-height:16px;white-space:nowrap}
+.keel .pk-t-ln.pk-sel{cursor:default}
+.keel .pk-t-ln.pk-sel:hover{background:var(--hov)}
+.keel .pk-t-ln.on,.keel .pk-t-ln.on:hover{background-color:var(--sel-row);color:var(--on-sel)}
+.keel .pk-t-ln.on *{color:inherit}
+.keel .pk-mk{flex:none;width:0;height:9px;border-left:2px dashed var(--muted)}
+.keel .pk-mk.stp{border-left-color:var(--warn)}
+.keel .pk-mk.avg{border-left:2px solid var(--text)}
+.keel .pk-t-tm{flex:none;width:50px;font-size:11px}
+.keel .pk-t-tm.wide{width:auto}
+.keel .pk-t-day .pk-t-ln{gap:5px}
+.keel .pk-t-ln .num{flex:none}
+.keel .pk-tn{font-variant-numeric:tabular-nums}
+.keel .pk-t-sent{flex:none;margin:2px 0 3px;font-size:12px;line-height:16px}
+.keel .pk-t-foot{display:flex;align-items:center;gap:6px;flex:none;height:14px;margin-top:auto;padding-top:4px;font-size:11px;line-height:14px;color:var(--muted);white-space:nowrap}
+/* a cancelled order is history: no fill, no picture, no colour */
+.keel .pk-t.q{background:none;box-shadow:inset 0 0 0 1px var(--line)}
+.keel .pk-t.q b{font-weight:500}
+.keel .pk-t.q.cur{box-shadow:0 0 0 2px var(--tint)}
+/* the preview panel of the pattern (r13/PANEL.md): the shared fragments and QP; its place is the board's (docked at the right edge of the content pane, or floating) */
+.keel .pk-qp{z-index:10}
+.keel .pk-qp .qp-bar{cursor:default}
+/* the index previewed from the market strip: its cell is selected */
+.keel .st-c.pk-on{background-color:var(--sel-row);color:var(--on-sel);border-radius:6px}
+/* Several rows (kind 11): the other selected rows look selected; only the row under the pointer, or the current one, shows its buttons (repair, review F9) */
+.keel .tbl .tr.pk-msel,.keel .pf-tbl .tr.pk-msel:not(.on):not(.cur){background-color:var(--sel-row);color:var(--on-sel)}
+.keel .tbl .tr.pk-msel *{color:inherit}
+.keel .tbl .tr.pk-msel .tag{background:rgba(0,0,0,.16)}
+.keel .tbl .tr.pk-msel .pf-chip{background:rgba(255,255,255,.24);color:#fff}
+.keel .pk-dock .pf-acts{gap:2px}
+.keel .pk-dock .pf-acts .btn.sm{padding:0 4px}
+.keel .st-c.pk-on .up,.keel .st-c.pk-on .down,.keel .st-c.pk-on .num{color:inherit}
+/* the preview panel: a panel window drawn inside the board (opaque, with a title bar) */
+.keel .pk-panel{position:absolute;z-index:10;display:flex;flex-direction:column;width:520px;height:540px;border-radius:12px;overflow:hidden;background:var(--bg);box-shadow:0 0 0 .5px var(--win-edge),var(--win-shadow)}
+.keel .pk-p-bar{display:flex;align-items:center;gap:8px;flex:none;height:36px;padding:0 8px 0 6px;box-shadow:inset 0 -1px 0 var(--line);cursor:default}
+.keel .pk-p-x{position:relative;flex:none;width:26px;height:26px}
+.keel .pk-p-x .win-ctl{left:6px;top:6px}
+.keel .pk-p-title{flex:1;min-width:0;text-align:center}
+.keel .pk-p-count{flex:none;font-size:12px}
+.keel .pk-p-body{flex:1;min-height:0;display:flex;flex-direction:column}
+.keel .pk-p-chart{flex:none;width:496px;height:264px;margin:6px 12px 0}
+.keel .pk-p-insp{flex:1;min-height:0;display:flex;flex-direction:column}
+/* the chart above shows the last price and the change: here the quote keeps its facts, in two columns like the groups under it */
+.keel .pk-p-insp .insp-q{display:grid;grid-template-columns:1fr 1fr;column-gap:20px}
+.keel .pk-p-insp .insp-q .insp-qrow,.keel .pk-p-insp .insp-q .insp-chg{display:none}
+.keel .pk-p-insp .insp-q .insp-line{grid-column:1/-1}
+.keel .pk-p-insp .insp-fact .insp-l{white-space:nowrap}
+.keel .pk-p-insp .insp-fact .insp-range{flex:0 1 40px;min-width:20px}
+.keel .pk-p-pager{display:flex;align-items:center;gap:2px;flex:none}
+.keel .pk-p-pager .pk-p-count{min-width:46px;text-align:center}
+/* R1: while the panel is docked, the content column ends at its left gutter and the tables keep the columns that fit */
+.keel .pk-dock .pf-otbl{--cols:124px 52px 76px 62px minmax(120px,1fr) 146px;min-width:0}
+.keel .pk-dock .pf-otbl .tbl-head>:nth-child(5),.keel .pk-dock .pf-otbl .tbl-head>:nth-child(6),.keel .pk-dock .pf-otbl .tbl-head>:nth-child(7),.keel .pk-dock .pf-otbl .tbl-head>:nth-child(9),
+.keel .pk-dock .pf-otbl .tr>:nth-child(5),.keel .pk-dock .pf-otbl .tr>:nth-child(6),.keel .pk-dock .pf-otbl .tr>:nth-child(7),.keel .pk-dock .pf-otbl .tr>:nth-child(9){display:none}
+.keel .pk-dock .pf-ftbl{--cols:84px 96px 56px 52px 70px minmax(90px,1fr) 150px;min-width:0}
+.keel .pk-dock .pf-ftbl .tbl-head>:nth-child(6),.keel .pk-dock .pf-ftbl .tbl-head>:nth-child(7),.keel .pk-dock .pf-ftbl .tr>:nth-child(6),.keel .pk-dock .pf-ftbl .tr>:nth-child(7){display:none}
+.keel .pk-dock .pf-ctbl{--cols:72px 60px 116px 48px minmax(120px,1fr) 150px;min-width:0}
+.keel .pk-dock .pf-ctbl .tbl-head>:nth-child(5),.keel .pk-dock .pf-ctbl .tr>:nth-child(5){display:none}
+/* the account tiles wrap into rows of three (two beside the ticket); the time stamp becomes one line under them */
+.keel .pk-dock .pk-tiles{height:auto}
+.keel .pk-dock .pk-tiles .ac-tiles{flex-wrap:wrap;row-gap:6px;padding:8px 0 4px}
+.keel .pk-dock .pk-tiles .ac-t,.keel .pk-dock .pk-tiles .ac-t:first-child{flex:1 1 30%;min-width:150px;min-height:50px;height:auto;padding:0 12px;border-left:.5px solid var(--line)}
+.keel .pk-dock .pk-tiles .ac-t:nth-child(3n+1){border-left:none;padding-left:4px}
+.keel .pk-tight .pk-tiles .ac-t,.keel .pk-tight .pk-tiles .ac-t:first-child{flex:1 1 40%;padding:0 12px;border-left:.5px solid var(--line)}
+.keel .pk-tight .pk-tiles .ac-t:nth-child(2n+1){border-left:none;padding-left:4px}
+.keel .pk-dock .pk-tiles .ac-stamp{flex:1 1 100%;padding-left:4px;border-left:none}
+.keel .pk-dock .pk-tiles .ac-stamp br{display:none}
+/* Trade: the quote figures of the chart's head are in the panel; beside it the head keeps the symbol, the price and the commands */
+.keel .pk-dock .pk-head .ch-stats{display:none}
+.keel .pk-dock .pk-chart .ch-ro{gap:8px}
+.keel .pk-dock .pk-chart .ch-ro .ch-rot,.keel .pk-dock .pk-chart .ch-ro>:nth-child(7){display:none}
+/* beside the ticket as well: the narrowest set, and the row's buttons over the trailing cells of the row pointed at */
+.keel .pk-tight .pf-otbl{--cols:120px 52px 60px minmax(0,1fr) 0px}
+.keel .pk-tight .pf-otbl .tbl-head>:nth-child(4),.keel .pk-tight .pf-otbl .tr>:nth-child(4){display:none}
+.keel .pk-tight .pf-ftbl{--cols:76px minmax(60px,1fr) 52px 48px 70px 0px}
+.keel .pk-tight .pf-ftbl .tbl-head>:nth-child(8),.keel .pk-tight .pf-ftbl .tr>:nth-child(8){display:none}
+.keel .pk-tight .pf-ctbl{--cols:72px 56px minmax(110px,1fr) 48px 0px}
+.keel .pk-tight .pf-ctbl .tbl-head>:nth-child(6),.keel .pk-tight .pf-ctbl .tr>:nth-child(6){display:none}
+.keel .pk-dock .pf-bar{flex-wrap:wrap;row-gap:6px}
+.keel .pk-tight .pf-tabs{grid-auto-columns:auto;gap:2px}
+.keel .pk-tight .pf-tabs .tab{padding:0 7px}
+.keel .pk-tight .pf-tbl .tbl-head>.th:last-child{padding:0;border-left:none}
+.keel .pk-tight .pf-tbl .tr>.pf-acts{justify-self:end;width:max-content;padding-left:8px}
+.keel .pk-tight .pf-tr.on:not(:hover) .pf-acts{visibility:hidden}
+/* fix 1 (review P1): where the table has no room for the row's buttons (beside the ticket; Filled beside the panel) the row pointed at opens a second line for them,
+   at the right edge of the table, under its own figures: nothing covers Qty, Last or Unrealized. The part's narrow rows (.pf-wr) do the same. */
+.keel .pk-tight .pf-tbl .pf-tr:hover,.keel .pk-dock .pf-ftbl .pf-tr:hover{grid-auto-flow:row;height:auto;min-height:28px;grid-template-rows:minmax(28px,auto) 30px}
+.keel .pk-tight .pf-tbl .pf-tr:hover>.pf-acts,.keel .pk-dock .pf-ftbl .pf-tr:hover>.pf-acts{position:static;grid-row:2;grid-column:1/-1;justify-self:end;align-self:start;width:max-content;height:26px;padding:0 2px 0 8px;background:none}
+.keel .pk-dock .pf-ftbl .tbl-head>.th:last-child{padding:0;border-left:none}
+.keel .pk-dock .pf-ftbl .pf-tr.on:not(:hover) .pf-acts{visibility:hidden}
+/* Filled beside the panel: the time of an evening fill ("Wed 8:14 PM"), an option's name and the row's flag ("Price may be revised by IBKR", "Liquidated by IBKR") stay whole */
+.keel .pk-dock .pf-ftbl{--cols:98px 142px minmax(150px,1fr) 48px 70px 92px 0px}
+.keel .pk-tight .pf-ftbl{--cols:92px minmax(0,1fr) 56px 44px 66px 0px}
+/* beside the ticket as well the flag takes a line of its own under the side word, and an option's name wraps */
+.keel .pk-tight .pf-ftbl .pf-tr{height:auto;min-height:28px;align-items:start}
+.keel .pk-tight .pf-ftbl .pf-tr>*{line-height:28px}
+.keel .pk-tight .pf-ftbl .pf-tr>:nth-child(2){white-space:normal;line-height:16px;padding-top:6px;padding-bottom:6px}
+.keel .pk-tight .pf-ftbl .pf-tr>:nth-child(3){overflow:visible}
+.keel .pk-tight .pf-ftbl .pf-tr>:nth-child(3) .tag{display:table;margin:-4px 0 6px;line-height:16px;white-space:nowrap}
+/* the day heads of Filled and Cancelled beside the ticket: their words wrap as whole items onto a second line instead of breaking inside */
+.keel .pk-tight .pf-day{flex-wrap:wrap;height:auto;min-height:30px;padding:5px 8px;box-sizing:border-box;gap:2px 10px}
+.keel .pk-tight .pf-day>*{flex:none;white-space:nowrap}
+.keel .pk-tight .pf-day>.grow{flex:1 1 0}
+/* Orders beside the panel: a long state ("Working · held at IB until 172.00 trades", "Replaced by you: now 596.00") wraps inside its row */
+.keel .pk-dock .pf-otbl .pf-tr{height:auto;min-height:28px}
+.keel .pk-dock .pf-otbl .pf-tr>:nth-child(8){white-space:normal;line-height:15px;padding-top:6px;padding-bottom:6px}
+/* Charts beside the panel: the grid's tools row wraps under the set tabs instead of running under the panel (fix 1, review P1); the board gives the tiles the height left */
+.keel .pk-dock .gr-bar{flex-wrap:wrap;height:auto;min-height:44px;row-gap:6px;padding:8px}
+.keel .pk-dock .gr-bar>.grow{flex:1 0 100%;height:0}
+/* text of the new parts at 11 px at least (fix 1) */
+.keel .pk-t .tag{font-size:11px}
+.keel .pk-p-insp .hr-tk,.keel .pk-p-insp .hr-nowlab{font-size:11px}
+/* ── THE ORDER WINDOW (prefix tw-): a large window over the dimmed app, drawn as the app's opaque sheet. Head: what is traded and the account;
+   left: the symbol's chart with the order's lines, and its book; right: the form in two columns (or the review); foot: what it does, then the buttons ── */
+.keel .tw-scrim{align-items:center}
+/* the window and everything in it (sidebar glass included) lie under the scrim; menus and popovers stay above it */
+.keel .pk-win{isolation:isolate}
+.keel .sheet.tw{position:relative;display:flex;flex-direction:column;width:1040px;height:680px}
+.keel .tw-head{display:flex;align-items:center;gap:10px;flex:none;height:56px;padding:0 20px;box-sizing:border-box;box-shadow:inset 0 -.5px 0 var(--sep);white-space:nowrap}
+.keel .tw-title{flex:none;font-size:17px;line-height:22px;font-weight:700}
+.keel .tw-title.up{color:var(--up)}
+.keel .tw-title.down{color:var(--down)}
+.keel .tw-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.keel .tw-q{display:flex;align-items:baseline;gap:8px;flex:none;padding-left:12px;box-shadow:inset .5px 0 0 var(--sep)}
+.keel .tw-last{font-size:15px;line-height:20px;font-weight:600}
+.keel .tw-acct{display:flex;align-items:center;gap:8px;flex:none}
+.keel .tw-body{display:flex;flex:1 1 0;min-height:0}
+.keel .tw-ctx{display:flex;flex-direction:column;flex:none;width:440px;min-height:0;box-shadow:inset -.5px 0 0 var(--sep)}
+.keel .tw-chart{flex:none;height:292px;padding:6px 8px 0 8px}
+.keel .tw-chart .ch{background:none}
+/* the window's chart is narrow: its readout keeps the time, O H L C and the change (the volume is in the book's day) */
+.keel .tw-chart .ch-ro>:nth-child(7){display:none}
+.keel .tw-book{flex:1 1 0;min-height:0;overflow:hidden;box-shadow:inset 0 .5px 0 var(--sep)}
+/* the option ticket: the option's quote in place of the book (repair of 2026-12-21) */
+.keel .tw-oq{flex:1 1 0;min-height:0;overflow:hidden;box-shadow:inset 0 .5px 0 var(--sep);padding:8px 16px 8px;display:flex;flex-direction:column;gap:1px}
+.keel .tw-oq-cap{font-size:11px;padding-bottom:4px}
+.keel .tw-oq-t{font-weight:600;padding-bottom:2px}
+.keel .tw-oq-r{display:flex;justify-content:space-between;align-items:center;min-height:20px;box-shadow:inset 0 -.5px 0 var(--sep)}
+.keel .tw-oq-n{font-size:11px;padding-top:4px}
+.keel .tw-form{display:flex;flex:1 1 0;min-width:0;min-height:0}
+.keel .tw-col{flex:1 1 0;min-width:0;min-height:0;padding:0 14px 10px}
+.keel .tw-col+.tw-col{box-shadow:inset .5px 0 0 var(--sep)}
+.keel .tw-col .tk-head{display:none}
+.keel .tw-warns{display:flex;flex-direction:column;gap:4px;padding:9px 0 0}
+.keel .tw-col .note{margin:9px 0 0}
+.keel .tw-rv{display:flex;flex:1 1 0;min-width:0;min-height:0}
+.keel .tw-foot{display:flex;flex-direction:column;justify-content:flex-end;flex:none;height:112px;box-sizing:border-box;box-shadow:inset 0 .5px 0 var(--sep)}
+.keel .tw-imp{display:flex;align-items:stretch;gap:0;padding:10px 20px 0;min-height:44px}
+.keel .tw-imp-t{flex:none;width:62px;padding-top:1px;font-size:11px;line-height:14px;font-weight:600;color:var(--muted)}
+.keel .tw-cell{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;padding:0 9px;box-shadow:inset .5px 0 0 var(--sep)}
+.keel .tw-cell>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.keel .tw-cl{font-size:11px;line-height:14px;color:var(--muted)}
+.keel .tw-cv{font-size:13px;line-height:17px;text-align:left}
+.keel .tw-pend{flex:1 1 auto;min-width:0;font-size:12px;line-height:16px;color:var(--muted)}
+.keel .tw-acts{display:flex;align-items:center;gap:8px;flex:none;height:56px;padding:0 20px;box-sizing:border-box}
+.keel .tw-sent{flex:1 1 auto;min-width:0;padding:0 8px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3;font-weight:600;text-align:right} /* a long sentence wraps to two lines (review S12) */
+.keel .tw-sent.tk-err{font-weight:400}
+.keel .tw-acts .tk-rv{min-width:104px}
+.keel .tw-hint{flex:none;font-size:11px;color:var(--muted)}
+.keel .pk-f0{animation:pk-fade-a .12s ease-out}
+.keel .pk-f1{animation:pk-fade-b .12s ease-out}
+@keyframes pk-fade-a{from{opacity:.35}to{opacity:1}}
+@keyframes pk-fade-b{from{opacity:.35}to{opacity:1}}
+</style></helmet>
+<div class="keel {{app.rootCls}}" data-root="1" style="width:1440px;height:900px" onPointerMove="{{app.poke}}" onMouseOver="{{app.over}}" onMouseOut="{{app.out}}" onContextMenu="{{app.noCtx}}">
+<!-- @@KIT-ICONS@@ -->
+<!-- @@PART:chrome.mbar -->
+
+<!-- ═══ WINDOW: glass sidebar (places, then the lists) | content pane (the option chain carries its strategy builder in a column of its own); the toolbar floats over both; the preview panel floats over the content. Orders: the order window further down. ═══ -->
+<div class="{{shell.winCls}}" data-k="win">
+
+  <sc-if value="{{shell.side}}" hint-placeholder-val="{{ true }}">
+  <div class="lg lg-side" data-k="side">
+    <div class="pk-nav" data-k="nav"><sc-for list="{{shell.nav}}" as="n" hint-placeholder-count="4"><div class="{{n.cls}}" data-k="{{n.k}}" onClick="{{n.pick}}"><svg class="side-ic"><use href="#{{n.icon}}"/></svg><span class="grow ell">{{n.title}}</span><sc-if value="{{n.hasBadge}}" hint-placeholder-val="{{ false }}"><span class="badge" data-tip="{{n.badgeTip}}">{{n.badge}}</span></sc-if></div></sc-for></div>
+    <div class="pk-side-body"><!-- @@PART:watchlist.main --></div>
+  </div>
+  </sc-if>
+
+  <div class="pane" data-k="pane">
+    <div class="{{shell.colCls}}" data-k="col" style="{{shell.colStyle}}">
+      <!-- @@PART:chrome.banner -->
+      <sc-if value="{{shell.strip}}" hint-placeholder-val="{{ true }}">
+      <div class="pk-strip" data-k="strip-row"><div class="pk-strip-l"><!-- @@PART:strip.main --></div></div>
+      </sc-if>
+
+      <!-- PORTFOLIO: the account figures, the hint, What If; then the tables (List) or the tiles (Gallery, further down) -->
+      <sc-if value="{{shell.isPortfolio}}" hint-placeholder-val="{{ true }}">
+      <div class="{{shell.topCls}}" data-k="page-portfolio">
+        <div class="pk-tiles"><!-- @@PART:account.tiles --></div>
+        <div class="pk-detail"><!-- @@PART:account.detail --></div>
+        <sc-if value="{{shell.hint}}" hint-placeholder-val="{{ true }}"><div class="note pk-hint" data-k="hint"><svg class="ic s"><use href="#k-eye"/></svg><span class="grow">{{shell.hintText}}</span><div class="btn plain sm icon" aria-label="Hide this hint" data-k="hint-x" data-tip="Hide this hint" onClick="{{shell.hintOff}}"><svg class="ic s"><use href="#k-xmark"/></svg></div></div></sc-if>
+        <sc-if value="{{shell.whatIf}}" hint-placeholder-val="{{ false }}"><div class="pk-whatif hair-t"><!-- @@PART:account.whatif --></div></sc-if>
+      </div>
+      </sc-if>
+      <sc-if value="{{shell.pfList}}" hint-placeholder-val="{{ true }}">
+      <div class="{{shell.tablesCls}}" data-k="tables-box"><div class="pk-fill hair-t"><!-- @@PART:portfolio.main --></div></div>
+      </sc-if>
+
+      <!-- TRADE (List): (the list column only while the sidebar is hidden,) then the quote header, the chart, the day timeline and the detail tabs -->
+      <sc-if value="{{shell.tradeList}}" hint-placeholder-val="{{ false }}">
+      <div class="pk-row" data-k="page-trade">
+        <sc-if value="{{shell.listCol}}" hint-placeholder-val="{{ false }}"><div class="pk-list" data-k="list-col"><!-- @@PART:watchlist.main as=wlTabs --></div></sc-if>
+        <div class="{{shell.mainCls}}">
+          <div class="pk-head"><!-- @@PART:chart.head --></div>
+          <div class="pk-chart" data-k="chart-box" style="{{shell.chartStyle}}"><!-- @@PART:chart.main --></div>
+          <div class="pk-tl"><!-- @@PART:timeline.main --></div>
+          <sc-if value="{{shell.details}}" hint-placeholder-val="{{ true }}"><div class="pk-fill hair-t pk-det" data-k="detail-box"><!-- @@PART:detail.main --></div></sc-if>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- TRADE: the option chain (the strategy builder is in the inspector pane beside it) -->
+      <sc-if value="{{shell.chain}}" hint-placeholder-val="{{ false }}">
+      <div class="pk-fill pk-chain" data-k="options-box"><!-- @@PART:options.main --></div>
+      </sc-if>
+
+      <!-- GALLERY: Portfolio keeps its tabs (R7): positions by underlying, working orders, fills by trade date, cancelled orders; Trade: the symbols of the selected list -->
+      <sc-if value="{{gal.on}}" hint-placeholder-val="{{ false }}">
+      <div class="pk-in pk-grow" data-k="gallery">
+        <div class="pk-gal-head hair-t" data-k="gal-head">
+          <sc-if value="{{gal.tabsOn}}" hint-placeholder-val="{{ true }}"><div class="tabs sm pf-tabs" data-k="gal-tabs"><sc-for list="{{gal.tabs}}" as="x" hint-placeholder-count="4"><div class="{{x.cls}}" data-k="{{x.k}}" onClick="{{x.pick}}">{{x.label}}<span class="pf-n">{{x.n}}</span></div></sc-for></div></sc-if>
+          <sc-if value="{{gal.filtersOn}}" hint-placeholder-val="{{ true }}"><div class="seg sm" data-k="pf-filter"><sc-for list="{{gal.filters}}" as="f" hint-placeholder-count="3"><div class="{{f.cls}}" data-k="{{f.k}}" onClick="{{f.pick}}">{{f.label}}</div></sc-for></div></sc-if>
+          <sc-if value="{{gal.rangesOn}}" hint-placeholder-val="{{ false }}"><div class="seg sm" data-k="pf-range"><sc-for list="{{gal.ranges}}" as="r" hint-placeholder-count="3"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}">{{r.label}}</div></sc-for></div></sc-if>
+          <sc-if value="{{gal.symOn}}" hint-placeholder-val="{{ false }}"><div class="chip on" data-k="pf-symchip" data-tip="Show the orders of every symbol" onClick="{{gal.symClear}}">{{gal.sym}} only<svg class="ic s"><use href="#k-xmark"/></svg></div></sc-if>
+          <sc-if value="{{gal.titleOn}}" hint-placeholder-val="{{ false }}"><span class="t-head">{{gal.title}}</span><span class="muted">{{gal.count}}</span></sc-if>
+          <span class="grow"></span><span class="muted t-callout pk-gal-note" data-k="gal-note">{{gal.note}}</span>
+        </div>
+        <div class="scroll-y pk-gal" tabIndex="-1" data-k="gal-scroll">
+          <sc-for list="{{gal.tiles}}" as="t" hint-placeholder-count="8">
+          <div class="{{t.cls}}" data-k="{{t.k}}" onClick="{{t.pick}}" onDoubleClick="{{t.open}}" onContextMenu="{{t.menu}}">
+            <div class="pk-t-top"><sc-if value="{{t.held}}" hint-placeholder-val="{{ false }}"><span class="pk-t-held" data-tip="You hold this"></span></sc-if><b data-tip="{{t.symTip}}">{{t.sym}}</b><sc-if value="{{t.bell}}" hint-placeholder-val="{{ false }}"><svg class="ic s pk-t-bell" data-tip="A price alert is set"><use href="#k-bell"/></svg></sc-if><sc-if value="{{t.frozen}}" hint-placeholder-val="{{ false }}"><span class="tag">Frozen</span></sc-if><span class="grow"></span><span class="{{t.pxCls}}" data-tip="{{t.pxTip}}">{{t.last}}</span><span class="{{t.chgCls}}" data-tip="{{t.chgTip}}">{{t.chg}}</span></div>
+            <sc-if value="{{t.rowOn}}" hint-placeholder-val="{{ true }}"><div class="pk-t-row"><sc-if value="{{t.sideOn}}" hint-placeholder-val="{{ false }}"><span class="{{t.sideCls}}">{{t.side}}</span></sc-if><span class="{{t.subCls}}" data-tip="{{t.subTip}}">{{t.sub}}</span><sc-if value="{{t.unOn}}" hint-placeholder-val="{{ true }}"><span class="{{t.unCls}}" data-tip="{{t.unTip}}">{{t.un}}</span></sc-if></div></sc-if>
+            <sc-if value="{{t.sentOn}}" hint-placeholder-val="{{ false }}"><div class="pk-t-sent">{{t.sent}}</div></sc-if>
+            <sc-if value="{{t.chartOn}}" hint-placeholder-val="{{ true }}"><div class="pk-t-line" style="{{t.lineStyle}}"><!-- @@PART:chart.main as=t.chart --></div></sc-if>
+            <sc-if value="{{t.ol.on}}" hint-placeholder-val="{{ false }}"><div class="pk-t-line" style="{{t.ol.style}}" data-tip="{{t.ol.tip}}"><svg class="pk-ol-svg" width="{{t.ol.w}}" height="{{t.ol.h}}"><path class="{{t.ol.cls}}" d="{{t.ol.d}}"/><path class="{{t.ol.lcls}}" d="{{t.ol.ld}}"/></svg></div></sc-if>
+            <sc-if value="{{t.lv.on}}" hint-placeholder-val="{{ false }}"><div class="pk-lv" data-tip="{{t.lv.tip}}"><i class="pk-lv-base"></i><i class="pk-lv-day" style="{{t.lv.day}}"></i><sc-for list="{{t.lv.marks}}" as="m" hint-placeholder-count="1"><i class="{{m.cls}}" style="{{m.style}}"></i></sc-for><sc-if value="{{t.lv.avgOn}}" hint-placeholder-val="{{ false }}"><i class="pk-lv-avg" style="{{t.lv.avg}}"></i></sc-if><sc-if value="{{t.lv.lastOn}}" hint-placeholder-val="{{ false }}"><i class="pk-lv-last" style="{{t.lv.last}}"></i></sc-if></div></sc-if>
+            <sc-if value="{{t.lg.on}}" hint-placeholder-val="{{ false }}"><div class="pk-lg"><span><i></i>Avg <b class="num">{{t.lg.avg}}</b></span><sc-if value="{{t.lg.noStop}}" hint-placeholder-val="{{ false }}"><span>No stop</span></sc-if></div></sc-if>
+            <sc-for list="{{t.lines}}" as="l" hint-placeholder-count="1"><div class="{{l.cls}}" data-k="{{l.k}}" data-tip="{{l.tip}}" onClick="{{l.pick}}" onDoubleClick="{{l.open}}" onContextMenu="{{l.menu}}"><sc-if value="{{l.mkOn}}" hint-placeholder-val="{{ false }}"><i class="{{l.mkCls}}"></i></sc-if><sc-if value="{{l.timeOn}}" hint-placeholder-val="{{ false }}"><span class="{{l.timeCls}}">{{l.time}}</span></sc-if><sc-if value="{{l.sideOn}}" hint-placeholder-val="{{ false }}"><span class="{{l.sideCls}}">{{l.side}}</span></sc-if><span class="{{l.textCls}}">{{l.text}}</span><span class="{{l.rCls}}">{{l.r}}</span></div></sc-for>
+            <sc-if value="{{t.footOn}}" hint-placeholder-val="{{ false }}"><div class="pk-t-foot"><span class="ell grow" data-tip="{{t.footTip}}">{{t.footL}}</span><span>{{t.footR}}</span></div></sc-if>
+          </div>
+          </sc-for>
+          <sc-if value="{{gal.empty}}" hint-placeholder-val="{{ false }}"><div class="pk-gal-empty muted" data-k="gal-empty">{{gal.emptyText}}</div></sc-if>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- CHARTS: a set of symbols as chart tiles -->
+      <sc-if value="{{shell.isCharts}}" hint-placeholder-val="{{ false }}">
+      <div class="pk-page" data-k="page-charts"><!-- @@PART:grid.main --></div>
+      </sc-if>
+
+      <!-- NOTIFICATIONS: the reading page -->
+      <sc-if value="{{shell.isNotifs}}" hint-placeholder-val="{{ false }}">
+      <div class="pk-page" data-k="page-notifs"><!-- @@PART:notifications.page --></div>
+      </sc-if>
+    </div>
+  </div>
+
+  <!-- THE PREVIEW PANEL OF THE PATTERN (r13/PANEL.md): the kinds brought over (PK.QK) draw their model (r13/kinds/*.js) in the shared fragments. Nothing in it sends. -->
+  <sc-if value="{{peek.qp}}" hint-placeholder-val="{{ false }}">
+  <div class="qp-panel pk-qp a-in" data-k="peek" style="--qp-body: {{p.bodyH}}px; {{peek.style}}" role="dialog" aria-label="{{p.aria}}" onMouseDown="{{p.rootDown}}">
+    <!-- @@INC:r13/panel-bar.html -->
+    <!-- @@INC:r13/panel-head.html -->
+    <!-- @@INC:r13/panel-tabs.html -->
+    <div class="{{p.bodyCls}}" tabIndex="-1" data-k="peek-body">
+      <sc-if value="{{p.on.overview}}" hint-placeholder-val="{{ true }}"><div class="qp-swap">
+        <div class="{{p.stageCls}}"><!-- @@INC:r13/panel-stage.html --></div>
+        <!-- @@INC:r13/kinds/cancelled-marks.html -->
+        <sc-if value="{{p.hasTime}}" hint-placeholder-val="{{ false }}">
+        <!-- @@INC:r13/kinds/optionpos-time.html -->
+        <!-- @@INC:r13/panel-facts.html -->
+        </sc-if>
+        <sc-if value="{{p.plainFacts}}" hint-placeholder-val="{{ true }}"><!-- @@INC:r13/panel-facts.html --></sc-if>
+        <sc-if value="{{p.hasTable}}" hint-placeholder-val="{{ false }}"><!-- @@INC:r13/kinds/several-table.html --></sc-if>
+      </div></sc-if>
+      <!-- @@INC:r13/kinds/booknews.html -->
+      <sc-if value="{{p.on.details}}" hint-placeholder-val="{{ false }}"><div class="qp-swap">
+        <!-- @@INC:r13/panel-details.html -->
+      </div></sc-if>
+    </div>
+    <!-- @@INC:r13/panel-cmds.html -->
+  </div>
+  </sc-if>
+
+  <!-- THE PREVIEW PANEL (Space, the eye in the toolbar, View › Quick Look): the chart, the facts and the commands of the selected row. Nothing in it sends. -->
+  <sc-if value="{{peek.on}}" hint-placeholder-val="{{ false }}">
+  <div class="pk-panel a-in" data-k="peek" style="{{peek.style}}">
+    <div class="pk-p-bar" data-k="peek-bar" data-tip="{{peek.barTip}}" onPointerDown="{{peek.drag}}" onDoubleClick="{{peek.home}}">
+      <div class="pk-p-x" data-k="peek-close" data-nodrag="1" data-tip="Close the preview (Esc)" onClick="{{peek.close}}"><div class="win-ctl"><i></i></div></div>
+      <div class="pk-p-title ell" data-k="peek-title"><b>{{peek.name}}</b> <span class="muted">· {{peek.kind}}</span></div>
+      <div class="btn sm" data-k="peek-open" data-nodrag="1" data-tip="{{peek.openTip}}" onClick="{{peek.open}}">Open</div>
+    </div>
+    <div class="{{peek.bodyCls}}" data-k="peek-body">
+      <sc-if value="{{peek.chartOn}}" hint-placeholder-val="{{ true }}"><div class="pk-p-chart" data-k="peek-chart"><!-- @@PART:chart.main as=pkChart --></div></sc-if>
+      <div class="pk-p-insp" data-k="peek-facts"><!-- @@PART:inspector.main --></div>
+    </div>
+  </div>
+  </sc-if>
+
+  <!-- TOOLBAR (no drawer: it runs to the window's trailing edge): bare title with the account line; the view modes and Quick Look in the centre; bell and Lock trailing; the search field last. No Settings button, no connection label. -->
+  <div class="tb" data-k="tb">
+    <div class="tb-lead" style="{{shell.leadStyle}}">
+      <div class="tb-group"><button class="tb-btn" aria-label="Show or hide the sidebar" data-k="tb-side" data-tip="{{shell.sideTip}}" onClick="{{shell.toggleSide}}"><svg class="ic"><use href="#k-sidebar"/></svg></button></div>
+    </div>
+    <div class="tb-title" data-k="tb-title">{{shell.title}}<div class="tb-sub pk-sub" data-k="status"><span>{{shell.account}}</span><span class="{{shell.modeCls}}">{{shell.mode}}</span><span>{{shell.sub}}</span></div></div>
+    <div class="tb-space"></div>
+    <sc-if value="{{shell.modesOn}}" hint-placeholder-val="{{ true }}"><div class="seg pk-modes" data-k="modes"><sc-for list="{{shell.modes}}" as="m" hint-placeholder-count="2"><div class="{{m.cls}}" data-k="{{m.k}}" data-tip="{{m.tip}}" onMouseDown="{{shell.keep}}" onClick="{{m.pick}}"><svg class="ic"><use href="#{{m.icon}}"/></svg></div></sc-for></div></sc-if>
+    <div class="tb-group"><button class="{{shell.eyeCls}}" aria-label="Quick Look" data-k="tb-eye" data-tip="{{shell.eyeTip}}" onMouseDown="{{shell.keep}}" onClick="{{shell.eye}}"><svg class="ic rd-eye-open"><use href="#k-eye"/></svg><svg class="ic rd-eye-shut" viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.6c1.65 3.1 4.1 4.65 7 4.65s5.35-1.55 7-4.65M5.4 11.6l-1.2 1.55M10 13.25v1.95M14.6 11.6l1.2 1.55"/></g></svg></button></div>
+    <div class="tb-space"></div>
+    <sc-if value="{{shell.replaying}}" hint-placeholder-val="{{ false }}"><div class="tb-group lg-tint"><button class="tb-btn txt pri" data-k="tb-today" data-tip="Return to the live market" onClick="{{shell.today}}">Back to Today</button></div></sc-if>
+    <div class="tb-group" data-k="tb-acts"><!-- @@PART:notifications.bell --><button class="tb-btn" aria-label="Lock Keel" data-k="tb-lock" data-tip="Lock Keel (⌘L)" onClick="{{shell.lock}}"><svg class="ic"><use href="#k-lock"/></svg></button></div>
+    <div class="pk-search"><!-- @@PART:palette.field --></div>
+  </div>
+  <div class="win-ctl"><i></i><i></i><i></i></div>
+</div>
+
+<!-- ═══ THE ORDER WINDOW: B or S, Buy or Sell, a row's Add, Reduce or Close, an order typed into the search field, Modify… on an order, a combination's Review. Esc keeps the draft. ═══ -->
+<sc-if value="{{tw.on}}" hint-placeholder-val="{{ false }}">
+<div class="scrim tw-scrim" data-k="tw-scrim">
+<div class="sheet a-sheet tw" data-k="tw" role="dialog" aria-label="{{tw.title}}">
+  <div class="tw-head" data-k="tw-head">
+    <span class="{{tw.titleCls}}" data-k="tw-title">{{tw.title}}</span>
+    <span class="muted tw-name" data-tip="{{tw.name}}">{{tw.name}}</span>
+    <div class="tw-q" data-k="tw-quote"><span class="num tw-last" data-tip="Last price">{{tw.last}}</span><span class="{{tw.chgCls}}">{{tw.chg}}</span><span class="muted">Bid × Ask</span><span class="num" data-tip="Sizes {{tw.sizes}}">{{tw.bidAsk}}</span><sc-if value="{{tw.markOn}}" hint-placeholder-val="{{ false }}"><span class="{{tw.markCls}}" data-tip="{{tw.markTip}}">{{tw.mark}}</span></sc-if></div>
+    <div class="grow"></div>
+    <div class="tw-acct" data-k="tw-acct"><span class="{{tw.modeCls}}" data-k="tw-mode">{{tw.mode}}</span><span class="muted">Account {{tw.account}}</span></div>
+  </div>
+  <div class="tw-body">
+    <div class="tw-ctx" data-k="tw-ctx">
+      <div class="tw-chart" data-k="tw-chart"><!-- @@PART:chart.main as=twChart --></div>
+      <sc-if value="{{tw.bookOn}}" hint-placeholder-val="{{ true }}"><div class="tw-book" data-k="tw-book"><!-- @@PART:detail.book as=twBook --></div></sc-if>
+      <sc-if value="{{tw.optOn}}" hint-placeholder-val="{{ false }}"><div class="tw-oq" data-k="tw-optquote">
+        <div class="tw-oq-t">{{tw.optName}}</div>
+        <sc-for list="{{tw.optRows}}" as="r" hint-placeholder-count="8"><div class="tw-oq-r" data-k="{{r.k}}" data-tip="{{r.tip}}"><span class="muted">{{r.label}}</span><span class="num">{{r.value}}</span></div></sc-for>
+        <div class="tw-oq-n muted">{{tw.optNote}}</div>
+      </div></sc-if>
+    </div>
+    <sc-if value="{{tw.form}}" hint-placeholder-val="{{ true }}">
+    <div class="tw-form" data-k="ticket" onMouseDown="{{ticket.grab}}" onContextMenu="{{ticket.menu}}">
+      <div class="tw-col scroll-y" tabIndex="-1" data-k="tw-col1">
+        <!-- @@PART:ticket.fside -->
+        <!-- @@PART:ticket.fqty -->
+        <!-- @@PART:ticket.ftype -->
+        <!-- @@PART:ticket.fprice -->
+        <sc-if value="{{ticket.fresh}}" hint-placeholder-val="{{ true }}"><!-- @@PART:ticket.fbracket --></sc-if>
+      </div>
+      <div class="tw-col scroll-y" tabIndex="-1" data-k="tw-col2">
+        <!-- @@PART:ticket.ftif -->
+        <!-- @@PART:ticket.fhours -->
+        <!-- @@PART:ticket.fmore -->
+        <sc-if value="{{tw.warnsOn}}" hint-placeholder-val="{{ false }}"><div class="tw-warns" data-k="tw-warns"><sc-for list="{{tw.warns}}" as="w" hint-placeholder-count="1"><div class="{{w.cls}}">{{w.text}}</div></sc-for></div></sc-if>
+        <!-- @@PART:chrome.note as=ticket -->
+      </div>
+    </div>
+    </sc-if>
+    <sc-if value="{{tw.rev}}" hint-placeholder-val="{{ false }}"><div class="tw-rv" data-k="tw-review"><!-- @@PART:review.win as=rvw --></div></sc-if>
+  </div>
+  <div class="tw-foot" data-k="tw-foot">
+    <sc-if value="{{tw.impOn}}" hint-placeholder-val="{{ true }}">
+    <div class="tw-imp" data-k="tw-impact">
+      <span class="tw-imp-t">{{tw.impTitle}}</span>
+      <sc-for list="{{tw.rows}}" as="r" hint-placeholder-count="6"><div class="tw-cell" data-k="{{r.k}}" data-tip="{{r.tip}}"><span class="tw-cl">{{r.label}}</span><span class="{{r.vcls}}">{{r.value}}</span><span class="tw-cl">{{r.sub}}</span></div></sc-for>
+      <sc-if value="{{tw.pendOn}}" hint-placeholder-val="{{ false }}"><span class="tw-pend" data-k="tk-pend">{{tw.pend}}</span></sc-if>
+    </div>
+    </sc-if>
+    <sc-if value="{{tw.form}}" hint-placeholder-val="{{ true }}">
+    <div class="tw-acts" data-k="tk-acts">
+      <sc-if value="{{tw.clearOn}}" hint-placeholder-val="{{ true }}"><div class="btn" data-k="tk-clear" data-tip="{{tw.clearTip}}" onClick="{{tw.clear}}">Clear</div></sc-if>
+      <div class="btn" data-k="tk-close" data-tip="{{tw.closeTip}}" onClick="{{tw.close}}">{{tw.closeLabel}}</div>
+      <span class="{{tw.sentCls}}" data-k="tk-sentence" data-tip="{{tw.sentTip}}">{{tw.sent}}</span>
+      <span class="cr-why" data-tip="{{tw.reviewTip}}"><div class="{{tw.reviewCls}}" data-k="tk-review" onClick="{{tw.review}}">{{tw.reviewLabel}}</div></span>
+    </div>
+    </sc-if>
+    <sc-if value="{{tw.rev}}" hint-placeholder-val="{{ false }}"><div class="tw-acts" data-k="rv-acts"><span class="tw-hint">{{tw.rvHint}}</span><!-- @@PART:review.foot as=rvw --></div></sc-if>
+  </div>
+</div>
+</div>
+</sc-if>
+<!-- @@OVERLAYS@@ -->
+</div></x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900},"light":{"editor":"boolean","default":false}}'>
+/* @@KIT-JS@@ */
+/* @@APP-JS@@ */
+/* @@INC:r13/panel.js@@ */
+/* @@INC:r13/kinds/position.js@@ */
+/* @@INC:r13/kinds/optionpos.js@@ */
+/* @@INC:r13/kinds/symbol.js@@ */
+/* @@INC:r13/kinds/index.js@@ */
+/* @@INC:r13/kinds/several.js@@ */
+/* @@INC:r13/kinds/order.js@@ */
+/* @@INC:r13/kinds/fill.js@@ */
+/* @@INC:r13/kinds/cancelled.js@@ */
+/* @@INC:r13/kinds/notification.js@@ */
+// ── the Peek shell: where each part sits, the view modes of a list, and the preview panel. Every figure and every order action is the core's or a part's. ──
+const PK = {
+  TWC: 424, TWB: 440, TWCH: 286, TWBH: 226, SW: 212, RW: 300, RWIDE: 340, LW: 300, GUT: 14, PW: 520, PH: 540, QH: 582, TW: 226, TGAP: 14, TOP: 52, WH: 876, GRID1: 34, GRID2: 60,
+  TITLES: { portfolio: 'Portfolio', trade: 'Trade', charts: 'Charts', notifications: 'Notifications' },
+  ICONS: { portfolio: 'k-briefcase', trade: 'k-candles', charts: 'k-grid', notifications: 'k-bell' },
+  KINDS: ['symbol', 'position', 'order', 'fill', 'cancel', 'alert', 'index'],
+  clamp: (v, a, b) => Math.max(a, Math.min(b, v)),
+  // the layout numbers of this render: which panes show, and the box each part gets.
+  // R1: while the panel is open at its home it takes its own column at the right of the content pane (DW = its width and one gutter); UW is the width left for the content
+  lay: (A) => {
+    const st = A.st, own = A.own, page = st.nav.page, side = st.prefs.sidebar !== false, draft = !!st.draft, c = st.conn;
+    const chain = page === 'trade' && st.nav.view === 'options';
+    // Modify… on an order tile: the ticket in its modify mode for that order, while the order still works and no other draft was opened since
+    const mo = own.mod && st.book.orders.find((o) => o.id === own.mod.id), mod = mo && /^(PendingSubmit|PreSubmitted|Submitted)$/.test(mo.status) && !mo.cancelling && (st.draft ? st.draft.id : null) === own.mod.d ? mo.id : null;
+    // Q-Peek: no drawer on any page. A draft, a modify-mode ticket or an open review shows the order window over the app
+    const rv = !!st.review && !!st.ui.sheet && st.ui.sheet.id === 'review', tw = draft || !!mod || rv, form = (draft || !!mod) && !rv;
+    const twSym = rv ? st.review.order.sym : mod ? mo.sym : draft ? st.draft.sym : null;
+    const twOpt = rv ? st.review.order.kind === 'opt' && !!st.review.order.opt : mod ? mo.kind === 'opt' : draft ? !!st.draft.opt : false; // an option ticket: the option's quote in place of the book (r13/ORDER-WINDOW-TYPES.md 2.5)
+    const right = false, RW = 0, SW = side ? PK.SW : 0, CW = 1440 - SW - RW;
+    const dock = own_on(A) && !own.at, DW = dock ? PK.PW + PK.GUT : 0, UW = CW - DW, TBL = UW - 2 * PK.GUT - 8;
+    const strip = st.prefs.stripShow !== false, ban = !c.up || c.back || c.viewOnly ? 36 : 0, H = 824 - ban - (strip ? 28 : 0);
+    const m = own.mode || {}, mode = page === 'portfolio' ? m.portfolio || 'list' : page === 'trade' && !chain ? m.trade || 'list' : null;
+    const IW = Math.min(1200, UW - 2 * PK.GUT), listCol = !side, MW = listCol ? UW - PK.LW : Math.min(1200, UW - 2 * PK.GUT), details = st.prefs.details !== false, chartH = details ? PK.clamp(H - 44 - 40 - 312, 240, 760) : Math.max(240, H - 44 - 40); // Hide Details: the chart takes the lower half's height
+    return { page, side, draft, chain, right, RW, SW, CW, dock, DW, UW, TBL, tight: dock && TBL < 600, strip, H, mode, IW, MW, listCol, details, chartH, detailH: details ? H - 44 - 40 - chartH : 0,
+      pf: page === 'portfolio', gallery: mode === 'gallery', tradeList: page === 'trade' && !chain && mode === 'list',
+      inTicket: draft || !!mod, tw, rv, form, twSym, twOpt, mod, cols: Math.max(1, Math.floor((IW - 4 + PK.TGAP) / (PK.TW + PK.TGAP))) };
+  },
+  setMode: (A, mode, page) => { const p = page || A.st.nav.page; if (p !== 'portfolio' && p !== 'trade') return false;
+    // a trade date selected in the Gallery has no row in the Filled table: its first fill takes the selection there
+    const s = A.st.sel; if (mode === 'list' && s && s.kind === 'fday') { const r = PK.dayFirst(A, s.id); if (r) A.do.select('fill', r.id); }
+    A.putOwn({ mode: { ...(A.own.mode || {}), [p]: mode } }); if (mode === 'gallery' && A.own.peek === true) PK.snap(A); return true; },
+  // the fills of one trade date (a Gallery tile of Filled, id 'd<offset>') and its newest fill
+  dayOf: (A, id) => KA.fills(A).find((g) => 'd' + g.day === id) || null,
+  dayFirst: (A, id) => { const g = PK.dayOf(A, id); return g && g.rows.length ? g.rows[0] : null; },
+  // the Filled tab's ranges, as the portfolio part counts them (calendar days back from today)
+  RANGE: { today: 1, '2d': 2, '7d': 7 },
+  // Modify… on a working order outside the tables: the ticket opens in its modify mode for that order (nothing is sent before the review)
+  modify: (A, o) => { if (!o || !o.can || !o.can.modify) return false; A.do.select('order', o.id); A.putOwn({ mod: { id: o.id, d: A.st.draft ? A.st.draft.id : null } }); return true; },
+  // a notification's own button: a rejected stop opens the order window with the stop it sent (the reading view offers this only while IB's record of the
+  // order is there); the others go where the reading view's button goes (Filled, Orders, the chart, the chain)
+  ntGo: (A, id) => {
+    const n = A.st.notifs.items.find((x) => x.id === id); if (!n) return false;
+    A.putOwn({ peek: false, at: null }); A.do.select('notif', n.id);
+    const rj = n.kind === 'reject' && /(Buy|Sell) (\d+) (\S+) stop ([\d.,]+)/i.exec(n.title);
+    if (rj && KD.SY[n.sym]) { A.do.markRead(n.id); return A.do.ticket({ sym: n.sym, side: rj[1].toUpperCase(), type: 'STP', qty: +rj[2], entry: +rj[4].replace(/,/g, ''), page: 'trade' }); }
+    if (!n.go || n.go === 'none') return false;
+    // the order it names: its row on Orders, selected (review F18); the option at risk: the chain at that contract (review F6)
+    if (n.go === 'orders') { const f = (n.facts || []).find((x) => x[0] === 'IB order id'), o = f && A.st.book.orders.find((x) => String(x.ibId) === String(f[1])); if (o) { A.do.markRead(n.id); return PK.showIn(A, 'orders', null, 'order', o.id); } }
+    if (n.go === 'chain') { const p = KA.positions(A).find((x) => x.kind === 'OPT' && x.sym === n.sym); if (p) { A.do.markRead(n.id); return PK.chainAt(A, p); } }
+    return A.do.openNotif(n.id);
+  },
+  // the option chain at a held contract (an option position's Open Chain and Return, PANEL.md 3.1 row 2): its expiry chosen, its row's ask (to buy back a short) or bid under the cursor
+  chainAt: (A, p) => {
+    A.putOwn({ peek: false, at: null }); A.do.symbol(p.sym, { page: 'trade', view: 'options' });
+    const ex = KD.expiries(p.sym), j = ex.findIndex((e) => e.id === p.expiryId), ch = KD.chain(p.sym, p.expiryId, 0), i = ch.rows.findIndex((r) => r.strike === p.strike);
+    if (j < 0) return true;
+    A.put('options', (o) => { const off = (o.chipOff || {})[p.sym] || 0, fit = o.chipFit || 6;
+      return { exp: { ...o.exp, [p.sym]: p.expiryId }, chipOff: { ...(o.chipOff || {}), [p.sym]: j < off ? j : j >= off + fit ? j - fit + 1 : off }, ...(i >= 0 ? { cur: { i, c: (p.right === 'C' ? 0 : 2) + (p.qty < 0 ? 1 : 0) }, focus: true } : {}) }; });
+    return true;
+  },
+  // Open as Charts (kind 11): the selected positions' symbols as a set of the Charts page. Keel's own list action makes the set (it can be undone, as every new list);
+  // a list that already holds exactly these symbols is shown instead of a second one
+  charts: (A, ids) => {
+    const syms = [...new Set((ids || []).map((id) => (KA.positions(A).find((x) => x.id === id) || {}).sym).filter((x) => x && KD.SY[x]))];
+    A.putOwn({ peek: false, at: null, multi: null });
+    if (!syms.length) { A.do.go('charts'); return true; }
+    const same = (l) => !l.auto && l.syms.length === syms.length && syms.every((x) => l.syms.includes(x));
+    let l = KA.lists(A).find(same);
+    if (!l) { A.do.listNew('Selected positions', { syms }); l = KA.lists(A).find(same); }
+    if (l) { A.do.listSelect(l.id); A.put('grid', { set: l.id, pin: -1, hover: -1 }); }
+    A.do.go('charts');
+    return true;
+  },
+  ntReplay: (A, id) => { const n = A.st.notifs.items.find((x) => x.id === id); if (n) A.do.replay(n.day, n.minute); },
+  // every fill of the Filled tab's dates, newest date first (kind 5 counts the position before and after a fill from them)
+  allFills: (A) => A.memo('pk.allf', [KA.fills(A)], () => KA.fills(A).reduce((a, g) => a.concat(g.rows), [])),
+  // Portfolio's list on one of its tabs (with the symbol filter given, or none), the row of kind and id selected and in view: Return on an order or a cancelled order, Show Order of a fill
+  showIn: (A, tab, sym, kind, id) => {
+    PK.setMode(A, 'list', 'portfolio'); if (A.st.nav.page !== 'portfolio') A.do.go('portfolio');
+    A.put('portfolio', { tab, symFilter: sym || null });
+    if (kind) { A.do.select(kind, id); A.after('pk.show', 40, () => { const t = PK.seq(A, PK.lay(A), PK.peekOf(A)).find((x) => x.kind === kind && x.id === id); if (t) PK.reveal(A, t.k); }); }
+    return true;
+  },
+  // Buy or Sell Again (a fill), Place Again (a cancelled order): the order window with the same values (nothing is sent before the review); an option's fill opens its chain
+  again: (A, pk) => {
+    if (pk.sel.kind === 'cancel' && pk.can) { const r = pk.can; return A.do.ticket({ sym: r.sym, side: r.side, type: r.type, qty: r.qty, entry: r.px, tif: r.tif }); }
+    const f = pk.fill; if (!f) return false;
+    if (!KD.SY[f.sym]) { A.putOwn({ peek: false, at: null }); return A.do.symbol(f.und, { page: 'trade', view: 'options' }); }
+    return A.do.ticket({ sym: f.sym, side: f.side === 'SLD' ? 'SELL' : 'BUY', qty: f.qty });
+  },
+  // the rows of the Cancelled table (and of Orders' "Done today"), by id, with the day they belong to
+  canRows: (A) => A.memo('pk.can', [KA.cancelled(A)], () => { const o = {}; KA.cancelled(A).forEach((g) => g.rows.forEach((r) => { o[r.id] = { ...r, ...PK.srcOf(r, g) }; })); return o; }),
+  // where a cancelled row came from: the row's own record when it names one (c4 of Dec 1 was recorded by Keel), else its day's (fix 1, review G5/P6)
+  srcOf: (r, g) => { const k = r.source || g.source, s = KD.SOURCES[k] || {}; return { src: k, srcLabel: s.label || g.sourceLabel, srcNote: s.note || g.sourceNote }; },
+  // the List's day heads of Cancelled say the same: a day whose rows all name one source other than the day's
+  canHeads: (A, rows) => (!Array.isArray(rows) ? rows : A.memo('pk.canhd', [rows], () => rows.map((r) => {
+    if (!r || !r.head) return r;
+    const g = KA.cancelled(A).find((x) => 'pf-cd' + x.day === r.k), ss = g ? [...new Set(g.rows.map((x) => x.source).filter(Boolean))] : [];
+    if (ss.length !== 1 || ss[0] === g.source) return r;
+    const s = KD.SOURCES[ss[0]] || {}; return { ...r, src: s.label || r.src, srcTip: s.note || r.srcTip }; }))),
+  // the symbol a row of a list belongs to
+  symOf: (A, kind, id) => {
+    if (kind === 'position') { const p = KA.positions(A).find((x) => x.id === id); return p ? p.sym : null; }
+    if (kind === 'order') { const o = A.st.book.orders.find((x) => x.id === id); return o ? o.sym : null; }
+    if (kind === 'fill') { const f = KA.fills(A).reduce((a, g) => a.concat(g.rows), []).find((x) => x.id === id); return f ? (KD.SY[f.sym] ? f.sym : f.und) : null; }
+    if (kind === 'cancel') { const c = PK.canRows(A)[id]; return c ? c.sym : null; }
+    return kind === 'symbol' ? id : null;
+  },
+  // the Notifications page as its part shows it (the same box the board gives the part, so its memo is shared): the notification in the reading view, and the list
+  ntPage: (A) => {
+    const N = KA.parts.notifications; if (!N || !N.vals || A.st.nav.page !== 'notifications') return null;
+    const L = PK.lay(A); try { return N.vals(A, { page: { box: { w: L.UW, h: L.H } } }).page || null; } catch (e) { return null; }
+  },
+  // the panel follows the visible list: when a tab, a filter or a range takes the selected row away, the selection moves to that list's row of the previewed symbol, or its first row
+  snapList: (A) => {
+    if (A.own.peek !== true) return;
+    const L = PK.lay(A); if (!L.pf || L.mode !== 'list') return;
+    const pk = PK.peekOf(A), q = PK.seq(A, L, pk); if (!q.length || PK.at(q, pk.sel) >= 0) return;
+    const t = q.find((x) => PK.symOf(A, x.kind, x.id) === pk.sym) || q[0];
+    A.do.select(t.kind, t.id); PK.reveal(A, t.k);
+  },
+  // what the preview panel shows: core's selection when the panel knows its kind, else the current symbol
+  peekOf: (A) => {
+    const st = A.st, nav = st.nav.sym;
+    let s = st.sel;
+    // a trade date (a Filled tile) previews its newest fill for now: a preview of the whole day is designed separately
+    if (s && s.kind === 'fday') { const r = PK.dayFirst(A, s.id); s = r ? { kind: 'fill', id: r.id } : null; }
+    // on Notifications a row picked elsewhere is not on screen: the panel previews the notification in the reading view (fix 1)
+    if (st.nav.page === 'notifications' && !(s && (s.kind === 'notif' || s.kind === 'alert'))) { const pg = PK.ntPage(A); if (pg && pg.cur) s = { kind: 'notif', id: pg.cur.id }; }
+    const note = s && s.kind === 'notif' ? st.notifs.items.find((x) => x.id === s.id) : null;
+    let sel = s && PK.KINDS.includes(s.kind) ? s : note && st.nav.page === 'notifications' ? { kind: 'notif', id: note.id } : s && s.kind === 'tile' && KD.SY[s.id] ? { kind: 'symbol', id: s.id } : { kind: 'symbol', id: note && KD.SY[note.sym] ? note.sym : nav };
+    let sym = nav, fill = null, can = null;
+    if (sel.kind === 'notif') sym = KD.SY[note.sym] ? note.sym : nav;
+    else if (sel.kind === 'position') { const p = KA.positions(A).find((x) => x.id === sel.id); if (p) sym = p.sym; else sel = { kind: 'symbol', id: nav }; }
+    else if (sel.kind === 'order') { const o = st.book.orders.find((x) => x.id === sel.id); if (o) sym = o.sym; else sel = { kind: 'symbol', id: nav }; }
+    else if (sel.kind === 'fill') { const all = KA.fills(A).reduce((a, g) => a.concat(g.rows), []); fill = all.find((x) => x.id === sel.id) || null; if (fill) sym = KD.SY[fill.sym] ? fill.sym : fill.und; else sel = { kind: 'symbol', id: nav }; }
+    // R6: a cancelled or replaced order previews that order (the part selects those rows with the kind 'cancel', which the first cut did not know: it fell back to the page's symbol)
+    else if (sel.kind === 'cancel') { can = PK.canRows(A)[sel.id] || null; if (can && KD.SY[can.sym]) sym = can.sym; else { sel = { kind: 'symbol', id: nav }; can = null; } }
+    else if (sel.kind === 'alert') { const a = KA.alerts(A).find((x) => x.id === sel.id); if (a) sym = a.sym; else sel = { kind: 'symbol', id: nav }; }
+    else if (sel.kind === 'index') { if (KD.SY[sel.id] && KD.SY[sel.id].type === 'IND') sym = sel.id; else sel = { kind: 'symbol', id: nav }; }
+    // on Trade, the option chain and Charts a row picked on Portfolio is not on screen: the preview shows the page's symbol, unless the row is an order, fill or alert of that symbol (review of 2026-12-20)
+    if ((st.nav.page === 'trade' || st.nav.page === 'charts') && sel.kind !== 'symbol' && sel.kind !== 'index' && (sel.kind === 'position' || sym !== nav)) { sel = { kind: 'symbol', id: nav }; sym = nav; fill = null; can = null; }
+    if (sel.kind === 'symbol') { if (!KD.SY[sel.id]) sel = { kind: 'symbol', id: nav }; sym = sel.id; }
+    if (!KD.SY[sym]) sym = nav;
+    // Several rows (kind 11): two or more positions selected together in Positions (List), the selection's row among them
+    const L0 = PK.lay(A), mu = A.own.multi, multi = mu && mu.length > 1 && sel.kind === 'position' && mu.includes(sel.id) && L0.pf && L0.mode === 'list' && ((st.portfolio || {}).tab || 'positions') === 'positions' ? mu : null;
+    // which kind of the pattern previews it (r13/kinds/*.js); null: the first cut's panel still shows it
+    const pos = sel.kind === 'position' ? KA.positions(A).find((x) => x.id === sel.id) : null;
+    const qk = multi ? 'several' : pos ? (pos.kind === 'OPT' ? 'optionpos' : 'position') : sel.kind === 'index' ? 'index' : sel.kind === 'symbol' ? (KD.SY[sym] && KD.SY[sym].type === 'IND' ? 'index' : 'symbol')
+      : sel.kind === 'order' ? 'order' : sel.kind === 'fill' && fill ? 'fill' : sel.kind === 'cancel' && can ? 'cancelled' : sel.kind === 'notif' && note ? 'notif' : null;
+    return { on: own_on(A), sel, sym, fill, can, multi, qk };
+  },
+  // R3: the sequence the Up and Down keys (and the pager's chevrons) walk, each step with the data-k of its row or tile
+  wlVals: (A, L) => {
+    const W = KA.parts.watchlist; if (!W || !W.vals) return null;
+    try { return L.side ? W.vals(A, { layout: 'sections', box: { w: PK.SW, h: 686 } }) : L.tradeList && L.listCol ? W.vals(A, { layout: 'tabs', box: { w: PK.LW, h: L.H } }) : null; } catch (e) { return null; }
+  },
+  seq: (A, L, pk) => {
+    const s = pk.sel;
+    if (s.kind === 'notif') { const pg = PK.ntPage(A); return pg && pg.groups ? [].concat(...pg.groups.map((g) => g.rows)).map((r) => ({ kind: 'notif', id: r.id, k: r.k })) : []; }
+    if (L.gallery) return PK.tileIds(A, L).map((t) => ({ kind: t.kind, id: t.id, k: 'pk-t-' + t.id, has: t.has }));
+    if (s.kind === 'symbol') {
+      const v = PK.wlVals(A, L), ss = (v && v.secs) || [], hasS = (x) => x.open && x.rows.some((r) => r.sym === s.id);
+      const sec = ss.find((x) => hasS(x) && x.rows.some((r) => r.sym === s.id && r.more)) || ss.find((x) => hasS(x) && x.id === A.st.lists.sel) || ss.find(hasS);
+      return sec ? sec.rows.map((r) => ({ kind: 'symbol', id: r.sym, k: r.k, list: sec.id })) : [];
+    }
+    if (!L.pf || L.mode !== 'list' || !KA.parts.portfolio) return [];
+    let v; try { v = KA.parts.portfolio.vals(A, { list: false }); } catch (e) { return []; }
+    if (v.isPos) return (v.pos.ids || []).map((id) => ({ kind: 'position', id, k: 'pf-p-' + id }));
+    if (v.isOrd) return (v.ord.sel || []).map((x, i) => ({ kind: x[0], id: x[1], k: v.ord.ids[i] }));
+    if (v.isFill) return (v.fill.ids || []).map((id) => ({ kind: 'fill', id, k: 'pf-f-' + id }));
+    if (v.isCan) return (v.can.rows || []).filter((r) => r.row).map((r) => ({ kind: 'cancel', id: r.k.slice(5), k: r.k }));
+    return [];
+  },
+  // the step or tile that holds the selection: itself, or (Gallery) the tile it lives in: a fill in its trade date, an option leg in its underlying
+  at: (q, sel) => (sel ? q.findIndex((t) => (t.kind === sel.kind && t.id === sel.id) || (!!t.has && !!t.has[sel.kind + ':' + sel.id])) : -1),
+  // one step along the sequence (d = -1 or 1); false when the selection is not in it
+  step: (A, d) => {
+    const L = PK.lay(A), pk = PK.peekOf(A), q = PK.seq(A, L, pk), i = PK.at(q, pk.sel);
+    // the selection is not a row of the list on screen (the list changed under it): the key selects that list's row of the previewed symbol, or its first row
+    if (i < 0) { if (!pk.on || !q.length || pk.sel.kind === 'symbol') return false; const t0 = q.find((x) => PK.symOf(A, x.kind, x.id) === pk.sym) || q[0]; A.do.select(t0.kind, t0.id); PK.reveal(A, t0.k); return true; }
+    const t = q[i + d]; if (!t) return true;
+    if (t.list) A.do.listSelect(t.list);
+    A.do.select(t.kind, t.id); PK.reveal(A, t.k);
+    return true;
+  },
+  // the selected row or tile is always visible: scroll its list (under the sticky header and total row) just enough
+  reveal: (A, k) => A.after('pk.see', 30, () => {
+    const el = typeof document !== 'undefined' && document.querySelector('[data-k="' + k + '"]'); if (!el) return;
+    let sc = el.parentElement; while (sc && !(sc.scrollHeight > sc.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+    if (!sc) return;
+    const r = el.getBoundingClientRect(), c = sc.getBoundingClientRect(), head = sc.querySelector('.pf-head'), foot = sc.querySelector('.pf-foot');
+    const top = c.top + (head ? head.offsetHeight : 0) + 4, bot = c.bottom - (foot ? foot.offsetHeight : 0) - 4;
+    if (r.top < top) sc.scrollTop -= top - r.top; else if (r.bottom > bot) sc.scrollTop += r.bottom - bot;
+  }),
+  // in the Gallery the preview follows the tiles: a selection made elsewhere (a symbol opened on Trade) moves to its tile first
+  snap: (A) => { const L = PK.lay(A); if (!L.gallery) return; const ts = PK.tileIds(A, L), s = A.st.sel; if (!ts.length || PK.at(ts, s) >= 0) return; const sym = PK.peekOf(A).sym, t = ts.find((x) => x.syms.includes(sym)) || ts[0]; A.do.select(t.kind, t.id); },
+  // R2: the panel always opens at its home (docked); it floats only after the user drags it
+  look: (A) => { if (A.own.peek === true) return; PK.snap(A); A.putOwn({ peek: true, at: null }); },
+  // R4: closing without opening leaves the Trade page as it was: the selection goes back to the symbol on the page
+  close: (A) => {
+    const st = A.st, L = PK.lay(A);
+    A.putOwn({ peek: false, at: null });
+    if (L.tradeList && st.sel && st.sel.kind === 'symbol' && st.sel.id !== st.nav.sym) A.do.select('symbol', st.nav.sym);
+  },
+  toggle: (A) => (A.own.peek === true ? PK.close(A) : PK.look(A)),
+  // Return, or the panel's Open button: the full view of the previewed thing
+  open: (A) => {
+    const pk = PK.peekOf(A), s = pk.sel;
+    A.putOwn({ peek: false, at: null });
+    // an index: the ETF that follows it on Trade (VIX, which none follows: its own chart); an option position: its chain; several rows: Charts
+    if (pk.qk === 'index') { const px = (KD.SY[pk.sym] || {}).proxy || pk.sym; PK.setMode(A, 'list', 'trade'); A.do.symbol(px, { page: 'trade', view: 'chart' }); A.do.select('symbol', px); return true; }
+    if (pk.qk === 'optionpos') { const p = KA.positions(A).find((x) => x.id === s.id); return p ? PK.chainAt(A, p) : (A.do.symbol(pk.sym, { page: 'trade', view: 'options' }), true); }
+    if (pk.qk === 'several') return PK.charts(A, pk.multi);
+    // a working order: the Orders tab with its row selected; a cancelled order: the Cancelled tab with its row (PANEL.md 3.1)
+    if (pk.qk === 'notif') { PK.ntGo(A, s.id); return true; }
+    if (pk.qk === 'order') return PK.showIn(A, 'orders', null, 'order', s.id);
+    if (pk.qk === 'cancelled') return PK.showIn(A, 'cancelled', null, 'cancel', s.id);
+    if (s.kind === 'fill' && pk.fill) A.do.replay(pk.fill.day, pk.fill.minute);
+    PK.setMode(A, 'list', 'trade');
+    A.do.symbol(pk.sym, { page: 'trade', view: 'chart' });
+    if (s.kind !== 'fill') A.do.select('symbol', pk.sym);
+    return true;
+  },
+  // the tiles of the Gallery: positions grouped by underlying (Portfolio), or the selected list's symbols (Trade)
+  // The tiles of the Gallery. Portfolio, by its tab (R7): positions grouped by underlying (with the All / Stocks / Options filter), one tile per working order
+  // (with the symbol filter), one per trade date of fills (with the range), one per cancelled order. Trade: the selected list's symbols.
+  // Each tile: {kind, id, sym, syms (the symbols it shows), has ({'kind:id': true} for selections that live inside it)}
+  tileIds: (A, L) => {
+    if (L.pf) {
+      const s = A.st.portfolio || {}, tab = s.tab || 'positions';
+      if (tab === 'orders') return A.memo('pk.t.ord', [KA.orders(A), s.symFilter], () => KA.orders(A).filter((o) => o.status !== 'Inactive' && (!s.symFilter || o.sym === s.symFilter)).map((o) => ({ kind: 'order', id: o.id, sym: o.sym, syms: [o.sym], o })));
+      if (tab === 'filled') { const n = PK.RANGE[s.range] || 1;
+        return A.memo('pk.t.fill', [KA.fills(A), n], () => KA.fills(A).filter((g) => g.day > -n && g.rows.length).map((g) => { const has = {}; g.rows.forEach((r) => { has['fill:' + r.id] = true; });
+          return { kind: 'fday', id: 'd' + g.day, sym: g.rows[0].und || g.rows[0].sym, syms: g.rows.map((r) => r.und || r.sym), has, g }; })); }
+      if (tab === 'cancelled') return A.memo('pk.t.can', [KA.cancelled(A)], () => KA.cancelled(A).reduce((a, g) => a.concat(g.rows.map((r) => ({ kind: 'cancel', id: r.id, sym: r.sym, syms: [r.sym], r: { ...r, ...PK.srcOf(r, g) } }))), []));
+      return A.memo('pk.groups', [KA.positions(A), s.filter], () => { const gs = [], want = (p) => (s.filter === 'stocks' ? p.kind !== 'OPT' : s.filter === 'options' ? p.kind === 'OPT' : true);
+        KA.positions(A).filter(want).forEach((p) => { let g = gs.find((x) => x.sym === p.sym); if (!g) gs.push((g = { sym: p.sym, items: [] })); g.items.push(p); });
+        return gs.map((g) => { const main = g.items.find((p) => p.kind === 'STK') || g.items[0], has = {}; g.items.forEach((p) => { has['position:' + p.id] = true; });
+          return { kind: 'position', id: main.id, sym: g.sym, syms: [g.sym], has, main, items: g.items }; }); });
+    }
+    const ls = KA.lists(A), l = ls.find((x) => x.sel) || ls[0];
+    return A.memo('pk.syms', [l], () => (l ? l.rows.map((r) => ({ kind: 'symbol', id: r.sym, sym: r.sym, syms: [r.sym], row: r })) : []));
+  },
+  // R3 in a gallery: the arrow keys walk the tiles in reading order. Right at a row's end goes on to the next row; Down from above an empty place of the
+  // last row goes to the last tile (as Finder does); nothing moves past the first or the last tile. With nothing selected yet, the first key selects a tile.
+  walk: (A, L, key) => {
+    const ts = PK.tileIds(A, L), s = A.st.sel, n = ts.length;
+    if (!n) return false;
+    const was = PK.at(ts, s);
+    let i = was, j;
+    if (i < 0) { const sym = PK.peekOf(A).sym; i = ts.findIndex((t) => t.syms.includes(sym)); j = i < 0 ? 0 : i; }
+    else if (key === 'ArrowRight') j = Math.min(n - 1, i + 1);
+    else if (key === 'ArrowLeft') j = Math.max(0, i - 1);
+    else if (key === 'ArrowDown') j = i + L.cols < n ? i + L.cols : Math.floor(i / L.cols) < Math.floor((n - 1) / L.cols) ? n - 1 : i;
+    else j = i - L.cols >= 0 ? i - L.cols : i;
+    const t = ts[j];
+    if (j !== was) A.do.select(t.kind, t.id);   // at an edge the selection stays as it is (a fill line inside its day stays selected)
+    PK.reveal(A, 'pk-t-' + t.id);
+    return true;
+  },
+  hooks: {
+    keepDraft: () => true,   // the order window keeps its draft on every page
+    menus: (A) => { const L = PK.lay(A), off = !L.mode; return { View: [
+      { sep: true, id: 'pkSep', after: 'notifications' },
+      { id: 'pkList', label: 'as List', key: '⌥⌘1', chk: L.mode === 'list', off, after: 'pkSep' },
+      { id: 'pkGallery', label: 'as Gallery', key: '⌥⌘2', chk: L.mode === 'gallery', off, after: 'pkList' },
+      { id: 'pkPeek', label: A.own.peek === true ? 'Close Quick Look' : 'Quick Look', key: '⌘Y', after: 'pkGallery' },
+      { id: 'details', label: (A.st.prefs.details === false ? 'Show' : 'Hide') + ' Details', key: '⇧⌘Y', off: !L.tradeList, after: 'hollow' }] }; },
+    command: (A, id) => {
+      const st = A.st;
+      if (id === 'pkList') return PK.setMode(A, 'list'), true;
+      if (id === 'pkGallery') return PK.setMode(A, 'gallery'), true;
+      if (id === 'pkPeek') return PK.toggle(A), true;
+      // Hide/Show Details (the timeline bar's chevron, Shift-Command-Y): the Trade page's lower half; it stays so on every page, in replay and live, across lock
+      if (id === 'details') { A.putOwn({ detMove: true }); A.do.pref('details', st.prefs.details === false); A.after('pk.det', 260, () => A.putOwn({ detMove: false })); return true; }
+      if (id === 'trade') { A.do.symbol(st.nav.sym, { page: 'trade', view: 'chart' }); return true; }
+      // with no drawer, View › Inspector (⌥⌘I) shows or hides the order window: hiding keeps the draft
+      const L0 = PK.lay(A);
+      if (id === 'inspector') { if (L0.rv) return true; if (L0.mod) { A.putOwn({ mod: null }); return true; } if (st.draft) A.do.closeTicket(); else A.do.ticket({ sym: PK.peekOf(A).sym }); return true; }
+      // B and S while the order window is open: they change the side of its draft (never another symbol behind the window); nothing while it reviews
+      if ((id === 'buy' || id === 'sell') && L0.tw) { if (L0.form && st.draft && !L0.mod) A.do.draft({ side: id === 'buy' ? 'BUY' : 'SELL' }); return true; }
+      // B and S with the panel open: the ticket for what the panel shows
+      if ((id === 'buy' || id === 'sell') && A.own.peek === true) { A.do.ticket({ sym: PK.peekOf(A).sym, side: id === 'buy' ? 'BUY' : 'SELL' }); return true; }
+      // the tables and What If live on Portfolio: commands that need them go there first, then the part answers
+      if (id === 'portfolio.tab' || id === 'portfolio.filter' || id === 'portfolio.columns' || id === 'cancelAll' || id === 'whatIf' || id === 'account.whatif') { PK.setMode(A, 'list', 'portfolio'); A.do.go('portfolio'); return false; }
+      if (id === 'book') { A.do.symbol(st.nav.sym, { page: 'trade', view: 'chart' }); PK.setMode(A, 'list', 'trade'); if (st.prefs.details === false) A.do.pref('details', true); A.cmd('detail.tab', { id: 'main', tab: 'book' }); return true; }
+      return false;
+    },
+    key: (A, e) => {
+      const st = A.st, u = st.ui, t = e.target, k = e.key, on = A.own.peek === true;
+      if (KU.typing(e) || e.metaKey || e.ctrlKey || e.altKey || u.pop || u.alert || u.aux) return false;
+      // the order window is modal: Return opens its review; Space and the arrow keys do nothing to the page behind it
+      const L0 = PK.lay(A);
+      if (L0.tw) {
+        if (k === 'Enter' && L0.form) { const T = KA.vals(A, { ticket: L0.mod ? { modify: L0.mod } : true }).ticket; if (T && T.actions && T.actions.ok) T.actions.review(); return true; }
+        return k === ' ' || /^Arrow/.test(k);
+      }
+      if (u.sheet) return false;
+      // R10: a key cap the panel shows is a key: C and O run the command that carries them (Close…, Buy to Close…, Options, Open Chain). B and S are the app's Buy and Sell (hooks.command)
+      if (on && !e.shiftKey && /^[co]$/i.test(k)) { const pk0 = PK.peekOf(A); if (pk0.qk) { const m = PK.qp(A, PK.lay(A), pk0, {}), c = m && m.cmds.list.find((x) => x.key === k.toUpperCase()); if (c && c.pick) { c.pick(); return true; } } }
+      if (k === ' ') { if (t && t.closest && t.closest('[data-tl]')) return false; if (t && t.tagName === 'BUTTON' && t.blur) t.blur(); PK.toggle(A); return true; }
+      const L = PK.lay(A);
+      if (st.sel && st.sel.kind === 'index' && /^Arrow(Left|Right)$/.test(k)) return PK.stripStep(A, k === 'ArrowLeft' ? -1 : 1);
+      if (st.sel && st.sel.kind === 'index' && /^Arrow(Up|Down)$/.test(k) && on) return true;
+      if (e.shiftKey && (k === 'ArrowUp' || k === 'ArrowDown') && L.pf && L.mode === 'list' && st.sel && st.sel.kind === 'position') return PK.multiStep(A, k === 'ArrowUp' ? -1 : 1);
+      if (/^Arrow/.test(k) && A.own.multi) A.putOwn({ multi: null });
+      if (L.gallery && /^Arrow(Up|Down|Left|Right)$/.test(k)) return PK.walk(A, L, k);
+      if (k === 'Enter' && (on || (L.gallery && PK.at(PK.tileIds(A, L), st.sel) >= 0))) return PK.open(A);
+      // Up and Down walk the list the selection is in. With the panel open this is the board's walk everywhere (on Trade it previews only: R4);
+      // with it closed only the Portfolio tables (the same step the table part takes, plus scrolling the row into view); a watchlist symbol is then left to its part
+      if (k === 'ArrowUp' || k === 'ArrowDown') {
+        const s = st.sel;
+        if (on || (L.pf && s && s.kind !== 'symbol' && PK.peekOf(A).sel.kind === s.kind)) return PK.step(A, k === 'ArrowUp' ? -1 : 1);
+      }
+      return false;
+    },
+    // Esc: the preview first, then a modify-mode ticket opened from a tile (its pending change, if any, stays on the order as the ticket left it)
+    // with the panel's More menu open, Esc closes only the menu (review F10)
+    esc: (A) => (PK.lay(A).mod ? (A.putOwn({ mod: null }), true) : A.own.peek === true && PK.qpSt(A).menu ? (PK.qpSet(A)({ menu: false }), true) : A.own.peek === true ? (PK.close(A), true) : false),
+  },
+  parts: (A, L, pk, ph) => {
+    const st = A.st, pop = st.ui.pop;
+    return {
+      strip: true,
+      watchlist: L.side && { layout: 'sections', box: { w: PK.SW, h: 686 } },
+      wlTabs: L.tradeList && L.listCol && { part: 'watchlist', layout: 'tabs', box: { w: PK.LW, h: L.H } },
+      palette: { mode: 'search' },
+      account: L.pf && { layout: 'row' },
+      // the Gallery draws the part's tab row and filters itself (R7), so the part is computed in both views
+      portfolio: L.pf && { list: false },
+      chart: L.tradeList && { id: 'main', mode: 'full', box: { w: L.MW, h: L.chartH } },
+      timeline: (L.tradeList || (!!pop && pop.id === 'timeline.calendar')) && { box: { w: L.tradeList ? L.MW : 900, h: 40 } },
+      detail: L.tradeList && L.details && { box: { w: L.MW, h: L.detailH } },
+      // the strategy builder is a column of the chain's own page (no drawer); a combination's Review opens the order window
+      options: L.chain && { box: { w: L.UW, h: L.H }, split: L.UW >= 980 },
+      // beside the docked panel the grid's tools row wraps (board CSS): the tiles get the height that is left (fix 1, review P1)
+      grid: L.page === 'charts' && { box: { w: L.UW, h: L.H - (L.dock ? (L.tight ? PK.GRID2 : PK.GRID1) : 0) } },
+      notifications: L.page === 'notifications' ? { page: { box: { w: L.UW, h: L.H } } } : true,
+      settings: true,
+      review: true,
+      // the New Alert window (part alertwin): a sheet over the page, like the order window
+      alertwin: !!st.ui.sheet && st.ui.sheet.id === 'alertwin',
+      ticket: L.inTicket && (L.mod ? { modify: L.mod } : true),
+      // the order window's context: the symbol's chart (the draft's lines drag there) and its book
+      twChart: L.tw && { part: 'chart', id: 'tw', sym: L.twSym, mode: 'tile', box: { w: PK.TWC, h: PK.TWCH } },
+      twBook: L.tw && !L.twOpt && { part: 'detail', frag: 'book', id: 'tw', sym: L.twSym, box: { w: PK.TWB, h: PK.TWBH } },
+      pkChart: pk.on && !pk.qk && { part: 'chart', id: 'peek', sym: pk.sym, mode: 'tile', box: { w: 496, h: 264 }, ...PK.stage(A, pk) },
+      // a cancelled order has no kind of its own in the inspector part: the board builds its facts (PK.canVm) on the part's values for its symbol
+      inspector: pk.on && !pk.qk && { header: false, sel: pk.sel.kind === 'cancel' || pk.sel.kind === 'notif' ? { kind: 'symbol', id: pk.sym } : pk.sel, moment: false, box: { w: PK.PW, h: Math.max(232, ph - 306) } },
+    };
+  },
+  // what the panel's chart draws for the previewed row besides the bars (fix 1, review P6 and the option position): a cancelled order its own price, on its own trade date,
+  // with the bar it ended in marked; a fill its price and its bar; an option position the strike, the breakeven at expiry and the underlying's alerts. Other rows: the symbol's own lines.
+  stage: (A, pk) => A.memo('pk.stage', [pk.sel, pk.can, pk.fill, KA.positions(A), KA.alerts(A)], () => {
+    const F = KD.fmt, s = pk.sel, dp = F.dp(pk.sym);
+    if (s.kind === 'cancel' && pk.can) {
+      const r = pk.can, buy = r.side === 'BUY', when = (r.day === 0 ? 'today ' : F.dayLabel(r.day) + ' ') + F.hm(r.minute) + ' ET';
+      return { items: r.px == null ? [] : [{ id: 'pk:c', kind: 'mark', price: r.px, cls: 'ch-l-ord ' + (buy ? 'ch-buy' : 'ch-sell'), label: (buy ? 'Buy ' : 'Sell ') + (r.type === 'STP' ? 'stop ' : 'limit ') + F.n(r.px, dp) + ' × ' + F.n(r.qty, 0) + ' · ended',
+        tip: 'The order’s price while it worked. It ended ' + when + ' (the marked bar).' }], day: r.day < 0 ? r.day : null, pin: { day: r.day, minute: r.minute }, pinTag: 'Ended' };
+    }
+    if (s.kind === 'fill' && pk.fill) {
+      const f = pk.fill, bot = f.side === 'BOT', own = KD.SY[f.sym] && f.sym === pk.sym, td = f.tradeDay != null ? f.tradeDay : f.day;
+      return { items: own ? [{ id: 'pk:f', kind: 'mark', price: f.px, cls: 'ch-l-ord ' + (bot ? 'ch-buy' : 'ch-sell'), label: (bot ? 'Bought ' : 'Sold ') + F.n(f.qty, 0) + ' @ ' + F.n(f.px, dp) + ' · ' + F.hm(f.minute),
+        tip: 'The fill’s price; its bar is marked.' }] : [], day: td < 0 ? td : null, pin: { day: f.day, minute: f.minute }, pinTag: 'Fill' };
+    }
+    const p = s.kind === 'position' ? KA.positions(A).find((x) => x.id === s.id) : null;
+    if (p && p.kind === 'OPT' && p.strike != null && p.avg != null) {
+      const be = p.right === 'P' ? p.strike - p.avg : p.strike + p.avg;
+      return { items: [{ id: 'pk:k', kind: 'mark', price: p.strike, cls: 'ch-l-avg', label: 'Strike ' + F.n(p.strike, 2), tip: 'The strike of ' + p.label },
+        { id: 'pk:b', kind: 'mark', price: be, cls: 'ch-l-avg ch-l-ord', label: 'Breakeven ' + F.n(be, 2), tip: 'At expiry: the strike ' + (p.right === 'P' ? 'less' : 'plus') + ' the average price ' + F.n(p.avg, 2) }]
+        .concat(KA.alerts(A).filter((a) => a.sym === p.sym && a.on && a.level).map((a) => ({ id: 'pk:a' + a.id, kind: 'mark', price: a.px, cls: 'ch-l-alert', bell: true, label: 'Alert ' + F.n(a.px, dp), tip: 'A price alert on ' + p.sym }))) };
+    }
+    return {};
+  }),
+  // ── the Gallery's tiles: one anatomy for every kind (head, sub line, picture, lines, foot); figures come from the core's selectors and KD, computed here ──
+  // the empty tile: every hole the markup reads, all off
+  T0: { held: false, bell: false, frozen: false, symTip: '', pxCls: 'num pk-t-px', pxTip: '', chgCls: '', chgTip: '', rowOn: true, sideOn: false, side: '', sideCls: '', subCls: 'muted ell grow', subTip: '', unOn: true, un: '', unCls: '', unTip: '',
+    sentOn: false, sent: '', chartOn: false, lineStyle: '', ol: { on: false }, lv: { on: false, marks: [], avgOn: false, lastOn: false }, lg: { on: false }, lines: [], footOn: false, footL: '', footR: '', footTip: '' },
+  // a line of a tile (16 px): an optional level marker, time, side word, the text, a figure at the right
+  ln: (o) => ({ cls: 'pk-t-ln', k: '', tip: '', pick: null, open: null, menu: null, mkOn: false, mkCls: '', timeOn: false, timeCls: 'muted num pk-t-tm', time: '', sideOn: false, side: '', sideCls: '', textCls: 'ell grow', text: '', rCls: 'num', r: '', ...o }),
+  isStop: (o) => /^(STP|TRAIL)/.test(o.type),
+  // the order's price in words of its kind: "Stop 172.00", "Limit 134.00"
+  // the level an order tile shows and draws, in the words of its type (review M3): {word, px}; px null when the market sets the price, and for option orders (their prices are not stock prices)
+  // the level a tile names, in words short enough for a tile's foot (the limit of Stop Limit and Limit if Touched, and the trail, are in the head and its tip)
+  lvl: (o) => {
+    const t = o.type, f = (v) => KD.fmt.n(v, 2), buy = o.side === 'BUY';
+    const off = o.offset == null ? f(0) : o.offsetMode === 'pct' ? +o.offset + ' %' : f(+o.offset), cap = o.cap > 0 ? ' · cap ' + f(o.cap) : '';
+    const r = o.tif === 'OPG' ? (t === 'LMT' ? { word: 'Limit on open ' + f(o.px), px: o.px } : { word: 'At the open', px: null })
+      : t === 'MKT' ? { word: 'Market', px: null } : t === 'MTL' ? { word: 'Market to limit', px: null } : t === 'MOC' ? { word: 'At the close', px: null } : t === 'LOC' ? { word: 'Limit on close ' + f(o.px), px: o.px }
+      : t === 'MIDPRICE' ? { word: 'Midpoint' + cap, px: null } : t === 'REL' ? { word: 'Relative · ' + (buy ? 'bid + ' : 'ask − ') + off + cap, px: null }
+      : t === 'SNAP MID' ? { word: 'Snap to midpoint ' + (buy ? '− ' : '+ ') + off, px: null } : t === 'SNAP MKT' ? { word: 'Snap to ' + (buy ? 'ask − ' : 'bid + ') + off, px: null }
+      : t === 'STP' ? { word: 'Stop ' + f(o.px), px: o.px } : t === 'STP LMT' ? { word: 'Stop ' + f(o.stop), px: o.stop }
+      : t === 'MIT' || t === 'LIT' ? { word: 'Trigger ' + f(o.stop), px: o.stop }
+      : /^TRAIL/.test(t) ? { word: (t === 'TRAIL MIT' ? 'Trigger ' : 'Stop ') + (o.initStop > 0 ? f(o.initStop) : '—'), px: o.initStop > 0 ? o.initStop : null }
+      : { word: 'Limit ' + f(o.px), px: o.px };
+    return o.kind === 'opt' ? { word: r.word, px: null } : r;
+  },
+  pxWord: (o) => PK.lvl(o).word,
+  // the day line of a symbol (5-minute bars of the trade date, as the chart part's mini mode draws it) with an order's level kept in range and drawn dashed
+  ordLine: (A, o, w, h) => {
+    const st = A.st, rp = st.replay, q = A.q(o.sym) || KD.quote(o.sym, 0), ext = !st.chart || st.chart.ext !== false;
+    const lp = PK.lvl(o).px;
+    return A.memo('pk.ol.' + o.id, [rp.on && rp, q.last, lp, ext], () => {
+      let b = KD.bars(o.sym, '5m', rp.on ? { day: rp.day, until: rp.minute } : {});
+      if (!ext) b = b.filter((x) => x.session === 'regular');
+      const n = b.length;
+      if (n && !q.replay && b[n - 1].c !== q.last) { const l = b[n - 1]; b = b.slice(); b[n - 1] = { ...l, c: q.last, h: Math.max(l.h, q.last), l: Math.min(l.l, q.last) }; }
+      const f = KC.mini(b, { x: 0, y: 2, w, h: h - 4 }, { prevClose: q.prevClose, include: lp == null ? [] : [lp] }), y = lp == null || !f.y ? null : f.y(lp).toFixed(1);
+      return { on: true, w, h, style: 'height: ' + h + 'px', d: f.paths.line, cls: 'ch-mline ' + (q.chg >= 0 ? 'up' : 'down'), ld: y == null ? '' : 'M0 ' + y + 'H' + w, lcls: 'pk-olv' + (PK.isStop(o) ? ' stp' : ''),
+        tip: 'Today’s ' + o.sym + ' with the order’s ' + PK.pxWord(o).toLowerCase() + ' as a dashed line' };
+    });
+  },
+  tile: (A, L, t, cur) => {
+    const F = KD.fmt, st = A.st, s = st.sel, k = 'pk-t-' + t.id, can = A.can.trade, T0 = PK.T0;
+    const pick = () => A.do.select(t.kind, t.id), open = () => { pick(); PK.open(A); };
+    const look = { label: 'Quick Look', key: 'Space', run: () => { pick(); PK.look(A); } }, openIt = { label: 'Open ' + t.sym + ' on Trade', run: open };
+    // ── a cancelled order: quiet, no picture; when and why it ended, its source
+    if (t.kind === 'cancel') {
+      const r = t.r, again = !KD.SY[r.sym] || !KD.SY[r.sym].tradable ? { off: true, why: 'An index cannot be traded.' } : can.ok ? {} : { off: true, why: can.why };
+      let sent = KD.describeOrder({ sym: r.sym, side: r.side, type: r.type, px: r.px, qty: r.qty, tif: r.tif, hours: r.hours || 'regular' }).sentence;
+      if (!r.hours) sent = sent.replace(/, regular hours \([^)]*\)$/, '');   // the record keeps no trading hours: say nothing about them (as the preview does)
+      const when = F.dayShort(r.day) + ', ' + F.hm(r.minute) + ' ET';
+      return { ...T0, k, cls: KU.cx('pk-t q', cur && 'cur'), sym: r.sym, symTip: (KD.SY[r.sym] || {}).name || '', last: when, pxCls: 'muted num', pxTip: 'Ended ' + F.dayLabel(r.day) + ', ' + F.hm(r.minute) + ' ET', chg: '',
+        rowOn: false, sentOn: true, sent,
+        lines: [PK.ln({ k: k + '-why', text: r.reason || 'IBKR gave no reason', textCls: 'muted ell grow', tip: r.reason || '' })],
+        footOn: true, footL: r.srcLabel, footTip: r.srcNote, footR: '',
+        pick, open, menu: (e) => { pick(); A.do.ctx(e, [look, { sep: true }, { label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute) }, openIt, { sep: true },
+          { label: 'Place Again…', ...again, run: () => A.do.ticket({ sym: r.sym, side: r.side, type: r.type, qty: r.qty, entry: r.px, tif: r.tif }) }]); } };
+    }
+    // ── a trade date of fills: realized P&L, the count, the date's sessions as a strip with the fills on it, the fills as lines, the source
+    if (t.kind === 'fday') {
+      const g = t.g, day = g.day, info = KD.dayInfo(day), rows = g.rows, real = rows.filter((r) => r.realized != null), rl = real.reduce((a, r) => a + r.realized, 0);
+      const com = rows.reduce((a, r) => a + (r.commission || 0), 0), wait = rows.some((r) => r.commission == null);
+      const ss = info.sessions || [], abs = (d, m) => d * 1440 + m, t0 = ss.length ? abs(ss[0].startDay, ss[0].start) : abs(day - 1, 1200), t1 = ss.length ? abs(ss[ss.length - 1].endDay, ss[ss.length - 1].end) : abs(day, 1200);
+      const pos = (v) => (PK.clamp((v - t0) / (t1 - t0), 0, 1) * 100).toFixed(1) + '%', reg = ss.find((x) => x.key === 'regular');
+      const endTxt = ss.length ? ss[ss.length - 1].text.split('– ').pop() : '';
+      const MAX = 5, shown = rows.slice(0, MAX), lineSel = s && s.kind === 'fill';
+      const fmenu = (r) => (e) => { if (e && e.stopPropagation) e.stopPropagation(); A.do.select('fill', r.id);
+        A.do.ctx(e, [{ label: 'Quick Look', key: 'Space', run: () => { A.do.select('fill', r.id); PK.look(A); } }, { sep: true }, { label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute) }, { label: 'Open ' + (r.und || r.sym) + ' on Trade', run: () => A.do.symbol(r.und || r.sym, { page: 'trade', view: 'chart' }) }]); };
+      const lines = shown.map((r) => { const other = r.day !== day, on = lineSel && s.id === r.id, sold = r.side !== 'BOT';
+        return PK.ln({ k: 'pk-tf-' + r.id, cls: KU.cx('pk-t-ln pk-sel', on && 'on'), timeOn: true, timeCls: 'muted num pk-t-tm' + (other ? ' wide' : ''), time: (other ? F.dayLabel(r.day).slice(0, 3) + ' ' : '') + F.hm(r.minute),
+          // the side as the sign of the quantity (+ bought, − sold) in the gain or loss colour: the words "Bought 100 NVDA" do not fit beside the time and the price
+          // an option fill names its contract without the expiry here (the help tag and the preview give it whole), so the line fits its tile
+          text: (sold ? '−' : '+') + F.n(r.qty, 0) + ' ' + String(r.sym).replace(/ [A-Z][a-z]{2} \d{1,2}( \d+(\.\d+)? [PC])$/, '$1'), textCls: 'ell grow pk-tn ' + (sold ? 'down' : 'up'), r: F.n(r.px, 2),
+          tip: (sold ? 'Sold ' : 'Bought ') + F.n(r.qty, 0) + ' ' + r.sym + ' at ' + F.n(r.px, 2) + ', ' + F.dayLabel(r.day) + ' ' + F.hm(r.minute) + ' ET' + (other ? ' (it belongs to the trade date ' + g.label + ': a trade date starts at 8:00 PM the evening before)' : '') + '. Click to select it; Space previews it.',
+          pick: (e) => { if (e && e.stopPropagation) e.stopPropagation(); A.do.select('fill', r.id); }, open: (e) => { if (e && e.stopPropagation) e.stopPropagation(); A.do.select('fill', r.id); PK.open(A); }, menu: fmenu(r) }); });
+      if (rows.length > MAX) lines.push(PK.ln({ k: k + '-more', text: '+' + (rows.length - MAX) + ' more ' + (rows.length - MAX === 1 ? 'fill' : 'fills'), textCls: 'muted ell grow', tip: 'Every fill of this trade date is in the List view (⌥⌘1).' }));
+      const first = rows[0];
+      return { ...T0, k, cls: KU.cx('pk-t pk-t-day', cur && 'cur'), sym: g.label, symTip: 'Trade date ' + info.label + ': from ' + info.startsLabel + ' to ' + endTxt + ' ET',
+        last: rows.length + (rows.length === 1 ? ' fill' : ' fills'), pxCls: 'muted', chg: '',
+        sideOn: !!real.length, side: 'Realized', sideCls: 'muted', sub: real.length ? F.sg(rl) : 'No realized P&L', subCls: real.length ? 'num ' + (rl >= 0 ? 'up' : 'down') : 'muted', subTip: real.length ? 'Realized profit or loss of the fills of this trade date' : 'No fill of this trade date realized a profit or loss',
+        un: 'times in ET', unCls: 'muted pk-ra', unTip: 'The times of the fills are Eastern Time',
+        lv: { on: true, tip: 'The trade date from ' + info.startsLabel + ' to ' + endTxt + ' ET' + (reg ? '; the darker part is the regular session, ' + reg.text : '') + '. Each triangle is a fill: pointing up bought, pointing down sold.',
+          day: reg ? 'left: ' + pos(abs(reg.startDay, reg.start)) + '; width: ' + ((abs(reg.endDay, reg.end) - abs(reg.startDay, reg.start)) / (t1 - t0) * 100).toFixed(1) + '%' : 'display: none',
+          marks: rows.map((r) => ({ cls: 'pk-lv-f ' + (r.side === 'BOT' ? 'up' : 'down'), style: 'left: ' + pos(abs(r.day, r.minute)) })), avgOn: false, lastOn: false },
+        lines, footOn: true, footL: g.sourceLabel, footTip: g.sourceNote, footR: 'Commission ' + F.n(com, 2) + (wait ? ' so far' : ''),
+        pick, open, menu: (e) => { pick(); A.do.ctx(e, [{ label: 'Quick Look', key: 'Space', run: () => { pick(); PK.look(A); } }, { sep: true },
+          { label: 'Replay This Moment', run: () => A.do.replay(first.day, first.minute) }, { label: 'Open ' + (first.und || first.sym) + ' on Trade', run: () => A.do.symbol(first.und || first.sym, { page: 'trade', view: 'chart' }) }]); } };
+    }
+    const q = A.q(t.sym) || {}, dp = F.dp(t.sym), y = KD.SY[t.sym] || {}, up = (q.chgPct || 0) >= 0;
+    const base = { ...T0, k, sym: t.sym, symTip: y.name || '', cls: KU.cx('pk-t', cur && 'cur', q.frozen && 'fz'), frozen: !!q.frozen, last: F.n(q.last, dp), chg: (up ? '▲ ' : '▼ ') + F.pct(q.chgPct), chgCls: 'num ' + (up ? 'up' : 'down'), pick, open };
+    const gate = (o) => (!y.tradable ? { ...o, off: true, why: 'An index cannot be traded. Trade its ETF or its options.' } : can.ok ? o : { ...o, off: true, why: can.why });
+    // ── a working order: the order as a short sentence and its state; the day line with its level; its price and the distance in words; time in force and trading hours
+    if (t.kind === 'order') {
+      const o = t.o, buy = o.side === 'BUY', head = String(o.sentence || '').split(', ').slice(0, 2).join(', ').replace(' ' + o.sym, '');
+      const tif = (KD.TIFS.find((x) => x.id === o.tif) || { label: o.tif }).label, th = KD.TRADING_HOURS.find((h) => h.key === (o.hours || 'regular')) || { label: '', hint: '' };
+      const lv = PK.lvl(o), dp0 = lv.px == null || !q.last ? null : (lv.px / q.last - 1) * 100, dist = dp0 == null ? '' : F.n(Math.abs(dp0), 1) + '% ' + (dp0 < 0 ? 'below' : 'above') + ' last', note = (KD.ORDER_STATES[o.status] || {}).note || ''; // the distance of the level the tile names (review M3)
+      return { ...base, sideOn: true, side: buy ? 'Buy' : 'Sell', sideCls: buy ? 'up' : 'down', sub: head.replace(/^(Buy|Sell) /, ''), subCls: 'ell grow', subTip: o.sentence,
+        un: o.state, unCls: 'tag' + (o.cancelling ? ' warn' : ''), unTip: (o.stateNote && o.stateNote !== o.state ? o.stateNote + (note ? '. ' + note : '') : note) + (o.placed ? ' Placed ' + o.placed + (o.ibId ? ', IB order id ' + o.ibId : '') + '.' : ''),
+        ol: PK.ordLine(A, o, 202, 60),
+        lines: [PK.ln({ k: k + '-px', mkOn: lv.px != null, mkCls: 'pk-mk' + (PK.isStop(o) ? ' stp' : ''), text: lv.word, textCls: 'pk-tn ell grow', r: dist, rCls: 'muted', tip: lv.word + (dist ? ': ' + dist + ' (' + F.n(q.last, dp) + ')' : '') })],
+        footOn: true, footL: tif + ' · ' + th.label, footTip: th.hint, footR: '',
+        menu: (e) => { pick(); A.do.ctx(e, [look, { sep: true },
+          o.can.modify ? { label: 'Modify…', run: () => PK.modify(A, o) } : { label: 'Modify…', off: true, why: o.why },
+          o.can.cancel ? { label: 'Cancel Order…', run: () => A.do.askCancel(o.id) } : { label: 'Cancel Order…', off: true, why: o.why }, { sep: true }, { label: 'Add Alert…', run: () => A.cmd('alert', { sym: o.sym }) }, openIt]); } };
+    }
+    // ── a position (all of an underlying): its chart, the day's range with the average cost, the last price and every working order; then the orders and option legs as lines
+    if (t.kind === 'position') {
+      const p = t.main, stk = p.kind === 'STK', os = t.items.reduce((a, x) => a.concat(x.orders || []), []).filter((o) => o.status !== 'Inactive'), stop = os.find(PK.isStop);
+      const un = t.items.reduce((a, x) => a + x.unrealized, 0), others = t.items.filter((x) => x !== p), side = p.qty > 0 ? 'BUY' : 'SELL';
+      const legName = (x) => (x.qty < 0 ? 'Short ' : 'Long ') + F.n(Math.abs(x.qty), 0) + ' ' + String(x.label).replace(t.sym + ' ', '');
+      const sub = stk ? F.n(Math.abs(p.qty), 0) + (p.qty < 0 ? ' short' : ' shares') : legName(p);
+      const lvl = os.filter((o) => PK.lvl(o).px != null).map((o) => ({ ...o, px: PK.lvl(o).px })), vs = stk ? [q.low, q.high, q.last, p.avg].concat(lvl.map((o) => o.px)) : [] /* each order at its own level; option orders have none on the stock range (review M3) */, lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
+      const at = (v) => 'left: ' + (((v - lo) / span) * 100).toFixed(1) + '%';
+      const lines = os.map((o) => PK.ln({ k: 'pk-to-' + o.id, mkOn: true, mkCls: 'pk-mk' + (PK.isStop(o) ? ' stp' : ''), text: o.lineLabel, tip: o.sentence + '. ' + o.state + (o.distanceText ? ', ' + o.distanceText : '') + '.' }))
+        .concat(others.map((x) => PK.ln({ k: 'pk-tp-' + x.id, text: legName(x), r: F.sg(x.unrealized), rCls: 'num ' + (x.unrealized >= 0 ? 'up' : 'down'), tip: (x.name || x.label) + ': unrealized ' + F.sg(x.unrealized) })));
+      return { ...base, sub, un: F.sg(un) + (stk && !others.length ? ' ' + F.pct(p.unrealizedPct) : ''), unCls: 'num ' + (un >= 0 ? 'up' : 'down'), unTip: others.length ? 'Unrealized profit or loss of all ' + t.sym + ' positions' : 'Unrealized profit or loss',
+        chartOn: true, lineStyle: 'height: ' + (stk ? 62 : 88) + 'px', chart: KA.parts.chart && KA.parts.chart.vals ? KA.parts.chart.vals(A, { id: 'pk-g-' + t.sym, sym: t.sym, mode: 'mini', box: { w: 202, h: stk ? 62 : 88 } }) : KA.NONE,
+        lv: stk ? { on: true, tip: 'From the lowest to the highest of today’s range, your average cost' + (lvl.length ? ' and your working orders (dashed)' : '') + '. The dot is the last price.', day: at(q.low) + '; width: ' + (((q.high - q.low) / span) * 100).toFixed(1) + '%',
+          marks: lvl.map((o) => ({ cls: PK.isStop(o) ? 'pk-lv-stop' : 'pk-lv-lmt', style: at(o.px) })), avgOn: true, avg: at(p.avg), lastOn: true, last: at(q.last) } : T0.lv,
+        lg: stk ? { on: true, avg: F.n(p.avg, dp), noStop: !stop } : { on: false }, lines,
+        menu: (e) => { pick(); A.do.ctx(e, [look, { sep: true }, openIt, { sep: true },
+          gate({ label: 'Add…', run: () => A.do.ticket({ sym: t.sym, side, ...(stk ? null : { opt: { expiryId: p.expiryId, strike: p.strike, right: p.right }, qty: 1 }) }) }), gate({ label: 'Reduce…', run: () => A.do.ticket({ sym: t.sym, side: side === 'BUY' ? 'SELL' : 'BUY', ...(stk ? { qty: Math.max(1, Math.floor(Math.abs(p.qty) / 2)) } : { opt: { expiryId: p.expiryId, strike: p.strike, right: p.right }, qty: 1 }) }) }),
+          can.ok ? { label: 'Close…', run: () => A.do.review({ kind: 'close', positionId: p.id }) } : { label: 'Close…', off: true, why: can.why }, { label: 'Options', run: () => A.do.symbol(t.sym, { page: 'trade', view: 'options' }) },
+          { sep: true }, { label: 'Add Alert…', run: () => A.cmd('alert', stk ? { sym: t.sym, subj: 'pos' } : { sym: t.sym, subj: 'opt', pos: p.id }) }]); } };
+    }
+    // ── a symbol of a list (Trade)
+    const r = t.row || {}, pos = r.held ? KA.positions(A).find((x) => x.id === t.sym) : null;
+    return { ...base, held: !!r.held, bell: !!r.alert, sub: y.name || '', un: pos ? F.n(pos.qty, 0) + ' held' : '', unCls: 'num muted',
+      chartOn: true, lineStyle: 'height: 88px', chart: KA.parts.chart && KA.parts.chart.vals ? KA.parts.chart.vals(A, { id: 'pk-g-' + t.sym, sym: t.sym, mode: 'mini', box: { w: 202, h: 88 } }) : KA.NONE,
+      menu: (e) => A.do.ctx(e, [look, { sep: true }, openIt, { sep: true }, gate({ label: 'Buy…', run: () => A.do.ticket({ sym: t.sym, side: 'BUY' }) }), gate({ label: 'Sell…', run: () => A.do.ticket({ sym: t.sym, side: 'SELL' }) }),
+        y.tradable ? { label: 'Option Chain', run: () => A.do.symbol(t.sym, { page: 'trade', view: 'options' }) } : { label: 'Option Chain', off: true, why: 'An index has no option chain here. Open its ETF.' },
+        { sep: true }, y.tradable ? { label: 'Add Alert…', run: () => A.cmd('alert', { sym: t.sym }) } : { label: 'Add Alert…', off: true, why: 'An index has no alerts in Keel. Use its ETF.' }]) };
+  },
+  NOTES: { positions: 'Space previews the selected tile. Return opens it on Trade.', orders: 'Space previews the selected order. Return opens it on Trade.',
+    filled: 'Click a fill, then Space to preview it (a selected day: its newest fill).', cancelled: 'Space previews the selected order. Return opens it on Trade.' },
+  // the Gallery: the Portfolio's own tab row and filters (the portfolio part's values, R7), or the list's name on Trade; then the tiles
+  gallery: (A, L, P) => {
+    if (!L.gallery) return { on: false, tiles: [] };
+    const st = A.st, ts = PK.tileIds(A, L), i = PK.at(ts, st.sel), ls = KA.lists(A), l = ls.find((x) => x.sel) || ls[0];
+    const tiles = ts.map((t, j) => PK.tile(A, L, t, j === i));
+    if (!L.pf) return { on: true, tabsOn: false, filtersOn: false, rangesOn: false, symOn: false, titleOn: true, title: l ? l.name : 'List', count: ts.length + (ts.length === 1 ? ' symbol' : ' symbols'),
+      note: 'Space previews the selected tile. Return opens it on Trade.', tiles, empty: !ts.length, emptyText: 'This list is empty.' };
+    const tab = (P && P.tab) || 'positions', on = A.own.peek === true;
+    const keepPeek = (fn) => () => { fn(); if (on) PK.snap(A); };   // with the preview open, a new tab moves the selection to that tab's tiles
+    const emp = { positions: KA.positions(A).length ? 'No ' + ((st.portfolio || {}).filter === 'options' ? 'option' : 'stock') + ' positions. Choose All to see the others.' : 'No positions yet. Positions appear here when an order fills.',
+      orders: P && P.ord && P.ord.emptyText || 'No working orders.', filled: 'No fills in this range. Choose 7 days to see older trade dates.', cancelled: 'No cancelled orders.' };
+    return { on: true, titleOn: false, tabsOn: !!(P && P.tabs), tabs: ((P && P.tabs) || []).map((x) => ({ ...x, pick: keepPeek(x.pick) })),
+      filtersOn: tab === 'positions', filters: ((P && P.filters) || []).map((x) => ({ ...x, pick: keepPeek(x.pick) })),
+      rangesOn: tab === 'filled' && !!(P && P.fill && P.fill.ranges), ranges: ((P && P.fill && P.fill.ranges) || []).map((x) => ({ ...x, pick: keepPeek(x.pick) })),
+      symOn: tab === 'orders' && !!(P && P.ord && P.ord.hasFilter), sym: (P && P.ord && P.ord.filter) || '', symClear: keepPeek(() => P.ord.clearFilter()),
+      note: PK.NOTES[tab] || PK.NOTES.positions, tiles, empty: !ts.length, emptyText: emp[tab] || '' };
+  },
+  // where the panel sits (window coordinates). Home: the right edge of the content pane, under the toolbar, a gutter around it, the full height of the content.
+  // Floating (after a drag): where the user dropped it, at its own size.
+  place: (A, L) => {
+    if (L.dock) return { x: L.SW + L.UW, y: PK.TOP + PK.GUT, h: PK.WH - PK.TOP - 2 * PK.GUT, dock: true };
+    const a = A.own.at || { x: 1440 - L.RW - PK.PW - PK.GUT, y: PK.TOP + PK.GUT };
+    return { x: PK.clamp(a.x, 8, 1440 - PK.PW - 8), y: PK.clamp(a.y, 58, PK.WH - PK.QH - 8), h: PK.PH, dock: false };
+  },
+  // P5 / R5: "Quick Look" heads the right-click menu of every row the panel can preview. The row's own menu runs first (it selects the row);
+  // the board then raises the same menu again with Quick Look on top, at the same place.
+  ql: (A, fn, e) => {
+    const c0 = A.st.ui.ctx; fn(e);
+    const c = A.st.ui.ctx; if (!c || c === c0 || !c.items || (c.items[0] && c.items[0].label === 'Quick Look')) return;
+    A.do.ctx({ x: c.x, y: c.y }, [{ label: 'Quick Look', key: 'Space', run: () => PK.look(A) }, { sep: true }].concat(c.items), c.src ? { src: c.src } : undefined);
+  },
+  qlRows: (A, key, rows, ok) => (!Array.isArray(rows) ? rows : A.memo('pk.ql.' + key, [rows], () => rows.map((r) => (r && r.menu && (!ok || ok(r)) ? { ...r, menu: (e) => PK.ql(A, r.menu, e) } : r)))),
+  // the watchlist's rows: Quick Look in their menus; on Trade with the panel open a click (or a double-click's first half) previews only (R4)
+  wl: (A, key, W, trap) => {
+    if (!W || !W.secs) return W;
+    return { ...W, secs: A.memo('pk.wl.' + key, [W.secs, trap], () => W.secs.map((s) => ({ ...s, rows: s.rows.map((r) => ({ ...r, menu: (e) => PK.ql(A, r.menu, e),
+      ...(trap ? { pick: () => { A.do.listSelect(s.id); A.do.select('symbol', r.sym); }, open: () => { A.do.listSelect(s.id); A.do.select('symbol', r.sym); PK.open(A); } } : {}) })) }))) };
+  },
+  // R1 for Positions: the columns that fit beside the docked panel, in the user's order, chosen by importance: Symbol (with the order chip), Qty, Last, Unrealized, then
+  // Day P&L, Avg cost, Market value, % Net liq and the rest as the width allows; the row's buttons keep a column of their own at the right edge of the visible table.
+  // Beside the ticket as well the buttons lie over the trailing cells of the row pointed at, and Unrealized drops its percentage when that is the only way to fit.
+  CW0: { qty: 54, last: 54, day: 76, avg: 60, mv: 86, pct: 58, unr: 126, spx: 90, spnl: 96, share: 100 },
+  fitPos: (A, L, pos, wi) => {
+    if (!L.dock || !pos || !pos.head || !pos.head.length) return pos;
+    return A.memo('pk.fit', [pos, L.TBL, L.tight, wi], () => {
+      const T = L.TBL, CI = {}, P = KA.parts.portfolio, ws = A.st.portfolio.widths || {}; (P.COLS || []).forEach((c) => { CI[c.id] = c; });
+      const ids = pos.head.map((h) => h.col), has = (id) => ids.includes(id), wOf = (id) => (id === 'sym' ? 150 : PK.CW0[id] || Math.max((CI[id] && CI[id].w) || 80, ws[id] || 0));
+      const core = (wi ? ['sym', 'qty', 'last', 'spnl'] : ['sym', 'qty', 'last', 'unr']).filter(has), more = (wi ? ['spx', 'share'] : ['day', 'avg', 'mv', 'pct']).concat(ids);
+      // the buttons' column (198 px): Add…, Reduce…, Close…, Options, named as the panel's commands (review F16), fit it with 4 px padding (board CSS, pk-dock)
+      const own = !L.tight && !wi, acts = own ? 198 : 0, keep = new Set(core);
+      let used = core.reduce((a, id) => a + wOf(id), 0);
+      const trim = !wi && has('unr') && used > T, W = trim ? { ...PK.CW0, unr: 90 } : PK.CW0;
+      if (trim) used -= 126 - 90;
+      more.forEach((id) => { if (!keep.has(id) && has(id) && used + (W[id] || wOf(id)) + acts <= T) { keep.add(id); used += W[id] || wOf(id); } });
+      const shown = ids.filter((id) => keep.has(id)), tracks = shown.map((id) => (id === 'sym' && L.tight && !wi ? 'minmax(150px,1fr)' : (W[id] || wOf(id)) + 'px'));
+      const tmpl = tracks.join(' ') + (own ? ' minmax(198px,1fr)' : wi ? ' minmax(8px,1fr)' : ' 0px'), ix = ids.map((id) => keep.has(id));
+      const cut = (cells) => (cells || []).filter((c, i) => ix[i + 1]).map((c, j) => (trim && shown[j + 1] === 'unr' && typeof c.t === 'string' ? { ...c, t: c.t.split('  ')[0] } : c));
+      return { ...pos, tblStyle: '--cols: ' + tmpl + '; min-width: 0px', head: pos.head.filter((h) => keep.has(h.col)).map((h) => ({ ...h, grip: false })),
+        rows: pos.rows.map((r) => (r.cells ? { ...r, cells: cut(r.cells) } : r)), total: pos.total && pos.total.cells ? { ...pos.total, cells: cut(pos.total.cells) } : pos.total };
+    });
+  },
+  // R6: a cancelled (or replaced, or expired) order previews itself: the order as a sentence, when and why it ended, its source, the chart of its symbol; one command
+  canVm: (A, I, r) => A.memo('pk.canvm', [I, r, A.can.trade], () => {
+    const F = KD.fmt, can = A.can.trade, y = KD.SY[r.sym] || {}, buy = r.side === 'BUY';
+    let sentence = KD.describeOrder({ sym: r.sym, side: r.side, type: r.type, px: r.px, qty: r.qty, tif: r.tif, hours: r.hours || 'regular' }).sentence;
+    if (!r.hours) sentence = sentence.replace(/, regular hours \([^)]*\)$/, '');   // the record keeps no trading hours: say nothing about them
+    const when = (r.day === 0 ? 'Today ' : F.dayShort(r.day) + ', ') + F.hm(r.minute) + ' ET';
+    const fact = (label, text, cls, tip) => ({ label, text, cls: cls == null ? 'num' : cls, tip: tip || '', plain: true, link: false });
+    const tif = (KD.TIFS.find((x) => x.id === r.tif) || { label: r.tif }).label, src = r.src === 'ib' && r.day === 0 ? 'Today (from IBKR)' : r.srcLabel;
+    const why = !y.tradable ? 'An index cannot be traded.' : can.ok ? '' : can.why;
+    const again = { label: 'Place Again…', k: 'pk-again', why, cls: 'btn sm' + (why ? ' off' : ''), run: why ? () => {} : () => A.do.ticket({ sym: r.sym, side: r.side, type: r.type, qty: r.qty, entry: r.px, tif: r.tif }) };
+    return { ...I, cap: 'Cancelled order', title: r.sym, sub: '', kind: 'cancel', btns: [again], btnsOn: true, quote: { on: false }, hoursOn: false, hours: {}, mod: { on: false },
+      groups: [
+        { title: 'Order', k: 'pk-g-corder', facts: [], lines: [{ text: sentence, cls: 'insp-sent', k: 'pk-csentence' }], items: [] },
+        { title: 'Ended', k: 'pk-g-cend', facts: [{ label: 'Time', text: when, run: () => A.do.replay(r.day, r.minute), tip: 'Replay this moment', k: 'pk-ctime', link: true, plain: false, cls: '' },
+          fact('Quantity', F.n(r.qty, 0)), fact(r.type === 'STP' ? 'Stop price' : 'Limit price', r.px == null ? '—' : F.n(r.px, 2)), fact('Time in force', tif, ''),
+          fact('Source', src, '', r.srcNote)],
+          // the reason is a sentence of its own under the facts: a long one ("Expired at the close (DAY order)") no longer wraps against its label (fix 1)
+          lines: [{ text: (r.reason || 'IBKR gave no reason') + (/[.)]$/.test(r.reason || '') ? '' : '.'), cls: 'insp-line', k: 'pk-creason' },
+            { text: r.srcNote + (r.src === 'ib' ? ' Keel keeps its own record of later days.' : ''), cls: 'insp-line muted', k: 'pk-csrc' }], items: [] }] };
+  }),
+  // R6 for a fill: the inspector part's fill facts lead with the side
+  fillVm: (A, I, f) => A.memo('pk.fillvm', [I, f], () => {
+    if (!I || I.kind !== 'fill' || !I.groups || !I.groups.length) return I;
+    const side = { label: 'Side', text: f.side === 'BOT' ? 'Bought' : 'Sold', cls: f.side === 'BOT' ? 'up' : 'down', tip: '', plain: true, link: false };
+    return { ...I, groups: I.groups.map((g, i) => (i ? g : { ...g, facts: [side].concat(g.facts) })) };
+  }),
+  // ── the preview panel of the pattern (r13/PANEL.md). One kind's model is ONE function in r13/kinds/<kind>.js (QK1 position, QK2 option position, QK3 symbol,
+  //    QK10 index, QK11 several rows), shared with its kind board; here it gets the selected row, the app's data and what its commands do. ──
+  // the empty model: every hole the panel's markup reads, so a frame without a kind still renders
+  QP0: { bodyH: 336, aria: '', bodyCls: 'qp-body', stageCls: '', hasTime: false, plainFacts: false, hasTable: false, on: { overview: false, book: false, news: false, details: false },
+    bar: QP.bar({ title: '', kind: '' }), head: QP.head({ sym: '', ans: '', quote: 'none' }), tabs: { show: false, list: [], ranges: [] }, stage: QP.stage(Object.assign(QP.series('SPY', '1D'), { levels: [] })),
+    start: { show: false }, end: { show: false }, facts: [], details: [], book: { asks: [], bids: [], prints: [] }, news: [], newsSrc: '', time: { days: [] }, table: [], cmds: { list: [], menu: [] }, foot: QP.foot(''), rootDown: () => {} },
+  // the panel's own state: its tab, its range and the More menu (kept while the selection walks, as on the kind boards)
+  qpSt: (A) => Object.assign({}, QP.START, A.own.qp || {}),
+  qpSet: (A) => (patch) => A.putOwn({ qp: Object.assign({}, PK.qpSt(A), { menu: false }, patch) }),
+  // what the panel's commands do in the app: the same actions as the row's own buttons and menus (nothing sends: a trade opens the order window)
+  qpGo: (A, pk, peek) => {
+    const sym = pk.sym, shut = () => A.putOwn({ peek: false, at: null }), alert = () => A.cmd('alert', pk.sel.kind === 'position' && KA.positions(A).some((x) => x.id === pk.sel.id && x.kind === 'OPT') ? { sym, subj: 'opt', pos: pk.sel.id } : pk.sel.kind === 'position' ? { sym, subj: 'pos' } : { sym }); // the New Alert window (part alertwin)
+    const pos = pk.sel.kind === 'position' ? KA.positions(A).find((x) => x.id === pk.sel.id) : null, long = !pos || pos.qty >= 0, n = pos ? Math.abs(pos.qty) : 0;
+    const chain = (s) => () => { shut(); A.do.symbol(s, { page: 'trade', view: 'options' }); };
+    // Add Stop… (a position without a protective stop): a stop order for the whole position, its price where the app puts a new stop (2% beyond the bid or the ask, as the
+    // rejected-stop notification's own button does); Modify Stop… (one is working): that order in the order window's modify mode (review F3)
+    const q0 = A.q(sym) || KD.quote(sym, 0), stopPx = Math.round((long ? q0.bid * 0.98 : q0.ask * 1.02) * 100) / 100;
+    return { closePanel: () => PK.close(A), open: () => PK.open(A), drag: peek.drag, home: peek.home,
+      add: () => A.do.ticket({ sym, side: long ? 'BUY' : 'SELL' }), reduce: () => A.do.ticket({ sym, side: long ? 'SELL' : 'BUY', qty: Math.min(100, n) }),
+      close: () => pos && A.do.review({ kind: 'close', positionId: pos.id }), options: chain(sym), chain: pos && pos.kind === 'OPT' ? () => PK.chainAt(A, pos) : chain(sym),
+      stop: () => A.do.ticket({ sym, side: long ? 'SELL' : 'BUY', type: 'STP', qty: n, entry: stopPx, tif: 'GTC' }), modifyStop: (o) => PK.modify(A, KA.orders(A).find((x) => x.id === o.id)), alert,
+      buy: () => A.do.ticket({ sym, side: 'BUY' }), sell: () => A.do.ticket({ sym, side: 'SELL' }),
+      proxy: () => PK.open(A), charts: () => PK.charts(A, pk.multi),
+      // a working order (kind 4): Modify… opens the order window in its modify mode, Cancel Order… IB's cancel with its confirmation, Open on Trade the symbol's chart
+      modify: () => PK.modify(A, KA.orders(A).find((o) => o.id === pk.sel.id)), cancel: () => A.do.askCancel(pk.sel.id), again: () => PK.again(A, pk), trade: () => { shut(); PK.setMode(A, 'list', 'trade'); A.do.symbol(sym, { page: 'trade', view: 'chart' }); A.do.select('symbol', sym); },
+      // a fill (kind 5): replay its moment; Buy or Sell Again the same quantity in the order window (an option's: its chain); Show Order the Orders tab of its symbol
+      // a notification (kind 8): its own button (the reading view's), Mark as Read or Unread, and the More items of its right-click menu
+      primary: () => PK.ntGo(A, pk.sel.id), read: () => { const n = A.st.notifs.items.find((x) => x.id === pk.sel.id); if (n) A.do.markRead(n.id, !!n.unread); },
+      handled: () => A.do.handled(pk.sel.id, true), del: () => { shut(); A.do.dismissNotif(pk.sel.id); },
+      replay: () => (pk.sel.kind === 'notif' ? PK.ntReplay(A, pk.sel.id) : PK.open(A)), order: () => { const o = pk.fill && pk.fill.orderId && A.st.book.orders.find((x) => x.id === pk.fill.orderId); PK.showIn(A, 'orders', pk.sym, o ? 'order' : null, o ? o.id : null); } };
+  },
+  // the model of the previewed row: its kind's function, called with the row; a tab the kind does not have falls back to Overview
+  qp: (A, L, pk, peek) => {
+    const st0 = PK.qpSt(A), set = PK.qpSet(A), go = PK.qpGo(A, pk, peek), rows = KA.positions(A), alerts = KA.alerts(A).filter((x) => x.level); // the panel's models draw an alert at its price: kinds without one stay in the list
+    const lists = ((A.st.lists && A.st.lists.items) || KD.LISTS).filter((l) => !l.scanner).map((l) => ({ name: l.name, auto: !!l.auto, syms: l.syms || [] }));
+    // the moment: live at the app's tick, or (a replay) A.moment with the app's quotes then, so the head, the rail, the chart and the book show one moment (review F1)
+    const c = A.st.conn, mo = A.moment, ctx = { rows, alerts, lists, go, tick: c.up ? A.st.tick : c.lostTick, at: mo.live ? null : mo, q: (s) => A.q(s) };
+    const call = (st) => { try {
+      if (pk.qk === 'position') return QK1(pk.sel.id, st, set, ctx);
+      if (pk.qk === 'optionpos') return Object.assign(QK2(pk.sel.id, st, set, ctx), { stageCls: 'qx-pair', hasTime: true, plainFacts: false });
+      if (pk.qk === 'symbol') return QK3(pk.sym, st, set, ctx);
+      if (pk.qk === 'index') return QK10(pk.sym, st, set, ctx);
+      if (pk.qk === 'order') return QK4(pk.sel.id, st, set, Object.assign({ orders: A.st.book.orders }, ctx));
+      if (pk.qk === 'fill') return QK5(pk.sel.id, st, set, Object.assign({ fills: PK.allFills(A) }, ctx));
+      if (pk.qk === 'notif') return QK8(pk.sel.id, st, set, Object.assign({ notes: A.st.notifs.items, orders: A.st.book.orders, sym: pk.sym }, ctx));
+      if (pk.qk === 'cancelled') return QK6(pk.sel.id, st, set, Object.assign({ cancelled: [pk.can] }, ctx));
+      if (pk.qk === 'several') return Object.assign(QK11(pk.multi, st, set, Object.assign({ lineOrder: pk.multi }, ctx)), { stageCls: 'qx-zero', hasTable: true, plainFacts: false });
+    } catch (e) { if (typeof console !== 'undefined') console.warn('preview ' + pk.qk + ': ' + e.message); } return null; };
+    // a tab the kind does not have falls back to its first (QP.tabs and QP.on do it too, so the range control shows: review F5)
+    let m = call(st0);
+    if (m && !Object.keys(m.on).some((k) => m.on[k])) m = call(Object.assign({}, st0, { tab: 'overview' }));
+    if (!m) return null;
+    return Object.assign({}, PK.QP0, { plainFacts: true }, m, { on: Object.assign({}, PK.QP0.on, m.on), rootDown: () => { if (st0.menu) set({ menu: false }); } });
+  },
+  // the market strip: with the panel open a click previews the index without leaving the page (R4); with it closed a click opens it on Trade, as before
+  // (repair of review F15: the first change made every click only select; the owner has not been asked). A double-click always opens it.
+  stripVals: (A, pk, S) => {
+    if (!S || !S.items) return S;
+    const cur = pk.sel.kind === 'index' ? pk.sel.id : null;
+    return A.memo('pk.strip', [S, cur, pk.on], () => ({ ...S, items: S.items.map((c) => (KD.SY[c.code] && KD.SY[c.code].type === 'IND'
+      ? { ...c, cc: 'st-c' + (cur === c.code && pk.on ? ' pk-on' : ''), pick: pk.on ? () => A.do.select('index', c.code) : c.pick, open: c.open || c.pick }
+      : { ...c, cc: c.cc || 'st-c', open: c.open || c.pick })) }));
+  },
+  // Left and Right walk the strip's indexes (kind 10)
+  stripStep: (A, d) => {
+    const ix = KD.strip(0).map((c) => c.sym).filter((x) => KD.SY[x] && KD.SY[x].type === 'IND'), i = ix.indexOf(A.st.sel && A.st.sel.id);
+    if (i < 0) return false; const j = PK.clamp(i + d, 0, ix.length - 1); if (j !== i) A.do.select('index', ix[j]); return true;
+  },
+  // Several rows (kind 11): Cmd-click adds or removes a position row, Shift-click takes the run from the anchor, Shift with Up or Down extends it; a plain click or arrow ends it
+  posIds: (A, L) => { const q = PK.seq(A, L, { sel: { kind: 'position' } }); return q.filter((t) => t.kind === 'position').map((t) => t.id); },
+  multiPick: (A, id, e) => {
+    const L = PK.lay(A), ids = PK.posIds(A, L), s = A.st.sel, cur = s && s.kind === 'position' ? s.id : null, mu = A.own.multi && A.own.multi.length ? A.own.multi : cur ? [cur] : [];
+    if (e && (e.metaKey || e.ctrlKey)) {
+      const next = mu.includes(id) ? mu.filter((x) => x !== id) : mu.concat([id]);
+      A.putOwn({ multi: next.length > 1 ? next : null, anchor: id }); A.do.select('position', next.includes(id) ? id : next[next.length - 1] || id); return true;
+    }
+    if (e && e.shiftKey) {
+      const a = A.own.anchor && ids.includes(A.own.anchor) ? A.own.anchor : cur || id, i = ids.indexOf(a), j = ids.indexOf(id);
+      if (i < 0 || j < 0) return false;
+      const run = ids.slice(Math.min(i, j), Math.max(i, j) + 1); A.putOwn({ multi: run.length > 1 ? run : null, anchor: a }); A.do.select('position', id); return true;
+    }
+    if (A.own.multi || A.own.anchor) A.putOwn({ multi: null, anchor: id });
+    return false;
+  },
+  multiStep: (A, d) => {
+    const L = PK.lay(A), ids = PK.posIds(A, L), s = A.st.sel; if (!s || s.kind !== 'position') return false;
+    const i = ids.indexOf(s.id), j = i + d; if (i < 0 || j < 0 || j >= ids.length) return true;
+    const a = A.own.anchor && ids.includes(A.own.anchor) && A.own.multi ? A.own.anchor : s.id, ia = ids.indexOf(a), run = ids.slice(Math.min(ia, j), Math.max(ia, j) + 1);
+    A.putOwn({ multi: run.length > 1 ? run : null, anchor: a }); A.do.select('position', ids[j]); PK.reveal(A, 'pf-p-' + ids[j]); return true;
+  },
+  multiRows: (A, rows) => {
+    const mu = A.own.multi || [];
+    return A.memo('pk.multi', [rows, mu.join(',')], () => rows.map((r) => { if (!r || !r.line || !/^pf-p-/.test(r.k || '')) return r; const id = r.k.slice(5), p0 = r.pick;
+      return { ...r, cls: mu.includes(id) && !/\bon\b/.test(r.cls) ? r.cls + ' pk-msel' : r.cls, pick: (e) => { if (PK.multiPick(A, id, e)) return; if (p0) p0(e); } }; }));
+  },
+  vals: (A, L, pk, v) => {
+    const st = A.st, own = A.own, page = L.page, badge = KA.badge(), n = KA.notifs(A), ses = KA.session(A), live = A.moment.live;
+    const working = KA.orders(A).filter((o) => o.can && o.can.cancel).length, at = PK.place(A, L), sameDraft = !!st.draft && st.draft.sym === pk.sym;
+    let I = v.inspector || {};
+    if (pk.on && pk.sel.kind === 'cancel' && pk.can) I = PK.canVm(A, I, pk.can);
+    else if (pk.on && pk.sel.kind === 'fill' && pk.fill) I = PK.fillVm(A, I, pk.fill);
+    const kindWord = pk.sel.kind === 'fill' ? 'Replay This Moment on Trade' : 'Open ' + pk.sym + ' on Trade';
+    const shell = {
+      winCls: KU.cx('win pk-win', L.right && 'pk-open', L.chain && 'pk-wide', st.ui.aux && 'inactive'),
+      inspTitle: L.inTicket ? 'Order Ticket' : 'Strategy Builder',
+      inspTitleCls: KU.cx('tb-title pk-dtitle', L.inTicket && (L.draft || !!L.mod) && 'pk-dt12'),
+      side: L.side, right: L.right, strip: L.strip, leadStyle: L.side ? '' : 'width: 144px',
+      colCls: KU.cx('pk-col', L.dock && 'pk-dock', L.tight && 'pk-tight'), colStyle: 'right: ' + L.DW + 'px',
+      topCls: 'pk-in pk-top', tablesCls: 'pk-in pk-grow',
+      sideTip: L.side ? 'Hide the sidebar' : 'Show the sidebar', toggleSide: () => A.cmd('sidebar'),
+      inspTip: L.chain ? (L.inTicket ? 'Show the strategy builder' : 'Show the order ticket') : L.right ? 'Hide the order ticket' : 'Show the order ticket', toggleInsp: () => A.cmd('inspector'),
+      nav: ['portfolio', 'trade', 'charts', 'notifications'].map((id) => { const b = id === 'portfolio' ? working : id === 'notifications' ? n.unread : 0;
+        return { id, k: 'nav-' + id, title: PK.TITLES[id], icon: PK.ICONS[id], cls: KU.cx('side-row', page === id && 'cur'), pick: () => A.cmd(id), hasBadge: b > 0, badge: String(b),
+          badgeTip: id === 'portfolio' ? b + (b === 1 ? ' working order' : ' working orders') : b + (b === 1 ? ' unread notification' : ' unread notifications') }; }),
+      title: PK.TITLES[page] || '', account: badge.account, mode: badge.mode, modeCls: KU.cx('tag', badge.paper ? 'warn' : 'err'), sub: '· ' + (ses.replay ? ses.replay + ' · ' : '') + ses.text,
+      modesOn: !!L.mode, modes: [['list', 'Show as a list (⌥⌘1)', 'k-list', 'pkList'], ['gallery', 'Show as a gallery of tiles (⌥⌘2)', 'k-grid', 'pkGallery']].map(([id, tip, icon, cmd]) => ({ id, k: 'mode-' + id, tip, icon, cls: KU.cx('seg-i', L.mode === id && 'on'), pick: () => A.cmd(cmd) })),
+      eyeCls: KU.cx('tb-btn', pk.on && 'on'), eyeTip: pk.on ? 'Close the preview (Space)' : 'Preview the selected row (Space)', eye: () => A.cmd('pkPeek'), keep: (e) => { if (e && e.preventDefault) e.preventDefault(); },
+      replaying: !live, today: () => A.do.live(), lock: () => A.do.lock(),
+      isPortfolio: L.pf, pfList: L.pf && L.mode === 'list', tradeList: L.tradeList, listCol: L.tradeList && L.listCol, mainCls: 'pk-main' + (L.listCol ? '' : ' gut') + (A.own.detMove ? ' pk-anim' : ''), details: L.details, chain: L.chain, isCharts: page === 'charts', isNotifs: page === 'notifications',
+      chartStyle: 'height: ' + L.chartH + 'px', whatIf: L.pf && !!(st.whatIf && st.whatIf.on),
+      hint: own.hint !== false, hintText: 'Select a row and press Space to preview it with its chart. The arrow keys move to the next row, Return opens it, Esc closes the preview.', hintOff: () => A.putOwn({ hint: false }),
+      inTicket: L.inTicket, inBuilder: L.right && !L.inTicket,
+    };
+    let peek = { on: false, qp: false }, qpv = PK.QP0;
+    if (pk.on) {
+      const q = PK.seq(A, L, pk), i = PK.at(q, pk.sel), nq = q.length, gal = L.gallery, word = gal ? 'tile' : 'row';
+      const pg = (d) => () => PK.step(A, d), first = i <= 0, last = i < 0 || i >= nq - 1;
+      peek = { on: true, style: 'left: ' + at.x + 'px; top: ' + at.y + 'px; height: ' + at.h + 'px', name: pk.sel.kind === 'fill' && pk.fill ? pk.fill.sym : pk.sel.kind === 'cancel' && pk.can ? pk.can.sym : I.title || pk.sym,
+        kind: sameDraft ? 'Ticket' : I.cap || 'Symbol', pagerOn: i >= 0, count: i >= 0 ? i + 1 + ' of ' + nq : '',
+        prevCls: 'btn sm plain icon' + (first ? ' off' : ''), nextCls: 'btn sm plain icon' + (last ? ' off' : ''),
+        prevTip: first ? 'This is the first ' + word + '.' : 'Previous ' + word + (gal ? ' (←)' : ' (↑)'), nextTip: last ? 'This is the last ' + word + '.' : 'Next ' + word + (gal ? ' (→)' : ' (↓)'),
+        prev: pg(-1), next: pg(1), barTip: at.dock ? 'Drag to float the preview over the content' : 'Double-click to put the preview back beside the content',
+        chartOn: true, bodyCls: 'pk-p-body pk-f' + (Math.max(0, i) % 2), openTip: kindWord + ' (Return)', open: () => PK.open(A), close: () => PK.close(A),
+        home: (e) => { if (e && e.target && e.target.closest && e.target.closest('[data-nodrag]')) return; if (A.own.at) A.putOwn({ at: null }); },
+        drag: (e) => { if (e.target && e.target.closest && e.target.closest('[data-nodrag]')) return; const p0 = at; A.drag(e, { threshold: 3, move: (m) => A.putOwn({ at: { x: PK.clamp(p0.x + m.dx, 8, 1440 - PK.PW - 8), y: PK.clamp(p0.y + m.dy, 58, PK.WH - PK.QH - 8) } }) }); } };
+      if (pk.qk) { const q2 = PK.qp(A, L, pk, peek); if (q2) { qpv = q2; peek = { on: false, qp: true, style: 'left: ' + at.x + 'px; top: ' + at.y + 'px' }; } }
+    }
+    // the parts' rows with Quick Look in their menus (P5), Positions fitted beside the docked panel (P1), the sidebar's rows previewing on Trade (P4)
+    const P = v.portfolio; let pf = P;
+    if (P && P.tab && L.mode === 'list') {
+      pf = { ...P };
+      if (P.isPos && P.pos && P.pos.rows) { const fp = PK.fitPos(A, L, P.pos, !!P.whatIf); pf.pos = { ...fp, rows: PK.multiRows(A, PK.actSel(A, PK.qlRows(A, 'pos', fp.rows, (r) => r.line || r.l2))) }; }
+      if (P.isOrd && P.ord) pf.ord = { ...P.ord, work: PK.qlRows(A, 'ow', P.ord.work), done: PK.qlRows(A, 'od', P.ord.done) };
+      if (P.isFill && P.fill) pf.fill = { ...P.fill, rows: PK.qlRows(A, 'fill', P.fill.rows, (r) => r.row) };
+      if (P.isCan && P.can) pf.can = { ...P.can, rows: PK.canHeads(A, PK.qlRows(A, 'can', P.can.rows, (r) => r.row)) };
+      // with the panel open a new tab, filter or range keeps the panel on a row of the list on screen (fix 1, review P3)
+      if (pk.on) {
+        const snap = (x) => ({ ...x, pick: () => { x.pick(); PK.snapList(A); } });
+        pf.tabs = A.memo('pk.ltabs', [P.tabs], () => (P.tabs || []).map(snap));
+        pf.filters = A.memo('pk.lflt', [P.filters], () => (P.filters || []).map(snap));
+        if (pf.fill && P.fill.ranges) pf.fill = { ...pf.fill, ranges: A.memo('pk.lrng', [P.fill.ranges], () => P.fill.ranges.map(snap)) };
+      }
+    }
+    const trap = pk.on && L.tradeList;
+    // a modify-mode ticket opened from a tile: its Discard Change also closes the pane it opened
+    let tk = v.ticket;
+    // "Draft kept. Resume it…" is said when the window closes; the window that opens again on that draft does not repeat it
+    if (tk && tk.note && tk.note.on && /^Draft kept/.test(tk.note.text || '')) tk = { ...tk, note: { on: false } };
+    if (L.mod && tk && tk.on && tk.modify && tk.actions) { const a = tk.actions; tk = { ...tk, actions: { ...a, close: () => { a.close(); A.putOwn({ mod: null }); } } }; }
+    const tw = PK.twVals(A, L, tk, v.review);
+    const gal = PK.gallery(A, L, P);
+    PK.keepSeen(A, L, pk, gal);
+    return { ...v, inspector: I, portfolio: pf, ticket: tk, tw, rvw: v.review, review: L.tw && v.review && v.review.on ? { ...v.review, on: false } : v.review, watchlist: PK.wl(A, 'side', v.watchlist, trap), wlTabs: PK.wl(A, 'tabs', v.wlTabs, trap), shell, peek, gal, p: qpv, strip: PK.stripVals(A, pk, v.strip) };
+  },
+  // ── the order window's own values: its head (what is traded, the account), the impact row and the buttons. The form and the review are the parts' own. ──
+  twVals: (A, L, T, R) => {
+    if (!L.tw) return { on: false };
+    const st = A.st, F = KD.fmt, sym = L.twSym, q = A.q(sym) || KD.quote(sym, 0), y = KD.SY[sym] || {}, dp = F.dp(sym), b = KA.badge(), up = (q.chg || 0) >= 0, M = '−';
+    const d = st.draft, buy = !!d && d.side === 'BUY', H = T && T.header ? T.header : null;
+    const out = { on: true, form: L.form, rev: L.rv, name: y.name || '', last: F.n(q.last, dp), chg: (up ? '+' : M) + F.n(Math.abs(q.chg || 0), dp) + ' (' + F.pct(q.chgPct) + ')', chgCls: 'num ' + (up ? 'up' : 'down'),
+      bidAsk: F.n(q.bid, dp) + ' × ' + F.n(q.ask, dp), sizes: F.n(q.bidSize || 0, 0) + ' × ' + F.n(q.askSize || 0, 0), markOn: !!(H && (H.markOn || q.frozen)), mark: H ? H.mark || (q.frozen ? 'Frozen' : '') : '', markCls: H ? H.markCls : 'tag', markTip: H ? H.markTip : '',
+      mode: b.mode, modeCls: KU.cx('tag', b.paper ? 'warn' : 'err'), account: b.account, bookOn: !L.twOpt, optOn: !!L.twOpt };
+    const F2 = (T && T.footer) || { rows: [] }, X = (T && T.actions) || {}, mod = H && H.modOn;
+    const rows = (F2.rows || []).map((r) => ({ k: r.k, label: r.label, value: r.value, sub: r.sub || '', vcls: 'tw-cv ' + (r.cls || 'num'), tip: r.label + ': ' + r.value + (r.sub ? ' (' + r.sub + ')' : '') }));
+    out.impOn = L.form || (!!st.review && !!d && st.review.draftId === d.id && rows.length > 0);
+    Object.assign(out, { impTitle: mod ? 'Change' : F2.title || 'If it fills', rows, pendOn: !!F2.pendOn, pend: F2.pend || '' });
+    if (L.rv) {
+      return { ...out, ...(L.twOpt ? PK.optHead(A, L) : null), title: (R && R.title) || 'Review Order', titleCls: 'tw-title', name: sym + ' · ' + (y.name || ''), rvHint: R && R.isCombo ? 'Built in the strategy builder beside the option chain.' : '' };
+    }
+    const why = X.whyOn ? X.why : '', sent = why || F2.sentence || '';
+    if (L.twOpt) Object.assign(out, PK.optHead(A, L));
+    return { ...out, name: mod ? sym + ' · ' + (y.name || '') : out.name, title: mod ? H.modTitle : (buy ? 'Buy ' : 'Sell ') + (L.twOpt && H && H.optTitle ? H.optTitle : sym), titleCls: KU.cx('tw-title', !mod && (buy ? 'up' : 'down')),
+      warns: F2.warns || [], warnsOn: !!F2.warnsOn,
+      clearOn: X.clearOn !== false, clear: X.clear, clearTip: X.clearTip || '', close: X.close, closeTip: X.closeTip || '', closeLabel: X.closeLabel || 'Close',
+      sent, sentTip: sent, sentCls: KU.cx('tw-sent', why && 'tk-err'), review: X.review, reviewCls: X.reviewCls || 'btn pri tk-rv off', reviewLabel: X.label || 'Review…', reviewTip: X.reviewTip || '' };
+  },
+  // the option ticket's head and its quote panel (r13/ORDER-WINDOW-TYPES.md 2.5): the contract's last, bid × ask, IV and delta from the chain row; the underlying's chart has no order lines
+  optHead: (A, L) => {
+    const st = A.st, F = KD.fmt, o = st.review ? st.review.order : st.draft, c = o && o.opt, oq = c && KD.optionQuote(o.sym, c, st.tick);
+    if (!oq) return { bookOn: true, optOn: false };
+    const n2 = (v) => F.n(v, 2), sq = A.q(o.sym) || KD.quote(o.sym, 0);
+    const rows = [['Bid', n2(oq.bid), 'The best bid for this contract'], ['Ask', n2(oq.ask), 'The best ask for this contract'], ['Mid', F.n((oq.bid + oq.ask) / 2, 3), 'Halfway between bid and ask'], ['Last', n2(oq.last), 'The last trade'],
+      ['Volume', F.n(oq.volume, 0), 'Contracts traded today'], ['Open interest', F.n(oq.oi, 0), 'Open contracts (yesterday, from IB)'], ['Implied volatility', F.n(oq.iv * 100, 1) + '%', 'IB option model'], ['Delta', F.n(oq.delta, 2), 'IB option model']]
+      .map(([label, value, tip], i) => ({ k: 'tw-oq-' + i, label, value, tip }));
+    return { bookOn: false, optOn: true, last: n2(oq.last), chg: o.sym + ' ' + F.n(sq.last, F.dp(o.sym)), chgCls: 'muted num', bidAsk: n2(oq.bid) + ' × ' + n2(oq.ask), sizes: '—', name: 'IV ' + F.n(oq.iv * 100, 1) + '% · Delta ' + F.n(oq.delta, 2) + ' · ' + oq.dte + (oq.dte === 1 ? ' day' : ' days') + ' left',
+      optName: oq.longLabel, optRows: rows, optNote: 'From IB. Prices are per share; a contract is 100 shares.' };
+  },
+  // a row's own button (Add, Reduce, Close…, Options) selects its row first: opening the ticket for that symbol then keeps the selection in the table (fix 1, review P3)
+  // On a stock row its Add and Reduce carry the panel's names, Add… and Reduce… (they open the order window: R10 and PANEL.md W.9; review F16)
+  actSel: (A, rows) => (!Array.isArray(rows) ? rows : A.memo('pk.acts', [rows, KA.positions(A)], () => rows.map((r) => { if (!(r && r.acts && r.acts.length && /^pf-p-/.test(r.k || ''))) return r;
+    const p = KA.positions(A).find((x) => x.id === r.k.slice(5)), stk = !!p && p.kind !== 'OPT';
+    return { ...r, acts: r.acts.map((b) => ({ ...b, label: stk && (b.label === 'Add' || b.label === 'Reduce') ? b.label + '…' : b.label, run: (e) => { A.do.select('position', r.k.slice(5)); b.run(e); } })) }; }))),
+  // R3: the selected tile (or, with the panel open, the selected row) stays visible when the layout changes under it: the panel opens or docks again, the ticket opens,
+  // the tab changes. Scrolling happens once per change of the selection or of the layout, never while the user scrolls (fix 1, review G6)
+  _seen: '',
+  keepSeen: (A, L, pk, gal) => {
+    let k = null;
+    if (L.gallery) { const t = (gal.tiles || []).find((x) => / cur\b/.test(x.cls)); k = t ? t.k : null; }
+    else if (pk.on) { const q = PK.seq(A, L, pk), i = PK.at(q, pk.sel); k = i >= 0 ? q[i].k : null; }
+    const sig = k ? [k, L.page, L.mode, L.cols, L.dock, L.right, L.UW, (A.st.portfolio || {}).tab].join('|') : '';
+    if (sig === PK._seen) return;
+    PK._seen = sig; if (k) PK.reveal(A, k);
+  },
+};
+const own_on = (A) => A.own.peek === true;   // lock round 6: the preview panel stays open while locked (it is redacted with the window, under the lock page)
+// A part defect worked around here, never in the kit: the watchlist part's esc reads two helpers from outside the closure that defines them (parts/watchlist.js, the esc line) and throws,
+// which stops the Esc ladder before the board's rung and the selection. Until the part is fixed the shell supplies the same rung; a fixed part is left alone.
+(() => { const p = KA.parts && KA.parts.watchlist; if (!p || !p.esc) return;
+  try { p.esc({ st: { watchlist: {} } }); } catch (e) { p.esc = (A) => { const S = A.st.watchlist || {}; if (S.ren || S.mgRen) { A.put('watchlist', { ren: null, mgRen: null }); return true; } return false; }; } })();
+class Component extends DCLogic {
+  state = KA.init({ nav: { page: 'portfolio' }, sel: { kind: 'position', id: 'NVDA' }, prefs: { inspector: false },
+    lists: { items: KD.LISTS.concat(['TOP_PERC_GAIN', 'MOST_ACTIVE'].map((id, i) => ({ id: 'scan' + (i + 1), name: KD.SCANNER_NAMES[id], auto: false, syms: (KD.SCANNERS[id] || []).slice(0, 8).map((r) => r.sym).filter((s) => KD.SY[s]), scanner: id }))), sel: 'mine', hidden: [] },
+    own: { peek: false, at: null, mode: { portfolio: 'list', trade: 'list' }, hint: true } });
+  componentDidMount() { KA.mount(this, PK.hooks); }
+  componentWillUnmount() { KA.unmount(this); }
+  renderVals() { const A = KA.app(this), L = PK.lay(A), pk = PK.peekOf(A), ph = PK.place(A, L).h; return PK.vals(A, L, pk, KA.vals(A, PK.parts(A, L, pk, ph), {})); }
+}
+</script>
+</body>
+</html>

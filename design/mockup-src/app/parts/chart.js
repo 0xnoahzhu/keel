@@ -102,9 +102,9 @@ const lineItems = (A, sym, drag) => {
       it.push({id: 'o:' + o.id, kind: 'order', oid: o.id, price: px, base: main, pkey: key, can: o.can, label: lab + (o.hoursMark ? ' · ' + o.hoursMark : ''),
         pend: dragged ? '→ ' + F.n(px, dp) + ' · Modify…' : o.pendingText, cls: 'ch-l-ord ' + (o.side === 'BUY' ? 'ch-buy' : 'ch-sell'), drag: o.can.modify && !tr, fixed: tr});
     });
-    KA.alerts(A).filter(a => a.sym === sym && a.on).forEach(a => {
-      const dragged = drag && drag.key === 'a:' + a.id, px = dragged ? drag.px : a.px;
-      it.push({id: 'a:' + a.id, kind: 'alert', aid: a.id, price: px, label: 'Alert ' + F.n(px, dp), cls: 'ch-l-alert', drag: true, bell: true});
+    KA.alerts(A).filter(a => a.sym === sym && a.on && a.level).forEach(a => { // a kind with a price level has a tag; a plain above/below alert drags
+      const dragged = drag && drag.key === 'a:' + a.id, px = dragged ? drag.px : a.px, mv = !a.kind || a.kind === 'up' || a.kind === 'down';
+      it.push({id: 'a:' + a.id, kind: 'alert', aid: a.id, price: px, label: 'Alert ' + F.n(px, dp), cls: 'ch-l-alert', drag: mv, fixed: !mv, bell: true, tip: a.text + (a.note ? ' \u00b7 ' + a.note : '')});
     });
     const d = st.draft;
     if (d && d.sym === sym && !rp.on) {
@@ -271,7 +271,7 @@ const labelVals = (A, l, f, sym, id, dp, gate, tile) => {
   const sel = A.st.sel, isSel = l.kind === 'order' && sel && sel.kind === 'order' && sel.id === l.oid;
   return {k: 'ch-lab-' + l.id.replace(':', '-'), text: (l.off === 'above' ? '↑ ' : l.off === 'below' ? '↓ ' : '') + (pend ? l.pend : l.label), cls: 'ch-lab ' + l.cls + (can ? ' ch-drag' : '') + (dragging ? ' ch-dragging' : '') + (isSel ? ' ch-lab-sel' : '') + (l.off ? ' ch-off' : ''),
     style: 'top:' + (l.labelY - 10) + 'px', bell: !!l.bell, grip: can && !tile, pend, down: start,
-    tip: pend ? (gate.ok ? 'Click to review the change; drag to adjust it. Nothing is sent before Confirm.' : gate.why) : l.kind === 'order' ? (can ? 'Drag to change the price; nothing is sent until you review it' : gate.why || l.can && 'This order cannot be changed') : l.kind === 'alert' ? 'Drag to move the alert. Keel watches it while it is open.' : l.kind === 'draft' && !l.fixed ? (l.write && l.field === 'trail' ? 'Drag to change the trail: its distance to the last price' : 'Drag to change the ' + ({entry: 'limit', trigger: 'trigger', lmtOffset: 'limit offset', cap: 'price cap'}[l.field] || l.field) + ' price of the ticket') : l.tip || 'Your average cost',
+    tip: pend ? (gate.ok ? 'Click to review the change; drag to adjust it. Nothing is sent before Confirm.' : gate.why) : l.kind === 'order' ? (can ? 'Drag to change the price; nothing is sent until you review it' : gate.why || l.can && 'This order cannot be changed') : l.kind === 'alert' ? (l.tip ? l.tip + '. ' : '') + (can ? 'Drag to move the alert.' : 'Its level follows the alert.') + ' Keel watches it while it is open.' : l.kind === 'draft' && !l.fixed ? (l.write && l.field === 'trail' ? 'Drag to change the trail: its distance to the last price' : 'Drag to change the ' + ({entry: 'limit', trigger: 'trigger', lmtOffset: 'limit offset', cap: 'price cap'}[l.field] || l.field) + ' price of the ticket') : l.tip || 'Your average cost',
     modify: () => A.do.review({kind: 'modify', orderId: l.oid}), drop: e => {if (e && e.stopPropagation) e.stopPropagation(); A.do.pending(l.oid, null);},
     modCls: 'btn mini pri' + (gate.ok ? '' : ' off'), why: gate.ok ? 'Review the change before it is sent' : gate.why,
     pick: () => {}};
@@ -300,7 +300,8 @@ const barVals = (A, id, iv, ext, rp, ivOpen) => {
 const chartMenu = (A, id, sym, iv, isIdx, gate, q, f, e) => {
   const tr = isIdx ? [] : [{label: 'Buy ' + sym + '…', off: !gate.ok, why: gate.why, run: () => A.do.ticket({sym, side: 'BUY'})}, {label: 'Sell ' + sym + '…', off: !gate.ok, why: gate.why, run: () => A.do.ticket({sym, side: 'SELL'})}, {sep: true}];
   return [...tr,
-    {label: 'Add Alert 3% Above', run: () => A.do.alertAt(sym, KC.snap(q.last * 1.03, 0.01))},
+    ...(isIdx ? [] : (() => {const p = e && e.currentTarget ? KC.snap(KC.cross(f, local(e).x, local(e).y).price, 0.05) : null; return p > 0 ? [{label: 'Alert at ' + F.n(p, F.dp(sym)), run: () => A.do.alertAt(sym, p)}] : [];})()), // the price under the pointer, at once, with Undo
+    {label: 'Add Alert\u2026', off: isIdx, why: isIdx ? 'An index has no alerts in Keel. Use its ETF.' : '', run: () => A.cmd('alert', {sym})},
     {label: 'Show Option Chain', off: isIdx, why: isIdx ? 'An index has no options in Keel. Trade its ETF or its options.' : '', run: () => A.do.symbol(sym, {page: 'trade', view: 'options'})},
     {sep: true},
     {label: 'Zoom In', run: () => putInst(A, id, {zoom: (inst(A.st, id).zoom || 0) + 1})},
@@ -324,13 +325,14 @@ const headVals = (A, sym, q, y, ses, isIdx, delayed, frozen, gate, id, iv, mode,
   return {sym, name: y.name, last: F.n(q.last, dp), lastCls: 'num ch-last' + (frozen ? ' ch-dim' : ''), chg: sg(q.chg, dp), pct: sg(q.chgPct, 2) + '%', chgCls: 'num ' + (q.chg >= 0 ? 'up' : 'down'),
     arrow: q.chg >= 0 ? '▲' : '▼', hasSes: ext && !extLine, ses: tags[key] || '', sesTip: ses.text, extLine, hasExt: !!extLine,
     lastTip: 'Last trade ' + (rp.on ? 'as replayed: ' + KD.dayInfo(rp.day).label + ', ' + F.hm(rp.minute < 0 ? rp.minute + 1440 : rp.minute) : 'at ' + F.hm(KD.NOW.minute)) + ' ET',
-    lastTime: rp.on ? '' : (closed ? 'Market closed · last quote from 4:00 PM' : 'Last trade ' + F.hm(KD.NOW.minute) + ' ET'),
+    lastTime: rp.on || !(o.box && o.box.w >= 1320) ? '' : (closed ? 'Market closed · last quote from 4:00 PM' : 'Last trade ' + F.hm(KD.NOW.minute) + ' ET'), // a narrower head has no room for it: it wrapped out of sight (the last price's tip says it)
     bid: isIdx ? '' : F.n(q.bid, dp) + ' × ' + F.n(q.ask, dp), sizes: isIdx ? '' : F.n(q.bidSize / 100, 0) + ' × ' + F.n(q.askSize / 100, 0), hasBook: !isIdx,
     range: F.n(q.low, dp) + ' – ' + F.n(q.high, dp), vol: isIdx ? '' : F.vol ? F.vol(q.volume) : F.k(q.volume), hasVol: !isIdx,
     delayed, frozen, frozenTip: frozen ? 'Prices stopped when the connection to IB Gateway was lost' : '', frozenText: frozen ? 'Frozen since ' + String(st.conn.lostAt || '').replace(/:(\d\d) (AM|PM)/, ' $2') : '',
     trade: !isIdx, idx: isIdx, idxText, proxy: y.proxy || '', hasProxy: !!y.proxy, showProxy: () => A.do.symbol(y.proxy, {page: 'trade'}),
     buy: btn('BUY'), sell: btn('SELL'), options: () => A.do.symbol(sym, {page: 'trade', view: 'options'}),
-    alert: () => A.do.alertAt(sym, KC.snap(q.last * 1.03, 0.01)), alertTip: 'Add an alert 3% above the last price (' + F.n(q.last * 1.03, dp) + '). Keel watches it while it is open.',
+    alert: () => A.cmd('alert', {sym}), alertTip: 'New Alert for ' + sym + ': a price, a move, volume, an indicator or an event (\u2325\u2318A)',
+    ...(() => {const n = KA.alerts(A).filter(a => a.sym === sym && a.on).length; return {alertN: String(n), hasAlertN: n > 0, alertNTip: n + (n === 1 ? ' alert' : ' alerts') + ' on ' + sym + ': show them', alertList: e => {A.put('notifications', {tab: 'alerts', alSym: sym}); A.do.pop('notifications.pop', e);}};})(),
     tileIv: IV[iv] ? IV[iv].short : iv, tileIvTip: 'Show the next interval (' + (IV[nextIv(iv)] || {}).long + ')', stepIv: e => {if (e && e.stopPropagation) e.stopPropagation(); putInst(A, id, {iv: nextIv(iv), zoom: 0});},
     remove: e => {if (e && e.stopPropagation) e.stopPropagation(); if (typeof o.onRemove === 'function') o.onRemove(sym);}, hasRemove: typeof o.onRemove === 'function',
     open: () => A.do.symbol(sym, {page: 'trade'})};

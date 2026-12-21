@@ -138,6 +138,7 @@ const privacy = A => {
     R(A, 'pin', 'PIN', 'btn', {text: 'Set · six characters', btn: 'Change PIN…', run: () => A.do.alert({title: 'Change the PIN?', text: 'Keel asks for the current PIN, then the new one twice. Letters, digits and symbols are allowed; the PIN cannot be recovered.', buttons: [{label: 'Cancel', role: 'cancel'}, {label: 'Change PIN…', role: 'default', run: () => A.do.note({where: 'settings', text: 'The PIN is kept by this prototype as it was.'})}]})}),
     R(A, 'lockAfter', 'Lock automatically', 'popup', {options: [['5', 'After 5 minutes'], ['15', 'After 15 minutes'], ['60', 'After 60 minutes'], ['never', 'Never']]}),
     R(A, 'lockSound', 'Lock sound', 'switch')]),
+  ...(typeof KLL !== 'undefined' ? [KLL.block(A)] : []), // lockset: the group Lock Screen Stocks (part locklist), below the lock controls
   G('Sharing', [R(A, 'hideShare', 'Hide balances while sharing the screen', 'switch', {help: 'Balances, P&L and quantities show as dots while the screen is shared or recorded.'})]),
   G('About the Lock', [R(A, null, 'Locking Keel does not stop trading through the logged-in IB Gateway.', 'text', {help: 'Orders at IBKR keep working and alerts keep running while Keel is locked.'})])];
 };
@@ -170,7 +171,8 @@ const order = (bl, f) => (f === 'strip' ? bl.filter(b => /strip|Strip/.test(b.k)
 const BUILD = {general, trading, notifications: notifs, privacy, connection, budget};
 const setVals = A => {
   const x = A.st.ui.aux, arg = x.arg || {}, pane = PANE_OF[arg.pane] || (BUILD[arg.pane] ? arg.pane : 'general');
-  return A.memo('sg.win', [A.st.prefs, pane, arg.focus, A.st.settings, A.st.conn, A.st.ui.note], () => ({on: true, title: PANES.find(p => p[0] === pane)[1], blocks: order(BUILD[pane](A, arg.focus), arg.focus).map(b => ({isGroup: false, isTheme: false, isStrip: false, isMatrix: false, ...b})),
+  // lockset: the memo also follows the lock screen list (st.locklist) and the popover (st.ui.pop); a block is not the list unless it says so (isLockList)
+  return A.memo('sg.win', [A.st.prefs, pane, arg.focus, A.st.settings, A.st.conn, A.st.ui.note, A.st.locklist, A.st.ui.pop], () => ({on: true, title: PANES.find(p => p[0] === pane)[1], blocks: order(BUILD[pane](A, arg.focus), arg.focus).map(b => ({isGroup: false, isTheme: false, isStrip: false, isMatrix: false, isLockList: false, ...b})),
     panes: PANES.map(p => ({k: 'sg-pane-' + p[0], cls: 'side-row' + (p[0] === pane ? ' cur' : ''), pick: () => A.do.settings(p[0])})).reduce((o, p, i) => {o[PANES[i][0]] = p; return o;}, {}),
     close: () => A.do.close('aux'), note: KA.note(A, 'settings')}));
 };
@@ -184,7 +186,8 @@ KA.part('settings', {
   vals: A => {
     const x = A.st.ui.aux, id = x && x.id;
     return {win: id === 'settings' ? setVals(A) : {on: false}, keys: id === 'settings.shortcuts' ? keysVals(A) : {on: false},
-      about: id === 'settings.about' ? {on: true, close: () => A.do.close('aux'), badge: KA.badge().text, gw: 'IB Gateway 10.53'} : {on: false}};
+      about: id === 'settings.about' ? {on: true, close: () => A.do.close('aux'), badge: KA.badge().text, gw: 'IB Gateway 10.53'} : {on: false},
+      ll: id === 'settings' && typeof KLL !== 'undefined' ? KLL.popVals(A) : {on: false}}; // lockset: the add popover of Lock Screen Stocks
   },
   key: (A, e) => {
     const x = A.st.ui.aux;
