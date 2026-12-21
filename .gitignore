@@ -7,4 +7,7 @@ xcuserdata/
 .DS_Store
 
 # official IB API source: local reference only, never commit or redistribute
-reference/
+/reference
+
+# the assembled application
+/build/
