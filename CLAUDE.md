@@ -2,7 +2,7 @@
 
 Read `docs/STATUS.md` and `docs/DECISIONS.md` before doing anything. `docs/README.md` is the index of everything else.
 
-Rules 1 to 6 and 10 to 12 come from the owner; `docs/DECISIONS.md` has the owner's words and dates, and marks where a rule is the assistant's reading of them. Rules 7 to 9 are the project's safety and working rules.
+Rules 1 to 6 and 10 to 13 come from the owner; `docs/DECISIONS.md` has the owner's words and dates, and marks where a rule is the assistant's reading of them. Rules 7 to 9 are the project's safety and working rules.
 
 1. **Development has started (owner, 2026-12-21), logic first.** All code is written by `agy` (the Antigravity command-line agent) with the Gemini Carbon model; the assistant coordinates and accepts the work and uses its own model as little as possible. `docs/dev/README.md` says how. Design changes still go into the prototype on the design canvas first (`docs/CANVAS.md`) and are shown early, page by page: on 2026-12-14 the owner had waited many hours without seeing one.
 2. **Stocks and options only.** US stocks, ETFs and their listed options. No futures, forex, bonds, crypto, funds or multi-currency features, anywhere.
@@ -16,3 +16,4 @@ Rules 1 to 6 and 10 to 12 come from the owner; `docs/DECISIONS.md` has the owner
 10. **Keep the record current.** At a milestone, update `docs/STATUS.md` and run the copy described in `docs/CANVAS.md` section 7.
 11. **AppKit, not SwiftUI.** The owner, 2026-12-21: "use UIKit, AppKit, not SwiftUI". UIKit only if an iPhone or iPad target is ever added (the assistant's reading).
 12. **The IB Gateway client is Keel's own code**, written from IB's current documentation or the official API source, with no third-party IB library. For now it is tested only against Keel's own mock gateway: the owner said not to connect to IB Gateway for tests yet, and rule 8 stands.
+13. **Git.** The owner, 2026-12-21: "Initialize the git repository, follow Conventional Commits, everything in English". Commits follow Conventional Commits and everything in the repository is written in English (the owner's words are quoted in translation). The assistant commits a task after accepting it; agy does not commit. `reference/` is never committed.
