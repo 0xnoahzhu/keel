@@ -1,0 +1,27 @@
+T05	feat(domain): add portfolio, account projection, what-if stress, and risk alerts	logic
+T06	feat(domain): add alert engine, 33-kind catalog, and 5-day preview backtester	logic
+T07	feat(storage): add disk store, watchlists, settings, ledgers, flex import, and undo	logic
+T08	feat(storage): add lock manager, pin lockout, reset keel, and lock symbol list	logic
+T13	feat(simulate): add the broker protocol and the canonical market dataset	logic
+T14	feat(simulate): implement in-memory SimulatedBroker with matching and outages	logic
+T15	feat(core): add 7-language localization, store, replay engine, and menu router	logic
+T16	feat(core): add Portfolio, Watchlist, Trade, and Charts grid view models	logic
+T17	feat(core): add Space Quick Look Peek view models for all 11 preview kinds	logic
+T18	feat(core): add Order Window, Review, Command Palette, and Option Chain view models	logic
+T19	feat(core): add New Alert window, Notifications, Settings, and Lock view models	logic
+A01	feat(app): add macOS 27 app shell, menus, snapshot runner, and app bundler	ui
+A02	feat(app): build Portfolio page tables, gallery, account header, and what-if	ui
+A03	feat(app): build watchlist pane and Core Graphics interactive chart view	ui
+A04	feat(app): build Trade detail tabs, replay bar, Hide Details, and Charts grid	ui
+A05	feat(app): build Space Quick Look Peek panel across all 11 preview kinds	ui
+A06	feat(app): build Large Order Window, in-window Review, and Command Palette	ui
+A07	feat(app): build Option Chain view, Strategy Builder, and Exercise flow	ui
+A08	feat(app): build New Alert window, Bell popover, and Notifications reading page	ui
+A09	feat(app): build 6-pane Settings window, Lock Screen, Shortcuts, and About	ui
+A10	feat(app): complete 7-language RTL localization, accessibility, and consistency pass	ui
+A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
+T09	feat(wire): add IBTransport, v100 framing, classic and protobuf wire codecs	ib
+T10	feat(wire): add typed classic and protobuf IB request and event schemas	ib
+T11	feat(ib): add IBClient session actor, pacing queues, line budget, and recovery	ib
+T12	feat(mock): add wire-level MockGateway actor for testing KeelIB	ib
+T20	feat(ib): add IBBroker adapter conforming to KeelBroker over IBClient	ib

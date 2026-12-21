@@ -8,7 +8,7 @@ You are finished when the coordinator's check passes. It runs, outside your sand
 `swift build --disable-sandbox -Xswiftc -warnings-as-errors`
 `swift test --disable-sandbox -Xswiftc -warnings-as-errors`
 `zsh docs/dev/accept.sh`
-and, for an interface milestone, `zsh scripts/snapshot.sh <folder>` followed by `python3 docs/dev/check-snapshots.py docs/dev/snapshots.tsv <folder> <milestone>`: every picture listed in `docs/dev/snapshots.tsv` must exist in light and dark and must not be blank, and your milestone must have registered its screens there. Run all of it yourself first if your sandbox allows it.
+and, for an interface milestone, `zsh scripts/snapshot.sh <folder>` followed by `python3 docs/dev/check-snapshots.py docs/dev/snapshots.tsv <folder> <milestone>`: every picture listed in `docs/dev/snapshots.tsv` must exist in light and dark and must not be blank, and your milestone must have registered its screens there. Run all of it yourself first if your sandbox allows it. The snapshot names in the plan are the minimum: register every window, pane, sheet, popover and notable state that your milestone builds.
 Then write `docs/dev/reports/<milestone>.md`, at most 40 lines: what was built, the public interface, the tests, what is not done, questions.
 
 If `docs/dev/reports/<milestone>-gate.log` exists, an earlier attempt at this milestone failed the check: read it, look at what is already in the working tree, and repair that instead of starting again. Do not commit. Do not start the app with a window (rule 15).
