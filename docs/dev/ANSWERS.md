@@ -9,3 +9,11 @@
 **Q4.** The order window has the 18 stock and 10 option order types of `ORDER-TYPES.md` and `ORDER-WINDOW-TYPES.md`, nothing more for now. Do not add a stop-and-target pair: no feature that the documents do not have. For offsets (Snap, Pegged, Trailing) take the sign convention from IB's documentation and the reference, and say in your report what you confirmed and where.
 
 **Q5.** The market strip is read-only context with up to 8 symbols that the user chooses and orders (SPX, NDX, RUT, VIX at first); an index never has an order, an alert or a position. Settings opens from the Keel menu and with Command-comma only. Everything else as the documents have it.
+
+## Added 2026-12-21, after the owner's instruction to build everything
+
+- Adding an alert: `design/r13/ALERTS2.md` and the mockup part `alertwin` are the specification (the grid of every kind, the sentence with its values, Repeat with Only Once, Once a Day and Every Time, Hours, Note, the preview with its counts). Where ALERTS.md and ALERTS2.md differ, ALERTS2.md wins.
+- Lock screen stocks: `design/r13/LOCK-SYMBOLS.md` and the mockup part `locklist`. The older `LOCK-LIST.md` (adding on the lock screen) was turned down.
+- Trade page: the chevron at the right end of the replay bar hides and shows Book, News, Facts and Activity (View menu, Shift-Command-Y).
+- Lists that the user orders are reordered by dragging (the market strip symbols; watchlist rows and sets where the mockup allows it). The menu and the keyboard stay as the alternative.
+- The app starts on the simulated broker. A real connection does not exist in this run: the Connection pane of Settings is built as the mockup shows it, and its controls change settings only.

@@ -13,3 +13,12 @@ Keel is a native macOS trading client for US stocks, ETFs and their listed optio
 9. **Swift 6.4, macOS 27, Swift Package Manager**, strict concurrency, no warnings, no force unwraps outside tests. Names and comments in US English.
 10. **Every task ends** with `swift build` and `swift test` passing and a report `docs/dev/reports/<task>.md`: what was built, the public interface, the tests, what is not done, Questions. Say plainly what fails or was skipped.
 11. **No personal data anywhere:** no names, mail addresses, account numbers or keys. Test accounts look like `DU0000000`.
+
+## Added 2026-12-21 for the full implementation
+
+12. **The app never talks to IB code directly.** Everything above the broker boundary (KeelCore, KeelApp) uses one broker protocol. `SimulatedBroker` is the only implementation the app is built with in this run. KeelCore and KeelApp never import KeelWire or KeelIB.
+13. **No networking code in this run.** No `import Network`, `NWConnection`, `URLSession`, sockets or `CFStream` anywhere under `Sources/`. The IB client is written against the transport protocol and tested with in-memory bytes only; the socket transport is not written yet.
+14. **Interface code is programmatic AppKit**: no storyboards, no xib files, no SwiftUI, no third-party interface code. Charts are drawn by Keel itself (Core Graphics or layers). Liquid Glass follows `design/docs/LIQUID-GLASS-RULES.md`; where that conflicts with the mockup or an owner decision, the owner decision wins: say so in the report.
+15. **Nothing shows up on the owner's screen while you work.** Never launch the app with a window, never play a sound, never post or request a system notification, never touch the Keychain, Touch ID or the user's Library folder from tests or from snapshot mode. Tests and snapshot mode use a temporary folder and the test clock. Look at the interface only through tests and `scripts/snapshot.sh`.
+16. **Every string the user sees is localizable** in English (the base), Simplified Chinese, Hindi, Spanish, French, Arabic and Bengali, and must load in a `swift build` product (no step that only Xcode performs). Arabic lays out right to left.
+17. **Keep to the mockup.** `design/mockup-src/` is the approved design: wording, order of controls, sizes, colours and behaviour come from it and from the documents. Do not invent features and do not drop any. No toasts: feedback appears in place, as in the mockup.

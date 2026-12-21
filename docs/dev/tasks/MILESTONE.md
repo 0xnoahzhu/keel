@@ -1,13 +1,14 @@
 # Task: one milestone of the plan
 
-The prompt names the milestone (for example T03). Read `docs/dev/RULES.md`, `docs/dev/ANSWERS.md`, `docs/dev/PLAN.md` (sections 1 and 2 and your milestone), the reports of the earlier milestones in `docs/dev/reports/`, and the documents your milestone names. The mockup's source is in `design/mockup-src/` (read its README first).
+The prompt names the milestone (for example T05 or A03). Read `docs/dev/RULES.md`, `docs/dev/ANSWERS.md`, `docs/dev/PLAN.md` (section 1 and your milestone), the reports in `docs/dev/reports/` of the milestones yours builds on, and the documents and mockup files your milestone names. The mockup's source is in `design/mockup-src/` (README first). Pictures of the mockup, if there are any, are in `reference/ui-shots/`.
 
-Do exactly that milestone: its files, its public interface, its tests. Keep the earlier milestones building and passing; change their code only where your milestone needs it, and say so in the report. Write nothing outside `Package.swift`, `Sources/`, `Tests/` and `docs/dev/`.
+Do exactly that milestone: its files, its public interface, its tests. Keep everything that exists building and passing; change earlier code only where your milestone needs it, and say so in the report. Write only under `Package.swift`, `Sources/`, `Tests/`, `scripts/` and `docs/dev/`.
 
-You are finished when these three commands succeed, which is what the coordinator runs after you:
+You are finished when the coordinator's check passes. It runs, outside your sandbox:
 `swift build --disable-sandbox -Xswiftc -warnings-as-errors`
 `swift test --disable-sandbox -Xswiftc -warnings-as-errors`
 `zsh docs/dev/accept.sh`
-Then write `docs/dev/reports/<milestone>.md` (rule 10 of `RULES.md`), at most 40 lines.
+and, for an interface milestone, `zsh scripts/snapshot.sh <folder>` followed by `python3 docs/dev/check-snapshots.py docs/dev/snapshots.tsv <folder> <milestone>`: every picture listed in `docs/dev/snapshots.tsv` must exist in light and dark and must not be blank, and your milestone must have registered its screens there. Run all of it yourself first if your sandbox allows it.
+Then write `docs/dev/reports/<milestone>.md`, at most 40 lines: what was built, the public interface, the tests, what is not done, questions.
 
-If `docs/dev/reports/<milestone>-gate.log` exists, an earlier attempt at this milestone failed the coordinator's check: read it and repair that first. Do not commit.
+If `docs/dev/reports/<milestone>-gate.log` exists, an earlier attempt at this milestone failed the check: read it, look at what is already in the working tree, and repair that instead of starting again. Do not commit. Do not start the app with a window (rule 15).
