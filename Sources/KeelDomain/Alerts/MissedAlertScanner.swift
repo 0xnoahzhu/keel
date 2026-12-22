@@ -1,0 +1,412 @@
+import Foundation
+
+// MARK: - Missed-Alert Scan Models
+
+/// Single crossing discovered in 1-minute historical bars while Keel was closed or offline (`ALERTS.md` §5 & §7).
+public struct MissedAlertCrossing: Sendable, Hashable, Codable {
+    public let alertId: String
+    public let symbol: String
+    public let timestamp: Date
+    public let tradeDate: TradeDate
+    public let minuteOfDayET: Int
+    public let crossingPrice: Double
+    /// Human-readable clause (`e.g. "NVDA rose above 190.00 at about 9:47 AM"`).
+    public let descriptionClause: String
+
+    public init(
+        alertId: String,
+        symbol: String,
+        timestamp: Date,
+        tradeDate: TradeDate,
+        minuteOfDayET: Int,
+        crossingPrice: Double,
+        descriptionClause: String
+    ) {
+        self.alertId = alertId
+        self.symbol = symbol
+        self.timestamp = timestamp
+        self.tradeDate = tradeDate
+        self.minuteOfDayET = minuteOfDayET
+        self.crossingPrice = crossingPrice
+        self.descriptionClause = descriptionClause
+    }
+}
+
+/// Complete output of `MissedAlertScanner` across a closed-app or connection-outage gap (`ALERTS.md` §5 & §7).
+public struct MissedAlertScanResult: Sendable, Hashable, Codable {
+    /// Rules with updated `missedWhileClosedSummary` notes while keeping their active/repeat state intact (`ALERTS.md` §5: `"Alerts keep their state"`).
+    public let rules: [AlertRule]
+    public let crossings: [MissedAlertCrossing]
+    /// Alert IDs whose condition kinds cannot be reconstructed from 1-minute price bars (`"Not watched while Keel was closed."`).
+    public let unwatchedAlertNotesById: [String: String]
+    /// Single silent Bell / Notifications summary entry (`nil` when no alerts crossed during the gap or when disabled in Settings).
+    public let silentSummaryNotification: NotificationItem?
+
+    public init(
+        rules: [AlertRule],
+        crossings: [MissedAlertCrossing],
+        unwatchedAlertNotesById: [String: String],
+        silentSummaryNotification: NotificationItem?
+    ) {
+        self.rules = rules
+        self.crossings = crossings
+        self.unwatchedAlertNotesById = unwatchedAlertNotesById
+        self.silentSummaryNotification = silentSummaryNotification
+    }
+}
+
+// MARK: - MissedAlertScanner
+
+/// Scans 1-minute historical bars over a closed-app or sleep gap for active price and day-move alerts (`PLAN.md` T06, `ALERTS.md` §5 & §7).
+public enum MissedAlertScanner: Sendable {
+    /// Scans `(closedAt, openedAt]` using `oneMinuteBarsBySymbol` and produces one silent summary entry while preserving every alert's state (`ALERTS.md` §5).
+    public static func scanClosedGap(
+        rules: [AlertRule],
+        closedAt: Date,
+        openedAt: Date,
+        oneMinuteBarsBySymbol: [String: [Bar]],
+        previousCloseBySymbolAndTradeDate: [String: [TradeDate: Double]] = [:],
+        schedule: SessionSchedule = .usEquities,
+        isEnabled: Bool = true
+    ) -> MissedAlertScanResult {
+        guard isEnabled, openedAt > closedAt else {
+            return MissedAlertScanResult(
+                rules: rules,
+                crossings: [],
+                unwatchedAlertNotesById: [:],
+                silentSummaryNotification: nil
+            )
+        }
+
+        return performGapScan(
+            rules: rules,
+            from: closedAt,
+            to: openedAt,
+            oneMinuteBarsBySymbol: oneMinuteBarsBySymbol,
+            previousCloseBySymbolAndTradeDate: previousCloseBySymbolAndTradeDate,
+            schedule: schedule,
+            leadPrefix: "While Keel was closed",
+            notificationIdPrefix: "missed-closed"
+        )
+    }
+
+    /// Scans transient crossings that came and went inside a connection outage `(lostAt, restoredAt]` (`ALERTS.md` §5).
+    public static func scanOutageGap(
+        rules: [AlertRule],
+        lostAt: Date,
+        restoredAt: Date,
+        oneMinuteBarsBySymbol: [String: [Bar]],
+        previousCloseBySymbolAndTradeDate: [String: [TradeDate: Double]] = [:],
+        schedule: SessionSchedule = .usEquities
+    ) -> MissedAlertScanResult {
+        guard restoredAt > lostAt else {
+            return MissedAlertScanResult(
+                rules: rules,
+                crossings: [],
+                unwatchedAlertNotesById: [:],
+                silentSummaryNotification: nil
+            )
+        }
+
+        return performGapScan(
+            rules: rules,
+            from: lostAt,
+            to: restoredAt,
+            oneMinuteBarsBySymbol: oneMinuteBarsBySymbol,
+            previousCloseBySymbolAndTradeDate: previousCloseBySymbolAndTradeDate,
+            schedule: schedule,
+            leadPrefix: "While the connection was down",
+            notificationIdPrefix: "missed-outage"
+        )
+    }
+
+    /// Formats a gap interval (`"Thu 8:12 PM to Fri 7:40 AM"`, `"1:40 to 1:52 PM"`, or `"11:50 AM to 12:10 PM"`).
+    public static func formatGapWindow(from start: Date, to end: Date) -> String {
+        let w0 = EasternWallTime(date: start)
+        let w1 = EasternWallTime(date: end)
+        if w0.calendarDate == w1.calendarDate {
+            let t0 = w0.timeLabel
+            let t1 = w1.timeLabel
+            let mer0 = (w0.minuteOfDay < 720) ? " AM" : " PM"
+            let mer1 = (w1.minuteOfDay < 720) ? " AM" : " PM"
+            if mer0 == mer1 && t0.hasSuffix(mer0) {
+                let stripped0 = String(t0.dropLast(mer0.count))
+                return "\(stripped0) to \(t1)"
+            }
+            return "\(t0) to \(t1)"
+        }
+        return "\(w0.calendarDate.weekday.shortName) \(w0.timeLabel) to \(w1.calendarDate.weekday.shortName) \(w1.timeLabel)"
+    }
+
+    // MARK: - Internal Scan Engine
+
+    private static func performGapScan(
+        rules: [AlertRule],
+        from start: Date,
+        to end: Date,
+        oneMinuteBarsBySymbol: [String: [Bar]],
+        previousCloseBySymbolAndTradeDate: [String: [TradeDate: Double]],
+        schedule: SessionSchedule,
+        leadPrefix: String,
+        notificationIdPrefix: String
+    ) -> MissedAlertScanResult {
+        var updatedRules = rules
+        var crossings: [MissedAlertCrossing] = []
+        var unwatchedNotes: [String: String] = [:]
+
+        for idx in updatedRules.indices {
+            let rule = updatedRules[idx]
+            guard rule.isEnabled else { continue }
+
+            guard isScannableFromOneMinuteBars(rule.condition.kind),
+                  let sym = rule.subject.underlyingSymbol else {
+                unwatchedNotes[rule.id] = "Not watched while Keel was closed."
+                continue
+            }
+
+            let rawBars = (oneMinuteBarsBySymbol[sym] ?? []).sorted { $0.timestamp < $1.timestamp }
+            guard !rawBars.isEmpty else { continue }
+
+            let ruleSchedule: SessionSchedule = (rule.subject.category == .option) ? .usOptions : schedule
+
+            // Seed baseline from `rule.lastEvaluatedValue` or the latest bar at or before `start`.
+            var baselinePrice: Double? = rule.lastEvaluatedValue
+            if baselinePrice == nil {
+                baselinePrice = rawBars.last(where: { $0.timestamp <= start })?.close
+            }
+
+            let gapBars = rawBars.filter { $0.timestamp > start && $0.timestamp <= end }
+            guard !gapBars.isEmpty else { continue }
+
+            if let hit = findFirstCrossing(
+                rule: rule,
+                symbol: sym,
+                gapBars: gapBars,
+                initialPrice: baselinePrice,
+                previousCloses: previousCloseBySymbolAndTradeDate[sym] ?? [:],
+                schedule: ruleSchedule
+            ) {
+                crossings.append(hit)
+                // Keep alert's active/repeat state unchanged, recording only the missed-crossing summary (`ALERTS.md` §5).
+                updatedRules[idx] = rule.copying(
+                    missedWhileClosedSummary: .some(hit.descriptionClause)
+                )
+            }
+        }
+
+        guard !crossings.isEmpty else {
+            return MissedAlertScanResult(
+                rules: updatedRules,
+                crossings: [],
+                unwatchedAlertNotesById: unwatchedNotes,
+                silentSummaryNotification: nil
+            )
+        }
+
+        let windowText = formatGapWindow(from: start, to: end)
+        let joinedClauses = crossings.map(\.descriptionClause).joined(separator: "; ")
+        let body = "\(leadPrefix) (\(windowText)): \(joinedClauses). Nothing sounded then."
+        let title: String
+        if crossings.count == 1, let only = crossings.first {
+            title = "\(leadPrefix): \(only.descriptionClause)"
+        } else {
+            title = "\(leadPrefix): \(crossings.count) alerts crossed"
+        }
+
+        let facts = [NotificationFact(label: "Gap", value: windowText)] + crossings.map { hit in
+            NotificationFact(label: hit.symbol, value: hit.descriptionClause)
+        }
+
+        let summaryItem = NotificationItem(
+            id: "\(notificationIdPrefix)-\(Int(end.timeIntervalSince1970))",
+            timestamp: end,
+            kind: .priceAlert,
+            symbol: crossings.count == 1 ? crossings.first?.symbol : nil,
+            title: title,
+            body: body,
+            lead: body,
+            destination: crossings.count == 1 ? "chart" : "notifications",
+            actionLabel: crossings.count == 1 ? (crossings.first.map { "Show \($0.symbol) Chart" } ?? "") : "",
+            facts: facts,
+            needsAction: false,
+            isUnread: true
+        )
+
+        return MissedAlertScanResult(
+            rules: updatedRules,
+            crossings: crossings,
+            unwatchedAlertNotesById: unwatchedNotes,
+            silentSummaryNotification: summaryItem
+        )
+    }
+
+    private static func isScannableFromOneMinuteBars(_ kind: AlertKindId) -> Bool {
+        switch kind {
+        case .risesAbove,
+             .fallsBelow,
+             .entersRange,
+             .upMoreThanPct,
+             .downMoreThanPct,
+             .crossesPreviousClose,
+             .backToMyCost,
+             .positionPnLAbove,
+             .positionPnLBelow,
+             .nearMyStop,
+             .losesMoreThanToday,
+             .stockNearStrike,
+             .stockCrossesBreakeven:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func findFirstCrossing(
+        rule: AlertRule,
+        symbol: String,
+        gapBars: [Bar],
+        initialPrice: Double?,
+        previousCloses: [TradeDate: Double],
+        schedule: SessionSchedule
+    ) -> MissedAlertCrossing? {
+        let dp = rule.subject.priceDecimals
+        let v = rule.condition.parameters
+        var wasNotMetConfirmed = false
+        var lastPrice = initialPrice
+
+        for bar in gapBars {
+            let wall = EasternWallTime(date: bar.timestamp)
+            let session = bar.session.flatMap(SessionKind.init(rawValue:)) ?? schedule.session(wallTime: wall)
+            let td = schedule.tradeDate(wallTime: wall)
+            let inHours = rule.hours.covers(session, subject: rule.subject, conditionKind: rule.condition.kind)
+            let points = (bar.close >= bar.open)
+                ? [bar.open, bar.low, bar.high, bar.close]
+                : [bar.open, bar.high, bar.low, bar.close]
+
+            if let seed = lastPrice, !wasNotMetConfirmed {
+                if let evalSeed = evaluateScalar(rule: rule, price: seed, prevPrice: nil, tradeDate: td, previousCloses: previousCloses),
+                   !evalSeed.met {
+                    wasNotMetConfirmed = true
+                }
+            }
+
+            for p in points {
+                guard let eval = evaluateScalar(
+                    rule: rule,
+                    price: p,
+                    prevPrice: lastPrice,
+                    tradeDate: td,
+                    previousCloses: previousCloses
+                ) else {
+                    lastPrice = p
+                    continue
+                }
+                if !eval.met {
+                    wasNotMetConfirmed = true
+                } else if wasNotMetConfirmed && inHours {
+                    let timeStr = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
+                    let clause = "\(symbol) \(eval.verbPhrase(dp: dp)) at about \(timeStr)"
+                    return MissedAlertCrossing(
+                        alertId: rule.id,
+                        symbol: symbol,
+                        timestamp: bar.timestamp,
+                        tradeDate: td,
+                        minuteOfDayET: wall.minuteOfDay,
+                        crossingPrice: eval.displayLevel,
+                        descriptionClause: clause
+                    )
+                }
+                lastPrice = p
+            }
+        }
+        _ = v
+        return nil
+    }
+
+    private struct ScalarCheck {
+        enum Phrase {
+            case roseAbove(Double)
+            case fellBelow(Double)
+            case enteredRange(Double, Double)
+            case crossed(Double)
+            case movedPct(up: Bool, pct: Double)
+        }
+
+        let met: Bool
+        let displayLevel: Double
+        let phrase: Phrase
+
+        func verbPhrase(dp: Int) -> String {
+            switch phrase {
+            case .roseAbove(let lvl):
+                return "rose above \(KeelFormat.decimal(lvl, decimals: dp))"
+            case .fellBelow(let lvl):
+                return "fell below \(KeelFormat.decimal(lvl, decimals: dp))"
+            case .enteredRange(let lo, let hi):
+                return "entered \(KeelFormat.decimal(lo, decimals: dp)) to \(KeelFormat.decimal(hi, decimals: dp))"
+            case .crossed(let lvl):
+                return "crossed \(KeelFormat.decimal(lvl, decimals: dp))"
+            case .movedPct(let up, let pct):
+                return "was \(up ? "up" : "down") more than \(KeelFormat.decimal(pct, decimals: 1))%"
+            }
+        }
+    }
+
+    private static func evaluateScalar(
+        rule: AlertRule,
+        price: Double,
+        prevPrice: Double?,
+        tradeDate: TradeDate,
+        previousCloses: [TradeDate: Double]
+    ) -> ScalarCheck? {
+        let v = rule.condition.parameters
+        switch rule.condition.kind {
+        case .risesAbove:
+            guard let lvl = v.number(for: .value) else { return nil }
+            return ScalarCheck(met: price >= lvl, displayLevel: lvl, phrase: .roseAbove(lvl))
+
+        case .fallsBelow:
+            guard let lvl = v.number(for: .value) else { return nil }
+            return ScalarCheck(met: price <= lvl, displayLevel: lvl, phrase: .fellBelow(lvl))
+
+        case .entersRange:
+            guard let a = v.number(for: .low), let b = v.number(for: .high) else { return nil }
+            let lo = min(a, b)
+            let hi = max(a, b)
+            let inside = (price >= lo && price <= hi)
+            let gapped = prevPrice.map { ($0 < lo && price > hi) || ($0 > hi && price < lo) } ?? false
+            return ScalarCheck(met: inside || gapped, displayLevel: (lo + hi) / 2.0, phrase: .enteredRange(lo, hi))
+
+        case .upMoreThanPct, .downMoreThanPct:
+            let up = (rule.condition.kind == .upMoreThanPct)
+            guard let prevClose = previousCloses[tradeDate] ?? rule.condition.capturedReferencePrice,
+                  prevClose > 0,
+                  let pct = v.number(for: .value) else { return nil }
+            let level = up ? prevClose * (1.0 + pct / 100.0) : prevClose * (1.0 - pct / 100.0)
+            let met = up ? (price >= level) : (price <= level)
+            return ScalarCheck(met: met, displayLevel: level, phrase: .movedPct(up: up, pct: pct))
+
+        case .crossesPreviousClose, .stockCrossesBreakeven:
+            guard let lvl = rule.condition.capturedReferencePrice ?? previousCloses[tradeDate] else { return nil }
+            guard let prevPrice else {
+                return ScalarCheck(met: false, displayLevel: lvl, phrase: .crossed(lvl))
+            }
+            let crossed = (prevPrice < lvl && price >= lvl) || (prevPrice > lvl && price <= lvl)
+            return ScalarCheck(met: crossed, displayLevel: lvl, phrase: .crossed(lvl))
+
+        case .backToMyCost, .positionPnLAbove, .positionPnLBelow, .nearMyStop, .losesMoreThanToday, .stockNearStrike:
+            guard let lvl = rule.chartLevelPrice else { return nil }
+            let ref = prevPrice ?? price
+            if ref <= lvl && price >= lvl && ref < lvl {
+                return ScalarCheck(met: true, displayLevel: lvl, phrase: .roseAbove(lvl))
+            }
+            if ref >= lvl && price <= lvl && ref > lvl {
+                return ScalarCheck(met: true, displayLevel: lvl, phrase: .fellBelow(lvl))
+            }
+            return ScalarCheck(met: false, displayLevel: lvl, phrase: .crossed(lvl))
+
+        default:
+            return nil
+        }
+    }
+}

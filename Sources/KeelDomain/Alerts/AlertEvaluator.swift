@@ -1,0 +1,2290 @@
+import Foundation
+
+// MARK: - Do Not Disturb, Configuration, Inputs & Engine State
+
+/// Temporary Do Not Disturb window silencing user-alert chimes and OS banners while continuing to record fires in the bell (`ALERTS.md` §5 & §7).
+public enum AlertDoNotDisturbMode: Sendable, Hashable, Codable {
+    case off
+    case until(Date)
+
+    /// Silences user alerts for 1 hour from `now` (`"For 1 Hour"`).
+    public static func forOneHour(from now: Date) -> AlertDoNotDisturbMode {
+        .until(now.addingTimeInterval(3_600))
+    }
+
+    /// Silences user alerts until the next `9:00 AM` ET (`"Until 9:00 AM ET"`).
+    public static func untilNineAMET(from now: Date) -> AlertDoNotDisturbMode {
+        let wall = EasternWallTime(date: now)
+        let targetDate: TradeDate
+        if wall.minuteOfDay < 540 {
+            targetDate = wall.calendarDate
+        } else {
+            targetDate = wall.calendarDate.addingCalendarDays(1)
+        }
+        return .until(targetDate.easternDate(hour: 9, minute: 0))
+    }
+
+    /// True when Do Not Disturb is active at `now`.
+    public func isActive(at now: Date) -> Bool {
+        switch self {
+        case .off:
+            return false
+        case .until(let deadline):
+            return now < deadline
+        }
+    }
+
+    /// Collapses expired `.until` deadlines back to `.off` (`ALERTS.md` §5: `"ends by itself"`).
+    public func normalized(at now: Date) -> AlertDoNotDisturbMode {
+        isActive(at: now) ? self : .off
+    }
+
+    /// Header status text shown in the Bell `Alerts` tab while active (`"Quiet until 3:10 PM"`, `ALERTS.md` §5).
+    public func headerStatusText(at now: Date) -> String? {
+        guard case .until(let deadline) = self, now < deadline else {
+            return nil
+        }
+        let wall = EasternWallTime(date: deadline)
+        return "Quiet until \(wall.timeLabel)"
+    }
+}
+
+/// Configurable engine settings (`ANSWERS.md` Q2: `"Each of these is a setting, not a constant"`).
+public struct AlertEngineConfiguration: Sendable, Hashable, Codable {
+    public var defaultRepeatRule: AlertRepeatRule
+    public var defaultHours: AlertHoursChoice
+    public var defaultQuietMinutes: Int
+    public var redactLockedNotifications: Bool
+    public var redactBalancesInNotifications: Bool
+    public var allowIndexAlerts: Bool
+    public var letAlertsThroughFocus: Bool
+    public var scanMissedWhileClosed: Bool
+    public var coalesceLimitPerMinute: Int
+
+    public init(
+        defaultRepeatRule: AlertRepeatRule = .onlyOnce,
+        defaultHours: AlertHoursChoice = .preMarketToAfterHours,
+        defaultQuietMinutes: Int = 5,
+        redactLockedNotifications: Bool = true,
+        redactBalancesInNotifications: Bool = false,
+        allowIndexAlerts: Bool = false,
+        letAlertsThroughFocus: Bool = false,
+        scanMissedWhileClosed: Bool = true,
+        coalesceLimitPerMinute: Int = 20
+    ) {
+        self.defaultRepeatRule = defaultRepeatRule
+        self.defaultHours = defaultHours
+        self.defaultQuietMinutes = max(0, defaultQuietMinutes)
+        self.redactLockedNotifications = redactLockedNotifications
+        self.redactBalancesInNotifications = redactBalancesInNotifications
+        self.allowIndexAlerts = allowIndexAlerts
+        self.letAlertsThroughFocus = letAlertsThroughFocus
+        self.scanMissedWhileClosed = scanMissedWhileClosed
+        self.coalesceLimitPerMinute = max(1, coalesceLimitPerMinute)
+    }
+}
+
+/// Lookup key for historical/live bar series supplied to indicator alerts (`symbol` + `BarInterval`).
+public struct AlertBarSeriesKey: Sendable, Hashable, Codable {
+    public let symbol: String
+    public let interval: BarInterval
+
+    public init(symbol: String, interval: BarInterval) {
+        self.symbol = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        self.interval = interval
+    }
+}
+
+/// Incoming IB news headline event evaluated against `New Headline` (`news`) alerts (`ALERTS2.md`, `ALERTS.md` §3.3).
+public struct AlertHeadlineEvent: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let symbol: String
+    public let provider: String
+    public let headline: String
+    public let timestamp: Date
+
+    public init(
+        id: String,
+        symbol: String,
+        provider: String,
+        headline: String,
+        timestamp: Date
+    ) {
+        self.id = id
+        self.symbol = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        self.provider = provider
+        self.headline = headline
+        self.timestamp = timestamp
+    }
+}
+
+/// Complete market, account, position, bar, and app-state input for one step of `AlertEvaluator`.
+public struct AlertMarketSnapshot: Sendable, Hashable {
+    public let timestamp: Date
+    public let isConnected: Bool
+    public let isLocked: Bool
+    public let isAppInForeground: Bool
+    public let quotesBySymbol: [String: Quote]
+    public let quotesByContractId: [String: Quote]
+    public let positionsById: [String: Position]
+    public let workingOrders: [Order]
+    public let account: AccountFigures?
+    public let barsBySeries: [AlertBarSeriesKey: [Bar]]
+    public let usualSlotVolumeBySymbolAndMinute: [String: [Int: Double]]
+    public let headlines: [AlertHeadlineEvent]
+    public let unwatchedAlertIdsNoLine: Set<String>
+    public let hasNewsProviders: Bool
+    public let expiredContractLabelsById: [String: String]
+    public let closedPositionIds: Set<String>
+    public let schedule: SessionSchedule
+
+    public init(
+        timestamp: Date,
+        isConnected: Bool = true,
+        isLocked: Bool = false,
+        isAppInForeground: Bool = true,
+        quotesBySymbol: [String: Quote] = [:],
+        quotesByContractId: [String: Quote] = [:],
+        positionsById: [String: Position] = [:],
+        workingOrders: [Order] = [],
+        account: AccountFigures? = nil,
+        barsBySeries: [AlertBarSeriesKey: [Bar]] = [:],
+        usualSlotVolumeBySymbolAndMinute: [String: [Int: Double]] = [:],
+        headlines: [AlertHeadlineEvent] = [],
+        unwatchedAlertIdsNoLine: Set<String> = [],
+        hasNewsProviders: Bool = true,
+        expiredContractLabelsById: [String: String] = [:],
+        closedPositionIds: Set<String> = [],
+        schedule: SessionSchedule = .usEquities
+    ) {
+        self.timestamp = timestamp
+        self.isConnected = isConnected
+        self.isLocked = isLocked
+        self.isAppInForeground = isAppInForeground
+        self.quotesBySymbol = quotesBySymbol
+        self.quotesByContractId = quotesByContractId
+        self.positionsById = positionsById
+        self.workingOrders = workingOrders
+        self.account = account
+        self.barsBySeries = barsBySeries
+        self.usualSlotVolumeBySymbolAndMinute = usualSlotVolumeBySymbolAndMinute
+        self.headlines = headlines
+        self.unwatchedAlertIdsNoLine = unwatchedAlertIdsNoLine
+        self.hasNewsProviders = hasNewsProviders
+        self.expiredContractLabelsById = expiredContractLabelsById
+        self.closedPositionIds = closedPositionIds
+        self.schedule = schedule
+    }
+}
+
+/// Immutable `Sendable` container holding the complete live alert engine state (`PLAN.md` T06).
+public struct AlertEngineState: Sendable, Hashable, Codable {
+    public var rules: [AlertRule]
+    public var configuration: AlertEngineConfiguration
+    public var doNotDisturb: AlertDoNotDisturbMode
+    public var fastMoveWindows: [String: FastMoveWindow]
+    /// In-app Bell / Notifications entries ordered newest-first, coalescing same-alert same-trade-date fires (`ALERTS.md` §3.7).
+    public var notifications: [NotificationItem]
+    public var recentSoundTimestamps: [Date]
+    public var wasConnectedLastStep: Bool
+    public var disconnectedAt: Date?
+    public var reportedNoLineThisRun: Bool
+
+    public init(
+        rules: [AlertRule] = [],
+        configuration: AlertEngineConfiguration = AlertEngineConfiguration(),
+        doNotDisturb: AlertDoNotDisturbMode = .off,
+        fastMoveWindows: [String: FastMoveWindow] = [:],
+        notifications: [NotificationItem] = [],
+        recentSoundTimestamps: [Date] = [],
+        wasConnectedLastStep: Bool = true,
+        disconnectedAt: Date? = nil,
+        reportedNoLineThisRun: Bool = false
+    ) {
+        self.rules = rules
+        self.configuration = configuration
+        self.doNotDisturb = doNotDisturb
+        self.fastMoveWindows = fastMoveWindows
+        self.notifications = notifications
+        self.recentSoundTimestamps = recentSoundTimestamps
+        self.wasConnectedLastStep = wasConnectedLastStep
+        self.disconnectedAt = disconnectedAt
+        self.reportedNoLineThisRun = reportedNoLineThisRun
+    }
+
+    /// Validates scope against `configuration.allowIndexAlerts` and appends `rule`.
+    public func addingRule(_ rule: AlertRule) throws(DomainScopeError) -> AlertEngineState {
+        try rule.subject.validateScope(allowIndexAlerts: configuration.allowIndexAlerts)
+        var copy = self
+        copy.rules.append(rule)
+        return copy
+    }
+
+    /// Removes the rule with `id`.
+    public func removingRule(id: String) -> AlertEngineState {
+        var copy = self
+        copy.rules.removeAll { $0.id == id }
+        return copy
+    }
+
+    /// Toggles `isEnabled` on `id`, disarming if the condition is already met so turning on never fires at once (`ALERTS.md` §3.8).
+    public func togglingRule(
+        id: String,
+        isEnabled: Bool,
+        snapshot: AlertMarketSnapshot? = nil,
+        catalog: AlertKindCatalog = .shared
+    ) -> AlertEngineState {
+        var copy = self
+        guard let idx = copy.rules.firstIndex(where: { $0.id == id }) else { return copy }
+        let currentlyMet = snapshot.map {
+            AlertEvaluator.isConditionCurrentlyMet(
+                rule: copy.rules[idx],
+                snapshot: $0,
+                fastMoveWindows: copy.fastMoveWindows,
+                catalog: catalog
+            )
+        } ?? false
+        copy.rules[idx] = copy.rules[idx].toggled(isEnabled: isEnabled, currentlyMet: currentlyMet)
+        return copy
+    }
+
+    /// Re-enables a self-off rule (`Watch Again`, `ALERTS.md` §3.6 & §3.8).
+    public func watchingAgain(
+        id: String,
+        snapshot: AlertMarketSnapshot? = nil,
+        catalog: AlertKindCatalog = .shared
+    ) -> AlertEngineState {
+        togglingRule(id: id, isEnabled: true, snapshot: snapshot, catalog: catalog)
+    }
+
+    /// Applies `Not Again Today` on `id` for the trade date owning `timestamp` (`ALERTS.md` §3.6).
+    public func applyingNotAgainToday(
+        id: String,
+        at timestamp: Date,
+        schedule: SessionSchedule = .usEquities
+    ) -> AlertEngineState {
+        var copy = self
+        guard let idx = copy.rules.firstIndex(where: { $0.id == id }) else { return copy }
+        let td = schedule.tradeDate(at: timestamp)
+        copy.rules[idx] = copy.rules[idx].applyingNotAgainToday(on: td)
+        return copy
+    }
+
+    /// Moves a price alert to `newLevel` (`Move Level…`), keeping its repeat rule, hours, note, and sound record (`ALERTS.md` §3.6).
+    public func movingLevel(
+        id: String,
+        to newLevel: Double,
+        currentPrice: Double?,
+        catalog: AlertKindCatalog = .shared
+    ) -> AlertEngineState {
+        var copy = self
+        guard let idx = copy.rules.firstIndex(where: { $0.id == id }) else { return copy }
+        copy.rules[idx] = copy.rules[idx].movingLevel(
+            to: newLevel,
+            currentPrice: currentPrice,
+            catalog: catalog
+        )
+        return copy
+    }
+
+    /// Updates the Do Not Disturb mode.
+    public func settingDoNotDisturb(_ mode: AlertDoNotDisturbMode) -> AlertEngineState {
+        var copy = self
+        copy.doNotDisturb = mode
+        return copy
+    }
+}
+
+// MARK: - Step Outcomes & Deliveries
+
+/// Kind of state transition observed for a single `AlertRule` during an evaluation step.
+public enum AlertStepTransitionKind: String, Sendable, Hashable, Codable {
+    case sounded
+    case silentCrossing
+    case rearmed
+    case ended
+}
+
+/// Outcome record emitted when an alert crosses, sounds, stays silent with a reason, re-arms, or ends (`qa-model.js` `stepAlert`).
+public struct AlertStepOutcome: Sendable, Hashable, Codable {
+    public let alertId: String
+    public let kind: AlertStepTransitionKind
+    public let didSound: Bool
+    public let silencedByDoNotDisturb: Bool
+    public let silentReason: String?
+    public let triggerValue: Double?
+    public let timestamp: Date
+
+    public init(
+        alertId: String,
+        kind: AlertStepTransitionKind,
+        didSound: Bool,
+        silencedByDoNotDisturb: Bool = false,
+        silentReason: String? = nil,
+        triggerValue: Double? = nil,
+        timestamp: Date
+    ) {
+        self.alertId = alertId
+        self.kind = kind
+        self.didSound = didSound
+        self.silencedByDoNotDisturb = silencedByDoNotDisturb
+        self.silentReason = silentReason
+        self.triggerValue = triggerValue
+        self.timestamp = timestamp
+    }
+}
+
+/// Notification and sound delivery instruction produced by `AlertEvaluator` (`ALERTS.md` §3.6, §3.7, §5, `LOCK-SPEC.md` §1 & §6).
+public struct AlertNotificationDelivery: Sendable, Hashable, Codable {
+    public let alertId: String?
+    /// Full unredacted entry stored inside Keel's Bell & `⇧⌘N` Notifications list (visible only when unlocked).
+    public let inAppNotification: NotificationItem
+    /// System macOS notification payload (`nil` when Keel is in the foreground, when silenced by Do Not Disturb, or when suppressed by 20/min burst coalescing; redacted when locked or when balance-privacy is on).
+    public let systemNotification: NotificationItem?
+    /// True when the single alert chime should play (`false` under Do Not Disturb or silent system notices).
+    public let shouldPlaySound: Bool
+    /// Stable replacement key (`alertId + tradeDate`) so repeats replace rather than stack macOS banners (`ALERTS.md` §3.7).
+    public let replacementKey: String
+    /// True when `"Let alerts through Focus"` is enabled (`Time Sensitive`, `ALERTS.md` §5 & §7).
+    public let isTimeSensitive: Bool
+    /// Post-fire decision buttons attached to the notification (`Watch Again`, `Move Level…`, `Not Again Today`, `Turn Off`).
+    public let actions: [AlertPostFireAction]
+    /// True when this delivery is a `"N more alerts triggered"` burst-coalesced summary (`ALERT-CONDITIONS.md`).
+    public let isCoalescedOverflowSummary: Bool
+
+    public init(
+        alertId: String?,
+        inAppNotification: NotificationItem,
+        systemNotification: NotificationItem?,
+        shouldPlaySound: Bool,
+        replacementKey: String,
+        isTimeSensitive: Bool,
+        actions: [AlertPostFireAction],
+        isCoalescedOverflowSummary: Bool = false
+    ) {
+        self.alertId = alertId
+        self.inAppNotification = inAppNotification
+        self.systemNotification = systemNotification
+        self.shouldPlaySound = shouldPlaySound
+        self.replacementKey = replacementKey
+        self.isTimeSensitive = isTimeSensitive
+        self.actions = actions
+        self.isCoalescedOverflowSummary = isCoalescedOverflowSummary
+    }
+}
+
+/// Complete output of `AlertEvaluator.evaluate(state:snapshot:)`.
+public struct AlertEvaluationStepResult: Sendable, Hashable, Codable {
+    public let state: AlertEngineState
+    public let outcomes: [AlertStepOutcome]
+    public let deliveries: [AlertNotificationDelivery]
+
+    public init(
+        state: AlertEngineState,
+        outcomes: [AlertStepOutcome],
+        deliveries: [AlertNotificationDelivery]
+    ) {
+        self.state = state
+        self.outcomes = outcomes
+        self.deliveries = deliveries
+    }
+}
+
+// MARK: - AlertEvaluator
+
+/// Deterministic pure-function live alert evaluation engine (`PLAN.md` T06, `ALERTS.md`, `ALERTS2.md`, `ALERT-CONDITIONS.md`, `LOCK-SPEC.md`).
+public enum AlertEvaluator: Sendable {
+    private struct ConditionProbe {
+        let isEvaluatable: Bool
+        let isMet: Bool
+        let wasPreviouslyMet: Bool
+        let isClearlyBack: Bool
+        let currentValue: Double?
+        let formattedValue: String
+        let rearmMissingReason: String
+        let dipPhrase: String
+        let barTimestamp: Date?
+        let updatedCrossSide: Int?
+        let updatedHigh: Double?
+        let updatedLow: Double?
+        let updatedHalted: Bool?
+        let matchedHeadlineIds: [String]
+        let matchedHeadlineCount: Int
+        let isDelayedFeed: Bool
+    }
+
+    /// Evaluates one market snapshot across all rules in `state`.
+    public static func evaluate(
+        state initialState: AlertEngineState,
+        snapshot: AlertMarketSnapshot,
+        catalog: AlertKindCatalog = .shared
+    ) -> AlertEvaluationStepResult {
+        var nextState = initialState
+        nextState.doNotDisturb = initialState.doNotDisturb.normalized(at: snapshot.timestamp)
+        let dndActive = nextState.doNotDisturb.isActive(at: snapshot.timestamp)
+
+        // Connection outage handling (ALERTS.md §5): freeze alerts & reset fast-move windows while disconnected.
+        if !snapshot.isConnected {
+            if nextState.wasConnectedLastStep {
+                nextState.disconnectedAt = snapshot.timestamp
+            }
+            nextState.wasConnectedLastStep = false
+            for key in nextState.fastMoveWindows.keys {
+                nextState.fastMoveWindows[key]?.reset()
+            }
+            return AlertEvaluationStepResult(state: nextState, outcomes: [], deliveries: [])
+        }
+
+        let outageGapLabel: String?
+        if !nextState.wasConnectedLastStep, let lostAt = nextState.disconnectedAt {
+            outageGapLabel = MissedAlertScanner.formatGapWindow(from: lostAt, to: snapshot.timestamp)
+        } else {
+            outageGapLabel = nil
+        }
+        nextState.wasConnectedLastStep = true
+        nextState.disconnectedAt = nil
+
+        // Record 1-second samples into FastMoveWindows for every live quote.
+        for (sym, quote) in snapshot.quotesBySymbol {
+            var win = nextState.fastMoveWindows[sym] ?? FastMoveWindow()
+            win.record(price: quote.last ?? quote.midpoint, timestamp: snapshot.timestamp, feedKind: quote.feedKind)
+            nextState.fastMoveWindows[sym] = win
+        }
+        for (cid, quote) in snapshot.quotesByContractId {
+            var win = nextState.fastMoveWindows[cid] ?? FastMoveWindow()
+            win.record(price: quote.midpoint ?? quote.last, timestamp: snapshot.timestamp, feedKind: quote.feedKind)
+            nextState.fastMoveWindows[cid] = win
+        }
+
+        var outcomes: [AlertStepOutcome] = []
+        var deliveries: [AlertNotificationDelivery] = []
+
+        // One system notice per run when IB error 101 sheds alert market-data lines (ALERTS.md §5).
+        if !snapshot.unwatchedAlertIdsNoLine.isEmpty && !nextState.reportedNoLineThisRun {
+            let affected = nextState.rules
+                .filter { snapshot.unwatchedAlertIdsNoLine.contains($0.id) }
+                .map(\.summaryText)
+            if !affected.isEmpty {
+                nextState.reportedNoLineThisRun = true
+                let notice = NotificationItem(
+                    id: "alert-noline-\(Int(snapshot.timestamp.timeIntervalSince1970))",
+                    timestamp: snapshot.timestamp,
+                    kind: .system,
+                    symbol: nil,
+                    title: "Alerts not watched: no market data line",
+                    body: "Not watched: \(affected.joined(separator: ", ")). Close a chart or free a line in Settings \u{203A} Data Budget.",
+                    destination: "settings.budget",
+                    actionLabel: "Free a Line\u{2026}",
+                    needsAction: false,
+                    isUnread: true
+                )
+                nextState.notifications.insert(notice, at: 0)
+                deliveries.append(
+                    AlertNotificationDelivery(
+                        alertId: nil,
+                        inAppNotification: notice,
+                        systemNotification: nil,
+                        shouldPlaySound: false,
+                        replacementKey: notice.id,
+                        isTimeSensitive: false,
+                        actions: []
+                    )
+                )
+            }
+        }
+
+        // Prune sound timestamps older than 60 seconds for 20/min burst coalescing.
+        let oneMinuteAgo = snapshot.timestamp.addingTimeInterval(-60.0)
+        nextState.recentSoundTimestamps.removeAll { $0 <= oneMinuteAgo }
+        var overflowSoundedRules: [AlertRule] = []
+
+        for idx in nextState.rules.indices {
+            var rule = nextState.rules[idx]
+
+            // Permanent endings: expired option contract or closed position (ALERTS.md §5).
+            if rule.offReason?.isPermanentlyEnded != true {
+                if let cid = rule.subject.contract?.id,
+                   let expLabel = snapshot.expiredContractLabelsById[cid] {
+                    rule = rule.copying(
+                        isEnabled: false,
+                        offReason: .some(.contractExpired(expiryLabel: expLabel))
+                    )
+                    nextState.rules[idx] = rule
+                    outcomes.append(
+                        AlertStepOutcome(
+                            alertId: rule.id,
+                            kind: .ended,
+                            didSound: false,
+                            silentReason: "Ended \u{00B7} contract expired \(expLabel)",
+                            timestamp: snapshot.timestamp
+                        )
+                    )
+                    continue
+                }
+                if let posId = rule.subject.position?.id,
+                   snapshot.closedPositionIds.contains(posId) {
+                    rule = rule.copying(
+                        isEnabled: false,
+                        offReason: .some(.positionClosed)
+                    )
+                    nextState.rules[idx] = rule
+                    outcomes.append(
+                        AlertStepOutcome(
+                            alertId: rule.id,
+                            kind: .ended,
+                            didSound: false,
+                            silentReason: "Ended \u{00B7} position closed",
+                            timestamp: snapshot.timestamp
+                        )
+                    )
+                    continue
+                }
+            }
+
+            if rule.offReason?.isPermanentlyEnded == true || snapshot.unwatchedAlertIdsNoLine.contains(rule.id) {
+                continue
+            }
+
+            let ruleSchedule = scheduleForRule(rule, fallback: snapshot.schedule)
+            let wallNow = EasternWallTime(date: snapshot.timestamp)
+            let currentTD = ruleSchedule.tradeDate(wallTime: wallNow)
+            let currentSession = ruleSchedule.session(wallTime: wallNow)
+            let spec = catalog.spec(for: rule.condition.kind)
+
+            // Automatically clear expired `Not Again Today` when trade date rolls at 8:00 PM ET (ALERTS.md §3.4 & §3.6).
+            if let quietTD = rule.notAgainTodayTradeDate, quietTD != currentTD {
+                rule = rule.copying(notAgainTodayTradeDate: .some(nil))
+            }
+
+            // Reset daily-only state on a new trade date (`8:00 PM` ET roll) for cumulative volume/turnover & day-move/extremes.
+            let isNewTradeDate = (rule.lastEvaluatedTradeDate != nil && rule.lastEvaluatedTradeDate != currentTD)
+            if isNewTradeDate {
+                switch spec.family {
+                case .cumulativeVolume, .dayMove, .dayExtreme, .pullback:
+                    rule = rule.copying(
+                        isArmed: true,
+                        runningSessionHigh: .some(nil),
+                        runningSessionLow: .some(nil),
+                        runningExtremeTradeDate: .some(currentTD)
+                    )
+                default:
+                    break
+                }
+            }
+
+            let probe = probeCondition(
+                rule: rule,
+                spec: spec,
+                currentTD: currentTD,
+                currentSession: currentSession,
+                wallNow: wallNow,
+                ruleSchedule: ruleSchedule,
+                snapshot: snapshot,
+                fastMoveWindows: nextState.fastMoveWindows,
+                catalog: catalog
+            )
+
+            guard probe.isEvaluatable else {
+                nextState.rules[idx] = rule
+                continue
+            }
+
+            // Persist running tracking fields (`high`, `low`, `halted`, `tradeDate`).
+            let nextHigh = probe.updatedHigh ?? rule.runningSessionHigh
+            let nextLow = probe.updatedLow ?? rule.runningSessionLow
+            let nextExtremeTD = (probe.updatedHigh != nil || probe.updatedLow != nil) ? currentTD : rule.runningExtremeTradeDate
+            let nextHalted = probe.updatedHalted ?? rule.lastHaltedState
+            var nextSeenHeadlines = rule.seenHeadlineIds
+            for hid in probe.matchedHeadlineIds {
+                nextSeenHeadlines.insert(hid)
+            }
+
+            let quietMins = spec.quietMinutes(
+                for: rule.condition.parameters,
+                defaultQuietMinutes: nextState.configuration.defaultQuietMinutes
+            )
+            let inHours = rule.hours.covers(
+                currentSession,
+                subject: rule.subject,
+                conditionKind: rule.condition.kind
+            )
+
+            if probe.isMet && rule.isArmed {
+                // Disarm on crossing (except news, where each distinct headline batch is its own event).
+                let disarmed = (spec.family == .news) ? true : false
+                var suppressionReason: String? = nil
+
+                if !rule.isEnabled {
+                    suppressionReason = (rule.offReason == .turnedItselfOff)
+                        ? "Silent: it turned itself off at the first sound"
+                        : "Silent: it is turned off"
+                } else if rule.isQuietForToday(on: currentTD) {
+                    suppressionReason = "Silent: you chose Not Again Today"
+                } else if !inHours {
+                    suppressionReason = "Silent: outside its hours"
+                } else if let barTS = probe.barTimestamp, rule.lastTriggeredBarTimestamp == barTS {
+                    suppressionReason = "Silent: already sounded on this bar"
+                } else if rule.repeatRule == .onceADay && !rule.sounds(on: currentTD).isEmpty {
+                    suppressionReason = "Silent: it already sounded this trading day"
+                } else if rule.repeatRule == .everyTime,
+                          quietMins > 0,
+                          let lastSnd = rule.lastSound,
+                          snapshot.timestamp.timeIntervalSince(lastSnd.timestamp) < Double(quietMins * 60) - 1e-6 {
+                    let unit = (quietMins == 1) ? "minute" : "minutes"
+                    suppressionReason = "Silent: within \(quietMins) \(unit) of the last sound"
+                }
+
+                if let reason = suppressionReason {
+                    var nextMarks = rule.marks
+                    nextMarks.append(
+                        AlertCrossingMark(
+                            timestamp: snapshot.timestamp,
+                            tradeDate: currentTD,
+                            minuteOfDayET: wallNow.minuteOfDay,
+                            value: probe.currentValue,
+                            didSound: false,
+                            reason: reason
+                        )
+                    )
+                    rule = rule.copying(
+                        isArmed: disarmed,
+                        lastEvaluatedValue: .some(probe.currentValue),
+                        lastCrossSide: .some(probe.updatedCrossSide ?? rule.lastCrossSide),
+                        lastEvaluatedTradeDate: .some(currentTD),
+                        runningSessionHigh: .some(nextHigh),
+                        runningSessionLow: .some(nextLow),
+                        runningExtremeTradeDate: .some(nextExtremeTD),
+                        lastHaltedState: .some(nextHalted),
+                        seenHeadlineIds: nextSeenHeadlines,
+                        marks: nextMarks
+                    )
+                    nextState.rules[idx] = rule
+                    outcomes.append(
+                        AlertStepOutcome(
+                            alertId: rule.id,
+                            kind: .silentCrossing,
+                            didSound: false,
+                            silentReason: reason,
+                            triggerValue: probe.currentValue,
+                            timestamp: snapshot.timestamp
+                        )
+                    )
+                } else {
+                    // Alert fires!
+                    let soundRec = AlertSoundRecord(
+                        timestamp: snapshot.timestamp,
+                        tradeDate: currentTD,
+                        minuteOfDayET: wallNow.minuteOfDay,
+                        value: probe.currentValue,
+                        formattedValue: probe.formattedValue,
+                        occurredDuringOutageGap: outageGapLabel != nil,
+                        outageGapLabel: outageGapLabel
+                    )
+                    var nextSounds = rule.sounds
+                    nextSounds.append(soundRec)
+
+                    let markReason = "Sounded \(wallNow.timeLabel)"
+                        + (probe.formattedValue.isEmpty ? "" : " at \(probe.formattedValue)")
+                    var nextMarks = rule.marks
+                    nextMarks.append(
+                        AlertCrossingMark(
+                            timestamp: snapshot.timestamp,
+                            tradeDate: currentTD,
+                            minuteOfDayET: wallNow.minuteOfDay,
+                            value: probe.currentValue,
+                            didSound: true,
+                            reason: markReason
+                        )
+                    )
+
+                    let turnsSelfOff = (rule.repeatRule == .onlyOnce)
+                    let nextReminderTD = (rule.condition.kind == .reminderAtTime) ? currentTD : rule.lastFiredReminderTradeDate
+
+                    rule = rule.copying(
+                        isEnabled: turnsSelfOff ? false : rule.isEnabled,
+                        offReason: turnsSelfOff ? .some(.turnedItselfOff) : .some(nil),
+                        isArmed: disarmed,
+                        lastEvaluatedValue: .some(probe.currentValue),
+                        lastCrossSide: .some(probe.updatedCrossSide ?? rule.lastCrossSide),
+                        lastTriggeredBarTimestamp: .some(probe.barTimestamp ?? rule.lastTriggeredBarTimestamp),
+                        lastEvaluatedTradeDate: .some(currentTD),
+                        runningSessionHigh: .some(nextHigh),
+                        runningSessionLow: .some(nextLow),
+                        runningExtremeTradeDate: .some(nextExtremeTD),
+                        lastHaltedState: .some(nextHalted),
+                        seenHeadlineIds: nextSeenHeadlines,
+                        lastFiredReminderTradeDate: .some(nextReminderTD),
+                        missedWhileClosedSummary: .some(nil),
+                        sounds: nextSounds,
+                        marks: nextMarks
+                    )
+                    nextState.rules[idx] = rule
+
+                    outcomes.append(
+                        AlertStepOutcome(
+                            alertId: rule.id,
+                            kind: .sounded,
+                            didSound: !dndActive,
+                            silencedByDoNotDisturb: dndActive,
+                            silentReason: nil,
+                            triggerValue: probe.currentValue,
+                            timestamp: snapshot.timestamp
+                        )
+                    )
+
+                    let inApp = upsertInAppNotification(
+                        for: rule,
+                        soundRecord: soundRec,
+                        currentTD: currentTD,
+                        ruleSchedule: ruleSchedule,
+                        dipPhrase: probe.dipPhrase,
+                        headlineCount: probe.matchedHeadlineCount,
+                        isDelayed: probe.isDelayedFeed,
+                        existingNotifications: &nextState.notifications
+                    )
+
+                    let withinMinuteCap = nextState.recentSoundTimestamps.count < nextState.configuration.coalesceLimitPerMinute
+                    if !dndActive {
+                        nextState.recentSoundTimestamps.append(snapshot.timestamp)
+                    }
+
+                    if !withinMinuteCap && !dndActive {
+                        overflowSoundedRules.append(rule)
+                    } else {
+                        let sysNotif = buildSystemNotification(
+                            from: inApp,
+                            rule: rule,
+                            snapshot: snapshot,
+                            configuration: nextState.configuration,
+                            dndActive: dndActive
+                        )
+                        deliveries.append(
+                            AlertNotificationDelivery(
+                                alertId: rule.id,
+                                inAppNotification: inApp,
+                                systemNotification: sysNotif,
+                                shouldPlaySound: !dndActive,
+                                replacementKey: "\(rule.id):\(currentTD.yyyymmdd)",
+                                isTimeSensitive: nextState.configuration.letAlertsThroughFocus,
+                                actions: rule.postFireActions(on: currentTD)
+                            )
+                        )
+                    }
+                }
+            } else if probe.isMet && !probe.wasPreviouslyMet && !rule.isArmed {
+                // Crossed back over threshold without having dipped past the re-arm band first (qa-model.js line 401).
+                var nextMarks = rule.marks
+                nextMarks.append(
+                    AlertCrossingMark(
+                        timestamp: snapshot.timestamp,
+                        tradeDate: currentTD,
+                        minuteOfDayET: wallNow.minuteOfDay,
+                        value: probe.currentValue,
+                        didSound: false,
+                        reason: probe.rearmMissingReason
+                    )
+                )
+                rule = rule.copying(
+                    lastEvaluatedValue: .some(probe.currentValue),
+                    lastCrossSide: .some(probe.updatedCrossSide ?? rule.lastCrossSide),
+                    lastEvaluatedTradeDate: .some(currentTD),
+                    runningSessionHigh: .some(nextHigh),
+                    runningSessionLow: .some(nextLow),
+                    runningExtremeTradeDate: .some(nextExtremeTD),
+                    lastHaltedState: .some(nextHalted),
+                    seenHeadlineIds: nextSeenHeadlines,
+                    marks: nextMarks
+                )
+                nextState.rules[idx] = rule
+                outcomes.append(
+                    AlertStepOutcome(
+                        alertId: rule.id,
+                        kind: .silentCrossing,
+                        didSound: false,
+                        silentReason: probe.rearmMissingReason,
+                        triggerValue: probe.currentValue,
+                        timestamp: snapshot.timestamp
+                    )
+                )
+            } else if !probe.isMet && probe.isClearlyBack && !rule.isArmed {
+                // Clearly went back past the metric's re-arm band (even outside its hours, ALERTS.md §5).
+                rule = rule.copying(
+                    isArmed: true,
+                    lastEvaluatedValue: .some(probe.currentValue),
+                    lastCrossSide: .some(probe.updatedCrossSide ?? rule.lastCrossSide),
+                    lastEvaluatedTradeDate: .some(currentTD),
+                    runningSessionHigh: .some(nextHigh),
+                    runningSessionLow: .some(nextLow),
+                    runningExtremeTradeDate: .some(nextExtremeTD),
+                    lastHaltedState: .some(nextHalted),
+                    seenHeadlineIds: nextSeenHeadlines
+                )
+                nextState.rules[idx] = rule
+                outcomes.append(
+                    AlertStepOutcome(
+                        alertId: rule.id,
+                        kind: .rearmed,
+                        didSound: false,
+                        triggerValue: probe.currentValue,
+                        timestamp: snapshot.timestamp
+                    )
+                )
+            } else {
+                rule = rule.copying(
+                    lastEvaluatedValue: .some(probe.currentValue ?? rule.lastEvaluatedValue),
+                    lastCrossSide: .some(probe.updatedCrossSide ?? rule.lastCrossSide),
+                    lastEvaluatedTradeDate: .some(currentTD),
+                    runningSessionHigh: .some(nextHigh),
+                    runningSessionLow: .some(nextLow),
+                    runningExtremeTradeDate: .some(nextExtremeTD),
+                    lastHaltedState: .some(nextHalted),
+                    seenHeadlineIds: nextSeenHeadlines
+                )
+                nextState.rules[idx] = rule
+            }
+        }
+
+        // Fold > 20 alerts/min overflow into one coalesced summary notification (`"N more alerts triggered"`, ALERT-CONDITIONS.md).
+        if !overflowSoundedRules.isEmpty {
+            let extraCount = overflowSoundedRules.count
+            let summaryId = "alert-coalesced-\(Int(snapshot.timestamp.timeIntervalSince1970))"
+            let summaryItem = NotificationItem(
+                id: summaryId,
+                timestamp: snapshot.timestamp,
+                kind: .priceAlert,
+                symbol: nil,
+                title: "\(extraCount) more \(extraCount == 1 ? "alert" : "alerts") triggered",
+                body: overflowSoundedRules.prefix(4).map(\.summaryText).joined(separator: ", "),
+                destination: "notifications",
+                actionLabel: "See All",
+                needsAction: false,
+                isUnread: true
+            )
+            let sysSummary: NotificationItem?
+            if snapshot.isAppInForeground {
+                sysSummary = nil
+            } else if snapshot.isLocked && nextState.configuration.redactLockedNotifications {
+                sysSummary = NotificationItem(
+                    id: summaryId,
+                    timestamp: snapshot.timestamp,
+                    kind: .priceAlert,
+                    symbol: nil,
+                    title: "An alert sounded",
+                    body: "Unlock Keel to see it.",
+                    destination: "none",
+                    needsAction: false,
+                    isUnread: true
+                )
+            } else {
+                sysSummary = summaryItem
+            }
+
+            deliveries.append(
+                AlertNotificationDelivery(
+                    alertId: nil,
+                    inAppNotification: summaryItem,
+                    systemNotification: sysSummary,
+                    shouldPlaySound: true,
+                    replacementKey: "alert-coalesced-burst",
+                    isTimeSensitive: nextState.configuration.letAlertsThroughFocus,
+                    actions: [],
+                    isCoalescedOverflowSummary: true
+                )
+            )
+        }
+
+        return AlertEvaluationStepResult(
+            state: nextState,
+            outcomes: outcomes,
+            deliveries: deliveries
+        )
+    }
+
+    /// Checks whether `rule`'s condition currently holds in `snapshot` (used when toggling/creating an alert so already-true alerts wait for the next event, `ALERTS.md` §3.8).
+    public static func isConditionCurrentlyMet(
+        rule: AlertRule,
+        snapshot: AlertMarketSnapshot,
+        fastMoveWindows: [String: FastMoveWindow] = [:],
+        catalog: AlertKindCatalog = .shared
+    ) -> Bool {
+        let ruleSchedule = scheduleForRule(rule, fallback: snapshot.schedule)
+        let wallNow = EasternWallTime(date: snapshot.timestamp)
+        let currentTD = ruleSchedule.tradeDate(wallTime: wallNow)
+        let currentSession = ruleSchedule.session(wallTime: wallNow)
+        let spec = catalog.spec(for: rule.condition.kind)
+        let probe = probeCondition(
+            rule: rule,
+            spec: spec,
+            currentTD: currentTD,
+            currentSession: currentSession,
+            wallNow: wallNow,
+            ruleSchedule: ruleSchedule,
+            snapshot: snapshot,
+            fastMoveWindows: fastMoveWindows,
+            catalog: catalog
+        )
+        return probe.isEvaluatable && probe.isMet
+    }
+
+    // MARK: - Human-Readable Row Status Sentence (ALERTS.md §6.2 & qa-model.js)
+
+    /// Exact one-line alert status sentence for the Bell `Alerts` tab and alert card (`ALERTS.md` §6.2, `qa-model.js` `stateLine`).
+    public static func statusLine(
+        for rule: AlertRule,
+        snapshot: AlertMarketSnapshot,
+        fastMoveWindows: [String: FastMoveWindow] = [:],
+        catalog: AlertKindCatalog = .shared,
+        defaultQuietMinutes: Int = 5,
+        disconnectedSince: Date? = nil
+    ) -> String {
+        if let offReason = rule.offReason, !rule.isEnabled {
+            switch offReason {
+            case .contractExpired(let exp):
+                return "Ended \u{00B7} contract expired \(exp)"
+            case .positionClosed:
+                return "Ended \u{00B7} position closed"
+            case .turnedItselfOff:
+                if let first = rule.sounds.last {
+                    let atClause = first.formattedValue.isEmpty ? "" : " at \(first.formattedValue)"
+                    return "Sounded \(first.timeLabelET)\(atClause) \u{00B7} off"
+                }
+                return "Off"
+            case .turnedOffByUser:
+                return "Off"
+            }
+        }
+        if !rule.isEnabled {
+            return "Off"
+        }
+
+        if !snapshot.isConnected {
+            if let lost = disconnectedSince {
+                return "Not watching: no connection since \(EasternWallTime(date: lost).timeLabel)"
+            }
+            return "Not watching: no connection"
+        }
+
+        if snapshot.unwatchedAlertIdsNoLine.contains(rule.id) {
+            return "Not watched: no market data line"
+        }
+
+        if rule.condition.kind == .newHeadline && !snapshot.hasNewsProviders {
+            return "Not watching: no news providers on this login"
+        }
+
+        let ruleSchedule = scheduleForRule(rule, fallback: snapshot.schedule)
+        let wallNow = EasternWallTime(date: snapshot.timestamp)
+        let currentTD = ruleSchedule.tradeDate(wallTime: wallNow)
+        let currentSession = ruleSchedule.session(wallTime: wallNow)
+        let nextTDLabel = rule.hours.firstOpenOnNextTradeDateLabel(
+            after: currentTD,
+            schedule: ruleSchedule,
+            subject: rule.subject,
+            conditionKind: rule.condition.kind
+        )
+
+        if rule.isQuietForToday(on: currentTD) {
+            return "Not again today \u{00B7} from \(nextTDLabel)"
+        }
+
+        let inHours = rule.hours.covers(
+            currentSession,
+            subject: rule.subject,
+            conditionKind: rule.condition.kind
+        )
+        if !inHours {
+            let nextOpen = rule.hours.nextOpenFromNowLabel(
+                at: snapshot.timestamp,
+                schedule: ruleSchedule,
+                subject: rule.subject,
+                conditionKind: rule.condition.kind
+            )
+            if rule.subject.category == .option {
+                return "Options trade in regular hours only \u{00B7} from \(nextOpen)"
+            }
+            return "Outside its hours \u{00B7} from \(nextOpen)"
+        }
+
+        let spec = catalog.spec(for: rule.condition.kind)
+        if let quote = resolvePrimaryQuote(for: rule, snapshot: snapshot), quote.feedKind.isDelayed {
+            if spec.requiresLiveData {
+                return "Waiting for live data"
+            }
+        }
+
+        if spec.family == .fastMove,
+           let key = fastMoveKey(for: rule),
+           let window = fastMoveWindows[key] {
+            let winMins = rule.condition.parameters.int(for: .windowMinutes, default: 5) ?? 5
+            if case .warmingUp(_, _, let statusText) = window.evaluate(windowMinutes: winMins, now: snapshot.timestamp) {
+                return statusText
+            }
+        }
+
+        let probe = probeCondition(
+            rule: rule,
+            spec: spec,
+            currentTD: currentTD,
+            currentSession: currentSession,
+            wallNow: wallNow,
+            ruleSchedule: ruleSchedule,
+            snapshot: snapshot,
+            fastMoveWindows: fastMoveWindows,
+            catalog: catalog
+        )
+
+        let todaySounds = rule.sounds(on: currentTD)
+        if let lastSnd = todaySounds.last {
+            if rule.repeatRule == .onceADay {
+                return "Sounded \(lastSnd.timeLabelET) \u{00B7} can sound again from \(nextTDLabel)"
+            }
+            if rule.repeatRule == .everyTime {
+                let count = todaySounds.count
+                let head = (count == 1)
+                    ? "Sounded \(lastSnd.timeLabelET)"
+                    : "Sounded \(count) times today \u{00B7} last \(lastSnd.timeLabelET)"
+                if !rule.isArmed {
+                    return "\(head) \u{00B7} again after \(probe.dipPhrase)"
+                }
+                let quietMins = spec.quietMinutes(
+                    for: rule.condition.parameters,
+                    defaultQuietMinutes: defaultQuietMinutes
+                )
+                let elapsedSec = snapshot.timestamp.timeIntervalSince(lastSnd.timestamp)
+                if quietMins > 0 && elapsedSec < Double(quietMins * 60) {
+                    let quietEnd = EasternWallTime(date: lastSnd.timestamp.addingTimeInterval(Double(quietMins * 60)))
+                    return "\(head) \u{00B7} watching, quiet until \(quietEnd.timeLabel)"
+                }
+                return "\(head) \u{00B7} watching"
+            }
+        }
+
+        if let missed = rule.missedWhileClosedSummary, !missed.isEmpty {
+            return "Crossed while Keel was closed"
+        }
+
+        if let level = rule.chartLevelPrice,
+           let cur = probe.currentValue,
+           cur > 0,
+           (spec.family == .priceLevel || spec.family == .dayMove || spec.family == .nearStrike) {
+            let dp = rule.subject.priceDecimals
+            let sym = rule.subject.underlyingSymbol ?? rule.subject.title
+            let isUp = isUpperDirection(for: rule, currentPrice: cur)
+            let met = isUp ? (cur >= level) : (cur <= level)
+            if !rule.isArmed && met {
+                let opWord = isUp ? "above" : "below"
+                let newWord = isUp ? "a new rise" : "a new fall"
+                return "On \u{00B7} \(sym) is \(opWord) \(KeelFormat.decimal(level, decimals: dp)) now. Sounds after \(probe.dipPhrase) and \(newWord)."
+            }
+            let rawPct = ((level / cur - 1.0) * 100.0 * 100.0).rounded() / 100.0
+            let distStr = "\(KeelFormat.decimal(abs(rawPct), decimals: 1))% \(rawPct < 0 ? "below" : "above") the market"
+            if probe.isDelayedFeed {
+                return "\(distStr) \u{00B7} Delayed 15 min"
+            }
+            return distStr
+        }
+
+        if probe.isDelayedFeed {
+            return "Watching \u{00B7} Delayed 15 min"
+        }
+        return "Watching"
+    }
+
+    // MARK: - Internal Condition Probing Across All 44 Kinds
+
+    private static func scheduleForRule(_ rule: AlertRule, fallback: SessionSchedule) -> SessionSchedule {
+        if let contract = rule.subject.contract {
+            if contract.tradingHours != nil || contract.liquidHours != nil {
+                return SessionSchedule.schedule(for: contract)
+            }
+            if contract.kind == .option {
+                return .usOptions
+            }
+        }
+        return fallback
+    }
+
+    private static func resolvePrimaryQuote(for rule: AlertRule, snapshot: AlertMarketSnapshot) -> Quote? {
+        if case .option(let contract, _) = rule.subject {
+            if rule.condition.kind == .stockNearStrike || rule.condition.kind == .stockCrossesBreakeven {
+                return snapshot.quotesBySymbol[contract.symbol]
+            }
+            return snapshot.quotesByContractId[contract.id] ?? snapshot.quotesBySymbol[contract.displayLabel] ?? snapshot.quotesBySymbol[contract.symbol]
+        }
+        if let cid = rule.subject.contract?.id, let q = snapshot.quotesByContractId[cid] {
+            return q
+        }
+        if let sym = rule.subject.underlyingSymbol {
+            return snapshot.quotesBySymbol[sym]
+        }
+        return nil
+    }
+
+    private static func resolvePosition(for rule: AlertRule, snapshot: AlertMarketSnapshot) -> Position? {
+        if let pos = rule.subject.position {
+            return snapshot.positionsById[pos.id] ?? pos
+        }
+        if let sym = rule.subject.underlyingSymbol {
+            return snapshot.positionsById[sym]
+        }
+        return nil
+    }
+
+    private static func resolveWorkingStopPrice(for rule: AlertRule, pos: Position?, snapshot: AlertMarketSnapshot) -> Double? {
+        if let sym = rule.subject.underlyingSymbol {
+            let isLong = (pos?.quantity ?? 1) > 0
+            let expectedSide: OrderSide = isLong ? .sell : .buy
+            for order in snapshot.workingOrders where order.contract.symbol == sym && order.side == expectedSide && order.status.isWorking {
+                let upper = order.orderType.uppercased()
+                if upper.hasPrefix("STP") || upper.hasPrefix("TRAIL") {
+                    if let px = order.trailStopPrice ?? order.auxPrice ?? order.limitPrice {
+                        return px
+                    }
+                }
+            }
+        }
+        return rule.condition.capturedReferencePrice
+    }
+
+    private static func fastMoveKey(for rule: AlertRule) -> String? {
+        if case .option(let contract, _) = rule.subject {
+            if snapshotUsesContractKey(rule) {
+                return contract.id
+            }
+        }
+        return rule.subject.underlyingSymbol
+    }
+
+    private static func snapshotUsesContractKey(_ rule: AlertRule) -> Bool {
+        if case .option = rule.subject {
+            return rule.condition.kind != .stockNearStrike && rule.condition.kind != .stockCrossesBreakeven
+        }
+        return false
+    }
+
+    private static func isUpperDirection(for rule: AlertRule, currentPrice: Double) -> Bool {
+        switch rule.condition.kind {
+        case .risesAbove, .bidRisesAbove, .upMoreThanPct, .breaksTodayHigh, .optionPriceAbove:
+            return true
+        case .fallsBelow, .askFallsBelow, .downMoreThanPct, .breaksTodayLow, .optionPriceBelow:
+            return false
+        case .backToMyCost:
+            let avg = rule.condition.capturedReferencePrice ?? rule.subject.position?.averagePrice ?? currentPrice
+            return (rule.lastEvaluatedValue ?? currentPrice) < avg
+        case .positionPnLAbove:
+            return (rule.subject.position?.quantity ?? 1) > 0
+        case .positionPnLBelow, .losesMoreThanToday:
+            return (rule.subject.position?.quantity ?? 1) < 0
+        case .nearMyStop:
+            return (rule.subject.position?.quantity ?? 1) < 0
+        case .stockNearStrike:
+            let strike = rule.subject.contract?.option?.strike ?? currentPrice
+            return (rule.lastEvaluatedValue ?? currentPrice) < strike
+        default:
+            return true
+        }
+    }
+
+    private static func probeCondition(
+        rule: AlertRule,
+        spec: AlertKindSpec,
+        currentTD: TradeDate,
+        currentSession: SessionKind,
+        wallNow: EasternWallTime,
+        ruleSchedule: SessionSchedule,
+        snapshot: AlertMarketSnapshot,
+        fastMoveWindows: [String: FastMoveWindow],
+        catalog: AlertKindCatalog
+    ) -> ConditionProbe {
+        let notReady = ConditionProbe(
+            isEvaluatable: false,
+            isMet: false,
+            wasPreviouslyMet: false,
+            isClearlyBack: false,
+            currentValue: nil,
+            formattedValue: "",
+            rearmMissingReason: "",
+            dipPhrase: "it goes back",
+            barTimestamp: nil,
+            updatedCrossSide: nil,
+            updatedHigh: nil,
+            updatedLow: nil,
+            updatedHalted: nil,
+            matchedHeadlineIds: [],
+            matchedHeadlineCount: 0,
+            isDelayedFeed: false
+        )
+
+        let kind = rule.condition.kind
+        let v = rule.condition.parameters
+        let dp = rule.subject.priceDecimals
+        let minTick = rule.subject.minTick
+        let sym = rule.subject.underlyingSymbol ?? rule.subject.title
+        let quote = resolvePrimaryQuote(for: rule, snapshot: snapshot)
+
+        if let quote {
+            if quote.feedKind.isFrozen {
+                return notReady
+            }
+            if quote.feedKind.isDelayed && spec.requiresLiveData {
+                return notReady
+            }
+        }
+        let isDelayed = quote?.feedKind.isDelayed == true
+
+        func priceLevelProbe(price: Double?, level: Double?, up: Bool) -> ConditionProbe {
+            guard let price, price > 0, let level, level.isFinite else { return notReady }
+            let bd = AlertKindCatalog.priceRearmBand(forLevel: level, minTick: minTick)
+            let rearmPx = AlertKindCatalog.roundCents(up ? (level - bd) : (level + bd))
+            let rearmStr = KeelFormat.decimal(rearmPx, decimals: dp)
+            let dipPhrase = up ? "a dip to \(rearmStr)" : "a rise to \(rearmStr)"
+            let missing = "Silent: \(sym) had not \(up ? "dipped to" : "risen to") \(rearmStr)"
+            let met = up ? (price >= level) : (price <= level)
+            let wasMet = rule.lastEvaluatedValue.map { up ? ($0 >= level) : ($0 <= level) } ?? false
+            let back = up ? (price <= rearmPx) : (price >= rearmPx)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: met,
+                wasPreviouslyMet: wasMet,
+                isClearlyBack: back,
+                currentValue: price,
+                formattedValue: KeelFormat.decimal(price, decimals: dp),
+                rearmMissingReason: missing,
+                dipPhrase: dipPhrase,
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: isDelayed
+            )
+        }
+
+        func crossLevelProbe(price: Double?, level: Double?) -> ConditionProbe {
+            guard let price, price > 0, let level, level.isFinite else { return notReady }
+            let bd = AlertKindCatalog.priceRearmBand(forLevel: level, minTick: minTick)
+            let currentSide = (price >= level) ? 1 : -1
+            guard let prevSide = rule.lastCrossSide else {
+                return ConditionProbe(
+                    isEvaluatable: true,
+                    isMet: false,
+                    wasPreviouslyMet: false,
+                    isClearlyBack: false,
+                    currentValue: price,
+                    formattedValue: KeelFormat.decimal(price, decimals: dp),
+                    rearmMissingReason: "",
+                    dipPhrase: "it clearly goes back past \(KeelFormat.decimal(level, decimals: dp))",
+                    barTimestamp: nil,
+                    updatedCrossSide: currentSide,
+                    updatedHigh: nil,
+                    updatedLow: nil,
+                    updatedHalted: nil,
+                    matchedHeadlineIds: [],
+                    matchedHeadlineCount: 0,
+                    isDelayedFeed: isDelayed
+                )
+            }
+            let swapped = (currentSide != prevSide)
+            let farEnough = abs(price - level) >= bd
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: swapped,
+                wasPreviouslyMet: false,
+                isClearlyBack: !swapped && farEnough,
+                currentValue: price,
+                formattedValue: KeelFormat.decimal(price, decimals: dp),
+                rearmMissingReason: "Silent: \(sym) had not moved away from \(KeelFormat.decimal(level, decimals: dp))",
+                dipPhrase: "it clearly goes back past \(KeelFormat.decimal(level, decimals: dp))",
+                barTimestamp: nil,
+                updatedCrossSide: currentSide,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: isDelayed
+            )
+        }
+
+        switch kind {
+        case .risesAbove:
+            let basis = rule.condition.priceBasis ?? .last
+            return priceLevelProbe(price: quote.flatMap(basis.extractPrice), level: v.number(for: .value), up: true)
+
+        case .fallsBelow:
+            let basis = rule.condition.priceBasis ?? .last
+            return priceLevelProbe(price: quote.flatMap(basis.extractPrice), level: v.number(for: .value), up: false)
+
+        case .bidRisesAbove:
+            return priceLevelProbe(price: quote.flatMap(AlertPriceBasis.bid.extractPrice), level: v.number(for: .value), up: true)
+
+        case .askFallsBelow:
+            return priceLevelProbe(price: quote.flatMap(AlertPriceBasis.ask.extractPrice), level: v.number(for: .value), up: false)
+
+        case .entersRange:
+            guard let price = quote?.last, price > 0,
+                  let a = v.number(for: .low),
+                  let b = v.number(for: .high) else { return notReady }
+            let lo = min(a, b)
+            let hi = max(a, b)
+            let loBand = AlertKindCatalog.priceRearmBand(forLevel: lo, minTick: minTick)
+            let hiBand = AlertKindCatalog.priceRearmBand(forLevel: hi, minTick: minTick)
+            let inside = (price >= lo && price <= hi)
+            let gapped: Bool
+            if let prev = rule.lastEvaluatedValue {
+                gapped = (prev < lo && price > hi) || (prev > hi && price < lo)
+            } else {
+                gapped = false
+            }
+            let met = inside || gapped
+            let wasMet = rule.lastEvaluatedValue.map { $0 >= lo && $0 <= hi } ?? false
+            let back = (price < lo - loBand) || (price > hi + hiBand)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: met,
+                wasPreviouslyMet: wasMet,
+                isClearlyBack: back,
+                currentValue: price,
+                formattedValue: KeelFormat.decimal(price, decimals: dp),
+                rearmMissingReason: "Silent: \(sym) had not left \(KeelFormat.decimal(lo, decimals: dp))\u{2013}\(KeelFormat.decimal(hi, decimals: dp))",
+                dipPhrase: "leaving \(KeelFormat.decimal(lo, decimals: dp)) to \(KeelFormat.decimal(hi, decimals: dp))",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: isDelayed
+            )
+
+        case .upMoreThanPct, .downMoreThanPct:
+            let up = (kind == .upMoreThanPct)
+            guard let q = quote,
+                  let price = q.last,
+                  let refClose = (currentSession == .after ? (q.regularClose ?? q.previousClose) : q.previousClose),
+                  refClose > 0,
+                  let threshold = v.number(for: .value) else { return notReady }
+            let chgPct = ((price - refClose) / refClose) * 100.0
+            let signedMove = up ? chgPct : -chgPct
+            let rearmBandPct = max(0.2, abs(threshold) * 0.10)
+            let rearmPct = threshold - rearmBandPct
+            let prevMove = rule.lastEvaluatedValue
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: signedMove >= threshold,
+                wasPreviouslyMet: prevMove.map { $0 >= threshold } ?? false,
+                isClearlyBack: signedMove <= rearmPct,
+                currentValue: signedMove,
+                formattedValue: KeelFormat.percent(chgPct, decimals: 2, signed: true),
+                rearmMissingReason: "Silent: \(sym) move had not fallen under \(KeelFormat.decimal(rearmPct, decimals: 2))%",
+                dipPhrase: "the move falls under \(KeelFormat.decimal(rearmPct, decimals: 2))%",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: isDelayed
+            )
+
+        case .breaksTodayHigh, .breaksTodayLow:
+            let up = (kind == .breaksTodayHigh)
+            guard let q = quote, let price = q.last, price > 0 else { return notReady }
+            let seedHigh = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionHigh : nil) ?? q.high ?? rule.condition.capturedReferencePrice ?? price
+            let seedLow = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionLow : nil) ?? q.low ?? rule.condition.capturedReferencePrice ?? price
+            let refLevel = up ? seedHigh : seedLow
+            let beyond = up ? (price > refLevel) : (price < refLevel)
+            let newHigh = max(seedHigh, price)
+            let newLow = min(seedLow, price)
+            let bd = AlertKindCatalog.priceRearmBand(forLevel: refLevel, minTick: minTick)
+            let back = up ? (price <= refLevel - bd) : (price >= refLevel + bd)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: beyond,
+                wasPreviouslyMet: false,
+                isClearlyBack: back,
+                currentValue: price,
+                formattedValue: KeelFormat.decimal(price, decimals: dp),
+                rearmMissingReason: "Silent: \(sym) had not pulled back from the extreme",
+                dipPhrase: up ? "a pullback from the high" : "a bounce from the low",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: newHigh,
+                updatedLow: newLow,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: isDelayed
+            )
+
+        case .crossesPreviousClose:
+            let ref = quote?.previousClose ?? rule.condition.capturedReferencePrice
+            return crossLevelProbe(price: quote?.last, level: ref)
+
+        case .fastRise, .fastFall:
+            let up = (kind == .fastRise)
+            guard let key = fastMoveKey(for: rule),
+                  let win = fastMoveWindows[key],
+                  let threshold = v.number(for: .value) else { return notReady }
+            let winMins = v.int(for: .windowMinutes, default: 5) ?? 5
+            guard case .ready(_, _, let pctChange) = win.evaluate(windowMinutes: winMins, now: snapshot.timestamp) else {
+                return notReady
+            }
+            let signedMove = up ? pctChange : -pctChange
+            let rearmPct = threshold - max(0.2, abs(threshold) * 0.10)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: signedMove >= threshold,
+                wasPreviouslyMet: rule.lastEvaluatedValue.map { $0 >= threshold } ?? false,
+                isClearlyBack: signedMove <= rearmPct,
+                currentValue: signedMove,
+                formattedValue: KeelFormat.percent(pctChange, decimals: 2, signed: true),
+                rearmMissingReason: "Silent: \(sym) fast move had not fallen under \(KeelFormat.decimal(rearmPct, decimals: 2))%",
+                dipPhrase: "the move falls under \(KeelFormat.decimal(rearmPct, decimals: 2))%",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .pullbackFromHigh, .bounceFromLow:
+            let fromHigh = (kind == .pullbackFromHigh)
+            guard let q = quote, let price = q.last, price > 0,
+                  let pct = v.number(for: .value) else { return notReady }
+            let frac = pct / 100.0
+            let prevHigh = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionHigh : nil) ?? q.high ?? price
+            let prevLow = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionLow : nil) ?? q.low ?? price
+            let runHigh = max(prevHigh, price)
+            let runLow = min(prevLow, price)
+            let ref = fromHigh ? runHigh : runLow
+            let triggerPx = fromHigh ? ref * (1.0 - frac) : ref * (1.0 + frac)
+            let rearmPx = fromHigh ? ref * (1.0 - frac / 2.0) : ref * (1.0 + frac / 2.0)
+            let met = fromHigh ? (price <= triggerPx) : (price >= triggerPx)
+            let wasMet = rule.lastEvaluatedValue.map { fromHigh ? ($0 <= triggerPx) : ($0 >= triggerPx) } ?? false
+            let back = fromHigh ? (price >= rearmPx) : (price <= rearmPx)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: met,
+                wasPreviouslyMet: wasMet,
+                isClearlyBack: back,
+                currentValue: price,
+                formattedValue: KeelFormat.decimal(price, decimals: dp),
+                rearmMissingReason: "Silent: \(sym) had not recovered halfway toward the \(fromHigh ? "high" : "low")",
+                dipPhrase: "recovering within \(KeelFormat.decimal(pct / 2.0, decimals: 1))% of the \(fromHigh ? "high" : "low")",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: runHigh,
+                updatedLow: runLow,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .volumeAbove:
+            guard let vol = quote?.volume, let threshold = v.number(for: .value) else { return notReady }
+            let cur = Double(vol)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: cur >= threshold,
+                wasPreviouslyMet: rule.lastEvaluatedValue.map { $0 >= threshold } ?? false,
+                isClearlyBack: cur < threshold,
+                currentValue: cur,
+                formattedValue: AlertKindCatalog.formatBigMagnitude(cur),
+                rearmMissingReason: "Silent: volume only grows during a trading day",
+                dipPhrase: "the next trading day",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .usualFiveMinVolume:
+            guard let rawSym = rule.subject.underlyingSymbol,
+                  let multiple = v.number(for: .value) else { return notReady }
+            let bars5m = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: .minute5)] ?? []
+            guard let lastBar = bars5m.last else { return notReady }
+            let barWall = EasternWallTime(date: lastBar.timestamp)
+            guard let usual = snapshot.usualSlotVolumeBySymbolAndMinute[rawSym]?[barWall.minuteOfDay], usual > 0 else {
+                return notReady
+            }
+            let curVol = Double(lastBar.volume)
+            let threshold = multiple * usual
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: curVol >= threshold,
+                wasPreviouslyMet: rule.lastEvaluatedValue.map { $0 >= threshold } ?? false,
+                isClearlyBack: curVol < threshold,
+                currentValue: curVol,
+                formattedValue: AlertKindCatalog.formatBigMagnitude(curVol),
+                rearmMissingReason: "Silent: 5-minute volume stayed elevated",
+                dipPhrase: "a quieter 5-minute bar",
+                barTimestamp: lastBar.timestamp,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .turnoverAbove:
+            guard let q = quote,
+                  let vol = q.volume,
+                  let px = q.vwap ?? q.last,
+                  let threshold = v.number(for: .value) else { return notReady }
+            let turnover = Double(vol) * px
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: turnover >= threshold,
+                wasPreviouslyMet: rule.lastEvaluatedValue.map { $0 >= threshold } ?? false,
+                isClearlyBack: turnover < threshold,
+                currentValue: turnover,
+                formattedValue: "$" + AlertKindCatalog.formatBigMagnitude(turnover),
+                rearmMissingReason: "Silent: turnover only grows during a trading day",
+                dipPhrase: "the next trading day",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .bidSizeAbove, .askSizeAbove:
+            let isBid = (kind == .bidSizeAbove)
+            guard let rawSize = isBid ? quote?.bidSize : quote?.askSize,
+                  let threshold = v.number(for: .value),
+                  threshold > 0 else { return notReady }
+            let cur = Double(rawSize)
+            let rearmFloor = threshold * 0.80
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: cur >= threshold,
+                wasPreviouslyMet: rule.lastEvaluatedValue.map { $0 >= threshold } ?? false,
+                isClearlyBack: cur < rearmFloor,
+                currentValue: cur,
+                formattedValue: KeelFormat.integer(rawSize),
+                rearmMissingReason: "Silent: \(isBid ? "bid" : "ask") size had not fallen below \(KeelFormat.decimal(rearmFloor, decimals: 0))",
+                dipPhrase: "the size falls under \(KeelFormat.decimal(rearmFloor, decimals: 0))",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .movingAverage, .exponentialMovingAverage:
+            let isEMA = (kind == .exponentialMovingAverage)
+            let up = (v.choice(for: .direction) == "up")
+            let n = v.int(for: .period, default: 20) ?? 20
+            guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
+            let daily = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: .day1)] ?? []
+            guard let level = AlertKindCatalog.liveDailyMovingAverageThreshold(
+                dailyBars: daily,
+                period: n,
+                exponential: isEMA
+            ) else {
+                return notReady
+            }
+            return priceLevelProbe(price: quote?.last, level: level, up: up)
+
+        case .rsi:
+            guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
+            let iv = rule.condition.indicatorBarInterval
+            let bars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            guard bars.count >= 2 else { return notReady }
+            let rsiSeries = Indicators.rsi(bars, period: 14)
+            guard let curr = rsiSeries.last ?? nil,
+                  let prev = rsiSeries.dropLast().last ?? nil else { return notReady }
+            let up = (v.choice(for: .direction) != "down")
+            let threshold = v.number(for: .value) ?? 70.0
+            let crossed = up ? (prev <= threshold && curr > threshold) : (prev >= threshold && curr < threshold)
+            let back = up ? (curr <= threshold - 2.0) : (curr >= threshold + 2.0)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: crossed,
+                wasPreviouslyMet: false,
+                isClearlyBack: back,
+                currentValue: curr,
+                formattedValue: KeelFormat.decimal(curr, decimals: 1),
+                rearmMissingReason: "Silent: RSI 14 had not moved back by 2 points",
+                dipPhrase: "RSI leaves \(KeelFormat.decimal(threshold, decimals: 0)) by 2 points",
+                barTimestamp: bars.last?.timestamp,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .macd:
+            guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
+            let iv = rule.condition.indicatorBarInterval
+            let bars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            guard bars.count >= 2 else { return notReady }
+            let pts = Indicators.macd(bars, fast: 12, slow: 26, signal: 9)
+            let prev = pts[pts.count - 2]
+            let curr = pts[pts.count - 1]
+            let up = (v.choice(for: .direction) != "down")
+            let crossed = up ? (prev.dif <= prev.dea && curr.dif > curr.dea) : (prev.dif >= prev.dea && curr.dif < curr.dea)
+            let back = up ? (curr.dif <= curr.dea) : (curr.dif >= curr.dea)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: crossed,
+                wasPreviouslyMet: false,
+                isClearlyBack: back,
+                currentValue: curr.dif,
+                formattedValue: KeelFormat.decimal(curr.dif, decimals: 2),
+                rearmMissingReason: "Silent: MACD lines had not crossed back",
+                dipPhrase: "the MACD lines cross back",
+                barTimestamp: bars.last?.timestamp,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .bollinger:
+            guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
+            let iv = rule.condition.indicatorBarInterval
+            let bars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            guard let lastBar = bars.last else { return notReady }
+            let bb = Indicators.bollinger(bars, period: 20, width: 2.0, useSampleStdDev: false)
+            guard let point = bb.last ?? nil else { return notReady }
+            let up = (v.choice(for: .direction) != "down")
+            let px = quote?.last ?? (up ? lastBar.high : lastBar.low)
+            let bandLevel = up ? point.upper : point.lower
+            let met = up ? (max(px, lastBar.high) >= bandLevel) : (min(px, lastBar.low) <= bandLevel)
+            let back = up ? (px < bandLevel) : (px > bandLevel)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: met,
+                wasPreviouslyMet: false,
+                isClearlyBack: back,
+                currentValue: px,
+                formattedValue: KeelFormat.decimal(px, decimals: dp),
+                rearmMissingReason: "Silent: \(sym) stayed outside the Bollinger band",
+                dipPhrase: "moving back inside the band",
+                barTimestamp: lastBar.timestamp,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .kdj:
+            guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
+            let iv = rule.condition.indicatorBarInterval
+            let bars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            guard bars.count >= 2 else { return notReady }
+            let pts = Indicators.kdj(bars, period: 9, kSmooth: 3, dSmooth: 3)
+            let prev = pts[pts.count - 2]
+            let curr = pts[pts.count - 1]
+            let up = (v.choice(for: .direction) != "down")
+            let crossed = up ? (prev.k <= prev.d && curr.k > curr.d) : (prev.k >= prev.d && curr.k < curr.d)
+            let back = up ? (curr.k <= curr.d) : (curr.k >= curr.d)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: crossed,
+                wasPreviouslyMet: false,
+                isClearlyBack: back,
+                currentValue: curr.k,
+                formattedValue: KeelFormat.decimal(curr.k, decimals: 1),
+                rearmMissingReason: "Silent: K and D had not crossed back",
+                dipPhrase: "K and D cross back",
+                barTimestamp: bars.last?.timestamp,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .backToMyCost:
+            let pos = resolvePosition(for: rule, snapshot: snapshot)
+            let cost = pos?.averagePrice ?? rule.condition.capturedReferencePrice
+            guard let price = quote?.last, let cost else { return notReady }
+            let baseline = rule.lastEvaluatedValue ?? price
+            let up = (baseline < cost)
+            return priceLevelProbe(price: price, level: cost, up: up)
+
+        case .positionPnLAbove, .positionPnLBelow:
+            let above = (kind == .positionPnLAbove)
+            guard let pos = resolvePosition(for: rule, snapshot: snapshot),
+                  let threshold = v.number(for: .value) else { return notReady }
+            let livePrice = quote?.last ?? pos.marketPrice
+            let unreal: Double?
+            if let livePrice {
+                unreal = (livePrice - pos.averagePrice) * Double(pos.quantity) * Double(pos.multiplier)
+            } else {
+                unreal = pos.unrealizedPnL
+            }
+            guard let pnl = unreal else { return notReady }
+            let band = max(50.0, abs(threshold) * 0.10)
+            let met = above ? (pnl >= threshold) : (pnl <= threshold)
+            let wasMet = rule.lastEvaluatedValue.map { above ? ($0 >= threshold) : ($0 <= threshold) } ?? false
+            let back = above ? (pnl <= threshold - band) : (pnl >= threshold + band)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: met,
+                wasPreviouslyMet: wasMet,
+                isClearlyBack: back,
+                currentValue: pnl,
+                formattedValue: AlertKindCatalog.formatUSD(pnl, signed: true),
+                rearmMissingReason: "Silent: position P&L had not moved back by 10%",
+                dipPhrase: "P&L comes back by \(AlertKindCatalog.formatUSD(band, signed: false))",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: isDelayed
+            )
+
+        case .nearMyStop:
+            let pos = resolvePosition(for: rule, snapshot: snapshot)
+            guard let stopPx = resolveWorkingStopPrice(for: rule, pos: pos, snapshot: snapshot),
+                  let pct = v.number(for: .value) else { return notReady }
+            let isShort = (pos?.quantity ?? 1) < 0
+            let triggerPx = isShort ? stopPx * (1.0 - pct / 100.0) : stopPx * (1.0 + pct / 100.0)
+            return priceLevelProbe(price: quote?.last, level: triggerPx, up: isShort)
+
+        case .losesMoreThanToday:
+            guard let pos = resolvePosition(for: rule, snapshot: snapshot),
+                  let lossAmount = v.number(for: .value) else { return notReady }
+            let todayPnL: Double?
+            if let q = quote, let last = q.last, let prev = q.previousClose {
+                todayPnL = (last - prev) * Double(pos.quantity) * Double(pos.multiplier)
+            } else {
+                todayPnL = pos.dayPnL
+            }
+            guard let pnl = todayPnL else { return notReady }
+            let threshold = -abs(lossAmount)
+            let band = max(50.0, abs(threshold) * 0.10)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: pnl <= threshold,
+                wasPreviouslyMet: rule.lastEvaluatedValue.map { $0 <= threshold } ?? false,
+                isClearlyBack: pnl >= threshold + band,
+                currentValue: pnl,
+                formattedValue: AlertKindCatalog.formatUSD(pnl, signed: true),
+                rearmMissingReason: "Silent: today\u{2019}s loss had not recovered by 10%",
+                dipPhrase: "today\u{2019}s P&L recovers above \(AlertKindCatalog.formatUSD(threshold + band, signed: true))",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: isDelayed
+            )
+
+        case .stockNearStrike:
+            guard let strike = rule.subject.contract?.option?.strike,
+                  let price = quote?.last,
+                  price > 0,
+                  let pct = v.number(for: .value) else { return notReady }
+            let distPoints = abs(price - strike)
+            let thresholdPoints = strike * (pct / 100.0)
+            let rearmPoints = thresholdPoints + max(0.5, thresholdPoints * 0.25)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: distPoints <= thresholdPoints + 1e-9,
+                wasPreviouslyMet: rule.lastEvaluatedValue.map { abs($0 - strike) <= thresholdPoints + 1e-9 } ?? false,
+                isClearlyBack: distPoints >= rearmPoints - 1e-9,
+                currentValue: price,
+                formattedValue: KeelFormat.decimal(price, decimals: dp),
+                rearmMissingReason: "Silent: \(sym) had not moved away from the \(KeelFormat.decimal(strike, decimals: 0)) strike",
+                dipPhrase: "moving at least \(KeelFormat.decimal(rearmPoints, decimals: dp)) away from \(KeelFormat.decimal(strike, decimals: 0))",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: isDelayed
+            )
+
+        case .stockCrossesBreakeven:
+            let pos = resolvePosition(for: rule, snapshot: snapshot)
+            let ctx = AlertSubjectContext(
+                subject: rule.subject,
+                quote: quote,
+                position: pos
+            )
+            let be = rule.condition.capturedReferencePrice ?? ctx.optionBreakevenPrice
+            return crossLevelProbe(price: quote?.last, level: be)
+
+        case .deltaBeyond:
+            let pos = resolvePosition(for: rule, snapshot: snapshot)
+            guard let delta = quote?.greeks?.delta ?? pos?.greeks?.delta,
+                  let threshold = v.number(for: .value) else { return notReady }
+            let isNegativeTarget = threshold < 0
+            let met = isNegativeTarget ? (delta <= threshold) : (delta >= threshold)
+            let wasMet = rule.lastEvaluatedValue.map { isNegativeTarget ? ($0 <= threshold) : ($0 >= threshold) } ?? false
+            let back = isNegativeTarget ? (delta >= threshold + 0.05) : (delta <= threshold - 0.05)
+            let sign = delta < 0 ? KeelFormat.minusSign : ""
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: met,
+                wasPreviouslyMet: wasMet,
+                isClearlyBack: back,
+                currentValue: delta,
+                formattedValue: sign + KeelFormat.decimal(abs(delta), decimals: 2),
+                rearmMissingReason: "Silent: delta had not come back by 0.05",
+                dipPhrase: "delta comes back by 0.05",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .impliedVolAbove, .impliedVolBelow:
+            let up = (kind == .impliedVolAbove)
+            let pos = resolvePosition(for: rule, snapshot: snapshot)
+            guard let rawIV = quote?.greeks?.impliedVolatility
+                    ?? quote?.optionImpliedVolatility
+                    ?? pos?.greeks?.impliedVolatility,
+                  let threshold = v.number(for: .value) else { return notReady }
+            let ivPct = rawIV <= 3.0 ? rawIV * 100.0 : rawIV
+            let band = max(1.0, abs(threshold) * 0.05)
+            let met = up ? (ivPct >= threshold) : (ivPct <= threshold)
+            let wasMet = rule.lastEvaluatedValue.map { up ? ($0 >= threshold) : ($0 <= threshold) } ?? false
+            let back = up ? (ivPct <= threshold - band) : (ivPct >= threshold + band)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: met,
+                wasPreviouslyMet: wasMet,
+                isClearlyBack: back,
+                currentValue: ivPct,
+                formattedValue: "\(KeelFormat.decimal(ivPct, decimals: 1))%",
+                rearmMissingReason: "Silent: IV had not moved back",
+                dipPhrase: "IV moves back by \(KeelFormat.decimal(band, decimals: 1)) points",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .daysBeforeExpiry:
+            guard let expiryStr = rule.subject.contract?.option?.expiry,
+                  let expiryDate = TradeDate(yyyymmdd: expiryStr),
+                  let targetDays = v.int(for: .value) else { return notReady }
+            let dte = expiryDate.calendarDays(from: currentTD)
+            let cur = Double(dte)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: dte >= 0 && dte <= targetDays,
+                wasPreviouslyMet: rule.lastEvaluatedValue.map { Int($0) <= targetDays } ?? false,
+                isClearlyBack: dte > targetDays,
+                currentValue: cur,
+                formattedValue: "\(dte) days",
+                rearmMissingReason: "Silent: expiry countdown only decreases",
+                dipPhrase: "never",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .optionPriceAbove, .optionPriceBelow:
+            let up = (kind == .optionPriceAbove)
+            let basis = rule.condition.priceBasis ?? .midpoint
+            let px = quote.flatMap { basis.extractPrice(from: $0) ?? $0.midpoint ?? $0.markPrice }
+            return priceLevelProbe(price: px, level: v.number(for: .value), up: up)
+
+        case .accountDayPnLAbove, .accountDayPnLBelow:
+            let above = (kind == .accountDayPnLAbove)
+            guard let acct = snapshot.account,
+                  let threshold = v.number(for: .value) else { return notReady }
+            let pnl = acct.dayPnL
+            let band = max(50.0, abs(threshold) * 0.10)
+            let met = above ? (pnl >= threshold) : (pnl <= threshold)
+            let wasMet = rule.lastEvaluatedValue.map { above ? ($0 >= threshold) : ($0 <= threshold) } ?? false
+            let back = above ? (pnl <= threshold - band) : (pnl >= threshold + band)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: met,
+                wasPreviouslyMet: wasMet,
+                isClearlyBack: back,
+                currentValue: pnl,
+                formattedValue: AlertKindCatalog.formatUSD(pnl, signed: true),
+                rearmMissingReason: "Silent: account day P&L had not moved back by 10%",
+                dipPhrase: "day P&L comes back by \(AlertKindCatalog.formatUSD(band, signed: false))",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .marginCushionBelow:
+            guard let acct = snapshot.account,
+                  let threshold = v.number(for: .value) else { return notReady }
+            let cushionPct = acct.cushionPercent
+            let met = cushionPct <= threshold
+            let wasMet = rule.lastEvaluatedValue.map { $0 <= threshold } ?? false
+            let back = cushionPct >= threshold + 2.0
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: met,
+                wasPreviouslyMet: wasMet,
+                isClearlyBack: back,
+                currentValue: cushionPct,
+                formattedValue: "\(KeelFormat.decimal(cushionPct, decimals: 1))%",
+                rearmMissingReason: "Silent: margin cushion had not recovered by 2 points",
+                dipPhrase: "cushion recovers to \(KeelFormat.decimal(threshold + 2.0, decimals: 0))%",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .haltedOrResumed:
+            guard let q = quote else { return notReady }
+            let curHalted = q.isHalted
+            guard let prevHalted = rule.lastHaltedState else {
+                return ConditionProbe(
+                    isEvaluatable: true,
+                    isMet: false,
+                    wasPreviouslyMet: false,
+                    isClearlyBack: true,
+                    currentValue: curHalted ? 1.0 : 0.0,
+                    formattedValue: curHalted ? "Halted" : "Resumed",
+                    rearmMissingReason: "",
+                    dipPhrase: curHalted ? "trading resumes" : "trading halts",
+                    barTimestamp: nil,
+                    updatedCrossSide: nil,
+                    updatedHigh: nil,
+                    updatedLow: nil,
+                    updatedHalted: curHalted,
+                    matchedHeadlineIds: [],
+                    matchedHeadlineCount: 0,
+                    isDelayedFeed: false
+                )
+            }
+            let changed = (curHalted != prevHalted)
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: changed,
+                wasPreviouslyMet: false,
+                isClearlyBack: !changed,
+                currentValue: curHalted ? 1.0 : 0.0,
+                formattedValue: curHalted ? "Halted" : "Resumed",
+                rearmMissingReason: "",
+                dipPhrase: curHalted ? "trading resumes" : "trading halts",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: curHalted,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+
+        case .newHeadline:
+            guard snapshot.hasNewsProviders,
+                  let rawSym = rule.subject.underlyingSymbol else { return notReady }
+            // Never announce headlines from before the alert was created, and never repeat seen headlines (ALERTS.md §3.3).
+            let fresh = snapshot.headlines.filter { h in
+                h.symbol == rawSym
+                    && h.timestamp > rule.createdAt
+                    && !rule.seenHeadlineIds.contains(h.id)
+            }
+            guard let latest = fresh.last else {
+                return ConditionProbe(
+                    isEvaluatable: true,
+                    isMet: false,
+                    wasPreviouslyMet: false,
+                    isClearlyBack: true,
+                    currentValue: nil,
+                    formattedValue: "",
+                    rearmMissingReason: "",
+                    dipPhrase: "a new headline arrives",
+                    barTimestamp: nil,
+                    updatedCrossSide: nil,
+                    updatedHigh: nil,
+                    updatedLow: nil,
+                    updatedHalted: nil,
+                    matchedHeadlineIds: [],
+                    matchedHeadlineCount: 0,
+                    isDelayedFeed: false
+                )
+            }
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: true,
+                wasPreviouslyMet: false,
+                isClearlyBack: true,
+                currentValue: Double(fresh.count),
+                formattedValue: latest.headline,
+                rearmMissingReason: "",
+                dipPhrase: "a new headline arrives",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: fresh.map(\.id),
+                matchedHeadlineCount: fresh.count,
+                isDelayedFeed: false
+            )
+
+        case .reminderAtTime:
+            let timing = AlertReminderTiming(rawValue: v.choice(for: .value) ?? "") ?? .minutesBeforeClose15
+            guard wallNow.calendarDate == currentTD,
+                  let targetMin = timing.targetMinuteET(on: currentTD, schedule: ruleSchedule) else {
+                return notReady
+            }
+            let alreadyFiredToday = (rule.lastFiredReminderTradeDate == currentTD)
+            let reached = !alreadyFiredToday && wallNow.minuteOfDay >= targetMin
+            return ConditionProbe(
+                isEvaluatable: true,
+                isMet: reached,
+                wasPreviouslyMet: alreadyFiredToday,
+                isClearlyBack: !alreadyFiredToday && wallNow.minuteOfDay < targetMin,
+                currentValue: Double(wallNow.minuteOfDay),
+                formattedValue: wallNow.timeLabel,
+                rearmMissingReason: "Silent: reminder already sounded today",
+                dipPhrase: "the next trading day",
+                barTimestamp: nil,
+                updatedCrossSide: nil,
+                updatedHigh: nil,
+                updatedLow: nil,
+                updatedHalted: nil,
+                matchedHeadlineIds: [],
+                matchedHeadlineCount: 0,
+                isDelayedFeed: false
+            )
+        }
+    }
+
+    // MARK: - Coalesced In-App & Redacted System Notifications (ALERTS.md §3.6, §3.7, §5 & LOCK-SPEC.md)
+
+    private static func upsertInAppNotification(
+        for rule: AlertRule,
+        soundRecord: AlertSoundRecord,
+        currentTD: TradeDate,
+        ruleSchedule: SessionSchedule,
+        dipPhrase: String,
+        headlineCount: Int,
+        isDelayed: Bool,
+        existingNotifications: inout [NotificationItem]
+    ) -> NotificationItem {
+        let entryId = "alert-\(rule.id)-\(currentTD.yyyymmdd)"
+        let todaySounds = rule.sounds(on: currentTD)
+        let count = todaySounds.count
+
+        let baseTitle: String
+        if rule.condition.kind == .newHeadline, headlineCount > 1, let sym = rule.subject.underlyingSymbol {
+            baseTitle = "\(sym) \u{00B7} \(headlineCount) headlines"
+        } else {
+            baseTitle = rule.summaryText
+        }
+
+        let titleWithRepeats: String
+        if count > 1 {
+            titleWithRepeats = "\(baseTitle) \u{00B7} \(count) times \u{00B7} last \(soundRecord.timeLabelET)"
+        } else if !rule.note.isEmpty {
+            titleWithRepeats = "\(baseTitle) \u{00B7} \(rule.note)"
+        } else {
+            titleWithRepeats = baseTitle
+        }
+
+        let outageClause = soundRecord.outageGapLabel.map { " while the connection was down (\($0))" } ?? ""
+        let delayedClause = isDelayed ? " (Delayed 15 min)" : ""
+        let valHead = soundRecord.formattedValue.isEmpty
+            ? "At \(soundRecord.timeLabelET) ET\(outageClause)\(delayedClause). "
+            : "Last \(soundRecord.formattedValue) at \(soundRecord.timeLabelET) ET\(outageClause)\(delayedClause). "
+
+        let tail: String
+        if !rule.isEnabled {
+            tail = "Now off."
+        } else if rule.repeatRule == .onceADay || rule.isQuietForToday(on: currentTD) {
+            let nextOpen = rule.hours.firstOpenOnNextTradeDateLabel(
+                after: currentTD,
+                schedule: ruleSchedule,
+                subject: rule.subject,
+                conditionKind: rule.condition.kind
+            )
+            tail = "Can sound again from \(nextOpen)."
+        } else {
+            tail = "Sounds again after \(dipPhrase)."
+        }
+
+        let notePrefix = (!rule.note.isEmpty && count > 1) ? "\(rule.note) \u{00B7} " : ""
+        let body = notePrefix + valHead + tail
+
+        let soundHistoryFacts: [NotificationFact] = todaySounds.enumerated().map { index, rec in
+            NotificationFact(
+                label: todaySounds.count == 1 ? "Triggered" : "Sound \(index + 1)",
+                value: rec.formattedValue.isEmpty
+                    ? "\(rec.timeLabelET) ET"
+                    : "\(rec.timeLabelET) ET at \(rec.formattedValue)"
+            )
+        }
+        var facts = [NotificationFact(label: "Alert", value: rule.summaryText)]
+        if !rule.note.isEmpty {
+            facts.append(NotificationFact(label: "Note", value: rule.note))
+        }
+        facts.append(contentsOf: soundHistoryFacts)
+        if isDelayed {
+            facts.append(NotificationFact(label: "Data", value: "Delayed 15 min"))
+        }
+
+        let sym = rule.subject.underlyingSymbol
+        let item = NotificationItem(
+            id: entryId,
+            timestamp: soundRecord.timestamp,
+            kind: .priceAlert,
+            symbol: sym,
+            title: titleWithRepeats,
+            body: body,
+            lead: rule.note,
+            actionGuidance: "",
+            destination: sym != nil ? "chart" : "notifications",
+            actionLabel: sym.map { "Show \($0) Chart" } ?? "",
+            facts: facts,
+            needsAction: false,
+            isUnread: true
+        )
+
+        // Replace existing entry for the same alert & trade date and move to top (ALERTS.md §3.7).
+        existingNotifications.removeAll { $0.id == entryId }
+        existingNotifications.insert(item, at: 0)
+        return item
+    }
+
+    private static func buildSystemNotification(
+        from inApp: NotificationItem,
+        rule: AlertRule,
+        snapshot: AlertMarketSnapshot,
+        configuration: AlertEngineConfiguration,
+        dndActive: Bool
+    ) -> NotificationItem? {
+        guard !dndActive else { return nil }
+        // While unlocked and in front, feedback is shown strictly in place with no banner/toast (ALERTS.md §5, Rule 17).
+        if snapshot.isAppInForeground && !snapshot.isLocked {
+            return nil
+        }
+
+        // Locked redaction: zero symbol, price, note, or balance leakage (ANSWERS.md Q2, ALERTS.md §5, LOCK-SPEC.md §1 & §6).
+        if snapshot.isLocked && configuration.redactLockedNotifications {
+            return NotificationItem(
+                id: inApp.id,
+                timestamp: inApp.timestamp,
+                kind: .priceAlert,
+                symbol: nil,
+                title: "An alert sounded",
+                body: "Unlock Keel to see it.",
+                destination: "none",
+                facts: [],
+                needsAction: false,
+                isUnread: true
+            )
+        }
+
+        // Position & account balance privacy mode ("Notification text: No balances or positions", ALERTS.md §5).
+        if configuration.redactBalancesInNotifications {
+            switch rule.subject.category {
+            case .stockPosition:
+                let sym = rule.subject.underlyingSymbol ?? "Position"
+                return NotificationItem(
+                    id: inApp.id,
+                    timestamp: inApp.timestamp,
+                    kind: .priceAlert,
+                    symbol: sym,
+                    title: "Alert on Your \(sym) Position",
+                    body: "Its P&L alert was reached. Open Keel to see it.",
+                    destination: "chart",
+                    facts: [],
+                    needsAction: false,
+                    isUnread: true
+                )
+            case .account:
+                return NotificationItem(
+                    id: inApp.id,
+                    timestamp: inApp.timestamp,
+                    kind: .priceAlert,
+                    symbol: nil,
+                    title: "Alert on Your Account",
+                    body: "An account alert was reached. Open Keel to see it.",
+                    destination: "portfolio",
+                    facts: [],
+                    needsAction: false,
+                    isUnread: true
+                )
+            case .option where rule.subject.position != nil && (rule.condition.kind == .positionPnLAbove || rule.condition.kind == .positionPnLBelow):
+                return NotificationItem(
+                    id: inApp.id,
+                    timestamp: inApp.timestamp,
+                    kind: .priceAlert,
+                    symbol: rule.subject.underlyingSymbol,
+                    title: "Alert on Your Option Position",
+                    body: "Its P&L alert was reached. Open Keel to see it.",
+                    destination: "chart",
+                    facts: [],
+                    needsAction: false,
+                    isUnread: true
+                )
+            default:
+                break
+            }
+        }
+
+        return inApp
+    }
+}
