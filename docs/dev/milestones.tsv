@@ -12,6 +12,7 @@ T21	feat(domain): name the contract in market data events and end live bars	logi
 T22	fix(hours): follow the option sessions and hours recorded from the paper gateway	logic
 T23	refactor(orders): show only what the broker reports about finished orders	logic
 T15	feat(core): add 7-language localization, store, replay engine, and menu router	logic
+T24	fix(simulate): bring in the review of the simulated broker	logic
 T16	feat(core): add Portfolio, Watchlist, Trade, and Charts grid view models	logic
 T17	feat(core): add Space Quick Look Peek view models for all 11 preview kinds	logic
 T18	feat(core): add Order Window, Review, Command Palette, and Option Chain view models	logic

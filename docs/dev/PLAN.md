@@ -198,6 +198,14 @@ public protocol KeelBroker: Sendable {
 - **Change:** those files where the points above ask for it, and their tests.
 - **Test:** each point above. The recorded bracket (entry `Submitted`, target `child`, stop `child,trigger`) gives one group with the right waiting reasons and the warning of point 5; a finished order without a total; a cancelled one with time and words; the average cost after a buy, after adding and after a partial close.
 
+### T24 — The Review of the Simulated Broker (`logic`, built right after `T15`)
+- **Goal:** A second session reviewed `T13`, found faults in `KeelBroker`'s models and in the simulated market, and repaired them. Its commit could not be brought in, because `T21` to `T23` had changed the same files, so none of its repairs is in the code. Bring in every repair that is still needed.
+- **Sources:** the findings are in `docs/dev/reviews/T13.md`; the whole change, made against an older state, is `reference/review-patches/T13.patch` (read only).
+- **How:** Take the findings one after the other, every single point in them. Look in today's code whether the fault is still there: write the test first (take the patch's test where it still fits) and see it fail; then repair it in the way today's code is built. Do not apply the patch as a whole. Do not bring back anything that `T21`, `T22` or `T23` removed or changed: Keel's own record of cancelled orders, the older option sessions, the older shape of the events. Where a document has changed since the review, the document wins (`ANSWERS.md`, `GATEWAY-FACTS.md`, `design/docs/HOURS-SPEC.md`).
+- **Read:** `docs/dev/{RULES,ANSWERS,GATEWAY-FACTS}.md`, `docs/dev/reviews/T13.md`, the patch, `Sources/KeelDomain/Broker/`, `Sources/KeelSimulate/`, `Tests/KeelSimulateTests/`.
+- **Change:** those sources where a finding still holds, and their tests.
+- **Test:** each repaired fault has a test that fails without the repair. The report lists every point of the four findings as "repaired", "was already right" or "no longer applies", with one line of reason each.
+
 ### T15 — Localization (7 Languages + RTL), Store, Replay Engine, and Menu Router (`logic`)
 - **Goal:** Create `KeelCore` (zero `AppKit`/`KeelWire`/`KeelIB` imports, Rule 12) with 7-language `Bundle.module` localization (`en`, `zh-Hans`, `hi`, `es`, `fr`, `ar` RTL, `bn`, Rule 16), `PhraseBook`, `AccessibilityLabels`, silent-in-test `SystemEffects` (Rule 15), `ReplayEngine`, `MarketStripViewModel`, `CommandRouter` (menus/shortcuts/`Escape`), and `@MainActor KeelStore` (defaulting to Portfolio launch page per `FEATURE-SPEC` §2, §8).
 - **Read:** `docs/dev/RULES.md` (Rules 12, 15, 16), `design/docs/{FEATURE-SPEC,HOURS-SPEC,LIQUID-GLASS-RULES}.md` (`FEATURE-SPEC` §1–3, §8, §9.1, §9.5–9.6), `design/kit/GLASS-KIT.md`, `design/r13/{FORMAT,TOOLBAR-FIX}.md`, `design/mockup-src/app/core.js`, `design/mockup-src/app/parts/{chrome,strip,timeline}.js`.
