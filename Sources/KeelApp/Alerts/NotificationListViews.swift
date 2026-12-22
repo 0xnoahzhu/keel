@@ -246,7 +246,7 @@ final class NotificationRowView: AlertsSurfaceView {
     override func draw(_ dirtyRect: NSRect) {
         let radius: CGFloat = 7
         if row.isSelected {
-            KeelDrawing.fillRoundedRect(bounds, radius: radius, color: theme.selectedRowUnfocused)
+            KeelDrawing.fillRoundedRect(bounds, radius: radius, color: theme.selectedRowOverlay)
         }
         if isHovered {
             KeelDrawing.fillRoundedRect(bounds, radius: radius, color: theme.hoverOverlay)

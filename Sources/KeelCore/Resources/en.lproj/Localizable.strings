@@ -1877,7 +1877,7 @@
 "palette.order.review" = "Review…";
 "palette.order.nothingSent" = "Nothing is sent from here.";
 "palette.order.amount" = "%@ · %@ of net liquidation";
-"palette.fact.label.order" = "Order type";
+"palette.fact.label.order" = "Order";
 "palette.fact.label.tif" = "Time in force";
 "palette.fact.label.hours" = "Trading hours";
 "palette.fact.label.amount" = "Amount";
@@ -2408,3 +2408,5 @@
 
 /* A16 */
 "settings.macOS.denied.help" = "Turned off for Keel in macOS System Settings › Notifications.";
+/* A14 */
+"palette.fact.value.day" = "Day";

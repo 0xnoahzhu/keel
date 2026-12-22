@@ -275,4 +275,62 @@ struct TradeAndWatchlistAppTests {
 
         await store.shutdown()
     }
+
+    @Test("A14: in a narrow line above the chart the date goes first, then the volume; the averages stay")
+    func narrowReadout() {
+        let model = ChartReadoutDisplayModel(
+            isPinned: false, tagText: "Latest", timeLabel: "Fri, Dec 4 \u{00B7} 1:50 PM ET",
+            openText: "184.94", highText: "185.06", lowText: "184.30", closeText: "184.35",
+            changeSummaryText: "\u{2212}0.59 (\u{2212}0.32%)", volumeText: "804.8K", direction: -1,
+            movingAverages: [
+                .init(period: 20, label: "MA 20", formattedValue: "184.41"),
+                .init(period: 50, label: "MA 50", formattedValue: "183.40")
+            ]
+        )
+        func parts(_ width: CGFloat) -> [Bool] {
+            let shown = ChartReadoutView.shownParts(of: model, volumeLabel: "Vol", width: width)
+            return [shown.time, shown.volume]
+        }
+        let widths = stride(from: CGFloat(1_200), through: 300, by: -10)
+        var seen: [[Bool]] = []
+        for width in widths where seen.last != parts(width) { seen.append(parts(width)) }
+        #expect(seen == [[true, true], [false, true], [false, false]])
+    }
+
+    @Test("A14: while the panel previews a symbol, the sidebar marks its row on every page")
+    func sidebarMarksPreviewedSymbol() async throws {
+        OffscreenRenderer.prepareHeadlessApplication()
+        let clock = TestClock()
+        let (store, tempDir) = try await KeelStore.makeInMemoryTestStore(clock: clock)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try await store.start()
+        let winCtrl = MainWindowController(store: store, createLiveWindow: false)
+        winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
+        let list = winCtrl.sidebarViewController.listPaneView
+        store.setSelection(.symbol("AMZN"))
+        winCtrl.syncFromStore()
+        #expect(!list.marksPreviewedRow)
+        store.openPeek()
+        winCtrl.syncFromStore()
+        #expect(list.marksPreviewedRow)
+        store.closePeek()
+        winCtrl.syncFromStore()
+        #expect(!list.marksPreviewedRow)
+
+        // The store draws the menu anew on every change: an open submenu stays (A14, menus).
+        store.setOpenMenu(.view)
+        winCtrl.syncFromStore()
+        let menu = try #require(winCtrl.openMenuOverlayView)
+        let row = try #require(menu.rows.firstIndex { if case .item(let item) = $0 { item.submenuRows != nil } else { false } })
+        #expect(menu.openSubmenu(atRow: row, focusFirstItem: true))
+        winCtrl.syncFromStore()
+        #expect(winCtrl.openMenuOverlayView !== menu)
+        #expect(winCtrl.openMenuOverlayView?.openSubmenuRowIndex == row)
+        store.setOpenMenu(nil)
+        winCtrl.syncFromStore()
+        #expect(winCtrl.openMenuOverlayView == nil)
+
+        await winCtrl.shutdown()
+        await store.shutdown()
+    }
 }

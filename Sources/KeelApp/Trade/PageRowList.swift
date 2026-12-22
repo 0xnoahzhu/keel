@@ -297,7 +297,7 @@ private final class PageRowsDocumentView: KeelFlippedView, KeelThemeable {
                     KeelDrawing.fillRoundedRect(
                         box,
                         radius: KeelMetrics.rowCornerRadius,
-                        color: hasKeyboard ? theme.selectedRowFocused : theme.selectedRowUnfocused
+                        color: hasKeyboard ? theme.selectedRowFocused : theme.selectedRowOverlay
                     )
                 } else if isHovered {
                     KeelDrawing.fillRoundedRect(box, radius: KeelMetrics.rowCornerRadius, color: theme.hoverOverlay)

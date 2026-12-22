@@ -101,6 +101,8 @@ public final class ListPaneView: NSView, KeelThemeable {
     private var noteBarView: KeelNoteBarView?
     private let scrollView = NSScrollView()
     private let rowsView: ListRowsContentView
+    /// Whether the row of the selected symbol is marked because the preview panel shows it.
+    var marksPreviewedRow: Bool { rowsView.isSelectionPreviewed }
 
     private var cachedSnapshot: WatchlistWorkspaceSnapshot?
     private var cachedViewModel: WatchlistViewModel?
@@ -503,6 +505,7 @@ public final class ListPaneView: NSView, KeelThemeable {
         }
         rowsView.isEmbeddedInSidebar = isEmbeddedInSidebar
         rowsView.isListFocused = (window?.firstResponder === self) || (contextMenuHighlightedSymbol != nil)
+        rowsView.isSelectionPreviewed = isEmbeddedInSidebar && store.overlays.isPeekOpen
         rowsView.isFrozen = !store.connectionState.isConnected && !store.replayEngine.isReplaying
         rowsView.emptyText = list.canEditSymbols
             ? loc.string("watchlist.emptyUser")
@@ -1778,6 +1781,10 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
+    /// The preview panel shows the selected symbol: its row is marked although the list has no keyboard.
+    var isSelectionPreviewed: Bool = false {
+        didSet { if oldValue != isSelectionPreviewed { needsDisplay = true } }
+    }
     var isListFocused: Bool = false {
         didSet { needsDisplay = true }
     }
@@ -1898,6 +1905,8 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                     KeelDrawing.strokeRoundedRect(rowBox, radius: 7.5, lineWidth: 1.0, color: theme.line)
                 } else if showStrongSelection {
                     KeelDrawing.fillRoundedRect(rowBox, radius: 7.5, color: theme.selectedRowFocused)
+                } else if row.isSelected && isSelectionPreviewed {
+                    KeelDrawing.fillRoundedRect(rowBox, radius: 7.5, color: theme.selectedRowOverlay)
                 }
 
                 let rowPrimary = showStrongSelection ? NSColor.white : primaryInk

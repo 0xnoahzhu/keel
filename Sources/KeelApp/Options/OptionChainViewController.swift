@@ -887,6 +887,10 @@ public final class OptionChainViewController: NSViewController {
     }
 
     private func resolveOverlayHostView() -> NSView {
+        if let content = surfaceView.window?.contentView,
+           surfaceView === content || surfaceView.isDescendant(of: content) {
+            return content
+        }
         var cur: NSView = surfaceView
         while let parent = cur.superview {
             cur = parent

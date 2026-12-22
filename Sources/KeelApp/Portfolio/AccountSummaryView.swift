@@ -154,7 +154,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
         let detailH: CGFloat
         if viewModel.isDetailsExpanded {
-            let rows = measureDetailRows(availableWidth: innerW - 22)
+            let rows = measureDetailRows(availableWidth: isCompactWrap ? innerW : innerW - 22)
             detailH = 4 + CGFloat(max(1, rows.rowCount)) * 19 + 8
         } else {
             detailH = 22
@@ -253,11 +253,11 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         let detailStartY = yCursor + 4
         detailDisclosureRect = CGRect(x: bounds.width - padX - 18, y: detailStartY, width: 18, height: 18)
         if viewModel.isDetailsExpanded {
-            let measured = measureDetailRows(availableWidth: innerW - 22)
+            let measured = measureDetailRows(availableWidth: isCompactWrap ? innerW : innerW - 22)
             computedDetailItemsLayout = measured.placements.map { entry in
                 (
                     entry.item,
-                    entry.rect.offsetBy(dx: padX + 4, dy: detailStartY)
+                    entry.rect.offsetBy(dx: isCompactWrap ? padX : padX + 4, dy: detailStartY)
                 )
             }
             yCursor = detailStartY + CGFloat(max(1, measured.rowCount)) * 19 + 8

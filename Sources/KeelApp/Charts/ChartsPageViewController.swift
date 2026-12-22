@@ -284,14 +284,14 @@ public final class ChartsPageViewController: NSViewController {
     /// `setName` is the set the tile belongs to: the one on the page, or the one in a window of its own.
     func tileMenuRows(of tile: ChartsGridTileViewModel, setName: String) -> [KeelMenuView.Row] {
         let loc = store.localizer
+        let intervalItems: [KeelMenuView.Row] = ChartsGridInterval.allCases.map {
+            .item(.init(id: "interval:\($0.rawValue)", title: $0.label, isChecked: $0 == tile.interval))
+        }
         var rows: [KeelMenuView.Row] = [
             .item(.init(id: "open", title: loc.format("portfolio.menu.openSymbolOnTrade", tile.symbol))),
             .separator,
-            .header(loc.string("charts.syncInterval"))
+            .item(.init(id: "interval-sub", title: loc.string("charts.syncInterval"), submenuRows: intervalItems))
         ]
-        rows += ChartsGridInterval.allCases.map {
-            .item(.init(id: "interval:\($0.rawValue)", title: $0.label, isChecked: $0 == tile.interval))
-        }
         if tile.hostId == Self.mainHostId, viewModel.isLensEnabled, viewModel.isLensAvailable {
             rows += [
                 .separator,
@@ -570,11 +570,16 @@ public final class ChartsPageViewController: NSViewController {
         if let existing = popOutWindows[item.setId] {
             controller = existing
         } else {
-            let frame = popOutFrames[item.setId] ?? NSRect(
+            let wanted = popOutFrames[item.setId] ?? NSRect(
                 x: mainWindow.frame.minX + CGFloat(item.frame.x),
                 y: mainWindow.frame.maxY - CGFloat(item.frame.y) - CGFloat(item.frame.height),
                 width: CGFloat(item.frame.width),
                 height: CGFloat(item.frame.height)
+            )
+            let frame = ChartPopoutWindowController.placement(
+                of: wanted,
+                visibleFrames: NSScreen.screens.map(\.visibleFrame),
+                home: mainWindow.screen?.visibleFrame ?? mainWindow.frame
             )
             controller = ChartPopoutWindowController(setId: item.setId, pane: pane, frame: frame)
             controller.onClose = { [weak self] id in self?.store.closeChartsPopOutWindow(setId: id) }

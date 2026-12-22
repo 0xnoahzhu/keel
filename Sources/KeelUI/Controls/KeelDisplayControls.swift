@@ -349,9 +349,9 @@ public final class KeelTagView: NSView, KeelThemeable {
                 fg = theme.text
                 border = theme.line
             case .scannerIB:
-                fill = theme.sunk
-                fg = theme.muted
-                border = theme.line
+                // Lighter than the popover, the sheet or the sidebar it lies on.
+                fill = theme.selectedRowOverlay
+                fg = theme.text
             case .info, .orderChip:
                 fill = theme.accentSoft
                 fg = theme.accent

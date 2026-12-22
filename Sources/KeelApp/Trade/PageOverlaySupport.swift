@@ -146,6 +146,7 @@ final class PageMenuOverlayView: KeelFlippedView, KeelThemeable {
         let previous = responderBeforeMenu
         let hostWindow = window
         responderBeforeMenu = nil
+        menuView.closeSubmenu()
         menuView.highlightedRowIndex = nil
         removeFromSuperview()
         if let previous, let hostWindow {
@@ -162,7 +163,8 @@ final class PageMenuOverlayView: KeelFlippedView, KeelThemeable {
     }
 
     private func closeWhenOutside(_ event: NSEvent) {
-        if !menuView.frame.contains(convert(event.locationInWindow, from: nil)) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if !menuView.containsPointInHierarchy(pt) {
             onDismiss?()
         }
     }

@@ -431,8 +431,9 @@ struct PortfolioPageTests {
 
         await store.shutdown()
 
-        // 4. All 14 A02 PortfolioSnapshots are registered and sample A02 cases render valid Light & Dark PNGs
-        #expect(PortfolioSnapshots.cases.count == 14)
+        // 4. All 14 A02 PortfolioSnapshots and the one of A14 are registered and sample A02 cases render valid Light & Dark PNGs
+        #expect(PortfolioSnapshots.cases.count == 15)
+        #expect(PortfolioSnapshots.cases.contains { $0.name == "portfolio-peek-narrow" })
         let outDir = tempDir.appendingPathComponent("a02-snaps", isDirectory: true)
         let sampleRecords = try await SnapshotHarness.runAll(
             outputDirectory: outDir,
@@ -446,5 +447,85 @@ struct PortfolioPageTests {
             #expect(!rec.darkMetrics.isBlank)
         }
         #expect(NSApplication.shared.windows.isEmpty)
+    }
+
+    @Test("A14: the menus of the page stay in the content view of its window, and Space opens Quick Look once")
+    func overlayHostAndSpace() async throws {
+        OffscreenRenderer.prepareHeadlessApplication()
+        let clock = TestClock()
+        let (store, tempDir) = try await KeelStore.makeInMemoryTestStore(clock: clock)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try await store.start()
+        let winCtrl = MainWindowController(store: store, createLiveWindow: false)
+        winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
+        winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
+
+        // A14: overlayHostView stops at windowContentView rather than climbing into outer theme frames
+        let simulatedThemeFrame = NSView(frame: CGRect(x: 0, y: 0, width: 1440, height: 928))
+        simulatedThemeFrame.addSubview(winCtrl.workspaceRootView)
+        let host = PortfolioPageViewController.overlayHostView(
+            for: winCtrl.portfolioPageViewController.view,
+            windowContentView: winCtrl.workspaceRootView
+        )
+        #expect(host === winCtrl.workspaceRootView)
+        winCtrl.workspaceRootView.removeFromSuperview()
+
+        // A14: pressing Space while PortfolioGalleryView handles keys toggles Quick Look once (does not open and close)
+        store.setDisplayMode(.gallery, for: .portfolio)
+        store.setSelection(.position(id: "NVDA"))
+        winCtrl.syncFromStore()
+        #expect(store.overlays.isPeekOpen == false)
+        let spaceEvent = try #require(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 1,
+            windowNumber: 0,
+            context: nil,
+            characters: " ",
+            charactersIgnoringModifiers: " ",
+            isARepeat: false,
+            keyCode: 49
+        ))
+        _ = await winCtrl.handleAppKitKeyEvent(spaceEvent)
+        winCtrl.portfolioPageViewController.galleryView.keyDown(with: spaceEvent)
+        #expect(store.overlays.isPeekOpen == true)
+
+        await winCtrl.shutdown()
+        await store.shutdown()
+    }
+
+    @Test("A14: beside the docked panel the row buttons have 198 pt of their own, the tabs' tools stay inside, the account figures take two rows")
+    func dockedLayout() async throws {
+        OffscreenRenderer.prepareHeadlessApplication()
+        let clock = TestClock()
+        let (store, tempDir) = try await KeelStore.makeInMemoryTestStore(clock: clock)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try await store.start()
+        let winCtrl = MainWindowController(store: store, createLiveWindow: false)
+        let root = winCtrl.workspaceRootView
+        root.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
+        store.setSelection(.position(id: "NVDA"))
+        store.openPeek()
+        winCtrl.syncFromStore()
+        root.layoutSubtreeIfNeeded()
+
+        let table = winCtrl.portfolioPageViewController.tableView
+        table.layoutSubtreeIfNeeded()
+        let unrealized = try #require(table.positionHeaderRect(for: .unrealized))
+        #expect(table.bounds.width < 700)
+        #expect(unrealized.maxX + PortfolioTableView.dockedActionsWidth <= table.bounds.width)
+        #expect(table.columnsButtonAnchorRect(in: table).maxX <= table.bounds.width - 14)
+        #expect(table.columnsButtonAnchorRect(in: table).minY < 40)
+
+        let account = winCtrl.portfolioPageViewController.accountSummaryView
+        let open = account.preferredHeight(forWidth: account.bounds.width)
+        account.onToggleDetailsExpanded?(false)
+        let closed = account.preferredHeight(forWidth: account.bounds.width)
+        // Two rows of 19 pt and 12 pt around them, instead of the closed line of 22 pt.
+        #expect(open - closed == 28.0)
+
+        await winCtrl.shutdown()
+        await store.shutdown()
     }
 }

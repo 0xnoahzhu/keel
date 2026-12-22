@@ -636,6 +636,19 @@ extension OrderTicketViewModel {
         return blockingProblems.first
     }
 
+    /// The range that the preview of the review shows as well.
+    private var commissionText: String {
+        let estimate = TicketCalculator.estimateWhatIf(
+            draft,
+            quote: environment.quote,
+            account: environment.account,
+            rule: environment.priceIncrementRule,
+            position: environment.position
+        )
+        let low = KeelFormat.usd(estimate.commissionMin), high = KeelFormat.usd(estimate.commissionMax)
+        return low == high ? t("review.preview.about", low) : t("review.preview.range", low, high)
+    }
+
     private var impactCells: [TicketImpactCell] {
         let isUnknown = hasPriceProblem || metrics.shares == 0
         func cell(_ id: String, _ value: String, _ detail: String = "", tone: TradingTone = .neutral) -> TicketImpactCell {
@@ -664,7 +677,7 @@ extension OrderTicketViewModel {
             } else {
                 cells.append(cell("buyingPower", KeelFormat.usd(metrics.buyingPowerAfter), t("phrase.estimate")))
             }
-            cells.append(cell("commission", "\(t("phrase.est")) \(KeelFormat.usd(metrics.estimatedCommission))"))
+            cells.append(cell("commission", commissionText))
             return cells
         }
         cells.append(cell("buyingPower", KeelFormat.usd(metrics.buyingPowerAfter)))
@@ -684,7 +697,7 @@ extension OrderTicketViewModel {
                 tone: .up
             ))
         }
-        cells.append(cell("commission", "\(t("phrase.est")) \(KeelFormat.usd(metrics.estimatedCommission))"))
+        cells.append(cell("commission", commissionText))
         let margin = TicketCalculator.stockInitialMarginChange(
             contract: draft.contract,
             side: draft.side,

@@ -155,7 +155,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             items: [
                 KeelGlassCapsuleItem(
                     id: "quickLook",
-                    symbolName: status.isQuickLookOpen ? "eye.slash" : "eye",
+                    symbolName: "eye",
                     accessibilityLabel: a11y.quickLookLabel(),
                     toolTip: a11y.quickLookHelp(isOpen: status.isQuickLookOpen),
                     isToggled: status.isQuickLookOpen
@@ -373,7 +373,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         quickLookGroup.items = [
             KeelGlassCapsuleItem(
                 id: "quickLook",
-                symbolName: status.isQuickLookOpen ? "eye.slash" : "eye",
+                symbolName: "eye",
                 accessibilityLabel: a11y.quickLookLabel(),
                 toolTip: a11y.quickLookHelp(isOpen: status.isQuickLookOpen),
                 isToggled: status.isQuickLookOpen

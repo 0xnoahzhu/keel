@@ -99,6 +99,14 @@ public enum ChartsSnapshots {
                 page.setTabs.onMenu?("semis", page.setTabs.frame(ofTab: index))
             }
         },
+        // A14: the sets that did not fit, the scanner lists among them.
+        SnapshotCase(name: "charts-set-overflow-menu") { ctx in
+            _ = await ctx.store.createWatchlistScanner(preset: .topPercentGainers)
+            _ = await ctx.store.createWatchlistScanner(preset: .mostActive)
+            _ = await ctx.store.selectWatchlist(id: "mine")
+            let page = await openCharts(ctx, setId: "semis")
+            if let rect = page.setTabs.overflowFrame { page.setTabs.onOverflow?(rect) }
+        },
         SnapshotCase(name: "charts-sync-menu") { ctx in
             let page = await openCharts(ctx, setId: "semis")
             page.syncButton.onPress?(page.syncButton.bounds)

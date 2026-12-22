@@ -573,4 +573,69 @@ struct TradeAndChartsViewModelTests {
 
         await store.shutdown()
     }
+
+    @Test("A14 — Confirming Delete List via answerConfirmationAlert deletes the list and cancelling clears pendingDeleteListId")
+    @MainActor
+    func deleteWatchlistConfirmationRoutesThroughAnswerConfirmationAlert() async throws {
+        let clock = TestClock()
+        let (store, rootURL) = try await KeelStore.makeInMemoryTestStore(clock: clock)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        try await store.start()
+
+        // Create a list with a unique symbol so deletion asks for confirmation
+        let extra = try #require(await store.startNewWatchlistFlow())
+        store.updateWatchlistTitleRenameText("Unique Picks")
+        await store.commitWatchlistTitleRename()
+        #expect(await store.commitWatchlistAddSymbol("PLTR") == true)
+        store.closeWatchlistAddSymbolField()
+
+        // First cancel: list stays and pendingDeleteListId is cleared
+        #expect(await store.requestDeleteWatchlist(id: extra.id) == true)
+        #expect(store.overlays.confirmationAlert != nil)
+        await store.answerConfirmationAlert(buttonIndex: 0)
+        #expect(store.watchlistUIState.pendingDeleteListId == nil)
+        #expect(store.watchlists.contains(where: { $0.id == extra.id }))
+
+        // Second confirm: list is removed
+        #expect(await store.requestDeleteWatchlist(id: extra.id) == true)
+        let deleteIdx = try #require(store.overlays.confirmationAlert?.buttons.firstIndex(where: { $0.id == "deleteList" }))
+        await store.answerConfirmationAlert(buttonIndex: deleteIdx)
+        #expect(store.watchlistUIState.pendingDeleteListId == nil)
+        #expect(!store.watchlists.contains(where: { $0.id == extra.id }))
+
+        await store.shutdown()
+    }
+
+    @Test("A14: Activity lists an alert on the day it was set, and scanner lists are sets of Charts that go into the pull-down first")
+    @MainActor
+    func alertDayAndScannerSets() async throws {
+        let clock = TestClock()
+        let (store, rootURL) = try await KeelStore.makeInMemoryTestStore(clock: clock)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        try await store.start()
+
+        let groups = (await store.tradeDetailViewModel(symbol: "NVDA")).activity.dayGroups
+        let alertGroup = try #require(groups.first { group in group.rows.contains { $0.kind == .alert } })
+        #expect(alertGroup.title.contains("Nov 30"))
+        #expect(!alertGroup.title.contains("today"))
+
+        let gainers = try #require(await store.createWatchlistScanner(preset: .topPercentGainers))
+        let active = try #require(await store.createWatchlistScanner(preset: .mostActive))
+        store.chartsGridState.activeSetId = "semis"
+        let wide = await store.chartsGridViewModel(availableTabsWidth: 1_200)
+        #expect(wide.visibleTabSets.suffix(2).map(\.setId) == [gainers.id, active.id])
+        #expect(wide.overflowSets.isEmpty)
+        let fitted = await store.chartsGridViewModel(availableTabsWidth: 540)
+        #expect(fitted.overflowSets.map(\.setId) == [gainers.id, active.id])
+        #expect(fitted.overflowButtonLabel == "+2")
+
+        // A window may stand left of the main one, or far beyond 1440 points: only the app knows the screens.
+        #expect(await store.popOutChartsSet(id: "semis"))
+        store.moveChartsPopOutWindow(setId: "semis", x: -700, y: 1_300)
+        let frame = try #require(await store.chartsGridViewModel().poppedOutWindows.first?.frame)
+        #expect(frame.x == -700)
+        #expect(frame.y == 1_300)
+
+        await store.shutdown()
+    }
 }

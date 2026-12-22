@@ -981,6 +981,20 @@ struct OrderTicketTests {
         #expect(ticket.prices.fields.first?.help == "+0.05\u{FF0C}\u{76F8}\u{5BF9} \u{4E70}\u{4EF7} 184.10")
     }
 
+    @Test("A14: the strip under the ticket shows the commission as the range that the review shows")
+    func commissionRange() throws {
+        var ticket = try Fixture.ticket()
+        ticket.type("184.00", in: .limitPrice)
+        let cell = try #require(ticket.footer.cells.first { $0.id == "commission" })
+        #expect(cell.value.hasPrefix("Est. $"))
+        #expect(cell.value.contains(" \u{2013} $"))
+
+        let estimate = TicketCalculator.estimateWhatIf(ticket.draft, quote: ticket.environment.quote, account: ticket.environment.account)
+        var review = OrderReviewViewModel.order(in: ticket, workingOrders: [])
+        review.receive(preview: OrderWhatIfPreview(commissionMin: estimate.commissionMin, commissionMax: estimate.commissionMax))
+        #expect(review.preview.lines.first { $0.id == "commission" }?.value == cell.value)
+    }
+
     @Test("B and S choose the side outside a text field; Esc closes the editor before the window")
     func keys() throws {
         var ticket = try Fixture.ticket()

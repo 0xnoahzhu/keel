@@ -955,10 +955,10 @@ extension KeelStore {
         guard let idx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == setId }) else {
             return
         }
-        let clampedX = max(0.0, min(1440.0 - ChartPopOutWindowState.defaultWidth, x))
-        let clampedY = max(24.0, min(840.0, y))
-        chartsGridState.poppedOutWindows[idx].x = clampedX
-        chartsGridState.poppedOutWindows[idx].y = clampedY
+        // Measured from the main window. Left of it or on another screen is fine: only the app knows the screens, and
+        // it keeps a window on one of them (`ChartPopoutWindowController.placement`).
+        chartsGridState.poppedOutWindows[idx].x = x
+        chartsGridState.poppedOutWindows[idx].y = y
         if let width {
             chartsGridState.poppedOutWindows[idx].width = max(320.0, width)
         }

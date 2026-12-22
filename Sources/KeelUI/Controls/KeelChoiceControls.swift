@@ -80,6 +80,9 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
 
     public var onSelect: ((String) -> Void)?
 
+    /// Every segment is as wide as its own title needs, instead of all as wide as the longest.
+    public let fitsTitles: Bool
+
     private var hoveredIndex: Int?
     private var trackingAreaRef: NSTrackingArea?
 
@@ -88,6 +91,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         selectedId: String? = nil,
         visualStyle: VisualStyle = .content,
         size: KeelControlSize = .medium,
+        fitsTitles: Bool = false,
         accessibilityLabel: String? = nil,
         isEnabled: Bool = true,
         theme: KeelTheme = .default,
@@ -97,6 +101,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         self.selectedId = selectedId ?? segments.first?.id
         self.visualStyle = visualStyle
         self.controlSize = size
+        self.fitsTitles = fitsTitles
         self.isEnabled = isEnabled
         self.theme = theme
         self.onSelect = onSelect
@@ -124,6 +129,9 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
     override public var intrinsicContentSize: NSSize {
         let h = resolvedHeight
         guard !segments.isEmpty else { return NSSize(width: h * 2, height: h) }
+        if fitsTitles {
+            return NSSize(width: fittedWidths().reduce(0, +) + 4, height: h)
+        }
         let font = KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: .semibold)
         var maxSegWidth: CGFloat = 34
         for seg in segments {
@@ -135,6 +143,22 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
             }
         }
         return NSSize(width: ceil(maxSegWidth * CGFloat(segments.count) + 4), height: h)
+    }
+
+    private func fittedWidths() -> [CGFloat] {
+        let font = KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: .semibold)
+        return segments.map { ceil(KeelTypography.measureSingleLine($0.title, font: font).width) + 16 }
+    }
+
+    /// Left edge and width of each segment, from left to right.
+    private func segmentSpans(from minX: CGFloat, width: CGFloat) -> [(x: CGFloat, width: CGFloat)] {
+        let shares = fitsTitles ? fittedWidths() : Array(repeating: 1, count: segments.count)
+        let scale = width / max(1, shares.reduce(0, +))
+        var x = minX
+        return shares.map { share in
+            defer { x += share * scale }
+            return (x, share * scale)
+        }
     }
 
     @discardableResult
@@ -213,11 +237,10 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         }
     }
 
-    private func indexAtPoint(_ point: CGPoint) -> Int? {
+    func indexAtPoint(_ point: CGPoint) -> Int? {
         guard bounds.contains(point), !segments.isEmpty else { return nil }
-        let segW = bounds.width / CGFloat(segments.count)
-        guard segW > 0 else { return nil }
-        let raw = min(segments.count - 1, max(0, Int(point.x / segW)))
+        guard bounds.width > 0 else { return nil }
+        let raw = segmentSpans(from: 0, width: bounds.width).lastIndex { point.x >= $0.x } ?? 0
         return theme.layoutDirection == .rightToLeft ? (segments.count - 1 - raw) : raw
     }
 
@@ -242,15 +265,15 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         guard !segments.isEmpty else { return }
         let inset: CGFloat = visualStyle == .toolbarGlass ? 4 : 2
         let inner = rect.insetBy(dx: inset, dy: inset)
-        let segW = inner.width / CGFloat(segments.count)
+        let spans = segmentSpans(from: inner.minX, width: inner.width)
         let innerRadius = max(2, radius - inset)
 
         for (logicalIdx, seg) in segments.enumerated() {
             let visualIdx = theme.layoutDirection == .rightToLeft ? (segments.count - 1 - logicalIdx) : logicalIdx
             let segRect = CGRect(
-                x: inner.minX + CGFloat(visualIdx) * segW,
+                x: spans[visualIdx].x,
                 y: inner.minY,
-                width: segW,
+                width: spans[visualIdx].width,
                 height: inner.height
             )
             let isSelected = (seg.id == selectedId)

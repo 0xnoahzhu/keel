@@ -1294,4 +1294,18 @@ struct CanonicalMarketTests {
         let allMatches = CanonicalMarket.searchSymbols(query: "A", limit: 50)
         #expect(allMatches.allSatisfy { $0.primaryExchange.uppercased() != SymbolSearchMatch.delistedPrimaryExchange })
     }
+
+    @Test("A14: the 52-week range, which draws only the days near the extremes, equals the range of all 252 daily bars")
+    func week52RangeEqualsTheRangeOfAllDays() throws {
+        // With barriers, held near a level, an index that follows a fund, a volatility index, an ordinary stock.
+        for symbol in ["NVDA", "SPY", "SPX", "VIX", "AMZN", "PLD"] {
+            let range = try #require(BarGenerator.week52Range(symbol: symbol))
+            let days = BarGenerator.bars(symbol: symbol, interval: .day1, count: 252, extendedHours: false)
+            #expect(days.count == 252)
+            #expect(range.high == days.map(\.high).max(), "\(symbol)")
+            #expect(range.low == days.map(\.low).min(), "\(symbol)")
+            let quote = try #require(BarGenerator.quote(symbol: symbol))
+            #expect(quote.week52High == range.high && quote.week52Low == range.low)
+        }
+    }
 }

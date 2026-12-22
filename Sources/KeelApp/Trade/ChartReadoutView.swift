@@ -136,6 +136,29 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// What gives way when the width is short, so that the moving averages stay: the date first, then the volume.
+    static func shownParts(of vm: ChartReadoutDisplayModel, volumeLabel: String, width: CGFloat) -> (time: Bool, volume: Bool) {
+        let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+        let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let maFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
+        func measure(_ text: String, _ font: NSFont) -> CGFloat {
+            ceil(KeelTypography.measureSingleLine(text, font: font).width)
+        }
+        func pair(_ key: String, _ value: String) -> CGFloat { measure(key, labelFont) + measure(value, numFont) + 13 }
+        var needed = 10 + pair("O", vm.openText) + pair("H", vm.highText) + pair("L", vm.lowText) + pair("C", vm.closeText)
+            + measure(vm.changeSummaryText, numFont) + 10 + 6
+        if let tag = vm.tagText, !tag.isEmpty {
+            needed += KeelTagView.measuredSize(for: KeelTagModel(text: tag, tone: .neutral, isCompact: true)).width + 12
+        }
+        for ma in vm.movingAverages where !ma.formattedValue.isEmpty {
+            needed += measure(ma.label, maFont) + measure(ma.formattedValue, numFont) + 14
+        }
+        let time = measure(vm.timeLabel, numFont) + 12
+        let volume = pair(volumeLabel, vm.volumeText)
+        if needed + volume + time <= width { return (true, true) }
+        return (false, needed + volume <= width)
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
@@ -149,16 +172,19 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         var x: CGFloat = 10
         let h = bounds.height
 
-        let measuredTimeW = ceil(KeelTypography.measureSingleLine(vm.timeLabel, font: numFont).width) + 2
-        let timeColW = bounds.width >= 680 ? max(150, measuredTimeW) : measuredTimeW
-        KeelTypography.drawSingleLine(
-            vm.timeLabel,
-            in: CGRect(x: x, y: 0, width: min(timeColW, max(0, bounds.width - x - 10)), height: h),
-            font: numFont,
-            color: theme.muted,
-            alignment: .left
-        )
-        x += timeColW + 10
+        let shown = Self.shownParts(of: vm, volumeLabel: volPrefixLabel, width: bounds.width)
+        if shown.time {
+            let measuredTimeW = ceil(KeelTypography.measureSingleLine(vm.timeLabel, font: numFont).width) + 2
+            let timeColW = bounds.width >= 680 ? max(150, measuredTimeW) : measuredTimeW
+            KeelTypography.drawSingleLine(
+                vm.timeLabel,
+                in: CGRect(x: x, y: 0, width: min(timeColW, max(0, bounds.width - x - 10)), height: h),
+                font: numFont,
+                color: theme.muted,
+                alignment: .left
+            )
+            x += timeColW + 10
+        }
 
         func drawKeyValue(_ key: String, _ val: String) {
             guard x + 28 < bounds.width - 10 else { return }
@@ -188,7 +214,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
             x += cw + 10
         }
 
-        drawKeyValue(volPrefixLabel, vm.volumeText)
+        if shown.volume { drawKeyValue(volPrefixLabel, vm.volumeText) }
 
         if let tagText = vm.tagText, !tagText.isEmpty, x + 36 < bounds.width - 10 {
             let tone: KeelTagTone = vm.isPinned ? .info : .neutral

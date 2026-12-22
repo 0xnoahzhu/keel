@@ -853,4 +853,35 @@ struct ChartCanvasTests {
         }
         return diff
     }
+
+    @Test("A14: the price axis is as wide as its widest label; four digits need more than three", arguments: [ChartStyle.full, .tile, .order])
+    func axisFitsFourDigitPrices(style: ChartStyle) {
+        func layout(scale: Double) -> (axis: CGFloat, needed: CGFloat) {
+            // 1:50 PM ET on Dec 4, 2026, and the 59 candles before it.
+            let end = Date(timeIntervalSince1970: 1_796_410_200)
+            let bars = (0..<60).map { index in
+                let middle = (184 + sin(Double(index) / 6) * 2) * scale
+                return Bar(
+                    timestamp: end.addingTimeInterval(Double(index - 59) * 300), open: middle, high: middle + 0.4 * scale,
+                    low: middle - 0.4 * scale, close: middle + 0.1 * scale, volume: 1_000, tradeDayOffset: 0
+                )
+            }
+            let canvas = ChartCanvasView(
+                model: ChartCanvasModel(bars: bars, interval: .minute5, decimals: 2, priceStep: 0.01, lastPrice: bars.last?.close),
+                style: style
+            )
+            canvas.frame = CGRect(x: 0, y: 0, width: 600, height: 340)
+            let font = KeelTypography.systemFont(ofSize: 11, weight: .medium)
+            let widest = bars.map(\.high).max() ?? 0
+            return (
+                canvas.currentLayout.priceAxisRect.width,
+                KeelTypography.measureSingleLine(KeelFormat.decimal(widest, decimals: 2), font: font).width + 8
+            )
+        }
+        let three = layout(scale: 1)
+        let four = layout(scale: 34)
+        #expect(three.axis >= three.needed)
+        #expect(four.axis >= four.needed)
+        #expect(four.axis >= three.axis)
+    }
 }

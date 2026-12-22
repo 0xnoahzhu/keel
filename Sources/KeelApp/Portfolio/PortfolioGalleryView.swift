@@ -248,8 +248,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable {
             if let sel = portfolioViewModel.gallery.tiles.first(where: \.isSelected) {
                 onActivateTile?(sel)
             }
-        case 49: // Space
-            onQuickLookRequested?()
         default:
             super.keyDown(with: event)
         }

@@ -1080,6 +1080,36 @@ struct ChartsPageTests {
         #expect(page.store.watchlists.first { $0.id == "mine" }?.symbols == listed)
     }
 
+    @Test("A14: the last-price label of a tile carries the countdown of its candle")
+    func tileCountdown() async throws {
+        let page = try await PageFixture()
+        defer { page.cleanUp() }
+        await page.openCharts("semis")
+        let texts = page.charts.gridView.tileViews.map { $0.canvas?.model.countdownText ?? "" }
+        #expect(texts.count == 4)
+        #expect(texts.allSatisfy { !$0.isEmpty })
+    }
+
+    @Test("A14: a window of its own opens in the visible frame of the screen it stands on")
+    func popOutPlacement() {
+        let first = NSRect(x: 0, y: 70, width: 2_560, height: 1_340)
+        let second = NSRect(x: 2_560, y: 0, width: 1_512, height: 944)
+        func place(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat = 620, _ h: CGFloat = 420) -> NSRect {
+            ChartPopoutWindowController.placement(
+                of: NSRect(x: x, y: y, width: w, height: h), visibleFrames: [first, second], home: first
+            )
+        }
+        // Right of 1440 points on a wide screen, and on the second screen: left where it is.
+        #expect(place(1_800, 300) == NSRect(x: 1_800, y: 300, width: 620, height: 420))
+        #expect(place(3_000, 200) == NSRect(x: 3_000, y: 200, width: 620, height: 420))
+        // Over an edge: moved in, below the menu bar and above the Dock.
+        #expect(place(-100, 1_300) == NSRect(x: 0, y: 990, width: 620, height: 420))
+        #expect(place(300, 0).minY == 70)
+        // Larger than its screen: made to fit. On no screen at all: back beside the main window.
+        #expect(place(2_600, -300, 2_000, 1_200) == second)
+        #expect(first.contains(place(9_000, 9_000)))
+    }
+
     @Test("The undo note stands on the page only while the sidebar, which has the same note, is hidden")
     func undoNoteStandsOnce() async throws {
         let page = try await PageFixture()

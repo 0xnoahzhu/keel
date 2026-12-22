@@ -1877,7 +1877,7 @@
 "palette.order.review" = "复核…";
 "palette.order.nothingSent" = "这里不会发送任何订单。";
 "palette.order.amount" = "%@ · 占净值 %@";
-"palette.fact.label.order" = "订单类型";
+"palette.fact.label.order" = "订单";
 "palette.fact.label.tif" = "有效期";
 "palette.fact.label.hours" = "交易时段";
 "palette.fact.label.amount" = "金额";
@@ -2408,3 +2408,5 @@
 
 /* A16 */
 "settings.macOS.denied.help" = "已在 macOS“系统设置 › 通知”中为 Keel 关闭。";
+/* A14 */
+"palette.fact.value.day" = "当日有效";

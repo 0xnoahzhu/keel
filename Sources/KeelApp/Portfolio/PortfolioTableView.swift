@@ -208,6 +208,12 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     fileprivate var positionsTracks: [ResolvedTrack] = []
     fileprivate var positionsContentWidth: CGFloat = 0
     fileprivate var positionsFittedColumnIndices: [Int] = []
+    /// Beside the docked panel (`.pk-dock`), the buttons of the current row have a column of their own.
+    static let dockedActionsWidth: CGFloat = 198
+    fileprivate var isDockedCompact: Bool { bounds.width - 28 < 720 }
+    /// Too narrow even for that (`.pk-tight`): the buttons lie over the row while the pointer is on it.
+    fileprivate var isDockedTight: Bool { bounds.width - 28 - 8 < 600 }
+    fileprivate var positionsDropPercent = false
     fileprivate var ordersTracks: [ResolvedTrack] = []
     fileprivate var filledTracks: [ResolvedTrack] = []
     fileprivate var cancelledTracks: [ResolvedTrack] = []
@@ -234,7 +240,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         self.cancelledTableView = PortfolioCanvasNSTableView(tabKind: .cancelled)
 
         self.tabBar = KeelTabBar(tabs: [], style: .content, theme: theme)
-        self.assetFilterSegment = KeelSegmentedControl(segments: [], visualStyle: .content, size: .small, theme: theme)
+        self.assetFilterSegment = KeelSegmentedControl(segments: [], visualStyle: .content, size: .small, fitsTitles: true, theme: theme)
         self.fillRangeSegment = KeelSegmentedControl(segments: [], visualStyle: .content, size: .small, theme: theme)
         self.symbolFilterChip = KeelChip(title: "", isSelected: true, showsRemoveButton: true, theme: theme)
         self.replayTagView = KeelTagView(text: "", tone: .warning, theme: theme)
@@ -575,7 +581,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     private func rebuildColumnTracks() {
         let padX: CGFloat = 14
         let availW = max(320, bounds.width - padX * 2)
-        let isDockedCompact = availW < 720
+        let isDockedCompact = isDockedCompact
         let vm = portfolioViewModel
 
         // 1. Positions column tracks (`Q-Peek.src.html` `fitPos` when docked beside 520 pt Peek, else full user widths + trailing actions space)
@@ -583,20 +589,35 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         let isWhatIf = vm.accountHeader.whatIf.isOpen
         var chosenIndices = Array(allHeaders.indices)
 
+        // Beside the docked panel: the prototype's own widths, and a column of 198 pt for the buttons of the row.
+        let isTight = isDockedTight
+        var dockedWidths: [PortfolioColumnId?: CGFloat] = [:]
+        positionsDropPercent = false
         if isDockedCompact && !allHeaders.isEmpty {
-            let actionReserve: CGFloat = isWhatIf ? 16 : 196
+            let tableW = availW - 8
+            let actionReserve: CGFloat = (isTight || isWhatIf) ? 0 : Self.dockedActionsWidth
+            func width(_ h: PortfolioPositionsHeaderCellViewModel) -> CGFloat {
+                h.id == "pf-th-sym" ? 150 : dockedWidths[h.columnId] ?? CGFloat(h.width)
+            }
+            dockedWidths = [
+                .quantity: 54, .last: 54, .dayPnL: 76, .averageCost: 60, .marketValue: 86, .percentOfNetLiq: 58, .unrealized: 126
+            ]
             let coreIds: Set<String> = isWhatIf
                 ? ["pf-th-sym", "pf-th-qty", "pf-th-last", "pf-th-spnl"]
                 : ["pf-th-sym", "pf-th-qty", "pf-th-last", "pf-th-unr"]
-            var keep = Set<Int>()
-            var usedW: CGFloat = 0
-            for (idx, h) in allHeaders.enumerated() where coreIds.contains(h.id) {
-                keep.insert(idx)
-                usedW += CGFloat(h.width)
+            var keep = Set(allHeaders.indices.filter { coreIds.contains(allHeaders[$0].id) })
+            var usedW = keep.reduce(0) { $0 + width(allHeaders[$1]) }
+            if !isWhatIf, usedW > tableW, allHeaders.contains(where: { $0.columnId == .unrealized }) {
+                // Only the amount fits: the percentage goes first.
+                positionsDropPercent = true
+                dockedWidths[.unrealized] = 90
+                usedW -= 36
             }
-            for (idx, h) in allHeaders.enumerated() where !keep.contains(idx) {
-                let w = CGFloat(h.width)
-                if usedW + w + actionReserve <= availW {
+            let byImportance: [PortfolioColumnId] = isWhatIf ? [] : [.dayPnL, .averageCost, .marketValue, .percentOfNetLiq]
+            let ranked = byImportance.compactMap { id in allHeaders.firstIndex { $0.columnId == id } } + Array(allHeaders.indices)
+            for idx in ranked where !keep.contains(idx) {
+                let w = width(allHeaders[idx])
+                if usedW + w + actionReserve <= tableW {
                     keep.insert(idx)
                     usedW += w
                 }
@@ -609,7 +630,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var pTracks: [ResolvedTrack] = []
         for idx in chosenIndices {
             let h = allHeaders[idx]
-            let w = CGFloat(h.width)
+            let w = !isDockedCompact ? CGFloat(h.width) : (h.id == "pf-th-sym" ? 150 : dockedWidths[h.columnId] ?? CGFloat(h.width))
             pTracks.append(
                 ResolvedTrack(
                     id: h.id,
@@ -630,7 +651,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             posX += w
         }
         positionsTracks = pTracks
-        let actionTailW: CGFloat = isWhatIf ? 24 : 204
+        let actionTailW: CGFloat = isTight ? 0 : (isWhatIf ? 24 : 204)
         positionsContentWidth = max(availW, posX + actionTailW)
 
         // 2. Orders column tracks (`Order | Symbol | Qty | Price | [Distance | TIF | Hours] | State | [Time] | Actions`)
@@ -816,40 +837,19 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         tabBar.frame = CGRect(x: leftX, y: (barH - tabSize.height) * 0.5, width: tabSize.width, height: tabSize.height)
         leftX += tabSize.width + 8
 
-        if !assetFilterSegment.isHidden {
-            let s = assetFilterSegment.intrinsicContentSize
-            assetFilterSegment.frame = CGRect(x: leftX, y: (barH - s.height) * 0.5, width: s.width, height: s.height)
-            leftX += s.width + 8
-        }
-        if !fillRangeSegment.isHidden {
-            let s = fillRangeSegment.intrinsicContentSize
-            fillRangeSegment.frame = CGRect(x: leftX, y: (barH - s.height) * 0.5, width: s.width, height: s.height)
-            leftX += s.width + 8
-        }
-        if !symbolFilterChip.isHidden {
-            let s = symbolFilterChip.intrinsicContentSize
-            symbolFilterChip.frame = CGRect(x: leftX, y: (barH - s.height) * 0.5, width: s.width, height: s.height)
-            leftX += s.width + 8
-        }
-        if !columnsButton.isHidden {
-            let s = columnsButton.intrinsicContentSize
-            columnsButton.frame = CGRect(x: leftX, y: (barH - s.height) * 0.5, width: s.width, height: s.height)
-            leftX += s.width + 8
-        }
-        if !cancelAllButton.isHidden {
-            let s = cancelAllButton.intrinsicContentSize
-            cancelAllButton.frame = CGRect(x: leftX, y: (barH - s.height) * 0.5, width: s.width, height: s.height)
-            leftX += s.width + 8
-        }
-        if !keepOrdersButton.isHidden {
-            let s = keepOrdersButton.intrinsicContentSize
-            keepOrdersButton.frame = CGRect(x: leftX, y: (barH - s.height) * 0.5, width: s.width, height: s.height)
-            leftX += s.width + 6
-        }
-        if !confirmCancelAllButton.isHidden {
-            let s = confirmCancelAllButton.intrinsicContentSize
-            confirmCancelAllButton.frame = CGRect(x: leftX, y: (barH - s.height) * 0.5, width: s.width, height: s.height)
-            leftX += s.width + 8
+        // Beside the docked panel, what does not fit goes into the next row (`.pk-dock .pf-bar`).
+        var rowY: CGFloat = 0
+        for (control, gap) in [
+            (assetFilterSegment, 8), (fillRangeSegment, 8), (symbolFilterChip, 8), (columnsButton, 8),
+            (cancelAllButton, 8), (keepOrdersButton, 6), (confirmCancelAllButton, 8)
+        ] as [(NSView, CGFloat)] where !control.isHidden {
+            let s = control.intrinsicContentSize
+            if isDockedCompact, leftX > padX + 4, leftX + s.width > bounds.width - padX {
+                leftX = padX + 4
+                rowY += barH - 6
+            }
+            control.frame = CGRect(x: leftX, y: rowY + (barH - s.height) * 0.5, width: s.width, height: s.height)
+            leftX += s.width + gap
         }
 
         var rightX = bounds.width - padX - 4
@@ -859,7 +859,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             replayTagView.frame = CGRect(x: rightX, y: (barH - s.height) * 0.5, width: s.width, height: s.height)
             rightX -= 8
         }
-        y += barH
+        y += rowY + barH
 
         // 2. Inline feedback / Undo note bars (`orders` & `columns`)
         if let ordersNoteBarView {
@@ -1785,7 +1785,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         switch r.kind {
         case .position:
             guard let pid = r.positionId else { return }
-            let isRowVisibleActions = r.isSelected || (owner.hoveredRowKey == "positions:\(rowIndex)")
+            let isRowVisibleActions = (r.isSelected && !owner.isDockedTight) || (owner.hoveredRowKey == "positions:\(rowIndex)")
             if isRowVisibleActions, !r.hoverActions.isEmpty {
                 for (btnRect, action) in positionActionButtonRects(for: r, in: rowRect, owner: owner) where btnRect.contains(point) {
                     guard action.isEnabled else { return }
@@ -2128,8 +2128,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 }
             }
             let alpha: CGFloat = (cell.isFrozen ? 0.50 : 1.0) * (tr.isDragSource ? 0.35 : 1.0)
-            let display = cell.extraLegCountBadge.map { "\(cell.text) \($0)" } ?? cell.text
-            let resolvedCellFont = (cell.columnKey == PortfolioColumnId.unrealized.rawValue)
+            let isUnrealized = cell.columnKey == PortfolioColumnId.unrealized.rawValue
+            let cellText = isUnrealized && owner.positionsDropPercent
+                ? cell.text.components(separatedBy: "  ")[0]
+                : cell.text
+            let display = cell.extraLegCountBadge.map { "\(cellText) \($0)" } ?? cellText
+            let resolvedCellFont = isUnrealized
                 ? KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
                 : cellFont
             KeelTypography.drawSingleLine(
@@ -2213,7 +2217,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
 
         // Trailing Hover / Selected Row Action Buttons (`Add…` / `Reduce…` / `Close…` / `Options`)
-        let showActions = !r.hoverActions.isEmpty && (r.isSelected || isHovered)
+        let showActions = !r.hoverActions.isEmpty && ((r.isSelected && !owner.isDockedTight) || isHovered)
         if showActions {
             let pairs = (r.kind == .position)
                 ? positionActionButtonRects(for: r, in: rowRect, owner: owner)
@@ -2225,7 +2229,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     isEnabled: action.isEnabled,
                     isDestructive: action.isDestructive,
                     isOnSelectedRow: isFocusedSel,
-                    theme: theme
+                    theme: theme,
+                    fontSize: r.kind == .position && owner.isDockedCompact ? 11 : 12
                 )
             }
         }
@@ -2274,15 +2279,17 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         owner: PortfolioTableView
     ) -> [(CGRect, PortfolioActionButtonViewModel)] {
         let visMaxX = (enclosingScrollView.map { $0.contentView.bounds.maxX } ?? rowRect.maxX) - 8
-        let font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
+        // `.pk-dock .pf-acts`: 2 pt between the buttons and 4 pt inside, so that four of them stay within their 198 pt.
+        let isDocked = owner.isDockedCompact
+        let font = KeelTypography.systemFont(ofSize: isDocked ? 11 : 12, weight: .medium, tabularDigits: false)
         var cursorX = visMaxX
         var out: [(CGRect, PortfolioActionButtonViewModel)] = []
         for action in row.hoverActions.reversed() {
             let label = resolvedPositionButtonTitle(for: row, action: action, owner: owner)
-            let w = ceil(KeelTypography.measureSingleLine(label, font: font).width + 12)
+            let w = ceil(KeelTypography.measureSingleLine(label, font: font).width + (isDocked ? 8 : 12))
             cursorX -= w
             out.append((CGRect(x: cursorX, y: rowRect.midY - 10.5, width: w, height: 21), action))
-            cursorX -= 3
+            cursorX -= isDocked ? 2 : 3
         }
         return out.reversed()
     }
@@ -2701,7 +2708,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         isEnabled: Bool,
         isDestructive: Bool,
         isOnSelectedRow: Bool,
-        theme: KeelTheme
+        theme: KeelTheme,
+        fontSize: CGFloat = 12
     ) {
         let fill: NSColor
         let border: NSColor
@@ -2726,7 +2734,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         KeelTypography.drawSingleLine(
             title,
             in: rect.insetBy(dx: 4, dy: 0),
-            font: KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false),
+            font: KeelTypography.systemFont(ofSize: fontSize, weight: .medium, tabularDigits: false),
             color: fg,
             alignment: .center
         )

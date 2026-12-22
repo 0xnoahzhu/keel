@@ -1044,4 +1044,163 @@ struct ControlsTests {
         #expect(modalsPics.lightMetrics.meanBrightness - modalsPics.darkMetrics.meanBrightness >= 20)
         #expect(NSApplication.shared.windows.filter(\.isVisible).isEmpty)
     }
+
+    @Test("A14 — KeelGlassCapsuleGroup gives largeCapsule buttons their full requested width and KeelMenuView opens submenus on hover, click, and Right Arrow")
+    func glassCapsuleButtonWidthAndMenuSubmenus() throws {
+        // 1. KeelGlassCapsuleGroup takes the full width its `.largeCapsule` button asks for (`Back to Today`)
+        let rawButton = KeelButton(title: "Back to Today", role: .primary, size: .largeCapsule)
+        let group = KeelGlassCapsuleGroup(
+            items: [
+                KeelGlassCapsuleItem(
+                    id: "backToToday",
+                    title: "Back to Today",
+                    accessibilityLabel: "Back to Today"
+                )
+            ],
+            prominence: .tintedPrimary
+        )
+        group.frame = CGRect(origin: .zero, size: group.intrinsicContentSize)
+        group.layoutSubtreeIfNeeded()
+        #expect(group.intrinsicContentSize.width >= rawButton.intrinsicContentSize.width + KeelMetrics.toolbarGroupInset * 2)
+
+        // 2. KeelMenuView opens submenus on hover, click, and Right Arrow, closes on Left Arrow, and forwards selection
+        let host = GalleryCanvasView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+        var selectedIds: [String] = []
+        let menu = KeelMenuView(
+            rows: [
+                .item(.init(id: "sidebar", title: "Hide Sidebar")),
+                .item(.init(
+                    id: "appearance",
+                    title: "Appearance",
+                    submenuRows: [
+                        .item(.init(id: "appearance.auto", title: "Automatic", isChecked: true)),
+                        .item(.init(id: "appearance.light", title: "Light", isChecked: false)),
+                        .item(.init(id: "appearance.dark", title: "Dark", isChecked: false))
+                    ]
+                ))
+            ],
+            onSelectItem: { selectedIds.append($0) }
+        )
+        let menuSize = menu.intrinsicContentSize
+        menu.frame = CGRect(x: 16, y: 16, width: menuSize.width, height: menuSize.height)
+        host.addSubview(menu)
+        host.layoutSubtreeIfNeeded()
+
+        // Hover over row 1 (`Appearance`) opens submenu
+        let row1PointInWindow = menu.convert(CGPoint(x: 24, y: KeelMetrics.menuPadding + KeelMetrics.menuItemHeight + 10), to: nil)
+        let hoverEvent = try #require(NSEvent.mouseEvent(
+            with: .mouseMoved,
+            location: row1PointInWindow,
+            modifierFlags: [],
+            timestamp: 1,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 0,
+            pressure: 0
+        ))
+        menu.mouseMoved(with: hoverEvent)
+        #expect(menu.openSubmenuRowIndex == 1)
+        #expect(menu.openSubmenuView?.superview === host)
+
+        // Hovering row 0 (`Hide Sidebar`) closes submenu
+        let row0PointInWindow = menu.convert(CGPoint(x: 24, y: KeelMetrics.menuPadding + 10), to: nil)
+        let hoverOther = try #require(NSEvent.mouseEvent(
+            with: .mouseMoved,
+            location: row0PointInWindow,
+            modifierFlags: [],
+            timestamp: 2,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 2,
+            clickCount: 0,
+            pressure: 0
+        ))
+        menu.mouseMoved(with: hoverOther)
+        #expect(menu.openSubmenuView == nil)
+
+        // Click on row 1 (`Appearance`) opens submenu
+        let clickEvent = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: row1PointInWindow,
+            modifierFlags: [],
+            timestamp: 3,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 3,
+            clickCount: 1,
+            pressure: 1
+        ))
+        menu.mouseDown(with: clickEvent)
+        #expect(menu.openSubmenuView != nil)
+        menu.closeSubmenu()
+        #expect(menu.openSubmenuView == nil)
+
+        // Right Arrow opens submenu and focuses first item; Down + Return selects `"appearance.light"`; Left Arrow closes submenu
+        menu.highlightedRowIndex = 1
+        func makeKey(_ code: UInt16, chars: String = "") throws -> NSEvent {
+            try #require(NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 4,
+                windowNumber: 0,
+                context: nil,
+                characters: chars,
+                charactersIgnoringModifiers: chars,
+                isARepeat: false,
+                keyCode: code
+            ))
+        }
+        menu.keyDown(with: try makeKey(124)) // Right Arrow
+        #expect(menu.openSubmenuView?.highlightedRowIndex == 0)
+        menu.keyDown(with: try makeKey(123)) // Left Arrow closes submenu
+        #expect(menu.openSubmenuView == nil)
+
+        menu.keyDown(with: try makeKey(124)) // Right Arrow again
+        menu.keyDown(with: try makeKey(125)) // Down Arrow -> Light
+        #expect(menu.openSubmenuView?.highlightedRowIndex == 1)
+        menu.keyDown(with: try makeKey(36, chars: "\r")) // Return
+        #expect(selectedIds == ["appearance.light"])
+    }
+
+    @Test("A14: a segmented control that fits its titles is narrower, and a click still finds the segment under it")
+    func segmentsFitTheirTitles() {
+        let items = ["All", "Stocks", "Options"].map { KeelSegmentItem(id: $0, title: $0) }
+        let equal = KeelSegmentedControl(segments: items, visualStyle: .content, size: .small)
+        let fitted = KeelSegmentedControl(segments: items, visualStyle: .content, size: .small, fitsTitles: true)
+        #expect(fitted.intrinsicContentSize.width < equal.intrinsicContentSize.width)
+        fitted.frame = CGRect(origin: .zero, size: fitted.intrinsicContentSize)
+        #expect(fitted.indexAtPoint(CGPoint(x: 8, y: 8)) == 0)
+        #expect(fitted.indexAtPoint(CGPoint(x: fitted.bounds.width * 0.36, y: 8)) == 1)
+        #expect(fitted.indexAtPoint(CGPoint(x: fitted.bounds.width - 4, y: 8)) == 2)
+    }
+
+    @Test("A14: a menu that is drawn anew keeps its highlighted row, its open submenu and the submenu's keyboard")
+    func menuResumes() throws {
+        let host = GalleryCanvasView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+        func makeMenu() -> KeelMenuView {
+            let menu = KeelMenuView(rows: [
+                .item(.init(id: "a", title: "First")),
+                .item(.init(id: "b", title: "Second", submenuRows: [
+                    .item(.init(id: "b1", title: "One")),
+                    .item(.init(id: "b2", title: "Two"))
+                ]))
+            ])
+            menu.frame = CGRect(origin: CGPoint(x: 16, y: 16), size: menu.intrinsicContentSize)
+            host.addSubview(menu)
+            return menu
+        }
+        let old = makeMenu()
+        #expect(old.openSubmenu(atRow: 1, focusFirstItem: true))
+        old.openSubmenuView?.highlightedRowIndex = 1
+        old.removeFromSuperview()
+
+        let new = makeMenu()
+        new.resume(from: old)
+        #expect(new.openSubmenuRowIndex == 1)
+        #expect(new.openSubmenuView?.superview === host)
+        #expect(new.openSubmenuView?.highlightedRowIndex == 1)
+        #expect(new.keyboardView === new.openSubmenuView)
+    }
 }

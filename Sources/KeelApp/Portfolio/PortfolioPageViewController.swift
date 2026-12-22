@@ -802,12 +802,20 @@ public final class PortfolioPageViewController: NSViewController {
         syncPopoverAndMenuOverlays()
     }
 
-    private func resolveOverlayHostView() -> NSView {
-        var cur: NSView = surfaceView
+    public static func overlayHostView(for view: NSView, windowContentView: NSView? = nil) -> NSView {
+        if let content = windowContentView ?? view.window?.contentView,
+           view === content || view.isDescendant(of: content) {
+            return content
+        }
+        var cur: NSView = view
         while let parent = cur.superview {
             cur = parent
         }
         return cur
+    }
+
+    private func resolveOverlayHostView() -> NSView {
+        Self.overlayHostView(for: surfaceView)
     }
 
     private func makeOverlayAnchor(from rect: CGRect, in sourceView: NSView) -> OverlayAnchorRect {

@@ -206,17 +206,15 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         for (item, cellRect) in cellRects {
             let isSelected = item.isSelectedInPeek
             if isSelected {
-                KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.selectedRowFocused)
+                KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.selectedRowOverlay)
             } else if hoveredBaseSymbol == item.baseSymbol {
                 KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.hoverOverlay)
             }
 
-            let mainFg: NSColor = isSelected ? theme.onTint : (isFrozen ? theme.muted : theme.text)
+            let mainFg: NSColor = isFrozen ? theme.muted : theme.text
             let baseChangeColor: NSColor = (item.colorRole == .green) ? theme.baseGreen : theme.danger
             let chgFg: NSColor
-            if isSelected {
-                chgFg = theme.onTint
-            } else if isFrozen {
+            if isFrozen {
                 chgFg = baseChangeColor.withAlphaComponent(0.55)
             } else {
                 chgFg = baseChangeColor
@@ -249,7 +247,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
                     width: tSize.width,
                     height: tSize.height
                 )
-                KeelTagView.draw(model: tagModel, in: tRect, theme: theme, isOnFocusedSelectedRow: isSelected)
+                KeelTagView.draw(model: tagModel, in: tRect, theme: theme)
                 cursorX += tSize.width + 6
             }
 
@@ -264,6 +262,8 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
             cursorX += lastW + 6
 
             let chgW = KeelTypography.measureSingleLine(item.formattedChangePercent, font: numFont).width + 1
+            // A first cell that is squeezed gives up its percentage instead of running under `Edit`.
+            guard cursorX + chgW <= cellRect.maxX else { continue }
             KeelTypography.drawSingleLine(
                 item.formattedChangePercent,
                 in: CGRect(x: cursorX, y: cellRect.minY, width: chgW, height: cellRect.height),

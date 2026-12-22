@@ -1142,6 +1142,37 @@ public enum BarGenerator: Sendable {
         return 100 * (1 + Int(floor(KDMath.hs(seed &+ 51, k) * 5.0)))
     }
 
+    /// Prices that the regular session of a past or current trading day cannot leave, from the day's knots and the largest
+    /// value of the noise in `pval`. Today and days with barriers are not bounded.
+    private static func regularDayBounds(_ S: SymbolSeries, dayOffset d: Int) -> (high: Double, low: Double) {
+        let unbounded = (high: Double.infinity, low: -Double.infinity)
+        let hasBarrier = (guardsBySymbol[S.symbol] ?? []).contains {
+            $0.endLinearMinute >= d * 1_440 && $0.startLinearMinute < (d + 1) * 1_440
+        }
+        guard d < 0, !hasBarrier else { return unbounded }
+        let wick = S.sm * 0.6
+        let step = S.minTick + pow(10.0, -Double(S.decimals))
+        if let proxySymbol = S.proxySymbol {
+            guard let proxy = series(for: proxySymbol) else { return unbounded }
+            // The index follows its fund at a fixed scale, with wicks of its own.
+            let scale = S.prevClose / proxy.prevClose
+            let base = regularDayBounds(proxy, dayOffset: d)
+            return (base.high * scale * (1.0 + wick) + step, base.low * scale * (1.0 - wick) - step)
+        }
+        guard let i = calendar.tradingDayIndex[d], i <= S.n else { return unbounded }
+        let knots = S.knotsByIndex[i]
+        let largestNoise = 0.32 + amp.reduce(0.0, +)
+        var high = -Double.infinity
+        var low = Double.infinity
+        for k in 0..<(knots.linearMinutes.count - 1) where knots.linearMinutes[k + 1] > d * 1_440 + 570 {
+            // `sqrt(dt * x * (1 - x))` is largest in the middle of the segment.
+            let swing = S.sm * max(0.0, knots.taus[k + 1] - knots.taus[k]).squareRoot() * 0.5 * largestNoise
+            high = max(high, max(knots.logPrices[k], knots.logPrices[k + 1]) + swing)
+            low = min(low, min(knots.logPrices[k], knots.logPrices[k + 1]) - swing)
+        }
+        return (exp(high) * (1.0 + wick) + step, exp(low) * (1.0 - wick) - step)
+    }
+
     /// 52-week (`252`-trading-day) high and low computed from regular-session daily bars (`KD.w52`).
     public static func week52Range(symbol rawSymbol: String) -> (high: Double, low: Double)? {
         guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
@@ -1151,12 +1182,23 @@ public enum BarGenerator: Sendable {
         if let cached = week52Cache.withLock({ $0[normalized] }) {
             return cached
         }
+        // A day costs 390 minutes to draw, and a year of them for every symbol is what made the first page wait. A day whose
+        // bounds lie inside the range found so far cannot widen it: only the days near the extremes are drawn.
+        let bounds = (0..<252).map { regularDayBounds(S, dayOffset: calendar.tradingDays[$0]) }
         var hi = -1.0
         var lo = 1e99
-        for i in 0..<252 {
+        func take(_ i: Int) {
             let st = computedRegularStats(S, dayOffset: calendar.tradingDays[i]).bar
             if st.high > hi { hi = st.high }
             if st.low < lo { lo = st.low }
+        }
+        for i in bounds.indices.sorted(by: { bounds[$0].high > bounds[$1].high }) {
+            if bounds[i].high <= hi { break }
+            take(i)
+        }
+        for i in bounds.indices.sorted(by: { bounds[$0].low < bounds[$1].low }) {
+            if bounds[i].low >= lo { break }
+            take(i)
         }
         let pair = (hi, lo)
         week52Cache.withLock { $0[normalized] = pair }

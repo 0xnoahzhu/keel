@@ -455,6 +455,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             previousClose: content.context.previousClose,
             lastPrice: content.isReplaying ? nil : content.context.lastPrice,
             lastPriceIsUp: tile.tone != .negative,
+            countdownText: tile.countdownOrStatusText,
             isFrozen: tile.isFrozen,
             averages: content.averages.map(ChartAverageSpec.ma),
             showsVolume: content.showsVolume,

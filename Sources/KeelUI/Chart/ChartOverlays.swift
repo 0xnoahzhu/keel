@@ -639,7 +639,7 @@ internal enum ChartOverlays {
             if ly >= frame.plot.minY && ly <= frame.plot.maxY {
                 resolvedLastPriceY = ChartMath.cg(ly)
                 if layout.priceAxisRect.width >= 28.0 {
-                    let showCountdown = (layout.style == .full) && (model.countdownText?.isEmpty == false)
+                    let showCountdown = (layout.style == .full || layout.style == .tile) && (model.countdownText?.isEmpty == false)
                     let pillH: CGFloat = layout.style == .lock ? 20.0 : (showCountdown ? 30.0 : 18.0)
                     let isUp = model.lastPriceIsUp ?? frame.lastMark.isUp
                     let pillStyle: ResolvedAxisPill.Style
@@ -1950,22 +1950,15 @@ internal enum ChartOverlays {
         willSound: Bool,
         theme: KeelTheme
     ) {
-        let r: CGFloat = 3.8
+        // Both kinds have the same size and rim (`alertwin.css` `.aw-mk`); only the filling says whether it sounds.
+        let r: CGFloat = 4.5
         let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2.0, height: r * 2.0)
         ctx.saveGState()
-        if willSound {
-            ctx.setFillColor(theme.warning.cgColor)
-            ctx.setStrokeColor(theme.background.cgColor)
-            ctx.setLineWidth(1.2)
-            ctx.fillEllipse(in: rect)
-            ctx.strokeEllipse(in: rect)
-        } else {
-            ctx.setFillColor(theme.panel.cgColor)
-            ctx.setStrokeColor(theme.warning.cgColor)
-            ctx.setLineWidth(1.6)
-            ctx.fillEllipse(in: rect)
-            ctx.strokeEllipse(in: rect)
-        }
+        ctx.setFillColor((willSound ? theme.warning : theme.panel).cgColor)
+        ctx.setStrokeColor(theme.warning.cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.fillEllipse(in: rect)
+        ctx.strokeEllipse(in: rect)
         ctx.restoreGState()
     }
 
@@ -2332,6 +2325,30 @@ internal enum ChartOverlays {
     }
 
     // MARK: - Axis De-Collision & Utility Helpers
+
+    /// The width the price axis needs for its widest label: the prices of the visible bars, the last price and the lines
+    /// that have a label there (`drawAxisPill` leaves 2 pt around a label and 4 pt inside).
+    static func priceAxisWidthNeeded(model: ChartCanvasModel, style: ChartStyle) -> CGFloat {
+        let indices = model.bars.indices
+        let shown = model.visibleRange.map { indices.clamped(to: max(0, $0.lowerBound)..<max(0, $0.upperBound) + 1) } ?? indices
+        let highest = model.bars[shown].map(\.high).filter(\.isFinite).max()
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .medium)
+        func width(_ price: Double, lead: CGFloat) -> CGFloat {
+            KeelTypography.measureSingleLine(KeelFormat.decimal(price, decimals: model.decimals), font: font).width + lead
+        }
+        var needed: CGFloat = 0
+        for price in [highest, model.lastPrice ?? model.bars.last?.close].compactMap(\.self) where price.isFinite {
+            needed = max(needed, width(price, lead: 13))
+        }
+        for line in model.lines where line.price.isFinite {
+            guard line.tagPlacement == .priceAxis || (line.tagPlacement == .automatic && style == .alert && line.tone == .alert) else {
+                continue
+            }
+            let bell: CGFloat = line.showsBellIcon || line.tone == .alert ? 10.5 : 0
+            needed = max(needed, width(line.price, lead: 10.5 + bell))
+        }
+        return ceil(needed)
+    }
 
     private static func layoutVerticalAxisPills(
         specs: [(id: String, wantY: Double, height: CGFloat, primary: String, secondary: String?, bell: Bool, style: ResolvedAxisPill.Style, lineId: String?, draggable: Bool)],

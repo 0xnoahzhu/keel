@@ -67,7 +67,8 @@ public final class MainWindowController: NSWindowController {
     private var genericPopoverHostView: GenericPopoverOverlayHostView?
     private var confirmationAlertView: KeelConfirmationAlertView?
     private var auxiliaryScrimView = KeelFlippedView()
-    private var openMenuOverlayView: KeelMenuView?
+    private(set) var openMenuOverlayView: KeelMenuView?
+    private weak var responderBehindMenu: NSResponder?
     private var tooltipOverlayView: KeelTooltipView?
     private var observerToken: UUID?
 
@@ -136,7 +137,7 @@ public final class MainWindowController: NSWindowController {
             keyWin.onRouteKeyEvent = { [weak self] event in
                 guard let self else { return false }
                 // A08: a key of an open menu stops there.
-                guard !self.alertsCoordinator.menus.hasKey(event) else { return false }
+                guard !self.alertsCoordinator.menus.hasKey(event), !self.openMenuHasKey(event) else { return false }
                 Task { @MainActor in
                     _ = await self.handleAppKitKeyEvent(event)
                 }
@@ -621,15 +622,11 @@ public final class MainWindowController: NSWindowController {
                 theme: theme,
                 onSelectButton: { [weak self] buttonId, _ in
                     guard let self else { return }
-                    if buttonId == "deleteList", self.store.watchlistUIState.pendingDeleteListId != nil {
-                        Task { @MainActor in
-                            _ = await self.store.confirmPendingWatchlistDeletion()
-                        }
-                        return
-                    }
                     if let idx = self.store.overlays.confirmationAlert?.buttons.firstIndex(where: { $0.id == buttonId }) {
                         Task { @MainActor in
                             await self.store.answerConfirmationAlert(buttonIndex: idx)
+                            await self.sidebarViewController.listPaneView.refreshAsyncState()
+                            await self.tradePageViewController.listPaneView.refreshAsyncState()
                         }
                     }
                 }
@@ -639,7 +636,30 @@ public final class MainWindowController: NSWindowController {
         }
     }
 
+    /// An open menu has the keyboard: its keys do not act on what is behind it as well.
+    private func openMenuHasKey(_ event: NSEvent) -> Bool {
+        guard let menu = openMenuOverlayView, window?.firstResponder === menu.keyboardView,
+              !alertsCoordinator.menus.isOpen else { return false }
+        return event.modifierFlags.isDisjoint(with: [.command, .control])
+    }
+
+    /// The store makes a new menu view on every change: the highlighted row and an open submenu stay, and so does the keyboard.
+    private func resumeMenu(from previous: KeelMenuView?) {
+        guard !alertsCoordinator.menus.isOpen else { return }
+        if let menu = openMenuOverlayView {
+            if let previous {
+                menu.resume(from: previous)
+            } else {
+                responderBehindMenu = window?.firstResponder
+            }
+            window?.makeFirstResponder(menu.keyboardView)
+        } else if previous != nil, let window, window.firstResponder === window {
+            window.makeFirstResponder(responderBehindMenu)
+        }
+    }
+
     private func syncMenuAndTooltipOverlays() {
+        let previousMenu = openMenuOverlayView
         openMenuOverlayView?.removeFromSuperview()
         openMenuOverlayView = nil
         tooltipOverlayView?.removeFromSuperview()
@@ -669,12 +689,44 @@ public final class MainWindowController: NSWindowController {
             openMenuOverlayView = menuView
         } else if let ctx = store.overlays.contextMenu, !ctx.items.isEmpty {
             let byId = Dictionary(uniqueKeysWithValues: ctx.items.map { ($0.id, $0) })
+            let rows = TradeMenuSpecCodec.toMenuRows(ctx.items).map { row -> KeelMenuView.Row in
+                guard case .item(let item) = row else { return row }
+                let actionId = TradeMenuSpecCodec.actionIdentifier(from: item.id)
+                guard actionId.hasPrefix("wl-moveMenu:") else { return row }
+                let parts = actionId.dropFirst("wl-moveMenu:".count).split(separator: ":", maxSplits: 1)
+                guard parts.count == 2 else { return row }
+                let fromId = String(parts[0])
+                let sym = String(parts[1])
+                let subRows: [KeelMenuView.Row] = store.watchlists
+                    .filter { $0.canEditSymbols && $0.id != fromId }
+                    .map { dest in
+                        .item(KeelMenuView.Item(
+                            id: "wl-moveTo:\(fromId):\(dest.id):\(sym)",
+                            title: dest.name
+                        ))
+                    }
+                return .item(KeelMenuView.Item(
+                    id: item.id,
+                    title: item.title,
+                    shortcutText: item.shortcutText,
+                    isChecked: item.isChecked,
+                    isEnabled: item.isEnabled && !subRows.isEmpty,
+                    isDestructive: item.isDestructive,
+                    hasSubmenu: true,
+                    disabledReason: item.disabledReason,
+                    submenuRows: subRows
+                ))
+            }
             let menuView = KeelMenuView(
-                rows: TradeMenuSpecCodec.toMenuRows(ctx.items),
+                rows: rows,
                 theme: activeTheme,
                 onSelectItem: { [weak self] rawId in
-                    guard let self, let spec = byId[rawId] else { return }
-                    self.handleContextMenuItemSelected(spec)
+                    guard let self else { return }
+                    if let spec = byId[rawId] {
+                        self.handleContextMenuItemSelected(spec)
+                    } else if rawId.hasPrefix("wl-moveTo:") {
+                        self.handleContextMenuItemSelected(ContextMenuItemSpec(id: rawId, title: ""))
+                    }
                 }
             )
             menuView.onDismiss = { [weak self] in
@@ -692,6 +744,7 @@ public final class MainWindowController: NSWindowController {
 
         // A08: the alert surfaces fill in their own menus (check marks, reasons, what a line does).
         alertsCoordinator.menus.adopt(openMenuOverlayView)
+        resumeMenu(from: previousMenu)
     }
 
     private func layoutWorkspace() {
@@ -908,6 +961,17 @@ public final class MainWindowController: NSWindowController {
             } else if actionId.hasPrefix("wl-alert:") {
                 let sym = String(actionId.dropFirst("wl-alert:".count))
                 store.openSheet("alertwin", argument: sym)
+            } else if actionId.hasPrefix("wl-moveTo:") {
+                let parts = actionId.dropFirst("wl-moveTo:".count).split(separator: ":", maxSplits: 2)
+                if parts.count == 3 {
+                    _ = try? await store.watchlistStore.moveSymbol(
+                        String(parts[2]),
+                        fromListId: String(parts[0]),
+                        toListId: String(parts[1])
+                    )
+                    await sidebarViewController.listPaneView.refreshAsyncState()
+                    await tradePageViewController.listPaneView.refreshAsyncState()
+                }
             } else if actionId.hasPrefix("wl-remove:") {
                 let parts = actionId.dropFirst("wl-remove:".count).split(separator: ":")
                 if parts.count == 2 {

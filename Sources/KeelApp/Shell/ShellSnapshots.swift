@@ -34,6 +34,17 @@ public enum ShellSnapshots {
         SnapshotCase(name: "menu-view") { ctx in
             ctx.store.setOpenMenu(.view)
         },
+        // A14: a submenu beside its menu.
+        SnapshotCase(name: "menu-submenu-open") { ctx in
+            ctx.store.setOpenMenu(.view)
+            ctx.windowController.syncFromStore()
+            guard let menu = ctx.windowController.openMenuOverlayView,
+                  let row = menu.rows.firstIndex(where: { row in
+                      if case .item(let item) = row { return item.submenuRows != nil }
+                      return false
+                  }) else { return }
+            menu.openSubmenu(atRow: row, focusFirstItem: true)
+        },
         SnapshotCase(name: "menu-trade") { ctx in
             _ = await ctx.store.dispatchCommand(.trade)
             ctx.store.setOpenMenu(.trade)

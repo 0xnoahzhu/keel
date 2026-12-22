@@ -1626,13 +1626,19 @@ extension KeelStore {
                 continue
             }
             let stateSuffix = rule.isEnabled ? "" : " \u{00B7} off"
+            // An alert stands on the trade date it was set on.
+            let setAt = EasternWallTime(date: rule.createdAt)
+            let setOn = BarGenerator.tradeDateOffset(
+                dayOffset: setAt.calendarDate.mockDayOffset,
+                minuteET: setAt.minuteOfDay
+            )
             entries.append(
                 RawActivityEntry(
                     id: "act:alert:\(rule.id)",
                     referenceId: rule.id,
                     kind: .alert,
-                    tradeDayOffset: todayOffset,
-                    dayOffset: todayOffset,
+                    tradeDayOffset: setOn,
+                    dayOffset: setOn,
                     minuteET: nil,
                     kindWord: "Alert",
                     summaryText: "\(rule.summaryText)\(stateSuffix)",

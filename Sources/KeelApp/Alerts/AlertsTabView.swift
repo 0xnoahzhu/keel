@@ -332,7 +332,7 @@ class AlertsTabRowView: AlertsSurfaceView {
 
     override func draw(_ dirtyRect: NSRect) {
         if isSelected {
-            KeelDrawing.fillRoundedRect(bounds, radius: 7, color: theme.selectedRowUnfocused)
+            KeelDrawing.fillRoundedRect(bounds, radius: 7, color: theme.selectedRowOverlay)
         }
         if isHovered {
             KeelDrawing.fillRoundedRect(bounds, radius: 7, color: theme.hoverOverlay)

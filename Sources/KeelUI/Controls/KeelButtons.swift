@@ -660,11 +660,11 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         var totalWidth = inset * 2
         for (idx, item) in items.enumerated() {
             if idx > 0 { totalWidth += gap }
+            let viewWidth = idx < itemViews.count ? itemViews[idx].intrinsicContentSize.width : KeelMetrics.toolbarButtonSize
             if let title = item.title, !title.isEmpty {
-                let font = KeelTypography.systemFont(ofSize: 13, weight: prominence == .regular ? .medium : .semibold)
-                totalWidth += max(56, KeelTypography.measureSingleLine(title, font: font).width + 22)
+                totalWidth += max(56, viewWidth)
             } else {
-                totalWidth += KeelMetrics.toolbarButtonSize
+                totalWidth += max(KeelMetrics.toolbarButtonSize, viewWidth)
             }
         }
         return NSSize(width: ceil(totalWidth), height: KeelMetrics.toolbarGroupHeight)
@@ -679,12 +679,12 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         let cy = bounds.height * 0.5
         for (idx, view) in itemViews.enumerated() where idx < items.count {
             let item = items[idx]
+            let viewWidth = view.intrinsicContentSize.width
             let w: CGFloat
             if let title = item.title, !title.isEmpty {
-                let font = KeelTypography.systemFont(ofSize: 13, weight: prominence == .regular ? .medium : .semibold)
-                w = max(56, KeelTypography.measureSingleLine(title, font: font).width + 22)
+                w = max(56, viewWidth)
             } else {
-                w = KeelMetrics.toolbarButtonSize
+                w = max(KeelMetrics.toolbarButtonSize, viewWidth)
             }
             let h = KeelMetrics.toolbarButtonSize
             view.frame = CGRect(x: x, y: cy - h * 0.5, width: w, height: h)

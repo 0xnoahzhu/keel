@@ -158,3 +158,6 @@ A05	peek-stock-news
 A05	peek-stock-more-menu
 A05	peek-floating-detached
 A16	-
+A14	charts-set-overflow-menu
+A14	menu-submenu-open
+A14	portfolio-peek-narrow

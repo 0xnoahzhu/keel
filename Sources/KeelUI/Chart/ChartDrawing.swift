@@ -156,7 +156,9 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             timeAxisH = 0.0
         }
 
-        let plotW = max(1.0, totalW - min(axisW, totalW - 1.0))
+        // The axis is as wide as its widest label needs: `6,151.40` is wider than `184.35`.
+        let fittedAxisW = axisW > 0 ? max(axisW, Double(ChartOverlays.priceAxisWidthNeeded(model: model, style: style))) : 0.0
+        let plotW = max(1.0, totalW - min(fittedAxisW, totalW - 1.0))
 
         // Sub-pane vertical allocation:
         // - In `.alert` (`alert-window-rsi-pane-dark.png`), X-axis sits directly below the candle+volume box and the 92 pt sub-pane sits below the X-axis.

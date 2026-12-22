@@ -37,6 +37,21 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
         fatalError("Programmatic AppKit only")
     }
 
+    /// Where a window opens: at `wanted`, moved and if need be made smaller until it lies in the visible frame of the
+    /// screen it is mostly on. A place on no screen (one was unplugged) goes to `home`, the main window's screen.
+    static func placement(of wanted: NSRect, visibleFrames: [NSRect], home: NSRect) -> NSRect {
+        func area(_ rect: NSRect) -> CGFloat { rect.isNull ? 0 : rect.width * rect.height }
+        let best = visibleFrames.max { area($0.intersection(wanted)) < area($1.intersection(wanted)) }
+        let screen = best.flatMap { area($0.intersection(wanted)) > 0 ? $0 : nil } ?? home
+        let size = NSSize(width: min(wanted.width, screen.width), height: min(wanted.height, screen.height))
+        return NSRect(
+            x: min(max(screen.minX, wanted.minX), screen.maxX - size.width),
+            y: min(max(screen.minY, wanted.maxY - size.height), screen.maxY - size.height),
+            width: size.width,
+            height: size.height
+        )
+    }
+
     func update(title: String, isOnTop: Bool) {
         window?.title = title
         window?.level = isOnTop ? .floating : .normal

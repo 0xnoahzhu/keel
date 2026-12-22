@@ -439,14 +439,26 @@ extension CommandPaletteViewModel {
         return t("ticket.tif.words.\(draft.tif.rawValue)")
     }
 
+    private func capitalized(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// `"Limit 184.00 · stop 180.00"`: the type with its price, and the stop that goes with it.
+    private func orderText(_ command: ParsedCommand, _ draft: OrderDraft) -> String {
+        let quote = command.contract.flatMap { environment.quotes[$0.id] }
+        var parts = [capitalized(phrases.what(draft, quote: quote))]
+        if draft.hasBracket, let stop = draft.bracketStopPrice { parts.append(t("ticket.what.stop", phrases.price(stop))) }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
     private func facts(_ command: ParsedCommand) -> [PaletteFact] {
         guard let draft = command.draft else { return [] }
         func fact(_ id: String, _ value: String, _ tone: TradingTone = .neutral) -> PaletteFact {
             PaletteFact(id: id, label: t("palette.fact.label.\(id)"), value: value, tone: tone)
         }
         var facts = [
-            fact("order", draft.menuEntryId.map(phrases.typeLabel) ?? draft.orderType),
-            fact("tif", timeInForce(draft)),
+            fact("order", orderText(command, draft)),
+            fact("tif", draft.tif == .day ? t("palette.fact.value.day") : capitalized(timeInForce(draft))),
             fact("hours", phrases.hoursLabel(draft.tradingHours)),
             fact("amount", command.notional > 0
                 ? t(

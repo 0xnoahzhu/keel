@@ -211,6 +211,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
         public let isDestructive: Bool
         public let hasSubmenu: Bool
         public let disabledReason: String?
+        public let submenuRows: [Row]?
 
         public init(
             id: String,
@@ -220,7 +221,8 @@ public final class KeelMenuView: NSView, KeelThemeable {
             isEnabled: Bool = true,
             isDestructive: Bool = false,
             hasSubmenu: Bool = false,
-            disabledReason: String? = nil
+            disabledReason: String? = nil,
+            submenuRows: [Row]? = nil
         ) {
             self.id = id
             self.title = title
@@ -228,13 +230,15 @@ public final class KeelMenuView: NSView, KeelThemeable {
             self.isChecked = isChecked
             self.isEnabled = isEnabled
             self.isDestructive = isDestructive
-            self.hasSubmenu = hasSubmenu
+            self.hasSubmenu = hasSubmenu || !(submenuRows?.isEmpty ?? true)
             self.disabledReason = disabledReason
+            self.submenuRows = submenuRows
         }
     }
 
     public var rows: [Row] {
         didSet {
+            closeSubmenu()
             invalidateIntrinsicContentSize()
             needsDisplay = true
         }
@@ -247,6 +251,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
             glassView.theme = theme
+            openSubmenuView?.theme = theme
             needsDisplay = true
         }
     }
@@ -254,10 +259,15 @@ public final class KeelMenuView: NSView, KeelThemeable {
     public var onSelectItem: ((String) -> Void)?
     public var onDismiss: (() -> Void)?
 
+    public private(set) var openSubmenuView: KeelMenuView?
+    public private(set) var openSubmenuRowIndex: Int?
+
     private let glassView: KeelGlassSurfaceView
     private var trackingAreaRef: NSTrackingArea?
     private var typeSelectBuffer = ""
     private var lastTypeSelectTimestamp: TimeInterval = 0
+    private var isSubmenuChild = false
+    private var isSubmenuKeyboardActive = false
 
     public init(
         rows: [Row],
@@ -288,13 +298,23 @@ public final class KeelMenuView: NSView, KeelThemeable {
         theme: KeelTheme = .default,
         onSelectCommand: ((CommandId) -> Void)? = nil
     ) {
-        let mapped: [Row] = entries.map { entry in
+        let mapped = Self.mapMenuEntries(entries, includeShortcuts: includeShortcuts)
+        self.init(rows: mapped, highlightedRowIndex: highlightedRowIndex, theme: theme) { rawId in
+            if let cmdId = CommandId(rawValue: rawId) {
+                onSelectCommand?(cmdId)
+            }
+        }
+    }
+
+    private static func mapMenuEntries(_ entries: [MenuEntry], includeShortcuts: Bool) -> [Row] {
+        entries.map { entry in
             switch entry {
             case .separator:
                 return .separator
             case .header(let text):
                 return .header(text)
             case .item(let cmd):
+                let childRows = cmd.submenu.map { mapMenuEntries($0, includeShortcuts: includeShortcuts) }
                 return .item(Item(
                     id: cmd.id.rawValue,
                     title: cmd.title,
@@ -303,13 +323,9 @@ public final class KeelMenuView: NSView, KeelThemeable {
                     isEnabled: cmd.isSystemCommand ? true : cmd.isEnabled,
                     isDestructive: cmd.isDestructive,
                     hasSubmenu: cmd.submenu != nil,
-                    disabledReason: cmd.disabledReason
+                    disabledReason: cmd.disabledReason,
+                    submenuRows: childRows
                 ))
-            }
-        }
-        self.init(rows: mapped, highlightedRowIndex: highlightedRowIndex, theme: theme) { rawId in
-            if let cmdId = CommandId(rawValue: rawId) {
-                onSelectCommand?(cmdId)
             }
         }
     }
@@ -407,6 +423,142 @@ public final class KeelMenuView: NSView, KeelThemeable {
     override public func layout() {
         super.layout()
         glassView.frame = bounds
+        positionSubmenuView()
+    }
+
+    override public func viewWillMove(toSuperview newSuperview: NSView?) {
+        if newSuperview == nil {
+            openSubmenuView?.removeFromSuperview()
+        }
+        super.viewWillMove(toSuperview: newSuperview)
+    }
+
+    override public func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if let host = superview, let child = openSubmenuView, child.superview !== host {
+            host.addSubview(child)
+            positionSubmenuView()
+        }
+    }
+
+    private var firstEnabledRowIndex: Int? {
+        rows.firstIndex {
+            if case .item(let it) = $0 { return it.isEnabled }
+            return false
+        }
+    }
+
+    public func containsPointInHierarchy(_ pointInSuperview: CGPoint) -> Bool {
+        if frame.contains(pointInSuperview) {
+            return true
+        }
+        return openSubmenuView?.containsPointInHierarchy(pointInSuperview) == true
+    }
+
+    @discardableResult
+    public func openSubmenu(atRow rowIndex: Int, focusFirstItem: Bool = false) -> Bool {
+        guard rows.indices.contains(rowIndex),
+              case .item(let item) = rows[rowIndex],
+              item.isEnabled,
+              let subRows = item.submenuRows,
+              !subRows.isEmpty else {
+            return false
+        }
+        highlightedRowIndex = rowIndex
+        if openSubmenuRowIndex == rowIndex, let existing = openSubmenuView {
+            if focusFirstItem {
+                existing.highlightedRowIndex = existing.firstEnabledRowIndex
+                isSubmenuKeyboardActive = true
+                window?.makeFirstResponder(existing)
+            }
+            positionSubmenuView()
+            return true
+        }
+        closeSubmenu()
+        highlightedRowIndex = rowIndex
+        let child = KeelMenuView(
+            rows: subRows,
+            theme: theme
+        )
+        child.isSubmenuChild = true
+        if focusFirstItem {
+            child.highlightedRowIndex = child.firstEnabledRowIndex
+        }
+        child.onSelectItem = { [weak self] id in
+            self?.onSelectItem?(id)
+        }
+        child.onDismiss = { [weak self] in
+            self?.closeSubmenu(restoreFocus: true)
+        }
+        openSubmenuView = child
+        openSubmenuRowIndex = rowIndex
+        isSubmenuKeyboardActive = focusFirstItem
+        if let host = superview {
+            host.addSubview(child)
+            positionSubmenuView()
+        } else {
+            let childSize = child.intrinsicContentSize
+            child.frame = CGRect(
+                x: max(120, intrinsicContentSize.width) - 3,
+                y: 0,
+                width: childSize.width,
+                height: childSize.height
+            )
+        }
+        if focusFirstItem {
+            window?.makeFirstResponder(child)
+        }
+        needsDisplay = true
+        return true
+    }
+
+    public func closeSubmenu(restoreFocus: Bool = false) {
+        openSubmenuView?.closeSubmenu(restoreFocus: false)
+        openSubmenuView?.removeFromSuperview()
+        openSubmenuView = nil
+        openSubmenuRowIndex = nil
+        isSubmenuKeyboardActive = false
+        if restoreFocus {
+            window?.makeFirstResponder(self)
+        }
+        needsDisplay = true
+    }
+
+    /// The menu that the keys go to: this one, or the submenu that a key opened.
+    public var keyboardView: KeelMenuView {
+        isSubmenuKeyboardActive ? (openSubmenuView?.keyboardView ?? self) : self
+    }
+
+    /// Takes the place of `old`, a view of the same rows: the highlighted row and an open submenu stay.
+    public func resume(from old: KeelMenuView) {
+        guard old.rows == rows else { return }
+        highlightedRowIndex = old.highlightedRowIndex
+        guard let row = old.openSubmenuRowIndex, let oldChild = old.openSubmenuView, openSubmenu(atRow: row) else { return }
+        openSubmenuView?.resume(from: oldChild)
+        isSubmenuKeyboardActive = old.isSubmenuKeyboardActive
+    }
+
+    private func positionSubmenuView() {
+        guard let child = openSubmenuView,
+              let idx = openSubmenuRowIndex,
+              let host = superview else {
+            return
+        }
+        let rects = rowRects()
+        guard idx < rects.count else { return }
+        let rowInHost = host.convert(rects[idx], from: self)
+        let childSize = child.intrinsicContentSize
+        let hostBounds = host.bounds.width > 0 && host.bounds.height > 0
+            ? host.bounds.insetBy(dx: 8, dy: 6)
+            : CGRect(x: 0, y: 0, width: 1440, height: 900)
+        var x = frame.maxX - 3
+        if x + childSize.width > hostBounds.maxX {
+            x = frame.minX - childSize.width + 3
+        }
+        x = min(max(hostBounds.minX, x), max(hostBounds.minX, hostBounds.maxX - childSize.width))
+        var y = rowInHost.minY - KeelMetrics.menuPadding
+        y = min(max(hostBounds.minY, y), max(hostBounds.minY, hostBounds.maxY - childSize.height))
+        child.frame = CGRect(x: x.rounded(), y: y.rounded(), width: childSize.width, height: childSize.height)
     }
 
     override public func updateTrackingAreas() {
@@ -429,14 +581,23 @@ public final class KeelMenuView: NSView, KeelThemeable {
            case .item(let item) = rows[idx] {
             highlightedRowIndex = item.isEnabled ? idx : nil
             toolTip = item.isEnabled ? nil : item.disabledReason
+            if item.isEnabled, let sub = item.submenuRows, !sub.isEmpty {
+                _ = openSubmenu(atRow: idx, focusFirstItem: false)
+            } else if openSubmenuRowIndex != nil {
+                closeSubmenu()
+            }
         } else {
-            highlightedRowIndex = nil
+            if openSubmenuRowIndex == nil {
+                highlightedRowIndex = nil
+            }
             toolTip = nil
         }
     }
 
     override public func mouseExited(with event: NSEvent) {
-        highlightedRowIndex = nil
+        if openSubmenuRowIndex == nil {
+            highlightedRowIndex = nil
+        }
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -444,28 +605,57 @@ public final class KeelMenuView: NSView, KeelThemeable {
         let rects = rowRects()
         guard let idx = rects.firstIndex(where: { $0.contains(pt) }),
               case .item(let item) = rows[idx],
-              item.isEnabled,
-              !item.hasSubmenu else {
+              item.isEnabled else {
             return
         }
+        if let sub = item.submenuRows, !sub.isEmpty {
+            _ = openSubmenu(atRow: idx, focusFirstItem: false)
+            return
+        }
+        guard !item.hasSubmenu else { return }
         onSelectItem?(item.id)
     }
 
     override public func keyDown(with event: NSEvent) {
+        if isSubmenuKeyboardActive,
+           let child = openSubmenuView,
+           window?.firstResponder !== child {
+            child.keyDown(with: event)
+            return
+        }
         switch event.keyCode {
         case 53: // Escape
-            onDismiss?()
+            if openSubmenuView != nil {
+                closeSubmenu(restoreFocus: true)
+            } else {
+                onDismiss?()
+            }
+        case 124: // Right
+            if let idx = highlightedRowIndex {
+                _ = openSubmenu(atRow: idx, focusFirstItem: true)
+            }
+        case 123: // Left
+            if openSubmenuView != nil {
+                closeSubmenu(restoreFocus: true)
+            } else if isSubmenuChild {
+                onDismiss?()
+            }
         case 125: // Down
+            if openSubmenuView != nil { closeSubmenu() }
             moveHighlight(delta: 1)
         case 126: // Up
+            if openSubmenuView != nil { closeSubmenu() }
             moveHighlight(delta: -1)
         case 36, 49: // Return or Space
             if let idx = highlightedRowIndex,
                rows.indices.contains(idx),
                case .item(let item) = rows[idx],
-               item.isEnabled,
-               !item.hasSubmenu {
-                onSelectItem?(item.id)
+               item.isEnabled {
+                if let sub = item.submenuRows, !sub.isEmpty {
+                    _ = openSubmenu(atRow: idx, focusFirstItem: true)
+                } else if !item.hasSubmenu {
+                    onSelectItem?(item.id)
+                }
             }
         default:
             if let chars = event.charactersIgnoringModifiers,

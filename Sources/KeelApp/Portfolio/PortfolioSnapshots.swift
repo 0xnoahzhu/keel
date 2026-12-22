@@ -11,6 +11,12 @@ public enum PortfolioSnapshots {
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.setSelection(.position(id: "NVDA"))
         },
+        // A14: Portfolio beside the docked panel, at the smallest window width.
+        SnapshotCase(name: "portfolio-peek-narrow", size: CGSize(width: 960, height: 600)) { ctx in
+            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
+            ctx.store.setSelection(.position(id: "NVDA"))
+            ctx.store.openPeek()
+        },
         SnapshotCase(name: "portfolio-orders") { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.orders)

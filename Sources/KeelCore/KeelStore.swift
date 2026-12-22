@@ -2064,7 +2064,14 @@ public final class KeelStore {
         overlays.confirmationAlert = nil
 
         if pressed.role == .cancel {
+            watchlistUIState.pendingDeleteListId = nil
+            chartsGridState.pendingDeleteSetId = nil
             bumpVersion()
+            return
+        }
+        // A14: `Delete List` in Watchlist / Manage Lists.
+        if pressed.id == "deleteList" {
+            _ = await confirmPendingWatchlistDeletion()
             return
         }
         // A04: `Delete Set` on the Charts page.
