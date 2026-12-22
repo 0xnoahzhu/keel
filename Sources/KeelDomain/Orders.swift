@@ -272,9 +272,9 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
     public let adjustedTrailingAmount: Double?
     public let adjustableTrailingUnit: Int?
     public let orderRef: String?
-    public let status: IBOrderStatus
-    public let whyHeld: String?
-    public let rejectReason: String?
+    public private(set) var status: IBOrderStatus
+    public private(set) var whyHeld: String?
+    public private(set) var rejectReason: String?
 
     public init(
         id: String? = nil,
@@ -595,6 +595,15 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         default:
             return false
         }
+    }
+
+    /// This order at its end: nothing holds it any more, and a refusal has its reason.
+    internal func ended(as status: IBOrderStatus, rejectReason: String? = nil) -> Order {
+        var order = self
+        order.status = status
+        order.whyHeld = nil
+        order.rejectReason = rejectReason ?? self.rejectReason
+        return order
     }
 
     /// Evaluates why this order is waiting if it is not yet active on the market (`nil` when already active, cancelling, or finished; `PLAN.md` T23 §4).

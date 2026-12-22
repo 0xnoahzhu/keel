@@ -126,7 +126,6 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
             completedOrders = completed
 
         case .orderUpdated(let updatedOrder):
-            guard openOrders != nil || completedOrders != nil else { break }
             var open = openOrders ?? []
             var completed = completedOrders ?? []
             if updatedOrder.status.isWorking {
@@ -168,33 +167,83 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
             completedOrders = completed
 
         case .orderCancelled(let orderId, let reason, let timestamp):
-            if var completed = completedOrders,
-               let idx = completed.firstIndex(where: { $0.id == orderId }) {
-                let existing = completed[idx]
-                completed[idx] = CompletedOrder(
-                    order: existing.order,
-                    completedAt: existing.completedAt ?? timestamp,
-                    statusText: reason.isEmpty ? existing.statusText : reason
-                )
-                completedOrders = completed
-            }
+            finishOrder(id: orderId, as: .cancelled, words: reason, at: timestamp)
 
         case .orderRejected(let orderId, _, let reason):
-            if var completed = completedOrders,
-               let idx = completed.firstIndex(where: { $0.id == orderId }) {
-                let existing = completed[idx]
-                completed[idx] = CompletedOrder(
-                    order: existing.order,
-                    completedAt: existing.completedAt,
-                    outcome: .rejected,
-                    statusText: reason.isEmpty ? existing.statusText : reason
+            finishOrder(id: orderId, as: .inactive, outcome: .rejected, words: reason, at: nil)
+
+        case .executionRecorded(let execution):
+            // The status of a filled order comes without a time: it is the time of its last fill.
+            if let idx = completedOrders?.firstIndex(where: { finished in
+                finished.outcome == .filled
+                    && execution.orderId != 0
+                    && finished.order.orderId == execution.orderId
+                    && finished.order.clientId == execution.clientId
+            }), let finished = completedOrders?[idx], (finished.completedAt ?? .distantPast) < execution.timestamp {
+                completedOrders?[idx] = CompletedOrder(
+                    order: finished.order,
+                    completedAt: execution.timestamp,
+                    outcome: finished.outcome,
+                    statusText: finished.statusText
                 )
-                completedOrders = completed
+            }
+
+        case .optionGreeksUpdated(let contract, let greeks):
+            if let idx = positions?.firstIndex(where: { $0.contract.id == contract.id }),
+               let position = positions?[idx],
+               let updated = try? Position(
+                   id: position.id,
+                   accountId: position.accountId,
+                   contract: position.contract,
+                   quantity: position.quantity,
+                   averagePrice: position.averagePrice,
+                   marketPrice: position.marketPrice,
+                   previousClose: position.previousClose,
+                   dayPnL: position.dayPnL,
+                   unrealizedPnL: position.unrealizedPnL,
+                   realizedPnL: position.realizedPnL,
+                   greeks: greeks
+               ) {
+                positions?[idx] = updated
             }
 
         default:
             break
         }
+    }
+
+    /// Moves an order that ends to the finished ones, or completes the entry that its last update has already made there.
+    private mutating func finishOrder(
+        id: String,
+        as status: IBOrderStatus,
+        outcome: CompletedOrderOutcome? = nil,
+        words: String,
+        at timestamp: Date?
+    ) {
+        var completed = completedOrders ?? []
+        if let idx = completed.firstIndex(where: { $0.id == id }) {
+            let existing = completed[idx]
+            completed[idx] = CompletedOrder(
+                order: existing.order,
+                completedAt: existing.completedAt ?? timestamp,
+                outcome: outcome,
+                statusText: words.isEmpty ? existing.statusText : words
+            )
+        } else if let order = openOrders?.first(where: { $0.id == id }) {
+            completed.insert(
+                CompletedOrder(
+                    order: order.ended(as: status, rejectReason: outcome == .rejected && !words.isEmpty ? words : nil),
+                    completedAt: timestamp,
+                    outcome: outcome,
+                    statusText: words.isEmpty ? status.displayLabel : words
+                ),
+                at: 0
+            )
+        } else {
+            return
+        }
+        openOrders?.removeAll { $0.id == id }
+        completedOrders = completed
     }
 }
 
@@ -504,13 +553,15 @@ public final class BrokerEventHub: Sendable {
     fileprivate func nextEvent(for subscriberId: UUID) async -> BrokerEvent? {
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<BrokerEvent?, Never>) in
-                let decision: (resumeImmediately: Bool, value: BrokerEvent?) = state.withLock { hubState in
+                // A stream has one waiting reader: a second one takes its place, and the first one's wait ends.
+                typealias Decision = (resumeImmediately: Bool, value: BrokerEvent?, replaced: CheckedContinuation<BrokerEvent?, Never>?)
+                let decision: Decision = state.withLock { hubState in
                     guard var sub = hubState.subscribers[subscriberId] else {
-                        return (true, nil)
+                        return (true, nil, nil)
                     }
                     if Task.isCancelled {
                         hubState.subscribers.removeValue(forKey: subscriberId)
-                        return (true, nil)
+                        return (true, nil, sub.waitingConsumer)
                     }
                     if let next = sub.popNext() {
                         sub.deliveredCount += 1
@@ -519,17 +570,19 @@ public final class BrokerEventHub: Sendable {
                         } else {
                             hubState.subscribers[subscriberId] = sub
                         }
-                        return (true, next)
+                        return (true, next, nil)
                     }
                     if sub.isTerminated || hubState.isHubFinished {
                         hubState.subscribers.removeValue(forKey: subscriberId)
-                        return (true, nil)
+                        return (true, nil, sub.waitingConsumer)
                     }
+                    let replaced = sub.waitingConsumer
                     sub.waitingConsumer = continuation
                     hubState.subscribers[subscriberId] = sub
-                    return (false, nil)
+                    return (false, nil, replaced)
                 }
 
+                decision.replaced?.resume(returning: nil)
                 if decision.resumeImmediately {
                     continuation.resume(returning: decision.value)
                 }

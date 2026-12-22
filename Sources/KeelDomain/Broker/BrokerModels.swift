@@ -130,7 +130,8 @@ public struct BrokerOutageRecoverySummary: Sendable, Hashable, Codable {
     ) {
         self.lostAt = lostAt
         self.restoredAt = restoredAt
-        let computed = Int(max(0, (restoredAt.timeIntervalSince(lostAt)).rounded()))
+        let elapsed = restoredAt.timeIntervalSince(lostAt).rounded()
+        let computed = Int(exactly: elapsed) ?? 0
         self.downDurationSeconds = max(0, downDurationSeconds ?? computed)
         self.retryAttempts = max(0, retryAttempts)
         self.backfilledBarsCount = max(0, backfilledBarsCount)
@@ -462,8 +463,8 @@ public struct BidAskSnapshot: Sendable, Hashable, Codable {
         askSize: Int = 100
     ) {
         self.timestamp = timestamp
-        self.bid = max(0, bid)
-        self.ask = max(self.bid, ask)
+        self.bid = bid.isFinite ? max(0, bid) : 0
+        self.ask = ask.isFinite ? max(self.bid, ask) : self.bid
         self.bidSize = max(0, bidSize)
         self.askSize = max(0, askSize)
     }
@@ -832,7 +833,7 @@ public struct NewsHeadline: Sendable, Hashable, Codable, Identifiable {
         self.providerCode = providerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         self.providerName = providerName
         self.timestamp = timestamp
-        self.tradeDate = tradeDate ?? EasternWallTime(date: timestamp).calendarDate
+        self.tradeDate = tradeDate ?? SessionSchedule.usEquities.tradeDate(at: timestamp)
         self.dayOffset = dayOffset
         self.minuteET = minuteET
         self.timeLabel = timeLabel
@@ -894,7 +895,7 @@ public struct NewsArticleBody: Sendable, Hashable, Codable, Identifiable {
         self.providerCode = providerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         self.providerName = providerName
         self.timestamp = timestamp
-        self.tradeDate = tradeDate ?? EasternWallTime(date: timestamp).calendarDate
+        self.tradeDate = tradeDate ?? SessionSchedule.usEquities.tradeDate(at: timestamp)
         self.dayOffset = dayOffset
         self.minuteET = minuteET
         self.timeLabel = timeLabel
@@ -958,7 +959,7 @@ public struct ExchangeBulletin: Sendable, Hashable, Codable, Identifiable {
         self.id = id
         self.kind = kind
         self.timestamp = timestamp
-        self.tradeDate = tradeDate ?? EasternWallTime(date: timestamp).calendarDate
+        self.tradeDate = tradeDate ?? SessionSchedule.usEquities.tradeDate(at: timestamp)
         self.dayOffset = dayOffset
         self.minuteET = minuteET
         self.title = title
@@ -1104,13 +1105,19 @@ public struct ScannerRow: Sendable, Hashable, Codable, Identifiable {
         let cleanedCode = scannerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let resolvedPreset = preset ?? ScannerPresetCode(rawValue: cleanedCode)
         let resolvedExtraKind = extraKind ?? ((!extraLabel.isEmpty || metricValue != nil) ? resolvedPreset?.defaultExtraKind : nil)
+        // The ranking value stands in only where it has the unit of the extra: neither a percentage nor a number of shares is dollars.
         let resolvedExtraValue: Double?
         if let extraValue {
             resolvedExtraValue = extraValue
-        } else if resolvedExtraKind == .dollarVolume, let volume, let last {
-            resolvedExtraValue = Double(volume) * last
         } else {
-            resolvedExtraValue = metricValue
+            switch resolvedExtraKind {
+            case .priceChange:
+                resolvedExtraValue = Self.priceChange(label: extraLabel, last: last, changePercent: changePercent)
+            case .dollarVolume:
+                resolvedExtraValue = volume.flatMap { volume in last.map { Double(volume) * $0 } }
+            case .usualVolumeMultiple, .openGapPercent, .optionImpliedVolatility, nil:
+                resolvedExtraValue = metricValue
+            }
         }
 
         self.scannerCode = cleanedCode
@@ -1149,6 +1156,16 @@ public struct ScannerRow: Sendable, Hashable, Codable, Identifiable {
 
     public var id: String {
         "\(scannerCode)-\(rank)-\(symbol)"
+    }
+
+    /// Dollars since the previous close: the number of the label (`"+2.66"`), else computed from the last price and the percentage.
+    private static func priceChange(label: String, last: Double?, changePercent: Double?) -> Double? {
+        if !label.contains("%"),
+           let labelled = Double(KeelFormat.normalizeMinus(label).filter { "+-.0123456789".contains($0) }) {
+            return labelled
+        }
+        guard let last, let changePercent, last.isFinite, changePercent.isFinite, changePercent > -100 else { return nil }
+        return OrderPriceGrid.cleanDecimal(last - last / (1 + changePercent / 100), decimals: 2)
     }
 }
 
@@ -1284,17 +1301,22 @@ public struct SymbolSearchMatch: Sendable, Hashable, Codable, Identifiable {
         guard !u.isEmpty else { return nil }
         let upperSym = symbol.uppercased()
         let upperName = name.uppercased()
-        let words = upperName.split { !($0.isLetter || $0.isNumber) }.map(String.init)
+        // A name is compared word by word, so that "20-Year" finds "20+ Year" and "Chase & Co" finds "Chase & Co.".
+        func words(_ text: String) -> String {
+            text.split { !($0.isLetter || $0.isNumber) }.joined(separator: " ")
+        }
+        let nameWords = words(upperName)
+        let queryWords = words(u)
         if upperSym == u {
             return 0
         }
         if upperSym.hasPrefix(u) {
             return 1
         }
-        if upperName.hasPrefix(u) {
+        if upperName.hasPrefix(u) || (!queryWords.isEmpty && nameWords.hasPrefix(queryWords)) {
             return 2
         }
-        if words.contains(where: { $0.hasPrefix(u) }) {
+        if !queryWords.isEmpty && nameWords.contains(" " + queryWords) {
             return 3
         }
         if u.count > 2 && upperName.contains(u) {
@@ -1535,7 +1557,7 @@ public struct BrokerOrderRequest: Sendable, Hashable, Codable {
         self.comboLegs = comboLegs
         self.nonGuaranteedCombo = nonGuaranteedCombo
         self.side = side
-        self.orderType = orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        self.orderType = OrderMenuEntryId.canonicalAPIOrderType(orderType)
         self.quantity = quantity
         self.limitPrice = limitPrice
         self.auxPrice = auxPrice
@@ -1563,15 +1585,22 @@ public struct BrokerOrderRequest: Sendable, Hashable, Codable {
     }
 
     /// Maps an `OrderDraft` (and its computed share/contract `resolvedQuantity`) into a wire-ready `BrokerOrderRequest`.
+    ///
+    /// Without a `resolvedQuantity` the size is computed from the draft the way `OrderDraft.toOrder` does it; `quote` and `rule`
+    /// are needed only when the reference price of a dollar or risk size is not in the draft itself (a market order).
     public init(
         draft: OrderDraft,
         resolvedQuantity: Int? = nil,
         accountId: String = AccountFigures.defaultMockAccountId,
         clientId: Int = 0,
         bracketStopType: String = "STP LMT",
-        cancelsWorkingOrderIds: [String] = []
+        cancelsWorkingOrderIds: [String] = [],
+        quote: Quote? = nil,
+        rule: PriceIncrementRule? = nil
     ) {
-        let normalizedType = draft.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let normalizedType = OrderMenuEntryId.canonicalAPIOrderType(draft.orderType)
+        let levels = TicketCalculator.levels(for: draft, quote: quote, rule: rule)
+        let isTrailing = ["TRAIL", "TRAIL LIMIT", "TRAIL MIT"].contains(normalizedType)
         let resolvedLimit: Double?
         let resolvedAux: Double?
         let resolvedTrailingPct: Double?
@@ -1620,7 +1649,7 @@ public struct BrokerOrderRequest: Sendable, Hashable, Codable {
             resolvedTrailingPct = nil
         case "SNAP MID", "SNAP MKT":
             resolvedLimit = nil
-            resolvedAux = draft.offsetValue
+            resolvedAux = draft.offsetValue ?? 0.0
             resolvedTrailingPct = nil
             resolvedPercentOffset = nil
         case "TRAIL", "TRAIL LIMIT", "TRAIL MIT":
@@ -1639,7 +1668,7 @@ public struct BrokerOrderRequest: Sendable, Hashable, Codable {
             }
             resolvedPercentOffset = nil
         default:
-            resolvedLimit = draft.comboLegs.isEmpty ? nil : draft.limitPrice
+            resolvedLimit = nil
             resolvedAux = nil
             resolvedTrailingPct = nil
             resolvedPercentOffset = nil
@@ -1671,29 +1700,29 @@ public struct BrokerOrderRequest: Sendable, Hashable, Codable {
         self.init(
             accountId: accountId,
             clientId: clientId,
-            contract: draft.contract,
+            contract: (try? draft.routedContract()) ?? draft.contract,
             comboLegs: draft.comboLegs,
             nonGuaranteedCombo: draft.nonGuaranteed,
             side: draft.side,
             orderType: normalizedType,
-            quantity: resolvedQuantity ?? draft.quantity,
+            quantity: resolvedQuantity ?? draft.resolvedUnitCount(levels: levels),
             limitPrice: resolvedLimit,
             auxPrice: resolvedAux,
             trailingPercent: resolvedTrailingPct,
-            trailStopPrice: draft.initialStop,
+            trailStopPrice: isTrailing ? draft.initialStop : nil,
             limitPriceOffset: normalizedType == "TRAIL LIMIT" ? draft.limitOffset : nil,
             percentOffset: resolvedPercentOffset,
             tif: draft.tif,
-            goodTillDate: draft.goodTillDate,
+            goodTillDate: draft.tif == .gtd ? draft.goodTillDate : nil,
             goodAfterTime: draft.goodAfterTime,
             tradingHours: draft.tradingHours,
             displaySize: draft.displaySize,
             algoStrategy: draft.algoStrategy,
-            adaptivePriority: draft.adaptivePriority,
+            adaptivePriority: draft.algoStrategy == "Adaptive" ? (draft.adaptivePriority ?? .normal) : nil,
             conditions: allConditions,
             conditionsCancelOrder: cancelFlag,
             conditionsIgnoreRth: draft.tradingHours != .regular,
-            adjustableStop: draft.adjustableStop,
+            adjustableStop: draft.adjustableStop?.isConfigured == true ? draft.adjustableStop : nil,
             bracket: bracketAttachment,
             orderRef: draft.note,
             closesPosition: draft.isClosingPosition,
@@ -1829,12 +1858,19 @@ internal enum KeelLabelRawParser {
         "DEC": 12, "DECEMBER": 12
     ]
 
-    /// Extracts an Eastern wall-clock minute (`0...1439`) from strings like `"1:50 PM"`, `"11:45 PM ET"`, `"Last trade 4:00 PM ET"`, `"16:00"`, `"13:50:00"`, or a 10-digit Unix epoch.
+    private static let weekdayNames: Set<String> = [
+        "SUN", "SUNDAY", "MON", "MONDAY", "TUE", "TUESDAY", "WED", "WEDNESDAY", "THU", "THURSDAY", "FRI", "FRIDAY", "SAT", "SATURDAY"
+    ]
+
+    /// What may stand around a time in a sentence: `"(4:00 PM)"`, `"as of 13:50,"`.
+    private static let surroundingPunctuation = CharacterSet(charactersIn: "()[].,;")
+
+    /// Extracts an Eastern wall-clock minute (`0...1439`) from strings like `"1:50 PM"`, `"(8 PM)"`, `"Last trade 4:00 PM ET"`, `"16:00"`, `"15:00:00 US/Central"`, or a 10-digit Unix epoch.
     static func parseMinuteET(in raw: String) -> Int? {
         return parseTimeToken(raw)?.minuteET
     }
 
-    /// Parses an IB or display time token into its Eastern `minuteET` and optional `Date` (when `raw` is a Unix epoch).
+    /// Parses an IB or display time token into its Eastern `minuteET` and, when `raw` is a Unix epoch or names its day (`20261222 15:00:00 US/Central`), its `Date`.
     static func parseTimeToken(_ raw: String) -> (minuteET: Int, timestamp: Date?, formattedLabel: String)? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -1849,27 +1885,31 @@ internal enum KeelLabelRawParser {
             return (wall.minuteOfDay, date, KeelFormat.timeOfDay(minute: wall.minuteOfDay))
         }
 
-        // 2. Scan whitespace tokens for `H:MM` or `HH:MM(:SS)` with optional trailing `AM` / `PM`.
-        let rawTokens = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
-        for (idx, token) in rawTokens.enumerated() where token.contains(":") {
+        // 2. Scan whitespace tokens for `H:MM`, `HH:MM(:SS)`, or a whole hour with `AM` / `PM`.
+        let tokens = trimmed
+            .split(whereSeparator: \.isWhitespace)
+            .map { $0.trimmingCharacters(in: surroundingPunctuation) }
+            .filter { !$0.isEmpty }
+        for (idx, token) in tokens.enumerated() {
             var timePart = token
             var meridiem: String?
+            var following = idx + 1
             let upperToken = token.uppercased()
             if upperToken.hasSuffix("AM") || upperToken.hasSuffix("PM") {
                 meridiem = String(upperToken.suffix(2))
                 timePart = String(token.dropLast(2))
-            } else if idx + 1 < rawTokens.count {
-                let nextUpper = rawTokens[idx + 1].trimmingCharacters(in: .punctuationCharacters).uppercased()
-                if nextUpper == "AM" || nextUpper == "PM" {
-                    meridiem = nextUpper
-                }
+            } else if following < tokens.count, ["AM", "PM"].contains(tokens[following].uppercased()) {
+                meridiem = tokens[following].uppercased()
+                following += 1
             }
 
-            let colonParts = timePart.split(separator: ":")
-            guard (colonParts.count == 2 || colonParts.count == 3),
-                  let rawHour = Int(colonParts[0]),
-                  let minute = Int(colonParts[1]),
-                  (0...59).contains(minute) else {
+            let parts = timePart.split(separator: ":").map { Int($0) }
+            guard (1...3).contains(parts.count), parts.count > 1 || meridiem != nil,
+                  let rawHour = parts[0],
+                  let minute = parts.count > 1 ? parts[1] : 0,
+                  let second = parts.count > 2 ? parts[2] : 0,
+                  (0...59).contains(minute),
+                  (0...59).contains(second) else {
                 continue
             }
 
@@ -1886,14 +1926,45 @@ internal enum KeelLabelRawParser {
                 hour24 = rawHour
             }
 
-            let minuteET = hour24 * 60 + minute
-            return (minuteET, nil, KeelFormat.timeOfDay(minute: minuteET))
+            let minuteOfDay = hour24 * 60 + minute
+            let day = idx > 0 ? parseTradeDate(from: tokens[idx - 1]) : nil
+            guard following < tokens.count,
+                  let zone = try? HoursParser.resolveTimeZone(tokens[following]),
+                  zone.identifier != TradeDate.easternTimeZone.identifier else {
+                return (
+                    minuteOfDay,
+                    day?.easternDate(minuteOfDay: minuteOfDay, second: second),
+                    KeelFormat.timeOfDay(minute: minuteOfDay)
+                )
+            }
+            // Without its day a time can be converted only from a zone that changes its clock together with New York.
+            guard day != nil || changesClockWithNewYork(zone),
+                  let wall = try? HoursParser.convertSourceWallTimeToEastern(
+                      EasternWallTime(calendarDate: day ?? .canonicalMockToday, minuteOfDay: minuteOfDay),
+                      rawToken: trimmed,
+                      sourceTimeZone: zone
+                  ) else {
+                return nil
+            }
+            return (
+                wall.minuteOfDay,
+                day == nil ? nil : wall.toDate().addingTimeInterval(TimeInterval(second)),
+                KeelFormat.timeOfDay(minute: wall.minuteOfDay)
+            )
         }
 
         return nil
     }
 
-    /// Parses `"20261218"`, `"2026-12-18"`, `"Dec 18 2026"`, `"Mar 10, 2027"`, or (when `referenceDate` is given) `"Dec 18"` into a `TradeDate`.
+    private static func changesClockWithNewYork(_ zone: TimeZone) -> Bool {
+        func distance(_ month: Int) -> Int {
+            let date = TradeDate(year: 2026, month: month, day: 15).easternDate(hour: 12, minute: 0)
+            return zone.secondsFromGMT(for: date) - TradeDate.easternTimeZone.secondsFromGMT(for: date)
+        }
+        return distance(1) == distance(7)
+    }
+
+    /// Parses `"20261218"`, `"2026-12-18"`, `"Dec 18 2026"`, `"Mar 10, 2027"`, or (when `referenceDate` is given) `"Dec 18"` into a `TradeDate`; the day of the week may stand before it.
     static func parseTradeDate(from raw: String, referenceDate: TradeDate? = nil) -> TradeDate? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -1916,10 +1987,13 @@ internal enum KeelLabelRawParser {
             }
         }
 
-        let cleanedTokens = trimmed
+        var cleanedTokens = trimmed
             .replacingOccurrences(of: ",", with: " ")
             .split(whereSeparator: \.isWhitespace)
             .map(String.init)
+        if let first = cleanedTokens.first, weekdayNames.contains(first.uppercased()) {
+            cleanedTokens.removeFirst()
+        }
         guard cleanedTokens.count == 2 || cleanedTokens.count == 3 else {
             return nil
         }

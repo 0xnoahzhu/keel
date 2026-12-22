@@ -870,8 +870,8 @@ public enum PortfolioCalculator: Sendable {
             resolvedBetas[sym] = betaValue
         }
 
-        let spyPrice = lookupQuote(symbol: benchmarkSymbol, in: quotesBySymbol)?.last
-            ?? lookupQuote(symbol: benchmarkSymbol, in: quotesBySymbol)?.referencePrice
+        let spyPrice = quotesBySymbol.value(forUnderlying: benchmarkSymbol)?.last
+            ?? quotesBySymbol.value(forUnderlying: benchmarkSymbol)?.referencePrice
 
         let fillsOnTradeDate = todaysFills?.filter { executionTradeDate($0) == referenceTradeDate }
 
@@ -914,9 +914,9 @@ public enum PortfolioCalculator: Sendable {
             let contract = position.contract
             let underlying = contract.symbol
             let isOpt = (contract.kind == .option)
-            let underlyingQuote = lookupQuote(symbol: underlying, in: quotesBySymbol)
+            let underlyingQuote = quotesBySymbol.value(forUnderlying: underlying)
             let optionQuote = isOpt
-                ? (optionQuotesByContractId[contract.id] ?? optionQuotesByContractId[position.id])
+                ? (optionQuotesByContractId[contract.id] ?? optionQuotesByContractId[position.id] ?? quotesBySymbol[contract.id])
                 : nil
 
             let underlyingLast = underlyingQuote?.last
@@ -1624,14 +1624,6 @@ public enum PortfolioCalculator: Sendable {
             return true
         }
         return false
-    }
-
-    private static func lookupQuote(symbol: String, in quotes: [String: Quote]) -> Quote? {
-        if let direct = quotes[symbol] {
-            return direct
-        }
-        let normalized = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
-        return quotes[normalized]
     }
 
     private static func executionMatchesPosition(_ execution: OrderExecution, position: Position) -> Bool {

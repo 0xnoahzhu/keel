@@ -84,7 +84,7 @@ public struct AlertEngineConfiguration: Sendable, Hashable, Codable {
     }
 }
 
-/// Lookup key for historical/live bar series supplied to indicator alerts (`symbol` + `BarInterval`).
+/// Lookup key for historical/live bar series supplied to indicator alerts (`symbol`, or the `Contract.id` of a stock or ETF, + `BarInterval`).
 public struct AlertBarSeriesKey: Sendable, Hashable, Codable {
     public let symbol: String
     public let interval: BarInterval
@@ -469,7 +469,9 @@ public enum AlertEvaluator: Sendable {
         }
         for (cid, quote) in snapshot.quotesByContractId {
             var win = nextState.fastMoveWindows[cid] ?? FastMoveWindow()
-            win.record(price: quote.midpoint ?? quote.last, timestamp: snapshot.timestamp, feedKind: quote.feedKind)
+            // The last trade of an option can be hours old, so the middle of its bid and ask counts; elsewhere the last price does.
+            let price = Contract.isOptionId(cid) ? (quote.midpoint ?? quote.last) : (quote.last ?? quote.midpoint)
+            win.record(price: price, timestamp: snapshot.timestamp, feedKind: quote.feedKind)
             nextState.fastMoveWindows[cid] = win
         }
 
@@ -1045,8 +1047,7 @@ public enum AlertEvaluator: Sendable {
         }
 
         if spec.family == .fastMove,
-           let key = fastMoveKey(for: rule),
-           let window = fastMoveWindows[key] {
+           let window = fastMoveWindow(for: rule, in: fastMoveWindows) {
             let winMins = rule.condition.parameters.int(for: .windowMinutes, default: 5) ?? 5
             if case .warmingUp(_, _, let statusText) = window.evaluate(windowMinutes: winMins, now: snapshot.timestamp) {
                 return statusText
@@ -1147,15 +1148,24 @@ public enum AlertEvaluator: Sendable {
             if rule.condition.kind.watchesOptionContract {
                 return snapshot.quotesByContractId[contract.id] ?? snapshot.quotesBySymbol[contract.displayLabel]
             }
-            return snapshot.quotesBySymbol[contract.symbol]
+            return underlyingQuote(contract.symbol, in: snapshot)
         }
         if let cid = rule.subject.contract?.id, let q = snapshot.quotesByContractId[cid] {
             return q
         }
         if let sym = rule.subject.underlyingSymbol {
-            return snapshot.quotesBySymbol[sym]
+            return underlyingQuote(sym, in: snapshot)
         }
         return nil
+    }
+
+    private static func underlyingQuote(_ symbol: String, in snapshot: AlertMarketSnapshot) -> Quote? {
+        snapshot.quotesBySymbol.value(forUnderlying: symbol) ?? snapshot.quotesByContractId.value(forUnderlying: symbol)
+    }
+
+    private static func barSeries(for symbol: String, interval: BarInterval, in snapshot: AlertMarketSnapshot) -> [Bar] {
+        let names = [symbol] + [AssetKind.stock, .etf].map { "\($0.rawValue):\(symbol)" }
+        return names.lazy.compactMap { snapshot.barsBySeries[AlertBarSeriesKey(symbol: $0, interval: interval)] }.first ?? []
     }
 
     private static func resolvePosition(for rule: AlertRule, snapshot: AlertMarketSnapshot) -> Position? {
@@ -1184,20 +1194,11 @@ public enum AlertEvaluator: Sendable {
         return rule.condition.capturedReferencePrice
     }
 
-    private static func fastMoveKey(for rule: AlertRule) -> String? {
-        if case .option(let contract, _) = rule.subject {
-            if snapshotUsesContractKey(rule) {
-                return contract.id
-            }
+    private static func fastMoveWindow(for rule: AlertRule, in windows: [String: FastMoveWindow]) -> FastMoveWindow? {
+        if case .option(let contract, _) = rule.subject, rule.condition.kind.watchesOptionContract {
+            return windows[contract.id]
         }
-        return rule.subject.underlyingSymbol
-    }
-
-    private static func snapshotUsesContractKey(_ rule: AlertRule) -> Bool {
-        if case .option = rule.subject {
-            return rule.condition.kind.watchesOptionContract
-        }
-        return false
+        return rule.subject.underlyingSymbol.flatMap { windows.value(forUnderlying: $0) }
     }
 
     private static func statusPriceValue(
@@ -1547,8 +1548,7 @@ public enum AlertEvaluator: Sendable {
 
         case .fastRise, .fastFall:
             let up = (kind == .fastRise)
-            guard let key = fastMoveKey(for: rule),
-                  let win = fastMoveWindows[key],
+            guard let win = fastMoveWindow(for: rule, in: fastMoveWindows),
                   let threshold = v.number(for: .value) else { return notReady }
             let winMins = v.int(for: .windowMinutes, default: 5) ?? 5
             guard case .ready(_, _, let pctChange) = win.evaluate(windowMinutes: winMins, now: snapshot.timestamp) else {
@@ -1639,10 +1639,10 @@ public enum AlertEvaluator: Sendable {
         case .usualFiveMinVolume:
             guard let rawSym = rule.subject.underlyingSymbol,
                   let multiple = v.number(for: .value) else { return notReady }
-            let bars5m = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: .minute5)] ?? []
+            let bars5m = barSeries(for: rawSym, interval: .minute5, in: snapshot)
             guard let lastBar = bars5m.last else { return notReady }
             let barWall = EasternWallTime(date: lastBar.timestamp)
-            guard let usual = snapshot.usualSlotVolumeBySymbolAndMinute[rawSym]?[barWall.minuteOfDay], usual > 0 else {
+            guard let usual = snapshot.usualSlotVolumeBySymbolAndMinute.value(forUnderlying: rawSym)?[barWall.minuteOfDay], usual > 0 else {
                 return notReady
             }
             let curVol = Double(lastBar.volume)
@@ -1725,7 +1725,7 @@ public enum AlertEvaluator: Sendable {
             let up = (v.choice(for: .direction) == "up")
             let n = v.int(for: .period, default: 20) ?? 20
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
-            let daily = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: .day1)] ?? []
+            let daily = barSeries(for: rawSym, interval: .day1, in: snapshot)
             guard let level = AlertKindCatalog.liveDailyMovingAverageThreshold(
                 dailyBars: daily,
                 period: n,
@@ -1739,7 +1739,7 @@ public enum AlertEvaluator: Sendable {
         case .rsi:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let rawBars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let rawBars = barSeries(for: rawSym, interval: iv, in: snapshot)
             let bars = effectiveIndicatorBars(
                 rawBars,
                 quote: quote,
@@ -1785,7 +1785,7 @@ public enum AlertEvaluator: Sendable {
         case .macd:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let rawBars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let rawBars = barSeries(for: rawSym, interval: iv, in: snapshot)
             let bars = effectiveIndicatorBars(
                 rawBars,
                 quote: quote,
@@ -1829,7 +1829,7 @@ public enum AlertEvaluator: Sendable {
         case .bollinger:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let rawBars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let rawBars = barSeries(for: rawSym, interval: iv, in: snapshot)
             let bars = effectiveIndicatorBars(
                 rawBars,
                 quote: quote,
@@ -1882,7 +1882,7 @@ public enum AlertEvaluator: Sendable {
         case .kdj:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let rawBars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let rawBars = barSeries(for: rawSym, interval: iv, in: snapshot)
             let bars = effectiveIndicatorBars(
                 rawBars,
                 quote: quote,

@@ -56,18 +56,49 @@ public enum ChainAndBookGenerator: Sendable {
         if d > 0 || (d == 0 && m >= BarGenerator.canonicalNowMinuteET) {
             return heldOptionCanonicalMark
         }
+        return KDMath.r2(heldOptionModel(dayOffset: d, minuteET: m).result.price)
+    }
+
+    /// Greeks of the held option at the same moment as `heldOptionMark(dayOffset:minuteET:)`.
+    internal static func heldOptionGreeks(dayOffset: Int, minuteET: Int) -> OptionGreeks {
+        let (d, m) = BarGenerator.normalizeMoment(dayOffset: dayOffset, minuteET: minuteET)
+        let mark = heldOptionMark(dayOffset: d, minuteET: m)
+        let iv = KDMath.rd(heldOptionSolvedIV, 4)
+        if d > 0 || (d == 0 && m >= BarGenerator.canonicalNowMinuteET) {
+            return OptionGreeks(
+                impliedVolatility: iv,
+                delta: heldOptionDelta,
+                gamma: heldOptionGamma,
+                theta: heldOptionTheta,
+                vega: heldOptionVega,
+                optionPrice: mark,
+                underlyingPrice: BarGenerator.lastPrice(symbol: heldOptionUnderlying, tick: 0)
+            )
+        }
+        let (spot, result) = heldOptionModel(dayOffset: d, minuteET: m)
+        return OptionGreeks(
+            impliedVolatility: iv,
+            delta: KDMath.rd(result.delta, 3),
+            gamma: KDMath.rd(result.gamma, 4),
+            theta: KDMath.rd(result.theta, 3),
+            vega: KDMath.rd(result.vega, 3),
+            optionPrice: mark,
+            underlyingPrice: spot
+        )
+    }
+
+    private static func heldOptionModel(dayOffset d: Int, minuteET m: Int) -> (spot: Double, result: BlackScholesResult) {
         let spot = BarGenerator.price(symbol: heldOptionUnderlying, dayOffset: d, minuteET: m) ?? 346.77
         let tYears = BlackScholes.timeToExpiryYears(dte: heldOptionDTE)
             + Double(-d * 1_440 + BarGenerator.canonicalNowMinuteET - m) / 525_600.0
-        return KDMath.r2(
-            BlackScholes.evaluate(
-                spot: spot,
-                strike: heldOptionStrike,
-                timeToExpiryYears: max(0.0, tYears),
-                volatility: heldOptionSolvedIV,
-                right: .put
-            ).price
+        let result = BlackScholes.evaluate(
+            spot: spot,
+            strike: heldOptionStrike,
+            timeToExpiryYears: max(0.0, tYears),
+            volatility: heldOptionSolvedIV,
+            right: .put
         )
+        return (spot, result)
     }
 
     /// Live delta-gamma mark of the held `TSLA Dec 18 340 P` at underlying `spot` (`KD.optMarkLive`).
@@ -160,6 +191,11 @@ public enum ChainAndBookGenerator: Sendable {
         return Int(KDMath.jsRound(((current - lo) / (hi - lo)) * 100.0))
     }
 
+    /// `YYYYMMDD` of an expiration, which IB also writes with the time of the last trade (`"20261218 16:00:00 US/Eastern"`).
+    private static func normalizedExpiryId(_ raw: String) -> String {
+        (try? OptionSpec.normalizeExpiry(raw)) ?? raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Deterministic option chain for `(underlying, expiryId, tick)` matching `KD.chain` (`nil` for indices or unknown symbols).
     public static func optionChain(
         underlying rawSymbol: String,
@@ -174,7 +210,7 @@ public enum ChainAndBookGenerator: Sendable {
         let k = max(0, rawTick)
         let allExps = expirations(underlying: normalized, tick: k)
         guard !allExps.isEmpty else { return nil }
-        let cleanedExpiry = rawExpiryId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedExpiry = normalizedExpiryId(rawExpiryId)
         let expiration = allExps.first(where: { $0.id == cleanedExpiry }) ?? allExps[min(2, allExps.count - 1)]
 
         let S = BarGenerator.lastPrice(symbol: normalized, tick: k) ?? spec.last
@@ -297,7 +333,7 @@ public enum ChainAndBookGenerator: Sendable {
         at timestamp: Date? = nil,
         schedule explicitSchedule: SessionSchedule? = nil
     ) -> Quote? {
-        let cleanedExpiry = expiryId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedExpiry = normalizedExpiryId(expiryId)
         guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
               let snapshot = optionChain(underlying: normalized, expiryId: cleanedExpiry, tick: tick),
               snapshot.expiryId == cleanedExpiry,
@@ -397,7 +433,7 @@ public enum ChainAndBookGenerator: Sendable {
             dayOffset evalDay: Int,
             minuteET evalMin: Int,
             applyTickDrift: Bool
-        ) -> (mid: Double, spot: Double, greeks: OptionGreeks) {
+        ) -> (mid: Double, hasBid: Bool, greeks: OptionGreeks) {
             let baseSpot = BarGenerator.price(symbol: normalized, dayOffset: evalDay, minuteET: Double(evalMin)) ?? snapshot.spot
             let spot: Double
             if applyTickDrift, tick > 0, canonicalTickZeroSpot > 0 {
@@ -420,7 +456,8 @@ public enum ChainAndBookGenerator: Sendable {
                 volatility: iv,
                 right: right
             )
-            let mid = max(0.01, isHeldContract ? heldOptionLiveMark(spot: spot) : KDMath.r2(bs.price))
+            let value = isHeldContract ? heldOptionLiveMark(spot: spot) : bs.price
+            let mid = max(0.01, KDMath.r2(value))
             let greeks = OptionGreeks(
                 impliedVolatility: KDMath.rd(iv, 4),
                 delta: isHeldContract ? heldOptionDelta : KDMath.rd(bs.delta, 3),
@@ -430,14 +467,15 @@ public enum ChainAndBookGenerator: Sendable {
                 optionPrice: mid,
                 underlyingPrice: spot
             )
-            return (mid, spot, greeks)
+            return (mid, value >= 0.01, greeks)
         }
 
         if activeSession != .closed {
             let priced = evaluateAt(dayOffset: d, minuteET: m, applyTickDrift: true)
             let sp = KDMath.clamp(KDMath.r2(priced.mid * 0.02), 0.01, 0.30)
-            let bid = max(0.01, KDMath.r2(priced.mid - sp / 2.0))
-            let ask = max(KDMath.r2(bid + 0.01), KDMath.r2(priced.mid + sp / 2.0))
+            // Nobody bids for an option that is worth less than a cent; the chain shows it the same way.
+            let bid = priced.hasBid ? max(0.01, KDMath.r2(priced.mid - sp / 2.0)) : 0.0
+            let ask = priced.hasBid ? max(KDMath.r2(bid + 0.01), KDMath.r2(priced.mid + sp / 2.0)) : 0.01
             return Quote(
                 symbol: normalized,
                 last: priced.mid,
@@ -511,23 +549,31 @@ public enum ChainAndBookGenerator: Sendable {
         guard let expiryDate = TradeDate(yyyymmdd: option.expiry) else {
             throw .invalidOrderRequest("Invalid option expiry '\(option.expiry)'.")
         }
+        guard [optionPrice, impliedVol].allSatisfy({ $0.map { $0.isFinite && $0 > 0 } ?? true }), spot.isFinite, spot >= 0 else {
+            throw .invalidOrderRequest("calculateOptionModel requires finite, positive figures.")
+        }
         let dte = max(0, expiryDate.calendarDays(from: .canonicalMockToday))
         let T = BlackScholes.timeToExpiryYears(dte: dte)
-        let resolvedSpot = spot > 0
-            ? spot
-            : (BarGenerator.lastPrice(symbol: contract.symbol, tick: 0) ?? 100.0)
+        // Without a price of the underlying the last known one counts.
+        guard let resolvedSpot = spot > 0 ? spot : BarGenerator.lastPrice(symbol: contract.symbol, tick: 0) else {
+            throw .unknownSymbol(contract.symbol)
+        }
 
         let resolvedIV: Double
-        if let impliedVol, impliedVol > 0 {
+        if let impliedVol {
             resolvedIV = impliedVol
-        } else if let optionPrice, optionPrice > 0,
-                  let solved = BlackScholes.impliedVolatility(
-                    targetPrice: optionPrice,
-                    spot: resolvedSpot,
-                    strike: option.strike,
-                    timeToExpiryYears: T,
-                    right: option.right
-                  ) {
+        } else if let optionPrice {
+            guard let solved = BlackScholes.impliedVolatility(
+                targetPrice: optionPrice,
+                spot: resolvedSpot,
+                strike: option.strike,
+                timeToExpiryYears: T,
+                right: option.right
+            ) else {
+                throw .invalidOrderRequest(
+                    "No volatility gives this option a price of \(KeelFormat.decimal(optionPrice, decimals: 2)) at \(KeelFormat.decimal(resolvedSpot, decimals: 2))."
+                )
+            }
             resolvedIV = solved
         } else {
             resolvedIV = optionImpliedVolatility(
@@ -546,7 +592,8 @@ public enum ChainAndBookGenerator: Sendable {
             volatility: resolvedIV,
             right: option.right
         )
-        let resolvedPrice = optionPrice ?? KDMath.r2(bs.price)
+        // A price that came with a volatility does not count: the volatility decides.
+        let resolvedPrice = (impliedVol == nil ? optionPrice : nil) ?? KDMath.r2(bs.price)
         let greeks = OptionGreeks(
             impliedVolatility: KDMath.rd(resolvedIV, 4),
             delta: KDMath.rd(bs.delta, 4),
@@ -618,6 +665,11 @@ public enum ChainAndBookGenerator: Sendable {
         }
     }
 
+    /// Where the venues of an option's book begin; `abs` has no answer for the lowest seed.
+    internal static func firstVenueIndex(seed: Int32, count: Int) -> Int {
+        Int(seed.magnitude) % count
+    }
+
     /// Contract-aware SMART order book snapshot (`T21` §1: distinguishes stock/ETF/index books from listed option books by `Contract`, returning empty bids/asks when the option session is closed).
     public static func orderBook(
         contract: Contract,
@@ -631,8 +683,9 @@ public enum ChainAndBookGenerator: Sendable {
 
         let k = max(0, rawTick)
         let clampedLevels = max(0, levels)
-        if clampedLevels == 0
-            || (timestamp.map { BarGenerator.sessionSchedule(for: contract).session(at: $0) == .closed } == true) {
+        guard clampedLevels > 0,
+              timestamp.map({ BarGenerator.sessionSchedule(for: contract).session(at: $0) }) != .closed,
+              let spot = BarGenerator.lastPrice(symbol: contract.symbol, tick: k) else {
             return OrderBookSnapshot(
                 symbol: contract.symbol,
                 bids: [],
@@ -651,7 +704,6 @@ public enum ChainAndBookGenerator: Sendable {
             tick: k,
             at: timestamp
         )
-        let spot = BarGenerator.lastPrice(symbol: contract.symbol, tick: k) ?? 100.0
         let fallbackPrice = (try? calculateOptionModel(
             contract: contract,
             optionPrice: nil,
@@ -660,9 +712,11 @@ public enum ChainAndBookGenerator: Sendable {
         ))?.optionPrice ?? 1.00
         let mid = q?.markPrice ?? q?.last ?? fallbackPrice
         let step = contract.defaultPriceIncrement(forPrice: mid)
-        let topBid = max(0.01, q?.bid ?? KDMath.r2(mid - step))
+        // A bid of 0.00 is no bid: the book has only its asks.
+        let topBid = q?.bid ?? max(0.0, KDMath.r2(mid - step))
         let topAsk = max(KDMath.r2(topBid + step), q?.ask ?? KDMath.r2(mid + step))
         let seed = KDMath.seedOf(contract.id)
+        let firstVenue = firstVenueIndex(seed: seed, count: optionVenues.count)
 
         var bids: [DepthLevel] = []
         var asks: [DepthLevel] = []
@@ -681,9 +735,11 @@ public enum ChainAndBookGenerator: Sendable {
             }
             let bidSize = 5 * (1 + Int(floor(KDMath.hs(seed &+ Int32(i * 5 + 1), k) * 12.0)))
             let askSize = 5 * (1 + Int(floor(KDMath.hs(seed &+ Int32(i * 5 + 2), k) * 12.0)))
-            let bidMM = optionVenues[(Int(abs(seed)) + i + k) % optionVenues.count]
-            let askMM = optionVenues[(Int(abs(seed)) + i + k + 3) % optionVenues.count]
-            bids.append(DepthLevel(price: bidPx, size: bidSize, marketMaker: bidMM))
+            let bidMM = optionVenues[(firstVenue + i + k) % optionVenues.count]
+            let askMM = optionVenues[(firstVenue + i + k + 3) % optionVenues.count]
+            if topBid > 0 {
+                bids.append(DepthLevel(price: bidPx, size: bidSize, marketMaker: bidMM))
+            }
             asks.append(DepthLevel(price: askPx, size: askSize, marketMaker: askMM))
         }
 
@@ -749,10 +805,14 @@ public enum ChainAndBookGenerator: Sendable {
     }
 
     /// Contract-aware Time & Sales trade prints newest-first (`T21` §1: distinguishes stock/ETF prints from listed option prints by `Contract`).
+    ///
+    /// The prints of an option carry the session of the option's own hours and end where that session begins: there are none while its market is closed.
+    /// `timestamp` is the moment of its newest print, by default the one `tick` stands for; as in `orderBook(contract:…)` it concerns options only.
     public static func timeAndSales(
         contract: Contract,
         tick rawTick: Int = 0,
-        count n: Int = 30
+        count n: Int = 30,
+        at timestamp: Date? = nil
     ) -> [TradePrint] {
         guard contract.kind == .option, let opt = contract.option else {
             return timeAndSales(symbol: contract.symbol, tick: rawTick, count: n)
@@ -761,20 +821,26 @@ public enum ChainAndBookGenerator: Sendable {
 
         let optionVenues = ["CBOE", "ARCA", "PHLX", "ISE", "BOX", "MIAX", "NSDQ"]
         let k0 = max(0, rawTick)
+        let schedule = BarGenerator.sessionSchedule(for: contract)
+        let newest = timestamp ?? CanonicalMarket.canonicalTimestamp.addingTimeInterval(Double(k0) * 1.5)
         let seed = KDMath.seedOf(contract.id) &+ 73
         var out: [TradePrint] = []
         out.reserveCapacity(n)
 
         for j in 0..<n {
             let k = max(0, k0 - j)
+            let ts = Date(timeIntervalSince1970: floor(newest.timeIntervalSince1970 - Double(j) * 1.5))
+            let sess = schedule.session(at: ts)
+            guard sess != .closed, let spot = BarGenerator.lastPrice(symbol: contract.symbol, tick: k) else { break }
             let q = optionQuote(
                 underlying: contract.symbol,
                 expiryId: opt.expiry,
                 strike: opt.strike,
                 right: opt.right,
-                tick: k
+                tick: k,
+                at: timestamp == nil ? nil : ts,
+                schedule: schedule
             )
-            let spot = BarGenerator.lastPrice(symbol: contract.symbol, tick: k) ?? 100.0
             let fallbackPrice = (try? calculateOptionModel(
                 contract: contract,
                 optionPrice: nil,
@@ -795,13 +861,6 @@ public enum ChainAndBookGenerator: Sendable {
             case .mid: px = KDMath.r2((bid + ask) / 2.0)
             }
             let contractsSize = 1 + Int(floor(KDMath.hs(seed &+ 2, k0 - j) * 20.0))
-            let tSeconds = Double(k0 - j) * 1.5
-            let totalSec = Double(BarGenerator.canonicalNowMinuteET * 60) + tSeconds
-            let minute = Int(floor(totalSec / 60.0))
-            let remSec = totalSec.truncatingRemainder(dividingBy: 60.0)
-            let sec = Int(floor(remSec < 0 ? remSec + 60.0 : remSec)) % 60
-            let sess = BarGenerator.session(dayOffset: 0, minuteET: minute)
-            let ts = BarGenerator.easternTimestamp(dayOffset: 0, minuteET: minute, second: sec)
             let venueIdx = Int(floor(KDMath.hs(seed &+ 3, k0 - j) * Double(optionVenues.count))) % optionVenues.count
 
             out.append(
@@ -905,9 +964,17 @@ public enum ChainAndBookGenerator: Sendable {
         let fracMinute = Double(wall.minuteOfDay) + Double(wall.second) / 60.0
 
         if contract.kind == .option, let opt = contract.option {
-            guard let expiryDate = TradeDate(yyyymmdd: opt.expiry) else { return nil }
-            let baseDte = max(0, expiryDate.calendarDays(from: .canonicalMockToday))
-            let spot = BarGenerator.price(symbol: contract.symbol, dayOffset: dayOffset, minuteET: fracMinute) ?? 100.0
+            // No market for shares nobody knows, and none after the option's last trade.
+            guard let expiry = TradeDate(yyyymmdd: opt.expiry),
+                  wall <= BarGenerator.lastTrade(expiry: expiry, schedule: BarGenerator.sessionSchedule(for: contract)),
+                  let spot = BarGenerator.price(symbol: contract.symbol, dayOffset: dayOffset, minuteET: fracMinute) else {
+                return nil
+            }
+            let yearsLeft = BarGenerator.yearsToExpiry(
+                expiryDay: expiry.mockDayOffset,
+                dayOffset: dayOffset,
+                minuteET: Double(wall.minuteOfDay)
+            )
             let iv = optionImpliedVolatility(
                 underlying: contract.symbol,
                 expiryId: opt.expiry,
@@ -915,15 +982,10 @@ public enum ChainAndBookGenerator: Sendable {
                 right: opt.right,
                 spot: spot
             )
-            let tYears = max(
-                1e-6,
-                BlackScholes.timeToExpiryYears(dte: baseDte)
-                    + Double(-dayOffset * 1_440 + BarGenerator.canonicalNowMinuteET - wall.minuteOfDay) / 525_600.0
-            )
             let mid = BlackScholes.evaluate(
                 spot: spot,
                 strike: opt.strike,
-                timeToExpiryYears: tYears,
+                timeToExpiryYears: max(1e-6, yearsLeft),
                 volatility: iv,
                 right: opt.right
             ).price

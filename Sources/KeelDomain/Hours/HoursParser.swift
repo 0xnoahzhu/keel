@@ -413,21 +413,7 @@ public enum HoursParser: Sendable {
             }
 
             let effectiveTrading = dayTrading.isEmpty ? dayLiquid : dayTrading
-            let previousEvening = date.addingCalendarDays(-1)
-            let expectedEarlyStart = previousEvening.weekday == .sunday
-                ? TradeDate.sundayEarlyStartMinuteET
-                : TradeDate.rollMinuteET
-
-            let includesEarly = effectiveTrading.contains { interval in
-                interval.start.calendarDate == previousEvening
-                    && interval.start.minuteOfDay <= expectedEarlyStart
-                    && interval.end > EasternWallTime(calendarDate: previousEvening, minuteOfDay: expectedEarlyStart)
-            }
-
-            let startsAtOvernight2100 = effectiveTrading.contains { interval in
-                interval.start.calendarDate == previousEvening && interval.start.minuteOfDay == 1_260
-            }
-            let hasEarlyGap = !includesEarly && startsAtOvernight2100
+            let (includesEarly, hasEarlyGap) = earlySession(before: date, in: effectiveTrading)
 
             // Extended/day close on `date` itself (`<= 1200` on `date`).
             let sameDayEnds = effectiveTrading
@@ -513,6 +499,18 @@ public enum HoursParser: Sendable {
     }
 
     // MARK: - Internal Token Parsers
+
+    /// Whether the trading hours of `date` cover the Early session of the evening before, or begin at `21:00` and leave it out.
+    internal static func earlySession(before date: TradeDate, in tradingIntervals: [HoursInterval]) -> (isIncluded: Bool, isLeftOut: Bool) {
+        let previousEvening = date.addingCalendarDays(-1)
+        let earlyStart = EasternWallTime(
+            calendarDate: previousEvening,
+            minuteOfDay: previousEvening.weekday == .sunday ? TradeDate.sundayEarlyStartMinuteET : TradeDate.rollMinuteET
+        )
+        let ofEvening = tradingIntervals.filter { $0.start.calendarDate == previousEvening }
+        let isIncluded = ofEvening.contains { $0.start <= earlyStart && $0.end > earlyStart }
+        return (isIncluded, !isIncluded && ofEvening.contains { $0.start.minuteOfDay == 1_260 })
+    }
 
     private static func parseScheduleList(
         _ raw: String?,
@@ -647,7 +645,7 @@ public enum HoursParser: Sendable {
         return EasternWallTime(calendarDate: sourceDate, minuteOfDay: hour * 60 + minute)
     }
 
-    private static func convertSourceWallTimeToEastern(
+    internal static func convertSourceWallTimeToEastern(
         _ normalizedSource: EasternWallTime,
         rawToken: String,
         sourceTimeZone: TimeZone

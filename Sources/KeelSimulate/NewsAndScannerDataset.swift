@@ -175,8 +175,7 @@ public enum NewsAndScannerDataset: Sendable {
     /// Provider-checked article lookup matching `KeelBroker.newsArticle(providerCode:articleId:)`.
     public static func article(providerCode: String, articleId: String) throws(BrokerError) -> NewsArticleBody {
         let cleanedProvider = providerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard let body = article(id: articleId),
-              cleanedProvider.isEmpty || body.providerCode == cleanedProvider else {
+        guard let body = article(id: articleId), body.providerCode == cleanedProvider else {
             throw .articleNotFound(providerCode: cleanedProvider, articleId: articleId)
         }
         return body

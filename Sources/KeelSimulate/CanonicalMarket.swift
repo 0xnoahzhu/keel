@@ -787,6 +787,10 @@ public enum CanonicalMarket: Sendable {
 
     /// Validated `Contract` for any canonical stock, ETF, or index symbol.
     public static func contract(for rawSymbol: String) -> Contract? {
+        contract(for: rawSymbol, tradingHours: nil, liquidHours: nil)
+    }
+
+    private static func contract(for rawSymbol: String, tradingHours: String?, liquidHours: String?) -> Contract? {
         guard let spec = rawInstrumentSpec(for: rawSymbol) else { return nil }
         return try? Contract(
             conId: spec.conId,
@@ -798,8 +802,8 @@ public enum CanonicalMarket: Sendable {
             primaryExchange: spec.primaryExchange,
             minTick: spec.minTick,
             marketRuleIds: spec.kind == .index ? [] : [26],
-            tradingHours: spec.kind == .index ? indexTradingHoursText : equityTradingHoursText,
-            liquidHours: nil,
+            tradingHours: tradingHours ?? (spec.kind == .index ? indexTradingHoursText : equityTradingHoursText),
+            liquidHours: liquidHours,
             supportedOrderTypes: spec.kind == .index ? [] : defaultStockOrderTypes,
             industry: spec.industry,
             category: spec.category,
@@ -875,8 +879,13 @@ public enum CanonicalMarket: Sendable {
             }
         }
 
+        // The hours a contract brings along are its own, as for an option above.
         guard let spec = rawInstrumentSpec(for: inputContract.symbol),
-              let canonicalContract = contract(for: spec.symbol) else {
+              let canonicalContract = contract(
+                  for: spec.symbol,
+                  tradingHours: inputContract.tradingHours,
+                  liquidHours: inputContract.liquidHours
+              ) else {
             throw .unknownSymbol(inputContract.symbol)
         }
         let w52 = BarGenerator.week52Range(symbol: spec.symbol)
@@ -1024,15 +1033,13 @@ public enum CanonicalMarket: Sendable {
         var byName: [String] = []
         for sym in lockSearchSymbols {
             guard let spec = rawSpecsBySymbol[sym] else { continue }
-            if sym.hasPrefix(q) {
+            switch SymbolSearchMatch.matchRank(symbol: sym, name: spec.name, normalizedUpperQuery: q) {
+            case 0, 1:
                 byTicker.append(sym)
-            } else if q.count >= 2 {
-                let cleanedName = " " + spec.name.uppercased().map { ch -> Character in
-                    (ch == "." || ch == "," || ch == "&") ? " " : ch
-                }.reduce(into: "", { $0.append($1) })
-                if cleanedName.contains(" " + q) {
-                    byName.append(sym)
-                }
+            case 2, 3:
+                if q.count >= 2 { byName.append(sym) }
+            default:
+                break
             }
         }
 
@@ -1070,6 +1077,11 @@ public enum CanonicalMarket: Sendable {
         let session: SessionKind
         let source: DataSourceTag
         let orderId: Int
+
+        /// What was traded: the held option, or the shares.
+        var contract: Contract? {
+            positionId == "TSLA-P340" ? CanonicalMarket.heldTSLAPutContract : CanonicalMarket.contract(for: underlyingSymbol)
+        }
     }
 
     internal static let rawFills: [RawFillEntry] = {
@@ -1138,10 +1150,7 @@ public enum CanonicalMarket: Sendable {
 
     /// All 12 canonical execution fills (`f1`..`f12`) grouped across trade dates `0, -1, -2, -3, -4` (`KD.FILLS`).
     public static let executions: [OrderExecution] = rawFills.compactMap { f in
-        let fillContract: Contract? = (f.positionId == "TSLA-P340")
-            ? heldTSLAPutContract
-            : contract(for: f.underlyingSymbol)
-        guard let fillContract else { return nil }
+        guard let fillContract = f.contract else { return nil }
         return try? OrderExecution(
             id: f.id,
             execId: "exec-\(f.id)",
@@ -1453,10 +1462,17 @@ public enum CanonicalMarket: Sendable {
     }()
 
     /// Today's finished IB orders (filled + cancelled on trade date `0`, `KeelBroker.completedOrders()`, `PLAN.md` T23 §2).
-    public static let completedOrdersToday: [CompletedOrder] = {
+    public static let completedOrdersToday: [CompletedOrder] = completedOrders(onTradeDay: 0, fills: rawFills, cancellations: cancelledOrders)
+
+    /// The orders that finished on a trade date, which begins at 8:00 PM the evening before.
+    internal static func completedOrders(
+        onTradeDay tradeDay: Int,
+        fills: [RawFillEntry],
+        cancellations: [CanonicalCancelledOrder]
+    ) -> [CompletedOrder] {
         var result: [CompletedOrder] = []
-        for fill in rawFills where fill.tradeDayOffset == 0 {
-            guard let c = contract(for: fill.underlyingSymbol) else { continue }
+        for fill in fills where fill.tradeDayOffset == tradeDay {
+            guard let c = fill.contract else { continue }
             let completedTime = BarGenerator.easternTimestamp(dayOffset: fill.dayOffset, minuteET: fill.minuteET)
             if let ord = try? Order(
                 id: "done-\(fill.id)",
@@ -1486,7 +1502,7 @@ public enum CanonicalMarket: Sendable {
                 )
             }
         }
-        for canc in cancelledOrders where canc.dayOffset == 0 {
+        for canc in cancellations where canc.tradeDayOffset == tradeDay {
             if let ord = try? Order(
                 id: canc.id,
                 orderId: canc.orderId,
@@ -1514,7 +1530,7 @@ public enum CanonicalMarket: Sendable {
             }
         }
         return result
-    }()
+    }
 
     /// The 7 canonical shared Watchlist / Charts sets (`KD.LISTS`).
     public static let watchlists: [Watchlist] = {
@@ -1770,9 +1786,10 @@ public enum CanonicalMarket: Sendable {
             let activeSym = proxySym ?? baseSym
             guard let activeSpec = rawSpecsBySymbol[activeSym] else { return nil }
 
-            let liveQuote: Quote? = isLiveNow
-                ? BarGenerator.quote(symbol: activeSym, tick: (outsideRegular && proxySym == nil) ? 0 : k)
-                : nil
+            // An index stands still outside regular hours, and everything does while the market is closed.
+            let isCellClosed = (outsideRegular && proxySym == nil) || sess == .closed
+            let cellTick = isCellClosed ? 0 : k
+            let liveQuote: Quote? = isLiveNow ? BarGenerator.quote(symbol: activeSym, tick: cellTick) : nil
             let frozenIndexCloseDay: Int? = (outsideRegular && proxySym == nil)
                 ? ((BarGenerator.isTradingDay(dayOffset: d) && m >= 570) ? d : BarGenerator.previousTradingDay(before: d))
                 : nil
@@ -1799,7 +1816,7 @@ public enum CanonicalMarket: Sendable {
                 chg = KDMath.rd(last - activeSpec.prevClose, activeSpec.decimals)
                 chgPct = BarGenerator.quoteChangePercent(
                     symbol: activeSym,
-                    tick: (outsideRegular && proxySym == nil) ? 0 : k
+                    tick: cellTick
                 ) ?? activeSpec.chgPercent
             } else {
                 chg = KDMath.rd(last - refPx, activeSpec.decimals)
@@ -1816,9 +1833,9 @@ public enum CanonicalMarket: Sendable {
                 decimals: activeSpec.decimals,
                 isInverse: baseSym == "VIX",
                 session: sess,
-                isClosed: (outsideRegular && proxySym == nil) || sess == .closed,
+                isClosed: isCellClosed,
                 proxyForSymbol: proxySym != nil ? baseSym : nil,
-                tickDirection: liveQuote?.tickDirection ?? 0
+                tickDirection: isCellClosed ? 0 : (liveQuote?.tickDirection ?? 0)
             )
         }
     }
@@ -2060,6 +2077,9 @@ public enum CanonicalMarket: Sendable {
         let (d, m) = clampReplayMoment(dayOffset: rawDay, minuteET: rawMinute)
         let computed = pnlByPositionAt(dayOffset: d, minuteET: m)
         let held = heldPositionsAt(dayOffset: d, minuteET: m)
+        let td = BarGenerator.tradeDateOffset(dayOffset: d, minuteET: m)
+        let priorDay = BarGenerator.previousTradingDay(before: td)
+        let priorCloseMinute = BarGenerator.closeMinuteET(dayOffset: priorDay)
 
         return held.compactMap { h in
             let posContract: Contract? = h.seed.isOption ? heldTSLAPutContract : contract(for: h.seed.symbol)
@@ -2067,6 +2087,14 @@ public enum CanonicalMarket: Sendable {
             let last = positionValueAt(h.seed, dayOffset: d, minuteET: m)
             let unrealized = KDMath.r2((last - h.averagePrice) * Double(h.quantity * h.seed.multiplier))
             let dayPnL = KDMath.r2(computed.byId[h.seed.id] ?? 0.0)
+            let previousClose = td == 0
+                ? h.seed.previousClose
+                : positionValueAt(h.seed, dayOffset: priorDay, minuteET: priorCloseMinute)
+            let realized = rawFills
+                .filter { f in
+                    f.positionId == h.seed.id && f.tradeDayOffset == td && (f.dayOffset, f.minuteET) <= (d, m)
+                }
+                .compactMap(\.realizedPnL)
             return try? Position(
                 id: h.seed.id,
                 accountId: accountId,
@@ -2074,9 +2102,11 @@ public enum CanonicalMarket: Sendable {
                 quantity: h.quantity,
                 averagePrice: h.averagePrice,
                 marketPrice: last,
-                previousClose: h.seed.previousClose,
+                previousClose: previousClose,
                 dayPnL: dayPnL,
-                unrealizedPnL: unrealized
+                unrealizedPnL: unrealized,
+                realizedPnL: realized.isEmpty ? nil : KDMath.r2(realized.reduce(0.0, +)),
+                greeks: h.seed.isOption ? ChainAndBookGenerator.heldOptionGreeks(dayOffset: d, minuteET: m) : nil
             )
         }
     }

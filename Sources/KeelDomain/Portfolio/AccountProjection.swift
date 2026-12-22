@@ -121,6 +121,8 @@ public struct AccountFigureEntry: Sendable, Hashable, Codable, Identifiable {
     public let id: AccountFigureId
     public let caption: String
     public let formattedValue: String
+    /// The number `formattedValue` was made from (the cushion as a fraction); `nil` where the text is a dash or a word.
+    public let rawValue: Double?
     public let subtitle: String?
     public let scenarioProjectionText: String?
     public let helpText: String
@@ -131,6 +133,7 @@ public struct AccountFigureEntry: Sendable, Hashable, Codable, Identifiable {
         id: AccountFigureId,
         caption: String,
         formattedValue: String,
+        rawValue: Double? = nil,
         subtitle: String? = nil,
         scenarioProjectionText: String? = nil,
         helpText: String,
@@ -140,6 +143,7 @@ public struct AccountFigureEntry: Sendable, Hashable, Codable, Identifiable {
         self.id = id
         self.caption = caption
         self.formattedValue = formattedValue
+        self.rawValue = rawValue
         self.subtitle = subtitle
         self.scenarioProjectionText = scenarioProjectionText
         self.helpText = helpText
@@ -747,6 +751,7 @@ public enum AccountProjection: Sendable {
             id: .netLiquidation,
             caption: "Net liquidation",
             formattedValue: KeelFormat.decimal(nl, decimals: 2),
+            rawValue: nl,
             scenarioProjectionText: scenarioArrow(effectiveScenario?.netLiquidationAfter),
             helpText: AccountFigureId.netLiquidation.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
@@ -755,6 +760,7 @@ public enum AccountProjection: Sendable {
             id: .dayPnL,
             caption: "Day P&L",
             formattedValue: KeelFormat.signed(active.dayPnL, decimals: 2),
+            rawValue: active.dayPnL,
             subtitle: dayPct.map { KeelFormat.percent($0, decimals: 2) },
             scenarioProjectionText: scenarioArrow(
                 effectiveScenario.map { PortfolioCalculator.addMoney(active.dayPnL, $0.totalPnL) },
@@ -768,6 +774,7 @@ public enum AccountProjection: Sendable {
             id: .unrealizedPnL,
             caption: "Unrealized",
             formattedValue: KeelFormat.signed(active.unrealizedPnL, decimals: 2),
+            rawValue: active.unrealizedPnL,
             scenarioProjectionText: scenarioArrow(
                 effectiveScenario.map { PortfolioCalculator.addMoney(active.unrealizedPnL, $0.totalPnL) },
                 signed: true
@@ -780,6 +787,7 @@ public enum AccountProjection: Sendable {
             id: .realizedPnL,
             caption: "Realized today",
             formattedValue: KeelFormat.signed(active.realizedPnL, decimals: 2),
+            rawValue: active.realizedPnL,
             helpText: AccountFigureId.realizedPnL.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: true
         )
@@ -787,6 +795,7 @@ public enum AccountProjection: Sendable {
             id: .excessLiquidity,
             caption: "Excess liquidity",
             formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.excessLiquidity, decimals: 2),
+            rawValue: isReplay ? nil : active.excessLiquidity,
             subtitle: isReplay ? nil : cushionBand.label,
             scenarioProjectionText: scenarioArrow(effectiveScenario?.excessLiquidityAfter),
             helpText: AccountFigureId.excessLiquidity.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel) + " Click for the margin outlook.",
@@ -796,6 +805,7 @@ public enum AccountProjection: Sendable {
             id: .buyingPower,
             caption: "Buying power",
             formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.buyingPower, decimals: 2),
+            rawValue: isReplay ? nil : active.buyingPower,
             scenarioProjectionText: scenarioArrow(effectiveScenario?.buyingPowerAfter),
             helpText: AccountFigureId.buyingPower.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel) + " Click for the margin outlook.",
             isLivePnL: false
@@ -807,6 +817,7 @@ public enum AccountProjection: Sendable {
             id: .cash,
             caption: cashCaption,
             formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.cash, decimals: 2),
+            rawValue: isReplay ? nil : active.cash,
             helpText: AccountFigureId.cash.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -814,6 +825,7 @@ public enum AccountProjection: Sendable {
             id: .stockValue,
             caption: "Stock value",
             formattedValue: KeelFormat.decimal(active.stockMarketValue, decimals: 2),
+            rawValue: active.stockMarketValue,
             helpText: AccountFigureId.stockValue.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -821,6 +833,7 @@ public enum AccountProjection: Sendable {
             id: .optionValue,
             caption: "Option value",
             formattedValue: KeelFormat.decimal(active.optionMarketValue, decimals: 2),
+            rawValue: active.optionMarketValue,
             helpText: AccountFigureId.optionValue.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -828,6 +841,7 @@ public enum AccountProjection: Sendable {
             id: .initialMargin,
             caption: "Initial margin",
             formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.initialMargin, decimals: 2),
+            rawValue: isReplay ? nil : active.initialMargin,
             helpText: AccountFigureId.initialMargin.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -835,6 +849,7 @@ public enum AccountProjection: Sendable {
             id: .maintenanceMargin,
             caption: "Maintenance margin",
             formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.maintenanceMargin, decimals: 2),
+            rawValue: isReplay ? nil : active.maintenanceMargin,
             helpText: AccountFigureId.maintenanceMargin.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -842,6 +857,7 @@ public enum AccountProjection: Sendable {
             id: .leverage,
             caption: "Leverage",
             formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.leverage(active.leverage, decimals: 2),
+            rawValue: isReplay ? nil : active.leverage,
             helpText: AccountFigureId.leverage.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -849,6 +865,7 @@ public enum AccountProjection: Sendable {
             id: .accruedDividends,
             caption: "Accrued dividends",
             formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.accruedDividends, decimals: 2),
+            rawValue: isReplay ? nil : active.accruedDividends,
             helpText: AccountFigureId.accruedDividends.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -881,6 +898,7 @@ public enum AccountProjection: Sendable {
             id: .sma,
             caption: "SMA",
             formattedValue: smaText,
+            rawValue: isReplay ? nil : active.sma,
             helpText: AccountFigureId.sma.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -888,6 +906,7 @@ public enum AccountProjection: Sendable {
             id: .cushion,
             caption: "Cushion",
             formattedValue: cushionPctText,
+            rawValue: isReplay ? nil : normalizedCushion,
             subtitle: isReplay ? nil : cushionBand.label,
             helpText: AccountFigureId.cushion.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
@@ -896,6 +915,7 @@ public enum AccountProjection: Sendable {
             id: .dayTradesLeft,
             caption: "Day trades left",
             formattedValue: isReplay ? KeelFormat.emDash : (dayTradesText ?? "Unlimited"),
+            rawValue: dayTradesText == nil ? nil : Double(active.dayTradesRemaining),
             helpText: AccountFigureId.dayTradesLeft.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -903,6 +923,7 @@ public enum AccountProjection: Sendable {
             id: .lookAhead,
             caption: "Next margin change (IB look-ahead)",
             formattedValue: effectiveLookAhead.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
+            rawValue: effectiveLookAhead?.excessLiquidity,
             subtitle: effectiveLookAhead.map { "at \($0.atLabel) ET" },
             helpText: AccountFigureId.lookAhead.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
@@ -911,6 +932,7 @@ public enum AccountProjection: Sendable {
             id: .postExpiration,
             caption: "After the options expiring \(peLabel)",
             formattedValue: effectivePostExpiration.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
+            rawValue: effectivePostExpiration?.excessLiquidity,
             helpText: AccountFigureId.postExpiration.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )

@@ -553,7 +553,7 @@ public enum OrderCommandParser: Sendable {
 
         // Remove the fallback token check properly: `contract` is a tradable stock/ETF in `universe`.
         let sym = contract.symbol
-        let quote = normalizedQuotes[sym]
+        let quote = normalizedQuotes[sym] ?? quotes.value(forUnderlying: sym)
         let heldSharePos = positions.first { $0.contract.symbol == sym && $0.contract.kind != .option }
         let heldShares = heldSharePos?.quantity ?? 0
         let holdsOptionOnSym = positions.contains { $0.contract.symbol == sym && $0.contract.kind == .option }

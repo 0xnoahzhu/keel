@@ -170,7 +170,7 @@ private actor StubBrokerActor: KeelBroker, BrokerSimulationControl {
     func placeOrder(_ request: BrokerOrderRequest) async throws -> Order {
         guard simState.isConnectionUp else { throw BrokerError.notConnected }
         guard !simState.isReadOnly else { throw BrokerError.readOnlyAPI() }
-        if request.tradingHours == .early && request.tif == .day {
+        if request.tradingHours == .earlyDay {
             throw BrokerError.earlyDayUnsupported()
         }
         return try Order(
@@ -313,11 +313,22 @@ struct CanonicalMarketTests {
             quantity: 10,
             limitPrice: 184.00,
             tif: .day,
-            tradingHours: .early
+            tradingHours: .earlyDay
         )
         await #expect(throws: BrokerError.earlyDayUnsupported()) {
             _ = try await broker.placeOrder(earlyDayReq)
         }
+        // Early alone is a session of its own, and a day order is what it takes.
+        let earlyReq = BrokerOrderRequest(
+            contract: nvda,
+            side: .buy,
+            orderType: "LMT",
+            quantity: 10,
+            limitPrice: 184.00,
+            tif: .day,
+            tradingHours: .early
+        )
+        #expect(try await broker.placeOrder(earlyReq).status == .submitted)
 
         // Verbatim error wording checks (`ORDER-TYPES.md`, `FEATURE-SPEC.md`).
         #expect(BrokerError.notConnected.description.contains("Not connected to IB Gateway"))

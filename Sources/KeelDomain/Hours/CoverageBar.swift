@@ -64,12 +64,15 @@ public struct CoverageSegment: Sendable, Hashable, Codable {
 public struct CoverageTick: Sendable, Hashable, Codable {
     /// Normalized horizontal position in `0.0...1.0`.
     public let position: Double
+    /// Eastern minute of the day this tick stands at (`570` = `9:30 AM`).
+    public let minuteOfDay: Int
     /// Compact tick text (`"8 PM"` for whole hours, `"9:30"` without meridiem for fractional hours, per `HOURS-SPEC.md` §2).
     public let label: String
 
-    public init(position: Double, label: String) {
+    public init(position: Double, minuteOfDay: Int) {
         self.position = position
-        self.label = label
+        self.minuteOfDay = minuteOfDay
+        self.label = Self.formatTickLabel(minuteOfDay: minuteOfDay)
     }
 
     /// Formats an Eastern minute-of-day as a coverage-bar tick (`1200` -> `"8 PM"`, `570` -> `"9:30"`).

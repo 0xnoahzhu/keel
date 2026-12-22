@@ -502,11 +502,26 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
     }
 
     /// Stable canonical identifier usable across collections and storage keys.
+    ///
+    /// An option that a corporate action has adjusted shares symbol, expiration, strike and right with the standard one: its
+    /// trading class (`AAPL1`) and its shares per contract tell them apart, and stand in the id only then.
     public var id: String {
-        if let option {
-            return "\(symbol)-\(option.expiry)-\(option.strikeLabel)-\(option.right.shortCode)"
+        guard let option else {
+            return "\(kind.rawValue):\(symbol)"
         }
-        return "\(kind.rawValue):\(symbol)"
+        var id = "\(symbol)-\(option.expiry)-\(option.strikeLabel)-\(option.right.shortCode)"
+        if let tradingClass = option.tradingClass, tradingClass != symbol, tradingClass != symbol.filter({ $0 != " " }) {
+            id += "-\(tradingClass)"
+        }
+        if option.multiplier != 100 {
+            id += "-m\(option.multiplier)"
+        }
+        return id
+    }
+
+    /// Whether this is the `id` of an option: those of stocks, ETFs and indices begin with their kind (`"stock:NVDA"`).
+    internal static func isOptionId(_ id: String) -> Bool {
+        !id.contains(":")
     }
 
     public var isTradable: Bool { kind.isTradable }
@@ -851,5 +866,17 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
             throw .nonUSExchange(normalized)
         }
         return normalized
+    }
+}
+
+extension Dictionary where Key == String {
+    /// What a table keeps for a stock, an ETF or an index, whether it is keyed by symbol or by `Contract.id`, the name every broker event uses.
+    internal func value(forUnderlying symbol: String) -> Value? {
+        if let value = self[symbol] {
+            return value
+        }
+        let normalized = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
+        let keys = [normalized] + [AssetKind.stock, .etf, .index].map { "\($0.rawValue):\(normalized)" }
+        return keys.lazy.compactMap { self[$0] }.first
     }
 }

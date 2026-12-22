@@ -265,6 +265,8 @@ public struct SessionInfo: Sendable, Hashable, Codable {
     public let kind: SessionKind
     public let label: String
     public let tradeDate: TradeDate
+    /// The day and minute `closesAtLabel` was made from: a closed session can end on another day (`"Sun 6:00 PM"`).
+    public let closesAt: EasternWallTime?
     public let closesAtLabel: String
     public let closesAtMinute: Int
     public let nextKind: SessionKind
@@ -275,6 +277,7 @@ public struct SessionInfo: Sendable, Hashable, Codable {
         kind: SessionKind,
         label: String,
         tradeDate: TradeDate,
+        closesAt: EasternWallTime? = nil,
         closesAtLabel: String,
         closesAtMinute: Int,
         nextKind: SessionKind,
@@ -284,6 +287,7 @@ public struct SessionInfo: Sendable, Hashable, Codable {
         self.kind = kind
         self.label = label
         self.tradeDate = tradeDate
+        self.closesAt = closesAt
         self.closesAtLabel = closesAtLabel
         self.closesAtMinute = closesAtMinute
         self.nextKind = nextKind
@@ -303,6 +307,8 @@ public struct HistoricalDaySchedule: Sendable, Hashable, Codable {
     public let includesEarlyInTradingHours: Bool
     public let hasEarlyPauseGap: Bool
 
+    /// What is not said about the Early session of the evening before follows from the intervals: SCHEDULE gives past days from
+    /// 9:00 PM since the 23-hour day began on Dec 7 2026, and from 4:00 AM before it, when there was none (`GATEWAY-FACTS.md` §Hours).
     public init(
         tradeDate: TradeDate,
         tradingIntervals: [HoursInterval] = [],
@@ -310,17 +316,18 @@ public struct HistoricalDaySchedule: Sendable, Hashable, Codable {
         regularOpenMinute: Int? = 570,
         regularCloseMinute: Int? = 960,
         extendedCloseMinute: Int? = nil,
-        includesEarlyInTradingHours: Bool = false,
-        hasEarlyPauseGap: Bool = false
+        includesEarlyInTradingHours: Bool? = nil,
+        hasEarlyPauseGap: Bool? = nil
     ) {
+        let early = HoursParser.earlySession(before: tradeDate, in: tradingIntervals)
         self.tradeDate = tradeDate
         self.tradingIntervals = tradingIntervals
         self.liquidIntervals = liquidIntervals
         self.regularOpenMinute = regularOpenMinute
         self.regularCloseMinute = regularCloseMinute
         self.extendedCloseMinute = extendedCloseMinute
-        self.includesEarlyInTradingHours = includesEarlyInTradingHours
-        self.hasEarlyPauseGap = hasEarlyPauseGap
+        self.includesEarlyInTradingHours = includesEarlyInTradingHours ?? early.isIncluded
+        self.hasEarlyPauseGap = hasEarlyPauseGap ?? early.isLeftOut
     }
 }
 
@@ -536,7 +543,8 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
     ///
     /// Weekdays inside `coveredRange` that do not appear in `days` are recorded as closed holidays (using `holidays[date]`,
     /// `standardNYSEHolidayName(on: date)`, or `"Market Holiday"`), and active days whose regular close is `<= 810` (`1:30 PM` ET)
-    /// are recorded as half days. Existing non-historical `parsedOverrides` (e.g. from `ContractDetails`) take precedence if already present.
+    /// are recorded as half days. Existing non-historical `parsedOverrides` (e.g. from `ContractDetails`) take precedence if already present;
+    /// only the regular session of a day whose `liquidHours` repeat the whole span comes from `days` (`ANSWERS.md`, T02).
     public func applyingHistoricalSchedule(
         days: [HistoricalDaySchedule],
         coveredRange: ClosedRange<TradeDate>,
@@ -562,9 +570,6 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
                 let regOpen = active.regularOpenMinute ?? defaultRegularOpenMinute
                 let regClose = active.regularCloseMinute ?? defaultRegularCloseMinute
                 let isHalf = regClose <= 810
-                if isHalf {
-                    mergedHalfDays.insert(cursor)
-                }
                 let extClose: Int?
                 if let explicitExt = active.extendedCloseMinute {
                     extClose = explicitExt
@@ -575,22 +580,28 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
                 } else {
                     extClose = min(TradeDate.rollMinuteET, regClose + afterHoursDurationMinutes)
                 }
-                if mergedOverrides[cursor] == nil {
+                let contractDay = mergedOverrides[cursor]
+                if contractDay == nil || contractDay?.liquidHoursIsFullDaySpan == true {
+                    if isHalf {
+                        mergedHalfDays.insert(cursor)
+                    } else {
+                        mergedHalfDays.remove(cursor)
+                    }
                     mergedOverrides[cursor] = ParsedTradeDayHours(
                         tradeDate: cursor,
                         isClosed: false,
                         isHalfDay: isHalf,
-                        tradingIntervals: active.tradingIntervals,
+                        tradingIntervals: contractDay?.tradingIntervals ?? active.tradingIntervals,
                         liquidIntervals: active.liquidIntervals,
                         regularOpenMinute: regOpen,
                         regularCloseMinute: regClose,
-                        extendedCloseMinute: extClose,
-                        includesEarlyInTradingHours: active.includesEarlyInTradingHours,
-                        hasEarlyPauseGap: active.hasEarlyPauseGap,
+                        extendedCloseMinute: contractDay?.extendedCloseMinute ?? extClose,
+                        includesEarlyInTradingHours: contractDay?.includesEarlyInTradingHours ?? active.includesEarlyInTradingHours,
+                        hasEarlyPauseGap: contractDay?.hasEarlyPauseGap ?? active.hasEarlyPauseGap,
                         liquidHoursIsFullDaySpan: false
                     )
                 }
-            } else {
+            } else if mergedOverrides[cursor]?.isClosed != false {
                 if cursor.weekday.isWeekday {
                     let resolvedName = mergedHolidays[cursor]
                         ?? Self.standardNYSEHolidayName(on: cursor)
@@ -635,16 +646,13 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
 
     /// NYSE holiday name on `date`, if `date` is an observed US market holiday.
     public func holidayName(on date: TradeDate) -> String? {
-        if let custom = customHolidays[date] {
-            return custom
+        let parsed = parsedOverrides[date]
+        if parsed?.isClosed == false {
+            return nil
         }
-        if let parsed = parsedOverrides[date] {
-            if !parsed.isClosed {
-                return nil
-            }
-            return Self.standardNYSEHolidayName(on: date) ?? "Market Holiday"
-        }
-        return Self.standardNYSEHolidayName(on: date)
+        return customHolidays[date]
+            ?? Self.standardNYSEHolidayName(on: date)
+            ?? (parsed == nil ? nil : "Market Holiday")
     }
 
     /// Whether `date` is an active US trading day.
@@ -661,13 +669,14 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
     /// Whether `date` is an early-close trading day (such as Black Friday, Christmas Eve, or July 3 / July 2).
     public func isHalfDay(_ date: TradeDate) -> Bool {
         guard isTradingDay(date) else { return false }
+        let parsed = parsedOverrides[date]
+        if let parsed, !parsed.liquidHoursIsFullDaySpan {
+            return parsed.isHalfDay
+        }
         if customHalfDays.contains(date) {
             return true
         }
-        if let parsed = parsedOverrides[date] {
-            return parsed.isHalfDay
-        }
-        return Self.isStandardNYSEHalfDay(date)
+        return parsed?.isHalfDay ?? Self.isStandardNYSEHalfDay(date)
     }
 
     /// Pre-market opening minute in Eastern time (`240` = `4:00 AM` ET for stocks/ETFs, `450` = `7:30 AM` ET for extended-hours options; `nil` when closed or regular-only).
@@ -1052,6 +1061,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
             kind: current,
             label: current.label,
             tradeDate: owningTradeDate,
+            closesAt: transition,
             closesAtLabel: closesAtLabel,
             closesAtMinute: transition.minuteOfDay,
             nextKind: next,
@@ -1125,17 +1135,9 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         }
 
         var ticks: [CoverageTick] = barSegments.map { seg in
-            CoverageTick(
-                position: seg.from,
-                label: CoverageTick.formatTickLabel(minuteOfDay: seg.startMinute)
-            )
+            CoverageTick(position: seg.from, minuteOfDay: seg.startMinute)
         }
-        ticks.append(
-            CoverageTick(
-                position: 1.0,
-                label: CoverageTick.formatTickLabel(minuteOfDay: last.end.minuteOfDay)
-            )
-        )
+        ticks.append(CoverageTick(position: 1.0, minuteOfDay: last.end.minuteOfDay))
 
         return CoverageBar(
             choice: choice,

@@ -1038,43 +1038,11 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             algoParams["adaptivePriority"] = (adaptivePriority ?? .normal).rawValue
         }
 
-        let routedContract: Contract
-        if tradingHours == .early,
-           rawTradingHoursKey == nil,
-           !isOption,
-           !isCombo,
-           contract.isTradable,
-           contract.exchange != "EARLY" {
-            routedContract = try Contract(
-                conId: contract.conId,
-                symbol: contract.symbol,
-                name: contract.name,
-                kind: contract.kind,
-                currency: contract.currency,
-                exchange: "EARLY",
-                primaryExchange: contract.primaryExchange,
-                option: contract.option,
-                minTick: contract.minTick,
-                marketRuleIds: contract.marketRuleIds,
-                tradingHours: contract.tradingHours,
-                liquidHours: contract.liquidHours,
-                supportedOrderTypes: contract.supportedOrderTypes,
-                industry: contract.industry,
-                category: contract.category,
-                subcategory: contract.subcategory,
-                dividend: contract.dividend,
-                earnings: contract.earnings,
-                proxyETFSymbol: contract.proxyETFSymbol
-            )
-        } else {
-            routedContract = contract
-        }
-
         let defaultTriggerMethod = isOption ? 2 : 0
         return try Order(
             orderId: orderId,
             accountId: accountId,
-            contract: routedContract,
+            contract: try routedContract(),
             comboLegs: comboLegs,
             side: side,
             orderType: orderType,
@@ -1103,6 +1071,39 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             adjustedStopPrice: adjustableStop?.adjustedStopPrice,
             orderRef: note,
             status: (!activeConditions.isEmpty && status == .submitted) ? .preSubmitted : status
+        )
+    }
+
+    /// The contract an order of this draft names: Early is a venue of its own for a stock or an ETF (`HOURS-SPEC.md` §2), everything else stays where it is.
+    internal func routedContract() throws(DomainScopeError) -> Contract {
+        guard tradingHours == .early,
+              rawTradingHoursKey == nil,
+              !isOption,
+              !isCombo,
+              contract.isTradable,
+              contract.exchange != "EARLY" else {
+            return contract
+        }
+        return try Contract(
+            conId: contract.conId,
+            symbol: contract.symbol,
+            name: contract.name,
+            kind: contract.kind,
+            currency: contract.currency,
+            exchange: "EARLY",
+            primaryExchange: contract.primaryExchange,
+            option: contract.option,
+            minTick: contract.minTick,
+            marketRuleIds: contract.marketRuleIds,
+            tradingHours: contract.tradingHours,
+            liquidHours: contract.liquidHours,
+            supportedOrderTypes: contract.supportedOrderTypes,
+            industry: contract.industry,
+            category: contract.category,
+            subcategory: contract.subcategory,
+            dividend: contract.dividend,
+            earnings: contract.earnings,
+            proxyETFSymbol: contract.proxyETFSymbol
         )
     }
 

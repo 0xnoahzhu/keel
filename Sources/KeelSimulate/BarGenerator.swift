@@ -320,7 +320,8 @@ public enum BarGenerator: Sendable {
     }
 
     public static func previousTradingDay(before dayOffset: Int) -> Int {
-        var d = dayOffset
+        guard dayOffset >= dayMinOffset else { return dayMinOffset }
+        var d = min(dayOffset, dayMaxOffset + 2)
         repeat {
             d -= 1
         } while !isTradingDay(dayOffset: d) && d > dayMinOffset
@@ -328,7 +329,8 @@ public enum BarGenerator: Sendable {
     }
 
     public static func nextTradingDay(after dayOffset: Int) -> Int {
-        var d = dayOffset
+        guard dayOffset <= dayMaxOffset else { return dayMaxOffset }
+        var d = max(dayOffset, dayMinOffset - 1)
         repeat {
             d += 1
         } while !isTradingDay(dayOffset: d) && d < dayMaxOffset
@@ -1325,6 +1327,12 @@ public enum BarGenerator: Sendable {
         return (st.bar.low, st.bar.high, st.bar.volume)
     }
 
+    /// The trading day whose data answers for `dayOffset`: a closed day shows the one before it, and there is nothing before the oldest bar or after today.
+    private static func dayWithData(_ dayOffset: Int) -> Int {
+        let day = KDMath.clampInt(dayOffset, calendar.tradingDays[maxHistoricalDailyBars], 0)
+        return isTradingDay(dayOffset: day) ? day : previousTradingDay(before: day)
+    }
+
     /// Regular-session `n`-point sparkline series (`KD.spark`).
     public static func sparkline(symbol rawSymbol: String, count n: Int = 40, dayOffset: Int = 0) -> [Double] {
         guard n > 0,
@@ -1332,7 +1340,7 @@ public enum BarGenerator: Sendable {
               series(for: normalized) != nil else {
             return []
         }
-        let d = isTradingDay(dayOffset: dayOffset) ? dayOffset : previousTradingDay(before: dayOffset)
+        let d = dayWithData(dayOffset)
         let e = Double(endOfDay(d))
         let denom = Double(max(1, n - 1))
         return (0..<n).compactMap { i in
@@ -1352,7 +1360,7 @@ public enum BarGenerator: Sendable {
               let S = series(for: normalized) else {
             return []
         }
-        let d = isTradingDay(dayOffset: dayOffset) ? dayOffset : previousTradingDay(before: dayOffset)
+        let d = dayWithData(dayOffset)
         if regularHoursOnly || S.kind == .index {
             let D = fullDayMinutes(S, dayOffset: d)
             let e = endOfDay(d)
@@ -1373,24 +1381,48 @@ public enum BarGenerator: Sendable {
             }
         } else {
             let intraday = bars(symbol: normalized, interval: .minute1, dayOffset: d, extendedHours: true)
-            guard let minLow = intraday.map(\.low).min(),
-                  let maxHigh = intraday.map(\.high).max() else {
-                return []
-            }
-            let span = maxHigh - minLow
-            let w = span > 0 ? (span / Double(bins)) : 1.0
-            var sizes = [Double](repeating: 0.0, count: bins)
-            for bar in intraday {
-                let mid = (bar.open + bar.close) / 2.0
-                let idx = KDMath.clampInt(Int(floor((mid - minLow) / w)), 0, bins - 1)
-                sizes[idx] += Double(bar.volume)
-            }
-            return (0..<bins).map { i in
-                VolumePriceBucket(
-                    price: KDMath.rd(minLow + w * (Double(i) + 0.5), S.decimals),
-                    size: sizes[i]
-                )
-            }
+            return volumeProfile(of: intraday, bins: bins, decimals: S.decimals)
+        }
+    }
+
+    /// Contract-aware overload of `volumeProfile(…)`: the levels of an option are its own prices, not those of the shares behind it.
+    public static func volumeProfile(
+        contract: Contract,
+        dayOffset: Int = 0,
+        bins: Int = 24,
+        regularHoursOnly: Bool = true
+    ) -> [VolumePriceBucket] {
+        guard contract.kind == .option else {
+            return volumeProfile(symbol: contract.symbol, dayOffset: dayOffset, bins: bins, regularHoursOnly: regularHoursOnly)
+        }
+        guard bins > 0 else { return [] }
+        let intraday = bars(
+            contract: contract,
+            interval: .minute1,
+            query: .mockDayOffset(dayWithData(dayOffset)),
+            extendedHours: !regularHoursOnly
+        )
+        return volumeProfile(of: intraday, bins: bins, decimals: 2)
+    }
+
+    private static func volumeProfile(of intraday: [Bar], bins: Int, decimals: Int) -> [VolumePriceBucket] {
+        guard let minLow = intraday.map(\.low).min(),
+              let maxHigh = intraday.map(\.high).max() else {
+            return []
+        }
+        let span = maxHigh - minLow
+        let w = span > 0 ? (span / Double(bins)) : 1.0
+        var sizes = [Double](repeating: 0.0, count: bins)
+        for bar in intraday {
+            let mid = (bar.open + bar.close) / 2.0
+            let idx = KDMath.clampInt(Int(floor((mid - minLow) / w)), 0, bins - 1)
+            sizes[idx] += Double(bar.volume)
+        }
+        return (0..<bins).map { i in
+            VolumePriceBucket(
+                price: KDMath.rd(minLow + w * (Double(i) + 0.5), decimals),
+                size: sizes[i]
+            )
         }
     }
 
@@ -1574,29 +1606,43 @@ public enum BarGenerator: Sendable {
             let wall = EasternWallTime(date: endTimestamp)
             let calOffset = wall.calendarDate.mockDayOffset
             let tdOffset = tradeDateOffset(dayOffset: calOffset, minuteET: wall.minuteOfDay)
-            resolvedDayOffset = tdOffset
-            resolvedUntil = (calOffset < tdOffset) ? (wall.minuteOfDay - 1_440) : wall.minuteOfDay
+            // Counted from midnight of the trade date, a weekend or a holiday can lie between. Before the trade date's first
+            // session begins (8:00 PM the evening before, on Sunday 6:00 PM) the newest bars are those of the day before it.
+            let minute = (calOffset - tdOffset) * 1_440 + wall.minuteOfDay
+            if tdOffset > 0 {
+                resolvedDayOffset = 0
+                resolvedUntil = nil
+            } else if minute <= eveningStartMinuteET(dayOffset: tdOffset - 1) - 1_440 {
+                resolvedDayOffset = previousTradingDay(before: tdOffset)
+                resolvedUntil = 1_200
+            } else {
+                resolvedDayOffset = tdOffset
+                resolvedUntil = minute
+            }
         } else {
             resolvedDayOffset = query.tradeDate?.mockDayOffset
             resolvedUntil = query.untilMinuteET
         }
 
         var resolvedCount = query.maxCount
-        if resolvedCount == nil, let durationDays = query.durationTradingDays {
-            if !interval.isIntraday {
-                resolvedCount = durationDays
-            } else if let mins = intradayMinutes(for: interval) {
-                let perDayMinutes: Int
-                if contract.kind == .index {
-                    perDayMinutes = 390
-                } else if contract.kind == .option {
-                    let optSchedule = sessionSchedule(for: contract)
-                    perDayMinutes = (extendedHours && optSchedule.hasExtendedSessions) ? 520 : 390
-                } else {
-                    perDayMinutes = extendedHours ? 1_440 : 390
+        if let days = query.durationTradingDays {
+            if interval.isIntraday {
+                let isSubMinute = intradayMinutes(for: interval) == nil
+                let series = barsOfLastTradeDays(
+                    days,
+                    contract: contract,
+                    interval: isSubMinute ? .minute1 : interval,
+                    endingOn: resolvedDayOffset,
+                    untilMinuteET: resolvedUntil,
+                    extendedHours: extendedHours
+                )
+                guard isSubMinute, !series.isEmpty else {
+                    return resolvedCount.map { Array(series.suffix($0)) } ?? series
                 }
-                let perDay = perDayMinutes / mins
-                resolvedCount = max(1, durationDays * max(1, perDay))
+                // Bars of seconds are cut from the minutes of these days.
+                resolvedCount = min(resolvedCount ?? .max, series.count * 60 / max(1, interval.durationSeconds ?? 60))
+            } else if resolvedCount == nil {
+                resolvedCount = days
             }
         }
 
@@ -1621,6 +1667,34 @@ public enum BarGenerator: Sendable {
             count: resolvedCount,
             extendedHours: extendedHours
         )
+    }
+
+    /// Every bar of the last `days` trade days that have any, the last one up to its minute (`reqHistoricalData`, duration `"N D"`).
+    private static func barsOfLastTradeDays(
+        _ days: Int,
+        contract: Contract,
+        interval: BarInterval,
+        endingOn lastDay: Int?,
+        untilMinuteET: Int?,
+        extendedHours: Bool
+    ) -> [Bar] {
+        var parts: [[Bar]] = []
+        var day = min(0, lastDay ?? 0)
+        var until = untilMinuteET
+        while parts.count < days, day >= calendar.tradingDays[maxHistoricalDailyBars] {
+            let part = bars(
+                contract: contract,
+                interval: interval,
+                query: .mockDayOffset(day, untilMinuteET: until),
+                extendedHours: extendedHours
+            )
+            if !part.isEmpty {
+                parts.append(part)
+            }
+            day = previousTradingDay(before: day)
+            until = nil
+        }
+        return parts.reversed().flatMap { $0 }
     }
 
     /// SMART `15m` lock-screen candle series starting at `9:00 PM` ET the evening before (`LOCK6-IB.md` Q5, `68` buckets at canonical `1:52 PM` ET).
@@ -1700,13 +1774,16 @@ public enum BarGenerator: Sendable {
             let wall = EasternWallTime(date: mBar.timestamp)
             let d = wall.calendarDate.mockDayOffset
             let m = wall.minuteOfDay
+            let (share, rest) = mBar.volume.quotientAndRemainder(dividingBy: bucketsPerMinute)
+            // A minute without a trade is one flat line, and so are its pieces.
+            let isFlat = mBar.volume == 0 && mBar.high == mBar.low
             for b in 0..<bucketsPerMinute {
                 let sec0 = b * stepSeconds
                 let sec1 = min(60, sec0 + stepSeconds)
                 let o = price(symbol: S.symbol, dayOffset: d, minuteET: Double(m) + Double(sec0) / 60.0) ?? mBar.open
                 let c = price(symbol: S.symbol, dayOffset: d, minuteET: Double(m) + Double(sec1) / 60.0) ?? mBar.close
                 let key = (d * 1_440 + m) * 60 + sec0
-                let wig = S.sm * 0.18
+                let wig = isFlat ? 0 : S.sm * 0.18
                 let hi = roundToTick(
                     minTick: S.minTick,
                     decimals: S.decimals,
@@ -1717,7 +1794,6 @@ public enum BarGenerator: Sendable {
                     decimals: S.decimals,
                     value: min(o, c) * (1.0 - wig * KDMath.hs(S.seed &+ 83, key))
                 )
-                let subVol = mBar.volume / bucketsPerMinute
                 out.append(
                     Bar(
                         timestamp: mBar.timestamp.addingTimeInterval(Double(sec0)),
@@ -1725,7 +1801,7 @@ public enum BarGenerator: Sendable {
                         high: hi,
                         low: lo,
                         close: c,
-                        volume: subVol,
+                        volume: share + (b < rest ? 1 : 0),
                         interval: interval,
                         session: mBar.session,
                         tradeDayOffset: mBar.tradeDayOffset
@@ -1734,6 +1810,22 @@ public enum BarGenerator: Sendable {
             }
         }
         return (count > 0 && out.count > count) ? Array(out.suffix(count)) : out
+    }
+
+    /// Time an option that expires on `expiryDay` has left at a moment of the simulation, in years. One that has expired already ended at the close of its last day, 1:00 PM on a half day.
+    internal static func yearsToExpiry(expiryDay: Int, dayOffset d: Int, minuteET m: Double) -> Double {
+        guard expiryDay < 0 else {
+            return BlackScholes.timeToExpiryYears(dte: expiryDay) + (Double(-d * 1_440 + canonicalNowMinuteET) - m) / 525_600.0
+        }
+        return (Double((expiryDay - d) * 1_440 + closeMinuteET(dayOffset: expiryDay)) - m) / 525_600.0
+    }
+
+    /// The last trade of an option: the end of its own regular session on its expiration day (4:15 PM for options on SPY, `GATEWAY-FACTS.md` §Hours).
+    internal static func lastTrade(expiry: TradeDate, schedule: SessionSchedule) -> EasternWallTime {
+        EasternWallTime(
+            calendarDate: expiry,
+            minuteOfDay: schedule.regularCloseMinute(on: expiry) ?? closeMinuteET(dayOffset: expiry.mockDayOffset)
+        )
     }
 
     private static func makeOptionBars(
@@ -1767,7 +1859,8 @@ public enum BarGenerator: Sendable {
         }
         let wantCount = rawCount.map { max(1, $0) } ?? 0
 
-        let baseDte = max(0, expiryDate.calendarDays(from: .canonicalMockToday))
+        let expiryDay = expiryDate.mockDayOffset
+        let lastMinute = lastTrade(expiry: expiryDate, schedule: optSchedule).minuteOfDay
         let solvedIV = ChainAndBookGenerator.optionImpliedVolatility(
             underlying: normalized,
             expiryId: option.expiry,
@@ -1778,7 +1871,7 @@ public enum BarGenerator: Sendable {
         func priceOption(spot: Double, dayOffset d: Int, minuteET m: Double) -> Double {
             let tYears = max(
                 1e-6,
-                BlackScholes.timeToExpiryYears(dte: baseDte) + (Double(-d * 1_440 + canonicalNowMinuteET) - m) / 525_600.0
+                yearsToExpiry(expiryDay: expiryDay, dayOffset: d, minuteET: m)
             )
             return max(
                 0.01,
@@ -1801,10 +1894,12 @@ public enum BarGenerator: Sendable {
                 if !extendedHours && seg.kind != .regular {
                     return nil
                 }
+                let end = T < expiryDay ? seg.end.minuteOfDay : min(seg.end.minuteOfDay, lastMinute)
+                guard T <= expiryDay, seg.start.minuteOfDay < end else { return nil }
                 return CalendarBarSegment(
                     calendarDay: T,
                     startMinute: seg.start.minuteOfDay,
-                    endMinute: seg.end.minuteOfDay,
+                    endMinute: end,
                     session: seg.kind
                 )
             }
@@ -1829,6 +1924,7 @@ public enum BarGenerator: Sendable {
                 let wall = EasternWallTime(date: mBar.timestamp)
                 let d = wall.calendarDate.mockDayOffset
                 let m = wall.minuteOfDay
+                let (share, rest) = mBar.volume.quotientAndRemainder(dividingBy: bucketsPerMinute)
                 for b in 0..<bucketsPerMinute {
                     let sec0 = b * stepSeconds
                     let sec1 = min(60, sec0 + stepSeconds)
@@ -1847,7 +1943,7 @@ public enum BarGenerator: Sendable {
                             high: hi,
                             low: lo,
                             close: c,
-                            volume: max(1, mBar.volume / bucketsPerMinute),
+                            volume: share + (b < rest ? 1 : 0),
                             interval: interval,
                             session: mBar.session,
                             tradeDayOffset: mBar.tradeDayOffset
