@@ -1,0 +1,43 @@
+# The hidden hand: using the opened app without a screen
+
+A picture shows how a page looks, a test of a view model shows that a value is right. Neither shows that a click arrives, that a field takes what is typed, or that a menu opens where it was asked for: on 2026-12-22 the first walk through the opened app found 164 such faults behind 750 passing tests (`docs/dev/reviews/WALK-1.md`). So every step that changes something a person can click, type or drag tries it with this tool before it is finished.
+
+It opens a copy of the app built in this folder: the real app with its real event loop, on the simulated market. Its windows are transparent, it never becomes active, and the clipboard, the sounds, the notifications, the Keychain, Touch ID and file panels are stand-ins that print what the app asked for. Its data lies in `.build/hand/run/NAME/`. Several copies with different names can run at once. This is the one exception from Rule 15 (nothing shows up on the owner's screen).
+
+    zsh docs/dev/hand/prepare.sh            after every build you want to try (two seconds; it takes the debug build of this folder)
+    zsh docs/dev/hand/open.sh NAME new      opens a hidden copy with an empty data folder (without "new" it keeps the data of its last run)
+    zsh docs/dev/hand/open.sh NAME new chinese     the same, macOS set to Simplified Chinese
+    zsh docs/dev/hand/do.sh NAME <<'EOF'    does the commands below, one per line, and prints what happened
+    ...
+    zsh docs/dev/hand/quit.sh NAME          ends this one copy (never end a process in another way)
+
+Wait about 4 s after opening. At the end quit every copy you opened.
+
+## Commands
+| Command | What it does |
+|---|---|
+| `shot NAME` | a picture of every window, one pixel per point; its path is printed: open it with Read. x,y in the picture are the x,y for the commands |
+| `zoom NAME X Y W H` | a close-up, two pixels per point |
+| `click X Y [cmd\|shift\|alt\|ctrl]`, `dbl X Y`, `right X Y`, `hover X Y` | the mouse, in points from the top left corner of the window; the class of the view that is hit is printed |
+| `drag X1 Y1 X2 Y2` | press, move, let go; with ` hold` at the end the button stays down until `drop X Y` |
+| `scroll X Y DX DY` | the wheel, in points |
+| `tap TEXT`, `righttap TEXT`, `dbltap TEXT` | clicks what VoiceOver calls TEXT; `TEXT\|2` is the second one of that name |
+| `key cmd+k`, `key esc`, `key return`, `key space`, `key tab`, `key shift+tab`, `key up`, `key delete`, `key b` | a key, sent the way macOS sends it: command keys to the views of the window, then to the menu bar |
+| `type TEXT` | text into the field that has the keyboard; if none has it, it says so and sends single keys (as a person's typing would arrive) |
+| `clear`, `focus` | empties the field; says who has the keyboard |
+| `menu View > Trade`, `menus` | an item of the menu bar; the whole menu bar with shortcuts, dimmed items and items without effect |
+| `pick TITLE` | chooses from a system pop-up menu that just opened (its items are printed); Keel's own menus are views: click them |
+| `ax`, `find TEXT` | everything VoiceOver finds, with x,y and size; only what contains TEXT |
+| `mark`, `changes` | remembers what is there; prints what appeared and disappeared since (numbers are replaced by #). `NOTHING CHANGED` after a click is a hint for a dead control, but texts that Keel draws itself are not seen here: look at a picture too |
+| `windows`, `front N`, `size W H` | the windows; sends the commands to window N (0 = by itself); resizes |
+| `touchid yes\|no\|off`, `file PATH`, `clipboard` | what Touch ID answers; the file that a file panel gives; what was copied |
+| `wait S` | seconds |
+
+## Traps
+- It shows what is there at one moment: no animation (moves happen at once), no blur of glass (glass looks like a plain see-through or opaque plate; that is not a fault), no pointer shape.
+- Something that does not react may be the tool's fault. Before you call it a fault of the app, read the code that should react and say which line is the cause.
+- Prices move by themselves. The time of the simulated day runs on from 1:52 PM ET, Friday, December 4, 2026.
+- Between press and release of a click 0.09 s pass, as in life: what the app rebuilds in that time loses the click.
+- A sound counts as ended after 1.2 s. The Keychain is empty at every start, so a PIN does not outlive the copy; use 135790 as the test PIN.
+- After `click` on something that opens, give `wait 0.5` before the picture.
+- VoiceOver itself is not running: `ax` and `find` read the same tree that it reads.

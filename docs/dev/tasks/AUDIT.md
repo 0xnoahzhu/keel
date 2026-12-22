@@ -18,3 +18,5 @@ Check each; what still holds goes into the gap steps.
 - Every function of `KeelBroker` has a caller in `KeelCore` or `KeelApp`, and everything that is subscribed is given back. Every number that can change does change on screen when the broker sends a new one.
 - Every item of the menu bar, every button and every key has an effect in the opened app, not only in a picture: follow each to what it does.
 - A key that two receivers handle (the store and a view): Space, Return, Esc and the letters B, S, E. Follow each from the window's root view to the end.
+- `docs/dev/reviews/WALK-1.md` and what the reports `A17` to `A32` name as not repaired, not checked, or a question: open the code, or use the app with the hidden hand (`docs/dev/hand/README.md`), and see what still holds. What needs a decision of the owner goes into a list "For the owner" at the end of the audit's report.
+- Go through every page once with the hidden hand the way a person would on the first day: look at a stock, buy it, see the order fill, set a stop, change it, close the position, add an alert, lock and unlock. What does not work is the most important gap of all.

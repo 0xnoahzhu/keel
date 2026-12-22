@@ -42,4 +42,5 @@ n=$(cd Sources/KeelCore/Resources && ls -d *.lproj | tr '\n' ' ')
 if [ "$n" != "en.lproj zh-Hans.lproj " ]; then echo "FAIL only English and Simplified Chinese (rule 16): $n"; fail=1; else echo "ok   English and Simplified Chinese only (rule 16)"; fi
 chk "none of the languages that are gone (rule 16)" '\.(hindi|spanish|french|arabic|bengali)\b' Sources Tests
 [ -f docs/dev/reports/A23.md ] && chk "no mirrored layout (rule 16)" 'rightToLeft|RightToLeft|isRTL|isMirrored|[lL]ayoutDirection' Sources Tests
+[ -f docs/dev/reports/A23.md ] && chk "no known issue is left (rule 19)" 'withKnownIssue' Tests
 exit $fail

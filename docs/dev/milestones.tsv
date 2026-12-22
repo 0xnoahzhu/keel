@@ -39,6 +39,15 @@ A18	refactor(app): take the store, lists, strip and portfolio from the broker	ui
 A19	refactor(app): take the book, trades, options and the order window from the broker	ui
 A20	refactor(app): take the preview panel from the broker	ui
 A21	fix(app): repair the commands of macOS and what the walk through the app showed	ui
+A24	fix(app): make orders typable, reviewable, changeable and closable	ui
+A25	fix(app): give every key one owner	ui
+A26	fix(app): give the keyboard to what opens, and back when it closes	ui
+A27	fix(app): keep views alive under the pointer and open menus where they were asked for	ui
+A28	fix(app): repair the menus, rows and scroll bars of the portfolio	ui
+A29	fix(app): repair the chart, its intervals, the replay and the option chain	ui
+A30	fix(app): repair the preview panel, the chart windows and what is kept between starts	ui
+A31	fix(app): make every setting work and give every control a spoken name	ui
+A32	fix(domain): make the sentences, price steps and sums of orders agree	ui
 A22	refactor(core): shut the boundary between the interface and the simulated market	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui

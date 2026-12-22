@@ -1,0 +1,849 @@
+// The hidden hand: loaded into a test copy of Keel, it does what a file of commands says (click, type, menu, picture, list of what
+// is there). README.md beside this file is the guide. Nothing of it reaches the owner's Mac: windows are transparent and never become
+// active; the clipboard, sounds, notifications, the Keychain and Touch ID are stand-ins. It is no part of the app that people get.
+#import <AppKit/AppKit.h>
+#import <LocalAuthentication/LocalAuthentication.h>
+#import <Security/Security.h>
+#import <UserNotifications/UserNotifications.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+
+static NSString *folder;
+static NSMutableString *answer;
+static NSMutableArray<NSString *> *todo;
+static NSMenu *shownMenu;
+static NSWindow *chosen, *lastKey;
+static double resumeAt;
+static BOOL working;
+static int serial = 100;
+static NSMutableSet<NSString *> *before;
+static NSMutableDictionary *keychain;
+static int touchID = 0;
+static NSURL *fileToOpen;
+static NSHashTable *hovered;
+static NSPoint pointer;
+static NSUInteger buttons;
+static double now(void) { return NSProcessInfo.processInfo.systemUptime; }
+static void say(NSString *f, ...) {
+    va_list a;
+    va_start(a, f);
+    NSString *s = [[NSString alloc] initWithFormat:f arguments:a];
+    va_end(a);
+    @synchronized(folder) {
+        [answer appendFormat:@"%@\n", s];
+    }
+}
+
+// ---- windows
+static NSArray<NSWindow *> *windows(void) {
+    NSMutableArray *a = [NSMutableArray new];
+    for (NSWindow *w in NSApp.orderedWindows)
+        if (w.visible && w.contentView && w.frame.size.width > 40) [a addObject:w];
+    for (NSWindow *w in NSApp.windows)
+        if (w.visible && w.contentView && ![a containsObject:w] && w.frame.size.width > 40) [a addObject:w];
+    return a;
+}
+static NSWindow *front(void) {
+    if (chosen.visible) return chosen;
+    if (lastKey.visible) return lastKey;
+    NSWindow *big = nil;
+    for (NSWindow *w in windows())
+        if (!big || w.frame.size.width * w.frame.size.height > big.frame.size.width * big.frame.size.height) big = w;
+    return big;
+}
+static void hide(NSWindow *w) {
+    if (w.alphaValue != 0) w.alphaValue = 0;
+    if (!w.ignoresMouseEvents) w.ignoresMouseEvents = YES;
+}
+static NSPoint toWindow(NSWindow *w, double x, double y) { return NSMakePoint(x, w.frame.size.height - y); }
+
+#define SWAP(cls, sel, name, ret, ...)                                                                                           \
+    static IMP old_##name;                                                                                                       \
+    static ret new_##name(id self, SEL cmd, ##__VA_ARGS__)
+static void put(Class c, SEL s, IMP n, IMP *o) {
+    Method m = class_getInstanceMethod(c, s);
+    if (!m) {
+        fprintf(stderr, "hand: no %s\n", sel_getName(s));
+        return;
+    }
+    if (!class_addMethod(c, s, n, method_getTypeEncoding(m))) {
+        *o = method_setImplementation(m, n);
+    } else {
+        *o = method_getImplementation(m);
+    }
+}
+static IMP o_order, o_policy, o_menu, o_play, o_auth, o_add, o_can, o_eval, o_general, o_modal, o_url, o_makekey, o_duration;
+static void n_order(id s, SEL c, NSInteger place, NSInteger rel) {
+    hide(s);
+    ((void (*)(id, SEL, NSInteger, NSInteger))o_order)(s, c, place, rel);
+    hide(s);
+}
+static void n_makekey(id s, SEL c) {
+    lastKey = s;
+    hide(s);
+    ((void (*)(id, SEL))o_makekey)(s, c);
+}
+static BOOL n_policy(id s, SEL c, NSInteger p) {
+    return ((BOOL (*)(id, SEL, NSInteger))o_policy)(s, c, NSApplicationActivationPolicyAccessory);
+}
+static BOOL n_yes(id s, SEL c) { return YES; }
+static NSInteger n_regular(id s, SEL c) { return NSApplicationActivationPolicyRegular; }
+static BOOL n_first(id s, SEL c, id e) { return YES; }
+static void n_nothing(id s, SEL c) {}
+static void n_nothing1(id s, SEL c, BOOL b) {}
+static id n_key(id s, SEL c) { return front(); }
+static BOOL n_iskey(id s, SEL c) { return s == front(); }
+static NSUInteger n_occlusion(id s, SEL c) { return [(NSWindow *)s isVisible] ? NSWindowOcclusionStateVisible : 0; }
+static BOOL n_menu(NSMenu *s, SEL c, id item, NSPoint p, NSView *v) {
+    shownMenu = s;
+    say(@"a menu opened: %@", [[s.itemArray valueForKey:@"title"] componentsJoinedByString:@" | "]);
+    return YES;
+}
+static void n_context(id s, SEL c, NSMenu *m, NSEvent *e, NSView *v) { n_menu(m, c, nil, NSZeroPoint, v); }
+static BOOL n_play(NSSound *s, SEL c) {
+    say(@"SOUND %@", s.name ?: @"(a copy)");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        id d = s.delegate;
+        if ([d respondsToSelector:@selector(sound:didFinishPlaying:)]) [d sound:s didFinishPlaying:YES];
+    });
+    return YES;
+}
+static void n_auth(id s, SEL c, NSUInteger o, void (^done)(BOOL, NSError *)) {
+    say(@"asked for permission to notify: granted by the stand-in");
+    done(YES, nil);
+}
+static void n_add(id s, SEL c, UNNotificationRequest *r, void (^done)(NSError *)) {
+    say(@"NOTIFICATION \"%@\" — \"%@\"", r.content.title, r.content.body);
+    if (done) done(nil);
+}
+static BOOL n_can(id s, SEL c, NSInteger p, NSError **e) {
+    if (touchID == 0 && e) *e = [NSError errorWithDomain:LAErrorDomain code:LAErrorBiometryNotAvailable userInfo:nil];
+    return touchID != 0;
+}
+static void n_eval(id s, SEL c, NSInteger p, NSString *why, void (^done)(BOOL, NSError *)) {
+    say(@"TOUCH ID asked: \"%@\" -> %@", why, touchID == 1 ? @"finger right" : @"cancelled");
+    BOOL ok = touchID == 1;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_global_queue(0, 0),
+                   ^{ done(ok, ok ? nil : [NSError errorWithDomain:LAErrorDomain code:LAErrorUserCancel userInfo:nil]); });
+}
+static id n_general(id s, SEL c) {
+    return [NSPasteboard pasteboardWithName:[@"keel-hand-" stringByAppendingString:folder.lastPathComponent]];
+}
+static NSInteger n_modal(id s, SEL c) {
+    say(@"FILE PANEL %@ -> %@", NSStringFromClass([s class]), fileToOpen ?: @"cancelled");
+    return fileToOpen ? NSModalResponseOK : NSModalResponseCancel;
+}
+static id n_url(id s, SEL c) { return fileToOpen; }
+static NSPoint n_pointer(id s, SEL c) { return pointer; }
+static NSPoint n_pointerInWindow(id s, SEL c) { return [(NSWindow *)s convertPointFromScreen:pointer]; }
+static NSUInteger n_buttons(id s, SEL c) { return buttons; }
+static void n_duration(id s, SEL c, NSTimeInterval d) { ((void (*)(id, SEL, NSTimeInterval))o_duration)(s, c, 0); }
+static NSTimeInterval n_noTime(id s, SEL c) { return 0; }
+
+// ---- the Keychain in memory
+static OSStatus k_add(CFDictionaryRef q, CFTypeRef *r) {
+    NSDictionary *d = (__bridge id)q;
+    NSString *k = [NSString stringWithFormat:@"%@/%@", d[(id)kSecAttrService], d[(id)kSecAttrAccount]];
+    @synchronized(keychain) {
+        if (keychain[k]) return errSecDuplicateItem;
+        keychain[k] = d[(id)kSecValueData] ?: NSData.data;
+    }
+    return errSecSuccess;
+}
+static OSStatus k_get(CFDictionaryRef q, CFTypeRef *r) {
+    NSDictionary *d = (__bridge id)q;
+    NSString *k = [NSString stringWithFormat:@"%@/%@", d[(id)kSecAttrService], d[(id)kSecAttrAccount]];
+    NSData *v;
+    @synchronized(keychain) {
+        v = keychain[k];
+    }
+    if (!v) return errSecItemNotFound;
+    if (r) *r = CFBridgingRetain(v);
+    return errSecSuccess;
+}
+static OSStatus k_set(CFDictionaryRef q, CFDictionaryRef n) {
+    NSDictionary *d = (__bridge id)q;
+    NSString *k = [NSString stringWithFormat:@"%@/%@", d[(id)kSecAttrService], d[(id)kSecAttrAccount]];
+    @synchronized(keychain) {
+        if (!keychain[k]) return errSecItemNotFound;
+        keychain[k] = ((__bridge NSDictionary *)n)[(id)kSecValueData];
+    }
+    return errSecSuccess;
+}
+static OSStatus k_del(CFDictionaryRef q) {
+    NSDictionary *d = (__bridge id)q;
+    NSString *service = d[(id)kSecAttrService], *account = d[(id)kSecAttrAccount];
+    BOOL any = NO;
+    @synchronized(keychain) {
+        for (NSString *k in keychain.allKeys)
+            if ([k hasPrefix:[NSString stringWithFormat:@"%@/", service]] &&
+                (!account || [k hasSuffix:[@"/" stringByAppendingString:account]])) {
+                [keychain removeObjectForKey:k];
+                any = YES;
+            }
+    }
+    return any ? errSecSuccess : errSecItemNotFound;
+}
+#define INTERPOSE(n, o)                                                                                                          \
+    __attribute__((used)) static struct {                                                                                        \
+        const void *a;                                                                                                           \
+        const void *b;                                                                                                           \
+    } i_##o __attribute__((section("__DATA,__interpose"))) = {(const void *)&n, (const void *)&o};
+INTERPOSE(k_add, SecItemAdd)
+INTERPOSE(k_get, SecItemCopyMatching) INTERPOSE(k_set, SecItemUpdate) INTERPOSE(k_del, SecItemDelete)
+
+    // ---- what is on the screen
+    static NSString *str(id o, SEL s) {
+    if (![o respondsToSelector:s]) return nil;
+    @try {
+        id v = ((id (*)(id, SEL))objc_msgSend)(o, s);
+        if ([v isKindOfClass:NSString.class]) return v;
+        if ([v isKindOfClass:NSAttributedString.class]) return [v string];
+        if ([v isKindOfClass:NSNumber.class]) return [v stringValue];
+    } @catch (NSException *e) {}
+    return nil;
+}
+static NSString *one(NSString *s) { return [s stringByReplacingOccurrencesOfString:@"\n" withString:@" / "]; }
+static BOOL overrides(id e) {
+    if (![e isKindOfClass:NSView.class]) return NO;
+    static IMP base;
+    if (!base) base = class_getMethodImplementation(NSView.class, @selector(isAccessibilityEnabled));
+    if (class_getMethodImplementation([e class], @selector(isAccessibilityEnabled)) != base) return YES;
+    return NO;
+}
+typedef void (^Visit)(id e, NSString *role, NSString *name, NSString *value, NSRect r, BOOL enabled, int depth);
+static void walk(id e, NSWindow *w, int depth, NSMutableSet *seen, Visit v) {
+    if (depth > 40 || !e || [seen containsObject:[NSValue valueWithNonretainedObject:e]]) return;
+    [seen addObject:[NSValue valueWithNonretainedObject:e]];
+    NSString *role = str(e, @selector(accessibilityRole));
+    NSString *name = str(e, @selector(accessibilityLabel));
+    NSString *title = str(e, @selector(accessibilityTitle));
+    NSString *value = str(e, @selector(accessibilityValue));
+    if (!name.length) name = title;
+    NSRect r = NSZeroRect;
+    if ([e respondsToSelector:@selector(accessibilityFrame)]) {
+        r = [e accessibilityFrame];
+        r.origin.x -= w.frame.origin.x;
+        r.origin.y = NSMaxY(w.frame) - NSMaxY(r);
+    }
+    BOOL on = YES;
+    if ([e isKindOfClass:NSControl.class])
+        on = [(NSControl *)e isEnabled];
+    else if ([e isKindOfClass:NSAccessibilityElement.class] || overrides(e))
+        on = [e isAccessibilityEnabled];
+    BOOL ignored = [e respondsToSelector:@selector(isAccessibilityElement)] ? ![e isAccessibilityElement] : NO;
+    if (!ignored)
+        v(e, [role stringByReplacingOccurrencesOfString:@"AX" withString:@""] ?: @"?", name ?: @"", value ?: @"", r, on, depth);
+    NSArray *kids = [e respondsToSelector:@selector(accessibilityChildren)] ? [e accessibilityChildren] : nil;
+    for (id k in kids) walk(k, w, depth + 1, seen, v);
+}
+static void elements(NSWindow *w, Visit v) { walk(w, w, 0, [NSMutableSet new], v); }
+static NSString *describe(NSString *role, NSString *name, NSString *value, NSRect r, BOOL on) {
+    NSMutableString *s = [NSMutableString stringWithFormat:@"%@ \"%@\"", role, one(name)];
+    if (value.length && ![value isEqualToString:name]) [s appendFormat:@" = \"%@\"", one(value)];
+    [s appendFormat:@"  @%.0f,%.0f %.0fx%.0f", r.origin.x, r.origin.y, r.size.width, r.size.height];
+    if (!on) [s appendString:@" (disabled)"];
+    return s;
+}
+static NSString *plain(NSString *s) {
+    NSMutableString *o = [NSMutableString new];
+    BOOL digit = NO;
+    for (NSUInteger i = 0; i < s.length; i++) {
+        unichar c = [s characterAtIndex:i];
+        if ((c >= '0' && c <= '9') || c == '.' || c == ',' || c == '+' || c == 0x2212 || c == '-') {
+            if (!digit) [o appendString:@"#"];
+            digit = YES;
+        } else {
+            [o appendFormat:@"%C", c];
+            digit = NO;
+        }
+    }
+    return o;
+}
+static NSMutableSet *snapshot(void) {
+    NSMutableSet *s = [NSMutableSet new];
+    for (NSWindow *w in windows()) {
+        NSString *t = [NSString stringWithFormat:@"[%@] ", NSStringFromClass(w.class)];
+        elements(w, ^(id e, NSString *role, NSString *name, NSString *value, NSRect r, BOOL on, int d) {
+            if ([role isEqualToString:@"Group"] && !name.length && !value.length) return;
+            [s addObject:[t stringByAppendingString:[NSString stringWithFormat:@"%@ \"%@\" = \"%@\"%@", role, plain(one(name)),
+                                                                               plain(one(value)), on ? @"" : @" (disabled)"]]];
+        });
+    }
+    return s;
+}
+
+// ---- hands
+static void mouse(NSWindow *w, NSPoint p, NSEventType t, int clicks, NSUInteger flags) {
+    NSEvent *e = [NSEvent mouseEventWithType:t
+                                    location:p
+                               modifierFlags:flags
+                                   timestamp:now()
+                                windowNumber:w.windowNumber
+                                     context:nil
+                                 eventNumber:serial++
+                                  clickCount:clicks
+                                    pressure:(t == NSEventTypeLeftMouseDown || t == NSEventTypeLeftMouseDragged) ? 1 : 0];
+    pointer = [w convertPointToScreen:p];
+    buttons = t == NSEventTypeLeftMouseDown || t == NSEventTypeLeftMouseDragged ? 1 : t == NSEventTypeRightMouseDown ? 2 : 0;
+    [NSApp postEvent:e atStart:NO];
+}
+static NSView *under(NSWindow *w, NSPoint p) {
+    NSView *root = w.contentView.superview ?: w.contentView;
+    return [root hitTest:root.superview ? [root.superview convertPoint:p fromView:nil] : p];
+}
+static void hover(NSWindow *w, NSPoint p) {
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:w.contentView.superview ?: w.contentView];
+    NSMutableArray *found = [NSMutableArray new];
+    while (stack.count) {
+        NSView *v = stack.lastObject;
+        [stack removeLastObject];
+        if (v.hidden) continue;
+        NSPoint at = [v convertPoint:p fromView:nil];
+        if (NSPointInRect(at, v.bounds)) [v updateTrackingAreas];
+        for (NSTrackingArea *a in v.trackingAreas) {
+            NSRect r = NSIntersectionRect((a.options & NSTrackingInVisibleRect) ? v.bounds : a.rect, v.visibleRect);
+            if (a.owner && NSPointInRect(at, r)) [found addObject:a];
+        }
+        [stack addObjectsFromArray:v.subviews];
+    }
+    for (NSTrackingArea *a in hovered.allObjects)
+        if (![found containsObject:a]) {
+            [hovered removeObject:a];
+            if (a.owner && (a.options & NSTrackingMouseEnteredAndExited) && [a.owner respondsToSelector:@selector(mouseExited:)])
+                [(id)a.owner mouseExited:[NSEvent enterExitEventWithType:NSEventTypeMouseExited
+                                                                location:p
+                                                           modifierFlags:0
+                                                               timestamp:now()
+                                                            windowNumber:w.windowNumber
+                                                                 context:nil
+                                                             eventNumber:serial++
+                                                          trackingNumber:0
+                                                                userData:NULL]];
+        }
+    for (NSTrackingArea *a in found) {
+        if (![hovered containsObject:a]) {
+            [hovered addObject:a];
+            if ((a.options & NSTrackingMouseEnteredAndExited) && [a.owner respondsToSelector:@selector(mouseEntered:)])
+                [(id)a.owner mouseEntered:[NSEvent enterExitEventWithType:NSEventTypeMouseEntered
+                                                                 location:p
+                                                            modifierFlags:0
+                                                                timestamp:now()
+                                                             windowNumber:w.windowNumber
+                                                                  context:nil
+                                                              eventNumber:serial++
+                                                           trackingNumber:0
+                                                                 userData:NULL]];
+        }
+        if ((a.options & NSTrackingMouseMoved) && [a.owner respondsToSelector:@selector(mouseMoved:)])
+            [(id)a.owner mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved
+                                                       location:p
+                                                  modifierFlags:0
+                                                      timestamp:now()
+                                                   windowNumber:w.windowNumber
+                                                        context:nil
+                                                    eventNumber:serial++
+                                                     clickCount:0
+                                                       pressure:0]];
+    }
+}
+// A person holds the button for a moment. The app gets its turn between press and release: what is rebuilt under the pointer loses the
+// click here as it does in life.
+static void click(NSWindow *w, NSPoint p, int times, BOOL right, NSUInteger flags) {
+    NSView *v = under(w, p);
+    say(@"  hits %@", v ? NSStringFromClass(v.class) : @"nothing");
+    hover(w, p);
+    NSMutableArray *more = [NSMutableArray new];
+    for (int i = 1; i <= times; i++)
+        for (NSNumber *t in right ? @[ @(NSEventTypeRightMouseDown), @(NSEventTypeRightMouseUp) ]
+                                  : @[ @(NSEventTypeLeftMouseDown), @(NSEventTypeLeftMouseUp) ])
+            [more addObject:[NSString stringWithFormat:@"-button %f %f %@ %d %lu", p.x, w.frame.size.height - p.y, t, i,
+                                                       (unsigned long)flags]];
+    [todo insertObjects:more atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, more.count)]];
+}
+static NSUInteger flagsOf(NSString *s, NSString **rest) {
+    NSUInteger f = 0;
+    NSMutableArray *a = [[s componentsSeparatedByString:@"+"] mutableCopy];
+    if ([s hasSuffix:@"++"]) {
+        a = [[[s substringToIndex:s.length - 2] componentsSeparatedByString:@"+"] mutableCopy];
+        [a addObject:@"+"];
+    }
+    while (a.count > 1) {
+        NSString *m = a[0];
+        if ([m isEqualToString:@"cmd"])
+            f |= NSEventModifierFlagCommand;
+        else if ([m isEqualToString:@"shift"])
+            f |= NSEventModifierFlagShift;
+        else if ([m isEqualToString:@"alt"])
+            f |= NSEventModifierFlagOption;
+        else if ([m isEqualToString:@"ctrl"])
+            f |= NSEventModifierFlagControl;
+        else
+            break;
+        [a removeObjectAtIndex:0];
+    }
+    *rest = [a componentsJoinedByString:@"+"];
+    return f;
+}
+static NSMenuItem *item(NSMenu *m, NSArray *path, NSUInteger i) {
+    [m update];
+    for (NSMenuItem *it in m.itemArray) {
+        NSString *a = [path[i] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if ([it.title isEqualToString:a] || [it.title hasPrefix:a]) {
+            if (i + 1 == path.count) return it;
+            return it.submenu ? item(it.submenu, path, i + 1) : nil;
+        }
+    }
+    return nil;
+}
+static void press(NSMenuItem *it) {
+    if (!it) {
+        say(@"  no such item");
+        return;
+    }
+    if (!it.enabled) {
+        say(@"  \"%@\" is dimmed", it.title);
+        return;
+    }
+    id t = it.target ?: [NSApp targetForAction:it.action to:nil from:it];
+    say(@"  \"%@\" -> %@ %@", it.title, NSStringFromSelector(it.action) ?: @"no action",
+        t ? NSStringFromClass([t class]) : @"NOBODY");
+    if (it.action) [NSApp sendAction:it.action to:it.target from:it];
+}
+static NSMenuItem *byKey(NSMenu *m, NSString *k, NSUInteger f) {
+    [m update];
+    for (NSMenuItem *it in m.itemArray) {
+        if (it.submenu) {
+            NSMenuItem *x = byKey(it.submenu, k, f);
+            if (x) return x;
+            continue;
+        }
+        if (!it.keyEquivalent.length) continue;
+        NSUInteger g = it.keyEquivalentModifierMask & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
+                                                       NSEventModifierFlagOption | NSEventModifierFlagShift);
+        NSString *q = it.keyEquivalent;
+        if (![q isEqualToString:q.lowercaseString]) {
+            g |= NSEventModifierFlagShift;
+            q = q.lowercaseString;
+        }
+        NSDictionary *n = @{
+            @"left" : @"\uF702",
+            @"right" : @"\uF703",
+            @"up" : @"\uF700",
+            @"down" : @"\uF701",
+            @"return" : @"\r",
+            @"delete" : @"\x08",
+            @"esc" : @"\e",
+            @"space" : @" "
+        };
+        if ([q isEqualToString:n[k] ?: k.lowercaseString] && g == f) return it;
+    }
+    return nil;
+}
+static void key(NSString *spec) {
+    NSString *k;
+    NSUInteger f = flagsOf(spec, &k);
+    NSDictionary *names = @{
+        @"esc" : @[ @"\e", @53 ],
+        @"return" : @[ @"\r", @36 ],
+        @"enter" : @[ @"\3", @76 ],
+        @"space" : @[ @" ", @49 ],
+        @"tab" : @[ @"\t", @48 ],
+        @"delete" : @[ @"\x7f", @51 ],
+        @"up" : @[ @"\uF700", @126 ],
+        @"down" : @[ @"\uF701", @125 ],
+        @"left" : @[ @"\uF702", @123 ],
+        @"right" : @[ @"\uF703", @124 ],
+        @"home" : @[ @"\uF729", @115 ],
+        @"end" : @[ @"\uF72B", @119 ],
+        @"pageup" : @[ @"\uF72C", @116 ],
+        @"pagedown" : @[ @"\uF72D", @121 ]
+    };
+    NSArray *n = names[k];
+    NSString *c = n ? n[0] : k;
+    NSString *shown = c;
+    int code = n ? [n[1] intValue] : 0;
+    if (!n) {
+        NSString *row = @"asdfhgzxcv\u00a7bqweryt123465=97-80]ou[ip\rlj'k;\\,/nm.\t `";
+        NSRange r = [row rangeOfString:k.lowercaseString];
+        if (r.location != NSNotFound) code = (int)r.location;
+    }
+    if ([k isEqualToString:@"tab"] && (f & NSEventModifierFlagShift))
+        shown = c = @"\x19";
+    else if (!n && (f & NSEventModifierFlagShift))
+        shown = c = k.uppercaseString;
+    if (n && code >= 115) f |= NSEventModifierFlagFunction | (code >= 123 ? NSEventModifierFlagNumericPad : 0);
+    NSWindow *w = front();
+    NSEvent * (^make)(NSEventType) = ^(NSEventType t) {
+        return [NSEvent keyEventWithType:t
+                                location:NSZeroPoint
+                           modifierFlags:f
+                               timestamp:now()
+                            windowNumber:w.windowNumber
+                                 context:nil
+                              characters:shown
+             charactersIgnoringModifiers:c
+                               isARepeat:NO
+                                 keyCode:code];
+    };
+    NSEvent *e = make(NSEventTypeKeyDown);
+    BOOL done = NO;
+    if (f & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) {
+        done = [w performKeyEquivalent:e];
+        if (done)
+            say(@"  taken by a view of the window");
+        else {
+            NSMenuItem *it = byKey(NSApp.mainMenu, k, f);
+            if (it) {
+                done = YES;
+                say(@"  the menu bar:");
+                press(it);
+            } else
+                say(@"  no item of the menu bar has it");
+        }
+    }
+    if (!done) {
+        [w sendEvent:e];
+        [w sendEvent:make(NSEventTypeKeyUp)];
+    }
+}
+static void dump(NSMenu *m, int d) {
+    [m update];
+    for (NSMenuItem *it in m.itemArray) {
+        if (it.separatorItem) continue;
+        NSMutableString *k = [NSMutableString new];
+        if (it.keyEquivalent.length) {
+            NSUInteger f = it.keyEquivalentModifierMask;
+            if (f & NSEventModifierFlagControl) [k appendString:@"ctrl+"];
+            if (f & NSEventModifierFlagOption) [k appendString:@"alt+"];
+            if (f & NSEventModifierFlagShift) [k appendString:@"shift+"];
+            if (f & NSEventModifierFlagCommand) [k appendString:@"cmd+"];
+            [k appendString:it.keyEquivalent];
+        }
+        id t = it.target ?: (it.action ? [NSApp targetForAction:it.action to:nil from:it] : nil);
+        say(@"%*s%@%@%@%@%@", d * 3, "", it.title, k.length ? [@"  " stringByAppendingString:k] : @"",
+            it.state == NSControlStateValueOn ? @"  (checked)" : @"",
+            it.submenu   ? @""
+            : it.enabled ? @""
+                         : @"  (dimmed)",
+            !it.submenu && it.enabled && !t ? @"  NO EFFECT" : @"");
+        if (it.submenu) dump(it.submenu, d + 1);
+    }
+}
+static NSBitmapImageRep *drawn(NSWindow *w) {
+    NSView *v = w.contentView.superview ?: w.contentView;
+    NSBitmapImageRep *r = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
+    [v cacheDisplayInRect:v.bounds toBitmapImageRep:r];
+    return r;
+}
+static NSBitmapImageRep *scaled(NSBitmapImageRep *r, NSRect from, NSInteger wide, NSInteger high) {
+    NSBitmapImageRep *o = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                  pixelsWide:wide
+                                                                  pixelsHigh:high
+                                                               bitsPerSample:8
+                                                             samplesPerPixel:4
+                                                                    hasAlpha:YES
+                                                                    isPlanar:NO
+                                                              colorSpaceName:NSDeviceRGBColorSpace
+                                                                 bytesPerRow:0
+                                                                bitsPerPixel:0];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext *g = [NSGraphicsContext graphicsContextWithBitmapImageRep:o];
+    g.imageInterpolation = NSImageInterpolationHigh;
+    NSGraphicsContext.currentContext = g;
+    [r drawInRect:NSMakeRect(0, 0, wide, high)
+              fromRect:from
+             operation:NSCompositingOperationCopy
+              fraction:1
+        respectFlipped:NO
+                 hints:nil];
+    [NSGraphicsContext restoreGraphicsState];
+    return o;
+}
+static NSString *save(NSBitmapImageRep *r, NSString *name) {
+    NSString *p = [folder stringByAppendingPathComponent:[name stringByAppendingString:@".png"]];
+    [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:p atomically:YES];
+    return p;
+}
+static void shot(NSString *name) {
+    int n = 0;
+    for (NSWindow *w in windows()) {
+        NSBitmapImageRep *r = drawn(w);
+        NSRect all = NSMakeRect(0, 0, r.size.width, r.size.height);
+        NSString *p = save(scaled(r, all, (NSInteger)w.frame.size.width, (NSInteger)w.frame.size.height),
+                           [NSString stringWithFormat:@"%@%@", name, n ? [NSString stringWithFormat:@"-%d", n + 1] : @""]);
+        say(@"  picture %@ (one pixel is one point; %@)", p, NSStringFromClass(w.class));
+        n++;
+    }
+}
+static void run(NSString *line) {
+    NSRange sp = [line rangeOfString:@" "];
+    NSString *c = sp.location == NSNotFound ? line : [line substringToIndex:sp.location];
+    NSString *r = sp.location == NSNotFound ? @""
+                                            : [[line substringFromIndex:sp.location + 1]
+                                                  stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    NSArray<NSString *> *a = [r componentsSeparatedByString:@" "];
+    double (^n)(NSUInteger) = ^double(NSUInteger i) { return i < a.count ? a[i].doubleValue : 0; };
+    NSWindow *w = front();
+    double pause = 0.35;
+    if (![line hasPrefix:@"-"]) say(@"> %@", line);
+    if ([c isEqualToString:@"wait"])
+        pause = n(0);
+    else if ([c isEqualToString:@"windows"]) {
+        for (NSWindow *x in windows())
+            say(@"  %@ \"%@\" %.0f x %.0f%@%@", NSStringFromClass(x.class), x.title, x.frame.size.width, x.frame.size.height,
+                x == w ? @"  <- commands go here" : @"", x.sheetParent ? @" (sheet)" : @"");
+    } else if ([c isEqualToString:@"front"]) {
+        NSArray *all = windows();
+        NSUInteger i = r.integerValue;
+        chosen = i && i <= all.count ? all[i - 1] : nil;
+        say(@"  %@", NSStringFromClass(front().class));
+    } else if ([c isEqualToString:@"ax"] || [c isEqualToString:@"find"]) {
+        __block int k = 0;
+        elements(w, ^(id e, NSString *role, NSString *name, NSString *value, NSRect q, BOOL on, int d) {
+            if ([role isEqualToString:@"Group"] && !name.length && !value.length) return;
+            if (r.length && [name rangeOfString:r options:NSCaseInsensitiveSearch].location == NSNotFound &&
+                [value rangeOfString:r options:NSCaseInsensitiveSearch].location == NSNotFound && ![role isEqualToString:r])
+                return;
+            k++;
+            say(@"  %@", describe(role, name, value, q, on));
+        });
+        if (!k) say(@"  nothing");
+    } else if ([c isEqualToString:@"tree"]) {
+        __block void (^go)(NSView *, int);
+        void (^__block __weak weak)(NSView *, int);
+        go = ^(NSView *v, int d) {
+            NSRect q = [v convertRect:v.bounds toView:nil];
+            NSString *l = [v accessibilityLabel];
+            say(@"%*s%@%@ @%.0f,%.0f %.0fx%.0f  element %d, children %lu", d * 2, "", NSStringFromClass(v.class),
+                l.length ? [NSString stringWithFormat:@" \"%@\"", l] : @"", q.origin.x, w.frame.size.height - NSMaxY(q),
+                q.size.width, q.size.height, v.isAccessibilityElement, (unsigned long)[v accessibilityChildren].count);
+            for (NSView *s in v.subviews)
+                if (!s.hidden) weak(s, d + 1);
+        };
+        weak = go;
+        NSView *root = under(w, toWindow(w, n(0), n(1)));
+        for (int i = 0; i < (int)n(2) && root.superview; i++) root = root.superview;
+        if (root) go(root, 0);
+    } else if ([c isEqualToString:@"mark"])
+        before = snapshot();
+    else if ([c isEqualToString:@"changes"]) {
+        NSMutableSet *s = snapshot();
+        NSMutableSet *plus = [s mutableCopy], *minus = [before ?: [NSSet new] mutableCopy];
+        [plus minusSet:before ?: [NSSet new]];
+        [minus minusSet:s];
+        for (NSString *x in [plus.allObjects sortedArrayUsingSelector:@selector(compare:)]) say(@"  + %@", x);
+        for (NSString *x in [minus.allObjects sortedArrayUsingSelector:@selector(compare:)]) say(@"  - %@", x);
+        if (!plus.count && !minus.count) say(@"  NOTHING CHANGED");
+        before = s;
+    } else if ([c isEqualToString:@"tap"] || [c isEqualToString:@"righttap"] || [c isEqualToString:@"dbltap"]) {
+        NSString *text = r;
+        int nth = 1;
+        NSRange bar = [r rangeOfString:@"|" options:NSBackwardsSearch];
+        if (bar.location != NSNotFound) {
+            nth = [[r substringFromIndex:bar.location + 1] intValue];
+            text = [r substringToIndex:bar.location];
+        }
+        __block int k = 0;
+        __block NSRect at = NSZeroRect;
+        __block NSString *what = nil;
+        for (int pass = 0; pass < 3 && !what; pass++) {
+            k = 0;
+            elements(w, ^(id e, NSString *role, NSString *name, NSString *value, NSRect q, BOOL on, int d) {
+                if (what || q.size.width < 1 || [role isEqualToString:@"Window"]) return;
+                BOOL match = pass == 0   ? ([name isEqualToString:text] || [value isEqualToString:text])
+                             : pass == 1 ? [name hasPrefix:text] || [value hasPrefix:text]
+                                         : [name rangeOfString:text].location != NSNotFound ||
+                                               [value rangeOfString:text].location != NSNotFound;
+                if (match && ++k == nth) {
+                    at = q;
+                    what = describe(role, name, value, q, on);
+                }
+            });
+        }
+        if (!what)
+            say(@"  nothing is called \"%@\"", text);
+        else {
+            say(@"  %@", what);
+            click(w, toWindow(w, NSMidX(at), NSMidY(at)), [c isEqualToString:@"dbltap"] ? 2 : 1, [c isEqualToString:@"righttap"],
+                  0);
+        }
+    } else if ([c isEqualToString:@"click"])
+        click(w, toWindow(w, n(0), n(1)), 1, NO,
+              a.count > 2 ? flagsOf([a[2] stringByAppendingString : @"+x"], &(NSString *) { nil }) : 0);
+    else if ([c isEqualToString:@"dbl"])
+        click(w, toWindow(w, n(0), n(1)), 2, NO, 0);
+    else if ([c isEqualToString:@"right"])
+        click(w, toWindow(w, n(0), n(1)), 1, YES, 0);
+    else if ([c isEqualToString:@"hover"]) {
+        NSPoint p = toWindow(w, n(0), n(1));
+        say(@"  over %@", NSStringFromClass(under(w, p).class));
+        hover(w, p);
+        NSMutableSet *who = [NSMutableSet new];
+        for (NSTrackingArea *z in hovered)
+            if (z.owner) [who addObject:NSStringFromClass([(id)z.owner class])];
+        say(@"  told: %@", [who.allObjects componentsJoinedByString:@", "]);
+    } else if ([c isEqualToString:@"drag"]) {
+        int steps = 14;
+        NSMutableArray *more = [NSMutableArray new];
+        NSPoint p = toWindow(w, n(0), n(1));
+        say(@"  from %@", NSStringFromClass(under(w, p).class));
+        hover(w, p);
+        mouse(w, p, NSEventTypeLeftMouseDown, 1, 0);
+        for (int i = 1; i <= steps; i++)
+            [more addObject:[NSString stringWithFormat:@"-move %f %f", n(0) + (n(2) - n(0)) * i / steps,
+                                                       n(1) + (n(3) - n(1)) * i / steps]];
+        [more addObject:[NSString stringWithFormat:@"-move %f %f", n(2), n(3)]];
+        if (![r hasSuffix:@"hold"]) [more addObject:[NSString stringWithFormat:@"-letgo %f %f", n(2), n(3)]];
+        [todo insertObjects:more atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, more.count)]];
+        pause = 0.08;
+    } else if ([c isEqualToString:@"-button"]) {
+        NSEventType type = (NSEventType)n(2);
+        mouse(w, toWindow(w, n(0), n(1)), type, (int)n(3), (NSUInteger)n(4));
+        pause = type == NSEventTypeLeftMouseUp || type == NSEventTypeRightMouseUp ? 0.3 : 0.09;
+        if (n(3) == 1 && todo.count && [todo.firstObject hasPrefix:@"-button"]) pause = 0.09;
+    } else if ([c isEqualToString:@"-move"]) {
+        mouse(w, toWindow(w, n(0), n(1)), NSEventTypeLeftMouseDragged, 1, 0);
+        pause = 0.04;
+    } else if ([c isEqualToString:@"-letgo"] || [c isEqualToString:@"drop"])
+        mouse(w, toWindow(w, n(0), n(1)), NSEventTypeLeftMouseUp, 1, 0);
+    else if ([c isEqualToString:@"scroll"]) {
+        NSPoint p = toWindow(w, n(0), n(1));
+        NSView *v = under(w, p);
+        CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 2, (int)n(3), (int)n(2));
+        NSPoint sc = [w convertPointToScreen:p];
+        CGEventSetLocation(e, CGPointMake(sc.x, NSMaxY(NSScreen.screens.firstObject.frame) - sc.y));
+        NSEvent *ev = [NSEvent eventWithCGEvent:e];
+        CFRelease(e);
+        say(@"  over %@", NSStringFromClass(v.class));
+        [v scrollWheel:ev];
+    } else if ([c isEqualToString:@"key"])
+        key(r);
+    else if ([c isEqualToString:@"type"]) {
+        NSResponder *f = w.firstResponder;
+        if ([f isKindOfClass:NSTextView.class]) {
+            [(NSTextView *)f insertText:r replacementRange:NSMakeRange(NSNotFound, 0)];
+            say(@"  into %@", NSStringFromClass([[(NSTextView *)f delegate] class]));
+        } else {
+            say(@"  no text field has the keyboard (%@): sent as keys", NSStringFromClass(f.class));
+            for (NSUInteger i = 0; i < r.length; i++) key([r substringWithRange:NSMakeRange(i, 1)]);
+        }
+    } else if ([c isEqualToString:@"clear"]) {
+        NSResponder *f = w.firstResponder;
+        if ([f isKindOfClass:NSTextView.class]) {
+            [(NSTextView *)f selectAll:nil];
+            [(NSTextView *)f deleteBackward:nil];
+        } else
+            say(@"  no text field has the keyboard");
+    } else if ([c isEqualToString:@"focus"])
+        say(@"  %@ in %@",
+            NSStringFromClass([w.firstResponder isKindOfClass:NSTextView.class]
+                                  ? [[(NSTextView *)w.firstResponder delegate] class]
+                                  : w.firstResponder.class),
+            NSStringFromClass(w.class));
+    else if ([c isEqualToString:@"menu"])
+        press(item(NSApp.mainMenu, [r componentsSeparatedByString:@">"], 0));
+    else if ([c isEqualToString:@"menus"])
+        dump(NSApp.mainMenu, 0);
+    else if ([c isEqualToString:@"pick"]) {
+        NSMenuItem *it = shownMenu ? item(shownMenu, [r componentsSeparatedByString:@">"], 0) : nil;
+        shownMenu = nil;
+        press(it);
+    } else if ([c isEqualToString:@"size"]) {
+        NSRect f = w.frame;
+        f.size = NSMakeSize(n(0), n(1));
+        [w setFrame:f display:YES];
+        say(@"  now %.0f x %.0f (smallest %.0f x %.0f)", w.frame.size.width, w.frame.size.height, w.minSize.width,
+            w.minSize.height);
+    } else if ([c isEqualToString:@"shot"])
+        shot(r.length ? r : @"shot");
+    else if ([c isEqualToString:@"zoom"]) {
+        if (a.count < 5)
+            say(@"  zoom NAME X Y WIDTH HEIGHT");
+        else {
+            NSBitmapImageRep *r = drawn(w);
+            NSRect q = NSMakeRect(n(1), w.frame.size.height - n(2) - n(4), n(3), n(4));
+            say(@"  picture %@ (two pixels are one point, begins at %.0f,%.0f)",
+                save(scaled(r, q, (NSInteger)(n(3) * 2), (NSInteger)(n(4) * 2)), a[0]), n(1), n(2));
+        }
+    } else if ([c isEqualToString:@"touchid"])
+        touchID = [r isEqualToString:@"yes"] ? 1 : [r isEqualToString:@"no"] ? 2 : 0;
+    else if ([c isEqualToString:@"file"])
+        fileToOpen = r.length ? [NSURL fileURLWithPath:r] : nil;
+    else if ([c isEqualToString:@"clipboard"])
+        say(@"  \"%@\"", [n_general(nil, nil) stringForType:NSPasteboardTypeString]);
+    else
+        say(@"  unknown command");
+    resumeAt = now() + pause;
+}
+static void tick(void) {
+    for (NSWindow *w in NSApp.windows)
+        if (w.visible) hide(w);
+    if (now() < resumeAt) return;
+    if (todo.count) {
+        NSString *l = todo.firstObject;
+        [todo removeObjectAtIndex:0];
+        @try {
+            run(l);
+        } @catch (NSException *e) { say(@"  EXCEPTION %@", e.reason); }
+        return;
+    }
+    NSString *ask = [folder stringByAppendingPathComponent:@"ask"], *back = [folder stringByAppendingPathComponent:@"answer"];
+    if (working) {
+        @synchronized(folder) {
+            [answer writeToFile:back atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            [answer setString:@""];
+        }
+        working = NO;
+        return;
+    }
+    NSString *t = [NSString stringWithContentsOfFile:ask encoding:NSUTF8StringEncoding error:nil];
+    if (!t) return;
+    [NSFileManager.defaultManager removeItemAtPath:ask error:nil];
+    for (NSString *l in [t componentsSeparatedByString:@"\n"])
+        if (l.length) [todo addObject:l];
+    working = YES;
+}
+__attribute__((constructor)) static void start(void) {
+    @autoreleasepool {
+        folder = @(getenv("KEEL_HAND") ?: "/tmp");
+        answer = [NSMutableString new];
+        todo = [NSMutableArray new];
+        keychain = [NSMutableDictionary new];
+        hovered = [NSHashTable hashTableWithOptions:NSHashTableObjectPointerPersonality | NSHashTableStrongMemory];
+        put(NSApplication.class, @selector(setActivationPolicy:), (IMP)n_policy, &o_policy);
+        IMP x;
+        put(NSApplication.class, @selector(activationPolicy), (IMP)n_regular, &x);
+        put(NSApplication.class, @selector(isActive), (IMP)n_yes, &x);
+        put(NSApplication.class, @selector(activate), (IMP)n_nothing, &x);
+        put(NSApplication.class, @selector(activateIgnoringOtherApps:), (IMP)n_nothing1, &x);
+        put(NSApplication.class, @selector(keyWindow), (IMP)n_key, &x);
+        put(NSApplication.class, @selector(mainWindow), (IMP)n_key, &x);
+        put(NSWindow.class, @selector(isKeyWindow), (IMP)n_iskey, &x);
+        put(NSWindow.class, @selector(isMainWindow), (IMP)n_iskey, &x);
+        put(NSWindow.class, @selector(occlusionState), (IMP)n_occlusion, &x);
+        put(NSWindow.class, @selector(orderWindow:relativeTo:), (IMP)n_order, &o_order);
+        put(NSWindow.class, @selector(makeKeyWindow), (IMP)n_makekey, &o_makekey);
+        put(NSView.class, @selector(acceptsFirstMouse:), (IMP)n_first, &x);
+        put(NSMenu.class, @selector(popUpMenuPositioningItem:atLocation:inView:), (IMP)n_menu, &o_menu);
+        put(object_getClass(NSMenu.class), @selector(popUpContextMenu:withEvent:forView:), (IMP)n_context, &x);
+        put(NSSound.class, @selector(play), (IMP)n_play, &o_play);
+        put(object_getClass(NSPasteboard.class), @selector(generalPasteboard), (IMP)n_general, &o_general);
+        put(NSSavePanel.class, @selector(runModal), (IMP)n_modal, &o_modal);
+        put(NSSavePanel.class, @selector(URL), (IMP)n_url, &o_url);
+        put(UNUserNotificationCenter.class, @selector(requestAuthorizationWithOptions:completionHandler:), (IMP)n_auth, &o_auth);
+        put(UNUserNotificationCenter.class, @selector(addNotificationRequest:withCompletionHandler:), (IMP)n_add, &o_add);
+        put(LAContext.class, @selector(canEvaluatePolicy:error:), (IMP)n_can, &o_can);
+        put(LAContext.class, @selector(evaluatePolicy:localizedReason:reply:), (IMP)n_eval, &o_eval);
+        put(object_getClass(NSEvent.class), @selector(mouseLocation), (IMP)n_pointer, &x);
+        put(object_getClass(NSEvent.class), @selector(pressedMouseButtons), (IMP)n_buttons, &x);
+        put(NSWindow.class, @selector(mouseLocationOutsideOfEventStream), (IMP)n_pointerInWindow, &x);
+        // Nobody looks at the screen, which may be asleep: then no animation runs to its end. Moves happen at once.
+        put(NSAnimationContext.class, @selector(setDuration:), (IMP)n_duration, &o_duration);
+        put(NSAnimationContext.class, @selector(duration), (IMP)n_noTime, &x);
+        NSTimer *t = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *_) { tick(); }];
+        [NSRunLoop.mainRunLoop addTimer:t forMode:NSRunLoopCommonModes];
+        [NSRunLoop.mainRunLoop addTimer:t forMode:NSEventTrackingRunLoopMode];
+        [NSRunLoop.mainRunLoop addTimer:t forMode:NSModalPanelRunLoopMode];
+    }
+}

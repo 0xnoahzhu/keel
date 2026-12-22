@@ -114,17 +114,30 @@ main() {
 
   gate() { ( zsystem flock "$L/heavy.lock"; gate_body "$@" ) }  # one check at a time: the sessions build as well
   gate_body() {  # <folder> <step> <kind> <tag> [<commit it is built on>]; the verdict is written to $L/<step>-<tag>-gate.txt
-    local dir=$1 mm=$2 kind=$3 tag=$4 base=${5:-} b t=1 a r=0 s=0 o snap sv="not needed" pre="$L/$2-$4"
+    local dir=$1 mm=$2 kind=$3 tag=$4 base=${5:-} b t=1 a r=0 s=0 n o snap sv="not needed" pre="$L/$2-$4"
     cd "$dir" || return 2
     leftovers "$dir"
     tmo 1800 nice -n 5 swift build --disable-sandbox --jobs $JOBS -Xswiftc -warnings-as-errors > "$pre-build.log" 2>&1; b=$?
-    if (( b == 0 )); then tmo 1500 nice -n 5 swift test --disable-sandbox --jobs $JOBS -Xswiftc -warnings-as-errors > "$pre-test.log" 2>&1; t=$?; else : > "$pre-test.log"; fi
+    : > "$pre-test.log"; rm -f "$pre"-part-*(N)
+    if (( b == 0 )); then tmo 1500 nice -n 5 swift build --build-tests --disable-sandbox --jobs $JOBS -Xswiftc -warnings-as-errors > "$pre-test.log" 2>&1; t=$?; fi
+    if (( b == 0 && t == 0 )); then  # the parts of the tests and the pictures at the same time
+      part() { local n=$1; shift; tmo 1200 nice -n 5 swift test --skip-build --ignore-lock --disable-sandbox "$@" > "$pre-part-$n.log" 2>&1; print $? > "$pre-part-$n.rc" }
+      part 1 --filter KeelCoreTests --skip BundlePackaging &
+      part 2 --filter KeelAppTests &
+      part 3 --skip KeelCoreTests --skip KeelAppTests &
+      part 4 --filter BundlePackaging &
+      [[ $kind == ui && -f scripts/snapshot.sh ]] && { rm -rf "$L/snap/$mm"; mkdir -p "$L/snap/$mm"; ( tmo 900 zsh scripts/snapshot.sh "$L/snap/$mm" > "$pre-snap.log" 2>&1; print $? > "$pre-part-snap.rc" ) & }
+      wait
+      cat "$pre"-part-[1-4].log >> "$pre-test.log"
+      for n in 1 2 3 4; do [[ "$(cat "$pre-part-$n.rc" 2>/dev/null)" == 0 ]] || t=$(cat "$pre-part-$n.rc" 2>/dev/null || print 1); done
+    fi
     zsh docs/dev/accept.sh > "$pre-accept.log" 2>&1; a=$?
     if [[ $tag == try* || $tag == merge* ]]; then [[ -s "docs/dev/reports/$mm.md" ]] || r=1; fi
     if [[ $kind == ui ]] && (( b == 0 )); then
-      snap="$L/snap/$mm"; rm -rf "$snap"; mkdir -p "$snap"
-      if [[ -f scripts/snapshot.sh ]]; then
-        tmo 900 zsh scripts/snapshot.sh "$snap" > "$pre-snap.log" 2>&1 || s=1
+      snap="$L/snap/$mm"
+      if [[ ! -f "$pre-part-snap.rc" ]]; then print "the pictures were not made, because the tests do not build" > "$pre-snap.log"; s=1
+      elif [[ -f scripts/snapshot.sh ]]; then
+        [[ "$(cat "$pre-part-snap.rc")" == 0 ]] || s=1
         python3 docs/dev/check-snapshots.py docs/dev/snapshots.tsv "$snap" "$mm" >> "$pre-snap.log" 2>&1 || s=1
       else
         print "scripts/snapshot.sh does not exist" > "$pre-snap.log"; s=1
@@ -190,26 +203,26 @@ main() {
         say "$mm try $try: its session has ended"
       fi
       print -r -- "check $try" > "$L/slot-$s.state"
-      if gate "$d" "$mm" "$kind" "try$try"; then ok=1; break; fi
-      say "$mm try $try FAILED the check: $(head -1 "$L/$mm-try$try-gate.txt")"
-      mkdir -p "${g:h}"; cp "$L/$mm-try$try-gate.txt" "$g"
+      [[ -s "$d/docs/dev/reports/$mm.md" ]] && { ok=1; break }  # its session ran the check itself; ours comes once, together with main
+      say "$mm try $try left no report"
+      mkdir -p "${g:h}"; print "the session ended without docs/dev/reports/$mm.md" > "$g"
       try=$((try+1))
     done
     (( ok )) || { say "$mm GIVES UP: four tries failed the check; the last attempt stays in ${d:t} until another step needs the place"; git -C "$d" stash push -u -q -m "$mm failed four tries"; return 5 }
     rm -f "$g"; git -C "$d" reset -q --soft refs/keel/base  # one commit, whatever a session may have committed itself
     git -C "$d" add -A . && git -C "$d" commit -q -m "$(subject_of "$mm")" || { say "$mm: the commit failed"; return 6 }
     print -r -- "built $(git -C "$d" rev-parse HEAD)" > "$L/slot-$s.state"
-    say "$mm passes the check in its copy on try $try: $(grep -E 'Test run with|Executed [0-9]+ tests' "$L/$mm-try$try-test.log" | tail -1)"
+    say "$mm is built (try $try) and waits for its turn"
     integrate "$mm" $s "$d" "$kind"
   }
 
   integrate() {  # brings the commit at HEAD of the copy into main, on top of what others have built meanwhile
-    local mm=$1 s=$2 d=$3 kind=$4 mine base round files left rc turn fix g="$3/docs/dev/reports/$1-gate.log" arc
+    local mm=$1 s=$2 d=$3 kind=$4 mine base round files left rc turn fix g="$3/docs/dev/reports/$1-gate.log" arc checked="" bad=0
     mine=$(git -C "$d" rev-parse HEAD)
     zsystem flock -f turn "$L/turn.lock"      # one at a time; released when this function gives it back or the process ends
     for round in {1..12}; do
       git -C "$d" fetch -q "$REPO" main >> "$L/copies.log" 2>&1; base=$(git -C "$d" rev-parse FETCH_HEAD)
-      if git -C "$d" merge-base --is-ancestor "$base" HEAD; then
+      if [[ $checked == "$(git -C "$d" rev-parse HEAD)" ]] && git -C "$d" merge-base --is-ancestor "$base" HEAD; then
         ( zsystem flock "$L/main.lock"; cd "$REPO" || exit 9
           [[ "$(git rev-parse main)" == "$base" ]] || exit 3
           [[ -z "$(git status --porcelain)" ]] || exit 7
@@ -225,32 +238,38 @@ main() {
           *) say "$mm: main could not take the commit (code $rc)"; zsystem flock -u $turn; return 6 ;;
         esac
       fi
-      git -C "$d" checkout -q --detach "$base" >> "$L/copies.log" 2>&1
-      if ! git -C "$d" cherry-pick "$mine" >> "$L/copies.log" 2>&1; then
-        files=$(git -C "$d" diff --name-only --diff-filter=U)
-        [[ -n $files ]] || { say "$mm: its commit cannot be put on top of main"; zsystem flock -u $turn; return 6 }
-        say "$mm meets other work in: $(print -r -- $files | tr '\n' ' ')"
-        for fix in 1 2; do
-          { print "CONFLICT: the milestone was finished on an older state of main. These files hold conflict markers; the part above ======= is what main has now, the part below is this milestone:"; print -r -- "$files" } > "$g"
-          session "$d" "$L/$mm-merge-$round-$fix.log" "$mm" "Read docs/dev/tasks/MERGE.md in this repository and do exactly what it says for milestone $mm."; arc=$?
-          (( arc == 99 )) && { zsystem flock -u $turn; return 4 }
-          rm -f "$g"
-          left=$(cd "$d" && print -r -- "$files" | while read -r k; do [[ -f $k ]] && grep -lE '^(<<<<<<<|>>>>>>>)( |$)' -- "$k"; done)
-          [[ -z $left ]] && break
-        done
-        [[ -n $left ]] && { say "$mm GIVES UP: conflicts are left in $(print -r -- $left | tr '\n' ' ')"; git -C "$d" cherry-pick --abort > /dev/null 2>&1; zsystem flock -u $turn; return 5 }
-        git -C "$d" add -A . && git -C "$d" -c core.editor=true cherry-pick --continue >> "$L/copies.log" 2>&1 || { say "$mm: the merged commit failed"; zsystem flock -u $turn; return 6 }
+      if ! git -C "$d" merge-base --is-ancestor "$base" HEAD; then
+        git -C "$d" checkout -q --detach "$base" >> "$L/copies.log" 2>&1
+        if ! git -C "$d" cherry-pick "$mine" >> "$L/copies.log" 2>&1; then
+          files=$(git -C "$d" diff --name-only --diff-filter=U)
+          [[ -n $files ]] || { say "$mm: its commit cannot be put on top of main"; zsystem flock -u $turn; return 6 }
+          zsystem flock -u $turn  # others go on while a session puts the two together
+          say "$mm meets other work in: $(print -r -- $files | tr '\n' ' ')"
+          for fix in 1 2; do
+            { print "CONFLICT: the milestone was finished on an older state of main. These files hold conflict markers; the part above ======= is what main has now, the part below is this milestone:"; print -r -- "$files" } > "$g"
+            session "$d" "$L/$mm-merge-$round-$fix.log" "$mm" "Read docs/dev/tasks/MERGE.md in this repository and do exactly what it says for milestone $mm."; arc=$?
+            (( arc == 99 )) && return 4
+            rm -f "$g"
+            left=$(cd "$d" && print -r -- "$files" | while read -r k; do [[ -f $k ]] && grep -lE '^(<<<<<<<|>>>>>>>)( |$)' -- "$k"; done)
+            [[ -z $left ]] && break
+          done
+          [[ -n $left ]] && { say "$mm GIVES UP: conflicts are left in $(print -r -- $left | tr '\n' ' ')"; git -C "$d" cherry-pick --abort > /dev/null 2>&1; return 5 }
+          git -C "$d" add -A . && git -C "$d" -c core.editor=true cherry-pick --continue >> "$L/copies.log" 2>&1 || { say "$mm: the merged commit failed"; return 6 }
+          mine=$(git -C "$d" rev-parse HEAD); print -r -- "built $mine" > "$L/slot-$s.state"
+          zsystem flock -f turn "$L/turn.lock"; continue  # main may have moved meanwhile
+        fi
       fi
-      for fix in 1 2 3 4; do
-        gate "$d" "$mm" "$kind" "merge$round-$fix" "$base" && break
-        say "$mm fails the check together with main: $(head -1 "$L/$mm-merge$round-$fix-gate.txt")"
-        (( fix == 4 )) && { say "$mm GIVES UP: it does not work together with main"; zsystem flock -u $turn; return 5 }
-        { print "FAILED TOGETHER: the milestone passed alone; on top of what main has now the check says:"; cat "$L/$mm-merge$round-$fix-gate.txt" } > "$g"
-        session "$d" "$L/$mm-together-$round-$fix.log" "$mm" "Read docs/dev/tasks/MERGE.md in this repository and do exactly what it says for milestone $mm."; arc=$?
-        (( arc == 99 )) && { zsystem flock -u $turn; return 4 }
-        rm -f "$g"; git -C "$d" add -A . && git -C "$d" commit -q --amend --no-edit >> "$L/copies.log" 2>&1
-      done
       mine=$(git -C "$d" rev-parse HEAD); print -r -- "built $mine" > "$L/slot-$s.state"
+      if gate "$d" "$mm" "$kind" "merge$round" "$base"; then checked=$mine; continue; fi
+      bad=$((bad+1)); say "$mm FAILED the check: $(head -1 "$L/$mm-merge$round-gate.txt")"
+      zsystem flock -u $turn
+      (( bad == 4 )) && { say "$mm GIVES UP: four checks failed"; return 5 }
+      { print "FAILED TOGETHER: on top of what main has now the check says:"; cat "$L/$mm-merge$round-gate.txt" } > "$g"
+      session "$d" "$L/$mm-together-$round.log" "$mm" "Read docs/dev/tasks/MERGE.md in this repository and do exactly what it says for milestone $mm."; arc=$?
+      (( arc == 99 )) && return 4
+      rm -f "$g"; git -C "$d" add -A . && git -C "$d" commit -q --amend --no-edit >> "$L/copies.log" 2>&1
+      mine=$(git -C "$d" rev-parse HEAD); print -r -- "built $mine" > "$L/slot-$s.state"
+      zsystem flock -f turn "$L/turn.lock"
     done
     say "$mm GIVES UP: main moved twelve times while it was being checked"; zsystem flock -u $turn; return 5
   }

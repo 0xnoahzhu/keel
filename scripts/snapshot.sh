@@ -18,7 +18,8 @@ mkdir -p "$REPO_ROOT/.build/module-cache"
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$REPO_ROOT/.build/module-cache}"
 export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-$REPO_ROOT/.build/module-cache}"
 
-swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --product KeelApp
-BIN_DIR="$(swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --show-bin-path)"
+# The check draws the pictures while the tests of the same build run: without waiting for the lock of SwiftPM.
+swift build --ignore-lock --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --product KeelApp
+BIN_DIR="$(swift build --ignore-lock --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --show-bin-path)"
 
 exec "$BIN_DIR/KeelApp" --snapshot "$OUT_DIR" "$@"

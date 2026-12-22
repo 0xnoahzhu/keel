@@ -502,6 +502,114 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
   3. Text still cut off: the title of a rejected order in the narrow list (in both languages), a long company name in Add Symbol, the header behind the small alert window; in English also `5 streams max (shared with TWS)` beside the preview panel and long titles in the list of notifications.
   4. In Chinese, the row for the regular session in the preview of an index has no progress bar; in English it has one.
 
+### What the First Walk Showed: `A24` to `A32` (`ui`, side by side, after `A17` to `A21`)
+On 2026-12-22 the opened app was used by six sessions the way a person uses it, for the first time. 750 tests and 326 pictures were green, and yet nobody could type a quantity into the order window. `docs/dev/reviews/WALK-1.md` lists the 164 findings (`S` window, `P` Portfolio, `T` Trade, `O` orders, `C` Charts and preview, `A` alerts and settings). Each belongs to exactly one of the steps below. For all of them:
+- **Repeat first.** Open your copy with the hidden hand (`docs/dev/hand/README.md`) and do the steps of your findings before you change anything. What the newest `main` has repaired already is only noted. What cannot be repeated is said, with what you tried.
+- **Repair the cause.** Many findings are one mistake seen in several places. Look for the same mistake where nobody has looked yet, inside your area.
+- **Test like a person.** Every finding gets a test that uses the real window (`Tests/KeelAppTests/Support/AppUser.swift`, Rule 19) in the file of its area under `Tests/KeelAppTests/Using/`; the name of the test begins with the number of the finding. A known issue of yours (`withKnownIssue`) loses its wrapper. If your change also ends a known issue of another step, take that wrapper away too.
+- **Stay in your part.** The first three steps own a mechanism in the whole app, the others own pages. Meet a fault that belongs to another step's mechanism, leave it, and name it in your report. The texts and the layout are those of the prototype; where a repair needs a new sentence it exists in both languages. Where the prototype has the same fault, the app does it right, and the report says so under Questions.
+- **At the end** go through your findings once more with the hand, at 1440 x 900 and at 960 x 600, and in Chinese where a text changed. The report has one line per finding: repaired, was repaired already, or not repaired and why.
+
+### A24 — Orders Can Be Typed, Reviewed, Changed and Closed (`ui`)
+- **Goal:** the order window, its review and the way to change or close what exists work from the first key to the fill.
+- **Findings:** O1 O2 P2 T1 C2 O4 S15 O12 P7 P1 P23 A1 O11 S10 T18 O14 O16 O21 O22 O23 O24 O25 P14 T25
+- **How:**
+  1. *The form lives as long as the order it shows.* `OrderFormView.configure` rebuilds every row at each quote and at each focus. Rows are made when the kind of the order changes; everything else updates texts, states and positions of what is there. A field that is being edited keeps its text, selection and keyboard; the price of the moment changes only labels beside it. What is typed is read when the field is left or Return is pressed, and while typing the footer already counts with it.
+  2. *One way to change a working order.* The row's `Modify…`, the dragged line on the chart, `Modify…` and `Modify Stop…` of the preview all end in the same review, which shows the order, what changes (old and new) and what IB says about it; confirming changes that order and never sends a new one. The function that opens an empty review goes away.
+  3. *The menu acts on what it names.* `Close Position…`, `Attach Stop and Target…`, `Buy…`, `Sell…` use one function for the symbol in question (the selected row, else the symbol of the page), the same that writes the menu's title.
+  4. `Attach Stop and Target…` as in the prototype (`chrome.js`, `stopTarget`): 3 percent away, good till cancelled. `Place Again` takes everything from the old order. `Fix and Send Again…` takes the quantity of the rejected order.
+  5. A price that Keel proposes follows the market until the person touches the field.
+  6. A note belongs to one order: it says what became of it (`SentOrderNote` of `A21`), can be dismissed, and does not stand in the window of another symbol. Sending, filling, cancelling and rejecting arrive in Notifications as Settings promises.
+  7. Texts that are cut off (`A21`): two lines in the pictures `ticket-review-10378` and `ticket-stock-early-day`.
+- **Yours:** `Sources/KeelApp/Trading/`, `Sources/KeelCore/Trading/`, `ModifyOrderPopover`, the commands of the menu `Trade`. **Not yours:** which control has the keyboard when the window opens and where Tab goes (`A26`), Return and Esc (`A25`), the sums and sentences of `KeelDomain` (`A32`).
+
+### A25 — One Owner for Every Key (`ui`)
+- **Goal:** one press of a key does one thing, and the person can tell which.
+- **Findings:** P4 P5 P13 P17 C1 C3 C4 C5 C6 C12 T10 T11 T12 T14 S19 S20 S21 O5 O8 O17 O18 A8 A11
+- **How:** today `KeyRoutingWindow.sendEvent` starts a task that gives the key to the store, and then AppKit gives the same press to the view with the keyboard; both act, and the store acts late and judges by what the view has already changed. From now on a press goes one way, and who takes it is decided before anything acts:
+  1. an open menu; 2. an open question; 3. the field being edited (everything but Esc, Tab and what has Command or Control); 4. the menu bar, for keys with Command, Control or Option, once; 5. the popover, sheet or window on top; 6. the view that has the keyboard; 7. the page (the store: B, S, A, Space, arrows, Return).
+  A view that uses a key handles it, and nobody else hears of it; what nobody used arrives at the window, and only there the store is asked. What lies under a question, a sheet or a menu hears nothing. Presses are answered in the order in which they came, also when the answer takes a moment.
+  - *Lists, tables, grids, galleries:* an arrow moves the selection by one in the order in which things are drawn; the preview follows the selection and has no order of its own; Return opens, Space previews, Delete does what the documents say. Letters never select a row, and Return never edits a cell (`allowsTypeSelect`, `shouldEdit`).
+  - *A click on a button leaves the keyboard where it was* (Tab still reaches buttons); so does a click on a segment, a column head or a tab.
+  - *Esc closes what lies on top and nothing more:* the menu in the order window, then its popover, then the window; the PIN sheet before Settings; a tool of the chart, as its banner says.
+  - *Return* confirms the review after its 0.6 seconds, chooses the highlighted entry of a menu, and presses the default button of a question; a question without one ignores it.
+- **Yours:** `MainWindowController` (keys only), `KeelStore.handleKeyEvent`, `handlePeekKeyEvent` and the walking of the preview, every `keyDown` in `Sources`, `KeelButtons.swift`, `KeelChoiceControls.swift`. **Test also:** for every page and every open surface a table of keys and what each does, checked through the window; two quick presses act in their order.
+- **Read:** `design/mockup-src/app/parts/chrome.js` (`esc`, `key`), `design/docs/FEATURE-SPEC.md` section 8, `design/r13/PANEL.md` R4.
+
+### A26 — What Opens Takes the Keyboard and Gives It Back (`ui`)
+- **Goal:** whatever opens can be typed into at once, and when it closes the person goes on where they were.
+- **Findings:** S2 S3 S4 S5 S13 S22 S29 C16 P6 O3 O6 O7 O19 T9 A9 A10 A12 A13 A27
+- **How:**
+  1. One small mechanism for every popover, sheet, card, window and field that appears in place: it names what gets the keyboard (its first field, else its list), remembers who had it, and gives it back when it closes; if that view is gone, the list or chart of the page gets it. No surface calls `makeFirstResponder` on its own.
+  2. *Return commits, leaving does not.* `controlTextDidEndEditing` counts every end as Return: a click elsewhere, Esc, and the removal of the field. The control tells its owner which it was. The add field closes without adding (`ANSWERS.md`), a name being edited is kept, a number in a form is taken over but the form is not submitted.
+  3. *Tab* goes from field to field in reading order, stays inside the open surface, and goes round; Shift-Tab goes back. In the order window everything from the first field to `Review` and `Confirm` can be reached without the mouse (`design/r13/TICKET.md`).
+  4. Results under a field are walked with Up and Down, and Return takes the one that is highlighted (Add to List, search, Lock Screen Stocks).
+  5. The search field of the toolbar and the palette are one thing: a click, Command-K and Command-F open it empty with the cursor in it; Esc closes it, empties it, and the next click opens it again.
+- **Yours:** `KeelInputControls.swift`, the fields of `ListPaneView`, `CommandPalettePopover`, `ToolbarController`, `AddSymbolPopover`, `ChangePinSheet`, `ResetKeelDialog`, `LockScreenStocksView`, the calendar, the first field of the order window. **Test also:** a table of everything that can be opened: the keyboard is inside it, a typed letter arrives, Esc closes it alone, and the keyboard is back where it was.
+
+### A27 — Nothing Is Rebuilt under the Pointer, and Everything Opens Where It Was Asked For (`ui`)
+- **Goal:** a click does what the thing under the pointer says, and what opens appears beside it.
+- **Findings:** S1 P3 T4 S9 S8 T5 A2 C26 A7 S6 A14 S7 S25 S14 T2 T15 T24 A23 S27 P21 O15 A3 A19
+- **How:**
+  1. *A view that can be pressed lives as long as what it offers.* An update changes its text and its state. The buttons of a question, the menu of a row, the chips of the market strip in Settings and the panes of Settings are thrown away and made anew at every change of the store, so the press and the release meet different views. A menu keeps the handler it was opened with.
+  2. *One function for the place.* `PageOverlaySupport.rootView(of:)` finds the root; the copies that climb to the frame view of the window (which counts from below) go away. A menu opens with its corner at the pointer, a popover at its button, both inside the window, also at 960 x 600.
+  3. *No event waits for an effect.* A sound, a notification of macOS and the question for permission get their own order of work; the next quote is handled at once.
+  4. *One note, one place, one function that changes a list.* What the right-click menu does to a list goes the way the Delete key goes, with note and Undo; an Undo also refreshes Settings. A note about the chart stands on the chart only, any other in the bar only, and it is readable in full in the sidebar.
+  5. Sorting by a head takes effect at once, also while the pointer rests on the list, and by the head that was pressed.
+  6. What lies behind an open sheet or window does not react to the pointer.
+  7. *No command that opens a placeholder:* `Replay Day…` goes to the replay of the Trade page, `Exercise…` opens the exercise review everywhere, the number beside `Alert…` opens the alerts of that symbol.
+- **Yours:** the overlays in `MainWindowController` (`sync…`), `KeelSheetsAndAlerts.swift`, `KeelMenus.swift`, `PageOverlaySupport`, `MarketStripReorderView`, the event loop of `KeelStore`, `LiveSystemEffects`. **Test also:** on every page and in every surface, press each control, let the market move, release: its action ran once. For every menu and popover: its distance from what opened it.
+
+### A28 — The Portfolio Page (`ui`)
+- **Findings:** P8 P9 P10 P11 P18 P20 P22 P24 P25 P26 P27 P28 S23 T22
+- **How:** the menus of the gallery and of the rows are made by one function from the same row, so that both offer the same and act on the same order, position, symbol and moment (`Replay This Moment` opens that symbol at that minute). The table has room for the buttons of a row at the end of its columns. Where macOS always shows scroll bars (a mouse), the bar takes its width from the content, in every scrolling pane of the app. VoiceOver reads each cell with the name of its column.
+- **Yours:** `Sources/KeelApp/Portfolio/`, `PortfolioViewModel` (not the orders: `A24`), scroll views in all pages.
+
+### A29 — The Trade Page and the Option Chain (`ui`)
+- **Findings:** T3 T6 T7 T8 T13 T16 T19 T20 T21 S18 C7 C8 A15 A24
+- **How:**
+  1. The chart keeps the view the person gave it; new prices are added to it, and it follows the newest bar only while that is in sight.
+  2. Every interval shows its own bars. IB has bars of 1, 5, 10, 15 and 30 seconds, 1, 2, 3, 5, 10, 15, 20 and 30 minutes, 1, 2, 3, 4 and 8 hours, a day, a week and a month (`IB-INTERFACES.md`): those are asked for as they are. 45 seconds, quarters and years are built from the next smaller size. The simulated market gives the same sizes.
+  3. In a replay nothing knows what comes later: high, low, volume, news, notifications and activity end at the moment shown. The close of a half day is named with its own time.
+  4. The builder of strategies never disappears while a click on a price adds legs: in a narrow window the chain gives up its outer columns first.
+  5. The chain opens at the expiry of the contract it was asked for and marks it; its rows can be previewed. Its rows, chips and legs can be read by VoiceOver.
+  6. `Data Budget` counts what is open, and the page does not show a book it has not subscribed.
+  7. The marks of the replay timeline have their texts in both languages (`A17`: they are English in both).
+- **Yours:** `Sources/KeelApp/{Trade,Options}/` (not `ListPaneView`), `TradeChartViewModel`, `TradeDetailViewModel`, `OptionChainViewModel`, `ChartCanvasView`, `ChartInteraction`, `BarInterval`.
+
+### A30 — Charts, the Preview Panel and the Window (`ui`)
+- **Findings:** C9 C10 C11 C13 C14 C15 C17 C18 C20 C23 C24 C25 S12 S16 S17 S24 P19
+- **How:**
+  1. The preview shows the row that is selected, in the list as it is filtered. When that is gone (an order cancelled), it goes on showing what became of it, never another stock.
+  2. At 960 x 600 the panel fits: its middle part scrolls, its buttons and its foot are always in sight. What the page behind it does with its remaining width stays as it is (a question to the owner is open).
+  3. A chart window of its own is a window like the main one: keys, `Keep on Top`, `Back to Main Window`, `Window > Keel`. `Open Chart in New Window` makes one from every page, or is dimmed.
+  4. The app comes back as it was left: size and place of the windows, the open chart windows, the set, interval, sync and arrangement of Charts.
+  5. VoiceOver finds every button and every number of the panel, and the names on Charts are right.
+  6. The preview of a fill shows `Quote at fill time` as the mockup does (`design/mockup-src/app/parts/inspector.js`, the facts of a fill): `KeelBroker.quoteAtFill` answers it, and nobody asks it today (`A19`). While it is on its way, or when IB has none, `—`.
+  7. The tiles of Charts load older bars when they are scrolled to their left end, as the chart of the Trade page does (`A17`).
+  8. Texts that are cut off in the panel (`A21`): `Sell stop × 600` and `Buy limit × 200`, the notes in the pictures `peek-working-order`, `peek-order-details-coverage` and `peek-trading-day`.
+- **Yours:** `Sources/KeelApp/{Peek,Charts}/`, `Sources/KeelCore/Peek/` (not the walking with keys: `A25`), `ChartsGridViewModel`, the frame and the commands of the windows.
+
+### A31 — Alerts, Notifications, Settings, the Lock Screen and the Frame of the Window (`ui`)
+- **Findings:** A4 A5 A6 A16 A17 A18 O26 A21 A22 A25 A26 A28 A29 A30 S11 S26 S28 C21 C22
+- **How:**
+  1. *Every setting does what it says.* `Text size`: `Small` is one point smaller and `Large` one point larger in every text (`KeelTypography`), measured again, with nothing cut off at 1440 x 900 in either language. `Order wording`: `Short` writes orders as `Buy 100 NVDA LMT 184.30 DAY` wherever an order is written as a sentence (`A32` makes the short form). `Hide balances while sharing the screen`: macOS does not tell an app that its screen is shared; leave the switch as it is and put it under Questions.
+  2. *A button has the name that is written on it.* `KeelButton` and the pull-down buttons renew their spoken name with their title; a test looks for controls without a name on every page and in every surface.
+  3. The lock screen can be used with VoiceOver, and nothing behind it can be read. A wrong PIN shakes the places and leaves them where they were.
+  4. A rising VIX is red wherever its change is coloured. The price of an index fits into the sidebar at its normal width. The note `Removed IWM from Index ETFs.` can be read in full in the picture `charts-empty` (`A21`).
+- **Yours:** `Sources/KeelApp/{Alerts,Workspace}/` (not the fields: `A26`; not the places of menus: `A27`), `KeelTypography`, `SidebarViewController`.
+
+### A32 — Sentences, Steps and Sums (`ui`)
+- **Findings:** O9 O10 O13 O20 P12 P15 P16 T17 T23 C19 A20
+- **How:** numbers and sentences that disagree with each other, all below the interface.
+  1. A price that does not fit the contract's price step is refused with the reason, wherever it was typed; a price that Keel proposes always fits.
+  2. The sentence of an order says everything that was set: that it waits until a time, that it shows only a part, and what is already held or sold short. A short form for every order type (`Order wording`), made by the same function in both languages.
+  3. The warning about a call that is not covered counts the shares that are held and not yet promised to another call. The curve of a payoff passes through its strikes, so that its lowest point is the largest loss beside it.
+  4. The simulated broker sets margin and commission for an order with several legs the way its own preview did, and the footer, the review and the account name one commission.
+  5. One number for one thing: the day's profit in the preview and `now` in the alert window are the number of the account header; the small chart of an order draws trades, not the order's price.
+- **Yours:** `Sources/KeelDomain/{Orders,Options}/`, `SimulatedBroker`, the lines that use them.
+- **Pictures:** only those whose numbers or sentences change; the report names them.
+
 ### A22 — The Boundary Is Shut (`ui`, after `A17` to `A21`)
 - **Goal:** The compiler and the tests keep the invented market below the broker.
 - **Points:**
@@ -512,12 +620,13 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
   5. After every surface was opened and closed, the broker has no subscription left but those of the page on screen, the positions, the orders and the alerts, and `Settings › Data Budget` shows that number.
 - **Snapshots:** no new names; all pictures stay as they are.
 - **Also (found on 2026-12-22, when `A16` met `T27`):** outside the sample day, a damaged `caches/contracts.json` is ignored at the start and never replaced, so what the broker says about a symbol is not kept again until Reset Keel. The next write replaces it; a test begins with a damaged file.
+- **Also (from the reports of `A17` to `A21`):** `AppDelegate` passes the number of the account that the broker reports to the store (`accountId:`): today the ledger of the opened app is that of `DU0000000`. The menu `Simulate` exists only with the simulated broker. A replay asks one-minute and daily bars of every contract in the lists, in sight or not. The IB client holds such questions back (`PacingScheduler`, 60 in ten minutes), so a list of fifty symbols would fill in for minutes: a replay asks for what the chart, the strip and the positions show and for the rows in sight, and for others when they come into sight.
 
-### A23 — One Reading Direction (`ui`, beside `A22`)
+### A23 — One Reading Direction (`ui`, the last of all)
 - **Goal:** Both languages are read from left to right (Rule 16), so nothing mirrors the interface any more. About 370 places in 90 files still ask for the direction.
 - **Take out:** the type `LayoutDirection`, `SupportedLanguage.layoutDirection`, `Localizer.layoutDirection`, `KeelTheme.layoutDirection` and `appKitLayoutDirection`; every `isRTL`, `isMirrored` and `isRightToLeft` with the branch that belongs to it; every assignment of `userInterfaceLayoutDirection` that comes from them; the parameters, comments and tests that only serve them. What stays is the left-to-right branch, unchanged. A `let align = isRTL ? .right : .left` becomes `.left` where it is used.
-- **Not yours:** anything else in these files. `A22` works at the same time on the boundary to the simulated market; keep every change in its place, do not move, rename or reformat code.
-- **Test:** the pictures prove it. Before the first change render all of them into one folder (`zsh scripts/snapshot.sh <folder in .build>`), at the end into another: every file is identical, byte for byte or, where the PNG differs, pixel for pixel. Say so in the report with the number of pictures compared. `accept.sh` checks from this report on that no such word is left.
+- **Not yours:** anything else in these files. Keep every change in its place, do not move, rename or reformat code.
+- **Test:** the pictures prove it. Before the first change render all of them into one folder (`zsh scripts/snapshot.sh <folder in .build>`), at the end into another: every file is identical, byte for byte or, where the PNG differs, pixel for pixel. Say so in the report with the number of pictures compared. `accept.sh` checks from this report on that no such word is left, and that no test is wrapped in `withKnownIssue` any more: take away what is left of those, or say why one still fails.
 - **Snapshots:** no new names.
 
 ### A10 — The Two Languages, Accessibility Modes, and Mockup Consistency Pass (`ui`)
