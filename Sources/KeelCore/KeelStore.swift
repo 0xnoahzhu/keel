@@ -2538,6 +2538,7 @@ public final class KeelStore {
             workingOrders: liveOpenOrders,
             account: effectiveAccountForAlerts,
             barsBySeries: liveBarsBySeries,
+            usualSlotVolumeBySymbolAndMinute: usualSlotVolumes,
             headlines: incomingHeadlines
         )
     }
@@ -2576,8 +2577,8 @@ public final class KeelStore {
                 await effects.notifier.post(
                     SystemNotificationRequest(
                         id: delivery.replacementKey,
-                        title: sysNotif.title,
-                        body: sysNotif.body,
+                        title: EngineText(localizer: localizer).title(of: sysNotif),
+                        body: EngineText(localizer: localizer).body(of: sysNotif),
                         kind: sysNotif.kind,
                         isTimeSensitive: delivery.isTimeSensitive,
                         actions: delivery.actions,
@@ -2626,8 +2627,8 @@ public final class KeelStore {
             await effects.notifier.post(
                 SystemNotificationRequest(
                     id: outbound.id,
-                    title: outbound.title,
-                    body: outbound.body,
+                    title: EngineText(localizer: localizer).title(of: outbound),
+                    body: EngineText(localizer: localizer).body(of: outbound),
                     kind: outbound.kind,
                     isTimeSensitive: item.needsAction || item.kind == .connection,
                     actions: [],
@@ -2761,7 +2762,8 @@ public final class KeelStore {
     }
 
     private func nextGeneratedNotificationId(prefix: String) -> String {
-        let id = "\(prefix)-\(nextNotificationSequence)"
+        // The count starts again at every launch, and an entry with a used id would replace the older one.
+        let id = "\(prefix)-\(Int(clock.now.timeIntervalSince1970))-\(nextNotificationSequence)"
         nextNotificationSequence += 1
         return id
     }
@@ -2967,5 +2969,620 @@ public final class KeelStore {
         alertEngineState.rules.removeAll(where: { $0.id == id })
         try? await diskStore.saveAlerts(alertEngineState.rules)
         bumpVersion()
+    }
+
+    // MARK: - T19: Alert Window, Notifications, Settings, and Lock Screen (`Workspace/`)
+
+    /// The lock screen's stocks as `LockSymbolList` last gave them; read again by `refreshLockSymbols()`.
+    public private(set) var lockSymbols: LockSymbolListSnapshot?
+
+    public func openAlertWindow(_ request: AlertWindowRequest) {
+        openSheet("alertwin", argument: request.argument)
+    }
+
+    /// Closes the sheet with this id. Another sheet that is open by now stays.
+    public func closeSheet(_ id: String) {
+        guard overlays.sheet?.id == id else { return }
+        overlays.sheet = nil
+        bumpVersion()
+    }
+
+    public func closePopover() {
+        guard overlays.popover != nil else { return }
+        overlays.popover = nil
+        bumpVersion()
+    }
+
+    /// The stock, ETF, or index behind a symbol, from the broker first and from the known instruments otherwise.
+    public func equityOrIndexContract(forSymbol rawSymbol: String) -> Contract? {
+        let symbol = (try? Contract.normalizeUSSymbol(rawSymbol)) ?? rawSymbol.uppercased()
+        if let id = equityAndIndexContractIdsBySymbol[symbol], let contract = contractsById[id] {
+            return contract
+        }
+        return CanonicalMarket.contract(for: symbol)
+    }
+
+    /// Keeps the contract of a symbol that IB found, so that the symbol is known from now on.
+    public func rememberContract(_ contract: Contract) {
+        registerContract(contract)
+    }
+
+    /// The quote of this moment, also while a past day is replayed: alerts watch the live market.
+    public func liveQuote(for contract: Contract) -> Quote? {
+        guard replayEngine.isReplaying else { return quote(for: contract) }
+        let quote = liveQuotesByContractId[contract.id]
+        return connectionState.isConnected ? quote : quote.map(Self.frozenCopy(of:))
+    }
+
+    /// Warnings from the positions held now: assignment, expiration, pin risk, and a position above a quarter of the account.
+    public func positionRisks() -> [RiskAlert] {
+        var stocks: [String: Quote] = [:]
+        var options: [String: Quote] = [:]
+        for position in livePositions {
+            if position.contract.kind == .option {
+                options[position.contract.id] = liveQuote(for: position.contract)
+            }
+            let symbol = position.contract.symbol
+            if stocks[symbol] == nil {
+                stocks[symbol] = equityOrIndexContract(forSymbol: symbol).flatMap { liveQuote(for: $0) }
+            }
+        }
+        return OptionRiskEvaluator.evaluate(
+            positions: livePositions,
+            quotesBySymbol: stocks,
+            optionQuotesByContractId: options,
+            account: liveAccount,
+            referenceTradeDate: SessionSchedule.usEquities.tradeDate(at: clock.now)
+        )
+    }
+
+    /// Price of the working stop that would close the position in `symbol` (a long position when there is none).
+    public func workingStopPrice(forSymbol symbol: String, position: Position?) -> Double? {
+        let closingSide: OrderSide = (position?.quantity ?? 1) > 0 ? .sell : .buy
+        return liveOpenOrders.lazy.compactMap { order -> Double? in
+            let type = order.orderType.uppercased()
+            guard order.contract.symbol == symbol, order.contract.kind != .option,
+                  order.side == closingSide, order.status.isWorking,
+                  type.hasPrefix("STP") || type.hasPrefix("TRAIL") else {
+                return nil
+            }
+            return order.trailStopPrice ?? order.auxPrice ?? order.limitPrice
+        }.first
+    }
+
+    // MARK: Alerts with Undo
+
+    /// The subject of a stored alert with today's position in it.
+    public func currentAlertSubject(for subject: AlertSubject) -> AlertSubject {
+        let held: Position?
+        switch subject {
+        case .symbol, .account: return subject
+        case .stockPosition(let old): held = livePositions.first { $0.id == old.id }
+        case .option(let contract, _): held = livePositions.first { $0.contract.id == contract.id }
+        }
+        return held.map(AlertSubject.forPosition) ?? subject
+    }
+
+    /// Adds an alert, or changes the one with `ruleId`, and leaves a note with Undo.
+    ///
+    /// A changed Repeat or note keeps the alert's record of today; another subject, condition, or hours starts afresh.
+    @discardableResult
+    public func saveAlert(
+        editing ruleId: String? = nil,
+        subject: AlertSubject,
+        condition: AlertCondition,
+        repeatRule: AlertRepeatRule,
+        hours: AlertHoursChoice,
+        note: String,
+        context: AlertSubjectContext
+    ) async throws -> AlertRule {
+        let catalog = AlertKindCatalog.shared
+        let allowIndex = settings.alertConfiguration.allowIndexAlerts
+
+        guard let old = ruleId.flatMap({ id in alertEngineState.rules.first { $0.id == id } }) else {
+            let rule = try AlertRule(
+                id: UUID().uuidString,
+                subject: subject,
+                condition: condition,
+                summaryText: catalog.summaryText(for: condition.kind, parameters: condition.parameters, context: context),
+                repeatRule: repeatRule,
+                hours: hours,
+                note: note,
+                createdAt: clock.now,
+                chartLevelPrice: catalog.chartLevelPrice(for: condition.kind, parameters: condition.parameters, context: context),
+                allowIndexAlerts: allowIndex
+            )
+            markIfNewToItsBars(rule)
+            try await addOrReplaceAlertRule(rule)
+            await recordAlertChange(label: "Add Alert", note: "Alert added: \(rule.summaryText).", from: nil, to: rule)
+            return rule
+        }
+
+        let keepsSubject = subject.category == old.subject.category && subject.contract?.id == old.subject.contract?.id
+        let keepsCondition = keepsSubject
+            && condition.kind == old.condition.kind
+            && condition.parameters.merging(old.condition.parameters) == condition.parameters
+        func edited(currentlyMet: Bool) throws(DomainScopeError) -> AlertRule {
+            try old.updatingFromEditor(
+                subject: keepsSubject ? old.subject : subject,
+                condition: keepsCondition ? old.condition : condition,
+                repeatRule: repeatRule,
+                hours: hours,
+                note: note,
+                currentlyMet: currentlyMet,
+                context: context,
+                allowIndexAlerts: allowIndex
+            )
+        }
+        // An alert that is already true when it is saved waits for the price to go back first.
+        let isMet = AlertEvaluator.isConditionCurrentlyMet(
+            rule: try edited(currentlyMet: false),
+            snapshot: makeCurrentAlertMarketSnapshot(),
+            fastMoveWindows: alertEngineState.fastMoveWindows
+        )
+        let rule = try edited(currentlyMet: isMet)
+        if rule.lastEvaluatedValue == nil {
+            markIfNewToItsBars(rule)
+        }
+        try await addOrReplaceAlertRule(rule)
+        await recordAlertChange(label: "Change Alert", note: "Alert changed: \(rule.summaryText).", from: old, to: rule)
+        return rule
+    }
+
+    /// Deletes an alert. Undo puts it back where it was. Its notifications, and all orders and fills, stay.
+    public func deleteAlert(id: String) async throws(StorageError) {
+        guard let rule = alertEngineState.rules.first(where: { $0.id == id }) else { return }
+        let index = alertEngineState.rules.firstIndex { $0.id == id } ?? 0
+        try await replaceAlert(id: id, with: nil)
+        await recordAlertChange(
+            label: "Delete Alert",
+            note: "Alert deleted: \(rule.summaryText).",
+            from: rule,
+            to: nil,
+            index: index
+        )
+    }
+
+    /// Pauses an alert or turns it back on. Turning on never sounds at once: a price beyond the level has to go back first.
+    public func setAlertEnabled(id: String, _ isEnabled: Bool) async throws(StorageError) {
+        guard let old = alertEngineState.rules.first(where: { $0.id == id }), old.isEnabled != isEnabled else { return }
+        alertEngineState = alertEngineState.togglingRule(
+            id: id,
+            isEnabled: isEnabled,
+            snapshot: makeCurrentAlertMarketSnapshot()
+        )
+        if isEnabled {
+            markIfNewToItsBars(old)
+        }
+        try await finishAlertChange(label: isEnabled ? "Turn Alert On" : "Turn Alert Off", note: nil, old: old)
+    }
+
+    /// `Not Again Today`: the alert stays on and is quiet until the next trading day.
+    public func quietAlertForToday(id: String) async throws(StorageError) {
+        guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { return }
+        alertEngineState = alertEngineState.applyingNotAgainToday(id: id, at: clock.now)
+        try await finishAlertChange(label: "Not Again Today", note: nil, old: old)
+    }
+
+    /// `Move Level…`: the same alert at another price, on again. Repeat, hours, note, and record stay.
+    public func moveAlertLevel(id: String, to level: Double) async throws(StorageError) {
+        guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { return }
+        alertEngineState = alertEngineState.movingLevel(id: id, to: level, currentPrice: alertMarketPrice(for: old))
+        guard let moved = alertEngineState.rules.first(where: { $0.id == id }), moved != old else { return }
+        try await finishAlertChange(label: "Move Alert", note: "Alert moved: \(moved.summaryText).", old: old)
+    }
+
+    /// The price an alert is measured against: the option's own for an option price, the stock's otherwise.
+    public func alertMarketPrice(for rule: AlertRule) -> Double? {
+        if case .option(let contract, _) = rule.subject, rule.condition.kind.watchesOptionContract {
+            let quote = liveQuote(for: contract)
+            return quote?.midpoint ?? quote?.last
+        }
+        return rule.subject.underlyingSymbol.flatMap { equityOrIndexContract(forSymbol: $0) }.flatMap { liveQuote(for: $0)?.last }
+    }
+
+    /// No sounds and no macOS notifications until this moment. Alerts keep watching and keep their record.
+    public func setAlertsQuiet(_ mode: AlertDoNotDisturbMode) {
+        alertEngineState = alertEngineState.settingDoNotDisturb(mode)
+        bumpVersion()
+    }
+
+    /// The engine's state line of every alert, in English, by alert id.
+    public func alertStatusLines() -> [String: String] {
+        let snapshot = makeCurrentAlertMarketSnapshot()
+        return Dictionary(
+            alertEngineState.rules.map { rule in
+                let line = AlertEvaluator.statusLine(
+                    for: rule,
+                    snapshot: snapshot,
+                    fastMoveWindows: alertEngineState.fastMoveWindows,
+                    defaultQuietMinutes: settings.alertConfiguration.defaultQuietMinutes,
+                    disconnectedSince: lastDisconnectedAt
+                )
+                // The engine says "Watching" also while the bars it measures on are missing.
+                return (rule.id, line == "Watching" && !hasBars(for: rule) ? "Waiting for live data" : line)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    // MARK: Bars for Alerts on Averages, Indicators, and Usual Volume
+
+    /// The series that are kept up to date for alerts, with the contract each was asked for.
+    private var alertBarFeeds: [AlertBarSeriesKey: Contract] = [:]
+    /// By symbol and minute of the day: the mean volume of that 5-minute bar on the earlier days of the series.
+    private var usualSlotVolumes: [String: [Int: Double]] = [:]
+    private var nextAlertBarRequests: [AlertBarSeriesKey: Date] = [:]
+    /// Alerts that were added, changed, or turned on before their bars came: whether they are already true is not known yet.
+    private var alertsNewToTheirBars: Set<String> = []
+    private var isFeedingAlerts = false
+
+    /// Whether `feedAlertsWithBars()` has something to do.
+    public var needsAlertBarChange: Bool {
+        Set(alertBarFeeds.keys) != (connectionState.isConnected ? wantedAlertBars : [])
+    }
+
+    /// Asks IB for the bars that alerts on averages, indicators, and usual volume are measured on, and gives back the series
+    /// no alert needs.
+    ///
+    /// The engine reads them from `liveBarsBySeries`; without them such an alert never comes true. A lost connection ends
+    /// every series. A request that IB refuses is repeated after a minute.
+    public func feedAlertsWithBars() async {
+        guard !isFeedingAlerts, needsAlertBarChange else { return }
+        isFeedingAlerts = true
+        defer { isFeedingAlerts = false }
+        if !connectionState.isConnected {
+            nextAlertBarRequests.removeAll()
+        }
+        let wanted = connectionState.isConnected ? wantedAlertBars : []
+        for (key, contract) in alertBarFeeds where !wanted.contains(key) {
+            alertBarFeeds[key] = nil
+            await broker.stopLiveBars(contract: contract, interval: key.interval, extendedHours: key.interval != .day1)
+        }
+        var hasNewBars = false
+        for key in wanted where alertBarFeeds[key] == nil && nextAlertBarRequests[key].map({ clock.now >= $0 }) ?? true {
+            guard let contract = equityOrIndexContract(forSymbol: key.symbol), let bars = try? await broker.bars(
+                contract: contract,
+                interval: key.interval,
+                query: key.interval == .day1 ? .dailyHistory(days: 120) : BarQuery(durationTradingDays: 10),
+                extendedHours: key.interval != .day1,
+                keepUpToDate: true
+            ) else {
+                nextAlertBarRequests[key] = clock.now.addingTimeInterval(60)
+                continue
+            }
+            nextAlertBarRequests[key] = nil
+            alertBarFeeds[key] = contract
+            liveBarsBySeries[key] = bars
+            if key.interval == .minute5 {
+                usualSlotVolumes[key.symbol] = Self.meanSlotVolumes(of: bars, before: SessionSchedule.usEquities.tradeDate(at: clock.now))
+            }
+            hasNewBars = true
+        }
+        if hasNewBars {
+            // An alert never sounds at once: one that is already true waits for the next time.
+            let snapshot = makeCurrentAlertMarketSnapshot()
+            for rule in alertEngineState.rules where rule.isEnabled && alertsNewToTheirBars.contains(rule.id) && hasBars(for: rule) {
+                alertEngineState = alertEngineState.togglingRule(id: rule.id, isEnabled: true, snapshot: snapshot)
+                alertsNewToTheirBars.remove(rule.id)
+            }
+            await runLiveAlertEvaluation()
+            bumpVersion()
+        }
+    }
+
+    private var wantedAlertBars: Set<AlertBarSeriesKey> {
+        Set(alertEngineState.rules.filter(\.isEnabled).compactMap(Self.barSeries(for:)))
+    }
+
+    private static func barSeries(for rule: AlertRule) -> AlertBarSeriesKey? {
+        guard let symbol = rule.subject.underlyingSymbol else { return nil }
+        switch rule.condition.kind {
+        case .movingAverage, .exponentialMovingAverage:
+            return AlertBarSeriesKey(symbol: symbol, interval: .day1)
+        case .rsi, .macd, .bollinger, .kdj:
+            return AlertBarSeriesKey(symbol: symbol, interval: rule.condition.indicatorBarInterval)
+        case .usualFiveMinVolume:
+            return AlertBarSeriesKey(symbol: symbol, interval: .minute5)
+        default:
+            return nil
+        }
+    }
+
+    private static func meanSlotVolumes(of bars: [Bar], before day: TradeDate) -> [Int: Double] {
+        let earlier = bars.filter { SessionSchedule.usEquities.tradeDate(at: $0.timestamp) < day }
+        return Dictionary(grouping: earlier) { EasternWallTime(date: $0.timestamp).minuteOfDay }.mapValues { slot in
+            slot.reduce(0) { $0 + Double($1.volume) } / Double(slot.count)
+        }
+    }
+
+    private func markIfNewToItsBars(_ rule: AlertRule) {
+        if !hasBars(for: rule) {
+            alertsNewToTheirBars.insert(rule.id)
+        }
+    }
+
+    private func hasBars(for rule: AlertRule) -> Bool {
+        Self.barSeries(for: rule).map { alertBarFeeds[$0] != nil } ?? true
+    }
+
+    private func finishAlertChange(label: String, note: String?, old: AlertRule) async throws(StorageError) {
+        try await diskStore.saveAlerts(alertEngineState.rules)
+        await recordAlertChange(
+            label: label,
+            note: note,
+            from: old,
+            to: alertEngineState.rules.first { $0.id == old.id }
+        )
+    }
+
+    private func recordAlertChange(
+        label: String,
+        note: String?,
+        from old: AlertRule?,
+        to new: AlertRule?,
+        index: Int? = nil
+    ) async {
+        guard let id = old?.id ?? new?.id else { return }
+        await undoStack.record(
+            label: label,
+            area: .alerts,
+            noteText: note,
+            undo: { [weak self] in try await self?.replaceAlert(id: id, with: old, at: index) },
+            redo: { [weak self] in try await self?.replaceAlert(id: id, with: new, at: index) }
+        )
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    /// Writes one alert as it is, puts it back at `index` when it is gone, or removes it when `rule` is `nil`.
+    private func replaceAlert(id: String, with rule: AlertRule?, at index: Int? = nil) async throws(StorageError) {
+        let place = alertEngineState.rules.firstIndex { $0.id == id }
+        switch (place, rule) {
+        case (let place?, let rule?):
+            alertEngineState.rules[place] = rule
+        case (let place?, nil):
+            alertEngineState.rules.remove(at: place)
+        case (nil, let rule?):
+            alertEngineState.rules.insert(rule, at: min(index ?? alertEngineState.rules.count, alertEngineState.rules.count))
+        case (nil, nil):
+            return
+        }
+        try await diskStore.saveAlerts(alertEngineState.rules)
+        bumpVersion()
+    }
+
+    // MARK: Notifications with Undo
+
+    public func setNotificationRead(id: String, _ isRead: Bool) async {
+        _ = try? await notificationStore.markRead(id: id, isRead: isRead)
+        await refreshNotificationsAndUndoState()
+        bumpVersion()
+    }
+
+    public func markAllNotificationsRead() async {
+        _ = try? await notificationStore.markAllRead()
+        await refreshNotificationsAndUndoState()
+        bumpVersion()
+    }
+
+    /// Takes a notification off `Needs Action`, or puts it back.
+    public func setNotificationHandled(id: String, _ isHandled: Bool) async {
+        _ = try? await notificationStore.setHandled(id: id, isHandled: isHandled)
+        await refreshNotificationsAndUndoState()
+        bumpVersion()
+    }
+
+    /// Deletes the entry only: the fill, the order, or the alert it tells of is not touched.
+    public func deleteNotification(id: String) async {
+        _ = try? await notificationStore.dismiss(id: id)
+        await refreshNotificationsAndUndoState()
+        bumpVersion()
+    }
+
+    // MARK: Tickets and Connection from a Notification
+
+    /// `Fix and Send Again…` on a rejected order: the ticket with that order's fields. Nothing is sent.
+    @discardableResult
+    public func openOrderTicket(correcting order: Order) -> Bool {
+        openTicket(with: OrderDraft(correcting: order))
+    }
+
+    /// `Fix and Send Again…` on a stop that never went live: a stop 2% beyond the market for the shares held.
+    @discardableResult
+    public func openReplacementStopTicket(symbol: String) -> Bool {
+        guard let contract = equityOrIndexContract(forSymbol: symbol) else { return false }
+        let held = livePositions.first { $0.contract.id == contract.id }?.quantity ?? 0
+        let side: OrderSide = held < 0 ? .buy : .sell
+        let market = quote(for: contract)
+        let price = side == .sell ? (market?.bid ?? market?.last).map { $0 * 0.98 } : (market?.ask ?? market?.last).map { $0 * 1.02 }
+        return openTicket(with: OrderDraft(
+            contract: contract,
+            side: side,
+            orderType: "STP",
+            sizeMode: .shares,
+            quantity: held == 0 ? 100 : abs(held),
+            stopPrice: price.map { AlertKindCatalog.snapToTick($0, minTick: 0.01) },
+            tif: .gtc,
+            isTouched: true
+        ))
+    }
+
+    private func openTicket(with draft: OrderDraft) -> Bool {
+        let gate = currentTradeGate(forSymbol: draft.contract.symbol)
+        guard gate.isAllowed else {
+            raiseTradeGateDeniedAlert(reason: gate.reason)
+            return false
+        }
+        closeOrderWindowParkingDraft()
+        registerContract(draft.contract)
+        parkedOrderDraftsByKey.removeValue(forKey: draft.contract.id)
+        activeOrderDraft = draft
+        isActiveOrderDraftTouched = true
+        openSheet("orderWindow")
+        return true
+    }
+
+    public func reconnectNow() async {
+        guard !connectionState.isConnected else { return }
+        if simulationControl != nil {
+            await setSimulatedConnection(up: true)
+        } else {
+            try? await broker.connect()
+        }
+    }
+
+    // MARK: Settings
+
+    /// Writes one setting at once. `SettingsStore` leaves the note with Undo.
+    public func changeSetting(_ change: SettingChange) async throws(StorageError) {
+        let updated: KeelSettings
+        switch change {
+        case .theme(let value): updated = try await settingsStore.setTheme(value)
+        case .launchPage(let value): updated = try await settingsStore.setLaunchPage(value)
+        case .language(let value): updated = try await settingsStore.setLanguage(value)
+        case .candles(let value): updated = try await settingsStore.setCandleStyle(value)
+        case .riseAndFall(let value): updated = try await settingsStore.setRiseAndFall(value)
+        case .textSize(let value): updated = try await settingsStore.setTextSize(value)
+        case .showMarketStrip(let value): updated = try await settingsStore.setShowMarketStrip(value)
+        case .showMiniChart(let value): updated = try await settingsStore.setShowMarketStripMiniChart(value)
+        case .tradingHours(let value): updated = try await settingsStore.setDefaultTradingHours(value)
+        case .quantityMode(let value): updated = try await settingsStore.setDefaultQuantityMode(value)
+        case .riskPerTrade(let value): updated = try await settingsStore.setDefaultRiskPerTradeUSD(value)
+        case .timeInForce(let value): updated = try await settingsStore.setDefaultTimeInForce(value)
+        case .orderWording(let value): updated = try await settingsStore.setOrderWording(value)
+        case .attachBracket(let value): updated = try await settingsStore.setAttachBracketByDefault(value)
+        case .stopDistance(let value): updated = try await settingsStore.setDefaultBracketStopDistance(value)
+        case .targetDistance(let value): updated = try await settingsStore.setDefaultBracketTargetDistance(value)
+        case .stopType(let value): updated = try await settingsStore.setDefaultBracketStopType(value)
+        case .macOSNotifications(let value): updated = try await settingsStore.setEnableMacOSNotifications(value)
+        case .channels(let kind, let flags): updated = try await settingsStore.setNotificationChannels(flags, for: kind)
+        case .alerts(let value): updated = try await settingsStore.setAlertConfiguration(value)
+        case .unlockMethod(let value): updated = try await settingsStore.setUnlockMethod(value)
+        case .autoLock(let value): updated = try await settingsStore.setAutoLockTimeout(value)
+        case .lockSound(let value): updated = try await settingsStore.setLockSoundEnabled(value)
+        case .hideBalances(let value): updated = try await settingsStore.setHideBalancesWhileSharing(value)
+        case .flexQueryId(let value): updated = try await settingsStore.setFlexQueryId(value)
+        }
+        applyLoadedSettings(updated)
+        await updateLock { try await $0.state() }
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    /// Reads an IB Flex Query or activity statement into the ledger of older fills.
+    public func importStatement(_ text: String) async throws(StorageError) -> StatementImportResult {
+        let result = try await StatementImporter.importStatement(text, into: orderLedger)
+        bumpVersion()
+        return result
+    }
+
+    // MARK: Lock Screen Stocks
+
+    public func refreshLockSymbols() async {
+        guard let snapshot = try? await lockSymbolList.snapshot(), snapshot != lockSymbols else { return }
+        lockSymbols = snapshot
+        bumpVersion()
+    }
+
+    /// The contract behind a stock of the lock screen, also of one that no list holds.
+    public func lockStockContract(forSymbol symbol: String) -> Contract? {
+        if let contract = equityOrIndexContract(forSymbol: symbol) { return contract }
+        guard let entry = lockSymbols?.allEntries.first(where: { $0.symbol == symbol }) else { return nil }
+        return entry.kind == .etf
+            ? try? .etf(entry.symbol, conId: entry.conId, name: entry.name, primaryExchange: entry.primaryExchange)
+            : try? .stock(entry.symbol, conId: entry.conId, name: entry.name, primaryExchange: entry.primaryExchange)
+    }
+
+    public func selectLockSymbol(_ symbol: String?) async {
+        _ = try? await lockSymbolList.selectSettingsRow(symbol)
+        await refreshLockSymbols()
+    }
+
+    public func addLockSymbol(_ entry: LockSymbolEntry) async throws(StorageError) {
+        _ = try await lockSymbolList.addSymbol(entry)
+        await finishLockSymbolChange()
+    }
+
+    public func removeLockSymbol(_ symbol: String) async throws(StorageError) {
+        _ = try await lockSymbolList.removeSymbol(symbol)
+        await finishLockSymbolChange()
+    }
+
+    /// US stocks and ETFs that match a symbol or a company name, as IB finds them.
+    public func searchLockSymbols(_ query: String) async throws -> [LockSymbolSearchMatch] {
+        var found = try await broker.searchSymbols(query: query).compactMap { try? LockSymbolEntry(contract: $0.contract) }
+        if simulationControl != nil {
+            // The simulated market trades few symbols; the design's own search list stands in for IB's.
+            found += LockSymbolList.canonicalSearchCatalog
+        }
+        return try await lockSymbolList.search(query, catalog: found)
+    }
+
+    private func finishLockSymbolChange() async {
+        await refreshLockSymbols()
+        await updateLock { try await $0.state() }
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    // MARK: Lock
+
+    /// Runs one action on the lock and takes over its new state. An action that unlocks goes on straight into the app.
+    @discardableResult
+    public func updateLock(_ action: @MainActor (LockManager) async throws -> LockState) async -> LockState? {
+        guard let updated = try? await action(lockManager) else { return lockState }
+        await adoptLockState(updated)
+        return updated
+    }
+
+    /// Takes over a new state of the lock. The lock also sets in by itself, after the idle time, and then does what Lock Keel does.
+    private func adoptLockState(_ updated: LockState) async {
+        guard updated != lockState else { return }
+        let wasLocked = isLocked
+        lockState = updated
+        if wasLocked && !updated.isLocked {
+            await completeWorkspaceUnlock()
+        } else if !wasLocked && updated.isLocked {
+            heldConfirmationAlertWhileLocked = overlays.confirmationAlert
+            overlays.openMenuId = nil
+            overlays.contextMenu = nil
+            overlays.popover = nil
+            overlays.tooltip = nil
+            overlays.confirmationAlert = nil
+            if settings.lockSoundEnabled {
+                await effects.sound.play(.lock)
+            }
+            await refreshNotificationsAndUndoState()
+        }
+        bumpVersion()
+    }
+
+    /// Sets the first PIN, or changes it after the current one is typed.
+    public func changeLockPIN(current: String, new: String, confirmation: String) async throws(StorageError) {
+        if lockState?.hasPIN == true {
+            lockState = try await lockManager.changePIN(currentPIN: current, newPIN: new, confirmNewPIN: confirmation)
+        } else {
+            guard new == confirmation else {
+                throw .validationFailed("The new PIN entries do not match.")
+            }
+            lockState = try await lockManager.setInitialPIN(new, lockImmediately: false)
+        }
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    /// `Reset Keel`: settings, caches, logs, and the PIN go; the account at IB and the data folder stay.
+    public func resetKeelFromLock() async -> Bool {
+        guard (try? await lockManager.confirmResetKeel()) == true else { return false }
+        if let fresh = try? await settingsStore.current() {
+            applyLoadedSettings(fresh)
+            navigation.page = fresh.resolvedLaunchPage
+        }
+        overlays = WorkspaceOverlayState()
+        heldConfirmationAlertWhileLocked = nil
+        await refreshLockSymbols()
+        await updateLock { try await $0.state() }
+        return true
     }
 }

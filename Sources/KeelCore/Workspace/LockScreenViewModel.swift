@@ -1,0 +1,456 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// MARK: - Chart
+
+/// The picture on the lock screen: 15-minute candles of one stock, its last price, and now (`LOCK6-IB.md`, `lock.js`).
+///
+/// The last candle always stands at the same place, and the past runs to the left as far as it fits. Now is on the last
+/// candle and moves away from it only while no new candles come: that gap is the only sign of a lost connection.
+public struct LockChart: Sendable, Hashable {
+    public static let barSpacing: Double = 16
+    public static let bodyWidth: Double = 8
+    /// Above the highest and below the lowest visible price.
+    static let priceInset: Double = 40
+    /// Room for the hours to come, right of the last candle.
+    static let futureWidth: Double = 258
+    static let barSeconds: Double = 900
+
+    public struct Candle: Sendable, Hashable {
+        public let x: Double
+        public let wickTop: Double
+        public let bodyTop: Double
+        public let bodyBottom: Double
+        public let wickBottom: Double
+        public let isRising: Bool
+    }
+
+    /// A line of the grid with its label. The label is empty where a tag would cover it.
+    public struct Mark: Sendable, Hashable {
+        public let position: Double
+        public let text: String
+    }
+
+    public let candles: [Candle]
+    public let prices: [Mark]
+    public let hours: [Mark]
+    /// The dashed line and its tag, in a neutral color.
+    public let lastPrice: Mark?
+    /// The line at now and its tag on the time axis: the only clock of the screen.
+    public let now: Mark
+
+    /// `lastPrice` closes the last candle, so the chart shows the price that the rest of the app shows.
+    public init(bars: [Bar], lastPrice: Double?, now date: Date, width: Double, height: Double) {
+        let lastX = max(width - min(Self.futureWidth, width * 0.2), Self.bodyWidth)
+        let visible = bars.suffix(Int((lastX - Self.barSpacing / 2) / Self.barSpacing) + 1)
+        let current = Self.slot(of: date)
+        let newest = visible.last.map { Self.slot(of: $0.timestamp) } ?? current
+        let slotsSince = max(0, (current - newest) / Self.barSeconds)
+        // Long after the last candle the tag waits at the right edge.
+        let nowX = min(lastX + slotsSince * Self.barSpacing, max(lastX, width - Self.priceInset))
+        now = Mark(position: nowX, text: LockClockDisplay.format(date: date).accessibilityLabel)
+        hours = Self.hourMarks(visible: Array(visible), newest: newest, lastX: lastX, nowX: nowX, width: width)
+
+        guard let newestBar = visible.last else {
+            candles = []
+            prices = []
+            self.lastPrice = nil
+            return
+        }
+
+        let last = lastPrice ?? newestBar.close
+        let lowest = visible.map(\.low).reduce(last, min)
+        let highest = visible.map(\.high).reduce(last, max)
+        // A stock that has not moved gets a line through the middle.
+        let span = max(highest - lowest, highest * 0.002)
+        let low = (lowest + highest - span) / 2
+        let plotHeight = height - 2 * Self.priceInset
+        func y(_ price: Double) -> Double { height - Self.priceInset - (price - low) / span * plotHeight }
+        func price(at y: Double) -> Double { low + (height - Self.priceInset - y) / plotHeight * span }
+
+        candles = visible.enumerated().map { index, bar in
+            let isNewest = index == visible.count - 1
+            let close = isNewest ? last : bar.close
+            var bodyTop = y(max(bar.open, close))
+            var bodyBottom = y(min(bar.open, close))
+            if bodyBottom - bodyTop < 1 {
+                bodyTop = (bodyTop + bodyBottom - 1) / 2
+                bodyBottom = bodyTop + 1
+            }
+            return Candle(
+                x: lastX - Double(visible.count - 1 - index) * Self.barSpacing,
+                wickTop: min(y(max(bar.high, close)), bodyTop),
+                bodyTop: bodyTop,
+                bodyBottom: bodyBottom,
+                wickBottom: max(y(min(bar.low, close)), bodyBottom),
+                isRising: close >= bar.open
+            )
+        }
+
+        let lastY = y(last)
+        self.lastPrice = Mark(position: lastY, text: KeelFormat.decimal(last, decimals: 2))
+        let ticks = ChartGeometry.niceTicks(min: price(at: height - 12), max: price(at: 10), targetCount: max(2, Int((height - 22) / 72)))
+        prices = ticks.ticks.map { tick in
+            let position = y(tick)
+            return Mark(position: position, text: abs(position - lastY) < 15 ? "" : KeelFormat.decimal(tick, decimals: 2))
+        }
+    }
+
+    private static func slot(of date: Date) -> Double {
+        (date.timeIntervalSince1970 / barSeconds).rounded(.down) * barSeconds
+    }
+
+    /// Every second hour, on the left edge of its candle. The label nearest to now gives way to the time there.
+    private static func hourMarks(visible: [Bar], newest: Double, lastX: Double, nowX: Double, width: Double) -> [Mark] {
+        let past = visible.isEmpty
+            ? (0...Int(lastX / barSpacing)).map { newest - Double($0) * barSeconds }.reversed()
+            : visible.map { slot(of: $0.timestamp) }
+        let future = (0..<Int((width - lastX) / barSpacing) + 1).map { newest + Double($0 + 1) * barSeconds }
+        return (past + future).enumerated().compactMap { index, seconds in
+            let minute = EasternWallTime(date: Date(timeIntervalSince1970: seconds)).minuteOfDay
+            let x = lastX + Double(index - past.count + 1) * barSpacing - barSpacing / 2
+            guard minute % 120 == 0, (0...width).contains(x) else { return nil }
+            let text = KeelFormat.timeOfDay(minute: minute).replacingOccurrences(of: ":00", with: "")
+            return Mark(position: x, text: abs(x - nowX) < 64 ? "" : text)
+        }
+    }
+}
+
+// MARK: - Presentation Values
+
+public struct LockMessageLine: Sendable, Hashable {
+    public let text: String
+    public let tone: LockMessageTone
+}
+
+/// The question behind `Forgot PIN?`.
+public struct LockResetForm: Sendable, Hashable {
+    public let title: String
+    public let text: String
+    /// Markdown: the verb is bold.
+    public let clears: String
+    /// Markdown: the verb is bold.
+    public let keeps: String
+    public let fieldLabel: String
+    public let typedText: String
+    public let cancelTitle: String
+    public let submitTitle: String
+    public let canSubmit: Bool
+}
+
+// MARK: - Lock Screen
+
+/// State and presentation of the lock screen: one stock's candles, the six PIN places, Touch ID, and the way to reset Keel
+/// (`LOCK-SPEC.md`, `lock.js`).
+///
+/// The screen gives no state away: no connection, account, order, or alert. `LockManager` holds the rules; this type asks it
+/// for the time, fetches the candles while Keel is locked, and puts everything in the user's language.
+@MainActor
+public final class LockScreenViewModel {
+    static let barCount = 160
+    static let retrySeconds: Double = 60
+
+    public let store: KeelStore
+    public var onChange: (@MainActor () -> Void)?
+
+    private struct Series {
+        let symbol: String
+        let contract: Contract?
+        var bars: [Bar]
+        /// IB sends every change of the last candle.
+        var isLive = false
+        var nextRequest: Date?
+    }
+
+    private var series: Series?
+    private var isUpdatingSeries = false
+    private var needsSeriesUpdate = false
+    private var isAskingTouchID = false
+    private var lastActivity: Date?
+    private var timer: Task<Void, Never>?
+    private var observerId: UUID?
+
+    public init(store: KeelStore) {
+        self.store = store
+    }
+
+    private var state: LockState? { store.lockState }
+    private var localizer: Localizer { store.localizer }
+
+    private func text(_ key: String, _ values: [String: String] = [:]) -> String {
+        localizer.slotted("lock.\(key)", values)
+    }
+
+    /// Seconds of the transition into the app. Unlocking goes straight to where the person was.
+    public static func openingDuration(reducesMotion: Bool) -> Double {
+        reducesMotion ? 0 : 0.45
+    }
+
+    // MARK: Time
+
+    /// Follows the lock and the clock until `stop()`.
+    public func start() {
+        guard timer == nil else { return }
+        observerId = store.addObserver { [weak self] in
+            guard let self, self.store.isLocked != (self.series?.isLive ?? false) else { return }
+            Task { await self.updateSeries() }
+        }
+        let clock = store.clock
+        timer = Task { [weak self] in
+            while !Task.isCancelled {
+                guard await self?.tick() != nil else { return }
+                try? await clock.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    public func stop() async {
+        timer?.cancel()
+        timer = nil
+        observerId.map(store.removeObserver)
+        observerId = nil
+        await releaseSeries()
+    }
+
+    /// Once a second: the time, the wait after wrong PINs, the idle lock, and the candles.
+    public func tick() async {
+        await store.updateLock { try await $0.state() }
+        await updateSeries()
+    }
+
+    /// A key press or a movement of the pointer in the open app: the idle time starts again.
+    public func noteActivity() async {
+        let now = store.clock.now
+        if let lastActivity, (0..<1).contains(now.timeIntervalSince(lastActivity)) { return }
+        lastActivity = now
+        await store.updateLock { lock in
+            try await lock.recordUserActivity()
+            return try await lock.state()
+        }
+    }
+
+    private func change(_ action: @MainActor (LockManager) async throws -> LockState) async {
+        await store.updateLock(action)
+        await updateSeries()
+        onChange?()
+    }
+
+    // MARK: Header
+
+    public var title: String { localizer.string("app.name") }
+
+    /// `Friday, December 4`.
+    public var dateText: String {
+        WorkspaceDayNames(language: localizer.language)
+            .longWeekdayAndDate(EasternWallTime(date: store.clock.now).calendarDate)
+    }
+
+    // MARK: PIN
+
+    public var cells: [LockPinCellState] { state?.cells ?? [] }
+    /// True while the places take nothing: during the wait, and while Touch ID asks.
+    public var areCellsInert: Bool { state?.areCellsInert ?? true }
+    /// True after a wrong PIN until `endShake()` or the next character.
+    public var isShaking: Bool { state?.isShaking ?? false }
+    public var cellsLabel: String { text("message.prompt") }
+
+    public func endShake() async {
+        await change { try await $0.clearShakeAnimation() }
+    }
+
+    /// The one line under the places.
+    public var message: LockMessageLine {
+        let message = state?.message ?? .prompt
+        let line: String
+        switch message {
+        case .lockout(let seconds): line = text("message.lockout", ["t": LockMessage.formatCountdown(seconds)])
+        case .incorrectPIN: line = text("message.incorrect")
+        case .capsLockOn: line = text("message.capsLock")
+        case .spacesNotAllowed: line = text("message.spaces")
+        case .biometricFailed: line = text("message.touchID")
+        case .prompt: line = text("message.prompt")
+        }
+        return LockMessageLine(text: line, tone: message.tone)
+    }
+
+    /// Every key while Keel is locked. Characters go to the places wherever the keyboard focus is.
+    public func handleKey(_ event: KeyInputEvent) async {
+        let presses = event.key == .return || event.key == .space
+        if presses, isFocused(.touchID), !isResetOpen, event.modifiers.isDisjoint(with: [.command, .control, .option]) {
+            await unlockWithTouchID()
+            return
+        }
+        _ = await store.handleKeyEvent(event)
+        await updateSeries()
+        onChange?()
+    }
+
+    public func isFocused(_ control: LockControlFocus) -> Bool {
+        state?.focusedControl == control
+    }
+
+    // MARK: Touch ID
+
+    public var showsTouchID: Bool { state?.showTouchIDButton ?? false }
+    public var isTouchIDEnabled: Bool { !isAskingTouchID && state?.isTouchIDEnabled ?? false }
+    public var touchIDTitle: String { text(isAskingTouchID ? "touchID.asking" : "touchID") }
+
+    /// macOS asks for the finger only after a press of this button.
+    public func unlockWithTouchID() async {
+        guard isTouchIDEnabled else { return }
+        isAskingTouchID = true
+        onChange?()
+        _ = await store.unlockWithTouchID()
+        isAskingTouchID = false
+        await updateSeries()
+        onChange?()
+    }
+
+    // MARK: Stock
+
+    public var symbol: String { state?.activeSymbol ?? LockSymbolList.fallbackSymbol }
+    public var symbolName: String { state?.activeSymbolName ?? "" }
+    public var pickerLabel: String { text("picker.label", ["sym": symbol, "name": symbolName]) }
+    public var isPickerOpen: Bool { state?.isPickerMenuOpen ?? false }
+    public var pickerItems: [LockPickerItem] { state?.pickerItems ?? [] }
+
+    /// Opens or closes the menu, also during the wait after wrong PINs: choosing a stock opens nothing.
+    public func togglePicker() async {
+        await change { try await $0.toggleStockPickerMenu() }
+    }
+
+    public func closePicker() async {
+        await change { try await $0.closeStockPickerMenu() }
+    }
+
+    public func pointAtPickerItem(_ index: Int) async {
+        guard state?.highlightedPickerIndex != index else { return }
+        await change { try await $0.hoverPickerIndex(index) }
+    }
+
+    public func chooseStock(_ symbol: String) async {
+        await change { try await $0.choosePickerStock(symbol: symbol) }
+    }
+
+    // MARK: Reset
+
+    public var forgotTitle: String { text("forgot") }
+    private var isResetOpen: Bool { state?.resetDialog.isOpen ?? false }
+
+    public var resetForm: LockResetForm? {
+        guard let dialog = state?.resetDialog, dialog.isOpen else { return nil }
+        return LockResetForm(
+            title: text("reset.title"),
+            text: text("reset.text"),
+            clears: text("reset.clears"),
+            keeps: text("reset.keeps"),
+            fieldLabel: text("reset.field"),
+            typedText: dialog.confirmationText,
+            cancelTitle: localizer.string("settings.cancel"),
+            submitTitle: text("reset.submit"),
+            canSubmit: dialog.canConfirm
+        )
+    }
+
+    public func openReset() async {
+        await change { try await $0.openResetDialog() }
+    }
+
+    public func typeResetText(_ typed: String) async {
+        await change { try await $0.updateResetConfirmationText(typed) }
+    }
+
+    public func cancelReset() async {
+        await change { try await $0.cancelResetDialog() }
+    }
+
+    /// `Reset Keel`: works only with the word RESET in the field.
+    @discardableResult
+    public func confirmReset() async -> Bool {
+        let didReset = await store.resetKeelFromLock()
+        await updateSeries()
+        onChange?()
+        return didReset
+    }
+
+    // MARK: Candles
+
+    public func chart(width: Double, height: Double) -> LockChart {
+        let quote = series?.contract.flatMap { store.liveQuote(for: $0)?.last }
+        return LockChart(
+            bars: bars,
+            lastPrice: quote.flatMap { $0 > 0 ? $0 : nil },
+            now: store.clock.now,
+            width: width,
+            height: height
+        )
+    }
+
+    /// The fetched candles with what IB has sent since.
+    private var bars: [Bar] {
+        guard let series else { return [] }
+        let sent = store.liveBarsBySeries[AlertBarSeriesKey(symbol: series.symbol, interval: .minute15)] ?? []
+        let newer = sent.filter { bar in series.bars.last.map { bar.timestamp >= $0.timestamp } ?? true }
+        guard let first = newer.first else { return series.bars }
+        return series.bars.filter { $0.timestamp < first.timestamp } + newer
+    }
+
+    /// One change at a time: IB may answer after another stock was chosen, or after Keel was unlocked.
+    private func updateSeries() async {
+        guard !isUpdatingSeries else {
+            needsSeriesUpdate = true
+            return
+        }
+        isUpdatingSeries = true
+        repeat {
+            needsSeriesUpdate = false
+            await matchSeriesToLock()
+        } while needsSeriesUpdate
+        isUpdatingSeries = false
+    }
+
+    /// Holds the candles of the chosen stock while Keel is locked, and gives them back when it is not.
+    private func matchSeriesToLock() async {
+        let wanted = store.isLocked ? state?.activeSymbol : nil
+        let isConnected = store.connectionState.isConnected
+        if series?.symbol != wanted || !isConnected {
+            await releaseSeries()
+        }
+        guard let wanted else { return }
+        if series?.symbol != wanted {
+            // Until IB answers, and at launch before there is a connection: what the disk has.
+            let cached = try? await store.diskStore.cachedLockBars(symbol: wanted)
+            series = Series(symbol: wanted, contract: store.lockStockContract(forSymbol: wanted), bars: cached?.bars ?? [])
+            onChange?()
+        }
+        let now = store.clock.now
+        guard isConnected, let held = series, !held.isLive, let contract = held.contract,
+              held.nextRequest.map({ now >= $0 }) ?? true else {
+            return
+        }
+        series?.nextRequest = now.addingTimeInterval(Self.retrySeconds)
+        guard let answer = try? await store.broker.bars(
+            contract: contract,
+            interval: .minute15,
+            query: .latest(count: Self.barCount),
+            extendedHours: true,
+            keepUpToDate: true
+        ) else {
+            return
+        }
+        // IB's bars of all exchanges have no Early session.
+        let bars = answer.filter { SessionSchedule.usEquities.session(at: $0.timestamp) != .early }
+        series?.bars = bars
+        series?.isLive = true
+        try? await store.diskStore.cacheLockBars(symbol: wanted, bars: bars, at: now)
+        onChange?()
+    }
+
+    private func releaseSeries() async {
+        guard let held = series, held.isLive, let contract = held.contract else { return }
+        series?.isLive = false
+        series?.nextRequest = nil
+        await store.broker.stopLiveBars(contract: contract, interval: .minute15, extendedHours: true)
+    }
+}

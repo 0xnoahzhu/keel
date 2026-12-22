@@ -1,0 +1,1350 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// MARK: - Changes
+
+/// One setting of the six panes with its new value. `KeelStore.changeSetting` writes it at once and leaves a note with Undo.
+public enum SettingChange: Sendable, Hashable {
+    case theme(AppearanceThemeChoice)
+    case launchPage(LaunchPageChoice)
+    case language(AppLanguageChoice)
+    case candles(CandleStyleChoice)
+    case riseAndFall(RiseAndFallColorChoice)
+    case textSize(TextSizeChoice)
+    case showMarketStrip(Bool)
+    case showMiniChart(Bool)
+    case tradingHours(TradingHoursChoice)
+    case quantityMode(OrderSizeMode)
+    case riskPerTrade(Double)
+    case timeInForce(TimeInForce)
+    case orderWording(OrderWordingChoice)
+    case attachBracket(Bool)
+    case stopDistance(String)
+    case targetDistance(String)
+    case stopType(BracketStopTypeChoice)
+    case macOSNotifications(Bool)
+    case channels(NotificationPreferenceKind, NotificationChannelFlags)
+    case alerts(AlertEngineConfiguration)
+    case unlockMethod(UnlockMethodChoice)
+    case autoLock(AutoLockTimeoutChoice)
+    case lockSound(Bool)
+    case hideBalances(Bool)
+    case flexQueryId(String)
+}
+
+// MARK: - Presentation Values
+
+/// One choice of a segmented control or a pop-up.
+public struct SettingsOption: Sendable, Hashable {
+    public let title: String
+    public let isSelected: Bool
+    public let change: SettingChange
+}
+
+public struct SettingsToggle: Sendable, Hashable {
+    public let isOn: Bool
+    /// What a click changes, or `nil` for a switch that only shows a state.
+    public let change: SettingChange?
+    /// Why the switch is dimmed.
+    public let offReason: String?
+}
+
+/// The settings that are typed.
+public enum SettingsField: String, Sendable, Hashable, CaseIterable {
+    case riskPerTrade
+    case stopDistance
+    case targetDistance
+    case flexQueryId
+}
+
+public struct SettingsFieldState: Sendable, Hashable {
+    public let field: SettingsField
+    public let text: String
+    public let isValid: Bool
+}
+
+public struct SettingsMeter: Sendable, Hashable {
+    /// Filled part of the bar, 0 to 1.
+    public let fraction: Double
+    public let band: DataBudgetLevelBand
+}
+
+public enum SettingsCommand: String, Sendable, Hashable {
+    case changePIN
+    case importStatement
+    case reconnect
+}
+
+public struct SettingsButton: Sendable, Hashable {
+    /// The state left of the button, such as `Set · six characters`.
+    public let text: String
+    public let title: String
+    public let command: SettingsCommand
+    public let offReason: String?
+}
+
+public enum SettingsControl: Sendable, Hashable {
+    case segments([SettingsOption])
+    case popUp([SettingsOption])
+    case toggle(SettingsToggle)
+    case field(SettingsFieldState)
+    /// A value that is read, not set here.
+    case info(String)
+    case meter(SettingsMeter)
+    case button(SettingsButton)
+    /// A sentence on a line of its own.
+    case statement
+}
+
+public struct SettingsRow: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let label: String
+    public let help: String?
+    public let control: SettingsControl
+}
+
+/// One chip of the market strip's symbols.
+public struct MarketStripChip: Sendable, Hashable, Identifiable {
+    public var id: String { symbol }
+    public let symbol: String
+    public let accessibilityLabel: String
+    public let removeTooltip: String
+    /// The chip that Tab reaches.
+    public let isTabStop: Bool
+    public let isLifted: Bool
+}
+
+/// The box with the market strip's symbols: chips to drag, and a field to add one.
+public struct MarketStripEditor: Sendable, Hashable {
+    public let countText: String
+    public let hint: String
+    public let chips: [MarketStripChip]
+    public let fieldText: String
+    public let fieldPlaceholder: String
+    public let addTitle: String
+    /// Why `Add` is dimmed.
+    public let addOffReason: String?
+}
+
+public enum NotificationChannel: String, Sendable, Hashable, CaseIterable {
+    case inKeel
+    case macOS
+    case sound
+}
+
+public struct NotificationMatrixCell: Sendable, Hashable {
+    public let channel: NotificationChannel
+    public let isOn: Bool
+    public let change: SettingChange?
+    public let offReason: String?
+    public let accessibilityLabel: String
+}
+
+public struct NotificationMatrixRow: Sendable, Hashable, Identifiable {
+    public let id: NotificationPreferenceKind
+    public let title: String
+    public let cells: [NotificationMatrixCell]
+}
+
+public enum SettingsSectionContent: Sendable, Hashable {
+    case rows([SettingsRow])
+    /// The three pictures Auto, Light and Dark.
+    case appearance([SettingsOption], help: String)
+    case marketStrip(MarketStripEditor)
+    case notificationMatrix(columns: [String], rows: [NotificationMatrixRow])
+    /// Drawn from `SettingsViewModel.lockStocks`.
+    case lockScreenStocks
+}
+
+public struct SettingsSection: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let title: String
+    public let content: SettingsSectionContent
+    /// The group that a button elsewhere led to, such as the strip's Edit.
+    public let isHighlighted: Bool
+}
+
+public struct SettingsPaneRow: Sendable, Hashable, Identifiable {
+    public let id: SettingsPane
+    public let title: String
+    public let isSelected: Bool
+}
+
+/// The question and the form of `Change PIN…`. The typed PINs stay in the secure fields and are only passed on.
+public struct PINChangeForm: Sendable, Hashable {
+    public let title: String
+    public let explanation: String
+    /// False for the first PIN.
+    public let asksCurrentPIN: Bool
+    public let currentTitle: String
+    public let newTitle: String
+    public let repeatTitle: String
+    public let submitTitle: String
+    public let cancelTitle: String
+    public var message: String?
+}
+
+/// Where the keyboard goes after a key in the market strip's symbols.
+public enum MarketStripKeyOutcome: Sendable, Hashable {
+    case ignored
+    case focusChip(String)
+    case focusField
+}
+
+// MARK: - Dragging the Market Strip's Chips
+
+/// Places the chips of the market strip in lines and finds where a dragged chip would land.
+public struct MarketStripChipLayout: Sendable, Hashable {
+    public static let gap: Double = 6
+    /// A chip let go this far outside its box goes back to its place.
+    public static let releaseMargin: Double = 48
+
+    public let widths: [Double]
+    public let height: Double
+    public let availableWidth: Double
+
+    public init(widths: [Double], height: Double, availableWidth: Double) {
+        self.widths = widths
+        self.height = height
+        self.availableWidth = availableWidth
+    }
+
+    /// The leading top corner of each chip, by its index in `widths`, when the chips stand in `order`. `x` runs in reading
+    /// direction: from the left, or from the right in Arabic.
+    public func positions(order: [Int]) -> [ChartPoint] {
+        var places = Array(repeating: ChartPoint(x: 0, y: 0), count: widths.count)
+        var x = 0.0
+        var line = 0
+        for index in order {
+            if x > 0, x + widths[index] > availableWidth + 0.5 {
+                x = 0
+                line += 1
+            }
+            places[index] = ChartPoint(x: x, y: Double(line) * (height + Self.gap))
+            x += widths[index] + Self.gap
+        }
+        return places
+    }
+
+    static func order(count: Int, moving from: Int, to: Int) -> [Int] {
+        var order = Array(0..<count)
+        order.insert(order.remove(at: from), at: to)
+        return order
+    }
+
+    /// The place nearest to the chip `from` after it was dragged by `dx`, `dy`. A line above or below counts more than a step aside.
+    public func target(from: Int, dx: Double, dy: Double) -> Int {
+        guard widths.indices.contains(from) else { return from }
+        let start = positions(order: Array(widths.indices))[from]
+        var best = (index: from, distance: Double.infinity)
+        for candidate in widths.indices {
+            let place = positions(order: Self.order(count: widths.count, moving: from, to: candidate))[from]
+            let distance = hypot(start.x + dx - place.x, (start.y + dy - place.y) * 1.5)
+            if distance < best.distance {
+                best = (candidate, distance)
+            }
+        }
+        return best.index
+    }
+
+    /// How far each chip moves aside while the chip `from` is held over the place `to`.
+    public func offsets(from: Int, to: Int) -> [ChartPoint] {
+        let base = positions(order: Array(widths.indices))
+        let next = positions(order: Self.order(count: widths.count, moving: from, to: to))
+        return zip(base, next).map { ChartPoint(x: $1.x - $0.x, y: $1.y - $0.y) }
+    }
+
+    /// True while the pointer is so far outside the box that letting go puts the chip back.
+    public static func isOutside(pointer: ChartPoint, box: ChartBox) -> Bool {
+        pointer.x < box.minX - releaseMargin || pointer.x > box.maxX + releaseMargin
+            || pointer.y < box.minY - releaseMargin || pointer.y > box.maxY + releaseMargin
+    }
+}
+
+public struct MarketStripDrag: Sendable, Hashable {
+    public let from: Int
+    public let to: Int
+    /// Letting go now puts the chip back.
+    public let isOutside: Bool
+}
+
+/// Runs only the last of a row of searches: each new one starts the wait again.
+@MainActor
+final class DelayedSearch {
+    private var task: Task<Void, Never>?
+
+    func start(after delay: Duration, clock: any KeelClock, _ search: @escaping @MainActor () async -> Void) {
+        task?.cancel()
+        task = Task {
+            try? await clock.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await search()
+        }
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+    }
+
+    deinit {
+        task?.cancel()
+    }
+}
+
+// MARK: - Settings Window
+
+/// State and presentation of the Settings window: six panes of groups and rows (`FEATURE-SPEC.md` §1 and §8, `settings.js`).
+///
+/// Every control writes one setting at once and leaves a note with Undo; there is no Save button.
+@MainActor
+public final class SettingsViewModel {
+    public static let width: Double = 720
+    public static let height: Double = 520
+    public static let windowId = "settings"
+    public static let stripFocusTarget = "strip"
+    static let searchDelay: Duration = .milliseconds(LockSymbolList.searchDebounceMilliseconds)
+
+    public let store: KeelStore
+    /// The group `Lock Screen Stocks` with its list and its search.
+    public let lockStocks: LockStocksViewModel
+    public var onChange: (@MainActor () -> Void)?
+
+    public private(set) var stripFieldText = ""
+    public private(set) var stripDrag: MarketStripDrag?
+    public private(set) var focusedStripSymbol: String?
+    public private(set) var pinForm: PINChangeForm?
+
+    private var drafts: [SettingsField: String] = [:]
+    private var statementText: String?
+    private let stripSearch = DelayedSearch()
+    /// The typed strip symbol that IB was asked about last.
+    private var searchedStripSymbol: String?
+
+    public init(store: KeelStore) {
+        self.store = store
+        lockStocks = LockStocksViewModel(store: store)
+        lockStocks.onChange = { [weak self] in self?.onChange?() }
+    }
+
+    private var localizer: Localizer { store.localizer }
+    private var settings: KeelSettings { store.settings }
+
+    private func text(_ key: String, _ values: [String: String] = [:]) -> String {
+        localizer.slotted("settings.\(key)", values)
+    }
+
+    // MARK: Panes
+
+    public var pane: SettingsPane {
+        guard let window = store.overlays.auxiliaryWindow, window.id == Self.windowId else { return .general }
+        return window.settingsPane ?? .general
+    }
+
+    public var title: String { store.phraseBook.settingsPaneTitle(pane) }
+
+    public var panes: [SettingsPaneRow] {
+        SettingsPane.allCases.map { pane in
+            SettingsPaneRow(id: pane, title: store.phraseBook.settingsPaneTitle(pane), isSelected: pane == self.pane)
+        }
+    }
+
+    public func choosePane(_ next: SettingsPane) {
+        guard next != pane else { return }
+        drafts.removeAll()
+        pinForm = nil
+        lockStocks.closeSearch()
+        store.openSettings(pane: next)
+        onChange?()
+    }
+
+    /// Up and Down walk the panes while nothing is typed.
+    public func handleKey(_ event: KeyInputEvent) -> Bool {
+        guard !event.isEditingText, event.modifiers.isEmpty, event.key == .arrowUp || event.key == .arrowDown else {
+            return false
+        }
+        let all = SettingsPane.allCases
+        let index = (all.firstIndex(of: pane) ?? 0) + (event.key == .arrowDown ? 1 : -1)
+        if all.indices.contains(index) {
+            choosePane(all[index])
+        }
+        return true
+    }
+
+    /// The note with Undo that the last change left.
+    public var note: InlineNoteText? {
+        store.undoSnapshot.note(for: .settings).map { InlineNoteText(note: $0, localizer: localizer) }
+    }
+
+    public func undoNote() async {
+        await store.performUndo(entryId: note?.undoEntryId)
+        await lockStocks.refresh()
+    }
+
+    // MARK: Sections
+
+    /// The groups of the pane. The group that a button led to comes first.
+    public var sections: [SettingsSection] {
+        let sections: [SettingsSection]
+        switch pane {
+        case .general: sections = generalSections
+        case .trading: sections = tradingSections
+        case .notifications: sections = notificationSections
+        case .privacyAndSecurity: sections = privacySections
+        case .connection: sections = connectionSections
+        case .dataBudget: sections = budgetSections
+        }
+        return sections.filter(\.isHighlighted) + sections.filter { !$0.isHighlighted }
+    }
+
+    private func section(_ id: String, _ rows: [SettingsRow], isHighlighted: Bool = false) -> SettingsSection {
+        SettingsSection(id: id, title: text("group.\(id)"), content: .rows(rows), isHighlighted: isHighlighted)
+    }
+
+    private func row(_ id: String, _ control: SettingsControl, help: String? = nil) -> SettingsRow {
+        SettingsRow(id: id, label: text(id), help: help, control: control)
+    }
+
+    private func toggle(_ isOn: Bool, _ change: (Bool) -> SettingChange) -> SettingsControl {
+        .toggle(SettingsToggle(isOn: isOn, change: change(!isOn), offReason: nil))
+    }
+
+    private func options<Value: Equatable>(
+        _ values: [Value],
+        selected: Value,
+        title: (Value) -> String,
+        change: (Value) -> SettingChange
+    ) -> [SettingsOption] {
+        values.map { SettingsOption(title: title($0), isSelected: $0 == selected, change: change($0)) }
+    }
+
+    /// Writes a choice or a switch.
+    public func perform(_ change: SettingChange) async {
+        try? await store.changeSetting(change)
+        onChange?()
+    }
+
+    // MARK: General
+
+    private var generalSections: [SettingsSection] {
+        let isStripFocused = store.overlays.auxiliaryWindow?.focusTarget == Self.stripFocusTarget
+        let themeHelp: String
+        switch settings.theme {
+        case .auto: themeHelp = text("theme.auto.help")
+        case .light: themeHelp = text("theme.light.help")
+        case .dark: themeHelp = text("theme.dark.help")
+        }
+        return [
+            SettingsSection(
+                id: "theme",
+                title: text("theme"),
+                content: .appearance(
+                    options(
+                        AppearanceThemeChoice.allCases, selected: settings.theme, title: { text("theme.\($0.rawValue)") }
+                    ) { .theme($0) },
+                    help: themeHelp
+                ),
+                isHighlighted: false
+            ),
+            section("startup", [
+                row("launch", .popUp(options(
+                    LaunchPageChoice.allCases, selected: settings.launchPage, title: launchPageTitle
+                ) { .launchPage($0) }))
+            ]),
+            section("display", [
+                row("language", .popUp(options(
+                    AppLanguageChoice.allCases, selected: settings.language, title: languageTitle
+                ) { .language($0) })),
+                row("candles", .popUp(options(
+                    CandleStyleChoice.allCases, selected: settings.candleStyle, title: { text("candles.\($0.rawValue)") }
+                ) { .candles($0) })),
+                row("riseFall", .segments(options(
+                    RiseAndFallColorChoice.allCases, selected: settings.riseAndFall, title: { text("riseFall.\($0.rawValue)") }
+                ) { .riseAndFall($0) })),
+                row("textSize", .segments(options(
+                    TextSizeChoice.allCases, selected: settings.textSize, title: { text("textSize.\($0.rawValue)") }
+                ) { .textSize($0) }))
+            ]),
+            section("strip", [
+                row("strip.show", toggle(settings.showMarketStrip) { .showMarketStrip($0) }),
+                row("strip.mini", toggle(settings.showMarketStripMiniChart) { .showMiniChart($0) }, help: text("strip.mini.help"))
+            ], isHighlighted: isStripFocused),
+            SettingsSection(
+                id: "strip.symbols",
+                title: text("strip.symbols"),
+                content: .marketStrip(marketStrip),
+                isHighlighted: isStripFocused
+            )
+        ]
+    }
+
+    private func launchPageTitle(_ choice: LaunchPageChoice) -> String {
+        switch choice {
+        case .portfolio: return localizer.string("page.portfolio")
+        case .trade: return localizer.string("page.trade")
+        case .lastPage: return text("launch.last")
+        }
+    }
+
+    /// A language is named in its own words.
+    private func languageTitle(_ choice: AppLanguageChoice) -> String {
+        choice == .system ? text("language.system") : choice.nativeDisplayName
+    }
+
+    // MARK: Market Strip Symbols
+
+    private var stripSymbols: [String] { settings.marketStripSymbols }
+
+    private var stripTabStop: String? {
+        focusedStripSymbol.flatMap { stripSymbols.contains($0) ? $0 : nil } ?? stripSymbols.first
+    }
+
+    public var marketStrip: MarketStripEditor {
+        let symbols = stripSymbols
+        return MarketStripEditor(
+            countText: text("strip.count", [
+                "n": KeelFormat.integer(symbols.count),
+                "max": KeelFormat.integer(KeelSettings.maxMarketStripSymbols)
+            ]),
+            hint: text("strip.drag"),
+            chips: symbols.enumerated().map { index, symbol in
+                MarketStripChip(
+                    symbol: symbol,
+                    accessibilityLabel: store.accessibilityLabels.marketStripChipLabel(
+                        symbol: symbol, zeroBasedIndex: index, totalCount: symbols.count
+                    ),
+                    removeTooltip: text("strip.remove.tip", ["sym": symbol]),
+                    isTabStop: symbol == stripTabStop,
+                    isLifted: stripDrag?.from == index
+                )
+            },
+            fieldText: stripFieldText,
+            fieldPlaceholder: text("strip.field"),
+            addTitle: text("strip.add"),
+            addOffReason: stripAddOffReason
+        )
+    }
+
+    private var typedStripSymbol: String {
+        (try? Contract.normalizeUSSymbol(stripFieldText)) ?? stripFieldText.trimmingCharacters(in: .whitespaces).uppercased()
+    }
+
+    private var stripAddOffReason: String? {
+        if stripSymbols.count >= KeelSettings.maxMarketStripSymbols {
+            return text("strip.full", ["n": KeelFormat.integer(KeelSettings.maxMarketStripSymbols)])
+        }
+        let symbol = typedStripSymbol
+        if symbol.isEmpty { return text("strip.typeFirst") }
+        if stripSymbols.contains(symbol) { return text("strip.already") }
+        if store.equityOrIndexContract(forSymbol: symbol) == nil {
+            let isWaiting = store.connectionState.isConnected && searchedStripSymbol != symbol
+            return isWaiting ? text("search.searching") : text("strip.unknown", ["sym": symbol])
+        }
+        return nil
+    }
+
+    /// Takes the typed symbol. One that Keel has not met yet is looked up at IB after a short rest.
+    public func typeStripSymbol(_ text: String) {
+        stripFieldText = text.uppercased()
+        let symbol = typedStripSymbol
+        if symbol.isEmpty || store.equityOrIndexContract(forSymbol: symbol) != nil || !store.connectionState.isConnected {
+            stripSearch.cancel()
+        } else if symbol != searchedStripSymbol {
+            stripSearch.start(after: Self.searchDelay, clock: store.clock) { [weak self] in
+                await self?.lookUpStripSymbol(symbol)
+            }
+        }
+        onChange?()
+    }
+
+    private func lookUpStripSymbol(_ symbol: String) async {
+        let matches = (try? await store.broker.searchSymbols(query: symbol)) ?? []
+        if let match = matches.first(where: { $0.symbol == symbol }) {
+            store.rememberContract(match.contract)
+        }
+        searchedStripSymbol = symbol
+        onChange?()
+    }
+
+    /// `Add`, or Return in the field.
+    @discardableResult
+    public func addStripSymbol() async -> Bool {
+        guard stripAddOffReason == nil else { return false }
+        let symbol = typedStripSymbol
+        guard (try? await store.addMarketStripSymbol(symbol)) != nil else { return false }
+        stripFieldText = ""
+        focusedStripSymbol = symbol
+        onChange?()
+        return true
+    }
+
+    /// The ✕ of a chip.
+    public func removeStripSymbol(_ symbol: String) async {
+        try? await store.removeMarketStripSymbol(symbol)
+        onChange?()
+    }
+
+    public func focusStripSymbol(_ symbol: String) {
+        guard focusedStripSymbol != symbol else { return }
+        focusedStripSymbol = symbol
+        onChange?()
+    }
+
+    /// Keys on a chip: Left and Right go to its neighbor, with Command they move the chip, Delete removes it.
+    public func handleStripKey(_ event: KeyInputEvent, on symbol: String) async -> MarketStripKeyOutcome {
+        guard let index = stripSymbols.firstIndex(of: symbol) else { return .ignored }
+        // Arabic runs from the right: Left goes forward there.
+        let step = (event.key == .arrowLeft) == localizer.isRightToLeft ? 1 : -1
+        switch (event.key, event.modifiers) {
+        case (.arrowLeft, []), (.arrowRight, []):
+            let next = index + step
+            let focused = stripSymbols.indices.contains(next) ? stripSymbols[next] : symbol
+            focusStripSymbol(focused)
+            return .focusChip(focused)
+        case (.arrowLeft, .command), (.arrowRight, .command):
+            try? await store.moveMarketStripSymbol(symbol, by: step)
+            focusedStripSymbol = symbol
+            onChange?()
+            return .focusChip(symbol)
+        case (.delete, []), (.forwardDelete, []):
+            let rest = stripSymbols
+            await removeStripSymbol(symbol)
+            guard rest.count > 1 else { return .focusField }
+            let next = index + 1 < rest.count ? rest[index + 1] : rest[index - 1]
+            focusStripSymbol(next)
+            return .focusChip(next)
+        default:
+            return .ignored
+        }
+    }
+
+    /// Lifts a chip and follows the pointer: `layout` measured the chips when the press began.
+    public func dragStripChip(from: Int, dx: Double, dy: Double, layout: MarketStripChipLayout, isOutside: Bool) {
+        guard stripSymbols.indices.contains(from) else { return }
+        let target = isOutside ? from : min(layout.target(from: from, dx: dx, dy: dy), stripSymbols.count - 1)
+        let drag = MarketStripDrag(from: from, to: target, isOutside: isOutside)
+        guard drag != stripDrag else { return }
+        stripDrag = drag
+        onChange?()
+    }
+
+    /// Lets the chip go: it takes its new place, or goes back when it was far outside. One drop is one step for Undo.
+    public func dropStripChip() async {
+        guard let drag = stripDrag else { return }
+        stripDrag = nil
+        if stripSymbols.indices.contains(drag.from) {
+            focusedStripSymbol = stripSymbols[drag.from]
+        }
+        if !drag.isOutside, drag.from != drag.to {
+            try? await store.reorderMarketStripSymbol(fromIndex: drag.from, toIndex: drag.to)
+        }
+        onChange?()
+    }
+
+    /// Esc during a drag.
+    public func cancelStripDrag() {
+        guard stripDrag != nil else { return }
+        stripDrag = nil
+        onChange?()
+    }
+
+    // MARK: Trading
+
+    private var tradingSections: [SettingsSection] {
+        [
+            section("orders", [
+                row("hours", .segments(options(
+                    TradingHoursChoice.allowedDefaultChoices,
+                    selected: settings.defaultTradingHours,
+                    title: store.phraseBook.tradingHoursLabel
+                ) { .tradingHours($0) }), help: text("hours.help")),
+                row("quantity", .segments(options(
+                    OrderSizeMode.allCases, selected: settings.defaultQuantityMode, title: { text("quantity.\($0.rawValue)") }
+                ) { .quantityMode($0) })),
+                row("risk", .field(fieldState(.riskPerTrade)), help: text("risk.help")),
+                row("tif", .popUp(options(
+                    [.day, .gtc], selected: settings.defaultTimeInForce, title: { text("tif.\($0 == .day ? "day" : "gtc")") }
+                ) { .timeInForce($0) })),
+                row("wording", .segments(options(
+                    OrderWordingChoice.allCases, selected: settings.orderWording, title: { text("wording.\($0.rawValue)") }
+                ) { .orderWording($0) }), help: text("wording.\(settings.orderWording.rawValue).help"))
+            ]),
+            section("review", [
+                row("review.always", .statement, help: text("review.always.help")),
+                row("review.arms", .info(text("review.arms.value", [
+                    "n": KeelFormat.decimal(settings.confirmArmingDelaySeconds, decimals: 1)
+                ])))
+            ]),
+            section("bracket", [
+                row("bracket.attach", toggle(settings.attachBracketByDefault) { .attachBracket($0) }),
+                row("bracket.stop", .field(fieldState(.stopDistance))),
+                row("bracket.target", .field(fieldState(.targetDistance))),
+                row("bracket.stopType", .popUp(options(
+                    BracketStopTypeChoice.allCases,
+                    selected: settings.defaultBracketStopType,
+                    title: { text("bracket.stopType.\($0 == .stop ? "stop" : "stopLimit")") }
+                ) { .stopType($0) }), help: text("bracket.stopType.help"))
+            ])
+        ]
+    }
+
+    // MARK: Typed Settings
+
+    private func storedText(_ field: SettingsField) -> String {
+        switch field {
+        case .riskPerTrade:
+            let amount = settings.defaultRiskPerTradeUSD
+            return KeelFormat.decimal(amount, decimals: amount.rounded() == amount ? 0 : 2)
+        case .stopDistance: return settings.defaultBracketStopDistance
+        case .targetDistance: return settings.defaultBracketTargetDistance
+        case .flexQueryId: return settings.flexQueryId
+        }
+    }
+
+    public func fieldState(_ field: SettingsField) -> SettingsFieldState {
+        guard let draft = drafts[field] else {
+            return SettingsFieldState(field: field, text: storedText(field), isValid: true)
+        }
+        return SettingsFieldState(field: field, text: draft, isValid: change(for: field, text: draft) != nil)
+    }
+
+    /// The change that a typed text makes, or `nil` when it cannot be read.
+    private func change(for field: SettingsField, text: String) -> SettingChange? {
+        let typed = text.trimmingCharacters(in: .whitespaces)
+        switch field {
+        case .riskPerTrade:
+            guard typed.wholeMatch(of: /[0-9][0-9,]*(\.[0-9]+)?/) != nil,
+                  let amount = Double(typed.replacingOccurrences(of: ",", with: "")), amount > 0 else {
+                return nil
+            }
+            return .riskPerTrade(amount)
+        case .stopDistance:
+            return Self.isDistance(typed, allowsMultiple: false) ? .stopDistance(typed) : nil
+        case .targetDistance:
+            return Self.isDistance(typed, allowsMultiple: true) ? .targetDistance(typed.uppercased()) : nil
+        case .flexQueryId:
+            return typed.wholeMatch(of: /[0-9]*/) != nil ? .flexQueryId(typed) : nil
+        }
+    }
+
+    /// `2%`, `1.50`, and for a target also `2R`: twice the stop distance.
+    private static func isDistance(_ text: String, allowsMultiple: Bool) -> Bool {
+        guard let match = text.wholeMatch(of: /([0-9]+(?:\.[0-9]+)?)(%|[Rr])?/), (Double(match.1) ?? 0) > 0 else { return false }
+        return allowsMultiple || match.2?.uppercased() != "R"
+    }
+
+    public func typeField(_ field: SettingsField, _ text: String) {
+        drafts[field] = text
+        onChange?()
+    }
+
+    /// Return in the field, or leaving it: writes a readable value, and puts the old one back otherwise.
+    public func commitField(_ field: SettingsField) async {
+        guard let draft = drafts.removeValue(forKey: field) else { return }
+        if let change = change(for: field, text: draft) {
+            try? await store.changeSetting(change)
+        }
+        onChange?()
+    }
+
+    // MARK: Notifications
+
+    private var notificationSections: [SettingsSection] {
+        let hidesAmounts = settings.alertConfiguration.redactBalancesInNotifications || settings.hideBalancesWhileSharing
+        return [
+            SettingsSection(
+                id: "notify",
+                title: text("group.notify"),
+                content: .notificationMatrix(
+                    columns: NotificationChannel.allCases.map { text("notify.column.\($0.rawValue)") },
+                    rows: NotificationPreferenceKind.allCases.map(matrixRow)
+                ),
+                isHighlighted: false
+            ),
+            section("alerts", alertRows),
+            section("macOS", [
+                row("macOS.send", toggle(settings.enableMacOSNotifications) { .macOSNotifications($0) }),
+                row("macOS.text", .info(text(hidesAmounts ? "macOS.text.noAmounts" : "macOS.text.full"))),
+                row("macOS.kept", .info(localizer.counted(
+                    settings.notificationRetentionDays, one: "settings.macOS.kept.one", many: "settings.macOS.kept.many"
+                )))
+            ])
+        ]
+    }
+
+    private func matrixRow(_ kind: NotificationPreferenceKind) -> NotificationMatrixRow {
+        let flags = settings.channels(for: kind)
+        let title = text("notify.\(kind.rawValue)")
+        return NotificationMatrixRow(id: kind, title: title, cells: NotificationChannel.allCases.map { channel in
+            var changed = flags
+            let isOn: Bool
+            var offReason: String?
+            switch channel {
+            case .inKeel:
+                isOn = flags.inKeel
+                changed = NotificationChannelFlags(inKeel: !flags.inKeel, macOS: flags.macOS, sound: flags.sound)
+                offReason = kind == .connection ? text("notify.connection.fixed") : nil
+            case .macOS:
+                isOn = flags.macOS
+                changed = NotificationChannelFlags(inKeel: flags.inKeel, macOS: !flags.macOS, sound: flags.sound)
+                offReason = settings.enableMacOSNotifications ? nil : text("notify.macOS.off")
+            case .sound:
+                isOn = flags.sound
+                changed = NotificationChannelFlags(inKeel: flags.inKeel, macOS: flags.macOS, sound: !flags.sound)
+            }
+            return NotificationMatrixCell(
+                channel: channel,
+                isOn: isOn,
+                change: offReason == nil ? .channels(kind, changed) : nil,
+                offReason: offReason,
+                accessibilityLabel: text("notify.label.\(channel.rawValue)", ["kind": title])
+            )
+        })
+    }
+
+    static let quietMinuteChoices = [1, 5, 10, 15, 30]
+
+    /// What a new alert starts with, and how alerts speak up.
+    private var alertRows: [SettingsRow] {
+        let current = settings.alertConfiguration
+        let texts = AlertTexts(localizer: localizer)
+        func changing(_ edit: (inout AlertEngineConfiguration) -> Void) -> SettingChange {
+            var next = current
+            edit(&next)
+            return .alerts(next)
+        }
+        let minutes = Set(Self.quietMinuteChoices + [current.defaultQuietMinutes]).sorted()
+        return [
+            row("alerts.repeat", .popUp(options(
+                AlertRepeatRule.allCases, selected: current.defaultRepeatRule, title: texts.repeatTitle
+            ) { rule in changing { $0.defaultRepeatRule = rule } }),
+                help: texts.repeatHint(current.defaultRepeatRule, quietMinutes: current.defaultQuietMinutes)),
+            row("alerts.hours", .popUp(options(
+                AlertHoursChoice.standardChoices, selected: current.defaultHours, title: texts.hoursTitle
+            ) { hours in changing { $0.defaultHours = hours } }),
+                help: texts.hoursSubtitle(current.defaultHours)),
+            row("alerts.quiet", .popUp(options(minutes, selected: current.defaultQuietMinutes, title: { minutes in
+                localizer.counted(minutes, one: "settings.alerts.quiet.one", many: "settings.alerts.quiet.many")
+            }) { minutes in changing { $0.defaultQuietMinutes = minutes } }),
+                help: text("alerts.quiet.help")),
+            row("alerts.locked", toggle(!current.redactLockedNotifications) { shows in
+                changing { $0.redactLockedNotifications = !shows }
+            }),
+            row("alerts.index", toggle(current.allowIndexAlerts) { allows in changing { $0.allowIndexAlerts = allows } }),
+            row("alerts.focus", toggle(current.letAlertsThroughFocus) { passes in
+                changing { $0.letAlertsThroughFocus = passes }
+            }, help: text("alerts.focus.help")),
+            row("alerts.missed", toggle(current.scanMissedWhileClosed) { scans in
+                changing { $0.scanMissedWhileClosed = scans }
+            })
+        ]
+    }
+
+    // MARK: Privacy and Security
+
+    private var privacySections: [SettingsSection] {
+        let hasPIN = store.lockState?.hasPIN ?? false
+        return [
+            section("unlock", [
+                row("unlock.with", .segments(options(
+                    UnlockMethodChoice.allCases, selected: settings.unlockMethod, title: { text("unlock.with.\($0.rawValue)") }
+                ) { .unlockMethod($0) })),
+                row("pin", .button(SettingsButton(
+                    text: text(hasPIN ? "pin.set" : "pin.none"),
+                    title: text(hasPIN ? "pin.change" : "pin.setUp"),
+                    command: .changePIN,
+                    offReason: nil
+                ))),
+                row("autoLock", .popUp(options(
+                    AutoLockTimeoutChoice.allCases, selected: settings.autoLockTimeout, title: { text("autoLock.\($0.rawValue)") }
+                ) { .autoLock($0) })),
+                row("lockSound", toggle(settings.lockSoundEnabled) { .lockSound($0) })
+            ]),
+            SettingsSection(
+                id: "lockStocks",
+                title: text("group.lockStocks"),
+                content: .lockScreenStocks,
+                isHighlighted: false
+            ),
+            section("sharing", [
+                row("hideBalances", toggle(settings.hideBalancesWhileSharing) { .hideBalances($0) }, help: text("hideBalances.help"))
+            ]),
+            section("aboutLock", [
+                row("aboutLock.text", .statement, help: text("aboutLock.text.help"))
+            ])
+        ]
+    }
+
+    /// `Change PIN…`, or `Set PIN…` as long as there is none.
+    public func beginPINChange() {
+        let hasPIN = store.lockState?.hasPIN ?? false
+        pinForm = PINChangeForm(
+            title: text(hasPIN ? "pin.ask" : "pin.askFirst"),
+            explanation: text(hasPIN ? "pin.ask.text" : "pin.askFirst.text"),
+            asksCurrentPIN: hasPIN,
+            currentTitle: text("pin.current"),
+            newTitle: text("pin.new"),
+            repeatTitle: text("pin.repeat"),
+            submitTitle: text(hasPIN ? "pin.submit" : "pin.submitFirst"),
+            cancelTitle: text("cancel"),
+            message: nil
+        )
+        onChange?()
+    }
+
+    public func cancelPINChange() {
+        pinForm = nil
+        onChange?()
+    }
+
+    /// Checks the three entries and changes the PIN. The form stays open with a message when something is wrong.
+    @discardableResult
+    public func submitPIN(current: String, new: String, confirmation: String) async -> Bool {
+        guard pinForm != nil else { return false }
+        if new.count != LockManager.pinLength || new.contains(where: \.isWhitespace) {
+            pinForm?.message = text("pin.format")
+        } else if new != confirmation {
+            pinForm?.message = text("pin.mismatch")
+        } else {
+            do {
+                try await store.changeLockPIN(current: current, new: new, confirmation: confirmation)
+                pinForm = nil
+            } catch {
+                let isWrongPIN = error == .validationFailed("Incorrect PIN")
+                pinForm?.message = isWrongPIN ? localizer.string("lock.message.incorrect") : text("pin.format")
+            }
+        }
+        onChange?()
+        return pinForm == nil
+    }
+
+    // MARK: Connection
+
+    private var connectionSections: [SettingsSection] {
+        let info = store.gatewayInfo
+        let isConnected = store.connectionState.isConnected
+        let accountId = info?.accountId ?? store.connectionState.accountId ?? store.liveAccount?.accountId ?? ""
+        let mode = info?.accountMode ?? store.liveAccount?.mode
+        let isReadOnly = store.isReadOnlyAPI
+        var gateway = [
+            row("gateway.host", .info(info?.host ?? settings.gatewayHost)),
+            row("gateway.port", .info(String(info?.port ?? settings.gatewayPort))),
+            row("gateway.client", .info(String(info?.clientId ?? settings.gatewayClientId)), help: text("gateway.client.help")),
+            row("gateway.account", .info(
+                [accountId, mode.map(store.phraseBook.accountModeLabel) ?? ""].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+            ))
+        ]
+        if let info {
+            gateway.append(row(
+                "gateway.version",
+                .info(info.gatewayVersionLabel),
+                help: info.serverVersion >= Self.comboPreviewServerVersion ? text("gateway.version.help") : nil
+            ))
+        }
+        gateway.append(row(
+            "gateway.readOnly",
+            .info(text(isReadOnly ? "gateway.readOnly.on" : "gateway.readOnly.off")),
+            help: text(isReadOnly ? "gateway.readOnly.on.help" : "gateway.readOnly.off.help")
+        ))
+        if let minute = info?.nightlyRestartMinuteET {
+            let time = KeelFormat.timeOfDay(minute: minute)
+            gateway.append(row(
+                "gateway.restart",
+                .info(text("gateway.restart.value", ["t": time])),
+                help: text("gateway.restart.help", ["t": time])
+            ))
+        }
+        gateway.append(row("gateway.reconnect", .toggle(SettingsToggle(
+            isOn: info?.autoReconnect ?? settings.autoReconnect,
+            change: nil,
+            offReason: text("gateway.fixed")
+        ))))
+
+        let lostAt = EasternWallTime(date: store.lastDisconnectedAt ?? store.clock.now).timeLabel
+        return [
+            section("gateway", gateway),
+            section("data", dataRows(info, isConnected: isConnected)),
+            section("statements", [
+                row("flex.query", .field(fieldState(.flexQueryId))),
+                row("statements.import", .button(SettingsButton(
+                    text: statementText ?? text("statements.none"),
+                    title: text("statements.button"),
+                    command: .importStatement,
+                    offReason: nil
+                )), help: text("statements.help"))
+            ]),
+            section("connection", [
+                SettingsRow(
+                    id: "connection.state",
+                    label: isConnected ? text("connection.up") : text("connection.down", ["t": lostAt]),
+                    help: nil,
+                    control: .button(SettingsButton(
+                        text: "",
+                        title: localizer.string("phrase.reconnectNow"),
+                        command: .reconnect,
+                        offReason: isConnected ? text("connection.up.reason") : nil
+                    ))
+                )
+            ])
+        ]
+    }
+
+    /// Below this server version IB gives no preview for a combination.
+    static let comboPreviewServerVersion = 228
+
+    private func dataRows(_ info: GatewayInfoSnapshot?, isConnected: Bool) -> [SettingsRow] {
+        guard let info else {
+            return [row("data.farms", .info(text("data.farms.broken")))]
+        }
+        var rows = [
+            row("data.stocks", .info(store.phraseBook.permissionLabel(info.usEquitiesPermission))),
+            row("data.options", .info(store.phraseBook.permissionLabel(info.usOptionsPermission)))
+        ]
+        if !info.delayedSymbols.isEmpty {
+            rows.append(SettingsRow(
+                id: "data.delayed",
+                label: info.delayedSymbols.joined(separator: ", "),
+                help: text("data.delayed.help"),
+                control: .info(store.phraseBook.delayed15To20Min)
+            ))
+        }
+        let broken = info.farms.filter { $0.connectivity == .broken }.map(\.name)
+        let farms: String
+        if !isConnected {
+            farms = text("data.farms.broken")
+        } else if broken.isEmpty {
+            farms = text("data.farms.connected")
+        } else {
+            farms = text("data.farms.brokenNamed", ["names": broken.joined(separator: ", ")])
+        }
+        let isPaused = store.dataBudget.isPausedByCompetingSession
+        rows.append(row("data.farms", .info(farms), help: text(isPaused ? "data.farms.paused" : "data.farms.help")))
+        return rows
+    }
+
+    /// Reads a statement that the person chose: IB's Flex XML, or its CSV.
+    public func importStatement(_ content: String) async {
+        do {
+            let result = try await store.importStatement(content)
+            statementText = localizer.counted(
+                result.importedCount, one: "settings.statements.addedOne", many: "settings.statements.added"
+            )
+        } catch {
+            statementText = text("statements.failed")
+        }
+        onChange?()
+    }
+
+    /// Runs `Change PIN…` and `Reconnect Now`. For `Import File…` the view asks for a file and calls `importStatement(_:)`.
+    public func perform(_ command: SettingsCommand) async {
+        switch command {
+        case .changePIN: beginPINChange()
+        case .reconnect: await store.reconnectNow()
+        case .importStatement: break
+        }
+    }
+
+    // MARK: Data Budget
+
+    private var budgetSections: [SettingsSection] {
+        let budget = store.dataBudget
+        func meter(_ id: String, used: Int, limit: Int) -> SettingsRow {
+            SettingsRow(
+                id: "budget.\(id)",
+                label: text("budget.\(id)", ["n": KeelFormat.integer(used), "max": KeelFormat.integer(limit)]),
+                help: text("budget.\(id).help"),
+                control: .meter(SettingsMeter(
+                    fraction: limit > 0 ? min(1, Double(used) / Double(limit)) : 0,
+                    band: DataBudgetTelemetry.band(used: used, limit: limit)
+                ))
+            )
+        }
+        let held = budget.depthSubscribedSymbols
+        return [
+            section("budget", [
+                meter("lines", used: budget.marketDataLinesUsed, limit: budget.marketDataLinesLimit),
+                meter("depth", used: budget.depthLinesUsed, limit: budget.depthLinesLimit),
+                meter("ticks", used: budget.tickByTickStreamsUsed, limit: budget.tickByTickStreamsLimit),
+                meter("scanners", used: budget.scannersUsed, limit: budget.scannersLimit),
+                meter("history", used: budget.historyRequestsLast10Min, limit: budget.historyRequestsPer10MinLimit)
+            ]),
+            section("subscriptions", [
+                row("budget.books", .info(held.isEmpty ? text("budget.books.none") : held.joined(separator: ", "))),
+                row("budget.delayed", .info(store.phraseBook.delayed15To20Min))
+            ])
+        ]
+    }
+}
+
+// MARK: - Lock Screen Stocks
+
+/// One stock that the person added for the lock screen.
+public struct LockStockRow: Sendable, Hashable, Identifiable {
+    public var id: String { symbol }
+    public let symbol: String
+    public let name: String
+    public let exchange: String
+    public let isSelected: Bool
+}
+
+/// One line of the search.
+public struct LockStockMatchRow: Sendable, Hashable, Identifiable {
+    public var id: String { symbol }
+    public let symbol: String
+    public let name: String
+    /// The exchange, or `In the list`.
+    public let trailingText: String
+    public let tooltip: String?
+    public let canAdd: Bool
+    public let isHighlighted: Bool
+}
+
+public enum LockStockSearchState: Sendable, Hashable {
+    /// Nothing is typed: what the field takes.
+    case hint(String)
+    case searching(String)
+    /// Nothing found, or IB cannot be asked.
+    case message(String)
+    case results([LockStockMatchRow])
+}
+
+/// The group `Lock Screen Stocks` in Settings › Privacy and Security: the built-in stocks, the person's own list, and the
+/// search behind its plus button (`LOCK-SYMBOLS.md`, `locklist.js`).
+@MainActor
+public final class LockStocksViewModel {
+    public static let popoverWidth: Double = 360
+    public static let rowHeight: Double = 28
+    public static let visibleResults = 10
+
+    public let store: KeelStore
+    public var onChange: (@MainActor () -> Void)?
+
+    public private(set) var isSearchOpen = false
+    public private(set) var searchText = ""
+    private var answeredQuery = ""
+    private var matches: [LockSymbolSearchMatch] = []
+    private var didSearchFail = false
+    private var highlighted: String?
+    private let search = DelayedSearch()
+
+    public init(store: KeelStore) {
+        self.store = store
+        Task { [weak self] in await self?.refresh() }
+    }
+
+    private var localizer: Localizer { store.localizer }
+
+    private func text(_ key: String, _ values: [String: String] = [:]) -> String {
+        localizer.slotted("settings.lock.\(key)", values)
+    }
+
+    /// Reads the list again: when Settings opens, and after Undo.
+    public func refresh() async {
+        await store.refreshLockSymbols()
+        onChange?()
+    }
+
+    private var isConnected: Bool { store.connectionState.isConnected }
+    private var ownSymbols: [LockSymbolEntry] { store.lockSymbols?.userSymbols ?? [] }
+    private var isFull: Bool { ownSymbols.count >= LockSymbolList.maxUserSymbols }
+
+    private var selected: String? {
+        store.lockSymbols?.selectedSettingsSymbol.flatMap { symbol in
+            ownSymbols.contains { $0.symbol == symbol } ? symbol : nil
+        }
+    }
+
+    // MARK: List
+
+    public var builtInTitle: String { text("builtIn") }
+    public var builtInText: String { builtIn.map(\.symbol).joined(separator: ", ") }
+    public var builtInTooltip: String { builtIn.map { "\($0.symbol) \($0.name)" }.joined(separator: " \u{00B7} ") }
+    private var builtIn: [LockSymbolEntry] { store.lockSymbols?.builtInSymbols ?? LockSymbolList.builtInSymbols }
+
+    public var ownTitle: String { text("own") }
+    public var emptyText: String { text("empty") }
+    public var footer: String { text("foot") }
+
+    public var rows: [LockStockRow] {
+        ownSymbols.map {
+            LockStockRow(symbol: $0.symbol, name: $0.name, exchange: $0.primaryExchange, isSelected: $0.symbol == selected)
+        }
+    }
+
+    public var countText: String { text("count", counts) }
+    public var countAccessibilityLabel: String { text("count.label", counts) }
+
+    private var counts: [String: String] {
+        ["n": KeelFormat.integer(ownSymbols.count), "max": KeelFormat.integer(LockSymbolList.maxUserSymbols)]
+    }
+
+    public var canAdd: Bool { isConnected && !isFull }
+    public var addTooltip: String { text("add.tip") }
+    public var canRemove: Bool { selected != nil }
+    public var removeTooltip: String { selected.map { text("remove.tip", ["sym": $0]) } ?? text("remove.none") }
+
+    /// Why the plus is dimmed, as a line under the list. A lost connection comes first.
+    public var line: String? {
+        if !isConnected { return text("offline") }
+        return isFull ? text("full") : nil
+    }
+
+    public func select(_ symbol: String) async {
+        await store.selectLockSymbol(symbol)
+        onChange?()
+    }
+
+    /// The minus button. It works without a connection too.
+    public func removeSelected() async {
+        guard let selected else { return }
+        try? await store.removeLockSymbol(selected)
+        onChange?()
+    }
+
+    /// Keys of the list: Up and Down select, Delete removes.
+    public func handleListKey(_ event: KeyInputEvent) async -> Bool {
+        guard event.modifiers.isEmpty else { return false }
+        switch event.key {
+        case .arrowDown, .arrowUp:
+            let symbols = ownSymbols.map(\.symbol)
+            guard !symbols.isEmpty else { return true }
+            let step = event.key == .arrowDown ? 1 : -1
+            let index = selected.flatMap(symbols.firstIndex).map { $0 + step } ?? (step > 0 ? 0 : symbols.count - 1)
+            await select(symbols[min(max(index, 0), symbols.count - 1)])
+        case .delete, .forwardDelete:
+            await removeSelected()
+        default:
+            return false
+        }
+        return true
+    }
+
+    // MARK: Search
+
+    public var searchPlaceholder: String { text("search.placeholder") }
+
+    public func openSearch() {
+        guard canAdd, !isSearchOpen else { return }
+        resetSearch()
+        isSearchOpen = true
+        onChange?()
+    }
+
+    public func closeSearch() {
+        guard isSearchOpen else { return }
+        resetSearch()
+        isSearchOpen = false
+        onChange?()
+    }
+
+    private func resetSearch() {
+        search.cancel()
+        searchText = ""
+        answeredQuery = ""
+        matches = []
+        didSearchFail = false
+        highlighted = nil
+    }
+
+    /// Asks IB 400 ms after the last change, so typing a name costs one request.
+    public func type(_ text: String) {
+        searchText = text
+        highlighted = nil
+        let query = LockSymbolList.normalizeSearchQuery(text)
+        if query.isEmpty {
+            search.cancel()
+            answeredQuery = ""
+            matches = []
+        } else if query == answeredQuery {
+            search.cancel()
+        } else {
+            search.start(after: SettingsViewModel.searchDelay, clock: store.clock) { [weak self] in
+                await self?.runSearch(query)
+            }
+        }
+        onChange?()
+    }
+
+    private func runSearch(_ query: String) async {
+        let answer = try? await store.searchLockSymbols(query)
+        // Something else was typed while IB answered.
+        guard isSearchOpen, LockSymbolList.normalizeSearchQuery(searchText) == query else { return }
+        answeredQuery = query
+        matches = answer ?? []
+        didSearchFail = answer == nil
+        onChange?()
+    }
+
+    public var searchState: LockStockSearchState {
+        let query = LockSymbolList.normalizeSearchQuery(searchText)
+        if query.isEmpty { return .hint(text("search.hint")) }
+        if query != answeredQuery { return .searching(localizer.string("settings.search.searching")) }
+        if didSearchFail { return .message(text("offline")) }
+        guard !currentMatches.isEmpty else {
+            return .message(text("search.none", ["text": searchText.trimmingCharacters(in: .whitespaces)]))
+        }
+        let highlighted = highlightedSymbol
+        return .results(currentMatches.map { match in
+            LockStockMatchRow(
+                symbol: match.symbol,
+                name: match.name,
+                trailingText: match.isInList ? text("search.inList") : match.entry.primaryExchange,
+                tooltip: match.isInList ? text("search.inList.tip", ["sym": match.symbol]) : nil,
+                canAdd: match.canAdd,
+                isHighlighted: match.symbol == highlighted
+            )
+        })
+    }
+
+    private var currentMatches: [LockSymbolSearchMatch] {
+        LockSymbolList.normalizeSearchQuery(searchText) == answeredQuery ? matches : []
+    }
+
+    /// The highlight stands only on a stock that can be added: the last one pointed at, or else the first.
+    private var highlightedSymbol: String? {
+        let addable = currentMatches.filter(\.canAdd).map(\.symbol)
+        return highlighted.flatMap { addable.contains($0) ? $0 : nil } ?? addable.first
+    }
+
+    public func pointAt(_ symbol: String) {
+        guard highlightedSymbol != symbol, currentMatches.contains(where: { $0.symbol == symbol && $0.canAdd }) else { return }
+        highlighted = symbol
+        onChange?()
+    }
+
+    /// Adds a stock: the search closes, and the new row is selected.
+    @discardableResult
+    public func add(_ symbol: String) async -> Bool {
+        guard canAdd, let match = currentMatches.first(where: { $0.symbol == symbol }), match.canAdd else { return false }
+        guard (try? await store.addLockSymbol(match.entry)) != nil else { return false }
+        closeSearch()
+        await store.selectLockSymbol(match.symbol)
+        onChange?()
+        return true
+    }
+
+    /// Keys of the search field: Up and Down move the highlight, Return adds, Esc closes the search only, Tab stays in the field.
+    public func handleSearchKey(_ event: KeyInputEvent) async -> Bool {
+        guard isSearchOpen, event.modifiers.isDisjoint(with: [.command, .control, .option]) else { return false }
+        switch event.key {
+        case .escape:
+            closeSearch()
+        case .tab:
+            break
+        case .arrowDown, .arrowUp:
+            let addable = currentMatches.filter(\.canAdd).map(\.symbol)
+            if let index = highlightedSymbol.flatMap(addable.firstIndex) {
+                highlighted = addable[min(max(index + (event.key == .arrowDown ? 1 : -1), 0), addable.count - 1)]
+                onChange?()
+            }
+        case .return:
+            if let symbol = highlightedSymbol {
+                await add(symbol)
+            }
+        default:
+            return false
+        }
+        return true
+    }
+}

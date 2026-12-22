@@ -1,0 +1,580 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// MARK: - Catalog Texts with Named Slots
+
+/// A catalog text with named slots in braces, such as `"{sym} rises above {v}"`.
+///
+/// `Localizer.format` needs its `%@` in the same order in every language. Named slots let each language put the
+/// symbol, the price and the time where its grammar wants them, and they can be read back out of a finished text.
+public struct SlotTemplate: Sendable, Hashable {
+    public enum Piece: Sendable, Hashable {
+        case literal(String)
+        case slot(String)
+    }
+
+    public let pieces: [Piece]
+
+    public init(_ text: String) {
+        var built: [Piece] = []
+        var literal = ""
+        var rest = text[...]
+        while let open = rest.firstIndex(of: "{"), let close = rest[open...].firstIndex(of: "}") {
+            literal += rest[..<open]
+            if !literal.isEmpty {
+                built.append(.literal(literal))
+                literal = ""
+            }
+            built.append(.slot(String(rest[rest.index(after: open)..<close])))
+            rest = rest[rest.index(after: close)...]
+        }
+        literal += rest
+        if !literal.isEmpty {
+            built.append(.literal(literal))
+        }
+        pieces = built
+    }
+
+    public func filled(_ values: [String: String]) -> String {
+        var text = ""
+        for piece in pieces {
+            switch piece {
+            case .literal(let literal): text += literal
+            case .slot(let name): text += values[name] ?? ""
+            }
+        }
+        return text
+    }
+
+    /// Reads the slots back out of a finished text, or returns `nil` when the text was not made from this template.
+    ///
+    /// The fixed words may also occur inside a value (`"."` in `"180.00."`, `" "` in `"BRK B"`), so every place where a
+    /// value can end is tried until the rest of the text fits. `accepts` narrows a slot that takes only certain words.
+    public func slots(
+        in text: String,
+        accepts: (_ slot: String, _ value: String) -> Bool = { _, _ in true }
+    ) -> [String: String]? {
+        Self.read(text[...], pieces[...], accepts)
+    }
+
+    private static func read(
+        _ text: Substring,
+        _ pieces: ArraySlice<Piece>,
+        _ accepts: (_ slot: String, _ value: String) -> Bool
+    ) -> [String: String]? {
+        guard let piece = pieces.first else {
+            return text.isEmpty ? [:] : nil
+        }
+        let following = pieces.dropFirst()
+        switch piece {
+        case .literal(let literal):
+            guard text.hasPrefix(literal) else { return nil }
+            return read(text.dropFirst(literal.count), following, accepts)
+        case .slot(let name):
+            guard case .literal(let literal)? = following.first else {
+                return following.isEmpty && !text.isEmpty && accepts(name, String(text)) ? [name: String(text)] : nil
+            }
+            var searched = text.startIndex
+            while let range = text.range(of: literal, range: searched..<text.endIndex) {
+                let value = String(text[..<range.lowerBound])
+                if !value.isEmpty, accepts(name, value),
+                   let others = read(text[range.upperBound...], following.dropFirst(), accepts),
+                   others[name] == nil || others[name] == value {
+                    return others.merging([name: value]) { given, _ in given }
+                }
+                searched = text.index(after: range.lowerBound)
+            }
+            return nil
+        }
+    }
+}
+
+extension Localizer {
+    /// Fills the named slots of a catalog text.
+    ///
+    /// In a right-to-left language every slot is isolated (`FSI` … `PDI`), so a symbol, a signed number or a clock time
+    /// keeps its own direction inside the sentence.
+    public func slotted(_ key: String, _ values: [String: String] = [:]) -> String {
+        let template = SlotTemplate(string(key))
+        guard isRightToLeft else {
+            return template.filled(values)
+        }
+        return template.filled(values.mapValues { $0.isEmpty ? $0 : "\u{2068}\($0)\u{2069}" })
+    }
+
+    /// Picks the singular or the plural text and fills `{n}`.
+    public func counted(_ count: Int, one: String, many: String, _ values: [String: String] = [:]) -> String {
+        slotted(count == 1 ? one : many, values.merging(["n": KeelFormat.integer(count)]) { given, _ in given })
+    }
+}
+
+// MARK: - Dates in the User's Language
+
+/// Day names and dates in the seven languages, always with the digits 0 to 9.
+public struct WorkspaceDayNames: Sendable, Hashable {
+    public let language: SupportedLanguage
+
+    public init(language: SupportedLanguage) {
+        self.language = language
+    }
+
+    /// `"Dec 4"`.
+    public func date(_ day: TradeDate) -> String {
+        guard language != .english else { return day.shortLabel }
+        return day.easternDate(hour: 12, minute: 0).formatted(baseStyle.month(.abbreviated).day())
+    }
+
+    /// `"Fri"`.
+    public func weekday(_ day: TradeDate) -> String {
+        guard language != .english else { return day.weekday.shortName }
+        return day.easternDate(hour: 12, minute: 0).formatted(baseStyle.weekday(.abbreviated))
+    }
+
+    /// `"Fri, Dec 4"`.
+    public func weekdayAndDate(_ day: TradeDate) -> String {
+        guard language != .english else { return day.label }
+        return day.easternDate(hour: 12, minute: 0)
+            .formatted(baseStyle.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
+    /// `"Friday, December 4"`.
+    public func longWeekdayAndDate(_ day: TradeDate) -> String {
+        day.easternDate(hour: 12, minute: 0).formatted(baseStyle.weekday(.wide).month(.wide).day())
+    }
+
+    /// Reads the English day names of the engine (`"Mon"`, `"Dec 18"`, `"Fri, Dec 4"`, `"Dec 18 2026"`) and writes them in
+    /// the chosen language.
+    public func translated(_ english: String) -> String {
+        guard language != .english else { return english }
+        let words = english.replacingOccurrences(of: ",", with: "").split(separator: " ").map(String.init)
+        if words.count == 1, let day = Self.dayOfReferenceWeek(named: words[0]) {
+            return weekday(day)
+        }
+        if words.count == 3,
+           let month = Self.englishMonths.firstIndex(of: words[0]),
+           let day = Int(words[1]), (1...31).contains(day),
+           let year = Int(words[2]) {
+            return TradeDate(year: year, month: month + 1, day: day).easternDate(hour: 12, minute: 0)
+                .formatted(baseStyle.year().month(.abbreviated).day())
+        }
+        let tail = Array(words.suffix(2))
+        guard tail.count == 2,
+              let month = Self.englishMonths.firstIndex(of: tail[0]),
+              let day = Int(tail[1]),
+              (1...31).contains(day) else {
+            return english
+        }
+        guard words.count == 3 else {
+            return date(TradeDate(year: TradeDate.canonicalMockToday.year, month: month + 1, day: day))
+        }
+        // The weekday tells the year apart: the latest date within three years that falls on it.
+        let nearby = (-2...1).map { TradeDate(year: TradeDate.canonicalMockToday.year + $0, month: month + 1, day: day) }
+        guard let match = nearby.last(where: { $0.weekday.shortName == words[0] }) else {
+            return english
+        }
+        return weekdayAndDate(match)
+    }
+
+    private var baseStyle: Date.FormatStyle {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TradeDate.easternTimeZone
+        return Date.FormatStyle(
+            locale: Locale(identifier: "\(language.localeIdentifier)@numbers=latn"),
+            calendar: calendar,
+            timeZone: TradeDate.easternTimeZone
+        )
+    }
+
+    private static let englishMonths = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    ]
+
+    private static func dayOfReferenceWeek(named name: String) -> TradeDate? {
+        (0..<7).map { TradeDate.canonicalMockToday.addingCalendarDays($0) }.first { $0.weekday.shortName == name }
+    }
+}
+
+// MARK: - The Engine's English Lines in the User's Language
+
+/// Shows the lines that Keel's own engine and stores keep in English (alert sentences and states, stored notifications,
+/// notes with Undo, position risks) in the user's language.
+///
+/// The disk and the log keep English. Every such line is made from a text of the English catalog, so it is read back with
+/// that text and filled into the same text of the chosen language. A line that matches none of them came from IB or from
+/// the person, and is shown as it is (`ANSWERS.md`: headlines, articles, bulletins, error messages, company names).
+public struct EngineText: Sendable, Hashable {
+    public let localizer: Localizer
+
+    public init(localizer: Localizer) {
+        self.localizer = localizer
+    }
+
+    public var dayNames: WorkspaceDayNames {
+        WorkspaceDayNames(language: localizer.language)
+    }
+
+    /// Reads `text` with the first English text of `keys` that made it. Returns `nil` when none did.
+    public func translated(_ text: String, from keys: [String]) -> String? {
+        guard localizer.language != .english else { return text }
+        for key in keys {
+            guard let slots = Self.englishTemplate(key).slots(in: text, accepts: Self.accepts) else { continue }
+            var values: [String: String] = [:]
+            for (name, value) in slots {
+                values[name] = slotText(name: name, value: value)
+            }
+            return localizer.slotted(key, values)
+        }
+        return nil
+    }
+
+    // MARK: Alerts
+
+    /// The sentence of a stored alert, such as `"NVDA rises above 190.00"`.
+    public func alertSentence(_ rule: AlertRule) -> String {
+        alertSentence(rule.summaryText, kinds: [rule.condition.kind])
+    }
+
+    /// The sentence of an alert that may be deleted already.
+    public func alertSentence(_ text: String, kinds: [AlertKindId]? = nil) -> String {
+        translated(text, from: (kinds ?? Self.kindsMostSpecificFirst).map { "alerts.text.\($0.rawValue)" }) ?? text
+    }
+
+    /// What an alert measured when it sounded. Most are numbers; a halt and the days before an expiry are words.
+    public func value(_ english: String) -> String {
+        translated(english, from: Self.valueKeys) ?? english
+    }
+
+    /// The state line of an alert, such as `"Sounded 1:53 PM at 185.02 · off"`.
+    public func alertStatus(_ english: String) -> String {
+        translated(english, from: Self.statusKeys) ?? english
+    }
+
+    // MARK: Stored Notifications
+
+    /// The title of a notification that Keel wrote itself. IB's bulletins and their titles stay as they are.
+    public func title(of item: NotificationItem) -> String {
+        switch item.kind {
+        case .priceAlert:
+            return alertTitle(item)
+        case .fill:
+            return translated(item.title, from: ["bought", "sold"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
+        case .reject:
+            return translated(item.title, from: ["rejectedFor", "rejected"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
+        case .connection, .system:
+            let keys = ["lostFor", "lost", "restarted", "noLine"].map { "notifications.text.\($0)" }
+            return translated(item.title, from: keys) ?? lockedTitle(item)
+        case .order, .optionRisk:
+            return lockedTitle(item)
+        }
+    }
+
+    /// The second line of a notification. The reason IB gives for a rejection stays in IB's words.
+    public func body(of item: NotificationItem) -> String {
+        if let locked = translated(item.body, from: ["notifications.text.lockedBody"]) {
+            return locked
+        }
+        switch item.kind {
+        case .priceAlert:
+            return alertBody(item)
+        case .fill:
+            return translated(item.body, from: ["notifications.text.filledOn"]) ?? item.body
+        case .connection, .system:
+            let keys = ["frozenSince", "backSince", "reconnectedAfter", "noLineBody"].map { "notifications.text.\($0)" }
+            return translated(item.body, from: keys) ?? item.body
+        case .order, .reject, .optionRisk:
+            return item.body
+        }
+    }
+
+    /// The text above the quoted line: the note of an alert as it was typed, or the whole report of missed alerts.
+    public func lead(of item: NotificationItem) -> String {
+        item.lead == item.body ? body(of: item) : item.lead
+    }
+
+    public func guidance(of item: NotificationItem) -> String {
+        translated(item.actionGuidance, from: ["notifications.text.retrying", "notifications.text.resend"]) ?? item.actionGuidance
+    }
+
+    /// One line of `Details`.
+    public func fact(_ fact: NotificationFact) -> NotificationFact {
+        guard localizer.language != .english else { return fact }
+        let label = translated(fact.label, from: ["notifications.fact.sound"] + Self.factLabelKeys) ?? fact.label
+        let value: String
+        switch fact.label {
+        case "Alert":
+            value = alertSentence(fact.value)
+        case "Gap":
+            value = translated(fact.value, from: ["notifications.window"]) ?? fact.value
+        default:
+            value = translated(fact.value, from: Self.factValueKeys + Self.missedClauseKeys) ?? fact.value
+        }
+        return NotificationFact(label: label, value: value)
+    }
+
+    private func alertTitle(_ item: NotificationItem) -> String {
+        // "NVDA rises above 190.00 · <note>": the note is the person's own text.
+        let noteSuffix = " \u{00B7} \(item.lead)"
+        guard !item.lead.isEmpty, item.title.hasSuffix(noteSuffix) else {
+            return translated(item.title, from: Self.alertTitleKeys) ?? alertSentence(item.title)
+        }
+        let sentence = String(item.title.dropLast(noteSuffix.count))
+        return localizer.slotted("notifications.title.note", [
+            "alert": translated(sentence, from: Self.alertTitleKeys) ?? alertSentence(sentence),
+            "note": item.lead
+        ])
+    }
+
+    private func alertBody(_ item: NotificationItem) -> String {
+        if let known = translated(item.body, from: Self.missedBodyKeys + Self.systemAlertBodyKeys) {
+            return known
+        }
+        // "<note> · Last 185.02 at 1:53 PM ET. Now off." The note is the person's own text.
+        let notePrefix = item.lead.isEmpty ? "" : "\(item.lead) \u{00B7} "
+        let hasNote = !notePrefix.isEmpty && item.body.hasPrefix(notePrefix)
+        let sentence = hasNote ? String(item.body.dropFirst(notePrefix.count)) : item.body
+        if let known = translated(sentence, from: Self.alertBodyKeys) {
+            return hasNote ? notePrefix + known : known
+        }
+        return item.body.components(separatedBy: ", ").map { alertSentence($0) }.joined(separator: ", ")
+    }
+
+    /// `"Keel · Fills"`: what macOS shows while Keel is locked.
+    private func lockedTitle(_ item: NotificationItem) -> String {
+        guard localizer.language != .english, item.title == "Keel \u{00B7} \(item.kind.label)" else { return item.title }
+        return "\(localizer.string("app.name")) \u{00B7} \(localizer.string("notifications.category.\(item.kind.rawValue)"))"
+    }
+
+    // MARK: Position Risks
+
+    /// Title and text of a warning that `OptionRiskEvaluator` made from a position.
+    public func risk(_ alert: RiskAlert) -> (title: String, text: String) {
+        (
+            translated(alert.title, from: Self.riskTitleKeys) ?? alert.title,
+            translated(alert.text, from: Self.riskTextKeys) ?? alert.text
+        )
+    }
+
+    // MARK: Notes with Undo
+
+    /// The note that a change leaves behind, such as `"Text size: Large."`.
+    public func note(_ english: String) -> String {
+        guard localizer.language != .english else { return english }
+        if let known = translated(english, from: Self.noteKeys) {
+            return known
+        }
+        // "<label>: <value>." of a setting. The label is a text of the settings catalog; a value may be a number or a symbol.
+        guard english.hasSuffix("."), let colon = english.range(of: ": ") else { return english }
+        let label = String(english[..<colon.lowerBound])
+        let value = String(english[colon.upperBound...].dropLast())
+        guard let shownLabel = settingText(label) ?? channelText(label) else { return english }
+        return localizer.slotted("settings.note.changed", ["label": shownLabel, "value": settingText(value) ?? value])
+    }
+
+    private func settingText(_ english: String) -> String? {
+        Self.settingKeysByEnglish[english].map { localizer.string($0) }
+    }
+
+    /// `"Fills in Keel"`, `"Fills as macOS notifications"`, `"Fills sound"`: one switch of the notification table.
+    private func channelText(_ english: String) -> String? {
+        for key in Self.channelNoteKeys {
+            guard let kind = Self.englishTemplate(key).slots(in: english)?["kind"],
+                  let shownKind = settingText(kind) else {
+                continue
+            }
+            return localizer.slotted(key, ["kind": shownKind])
+        }
+        return nil
+    }
+
+    // MARK: Slots
+
+    /// Slots whose value is itself a text of the engine are translated too; symbols, prices and clock times stay.
+    private func slotText(name: String, value: String) -> String {
+        switch name {
+        case "when", "until":
+            return whenText(value)
+        case "day":
+            return dayNames.translated(value)
+        case "window", "gap":
+            return translated(value, from: ["notifications.window"]) ?? value
+        case "clause":
+            return translated(value, from: Self.missedClauseKeys) ?? value
+        case "clauses":
+            return value.components(separatedBy: "; ")
+                .map { translated($0, from: Self.missedClauseKeys) ?? $0 }
+                .joined(separator: "; ")
+        case "dip":
+            return translated(value, from: Self.rearmKeys) ?? localizer.string("alerts.rearm.back")
+        case "alert":
+            return alertSentence(value)
+        case "alerts":
+            return value.components(separatedBy: ", ").map { alertSentence($0) }.joined(separator: ", ")
+        case "moment":
+            return translated(value, from: Self.momentKeys) ?? value
+        case "d", "iv", "w", "timing":
+            return Self.wordKeysByEnglish[value].map { localizer.string($0) } ?? value
+        case "v":
+            return self.value(value)
+        default:
+            return value
+        }
+    }
+
+    /// The slots for a word of an alert sentence take only the words that the catalog of alert kinds uses.
+    private static func accepts(slot: String, value: String) -> Bool {
+        switch slot {
+        case "d", "iv", "timing": wordKeysByEnglish[value] != nil
+        case "w": wordKeysByEnglish[value] != nil || value.allSatisfy(\.isNumber)
+        default: true
+        }
+    }
+
+    /// `"Mon 4:00 AM ET"` with the weekday in the user's language.
+    private func whenText(_ value: String) -> String {
+        guard let space = value.firstIndex(of: " ") else { return value }
+        let first = String(value[..<space])
+        let named = dayNames.translated(first)
+        return named == first ? value : named + String(value[space...])
+    }
+
+    // MARK: Keys
+
+    /// The English texts that lines are read back with, taken apart once.
+    private static let englishTemplates: [String: SlotTemplate] = {
+        let areas = ["alerts.", "alertwin.", "notifications.", "settings."]
+        let keys = Localizer.allKeys(for: .english).filter { key in areas.contains { key.hasPrefix($0) } }
+        return Dictionary(uniqueKeysWithValues: keys.map { ($0, SlotTemplate(Localizer.english.string($0))) })
+    }()
+
+    static func englishTemplate(_ key: String) -> SlotTemplate {
+        englishTemplates[key] ?? SlotTemplate(Localizer.english.string(key))
+    }
+
+    /// Order in which the sentences of unknown alerts are tried: a longer fixed text comes before a shorter one that also fits.
+    static let kindsMostSpecificFirst: [AlertKindId] = {
+        let first: [AlertKindId] = [
+            .rsi, .macd, .bollinger, .kdj, .movingAverage, .exponentialMovingAverage,
+            .volumeAbove, .usualFiveMinVolume, .turnoverAbove, .bidSizeAbove, .askSizeAbove,
+            .positionPnLAbove, .positionPnLBelow, .losesMoreThanToday,
+            .deltaBeyond, .impliedVolAbove, .impliedVolBelow, .daysBeforeExpiry,
+            .optionPriceAbove, .optionPriceBelow,
+            .accountDayPnLAbove, .accountDayPnLBelow, .marginCushionBelow,
+            .haltedOrResumed, .newHeadline, .reminderAtTime,
+            .backToMyCost, .nearMyStop, .stockNearStrike, .stockCrossesBreakeven,
+            .bidRisesAbove, .askFallsBelow
+        ]
+        return first + AlertKindId.allCases.filter { !first.contains($0) }
+    }()
+
+    static let statusKeys: [String] = [
+        "endedExpired", "endedClosed", "soundedAtOff", "soundedOff", "off",
+        "noConnectionSince", "noConnection", "noLine", "noNews", "notToday",
+        "optionsRegularOnly", "outsideHours", "waitingForLive", "startsIn",
+        "timesAgainAfter", "timesQuietUntil", "timesWatching",
+        "soundedAgainFrom", "soundedAgainAfter", "soundedQuietUntil", "soundedWatching",
+        "crossedWhileClosed", "aboveNow", "belowNow",
+        "aboveMarketDelayed", "belowMarketDelayed", "aboveMarket", "belowMarket",
+        "watchingDelayed", "watching"
+    ].map { "alerts.status.\($0)" }
+
+    static let rearmKeys: [String] = [
+        "dip", "rise", "past", "leaves", "nextDay", "under", "back",
+        "pullback", "bounce", "nearHigh", "nearLow", "quieter", "size",
+        "rsi", "macd", "band", "kdj",
+        "todayPnL", "dayPnL", "pnl", "strike", "delta", "iv", "cushion",
+        "resumes", "halts", "headline", "never"
+    ].map { "alerts.rearm.\($0)" }
+
+    static let valueKeys: [String] = ["halted", "resumed", "days"].map { "alerts.value.\($0)" }
+
+    static let momentKeys: [String] = ["gapDelayed", "gap", "delayed", "plain"].map { "notifications.moment.\($0)" }
+
+    /// A longer fixed text comes before a shorter one that also fits.
+    static let alertTitleKeys: [String] = [
+        "missed.closed.many", "missed.closed.one", "missed.down.many", "missed.down.one",
+        "text.moreAlert", "text.moreAlerts",
+        "text.lockedAlert", "text.optionAlert", "text.positionAlert", "text.accountAlert",
+        "title.headlinesTimes", "title.headlines", "title.times"
+    ].map { "notifications.\($0)" }
+
+    static let alertBodyKeys: [String] = ["lastOff", "lastFrom", "lastAfter", "atOff", "atFrom", "atAfter"]
+        .map { "notifications.body.\($0)" }
+
+    static let systemAlertBodyKeys: [String] = ["lockedAlertBody", "positionAlertBody", "accountAlertBody"]
+        .map { "notifications.text.\($0)" }
+
+    static let missedBodyKeys: [String] = ["notifications.missed.closed.body", "notifications.missed.down.body"]
+
+    static let missedClauseKeys: [String] = ["rose", "fell", "crossed", "entered", "wasUp", "wasDown"]
+        .map { "notifications.missed.\($0)" }
+
+    static let factLabelKeys: [String] = [
+        "alert", "note", "triggered", "data", "gap", "order", "lastThen", "ibkrSaid", "account", "position", "underlying",
+        "delta", "assignmentCost", "fill", "commission", "realized", "watchedBy", "lost", "restored", "retries",
+        "backfilled", "orderId", "restart", "reconnected"
+    ].map { "notifications.fact.\($0)" }
+
+    static let factValueKeys: [String] = ["soundAt", "delayed15"].map { "notifications.fact.\($0)" }
+
+    static let riskTitleKeys: [String] = ["pin", "assigned", "expiresToday", "expiresThisWeek", "expiresIn", "share"]
+        .map { "notifications.risk.\($0)" }
+
+    static let riskTextKeys: [String] = [
+        "pinToday", "pinOneDay", "pinDays",
+        "outDelta", "inDelta", "out", "in",
+        "closeRoll", "closeExercise", "shareText"
+    ].map { "notifications.risk.\($0)" }
+
+    static let noteKeys: [String] = [
+        "notifications.note.dismissed", "notifications.note.handled",
+        "alerts.note.added", "alerts.note.changed", "alerts.note.moved", "alerts.note.deleted", "alerts.note.defaults",
+        "settings.lock.noteAdded", "settings.lock.noteRemoved", "settings.pin.changed", "settings.pin.needed"
+    ]
+
+    private static let wordKeysByEnglish: [String: String] = [
+        "crosses above": "alerts.word.crossesAbove",
+        "crosses below": "alerts.word.crossesBelow",
+        "rises above": "alerts.word.risesAbove",
+        "falls below": "alerts.word.fallsBelow",
+        "golden cross": "alerts.word.goldenCross",
+        "death cross": "alerts.word.deathCross",
+        "upper": "alerts.word.upper",
+        "lower": "alerts.word.lower",
+        "5-minute": "alerts.word.bars5min",
+        "1-hour": "alerts.word.bars1hour",
+        "5 min": "alerts.word.bars5min",
+        "1 hour": "alerts.word.bars1hour",
+        "5 minutes": "alerts.word.minutes5",
+        "3 minutes": "alerts.word.minutes3",
+        "15 minutes before the close": "alerts.word.close15",
+        "30 minutes before the close": "alerts.word.close30",
+        "5 minutes before the open": "alerts.word.open5",
+        "at 3:30 PM ET": "alerts.word.at1530",
+        "15 min before the close": "alerts.word.close15",
+        "30 min before the close": "alerts.word.close30",
+        "5 min before the open": "alerts.word.open5"
+    ]
+
+    /// The key of a fixed word of an alert sentence (`"crosses above"`, `"1-hour"`), by its English text.
+    static func wordKey(forEnglish word: String) -> String? {
+        wordKeysByEnglish[word]
+    }
+
+    static let channelNoteKeys: [String] = ["inKeel", "macOS", "sound"].map { "settings.notify.note.\($0)" }
+
+    /// Labels and values of the Settings window by their English text, for the notes that `SettingsStore` writes.
+    private static let settingKeysByEnglish: [String: String] = {
+        var keys: [String: String] = [:]
+        let sorted = Localizer.allKeys(for: .english)
+            .filter { key in ["settings.", "hours.choice.", "page."].contains { key.hasPrefix($0) } }
+            .sorted()
+        for key in sorted {
+            let english = Localizer.english.string(key)
+            if keys[english] == nil {
+                keys[english] = key
+            }
+        }
+        return keys
+    }()
+}

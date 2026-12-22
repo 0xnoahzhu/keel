@@ -1,0 +1,1401 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// MARK: - Presentation Values
+
+/// One line of the bell's list or of the Notifications page.
+public struct NotificationRow: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let kind: NotificationKind
+    public let title: String
+    /// `"9:35 AM"`, `"Yesterday 11:45 PM"` or `"Dec 1 10:40 AM"`.
+    public let timeText: String
+    public let kindText: String
+    public let needsAction: Bool
+    public let isUnread: Bool
+    public let isSelected: Bool
+    /// Help tag of the time, which replays that moment.
+    public let replayTooltip: String
+}
+
+/// Rows of one day group under its title.
+public struct NotificationRowGroup: Sendable, Hashable, Identifiable {
+    public let id: NotificationDayBucket
+    public let title: String
+    public let rows: [NotificationRow]
+}
+
+/// One category in the left column of the page, or one entry of its pop-up in a narrow window.
+public struct NotificationCategoryRow: Sendable, Hashable, Identifiable {
+    public let id: NotificationPageCategory
+    public let title: String
+    /// Blank for an empty category.
+    public let countText: String
+    /// `"Fills (3)"`, for the pop-up.
+    public let menuTitle: String
+    public let isSelected: Bool
+    /// `Needs Action` with something in it.
+    public let isUrgent: Bool
+}
+
+/// One of the four filter chips of the bell's list.
+public struct NotificationFilterChip: Sendable, Hashable, Identifiable {
+    public let id: NotificationPopoverFilter
+    public let title: String
+    public let isSelected: Bool
+}
+
+/// What can be done with one notification.
+public enum NotificationCommand: Sendable, Hashable {
+    /// The blue button: fix the order, open the chain, show the fill, reconnect.
+    case primary
+    /// The second button: where the notification leads when the first one fixes an order.
+    case showDestination
+    case toggleRead
+    case setHandled(Bool)
+    case replayMoment
+    case openNotificationSettings
+    case delete
+    /// A button of an alert that has sounded.
+    case afterSound(AlertPostFireAction)
+}
+
+public struct NotificationButton: Sendable, Hashable {
+    public let command: NotificationCommand
+    public let title: String
+    public let tooltip: String?
+    /// Why the button is dimmed, or `nil` when it works.
+    public let offReason: String?
+
+    public init(command: NotificationCommand, title: String, tooltip: String? = nil, offReason: String? = nil) {
+        self.command = command
+        self.title = title
+        self.tooltip = tooltip
+        self.offReason = offReason
+    }
+}
+
+public enum NotificationMenuEntry: Sendable, Hashable {
+    case item(NotificationButton, isDestructive: Bool)
+    case separator
+}
+
+/// One step of `Timeline`.
+public struct NotificationTimelineStep: Sendable, Hashable {
+    /// Clock time, or blank when it is not known.
+    public let timeText: String
+    public let text: String
+}
+
+/// The stock on the day an alert sounded, with the alert's level.
+public struct NotificationSparkline: Sendable, Hashable {
+    public let frame: ChartFrame
+    public let levelY: Double
+    public let caption: String
+}
+
+/// The reading column of the page.
+public struct NotificationReader: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let kind: NotificationKind
+    public let kindText: String
+    public let whenText: String
+    public let needsAction: Bool
+    public let title: String
+    public let text: String
+    /// The second text, when the first one is a longer explanation of it.
+    public let quote: String?
+    public let guidance: String?
+    public let primary: NotificationButton?
+    public let second: NotificationButton?
+    /// `I’ve Handled It`, or `Mark as Not Handled` afterwards.
+    public let handled: NotificationButton?
+    /// `Not Again Today`, `Move Level…` and the like for an alert that still exists.
+    public let afterSound: [NotificationButton]
+    public let toggleRead: NotificationButton
+    public let delete: NotificationButton
+    public let sparkline: NotificationSparkline?
+    public let facts: [NotificationFact]
+    public let timeline: [NotificationTimelineStep]
+}
+
+/// Where a notification leads. The page of `portfolio` is chosen by the caller, who owns its tabs.
+public enum NotificationDestination: String, Sendable, Hashable {
+    case none
+    case stopTicket = "ticketStop"
+    case optionChain = "chain"
+    case filled
+    case orders
+    case chart
+    case notificationsPage = "notifications"
+    case dataBudget = "settings.budget"
+}
+
+/// The bell in the toolbar.
+public struct NotificationBell: Sendable, Hashable {
+    public let countText: String
+    public let showsBadge: Bool
+    public let isUrgent: Bool
+    /// `Do Not Disturb` is on: the bell is drawn with a slash.
+    public let isQuiet: Bool
+    public let tooltip: String
+    public let accessibilityLabel: String
+}
+
+public enum NotificationPopoverTab: String, Sendable, Hashable, CaseIterable {
+    case notifications
+    case alerts
+}
+
+/// One alert in the bell's `Alerts` tab.
+public struct AlertListRow: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let symbol: String?
+    public let sentence: String
+    public let note: String
+    /// `"3.1% above the market · Only Once"`.
+    public let stateText: String
+    public let isDelayed: Bool
+    public let isOn: Bool
+    public let isSelected: Bool
+    public let switchTooltip: String
+    /// `Not Again Today` and `Move Level…` once it has sounded today. The switch turns it off and on.
+    public let afterSound: [AlertRowButton]
+}
+
+public enum AlertRowCommand: Sendable, Hashable {
+    case showChart
+    case edit
+    case setOn(Bool)
+    case delete
+    case afterSound(AlertPostFireAction)
+}
+
+public struct AlertRowButton: Sendable, Hashable {
+    public let command: AlertRowCommand
+    public let title: String
+}
+
+public enum AlertRowMenuEntry: Sendable, Hashable {
+    case item(AlertRowButton, isChecked: Bool, isDestructive: Bool)
+    case separator
+}
+
+/// A warning that Keel derives from the positions, under `From Your Positions`.
+public struct PositionRiskRow: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let positionId: String
+    public let symbol: String
+    public let title: String
+    public let text: String
+    public let isUrgent: Bool
+    public let isSelected: Bool
+    /// `Open the Option Chain` or `Show NVDA Chart`.
+    public let openTitle: String
+    public let opensOptionChain: Bool
+}
+
+/// The small field of `Move Level…`, filled in with a new level beyond the current price.
+public struct AlertLevelEditor: Sendable, Hashable {
+    public let ruleId: String
+    public let sentence: String
+    public var text: String
+    public var isValid: Bool
+}
+
+// MARK: - Bell and Notifications Page
+
+/// State and presentation of the bell with its popover (`Notifications | Alerts`) and of the Notifications page (⇧⌘N):
+/// categories, the list by day, and the reading column (`FEATURE-SPEC.md` §1 and §7, `notifications.js`).
+@MainActor
+public final class NotificationsViewModel {
+    public static let popoverId = "notifications.bell"
+    public static let popoverWidth: Double = 380
+    public static let popoverHeight: Double = 520
+    /// Below this width the categories become a pop-up over the list.
+    public static let narrowPageWidth: Double = 900
+    static let sparklineHeight: Double = 96
+
+    public let store: KeelStore
+    public var onChange: (@MainActor () -> Void)?
+
+    public private(set) var category: NotificationPageCategory = .needsAction
+    public private(set) var filter: NotificationPopoverFilter = .all
+    public private(set) var tab: NotificationPopoverTab = .notifications
+    /// Limits the `Alerts` tab to one symbol: the chart's alert count opens it so.
+    public private(set) var alertSymbol: String?
+    public private(set) var selectedRiskId: String?
+    public private(set) var levelEditor: AlertLevelEditor?
+
+    private struct SparklineKey: Hashable {
+        let symbol: String
+        let day: TradeDate
+    }
+    private var sparklineBars: [SparklineKey: [Bar]] = [:]
+    private var observerId: UUID?
+
+    public init(store: KeelStore) {
+        self.store = store
+    }
+
+    /// Keeps the bars coming that alerts on averages, indicators, and usual volume are measured on. The app calls this once, at
+    /// launch.
+    public func start() {
+        guard observerId == nil else { return }
+        observerId = store.addObserver { [weak self] in self?.feedAlerts() }
+        feedAlerts()
+    }
+
+    public func stop() {
+        observerId.map(store.removeObserver)
+        observerId = nil
+    }
+
+    private func feedAlerts() {
+        guard store.needsAlertBarChange else { return }
+        let store = store
+        Task { await store.feedAlertsWithBars() }
+    }
+
+    private var localizer: Localizer { store.localizer }
+    private var engine: EngineText { EngineText(localizer: store.localizer) }
+    private var dayNames: WorkspaceDayNames { WorkspaceDayNames(language: store.localizer.language) }
+
+    private func changed() {
+        onChange?()
+    }
+
+    // MARK: Entries
+
+    /// Newest first. While a past moment is replayed, only what had arrived by then.
+    public var entries: [StoredNotificationEntry] {
+        guard store.replayEngine.isReplaying else { return store.notificationEntries }
+        let moment = store.replayEngine.moment.timestamp
+        return store.notificationEntries.filter { $0.item.timestamp <= moment }
+    }
+
+    private func entry(_ id: String) -> StoredNotificationEntry? {
+        entries.first { $0.id == id }
+    }
+
+    public var selectedId: String? {
+        guard case .notification(let id)? = store.selection else { return nil }
+        return id
+    }
+
+    private var hasUnread: Bool { entries.contains { $0.item.isUnread } }
+
+    // MARK: Bell
+
+    public var bell: NotificationBell {
+        let badge = store.notificationBadge
+        let key: String
+        switch (badge.unreadCount, badge.isUrgent ? badge.needsActionCount : 0) {
+        case (0, _): key = "notifications.bell.tip"
+        case (_, 0): key = "notifications.bell.tipUnread"
+        case (_, 1): key = "notifications.bell.tipUrgent"
+        default: key = "notifications.bell.tipUrgentMany"
+        }
+        return NotificationBell(
+            countText: badge.badgeText,
+            showsBadge: badge.isVisible,
+            isUrgent: badge.isUrgent,
+            isQuiet: store.alertEngineState.doNotDisturb.isActive(at: store.clock.now),
+            tooltip: localizer.slotted(key, [
+                "n": KeelFormat.integer(badge.unreadCount),
+                "m": KeelFormat.integer(badge.needsActionCount)
+            ]),
+            accessibilityLabel: store.accessibilityLabels.notificationsBellLabel(badge: badge)
+        )
+    }
+
+    public var isPopoverOpen: Bool { store.overlays.popover?.id == Self.popoverId }
+
+    /// The bell opens on every alert; the chart's alert count opens it on that symbol's alerts.
+    public func togglePopover(anchor: OverlayAnchorRect? = nil) {
+        alertSymbol = nil
+        store.togglePopover(Self.popoverId, anchor: anchor)
+    }
+
+    public func showAlerts(on symbol: String?, anchor: OverlayAnchorRect? = nil) {
+        tab = .alerts
+        alertSymbol = symbol
+        if !isPopoverOpen {
+            store.togglePopover(Self.popoverId, anchor: anchor)
+        }
+        changed()
+    }
+
+    public func showEveryAlert() {
+        alertSymbol = nil
+        changed()
+    }
+
+    public func chooseTab(_ next: NotificationPopoverTab) {
+        tab = next
+        levelEditor = nil
+        changed()
+    }
+
+    public func tabTitle(_ tab: NotificationPopoverTab) -> String {
+        localizer.string(tab == .notifications ? "page.notifications" : "notifications.tab.alerts")
+    }
+
+    // MARK: Popover List
+
+    public var filterChips: [NotificationFilterChip] {
+        NotificationPopoverFilter.allCases.map { filter in
+            NotificationFilterChip(id: filter, title: title(of: filter), isSelected: filter == self.filter)
+        }
+    }
+
+    private func title(of filter: NotificationPopoverFilter) -> String {
+        switch filter {
+        case .all: return title(of: NotificationPageCategory.all)
+        case .unread: return title(of: NotificationPageCategory.unread)
+        case .trading: return localizer.string("notifications.filter.trading")
+        case .connection: return title(of: .kind(.connection))
+        }
+    }
+
+    public func chooseFilter(_ next: NotificationPopoverFilter) {
+        filter = next
+        changed()
+    }
+
+    public var popoverGroups: [NotificationRowGroup] {
+        groups(of: entries.filter { filter.matches($0.item) }, shown: nil)
+    }
+
+    public var popoverEmptyText: String {
+        localizer.string(filter == .unread ? "notifications.allRead" : "notifications.empty.popover")
+    }
+
+    public var canMarkAllRead: Bool { hasUnread }
+    public var markAllReadTitle: String { localizer.string("notifications.markAll") }
+    /// Why `Mark All Read` is dimmed.
+    public var markAllReadOffReason: String? { hasUnread ? nil : localizer.string("notifications.allRead") }
+
+    public func markAllRead() async {
+        guard hasUnread else { return }
+        await store.markAllNotificationsRead()
+    }
+
+    public var settingsTooltip: String { localizer.string("notifications.settings.tip") }
+    public var seeAllTitle: String { localizer.string("notifications.seeAll") }
+    public var seeAllTooltip: String { localizer.string("notifications.seeAll.tip") }
+
+    public func openSettings() {
+        store.openSettings(pane: .notifications)
+    }
+
+    public func seeAll() async {
+        store.closePopover()
+        await store.navigate(to: .notifications)
+    }
+
+    /// A click on a row of the popover follows the notification and closes the popover.
+    @discardableResult
+    public func openFromPopover(_ id: String) async -> NotificationDestination {
+        store.setSelection(.notification(id: id))
+        store.closePopover()
+        return await openDestination(of: id)
+    }
+
+    // MARK: Page
+
+    public var categories: [NotificationCategoryRow] {
+        let all = entries
+        return NotificationPageCategory.allCategories.map { category in
+            let count = all.count { category.matches($0) }
+            let title = title(of: category)
+            let countText = count == 0 ? "" : KeelFormat.integer(count)
+            return NotificationCategoryRow(
+                id: category,
+                title: title,
+                countText: countText,
+                menuTitle: countText.isEmpty ? title : "\(title) (\(countText))",
+                isSelected: category == self.category,
+                isUrgent: category == .needsAction && count > 0
+            )
+        }
+    }
+
+    private func title(of category: NotificationPageCategory) -> String {
+        switch category {
+        case .needsAction: return localizer.string("notifications.category.needsAction")
+        case .all: return localizer.string("notifications.category.all")
+        case .unread: return localizer.string("notifications.category.unread")
+        case .kind(let kind): return localizer.string("notifications.category.\(kind.rawValue)")
+        }
+    }
+
+    public func chooseCategory(_ next: NotificationPageCategory) {
+        category = next
+        changed()
+    }
+
+    private var pageEntries: [StoredNotificationEntry] {
+        entries.filter { category.matches($0) }
+    }
+
+    /// The notification in the reading column: the selected one, or the first of the list.
+    public var shownId: String? {
+        let list = pageEntries
+        return list.first { $0.id == selectedId }?.id ?? list.first?.id
+    }
+
+    public var pageTitle: String { title(of: category) }
+
+    public var pageCountText: String {
+        localizer.counted(pageEntries.count, one: "notifications.count.one", many: "notifications.count.many")
+    }
+
+    public var pageGroups: [NotificationRowGroup] {
+        groups(of: pageEntries, shown: shownId)
+    }
+
+    public var pageEmptyText: String {
+        switch category {
+        case .needsAction: return localizer.string("notifications.empty.needsAction")
+        case .unread: return localizer.string("notifications.allRead")
+        default:
+            return localizer.slotted(
+                "notifications.empty.kind",
+                ["n": KeelFormat.integer(store.settings.notificationRetentionDays)]
+            )
+        }
+    }
+
+    /// `Show All` under an empty category.
+    public var showAllTitle: String? {
+        category == .all ? nil : localizer.string("notifications.showAll")
+    }
+
+    /// `"Replaying Thu, Dec 3, 2:00 PM ET: notifications up to that moment."`
+    public var replayText: String? {
+        guard store.replayEngine.isReplaying else { return nil }
+        let moment = EasternWallTime(date: store.replayEngine.moment.timestamp)
+        return localizer.slotted(
+            "notifications.replaying",
+            ["day": dayNames.weekdayAndDate(moment.calendarDate), "t": moment.timeLabel]
+        )
+    }
+
+    public var emptyReaderText: String { localizer.string("notifications.none") }
+    public var detailsTitle: String { localizer.string("notifications.details") }
+    public var timelineTitle: String { localizer.string("notifications.timeline") }
+    public var needsActionTag: String { localizer.string("notifications.action") }
+
+    public var readerFooter: String {
+        localizer.slotted("notifications.foot", ["n": KeelFormat.integer(store.settings.notificationRetentionDays)])
+    }
+
+    /// A click on a row of the page shows the notification and marks it as read.
+    public func select(_ id: String) async {
+        store.setSelection(.notification(id: id))
+        levelEditor = nil
+        if entry(id)?.item.isUnread == true {
+            await store.setNotificationRead(id: id, true)
+        }
+        changed()
+    }
+
+    // MARK: Rows
+
+    private func groups(of entries: [StoredNotificationEntry], shown: String?) -> [NotificationRowGroup] {
+        let now = store.clock.now
+        let byDay = Dictionary(grouping: entries) { NotificationDayBucket.bucket(for: $0.item.timestamp, relativeTo: now) }
+        return NotificationDayBucket.allCases.compactMap { bucket in
+            guard let members = byDay[bucket] else { return nil }
+            return NotificationRowGroup(
+                id: bucket,
+                title: localizer.string("notifications.day.\(Self.dayKey(bucket))"),
+                rows: members.map { row(for: $0, shown: shown) }
+            )
+        }
+    }
+
+    private static func dayKey(_ bucket: NotificationDayBucket) -> String {
+        switch bucket {
+        case .today: return "today"
+        case .yesterday: return "yesterday"
+        case .thisWeek: return "thisWeek"
+        case .earlier: return "earlier"
+        }
+    }
+
+    private func row(for entry: StoredNotificationEntry, shown: String?) -> NotificationRow {
+        let item = entry.item
+        let moment = EasternWallTime(date: item.timestamp)
+        let daysAgo = EasternWallTime(date: store.clock.now).calendarDate.calendarDays(from: moment.calendarDate)
+        let timeText: String
+        let replayTooltip: String
+        switch daysAgo {
+        case ...0:
+            timeText = moment.timeLabel
+            replayTooltip = localizer.slotted("notifications.replay.today", ["t": moment.timeLabel])
+        default:
+            timeText = daysAgo == 1
+                ? localizer.slotted("notifications.time.yesterday", ["t": moment.timeLabel])
+                : "\(dayNames.date(moment.calendarDate)) \(moment.timeLabel)"
+            replayTooltip = localizer.slotted(
+                "notifications.replay.day",
+                ["day": dayNames.weekdayAndDate(moment.calendarDate), "t": moment.timeLabel]
+            )
+        }
+        return NotificationRow(
+            id: item.id,
+            kind: item.kind,
+            title: engine.title(of: item),
+            timeText: timeText,
+            kindText: kindText(item.kind),
+            needsAction: entry.activeNeedsAction,
+            isUnread: item.isUnread,
+            isSelected: item.id == (shown ?? selectedId),
+            replayTooltip: replayTooltip
+        )
+    }
+
+    private func kindText(_ kind: NotificationKind) -> String {
+        localizer.string("notifications.kind.\(kind.rawValue)")
+    }
+
+    public var dismissTooltip: String { localizer.string("notifications.dismiss.tip") }
+
+    // MARK: Reading Column
+
+    /// The notification shown in the reading column, laid out for a column of `width`.
+    public func reader(width: Double) -> NotificationReader? {
+        guard let entry = shownId.flatMap(entry) else { return nil }
+        let item = entry.item
+        let text = engine.lead(of: item)
+        let body = engine.body(of: item)
+        let actions = primaryButtons(for: entry)
+        let handled: NotificationButton?
+        if entry.activeNeedsAction {
+            handled = NotificationButton(
+                command: .setHandled(true),
+                title: localizer.string("notifications.handled"),
+                tooltip: localizer.string("notifications.handled.tip")
+            )
+        } else if entry.isHandled {
+            handled = NotificationButton(command: .setHandled(false), title: localizer.string("notifications.unhandled"))
+        } else {
+            handled = nil
+        }
+        return NotificationReader(
+            id: item.id,
+            kind: item.kind,
+            kindText: kindText(item.kind),
+            whenText: whenText(item.timestamp),
+            needsAction: entry.activeNeedsAction,
+            title: engine.title(of: item),
+            text: text.isEmpty ? body : text,
+            quote: !text.isEmpty && !body.isEmpty && body != text ? body : nil,
+            guidance: item.actionGuidance.isEmpty ? nil : engine.guidance(of: item),
+            primary: actions.first,
+            second: actions.count > 1 ? actions[1] : nil,
+            handled: handled,
+            afterSound: afterSoundButtons(for: item),
+            toggleRead: toggleReadButton(for: item),
+            delete: NotificationButton(
+                command: .delete,
+                title: localizer.string("notifications.delete"),
+                tooltip: localizer.string("notifications.delete.tip")
+            ),
+            sparkline: sparkline(for: item, width: width),
+            facts: facts(of: item),
+            timeline: timeline(of: entry)
+        )
+    }
+
+    /// `"Today, 1:00 PM ET"` or `"Thu, Dec 3, 11:45 PM ET"`.
+    private func whenText(_ timestamp: Date) -> String {
+        let moment = EasternWallTime(date: timestamp)
+        guard moment.calendarDate != EasternWallTime(date: store.clock.now).calendarDate else {
+            return localizer.slotted("notifications.when.today", ["t": moment.timeLabel])
+        }
+        return localizer.slotted(
+            "notifications.when.day",
+            ["day": dayNames.weekdayAndDate(moment.calendarDate), "t": moment.timeLabel]
+        )
+    }
+
+    private func toggleReadButton(for item: NotificationItem) -> NotificationButton {
+        NotificationButton(
+            command: .toggleRead,
+            title: localizer.string(item.isUnread ? "notifications.markRead" : "notifications.markUnread")
+        )
+    }
+
+    private func facts(of item: NotificationItem) -> [NotificationFact] {
+        var facts = item.facts.isEmpty ? executionFacts(of: item) : item.facts
+        switch item.kind {
+        case .fill, .order, .reject, .connection, .system:
+            let moment = EasternWallTime(date: item.timestamp)
+            let isToday = moment.calendarDate == EasternWallTime(date: store.clock.now).calendarDate
+            facts = facts.map(engine.fact)
+            facts.append(NotificationFact(
+                label: localizer.string("notifications.fact.time"),
+                value: isToday
+                    ? localizer.slotted("notifications.fact.time.today", ["t": moment.timeLabel])
+                    : localizer.slotted(
+                        "notifications.fact.time.day",
+                        ["t": moment.timeLabel, "day": dayNames.weekdayAndDate(moment.calendarDate)]
+                    )
+            ))
+            return facts
+        case .priceAlert, .optionRisk:
+            return facts.map(engine.fact)
+        }
+    }
+
+    /// A fill that IB reported in this session, with what IB said about it since.
+    private func executionFacts(of item: NotificationItem) -> [NotificationFact] {
+        guard item.kind == .fill, item.id.hasPrefix("fill-"),
+              let fill = store.liveExecutions.first(where: { "fill-\($0.execId)" == item.id }) else {
+            return []
+        }
+        let price = KeelFormat.decimal(fill.price, decimals: 2)
+        let trade = "\(fill.side == .buy ? "BOT" : "SLD") \(KeelFormat.integer(fill.quantity)) \(fill.contract.displayLabel) @ \(price)"
+        var facts = [NotificationFact(label: "Fill", value: "\(trade) \u{00B7} \(fill.venue)")]
+        if let commission = fill.commission {
+            facts.append(NotificationFact(label: "Commission", value: KeelFormat.decimal(commission, decimals: 2)))
+        }
+        if let realized = fill.realizedPnL {
+            facts.append(NotificationFact(label: "Realized", value: KeelFormat.signed(realized)))
+        }
+        return facts
+    }
+
+    // MARK: Timeline
+
+    private func timeline(of entry: StoredNotificationEntry) -> [NotificationTimelineStep] {
+        let item = entry.item
+        let time = EasternWallTime(date: item.timestamp).timeLabel
+        let title = engine.title(of: item)
+        switch item.kind {
+        case .connection:
+            return connectionTimeline(of: item, time: time)
+        case .system:
+            return systemTimeline(of: item, time: time, title: title)
+        case .reject:
+            var steps = [step(time, "sent"), NotificationTimelineStep(timeText: time, text: item.body)]
+            if entry.activeNeedsAction {
+                steps.append(step(localizer.string("notifications.step.now"), "notSent"))
+            } else if entry.isHandled {
+                steps.append(step("", "handled"))
+            }
+            return steps
+        case .fill:
+            return [step("", "working"), NotificationTimelineStep(timeText: time, text: title)]
+        case .priceAlert:
+            return alertTimeline(of: item, time: time, title: title)
+        case .optionRisk:
+            let underlying = item.facts.first { $0.label == "Underlying" }?.value ?? item.symbol ?? ""
+            return [step(time, "checked", ["v": underlying])]
+        case .order:
+            return [NotificationTimelineStep(timeText: time, text: title)]
+        }
+    }
+
+    private func step(_ time: String, _ key: String, _ values: [String: String] = [:]) -> NotificationTimelineStep {
+        NotificationTimelineStep(timeText: time, text: localizer.slotted("notifications.step.\(key)", values))
+    }
+
+    private func triedStep(_ attempts: Int) -> NotificationTimelineStep {
+        NotificationTimelineStep(
+            timeText: "",
+            text: localizer.counted(attempts, one: "notifications.step.triedOne", many: "notifications.step.tried")
+        )
+    }
+
+    private func connectionTimeline(of item: NotificationItem, time: String) -> [NotificationTimelineStep] {
+        // The outage that is still going on.
+        if item.id == store.activeOutageNotificationId, !store.connectionState.isConnected {
+            var steps = [step(time, "linkLost")]
+            if case .reconnecting(_, let attempt) = store.connectionState, attempt > 0 {
+                steps.append(triedStep(attempt))
+            }
+            return steps + [step("", "waiting")]
+        }
+        // The last outage of this session, with what was caught up.
+        if let recovery = store.lastOutageRecovery, recovery.restoredAt == item.timestamp {
+            let caughtUp = recovery.backfilledBarsCount == 0 && recovery.missedFillsCount == 0
+                ? step("", "nothingMissed")
+                : step("", "caughtUp", [
+                    "bars": KeelFormat.integer(recovery.backfilledBarsCount),
+                    "fills": KeelFormat.integer(recovery.missedFillsCount)
+                ])
+            return [
+                step(EasternWallTime(date: recovery.lostAt).timeLabel, "linkLost"),
+                triedStep(recovery.retryAttempts),
+                step(time, recovery.subscriptionsPreservedByGateway ? "restoredKept" : "restoredAsked"),
+                caughtUp
+            ]
+        }
+        let facts = Dictionary(item.facts.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
+        func firstPart(_ label: String) -> String? {
+            facts[label]?.components(separatedBy: " \u{00B7} ").first
+        }
+        if let lost = firstPart("Lost"), let restored = firstPart("Restored") {
+            var steps = [step(lost, "linkLost")]
+            if let attempts = facts["Retries"].flatMap({ Int($0) }) {
+                steps.append(triedStep(attempts))
+            }
+            steps.append(step(restored, "restoredKept"))
+            let counts = (facts["Backfilled"] ?? "").components(separatedBy: " \u{00B7} ")
+                .compactMap { $0.split(separator: " ").first.map(String.init) }
+            if counts.count == 2 {
+                steps.append(step("", "caughtUp", ["bars": counts[0], "fills": counts[1]]))
+            }
+            return steps
+        }
+        // An outage of an earlier session: its title keeps how long it was.
+        let titleKey = "notifications.text.lostFor"
+        if let span = EngineText.englishTemplate(titleKey).slots(in: item.title)?["span"] {
+            let parts = span.split(separator: ":").compactMap { Int($0) }
+            if parts.count == 2 {
+                let lostAt = item.timestamp.addingTimeInterval(-Double(parts[0] * 60 + parts[1]))
+                return [
+                    step(EasternWallTime(date: lostAt).timeLabel, "linkLost"),
+                    step(time, "restored")
+                ]
+            }
+        }
+        return [step(time, "linkLost")]
+    }
+
+    private func systemTimeline(of item: NotificationItem, time: String, title: String) -> [NotificationTimelineStep] {
+        let restarted = item.facts.first { $0.label == "Restart" }?.value
+        let reconnected = item.facts.first { $0.label == "Reconnected" }?.value
+        if let restarted, let reconnected {
+            return [step(restarted, "restarted"), step(reconnected, "reconnected")]
+        }
+        let bodyKey = "notifications.text.reconnectedAfter"
+        if let span = EngineText.englishTemplate(bodyKey).slots(in: item.body)?["span"],
+           let seconds = Int(span.dropLast()) {
+            let restartedAt = item.timestamp.addingTimeInterval(-Double(seconds))
+            return [step(EasternWallTime(date: restartedAt).timeLabel, "restarted"), step(time, "reconnected")]
+        }
+        return [NotificationTimelineStep(timeText: time, text: title)]
+    }
+
+    private func alertTimeline(of item: NotificationItem, time: String, title: String) -> [NotificationTimelineStep] {
+        let created = alertRule(of: item).map { EasternWallTime(date: $0.createdAt) }
+        let createdToday = created?.calendarDate == EasternWallTime(date: item.timestamp).calendarDate
+        var steps = [step(createdToday ? created?.timeLabel ?? "" : "", "alertSet")]
+        let template = EngineText.englishTemplate("notifications.fact.soundAt")
+        let sounds = item.facts.filter { $0.label.hasPrefix("Sound ") }
+        guard sounds.count > 1 else {
+            let triggered = item.facts.first { $0.label == "Triggered" }?.value
+            let moment = triggered.flatMap { $0.components(separatedBy: " at ").first }?.replacingOccurrences(of: " ET", with: "")
+            steps.append(NotificationTimelineStep(timeText: moment ?? time, text: title))
+            return steps
+        }
+        for sound in sounds {
+            if let slots = template.slots(in: sound.value) {
+                steps.append(step(slots["t"] ?? "", "soundedAt", ["v": slots["v"].map(engine.value) ?? ""]))
+            } else {
+                steps.append(step(sound.value.replacingOccurrences(of: " ET", with: ""), "sounded"))
+            }
+        }
+        return steps
+    }
+
+    // MARK: Sparkline
+
+    /// Asks IB for the day of the alert that is shown, once for each stock and day.
+    public func loadSparkline() async {
+        guard let item = shownId.flatMap(entry)?.item, let key = sparklineKey(of: item), sparklineBars[key] == nil,
+              let contract = store.equityOrIndexContract(forSymbol: key.symbol) else {
+            return
+        }
+        let bars = try? await store.broker.bars(
+            contract: contract,
+            interval: .minute5,
+            query: .tradeDay(key.day),
+            extendedHours: true,
+            keepUpToDate: false
+        )
+        guard let bars, !bars.isEmpty else { return }
+        sparklineBars[key] = bars
+        changed()
+    }
+
+    private func sparklineKey(of item: NotificationItem) -> SparklineKey? {
+        guard item.kind == .priceAlert, let symbol = item.symbol, alertLevel(of: item) != nil else { return nil }
+        return SparklineKey(symbol: symbol, day: SessionSchedule.usEquities.tradeDate(at: item.timestamp))
+    }
+
+    private func sparkline(for item: NotificationItem, width: Double) -> NotificationSparkline? {
+        guard let key = sparklineKey(of: item), let bars = sparklineBars[key], let level = alertLevel(of: item) else {
+            return nil
+        }
+        let frame = ChartGeometry.frame(
+            bars: bars,
+            box: ChartBox(width: max(200, width), height: Self.sparklineHeight),
+            options: ChartFrameOptions(
+                showVolume: false, padTop: 6, padBottom: 6, includePrices: [level], gapRight: 0, minStep: 0, mode: .line
+            )
+        )
+        return NotificationSparkline(
+            frame: frame,
+            levelY: frame.y(forPrice: level),
+            caption: localizer.slotted(
+                "notifications.sparkline",
+                ["sym": key.symbol, "v": KeelFormat.decimal(level, decimals: 2)]
+            )
+        )
+    }
+
+    /// The price an alert was set at: its first price with cents in the title.
+    private func alertLevel(of item: NotificationItem) -> Double? {
+        if let rule = alertRule(of: item), let level = rule.chartLevelPrice { return level }
+        let sentence = item.title.components(separatedBy: " \u{00B7} ").first ?? item.title
+        return sentence.split(separator: " ")
+            .first { $0.wholeMatch(of: /[0-9][0-9,]*\.[0-9]{2,4}/) != nil }
+            .flatMap { Double($0.replacingOccurrences(of: ",", with: "")) }
+    }
+
+    /// The alert behind `alert-<id>-<yyyymmdd>`, when it still exists.
+    private func alertRule(of item: NotificationItem) -> AlertRule? {
+        guard item.kind == .priceAlert, item.id.hasPrefix("alert-") else { return nil }
+        return store.alertEngineState.rules.first { rule in
+            let prefix = "alert-\(rule.id)-"
+            return item.id.hasPrefix(prefix) && item.id.count == prefix.count + 8
+        }
+    }
+
+    // MARK: Buttons
+
+    /// The blue button and, when that one fixes an order, the way to where the notification leads.
+    private func primaryButtons(for entry: StoredNotificationEntry) -> [NotificationButton] {
+        let item = entry.item
+        if item.id == store.activeOutageNotificationId, !store.connectionState.isConnected {
+            return [NotificationButton(command: .primary, title: localizer.string("phrase.reconnectNow"))]
+        }
+        let destination = NotificationDestination(rawValue: item.destination) ?? .none
+        let gate = store.currentTradeGate(forSymbol: item.symbol)
+        let gateReason = gate.isAllowed ? nil : gate.reason
+        let title = destinationTitle(destination, symbol: item.symbol)
+        if entry.activeNeedsAction, rejectedOrder(for: item) != nil {
+            let fix = NotificationButton(
+                command: .primary,
+                title: localizer.string("notifications.go.ticketStop"),
+                offReason: gateReason
+            )
+            return [fix] + (title.map { [NotificationButton(command: .showDestination, title: $0)] } ?? [])
+        }
+        return title.map {
+            [NotificationButton(command: .primary, title: $0, offReason: destination == .stopTicket ? gateReason : nil)]
+        } ?? []
+    }
+
+    private func destinationTitle(_ destination: NotificationDestination, symbol: String?) -> String? {
+        switch destination {
+        case .none, .notificationsPage:
+            return nil
+        case .chart:
+            return symbol.map { localizer.slotted("notifications.go.chart", ["sym": $0]) }
+        case .stopTicket, .optionChain, .filled, .orders:
+            return localizer.string("notifications.go.\(destination.rawValue)")
+        case .dataBudget:
+            return localizer.string("notifications.go.budget")
+        }
+    }
+
+    /// The order that IB turned down, as long as IB still lists it today.
+    private func rejectedOrder(for item: NotificationItem) -> Order? {
+        guard item.kind == .reject else { return nil }
+        return store.liveCompletedOrders.first { completed in
+            completed.outcome == .rejected
+                && (item.symbol == nil || completed.order.contract.symbol == item.symbol)
+                && item.body == "IBKR: \(completed.order.rejectReason ?? completed.statusText)."
+        }?.order
+    }
+
+    private func afterSoundButtons(for item: NotificationItem) -> [NotificationButton] {
+        guard let rule = alertRule(of: item) else { return [] }
+        let today = SessionSchedule.usEquities.tradeDate(at: store.clock.now)
+        return rule.postFireActions(on: today)
+            .filter { $0 != .moveLevel || rule.chartLevelPrice != nil }
+            .map { NotificationButton(command: .afterSound($0), title: title(of: $0)) }
+    }
+
+    private func title(of action: AlertPostFireAction) -> String {
+        localizer.string("alerts.after.\(action.rawValue)")
+    }
+
+    /// The context menu of a notification.
+    public func menu(for id: String) -> [NotificationMenuEntry] {
+        guard let entry = entry(id) else { return [] }
+        var menu = primaryButtons(for: entry).map { NotificationMenuEntry.item($0, isDestructive: false) }
+        func add(_ command: NotificationCommand, _ key: String, isDestructive: Bool = false) {
+            menu.append(.item(
+                NotificationButton(command: command, title: localizer.string("notifications.\(key)")),
+                isDestructive: isDestructive
+            ))
+        }
+        menu.append(.item(toggleReadButton(for: entry.item), isDestructive: false))
+        if entry.activeNeedsAction {
+            add(.setHandled(true), "handled")
+        } else if entry.isHandled {
+            add(.setHandled(false), "unhandled")
+        }
+        add(.replayMoment, "replayMoment")
+        add(.openNotificationSettings, "openSettings")
+        menu.append(.separator)
+        add(.delete, "delete", isDestructive: true)
+        return menu
+    }
+
+    // MARK: Doing It
+
+    /// Runs a button or a menu command. The answer says where it led.
+    @discardableResult
+    public func perform(_ command: NotificationCommand, on id: String) async -> NotificationDestination {
+        guard let entry = entry(id) else { return .none }
+        switch command {
+        case .primary:
+            guard primaryButtons(for: entry).first?.offReason == nil else { return .none }
+            store.setSelection(.notification(id: id))
+            if id == store.activeOutageNotificationId, !store.connectionState.isConnected {
+                await store.reconnectNow()
+            } else if entry.activeNeedsAction, let order = rejectedOrder(for: entry.item) {
+                await store.setNotificationRead(id: id, true)
+                await store.selectSymbol(order.contract.symbol, page: .trade)
+                store.setSelection(.notification(id: id))
+                store.openOrderTicket(correcting: order)
+            } else {
+                return await openDestination(of: id)
+            }
+        case .showDestination:
+            return await openDestination(of: id)
+        case .toggleRead:
+            await store.setNotificationRead(id: id, entry.item.isUnread)
+        case .setHandled(let isHandled):
+            await store.setNotificationHandled(id: id, isHandled)
+        case .replayMoment:
+            replay(entry.item.timestamp)
+        case .openNotificationSettings:
+            openSettings()
+        case .delete:
+            await delete(id)
+        case .afterSound(let action):
+            guard let rule = alertRule(of: entry.item) else { return .none }
+            await perform(action, onAlert: rule.id)
+        }
+        return .none
+    }
+
+    /// Marks the notification as read and goes where it leads. The Portfolio tab is the caller's.
+    private func openDestination(of id: String) async -> NotificationDestination {
+        guard let item = entry(id)?.item else { return .none }
+        if item.isUnread {
+            await store.setNotificationRead(id: id, true)
+        }
+        let destination = NotificationDestination(rawValue: item.destination) ?? .none
+        switch destination {
+        case .none:
+            break
+        case .chart, .optionChain, .stopTicket:
+            guard let symbol = item.symbol else { return .none }
+            await store.selectSymbol(symbol, page: .trade, tradeSubView: destination == .optionChain ? .optionChain : .chart)
+            if destination == .stopTicket {
+                store.openReplacementStopTicket(symbol: symbol)
+            }
+        case .filled, .orders:
+            await store.navigate(to: .portfolio)
+        case .notificationsPage:
+            category = .kind(item.kind)
+            await store.navigate(to: .notifications)
+            changed()
+        case .dataBudget:
+            store.openSettings(pane: .dataBudget)
+        }
+        // The notification stays the selected thing, so its preview stays open.
+        store.setSelection(.notification(id: id))
+        return destination
+    }
+
+    /// Deletes with Undo. The selection moves to the next row of the list, or to the one before at its end.
+    public func delete(_ id: String) async {
+        let list = isPopoverOpen ? entries.filter { filter.matches($0.item) } : pageEntries
+        let wasShown = selectedId == id || (selectedId == nil && list.first?.id == id)
+        let place = list.firstIndex { $0.id == id }
+        await store.deleteNotification(id: id)
+        if wasShown, let place {
+            let next = place + 1 < list.count ? list[place + 1] : (place > 0 ? list[place - 1] : nil)
+            store.setSelection(next.map { .notification(id: $0.id) })
+        }
+        changed()
+    }
+
+    /// Shows the market as it was at that moment. The evening after 8:00 PM ET belongs to the next trading day.
+    private func replay(_ timestamp: Date) {
+        let day = SessionSchedule.usEquities.tradeDate(at: timestamp)
+        let moment = EasternWallTime(date: timestamp)
+        let minute = moment.minuteOfDay + moment.calendarDate.calendarDays(from: day) * 1_440
+        store.enterReplay(dayOffset: day.mockDayOffset, relativeMinuteET: minute)
+    }
+
+    // MARK: Keys
+
+    /// Up and Down walk the list, Return does the first button, U marks as read or unread, Delete deletes with Undo.
+    /// They act on the popover while it is open, and on the page while it is shown.
+    public func handleKey(_ event: KeyInputEvent) async -> Bool {
+        let overlays = store.overlays
+        guard !event.isEditingText,
+              event.modifiers.isDisjoint(with: [.command, .control, .option]),
+              overlays.sheet == nil, overlays.auxiliaryWindow == nil,
+              overlays.contextMenu == nil, overlays.openMenuId == nil,
+              overlays.confirmationAlert == nil else {
+            return false
+        }
+        let inPopover = isPopoverOpen
+        guard inPopover ? tab == .notifications : store.navigation.page == .notifications else { return false }
+
+        switch event.key {
+        case .arrowDown:
+            return walk(by: 1, inPopover: inPopover)
+        case .arrowUp:
+            return walk(by: -1, inPopover: inPopover)
+        default:
+            break
+        }
+        let id = inPopover ? selectedId : shownId
+        guard let id, entry(id) != nil else { return false }
+        switch event.key {
+        case .return:
+            if inPopover {
+                await openFromPopover(id)
+            } else {
+                await perform(.primary, on: id)
+            }
+        case .character(let text) where text.uppercased() == "U":
+            await perform(.toggleRead, on: id)
+        case .delete, .forwardDelete:
+            await delete(id)
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func walk(by step: Int, inPopover: Bool) -> Bool {
+        let ids = (inPopover ? popoverGroups : pageGroups).flatMap(\.rows).map(\.id)
+        guard !ids.isEmpty else { return false }
+        let next: Int
+        if let current = ids.firstIndex(where: { $0 == selectedId }) {
+            next = current + step
+        } else {
+            // Nothing is selected: the popover starts at its first row, the page already shows it.
+            next = inPopover ? 0 : max(0, step)
+        }
+        store.setSelection(.notification(id: ids[min(max(next, 0), ids.count - 1)]))
+        changed()
+        return true
+    }
+
+    // MARK: Alerts Tab
+
+    private var shownRules: [AlertRule] {
+        store.alertEngineState.rules.filter { alertSymbol == nil || $0.subject.underlyingSymbol == alertSymbol }
+    }
+
+    public var alertRows: [AlertListRow] {
+        let states = store.alertStatusLines()
+        let texts = AlertTexts(localizer: localizer)
+        let today = SessionSchedule.usEquities.tradeDate(at: store.clock.now)
+        return shownRules.map { rule in
+            let state = engine.alertStatus(states[rule.id] ?? "")
+            let symbol = rule.subject.underlyingSymbol
+            let quote = symbol.flatMap { store.equityOrIndexContract(forSymbol: $0) }.flatMap(store.liveQuote)
+            let offers = rule.sounds(on: today).isEmpty ? [] : rule.postFireActions(on: today)
+            return AlertListRow(
+                id: rule.id,
+                symbol: symbol,
+                sentence: engine.alertSentence(rule),
+                note: rule.note,
+                stateText: [state, texts.repeatTitle(rule.repeatRule)].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "),
+                isDelayed: quote?.feedKind == .delayed,
+                isOn: rule.isEnabled,
+                isSelected: store.selection == .alert(id: rule.id),
+                switchTooltip: localizer.string(rule.isEnabled ? "notifications.alerts.pause.tip" : "notifications.alerts.resume.tip"),
+                afterSound: offers
+                    .filter { $0 == .notAgainToday || ($0 == .moveLevel && rule.chartLevelPrice != nil) }
+                    .map { AlertRowButton(command: .afterSound($0), title: title(of: $0)) }
+            )
+        }
+    }
+
+    public var alertCountText: String { KeelFormat.integer(shownRules.count) }
+
+    /// The chip that says the list is limited to one symbol, or `nil`.
+    public var alertSymbolChip: String? {
+        alertSymbol.map { localizer.slotted("notifications.alerts.only", ["sym": $0]) }
+    }
+
+    public var alertSymbolChipTooltip: String { localizer.string("notifications.alerts.only.tip") }
+    public var addAlertTitle: String { localizer.string("notifications.alerts.add") }
+    public var addAlertTooltip: String { localizer.string("notifications.alerts.add.tip") }
+    public var editAlertTitle: String { localizer.string("notifications.alerts.edit") }
+    public var deleteAlertTitle: String { localizer.string("notifications.alerts.delete") }
+
+    public var alertsEmptyText: String {
+        alertSymbol.map { localizer.slotted("notifications.alerts.emptySymbol", ["sym": $0]) }
+            ?? localizer.string("notifications.alerts.empty")
+    }
+
+    /// `"Frozen since 1:52 PM: distances wait for IB Gateway."`
+    public var alertsFrozenText: String? {
+        guard !store.connectionState.isConnected else { return nil }
+        let lostAt = store.lastDisconnectedAt ?? store.clock.now
+        return localizer.slotted("notifications.alerts.frozen", ["t": EasternWallTime(date: lostAt).timeLabel])
+    }
+
+    public var alertsFooter: String { store.phraseBook.alertProvenanceFull }
+
+    /// Opens the New Alert window, for the symbol the list is limited to or for the one that is shown.
+    public func addAlert() async {
+        let symbol = alertSymbol
+        store.closePopover()
+        if let symbol {
+            store.openAlertWindow(.symbol(symbol))
+        } else {
+            _ = await store.dispatchCommand(.alert)
+        }
+    }
+
+    public func alertMenu(for id: String) -> [AlertRowMenuEntry] {
+        guard let rule = store.alertEngineState.rules.first(where: { $0.id == id }) else { return [] }
+        func item(_ command: AlertRowCommand, _ title: String, isChecked: Bool = false, isDestructive: Bool = false) -> AlertRowMenuEntry {
+            .item(AlertRowButton(command: command, title: title), isChecked: isChecked, isDestructive: isDestructive)
+        }
+        var menu: [AlertRowMenuEntry] = []
+        if let symbol = rule.subject.underlyingSymbol {
+            menu.append(item(.showChart, localizer.slotted("notifications.go.chart", ["sym": symbol])))
+        }
+        menu.append(item(.edit, editAlertTitle))
+        menu.append(item(.setOn(!rule.isEnabled), localizer.string("notifications.alerts.turnedOn"), isChecked: rule.isEnabled))
+        menu.append(.separator)
+        menu.append(item(.delete, deleteAlertTitle, isDestructive: true))
+        return menu
+    }
+
+    public func selectAlert(_ id: String) {
+        selectedRiskId = nil
+        store.setSelection(.alert(id: id))
+    }
+
+    public func perform(_ command: AlertRowCommand, onAlert id: String) async {
+        guard let rule = store.alertEngineState.rules.first(where: { $0.id == id }) else { return }
+        switch command {
+        case .showChart:
+            guard let symbol = rule.subject.underlyingSymbol else { return }
+            await store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
+        case .edit:
+            store.closePopover()
+            store.openAlertWindow(.edit(ruleId: id))
+        case .setOn(let isOn):
+            try? await store.setAlertEnabled(id: id, isOn)
+        case .delete:
+            if levelEditor?.ruleId == id {
+                levelEditor = nil
+            }
+            try? await store.deleteAlert(id: id)
+        case .afterSound(let action):
+            await perform(action, onAlert: id)
+        }
+    }
+
+    private func perform(_ action: AlertPostFireAction, onAlert id: String) async {
+        switch action {
+        case .watchAgain: try? await store.setAlertEnabled(id: id, true)
+        case .turnOff: try? await store.setAlertEnabled(id: id, false)
+        case .notAgainToday: try? await store.quietAlertForToday(id: id)
+        case .moveLevel: beginMovingLevel(of: id)
+        }
+    }
+
+    // MARK: Move Level
+
+    /// Opens the field with a level beyond the current price that no other alert on that side uses.
+    public func beginMovingLevel(of id: String) {
+        guard let rule = store.alertEngineState.rules.first(where: { $0.id == id }),
+              let price = store.alertMarketPrice(for: rule) else {
+            return
+        }
+        let others = store.alertEngineState.rules
+            .filter { $0.id != id && $0.isEnabled && $0.subject.contract?.id == rule.subject.contract?.id }
+            .compactMap(\.chartLevelPrice)
+        let level = rule.suggestedMoveLevel(from: price, existingLevelsOnSameSide: others)
+        levelEditor = AlertLevelEditor(
+            ruleId: id,
+            sentence: engine.alertSentence(rule),
+            text: KeelFormat.decimal(level, decimals: rule.subject.priceDecimals),
+            isValid: true
+        )
+        changed()
+    }
+
+    public func typeLevel(_ text: String) {
+        levelEditor?.text = text
+        levelEditor?.isValid = Self.price(from: text) != nil
+        changed()
+    }
+
+    public func cancelMovingLevel() {
+        levelEditor = nil
+        changed()
+    }
+
+    /// Return in the field: moves the alert and turns it on again. The field stays open while the price cannot be read.
+    @discardableResult
+    public func commitLevel() async -> Bool {
+        guard let editor = levelEditor, let level = Self.price(from: editor.text) else { return false }
+        levelEditor = nil
+        try? await store.moveAlertLevel(id: editor.ruleId, to: level)
+        changed()
+        return true
+    }
+
+    private static func price(from text: String) -> Double? {
+        let digits = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
+        guard digits.wholeMatch(of: /[0-9]*\.?[0-9]+/) != nil, let price = Double(digits), price > 0 else { return nil }
+        return price
+    }
+
+    // MARK: Do Not Disturb
+
+    /// `"Quiet until 3:10 PM"` while alerts are silent.
+    public var quietText: String? {
+        guard case .until(let end) = store.alertEngineState.doNotDisturb.normalized(at: store.clock.now) else { return nil }
+        return localizer.slotted("alerts.quiet.until", ["t": EasternWallTime(date: end).timeLabel])
+    }
+
+    public var quietTitle: String { localizer.string("alerts.quiet") }
+    public var quietForOneHourTitle: String { localizer.string("alerts.quiet.hour") }
+    public var quietUntilNineTitle: String { localizer.string("alerts.quiet.nine") }
+    public var quietOffTitle: String { localizer.string("alerts.quiet.off") }
+
+    public func beQuietForOneHour() { store.setAlertsQuiet(.forOneHour(from: store.clock.now)) }
+    public func beQuietUntilNine() { store.setAlertsQuiet(.untilNineAMET(from: store.clock.now)) }
+    public func endQuiet() { store.setAlertsQuiet(.off) }
+
+    // MARK: From Your Positions
+
+    public var riskRows: [PositionRiskRow] {
+        store.positionRisks().map { risk in
+            let text = engine.risk(risk)
+            return PositionRiskRow(
+                id: risk.id,
+                positionId: risk.positionId,
+                symbol: risk.underlyingSymbol,
+                title: text.title,
+                text: text.text,
+                isUrgent: risk.isUrgent,
+                isSelected: risk.id == selectedRiskId,
+                openTitle: risk.opensOptionChain
+                    ? localizer.string("notifications.go.chain")
+                    : localizer.slotted("notifications.go.chart", ["sym": risk.underlyingSymbol]),
+                opensOptionChain: risk.opensOptionChain
+            )
+        }
+    }
+
+    public var risksTitle: String { localizer.string("notifications.risks") }
+    public var risksEmptyText: String { localizer.string("notifications.risks.none") }
+    public var showInPortfolioTitle: String { localizer.string("notifications.risks.portfolio") }
+
+    public func selectRisk(_ id: String) {
+        selectedRiskId = id
+        changed()
+    }
+
+    public func openRisk(_ id: String) async {
+        guard let risk = store.positionRisks().first(where: { $0.id == id }) else { return }
+        selectedRiskId = id
+        await store.selectSymbol(
+            risk.underlyingSymbol,
+            page: .trade,
+            tradeSubView: risk.opensOptionChain ? .optionChain : .chart
+        )
+        changed()
+    }
+
+    public func showRiskInPortfolio(_ id: String) async {
+        guard let risk = store.positionRisks().first(where: { $0.id == id }) else { return }
+        store.closePopover()
+        store.setSelection(.position(id: risk.positionId))
+        await store.navigate(to: .portfolio)
+        changed()
+    }
+
+    // MARK: Notes
+
+    /// The note with Undo that a change in this area left, in the user's language.
+    public func note(for area: UndoArea) -> InlineNoteText? {
+        store.undoSnapshot.note(for: area).map { InlineNoteText(note: $0, localizer: localizer) }
+    }
+}
+
+/// A note in the user's language with its button.
+public struct InlineNoteText: Sendable, Hashable {
+    public let area: UndoArea
+    public let text: String
+    /// `Undo`, or `nil` for a note that cannot be undone.
+    public let undoTitle: String?
+    public let undoEntryId: Int?
+
+    public init(note: InlineNote, localizer: Localizer) {
+        area = note.area
+        text = EngineText(localizer: localizer).note(note.text)
+        undoTitle = note.canUndo ? localizer.string("phrase.undo") : nil
+        undoEntryId = note.undoEntryId
+    }
+}
+
+extension OrderDraft {
+    /// A ticket with the fields of an order that IB turned down, ready to be corrected.
+    public init(correcting order: Order) {
+        let type = order.orderType.uppercased()
+        let isTrailing = type.hasPrefix("TRAIL")
+        let isPegged = type == "REL" || type.hasPrefix("SNAP")
+        let isCapped = type == "REL" || type == "MIDPRICE"
+        let hours = TradingHoursChoice(rawValue: order.tradingHours)
+            ?? (order.includeEarly ? (order.outsideRth ? .earlyDay : .early) : (order.outsideRth ? .extended : .regular))
+        self.init(
+            contract: order.contract,
+            comboLegs: order.comboLegs,
+            side: order.side,
+            orderType: order.orderType,
+            sizeMode: .shares,
+            quantity: max(1, order.totalQuantity - order.filledQuantity),
+            limitPrice: isTrailing || isCapped ? nil : order.limitPrice,
+            stopPrice: type.hasPrefix("STP") ? order.auxPrice : nil,
+            triggerPrice: type == "MIT" || type == "LIT" ? order.auxPrice : nil,
+            trailing: isTrailing
+                ? order.trailingPercent.map(TrailingDistance.percent) ?? order.auxPrice.map(TrailingDistance.amount)
+                : nil,
+            initialStop: isTrailing ? order.trailStopPrice : nil,
+            limitOffset: isTrailing ? order.limitPriceOffset : nil,
+            offsetValue: isPegged ? order.auxPrice ?? order.percentOffset : nil,
+            offsetMode: isPegged && order.auxPrice == nil && order.percentOffset != nil ? .percent : .amount,
+            priceCap: isCapped ? order.limitPrice : nil,
+            tif: order.tif,
+            goodTillDate: order.goodTillDate,
+            tradingHours: hours,
+            algoStrategy: order.algoStrategy,
+            conditions: order.conditionsCancelOrder ? [] : order.conditions,
+            cancelCondition: order.conditionsCancelOrder ? order.conditions.first : nil,
+            goodAfterTime: order.goodAfterTime,
+            displaySize: order.displaySize,
+            note: order.orderRef,
+            isTouched: true
+        )
+    }
+}
