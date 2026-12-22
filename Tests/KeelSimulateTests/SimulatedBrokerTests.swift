@@ -175,7 +175,7 @@ struct SimulatedBrokerTests {
         #expect(mkt.filledQuantity == 0)
         await broker.stepTick()
         let doneAfterMkt = await broker.completedOrders()
-        #expect(doneAfterMkt.first(where: { $0.id == mkt.id })?.status == .filled)
+        #expect(doneAfterMkt.first(where: { $0.id == mkt.id })?.order.status == .filled)
 
         // 2. LMT (Limit): passive stays working; marketable fills at ask/bid with price improvement.
         let passiveLmt = try await broker.placeOrder(
@@ -187,8 +187,8 @@ struct SimulatedBrokerTests {
         await broker.stepTick()
         #expect((await broker.openOrders()).contains(where: { $0.id == passiveLmt.id }))
         let filledLmt = try #require((await broker.completedOrders()).first(where: { $0.id == activeLmt.id }))
-        #expect(filledLmt.status == .filled)
-        #expect((filledLmt.averageFillPrice ?? 999) < 190.00)
+        #expect(filledLmt.order.status == .filled)
+        #expect((filledLmt.order.averageFillPrice ?? 999) < 190.00)
 
         // 3. MTL (Market to Limit) >= 500 shares: fills 30% (150) at first ask, converts remaining 350 into LMT at that price!
         await broker.setPriceOverride(221.00, for: aapl)
@@ -206,7 +206,7 @@ struct SimulatedBrokerTests {
         #expect((await broker.openOrders()).first(where: { $0.id == mtl500.id })?.filledQuantity == 150)
         await broker.setPriceOverride(220.95, for: aapl)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == mtl500.id })?.filledQuantity == 500)
+        #expect((await broker.completedOrders()).first(where: { $0.id == mtl500.id })?.order.filledQuantity == 500)
 
         // 4. MIDPRICE (with and without price cap).
         await broker.setPriceOverride(184.40, for: nvda)
@@ -218,8 +218,8 @@ struct SimulatedBrokerTests {
         await broker.setPriceOverride(184.05, for: nvda)
         await broker.stepTick()
         let filledMid = try #require((await broker.completedOrders()).first(where: { $0.id == cappedMid.id }))
-        #expect(filledMid.status == .filled)
-        #expect(filledMid.averageFillPrice == 184.05)
+        #expect(filledMid.order.status == .filled)
+        #expect(filledMid.order.averageFillPrice == 184.05)
 
         // 5 & 6. STP (with one-time adjustable stop) and STP LMT (including W5 pullback after trigger).
         await broker.setPriceOverride(185.00, for: nvda)
@@ -240,7 +240,7 @@ struct SimulatedBrokerTests {
         #expect((await broker.openOrders()).first(where: { $0.id == stp.id })?.auxPrice == 184.80)
         await broker.setPriceOverride(184.75, for: nvda)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == stp.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == stp.id })?.order.status == .filled)
 
         await broker.setPriceOverride(184.00, for: nvda)
         let stpLmt = try await broker.placeOrder(
@@ -251,7 +251,7 @@ struct SimulatedBrokerTests {
         #expect((await broker.openOrders()).first(where: { $0.id == stpLmt.id })?.status == .submitted)
         await broker.setPriceOverride(184.85, for: nvda) // Pulls back under limit 184.90 -> fills!
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == stpLmt.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == stpLmt.id })?.order.status == .filled)
 
         // 7, 8, 9. MIT and LIT (plus TRAIL/TRAIL LIMIT/TRAIL MIT tested in full below).
         await broker.setPriceOverride(185.00, for: nvda)
@@ -266,10 +266,10 @@ struct SimulatedBrokerTests {
         #expect((await broker.openOrders()).contains(where: { $0.id == lit.id }))
         await broker.setPriceOverride(184.15, for: nvda)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == mit.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == mit.id })?.order.status == .filled)
         await broker.setPriceOverride(185.85, for: nvda)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == lit.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == lit.id })?.order.status == .filled)
 
         // 10, 11, 12. REL (pegged to bid + offset), SNAP MID, and SNAP MKT.
         await broker.setPriceOverride(184.50, for: nvda) // bid 184.49, mid 184.50, ask 184.51
@@ -286,12 +286,12 @@ struct SimulatedBrokerTests {
         #expect(snapMid.limitPrice == 184.40)
         #expect(snapMkt.limitPrice == 184.49)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == rel.id })?.status == .filled)
-        #expect((await broker.completedOrders()).first(where: { $0.id == snapMkt.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == rel.id })?.order.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == snapMkt.id })?.order.status == .filled)
         #expect((await broker.openOrders()).contains(where: { $0.id == snapMid.id }))
         await broker.setPriceOverride(184.35, for: nvda)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == snapMid.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == snapMid.id })?.order.status == .filled)
 
         // 13, 14, 15, 16. MOC & LOC (closing auction at 4:00 PM ET) and MOO (MKT+OPG) & LOO (LMT+OPG) (opening auction at 9:30 AM ET).
         await broker.setPriceOverride(185.00, for: nvda)
@@ -317,15 +317,15 @@ struct SimulatedBrokerTests {
         // Move clock to today's 4:00 PM ET close (`minuteET == 960`) -> MOC & LOC fill!
         clock.setNow(BarGenerator.easternTimestamp(dayOffset: 0, minuteET: 960))
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == moc.id })?.status == .filled)
-        #expect((await broker.completedOrders()).first(where: { $0.id == loc.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == moc.id })?.order.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == loc.id })?.order.status == .filled)
         #expect((await broker.openOrders()).contains(where: { $0.id == moo.id }))
 
         // Move clock to Monday Dec 7 2026 (`dayOffset == 3`) 9:30 AM ET open (`minuteET == 570`) -> MOO & LOO fill!
         clock.setNow(BarGenerator.easternTimestamp(dayOffset: 3, minuteET: 570))
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == moo.id })?.status == .filled)
-        #expect((await broker.completedOrders()).first(where: { $0.id == loo.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == moo.id })?.order.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == loo.id })?.order.status == .filled)
 
         // Reset to canonical regular-session moment to test conditions and all 10 single-leg option types + FOK/IOC.
         clock.setNow(TestClock.canonicalNow)
@@ -359,8 +359,8 @@ struct SimulatedBrokerTests {
         #expect((await broker.openOrders()).contains(where: { $0.id == condCancel.id }))
         await broker.setPriceOverride(185.10, for: nvda)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == condSend.id })?.status == .filled)
-        #expect((await broker.completedOrders()).first(where: { $0.id == condCancel.id })?.status == .cancelled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == condSend.id })?.order.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == condCancel.id })?.order.status == .cancelled)
 
         // All 10 single-leg option order types (`LMT`, `MKT`, `MTL`, `STP`, `STP LMT`, `TRAIL`, `TRAIL LIMIT`, `MIT`, `LIT`, `REL`) + `FOK` & `IOC`.
         await broker.clearPriceOverrides()
@@ -384,33 +384,33 @@ struct SimulatedBrokerTests {
 
         await broker.stepTick()
         let completed1 = await broker.completedOrders()
-        #expect(completed1.first(where: { $0.id == optMkt.id })?.status == .filled)
-        #expect(completed1.first(where: { $0.id == optLmt.id })?.status == .filled)
-        #expect(completed1.first(where: { $0.id == optMtl.id })?.status == .filled)
-        #expect(completed1.first(where: { $0.id == optRel.id })?.status == .filled)
-        #expect(completed1.first(where: { $0.id == optFokFill.id })?.status == .filled)
-        #expect(completed1.first(where: { $0.id == optFokCancel.id })?.status == .cancelled)
-        #expect(completed1.first(where: { $0.id == optIocCancel.id })?.status == .cancelled)
+        #expect(completed1.first(where: { $0.id == optMkt.id })?.order.status == .filled)
+        #expect(completed1.first(where: { $0.id == optLmt.id })?.order.status == .filled)
+        #expect(completed1.first(where: { $0.id == optMtl.id })?.order.status == .filled)
+        #expect(completed1.first(where: { $0.id == optRel.id })?.order.status == .filled)
+        #expect(completed1.first(where: { $0.id == optFokFill.id })?.order.status == .filled)
+        #expect(completed1.first(where: { $0.id == optFokCancel.id })?.order.status == .cancelled)
+        #expect(completed1.first(where: { $0.id == optIocCancel.id })?.order.status == .cancelled)
 
         // Move option price up to 6.50 -> triggers `optStp` & `optStpLmt`, and ratchets `optTrail` / `optTrailLmt` up from 5.60 to 6.10!
         await broker.setPriceOverride(6.50, for: nvdaCall)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == optStp.id })?.status == .filled)
-        #expect((await broker.completedOrders()).first(where: { $0.id == optStpLmt.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == optStp.id })?.order.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == optStpLmt.id })?.order.status == .filled)
         #expect((await broker.openOrders()).first(where: { $0.id == optTrail.id })?.trailStopPrice == 6.10)
         #expect((await broker.openOrders()).first(where: { $0.id == optTrailLmt.id })?.trailStopPrice == 6.10)
 
         // Drop option price to 6.05 (bid 6.00 <= 6.10) -> triggers `optTrail` & `optTrailLmt` (`limit = 6.00`)!
         await broker.setPriceOverride(6.05, for: nvdaCall)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == optTrail.id })?.status == .filled)
-        #expect((await broker.completedOrders()).first(where: { $0.id == optTrailLmt.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == optTrail.id })?.order.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == optTrailLmt.id })?.order.status == .filled)
 
         // Drop option price to 5.60 (bid 5.55 <= 5.60, ask 5.65 <= 5.70) -> triggers & fills `optMit` & `optLit`!
         await broker.setPriceOverride(5.60, for: nvdaCall)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == optMit.id })?.status == .filled)
-        #expect((await broker.completedOrders()).first(where: { $0.id == optLit.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == optMit.id })?.order.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == optLit.id })?.order.status == .filled)
 
         await broker.disconnect()
     }
@@ -438,8 +438,8 @@ struct SimulatedBrokerTests {
 
         await broker.stepTick()
         let filled600 = try #require((await broker.completedOrders()).first(where: { $0.id == mkt600.id }))
-        #expect(filled600.status == .filled)
-        #expect(filled600.filledQuantity == 600)
+        #expect(filled600.order.status == .filled)
+        #expect(filled600.order.filledQuantity == 600)
         let recentExecs = (await broker.executions(lastNDays: 1)).filter { $0.orderId == mkt600.orderId }
         #expect(recentExecs.count == 2)
         #expect(recentExecs.map(\.quantity).sorted() == [180, 420])
@@ -470,8 +470,8 @@ struct SimulatedBrokerTests {
         // Drop to 185.10 -> crosses both 185.50 (sell TRAIL) and 185.13 (buy TRAIL MIT) -> both fill!
         await broker.setPriceOverride(185.10, for: nvda)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == sellTrail.id })?.status == .filled)
-        #expect((await broker.completedOrders()).first(where: { $0.id == buyTrailMit.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == sellTrail.id })?.order.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == buyTrailMit.id })?.order.status == .filled)
 
         // 3. Parent + OCA Bracket: held children scale with parent modify, activate on parent fill, and OCA cancels sibling on target hit.
         await broker.setPriceOverride(451.00, for: msft)
@@ -492,7 +492,9 @@ struct SimulatedBrokerTests {
         )
         let childrenBefore = (await broker.openOrders()).filter { $0.parentId == parentEntry.orderId }
         #expect(childrenBefore.count == 2)
-        #expect(childrenBefore.allSatisfy { $0.whyHeld == "child" && $0.status == .preSubmitted })
+        #expect(childrenBefore.allSatisfy { $0.status == .preSubmitted && $0.parentPermId == parentEntry.permId && $0.ocaType == 3 })
+        #expect(childrenBefore.first(where: { $0.orderType == "LMT" })?.whyHeld == "child")
+        #expect(childrenBefore.first(where: { $0.orderType == "STP LMT" })?.whyHeld == "child,trigger")
 
         // Directly cancelling a held child before parent fill is refused.
         let heldStopChild = try #require(childrenBefore.first(where: { $0.orderType == "STP LMT" }))
@@ -505,23 +507,26 @@ struct SimulatedBrokerTests {
         let childrenResized = (await broker.openOrders()).filter { $0.parentId == parentEntry.orderId }
         #expect(childrenResized.allSatisfy { $0.totalQuantity == 35 })
 
-        // Fill parent entry at 449.90 -> activates both children (`whyHeld == nil`).
+        // Fill parent entry at 449.90 -> activates target (`Submitted`, `whyHeld == nil`) and arms stop (`PreSubmitted`, `whyHeld == "trigger"`).
         await broker.setPriceOverride(449.90, for: msft)
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == parentEntry.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == parentEntry.id })?.order.status == .filled)
         let activatedChildren = (await broker.openOrders()).filter { $0.parentId == parentEntry.orderId }
         #expect(activatedChildren.count == 2)
-        #expect(activatedChildren.allSatisfy { $0.whyHeld == nil && $0.totalQuantity == 35 })
+        #expect(activatedChildren.allSatisfy { $0.totalQuantity == 35 })
+        #expect(activatedChildren.first(where: { $0.orderType == "LMT" })?.whyHeld == nil)
+        #expect(activatedChildren.first(where: { $0.orderType == "STP LMT" })?.whyHeld == "trigger")
 
         // Hit 460.50 target -> profit-taker LMT fills and OCA cancels protective STP LMT!
         await broker.setPriceOverride(460.50, for: msft)
         await broker.stepTick()
         let targetChild = try #require(activatedChildren.first(where: { $0.orderType == "LMT" }))
         let stopChild = try #require(activatedChildren.first(where: { $0.orderType == "STP LMT" }))
-        #expect((await broker.completedOrders()).first(where: { $0.id == targetChild.id })?.status == .filled)
-        #expect((await broker.completedOrders()).first(where: { $0.id == stopChild.id })?.status == .cancelled)
-        let latestCancel = try #require((await broker.cancelledOrders()).first(where: { $0.orderId == stopChild.orderId }))
-        #expect(latestCancel.reason == "Cancelled by IBKR: the other side of the bracket filled")
+        #expect((await broker.completedOrders()).first(where: { $0.id == targetChild.id })?.outcome == .filled)
+        let latestCancel = try #require((await broker.completedOrders()).first(where: { $0.id == stopChild.id }))
+        #expect(latestCancel.outcome == .cancelled)
+        #expect(latestCancel.completedAt != nil)
+        #expect(latestCancel.statusText == "Cancelled by IBKR: the other side of the bracket filled")
 
         // Also verify cancelling an unfilled bracket parent cancels its held children.
         await broker.setPriceOverride(451.00, for: msft)
@@ -538,7 +543,9 @@ struct SimulatedBrokerTests {
         try await broker.cancelOrder(id: cancelledParent.id)
         #expect((await broker.openOrders()).first(where: { $0.id == cancelledParent.id })?.status == .pendingCancel)
         await broker.stepTick()
-        let orphanCancelled = (await broker.cancelledOrders()).filter { $0.reason == "Cancelled with its entry order" }
+        let orphanCancelled = (await broker.completedOrders()).filter {
+            $0.outcome == .cancelled && $0.statusText == "Cancelled with its entry order"
+        }
         #expect(orphanCancelled.count == 2)
 
         // 4. Multi-leg `BAG` combination fill + long option exercise vs short option exercise refusal.
@@ -557,7 +564,7 @@ struct SimulatedBrokerTests {
             BrokerOrderRequest(contract: nvda, comboLegs: legs, side: .buy, orderType: "LMT", quantity: 2, limitPrice: 6.00)
         )
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == comboPlaced.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == comboPlaced.id })?.order.status == .filled)
         let postComboPositions = await broker.positions()
         #expect(postComboPositions.first(where: { $0.contract == c185 })?.quantity == 2)
         #expect(postComboPositions.first(where: { $0.contract == c195 })?.quantity == -2)
@@ -786,7 +793,7 @@ struct SimulatedBrokerTests {
         #expect(pendingAll.allSatisfy { $0.status == .pendingCancel })
         await broker.stepTick()
         #expect((await broker.openOrders()).isEmpty)
-        #expect((await broker.completedOrders()).contains(where: { $0.id == foreignOrder.id && $0.status == .cancelled }))
+        #expect((await broker.completedOrders()).contains(where: { $0.id == foreignOrder.id && $0.outcome == .cancelled }))
 
         await broker.disconnect()
     }
@@ -935,7 +942,7 @@ struct SimulatedBrokerTests {
         let restoredState = await broker.connectionState()
         #expect(restoredState.isConnected)
         #expect((await broker.gatewayInfo()).farms.allSatisfy { $0.connectivity == .connected })
-        #expect((await broker.completedOrders()).first(where: { $0.id == workingBuy.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == workingBuy.id })?.order.status == .filled)
 
         let recoveryEvents = await tap.snapshot()
         let summary = recoveryEvents.compactMap { ev -> BrokerOutageRecoverySummary? in
@@ -1254,9 +1261,9 @@ struct SimulatedBrokerTests {
         await broker.disconnect()
     }
 
-    // MARK: - 10. T22 Extended-Session Option Orders, Pre-Market / After-Hours Matching, and Account Mode Inference
+    // MARK: - 10. T22/T23 Four Option Session Groups, Pre-Market / 4:00-4:15 PM Matching, and Account Mode Inference
 
-    @Test("T22 SimulatedBroker accepts and matches Extended hours on AAPL options in 7:30-9:25 AM and 4:00-4:15 PM, rejects Extended on NVDA options, and infers paper/live from account ID")
+    @Test("T23 SimulatedBroker matches all four GATEWAY-FACTS option session groups (Group 1 AAPL, Group 2 SPY, Group 3 DIA, Group 4 QCOM) and infers paper/live from account ID")
     func extendedOptionOrdersPreMarketMatchingAndAccountModeFromId() async throws {
         // 1. Paper vs. live comes strictly from account ID prefix `D`, never from port:
         let paperOnLivePort = SimulatedBroker(port: 14_001, accountId: "D0000000", accountMode: .live)
@@ -1270,25 +1277,36 @@ struct SimulatedBrokerTests {
         #expect((await liveOnPaperPort.gatewayInfo()).accountMode == .live)
         #expect((await liveOnPaperPort.accountFigures()).mode == .live)
 
-        // 2. Start clock at 8:00 AM ET (inside AAPL option 7:30–9:25 AM pre-market, outside NVDA option hours):
+        // 2. Start clock at 8:00 AM ET (inside Group 1/2 7:30–9:25 AM pre-market, outside Group 3 DIA and Group 4 QCOM hours):
         let fri = CanonicalMarket.canonicalTradeDate
         let clock = TestClock(now: fri.easternDate(hour: 8, minute: 0))
         let broker = SimulatedBroker(clock: clock)
         try await broker.connect()
 
         let aaplCall = try CanonicalMarket.optionContract(underlying: "AAPL", expiry: "20261218", strike: 220.0, right: .call)
-        let nvdaCall = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 185.0, right: .call)
+        let spyCall = try CanonicalMarket.optionContract(underlying: "SPY", expiry: "20261218", strike: 615.0, right: .call)
+        let diaCall = try CanonicalMarket.optionContract(underlying: "DIA", expiry: "20261218", strike: 450.0, right: .call)
+        let qcomCall = try CanonicalMarket.optionContract(underlying: "QCOM", expiry: "20261218", strike: 175.0, right: .call)
 
-        // At 8:00 AM ET, AAPL option has a live bid/ask quote; NVDA option has no bid/ask (`nil`, size 0):
+        // At 8:00 AM ET, AAPL (Group 1) & SPY (Group 2) options have live bid/ask quotes; DIA (Group 3) & QCOM (Group 4) have nil bid/ask:
         let aaplPreQuote = try #require(await broker.quote(for: aaplCall))
-        let nvdaPreQuote = try #require(await broker.quote(for: nvdaCall))
+        let spyPreQuote = try #require(await broker.quote(for: spyCall))
+        let diaPreQuote = try #require(await broker.quote(for: diaCall))
+        let qcomPreQuote = try #require(await broker.quote(for: qcomCall))
         #expect(aaplPreQuote.bid != nil && aaplPreQuote.ask != nil)
-        #expect(nvdaPreQuote.bid == nil && nvdaPreQuote.ask == nil && nvdaPreQuote.bidSize == 0)
+        #expect(spyPreQuote.bid != nil && spyPreQuote.ask != nil)
+        #expect(diaPreQuote.bid == nil && diaPreQuote.ask == nil && diaPreQuote.bidSize == 0)
+        #expect(qcomPreQuote.bid == nil && qcomPreQuote.ask == nil && qcomPreQuote.bidSize == 0)
 
-        // NVDA option with Extended hours is rejected; Early is rejected on AAPL option:
+        // Group 3 (DIA) and Group 4 (QCOM) options reject Extended hours; Early is rejected on AAPL option:
         await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.optionsRegularOnly)) {
             _ = try await broker.previewOrder(
-                BrokerOrderRequest(contract: nvdaCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 10.00, tradingHours: .extended)
+                BrokerOrderRequest(contract: qcomCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 10.00, tradingHours: .extended)
+            )
+        }
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.optionsRegularOnly)) {
+            _ = try await broker.previewOrder(
+                BrokerOrderRequest(contract: diaCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 10.00, tradingHours: .extended)
             )
         }
         await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNotForOptions)) {
@@ -1312,10 +1330,12 @@ struct SimulatedBrokerTests {
             BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: marketableLimit, tradingHours: .regular)
         )
         #expect(!regOrder.outsideRth)
+        #expect(regOrder.status == .preSubmitted)
+        #expect(regOrder.waitingReason(now: clock.now)?.text == "Waits for 9:30 AM ET.")
 
         // Step 1 tick at 8:00 AM ET: Extended hours order fills in `.pre`, Regular hours order waits!
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == extOrder.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == extOrder.id })?.order.status == .filled)
         #expect((await broker.openOrders()).contains(where: { $0.id == regOrder.id }))
         let preExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == extOrder.orderId }))
         #expect(preExec.session == SessionKind.pre.rawValue)
@@ -1332,18 +1352,35 @@ struct SimulatedBrokerTests {
         // Jump to 9:30 AM ET: both waiting orders fill as regular hours open!
         clock.setNow(fri.easternDate(hour: 9, minute: 30))
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == regOrder.id })?.status == .filled)
-        #expect((await broker.completedOrders()).first(where: { $0.id == pauseExtOrder.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == regOrder.id })?.order.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == pauseExtOrder.id })?.order.status == .filled)
 
-        // Jump to 4:05 PM ET (4:00–4:15 PM extended tail): Extended hours AAPL option fills in `.after`, while 4:16 PM ET does not!
+        // Jump to 4:05 PM ET:
+        // - Group 1 (`AAPL`, `.extended`) fills in `.after`
+        // - Group 2 (`SPY`, `.regular`) & Group 3 (`DIA`, `.regular`) fill in `.regular` (`9:30 AM–4:15 PM`)
+        // - Group 4 (`QCOM`, `.regular`) is already closed at 4:00 PM and waits!
         clock.setNow(fri.easternDate(hour: 16, minute: 5))
         let afterOrder = try await broker.placeOrder(
             BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: marketableLimit + 5.0, tradingHours: .extended)
         )
+        let spy405Order = try await broker.placeOrder(
+            BrokerOrderRequest(contract: spyCall, side: .buy, orderType: "MKT", quantity: 1, tradingHours: .regular)
+        )
+        let dia405Order = try await broker.placeOrder(
+            BrokerOrderRequest(contract: diaCall, side: .buy, orderType: "MKT", quantity: 1, tradingHours: .regular)
+        )
+        let qcom405Order = try await broker.placeOrder(
+            BrokerOrderRequest(contract: qcomCall, side: .buy, orderType: "MKT", quantity: 1, tradingHours: .regular)
+        )
         await broker.stepTick()
-        #expect((await broker.completedOrders()).first(where: { $0.id == afterOrder.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == afterOrder.id })?.outcome == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == spy405Order.id })?.outcome == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == dia405Order.id })?.outcome == .filled)
+        #expect((await broker.openOrders()).contains(where: { $0.id == qcom405Order.id }))
         let afterExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == afterOrder.orderId }))
+        let diaExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == dia405Order.orderId }))
         #expect(afterExec.session == SessionKind.after.rawValue)
+        #expect(diaExec.session == SessionKind.regular.rawValue)
 
         clock.setNow(fri.easternDate(hour: 16, minute: 16))
         let closedOrder = try await broker.placeOrder(
@@ -1351,6 +1388,111 @@ struct SimulatedBrokerTests {
         )
         await broker.stepTick()
         #expect((await broker.openOrders()).contains(where: { $0.id == closedOrder.id }))
+
+        await broker.disconnect()
+    }
+
+    // MARK: - 11. T23 Commission-Inclusive Average Cost, Finished Orders, Night Waiting Reasons, and Bracket Grouping
+
+    @Test("T23 SimulatedBroker preserves canonical average prices, includes commissions on opening and adding fills, keeps average cost on partial close, and returns CompletedOrder outcomes")
+    func t23CommissionInclusiveAverageCostFinishedOrdersAndBracketGroups() async throws {
+        let fri = CanonicalMarket.canonicalTradeDate
+        let clock = TestClock(now: TestClock.canonicalNow)
+        let broker = SimulatedBroker(clock: clock)
+        try await broker.connect()
+
+        // 1. Canonical seed positions retain their exact figures before fills.
+        let initialPositions = await broker.positions()
+        #expect(initialPositions.first(where: { $0.id == "NVDA" })?.averagePrice == 176.20)
+        #expect(initialPositions.first(where: { $0.id == "AAPL" })?.averagePrice == 214.50)
+
+        // 2. Opening 1 share of COST at 145.58 (`mid = 145.57 -> ask = 145.58`) folds its 0.35 tiered commission into `averagePrice == 145.93`.
+        let cost = try #require(CanonicalMarket.contract(for: "COST"))
+        #expect(initialPositions.first(where: { $0.contract == cost }) == nil)
+        await broker.setPriceOverride(145.57, for: cost)
+        let openBuy = try await broker.placeOrder(
+            BrokerOrderRequest(contract: cost, side: .buy, orderType: "MKT", quantity: 1)
+        )
+        await broker.stepTick()
+        let openExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == openBuy.orderId }))
+        #expect(openExec.price == 145.58)
+        #expect(openExec.commission == 0.35)
+        let posAfterOpen = try #require((await broker.positions()).first(where: { $0.contract == cost }))
+        #expect(posAfterOpen.quantity == 1)
+        #expect(posAfterOpen.averagePrice == 145.93)
+
+        let finishedOpen = try #require((await broker.completedOrders()).first(where: { $0.id == openBuy.id }))
+        #expect(finishedOpen.outcome == .filled)
+        #expect(finishedOpen.completedAt == openExec.timestamp)
+        #expect(finishedOpen.statusText == "Filled Size: 1")
+
+        // 3. Adding 1 share of COST at 148.42 (`mid = 148.41 -> ask = 148.42`) with 0.35 commission -> `(145.93 + 148.77) / 2 == 147.35`.
+        await broker.setPriceOverride(148.41, for: cost)
+        _ = try await broker.placeOrder(
+            BrokerOrderRequest(contract: cost, side: .buy, orderType: "MKT", quantity: 1)
+        )
+        await broker.stepTick()
+        let posAfterAdd = try #require((await broker.positions()).first(where: { $0.contract == cost }))
+        #expect(posAfterAdd.quantity == 2)
+        #expect(posAfterAdd.averagePrice == 147.35)
+
+        // 4. Partially closing 1 share at 155.00 (`mid = 155.01 -> bid = 155.00`) with 0.35 commission keeps `averagePrice == 147.35`.
+        await broker.setPriceOverride(155.01, for: cost)
+        _ = try await broker.placeOrder(
+            BrokerOrderRequest(contract: cost, side: .sell, orderType: "MKT", quantity: 1)
+        )
+        await broker.stepTick()
+        let posAfterPartialClose = try #require((await broker.positions()).first(where: { $0.contract == cost }))
+        #expect(posAfterPartialClose.quantity == 1)
+        #expect(posAfterPartialClose.averagePrice == 147.35)
+
+        // 5. Cancelled and margin-rejected orders appear in `completedOrders()` with `completedAt`, `outcome`, and broker words.
+        let restingCancel = try await broker.placeOrder(
+            BrokerOrderRequest(contract: cost, side: .buy, orderType: "LMT", quantity: 5, limitPrice: 120.00)
+        )
+        try await broker.cancelOrder(id: restingCancel.id)
+        await broker.stepTick()
+        let finishedCancel = try #require((await broker.completedOrders()).first(where: { $0.id == restingCancel.id }))
+        #expect(finishedCancel.outcome == .cancelled)
+        #expect((finishedCancel.completedAt ?? .distantPast) >= clock.now)
+        #expect(finishedCancel.statusText == "Cancelled by Trader")
+
+        let oversizedReject = try await broker.placeOrder(
+            BrokerOrderRequest(contract: cost, side: .buy, orderType: "LMT", quantity: 50_000, limitPrice: 155.00)
+        )
+        await broker.stepTick()
+        let finishedReject = try #require((await broker.completedOrders()).first(where: { $0.id == oversizedReject.id }))
+        #expect(finishedReject.outcome == .rejected)
+        #expect((finishedReject.completedAt ?? .distantPast) >= (finishedCancel.completedAt ?? .distantFuture))
+        #expect(!finishedReject.statusText.isEmpty)
+
+        // 6. Night regular-hours `MKT` starts `PreSubmitted` with `whyHeld == nil` and names 9:30 AM ET; Keel's extended bracket forms one `OrderGroup` with no stop gap warning.
+        clock.setNow(fri.easternDate(hour: 3, minute: 10))
+        let nightMkt = try await broker.placeOrder(
+            BrokerOrderRequest(contract: cost, side: .sell, orderType: "MKT", quantity: 1, tradingHours: .regular)
+        )
+        #expect(nightMkt.status == .preSubmitted)
+        #expect(nightMkt.whyHeld == nil)
+        #expect(nightMkt.waitingReason(now: clock.now)?.text == "Waits for 9:30 AM ET.")
+
+        let extBracketEntry = try await broker.placeOrder(
+            BrokerOrderRequest(
+                contract: cost,
+                side: .buy,
+                orderType: "LMT",
+                quantity: 5,
+                limitPrice: 130.00,
+                tradingHours: .extended,
+                bracket: BrokerBracketAttachment(stopPrice: 125.00, stopOrderType: "STP LMT", targetPrice: 140.00)
+            )
+        )
+        let openGroups = OrderGroup.group(await broker.openOrders(), now: clock.now)
+        let bracketGroup = try #require(openGroups.first(where: { $0.entry?.id == extBracketEntry.id }))
+        #expect(bracketGroup.isLinkedGroup)
+        #expect(bracketGroup.members.map(\.role) == [.entry, .target, .stop])
+        #expect(bracketGroup.stop?.stopGapWarning == nil)
+        #expect(bracketGroup.target?.waitingReason?.text == "Waits for the entry to fill.")
+        #expect(bracketGroup.stop?.waitingReason?.text == "Waits for the entry to fill, then for its trigger price (125.00).")
 
         await broker.disconnect()
     }

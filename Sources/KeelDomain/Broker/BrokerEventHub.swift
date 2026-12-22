@@ -11,7 +11,7 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
     public var account: AccountFigures?
     public var positions: [Position]?
     public var openOrders: [Order]?
-    public var completedOrders: [Order]?
+    public var completedOrders: [CompletedOrder]?
 
     public init(
         connection: BrokerConnectionState = .disconnected,
@@ -19,7 +19,7 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
         account: AccountFigures? = nil,
         positions: [Position]? = nil,
         openOrders: [Order]? = nil,
-        completedOrders: [Order]? = nil
+        completedOrders: [CompletedOrder]? = nil
     ) {
         self.connection = connection
         self.gatewayInfo = gatewayInfo
@@ -138,13 +138,59 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
                 completed.removeAll { $0.id == updatedOrder.id }
             } else {
                 open.removeAll { $0.id == updatedOrder.id }
-                if updatedOrder.status == .filled || updatedOrder.status == .cancelled {
+                if updatedOrder.status == .filled
+                    || updatedOrder.status == .cancelled
+                    || updatedOrder.status == .apiCancelled
+                    || updatedOrder.status == .inactive {
+                    let prior = completed.first { $0.id == updatedOrder.id }
                     completed.removeAll { $0.id == updatedOrder.id }
-                    completed.insert(updatedOrder, at: 0)
+                    let defaultText: String
+                    if let priorText = prior?.statusText, !priorText.isEmpty {
+                        defaultText = priorText
+                    } else if let reject = updatedOrder.rejectReason, !reject.isEmpty {
+                        defaultText = reject
+                    } else if updatedOrder.status == .filled {
+                        defaultText = "Filled Size: \(updatedOrder.filledQuantity)"
+                    } else {
+                        defaultText = updatedOrder.status.displayLabel
+                    }
+                    completed.insert(
+                        CompletedOrder(
+                            order: updatedOrder,
+                            completedAt: prior?.completedAt,
+                            statusText: defaultText
+                        ),
+                        at: 0
+                    )
                 }
             }
             openOrders = open
             completedOrders = completed
+
+        case .orderCancelled(let orderId, let reason, let timestamp):
+            if var completed = completedOrders,
+               let idx = completed.firstIndex(where: { $0.id == orderId }) {
+                let existing = completed[idx]
+                completed[idx] = CompletedOrder(
+                    order: existing.order,
+                    completedAt: existing.completedAt ?? timestamp,
+                    statusText: reason.isEmpty ? existing.statusText : reason
+                )
+                completedOrders = completed
+            }
+
+        case .orderRejected(let orderId, _, let reason):
+            if var completed = completedOrders,
+               let idx = completed.firstIndex(where: { $0.id == orderId }) {
+                let existing = completed[idx]
+                completed[idx] = CompletedOrder(
+                    order: existing.order,
+                    completedAt: existing.completedAt,
+                    outcome: .rejected,
+                    statusText: reason.isEmpty ? existing.statusText : reason
+                )
+                completedOrders = completed
+            }
 
         default:
             break

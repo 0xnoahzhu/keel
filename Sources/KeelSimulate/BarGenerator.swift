@@ -1965,6 +1965,16 @@ public enum BarGenerator: Sendable {
         fullDayRegularCloseMinute: 975
     )
 
+    private static let cachedRegular415OnlyOptionsSchedule: SessionSchedule = buildHistoricalSessionSchedule(
+        base: SessionSchedule(
+            profile: .regularHoursOnly,
+            hasEarlySession: false,
+            defaultRegularOpenMinute: 570,
+            defaultRegularCloseMinute: 975
+        ),
+        fullDayRegularCloseMinute: 975
+    )
+
     private static let cachedRegularOnlyOptionsSchedule: SessionSchedule = buildHistoricalSessionSchedule(
         base: .usOptions,
         fullDayRegularCloseMinute: 960
@@ -2077,12 +2087,14 @@ public enum BarGenerator: Sendable {
         case .stock, .etf:
             base = cachedEquitiesSchedule
         case .option:
-            if CanonicalMarket.optionHasExtendedSession(underlying: contract.symbol) {
-                let normalized = (try? Contract.normalizeUSSymbol(contract.symbol)) ?? contract.symbol
-                base = CanonicalMarket.extendedRegular415OptionUnderlyings.contains(normalized)
-                    ? cachedExtendedETFOptionsSchedule
-                    : cachedExtendedStockOptionsSchedule
-            } else {
+            switch CanonicalMarket.optionSessionGroup(underlying: contract.symbol) {
+            case .extendedRegular400:
+                base = cachedExtendedStockOptionsSchedule
+            case .extendedRegular415:
+                base = cachedExtendedETFOptionsSchedule
+            case .regularOnly415:
+                base = cachedRegular415OnlyOptionsSchedule
+            case .regularOnly400:
                 base = cachedRegularOnlyOptionsSchedule
             }
         case .index:

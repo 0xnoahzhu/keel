@@ -228,6 +228,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
     public let permId: Int?
     public let clientId: Int
     public let parentId: Int?
+    public let parentPermId: Int?
     public let accountId: String
     public let contract: Contract
     public let comboLegs: [ComboOrderLeg]
@@ -274,7 +275,6 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
     public let status: IBOrderStatus
     public let whyHeld: String?
     public let rejectReason: String?
-    public let placedAt: Date?
 
     public init(
         id: String? = nil,
@@ -282,12 +282,13 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         permId: Int? = nil,
         clientId: Int = 0,
         parentId: Int? = nil,
+        parentPermId: Int? = nil,
         accountId: String = AccountFigures.defaultMockAccountId,
         contract: Contract,
         comboLegs: [ComboOrderLeg] = [],
         side: OrderSide,
         orderType: String,
-        totalQuantity: Int,
+        totalQuantity: Int? = nil,
         filledQuantity: Int = 0,
         limitPrice: Double? = nil,
         auxPrice: Double? = nil,
@@ -327,18 +328,26 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         orderRef: String? = nil,
         status: IBOrderStatus = .submitted,
         whyHeld: String? = nil,
-        rejectReason: String? = nil,
-        placedAt: Date? = nil
+        rejectReason: String? = nil
     ) throws(DomainScopeError) {
         let validatedAccountId = try AccountMode.validateAccountId(accountId)
         guard contract.isTradable else {
             throw .indexNotTradable(symbol: contract.symbol)
         }
-        guard totalQuantity > 0 else {
-            throw .invalidQuantity("Order totalQuantity must be at least 1 whole unit (got \(totalQuantity)).")
+        guard filledQuantity >= 0 else {
+            throw .invalidQuantity("Order filledQuantity must be non-negative (got \(filledQuantity)).")
         }
-        guard filledQuantity >= 0, filledQuantity <= totalQuantity else {
-            throw .invalidQuantity("Order filledQuantity (\(filledQuantity)) must lie within 0...\(totalQuantity).")
+        let resolvedTotalQuantity: Int
+        if let explicitTotal = totalQuantity, explicitTotal > 0 {
+            resolvedTotalQuantity = explicitTotal
+        } else if (totalQuantity == nil || totalQuantity == 0) && filledQuantity > 0 {
+            // IB `reqCompletedOrders` sends `filledQuantity` with no `totalQuantity` on filled orders (`GATEWAY-FACTS.md` §Real orders, `PLAN.md` T23 §2).
+            resolvedTotalQuantity = filledQuantity
+        } else {
+            throw .invalidQuantity("Order totalQuantity must be at least 1 whole unit (got \(totalQuantity ?? 0)).")
+        }
+        guard filledQuantity <= resolvedTotalQuantity else {
+            throw .invalidQuantity("Order filledQuantity (\(filledQuantity)) must lie within 0...\(resolvedTotalQuantity).")
         }
         let normalizedType = orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !normalizedType.isEmpty else {
@@ -372,15 +381,16 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
 
         self.id = id ?? "order-\(orderId)"
         self.orderId = orderId
-        self.permId = permId
+        self.permId = (permId == 0) ? nil : permId
         self.clientId = clientId
-        self.parentId = parentId
+        self.parentId = (parentId == 0) ? nil : parentId
+        self.parentPermId = (parentPermId == 0) ? nil : parentPermId
         self.accountId = validatedAccountId
         self.contract = contract
         self.comboLegs = comboLegs
         self.side = side
         self.orderType = normalizedType
-        self.totalQuantity = totalQuantity
+        self.totalQuantity = resolvedTotalQuantity
         self.filledQuantity = filledQuantity
         self.limitPrice = limitPrice
         self.auxPrice = auxPrice
@@ -421,7 +431,6 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         self.status = status
         self.whyHeld = whyHeld
         self.rejectReason = rejectReason
-        self.placedAt = placedAt
     }
 
     public init(from decoder: any Decoder) throws {
@@ -432,12 +441,13 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
             permId: try container.decodeIfPresent(Int.self, forKey: .permId),
             clientId: try container.decode(Int.self, forKey: .clientId),
             parentId: try container.decodeIfPresent(Int.self, forKey: .parentId),
+            parentPermId: try container.decodeIfPresent(Int.self, forKey: .parentPermId),
             accountId: try container.decode(String.self, forKey: .accountId),
             contract: try container.decode(Contract.self, forKey: .contract),
             comboLegs: try container.decodeIfPresent([ComboOrderLeg].self, forKey: .comboLegs) ?? [],
             side: try container.decode(OrderSide.self, forKey: .side),
             orderType: try container.decode(String.self, forKey: .orderType),
-            totalQuantity: try container.decode(Int.self, forKey: .totalQuantity),
+            totalQuantity: try container.decodeIfPresent(Int.self, forKey: .totalQuantity),
             filledQuantity: try container.decodeIfPresent(Int.self, forKey: .filledQuantity) ?? 0,
             limitPrice: try container.decodeIfPresent(Double.self, forKey: .limitPrice),
             auxPrice: try container.decodeIfPresent(Double.self, forKey: .auxPrice),
@@ -477,8 +487,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
             orderRef: try container.decodeIfPresent(String.self, forKey: .orderRef),
             status: try container.decode(IBOrderStatus.self, forKey: .status),
             whyHeld: try container.decodeIfPresent(String.self, forKey: .whyHeld),
-            rejectReason: try container.decodeIfPresent(String.self, forKey: .rejectReason),
-            placedAt: try container.decodeIfPresent(Date.self, forKey: .placedAt)
+            rejectReason: try container.decodeIfPresent(String.self, forKey: .rejectReason)
         )
     }
 
@@ -492,6 +501,799 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
 
     public var tradingHoursChoice: TradingHoursChoice? {
         TradingHoursChoice(rawValue: tradingHours)
+    }
+
+    /// Effective `TradingHoursChoice` derived from `tradingHours`, `outsideRth`, and `includeEarly`.
+    public var effectiveTradingHoursChoice: TradingHoursChoice {
+        OrderValidator.inferTradingHours(of: self).choice
+    }
+
+    /// True when this order is permitted to work outside regular trading hours (`outsideRth` or `includeEarly`).
+    public var worksOutsideRegularHours: Bool {
+        if isCombo { return false }
+        return effectiveTradingHoursChoice != .regular
+    }
+
+    /// True when this order works in regular trading hours only.
+    public var worksRegularHoursOnly: Bool {
+        !worksOutsideRegularHours
+    }
+
+    // MARK: - Type-Gated Price Accessors (`GATEWAY-FACTS.md` §Real orders)
+
+    /// Limit price read strictly when `orderType` uses a limit price (`LMT`, `LOC`, `STP LMT`, `LIT`, `TRAIL LIMIT`, `SNAP MID`, `SNAP MKT`, or `BAG LMT`).
+    public var relevantLimitPrice: Double? {
+        let upper = orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch upper {
+        case "LMT", "LMT+OPG", "LOC", "STP LMT", "LIT", "TRAIL LIMIT", "SNAP MID", "SNAP MKT":
+            return limitPrice
+        default:
+            return isCombo && upper == "LMT" ? limitPrice : nil
+        }
+    }
+
+    /// Price cap read strictly when `orderType` is `MIDPRICE` or `REL`.
+    public var relevantPriceCap: Double? {
+        switch orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "MIDPRICE", "REL":
+            return marketCapPrice ?? limitPrice
+        default:
+            return nil
+        }
+    }
+
+    /// Stop price read strictly when `orderType` is `STP` or `STP LMT` (never reading a spurious `lmtPrice` on `STP`).
+    public var relevantStopPrice: Double? {
+        switch orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "STP", "STP LMT":
+            return auxPrice
+        default:
+            return nil
+        }
+    }
+
+    /// Trigger price read strictly when `orderType` is `MIT` or `LIT`.
+    public var relevantTriggerPrice: Double? {
+        switch orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "MIT", "LIT":
+            return auxPrice
+        default:
+            return nil
+        }
+    }
+
+    /// Trailing stop/trigger price read strictly when `orderType` is `TRAIL`, `TRAIL LIMIT`, or `TRAIL MIT` (never reading a spurious `trailStopPrice` on `MKT`, `LMT`, or `STP`).
+    public var relevantTrailStopPrice: Double? {
+        switch orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "TRAIL", "TRAIL LIMIT", "TRAIL MIT":
+            return trailStopPrice
+        default:
+            return nil
+        }
+    }
+
+    /// Primary stop or trigger level when `orderType` is a trigger-held type (`STP`, `STP LMT`, `MIT`, `LIT`, `TRAIL`, `TRAIL LIMIT`, `TRAIL MIT`).
+    public var primaryTriggerLevel: Double? {
+        relevantStopPrice ?? relevantTriggerPrice ?? relevantTrailStopPrice
+    }
+
+    /// True when `orderType` is a protective stop or trailing-stop order (`STP`, `STP LMT`, `TRAIL`, `TRAIL LIMIT`; excludes profit-taking `TRAIL MIT`).
+    public var isProtectiveStopOrder: Bool {
+        switch orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "STP", "STP LMT", "TRAIL", "TRAIL LIMIT":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// True when `orderType` waits at IB for a stop or touch trigger price (`STP`, `STP LMT`, `TRAIL`, `TRAIL LIMIT`, `TRAIL MIT`, `MIT`, `LIT`).
+    public var isTriggerHeldOrder: Bool {
+        switch orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "STP", "STP LMT", "TRAIL", "TRAIL LIMIT", "TRAIL MIT", "MIT", "LIT":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Evaluates why this order is waiting if it is not yet active on the market (`nil` when already active, cancelling, or finished; `PLAN.md` T23 §4).
+    public func waitingReason(
+        now: Date = TestClock.canonicalNow,
+        schedule: SessionSchedule? = nil
+    ) -> OrderWaitingReason? {
+        OrderWaitingReason.evaluate(for: self, now: now, schedule: schedule)
+    }
+}
+
+// MARK: - Finished Orders (`KeelBroker.completedOrders()`, `PLAN.md` T23 §1–2)
+
+/// Outcome classification of a finished order reported by `KeelBroker.completedOrders()` (`GATEWAY-FACTS.md` §Real orders, `PLAN.md` T23 §2).
+public enum CompletedOrderOutcome: String, Sendable, Hashable, Codable, CaseIterable {
+    case filled
+    case cancelled
+    case rejected
+    case expired
+
+    public var label: String {
+        switch self {
+        case .filled: return "Filled"
+        case .cancelled: return "Cancelled"
+        case .rejected: return "Rejected"
+        case .expired: return "Expired"
+        }
+    }
+
+    /// Infers the finished-order outcome from IB's `OrderState.status` and `completedStatus` text.
+    public static func infer(status: IBOrderStatus, statusText: String) -> CompletedOrderOutcome {
+        let lower = statusText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if status == .filled || lower.hasPrefix("filled") {
+            return .filled
+        }
+        if status == .inactive || lower.contains("reject") {
+            return .rejected
+        }
+        if lower.contains("expir") {
+            return .expired
+        }
+        return .cancelled
+    }
+}
+
+public typealias FinishedOrderOutcome = CompletedOrderOutcome
+
+/// Finished order record returned by `KeelBroker.completedOrders()` (`GATEWAY-FACTS.md` §Real orders, `PLAN.md` T23 §1–2).
+///
+/// Carries the `Order`, the timestamp it finished (`completedAt`), the `outcome` (`filled`, `cancelled`, `rejected`, `expired`),
+/// and the broker's own completion words (`statusText`, e.g. `"Cancelled by Trader"`, `"Filled Size: 1"`).
+public struct CompletedOrder: Sendable, Hashable, Codable, Identifiable {
+    /// Verbatim sentence accompanying the `Cancelled` list (`ANSWERS.md`, `PLAN.md` T23 §1).
+    public static let cancelledTodayOnlySentence =
+        "Cancelled orders come from IBKR and cover today only."
+
+    public let order: Order
+    public let completedAt: Date?
+    public let outcome: CompletedOrderOutcome
+    public let statusText: String
+
+    public init(
+        order: Order,
+        completedAt: Date? = nil,
+        outcome: CompletedOrderOutcome? = nil,
+        statusText: String = ""
+    ) {
+        self.order = order
+        self.completedAt = completedAt
+        let trimmedWords = statusText.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.statusText = trimmedWords
+        self.outcome = outcome ?? CompletedOrderOutcome.infer(status: order.status, statusText: trimmedWords)
+    }
+
+    public var id: String { order.id }
+    /// Alias for `completedAt` ("the time it finished").
+    public var finishedAt: Date? { completedAt }
+    /// Alias for `statusText` ("the broker's own words").
+    public var brokerWords: String { statusText }
+}
+
+public typealias FinishedOrder = CompletedOrder
+
+// MARK: - Order Waiting Reasons, Stop-Gap Warnings, and Order Groups (`PLAN.md` T23 §4–5)
+
+/// Structured cause explaining why a working order is not yet active on the market (`GATEWAY-FACTS.md` §Real orders, `PLAN.md` T23 §4).
+public enum OrderWaitingCause: Sendable, Hashable, Codable {
+    /// `whyHeld` includes `child`: held until the parent entry order fills.
+    case entryFill
+    /// `whyHeld` includes `trigger` (or trigger-held `PreSubmitted` order): waits for its stop or touch trigger price.
+    case triggerPrice(Double?)
+    /// `whyHeld` includes `locate`: IBKR is locating shares to borrow.
+    case shortLocate
+    /// `PreSubmitted` outside the order's active trading hours (when IB sends no `whyHeld`): names the next open from `SessionSchedule`.
+    case nextOpen(EasternWallTime)
+    /// Held at IBKR until server-side order conditions are satisfied.
+    case condition
+    /// Held at IBKR until `goodAfterTime`.
+    case goodAfterTime(String)
+    /// Opening (`OPG`) or closing (`MOC`/`LOC`) auction order waiting for its auction.
+    case auction(OrderAuctionKind, EasternWallTime)
+    /// `PendingSubmit` or `ApiPending`: order is being transmitted to IBKR.
+    case sending
+    /// Fallback for any other `whyHeld` token or uncategorized `PreSubmitted` hold.
+    case other(String)
+}
+
+/// Waiting reason attached to every working order that is not active yet (`PLAN.md` T23 §4).
+public struct OrderWaitingReason: Sendable, Hashable, Codable {
+    public let causes: [OrderWaitingCause]
+    public let text: String
+
+    public init(causes: [OrderWaitingCause], text: String) {
+        self.causes = causes
+        self.text = text
+    }
+
+    public var waitsForEntry: Bool {
+        causes.contains(.entryFill)
+    }
+
+    public var waitsForTrigger: Bool {
+        causes.contains {
+            if case .triggerPrice = $0 { return true }
+            return false
+        }
+    }
+
+    public var triggerPrice: Double? {
+        for cause in causes {
+            if case .triggerPrice(let px) = cause {
+                return px
+            }
+        }
+        return nil
+    }
+
+    public var waitsForLocate: Bool {
+        causes.contains(.shortLocate)
+    }
+
+    public var nextOpen: EasternWallTime? {
+        for cause in causes {
+            if case .nextOpen(let wall) = cause {
+                return wall
+            }
+        }
+        return nil
+    }
+
+    /// Splits an IB `whyHeld` string (e.g. `"child,trigger"`) into normalized lowercase tokens.
+    public static func parseWhyHeldTokens(_ whyHeld: String?) -> [String] {
+        guard let whyHeld else { return [] }
+        return whyHeld
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
+    }
+
+    /// True when `whyHeld` includes `"child"` (e.g. `"child"` or `"child,trigger"`).
+    public static func hasChildHold(_ whyHeld: String?) -> Bool {
+        parseWhyHeldTokens(whyHeld).contains("child")
+    }
+
+    /// Computes the waiting reason for `order` at `now` (`nil` if `order` is already active, cancelling, or terminal).
+    public static func evaluate(
+        for order: Order,
+        now: Date = TestClock.canonicalNow,
+        schedule: SessionSchedule? = nil
+    ) -> OrderWaitingReason? {
+        guard order.status.isWorking,
+              order.status != .pendingCancel,
+              order.status != .preCancelled else {
+            return nil
+        }
+
+        let tokens = parseWhyHeldTokens(order.whyHeld)
+        if order.status == .submitted && tokens.isEmpty {
+            return nil
+        }
+
+        let resolvedSchedule = schedule ?? order.contract.sessionSchedule()
+
+        if !tokens.isEmpty {
+            var causes: [OrderWaitingCause] = []
+            for token in tokens {
+                switch token {
+                case "child":
+                    if !causes.contains(.entryFill) {
+                        causes.append(.entryFill)
+                    }
+                case "trigger":
+                    let cause = OrderWaitingCause.triggerPrice(order.primaryTriggerLevel)
+                    if !causes.contains(cause) {
+                        causes.append(cause)
+                    }
+                case "locate":
+                    if !causes.contains(.shortLocate) {
+                        causes.append(.shortLocate)
+                    }
+                case "condition":
+                    if !causes.contains(.condition) {
+                        causes.append(.condition)
+                    }
+                case "goodaftertime":
+                    let gat = order.goodAfterTime ?? ""
+                    let cause = OrderWaitingCause.goodAfterTime(gat)
+                    if !causes.contains(cause) {
+                        causes.append(cause)
+                    }
+                default:
+                    let cause = OrderWaitingCause.other(token)
+                    if !causes.contains(cause) {
+                        causes.append(cause)
+                    }
+                }
+            }
+            return OrderWaitingReason(
+                causes: causes,
+                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+            )
+        }
+
+        // `whyHeld` is empty: inspect conditions, `goodAfterTime`, trading hours, auctions, and trigger types.
+        if order.status == .pendingSubmit || order.status == .apiPending {
+            let causes: [OrderWaitingCause] = [.sending]
+            return OrderWaitingReason(
+                causes: causes,
+                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+            )
+        }
+
+        if !order.conditions.isEmpty && !order.conditionsCancelOrder {
+            let causes: [OrderWaitingCause] = [.condition]
+            return OrderWaitingReason(
+                causes: causes,
+                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+            )
+        }
+
+        if let gat = order.goodAfterTime?.trimmingCharacters(in: .whitespacesAndNewlines), !gat.isEmpty {
+            let causes: [OrderWaitingCause] = [.goodAfterTime(gat)]
+            return OrderWaitingReason(
+                causes: causes,
+                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+            )
+        }
+
+        if let entryId = order.menuEntryId,
+           let auctionTiming = OrderDescriber.auctionTiming(for: entryId, now: now, schedule: resolvedSchedule),
+           let auctionMinute = KeelLabelRawParser.parseMinuteET(in: auctionTiming.timeLabel) {
+            let wall = EasternWallTime(calendarDate: auctionTiming.tradeDate, minuteOfDay: auctionMinute)
+            let causes: [OrderWaitingCause] = [.auction(auctionTiming.kind, wall)]
+            return OrderWaitingReason(
+                causes: causes,
+                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+            )
+        }
+
+        let currentSession = resolvedSchedule.session(at: now)
+        let choice = order.effectiveTradingHoursChoice
+        let requiresRegularSession = order.worksRegularHoursOnly
+            || (order.menuEntryId?.entry.isRegularHoursOnly == true)
+        if requiresRegularSession {
+            if currentSession != .regular {
+                let openWall = resolvedSchedule.nextOpen(for: .regular, from: now)
+                let causes: [OrderWaitingCause] = [.nextOpen(openWall)]
+                return OrderWaitingReason(
+                    causes: causes,
+                    text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+                )
+            }
+        } else if !choice.covers(currentSession) {
+            let openWall = resolvedSchedule.nextOpen(for: choice, from: now)
+            let causes: [OrderWaitingCause] = [.nextOpen(openWall)]
+            return OrderWaitingReason(
+                causes: causes,
+                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+            )
+        }
+
+        if order.isTriggerHeldOrder {
+            let causes: [OrderWaitingCause] = [.triggerPrice(order.primaryTriggerLevel)]
+            return OrderWaitingReason(
+                causes: causes,
+                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+            )
+        }
+
+        let causes: [OrderWaitingCause] = [.other(order.status.rawValue)]
+        return OrderWaitingReason(
+            causes: causes,
+            text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+        )
+    }
+
+    private static func formatText(
+        for causes: [OrderWaitingCause],
+        now: Date,
+        schedule: SessionSchedule
+    ) -> String {
+        let nowDay = EasternWallTime(date: now).calendarDate
+        func openPhrase(_ target: EasternWallTime) -> String {
+            if target.calendarDate == nowDay {
+                return "\(target.timeLabel) ET"
+            }
+            if target.calendarDate == nowDay.addingCalendarDays(1) && schedule.isTradingDay(target.calendarDate) {
+                return "\(target.timeLabel) ET tomorrow"
+            }
+            return "\(target.calendarDate.weekday.fullName) \(target.timeLabel) ET"
+        }
+
+        if causes.count == 2,
+           causes[0] == .entryFill,
+           case .triggerPrice(let px) = causes[1] {
+            if let px {
+                return "Waits for the entry to fill, then for its trigger price (\(KeelFormat.decimal(px)))."
+            }
+            return "Waits for the entry to fill, then for its trigger price."
+        }
+
+        let parts = causes.map { cause -> String in
+            switch cause {
+            case .entryFill:
+                return "Waits for the entry to fill"
+            case .triggerPrice(let px):
+                if let px {
+                    return "Waits for its trigger price (\(KeelFormat.decimal(px)))"
+                }
+                return "Waits for its trigger price"
+            case .shortLocate:
+                return "Shares to borrow are being located"
+            case .nextOpen(let wall):
+                return "Waits for \(openPhrase(wall))"
+            case .condition:
+                return "Waits for its order condition"
+            case .goodAfterTime(let gat):
+                return gat.isEmpty ? "Waits for its start time" : "Waits until \(gat)"
+            case .auction(let kind, let wall):
+                let name = (kind == .opening) ? "opening" : "closing"
+                return "Waits for the \(name) auction (\(openPhrase(wall)))"
+            case .sending:
+                return "Sending to IBKR"
+            case .other:
+                return "Held at IBKR"
+            }
+        }
+        return parts.joined(separator: "; ") + "."
+    }
+}
+
+/// Warning carried by a regular-hours-only stop order attached to an entry order that also works outside regular hours (`GATEWAY-FACTS.md` §Real orders, `PLAN.md` T23 §5).
+public struct StopProtectionGapWarning: Sendable, Hashable, Codable {
+    public let nextRegularOpen: EasternWallTime
+    public let regularOpenMinuteET: Int
+    public let regularOpenTimeLabel: String
+    public let text: String
+
+    public init(nextRegularOpen: EasternWallTime) {
+        let normalizedMinute = ((nextRegularOpen.minuteOfDay % 1_440) + 1_440) % 1_440
+        let label = KeelFormat.timeOfDay(minute: normalizedMinute)
+        self.nextRegularOpen = nextRegularOpen
+        self.regularOpenMinuteET = normalizedMinute
+        self.regularOpenTimeLabel = label
+        self.text = "This stop works in regular hours only. If the entry fills before \(label) ET, nothing protects it until then."
+    }
+
+    /// Evaluates whether `stopOrder` leaves an unprotected outside-RTH gap when attached to `entryOrder`.
+    public static func evaluate(
+        stopOrder: Order,
+        entryOrder: Order,
+        now: Date = TestClock.canonicalNow,
+        schedule: SessionSchedule? = nil
+    ) -> StopProtectionGapWarning? {
+        guard stopOrder.isProtectiveStopOrder,
+              stopOrder.worksRegularHoursOnly,
+              entryOrder.worksOutsideRegularHours else {
+            return nil
+        }
+        let resolvedSchedule = schedule
+            ?? stopOrder.contract.sessionSchedule()
+        let nextRegOpen = resolvedSchedule.nextOpen(for: .regular, from: now)
+        return StopProtectionGapWarning(nextRegularOpen: nextRegOpen)
+    }
+}
+
+/// Role of an order within an `OrderGroup` (`PLAN.md` T23 §4).
+public enum OrderGroupRole: String, Sendable, Hashable, Codable, CaseIterable {
+    case entry
+    case target
+    case stop
+
+    fileprivate var sortRank: Int {
+        switch self {
+        case .entry: return 0
+        case .target: return 1
+        case .stop: return 2
+        }
+    }
+}
+
+/// Annotated member of an `OrderGroup` pairing an `Order` with its `role`, `waitingReason`, and optional `stopGapWarning` (`PLAN.md` T23 §4–5).
+public struct OrderGroupMember: Sendable, Hashable, Codable, Identifiable {
+    public let order: Order
+    public let role: OrderGroupRole
+    public let waitingReason: OrderWaitingReason?
+    public let stopGapWarning: StopProtectionGapWarning?
+
+    public init(
+        order: Order,
+        role: OrderGroupRole,
+        waitingReason: OrderWaitingReason? = nil,
+        stopGapWarning: StopProtectionGapWarning? = nil
+    ) {
+        self.order = order
+        self.role = role
+        self.waitingReason = waitingReason
+        self.stopGapWarning = stopGapWarning
+    }
+
+    public var id: String { order.id }
+
+    /// True when the order is live on the market without an active hold.
+    public var isActive: Bool {
+        waitingReason == nil && order.status == .submitted
+    }
+}
+
+/// Bracket, OCA, or standalone order group arranging shared-entry and OCA orders in `entry`, `target`, `stop` order (`PLAN.md` T23 §4–5).
+public struct OrderGroup: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let contract: Contract
+    public let members: [OrderGroupMember]
+    /// True when this group links multiple orders or carries parent/OCA linkage (`parentId`, `parentPermId`, or `ocaGroup`).
+    public let isLinkedGroup: Bool
+
+    public init(
+        id: String,
+        contract: Contract,
+        members: [OrderGroupMember],
+        isLinkedGroup: Bool
+    ) {
+        self.id = id
+        self.contract = contract
+        self.members = members
+        self.isLinkedGroup = isLinkedGroup
+    }
+
+    public var entry: OrderGroupMember? {
+        members.first { $0.role == .entry }
+    }
+
+    public var target: OrderGroupMember? {
+        members.first { $0.role == .target }
+    }
+
+    public var targets: [OrderGroupMember] {
+        members.filter { $0.role == .target }
+    }
+
+    public var stop: OrderGroupMember? {
+        members.first { $0.role == .stop }
+    }
+
+    public var stops: [OrderGroupMember] {
+        members.filter { $0.role == .stop }
+    }
+
+    public var orders: [Order] {
+        members.map(\.order)
+    }
+
+    public var stopGapWarning: StopProtectionGapWarning? {
+        members.compactMap(\.stopGapWarning).first
+    }
+
+    private struct ClientOrderKey: Hashable {
+        let clientId: Int
+        let orderId: Int
+    }
+
+    /// Groups orders that share an entry (`parentId` of the same `clientId`, or `parentPermId` / parent `permId`) or an `ocaGroup`,
+    /// whoever placed them, ordering members as `entry`, `target`, `stop` and computing waiting reasons and stop-gap warnings (`PLAN.md` T23 §4–5).
+    public static func group(
+        _ orders: [Order],
+        now: Date = TestClock.canonicalNow,
+        schedulesByContractId: [String: SessionSchedule] = [:]
+    ) -> [OrderGroup] {
+        guard !orders.isEmpty else { return [] }
+
+        var parent = Array(0..<orders.count)
+        func find(_ x: Int) -> Int {
+            var r = x
+            while parent[r] != r {
+                r = parent[r]
+            }
+            var cur = x
+            while parent[cur] != r {
+                let next = parent[cur]
+                parent[cur] = r
+                cur = next
+            }
+            return r
+        }
+        func unite(_ a: Int, _ b: Int) {
+            let ra = find(a)
+            let rb = find(b)
+            if ra != rb {
+                if ra < rb {
+                    parent[rb] = ra
+                } else {
+                    parent[ra] = rb
+                }
+            }
+        }
+
+        var indexByClientOrderId: [ClientOrderKey: Int] = [:]
+        var indexByPermId: [Int: Int] = [:]
+        var firstChildByClientParentId: [ClientOrderKey: Int] = [:]
+        var firstChildByParentPermId: [Int: Int] = [:]
+        var firstIndexByOcaGroup: [String: Int] = [:]
+
+        for (idx, ord) in orders.enumerated() {
+            if ord.orderId != 0 {
+                let key = ClientOrderKey(clientId: ord.clientId, orderId: ord.orderId)
+                if let prev = indexByClientOrderId[key] {
+                    unite(prev, idx)
+                } else {
+                    indexByClientOrderId[key] = idx
+                }
+            }
+            if let perm = ord.permId, perm != 0 {
+                if let prev = indexByPermId[perm] {
+                    unite(prev, idx)
+                } else {
+                    indexByPermId[perm] = idx
+                }
+            }
+        }
+
+        for (idx, ord) in orders.enumerated() {
+            if let pid = ord.parentId, pid != 0 {
+                let pKey = ClientOrderKey(clientId: ord.clientId, orderId: pid)
+                if let parentIdx = indexByClientOrderId[pKey] {
+                    unite(parentIdx, idx)
+                }
+                if let firstSibling = firstChildByClientParentId[pKey] {
+                    unite(firstSibling, idx)
+                } else {
+                    firstChildByClientParentId[pKey] = idx
+                }
+            }
+            if let pPerm = ord.parentPermId, pPerm != 0 {
+                if let parentIdx = indexByPermId[pPerm] {
+                    unite(parentIdx, idx)
+                }
+                if let firstSibling = firstChildByParentPermId[pPerm] {
+                    unite(firstSibling, idx)
+                } else {
+                    firstChildByParentPermId[pPerm] = idx
+                }
+            }
+            if let rawOca = ord.ocaGroup?.trimmingCharacters(in: .whitespacesAndNewlines), !rawOca.isEmpty {
+                if let firstOca = firstIndexByOcaGroup[rawOca] {
+                    unite(firstOca, idx)
+                } else {
+                    firstIndexByOcaGroup[rawOca] = idx
+                }
+                // IB sets `ocaGroup` on bracket children to the parent entry's `permId` string (`GATEWAY-FACTS.md` §Real orders).
+                if let ocaPerm = Int(rawOca), ocaPerm != 0,
+                   let parentIdx = indexByPermId[ocaPerm],
+                   orders[parentIdx].contract.id == ord.contract.id {
+                    unite(parentIdx, idx)
+                }
+            }
+        }
+
+        var orderedRoots: [Int] = []
+        var indicesByRoot: [Int: [Int]] = [:]
+        for idx in orders.indices {
+            let root = find(idx)
+            if indicesByRoot[root] == nil {
+                orderedRoots.append(root)
+            }
+            indicesByRoot[root, default: []].append(idx)
+        }
+
+        return orderedRoots.compactMap { root -> OrderGroup? in
+            guard let memberIndices = indicesByRoot[root], !memberIndices.isEmpty else {
+                return nil
+            }
+            let component = memberIndices.map { orders[$0] }
+            let hasLinkMetadata = component.contains { ord in
+                (ord.parentId != nil && ord.parentId != 0)
+                    || (ord.parentPermId != nil && ord.parentPermId != 0)
+                    || !(ord.ocaGroup?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+                    || OrderWaitingReason.hasChildHold(ord.whyHeld)
+            }
+            let isLinked = component.count > 1 || hasLinkMetadata
+
+            func isChildInComponent(_ candidate: Order) -> Bool {
+                if OrderWaitingReason.hasChildHold(candidate.whyHeld) {
+                    return true
+                }
+                if let pid = candidate.parentId, pid != 0 {
+                    return true
+                }
+                if let pPerm = candidate.parentPermId, pPerm != 0 {
+                    return true
+                }
+                if let rawOca = candidate.ocaGroup?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   let ocaPerm = Int(rawOca), ocaPerm != 0,
+                   component.contains(where: { $0.id != candidate.id && $0.permId == ocaPerm }) {
+                    return true
+                }
+                return false
+            }
+
+            func isReferencedParent(_ candidate: Order) -> Bool {
+                guard !isChildInComponent(candidate) else { return false }
+                return component.contains { other in
+                    guard other.id != candidate.id else { return false }
+                    if candidate.orderId != 0,
+                       other.clientId == candidate.clientId,
+                       other.parentId == candidate.orderId {
+                        return true
+                    }
+                    if let perm = candidate.permId, perm != 0 {
+                        if other.parentPermId == perm {
+                            return true
+                        }
+                        if other.ocaGroup?.trimmingCharacters(in: .whitespacesAndNewlines) == "\(perm)" {
+                            return true
+                        }
+                    }
+                    return false
+                }
+            }
+
+            let entryCandidates = component.filter(isReferencedParent)
+            let entryOrder = entryCandidates.first
+
+            let annotatedWithOriginalOrder: [(offset: Int, order: Order, role: OrderGroupRole)] = component.enumerated().map { offset, ord in
+                let role: OrderGroupRole
+                if let entryOrder, ord.id == entryOrder.id {
+                    role = .entry
+                } else if isLinked {
+                    role = ord.isProtectiveStopOrder ? .stop : .target
+                } else {
+                    role = ord.isProtectiveStopOrder ? .stop : .entry
+                }
+                return (offset, ord, role)
+            }
+
+            let sortedAnnotated = annotatedWithOriginalOrder.sorted { lhs, rhs in
+                if lhs.role.sortRank != rhs.role.sortRank {
+                    return lhs.role.sortRank < rhs.role.sortRank
+                }
+                return lhs.offset < rhs.offset
+            }
+
+            let resolvedEntryOrder = sortedAnnotated.first(where: { $0.role == .entry })?.order
+            let builtMembers: [OrderGroupMember] = sortedAnnotated.map { item in
+                let sched = schedulesByContractId[item.order.contract.id] ?? item.order.contract.sessionSchedule()
+                let waiting = OrderWaitingReason.evaluate(for: item.order, now: now, schedule: sched)
+                let gapWarning: StopProtectionGapWarning?
+                if item.role == .stop, let entryOrd = resolvedEntryOrder, isLinked {
+                    gapWarning = StopProtectionGapWarning.evaluate(
+                        stopOrder: item.order,
+                        entryOrder: entryOrd,
+                        now: now,
+                        schedule: sched
+                    )
+                } else {
+                    gapWarning = nil
+                }
+                return OrderGroupMember(
+                    order: item.order,
+                    role: item.role,
+                    waitingReason: waiting,
+                    stopGapWarning: gapWarning
+                )
+            }
+
+            let primaryOrder = builtMembers.first?.order ?? component[0]
+            let groupId = resolvedEntryOrder.map { "group-\($0.id)" }
+                ?? primaryOrder.ocaGroup.flatMap {
+                    let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return trimmed.isEmpty ? nil : "oca-\(trimmed)"
+                }
+                ?? primaryOrder.id
+
+            return OrderGroup(
+                id: groupId,
+                contract: primaryOrder.contract,
+                members: builtMembers,
+                isLinkedGroup: isLinked
+            )
+        }
     }
 }
 

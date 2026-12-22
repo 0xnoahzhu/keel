@@ -546,18 +546,11 @@ public enum OrderDescriber: Sendable {
         let entryId = order.menuEntryId
         let hours = OrderValidator.inferTradingHours(of: order).choice
 
-        let limitPrice: Double?
-        let priceCap: Double?
-        if entryId == .midPrice || entryId == .relative {
-            limitPrice = nil
-            priceCap = order.limitPrice
-        } else {
-            limitPrice = order.limitPrice
-            priceCap = nil
-        }
-
-        let stopPrice: Double? = (entryId == .stop || entryId == .stopLimit) ? (order.auxPrice ?? order.limitPrice) : nil
-        let triggerPrice: Double? = (entryId == .marketIfTouched || entryId == .limitIfTouched) ? order.auxPrice : nil
+        let limitPrice: Double? = order.relevantLimitPrice
+        let priceCap: Double? = order.relevantPriceCap
+        let stopPrice: Double? = order.relevantStopPrice
+        let triggerPrice: Double? = order.relevantTriggerPrice
+        let relevantTrailStop: Double? = order.relevantTrailStopPrice
 
         let trailing: TrailingDistance?
         if entryId?.entry.group == .trailing {
@@ -601,7 +594,7 @@ public enum OrderDescriber: Sendable {
             stopPrice: stopPrice,
             triggerPrice: triggerPrice,
             trailing: trailing,
-            initialStop: order.trailStopPrice,
+            initialStop: relevantTrailStop,
             limitOffset: order.limitPriceOffset.map(abs),
             offsetValue: offsetValue,
             offsetMode: offsetMode,
@@ -631,7 +624,7 @@ public enum OrderDescriber: Sendable {
             stopPrice: stopPrice,
             triggerPrice: triggerPrice,
             trailing: trailing,
-            initialStop: order.trailStopPrice ?? levels.start,
+            initialStop: relevantTrailStop ?? levels.start,
             limitOffset: order.limitPriceOffset.map(abs),
             offsetValue: offsetValue,
             offsetMode: offsetMode,
@@ -806,13 +799,18 @@ public enum OrderDescriber: Sendable {
         let isCancelling = input.status == .pendingCancel || input.status == .preCancelled
         let isShortLocateHeld = input.status.isWorking
             && (input.whyHeld?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().contains("locate") == true)
+        let isChildHeld = input.status.isWorking
+            && OrderWaitingReason.hasChildHold(input.whyHeld)
+        let isOutsideRegularSessionHold = input.status == .preSubmitted
+            && input.tradingHours == .regular
+            && schedule.session(at: context.now) != .regular
         let stateLabel: String
         if isPartiallyFilled && input.status.isWorking && !isCancelling {
             stateLabel = "Partial \(KeelFormat.integer(input.filledQuantity)) / \(KeelFormat.integer(input.quantity))"
         } else {
             stateLabel = input.status.displayLabel
         }
-        let waitPrice = input.stopPrice ?? input.triggerPrice ?? input.initialStop ?? input.limitPrice
+        let waitPrice = input.stopPrice ?? input.triggerPrice ?? input.initialStop
         let stateNote: String
         if input.status == .inactive {
             let reason: String
@@ -826,12 +824,16 @@ public enum OrderDescriber: Sendable {
             stateNote = "Cancelling: may still fill"
         } else if isShortLocateHeld {
             stateNote = "Held: IBKR is locating shares to borrow"
+        } else if isChildHeld {
+            stateNote = "Waits for the entry to fill"
         } else if isPartiallyFilled && input.status.isTerminal {
             stateNote = "\(KeelFormat.integer(input.filledQuantity)) of \(KeelFormat.integer(input.quantity)) filled"
         } else if isPartiallyFilled && input.status.isWorking {
             stateNote = stateLabel
         } else if input.status == .preSubmitted && !conditionDescriptions.isEmpty {
             stateNote = "Held at IB until \(conditionDescriptions.joined(separator: " and "))"
+        } else if isOutsideRegularSessionHold {
+            stateNote = "Waits for \(schedule.nextOpenPhrase(for: .regular, from: context.now))"
         } else if input.status == .preSubmitted, let waitPrice {
             stateNote = "Working \u{00B7} held at IB until \(KeelFormat.decimal(waitPrice)) trades"
         } else {

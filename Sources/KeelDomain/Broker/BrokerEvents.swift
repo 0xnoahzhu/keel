@@ -25,7 +25,7 @@ public enum BrokerEvent: Sendable, Hashable, Codable {
         realizedPnL: Double?
     )
     case orderUpdated(Order)
-    case ordersSnapshot(open: [Order], completed: [Order])
+    case ordersSnapshot(open: [Order], completed: [CompletedOrder])
     case orderRejected(orderId: String, code: Int?, reason: String)
     case executionRecorded(OrderExecution)
     case orderCancelled(orderId: String, reason: String, timestamp: Date)

@@ -275,34 +275,77 @@ public enum CanonicalMarket: Sendable {
     /// Complete 49-instrument US symbol list (`44` `KD.UNIVERSE` + `5` extra lock-search stocks).
     public static let allSymbols: [String] = dataKitUniverseSymbols + lockExtraStockSymbols
 
-    /// Underlyings whose listed US options carry the extended option session (`7:30–9:25 AM` and `9:30 AM–4:15 PM` ET; `1:15 PM` on half days, `GATEWAY-FACTS.md` §Hours).
-    public static let extendedSessionOptionUnderlyings: Set<String> = [
-        "AAPL", "TSLA", "SPY", "QQQ", "F", "PFE"
-    ]
+    /// The four option trading-hours classifications recorded on the paper Gateway (`GATEWAY-FACTS.md` §Hours "Which options trade when", `PLAN.md` T23 §7).
+    public enum CanonicalOptionSessionGroup: String, Sendable, Hashable, Codable, CaseIterable {
+        /// `7:30–9:25 AM` and `9:30 AM–4:15 PM` ET, regular session until `4:00 PM` ET (`19` stocks).
+        case extendedRegular400
+        /// `7:30–9:25 AM` and `9:30 AM–4:15 PM` ET, regular session until `4:15 PM` ET (`SPY`, `QQQ`, `IWM`, `GLD`).
+        case extendedRegular415
+        /// `9:30 AM–4:15 PM` ET only, all of it regular (`DIA`, `SOXL`, `SMH`, `TLT`).
+        case regularOnly415
+        /// `9:30 AM–4:00 PM` ET only (explicitly listed Group-4 underlyings plus any symbol not in Groups 1–3).
+        case regularOnly400
 
-    /// Broad-based ETF underlyings among `extendedSessionOptionUnderlyings` whose `liquidHours` regular session runs until `4:15 PM` ET (`1:00 PM` on half days).
-    public static let extendedRegular415OptionUnderlyings: Set<String> = [
-        "SPY", "QQQ"
-    ]
-
-    /// Returns `true` when options on `rawSymbol` have the extended option session (`AAPL`, `TSLA`, `SPY`, `QQQ`, `F`, `PFE`), and `false` for all others.
-    public static func optionHasExtendedSession(underlying rawSymbol: String) -> Bool {
-        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol) else {
-            return false
+        public var hasExtendedSession: Bool {
+            self == .extendedRegular400 || self == .extendedRegular415
         }
-        return extendedSessionOptionUnderlyings.contains(normalized)
     }
 
-    /// Builds IB-format `tradingHours` and `liquidHours` schedule strings for options on `rawSymbol` starting from `anchorDate` (`GATEWAY-FACTS.md` §Hours).
+    /// Group 1: `7:30–9:25 AM` and `9:30 AM–4:15 PM` ET, regular session until `4:00 PM` ET (`GATEWAY-FACTS.md` §Hours).
+    public static let extendedRegular400OptionUnderlyings: Set<String> = [
+        "NVDA", "AAPL", "MSFT", "AMZN", "META", "TSLA", "AMD", "AVGO", "TSM", "GOOGL",
+        "NFLX", "INTC", "MU", "MRVL", "PLTR", "ORCL", "BAC", "F", "PFE"
+    ]
+
+    /// Group 2: `7:30–9:25 AM` and `9:30 AM–4:15 PM` ET, regular session until `4:15 PM` ET (`GATEWAY-FACTS.md` §Hours).
+    public static let extendedRegular415OptionUnderlyings: Set<String> = [
+        "SPY", "QQQ", "IWM", "GLD"
+    ]
+
+    /// Group 3: `9:30 AM–4:15 PM` ET only, all of it regular (`GATEWAY-FACTS.md` §Hours).
+    public static let regular415OnlyOptionUnderlyings: Set<String> = [
+        "DIA", "SOXL", "SMH", "TLT"
+    ]
+
+    /// Group 4 explicitly listed underlyings: `9:30 AM–4:00 PM` ET only (`GATEWAY-FACTS.md` §Hours; unlisted symbols also fall back to this group).
+    public static let listedRegular400OnlyOptionUnderlyings: Set<String> = [
+        "QCOM", "ARM", "SMCI", "COIN", "COST", "RIVN", "SOFI", "CRM",
+        "UBER", "DIS", "JPM", "XOM", "NIO", "ANT", "KO", "VST"
+    ]
+
+    /// All underlyings whose listed US options carry the extended option session (Groups 1 and 2, `7:30–9:25 AM` and `9:30 AM–4:15 PM` ET).
+    public static let extendedSessionOptionUnderlyings: Set<String> =
+        extendedRegular400OptionUnderlyings.union(extendedRegular415OptionUnderlyings)
+
+    /// Classifies `rawSymbol` into one of the four `GATEWAY-FACTS.md` option session groups (defaulting any unlisted symbol to `9:30 AM–4:00 PM` `.regularOnly400`).
+    public static func optionSessionGroup(underlying rawSymbol: String) -> CanonicalOptionSessionGroup {
+        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol) else {
+            return .regularOnly400
+        }
+        if extendedRegular400OptionUnderlyings.contains(normalized) {
+            return .extendedRegular400
+        }
+        if extendedRegular415OptionUnderlyings.contains(normalized) {
+            return .extendedRegular415
+        }
+        if regular415OnlyOptionUnderlyings.contains(normalized) {
+            return .regularOnly415
+        }
+        return .regularOnly400
+    }
+
+    /// Returns `true` when options on `rawSymbol` carry the extended option session (Groups 1 and 2), and `false` for Groups 3 and 4.
+    public static func optionHasExtendedSession(underlying rawSymbol: String) -> Bool {
+        optionSessionGroup(underlying: rawSymbol).hasExtendedSession
+    }
+
+    /// Builds IB-format `tradingHours` and `liquidHours` schedule strings for options on `rawSymbol` starting from `anchorDate` (`GATEWAY-FACTS.md` §Hours, `PLAN.md` T23 §7).
     public static func optionScheduleStrings(
         underlying rawSymbol: String,
         anchorDate: TradeDate = canonicalTradeDate,
         tradingDaysCount: Int = 5
     ) -> (tradingHours: String, liquidHours: String) {
-        let normalized = (try? Contract.normalizeUSSymbol(rawSymbol))
-            ?? rawSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let hasExtended = extendedSessionOptionUnderlyings.contains(normalized)
-        let has415Liquid = extendedRegular415OptionUnderlyings.contains(normalized)
+        let group = optionSessionGroup(underlying: rawSymbol)
 
         var tradingEntries: [String] = []
         var liquidEntries: [String] = []
@@ -314,13 +357,24 @@ public enum CanonicalMarket: Sendable {
             let dStr = td.yyyymmdd
             if BarGenerator.isTradingDay(dayOffset: cursorOffset) {
                 let isHalf = BarGenerator.isHalfDay(dayOffset: cursorOffset)
-                if hasExtended {
+                switch group {
+                case .extendedRegular400:
                     let extCloseHHMM = isHalf ? "1315" : "1615"
-                    let liqCloseHHMM = isHalf ? "1300" : (has415Liquid ? "1615" : "1600")
+                    let liqCloseHHMM = isHalf ? "1300" : "1600"
                     tradingEntries.append("\(dStr):0730-\(dStr):0925")
                     tradingEntries.append("\(dStr):0930-\(dStr):\(extCloseHHMM)")
                     liquidEntries.append("\(dStr):0930-\(dStr):\(liqCloseHHMM)")
-                } else {
+                case .extendedRegular415:
+                    let extCloseHHMM = isHalf ? "1315" : "1615"
+                    let liqCloseHHMM = isHalf ? "1300" : "1615"
+                    tradingEntries.append("\(dStr):0730-\(dStr):0925")
+                    tradingEntries.append("\(dStr):0930-\(dStr):\(extCloseHHMM)")
+                    liquidEntries.append("\(dStr):0930-\(dStr):\(liqCloseHHMM)")
+                case .regularOnly415:
+                    let regCloseHHMM = isHalf ? "1300" : "1615"
+                    tradingEntries.append("\(dStr):0930-\(dStr):\(regCloseHHMM)")
+                    liquidEntries.append("\(dStr):0930-\(dStr):\(regCloseHHMM)")
+                case .regularOnly400:
                     let regCloseHHMM = isHalf ? "1300" : "1600"
                     tradingEntries.append("\(dStr):0930-\(dStr):\(regCloseHHMM)")
                     liquidEntries.append("\(dStr):0930-\(dStr):\(regCloseHHMM)")
@@ -910,7 +964,7 @@ public enum CanonicalMarket: Sendable {
         Contract.normalizeSymbolSearchQuery(raw).uppercased()
     }
 
-    /// Searches US stocks, ETFs, and read-only indices (`KeelBroker.searchSymbols`, `KD.search`).
+    /// Searches US stocks/ETFs (`STK` in `USD` whose `primaryExchange` is not `VALUE`) and Keel's own built-in index list (`PLAN.md` T23 §6).
     ///
     /// When `includeLockOnlyStocks` is `true` (the default), includes all 49 US symbols (`44` `KD.UNIVERSE` + `5` lock-search stocks);
     /// pass `false` for exact 44-symbol `KD.search` membership.
@@ -922,32 +976,35 @@ public enum CanonicalMarket: Sendable {
         let u = normalizeSearchQuery(rawQuery)
         guard !u.isEmpty, limit > 0 else { return [] }
 
-        let pool = includeLockOnlyStocks ? allSymbols : dataKitUniverseSymbols
+        let equityPool = (includeLockOnlyStocks ? allSymbols : dataKitUniverseSymbols)
+            .filter { !indexSymbols.contains($0) }
         var ranked: [(rank: Int, order: Int, match: SymbolSearchMatch)] = []
+        var orderCounter = 0
 
-        for (idx, sym) in pool.enumerated() {
+        for sym in equityPool {
             guard let spec = rawSpecsBySymbol[sym],
-                  let contract = contract(for: sym) else {
+                  (spec.kind == .stock || spec.kind == .etf),
+                  spec.primaryExchange.uppercased() != SymbolSearchMatch.delistedPrimaryExchange,
+                  let contract = contract(for: sym),
+                  contract.currency == "USD" else {
                 continue
             }
-            let n = spec.name.uppercased()
-            let words = n.split { !($0.isLetter || $0.isNumber) }.map(String.init)
-            let r: Int
-            if sym == u {
-                r = 0
-            } else if sym.hasPrefix(u) {
-                r = 1
-            } else if n.hasPrefix(u) {
-                r = 2
-            } else if words.contains(where: { $0.hasPrefix(u) }) {
-                r = 3
-            } else if u.count > 2 && n.contains(u) {
-                r = 4
-            } else {
-                r = 9
+            let match = SymbolSearchMatch(contract: contract)
+            guard SymbolSearchMatch.isAllowedBrokerEquityMatch(match),
+                  let r = SymbolSearchMatch.matchRank(symbol: spec.symbol, name: spec.name, normalizedUpperQuery: u) else {
+                continue
             }
-            if r < 9 {
-                ranked.append((r, idx, SymbolSearchMatch(contract: contract)))
+            ranked.append((r, orderCounter, match))
+            orderCounter += 1
+        }
+
+        // Indexes come strictly from Keel's own list (`Contract.builtInIndices`, `PLAN.md` T23 §6).
+        for builtInIndex in Contract.builtInIndices {
+            let resolvedContract = contract(for: builtInIndex.symbol) ?? builtInIndex
+            let indexMatch = SymbolSearchMatch(contract: resolvedContract, hasOptions: false)
+            if let r = SymbolSearchMatch.matchRank(symbol: indexMatch.symbol, name: indexMatch.name, normalizedUpperQuery: u) {
+                ranked.append((r, orderCounter, indexMatch))
+                orderCounter += 1
             }
         }
 
@@ -1331,18 +1388,16 @@ public enum CanonicalMarket: Sendable {
         let tif: TimeInForce
         let hours: TradingHoursChoice
         let status: IBOrderStatus
-        let dayOffset: Int
-        let minuteET: Int
     }
 
     internal static let rawWorkingOrders: [RawWorkingOrderSeed] = [
-        RawWorkingOrderSeed(id: "o1", orderId: 4_021, symbol: "NVDA", side: .sell, orderType: "STP", price: 172.00, quantity: 600, tif: .gtc, hours: .regular, status: .preSubmitted, dayOffset: -16, minuteET: 612),
-        RawWorkingOrderSeed(id: "o2", orderId: 4_188, symbol: "AMD", side: .buy, orderType: "LMT", price: 134.00, quantity: 200, tif: .gtc, hours: .extended, status: .submitted, dayOffset: 0, minuteET: 605),
-        RawWorkingOrderSeed(id: "o3", orderId: 4_102, symbol: "AAPL", side: .sell, orderType: "LMT", price: 238.00, quantity: 100, tif: .gtc, hours: .regular, status: .submitted, dayOffset: -3, minuteET: 880),
-        RawWorkingOrderSeed(id: "o4", orderId: 4_191, symbol: "META", side: .buy, orderType: "LMT", price: 596.00, quantity: 20, tif: .day, hours: .regular, status: .submitted, dayOffset: 0, minuteET: 622)
+        RawWorkingOrderSeed(id: "o1", orderId: 4_021, symbol: "NVDA", side: .sell, orderType: "STP", price: 172.00, quantity: 600, tif: .gtc, hours: .regular, status: .preSubmitted),
+        RawWorkingOrderSeed(id: "o2", orderId: 4_188, symbol: "AMD", side: .buy, orderType: "LMT", price: 134.00, quantity: 200, tif: .gtc, hours: .extended, status: .submitted),
+        RawWorkingOrderSeed(id: "o3", orderId: 4_102, symbol: "AAPL", side: .sell, orderType: "LMT", price: 238.00, quantity: 100, tif: .gtc, hours: .regular, status: .submitted),
+        RawWorkingOrderSeed(id: "o4", orderId: 4_191, symbol: "META", side: .buy, orderType: "LMT", price: 596.00, quantity: 20, tif: .day, hours: .regular, status: .submitted)
     ]
 
-    /// All 4 canonical working orders (`o1`..`o4`, `KD.ORDERS`).
+    /// All 4 canonical working orders (`o1`..`o4`, `KD.ORDERS`; no time of placing per `GATEWAY-FACTS.md` §Real orders & `PLAN.md` T23 §2).
     public static let openOrders: [Order] = rawWorkingOrders.compactMap { seed in
         guard let c = contract(for: seed.symbol) else { return nil }
         let isStop = (seed.orderType == "STP")
@@ -1363,17 +1418,15 @@ public enum CanonicalMarket: Sendable {
             tradingHours: seed.hours.rawValue,
             outsideRth: seed.hours == .extended,
             status: seed.status,
-            placedAt: BarGenerator.easternTimestamp(dayOffset: seed.dayOffset, minuteET: seed.minuteET)
+            whyHeld: isStop ? "trigger" : nil
         )
     }
 
-    /// All 4 canonical cancelled orders (`c1`..`c4`, `KD.CANCELLED`).
+    /// Today's canonical cancelled orders reported by IBKR (`c1`..`c2` on trade date `0` only; earlier days do not exist, `PLAN.md` T23 §1).
     public static let cancelledOrders: [CanonicalCancelledOrder] = {
         let specs: [(String, Int, Int, Int, String, OrderSide, String, Double, Int, TimeInForce, String)] = [
-            ("c1", 4_151, 0, 665, "NVDA", .sell, "LMT", 195.00, 100, .gtc, "Cancelled by you in Keel"),
-            ("c2", 4_152, 0, 622, "META", .buy, "LMT", 590.00, 20, .day, "Replaced by you: now 596.00"),
-            ("c3", 4_153, -1, 960, "AMD", .buy, "LMT", 132.00, 200, .day, "Expired at the close (DAY order)"),
-            ("c4", 4_154, -3, 571, "SPY", .sell, "STP", 560.00, 200, .gtc, "Cancelled by you in Keel")
+            ("c1", 4_151, 0, 665, "NVDA", .sell, "LMT", 195.00, 100, .gtc, "Cancelled by Trader"),
+            ("c2", 4_152, 0, 622, "META", .buy, "LMT", 590.00, 20, .day, "Cancelled by Trader")
         ]
         return specs.compactMap { id, ordId, day, minute, sym, side, type, px, qty, tif, reason in
             guard let c = contract(for: sym) else { return nil }
@@ -1394,16 +1447,17 @@ public enum CanonicalMarket: Sendable {
                 quantity: qty,
                 tif: tif,
                 reason: reason,
-                source: (day == 0) ? .ibGateway : .recordedByKeel
+                source: .ibGateway
             )
         }
     }()
 
-    /// Today's completed IB orders (filled + cancelled on trade date `0`, `KeelBroker.completedOrders()`).
-    public static let completedOrdersToday: [Order] = {
-        var result: [Order] = []
+    /// Today's finished IB orders (filled + cancelled on trade date `0`, `KeelBroker.completedOrders()`, `PLAN.md` T23 §2).
+    public static let completedOrdersToday: [CompletedOrder] = {
+        var result: [CompletedOrder] = []
         for fill in rawFills where fill.tradeDayOffset == 0 {
             guard let c = contract(for: fill.underlyingSymbol) else { continue }
+            let completedTime = BarGenerator.easternTimestamp(dayOffset: fill.dayOffset, minuteET: fill.minuteET)
             if let ord = try? Order(
                 id: "done-\(fill.id)",
                 orderId: fill.orderId,
@@ -1413,17 +1467,23 @@ public enum CanonicalMarket: Sendable {
                 contract: c,
                 side: fill.side,
                 orderType: "LMT",
-                totalQuantity: fill.quantity,
+                totalQuantity: nil,
                 filledQuantity: fill.quantity,
                 limitPrice: fill.price,
                 averageFillPrice: fill.price,
                 tif: .day,
                 tradingHours: (fill.session == .regular ? TradingHoursChoice.regular : .extended).rawValue,
                 outsideRth: fill.session != .regular,
-                status: .filled,
-                placedAt: BarGenerator.easternTimestamp(dayOffset: fill.dayOffset, minuteET: fill.minuteET)
+                status: .filled
             ) {
-                result.append(ord)
+                result.append(
+                    CompletedOrder(
+                        order: ord,
+                        completedAt: completedTime,
+                        outcome: .filled,
+                        statusText: "Filled Size: \(fill.quantity)"
+                    )
+                )
             }
         }
         for canc in cancelledOrders where canc.dayOffset == 0 {
@@ -1441,10 +1501,16 @@ public enum CanonicalMarket: Sendable {
                 limitPrice: canc.limitPrice,
                 auxPrice: canc.auxPrice,
                 tif: canc.tif,
-                status: .cancelled,
-                placedAt: canc.timestamp
+                status: .cancelled
             ) {
-                result.append(ord)
+                result.append(
+                    CompletedOrder(
+                        order: ord,
+                        completedAt: canc.timestamp,
+                        outcome: .cancelled,
+                        statusText: canc.reason
+                    )
+                )
             }
         }
         return result
@@ -2068,37 +2134,29 @@ public enum CanonicalMarket: Sendable {
             )
         }
 
-        for o in rawWorkingOrders {
-            appendIfMatching(
-                day: o.dayOffset,
-                minute: o.minuteET,
-                kind: .order,
-                symbol: o.symbol,
-                text: "Placed \u{00B7} \(o.side.label) \(typeWord(o.orderType)) \(KeelFormat.decimal(o.price, decimals: 2)) \u{00D7} \(o.quantity) \(o.symbol) \u{00B7} \(o.tif.rawValue)",
-                ref: o.id
-            )
-        }
-
-        for c in cancelledOrders {
-            let px = c.limitPrice ?? c.auxPrice
-            let pxSuffix = px.map { " \(KeelFormat.decimal($0, decimals: 2))" } ?? ""
-            appendIfMatching(
-                day: c.dayOffset,
-                minute: c.minuteET,
-                kind: .cancel,
-                symbol: c.contract.symbol,
-                text: "\(c.reason) \u{00B7} \(c.side.label) \(typeWord(c.orderType))\(pxSuffix) \u{00D7} \(c.quantity) \(c.contract.symbol)",
-                ref: c.id
-            )
+        // Cancelled orders exist for today (`tradeDayOffset == 0`) only; no past day ever carries a cancelled-order mark (`ANSWERS.md`, `PLAN.md` T23 §1).
+        if tradeDayOffset == 0 {
+            for c in cancelledOrders where c.dayOffset == 0 {
+                let px = c.limitPrice ?? c.auxPrice
+                let pxSuffix = px.map { " \(KeelFormat.decimal($0, decimals: 2))" } ?? ""
+                appendIfMatching(
+                    day: c.dayOffset,
+                    minute: c.minuteET,
+                    kind: .cancel,
+                    symbol: c.contract.symbol,
+                    text: "\(c.reason) \u{00B7} \(c.side.label) \(typeWord(c.orderType))\(pxSuffix) \u{00D7} \(c.quantity) \(c.contract.symbol)",
+                    ref: c.id
+                )
+            }
         }
 
         for n in notifications {
             let mappedKind: CanonicalTimelineEventKind?
             switch n.kind {
-            case .reject: mappedKind = .order
+            case .reject, .order: mappedKind = .order
             case .priceAlert, .optionRisk: mappedKind = .alert
             case .connection, .system: mappedKind = .connection
-            case .fill, .order: mappedKind = nil
+            case .fill: mappedKind = nil
             }
             guard let mappedKind else { continue }
             let wall = EasternWallTime(date: n.timestamp)

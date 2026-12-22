@@ -1603,14 +1603,27 @@ public enum PortfolioCalculator: Sendable {
     }
 
     private static func isDormantChildOrder(_ order: Order, in orders: [Order]) -> Bool {
-        guard let parentId = order.parentId, parentId != 0, parentId != order.orderId else {
-            return false
+        if OrderWaitingReason.hasChildHold(order.whyHeld) {
+            return true
         }
-        return orders.contains { candidate in
-            candidate.orderId == parentId
-                && candidate.status.isWorking
-                && candidate.filledQuantity == 0
+        if let parentId = order.parentId, parentId != 0, parentId != order.orderId,
+           orders.contains(where: { candidate in
+               candidate.clientId == order.clientId
+                   && candidate.orderId == parentId
+                   && candidate.status.isWorking
+                   && candidate.filledQuantity == 0
+           }) {
+            return true
         }
+        if let parentPermId = order.parentPermId, parentPermId != 0, parentPermId != order.permId,
+           orders.contains(where: { candidate in
+               candidate.permId == parentPermId
+                   && candidate.status.isWorking
+                   && candidate.filledQuantity == 0
+           }) {
+            return true
+        }
+        return false
     }
 
     private static func lookupQuote(symbol: String, in quotes: [String: Quote]) -> Quote? {
@@ -1679,7 +1692,7 @@ public enum PortfolioCalculator: Sendable {
     private static func orderSortPrice(_ order: Order, referencePrice: Double) -> Double {
         let upper = order.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if upper.hasPrefix("TRAIL") {
-            if let trailStop = order.trailStopPrice, trailStop > 0 {
+            if let trailStop = order.relevantTrailStopPrice, trailStop > 0 {
                 return trailStop
             }
             let offset: Double?
@@ -1696,10 +1709,13 @@ public enum PortfolioCalculator: Sendable {
             }
             return 0.0
         }
-        if upper == "STP" || upper == "STP LMT" || upper == "MIT" || upper == "LIT" {
-            return order.auxPrice ?? order.limitPrice ?? 0.0
+        if upper == "STP" || upper == "STP LMT" {
+            return order.relevantStopPrice ?? 0.0
         }
-        return order.limitPrice ?? order.auxPrice ?? 0.0
+        if upper == "MIT" || upper == "LIT" {
+            return order.relevantTriggerPrice ?? order.relevantLimitPrice ?? 0.0
+        }
+        return order.relevantLimitPrice ?? order.relevantPriceCap ?? 0.0
     }
 
     private static func compareGroups(

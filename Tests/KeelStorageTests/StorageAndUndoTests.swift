@@ -502,23 +502,6 @@ struct StorageAndUndoTests {
         )
         _ = try await thursdaySessionLedger.recordExecutions([wedNightFill, thuAfternoonFill], confirmedLiveFromIB: true)
 
-        // Also record a Thursday cancellation while connected on Thursday.
-        let thuCancel = try CancelledOrderRecord(
-            id: "c-thu-1",
-            orderId: 301,
-            accountId: "DU0000000",
-            contract: nvda,
-            side: .buy,
-            orderType: "LMT",
-            limitPrice: 132.00,
-            quantity: 200,
-            tif: .day,
-            cancelledAt: try easternDate(year: 2026, month: 12, day: 3, hour: 16, minute: 0),
-            reason: "Expired at the close (DAY order)",
-            source: .ibGateway
-        )
-        _ = try await thursdaySessionLedger.recordCancellation(thuCancel)
-
         // On Thursday (`currentTradeDate == Thu Dec 3`), both Wednesday 8:14 PM and Thursday 2:15 PM group under Thursday with `"Today (from IBKR)"`!
         let thuGroups = try await thursdaySessionLedger.fillGroups(range: .today, currentTradeDate: thursday)
         #expect(thuGroups.count == 1)
@@ -571,22 +554,6 @@ struct StorageAndUndoTests {
         )
         _ = try await fridaySessionLedger.mergeStatementExecutions([tueStatementFill])
 
-        let friCancel = try CancelledOrderRecord(
-            id: "c-fri-1",
-            orderId: 302,
-            accountId: "DU0000000",
-            contract: nvda,
-            side: .sell,
-            orderType: "LMT",
-            limitPrice: 195.00,
-            quantity: 100,
-            tif: .gtc,
-            cancelledAt: try easternDate(year: 2026, month: 12, day: 4, hour: 11, minute: 5),
-            reason: "Cancelled by you in Keel",
-            source: .ibGateway
-        )
-        _ = try await fridaySessionLedger.recordCancellation(friCancel)
-
         // Verify all 3 honest source pills side by side on Friday!
         let weekGroups = try await fridaySessionLedger.fillGroups(range: .sevenDays, currentTradeDate: friday)
         #expect(weekGroups.map(\.tradeDate) == [friday, thursday, tuesday])
@@ -597,16 +564,10 @@ struct StorageAndUndoTests {
         #expect(weekGroups[2].pillLabel == "IB statement")
         #expect(weekGroups[2].source == .ibStatement)
 
-        // Range filters (`Today` = 1 day, `2 days` = Fri + Thu).
+        // Range filters (`Today` = 1 day, `2 days` = Fri + Thu), plus T23 verbatim cancelled-orders sentence.
         #expect(try await fridaySessionLedger.fillGroups(range: .today, currentTradeDate: friday).map(\.tradeDate) == [friday])
         #expect(try await fridaySessionLedger.fillGroups(range: .twoDays, currentTradeDate: friday).map(\.tradeDate) == [friday, thursday])
-
-        // Cancelled groups show `"Today (from IBKR)"` for Friday and `"Recorded by Keel"` for Thursday.
-        let cancelGroups = try await fridaySessionLedger.cancelGroups(currentTradeDate: friday)
-        #expect(cancelGroups.map(\.tradeDate) == [friday, thursday])
-        #expect(cancelGroups[0].pillLabel == "Today (from IBKR)")
-        #expect(cancelGroups[1].pillLabel == "Recorded by Keel")
-        #expect(try await fridaySessionLedger.cancelledProvenanceSentence().contains("recorded by Keel since Dec 3"))
+        #expect(OrderLedger.cancelledOrdersSentence == "Cancelled orders come from IBKR and cover today only.")
     }
 
     // MARK: - 5. IB Flex XML & CSV Statement Import and Deduplication
@@ -1197,63 +1158,33 @@ struct StorageAndUndoTests {
         let fri1608 = try easternDate(year: 2026, month: 12, day: 4, hour: 16, minute: 8)
         #expect(OrderLedger.session(for: spyOption415, at: fri1608) == .regular)
 
-        // 5. Foreign `orderId == 0` same-instant `Cancel All` preservation + `permId` deduplication across `> 1 s` skew + replay filter.
-        let c1 = try CancelledOrderRecord(
-            orderId: 0,
-            permId: 9001,
-            accountId: "DU0000000",
-            contract: nvda,
-            side: .sell,
-            orderType: "LMT",
-            limitPrice: 195.00,
-            quantity: 100,
-            cancelledAt: thuMorning,
-            reason: "Cancelled all"
-        )
-        let c2 = try CancelledOrderRecord(
-            orderId: 0,
-            permId: 9002,
-            accountId: "DU0000000",
-            contract: aapl,
-            side: .sell,
-            orderType: "LMT",
-            limitPrice: 235.00,
-            quantity: 50,
-            cancelledAt: thuMorning,
-            reason: "Cancelled all"
-        )
-        let c1CompletedOrdersEcho = try CancelledOrderRecord(
-            orderId: 0,
-            permId: 9001,
-            accountId: "DU0000000",
-            contract: nvda,
-            side: .sell,
-            orderType: "LMT",
-            limitPrice: 195.00,
-            quantity: 100,
-            cancelledAt: thuMorning.addingTimeInterval(5.0),
-            reason: "Cancelled by user"
-        )
-        let cFriFuture = try CancelledOrderRecord(
-            orderId: 88,
-            permId: 9003,
+        // 5. T23: A legacy `cancelled.jsonl` already on disk is ignored (never parsed, touched, or deleted) across `OrderLedger.load()` and writes.
+        let ledgerDir = try diskStore.fillsLedgerFileURL(forAccountId: "DU0000000").deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: ledgerDir, withIntermediateDirectories: true)
+        let legacyCancelledURL = ledgerDir.appendingPathComponent("cancelled.jsonl", isDirectory: false)
+        let legacyBytes = Data("{\"legacy\":\"cancelled-record\"}\nnot-even-json\n".utf8)
+        try legacyBytes.write(to: legacyCancelledURL, options: .atomic)
+
+        let reloadedLedger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
+        try await reloadedLedger.load()
+        #expect(try await reloadedLedger.allExecutions(currentTradeDate: friday).count == 3)
+
+        let extraExec = try OrderExecution(
+            execId: "exec-after-legacy-cancel-file",
+            orderId: 799,
             accountId: "DU0000000",
             contract: nvda,
             side: .buy,
-            orderType: "LMT",
-            limitPrice: 175.00,
-            quantity: 25,
-            cancelledAt: friAfternoon,
-            reason: "Cancelled on Friday"
+            quantity: 5,
+            price: 184.10,
+            venue: "NASDAQ",
+            timestamp: friAfternoon.addingTimeInterval(30),
+            source: .ibGateway
         )
-        _ = try await ledger.recordCancellation(c1)
-        _ = try await ledger.recordCancellation(c2)
-        _ = try await ledger.recordCancellation(c1CompletedOrdersEcho)
-        _ = try await ledger.recordCancellation(cFriFuture)
-
-        let thuCancels = try await ledger.cancelGroups(currentTradeDate: thursday)
-        #expect(thuCancels.map(\.tradeDate) == [thursday])
-        #expect(thuCancels[0].records.count == 2)
+        _ = try await reloadedLedger.recordExecution(extraExec, confirmedLiveFromIB: true)
+        #expect(FileManager.default.fileExists(atPath: legacyCancelledURL.path(percentEncoded: false)))
+        #expect(try Data(contentsOf: legacyCancelledURL) == legacyBytes)
+        #expect(OrderLedger.cancelledOrdersSentence == "Cancelled orders come from IBKR and cover today only.")
     }
 
     // MARK: - 10. DiskStore Contract Symbol Lookup, Symlink Containment, Adjusted Option Bars, & Lock Bars Scope

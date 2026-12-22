@@ -517,8 +517,7 @@ struct DomainModelTests {
             algoStrategy: "Adaptive",
             algoParams: ["adaptivePriority": "Normal"],
             conditions: [OrderConditionSpec(kind: .price, operator: .below, symbol: "SPY", threshold: 600.0)],
-            status: .submitted,
-            placedAt: TestClock.canonicalNow
+            status: .submitted
         )
         try assertRoundTrip(order)
 
@@ -910,5 +909,396 @@ struct DomainModelTests {
             let snap = GatewayInfoSnapshot(port: 14_002, accountId: liveId, accountMode: .paper)
             #expect(snap.accountMode == .live)
         }
+    }
+
+    // MARK: - 8. T23 Real Orders: Bracket Groups, Waiting Reasons, Stop Gap Warning, Finished Orders, Average Cost, & Search
+
+    @Test("T23 recorded bracket forms one entry/target/stop group with exact waiting reasons and regular-hours stop gap warning")
+    func t23RecordedBracketGroupWaitingReasonsAndStopGapWarning() throws {
+        let ant = try Contract.stock("ANT", conId: 610_001, name: "Anthem Test Corp", primaryExchange: "NYSE")
+        let dec22 = TradeDate(year: 2026, month: 12, day: 22)
+        let night315am = dec22.easternDate(hour: 3, minute: 15)
+
+        // Recorded Tape bracket (`clientId == 7`, `GATEWAY-FACTS.md` §Real orders):
+        // Entry: LMT BUY 10 @ 145.50 with `outsideRth = true`, `Submitted`, `permId = 700_100`.
+        // Target: LMT SELL 10 @ 152.00 with `outsideRth = true`, `PreSubmitted`, `whyHeld = "child"`.
+        // Stop: STP SELL 10 @ 142.00 WITHOUT `outsideRth`, `PreSubmitted`, `whyHeld = "child,trigger"`, plus spurious `limitPrice` & `trailStopPrice`.
+        let entry = try Order(
+            id: "tape-entry",
+            orderId: 71,
+            permId: 700_100,
+            clientId: 7,
+            accountId: "DU0000000",
+            contract: ant,
+            side: .buy,
+            orderType: "LMT",
+            totalQuantity: 10,
+            limitPrice: 145.50,
+            trailStopPrice: 139.00, // Spurious IB wire field on LMT
+            tif: .gtc,
+            tradingHours: "extended",
+            outsideRth: true,
+            status: .submitted
+        )
+        let target = try Order(
+            id: "tape-target",
+            orderId: 72,
+            permId: 700_101,
+            clientId: 7,
+            parentId: 71,
+            parentPermId: 700_100,
+            accountId: "DU0000000",
+            contract: ant,
+            side: .sell,
+            orderType: "LMT",
+            totalQuantity: 10,
+            limitPrice: 152.00,
+            tif: .gtc,
+            tradingHours: "extended",
+            outsideRth: true,
+            ocaGroup: "700100",
+            ocaType: 3,
+            status: .preSubmitted,
+            whyHeld: "child"
+        )
+        let stop = try Order(
+            id: "tape-stop",
+            orderId: 73,
+            permId: 700_102,
+            clientId: 7,
+            parentId: 71,
+            parentPermId: 700_100,
+            accountId: "DU0000000",
+            contract: ant,
+            side: .sell,
+            orderType: "STP",
+            totalQuantity: 10,
+            limitPrice: 141.00, // Spurious `lmtPrice` on `STP`
+            auxPrice: 142.00,
+            trailStopPrice: 140.00, // Spurious `trailStopPrice` on `STP`
+            tif: .gtc,
+            tradingHours: "regular",
+            outsideRth: false,
+            ocaGroup: "700100",
+            ocaType: 3,
+            status: .preSubmitted,
+            whyHeld: "child,trigger"
+        )
+
+        // Feed in shuffled order `[stop, target, entry]` -> must form 1 group ordered `[entry, target, stop]`.
+        let groups = OrderGroup.group([stop, target, entry], now: night315am)
+        #expect(groups.count == 1)
+        let group = try #require(groups.first)
+        #expect(group.isLinkedGroup)
+        #expect(group.members.map(\.role) == [.entry, .target, .stop])
+        #expect(group.members.map(\.id) == ["tape-entry", "tape-target", "tape-stop"])
+
+        let entryMember = try #require(group.entry)
+        #expect(entryMember.isActive)
+        #expect(entryMember.waitingReason == nil)
+        #expect(entryMember.stopGapWarning == nil)
+
+        let targetMember = try #require(group.target)
+        #expect(!targetMember.isActive)
+        #expect(targetMember.waitingReason?.waitsForEntry == true)
+        #expect(targetMember.waitingReason?.waitsForTrigger == false)
+        #expect(targetMember.waitingReason?.text == "Waits for the entry to fill.")
+        #expect(targetMember.stopGapWarning == nil)
+
+        let stopMember = try #require(group.stop)
+        #expect(!stopMember.isActive)
+        #expect(stopMember.waitingReason?.waitsForEntry == true)
+        #expect(stopMember.waitingReason?.waitsForTrigger == true)
+        #expect(stopMember.waitingReason?.triggerPrice == 142.00)
+        #expect(stopMember.waitingReason?.text == "Waits for the entry to fill, then for its trigger price (142.00).")
+        #expect(
+            stopMember.stopGapWarning?.text
+                == "This stop works in regular hours only. If the entry fills before 9:30 AM ET, nothing protects it until then."
+        )
+        #expect(stopMember.stopGapWarning?.regularOpenMinuteET == 570)
+        #expect(stopMember.stopGapWarning?.nextRegularOpen == EasternWallTime(calendarDate: dec22, minuteOfDay: 570))
+
+        // Custom schedule open time (`10:00 AM ET`) flows directly into the stop-gap warning text.
+        let custom10amSchedule = SessionSchedule(profile: .usEquities, defaultRegularOpenMinute: 600)
+        let customGroups = OrderGroup.group(
+            [entry, target, stop],
+            now: night315am,
+            schedulesByContractId: [ant.id: custom10amSchedule]
+        )
+        #expect(
+            customGroups.first?.stop?.stopGapWarning?.text
+                == "This stop works in regular hours only. If the entry fills before 10:00 AM ET, nothing protects it until then."
+        )
+
+        // Keel's own attached stop (`STP LMT` sharing the entry's `outsideRth` hours) carries NO gap warning.
+        let keelStopLmt = try Order(
+            id: "keel-stop",
+            orderId: 74,
+            permId: 700_103,
+            clientId: 0,
+            parentPermId: 700_100,
+            accountId: "DU0000000",
+            contract: ant,
+            side: .sell,
+            orderType: "STP LMT",
+            totalQuantity: 10,
+            limitPrice: 141.80,
+            auxPrice: 142.00,
+            tif: .gtc,
+            tradingHours: "extended",
+            outsideRth: true,
+            status: .preSubmitted,
+            whyHeld: "child,trigger"
+        )
+        let keelGroups = OrderGroup.group([entry, keelStopLmt], now: night315am)
+        #expect(keelGroups.count == 1)
+        #expect(keelGroups.first?.stop?.stopGapWarning == nil)
+
+        // Different `clientId`s with colliding `orderId`/`parentId` (without `parentPermId` or `ocaGroup`) do NOT merge.
+        let client1Order = try Order(
+            id: "c1-10",
+            orderId: 10,
+            clientId: 1,
+            contract: ant,
+            side: .buy,
+            orderType: "LMT",
+            totalQuantity: 5,
+            limitPrice: 145.00,
+            status: .submitted
+        )
+        let client2ChildOfOwn10 = try Order(
+            id: "c2-child",
+            orderId: 11,
+            clientId: 2,
+            parentId: 10,
+            contract: ant,
+            side: .sell,
+            orderType: "STP",
+            totalQuantity: 5,
+            auxPrice: 140.00,
+            status: .preSubmitted,
+            whyHeld: "child,trigger"
+        )
+        #expect(OrderGroup.group([client1Order, client2ChildOfOwn10], now: night315am).count == 2)
+
+        // Night `MKT` without `outsideRth` (`PreSubmitted`, `whyHeld == nil`) & `locate` waiting reasons:
+        let tsla = try Contract.stock("TSLA")
+        let nightMarketSell = try Order(
+            id: "night-mkt",
+            orderId: 80,
+            clientId: 7,
+            contract: tsla,
+            side: .sell,
+            orderType: "MKT",
+            totalQuantity: 100,
+            tif: .day,
+            tradingHours: "regular",
+            outsideRth: false,
+            status: .preSubmitted,
+            whyHeld: nil
+        )
+        let nightWait = try #require(nightMarketSell.waitingReason(now: night315am))
+        #expect(nightWait.nextOpen == EasternWallTime(calendarDate: dec22, minuteOfDay: 570))
+        #expect(nightWait.text == "Waits for 9:30 AM ET.")
+
+        let shortLocateOrder = try Order(
+            id: "locate-ord",
+            orderId: 81,
+            clientId: 7,
+            contract: tsla,
+            side: .sell,
+            orderType: "LMT",
+            totalQuantity: 100,
+            limitPrice: 350.00,
+            status: .preSubmitted,
+            whyHeld: "locate"
+        )
+        let locateWait = try #require(shortLocateOrder.waitingReason(now: night315am))
+        #expect(locateWait.waitsForLocate)
+        #expect(locateWait.text == "Shares to borrow are being located.")
+    }
+
+    @Test("T23 finished orders without totalQuantity, type-gated price fields, commission-inclusive average cost, and symbol search rules")
+    func t23FinishedOrdersPriceHygieneAverageCostAndSearch() throws {
+        let ant = try Contract.stock("ANT", conId: 610_001, name: "Anthem Test Corp", primaryExchange: "NYSE")
+        let dec22 = TradeDate(year: 2026, month: 12, day: 22)
+
+        // 1. Filled order without `totalQuantity` defaults `totalQuantity` to `filledQuantity` (both init and Codable JSON).
+        let filledNoTotal = try Order(
+            id: "done-fill",
+            orderId: 90,
+            permId: 700_200,
+            clientId: 7,
+            contract: ant,
+            side: .buy,
+            orderType: "LMT",
+            totalQuantity: nil,
+            filledQuantity: 1,
+            limitPrice: 146.00,
+            averageFillPrice: 145.58,
+            outsideRth: true,
+            status: .filled
+        )
+        #expect(filledNoTotal.totalQuantity == 1)
+        #expect(filledNoTotal.remainingQuantity == 0)
+
+        let rawJSONWithoutTotal = Data(
+            """
+            {
+              "id": "done-json",
+              "orderId": 91,
+              "clientId": 7,
+              "accountId": "DU0000000",
+              "contract": {"symbol":"ANT","kind":"stock","currency":"USD","exchange":"SMART","primaryExchange":"NYSE","multiplier":1,"minTick":0.01},
+              "side": "BUY",
+              "orderType": "LMT",
+              "filledQuantity": 3,
+              "limitPrice": 146.0,
+              "tif": "DAY",
+              "status": "Filled"
+            }
+            """.utf8
+        )
+        let decodedNoTotal = try JSONDecoder().decode(Order.self, from: rawJSONWithoutTotal)
+        #expect(decodedNoTotal.totalQuantity == 3)
+        #expect(decodedNoTotal.filledQuantity == 3)
+
+        let finishedFill = CompletedOrder(
+            order: filledNoTotal,
+            completedAt: dec22.easternDate(hour: 3, minute: 19, second: 48),
+            statusText: "Filled Size: 1"
+        )
+        #expect(finishedFill.outcome == .filled)
+        #expect(finishedFill.brokerWords == "Filled Size: 1")
+        #expect(finishedFill.finishedAt == dec22.easternDate(hour: 3, minute: 19, second: 48))
+
+        // Cancelled, rejected, and expired finished orders + verbatim Cancelled sentence.
+        let cancelledOrd = try Order(
+            id: "done-cancel",
+            orderId: 92,
+            permId: 700_201,
+            clientId: 7,
+            contract: ant,
+            side: .buy,
+            orderType: "LMT",
+            totalQuantity: 10,
+            filledQuantity: 0,
+            limitPrice: 145.50,
+            outsideRth: true,
+            status: .cancelled
+        )
+        let cancelTime = dec22.easternDate(hour: 3, minute: 20, second: 41)
+        let finishedCancel = CompletedOrder(
+            order: cancelledOrd,
+            completedAt: cancelTime,
+            statusText: "Cancelled by Trader"
+        )
+        #expect(finishedCancel.outcome == .cancelled)
+        #expect(finishedCancel.completedAt == cancelTime)
+        #expect(finishedCancel.statusText == "Cancelled by Trader")
+        #expect(CompletedOrderOutcome.infer(status: .inactive, statusText: "Rejected by System") == .rejected)
+        #expect(CompletedOrderOutcome.infer(status: .cancelled, statusText: "Expired") == .expired)
+        #expect(CompletedOrder.cancelledTodayOnlySentence == "Cancelled orders come from IBKR and cover today only.")
+
+        // 2. Type-gated price hygiene (`trailStopPrice` on MKT/LMT/STP and `limitPrice` on STP are ignored).
+        let noisyStp = try Order(
+            id: "noisy-stp",
+            orderId: 93,
+            contract: ant,
+            side: .sell,
+            orderType: "STP",
+            totalQuantity: 10,
+            limitPrice: 139.00,
+            auxPrice: 142.00,
+            trailStopPrice: 138.00,
+            status: .preSubmitted,
+            whyHeld: "trigger"
+        )
+        #expect(noisyStp.relevantStopPrice == 142.00)
+        #expect(noisyStp.relevantLimitPrice == nil)
+        #expect(noisyStp.relevantTrailStopPrice == nil)
+        #expect(OrderDescriber.sentence(noisyStp).contains("142.00"))
+        #expect(!OrderDescriber.sentence(noisyStp).contains("139.00"))
+        #expect(!OrderDescriber.sentence(noisyStp).contains("138.00"))
+
+        let noisyMkt = try Order(
+            id: "noisy-mkt",
+            orderId: 94,
+            contract: ant,
+            side: .buy,
+            orderType: "MKT",
+            totalQuantity: 10,
+            limitPrice: 150.00,
+            trailStopPrice: 140.00,
+            status: .submitted
+        )
+        #expect(noisyMkt.relevantLimitPrice == nil)
+        #expect(noisyMkt.relevantTrailStopPrice == nil)
+
+        // 3. Commission-inclusive average cost: after buy, after adding, and unchanged after partial close.
+        let open1 = Position.averagePriceAfterFill(
+            previousQuantity: 0,
+            previousAveragePrice: 0.0,
+            fillSide: .buy,
+            fillQuantity: 1,
+            fillPrice: 145.58,
+            commission: 1.00
+        )
+        #expect(open1.quantity == 1)
+        #expect(open1.averagePrice == 146.58)
+
+        let openExactMicros = Position.averagePriceAfterFill(
+            previousQuantity: 0,
+            previousAveragePrice: 0.0,
+            fillSide: .buy,
+            fillQuantity: 1,
+            fillPrice: 145.58,
+            commission: 1.000003
+        )
+        #expect(openExactMicros.averagePrice == 146.580003)
+
+        let add1 = Position.averagePriceAfterFill(
+            previousQuantity: open1.quantity,
+            previousAveragePrice: open1.averagePrice,
+            fillSide: .buy,
+            fillQuantity: 1,
+            fillPrice: 148.42,
+            commission: 1.00
+        )
+        #expect(add1.quantity == 2)
+        #expect(add1.averagePrice == 148.00)
+
+        let partialClose = Position.averagePriceAfterFill(
+            previousQuantity: add1.quantity,
+            previousAveragePrice: add1.averagePrice,
+            fillSide: .sell,
+            fillQuantity: 1,
+            fillPrice: 155.00,
+            commission: 1.00
+        )
+        #expect(partialClose.quantity == 1)
+        #expect(partialClose.averagePrice == 148.00)
+
+        // 4. Symbol search filtering: STK + USD + primaryExchange != VALUE, indexes strictly from built-in list.
+        let resolved = SymbolSearchMatch.resolve(
+            query: "SP",
+            brokerCandidates: [
+                RawSymbolSearchCandidate(conId: 756_733, symbol: "SPY", secType: "STK", name: "SPDR S&P 500 ETF Trust", primaryExchange: "ARCA", currency: "USD"),
+                RawSymbolSearchCandidate(conId: 999_001, symbol: "SPX", secType: "IND", name: "Kalshi S&P Event", primaryExchange: "KALSHI", currency: "USD"),
+                RawSymbolSearchCandidate(conId: 999_002, symbol: "SPFOR", secType: "IND", name: "ForecastEx Event", primaryExchange: "FORECASTX", currency: "USD"),
+                RawSymbolSearchCandidate(conId: 999_003, symbol: "SPDEL", secType: "STK", name: "Delisted Corp", primaryExchange: "VALUE", currency: "USD"),
+                RawSymbolSearchCandidate(conId: 999_004, symbol: "", secType: "BOND", name: "US Treasury Bond", primaryExchange: "BOND", currency: "USD"),
+                RawSymbolSearchCandidate(conId: 999_005, symbol: "SPFUND", secType: "FUND", name: "Mutual Fund", primaryExchange: "FUNDSERV", currency: "USD"),
+                RawSymbolSearchCandidate(conId: 999_006, symbol: "SPCAD", secType: "STK", name: "Canadian Listing", primaryExchange: "TSE", currency: "CAD")
+            ]
+        )
+        #expect(resolved.map(\.symbol) == ["SPY", "SPX"])
+        #expect(resolved.first(where: { $0.symbol == "SPX" })?.primaryExchange == "CBOE")
+        #expect(resolved.first(where: { $0.symbol == "SPX" })?.kind == .index)
+        let exactSPX = SymbolSearchMatch.resolve(query: "SPX", brokerCandidates: [
+            RawSymbolSearchCandidate(conId: 999_001, symbol: "SPX", secType: "IND", name: "Kalshi S&P Event", primaryExchange: "KALSHI", currency: "USD")
+        ])
+        #expect(exactSPX.map(\.symbol) == ["SPX"])
+        #expect(exactSPX.first?.primaryExchange == "CBOE")
     }
 }

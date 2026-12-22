@@ -388,4 +388,54 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
         guard denominator > 0 else { return nil }
         return (pnl / denominator) * 100.0
     }
+
+    /// Computes the updated signed position quantity and per-share average cost after an execution fill,
+    /// folding opening/adding commissions into `averagePrice` and preserving `averagePrice` across partial closes (`GATEWAY-FACTS.md` §Real orders, `PLAN.md` T23 §3).
+    public static func averagePriceAfterFill(
+        previousQuantity: Int,
+        previousAveragePrice: Double,
+        fillSide: OrderSide,
+        fillQuantity: Int,
+        fillPrice: Double,
+        commission: Double,
+        multiplier: Int = 1
+    ) -> (quantity: Int, averagePrice: Double) {
+        guard fillQuantity > 0, multiplier > 0 else {
+            return (previousQuantity, previousAveragePrice)
+        }
+        let signedFill = (fillSide == .buy) ? fillQuantity : -fillQuantity
+        let newQty = previousQuantity + signedFill
+        if newQty == 0 {
+            return (0, 0.0)
+        }
+
+        let cleanCommission = (commission.isFinite && commission > 0) ? commission : 0.0
+        let multDec = Decimal(multiplier)
+        let commDec = PortfolioCalculator.exactDecimal(cleanCommission)
+        let fillPxDec = PortfolioCalculator.exactDecimal(fillPrice)
+
+        // Opening from flat or adding in the same direction: fold the fill's commission into the total cost basis.
+        if previousQuantity == 0 || ((previousQuantity > 0) == (signedFill > 0)) {
+            let prevSignedBasis = Decimal(previousQuantity) * multDec * PortfolioCalculator.exactDecimal(previousAveragePrice)
+            let fillSignedBasis = Decimal(signedFill) * multDec * fillPxDec + commDec
+            let newSignedUnits = Decimal(newQty) * multDec
+            let rawAvg = (prevSignedBasis + fillSignedBasis) / newSignedUnits
+            let rounded = PortfolioCalculator.roundDecimalToDouble(rawAvg, decimals: 6)
+            return (newQty, max(0.0, rounded))
+        }
+
+        // Reversal through flat: only the portion of the fill that opens the new position carries its pro-rata commission into the new basis.
+        if abs(signedFill) > abs(previousQuantity) {
+            let openedUnits = abs(newQty)
+            let openCommission = commDec * Decimal(openedUnits) / Decimal(fillQuantity)
+            let newSignedUnits = Decimal(newQty) * multDec
+            let newSignedBasis = newSignedUnits * fillPxDec + openCommission
+            let rawAvg = newSignedBasis / newSignedUnits
+            let rounded = PortfolioCalculator.roundDecimalToDouble(rawAvg, decimals: 6)
+            return (newQty, max(0.0, rounded))
+        }
+
+        // Partial close: remaining shares keep their opening average cost; closing commission reduces realized P&L.
+        return (newQty, previousAveragePrice)
+    }
 }

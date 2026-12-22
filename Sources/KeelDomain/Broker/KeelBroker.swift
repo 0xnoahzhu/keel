@@ -14,7 +14,7 @@ public protocol KeelBroker: Sendable {
     func accountFigures() async -> AccountFigures
     func positions() async -> [Position]
     func openOrders() async -> [Order]
-    func completedOrders() async -> [Order]
+    func completedOrders() async -> [CompletedOrder]
     func executions(lastNDays: Int) async -> [OrderExecution]
     func quoteAtFill(contract: Contract, at: Date) async -> BidAskSnapshot?
 

@@ -1152,8 +1152,42 @@ public struct ScannerRow: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
+/// Raw `ContractDescription` candidate returned by IB `reqMatchingSymbols` before Keel's scope filter (`GATEWAY-FACTS.md` §Real orders, `PLAN.md` T23 §6).
+public struct RawSymbolSearchCandidate: Sendable, Hashable, Codable {
+    public let conId: Int?
+    public let symbol: String
+    public let secType: String
+    public let stockType: String?
+    public let name: String?
+    public let primaryExchange: String
+    public let currency: String
+    public let derivativeSecTypes: [String]
+
+    public init(
+        conId: Int? = nil,
+        symbol: String,
+        secType: String,
+        stockType: String? = nil,
+        name: String? = nil,
+        primaryExchange: String,
+        currency: String,
+        derivativeSecTypes: [String] = []
+    ) {
+        self.conId = conId
+        self.symbol = symbol
+        self.secType = secType
+        self.stockType = stockType
+        self.name = name
+        self.primaryExchange = primaryExchange
+        self.currency = currency
+        self.derivativeSecTypes = derivativeSecTypes
+    }
+}
+
 /// US stock, ETF, or read-only index match returned by `KeelBroker.searchSymbols` (`reqMatchingSymbols`, `KD.search`, `KLL.search`).
 public struct SymbolSearchMatch: Sendable, Hashable, Codable, Identifiable {
+    public static let delistedPrimaryExchange = "VALUE"
+
     public let conId: Int?
     public let symbol: String
     public let name: String
@@ -1184,6 +1218,145 @@ public struct SymbolSearchMatch: Sendable, Hashable, Codable, Identifiable {
     /// Normalizes a symbol search query before sending to IB `reqMatchingSymbols`, turning `.`, `/` and `-` before a share class into a space (`GATEWAY-FACTS.md` §Search).
     public static func normalizeQuery(_ rawQuery: String) -> String {
         Contract.normalizeSymbolSearchQuery(rawQuery)
+    }
+
+    /// Keel's own read-only US index matches (`SPX`, `NDX`, `RUT`, `VIX`; `PLAN.md` T23 §6).
+    public static let builtInIndexMatches: [SymbolSearchMatch] = Contract.builtInIndices.map {
+        SymbolSearchMatch(contract: $0, hasOptions: false)
+    }
+
+    /// Converts one raw broker search candidate into a `SymbolSearchMatch`, keeping strictly `secType == "STK"` in `"USD"` whose `primaryExchange` is non-empty, US, and not `"VALUE"` (`GATEWAY-FACTS.md` §Real orders, `PLAN.md` T23 §6).
+    public static func fromBrokerCandidate(_ candidate: RawSymbolSearchCandidate) -> SymbolSearchMatch? {
+        let normalizedSecType = candidate.secType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard normalizedSecType == "STK" else {
+            return nil
+        }
+        let normalizedCurrency = candidate.currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard normalizedCurrency == "USD" else {
+            return nil
+        }
+        let normalizedPrimary = candidate.primaryExchange.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !normalizedPrimary.isEmpty, normalizedPrimary != delistedPrimaryExchange else {
+            return nil
+        }
+        guard let contract = try? Contract.fromIB(
+            conId: candidate.conId,
+            symbol: candidate.symbol,
+            secType: "STK",
+            stockType: candidate.stockType,
+            name: candidate.name,
+            currency: "USD",
+            exchange: "SMART",
+            primaryExchange: normalizedPrimary
+        ) else {
+            return nil
+        }
+        let hasOpt: Bool?
+        if candidate.derivativeSecTypes.isEmpty {
+            hasOpt = nil
+        } else {
+            hasOpt = candidate.derivativeSecTypes.contains {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "OPT"
+            }
+        }
+        return SymbolSearchMatch(
+            contract: contract,
+            name: candidate.name,
+            primaryExchange: normalizedPrimary,
+            hasOptions: hasOpt
+        )
+    }
+
+    /// True when an existing `SymbolSearchMatch` satisfies the broker `STK` + `USD` + `primaryExchange != "VALUE"` rule (excluding broker-supplied indices).
+    public static func isAllowedBrokerEquityMatch(_ match: SymbolSearchMatch) -> Bool {
+        guard match.contract.kind == .stock || match.contract.kind == .etf else {
+            return false
+        }
+        guard match.currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "USD" else {
+            return false
+        }
+        let primary = match.primaryExchange.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return !primary.isEmpty && primary != delistedPrimaryExchange
+    }
+
+    /// Ranks `symbol` and `name` against an uppercased normalized search query (`0` exact symbol .. `4` substring, `nil` when unmatched).
+    public static func matchRank(symbol: String, name: String, normalizedUpperQuery u: String) -> Int? {
+        guard !u.isEmpty else { return nil }
+        let upperSym = symbol.uppercased()
+        let upperName = name.uppercased()
+        let words = upperName.split { !($0.isLetter || $0.isNumber) }.map(String.init)
+        if upperSym == u {
+            return 0
+        }
+        if upperSym.hasPrefix(u) {
+            return 1
+        }
+        if upperName.hasPrefix(u) {
+            return 2
+        }
+        if words.contains(where: { $0.hasPrefix(u) }) {
+            return 3
+        }
+        if u.count > 2 && upperName.contains(u) {
+            return 4
+        }
+        return nil
+    }
+
+    /// Matches `rawQuery` strictly against Keel's own built-in index list (`SPX`, `NDX`, `RUT`, `VIX`).
+    public static func matchingBuiltInIndices(query rawQuery: String) -> [SymbolSearchMatch] {
+        let u = normalizeQuery(rawQuery).uppercased()
+        guard !u.isEmpty else { return [] }
+        var ranked: [(rank: Int, order: Int, match: SymbolSearchMatch)] = []
+        for (idx, item) in builtInIndexMatches.enumerated() {
+            if let r = matchRank(symbol: item.symbol, name: item.name, normalizedUpperQuery: u) {
+                ranked.append((r, idx, item))
+            }
+        }
+        ranked.sort { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.order < rhs.order
+        }
+        return ranked.map(\.match)
+    }
+
+    /// Filters raw broker `reqMatchingSymbols` candidates (`STK` in `USD` with `primaryExchange != "VALUE"`) and merges matching indexes strictly from Keel's own list (`PLAN.md` T23 §6).
+    public static func resolve(
+        query rawQuery: String,
+        brokerCandidates: [RawSymbolSearchCandidate],
+        limit: Int = 8
+    ) -> [SymbolSearchMatch] {
+        let u = normalizeQuery(rawQuery).uppercased()
+        guard !u.isEmpty, limit > 0 else { return [] }
+
+        var seenIds: Set<String> = []
+        var ranked: [(rank: Int, order: Int, match: SymbolSearchMatch)] = []
+        var orderCounter = 0
+
+        for candidate in brokerCandidates {
+            guard let match = fromBrokerCandidate(candidate),
+                  seenIds.insert(match.id).inserted else {
+                continue
+            }
+            let r = matchRank(symbol: match.symbol, name: match.name, normalizedUpperQuery: u) ?? 5
+            ranked.append((r, orderCounter, match))
+            orderCounter += 1
+        }
+
+        for indexMatch in builtInIndexMatches {
+            guard let r = matchRank(symbol: indexMatch.symbol, name: indexMatch.name, normalizedUpperQuery: u),
+                  seenIds.insert(indexMatch.id).inserted else {
+                continue
+            }
+            ranked.append((r, orderCounter, indexMatch))
+            orderCounter += 1
+        }
+
+        ranked.sort { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.order < rhs.order
+        }
+        return Array(ranked.prefix(limit)).map(\.match)
     }
 }
 

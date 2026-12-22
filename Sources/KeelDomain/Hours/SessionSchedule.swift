@@ -1344,6 +1344,32 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         return "\(startsSentencePrefix), then \(recurringSpan)"
     }
 
+    /// Finds the next Eastern wall-clock instant after `now` at which `choice` is open according to this schedule (`PLAN.md` T23 §4–5).
+    public func nextOpen(
+        for choice: TradingHoursChoice = .regular,
+        from now: Date
+    ) -> EasternWallTime {
+        let nowWall = EasternWallTime(date: now)
+        if profile == .regularHoursOnly || choice == .regular {
+            return seekTransition(from: nowWall) { candidate in
+                session(wallTime: candidate) == .regular
+            }
+        }
+        return seekTransition(from: nowWall) { candidate in
+            choice.covers(session(wallTime: candidate))
+        }
+    }
+
+    /// Formats the next open time relative to `now` (e.g. `"9:30 AM ET"`, `"9:30 AM ET tomorrow"`, or `"Monday 9:30 AM ET"`).
+    public func nextOpenPhrase(
+        for choice: TradingHoursChoice = .regular,
+        from now: Date
+    ) -> String {
+        let nowWall = EasternWallTime(date: now)
+        let target = nextOpen(for: choice, from: now)
+        return relativeTimePhrase(fromDay: nowWall.calendarDate, to: target, atPrefix: "")
+    }
+
     // MARK: - Internal Boundary Search & NYSE Calendar Rules
 
     private func eveningSessionStartMinute(onCalendarDay day: TradeDate) -> Int {

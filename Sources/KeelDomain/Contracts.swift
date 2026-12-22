@@ -634,6 +634,7 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
         conId: Int? = nil,
         name: String? = nil,
         exchange: String = "CBOE",
+        primaryExchange: String? = nil,
         proxyETFSymbol: String? = nil,
         currency: String = "USD",
         minTick: Double = 0.01
@@ -645,10 +646,34 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
             kind: .index,
             currency: currency,
             exchange: exchange,
+            primaryExchange: primaryExchange ?? exchange,
             minTick: minTick,
             proxyETFSymbol: proxyETFSymbol
         )
     }
+
+    /// Keel's own read-only US market index catalog (`SPX`, `NDX`, `RUT`, `VIX`; `ANSWERS.md` Q5, `PLAN.md` T23 §6).
+    ///
+    /// Symbol search takes index matches strictly from this list and never from IB `reqMatchingSymbols`
+    /// (which mixes in prediction-market `IND` contracts on `KALSHI` and `FORECASTX`).
+    public static let builtInIndices: [Contract] = {
+        let specs: [(symbol: String, conId: Int, name: String, exchange: String, proxy: String?)] = [
+            ("SPX", 416_904, "S&P 500 Index", "CBOE", "SPY"),
+            ("NDX", 416_843, "Nasdaq 100 Index", "NASDAQ", "QQQ"),
+            ("RUT", 416_888, "Russell 2000 Index", "RUSSELL", "IWM"),
+            ("VIX", 13_455_763, "CBOE Volatility Index", "CBOE", nil)
+        ]
+        return specs.compactMap { spec in
+            try? Contract.index(
+                spec.symbol,
+                conId: spec.conId,
+                name: spec.name,
+                exchange: spec.exchange,
+                primaryExchange: spec.exchange,
+                proxyETFSymbol: spec.proxy
+            )
+        }
+    }()
 
     /// Constructs a validated `Contract` from raw IB wire fields, rejecting futures, forex, bonds, crypto, funds, and non-USD currencies.
     public static func fromIB(

@@ -179,7 +179,8 @@ public enum SimulatedOrderMatcher: Sendable {
     /// Computes initial snapped limit or initial trailing stop/trigger at the moment IB receives `request` (`SNAP MID`, `SNAP MKT`, `TRAIL`, `TRAIL LIMIT`, `TRAIL MIT`).
     public static func initialPlacementPrices(
         for request: BrokerOrderRequest,
-        quote: Quote?
+        quote: Quote?,
+        isActiveSession: Bool = true
     ) -> (limitPrice: Double?, trailStopPrice: Double?, initialStatus: IBOrderStatus, whyHeld: String?) {
         let type = request.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let buy = request.side == .buy
@@ -245,6 +246,10 @@ public enum SimulatedOrderMatcher: Sendable {
             initialStatus = .preSubmitted
             whyHeld = "goodAfterTime"
         } else if isHeldType {
+            initialStatus = .preSubmitted
+            whyHeld = "trigger"
+        } else if !isActiveSession {
+            // Regular-hours or closed-session order placed outside its hours: IB returns `PreSubmitted` with no `whyHeld` (`GATEWAY-FACTS.md` §Real orders).
             initialStatus = .preSubmitted
             whyHeld = nil
         } else {
@@ -429,21 +434,37 @@ public enum SimulatedOrderMatcher: Sendable {
             }
         }
 
+        func findParentIndex(for child: Order) -> Int? {
+            if let parentOrderId = child.parentId, parentOrderId != 0,
+               let idx = entries.firstIndex(where: {
+                   $0.order.clientId == child.clientId && $0.order.orderId == parentOrderId
+               }) {
+                return idx
+            }
+            if let parentPerm = child.parentPermId, parentPerm != 0,
+               let idx = entries.firstIndex(where: { $0.order.permId == parentPerm }) {
+                return idx
+            }
+            return nil
+        }
+
         for i in entries.indices {
             guard entries[i].order.status.isWorking else { continue }
 
             // 1. Held bracket child orders wait for their parent entry order (`core.js` line 330).
-            if entries[i].isHeldForParent, let parentOrderId = entries[i].order.parentId {
-                if let parentIdx = entries.firstIndex(where: { $0.order.orderId == parentOrderId }) {
+            if entries[i].isHeldForParent {
+                if let parentIdx = findParentIndex(for: entries[i].order) {
                     let parentStatus = entries[parentIdx].order.status
                     if parentStatus == .filled {
+                        let childIsTrigger = isTriggerHeldOrderType(entries[i].order.orderType)
                         let activatedStatus: IBOrderStatus = entries[i].order.status == .pendingCancel
                             ? .pendingCancel
-                            : (isTriggerHeldOrderType(entries[i].order.orderType) ? .preSubmitted : .submitted)
+                            : (childIsTrigger ? .preSubmitted : .submitted)
+                        let activatedWhyHeld: String? = childIsTrigger ? "trigger" : nil
                         let activated = copyOrder(
                             entries[i].order,
                             status: activatedStatus,
-                            whyHeld: .some(nil)
+                            whyHeld: .some(activatedWhyHeld)
                         )
                         entries[i].order = activated
                         entries[i].isHeldForParent = false
@@ -495,7 +516,7 @@ public enum SimulatedOrderMatcher: Sendable {
                     )
                 }
                 if entries[i].order.status != .filled {
-                    cancelEntry(at: i, reason: "Cancelled by you in Keel")
+                    cancelEntry(at: i, reason: "Cancelled by Trader")
                 }
                 continue
             }
@@ -503,22 +524,30 @@ public enum SimulatedOrderMatcher: Sendable {
             // Newly placed or modified orders wait 1 tick before matching (`core.js` line 333).
             guard context.tick > entries[i].placedTick else { continue }
 
-            // 5. One-time stop adjustment and directional trailing stop ratcheting (`core.js` line 329, `ORDER-WINDOW-TYPES.md` §12 S5).
-            if isSessionEligible(order: entries[i].order, context: context),
-               let quote = context.quoteForContract(entries[i].order.contract),
-               let last = quote.last ?? quote.markPrice ?? quote.midpoint {
-                applyOneTimeStopAdjustmentIfReached(
-                    index: i,
-                    lastPrice: last,
-                    entries: &entries,
-                    recordOrderUpdate: recordOrderUpdate
-                )
-                applyTrailingRatchetIfNeeded(
-                    index: i,
-                    lastPrice: last,
-                    entries: &entries,
-                    recordOrderUpdate: recordOrderUpdate
-                )
+            // 5. Activate session-waiting non-trigger `PreSubmitted` orders once their session opens, and run stop adjustment / trailing ratchets.
+            if isSessionEligible(order: entries[i].order, context: context) {
+                if entries[i].order.status == .preSubmitted,
+                   entries[i].order.whyHeld == nil,
+                   !isTriggerHeldOrderType(entries[i].order.orderType) {
+                    let opened = copyOrder(entries[i].order, status: .submitted)
+                    entries[i].order = opened
+                    recordOrderUpdate(opened)
+                }
+                if let quote = context.quoteForContract(entries[i].order.contract),
+                   let last = quote.last ?? quote.markPrice ?? quote.midpoint {
+                    applyOneTimeStopAdjustmentIfReached(
+                        index: i,
+                        lastPrice: last,
+                        entries: &entries,
+                        recordOrderUpdate: recordOrderUpdate
+                    )
+                    applyTrailingRatchetIfNeeded(
+                        index: i,
+                        lastPrice: last,
+                        entries: &entries,
+                        recordOrderUpdate: recordOrderUpdate
+                    )
+                }
             }
 
             // 6. Good-after-time & server-side order conditions (`ORDER-TYPES.md` §5.3).
@@ -598,17 +627,19 @@ public enum SimulatedOrderMatcher: Sendable {
 
         // Post-pass sweep: activate or cancel held bracket children and cancel OCA siblings on the same tick their parent/sibling transitioned.
         for i in entries.indices where entries[i].order.status.isWorking {
-            if entries[i].isHeldForParent, let parentOrderId = entries[i].order.parentId {
-                if let parentIdx = entries.firstIndex(where: { $0.order.orderId == parentOrderId }) {
+            if entries[i].isHeldForParent {
+                if let parentIdx = findParentIndex(for: entries[i].order) {
                     let parentStatus = entries[parentIdx].order.status
                     if parentStatus == .filled {
+                        let childIsTrigger = isTriggerHeldOrderType(entries[i].order.orderType)
                         let activatedStatus: IBOrderStatus = entries[i].order.status == .pendingCancel
                             ? .pendingCancel
-                            : (isTriggerHeldOrderType(entries[i].order.orderType) ? .preSubmitted : .submitted)
+                            : (childIsTrigger ? .preSubmitted : .submitted)
+                        let activatedWhyHeld: String? = childIsTrigger ? "trigger" : nil
                         let activated = copyOrder(
                             entries[i].order,
                             status: activatedStatus,
-                            whyHeld: .some(nil)
+                            whyHeld: .some(activatedWhyHeld)
                         )
                         entries[i].order = activated
                         entries[i].isHeldForParent = false
@@ -1276,6 +1307,7 @@ public enum SimulatedOrderMatcher: Sendable {
             permId: base.permId,
             clientId: base.clientId,
             parentId: base.parentId,
+            parentPermId: base.parentPermId,
             accountId: base.accountId,
             contract: base.contract,
             comboLegs: base.comboLegs,
@@ -1321,8 +1353,7 @@ public enum SimulatedOrderMatcher: Sendable {
             orderRef: base.orderRef,
             status: status ?? base.status,
             whyHeld: whyHeld ?? base.whyHeld,
-            rejectReason: rejectReason ?? base.rejectReason,
-            placedAt: base.placedAt
+            rejectReason: rejectReason ?? base.rejectReason
         ) {
             return rebuilt
         }

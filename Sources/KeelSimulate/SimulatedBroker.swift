@@ -67,9 +67,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var priceOverrides: [String: Double] = [:]
 
     private var workingEntries: [SimulatedWorkingOrderEntry] = []
-    private var completedOrderRecords: [Order] = []
+    private var completedOrderRecords: [CompletedOrder] = []
     private var sessionExecutionsNewestFirst: [OrderExecution] = []
-    private var sessionCancelledNewestFirst: [CanonicalCancelledOrder] = []
 
     private var holdingsByKey: [String: SessionPositionEntry] = [:]
     private var holdingKeyOrder: [String] = []
@@ -256,12 +255,6 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         return resolveQuote(for: contract, atTick: effectiveQuoteTick)
     }
 
-    /// Full cancelled-order ledger (newest session cancellations followed by canonical `c1`..`c4`).
-    public func cancelledOrders() -> [CanonicalCancelledOrder] {
-        catchUpAutomaticClockIfDue()
-        return sessionCancelledNewestFirst + CanonicalMarket.cancelledOrders
-    }
-
     /// Sets or clears an explicit price override for deterministic scenario testing (automatically cleared by `resetToCanonicalMoment()`).
     public func setPriceOverride(_ price: Double?, for contract: Contract) {
         catchUpAutomaticClockIfDue()
@@ -368,7 +361,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         return currentOpenOrdersList()
     }
 
-    public func completedOrders() async -> [Order] {
+    public func completedOrders() async -> [CompletedOrder] {
         catchUpAutomaticClockIfDue()
         return completedOrderRecords
     }
@@ -673,7 +666,28 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let tick = effectiveQuoteTick
         let now = currentSimulationTimestamp(forTick: currentTick)
         let quote = resolveQuote(for: request.contract, atTick: tick)
-        let initial = SimulatedOrderMatcher.initialPlacementPrices(for: request, quote: quote)
+        let normalizedType = request.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let activeSchedule = BarGenerator.sessionSchedule(for: request.contract)
+        let currentSession = activeSchedule.session(at: now)
+        let isActiveSession: Bool = {
+            if !request.comboLegs.isEmpty {
+                return currentSession == .regular
+            }
+            if request.tif == .opg || normalizedType == "MOC" || normalizedType == "LOC" {
+                return false
+            }
+            switch normalizedType {
+            case "MKT", "MTL", "MIDPRICE", "TRAIL MIT", "MIT", "SNAP MKT":
+                return currentSession == .regular
+            default:
+                return request.tradingHours.covers(currentSession)
+            }
+        }()
+        let initial = SimulatedOrderMatcher.initialPlacementPrices(
+            for: request,
+            quote: quote,
+            isActiveSession: isActiveSession
+        )
 
         let marginRejectReason: String?
         if let imAfter = preview.initMarginAfter,
@@ -691,8 +705,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             : initial.initialStatus
 
         let parentIBId = allocateIBOrderId()
+        let parentPermId = 100_000 + parentIBId
         let parentRecordId = allocateRecordId(prefix: "k")
-        let normalizedType = request.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
         var algoParams: [String: String] = [:]
         if let prio = request.adaptivePriority {
@@ -705,9 +719,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             placedOrder = try Order(
                 id: parentRecordId,
                 orderId: parentIBId,
-                permId: 100_000 + parentIBId,
+                permId: parentPermId,
                 clientId: request.clientId,
                 parentId: nil,
+                parentPermId: nil,
                 accountId: accountId,
                 contract: request.contract,
                 comboLegs: request.comboLegs,
@@ -745,8 +760,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 orderRef: request.orderRef,
                 status: placedStatus,
                 whyHeld: initial.whyHeld,
-                rejectReason: nil,
-                placedAt: now
+                rejectReason: nil
             )
         } catch {
             throw BrokerError.scopeViolation(error)
@@ -782,12 +796,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         )
         eventsToEmit.append(.orderUpdated(placedOrder))
 
-        // Attach protective stop and profit-taker OCA child orders (`core.js` lines 464–467).
+        // Attach protective stop and profit-taker OCA child orders (`GATEWAY-FACTS.md` §Real orders, `core.js` lines 464–467).
         if request.comboLegs.isEmpty,
            let bracket = request.bracket,
            bracket.stopPrice != nil || bracket.targetPrice != nil {
-            let ocaName = request.ocaGroup ?? "oca-\(parentRecordId)"
+            let ocaName = request.ocaGroup ?? "\(parentPermId)"
             let exitSide = request.side.opposite
+            let childOutsideRth = request.tradingHours == .extended || request.tradingHours == .earlyDay
+            let childIncludeEarly = request.tradingHours == .early || request.tradingHours == .earlyDay
 
             if let stopPx = bracket.stopPrice, stopPx > 0 {
                 let stopType = (bracket.stopOrderType == "STP") ? "STP" : "STP LMT"
@@ -800,6 +816,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     permId: 100_000 + childIBId,
                     clientId: request.clientId,
                     parentId: parentIBId,
+                    parentPermId: parentPermId,
                     accountId: accountId,
                     contract: request.contract,
                     side: exitSide,
@@ -810,12 +827,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     auxPrice: stopPx,
                     tif: bracket.tif,
                     tradingHours: request.tradingHours.rawValue,
-                    outsideRth: request.tradingHours == .extended,
+                    outsideRth: childOutsideRth,
+                    includeEarly: childIncludeEarly,
                     ocaGroup: ocaName,
-                    ocaType: 1,
+                    ocaType: 3,
                     status: .preSubmitted,
-                    whyHeld: "child",
-                    placedAt: now
+                    whyHeld: "child,trigger"
                 ) {
                     workingEntries.append(
                         SimulatedWorkingOrderEntry(
@@ -837,6 +854,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     permId: 100_000 + childIBId,
                     clientId: request.clientId,
                     parentId: parentIBId,
+                    parentPermId: parentPermId,
                     accountId: accountId,
                     contract: request.contract,
                     side: exitSide,
@@ -846,12 +864,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     limitPrice: targetPx,
                     tif: bracket.tif,
                     tradingHours: request.tradingHours.rawValue,
-                    outsideRth: request.tradingHours == .extended,
+                    outsideRth: childOutsideRth,
+                    includeEarly: childIncludeEarly,
                     ocaGroup: ocaName,
-                    ocaType: 1,
+                    ocaType: 3,
                     status: .preSubmitted,
-                    whyHeld: "child",
-                    placedAt: now
+                    whyHeld: "child"
                 ) {
                     workingEntries.append(
                         SimulatedWorkingOrderEntry(
@@ -891,7 +909,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 reason: "Cancel requested. May still fill until IBKR confirms."
             )
         }
-        if workingEntries[idx].isHeldForParent || existing.whyHeld == "child" {
+        if workingEntries[idx].isHeldForParent || OrderWaitingReason.hasChildHold(existing.whyHeld) {
             throw BrokerError.orderNotModifiable(
                 id: existing.id,
                 reason: "Held at IBKR until its entry order fills. Cancel the entry order to cancel it."
@@ -1165,7 +1183,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 clientId: target.clientId
             )
         }
-        if workingEntries[idx].isHeldForParent || target.whyHeld == "child" {
+        if workingEntries[idx].isHeldForParent || OrderWaitingReason.hasChildHold(target.whyHeld) {
             throw BrokerError.orderNotModifiable(
                 id: target.id,
                 reason: "Held at IBKR until its entry order fills. Cancel the entry order to cancel it."
@@ -1378,7 +1396,6 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         delayedNoticeEmittedSymbols.removeAll()
 
         sessionExecutionsNewestFirst.removeAll()
-        sessionCancelledNewestFirst.removeAll()
         sessionCashDelta = 0.0
         sessionCommissionTotal = 0.0
         sessionRealizedTotal = 0.0
@@ -1752,11 +1769,56 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         var emitted: [BrokerEvent] = []
 
+        var cancelWordsByOrderId: [String: String] = [:]
+        for cancellation in outcome.cancellations {
+            let cancelledOrder = cancellation.order
+            let reasonSuffix = cancelledOrder.filledQuantity > 0
+                ? " (\(KeelFormat.integer(cancelledOrder.filledQuantity)) of \(KeelFormat.integer(cancelledOrder.totalQuantity)) had filled)"
+                : ""
+            cancelWordsByOrderId[cancelledOrder.id] = cancellation.reason + reasonSuffix
+        }
+        var rejectWordsByOrderId: [String: String] = [:]
+        for rejection in outcome.rejections {
+            rejectWordsByOrderId[rejection.order.id] = rejection.reason
+        }
+
         for updatedOrder in outcome.updatedOrders {
             emitted.append(.orderUpdated(updatedOrder))
-            if updatedOrder.status == .filled || updatedOrder.status == .cancelled {
+            if updatedOrder.status == .filled {
                 completedOrderRecords.removeAll { $0.id == updatedOrder.id }
-                completedOrderRecords.insert(updatedOrder, at: 0)
+                completedOrderRecords.insert(
+                    CompletedOrder(
+                        order: updatedOrder,
+                        completedAt: timestamp,
+                        outcome: .filled,
+                        statusText: "Filled Size: \(updatedOrder.filledQuantity)"
+                    ),
+                    at: 0
+                )
+            } else if updatedOrder.status == .cancelled || updatedOrder.status == .apiCancelled {
+                let words = cancelWordsByOrderId[updatedOrder.id] ?? "Cancelled by Trader"
+                completedOrderRecords.removeAll { $0.id == updatedOrder.id }
+                completedOrderRecords.insert(
+                    CompletedOrder(
+                        order: updatedOrder,
+                        completedAt: timestamp,
+                        outcome: CompletedOrderOutcome.infer(status: updatedOrder.status, statusText: words),
+                        statusText: words
+                    ),
+                    at: 0
+                )
+            } else if updatedOrder.status == .inactive {
+                let words = rejectWordsByOrderId[updatedOrder.id] ?? updatedOrder.rejectReason ?? "Rejected by IBKR"
+                completedOrderRecords.removeAll { $0.id == updatedOrder.id }
+                completedOrderRecords.insert(
+                    CompletedOrder(
+                        order: updatedOrder,
+                        completedAt: timestamp,
+                        outcome: .rejected,
+                        statusText: words
+                    ),
+                    at: 0
+                )
             }
         }
 
@@ -1791,30 +1853,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         for cancellation in outcome.cancellations {
             let cancelledOrder = cancellation.order
-            let cancId = allocateRecordId(prefix: "y")
-            let remaining = max(1, cancelledOrder.remainingQuantity)
-            let reasonSuffix = cancelledOrder.filledQuantity > 0
-                ? " (\(KeelFormat.integer(cancelledOrder.filledQuantity)) of \(KeelFormat.integer(cancelledOrder.totalQuantity)) had filled)"
-                : ""
-            let fullReason = cancellation.reason + reasonSuffix
-            let record = CanonicalCancelledOrder(
-                id: cancId,
-                orderId: cancelledOrder.orderId,
-                dayOffset: dayOffset,
-                tradeDayOffset: tradeDayOffset,
-                minuteET: minuteET,
-                timestamp: timestamp,
-                contract: cancelledOrder.contract,
-                side: cancelledOrder.side,
-                orderType: cancelledOrder.orderType,
-                limitPrice: cancelledOrder.limitPrice,
-                auxPrice: cancelledOrder.auxPrice,
-                quantity: remaining,
-                tif: cancelledOrder.tif,
-                reason: fullReason,
-                source: .ibGateway
-            )
-            sessionCancelledNewestFirst.insert(record, at: 0)
+            let fullReason = cancelWordsByOrderId[cancelledOrder.id] ?? cancellation.reason
             emitted.append(
                 .orderCancelled(
                     orderId: cancelledOrder.id,
@@ -1879,25 +1918,25 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let realized: Double?
         if closedUnits > 0 {
             let dir: Double = (prevQty > 0) ? 1.0 : -1.0
-            realized = KDMath.r2((slice.price - prevAvg) * Double(closedUnits * mult) * dir - commission)
+            let closeCommission: Double = (closedUnits == slice.quantity)
+                ? commission
+                : (commission * Double(closedUnits) / Double(slice.quantity))
+            realized = KDMath.r2((slice.price - prevAvg) * Double(closedUnits * mult) * dir - closeCommission)
         } else {
             realized = nil
         }
 
-        let newQty = prevQty + signedQty
-        let newAvg: Double
-        if newQty == 0 {
-            newAvg = 0.0
-        } else if prevQty == 0 || ((prevQty > 0) == (signedQty > 0)) {
-            newAvg = KDMath.rd(
-                (prevAvg * Double(abs(prevQty)) + slice.price * Double(abs(signedQty))) / Double(abs(newQty)),
-                4
-            )
-        } else if abs(signedQty) > abs(prevQty) {
-            newAvg = slice.price
-        } else {
-            newAvg = prevAvg
-        }
+        let updatedBasis = Position.averagePriceAfterFill(
+            previousQuantity: prevQty,
+            previousAveragePrice: prevAvg,
+            fillSide: slice.side,
+            fillQuantity: slice.quantity,
+            fillPrice: slice.price,
+            commission: commission,
+            multiplier: mult
+        )
+        let newQty = updatedBasis.quantity
+        let newAvg = updatedBasis.averagePrice
 
         if var entry = existing {
             entry.quantity = newQty
