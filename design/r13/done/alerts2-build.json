@@ -1,0 +1,341 @@
+{
+ "done": true,
+ "design": [
+  "New part alertwin: one New Alert window (sheet, 1180 x 744) opened by every alert entry point; Return adds, Esc closes",
+  "Head: subject pop-up (symbol, My <SYM> Position, option positions, My Account), name, live last and change",
+  "Left: 1-hour bars of the last 5 trading days with the level line and bell tag, shaded range, MA/EMA/BOLL line or RSI/MACD/KDJ pane; filled dot = would sound, ring = true but kept quiet by Repeat; 'Would have sounded ...' times",
+  "Right: 'Alert me when' grid of every kind in groups (Price, Today, Fast Move, Volume, Indicators, Events; My Position first from a stock position, Option first from an option, Account for My Account)",
+  "The chosen kind becomes a sentence with values edited in place (number field with stepper, or pop-up), plus a muted 'now ...' line; a bad value is outlined red and Add is disabled",
+  "Repeat: Only Once / Once a Day / Every Time, each button shows its count for the last 5 trading days",
+  "Hours pop-up (Pre-market to After-hours default, Regular Hours Only, all sessions) and a Note field shown under the alert everywhere",
+  "Keys: arrows walk the grid, Tab to the first value, Up/Down step (Shift x10), 1 2 3 choose Repeat, Return adds",
+  "Defaults are computed per rule from the data (3% away rounded to $5, 3 x usual daily move, biggest 5-minute move, IB average volume, position value, option distance, account net liquidation); see r13/ALERTS2.md",
+  "Every Time uses the qa model: re-arm past 0.05% of the level and at least 5 minutes between sounds",
+  "Engine in core.js: generic test (field, op above/below/in/cross), re-arm band, Repeat rules, notification title = the sentence plus the note; new action alertAdd with Undo; Edit... reopens the window filled in and saves in place",
+  "Alerts list (Notifications > Alerts): bell, sentence, note, 'state · repeat · % away', edit pencil; 'NVDA only' filter chip when opened from the chart's alert count",
+  "Trade chart: head button Alert... with a count button beside it; right-click 'Alert at <price under the pointer>' (instant, with Undo) and Add Alert...; tags only for alerts with a price level",
+  "Chart head 'Last trade' time hidden below 1320 px box width (fixes an earlier clipped label)",
+  "Not possible with IB data: turnover ratio; 'New announcement' became New Headline"
+ ],
+ "sentences": [
+  {
+   "family": "Price",
+   "sentence": "NVDA rises above 190.00",
+   "data": "last price; 0/0/0 in 5 days",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Price",
+   "sentence": "NVDA falls below 180.00",
+   "data": "last price; 1/4/50",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Price",
+   "sentence": "NVDA bid rises above 190.00 / ask falls below 180.00",
+   "data": "bid, ask",
+   "previewCount": false,
+   "soundsInMock": true
+  },
+  {
+   "family": "Price",
+   "sentence": "NVDA enters 179.00 to 181.00",
+   "data": "last price; 1/5/83",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Today",
+   "sentence": "NVDA is up (down) more than 5% today",
+   "data": "last vs previous close",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Today",
+   "sentence": "NVDA breaks today's high 185.83 / low 180.33",
+   "data": "day high and low; 1/5/36 and 1/4/12",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Today",
+   "sentence": "NVDA crosses the previous close 178.39",
+   "data": "last, previous close; 1/5/77",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Fast Move",
+   "sentence": "NVDA rises (falls) 1.5% within 5 minutes",
+   "data": "5-min bars (3 min: today's 1-min bars); 1/3/4 and 1/1/1",
+   "previewCount": true,
+   "soundsInMock": false
+  },
+  {
+   "family": "Fast Move",
+   "sentence": "NVDA pulls back 2% from the day's high / bounces 2% from the low",
+   "data": "last and Keel's running high/low; 1/4/17 and 1/5/9",
+   "previewCount": true,
+   "soundsInMock": false
+  },
+  {
+   "family": "Volume",
+   "sentence": "NVDA's volume today passes 180M shares",
+   "data": "day volume; 1/2/2",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Volume",
+   "sentence": "NVDA trades 2x its usual 5-minute volume",
+   "data": "5-min bars, same slot over 9 days; 0/0/0",
+   "previewCount": true,
+   "soundsInMock": false
+  },
+  {
+   "family": "Volume",
+   "sentence": "NVDA's turnover today passes $35B",
+   "data": "volume x VWAP; 1/2/2",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Volume",
+   "sentence": "NVDA bid (ask) size passes 20,000 shares",
+   "data": "bid and ask sizes",
+   "previewCount": false,
+   "soundsInMock": true
+  },
+  {
+   "family": "Indicators",
+   "sentence": "NVDA crosses below its 20-day average / EMA",
+   "data": "daily bars; 1/5/33 and 1/5/26",
+   "previewCount": true,
+   "soundsInMock": false
+  },
+  {
+   "family": "Indicators",
+   "sentence": "NVDA RSI 14 on 1-hour bars rises above 70",
+   "data": "bars; 1/2/2",
+   "previewCount": true,
+   "soundsInMock": false
+  },
+  {
+   "family": "Indicators",
+   "sentence": "NVDA MACD on 1-hour bars makes a golden cross",
+   "data": "bars; 1/3/3",
+   "previewCount": true,
+   "soundsInMock": false
+  },
+  {
+   "family": "Indicators",
+   "sentence": "NVDA touches the upper Bollinger band (20, 2)",
+   "data": "bars; 1/5/8",
+   "previewCount": true,
+   "soundsInMock": false
+  },
+  {
+   "family": "Indicators",
+   "sentence": "NVDA KDJ on 1-hour bars: K crosses above D",
+   "data": "bars; 1/5/6",
+   "previewCount": true,
+   "soundsInMock": false
+  },
+  {
+   "family": "My Position",
+   "sentence": "NVDA falls back to my cost 176.20",
+   "data": "last, position average cost; 1/1/5",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "My Position",
+   "sentence": "My NVDA P&L rises above +$8,000 / falls below +$2,000",
+   "data": "last x 600 shares; 0/0/0 and 1/4/56",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "My Position",
+   "sentence": "NVDA comes within 1% of my stop 172.00",
+   "data": "last, working stop order",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "My Position",
+   "sentence": "My NVDA position loses more than $3,000 today",
+   "data": "last vs previous close x shares",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Option",
+   "sentence": "TSLA comes within 1% of the 340 strike",
+   "data": "underlying last; 1/4/13",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Option",
+   "sentence": "TSLA crosses the breakeven 330.20",
+   "data": "underlying last; 0/0/0",
+   "previewCount": true,
+   "soundsInMock": true
+  },
+  {
+   "family": "Option",
+   "sentence": "Delta of TSLA Dec 18 340 P goes beyond -0.50",
+   "data": "option greeks",
+   "previewCount": false,
+   "soundsInMock": false
+  },
+  {
+   "family": "Option",
+   "sentence": "Implied volatility rises above 50% / falls below 40%",
+   "data": "option IV",
+   "previewCount": false,
+   "soundsInMock": false
+  },
+  {
+   "family": "Option",
+   "sentence": "TSLA Dec 18 340 P is 7 days before it expires",
+   "data": "contract expiry",
+   "previewCount": false,
+   "soundsInMock": false
+  },
+  {
+   "family": "Option",
+   "sentence": "Option midpoint rises above 19.60 / falls below 4.90",
+   "data": "option bid and ask",
+   "previewCount": false,
+   "soundsInMock": false
+  },
+  {
+   "family": "Account",
+   "sentence": "My account's P&L today rises above $10,000 / falls below -$2,500",
+   "data": "account updates",
+   "previewCount": false,
+   "soundsInMock": false
+  },
+  {
+   "family": "Account",
+   "sentence": "My margin cushion falls below 30%",
+   "data": "account updates",
+   "previewCount": false,
+   "soundsInMock": false
+  },
+  {
+   "family": "Events",
+   "sentence": "NVDA is halted or resumes trading",
+   "data": "halted tick",
+   "previewCount": false,
+   "soundsInMock": false
+  },
+  {
+   "family": "Events",
+   "sentence": "A new headline mentions NVDA",
+   "data": "IB news subscriptions",
+   "previewCount": false,
+   "soundsInMock": false
+  },
+  {
+   "family": "Events",
+   "sentence": "Remind me about NVDA 15 minutes before the close",
+   "data": "the day's hours (HOURS-SPEC)",
+   "previewCount": false,
+   "soundsInMock": false
+  }
+ ],
+ "entryPoints": [
+  "Trade menu Add Alert... and the key Option-Command-A (current symbol)",
+  "Trade chart head Alert... button; chart right-click Add Alert... (and 'Alert at <price>' instant)",
+  "Watchlist row menu Add Alert...",
+  "Portfolio position row menu (stock: My <SYM> Position; option: the option) and order row menu",
+  "Option chain cell menu (held: the position; else the contract)",
+  "Inspector symbol button Add Alert... and Edit... on an alert",
+  "Notifications > Alerts: Add Alert..., pencil and row menu Edit...",
+  "Command palette 'alert <sym>' gives 'New Alert for <SYM>...'",
+  "Space preview panel More > Alert...; gallery tile menus (position, order, symbol)"
+ ],
+ "filesChanged": [
+  "kit/app-snap/peek/parts/alertwin.js (new)",
+  "kit/app-snap/peek/parts/alertwin.html (new)",
+  "kit/app-snap/peek/parts/alertwin.css (new)",
+  "kit/app-snap/peek/parts/alertwin.ready (new)",
+  "kit/app-snap/peek/parts/ORDER.txt (alertwin line)",
+  "kit/app-snap/peek/core.js",
+  "kit/app-snap/peek/parts/chrome.js",
+  "kit/app-snap/peek/parts/chart.js",
+  "kit/app-snap/peek/parts/chart.html",
+  "kit/app-snap/peek/parts/chart.css",
+  "kit/app-snap/peek/parts/watchlist.js",
+  "kit/app-snap/peek/parts/portfolio.js",
+  "kit/app-snap/peek/parts/options.js",
+  "kit/app-snap/peek/parts/inspector.js",
+  "kit/app-snap/peek/parts/notifications.js",
+  "kit/app-snap/peek/parts/notifications.html",
+  "kit/app-snap/peek/parts/notifications.css",
+  "kit/app-snap/peek/parts/palette.js",
+  "src/Q-Peek.src.html",
+  "project/Q-Peek.dc.html (built)",
+  "project/ZZ-Peek-alerts2.dc.html (copy)",
+  "r13/ALERTS2.md",
+  "r13/done/alerts2-build.json",
+  "shots/al2-*.png, shots/al2-sheet.png"
+ ],
+ "seen": [
+  "All on the built Q-Peek through the local preview server and the headless shot tool, 1440 x 900; console clean in every run",
+  "Option-Command-A opens New Alert for NVDA; all 6 groups fit without scrolling; Rises Above 190.00 shows 0/0/0",
+  "From the NVDA position: 'My NVDA Position', My Position first, Back to My Cost 176.20, 1/1/5; from the TSLA put: Option first, Near the Strike 1.0%, 1/4/13; My Account: Account and At a Time, no chart with its reason",
+  "Each group in dark (Price, Today, Fast Move, Volume, Indicators, Events, My Position, Option, Account) and three kinds in light (MA, Range, P&L Below): audit shows only the 3 known AVGO texts outside the window, no overlap, no ellipsis",
+  "Value change: Falls Below 180 (1/4/50) typed to 182 gave 1/5/34, two Down steps to 181.80 gave 1/5/33, line and dots moved; MA 20 -> 10 changed 1/5/33 to 1/4/35; pull-back 2% -> 1% gave 1/5/28; 3-minute fast move switches the span to Today (0/0/0); Regular Hours Only was chosen there but its effect on counts was not seen (still 0)",
+  "Keyboard only: Option-Command-A, Down, Right, 2, Tab, type 4, Return added 'NVDA is down more than 4.0% today, Once a Day'",
+  "Added one alert per group with notes; all appear in Notifications > Alerts with note and state; '184.30 Every Time' sounded at 1:52 PM and stays watching; the Only Once one turned itself off; the bell entry shows sentence and note",
+  "Edit... from the list reopens the window filled in (Save Alert, note kept); changing 180 to 179 saved in place with 'Alert changed' and Undo",
+  "Trade: tags for level alerts, count button opens the list filtered 'NVDA only'; right-click 'Alert at 180.45' adds with Undo",
+  "Entry points opened the right subject: watchlist, position and order rows, chain cells (put and call), Trade menu, palette, preview panel More > Alert..., gallery tiles (option and NVDA)",
+  "Regression: Space preview, order window (b, Return to Review Order), lock and unlock, Settings chip drag, Shift-Command-Y collapse and restore",
+  "Hand checks: 184.35 x 1.03 = 189.88 -> 190; mean of the 19 closes before Dec 4 = 180.64 (the MA line); Falls Below 180 Once a Day = 4 (Nov 30, Dec 1, Dec 2, Dec 3 dip under 180; Dec 4 opens 178.97 below the line so only re-arms, never falls again)",
+  "Privacy count on the built board: home-folder paths, temp-folder paths (both forms), e-mail addresses, API key prefixes, link tags, fetch calls, XMLHttpRequest, CSS imports and the owner's name: all 0"
+ ],
+ "pictures": [
+  "shots/al2-sheet.png",
+  "shots/al2-1-open.png",
+  "shots/al2-2-indicator.png",
+  "shots/al2-3-position.png",
+  "shots/al2-4-option.png",
+  "shots/al2-5-marks.png",
+  "shots/al2-6-list.png",
+  "shots/al2-light-ma.png",
+  "shots/al2-light-range.png",
+  "shots/al2-light-pos.png"
+ ],
+ "waitedForFlag": "tmp/symdrag.done appeared at 10:08; before it only reading and design were done, nothing in the kit was written. After it the done reports were read, a backup made (tmp/alerts2/before), then the build began.",
+ "problems": [
+  "The Trade page's Activity list (part detail, not in the allowed files) shows a kind without a price as 'Alert <sentence> -'",
+  "Grid 'Nearest to an Alert' sort treats alerts without a price as 100% away",
+  "Hours make no difference to sounding in the mock: the mock clock is always in the regular session",
+  "The 3-minute fast move is counted on today's 1-minute bars only",
+  "Position counts assume the position was held for all 5 days",
+  "The old watchlist alert popover code is unused but left in place"
+ ],
+ "notDone": [
+  "Conditions combined with 'and'",
+  "Drawing lines on the chart to make an alert",
+  "Default values in Settings",
+  "Full management of the list (groups, sort, bulk actions); Edit... was done and opens the window filled in"
+ ],
+ "notChecked": [
+  "Every Time sounding twice live (needs 5 minutes of mock time); only the rule and the counts were checked",
+  "Kinds marked Watching never sound in the mock by design",
+  "Widths other than 1440 x 900; real screen; VoiceOver",
+  "Light appearance for groups other than Indicators, Price and My Position",
+  "The canvas copy (CANVAS.md section 7) and STATUS.md were not updated: not part of this job"
+ ],
+ "consoleClean": true,
+ "privateStrings": 0
+}

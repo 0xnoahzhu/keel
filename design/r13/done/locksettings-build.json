@@ -1,0 +1,103 @@
+{
+ "done": true,
+ "design": [
+  "One list module, part locklist (parts/locklist.js, global KLL). It holds the nine built-in symbols, which can never be removed, and the user's own symbols: at most 20, in the order added, AMD and SPY at the start of the mock. Its mock IB symbol search matches the start of a ticker and, from two letters on, the start of a word of the company name. It returns at most 16 results, US stocks and ETFs only, after a 400 ms Searching state. The catalogue is the 26 symbols of tmp/l6list/bars.json plus the nine.",
+  "The lock screen menu only chooses: the nine, a thin separator, then the user's own symbols. Each row has the symbol, the name, and a tick on the one shown. It has no heading (the market-cap line is gone), no field, no add or remove controls and no hint. The keys are as on ZZ-L6-Stock-0912: a click, or Space on the picker reached with Tab, opens it; Up and Down wrap; Return chooses; a letter only jumps; a digit goes to the PIN; Esc closes. The menu scrolls above 576 px, and the shown or highlighted row is kept in view. If the shown symbol is removed in Settings, the lock screen shows NVDA.",
+  "Settings > Privacy and Security has a new group, Lock Screen Stocks, below Unlock. It has: Built-in (the nine as one muted line, names in a tooltip); Added by You, an editable list in the style of System Settings (rows with symbol, name and exchange; select by click or by Up and Down while the list has the keyboard; grey selection without the keyboard, accent with it); a bar with a plus and a minus button (26 x 24, labelled) and the count 'n of 20'; the empty state 'No symbols added yet'; and the footer line.",
+  "Plus opens a popover anchored at the button: a focused search field ('Symbol or company name'), the hint, Searching…, results, and the no-match line. A result already in either list is dimmed and says 'In the list'. Up and Down move the highlight over results that can be added. Return or a click adds; the popover then closes, and the new row is selected, has the keyboard, and is scrolled into view together with the bar.",
+  "At 20 the plus is off, with the line 'The list is full. Remove a symbol to add another.' With the connection lost (Simulate > Lose Connection) the plus is off, with the line 'Connect to IB Gateway to add a symbol.', and removing still works. The minus, Delete or Forward Delete removes at once, with no question. Command-Z brings back the last one removed, in its place. Each change leaves the Settings window's usual note with Undo.",
+  "Choices added (listed in r13/LOCK-SYMBOLS.md section 5):",
+  "- Undo also works for an add.",
+  "- 'Dimmed' means the muted ink, not opacity, so the text stays at 4.5:1 or better.",
+  "- In light, this group's muted texts use --muted-g, because --muted measured 4.49:1 on the group box. The popover's secondary text uses --ink2.",
+  "- The list has a focus ring only while it is empty or has no selection.",
+  "- Keys are handled on the list, the field and the two buttons, because the app's key router gave Up, Down and Return to the page behind the window.",
+  "- The popover field is the app's search field, as in the Charts add popover.",
+  "The board Q-L6-List starts unlocked, with Settings open on Privacy and Security. The ui.aux focus 'locklist' scrolls the group into view once; it fits without scrolling at 1440 x 900."
+ ],
+ "filesNew": [
+  "kit/app-snap/peek-lockset (copy of tmp/locksettings/before/peek)",
+  "kit/app-snap/peek-lockset/parts/locklist.js",
+  "kit/app-snap/peek-lockset/parts/locklist.html",
+  "kit/app-snap/peek-lockset/parts/locklist.css",
+  "kit/app-snap/peek-lockset/parts/locklist.ready",
+  "src/Q-L6-List.src.html (copy of tmp/locksettings/before/Q-Peek.src.html; the old source stays in tmp/locksettings/before/Q-L6-List.src.html)",
+  "project/Q-L6-List.dc.html (built)",
+  "tools/qshell-lockset.sh",
+  "tmp/locksettings/gen/l6gen.py",
+  "tmp/locksettings/gen/l6stock.py",
+  "tmp/locksettings/gen/l6bars.json (the generators' own bars dump)",
+  "r13/LOCK-SYMBOLS.md",
+  "r13/done/locksettings-build.json",
+  "shots/ls-*.png, shots/ls-sheet.png"
+ ],
+ "existingFilesChanged": [
+  "parts/settings.js: 3 places marked lockset (the group in privacy(); the memo inputs and isLockList default in setVals; the popover values ll in vals)",
+  "parts/settings.html: 2 places marked lockset (the group include inside the blocks loop; the popover include after the Settings window)",
+  "parts/ORDER.txt: 1 place marked lockset (locklist before settings; the comment on that line must contain no part name, because kbuild reads every word)",
+  "parts/lock.html, lock.css, lock.js: generated only, by tmp/locksettings/gen/l6gen.py then l6stock.py. The generated lock.js has 13 lines marked lockset, lock.css 1, and lock.html 1 (a note above the fragments). The generator copies have 3 (l6gen.py) and 33 (l6stock.py) lines marked lockset.",
+  "src/Q-L6-List.src.html (copy of Q-Peek.src.html): 2 places marked lockset (the title, and the start state with Settings open on Privacy and Security)",
+  "tools/qshell-lockset.sh (copy of qshell.sh): 1 line marked lockset (APPDIR); tools/qshell.sh is not changed"
+ ],
+ "howToBuild": "From the working tree: python3 tmp/locksettings/gen/l6gen.py && python3 tmp/locksettings/gen/l6stock.py && zsh tools/qshell-lockset.sh Q-L6-List. The two generators write only into kit/app-snap/peek-lockset/parts; the bars dump goes to tmp/locksettings/gen/l6bars.json. Without its lockset section, l6stock.py reproduces the 09:29 lock parts byte for byte (checked), and a second run gives identical files (checked). kbuild prints its size warning: 1575 KB, against 1459 KB for the unchanged prototype; the candles of the 26 symbols that can be added account for the difference.",
+ "lockAtRestSame": "Identical. The lock at rest (menu closed, Settings closed first, Command-L) was compared pixel by pixel with ZZ-L6-Stock-0912 at 1440 x 900: 0 differing pixels in dark and 0 in light. This was checked again after the last rebuild. With the Settings window still open behind the lock, 92 corner pixels of the window shadow differ, at most 7 levels. The unchanged prototype (ZZ-Peek-0912, Settings opened, then Command-L) gives exactly the same picture as Q-L6-List in that state, so the difference comes from the open Settings window, not from this change.",
+ "seen": [
+  "Step 1: before any change, the copied app built Q-L6-List byte-identical to ZZ-Peek-0912 (apart from the board name). Its lock was pixel-identical to ZZ-L6-Stock-0912. Console clean.",
+  "The board starts on Settings > Privacy and Security, with the group visible under Unlock: Built-in line, AMD and SPY, plus and minus, '2 of 20', footer.",
+  "Added by a word of the name: 'micron' then Return added MU. The popover closed, MU was selected with the accent and the list had the keyboard, and the note 'MU added to Lock Screen Stocks.' with Undo appeared. 'mi' showed AMD and MSFT dimmed with 'In the list', and MU as the result that could be added. Searching… showed in the first 400 ms.",
+  "Added by ticker: 'COST' then Return. Tried one already in the list: 'spy' showed SPY dimmed with 'In the list'; Return and a click on it did nothing, and the popover stayed open. 'xyz' showed No US stock or ETF matches “xyz”. 'brk.b' found BRK B. 'a' (one letter) showed only tickers starting with A.",
+  "Filled to 20 by typing 18 tickers: '20 of 20', the plus off (aria-disabled true), a click on it opened nothing, and the full line showed and was in view under the list.",
+  "Removed with the minus (ORCL; selection to PLTR) and with Delete (PLTR; selection to INTC). Command-Z twice brought back PLTR, then ORCL, in their places. Delete and Forward Delete on the last rows gave the empty state 'No symbols added yet', with the minus off and '0 of 20'. Command-Z brought both back.",
+  "Keyboard in Settings: with the list focused, Up and Down move the selection. The Tab order is list, then plus, then minus; Shift-Tab goes back. Return on the plus opens the popover with the field focused. Esc closes the popover and leaves Settings open.",
+  "Command-L: the menu showed the nine, a separator, then AMD, SPY, MU. 'm' jumped to MU; 'x' did nothing; no PIN cell filled. Return chose MU and showed MU's candles (chart class s-MU, tag 118.19).",
+  "123456 unlocked, with Settings still open. Command-L again: MU was still shown and still in the menu.",
+  "Removed MU in Settings and locked again: NVDA.",
+  "With 20 own symbols the menu scrolled (scroll height 717, box 576). 'w' jumped to WMT at the bottom and scrolled it into view. Reopened with Tab and Space, the menu showed WMT, the shown row, in view.",
+  "BRK B chosen on the lock: chart class s-BRK_B, its candle group displayed and NVDA's hidden.",
+  "PIN: 000000 gave 'Incorrect PIN' as before; 123456 unlocked as before.",
+  "Lose Connection (⇧⌘D): the plus off with 'Connect to IB Gateway to add a symbol.'; removing WMT still worked (19 of 20).",
+  "Light appearance: Settings and the popover, looked at and measured.",
+  "Contrast measured on 2x pictures. Dark: muted texts 5.8:1 on the group box; popover secondary text 4.9 to 5.4:1. Light: 5.1:1 and 5.1 to 5.5:1. Highlighted rows: white on the accent, 5.2:1. The disabled minus in light is about 4:1 (a disabled control).",
+  "Hit targets: plus and minus 26 x 24, list rows 468 x 28, popover rows 28 high. The audit reported no small targets.",
+  "The audit in every run: no overlapping text. The only clipped texts are the three known off-window sidebar texts (the AVGO row; after Lose Connection the sidebar shifts and the AMD row is in that place).",
+  "Console: no errors or warnings in every run of the final build."
+ ],
+ "pictures": [
+  "shots/ls-sheet.png (contact sheet, six tiles 720 px wide: Settings with the list; the popover with results for 'mi'; the list full; the lock menu with own symbols; MU chosen on the lock screen; Settings in light)",
+  "shots/ls-t1-settings-list.png",
+  "shots/ls-t2-popover-results.png",
+  "shots/ls-t3-list-full.png",
+  "shots/ls-t4-lock-menu-own.png",
+  "shots/ls-t5-lock-own-chosen.png",
+  "shots/ls-t6-settings-light.png",
+  "shots/ls-12-empty.png (empty state)",
+  "shots/ls-13-none.png (no match)",
+  "shots/ls-26-wmt-open.png (menu with 20 own symbols, scrolled)",
+  "shots/ls-28-offline.png (connection lost)",
+  "shots/ls-rest-dark.png, shots/ls-rest-light.png against shots/ls-ref-dark.png, shots/ls-ref-light.png (pixel comparison)"
+ ],
+ "problems": [
+  "The user request relayed with this run talks about designing alerts (an alert should not be only a price crossing a level), not about the lock screen list. I built the computed task as given. The alert request is not addressed by this work.",
+  "Found and repaired during the build: kbuild reads every word of ORDER.txt, so a comment there that names a part loads that part twice. The first two comments did this: 'locklist' gave a duplicate KLL error, and 'settings' gave two Settings windows. The comment now names no part.",
+  "Found, pre-existing, not repaired: in the frozen prototype (ZZ-Peek-0912) Up and Down do not switch Settings panes, although settings.js has code for it. Another part takes the keys first. This also made routing through settings.key useless for the list, so the list, the field and the two buttons handle their own keys.",
+  "Changed after looking: the button size (the kit's small icon button rule made it 20 px wide); scrolling the bar into view after each add (the plus fell below the window); the full line scrolled into view; the field focus (autofocus alone did not focus it); and the muted inks in light and in the popover (measured 4.49:1, and 3.85 to 4.09:1 in dark).",
+  "The board is 1575 KB, over kbuild's 900 KB warning, as the unchanged prototype already was (1459 KB)."
+ ],
+ "notDone": [
+  "Not merged into the real prototype (kit/app-snap/peek, src/Q-Peek.src.html, tmp/l6stock.py). That is the lead's three-way merge against tmp/locksettings/before/.",
+  "Not put on the canvas page, and project/canvas.json was not touched.",
+  "No reordering of the user's symbols (left as an open point).",
+  "The Up and Down pane switching in Settings (pre-existing) was not repaired."
+ ],
+ "notChecked": [
+  "No IB Gateway was connected. reqMatchingSymbols, the 15-minute bars for added symbols and the exchanges IB returns are untested; the search and the candles are mock.",
+  "VoiceOver or any screen reader: only the ARIA attributes were written (listbox, options, aria-selected, aria-activedescendant, labelled buttons, dialog and combobox in the popover).",
+  "The board on the canvas page itself; only the local render (headless Chrome, port 8768, 1440 x 900) was used.",
+  "Other window sizes, Reduce Motion, Increase Contrast, the inactive window, and text sizes Small or Large.",
+  "Tooltips on the plus while it is off: hovering did not show the tooltip within 900 ms in the run, and this was not followed up.",
+  "No picture of real macOS 27 System Settings was available to compare the list against; it follows LIQUID-GLASS-RULES.md.",
+  "Light appearance of the lock menu with own symbols (dark only; the lock at rest was compared in light)."
+ ],
+ "consoleClean": true,
+ "privateStrings": 0
+}

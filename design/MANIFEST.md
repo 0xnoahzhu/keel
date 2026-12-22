@@ -1,6 +1,6 @@
 # What is in this folder
 
-Written by `tools/repo-sync.py` (design working tree) on 2026-12-21 09:39. One line per file: path, size in bytes, and when the file last changed in the working tree.
+Written by `tools/repo-sync.py` (design working tree) on 2026-12-21 18:31. One line per file: path, size in bytes, and when the file last changed in the working tree.
 
 | file | bytes | last changed |
 |---|---:|---|
@@ -97,9 +97,11 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-21 09:39. One l
 | `r13/ALERT-CONDITIONS.md` | 45306 | 2026-12-21 07:22 |
 | `r13/ALERTS.md` | 43493 | 2026-12-21 07:49 |
 | | 6806 | 2026-12-21 07:47 |
+| `r13/ALERTS2.md` | 7756 | 2026-12-21 10:38 |
 | `r13/FORMAT.md` | 4652 | 2026-12-21 00:34 |
 | `r13/KD-FIX.md` | 19925 | 2026-12-21 02:53 |
 | `r13/LOCK-LIST.md` | 18740 | 2026-12-21 08:28 |
+| `r13/LOCK-SYMBOLS.md` | 13346 | 2026-12-21 10:24 |
 | `r13/LOCK.md` | 7973 | 2026-12-21 00:56 |
 | `r13/LOCK3.md` | 14201 | 2026-12-21 02:26 |
 | `r13/LOCK4.md` | 14410 | 2026-12-21 03:01 |
@@ -116,9 +118,11 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-21 09:39. One l
 | `r13/TOOLBAR-FIX.md` | 6934 | 2026-12-21 03:06 |
 | `r13/done/alerts1-build.json` | 7870 | 2026-12-21 08:19 |
 | `r13/done/alerts1-check.json` | 16729 | 2026-12-21 08:33 |
+| `r13/done/alerts2-build.json` | 14310 | 2026-12-21 10:39 |
 | `r13/done/chk-a.json` | 8553 | 2026-12-21 01:08 |
 | `r13/done/chk-b.json` | 11216 | 2026-12-21 01:12 |
 | `r13/done/chk-c.json` | 8700 | 2026-12-21 01:05 |
+| `r13/done/collapse-build.json` | 7582 | 2026-12-21 09:54 |
 | `r13/done/fix1.json` | 13927 | 2026-12-21 01:59 |
 | `r13/done/harden.json` | 11330 | 2026-12-21 02:40 |
 | `r13/done/kdfix.json` | 9447 | 2026-12-21 02:34 |
@@ -156,6 +160,8 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-21 09:39. One l
 | `r13/done/lockchk-Peek-Tiles.json` | 12861 | 2026-12-21 01:19 |
 | `r13/done/locklist-build.json` | 12699 | 2026-12-21 08:14 |
 | `r13/done/locklist-verify.json` | 13161 | 2026-12-21 08:30 |
+| `r13/done/locksettings-build.json` | 13232 | 2026-12-21 10:10 |
+| `r13/done/locksettings-verify.json` | 9136 | 2026-12-21 10:30 |
 | `r13/done/merge2-build.json` | 10993 | 2026-12-21 08:01 |
 | `r13/done/merge2-mark.json` | 9228 | 2026-12-21 08:14 |
 | `r13/done/merge2-verify.json` | 18162 | 2026-12-21 08:46 |
@@ -181,6 +187,7 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-21 09:39. One l
 | `r13/done/proto3-repair.json` | 9818 | 2026-12-21 05:43 |
 | `r13/done/proto3-review.json` | 12204 | 2026-12-21 05:13 |
 | `r13/done/review1.json` | 21920 | 2026-12-21 01:39 |
+| `r13/done/symdrag-build.json` | 6256 | 2026-12-21 10:08 |
 | `r13/done/t-bar.json` | 11774 | 2026-12-21 03:38 |
 | `r13/done/t-panel.json` | 11036 | 2026-12-21 03:36 |
 | `r13/done/t-window.json` | 11570 | 2026-12-21 03:30 |

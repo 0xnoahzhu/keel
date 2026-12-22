@@ -198,3 +198,21 @@ Short replies such as "Go ahead, add it" or "Change it as planned" answer a ques
 174. **07:46** · viewing Keel · Peek (in depth) / Q-L6-Stock<br>The stocks that can be chosen on the lock screen should be a fixed list that cannot be deleted; users can add symbols of their own. That is more flexible, because which companies are above one trillion in market value keeps changing
 175. **09:01** · viewing Keel · Peek (in depth) / Q-Peek<br>What is the lock screen list, is it with alerts? And what is Alerts 7? Too much text, I cannot find it
 176. **09:07**<br>About the lock screen symbols: where do you think they fit better? The ones the user can add by hand
+177. **09:26**<br>Put it in the settings
+178. **09:29** · viewing Keel · Peek (in depth) / Q-Peek<br>I am talking about alert. As far as I can see you still have not changed anything
+179. **09:29** · with a screenshot<br>I do not know how this alert is used
+180. **09:30** · with a screenshot<br>What is the down arrow on the far right for? And on this page, can the lower half not be collapsed
+181. **09:34**<br>An alert should not just be the price crossing some level
+182. **09:34**<br>see how to design this alert
+183. **09:34**<br>An alert should not just be the price crossing some level<br>see how to design this alert
+184. **09:51** · with a screenshot<br>Look at the design of moomoo's alert. Of course we do not have to build what we do not need; see which parts suit us and could be added
+185. **09:53** · with a screenshot<br>Would it not be handier to drag this order by hand
+186. **10:06** · viewing Keel · Peek (in depth)<br>When you have finished all the changes, start with the code for me. You are the coordinator; all code writing goes to agy, with the Carbon model. I see your tokens are almost used up, so use as few of yours as possible; give the tasks to agy and accept the work
+187. **10:08**<br>use UIKit, AppKit, not SwiftUI
+188. **10:08**<br>You can implement the logic first, without testing against IB Gateway. The communication with IB Gateway we implement entirely ourselves; look at the latest documentation of IB Gateway, or refer directly to the official SDK.
+189. **10:09**<br>Remember, use your own model less
+190. **10:20**<br>You have my permission to download it
+191. **10:21**<br>Initialize the git repository, follow Conventional Commits, everything in English
+192. **10:35**<br>put everything on main
+193. **10:35**<br>Just keep the single branch main clean
+194. **10:51** · viewing Keel · Peek (in depth) / Q-Peek<br>Organize it yourself and build all the features, except the hookup to IB Gateway

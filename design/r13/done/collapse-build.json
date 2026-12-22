@@ -1,0 +1,82 @@
+{
+ "done": true,
+ "whatTheOldArrowDid": "It flipped st.replay.collapsed (the same as View > Collapse/Expand Replay Timeline, Shift-Command-R, from the shared kit menu). The flag was meant to swap the timeline for its one-line 'line' fragment (28 px, with an up chevron tl-expand). In Peek nothing read it: the board only ever includes timeline.main, and that fragment has no branch on the flag, so only the tooltip and the menu label changed. It was dead in this app. Removed: the state field and its A.put whitelist entry (core.js), the menu flag, the command and the kit's View item (filtered out in chrome.js because the item comes from the shared kit/keel-glass.js, which was not edited), the old tooltip, the unused 'line' fragment (timeline.html) and its CSS selector. Shift-Command-R now does nothing (checked).",
+ "design": [
+  "The chevron at the bar's right end (now a real button, data-k tl-details) hides and shows the Trade page's lower half (Book, News, Facts, Activity). When hidden the chart takes the freed height (400 to 712 px at 1440x900), the bar sits at the bottom of the window (top 860, bottom 900) and the chevron turns to point up.",
+  "The chart is drawn again at the new height, not stretched: the price axis goes from 2.50 steps (190.00 to 177.50) to 1.00 steps (190.00 to 177.00); candle widths and the time axis stay the same; the alert tag, Avg and Sell stop tags, volume and session bands are drawn at the new size.",
+  "Motion: for 260 ms after a press the chart box eases its height over 200 ms (measured 699.7 px straight after the click, 712 after) and the lower half fades in over 200 ms when it comes back. Under Simulate > Reduce Motion there is neither (measured: height 712 at once, transition 0 s, no animation); prefers-reduced-motion is also covered.",
+  "Tooltip 'Hide Book, News, Facts and Activity (Shift-Command-Y)' / 'Show Book, News, Facts and Activity (Shift-Command-Y)'; aria-label the same words without the shortcut; aria-expanded true or false.",
+  "Keyboard: Tab from the focused bar reaches the button (focus ring seen); Return and Space press it; Space on the button no longer starts Play (the timeline key handler leaves Space and Return to a focused button); Space on the bar itself still plays.",
+  "View menu: 'Hide Details' / 'Show Details' with Shift-Command-Y, after Hollow Rising Candles, where the old Collapse Replay Timeline was. Shift-Command-Y was free (Command-Y is Quick Look). It is dimmed on pages without the lower half. The Keyboard Shortcuts window lists it (derived from the menus).",
+  "State: prefs.details (default true) in core; it lasts while the app runs, across Portfolio, Charts and Trade, replay and live, lock and unlock, light and dark. Reset Demo returns it to shown. Only the Trade page (List mode, chart view) shows this lower half; Portfolio, Charts, the Trade gallery and the option chain do not have it.",
+  "Trade > Depth and Time & Sales (the 'book' command) now also shows the lower half if it was hidden, since it opens the Book tab there.",
+  "Found while testing: with the Space preview docked beside the chart the one-row bar is 666 px wide and the chevron was pushed past the bar's end under the preview (it already was before this change). The bar now folds the 1x/10x/60x control into the single speed button below 720 px in one-row mode, so the chevron stays in the bar (measured: content 642 of 642 px)."
+ ],
+ "filesChanged": [
+  "kit/app-snap/peek/core.js",
+  "kit/app-snap/peek/parts/chrome.js",
+  "kit/app-snap/peek/parts/timeline.js",
+  "kit/app-snap/peek/parts/timeline.html",
+  "kit/app-snap/peek/parts/timeline.css",
+  "src/Q-Peek.src.html",
+  "project/Q-Peek.dc.html (built)",
+  "project/ZZ-Peek-collapse.dc.html (copy of the build)",
+  "tmp/collapse/before/ (backup of kit/app-snap/peek and src/Q-Peek.src.html)",
+  "r13/done/collapse-build.json",
+  "tmp/collapse.done"
+ ],
+ "seen": [
+  "Trade page, lower half shown and hidden (col-a, col-b), dark, NVDA; the axis enlargement col-b-axis",
+  "Five clicks on the chevron, then three Shift-Command-Y presses: chart 712/400 px, bar top 860/548, lower half absent/present each time",
+  "View menu picture with Hide Details and Shift-Command-Y (col-menu)",
+  "Replay of Thu Dec 3 (Option-Left) with the lower half hidden and shown, then Back to Today: the state kept (col-replay, col-replay-hidden)",
+  "Space preview of AAPL docked, replay, hidden: bar fits, chevron in the bar (col-peek)",
+  "Order window opened with b and closed with Escape while hidden: state kept (col-order)",
+  "Command-L lock, unlock by typing 123456 while hidden: still hidden after unlock (col-locked, col-unlocked)",
+  "Portfolio and Charts pages, then back to Trade: still hidden",
+  "Light appearance (Shift-Command-L) hidden and shown; chevron colour measured as the kit's text colour (col-light, col-light-shown)",
+  "Tab / Return / Space on the chevron, focus ring (col-focus); Reduce Motion; Shift-Command-R does nothing; Keyboard Shortcuts window lists Hide Details",
+  "Audit on every run: 3 clipped texts, all the known off-window AVGO sidebar row; 0 overlapping, 0 ellipsis, 0 small targets. Console: no errors or warnings on the final build in every run"
+ ],
+ "pictures": [
+  "shots/col-a.png",
+  "shots/col-b.png",
+  "shots/col-b-axis.png",
+  "shots/col-mid.png",
+  "shots/col-menu.png",
+  "shots/col-replay.png",
+  "shots/col-replay-hidden.png",
+  "shots/col-peek.png",
+  "shots/col-order.png",
+  "shots/col-locked.png",
+  "shots/col-unlocked.png",
+  "shots/col-portfolio.png",
+  "shots/col-charts.png",
+  "shots/col-light.png",
+  "shots/col-light-shown.png",
+  "shots/col-focus.png",
+  "shots/col-shortcuts.png"
+ ],
+ "problems": [
+  "shots/col-a.png was first taken on the old build and then overwritten by a later run on the new build; it now shows the new build with the lower half shown, which looks the same as before apart from the chevron now being a button.",
+  "The 200 ms ease was confirmed by measurement (a height between the two sizes right after the click), not by looking at frames. When hiding, the chart is drawn at its new height at once and its box grows over 200 ms, so the lowest part (volume, time axis) is revealed during the ease.",
+  "The up chevron is a plain icon button like the rest of the bar and is fairly quiet in dark appearance.",
+  "kit/app-snap/peek/parts/timeline.ready (not in my file list) still describes a 'line (28 high)' fragment that no longer exists in the Peek copy.",
+  "The shared kit/keel-glass.js still defines View > Collapse Replay Timeline for other boards; the Peek copy filters it out instead of changing the shared kit."
+ ],
+ "notDone": [
+  "Dragging the edge between the chart and the lower half to resize it (not part of this job).",
+  "Updating timeline.ready's description (file not in the brief)."
+ ],
+ "notChecked": [
+  "The hosted canvas: only local builds on port 8768 were run.",
+  "The Notifications page, the Trade gallery and the option chain with the lower half hidden (none of them shows it; not operated).",
+  "Window sizes other than 1440 x 900; the connection-lost banner and the hidden market strip with the lower half hidden.",
+  "VoiceOver reading of the button.",
+  "Light appearance with the preview or the order window open.",
+  "No second reviewer looked at it."
+ ],
+ "consoleClean": true,
+ "privateStrings": 0,
+ "privacyCheck": "In the built project/Q-Peek.dc.html I counted: home-folder paths, temp-folder paths (both forms), e-mail addresses, API key prefixes, link tags, fetch calls, XMLHttpRequest, CSS imports and the owner's name: all 0."
+}

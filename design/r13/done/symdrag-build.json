@@ -1,0 +1,74 @@
+{
+ "done": true,
+ "design": [
+  "A chip is the symbol name and its x; the left-arrow button is gone. Padding 9 px left, 2 px right, height 24.",
+  "Press anywhere on the chip but the x and move 3 px (LIQUID-GLASS-RULES: drag image after about 3 pt; the brief said about 4) to lift it: kit raised look (background --ctl, shadow, scale 1.06, z-index above the others); it follows the pointer.",
+  "The other chips, the Symbol field and the Add button slide aside in 150 ms (transform only) to open the gap; the layout is computed as flex-wrap lays out the new order, so it works across two lines. The gap goes to the slot nearest the lifted chip (vertical distance weighted 1.5x so a line change needs a clear move).",
+  "Release drops into the gap with ONE put of stripSyms (one note with Undo, as before); the market strip follows at once. The dragged chip then keeps the keyboard focus (no ring after a pointer drag).",
+  "Esc during the drag puts everything back (KU.drag; the Settings window stays open). A pointer more than 48 px outside the group: the gap returns to the chip's own place and the lifted chip turns 55 % opaque, so the release visibly puts it back.",
+  "Reduce Motion (root motion-off) and prefers-reduced-motion: no slide, the chips jump.",
+  "Pointer: open hand (grab) over a chip, closed hand (grabbing) during the drag, the arrow over the x (LIQUID-GLASS-RULES: open and closed hands for draggable content, the arrow over buttons).",
+  "Keyboard: the chips are one Tab stop (roving: the first chip, or the last one focused); Left and Right move the focus; Command-Left and Command-Right move the focused chip; Delete or Forward Delete removes it (focus goes to the next chip, or to the Symbol field when none is left). Option-Left and Option-Right were not used because the app menu already has them (Previous Day and Next Day, enabled everywhere).",
+  "Each chip: role button, roledescription movable symbol, label like: SPX, 1 of 4. Drag, or press Command-Left or Command-Right, to move it. Delete removes it. The x got the label Remove SPX.",
+  "The x keeps its look (24 x 16) but has a 24 x 24 hit area through an invisible extension.",
+  "Help line: Drag to reorder. The right-click menu (Move Left, Move Right, Remove) is unchanged.",
+  "Not done on purpose: the dropped chip does not animate from the pointer into its slot (it lands at once); the Keyboard Shortcuts window does not list the new keys (its table lives in the shared kit, which is read only)."
+ ],
+ "filesChanged": [
+  "kit/app-snap/peek/parts/settings.html",
+  "kit/app-snap/peek/parts/settings.css",
+  "kit/app-snap/peek/parts/settings.js",
+  "project/Q-Peek.dc.html (built)",
+  "project/ZZ-Peek-symdrag.dc.html (copy)",
+  "tmp/symdrag/before/ (backup of the four settings files)"
+ ],
+ "seen": [
+  "All on the built Q-Peek with kshot on port 8768, 1440 x 900, real pointer events; order read from the chips AND from the market strip after each step.",
+  "Last chip to first: VIX SPX NDX RUT in both. First to third: NDX RUT SPX VIX in both.",
+  "x clicked right after a drag: VIX removed at once (NDX RUT SPX). A plain click on a chip: order unchanged, it gets focus only.",
+  "Esc in the middle of a drag: order unchanged, Settings still open. Release far outside (in Startup): order unchanged; mid-drag picture shows the gap back at the chip's place and the translucent chip.",
+  "Eight symbols (AAPL NVDA MSFT SPY added): two lines; MSFT dragged from line 2 to line 1 (SPX NDX MSFT RUT ...), NDX dragged from line 1 to the end of line 2; strip matched each time.",
+  "Right-click menu: Move Right and Remove NDX worked.",
+  "Keyboard: Shift-Tab from the Symbol field lands on the chip with the Tab stop (kit focus ring seen enlarged); Left and Right move focus and stop at the ends; Command-Right twice and Command-Left once moved AAPL and kept focus on it; Backspace and Delete removed and moved focus to the next chip.",
+  "Option-Left on a focused chip: order unchanged, Settings stayed open (not checked whether the app's Previous Day fired).",
+  "Reduce Motion from the Simulate menu: transition duration 0 s on every chip during a drag (0.15 s without it); drag still worked.",
+  "Light appearance: mid-drag picture looked at (lifted chip readable, shadow visible).",
+  "Pointer: grab over chips, default over the x, grabbing during a drag. The x accepts a click 10 px below its centre (inside the new 24 x 24 area).",
+  "Audit after every run: no overlapping text, no small targets; only the three known off-window sidebar texts (AVGO row). Console clean in every run.",
+  "Privacy count on the built board: home-folder paths, temp-folder paths (both forms), e-mail addresses, API key prefixes, link tags, fetch calls, XMLHttpRequest, CSS imports and the owner's name: all 0."
+ ],
+ "pictures": [
+  "shots/sd-sheet.png (four tiles, 900 px each: at rest; mid-drag with the gap; after the drop with the strip in the new order; eight symbols on two lines mid-drag)",
+  "shots/sd-t1-rest.png",
+  "shots/sd-t2-mid.png",
+  "shots/sd-t3-after.png",
+  "shots/sd-t4-mid8.png",
+  "shots/sd-8-mid.png",
+  "shots/sd-out-mid.png",
+  "shots/sd-esc-mid.png",
+  "shots/sd-kb-focus.png",
+  "shots/sd-kb-move.png",
+  "shots/sd-menu.png",
+  "shots/sd-rm-mid.png",
+  "shots/sd-light-mid.png",
+  "shots/sd-light.png",
+  "shots/sd-x.png"
+ ],
+ "problems": [
+  "With 8 symbols the market strip at the top shows only 7 at 1440 px (the last does not fit and drops, as strip.js already did): not changed here.",
+  "The Add button is 39 x 20 (unchanged, not part of this brief)."
+ ],
+ "notDone": [
+  "No drop animation into the slot.",
+  "Keyboard Shortcuts window not updated with Command-Left/Right and Delete for strip chips (shared kit, read only)."
+ ],
+ "notChecked": [
+  "Not checked with VoiceOver or any screen reader; the labels were only read from the DOM.",
+  "Not checked in the canvas page itself (only the built board on port 8768) nor at other canvas scales.",
+  "Not checked whether Option-Left on a chip started the app's Previous Day replay.",
+  "The real browser's own Command-Left (Back) is prevented by the chip's key handler in theory; not tested in a visible browser.",
+  "Touch and pen input not tested."
+ ],
+ "consoleClean": true,
+ "privateStrings": 0
+}
