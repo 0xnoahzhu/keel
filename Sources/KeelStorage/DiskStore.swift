@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import Synchronization
 import KeelDomain
 
 /// Errors raised by `KeelStorage` persistence, validation, and statement import routines.
@@ -176,7 +178,21 @@ private struct LockBarsCacheEnvelope: Sendable, Codable {
 /// - `config/settings.json`, `caches/{contracts,market-rules,lock-bars}.json`, and `logs/keel.log` are wiped by `resetConfigurationAndCaches()`.
 /// - Every write stages a temporary file inside the target folder and atomically replaces the destination without touching paths outside `rootDirectory`.
 public actor DiskStore {
+    /// Opaque token identifying one tracked in-flight disk write scope (`PLAN.md` A16 graceful quit).
+    public struct WriteScopeToken: Sendable, Hashable {
+        fileprivate let id: UInt64
+    }
+
+    private struct WriteTrackerState: Sendable {
+        var nextId: UInt64 = 1
+        var activeIds: Set<UInt64> = []
+        var nextWaiterId: UInt64 = 1
+        var pendingWaiterRegistrations: Set<UInt64> = []
+        var idleWaiters: [UInt64: CheckedContinuation<Void, Never>] = [:]
+    }
+
     public nonisolated let rootDirectory: URL
+    private nonisolated let writeTracker = Mutex(WriteTrackerState())
 
     /// Creates a `DiskStore` rooted strictly inside `rootDirectory`.
     /// Tests and snapshot runs pass a temporary folder so `~/Library` is never accessed (Rule 15).
@@ -254,6 +270,16 @@ public actor DiskStore {
 
     public nonisolated var settingsFileURL: URL {
         configDirectory.appendingPathComponent("settings.json", isDirectory: false)
+    }
+
+    /// Persistent UI layout preferences (`config/layout.json`), preserved across restarts and wiped on **Reset Keel** (`PLAN.md` A16).
+    public nonisolated var layoutFileURL: URL {
+        configDirectory.appendingPathComponent("layout.json", isDirectory: false)
+    }
+
+    /// Isolated sample-day folder (`sample-day/`) inside Keel's root holding transient simulated-account fills, notifications, and symbol facts (`PLAN.md` A16).
+    public nonisolated var sampleDayDirectory: URL {
+        rootDirectory.appendingPathComponent("sample-day", isDirectory: true)
     }
 
     public nonisolated var contractsCacheFileURL: URL {
@@ -779,6 +805,9 @@ public actor DiskStore {
     }
 
     private func writeDataAtomically(_ data: Data, to destinationURL: URL) throws(StorageError) {
+        let writeToken = beginWriteScope()
+        defer { endWriteScope(writeToken) }
+
         try assertInsideRoot(destinationURL)
         let fm = FileManager.default
         let parentDir = destinationURL.deletingLastPathComponent()
@@ -804,6 +833,11 @@ public actor DiskStore {
         do {
             try data.write(to: tempURL, options: [])
             let tempPath = tempURL.path(percentEncoded: false)
+            let fd = Darwin.open(tempPath, O_RDONLY)
+            if fd >= 0 {
+                _ = Darwin.fsync(fd)
+                _ = Darwin.close(fd)
+            }
             if Darwin.rename(tempPath, destinationPath) != 0 {
                 let code = errno
                 let message = String(cString: strerror(code))
@@ -811,6 +845,150 @@ public actor DiskStore {
             }
         } catch {
             throw .ioFailure(path: destinationPath, detail: error.localizedDescription)
+        }
+    }
+
+    // MARK: - A16 Sample-Day Isolation, Crash Staging Cleanup, & Graceful Quit Write Drain
+
+    /// Resets `sample-day/` inside `rootDirectory` so every simulated start begins cleanly with canonical sample fills and notifications
+    /// without touching `config/` or `data/` (`settings`, `lists`, `layouts`, `alerts`, `lock-symbols`; `PLAN.md` A16).
+    public func resetSampleDayDirectory() throws(StorageError) {
+        let token = beginWriteScope()
+        defer { endWriteScope(token) }
+
+        try assertInsideRoot(sampleDayDirectory)
+        let fm = FileManager.default
+        let path = sampleDayDirectory.path(percentEncoded: false)
+        if fm.fileExists(atPath: path) {
+            do {
+                try fm.removeItem(at: sampleDayDirectory)
+            } catch {
+                throw .ioFailure(path: path, detail: error.localizedDescription)
+            }
+        }
+        do {
+            try fm.createDirectory(at: sampleDayDirectory, withIntermediateDirectories: true)
+        } catch {
+            throw .ioFailure(path: path, detail: error.localizedDescription)
+        }
+    }
+
+    /// Removes any orphaned `.<filename>.<uuid>.tmp` staging files left behind if a previous process crashed in the middle of writing,
+    /// leaving all committed JSON and JSONL files intact (`PLAN.md` A16).
+    @discardableResult
+    public func cleanupInterruptedWrites() throws(StorageError) -> Int {
+        try assertInsideRoot(rootDirectory)
+        let fm = FileManager.default
+        let rootPath = rootDirectory.path(percentEncoded: false)
+        guard fm.fileExists(atPath: rootPath) else { return 0 }
+        guard let enumerator = fm.enumerator(
+            at: rootDirectory,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: []
+        ) else {
+            return 0
+        }
+        var removed = 0
+        for case let fileURL as URL in enumerator {
+            let name = fileURL.lastPathComponent
+            guard name.hasPrefix("."), name.hasSuffix(".tmp") else { continue }
+            try assertInsideRoot(fileURL)
+            if (try? fm.removeItem(at: fileURL)) != nil {
+                removed += 1
+            }
+        }
+        return removed
+    }
+
+    /// Number of tracked write scopes currently in flight against this `DiskStore`.
+    public nonisolated var pendingWriteCount: Int {
+        writeTracker.withLock { $0.activeIds.count }
+    }
+
+    /// Marks the beginning of an asynchronous or synchronous write scope that graceful quit must wait for.
+    public nonisolated func beginWriteScope() -> WriteScopeToken {
+        writeTracker.withLock { state in
+            let id = state.nextId
+            state.nextId &+= 1
+            state.activeIds.insert(id)
+            return WriteScopeToken(id: id)
+        }
+    }
+
+    /// Completes a tracked write scope started by `beginWriteScope()`, waking any quit waiters once the count reaches zero.
+    public nonisolated func endWriteScope(_ token: WriteScopeToken) {
+        let waiters: [CheckedContinuation<Void, Never>] = writeTracker.withLock { state in
+            state.activeIds.remove(token.id)
+            guard state.activeIds.isEmpty, !state.idleWaiters.isEmpty else {
+                return []
+            }
+            let ready = Array(state.idleWaiters.values)
+            state.idleWaiters.removeAll()
+            return ready
+        }
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    /// Executes `operation` inside a tracked write scope so graceful quit waits until `operation` finishes.
+    public nonisolated func withTrackedWrite<T>(
+        _ operation: () async throws -> T
+    ) async rethrows -> T {
+        let token = beginWriteScope()
+        defer { endWriteScope(token) }
+        return try await operation()
+    }
+
+    /// Drains any actor-queued mutations on `DiskStore`.
+    public func flush() {}
+
+    /// Suspends without polling until all tracked write scopes and actor-queued writes on this `DiskStore` have completed,
+    /// returning early if the waiting task is cancelled (e.g. when the 2-second graceful-quit cap elapses).
+    public func waitForPendingWrites() async {
+        while !Task.isCancelled {
+            let waiterId: UInt64? = writeTracker.withLock { state in
+                if state.activeIds.isEmpty {
+                    return nil
+                }
+                let wid = state.nextWaiterId
+                state.nextWaiterId &+= 1
+                state.pendingWaiterRegistrations.insert(wid)
+                return wid
+            }
+            if let waiterId {
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                        let resumeNow = writeTracker.withLock { state -> Bool in
+                            guard state.pendingWaiterRegistrations.remove(waiterId) != nil,
+                                  !Task.isCancelled,
+                                  !state.activeIds.isEmpty else {
+                                return true
+                            }
+                            state.idleWaiters[waiterId] = continuation
+                            return false
+                        }
+                        if resumeNow {
+                            continuation.resume()
+                        }
+                    }
+                } onCancel: {
+                    let cancelledCont: CheckedContinuation<Void, Never>? = writeTracker.withLock { state in
+                        if state.pendingWaiterRegistrations.remove(waiterId) != nil {
+                            return nil
+                        }
+                        return state.idleWaiters.removeValue(forKey: waiterId)
+                    }
+                    cancelledCont?.resume()
+                }
+            }
+            if Task.isCancelled {
+                return
+            }
+            flush()
+            if Task.isCancelled || writeTracker.withLock({ $0.activeIds.isEmpty }) {
+                return
+            }
         }
     }
 

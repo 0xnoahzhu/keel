@@ -400,6 +400,7 @@ extension KeelStore {
         let clamped = WatchlistColumnLayout.clampSidebarWidth(rawWidth)
         guard watchlistUIState.sidebarWidth != clamped else { return }
         watchlistUIState.sidebarWidth = clamped
+        scheduleWorkspaceLayoutSave()
         notifyT16StateChanged()
     }
 

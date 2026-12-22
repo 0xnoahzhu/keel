@@ -59,6 +59,23 @@ public final class AlertsCoordinator {
         follow(await notifications.openFromPopover(id))
     }
 
+    /// Opens the destination of a clicked macOS Notification Center banner in Keel (`PLAN.md` A16 §2).
+    /// While Keel is locked, leaves the underlying page and selection untouched behind the opaque lock cover (`LOCK-SPEC.md` §3).
+    public func openSystemNotification(_ id: String) async {
+        guard !store.isLocked else { return }
+        guard store.notificationEntries.contains(where: { $0.id == id }) else {
+            await store.navigate(to: .notifications)
+            return
+        }
+        let destination = await notifications.openFromPopover(id)
+        if destination == .none {
+            await store.navigate(to: .notifications)
+            store.setSelection(.notification(id: id))
+        } else {
+            follow(destination)
+        }
+    }
+
     func perform(_ command: NotificationCommand, on id: String) async {
         follow(await notifications.perform(command, on: id))
     }

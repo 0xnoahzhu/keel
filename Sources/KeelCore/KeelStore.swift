@@ -420,10 +420,13 @@ public final class KeelStore {
         needsActionCount: 0,
         isUrgent: false
     )
+    public private(set) var notificationPermissionState: NotificationPermissionState = .authorized
     public private(set) var suppressCancelOrderAlertToday: Bool = false
+    public let sampleDayDiskStore: DiskStore?
 
     // Internal tasks & observers
     private let seedCanonicalDataOnEmptyDisk: Bool
+    private let useIsolatedSampleDayFolder: Bool
     private var eventStreamTask: Task<Void, Never>?
     private var replayPlaybackTask: Task<Void, Never>?
     private var isProcessingBrokerEvent: Bool = false
@@ -449,7 +452,8 @@ public final class KeelStore {
         undoStack: UndoStack = UndoStack(),
         effects: SystemEffects = .silent(),
         replayEngine: ReplayEngine? = nil,
-        seedCanonicalDataOnEmptyDisk: Bool = true
+        seedCanonicalDataOnEmptyDisk: Bool = true,
+        useIsolatedSampleDayFolder: Bool = false
     ) throws(StorageError) {
         self.broker = broker
         self.simulationControl = simulationControl ?? (broker as? any BrokerSimulationControl)
@@ -457,14 +461,20 @@ public final class KeelStore {
         self.diskStore = diskStore
         self.undoStack = undoStack
         self.effects = effects
+        self.useIsolatedSampleDayFolder = useIsolatedSampleDayFolder
+        let isolatedSampleDisk: DiskStore? = useIsolatedSampleDayFolder
+            ? try DiskStore(rootDirectory: diskStore.sampleDayDirectory)
+            : nil
+        self.sampleDayDiskStore = isolatedSampleDisk
+        let transientAccountDisk = isolatedSampleDisk ?? diskStore
         let resolvedSettingsStore = settingsStore ?? SettingsStore(diskStore: diskStore, undoStack: undoStack)
         let resolvedWatchlistStore = watchlistStore ?? WatchlistStore(diskStore: diskStore, undoStack: undoStack)
-        let resolvedNotificationStore = notificationStore ?? NotificationStore(diskStore: diskStore, undoStack: undoStack)
+        let resolvedNotificationStore = notificationStore ?? NotificationStore(diskStore: transientAccountDisk, undoStack: undoStack)
         let resolvedLedger: OrderLedger
         if let orderLedger {
             resolvedLedger = orderLedger
         } else {
-            resolvedLedger = try OrderLedger(diskStore: diskStore, accountId: CanonicalMarket.accountId)
+            resolvedLedger = try OrderLedger(diskStore: transientAccountDisk, accountId: CanonicalMarket.accountId)
         }
         let resolvedLockSymbols = lockSymbolList ?? LockSymbolList(diskStore: diskStore, undoStack: undoStack)
         let resolvedLockManager = lockManager ?? LockManager(
@@ -483,7 +493,7 @@ public final class KeelStore {
         self.lockSymbolList = resolvedLockSymbols
         self.lockManager = resolvedLockManager
         self.replayEngine = replayEngine ?? ReplayEngine()
-        self.market = MarketHub(broker: broker, clock: clock, diskStore: diskStore)
+        self.market = MarketHub(broker: broker, clock: clock, diskStore: transientAccountDisk)
         self.seedCanonicalDataOnEmptyDisk = seedCanonicalDataOnEmptyDisk
         self.replayEngine.updateLiveClock(date: clock.now)
         self.configureT27MarketHubCallbacks()
@@ -557,22 +567,55 @@ public final class KeelStore {
         guard !isStarted else { return }
         replayEngine.updateLiveClock(date: clock.now)
 
-        let loadedSettings = try await settingsStore.load()
+        _ = try? await diskStore.cleanupInterruptedWrites()
+        if useIsolatedSampleDayFolder {
+            try await diskStore.resetSampleDayDirectory()
+        }
+
+        // Passively read macOS notification authorization state at launch without ever prompting (`PLAN.md` A16).
+        notificationPermissionState = await effects.notifier.permissionState()
+
+        let loadedSettings: KeelSettings
+        do {
+            loadedSettings = try await settingsStore.load()
+        } catch StorageError.corruptedData {
+            try? await diskStore.removeFileIfExists(at: diskStore.settingsFileURL)
+            loadedSettings = try await settingsStore.load()
+        }
         applyLoadedSettings(loadedSettings)
+        await loadPersistedWorkspaceLayout()
         navigation.page = loadedSettings.resolvedLaunchPage
 
-        let wlSnapshot = try await watchlistStore.load()
+        let wlSnapshot: WatchlistWorkspaceSnapshot
+        do {
+            wlSnapshot = try await watchlistStore.load()
+        } catch StorageError.corruptedData {
+            try? await diskStore.removeFileIfExists(at: diskStore.watchlistsFileURL)
+            wlSnapshot = try await watchlistStore.load()
+        }
         watchlists = wlSnapshot.lists
         selectedWatchlistId = wlSnapshot.selectedListId
 
-        _ = try await notificationStore.load(asOf: clock.now)
+        let notifDisk = sampleDayDiskStore ?? diskStore
+        do {
+            _ = try await notificationStore.load(asOf: clock.now)
+        } catch StorageError.corruptedData {
+            try? await notifDisk.removeFileIfExists(at: notifDisk.notificationsFileURL)
+            _ = try await notificationStore.load(asOf: clock.now)
+        }
         _ = try await notificationStore.setRetentionDays(loadedSettings.notificationRetentionDays, asOf: clock.now)
         let existingNotifs = try await notificationStore.allEntries(isLocked: false)
         if existingNotifs.isEmpty && seedCanonicalDataOnEmptyDisk {
             try await notificationStore.appendAll(CanonicalMarket.notifications, asOf: clock.now)
         }
 
-        let persistedAlerts = try await diskStore.loadAlerts()
+        let persistedAlerts: [AlertRule]?
+        do {
+            persistedAlerts = try await diskStore.loadAlerts()
+        } catch StorageError.corruptedData {
+            try? await diskStore.removeFileIfExists(at: diskStore.alertsFileURL)
+            persistedAlerts = nil
+        }
         let initialRules: [AlertRule]
         if let persistedAlerts {
             initialRules = persistedAlerts
@@ -587,8 +630,20 @@ public final class KeelStore {
             configuration: loadedSettings.alertConfiguration
         )
 
-        try await orderLedger.load()
-        _ = try await lockSymbolList.load()
+        do {
+            try await orderLedger.load()
+        } catch StorageError.corruptedData {
+            if let fillsURL = try? notifDisk.fillsLedgerFileURL(forAccountId: orderLedger.accountId) {
+                try? await notifDisk.removeFileIfExists(at: fillsURL)
+            }
+            try await orderLedger.load()
+        }
+        do {
+            _ = try await lockSymbolList.load()
+        } catch StorageError.corruptedData {
+            try? await diskStore.removeFileIfExists(at: diskStore.lockSymbolsFileURL)
+            _ = try await lockSymbolList.load()
+        }
         let currentLock = try await lockManager.state()
         lockState = currentLock
 
@@ -644,6 +699,9 @@ public final class KeelStore {
 
     /// Cleanly cancels background event & replay tasks and disconnects the broker so zero tasks outlive tests.
     public func shutdown() async {
+        if isStarted {
+            await persistWorkspaceLayoutIfModified()
+        }
         abortActiveReviewForShutdown()
         replayPlaybackTask?.cancel()
         replayPlaybackTask = nil
@@ -1029,7 +1087,11 @@ public final class KeelStore {
             return await performUndo()
         case .redo:
             return await performRedo()
-        case .cut, .copy, .paste, .selectAll:
+        case .copy:
+            if let text = copyableSelectionText() {
+                await effects.pasteboard.copyText(text)
+            }
+        case .cut, .paste, .selectAll:
             break
         case .find:
             togglePopover("palette", argument: "find")
@@ -1465,6 +1527,7 @@ public final class KeelStore {
         case .charts, .notifications:
             break
         }
+        scheduleWorkspaceLayoutSave()
         bumpVersion()
     }
 
@@ -2632,6 +2695,7 @@ public final class KeelStore {
                 await effects.notifier.post(
                     SystemNotificationRequest(
                         id: delivery.replacementKey,
+                        inAppNotificationId: delivery.inAppNotification.id,
                         title: EngineText(localizer: localizer).title(of: sysNotif),
                         body: EngineText(localizer: localizer).body(of: sysNotif),
                         kind: sysNotif.kind,
@@ -2640,6 +2704,7 @@ public final class KeelStore {
                         timestamp: sysNotif.timestamp
                     )
                 )
+                notificationPermissionState = await effects.notifier.permissionState()
             }
         }
         await refreshNotificationsAndUndoState()
@@ -2682,6 +2747,7 @@ public final class KeelStore {
             await effects.notifier.post(
                 SystemNotificationRequest(
                     id: outbound.id,
+                    inAppNotificationId: item.id,
                     title: EngineText(localizer: localizer).title(of: outbound),
                     body: EngineText(localizer: localizer).body(of: outbound),
                     kind: outbound.kind,
@@ -2690,6 +2756,7 @@ public final class KeelStore {
                     timestamp: outbound.timestamp
                 )
             )
+            notificationPermissionState = await effects.notifier.permissionState()
         }
         await refreshNotificationsAndUndoState()
     }
@@ -2746,11 +2813,12 @@ public final class KeelStore {
         }
     }
 
-    private func applyLoadedSettings(_ newSettings: KeelSettings) {
+    internal func applyLoadedSettings(_ newSettings: KeelSettings) {
         settings = newSettings
         localizer = Localizer(choice: newSettings.language)
         replayEngine.setCollapsed(!newSettings.showReplayBar)
         alertEngineState.configuration = newSettings.alertConfiguration
+        portfolioState.columnLayout = newSettings.portfolioColumnLayout
     }
 
     private func reloadStoresAfterUndoRedo() async {
@@ -3411,12 +3479,21 @@ public final class KeelStore {
 
     public func setNotificationRead(id: String, _ isRead: Bool) async {
         _ = try? await notificationStore.markRead(id: id, isRead: isRead)
+        if isRead {
+            await effects.notifier.removeDelivered(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
+        }
         await refreshNotificationsAndUndoState()
         bumpVersion()
     }
 
     public func markAllNotificationsRead() async {
+        let unreadIds = notificationEntries.filter { $0.item.isUnread }.map(\.id)
         _ = try? await notificationStore.markAllRead()
+        if !unreadIds.isEmpty {
+            var deliveredIds = unreadIds.flatMap(SystemNotificationIds.deliveredIdentifiers(forInAppId:))
+            deliveredIds.append("alert-coalesced-burst")
+            await effects.notifier.removeDelivered(ids: deliveredIds)
+        }
         await refreshNotificationsAndUndoState()
         bumpVersion()
     }
@@ -3424,6 +3501,9 @@ public final class KeelStore {
     /// Takes a notification off `Needs Action`, or puts it back.
     public func setNotificationHandled(id: String, _ isHandled: Bool) async {
         _ = try? await notificationStore.setHandled(id: id, isHandled: isHandled)
+        if isHandled {
+            await effects.notifier.removeDelivered(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
+        }
         await refreshNotificationsAndUndoState()
         bumpVersion()
     }
@@ -3431,6 +3511,7 @@ public final class KeelStore {
     /// Deletes the entry only: the fill, the order, or the alert it tells of is not touched.
     public func deleteNotification(id: String) async {
         _ = try? await notificationStore.dismiss(id: id)
+        await effects.notifier.removeDelivered(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         await refreshNotificationsAndUndoState()
         bumpVersion()
     }
@@ -3510,7 +3591,11 @@ public final class KeelStore {
         case .stopDistance(let value): updated = try await settingsStore.setDefaultBracketStopDistance(value)
         case .targetDistance(let value): updated = try await settingsStore.setDefaultBracketTargetDistance(value)
         case .stopType(let value): updated = try await settingsStore.setDefaultBracketStopType(value)
-        case .macOSNotifications(let value): updated = try await settingsStore.setEnableMacOSNotifications(value)
+        case .macOSNotifications(let value):
+            updated = try await settingsStore.setEnableMacOSNotifications(value)
+            if value {
+                notificationPermissionState = await effects.notifier.requestPermissionIfNeeded()
+            }
         case .channels(let kind, let flags): updated = try await settingsStore.setNotificationChannels(flags, for: kind)
         case .alerts(let value): updated = try await settingsStore.setAlertConfiguration(value)
         case .unlockMethod(let value): updated = try await settingsStore.setUnlockMethod(value)
@@ -3703,5 +3788,212 @@ public final class KeelStore {
 
     private func forwardT27BrokerEvent(_ event: BrokerEvent) {
         market.handle(event)
+    }
+
+    // MARK: - A16 Live Effects, Layout Persistence, Clipboard Summary, & Graceful Quit
+
+    private struct WorkspaceLayoutRecord: Sendable, Hashable, Codable {
+        var schemaVersion: Int = 1
+        var sidebarWidth: Int
+        var portfolioDisplayMode: WorkspaceDisplayMode
+        var tradeDisplayMode: WorkspaceDisplayMode
+        var pinnedIntervals: [String]
+        var showExtendedHours: Bool
+        var enabledMovingAverages: [Int]
+        var showVolume: Bool
+        var chartMode: ChartMode
+        var chartsToolbarInterval: ChartsGridInterval
+        var chartsIsIntervalSynced: Bool
+        var chartsIsCrosshairSynced: Bool
+        var chartsArrangeMode: GridArrangeMode
+    }
+
+    private func currentWorkspaceLayoutRecord() -> WorkspaceLayoutRecord {
+        WorkspaceLayoutRecord(
+            sidebarWidth: WatchlistColumnLayout.clampSidebarWidth(watchlistUIState.sidebarWidth),
+            portfolioDisplayMode: navigation.portfolioDisplayMode,
+            tradeDisplayMode: navigation.tradeDisplayMode,
+            pinnedIntervals: tradeChartState.pinnedIntervals,
+            showExtendedHours: tradeChartState.showExtendedHours,
+            enabledMovingAverages: tradeChartState.enabledMovingAverages,
+            showVolume: tradeChartState.showVolume,
+            chartMode: tradeChartState.chartMode,
+            chartsToolbarInterval: chartsGridState.toolbarInterval,
+            chartsIsIntervalSynced: chartsGridState.isIntervalSynced,
+            chartsIsCrosshairSynced: chartsGridState.isCrosshairSynced,
+            chartsArrangeMode: chartsGridState.arrangeMode
+        )
+    }
+
+    private func loadPersistedWorkspaceLayout() async {
+        let loaded: WorkspaceLayoutRecord?
+        do {
+            loaded = try await diskStore.readJSON(WorkspaceLayoutRecord.self, at: diskStore.layoutFileURL)
+        } catch StorageError.corruptedData {
+            try? await diskStore.removeFileIfExists(at: diskStore.layoutFileURL)
+            loaded = nil
+        } catch {
+            loaded = nil
+        }
+        guard let loaded else { return }
+        watchlistUIState.sidebarWidth = WatchlistColumnLayout.clampSidebarWidth(loaded.sidebarWidth)
+        navigation.portfolioDisplayMode = loaded.portfolioDisplayMode
+        navigation.tradeDisplayMode = loaded.tradeDisplayMode
+        tradeChartState.pinnedIntervals = loaded.pinnedIntervals
+        tradeChartState.showExtendedHours = loaded.showExtendedHours
+        tradeChartState.enabledMovingAverages = loaded.enabledMovingAverages.sorted()
+        tradeChartState.showVolume = loaded.showVolume
+        tradeChartState.chartMode = loaded.chartMode
+        chartsGridState.toolbarInterval = loaded.chartsToolbarInterval
+        chartsGridState.isIntervalSynced = loaded.chartsIsIntervalSynced
+        chartsGridState.isCrosshairSynced = loaded.chartsIsCrosshairSynced
+        chartsGridState.arrangeMode = loaded.chartsArrangeMode
+    }
+
+    private static let defaultWorkspaceLayoutRecord = WorkspaceLayoutRecord(
+        sidebarWidth: WatchlistColumnLayout.clampSidebarWidth(WatchlistUIState().sidebarWidth),
+        portfolioDisplayMode: .list,
+        tradeDisplayMode: .list,
+        pinnedIntervals: TradeChartWorkspaceState().pinnedIntervals,
+        showExtendedHours: TradeChartWorkspaceState().showExtendedHours,
+        enabledMovingAverages: TradeChartWorkspaceState().enabledMovingAverages,
+        showVolume: TradeChartWorkspaceState().showVolume,
+        chartMode: TradeChartWorkspaceState().chartMode,
+        chartsToolbarInterval: ChartsGridWorkspaceState().toolbarInterval,
+        chartsIsIntervalSynced: ChartsGridWorkspaceState().isIntervalSynced,
+        chartsIsCrosshairSynced: ChartsGridWorkspaceState().isCrosshairSynced,
+        chartsArrangeMode: ChartsGridWorkspaceState().arrangeMode
+    )
+
+    private func persistWorkspaceLayoutIfModified() async {
+        let record = currentWorkspaceLayoutRecord()
+        let layoutExists = FileManager.default.fileExists(atPath: diskStore.layoutFileURL.path(percentEncoded: false))
+        guard layoutExists || record != Self.defaultWorkspaceLayoutRecord else { return }
+        try? await diskStore.writeJSON(record, to: diskStore.layoutFileURL)
+    }
+
+    /// Persists the current UI layout record (`config/layout.json`) inside a tracked write scope so graceful quit finishes it.
+    public func saveWorkspaceLayout() async {
+        let record = currentWorkspaceLayoutRecord()
+        try? await diskStore.writeJSON(record, to: diskStore.layoutFileURL)
+    }
+
+    internal func scheduleWorkspaceLayoutSave() {
+        let record = currentWorkspaceLayoutRecord()
+        let disk = diskStore
+        let token = disk.beginWriteScope()
+        Task {
+            defer { disk.endWriteScope(token) }
+            try? await disk.writeJSON(record, to: disk.layoutFileURL)
+        }
+    }
+
+    /// Passively refreshes macOS notification authorization state (e.g. when returning to foreground after changing System Settings).
+    public func refreshNotificationPermissionState() async {
+        let current = await effects.notifier.permissionState()
+        guard current != notificationPermissionState else { return }
+        notificationPermissionState = current
+        bumpVersion()
+    }
+
+    /// Plain-text clipboard representation of the active workspace selection for `Edit › Copy` (`⌘C`) when no text input is selected.
+    public func copyableSelectionText() -> String? {
+        guard !isLocked else { return nil }
+        if multiSelectedPositionIds.count > 1 {
+            let lines = multiSelectedPositionIds.compactMap { pid -> String? in
+                guard let pos = effectivePositions.first(where: { $0.id == pid }) else { return nil }
+                return "\(pos.contract.displayLabel) \(KeelFormat.signed(Double(pos.quantity), decimals: 0)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
+            }
+            if !lines.isEmpty {
+                return lines.joined(separator: "\n")
+            }
+        }
+        switch selection {
+        case .position(let id):
+            if let pos = effectivePositions.first(where: { $0.id == id }) {
+                return "\(pos.contract.displayLabel) \(KeelFormat.signed(Double(pos.quantity), decimals: 0)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
+            }
+            return id
+        case .order(let id):
+            if let ord = effectiveOpenOrders.first(where: { $0.id == id }) {
+                let sideText = ord.side == .buy ? "BUY" : "SELL"
+                if let px = ord.limitPrice ?? ord.auxPrice {
+                    return "\(sideText) \(KeelFormat.integer(ord.totalQuantity)) \(ord.contract.displayLabel) \(ord.orderType) \(KeelFormat.decimal(px, decimals: 2))"
+                }
+                return "\(sideText) \(KeelFormat.integer(ord.totalQuantity)) \(ord.contract.displayLabel) \(ord.orderType)"
+            }
+            return id
+        case .fill(let id):
+            if let fill = liveExecutions.first(where: { $0.id == id }) {
+                let verb = fill.side == .buy ? "BOT" : "SLD"
+                return "\(verb) \(KeelFormat.integer(fill.quantity)) \(fill.contract.displayLabel) @ \(KeelFormat.decimal(fill.price, decimals: 2))"
+            }
+            return id
+        case .cancelledOrder(let id):
+            if let comp = effectiveCompletedOrders.first(where: { $0.order.id == id }) {
+                let sideText = comp.order.side == .buy ? "BUY" : "SELL"
+                return "\(sideText) \(KeelFormat.integer(comp.order.totalQuantity)) \(comp.order.contract.displayLabel) \(comp.order.orderType)"
+            }
+            return id
+        case .alert(let id):
+            if let rule = alertEngineState.rules.first(where: { $0.id == id }) {
+                return EngineText(localizer: localizer).alertSentence(rule)
+            }
+            return id
+        case .notification(let id):
+            if let entry = notificationEntries.first(where: { $0.id == id }) {
+                let engine = EngineText(localizer: localizer)
+                let title = engine.title(of: entry.item)
+                let body = engine.body(of: entry.item)
+                return body.isEmpty ? title : "\(title)\n\(body)"
+            }
+            return id
+        case .symbol(let sym), .index(let sym):
+            if let q = equityOrIndexQuote(forSymbol: sym) {
+                return "\(sym) \(KeelFormat.decimal(q.last, decimals: 2))"
+            }
+            return sym
+        case .tradeDay(let id), .timelineEvent(let id):
+            return id
+        case .none:
+            return navigation.activeSymbol
+        }
+    }
+
+    /// Waits up to `maxWait` (`2 s` by default per `PLAN.md` A16) on `clock` for all tracked disk writes to finish,
+    /// returning `true` when every write finished within `maxWait` and `false` if the timeout capped the wait.
+    @discardableResult
+    public func waitForPendingWrites(maxWait: Duration = .seconds(2)) async -> Bool {
+        let primaryDisk = diskStore
+        let sampleDisk = sampleDayDiskStore
+        let activeClock = clock
+        return await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await primaryDisk.waitForPendingWrites()
+                if let sampleDisk {
+                    await sampleDisk.waitForPendingWrites()
+                }
+                return true
+            }
+            group.addTask {
+                do {
+                    try await activeClock.sleep(for: maxWait)
+                    return false
+                } catch {
+                    return true
+                }
+            }
+            let finishedInTime = await group.next() ?? true
+            group.cancelAll()
+            return finishedInTime
+        }
+    }
+
+    /// Waits up to `maxWait` for in-flight disk writes to finish and then cleanly disconnects `broker` and tears down background tasks (`PLAN.md` A16).
+    @discardableResult
+    public func waitForPendingWritesAndShutdown(maxWait: Duration = .seconds(2)) async -> Bool {
+        let finishedInTime = await waitForPendingWrites(maxWait: maxWait)
+        await shutdown()
+        return finishedInTime
     }
 }

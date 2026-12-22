@@ -3,7 +3,7 @@
 # Sources/KeelApp/Resources/Info.plist, compiled multi-size .icns + layered AppIcon.icon
 # resources from design/icon/ (via scripts/build-icons.py), and the .lproj folders of both languages.
 #
-# Usage: zsh scripts/make-app.sh [--output <path/to/Keel.app>] [--bin-dir <prebuilt-bin-dir>]
+# Usage: zsh scripts/make-app.sh [--debug | --release] [--output <path/to/Keel.app>] [--bin-dir <prebuilt-bin-dir>]
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,9 +11,18 @@ cd "$REPO_ROOT"
 
 APP_DIR="$REPO_ROOT/build/Keel.app"
 PREBUILT_BIN_DIR=""
+BUILD_CONFIG="release"
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --debug)
+      BUILD_CONFIG="debug"
+      shift
+      ;;
+    --release)
+      BUILD_CONFIG="release"
+      shift
+      ;;
     --output)
       if [ $# -lt 2 ]; then
         echo "Missing path after --output" >&2
@@ -44,8 +53,13 @@ else
   export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$REPO_ROOT/.build/module-cache}"
   export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-$REPO_ROOT/.build/module-cache}"
 
-  swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --product KeelApp
-  BIN_DIR="$(swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --show-bin-path)"
+  if [ "$BUILD_CONFIG" = "debug" ]; then
+    swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --product KeelApp
+    BIN_DIR="$(swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --show-bin-path)"
+  else
+    swift build --disable-sandbox --jobs 4 -c "$BUILD_CONFIG" -Xswiftc -warnings-as-errors --product KeelApp
+    BIN_DIR="$(swift build --disable-sandbox --jobs 4 -c "$BUILD_CONFIG" -Xswiftc -warnings-as-errors --show-bin-path)"
+  fi
 fi
 
 if [ ! -x "$BIN_DIR/KeelApp" ]; then

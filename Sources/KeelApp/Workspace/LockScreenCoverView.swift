@@ -1,5 +1,6 @@
 import AppKit
 import KeelCore
+import KeelDomain
 import KeelStorage
 import KeelUI
 
@@ -74,11 +75,12 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 
-        chartView.chartModelProvider = { [weak vm] w, h in
-            vm?.chart(width: w, height: h) ?? LockChart(bars: [], lastPrice: nil, now: Date(), width: w, height: h)
+        chartView.chartModelProvider = { [weak vm, weak store] w, h in
+            vm?.chart(width: w, height: h)
+                ?? LockChart(bars: [], lastPrice: nil, now: store?.clock.now ?? TestClock.canonicalNow, width: w, height: h)
         }
         chartView.currentDateProvider = { [weak store] in
-            store?.clock.now ?? Date()
+            store?.clock.now ?? TestClock.canonicalNow
         }
 
         pickerButton.onPress = { [weak self] in

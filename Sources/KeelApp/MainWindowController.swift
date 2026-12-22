@@ -148,6 +148,13 @@ public final class MainWindowController: NSWindowController {
         shortcutsWindowController.onUserActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
         aboutWindowController.onUserActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
 
+        let initialSidebarW = min(
+            KeelMetrics.sidebarMaxWidth,
+            max(KeelMetrics.sidebarMinWidth, CGFloat(store.watchlistUIState.sidebarWidth))
+        )
+        self.sidebarWidth = initialSidebarW
+        self.toolbarController.sidebarWidth = initialSidebarW
+
         assembleHierarchy()
         alerts.menus.rootView = root
         toolbarController.notifications = alerts.notifications

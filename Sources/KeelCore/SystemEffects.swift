@@ -22,12 +22,68 @@ public protocol SoundOutput: Sendable {
     func play(_ cue: KeelSoundCue) async
 }
 
+/// macOS Notification Center authorization state observed passively or after an explicit permission prompt (`PLAN.md` A16).
+public enum NotificationPermissionState: String, Sendable, Hashable, Codable, CaseIterable {
+    case notDetermined
+    case authorized
+    case denied
+}
+
+/// Pure identifier mapping between in-app `NotificationItem.id`s and macOS Notification Center replacement IDs (`PLAN.md` A16).
+public enum SystemNotificationIds {
+    public static let inAppNotificationIdUserInfoKey = "keelInAppNotificationId"
+    public static let notificationKindUserInfoKey = "keelNotificationKind"
+
+    /// Returns all macOS Notification Center identifiers that could hold a delivered banner for `inAppId`
+    /// (both `inAppId` itself and, for `"alert-<ruleId>-<yyyymmdd>"`, the replacement key `"<ruleId>:<yyyymmdd>"`).
+    public static func deliveredIdentifiers(forInAppId inAppId: String) -> [String] {
+        var ids: [String] = [inAppId]
+        let prefix = "alert-"
+        if inAppId.hasPrefix(prefix), inAppId.count > prefix.count + 9 {
+            let suffixDay = String(inAppId.suffix(8))
+            let sepIdx = inAppId.index(inAppId.endIndex, offsetBy: -9)
+            if inAppId[sepIdx] == "-", suffixDay.allSatisfy(\.isNumber) {
+                let ruleStart = inAppId.index(inAppId.startIndex, offsetBy: prefix.count)
+                let ruleId = String(inAppId[ruleStart..<sepIdx])
+                if !ruleId.isEmpty {
+                    ids.append("\(ruleId):\(suffixDay)")
+                }
+            }
+        }
+        return ids
+    }
+
+    /// Resolves the Keel in-app `NotificationItem.id` corresponding to a clicked macOS notification request.
+    public static func inAppIdentifier(
+        fromNotificationIdentifier identifier: String,
+        userInfo: [String: String] = [:]
+    ) -> String {
+        if let explicit = userInfo[inAppNotificationIdUserInfoKey]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !explicit.isEmpty {
+            return explicit
+        }
+        if identifier.count > 9 {
+            let suffixDay = String(identifier.suffix(8))
+            let sepIdx = identifier.index(identifier.endIndex, offsetBy: -9)
+            if identifier[sepIdx] == ":", suffixDay.allSatisfy(\.isNumber) {
+                let ruleId = String(identifier[..<sepIdx])
+                if !ruleId.isEmpty {
+                    return "alert-\(ruleId)-\(suffixDay)"
+                }
+            }
+        }
+        return identifier
+    }
+}
+
 /// Outbound macOS Notification Center payload produced only when Keel is in the background (`LIQUID-GLASS-RULES.md` §9, `ALERTS.md` §3.7).
 ///
 /// Carries no sensitive account balances or position quantities; when Keel is locked, symbols and prices are redacted.
 public struct SystemNotificationRequest: Sendable, Hashable, Codable, Identifiable {
     /// Stable replacement identifier (`alertId + tradeDate` for alerts) so repeated fires update in place rather than stacking banners.
     public let id: String
+    /// Corresponding Keel in-app `NotificationItem.id` opened when the user clicks the macOS notification (`PLAN.md` A16).
+    public let inAppNotificationId: String
     public let title: String
     public let body: String
     public let kind: NotificationKind
@@ -37,6 +93,7 @@ public struct SystemNotificationRequest: Sendable, Hashable, Codable, Identifiab
 
     public init(
         id: String,
+        inAppNotificationId: String? = nil,
         title: String,
         body: String,
         kind: NotificationKind,
@@ -45,6 +102,7 @@ public struct SystemNotificationRequest: Sendable, Hashable, Codable, Identifiab
         timestamp: Date
     ) {
         self.id = id
+        self.inAppNotificationId = inAppNotificationId ?? id
         self.title = title
         self.body = body
         self.kind = kind
@@ -60,6 +118,20 @@ public protocol UserNotifier: Sendable {
     func removeDelivered(ids: [String]) async
     /// Sets the Dock unread count badge (`0` clears the badge; never displays stock prices or figures).
     func setBadgeCount(_ unreadCount: Int) async
+    /// Passively queries current macOS notification permission without ever prompting the user (`PLAN.md` A16).
+    func permissionState() async -> NotificationPermissionState
+    /// Asks macOS for notification permission only when `.notDetermined` (called on first post or when turning `Send to macOS` on, never at launch).
+    func requestPermissionIfNeeded() async -> NotificationPermissionState
+}
+
+extension UserNotifier {
+    public func permissionState() async -> NotificationPermissionState {
+        .authorized
+    }
+
+    public func requestPermissionIfNeeded() async -> NotificationPermissionState {
+        await permissionState()
+    }
 }
 
 /// Abstract clipboard sink isolating tests and headless snapshots from the host macOS `NSPasteboard`.
@@ -140,11 +212,24 @@ public final class SilentUserNotifier: UserNotifier, Sendable {
         var activeById: [String: SystemNotificationRequest] = [:]
         var removedIds: [String] = []
         var badgeCount: Int = 0
+        var permission: NotificationPermissionState = .authorized
+        var promptOutcome: NotificationPermissionState = .authorized
+        var permissionRequestCount: Int = 0
     }
 
-    private let state = Mutex(State())
+    private let state: Mutex<State>
 
-    public init() {}
+    public init(
+        initialPermission: NotificationPermissionState = .authorized,
+        promptOutcome: NotificationPermissionState = .authorized
+    ) {
+        self.state = Mutex(
+            State(
+                permission: initialPermission,
+                promptOutcome: promptOutcome == .notDetermined ? .denied : promptOutcome
+            )
+        )
+    }
 
     public var postedRequests: [SystemNotificationRequest] {
         state.withLock { $0.posted }
@@ -162,8 +247,43 @@ public final class SilentUserNotifier: UserNotifier, Sendable {
         state.withLock { $0.badgeCount }
     }
 
+    public var permissionRequestCount: Int {
+        state.withLock { $0.permissionRequestCount }
+    }
+
+    public var currentPermission: NotificationPermissionState {
+        state.withLock { $0.permission }
+    }
+
+    public func setPermission(_ permission: NotificationPermissionState) {
+        state.withLock { $0.permission = permission }
+    }
+
+    public func setPromptOutcome(_ outcome: NotificationPermissionState) {
+        state.withLock { $0.promptOutcome = outcome == .notDetermined ? .denied : outcome }
+    }
+
+    public func permissionState() async -> NotificationPermissionState {
+        state.withLock { $0.permission }
+    }
+
+    public func requestPermissionIfNeeded() async -> NotificationPermissionState {
+        state.withLock { state in
+            if state.permission == .notDetermined {
+                state.permissionRequestCount += 1
+                state.permission = state.promptOutcome
+            }
+            return state.permission
+        }
+    }
+
     public func post(_ request: SystemNotificationRequest) async {
         state.withLock { state in
+            if state.permission == .notDetermined {
+                state.permissionRequestCount += 1
+                state.permission = state.promptOutcome
+            }
+            guard state.permission == .authorized else { return }
             state.posted.append(request)
             state.activeById[request.id] = request
         }

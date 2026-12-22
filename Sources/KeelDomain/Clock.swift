@@ -73,6 +73,31 @@ public struct SystemClock: KeelClock, Sendable {
     }
 }
 
+/// Real-pace monotonic clock anchored to the prototype's sample day (`TestClock.canonicalNow`: Friday, Dec 4, 2026 at 1:52 PM ET)
+/// so the opened app on `SimulatedBroker` runs live at wall-clock speed on the canonical trading day (`PLAN.md` A16).
+public struct SampleDayClock: KeelClock, Sendable {
+    public let startDate: Date
+    private let bootInstant: ContinuousClock.Instant
+
+    public init(startDate: Date = TestClock.canonicalNow) {
+        self.startDate = startDate
+        self.bootInstant = ContinuousClock.now
+    }
+
+    public var now: Date {
+        let elapsed = bootInstant.duration(to: ContinuousClock.now)
+        let (seconds, attoseconds) = elapsed.components
+        let delta = max(0.0, Double(seconds) + Double(attoseconds) * 1e-18)
+        return startDate.addingTimeInterval(delta)
+    }
+
+    public func sleep(for duration: Duration) async throws {
+        try Task.checkCancellation()
+        guard duration > .zero else { return }
+        try await ContinuousClock().sleep(for: duration)
+    }
+}
+
 /// Deterministic manual-stepping clock for unit and integration tests. Never touches real wall timers.
 public final class TestClock: KeelClock, Sendable {
     /// Canonical mockup instant: Friday, Dec 4, 2026 at 1:52:00 PM ET (`18:52:00 UTC`).

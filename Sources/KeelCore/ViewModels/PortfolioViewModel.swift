@@ -1163,18 +1163,11 @@ extension KeelStore {
     private func applyPortfolioColumnLayout(_ nextLayout: PortfolioColumnLayout, noteText: String) async {
         let previousLayout = portfolioState.columnLayout
         guard nextLayout != previousLayout else { return }
-        portfolioState.columnLayout = nextLayout
-        await undoStack.record(
-            label: "Undo Column Change",
-            area: .columns,
-            noteText: noteText,
-            undo: { @MainActor [weak self] in
-                self?.portfolioState.columnLayout = previousLayout
-            },
-            redo: { @MainActor [weak self] in
-                self?.portfolioState.columnLayout = nextLayout
-            }
-        )
+        if let updated = try? await settingsStore.setPortfolioColumnLayout(nextLayout, noteText: noteText) {
+            applyLoadedSettings(updated)
+        } else {
+            portfolioState.columnLayout = nextLayout
+        }
         await refreshT16UndoAndWatchlists()
     }
 

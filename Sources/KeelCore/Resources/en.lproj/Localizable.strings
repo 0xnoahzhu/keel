@@ -2405,3 +2405,6 @@
 "peek.several.colDayPnL" = "Day P&L";
 "peek.several.colUnrealized" = "Unrealized";
 "peek.several.colNetLiq" = "Net liq.";
+
+/* A16 */
+"settings.macOS.denied.help" = "Turned off for Keel in macOS System Settings › Notifications.";

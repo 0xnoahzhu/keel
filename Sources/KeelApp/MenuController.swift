@@ -31,6 +31,9 @@ public final class MenuController {
         let sections = store.menus()
         let built = KeelMenuBuilder.buildMainMenu(sections: sections) { [weak self] commandId in
             guard let self else { return }
+            if self.routeNativeEditCommandIfFocusedTextInput(commandId) {
+                return
+            }
             Task { @MainActor in
                 _ = await self.store.dispatchCommand(commandId)
             }
@@ -38,6 +41,33 @@ public final class MenuController {
         mainMenu = built
         if attachToApplicationMenuBar && NSApplication.shared.activationPolicy() == .regular {
             NSApplication.shared.mainMenu = built
+        }
+    }
+
+    private func routeNativeEditCommandIfFocusedTextInput(_ commandId: CommandId) -> Bool {
+        guard !store.isLocked,
+              NSApplication.shared.activationPolicy() == .regular,
+              let textView = NSApplication.shared.keyWindow?.firstResponder as? NSTextView else {
+            return false
+        }
+        switch commandId {
+        case .cut:
+            guard textView.isEditable, textView.selectedRange().length > 0 else { return true }
+            textView.cut(nil)
+            return true
+        case .copy:
+            guard textView.selectedRange().length > 0 else { return false }
+            textView.copy(nil)
+            return true
+        case .paste:
+            guard textView.isEditable else { return true }
+            textView.paste(nil)
+            return true
+        case .selectAll:
+            textView.selectAll(nil)
+            return true
+        default:
+            return false
         }
     }
 }

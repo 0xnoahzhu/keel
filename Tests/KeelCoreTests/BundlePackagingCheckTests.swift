@@ -35,7 +35,10 @@ struct BundlePackagingCheckTests {
             activeBinDir,
             repoRootURL.appendingPathComponent(".build/debug", isDirectory: true),
             repoRootURL.appendingPathComponent(".build/arm64-apple-macosx/debug", isDirectory: true),
-            repoRootURL.appendingPathComponent(".build/x86_64-apple-macosx/debug", isDirectory: true)
+            repoRootURL.appendingPathComponent(".build/x86_64-apple-macosx/debug", isDirectory: true),
+            repoRootURL.appendingPathComponent(".build/release", isDirectory: true),
+            repoRootURL.appendingPathComponent(".build/arm64-apple-macosx/release", isDirectory: true),
+            repoRootURL.appendingPathComponent(".build/x86_64-apple-macosx/release", isDirectory: true)
         ]
 
         for dir in candidateDirs {

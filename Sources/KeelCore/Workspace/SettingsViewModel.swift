@@ -750,6 +750,7 @@ public final class SettingsViewModel {
 
     private var notificationSections: [SettingsSection] {
         let hidesAmounts = settings.alertConfiguration.redactBalancesInNotifications || settings.hideBalancesWhileSharing
+        let deniedHelp = store.notificationPermissionState == .denied ? text("macOS.denied.help") : nil
         return [
             SettingsSection(
                 id: "notify",
@@ -762,7 +763,7 @@ public final class SettingsViewModel {
             ),
             section("alerts", alertRows),
             section("macOS", [
-                row("macOS.send", toggle(settings.enableMacOSNotifications) { .macOSNotifications($0) }),
+                row("macOS.send", toggle(settings.enableMacOSNotifications) { .macOSNotifications($0) }, help: deniedHelp),
                 row("macOS.text", .info(text(hidesAmounts ? "macOS.text.noAmounts" : "macOS.text.full"))),
                 row("macOS.kept", .info(localizer.counted(
                     settings.notificationRetentionDays, one: "settings.macOS.kept.one", many: "settings.macOS.kept.many"

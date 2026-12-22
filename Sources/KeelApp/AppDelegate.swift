@@ -7,7 +7,7 @@ import KeelStorage
 import KeelUI
 
 /// Programmatic AppKit application delegate wiring `SimulatedBroker`, `KeelStore`, `MenuController`, and `MainWindowController`
-/// (`PLAN.md` A01, `RULES.md` Rules 12, 14, 15).
+/// (`PLAN.md` A01 & A16, `RULES.md` Rules 12, 14, 15).
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     public private(set) var store: KeelStore?
@@ -16,14 +16,34 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let isHeadless: Bool
     private let customRootDirectory: URL?
+    private let customClock: (any KeelClock)?
+    private let customEffects: SystemEffects?
+    private let isolateSampleDayOverride: Bool?
 
-    public init(isHeadless: Bool = false, customRootDirectory: URL? = nil) {
+    private var sleepNotificationToken: (any NSObjectProtocol)?
+    private var isTerminating = false
+    private var hasCompletedTermination = false
+
+    public init(
+        isHeadless: Bool = false,
+        customRootDirectory: URL? = nil,
+        customClock: (any KeelClock)? = nil,
+        customEffects: SystemEffects? = nil,
+        isolateSampleDay: Bool? = nil
+    ) {
         self.isHeadless = isHeadless
         self.customRootDirectory = customRootDirectory
+        self.customClock = customClock
+        self.customEffects = customEffects
+        self.isolateSampleDayOverride = isolateSampleDay
         super.init()
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        _ = notification
+        if !isHeadless {
+            installSystemSleepObserver()
+        }
         Task { @MainActor in
             await bootstrapWorkspace()
         }
@@ -32,6 +52,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Bootstraps `KeelStore` backed by `SimulatedBroker` (`RULES.md` Rule 12) and constructs `MenuController` + `MainWindowController`.
     public func bootstrapWorkspace() async {
         guard store == nil else { return }
+        isTerminating = false
+        hasCompletedTermination = false
         if isHeadless {
             OffscreenRenderer.prepareHeadlessApplication()
         }
@@ -49,15 +71,31 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             let disk = try DiskStore(rootDirectory: rootURL)
-            let clock: any KeelClock = isHeadless ? TestClock() : SystemClock()
+            let clock: any KeelClock = customClock ?? (isHeadless ? TestClock() : SampleDayClock())
+            let effects: SystemEffects
+            if let customEffects {
+                effects = customEffects
+            } else if isHeadless {
+                effects = .silent()
+            } else {
+                effects = .live { [weak self] notificationId in
+                    self?.handleActivatedSystemNotification(id: notificationId)
+                }
+            }
+            let isolateSampleDay = isolateSampleDayOverride ?? !isHeadless
+
             let broker = SimulatedBroker(clock: clock)
             let builtStore = try KeelStore(
                 broker: broker,
                 clock: clock,
                 diskStore: disk,
-                effects: .silent(),
-                seedCanonicalDataOnEmptyDisk: true
+                effects: effects,
+                seedCanonicalDataOnEmptyDisk: true,
+                useIsolatedSampleDayFolder: isolateSampleDay
             )
+            if !isHeadless {
+                builtStore.isAppInForeground = NSApplication.shared.isActive
+            }
             try await builtStore.start()
 
             let menuCtrl = MenuController(
@@ -76,23 +114,127 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             if !isHeadless {
                 winCtrl.window?.center()
                 winCtrl.showWindow(nil)
+                builtStore.isAppInForeground = true
             }
         } catch {
             FileHandle.standardError.write(Data("KeelApp bootstrap failed: \(error)\n".utf8))
         }
     }
 
+    public func applicationDidBecomeActive(_ notification: Notification) {
+        _ = notification
+        guard !isHeadless, let activeStore = store else { return }
+        activeStore.isAppInForeground = true
+        Task { @MainActor in
+            await activeStore.refreshNotificationPermissionState()
+        }
+    }
+
+    public func applicationDidResignActive(_ notification: Notification) {
+        _ = notification
+        guard !isHeadless else { return }
+        store?.isAppInForeground = false
+    }
+
+    /// Waits up to 2 seconds for any in-flight `DiskStore` writes to finish and disconnects `broker` before quitting (`PLAN.md` A16 Quit).
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if hasCompletedTermination || store == nil {
+            return .terminateNow
+        }
+        if isTerminating {
+            return .terminateLater
+        }
+        isTerminating = true
+        Task { @MainActor [weak self] in
+            guard let self else {
+                sender.reply(toApplicationShouldTerminate: true)
+                return
+            }
+            _ = await self.performGracefulQuit(maxWriteWait: WorkspaceTerminationCoordinator.defaultMaxWriteWait)
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    /// Finishes any in-flight writes (up to `maxWriteWait`, 2 seconds by default), tears down UI controllers, and disconnects `broker`.
+    @discardableResult
+    public func performGracefulQuit(
+        maxWriteWait: Duration = WorkspaceTerminationCoordinator.defaultMaxWriteWait
+    ) async -> WorkspaceTerminationOutcome {
+        if let sleepNotificationToken {
+            NSWorkspace.shared.notificationCenter.removeObserver(sleepNotificationToken)
+            self.sleepNotificationToken = nil
+        }
+        if hasCompletedTermination {
+            return WorkspaceTerminationOutcome(writesCompletedBeforeTimeout: true, brokerDisconnected: true)
+        }
+        let outcome = await WorkspaceTerminationCoordinator.performTermination(
+            store: store,
+            windowController: mainWindowController,
+            maxWriteWait: maxWriteWait
+        )
+        isTerminating = false
+        hasCompletedTermination = true
+        return outcome
+    }
+
     public func applicationWillTerminate(_ notification: Notification) {
+        _ = notification
+        if let sleepNotificationToken {
+            NSWorkspace.shared.notificationCenter.removeObserver(sleepNotificationToken)
+            self.sleepNotificationToken = nil
+        }
+        guard !hasCompletedTermination else { return }
         let winCtrl = mainWindowController
         if let activeStore = store {
             Task { @MainActor in
-                await winCtrl?.shutdown()
-                await activeStore.shutdown()
+                _ = await WorkspaceTerminationCoordinator.performTermination(
+                    store: activeStore,
+                    windowController: winCtrl
+                )
             }
         }
     }
 
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !isHeadless
+        _ = sender
+        return !isHeadless
+    }
+
+    // MARK: - Notification Click & System Sleep Handling
+
+    private func handleActivatedSystemNotification(id: String) {
+        guard !isHeadless else { return }
+        NSApplication.shared.activate()
+        if let win = mainWindowController?.window {
+            if win.isMiniaturized {
+                win.deminiaturize(nil)
+            }
+            win.makeKeyAndOrderFront(nil)
+        } else {
+            mainWindowController?.showWindow(nil)
+        }
+        store?.isAppInForeground = true
+        guard let coordinator = mainWindowController?.alertsCoordinator else { return }
+        Task { @MainActor in
+            await coordinator.openSystemNotification(id)
+        }
+    }
+
+    private func installSystemSleepObserver() {
+        guard sleepNotificationToken == nil else { return }
+        sleepNotificationToken = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let store = self?.store else { return }
+                _ = await store.updateLock { lock in
+                    _ = try await lock.handleSystemWillSleep()
+                    return try await lock.state()
+                }
+            }
+        }
     }
 }

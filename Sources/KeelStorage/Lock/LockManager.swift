@@ -1226,7 +1226,10 @@ public actor LockManager {
 
     private func focusRing() async throws(StorageError) -> [LockControlFocus?] {
         let settings = try await settingsStore.current()
-        let includeTouchID = (settings.unlockMethod == .touchIDOrPIN) && (currentRemainingLockoutSeconds() == 0)
+        let biometryAvailable = await biometricAuth.isBiometryAvailable()
+        let includeTouchID = (settings.unlockMethod == .touchIDOrPIN)
+            && biometryAvailable
+            && (currentRemainingLockoutSeconds() == 0)
         var ring: [LockControlFocus?] = [nil, .stockPicker]
         if includeTouchID {
             ring.append(.touchID)
@@ -1308,7 +1311,8 @@ public actor LockManager {
         let waitSeconds = currentRemainingLockoutSeconds()
         let isWaiting = waitSeconds > 0
         let filledCount = typedPin.count
-        let showTouchID = settings.unlockMethod == .touchIDOrPIN
+        let biometryAvailable = await biometricAuth.isBiometryAvailable()
+        let showTouchID = (settings.unlockMethod == .touchIDOrPIN) && biometryAvailable
         let sanitizedFocus = (focusedControl == .touchID && (!showTouchID || isWaiting)) ? nil : focusedControl
         let effectiveFocus = isPickerMenuOpen ? nil : sanitizedFocus
 

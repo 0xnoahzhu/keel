@@ -2405,3 +2405,6 @@
 "peek.several.colDayPnL" = "当日盈亏";
 "peek.several.colUnrealized" = "浮动盈亏";
 "peek.several.colNetLiq" = "净值占比";
+
+/* A16 */
+"settings.macOS.denied.help" = "已在 macOS“系统设置 › 通知”中为 Keel 关闭。";
