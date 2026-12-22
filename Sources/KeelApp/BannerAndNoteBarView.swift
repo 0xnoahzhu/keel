@@ -204,7 +204,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
                 return note
             }
         }
-        if store.overlays.auxiliaryWindow == nil, let settingsNote = notes[.settings] {
+        if store.overlays.auxiliaryWindow == nil, store.auxiliaryWindow("settings") == nil, let settingsNote = notes[.settings] {
             return settingsNote
         }
         return nil

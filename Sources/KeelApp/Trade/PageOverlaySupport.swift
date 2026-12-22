@@ -4,8 +4,8 @@ import KeelUI
 
 /// Places a page's own popovers and menus in the root view of the window (`LIQUID-GLASS-RULES.md` §8).
 ///
-/// The shell draws a placeholder card for every popover id it does not know. A page that fills one of these ids hides
-/// that card and puts its own view in the same place, always below the lock cover.
+/// The shell draws only its own popovers (`MainWindowController.popoversOfTheShell`). A page puts the views of its own ids
+/// in the same place, always below the lock cover.
 @MainActor
 enum PageOverlaySupport {
     /// The window's content view, or the off-screen root of a snapshot or a test.
@@ -48,16 +48,8 @@ enum PageOverlaySupport {
         window.makeFirstResponder(view)
     }
 
-    /// Hides the shell's placeholder card for a popover id that a page fills itself.
-    static func hideShellPlaceholder(in root: NSView) {
-        for sub in root.subviews where String(describing: type(of: sub)) == "GenericPopoverOverlayHostView" {
-            sub.isHidden = true
-        }
-    }
-
     /// Adds `overlay` to `root` above the page and below the lock cover, over the whole window.
     static func attach(_ overlay: NSView, to root: NSView) {
-        hideShellPlaceholder(in: root)
         if overlay.superview !== root {
             overlay.removeFromSuperview()
             if let cover = root.subviews.first(where: { $0 is LockScreenCoverView }) {

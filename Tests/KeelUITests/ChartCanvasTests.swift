@@ -816,7 +816,8 @@ struct ChartCanvasTests {
             _ = try OffscreenRenderer.renderBitmap(view: tile, size: tileSize, appearance: .darkAqua, scale: 2.0)
         }
 
-        let startClock = ContinuousClock.now
+        // The time this thread worked: a busy machine must not decide the result.
+        let startNanoseconds = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         for (idx, tile) in sixteenTiles.enumerated() {
             tile.applyLiveTick(price: 184.40 + Double(idx) * 0.02)
             if case .incrementalTick = tile.lastUpdateMode {
@@ -826,7 +827,7 @@ struct ChartCanvasTests {
             }
             #expect(tile.staticLayerRebuildCount == 1)
         }
-        let elapsed = ContinuousClock.now - startClock
+        let elapsed = Duration.nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - startNanoseconds))
         #expect(elapsed < .milliseconds(100), "16-tile tick invalidation took too long: \(elapsed)")
     }
 

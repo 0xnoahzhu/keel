@@ -108,8 +108,8 @@ public final class PeekContainerController: NSViewController {
         observerToken = store.addObserver(isVisible: { [weak self, weak store] in
             guard let store else { return false }
             let open = !store.isLocked && store.overlays.isPeekOpen
-            return open || (self?.floatingPanel?.isVisible == true)
-        }) { [weak self] in
+            return open && store.isMainWindowSeen || (self?.floatingPanel?.isVisible == true)
+        }, restsWithMainWindow: false) { [weak self] in
             self?.syncFromStore()
         }
         readLedger()

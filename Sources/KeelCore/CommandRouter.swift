@@ -28,6 +28,8 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     case settings
     case lock
     case hide
+    case hideOthers
+    case showAll
     case quit
 
     // File
@@ -98,7 +100,6 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
 
     // Help
     case shortcuts
-    case help
 
     // Simulate
     case gClear
@@ -116,10 +117,11 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     case tick
     case reset
 
-    /// True for OS-managed commands (`Hide`, `Quit`, `Close Window`, `Full Screen`, `Minimize`, `Zoom`, `Help`), which render enabled in menus and defer their keys to macOS (`GLASS-KIT.md` §6 `sys`).
+    /// True for the commands that AppKit carries out itself (`Hide`, `Quit`, `Close Window`, `Full Screen`, `Minimize`, `Zoom` …): their
+    /// menu items have AppKit's own selectors and no target, so macOS validates them and takes their keys (`GLASS-KIT.md` §6 `sys`).
     public var isSystemCommand: Bool {
         switch self {
-        case .hide, .quit, .closeWindow, .fullScreen, .minimize, .zoom, .help:
+        case .hide, .hideOthers, .showAll, .quit, .closeWindow, .fullScreen, .minimize, .zoom:
             return true
         default:
             return false
@@ -450,6 +452,8 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public var hasWorkingOrders: Bool
     public var isLocked: Bool
     public var tradeGate: TradeActionGate
+    /// Whether `Copy` has a selected row to copy. While text is being edited the text field answers instead.
+    public var canCopySelection: Bool
 
     public init(
         page: WorkspacePageId = .portfolio,
@@ -491,7 +495,8 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         hasPositionForSymbol: Bool = true,
         hasWorkingOrders: Bool = true,
         isLocked: Bool = false,
-        tradeGate: TradeActionGate = .allowed
+        tradeGate: TradeActionGate = .allowed,
+        canCopySelection: Bool = true
     ) {
         self.page = page
         self.tradeSymbol = tradeSymbol
@@ -533,6 +538,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         self.hasWorkingOrders = hasWorkingOrders
         self.isLocked = isLocked
         self.tradeGate = tradeGate
+        self.canCopySelection = canCopySelection
     }
 }
 
@@ -753,6 +759,18 @@ public enum CommandRouter: Sendable {
                     isSystemCommand: true
                 )),
                 .item(MenuCommandItem(
+                    id: .hideOthers,
+                    title: L.string("menu.item.hideOthers"),
+                    shortcut: KeyShortcut(key: .letter("H"), modifiers: [.option, .command]),
+                    isSystemCommand: true
+                )),
+                .item(MenuCommandItem(
+                    id: .showAll,
+                    title: L.string("menu.item.showAll"),
+                    isSystemCommand: true
+                )),
+                .separator,
+                .item(MenuCommandItem(
                     id: .quit,
                     title: L.string("menu.item.quit"),
                     shortcut: KeyShortcut(key: .letter("Q"), modifiers: [.command]),
@@ -779,7 +797,8 @@ public enum CommandRouter: Sendable {
                 .item(MenuCommandItem(id: .manageLists, title: L.string("menu.item.manageLists"))),
                 .separator,
                 .item(MenuCommandItem(id: .popOut, title: L.string("menu.item.popOut"))),
-                .item(MenuCommandItem(id: .export, title: L.string("menu.item.export"))),
+                // No design exists for this one and for Customize Toolbar (decided on 2026-12-20): both stay dimmed.
+                .item(MenuCommandItem(id: .export, title: L.string("menu.item.export"), isEnabled: false)),
                 .separator,
                 .item(MenuCommandItem(
                     id: .closeWindow,
@@ -828,7 +847,8 @@ public enum CommandRouter: Sendable {
                 .item(MenuCommandItem(
                     id: .copy,
                     title: L.string("menu.item.copy"),
-                    shortcut: KeyShortcut(key: .letter("C"), modifiers: [.command])
+                    shortcut: KeyShortcut(key: .letter("C"), modifiers: [.command]),
+                    isEnabled: state.canCopySelection
                 )),
                 .item(MenuCommandItem(
                     id: .paste,
@@ -974,7 +994,7 @@ public enum CommandRouter: Sendable {
                     id: .toolbar,
                     title: L.string(state.isToolbarVisible ? "menu.item.hideToolbar" : "menu.item.showToolbar")
                 )),
-                .item(MenuCommandItem(id: .customize, title: L.string("menu.item.customizeToolbar"))),
+                .item(MenuCommandItem(id: .customize, title: L.string("menu.item.customizeToolbar"), isEnabled: false)),
                 .item(MenuCommandItem(
                     id: .fullScreen,
                     title: L.string(state.isFullScreen ? "menu.item.exitFullScreen" : "menu.item.enterFullScreen"),
@@ -1110,11 +1130,6 @@ public enum CommandRouter: Sendable {
                     id: .shortcuts,
                     title: L.string("menu.item.keyboardShortcuts"),
                     shortcut: KeyShortcut(key: .questionMark)
-                )),
-                .item(MenuCommandItem(
-                    id: .help,
-                    title: L.string("menu.item.keelHelp"),
-                    isSystemCommand: true
                 ))
             ])
         )

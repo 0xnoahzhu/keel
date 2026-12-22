@@ -916,6 +916,20 @@ extension OrderReviewViewModel {
         )
     }
 
+    /// `If it fills` below the review. Once IB has answered, its figure stands in both places under its name; until then the
+    /// figure is Keel's and says so.
+    public var impactCells: [TicketImpactCell] {
+        let cells = ticket?.footer.cells ?? []
+        guard case .ready(let preview) = answer,
+              let change = preview.initMarginChange ?? zipDifference(preview.initMarginBefore, preview.initMarginAfter) else { return cells }
+        return cells.map { cell in
+            guard cell.id == "margin" else { return cell }
+            return TicketImpactCell(
+                id: cell.id, title: cell.title, value: KeelFormat.signed(change), detail: t("phrase.ibPreview"), tone: cell.tone
+            )
+        }
+    }
+
     private func marginRows(_ preview: OrderWhatIfPreview) -> [OrderReviewMarginRow] {
         func row(_ id: String, _ before: Double?, _ change: Double?, _ after: Double?) -> OrderReviewMarginRow? {
             guard let change = change ?? zipDifference(before, after) else { return nil }

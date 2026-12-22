@@ -337,7 +337,7 @@ public final class SettingsViewModel {
     // MARK: Panes
 
     public var pane: SettingsPane {
-        guard let window = store.overlays.auxiliaryWindow, window.id == Self.windowId else { return .general }
+        guard let window = store.auxiliaryWindow(Self.windowId) else { return .general }
         return window.settingsPane ?? .general
     }
 
@@ -427,7 +427,7 @@ public final class SettingsViewModel {
     // MARK: General
 
     private var generalSections: [SettingsSection] {
-        let isStripFocused = store.overlays.auxiliaryWindow?.focusTarget == Self.stripFocusTarget
+        let isStripFocused = store.auxiliaryWindow(Self.windowId)?.focusTarget == Self.stripFocusTarget
         let themeHelp: String
         switch settings.theme {
         case .auto: themeHelp = text("theme.auto.help")

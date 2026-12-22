@@ -110,7 +110,6 @@
 "menu.item.backToMainWindow" = "Back to Main Window";
 "menu.item.keelWindow" = "Keel";
 "menu.item.keyboardShortcuts" = "Keyboard Shortcuts";
-"menu.item.keelHelp" = "Keel Help";
 
 /* Menu Items — Simulate */
 "menu.item.glassClear" = "Clear";
@@ -3621,3 +3620,13 @@
 "charts.optionNoDailyBars" = "IB has no daily, weekly or monthly bars for options.";
 "charts.searching" = "Searching…";
 "trade.empty.showHours" = "Show Hourly Bars";
+/* A21 */
+"menu.item.hideOthers" = "Hide Others";
+"menu.item.showAll" = "Show All";
+"window.settings" = "Settings";
+"review.sent.filledAt" = "Filled at %@: %@.";
+"review.sent.filled" = "Filled: %@.";
+"review.sent.cancelled" = "Cancelled: %@.";
+"review.sent.expired" = "Expired: %@.";
+"review.sent.rejected" = "Rejected by IBKR: %@.";
+"review.sent.rejectedBecause" = "Rejected by IBKR: %@. IBKR says: %@.";

@@ -108,7 +108,7 @@ public struct PopoverOverlay: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
-/// Active modal sheet descriptor (`orderWindow`, `alertwin`, `watchlist.lists`, `portfolio.export`, `shell.customize`).
+/// Active modal sheet descriptor (`orderWindow`, `review`, `alertwin`, `watchlist.lists`).
 public struct SheetOverlay: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let argument: String?
@@ -119,7 +119,7 @@ public struct SheetOverlay: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
-/// Active auxiliary window descriptor (`settings`, `settings.shortcuts`, `settings.about`, `grid.popout`).
+/// Active auxiliary window descriptor (`settings`, `settings.shortcuts`, `settings.about`).
 public struct AuxiliaryWindowOverlay: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let settingsPane: SettingsPane?
@@ -379,8 +379,16 @@ public final class KeelStore {
     public private(set) var isInspectorVisible: Bool = false
     public private(set) var isToolbarVisible: Bool = true
     public private(set) var isFullScreen: Bool = false
-    public private(set) var isPopOutWindow: Bool = false
-    public private(set) var keepAuxiliaryOnTop: Bool = false
+    // A21: windows of their own beside the main window. The one in front is `overlays.auxiliaryWindow`.
+    public private(set) var auxiliaryWindowsBehind: [AuxiliaryWindowOverlay] = []
+    /// The opened app has real windows for Settings, Keyboard Shortcuts and About; pictures and tests draw cards.
+    public var hasSeparateAuxiliaryWindows: Bool = false
+    /// The set of charts whose own window is the key window.
+    public private(set) var frontPopOutSetId: String?
+    /// Puts the main window in front of the others, in the opened app.
+    public var bringMainWindowForward: (@MainActor () -> Void)?
+    /// False while the main window is minimized or fully covered: its surfaces rest until it is seen again.
+    public private(set) var isMainWindowSeen: Bool = true
     public private(set) var holdPrices: Bool = false
     public var isAppInForeground: Bool = true
 
@@ -433,6 +441,7 @@ public final class KeelStore {
     // Internal tasks & observers
     private struct ObserverEntry {
         let isVisible: @MainActor () -> Bool
+        let restsWithMainWindow: Bool
         let callback: @MainActor () -> Void
         var lastDeliveredVersion: UInt64
         /// Whether the surface could be seen when it was last asked.
@@ -739,16 +748,21 @@ public final class KeelStore {
     /// laid over the window (a popover, a menu), and not again until it is back.
     @discardableResult
     public func addObserver(
-        isVisible: @escaping @MainActor () -> Bool = { true },
+        isVisible: (@MainActor () -> Bool)? = nil,
+        restsWithMainWindow: Bool? = nil,
         _ observer: @escaping @MainActor () -> Void
     ) -> UUID {
+        // Who says when it can be seen is a surface of the main window, unless it says otherwise (A21).
+        let rests = restsWithMainWindow ?? (isVisible != nil)
+        let isVisible = isVisible ?? { true }
         let id = UUID()
         observerOrder.append(id)
         observers[id] = ObserverEntry(
             isVisible: isVisible,
+            restsWithMainWindow: rests,
             callback: observer,
             lastDeliveredVersion: stateVersion,
-            wasVisible: isVisible()
+            wasVisible: isVisible() && (isMainWindowSeen || !rests)
         )
         return id
     }
@@ -766,7 +780,7 @@ public final class KeelStore {
         for id in snapshotOrder {
             guard let entry = observers[id],
                   entry.lastDeliveredVersion < currentVersion,
-                  entry.isVisible() else {
+                  canBeSeen(entry) else {
                 continue
             }
             deliver(currentVersion, to: id, isVisible: true)
@@ -1036,8 +1050,8 @@ public final class KeelStore {
             isReplayTimelineCollapsed: replayEngine.isCollapsed,
             isToolbarVisible: isToolbarVisible,
             isFullScreen: isFullScreen,
-            isPopOutWindow: isPopOutWindow,
-            keepOnTop: keepAuxiliaryOnTop,
+            isPopOutWindow: chartsGridState.poppedOutWindows.contains { $0.setId == frontPopOutSetId },
+            keepOnTop: chartsGridState.poppedOutWindows.first { $0.setId == frontPopOutSetId }?.keepOnTop ?? false,
             hasAuxiliaryWindowOpen: overlays.auxiliaryWindow != nil,
             isModalSheetOrAlertOpen: modalBusy,
             theme: settings.theme,
@@ -1057,7 +1071,8 @@ public final class KeelStore {
             hasPositionForSymbol: hasPos,
             hasWorkingOrders: hasWorking,
             isLocked: isLocked,
-            tradeGate: currentTradeGate(forSymbol: sym)
+            tradeGate: currentTradeGate(forSymbol: sym),
+            canCopySelection: !modalBusy && copyableSelectionText() != nil
         )
     }
 
@@ -1090,6 +1105,12 @@ public final class KeelStore {
         if navigation.page == .charts, id == .addSymbol || id == .popOut {
             return id == .addSymbol ? await openChartsAddSymbolPopover() : await popOutChartsSet()
         }
+        // A21: the calendar belongs to the replay bar under the chart; the window commands act on real windows.
+        if id == .replayDay {
+            await selectSymbol(navigation.activeSymbol, page: .trade, tradeSubView: .chart)
+            setDisplayMode(.list, for: .trade)
+        }
+        if await runWindowCommand(id) { return true }
 
         switch id {
         // Keel
@@ -1110,9 +1131,7 @@ public final class KeelStore {
         case .manageLists:
             openSheet("watchlist.lists")
         case .popOut:
-            openAuxiliaryWindow("grid.popout")
-        case .export:
-            openSheet("portfolio.export")
+            return await popOutChartsSet()
 
         // Edit
         case .undo:
@@ -1123,8 +1142,6 @@ public final class KeelStore {
             if let text = copyableSelectionText() {
                 await effects.pasteboard.copyText(text)
             }
-        case .cut, .paste, .selectAll:
-            break
         case .find:
             togglePopover("palette", argument: "find")
 
@@ -1157,8 +1174,6 @@ public final class KeelStore {
             isInspectorVisible = (activeOrderDraft != nil)
         case .strip:
             try? await setShowMarketStrip(!settings.showMarketStrip)
-        case .appearance:
-            break
         case .themeAuto:
             try? await setTheme(.auto)
         case .themeLight:
@@ -1183,8 +1198,6 @@ public final class KeelStore {
             await setReplayTimelineCollapsed(!replayEngine.isCollapsed)
         case .toolbar:
             isToolbarVisible.toggle()
-        case .customize:
-            openSheet("shell.customize")
 
         // Trade
         case .buy:
@@ -1228,12 +1241,7 @@ public final class KeelStore {
             await setSimulatedConnection(up: true)
 
         // Window & Help
-        case .onTop:
-            keepAuxiliaryOnTop.toggle()
-        case .mainWin:
-            overlays.auxiliaryWindow = nil
-            isPopOutWindow = false
-        case .keelWin:
+        case .mainWin, .keelWin:
             overlays.auxiliaryWindow = nil
         case .shortcuts:
             openAuxiliaryWindow("settings.shortcuts")
@@ -1272,8 +1280,10 @@ public final class KeelStore {
         case .reset:
             await resetSimulationToCanonicalMoment()
 
-        case .hide, .quit, .closeWindow, .fullScreen, .minimize, .zoom, .help:
-            break
+        // AppKit's own commands, the text commands (the field that is edited has them), a submenu, and what has no design.
+        case .hide, .hideOthers, .showAll, .quit, .closeWindow, .fullScreen, .minimize, .zoom,
+             .cut, .paste, .selectAll, .appearance, .export, .customize, .onTop:
+            return false
         }
 
         bumpVersion()
@@ -1649,11 +1659,75 @@ public final class KeelStore {
         overlays.contextMenu = nil
         overlays.popover = nil
         overlays.tooltip = nil
-        overlays.auxiliaryWindow = AuxiliaryWindowOverlay(id: id, settingsPane: settingsPane, focusTarget: focusTarget)
-        if id == "grid.popout" {
-            isPopOutWindow = true
+        if hasSeparateAuxiliaryWindows, let front = overlays.auxiliaryWindow, front.id != id {
+            auxiliaryWindowsBehind.append(front)
         }
+        auxiliaryWindowsBehind.removeAll { $0.id == id }
+        overlays.auxiliaryWindow = AuxiliaryWindowOverlay(id: id, settingsPane: settingsPane, focusTarget: focusTarget)
         bumpVersion()
+    }
+
+    // MARK: Windows of Their Own (A21)
+
+    /// Settings, Keyboard Shortcuts or About, whether it is in front or behind the main window.
+    public func auxiliaryWindow(_ id: String) -> AuxiliaryWindowOverlay? {
+        if let front = overlays.auxiliaryWindow, front.id == id { return front }
+        return auxiliaryWindowsBehind.first { $0.id == id }
+    }
+
+    /// Another window became the key window: Settings and the others stay open, but no longer take the keys.
+    public func auxiliaryWindowLeftFront() {
+        guard let front = overlays.auxiliaryWindow else { return }
+        overlays.auxiliaryWindow = nil
+        auxiliaryWindowsBehind.removeAll { $0.id == front.id }
+        auxiliaryWindowsBehind.append(front)
+        bumpVersion()
+    }
+
+    public func auxiliaryWindowCameToFront(_ id: String) {
+        guard overlays.auxiliaryWindow?.id != id, let window = auxiliaryWindow(id) else { return }
+        openAuxiliaryWindow(id, settingsPane: window.settingsPane, focusTarget: window.focusTarget)
+    }
+
+    public func closeAuxiliaryWindow(_ id: String) {
+        guard auxiliaryWindow(id) != nil else { return }
+        if overlays.auxiliaryWindow?.id == id { overlays.auxiliaryWindow = nil }
+        auxiliaryWindowsBehind.removeAll { $0.id == id }
+        bumpVersion()
+    }
+
+    /// The charts window that is the key window now, or none.
+    public func setFrontPopOut(setId: String?) {
+        guard frontPopOutSetId != setId else { return }
+        frontPopOutSetId = setId
+        bumpVersion()
+    }
+
+    public func setFullScreen(_ isOn: Bool) {
+        guard isFullScreen != isOn else { return }
+        isFullScreen = isOn
+        bumpVersion()
+    }
+
+    /// `Keep on Top`, `Back to Main Window` and `Keel` in the Window menu, for the window that is in front.
+    private func runWindowCommand(_ id: CommandId) async -> Bool {
+        switch id {
+        case .onTop:
+            guard let setId = frontPopOutSetId else { return false }
+            toggleChartsPopOutKeepOnTop(setId: setId)
+        case .mainWin where frontPopOutSetId != nil:
+            guard let setId = frontPopOutSetId else { return false }
+            frontPopOutSetId = nil
+            await returnChartsPopOutToMainWindow(setId: setId)
+            bringMainWindowForward?()
+        case .mainWin, .keelWin:
+            guard hasSeparateAuxiliaryWindows else { return false }
+            auxiliaryWindowLeftFront()
+            bringMainWindowForward?()
+        default:
+            return false
+        }
+        return true
     }
 
     public func openSettings(pane: SettingsPane = .general, focusTarget: String? = nil) {
@@ -2294,7 +2368,8 @@ public final class KeelStore {
                 kind: .info
             )
             await refreshUndoSnapshot()
-            bumpVersion()
+            // The note stands in this pane, next to the button that sets a PIN (A21).
+            openSettings(pane: .privacyAndSecurity)
             return false
         }
         heldConfirmationAlertWhileLocked = overlays.confirmationAlert
@@ -2538,14 +2613,17 @@ public final class KeelStore {
         case .orderUpdated(let order):
             registerContract(order.contract)
             upsertOpenOrder(order)
+            await followSentOrder(update: order)
 
         case .ordersSnapshot(let open, let completed):
             for ord in open { registerContract(ord.contract) }
             for comp in completed { registerContract(comp.order.contract) }
             liveOpenOrders = open
             liveCompletedOrders = completed
+            await followSentOrder()
 
         case .orderRejected(let orderId, _, let reason):
+            await followSentOrder(rejection: (orderId, reason))
             let matchedSym = liveOpenOrders.first(where: { $0.id == orderId })?.contract.symbol
             await deliverCategoryNotification(
                 preferenceKind: .reject,
@@ -2592,6 +2670,7 @@ public final class KeelStore {
         case .orderCancelled:
             liveCompletedOrders = await broker.completedOrders()
             liveOpenOrders = await broker.openOrders()
+            await followSentOrder()
 
         case .quoteUpdated(let contractId, let quote):
             liveQuotesByContractId[contractId] = quote
@@ -3141,10 +3220,21 @@ public final class KeelStore {
         let snapshotOrder = observerOrder
         for id in snapshotOrder {
             guard let entry = observers[id], entry.lastDeliveredVersion < currentVersion else { continue }
-            let isVisible = entry.isVisible()
+            let isVisible = canBeSeen(entry)
             guard isVisible || entry.wasVisible else { continue }
             deliver(currentVersion, to: id, isVisible: isVisible)
         }
+    }
+
+    private func canBeSeen(_ entry: ObserverEntry) -> Bool {
+        (isMainWindowSeen || !entry.restsWithMainWindow) && entry.isVisible()
+    }
+
+    /// The main window was minimized or covered, or can be seen again: then its surfaces hear at once of what they missed.
+    public func setMainWindowSeen(_ isSeen: Bool) {
+        guard isSeen != isMainWindowSeen else { return }
+        isMainWindowSeen = isSeen
+        if isSeen { refreshNewlyVisibleObservers() }
     }
 
     private func deliver(_ version: UInt64, to id: UUID, isVisible: Bool) {
@@ -4230,7 +4320,7 @@ public final class KeelStore {
         case .tradeDay(let id), .timelineEvent(let id):
             return id
         case .none:
-            return navigation.activeSymbol
+            return nil
         }
     }
 

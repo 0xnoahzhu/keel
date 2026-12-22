@@ -720,11 +720,15 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
 
     private func drawCaption(_ vm: TradeTapeViewModel, place: PageLeadingLayout) {
         let height = BookTabParts.headHeight
+        let title = localizer.string("tradeDetail.timeAndSales")
+        let titleEnd = BookTabParts.padding + KeelTypography.measureSingleLine(title, font: KeelTypography.font(.headline, emphasized: true)).width + 2
         guard vm.isPausedOnHover else {
+            let room = max(0, bounds.width - titleEnd - 8 - BookTabParts.padding)
+            let fits = KeelTypography.measureSingleLine(vm.caption, font: KeelTypography.font(.callout)).width <= room
             place.draw(
                 vm.caption,
-                in: CGRect(x: bounds.width * 0.35, y: 0, width: bounds.width * 0.65 - BookTabParts.padding, height: height),
-                font: KeelTypography.font(.callout),
+                in: CGRect(x: titleEnd + 8, y: 0, width: room, height: height),
+                font: fits ? KeelTypography.font(.callout) : KeelTypography.systemFont(ofSize: 11),
                 color: theme.muted,
                 atEnd: true
             )

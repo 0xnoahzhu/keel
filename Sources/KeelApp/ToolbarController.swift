@@ -438,7 +438,17 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let modeW: CGFloat = displayModeControl.isHidden ? 0 : 76
         let centerTotalW = (modeW > 0 ? (modeW + gap) : 0) + eyeW
         let contentStartX = sideVisible ? sidebarWidth : 144
-        let idealCenterX = max(contentStartX + 180, (bounds.width + contentStartX - centerTotalW) * 0.5 - 40)
+        // In a narrow window the middle gives way to the line about the account and the hours.
+        let titleStartX: CGFloat = sideVisible ? (sidebarWidth + 18) : 148
+        let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
+        let acctW = KeelTypography.measureSingleLine(currentStatus.accountId, font: subFont).width + 2
+        let tagSize = accountModeTagView.intrinsicContentSize
+        let subtitleW = KeelTypography.measureSingleLine(currentStatus.subtitleText, font: subFont).width + 2
+        let idealCenterX = max(
+            contentStartX + 180,
+            (bounds.width + contentStartX - centerTotalW) * 0.5 - 40,
+            titleStartX + acctW + 5 + tagSize.width + 5 + subtitleW + 12
+        )
 
         // 3. Trailing cluster (`[Back to Today]?` + `[Bell + Lock]` + `[Search 168..232]`), ending 8 pt from right edge
         let bellLockW = bellAndLockGroup.intrinsicContentSize.width
@@ -473,15 +483,11 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         }
 
         // 4. Bare title & status subtitle block (`DU0000000` `PAPER` `· Regular hours, closes 4:00 PM ET`)
-        let titleStartX: CGFloat = sideVisible ? (sidebarWidth + 18) : 148
         let titleMaxX = max(titleStartX + 120, clampedCenterStart - 12)
         titleTextFrame = CGRect(x: titleStartX, y: 8, width: max(0, titleMaxX - titleStartX), height: 17)
 
-        let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-        let acctW = KeelTypography.measureSingleLine(currentStatus.accountId, font: subFont).width + 2
         accountIdTextFrame = CGRect(x: titleStartX, y: 26, width: acctW, height: 16)
 
-        let tagSize = accountModeTagView.intrinsicContentSize
         accountModeTagView.frame = CGRect(
             x: accountIdTextFrame.maxX + 5,
             y: 26,
@@ -496,6 +502,18 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             width: max(0, titleMaxX - subX),
             height: 16
         )
+    }
+
+    /// The line after the account, whole where it fits. In a narrow window the shorter half stays: the day of a replay, or
+    /// when the session ends without its name (`closes 4:00 PM ET`), because a time that is cut off says nothing.
+    static func subtitle(of status: ToolbarStatusSnapshot, font: NSFont, width: CGFloat) -> String {
+        func fits(_ text: String) -> Bool { KeelTypography.measureSingleLine(text, font: font).width <= width }
+        guard !fits(status.subtitleText) else { return status.subtitleText }
+        let session = status.sessionStatusText
+        let shorter = status.replayStatusText
+            ?? session.firstIndex { ",\u{FF0C}".contains($0) }.map { session[session.index(after: $0)...].trimmingCharacters(in: .whitespaces) }
+        guard let shorter, fits("\u{00B7} \(shorter)") else { return status.subtitleText }
+        return "\u{00B7} \(shorter)"
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -522,7 +540,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
 
         if subtitleTextFrame.width > 8 {
             KeelTypography.drawSingleLine(
-                currentStatus.subtitleText,
+                Self.subtitle(of: currentStatus, font: subFont, width: subtitleTextFrame.width),
                 in: subtitleTextFrame,
                 font: subFont,
                 color: subColor,

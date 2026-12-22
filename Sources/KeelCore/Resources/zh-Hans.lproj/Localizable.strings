@@ -110,7 +110,6 @@
 "menu.item.backToMainWindow" = "返回主窗口";
 "menu.item.keelWindow" = "Keel";
 "menu.item.keyboardShortcuts" = "键盘快捷键";
-"menu.item.keelHelp" = "Keel 帮助";
 
 /* Menu Items — Simulate */
 "menu.item.glassClear" = "通透";
@@ -3621,3 +3620,13 @@
 "charts.optionNoDailyBars" = "IB 不提供期权的日线、周线和月线。";
 "charts.searching" = "正在搜索…";
 "trade.empty.showHours" = "显示小时线";
+/* A21 */
+"menu.item.hideOthers" = "隐藏其他";
+"menu.item.showAll" = "全部显示";
+"window.settings" = "设置";
+"review.sent.filledAt" = "已成交，价格 %@：%@。";
+"review.sent.filled" = "已成交：%@。";
+"review.sent.cancelled" = "已撤单：%@。";
+"review.sent.expired" = "已过期：%@。";
+"review.sent.rejected" = "IBKR 拒绝了订单：%@。";
+"review.sent.rejectedBecause" = "IBKR 拒绝了订单：%@。IBKR 的说明：%@。";

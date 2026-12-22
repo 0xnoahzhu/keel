@@ -14,6 +14,7 @@ public final class ShortcutsWindowController: NSWindowController {
     public let store: KeelStore
     public let viewModel: ShortcutsViewModel
     public let embeddedCardView: NSView
+    var card: any AuxiliaryCard { cardView }
 
     public var theme: KeelTheme {
         didSet {
@@ -48,8 +49,8 @@ public final class ShortcutsWindowController: NSWindowController {
         var lastLanguage: SupportedLanguage?
         observerToken = store.addObserver(isVisible: { [weak store] in
             guard let store else { return false }
-            return !store.isLocked && store.overlays.auxiliaryWindow?.id == "settings.shortcuts"
-        }) { [weak self] in
+            return !store.isLocked && store.auxiliaryWindow("settings.shortcuts") != nil
+        }, restsWithMainWindow: false) { [weak self] in
             guard let self else { return }
             guard self.store.localizer.language != lastLanguage else { return }
             lastLanguage = self.store.localizer.language
@@ -79,14 +80,15 @@ public final class ShortcutsWindowController: NSWindowController {
             viewModel.type("")
             reloadFromViewModel()
         } else {
-            _ = await store.dispatchCommand(.mainWin)
+            store.closeAuxiliaryWindow("settings.shortcuts")
         }
     }
 }
 
 @MainActor
-private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable {
+private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCard {
     let viewModel: ShortcutsViewModel
+    var isInOwnWindow = false { didSet { needsDisplay = true } }
 
     var theme: KeelTheme {
         didSet {
@@ -134,9 +136,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable {
         searchField.onCancel = { [weak self] in
             guard let self else { return }
             self.onUserActivity?()
-            Task { @MainActor in
-                _ = await self.viewModel.store.dispatchCommand(.mainWin)
-            }
+            self.viewModel.store.closeAuxiliaryWindow("settings.shortcuts")
         }
 
         scrollView.drawsBackground = false
@@ -194,10 +194,8 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable {
     override func mouseDown(with event: NSEvent) {
         onUserActivity?()
         let pt = convert(event.locationInWindow, from: nil)
-        if closeControlsRect.contains(pt) {
-            Task { @MainActor in
-                _ = await self.viewModel.store.dispatchCommand(.mainWin)
-            }
+        if !isInOwnWindow, closeControlsRect.contains(pt) {
+            viewModel.store.closeAuxiliaryWindow("settings.shortcuts")
         }
     }
 
@@ -211,9 +209,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable {
         if !viewModel.searchText.isEmpty {
             viewModel.type("")
         } else {
-            Task { @MainActor in
-                _ = await viewModel.store.dispatchCommand(.mainWin)
-            }
+            viewModel.store.closeAuxiliaryWindow("settings.shortcuts")
         }
     }
 
@@ -221,17 +217,19 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        let r = KeelMetrics.windowCornerRadius
+        let r = isInOwnWindow ? 0 : KeelMetrics.windowCornerRadius
         KeelDrawing.fillRoundedRect(rect, radius: r, color: theme.background)
-        KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
+        if !isInOwnWindow {
+            KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
+        }
 
         // Active window traffic lights (`19, 19`)
-        let trafficColors = [
+        let trafficColors = isInOwnWindow ? [] : [
             KeelTheme.srgb(0xF2, 0x5C, 0x54),
             KeelTheme.srgb(0xFC, 0xBE, 0x1D),
             KeelTheme.srgb(0x28, 0xC1, 0x3C)
         ]
-        for (idx, dx) in ([19, 42, 65] as [CGFloat]).enumerated() {
+        for (idx, dx) in ([19, 42, 65] as [CGFloat]).enumerated() where idx < trafficColors.count {
             KeelDrawing.fillRoundedRect(
                 CGRect(x: dx, y: 19, width: 14, height: 14),
                 radius: 7,

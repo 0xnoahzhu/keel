@@ -130,7 +130,8 @@ final class NotificationGlyphView: AlertsSurfaceView {
 /// One notification of the popover or of the page's list.
 @MainActor
 final class NotificationRowView: AlertsSurfaceView {
-    static let height: CGFloat = 44
+    private static let oneLineHeight: CGFloat = 44
+    private static let lineHeight: CGFloat = 16
 
     /// Words around the rows, the same for all of them.
     struct Words: Equatable {
@@ -234,11 +235,26 @@ final class NotificationRowView: AlertsSurfaceView {
 
     private static let textEdge: CGFloat = 8 + NotificationGlyph.size + 9
 
+    /// A long title takes a second line. The room for the button that dismisses is always kept, so that nothing moves under
+    /// the pointer.
+    private func titleLines(forWidth width: CGFloat) -> [String] {
+        let room = width - 6 - dismissButton.intrinsicContentSize.width - 9 - Self.textEdge
+        return KeelTypography.inTwoLines(row.title, font: titleFont, width: room)
+    }
+
+    private var titleFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: row.isUnread ? .semibold : .regular) }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        Self.oneLineHeight + CGFloat(titleLines(forWidth: width).count - 1) * Self.lineHeight
+    }
+
+    private var textHeight: CGFloat { 32 + bounds.height - Self.oneLineHeight }
+
     override func layout() {
         super.layout()
-        let textTop = ((bounds.height - 32) * 0.5).rounded()
+        let textTop = ((bounds.height - textHeight) * 0.5).rounded()
         let linkSize = timeLink.intrinsicContentSize
-        place(timeLink, x: Self.textEdge, y: textTop + 18 - 3, width: linkSize.width, height: 20)
+        place(timeLink, x: Self.textEdge, y: textTop + textHeight - 14 - 3, width: linkSize.width, height: 20)
         let side = dismissButton.intrinsicContentSize
         place(dismissButton, x: bounds.width - 6 - side.width, midY: bounds.midY)
     }
@@ -267,23 +283,26 @@ final class NotificationRowView: AlertsSurfaceView {
         let hasTrailing = row.isUnread || !dismissButton.isHidden
         let trailing: CGFloat = dismissButton.isHidden ? (row.isUnread ? 8 : 0) : dismissButton.intrinsicContentSize.width
         let textRight = bounds.width - 6 - trailing - (hasTrailing ? 9 : 0)
-        let textTop = ((bounds.height - 32) * 0.5).rounded()
-        drawText(
-            row.title,
-            x: Self.textEdge,
-            y: textTop,
-            width: textRight - Self.textEdge,
-            height: 16,
-            font: KeelTypography.systemFont(ofSize: 13, weight: row.isUnread ? .semibold : .regular),
-            color: isOnGlass ? theme.glassInk : theme.text
-        )
+        let textTop = ((bounds.height - textHeight) * 0.5).rounded()
+        let secondLine = textTop + textHeight - 14
+        for (index, line) in titleLines(forWidth: bounds.width).enumerated() {
+            drawText(
+                line,
+                x: Self.textEdge,
+                y: textTop + CGFloat(index) * Self.lineHeight,
+                width: textRight - Self.textEdge,
+                height: Self.lineHeight,
+                font: titleFont,
+                color: isOnGlass ? theme.glassInk : theme.text
+            )
+        }
         var x = Self.textEdge + timeLink.intrinsicContentSize.width + 7
         let small = KeelTypography.systemFont(ofSize: 11)
         let kindWidth = KeelTypography.measureSingleLine(row.kindText, font: small).width + 1
         drawText(
             row.kindText,
             x: x,
-            y: textTop + 18,
+            y: secondLine,
             width: min(kindWidth, textRight - x),
             height: 14,
             font: small,
@@ -294,7 +313,7 @@ final class NotificationRowView: AlertsSurfaceView {
             drawText(
                 words.action,
                 x: x,
-                y: textTop + 18,
+                y: secondLine,
                 width: textRight - x,
                 height: 14,
                 font: KeelTypography.systemFont(ofSize: 11, weight: .semibold),
@@ -462,8 +481,10 @@ final class NotificationListView: AlertsSurfaceView {
             top += insets.top + 14 + insets.bottom
             for row in group.rows {
                 guard let view = rows[row.id] else { continue }
-                place(view, CGRect(x: metrics.rowMargin, y: top, width: width - metrics.rowMargin * 2, height: NotificationRowView.height))
-                top += NotificationRowView.height
+                let rowWidth = width - metrics.rowMargin * 2
+                let rowHeight = view.height(forWidth: rowWidth)
+                place(view, CGRect(x: metrics.rowMargin, y: top, width: rowWidth, height: rowHeight))
+                top += rowHeight
             }
         }
         return top + 6

@@ -174,7 +174,12 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
     public var preferredCardSize: CGSize {
         let rowSlots = max(1, rows.count)
         let bodyH: CGFloat = rows.isEmpty ? 36 : (12 + CGFloat(rowSlots) * Self.rowHeight)
-        return CGSize(width: Self.preferredWidth, height: bodyH)
+        // The longest name is readable whole, up to a width that still looks like a popover (A21).
+        let needed = rows.map { row in
+            let tag = KeelTagView.measuredSize(for: KeelTagModel(text: row.assetKindLabel, tone: .neutral, isCompact: false)).width
+            return KeelTypography.measureSingleLine(row.displayName, font: AddSymbolPopoverCardView.nameFont).width + tag + 94
+        }.max() ?? 0
+        return CGSize(width: min(440, max(Self.preferredWidth, ceil(needed))), height: bodyH)
     }
 
     /// Places the `300 pt` results card `6 pt` below `anchor` (in `windowBounds`) keeping it inside the window.
@@ -231,6 +236,8 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
+    static var nameFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false) }
+
     var rows: [AddSymbolCandidateDisplayItem] {
         didSet { needsDisplay = true }
     }
@@ -340,7 +347,7 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
         }
 
         let symFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false)
-        let nameFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+        let nameFont = Self.nameFont
 
         for (idx, row) in rows.enumerated() {
             let rBox = rowRect(at: idx)

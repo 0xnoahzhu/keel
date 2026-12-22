@@ -15,6 +15,7 @@ public final class AboutWindowController: NSWindowController {
     public let store: KeelStore
     public let viewModel: AboutViewModel
     public let embeddedCardView: NSView
+    var card: any AuxiliaryCard { cardView }
 
     public var theme: KeelTheme {
         didSet {
@@ -49,8 +50,8 @@ public final class AboutWindowController: NSWindowController {
         var lastAboutKey: (String?, String?, SupportedLanguage)?
         observerToken = store.addObserver(isVisible: { [weak store] in
             guard let store else { return false }
-            return !store.isLocked && store.overlays.auxiliaryWindow?.id == "settings.about"
-        }) { [weak self] in
+            return !store.isLocked && store.auxiliaryWindow("settings.about") != nil
+        }, restsWithMainWindow: false) { [weak self] in
             guard let self else { return }
             let key = (self.store.liveAccount?.accountId, self.store.liveAccount?.mode.rawValue, self.store.localizer.language)
             if let prev = lastAboutKey, prev.0 == key.0, prev.1 == key.1, prev.2 == key.2 {
@@ -74,8 +75,9 @@ public final class AboutWindowController: NSWindowController {
 }
 
 @MainActor
-private final class AboutWindowCardView: KeelFlippedView, KeelThemeable {
+private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCard {
     let viewModel: AboutViewModel
+    var isInOwnWindow = false { didSet { needsDisplay = true } }
 
     var theme: KeelTheme {
         didSet {
@@ -121,10 +123,8 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable {
     override func mouseDown(with event: NSEvent) {
         onUserActivity?()
         let pt = convert(event.locationInWindow, from: nil)
-        if closeControlsRect.contains(pt) {
-            Task { @MainActor in
-                _ = await self.viewModel.store.dispatchCommand(.mainWin)
-            }
+        if !isInOwnWindow, closeControlsRect.contains(pt) {
+            viewModel.store.closeAuxiliaryWindow("settings.about")
         }
     }
 
@@ -132,17 +132,19 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        let r = KeelMetrics.windowCornerRadius
+        let r = isInOwnWindow ? 0 : KeelMetrics.windowCornerRadius
         KeelDrawing.fillRoundedRect(rect, radius: r, color: theme.background)
-        KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
+        if !isInOwnWindow {
+            KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
+        }
 
         // 1. Active traffic lights (`18, 18`)
-        let trafficColors = [
+        let trafficColors = isInOwnWindow ? [] : [
             KeelTheme.srgb(0xF2, 0x5C, 0x54),
             KeelTheme.srgb(0xFC, 0xBE, 0x1D),
             KeelTheme.srgb(0x28, 0xC1, 0x3C)
         ]
-        for (idx, dx) in ([18, 41, 64] as [CGFloat]).enumerated() {
+        for (idx, dx) in ([18, 41, 64] as [CGFloat]).enumerated() where idx < trafficColors.count {
             KeelDrawing.fillRoundedRect(
                 CGRect(x: dx, y: 18, width: 14, height: 14),
                 radius: 7,

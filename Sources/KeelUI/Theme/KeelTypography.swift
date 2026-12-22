@@ -184,6 +184,16 @@ public enum KeelTypography {
         return CGSize(width: ceil(size.width), height: ceil(size.height))
     }
 
+    /// `text` in one line when it fits `width`, otherwise in two, broken where the language breaks a line.
+    public static func inTwoLines(_ text: String, font: NSFont, width: CGFloat) -> [String] {
+        guard width > 0, measureSingleLine(text, font: font).width > width else { return [text] }
+        let setter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        let whole = text as NSString
+        let first = CTTypesetterSuggestLineBreak(setter, 0, Double(width))
+        guard first > 0, first < whole.length else { return [text] }
+        return [whole.substring(to: first), whole.substring(from: first)].map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
     /// Draws `text` vertically centered inside `rect` with horizontal `alignment` and tail truncation.
     public static func drawSingleLine(
         _ text: String,

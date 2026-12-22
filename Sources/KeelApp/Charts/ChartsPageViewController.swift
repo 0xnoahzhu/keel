@@ -118,11 +118,12 @@ public final class ChartsPageViewController: NSViewController {
         wireOverlays()
         observerToken = store.addObserver(isVisible: { [weak self, weak store] in
             guard let store else { return false }
-            if !store.isLocked && (store.navigation.page == .charts || !store.chartsGridState.poppedOutWindows.isEmpty) {
+            let isPageSeen = store.isMainWindowSeen && store.navigation.page == .charts
+            if !store.isLocked && (isPageSeen || !store.chartsGridState.poppedOutWindows.isEmpty) {
                 return true
             }
             return self?.popOutWindows.isEmpty == false || self?.holdsLensMark == true
-        }) { [weak self] in self?.syncFromStore() }
+        }, restsWithMainWindow: false) { [weak self] in self?.syncFromStore() }
         syncFromStore()
     }
 

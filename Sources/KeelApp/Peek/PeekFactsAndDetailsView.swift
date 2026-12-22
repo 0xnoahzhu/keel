@@ -273,7 +273,8 @@ internal enum PeekFactGridRenderer {
                 alignment: .right
             )
 
-            let meterW: CGFloat = 44.0
+            // Longer words leave a shorter bar, not none.
+            let meterW = min(44.0, max(20.0, vx - 7.0 - valueMinX + 2.0))
             let meterRect = CGRect(x: vx - 7.0 - meterW, y: rect.midY - 3.0, width: meterW, height: 6.0)
             if meterRect.minX >= valueMinX - 2.0 {
                 let trackColor = theme.text.withAlphaComponent(PeekThemePalette.isDarkCurrentAppearance() ? 0.14 : 0.12)

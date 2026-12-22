@@ -27,6 +27,9 @@ public struct TradingWorkspace: Sendable {
     public internal(set) var orderChartIntervalId = "5m"
     /// The questions IB's option model was asked last, each with the price of the underlying it was asked at.
     var modelAsks: [OptionModelQuestion: OptionModelAsk] = [:]
+    /// The order that the review sent last, and the note that says so (A21).
+    var sentOrderId: String?
+    var sentNote: SentOrderNote?
 }
 
 // MARK: - Order Window
@@ -364,9 +367,11 @@ extension KeelStore {
             send: { [weak self] submission in
                 guard let self else { throw CancellationError() }
                 switch submission {
-                case .place(let request): _ = try await self.placeOrder(request)
-                case .modify(let id, let patch): _ = try await self.modifyOrder(id: id, patch: patch)
-                case .exercise(let request): try await self.exerciseOption(request)
+                case .place(let request): self.trading.sentOrderId = try await self.placeOrder(request).id
+                case .modify(let id, let patch): self.trading.sentOrderId = try await self.modifyOrder(id: id, patch: patch).id
+                case .exercise(let request):
+                    self.trading.sentOrderId = nil
+                    try await self.exerciseOption(request)
                 }
             }
         ))
@@ -382,7 +387,7 @@ extension KeelStore {
         trading.observer = addObserver(isVisible: { [weak self] in
             guard let self else { return false }
             return self.trading.review != nil || self.orderInChange != nil
-        }) { [weak self] in
+        }, restsWithMainWindow: false) { [weak self] in
             self?.refreshReview()
             self?.closeChangeWithoutOrder()
         }
@@ -460,7 +465,9 @@ extension KeelStore {
                 forgetSentDraft(sent)
             }
             if isOnScreen { closeOrderWindowParkingDraft() }
+            let sentId = trading.sentOrderId
             await postTradingNote(text, in: Self.orderNotes)
+            await startFollowingSentOrder(id: sentId, sentence: session.review.sentence)
         } else if isCurrent, !isReviewOnScreen {
             let reason = session.review.preview.refusalText
             endReview()

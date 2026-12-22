@@ -69,6 +69,22 @@ struct LanguageAndAccessibilityTests {
         #expect(record.accessibility.isClean, "\(name): \(record.accessibility.issues)")
     }
 
+    @Test("Where text was cut off it is whole, in both languages (A21)",
+          arguments: ["notifications-page-narrow", "sidebar-add-symbol", "alert-window-small", "peek-index"])
+    func nothingCutOff(_ name: String) async throws {
+        for language in [AppLanguageChoice.english, .simplifiedChinese] {
+            let record = try await render(name, language: language)
+            let cut = record.drawnTexts.filter(\.isCutOff).map(\.text)
+            #expect(cut.isEmpty, "\(name) cuts off: \(cut.sorted().joined(separator: " | "))")
+            if name == "peek-index", language == .english {
+                // The heading says why nothing can be bought, in place of two buttons.
+                let texts = Set(record.drawnTexts.map(\.text))
+                #expect(texts.contains { $0.hasPrefix("An index cannot be traded. Trade its") })
+                #expect(!texts.contains("Show SPY"))
+            }
+        }
+    }
+
     @Test("In English every control has a name and a role too, and nothing important hangs at the lower edge",
           arguments: ["shell-portfolio", "shell-trade", "options-chain", "ticket-stock-limit-bracket", "bell-popover", "lock-screen-stock"])
     func surfaceInEnglish(_ name: String) async throws {

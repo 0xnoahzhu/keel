@@ -1,0 +1,189 @@
+import AppKit
+import KeelCore
+import KeelUI
+
+/// What Settings, Keyboard Shortcuts and About need of their card when it is the content of a real window: macOS draws the
+/// frame and the three buttons then.
+@MainActor
+protocol AuxiliaryCard: NSView {
+    var isInOwnWindow: Bool { get set }
+}
+
+/// A real window around one of the three cards.
+@MainActor
+final class AuxiliaryWindow: NSWindow {
+    var onUserActivity: (() -> Void)?
+    /// Closes what lies open inside the window; false when nothing did, and then the window itself closes.
+    var closeInnermost: (() -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+            onUserActivity?()
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
+    override func performClose(_ sender: Any?) {
+        if closeInnermost?() == true { return }
+        super.performClose(sender)
+    }
+
+    /// A key that nothing in the window wanted. Esc closes; the keys of the main window do nothing here.
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 53: cancelOperation(nil)
+        case 48: super.keyDown(with: event)
+        default: break
+        }
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if closeInnermost?() == true { return }
+        close()
+    }
+}
+
+/// Settings, Keyboard Shortcuts and About as windows of their own in the opened app (`PLAN.md` A21 point 5): they are moved
+/// and closed like any window, stay open behind the main window and stand in the Window menu. The store knows which are
+/// open and which one is in front; pictures and tests draw the same cards inside the main window instead.
+@MainActor
+final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
+    struct Content {
+        let id: String
+        let card: any AuxiliaryCard
+        let title: @MainActor () -> String
+        var closeInnermost: @MainActor () -> Bool = { false }
+        var onClosed: @MainActor () -> Void = {}
+        var onUserActivity: @MainActor () -> Void = {}
+    }
+
+    private let store: KeelStore
+    private let contents: [Content]
+    private weak var mainWindow: NSWindow?
+    private(set) var windows: [String: AuxiliaryWindow] = [:]
+    /// The windows that are open and not hidden by the lock.
+    private(set) var shownIds: Set<String> = []
+    private var lastFrontId: String?
+    private var keyObserver: (any NSObjectProtocol)?
+
+    init(store: KeelStore, mainWindow: NSWindow?, contents: [Content]) {
+        self.store = store
+        self.mainWindow = mainWindow
+        self.contents = contents
+        super.init()
+        store.hasSeparateAuxiliaryWindows = true
+        for content in contents { content.card.isInOwnWindow = true }
+        keyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let window = note.object as? NSWindow
+            MainActor.assumeIsolated { self?.becameKey(window) }
+        }
+    }
+
+    func stop() {
+        keyObserver.map(NotificationCenter.default.removeObserver)
+        keyObserver = nil
+        for window in windows.values {
+            window.orderOut(nil)
+            window.contentView = nil
+        }
+        windows.removeAll()
+        shownIds.removeAll()
+    }
+
+    /// The open windows in a steady order, for the Window menu.
+    var openWindows: [NSWindow] {
+        contents.compactMap { store.auxiliaryWindow($0.id) == nil ? nil : windows[$0.id] }
+    }
+
+    /// Opens, closes and names the windows as the store has them.
+    func sync(appearance: NSAppearance?) {
+        let front = store.isLocked ? nil : store.overlays.auxiliaryWindow?.id
+        for content in contents {
+            let isOpen = store.auxiliaryWindow(content.id) != nil
+            guard isOpen || windows[content.id] != nil else { continue }
+            let window = windows[content.id] ?? makeWindow(for: content)
+            window.title = content.title()
+            window.appearance = appearance
+            if !isOpen || store.isLocked {
+                // The lock hides them, Settings shows the account; unlocking brings them back.
+                if shownIds.remove(content.id) != nil { window.orderOut(nil) }
+            } else if front == content.id, lastFrontId != front || !shownIds.contains(content.id) {
+                shownIds.insert(content.id)
+                present(window, asKey: true)
+            } else if shownIds.insert(content.id).inserted {
+                present(window, asKey: false)
+            }
+        }
+        lastFrontId = front
+    }
+
+    private func makeWindow(for content: Content) -> AuxiliaryWindow {
+        let size = content.card.frame.size
+        let window = AuxiliaryWindow(
+            contentRect: CGRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: true
+        )
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isReleasedWhenClosed = false
+        window.isExcludedFromWindowsMenu = true // Keel lists its windows itself (`MenuController`).
+        window.contentView = content.card
+        window.setContentSize(size)
+        window.delegate = self
+        window.closeInnermost = content.closeInnermost
+        window.onUserActivity = content.onUserActivity
+        if let main = mainWindow?.frame {
+            window.setFrameOrigin(CGPoint(x: (main.midX - size.width / 2).rounded(), y: (main.midY - size.height / 2).rounded()))
+        } else {
+            window.center()
+        }
+        windows[content.id] = window
+        return window
+    }
+
+    /// Tests and pictures never put a window on the screen (Rule 15).
+    static func canPresentWindows() -> Bool {
+        NSApplication.shared.activationPolicy() == .regular && !OffscreenRenderer.isRenderingOffscreen
+    }
+
+    private func present(_ window: NSWindow, asKey: Bool) {
+        guard Self.canPresentWindows() else { return }
+        if asKey {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            window.orderFront(nil)
+        }
+    }
+
+    // MARK: What the Person Does With the Windows
+
+    /// Another window of Keel has the keyboard now.
+    func becameKey(_ window: NSWindow?) {
+        guard let window, !store.isLocked else { return }
+        if let id = windows.first(where: { $0.value === window })?.key {
+            lastFrontId = id
+            store.setFrontPopOut(setId: nil)
+            store.auxiliaryWindowCameToFront(id)
+        } else if let popOut = window.windowController as? ChartPopoutWindowController {
+            store.auxiliaryWindowLeftFront()
+            store.setFrontPopOut(setId: popOut.setId)
+        } else if window === mainWindow {
+            store.auxiliaryWindowLeftFront()
+            store.setFrontPopOut(setId: nil)
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let id = windows.first(where: { $0.value === notification.object as? NSWindow })?.key else { return }
+        shownIds.remove(id)
+        contents.first { $0.id == id }?.onClosed()
+        store.closeAuxiliaryWindow(id)
+    }
+}

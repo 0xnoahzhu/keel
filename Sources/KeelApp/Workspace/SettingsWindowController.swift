@@ -21,6 +21,7 @@ public final class SettingsWindowController: NSWindowController {
     public let store: KeelStore
     public let viewModel: SettingsViewModel
     public let embeddedCardView: NSView
+    var card: any AuxiliaryCard { cardView }
 
     public var theme: KeelTheme {
         didSet {
@@ -70,12 +71,12 @@ public final class SettingsWindowController: NSWindowController {
         var lastStoreKey: SettingsStoreKey?
         observerToken = store.addObserver(isVisible: { [weak store] in
             guard let store else { return false }
-            return !store.isLocked && store.overlays.auxiliaryWindow?.id == "settings"
-        }) { [weak self] in
+            return !store.isLocked && store.auxiliaryWindow("settings") != nil
+        }, restsWithMainWindow: false) { [weak self] in
             guard let self else { return }
             let s = self.store
             let key = SettingsStoreKey(
-                aux: s.overlays.auxiliaryWindow,
+                aux: s.auxiliaryWindow("settings"),
                 settings: s.settings,
                 connection: s.connectionState,
                 gateway: s.gatewayInfo,
@@ -137,7 +138,14 @@ public final class SettingsWindowController: NSWindowController {
 // MARK: - Settings Card Container (`720 × 520`)
 
 @MainActor
-private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable {
+private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCard {
+    var isInOwnWindow = false {
+        didSet {
+            sidebarView.isInOwnWindow = isInOwnWindow
+            needsDisplay = true
+        }
+    }
+
     let viewModel: SettingsViewModel
 
     var theme: KeelTheme {
@@ -196,9 +204,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable {
             self.onUserActivity?()
             self.viewModel.lockStocks.closeSearch()
             self.viewModel.cancelPINChange()
-            Task { @MainActor in
-                _ = await self.viewModel.store.dispatchCommand(.mainWin)
-            }
+            self.viewModel.store.closeAuxiliaryWindow("settings")
         }
         sidebarView.onSelectPane = { [weak self] pane in
             guard let self else { return }
@@ -659,7 +665,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        let r = KeelMetrics.windowCornerRadius
+        let r = isInOwnWindow ? 0 : KeelMetrics.windowCornerRadius
         NSGraphicsContext.saveGraphicsState()
         let clipPath = NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r)
         clipPath.addClip()
@@ -695,7 +701,9 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable {
         )
 
         NSGraphicsContext.restoreGraphicsState()
-        KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
+        if !isInOwnWindow {
+            KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
+        }
     }
 }
 
@@ -703,6 +711,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
+    var isInOwnWindow = false { didSet { needsDisplay = true } }
     var panes: [SettingsPaneRow] = [] {
         didSet { needsDisplay = true }
     }
@@ -767,7 +776,7 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        if closeControlsRect.contains(pt) {
+        if !isInOwnWindow, closeControlsRect.contains(pt) {
             onClose?()
             return
         }
@@ -789,12 +798,12 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
 
     override func draw(_ dirtyRect: NSRect) {
         // Active auxiliary window traffic lights (`18, 18`)
-        let trafficColors = [
+        let trafficColors = isInOwnWindow ? [] : [
             KeelTheme.srgb(0xF2, 0x5C, 0x54),
             KeelTheme.srgb(0xFC, 0xBE, 0x1D),
             KeelTheme.srgb(0x28, 0xC1, 0x3C)
         ]
-        for (idx, dx) in ([18, 41, 64] as [CGFloat]).enumerated() {
+        for (idx, dx) in ([18, 41, 64] as [CGFloat]).enumerated() where idx < trafficColors.count {
             KeelDrawing.fillRoundedRect(
                 CGRect(x: dx, y: 18, width: 14, height: 14),
                 radius: 7,

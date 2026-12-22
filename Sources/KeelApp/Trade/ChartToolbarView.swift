@@ -312,6 +312,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
     public var isDockedPeekOpen: Bool = false {
         didSet {
             if isDockedPeekOpen != oldValue {
+                syncButtonsFromViewModel()
                 needsDisplay = true
             }
         }
@@ -481,6 +482,12 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         } else {
             alertCountButton.isHidden = true
         }
+
+        // Beside the preview panel, which has `Open SPY`, the room goes to the sentence that says why nothing can be bought.
+        if vm.isReadOnlyIndex, isDockedPeekOpen {
+            showProxyButton.isHidden = true
+            alertButton.isHidden = !vm.isAlertEnabled
+        }
     }
 
     private var trailingControlsStartX: CGFloat {
@@ -616,13 +623,19 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         if vm.isReadOnlyIndex, let idxText = vm.readOnlyIndexExplanation, !idxText.isEmpty {
             let availW = max(0, maxContentX - x)
             if availW >= 80 {
-                KeelTypography.drawSingleLine(
-                    idxText,
-                    in: CGRect(x: x, y: 0, width: availW, height: h),
-                    font: KeelTypography.font(.callout, tabularDigits: false),
-                    color: theme.muted,
-                    alignment: .right
-                )
+                let font = KeelTypography.font(.callout, tabularDigits: false)
+                let lines = KeelTypography.inTwoLines(idxText, font: font, width: availW)
+                let lineHeight: CGFloat = 15
+                for (index, line) in lines.enumerated() {
+                    let top = (h - lineHeight * CGFloat(lines.count)) * 0.5 + CGFloat(index) * lineHeight
+                    KeelTypography.drawSingleLine(
+                        line,
+                        in: lines.count == 1 ? CGRect(x: x, y: 0, width: availW, height: h) : CGRect(x: x, y: top, width: availW, height: lineHeight),
+                        font: font,
+                        color: theme.muted,
+                        alignment: lines.count == 1 ? .right : .left
+                    )
+                }
             }
             return
         }

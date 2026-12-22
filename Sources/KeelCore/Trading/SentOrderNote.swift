@@ -1,0 +1,98 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+/// The note `Sent to IBKR: …` and what became of its order since: once the order is filled, cancelled or rejected the note
+/// says so, because it would claim something that is no longer true (`PLAN.md` A21 point 8).
+public struct SentOrderNote: Sendable, Hashable {
+    public enum Fate: Sendable, Hashable {
+        case working
+        case filled(price: Double?)
+        case cancelled
+        case expired
+        case rejected(reason: String?)
+    }
+
+    public let orderId: String
+    /// `Buy 100 NVDA, limit 184.36, day order, …`, as the review said it.
+    public let sentence: String
+    public private(set) var fate: Fate = .working
+
+    public init(orderId: String, sentence: String) {
+        self.orderId = orderId
+        self.sentence = sentence
+    }
+
+    /// Takes the order as IBKR has it now. What ended does not start again, but a reason may still come.
+    public mutating func follow(open: [Order], completed: [CompletedOrder], update: Order? = nil) {
+        if let ended = completed.first(where: { $0.order.id == orderId }) {
+            let words = [reasonSoFar, ended.order.rejectReason, ended.statusText].compactMap(\.self).first { !$0.isEmpty }
+            switch ended.outcome {
+            case .filled: fate = .filled(price: ended.order.averageFillPrice)
+            case .cancelled: fate = .cancelled
+            case .expired: fate = .expired
+            case .rejected: fate = .rejected(reason: words)
+            }
+            return
+        }
+        guard let order = update?.id == orderId ? update : open.first(where: { $0.id == orderId }) else { return }
+        switch order.status {
+        case .filled: fate = .filled(price: order.averageFillPrice)
+        case .cancelled, .apiCancelled: fate = .cancelled
+        case .inactive: fate = .rejected(reason: reasonSoFar ?? order.rejectReason)
+        default: break
+        }
+    }
+
+    /// IBKR's own words when it refuses an order come in a message of their own.
+    public mutating func reject(reason: String) {
+        fate = .rejected(reason: reason.isEmpty ? nil : reason)
+    }
+
+    private var reasonSoFar: String? {
+        if case .rejected(let reason) = fate { return reason }
+        return nil
+    }
+
+    public func text(_ localizer: Localizer) -> String {
+        switch fate {
+        case .working: return localizer.format("review.sent", sentence)
+        case .filled(let price?): return localizer.format("review.sent.filledAt", KeelFormat.decimal(price, decimals: 2), sentence)
+        case .filled(nil): return localizer.format("review.sent.filled", sentence)
+        case .cancelled: return localizer.format("review.sent.cancelled", sentence)
+        case .expired: return localizer.format("review.sent.expired", sentence)
+        case .rejected(let reason?):
+            return localizer.format("review.sent.rejectedBecause", sentence, reason.trimmingCharacters(in: CharacterSet(charactersIn: ". ")))
+        case .rejected(nil): return localizer.format("review.sent.rejected", sentence)
+        }
+    }
+
+    public var kind: InlineNoteKind {
+        if case .rejected = fate { return .warning }
+        return .info
+    }
+}
+
+extension KeelStore {
+    /// Remembers which order the note of a moment ago is about, and takes what happened to it while the note was made.
+    func startFollowingSentOrder(id: String?, sentence: String) async {
+        trading.sentNote = id.map { SentOrderNote(orderId: $0, sentence: sentence) }
+        await followSentOrder()
+    }
+
+    /// Called with every message about orders. A note that was dismissed, or that another one replaced, stays as it is.
+    func followSentOrder(update: Order? = nil, rejection: (orderId: String, reason: String)? = nil) async {
+        guard var note = trading.sentNote else { return }
+        guard undoSnapshot.note(for: Self.orderNotes)?.text == note.text(localizer) else {
+            trading.sentNote = nil
+            return
+        }
+        let before = note.fate
+        note.follow(open: liveOpenOrders, completed: liveCompletedOrders, update: update)
+        if let rejection, rejection.orderId == note.orderId { note.reject(reason: rejection.reason) }
+        guard note.fate != before else { return }
+        trading.sentNote = note
+        await undoStack.postNote(in: Self.orderNotes, text: note.text(localizer), kind: note.kind)
+        await refreshTradingNotes()
+    }
+}

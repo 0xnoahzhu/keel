@@ -1036,7 +1036,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
            (!ticketFoot.cells.isEmpty || !ticketFoot.changes.isEmpty) {
             showsImpactRow = true
             impactTitle = ticketFoot.title
-            impactCells = ticketFoot.cells
+            impactCells = review.impactCells
             impactChanges = ticketFoot.changes
             impactEmptyText = ticketFoot.emptyText
         } else {

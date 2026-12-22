@@ -4,15 +4,17 @@ import KeelCore
 // MARK: - Native NSMenu Builder (`MenuSection`, `MenuEntry`, `ContextMenuItemSpec`)
 
 @MainActor
-private final class MenuActionTrampoline: NSObject {
+private final class MenuActionTrampoline: NSObject, NSMenuItemValidation {
     static let shared = MenuActionTrampoline()
 
     final class CommandPayload: NSObject {
         let commandId: CommandId
+        let isEnabled: Bool
         let handler: @MainActor (CommandId) -> Void
 
-        init(commandId: CommandId, handler: @escaping @MainActor (CommandId) -> Void) {
+        init(commandId: CommandId, isEnabled: Bool, handler: @escaping @MainActor (CommandId) -> Void) {
             self.commandId = commandId
+            self.isEnabled = isEnabled
             self.handler = handler
         }
     }
@@ -27,6 +29,11 @@ private final class MenuActionTrampoline: NSObject {
         }
     }
 
+    /// In the menu bar macOS asks before a menu opens and before a key is taken: the answer is the menu model's.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        (menuItem.representedObject as? CommandPayload)?.isEnabled ?? menuItem.isEnabled
+    }
+
     @objc func invokeCommand(_ sender: NSMenuItem) {
         guard let payload = sender.representedObject as? CommandPayload else { return }
         payload.handler(payload.commandId)
@@ -38,12 +45,41 @@ private final class MenuActionTrampoline: NSObject {
     }
 }
 
+/// What macOS itself does for a command, as the selector of its menu item (`A21`). An item with one of these has no target:
+/// AppKit finds who answers, from the text field being edited over the window to the application, and dims the item when
+/// nobody does.
+extension CommandId {
+    @MainActor
+    public var standardAction: Selector? {
+        switch self {
+        case .hide: return #selector(NSApplication.hide(_:))
+        case .hideOthers: return #selector(NSApplication.hideOtherApplications(_:))
+        case .showAll: return #selector(NSApplication.unhideAllApplications(_:))
+        case .quit: return #selector(NSApplication.terminate(_:))
+        case .closeWindow: return #selector(NSWindow.performClose(_:))
+        case .minimize: return #selector(NSWindow.performMiniaturize(_:))
+        case .zoom: return #selector(NSWindow.performZoom(_:))
+        case .fullScreen: return #selector(NSWindow.toggleFullScreen(_:))
+        case .cut: return #selector(NSText.cut(_:))
+        case .copy: return #selector(NSText.copy(_:))
+        case .paste: return #selector(NSText.paste(_:))
+        case .selectAll: return #selector(NSResponder.selectAll(_:))
+        case .undo: return Selector(("undo:"))
+        case .redo: return Selector(("redo:"))
+        default: return nil
+        }
+    }
+}
+
 /// Builds native AppKit `NSMenu` hierarchies from `KeelCore`'s `MenuSection`, `MenuEntry`, and `ContextMenuItemSpec` (`A13` item 5, `LIQUID-GLASS-RULES.md` §8).
 @MainActor
 public enum KeelMenuBuilder {
     /// Builds the full macOS main menu bar (`Keel`, `File`, `Edit`, `View`, `Trade`, `Window`, `Help`, `Simulate`).
+    ///
+    /// `undoTarget` answers `undo:` and `redo:`: the window would take them for itself, and it knows nothing of Keel's own undo.
     public static func buildMainMenu(
         sections: [MenuSection],
+        undoTarget: AnyObject? = nil,
         onCommand: @escaping @MainActor (CommandId) -> Void
     ) -> NSMenu {
         let mainMenu = NSMenu()
@@ -55,6 +91,8 @@ public enum KeelMenuBuilder {
                 title: section.title,
                 entries: section.entries,
                 includeShortcuts: true,
+                isInMenuBar: true,
+                undoTarget: undoTarget,
                 onCommand: onCommand
             )
             mainMenu.addItem(topItem)
@@ -68,10 +106,12 @@ public enum KeelMenuBuilder {
         title: String = "",
         entries: [MenuEntry],
         includeShortcuts: Bool = true,
+        isInMenuBar: Bool = false,
+        undoTarget: AnyObject? = nil,
         onCommand: @escaping @MainActor (CommandId) -> Void
     ) -> NSMenu {
         let menu = NSMenu(title: title)
-        menu.autoenablesItems = false
+        menu.autoenablesItems = isInMenuBar
 
         for entry in entries {
             switch entry {
@@ -83,7 +123,6 @@ public enum KeelMenuBuilder {
                 let (keyEq, modMask) = includeShortcuts ? appKitKeyEquivalent(for: cmd.shortcut) : ("", NSEvent.ModifierFlags())
                 let item = NSMenuItem(title: cmd.title, action: nil, keyEquivalent: keyEq)
                 item.keyEquivalentModifierMask = modMask
-                item.image = nil // macOS 27 hides menu item icons (`LIQUID-GLASS-RULES.md` §8)
                 if let checked = cmd.isChecked {
                     item.state = checked ? .on : .off
                 } else {
@@ -99,25 +138,37 @@ public enum KeelMenuBuilder {
                         title: cmd.title,
                         entries: subEntries,
                         includeShortcuts: includeShortcuts,
+                        isInMenuBar: isInMenuBar,
+                        undoTarget: undoTarget,
                         onCommand: onCommand
                     )
                     menu.addItem(item)
                     menu.setSubmenu(sub, for: item)
                 } else {
-                    if !cmd.isSystemCommand {
+                    if isInMenuBar, let action = cmd.id.standardAction, !isUndoOrRedo(cmd.id) || undoTarget != nil {
+                        item.action = action
+                        item.target = isUndoOrRedo(cmd.id) ? undoTarget : nil
+                    } else if !cmd.isSystemCommand {
                         item.target = MenuActionTrampoline.shared
                         item.action = #selector(MenuActionTrampoline.invokeCommand(_:))
                         item.representedObject = MenuActionTrampoline.CommandPayload(
                             commandId: cmd.id,
+                            isEnabled: cmd.isEnabled,
                             handler: onCommand
                         )
                     }
+                    // macOS 27 hides menu item icons (`LIQUID-GLASS-RULES.md` §8); AppKit gives items with its own selectors one
+                    // unless both say no.
+                    item.preferredImageVisibility = .hidden
+                    item.image = nil
                     menu.addItem(item)
                 }
             }
         }
         return menu
     }
+
+    private static func isUndoOrRedo(_ id: CommandId) -> Bool { id == .undo || id == .redo }
 
     /// Builds a context `NSMenu` from `[ContextMenuItemSpec]` (never includes shortcuts or icons per `LIQUID-GLASS-RULES.md` §8).
     public static func buildContextMenu(

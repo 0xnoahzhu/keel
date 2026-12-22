@@ -682,7 +682,8 @@ public final class PortfolioPageViewController: NSViewController {
             guard isOption, pos.quantity > 0 else { return }
             let gate = store.currentTradeGate(forSymbol: pos.contract.symbol)
             if gate.isAllowed {
-                store.openSheet("exercise", argument: pos.id)
+                // A21: the review of the exercise is the sheet for it.
+                Task { @MainActor [store] in _ = await store.openExerciseReview(pos.contract) }
             } else {
                 _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: .buy, quantity: 1)
             }
@@ -858,11 +859,6 @@ public final class PortfolioPageViewController: NSViewController {
         if !isModifyPop { modifyOrderPopover.removeFromSuperview() }
 
         if ownsActivePopover {
-            // Hide `MainWindowController`'s generic placeholder popover card while a rich Portfolio popover is active.
-            for sub in host.subviews where String(describing: type(of: sub)).contains("GenericPopoverOverlayHostView") {
-                sub.isHidden = true
-            }
-
             let lockCover = host.subviews.first(where: { $0 is LockScreenCoverView })
             let attach: (NSView) -> Void = { popView in
                 if popView.superview !== host {

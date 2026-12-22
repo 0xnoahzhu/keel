@@ -16,7 +16,7 @@ import KeelUI
 /// When `createLiveWindow` is `false` (default for unit tests and `--snapshot` runs), builds and lays out the complete
 /// `1440 × 900` `workspaceRootView` hierarchy off-screen without creating or ordering any `NSWindow` (`RULES.md` Rule 15).
 @MainActor
-public final class MainWindowController: NSWindowController {
+public final class MainWindowController: NSWindowController, NSMenuItemValidation {
     public let store: KeelStore
     public let workspaceRootView: NSView
 
@@ -63,8 +63,13 @@ public final class MainWindowController: NSWindowController {
     private let sidebarResizeHandleView = SidebarResizeDividerView()
     private let offscreenWindowControlsView: OffscreenTrafficLightsView
 
-    private var genericSheetView: KeelSheetOverlayView?
-    private var genericPopoverHostView: GenericPopoverOverlayHostView?
+    /// Settings, Keyboard Shortcuts and About as real windows; nil in pictures and tests, which draw them as cards.
+    private(set) var auxiliaryWindows: AuxiliaryWindowHost?
+    /// Called when a window beside the main one opened, closed or got another name.
+    var onWindowsChanged: (@MainActor () -> Void)?
+    private var lastOtherWindowTitles: [String] = []
+    private var windowObservers: [any NSObjectProtocol] = []
+    private var lastPage: WorkspacePageId?
     private var confirmationAlertView: KeelConfirmationAlertView?
     private var auxiliaryScrimView = KeelFlippedView()
     private(set) var openMenuOverlayView: KeelMenuView?
@@ -181,6 +186,7 @@ public final class MainWindowController: NSWindowController {
         self.sidebarWidth = initialSidebarW
         self.toolbarController.sidebarWidth = initialSidebarW
 
+        if let liveWin { useRealWindows(beside: liveWin) }
         assembleHierarchy()
         alerts.menus.rootView = root
         toolbarController.notifications = alerts.notifications
@@ -231,6 +237,9 @@ public final class MainWindowController: NSWindowController {
             NSWorkspace.shared.notificationCenter.removeObserver(displayOptionsObserver)
             self.displayOptionsObserver = nil
         }
+        for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
+        windowObservers.removeAll()
+        auxiliaryWindows?.stop()
         alertsCoordinator.stop()
         bellPopoverController.stop()
         notificationsPageViewController.stop()
@@ -249,6 +258,10 @@ public final class MainWindowController: NSWindowController {
         guard let keyInput = Self.convertKeyEvent(event, in: window) else {
             return .ignored
         }
+        return await handleKeyInput(keyInput)
+    }
+
+    private func handleKeyInput(_ keyInput: KeyInputEvent) async -> KeyDispatchOutcome {
         if store.isLocked {
             return await lockScreenCoverView.handleKeyInput(keyInput)
         }
@@ -350,9 +363,11 @@ public final class MainWindowController: NSWindowController {
 
         // Layer 3: Auxiliary Window Cards (`Settings`, `Keyboard Shortcuts`, `About Keel`)
         rootView.addSubview(auxiliaryScrimView)
-        auxiliaryScrimView.addSubview(settingsWindowController.embeddedCardView)
-        auxiliaryScrimView.addSubview(shortcutsWindowController.embeddedCardView)
-        auxiliaryScrimView.addSubview(aboutWindowController.embeddedCardView)
+        if auxiliaryWindows == nil {
+            auxiliaryScrimView.addSubview(settingsWindowController.embeddedCardView)
+            auxiliaryScrimView.addSubview(shortcutsWindowController.embeddedCardView)
+            auxiliaryScrimView.addSubview(aboutWindowController.embeddedCardView)
+        }
 
         // Layer 4: Popovers (`⌘K` Command Palette, Toolbar Bell)
         rootView.addSubview(commandPalettePopover)
@@ -447,22 +462,28 @@ public final class MainWindowController: NSWindowController {
         orderWindowSheetController.view.isHidden = !showOrderWindow
         alertWindowSheetController.view.isHidden = !showAlertWindow
         syncManageListsSheetOverlay(isVisible: showManageLists)
-        syncGenericSheetOverlay(
-            sheetId: (!locked && !showOrderWindow && !showAlertWindow && !showManageLists) ? effectiveSheetId : nil
-        )
 
-        // Auxiliary windows (`Settings`, `Keyboard Shortcuts`, `About Keel`)
-        let auxId = locked ? nil : store.overlays.auxiliaryWindow?.id
+        // Auxiliary windows (`Settings`, `Keyboard Shortcuts`, `About Keel`): real ones, or cards in pictures and tests
+        auxiliaryWindows?.sync(appearance: window?.appearance)
+        let auxId = locked || auxiliaryWindows != nil ? nil : store.overlays.auxiliaryWindow?.id
         let showSettings = (auxId == "settings")
         let showShortcuts = (auxId == "settings.shortcuts")
         let showAbout = (auxId == "settings.about")
         auxiliaryScrimView.isHidden = !(showSettings || showShortcuts || showAbout)
-        settingsWindowController.embeddedCardView.isHidden = !showSettings
-        shortcutsWindowController.embeddedCardView.isHidden = !showShortcuts
-        aboutWindowController.embeddedCardView.isHidden = !showAbout
+        // A card in a window of its own is always shown: the window opens and closes.
+        let areInWindows = auxiliaryWindows != nil
+        settingsWindowController.embeddedCardView.isHidden = !showSettings && !areInWindows
+        shortcutsWindowController.embeddedCardView.isHidden = !showShortcuts && !areInWindows
+        aboutWindowController.embeddedCardView.isHidden = !showAbout && !areInWindows
 
-        // Popovers (`CommandPalettePopover`, `BellPopoverController`, Watchlist/Chart popovers, or generic popover)
+        // Popovers (`CommandPalettePopover`, `BellPopoverController`, Watchlist/Chart popovers). The pages draw their own.
         var pop = locked ? nil : store.overlays.popover
+        if let lastPage, lastPage != activePage, let open = pop, !Self.popoversOfTheShell.contains(open.id) {
+            // It belonged to the page that was left: nothing would show it, and it would still take the keys.
+            store.closePopover()
+            pop = nil
+        }
+        lastPage = activePage
         if !locked,
            pop?.id == WatchlistAddResultsPopoverViewModel.popoverId,
            !store.watchlistUIState.isAddFieldActive {
@@ -480,15 +501,19 @@ public final class MainWindowController: NSWindowController {
                 || pop?.id == TradeChartToolbarViewModel.intervalPopoverId
         )
         syncWatchlistAndChartPopovers(popover: isA03Popover ? pop : nil)
-        syncGenericPopoverOverlay(
-            popover: (pop?.id != "palette" && pop?.id != "notifications.bell" && !isA03Popover) ? pop : nil
-        )
 
         // Confirmation Alert (`Cancel Order`, `Cancel All`, trade gate refusal)
         syncConfirmationAlertOverlay(alert: locked ? nil : store.overlays.confirmationAlert)
 
         // Open Menu / Context Menu & Tooltip overlays
         syncMenuAndTooltipOverlays()
+        rootView.reachableSurfaces = reachableSurfaces(isLocked: locked)
+
+        let otherWindowTitles = otherOpenWindows.map(\.title)
+        if otherWindowTitles != lastOtherWindowTitles {
+            lastOtherWindowTitles = otherWindowTitles
+            onWindowsChanged?()
+        }
 
         // Ensure any surface that just became visible refreshes before layout & drawing.
         store.refreshNewlyVisibleObservers()
@@ -521,11 +546,130 @@ public final class MainWindowController: NSWindowController {
         }
     }
 
-    /// Popovers whose size depends on what they list, placeholders that are made anew at every refresh, and the floating
-    /// preview panel: they are placed again although the chrome of the window is the same.
+    // MARK: - Windows of macOS (A21)
+
+    /// Popovers that the window itself shows, on every page. The others belong to the page that opened them.
+    static let popoversOfTheShell: Set<String> = [
+        "palette",
+        "notifications.bell",
+        WatchlistPickerPopoverViewModel.popoverId,
+        WatchlistAddResultsPopoverViewModel.popoverId
+    ]
+
+    /// Settings, Keyboard Shortcuts and About get windows of their own.
+    func useAuxiliaryWindows(beside main: NSWindow?) {
+        let settings = settingsWindowController.viewModel
+        let activity: @MainActor () -> Void = { [weak self] in self?.noteWorkspaceUserActivity() }
+        let shortcuts = shortcutsWindowController.viewModel
+        let phrases: @MainActor () -> Localizer = { [store] in store.localizer }
+        auxiliaryWindows = AuxiliaryWindowHost(store: store, mainWindow: main, contents: [
+            .init(
+                id: "settings",
+                card: settingsWindowController.card,
+                title: { phrases().string("window.settings") },
+                closeInnermost: {
+                    if settings.pinForm != nil {
+                        settings.cancelPINChange()
+                        return true
+                    }
+                    guard settings.lockStocks.isSearchOpen else { return false }
+                    settings.lockStocks.closeSearch()
+                    return true
+                },
+                onClosed: {
+                    settings.lockStocks.closeSearch()
+                    settings.cancelPINChange()
+                },
+                onUserActivity: activity
+            ),
+            .init(id: "settings.shortcuts", card: shortcutsWindowController.card, title: { shortcuts.title }, onUserActivity: activity),
+            .init(
+                id: "settings.about",
+                card: aboutWindowController.card,
+                title: { phrases().string("menu.item.about") },
+                onUserActivity: activity
+            )
+        ])
+    }
+
+    /// The opened app: the three windows, and the store hears whether the main window can be seen and whether it fills the
+    /// screen.
+    private func useRealWindows(beside main: NSWindow) {
+        useAuxiliaryWindows(beside: main)
+        store.bringMainWindowForward = { [weak main] in
+            guard let main, AuxiliaryWindowHost.canPresentWindows() else { return }
+            if main.isMiniaturized { main.deminiaturize(nil) }
+            main.makeKeyAndOrderFront(nil)
+        }
+        (main as? KeyRoutingWindow)?.closeInnermost = { [weak self] in self?.closeInnermostSurface() ?? false }
+
+        func follow(_ name: Notification.Name, _ act: @escaping @MainActor (KeelStore, NSWindow) -> Void) {
+            windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: main, queue: .main) { [weak store, weak main] _ in
+                MainActor.assumeIsolated {
+                    if let store, let main { act(store, main) }
+                }
+            })
+        }
+        follow(NSWindow.didChangeOcclusionStateNotification) { $0.setMainWindowSeen($1.occlusionState.contains(.visible)) }
+        follow(NSWindow.didMiniaturizeNotification) { store, _ in store.setMainWindowSeen(false) }
+        follow(NSWindow.didDeminiaturizeNotification) { store, _ in store.setMainWindowSeen(true) }
+        follow(NSWindow.didEnterFullScreenNotification) { store, _ in store.setFullScreen(true) }
+        follow(NSWindow.didExitFullScreenNotification) { store, _ in store.setFullScreen(false) }
+    }
+
+    /// The windows beside the main one that are open now, for the Window menu.
+    public var otherOpenWindows: [NSWindow] {
+        let charts = chartsPageViewController.popOutWindows.sorted { $0.key < $1.key }.compactMap(\.value.window)
+        return (auxiliaryWindows?.openWindows ?? []) + charts
+    }
+
+    /// `Close Window` closes what lies in front: a menu, a popover, a question, a sheet, the preview that floats. False when
+    /// only the window itself is left.
+    func closeInnermostSurface() -> Bool {
+        guard !store.isLocked else { return false }
+        let overlays = store.overlays
+        let hasSurface = overlays.openMenuId != nil || overlays.contextMenu != nil || overlays.popover != nil
+            || overlays.confirmationAlert != nil || overlays.sheet != nil || store.isOrderReviewOpen || alertsCoordinator.menus.isOpen
+        guard hasSurface else {
+            guard overlays.isPeekOpen, overlays.isPeekFloating else { return false }
+            store.closeQuickLook()
+            return true
+        }
+        if overlays.tooltip != nil { store.presentTooltip(nil) }
+        // Esc knows what lies in front, and what closing it means.
+        Task { @MainActor in _ = await self.handleKeyInput(KeyInputEvent(key: .escape)) }
+        return true
+    }
+
+    var reachableSurfaces: [NSView]? { rootView.reachableSurfaces }
+
+    /// What can be reached while something covers the page: the lock screen, a question, or a sheet with what opened over it.
+    private func reachableSurfaces(isLocked: Bool) -> [NSView]? {
+        if isLocked { return [lockScreenCoverView] }
+        let modal: NSView?
+        if let confirmationAlertView {
+            modal = confirmationAlertView
+        } else {
+            modal = [manageListsSheetView, alertWindowSheetController.view, orderWindowSheetController.view]
+                .compactMap(\.self).last { !$0.isHidden }
+        }
+        guard let modal, let index = rootView.subviews.firstIndex(of: modal) else { return nil }
+        return rootView.subviews[index...].filter { !$0.isHidden }
+    }
+
+    /// `Edit › Copy` outside a text field: the selected row, as text.
+    @objc public func copy(_ sender: Any?) {
+        Task { @MainActor in _ = await store.dispatchCommand(.copy) }
+    }
+
+    public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard menuItem.action == CommandId.copy.standardAction else { return true }
+        return CommandRouter.find(.copy, in: store.menus())?.isEnabled ?? false
+    }
+
+    /// Popovers whose size depends on what they list, and the floating preview panel: they are placed again although the chrome of the window is the same.
     private var hasOverlayThatFollowsItsContent: Bool {
         watchlistPickerPopoverView != nil || addSymbolPopoverView != nil || chartIntervalPopoverView != nil
-            || genericSheetView != nil || genericPopoverHostView != nil
             || !commandPalettePopover.isHidden || !bellPopoverController.view.isHidden
             || (store.overlays.isPeekOpen && store.overlays.isPeekFloating)
     }
@@ -617,55 +761,6 @@ public final class MainWindowController: NSWindowController {
         default:
             break
         }
-    }
-
-    private func syncGenericSheetOverlay(sheetId: String?) {
-        guard let sheetId else {
-            genericSheetView?.removeFromSuperview()
-            genericSheetView = nil
-            return
-        }
-        genericSheetView?.removeFromSuperview()
-        let placeholder = SimpleNamedSurfaceView(label: sheetId, theme: theme)
-        let sheet = KeelSheetOverlayView(
-            sheetTitle: nil,
-            cardSize: CGSize(width: 480, height: 360),
-            contentView: placeholder,
-            cancelButtonTitle: store.phraseBook.dismiss,
-            theme: theme,
-            onCancel: { [weak self] in
-                guard let self else { return }
-                Task { @MainActor in
-                    _ = await self.store.handleEscape()
-                }
-            }
-        )
-        rootView.addSubview(sheet, positioned: .below, relativeTo: auxiliaryScrimView)
-        genericSheetView = sheet
-    }
-
-    private func syncGenericPopoverOverlay(popover: PopoverOverlay?) {
-        guard let popover else {
-            genericPopoverHostView?.removeFromSuperview()
-            genericPopoverHostView = nil
-            return
-        }
-        genericPopoverHostView?.removeFromSuperview()
-        let body = SimpleNamedSurfaceView(label: popover.id, isOnGlass: true, theme: theme)
-        let popView = KeelPopoverView(contentView: body, theme: theme) { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                _ = await self.store.handleEscape()
-            }
-        }
-        let host = GenericPopoverOverlayHostView(popoverView: popView) { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                _ = await self.store.handleEscape()
-            }
-        }
-        rootView.addSubview(host, positioned: .below, relativeTo: lockScreenCoverView)
-        genericPopoverHostView = host
     }
 
     private func syncConfirmationAlertOverlay(alert: ConfirmationAlertOverlay?) {
@@ -874,14 +969,15 @@ public final class MainWindowController: NSWindowController {
         orderWindowSheetController.view.frame = bounds
         alertWindowSheetController.view.frame = bounds
         manageListsSheetView?.frame = bounds
-        genericSheetView?.frame = bounds
         confirmationAlertView?.frame = bounds
 
         // Auxiliary Window Cards (`Settings`, `Shortcuts`, `About`)
         auxiliaryScrimView.frame = bounds
-        centerCard(settingsWindowController.embeddedCardView, size: SettingsWindowController.preferredWindowSize, in: bounds)
-        centerCard(shortcutsWindowController.embeddedCardView, size: ShortcutsWindowController.preferredWindowSize, in: bounds)
-        centerCard(aboutWindowController.embeddedCardView, size: AboutWindowController.preferredWindowSize, in: bounds)
+        if auxiliaryWindows == nil {
+            centerCard(settingsWindowController.embeddedCardView, size: SettingsWindowController.preferredWindowSize, in: bounds)
+            centerCard(shortcutsWindowController.embeddedCardView, size: ShortcutsWindowController.preferredWindowSize, in: bounds)
+            centerCard(aboutWindowController.embeddedCardView, size: AboutWindowController.preferredWindowSize, in: bounds)
+        }
 
         // Popovers
         if !commandPalettePopover.isHidden {
@@ -923,20 +1019,6 @@ public final class MainWindowController: NSWindowController {
                 CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
             } ?? tradePageViewController.chartToolbarView.moreButtonAnchorInRoot(rootView)
             ivPop.place(at: anchor, within: bounds)
-        }
-
-        if let genericPopHost = genericPopoverHostView, let pop = store.overlays.popover {
-            genericPopHost.frame = bounds
-            let anchor = pop.anchor.map {
-                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-            } ?? CGRect(x: bounds.midX - 40, y: toolbarH, width: 80, height: 28)
-            _ = genericPopHost.popoverView.place(
-                at: anchor,
-                bodySize: CGSize(width: 300, height: 200),
-                preferredSide: .bottom,
-                alignment: .center,
-                bounds: bounds.insetBy(dx: 8, dy: 8)
-            )
         }
 
         placeMenuAndTooltip(in: bounds)
@@ -1102,6 +1184,22 @@ public final class MainWindowController: NSWindowController {
 private final class KeyRoutingWindow: NSWindow {
     var onUserActivity: (() -> Void)?
     var onRouteKeyEvent: ((NSEvent) -> Bool)?
+    /// Closes what lies open over the page; false when nothing does, and then the window itself closes.
+    var closeInnermost: (() -> Bool)?
+
+    override func performClose(_ sender: Any?) {
+        if closeInnermost?() == true { return }
+        super.performClose(sender)
+    }
+
+    /// Every key went to `onRouteKeyEvent` already. NSWindow would look for it in the menu bar once more, and a key without
+    /// Command, such as `A`, would act twice.
+    override func keyDown(with event: NSEvent) {
+        guard event.modifierFlags.isDisjoint(with: [.command, .control]), event.keyCode != 48 else {
+            super.keyDown(with: event)
+            return
+        }
+    }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
@@ -1129,6 +1227,31 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable {
     var onLayout: (() -> Void)?
     var onKeyDown: ((NSEvent) -> Void)?
     var onUserActivity: (() -> Void)?
+
+    /// What VoiceOver can reach while a sheet, a question or the lock screen covers the rest; nil when all of it is free.
+    var reachableSurfaces: [NSView]? {
+        didSet {
+            if oldValue?.map(ObjectIdentifier.init) != reachableSurfaces?.map(ObjectIdentifier.init) {
+                NSAccessibility.post(element: self, notification: .layoutChanged)
+            }
+        }
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        guard let reachableSurfaces else { return super.accessibilityChildren() }
+        return NSAccessibility.unignoredChildren(from: reachableSurfaces)
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        // AppKit asks on the main thread, but does not say so in the type.
+        nonisolated(unsafe) var covered: Any?
+        let isCovered = MainActor.assumeIsolated {
+            guard let reachableSurfaces else { return false }
+            covered = reachableSurfaces.last { $0.accessibilityFrame().contains(point) }?.accessibilityHitTest(point) ?? self
+            return true
+        }
+        return isCovered ? covered : super.accessibilityHitTest(point)
+    }
 
     init(frame: CGRect, theme: KeelTheme) {
         self.theme = theme
@@ -1229,61 +1352,5 @@ private final class OffscreenTrafficLightsView: KeelFlippedView, KeelThemeable {
             let circle = CGRect(x: dx, y: 0, width: 14, height: 14)
             KeelDrawing.fillRoundedRect(circle, radius: 7, color: colors[idx])
         }
-    }
-}
-
-@MainActor
-private final class GenericPopoverOverlayHostView: KeelFlippedView {
-    let popoverView: KeelPopoverView
-    let onDismiss: () -> Void
-
-    init(popoverView: KeelPopoverView, onDismiss: @escaping () -> Void) {
-        self.popoverView = popoverView
-        self.onDismiss = onDismiss
-        super.init(frame: .zero)
-        addSubview(popoverView)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        if !popoverView.frame.contains(pt) {
-            onDismiss()
-        }
-    }
-}
-
-@MainActor
-private final class SimpleNamedSurfaceView: KeelFlippedView, KeelThemeable {
-    let label: String
-    let isOnGlass: Bool
-    var theme: KeelTheme {
-        didSet { needsDisplay = true }
-    }
-
-    init(label: String, isOnGlass: Bool = false, theme: KeelTheme) {
-        self.label = label
-        self.isOnGlass = isOnGlass
-        self.theme = theme
-        super.init(frame: .zero)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        KeelTypography.drawSingleLine(
-            label,
-            in: bounds.insetBy(dx: 16, dy: 0),
-            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
-            color: isOnGlass ? theme.glassSecondaryInk : theme.muted,
-            alignment: .center
-        )
     }
 }

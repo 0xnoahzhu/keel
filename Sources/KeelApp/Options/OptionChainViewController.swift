@@ -871,9 +871,6 @@ public final class OptionChainViewController: NSViewController {
         if !isColumnsPop {
             columnChooserPopover.removeFromSuperview()
         } else {
-            for sub in host.subviews where String(describing: type(of: sub)).contains("GenericPopoverOverlayHostView") {
-                sub.isHidden = true
-            }
             let lockCover = host.subviews.first(where: { $0 is LockScreenCoverView })
             if columnChooserPopover.superview !== host {
                 columnChooserPopover.removeFromSuperview()
