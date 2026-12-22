@@ -8,12 +8,8 @@ import KeelUI
 /// Compatibility alias matching `A03`'s secondary file listing while preserving the canonical surface table name `ListPaneView`.
 public typealias WatchlistPaneView = ListPaneView
 
-/// Shared watchlist view displayed in the `264 pt` Liquid Glass sidebar (`212...340 pt`) and, when the sidebar is hidden,
-/// in the `300 pt` leading column of the `Trade` page (`ANSWERS.md`, `PLAN.md` A01 & A03, `watchlist.html`, `watchlist.css`).
-///
-/// `A01` renders the active list's title row, `IB` scanner tag, `+` button, width-adaptive sortable column heads,
-/// inline note / frozen banner, and live tabular symbol rows; `A03` completes the list-picker popover, inline add field,
-/// drag reorder, column drag/resize, and `Manage Lists` sheet.
+/// Shared Watchlist view displayed in the `264 pt` Liquid Glass sidebar (`212...340 pt`) and, when the sidebar is hidden,
+/// in the `300 pt` leading column of the `Trade` page (`ANSWERS.md`, `PLAN.md` A01 & A03, `watchlist.html`, `watchlist.css`, `watchlist.js`).
 @MainActor
 public final class ListPaneView: NSView, KeelThemeable {
     public enum SortColumn: String, Sendable, Hashable, CaseIterable {
@@ -21,6 +17,24 @@ public final class ListPaneView: NSView, KeelThemeable {
         case last
         case change
         case changePercent
+
+        public var columnId: WatchlistColumnId {
+            switch self {
+            case .symbol: return .symbol
+            case .last: return .last
+            case .change: return .change
+            case .changePercent: return .changePercent
+            }
+        }
+
+        public init(_ columnId: WatchlistColumnId) {
+            switch columnId {
+            case .symbol: self = .symbol
+            case .last: self = .last
+            case .change: self = .change
+            case .changePercent: self = .changePercent
+            }
+        }
     }
 
     public enum SortOrder: Sendable, Hashable {
@@ -43,6 +57,8 @@ public final class ListPaneView: NSView, KeelThemeable {
     public var isEmbeddedInSidebar: Bool {
         didSet {
             if isEmbeddedInSidebar != oldValue {
+                rowsView.isEmbeddedInSidebar = isEmbeddedInSidebar
+                for btn in headerButtons { btn.isEmbeddedInSidebar = isEmbeddedInSidebar }
                 needsDisplay = true
             }
         }
@@ -52,9 +68,12 @@ public final class ListPaneView: NSView, KeelThemeable {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             plusButton.theme = theme
+            titleRenameField?.theme = theme
+            addSymbolField?.theme = theme
             noteBarView?.theme = theme
             scrollView.applyKeelTheme(theme)
             rowsView.theme = theme
+            for btn in headerButtons { btn.theme = theme }
             needsLayout = true
             needsDisplay = true
         }
@@ -63,14 +82,38 @@ public final class ListPaneView: NSView, KeelThemeable {
     /// Per-list remembered sort states (`ANSWERS.md`: "Every list remembers its own sorting").
     public private(set) var sortStateByListId: [String: ListSortState] = [:]
 
+    /// Current column layout synchronized with `WatchlistStore`.
+    public private(set) var columnLayout: WatchlistColumnLayout = WatchlistColumnLayout()
+
+    /// Symbol whose row context menu is currently open (highlights row in active blue `--sel-row` per `sidebar-row-menu-dark.png`).
+    public var contextMenuHighlightedSymbol: String? {
+        didSet {
+            rowsView.contextMenuHighlightedSymbol = contextMenuHighlightedSymbol
+            needsDisplay = true
+        }
+    }
+
     private let plusButton: KeelIconButton
+    private var titleRenameField: KeelTextField?
+    private var activeRenameListId: String?
+    private var addSymbolField: KeelTextField?
+    private var headerButtons: [WatchlistColumnHeaderButtonView] = []
     private var noteBarView: KeelNoteBarView?
     private let scrollView = NSScrollView()
     private let rowsView: ListRowsContentView
+
+    private var cachedSnapshot: WatchlistWorkspaceSnapshot?
+    private var cachedViewModel: WatchlistViewModel?
     private var observerToken: UUID?
     private var isPointerInsideList = false
     private var heldSymbolOrderWhilePointing: [String]?
     private var trackingAreaRef: NSTrackingArea?
+    private var lastRenderedPricesBySymbol: [String: Double] = [:]
+    private var flashStateBySymbol: [String: (isUp: Bool, tick: Int)] = [:]
+    private var lastSeenStoreVersion: UInt64 = 0
+
+    public var onArrowInAddField: ((Int) -> Bool)?
+    public var onCommitInAddField: (() -> Void)?
 
     public init(
         store: KeelStore,
@@ -93,10 +136,7 @@ public final class ListPaneView: NSView, KeelThemeable {
         setAccessibilityRole(.group)
 
         plusButton.onAction = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                _ = await self.store.dispatchCommand(.addSymbol)
-            }
+            self?.handlePlusButtonPressed()
         }
         addSubview(plusButton)
 
@@ -108,23 +148,68 @@ public final class ListPaneView: NSView, KeelThemeable {
         scrollView.documentView = rowsView
         addSubview(scrollView)
 
-        rowsView.onSelectSymbol = { [weak self] symbol, doubleClick in
+        rowsView.onPressStart = { [weak self] rowIndex, y in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self)
+            Task { @MainActor in
+                await self.store.beginWatchlistSymbolPress(atRowIndex: rowIndex, startY: Double(y))
+                await self.refreshAsyncState()
+            }
+        }
+        rowsView.onPressDrag = { [weak self] y in
             guard let self else { return }
             Task { @MainActor in
-                if doubleClick {
-                    await self.store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
-                } else if self.store.navigation.page == .trade && !self.store.overlays.isPeekOpen {
-                    await self.store.selectSymbol(symbol, page: .trade, tradeSubView: nil)
-                } else {
-                    self.store.setSelection(.symbol(symbol))
-                }
+                await self.store.updateWatchlistReorderDrag(currentY: Double(y))
+                await self.refreshAsyncState()
             }
+        }
+        rowsView.onPressEnd = { [weak self] rowIndex, didMove, doubleClick, cancelled in
+            guard let self else { return }
+            if !didMove && !cancelled && doubleClick, self.rowsView.rows.indices.contains(rowIndex) {
+                let sym = self.rowsView.rows[rowIndex].symbol
+                Task { @MainActor in
+                    await self.store.endWatchlistReorderDrag(cancelled: true)
+                    await self.store.selectSymbol(sym, page: .trade, tradeSubView: .chart)
+                    await self.refreshAsyncState()
+                }
+                return
+            }
+            if !didMove && !cancelled, self.rowsView.rows.indices.contains(rowIndex) {
+                let sym = self.rowsView.rows[rowIndex].symbol
+                Task { @MainActor in
+                    await self.store.endWatchlistReorderDrag(cancelled: true)
+                    if self.store.navigation.page == .trade && !self.store.overlays.isPeekOpen {
+                        await self.store.selectSymbol(sym, page: .trade, tradeSubView: nil)
+                    } else {
+                        self.store.setSelection(.symbol(sym))
+                    }
+                    await self.refreshAsyncState()
+                }
+                return
+            }
+            Task { @MainActor in
+                await self.store.endWatchlistReorderDrag(cancelled: cancelled)
+                await self.refreshAsyncState()
+            }
+        }
+        rowsView.onContextMenu = { [weak self] rowIndex, ptInRows in
+            guard let self, self.rowsView.rows.indices.contains(rowIndex) else { return }
+            let sym = self.rowsView.rows[rowIndex].symbol
+            let ptInSelf = self.rowsView.convert(ptInRows, to: self)
+            self.presentSymbolRowContextMenu(symbol: sym, atPointInSelf: ptInSelf)
         }
 
         observerToken = store.addObserver { [weak self] in
-            self?.reloadFromStore()
+            guard let self else { return }
+            self.reloadFromStore()
+            Task { @MainActor [weak self] in
+                await self?.refreshAsyncState()
+            }
         }
         reloadFromStore()
+        Task { @MainActor [weak self] in
+            await self?.refreshAsyncState()
+        }
     }
 
     @available(*, unavailable)
@@ -132,17 +217,52 @@ public final class ListPaneView: NSView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    deinit {
-        // Observer cleanup handled safely when store next notifies or via explicit detach if needed.
-    }
-
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { true }
 
+    private var containerWidthInt: Int {
+        let raw = bounds.width > 1 ? Int(bounds.width.rounded()) : (isEmbeddedInSidebar ? store.watchlistUIState.sidebarWidth : 300)
+        return max(212, min(340, raw))
+    }
+
+    /// Synchronizes asynchronously with `WatchlistStore` actor and `store.watchlistViewModel(containerWidth:)`.
+    public func refreshAsyncState() async {
+        let snap = try? await store.watchlistStore.snapshot()
+        if let snap {
+            cachedSnapshot = snap
+            columnLayout = snap.columnLayout
+            syncLocalSortMap(from: snap)
+        }
+        let vm = await store.watchlistViewModel(containerWidth: containerWidthInt)
+        cachedViewModel = vm
+        applySyncedState()
+    }
+
+    private func syncLocalSortMap(from snapshot: WatchlistWorkspaceSnapshot) {
+        var mapped: [String: ListSortState] = [:]
+        for (listId, state) in snapshot.sortByListId where state.field != .myOrder {
+            let col: SortColumn
+            switch state.field {
+            case .symbol: col = .symbol
+            case .last: col = .last
+            case .change, .scannerFigure: col = .change
+            case .changePercent: col = .changePercent
+            case .myOrder: continue
+            }
+            mapped[listId] = ListSortState(
+                column: col,
+                order: state.ascending ? .ascending : .descending
+            )
+        }
+        sortStateByListId = mapped
+    }
+
     /// Active visible watchlist resolved from `KeelStore`.
     public var activeList: WatchlistSet {
-        let visible = store.watchlists.filter { !$0.isHidden }
-        if let match = visible.first(where: { $0.id == store.selectedWatchlistId }) {
+        let lists = cachedSnapshot?.lists ?? store.watchlists
+        let visible = lists.filter { !$0.isHidden }
+        let selId = cachedSnapshot?.selectedListId ?? store.selectedWatchlistId
+        if let match = visible.first(where: { $0.id == selId }) {
             return match
         }
         if let first = visible.first {
@@ -152,62 +272,370 @@ public final class ListPaneView: NSView, KeelThemeable {
             ?? WatchlistSet(id: "mine", name: "Mine", symbols: ["NVDA", "AAPL", "MSFT", "AMZN", "META", "TSLA", "AMD", "SPY", "QQQ"])
     }
 
-    /// Visible columns for the current pane width (`ANSWERS.md`: `< 248 pt` omits `Chg`, or omits `Chg %` when `Chg` sorts the list).
+    private var activeWatchlistSortField: WatchlistSortField {
+        let list = activeList
+        guard let sort = sortStateByListId[list.id] else { return .myOrder }
+        switch sort.column {
+        case .symbol: return .symbol
+        case .last: return .last
+        case .change:
+            return (list.scannerPreset?.usesScannerFigureColumn == true) ? .scannerFigure : .change
+        case .changePercent:
+            return .changePercent
+        }
+    }
+
+    /// Resolved column layout for the current width (`ANSWERS.md`: `< 248 pt` omits `Chg`, or omits `Chg %` when `Chg`/scanner figure sorts).
+    public var resolvedColumnLayout: WatchlistResolvedColumnLayout {
+        if let resize = store.watchlistUIState.columnResize {
+            let temp = resize.previousLayout.settingWidth(resize.currentWidth, for: resize.column)
+            return temp.resolved(forContainerWidth: containerWidthInt, activeSortField: activeWatchlistSortField)
+        }
+        return columnLayout.resolved(forContainerWidth: containerWidthInt, activeSortField: activeWatchlistSortField)
+    }
+
+    /// Visible columns for the current pane width (`ANSWERS.md`).
     public var visibleColumns: [SortColumn] {
-        let activeSort = sortStateByListId[activeList.id]?.column
-        let isNarrow = bounds.width > 0 && bounds.width < 248.0
-        if !isNarrow {
-            return [.symbol, .last, .change, .changePercent]
-        }
-        if activeSort == .change {
-            return [.symbol, .last, .change]
-        }
-        return [.symbol, .last, .changePercent]
+        resolvedColumnLayout.visibleColumns.map { SortColumn($0) }
+    }
+
+    public struct ColumnHeaderItem: Sendable, Hashable, Identifiable {
+        public let id: WatchlistColumnId
+        public let label: String
+        public let width: Int
+        public let effectiveSortField: WatchlistSortField
+        public let isSorting: Bool
+        public let isBold: Bool
+        public let sortArrowDirection: SortDirection?
+        public let isNumeric: Bool
+        public let hasLeftResizeGrip: Bool
+        public let isResizeActive: Bool
+        public let resizeBadgeText: String?
+        public let isDragMoveSource: Bool
+        public let tooltip: String
+        public let accessibilityLabel: String
+    }
+
+    /// Accessible column header items currently displayed.
+    public var columnHeaderModels: [ColumnHeaderItem] {
+        buildEffectiveHeaderModels(for: activeList)
     }
 
     /// Cycles the 3-state sort on `column` (`ANSWERS.md`: numbers from largest first, `Symbol` from `A` first, third click returns to My Order / IB's Rank).
     public func cycleSort(on column: SortColumn) {
-        let listId = activeList.id
+        let list = activeList
+        let listId = list.id
+        let firstOrder: SortOrder = (column == .symbol) ? .ascending : .descending
+        let nextLocal: ListSortState?
         if let current = sortStateByListId[listId], current.column == column {
-            let firstOrder: SortOrder = (column == .symbol) ? .ascending : .descending
             if current.order == firstOrder {
-                sortStateByListId[listId] = ListSortState(
+                nextLocal = ListSortState(
                     column: column,
                     order: firstOrder == .ascending ? .descending : .ascending
                 )
             } else {
-                sortStateByListId.removeValue(forKey: listId)
+                nextLocal = nil
             }
         } else {
-            let firstOrder: SortOrder = (column == .symbol) ? .ascending : .descending
-            sortStateByListId[listId] = ListSortState(column: column, order: firstOrder)
+            nextLocal = ListSortState(column: column, order: firstOrder)
+        }
+        if let nextLocal {
+            sortStateByListId[listId] = nextLocal
+        } else {
+            sortStateByListId.removeValue(forKey: listId)
         }
         heldSymbolOrderWhilePointing = nil
-        reloadFromStore()
+        applySyncedState()
+
+        Task { @MainActor in
+            let nextStoreSort: WatchlistSortState
+            if let nextLocal {
+                let field: WatchlistSortField
+                switch nextLocal.column {
+                case .symbol: field = .symbol
+                case .last: field = .last
+                case .change:
+                    field = (list.scannerPreset?.usesScannerFigureColumn == true) ? .scannerFigure : .change
+                case .changePercent: field = .changePercent
+                }
+                nextStoreSort = WatchlistSortState(field: field, ascending: nextLocal.order == .ascending)
+            } else {
+                nextStoreSort = WatchlistSortState(field: .myOrder)
+            }
+            try? await store.watchlistStore.setSort(nextStoreSort, forListId: listId)
+            store.watchlistUIState.heldSymbolOrderByListId.removeValue(forKey: listId)
+            if nextStoreSort.field == .myOrder, store.watchlistUIState.sortedDragRefusal?.listId == listId {
+                store.watchlistUIState.sortedDragRefusal = nil
+            }
+            await refreshAsyncState()
+        }
     }
 
+    // MARK: - Anchors in Root Workspace Coordinates (For Popovers & Context Menus)
+
+    public func titleAnchorInRoot(_ rootView: NSView) -> CGRect {
+        convert(titleButtonRect, to: rootView)
+    }
+
+    public func addFieldAnchorInRoot(_ rootView: NSView) -> CGRect {
+        let rect = addSymbolField?.frame ?? CGRect(x: 8, y: 5, width: max(120, bounds.width - 44), height: 26)
+        return convert(rect, to: rootView)
+    }
+
+    private func anchorRectInRoot(for localRect: CGRect) -> OverlayAnchorRect? {
+        guard let root = enclosingWorkspaceRootView else { return nil }
+        let r = convert(localRect, to: root)
+        return OverlayAnchorRect(x: Double(r.minX), y: Double(r.minY), width: Double(r.width), height: Double(r.height))
+    }
+
+    private var enclosingWorkspaceRootView: NSView? {
+        var cur: NSView? = self
+        var last: NSView? = self
+        while let next = cur {
+            last = next
+            cur = next.superview
+        }
+        return last
+    }
+
+    // MARK: - Programmatic Interaction Helpers for Deterministic Unit Tests
+
+    public func simulateColumnResize(
+        column: WatchlistColumnId,
+        deltaX: Double,
+        cancelWithEscape: Bool = false
+    ) async {
+        store.setWatchlistSidebarWidth(containerWidthInt)
+        await store.beginWatchlistColumnResize(column: column, startX: 100.0)
+        store.updateWatchlistColumnResize(currentX: 100.0 + deltaX)
+        await store.endWatchlistColumnResize(cancelled: cancelWithEscape)
+        await refreshAsyncState()
+    }
+
+    public func simulateColumnDoubleClickReset(column: WatchlistColumnId) async {
+        await store.resetWatchlistColumnWidth(column)
+        await refreshAsyncState()
+    }
+
+    public func simulateColumnMove(
+        column: WatchlistColumnId,
+        toVisibleIndex: Int,
+        cancelWithEscape: Bool = false
+    ) async {
+        store.setWatchlistSidebarWidth(containerWidthInt)
+        let frames = columnFrames(in: headerRowRect.width)
+        guard frames.indices.contains(toVisibleIndex) else { return }
+        let mids = frames.map { Double($0.rect.midX) }
+        let startIdx = frames.firstIndex(where: { $0.column.columnId == column }) ?? 1
+        let startX = mids[startIdx]
+        let targetX = mids[toVisibleIndex] + (toVisibleIndex >= startIdx ? 12.0 : -12.0)
+        await store.beginWatchlistColumnMoveOrSort(column: column, startX: startX)
+        store.updateWatchlistColumnMoveDrag(currentX: targetX, headerMidpoints: mids)
+        await store.endWatchlistColumnMoveOrSort(cancelled: cancelWithEscape)
+        await refreshAsyncState()
+    }
+
+    public func simulateSymbolRowDrag(
+        fromIndex: Int,
+        toIndex: Int,
+        cancelWithEscape: Bool = false
+    ) async {
+        let startY = Double(fromIndex) * 28.0 + 14.0
+        let endY = Double(toIndex) * 28.0 + 14.0
+        await store.beginWatchlistSymbolPress(atRowIndex: fromIndex, startY: startY)
+        await store.updateWatchlistReorderDrag(currentY: endY)
+        await store.endWatchlistReorderDrag(cancelled: cancelWithEscape)
+        await refreshAsyncState()
+    }
+
+    // MARK: - Store Reload & UI Synchronization
+
     public func reloadFromStore() {
+        if store.overlays.contextMenu == nil && contextMenuHighlightedSymbol != nil {
+            contextMenuHighlightedSymbol = nil
+        }
+        applySyncedState()
+    }
+
+    private func applySyncedState() {
         let list = activeList
         let loc = store.localizer
+        let ui = store.watchlistUIState
+
+        let isRenaming = (ui.renamingTitleListId == list.id)
+        let isAdding = (!isRenaming && ui.isAddFieldActive && list.canEditSymbols)
+
         plusButton.accessibilityTitle = loc.string("menu.item.addSymbol")
         plusButton.isEnabled = list.canEditSymbols
         plusButton.toolTip = list.canEditSymbols
-            ? loc.string("menu.item.addSymbol")
-            : (list.symbolEditDisabledReason ?? loc.string("menu.item.addSymbol"))
+            ? "Add a symbol to \(list.name) (A)"
+            : (list.fillReason ?? list.symbolEditDisabledReason ?? loc.string("menu.item.addSymbol"))
 
-        syncInlineNote()
+        syncTitleFields(list: list, isRenaming: isRenaming, isAdding: isAdding)
+        syncInlineNote(for: list)
+
+        let headers = buildEffectiveHeaderModels(for: list)
+        syncHeaderButtons(with: headers)
+
         let rows = buildDisplayRows(for: list)
         rowsView.rows = rows
-        rowsView.columns = visibleColumns
+        rowsView.columnFramesProvider = { [weak self] width in
+            self?.columnFrames(in: max(0, width - 12)) ?? []
+        }
         rowsView.isEmbeddedInSidebar = isEmbeddedInSidebar
+        rowsView.isListFocused = (window?.firstResponder === self) || (contextMenuHighlightedSymbol != nil)
         rowsView.isFrozen = !store.connectionState.isConnected && !store.replayEngine.isReplaying
-        rowsView.emptyText = loc.string("shell.list.empty")
+        rowsView.emptyText = list.canEditSymbols
+            ? loc.string("watchlist.emptyUser")
+            : loc.string("watchlist.emptyAuto")
+
         setAccessibilityLabel(list.name)
         needsLayout = true
         needsDisplay = true
     }
 
-    private func syncInlineNote() {
+    private func handlePlusButtonPressed() {
+        let list = activeList
+        guard list.canEditSymbols else { return }
+        if store.watchlistUIState.isAddFieldActive {
+            store.closeWatchlistAddSymbolField()
+            applySyncedState()
+        } else {
+            Task { @MainActor in
+                _ = await store.openWatchlistAddSymbolField()
+                await refreshAsyncState()
+            }
+        }
+    }
+
+    private func syncTitleFields(list: WatchlistSet, isRenaming: Bool, isAdding: Bool) {
+        let loc = store.localizer
+        if isRenaming {
+            addSymbolField?.removeFromSuperview()
+            addSymbolField = nil
+            if activeRenameListId != list.id || titleRenameField == nil {
+                titleRenameField?.removeFromSuperview()
+                let field = KeelTextField(
+                    text: store.watchlistUIState.titleRenameText,
+                    accessibilityLabel: loc.string("watchlist.listNameA11y"),
+                    size: .small,
+                    theme: theme,
+                    onTextChanged: { [weak self] txt in
+                        self?.store.updateWatchlistTitleRenameText(txt)
+                    },
+                    onCommit: { [weak self] _ in
+                        guard let self else { return }
+                        Task { @MainActor in
+                            await self.store.commitWatchlistTitleRename()
+                            await self.refreshAsyncState()
+                        }
+                    },
+                    onCancel: { [weak self] in
+                        self?.store.cancelWatchlistTitleRename()
+                        self?.applySyncedState()
+                    }
+                )
+                addSubview(field)
+                titleRenameField = field
+                activeRenameListId = list.id
+            } else if let titleRenameField, titleRenameField.text != store.watchlistUIState.titleRenameText {
+                titleRenameField.text = store.watchlistUIState.titleRenameText
+            }
+        } else {
+            titleRenameField?.removeFromSuperview()
+            titleRenameField = nil
+            activeRenameListId = nil
+
+            if isAdding {
+                let placeholder = loc.format("watchlist.addHint", list.name)
+                if let existing = addSymbolField {
+                    existing.placeholder = placeholder
+                    if existing.text != store.watchlistUIState.addQuery {
+                        existing.text = store.watchlistUIState.addQuery
+                    }
+                } else {
+                    let field = KeelTextField(
+                        text: store.watchlistUIState.addQuery,
+                        placeholder: placeholder,
+                        accessibilityLabel: placeholder,
+                        size: .small,
+                        theme: theme,
+                        onTextChanged: { [weak self] txt in
+                            guard let self else { return }
+                            let anchor = self.anchorRectInRoot(for: self.addSymbolField?.frame ?? self.titleButtonRect)
+                            self.store.updateWatchlistAddQuery(txt, anchor: anchor)
+                        },
+                        onCommit: { [weak self] _ in
+                            guard let self else { return }
+                            if let onCommitInAddField = self.onCommitInAddField {
+                                onCommitInAddField()
+                            } else {
+                                Task { @MainActor in
+                                    _ = await self.store.commitWatchlistAddSymbol()
+                                    await self.refreshAsyncState()
+                                }
+                            }
+                        },
+                        onCancel: { [weak self] in
+                            self?.store.closeWatchlistAddSymbolField()
+                            self?.applySyncedState()
+                        }
+                    )
+                    addSubview(field)
+                    addSymbolField = field
+                }
+            } else {
+                addSymbolField?.removeFromSuperview()
+                addSymbolField = nil
+            }
+        }
+    }
+
+    private func syncInlineNote(for list: WatchlistSet) {
+        if let refusal = store.watchlistUIState.sortedDragRefusal,
+           refusal.listId == list.id,
+           sortStateByListId[list.id] != nil {
+            let model = KeelNoteBarModel(
+                text: refusal.text,
+                tone: .neutral,
+                actionTitle: refusal.actionButtonTitle,
+                dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
+            )
+            if let existing = noteBarView {
+                existing.model = model
+                existing.onAction = { [weak self] in
+                    guard let self else { return }
+                    Task { @MainActor in
+                        await self.store.resetWatchlistSortToMyOrder(forListId: list.id)
+                        await self.refreshAsyncState()
+                    }
+                }
+            } else {
+                let bar = KeelNoteBarView(
+                    model: model,
+                    theme: theme,
+                    onAction: { [weak self] in
+                        guard let self else { return }
+                        Task { @MainActor in
+                            await self.store.resetWatchlistSortToMyOrder(forListId: list.id)
+                            await self.refreshAsyncState()
+                        }
+                    },
+                    onDismiss: { [weak self] in
+                        guard let self else { return }
+                        self.store.watchlistUIState.sortedDragRefusal = nil
+                        Task { @MainActor in
+                            await self.store.dismissInlineNote(in: .lists)
+                            await self.refreshAsyncState()
+                        }
+                    }
+                )
+                addSubview(bar)
+                noteBarView = bar
+            }
+            return
+        }
+
         if let note = store.undoSnapshot.notesByArea[.lists] {
             let tone: KeelNoteTone
             switch note.kind {
@@ -224,6 +652,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             )
             if let existing = noteBarView {
                 existing.model = model
+                existing.onAction = nil
             } else {
                 let bar = KeelNoteBarView(
                     model: model,
@@ -232,12 +661,14 @@ public final class ListPaneView: NSView, KeelThemeable {
                         guard let self else { return }
                         Task { @MainActor in
                             _ = await self.store.performUndo(entryId: note.undoEntryId)
+                            await self.refreshAsyncState()
                         }
                     },
                     onDismiss: { [weak self] in
                         guard let self else { return }
                         Task { @MainActor in
                             await self.store.dismissInlineNote(in: .lists)
+                            await self.refreshAsyncState()
                         }
                     }
                 )
@@ -250,17 +681,282 @@ public final class ListPaneView: NSView, KeelThemeable {
         }
     }
 
-    private func buildDisplayRows(for list: WatchlistSet) -> [ListRowDisplayItem] {
-        let heldSet = Set(
-            store.effectivePositions
-                .filter { $0.quantity != 0 }
-                .map { $0.contract.symbol }
+    private func buildEffectiveHeaderModels(for list: WatchlistSet) -> [ColumnHeaderItem] {
+        let resolved = resolvedColumnLayout
+        let loc = store.localizer
+        let activeSort = sortStateByListId[list.id]
+        let resize = store.watchlistUIState.columnResize
+        let moveDrag = store.watchlistUIState.columnMoveDrag
+
+        return resolved.visibleColumns.enumerated().map { idx, colId in
+            let sortCol = SortColumn(colId)
+            let isSorted = (activeSort?.column == sortCol)
+            let arrowDir: SortDirection? = isSorted ? (activeSort?.order == .ascending ? .ascending : .descending) : nil
+            let label: String
+            switch sortCol {
+            case .symbol: label = loc.string("shell.col.symbol")
+            case .last: label = loc.string("shell.col.last")
+            case .change: label = thirdColumnHeaderTitle(scannerCode: list.scannerCode)
+            case .changePercent: label = loc.string("shell.col.changePercent")
+            }
+
+            let effectiveField: WatchlistSortField
+            switch sortCol {
+            case .symbol: effectiveField = .symbol
+            case .last: effectiveField = .last
+            case .change:
+                effectiveField = (list.scannerPreset?.usesScannerFigureColumn == true) ? .scannerFigure : .change
+            case .changePercent: effectiveField = .changePercent
+            }
+
+            let spokenName = effectiveField.displayName(scannerPreset: list.scannerPreset, isScannerList: list.isScanner)
+            let resetName = WatchlistSortField.myOrder.displayName(scannerPreset: list.scannerPreset, isScannerList: list.isScanner)
+            let tip: String
+            if resize != nil || moveDrag?.hasExceededThreshold == true {
+                tip = ""
+            } else if isSorted {
+                let firstOrder: SortOrder = (sortCol == .symbol) ? .ascending : .descending
+                tip = (activeSort?.order == firstOrder) ? "Turn the order round" : "Back to \(resetName)"
+            } else {
+                tip = "Sort by \(spokenName)"
+            }
+
+            let a11y: String
+            if isSorted {
+                if sortCol == .symbol {
+                    a11y = loc.format(activeSort?.order == .ascending ? "watchlist.a11ySortAToZ" : "watchlist.a11ySortZToA", spokenName)
+                } else {
+                    a11y = loc.format(activeSort?.order == .ascending ? "watchlist.a11ySortSmallestFirst" : "watchlist.a11ySortLargestFirst", spokenName)
+                }
+            } else {
+                a11y = spokenName
+            }
+
+            return ColumnHeaderItem(
+                id: colId,
+                label: label,
+                width: resolved.widthsByColumn[colId] ?? colId.defaultWidth,
+                effectiveSortField: effectiveField,
+                isSorting: isSorted,
+                isBold: isSorted,
+                sortArrowDirection: arrowDir,
+                isNumeric: idx > 0,
+                hasLeftResizeGrip: idx > 0,
+                isResizeActive: resize?.column == colId,
+                resizeBadgeText: resize?.column == colId ? resize?.badgeText : nil,
+                isDragMoveSource: moveDrag?.hasExceededThreshold == true && moveDrag?.column == colId,
+                tooltip: tip,
+                accessibilityLabel: a11y
+            )
+        }
+    }
+
+    private func syncHeaderButtons(with models: [ColumnHeaderItem]) {
+        let gripTip = store.localizer.string("watchlist.resizeGripTip")
+        if headerButtons.count != models.count {
+            for b in headerButtons { b.removeFromSuperview() }
+            headerButtons.removeAll()
+            for model in models {
+                let btn = WatchlistColumnHeaderButtonView(
+                    model: model,
+                    isEmbeddedInSidebar: isEmbeddedInSidebar,
+                    resizeGripToolTip: gripTip,
+                    theme: theme
+                )
+                wireHeaderButtonCallbacks(btn)
+                addSubview(btn)
+                headerButtons.append(btn)
+            }
+        } else {
+            for (idx, model) in models.enumerated() {
+                headerButtons[idx].model = model
+                headerButtons[idx].isEmbeddedInSidebar = isEmbeddedInSidebar
+                headerButtons[idx].resizeGripToolTip = gripTip
+            }
+        }
+    }
+
+    private func wireHeaderButtonCallbacks(_ button: WatchlistColumnHeaderButtonView) {
+        button.onSortClicked = { [weak self] colId in
+            self?.cycleSort(on: SortColumn(colId))
+        }
+        button.onColumnMoveStart = { [weak self] colId, xInHeader in
+            guard let self else { return }
+            self.store.setWatchlistSidebarWidth(self.containerWidthInt)
+            Task { @MainActor in
+                await self.store.beginWatchlistColumnMoveOrSort(column: colId, startX: Double(xInHeader))
+                self.applySyncedState()
+            }
+        }
+        button.onColumnMoveUpdate = { [weak self] xInHeader in
+            guard let self else { return }
+            let mids = self.columnFrames(in: self.headerRowRect.width).map { Double($0.rect.midX) }
+            self.store.updateWatchlistColumnMoveDrag(currentX: Double(xInHeader), headerMidpoints: mids)
+            self.applySyncedState()
+        }
+        button.onColumnMoveEnd = { [weak self] cancelled in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.store.endWatchlistColumnMoveOrSort(cancelled: cancelled)
+                await self.refreshAsyncState()
+            }
+        }
+        button.onResizeStart = { [weak self] colId, xInSelf in
+            guard let self else { return }
+            self.store.setWatchlistSidebarWidth(self.containerWidthInt)
+            Task { @MainActor in
+                await self.store.beginWatchlistColumnResize(column: colId, startX: Double(xInSelf))
+                self.applySyncedState()
+            }
+        }
+        button.onResizeUpdate = { [weak self] xInSelf in
+            guard let self else { return }
+            self.store.updateWatchlistColumnResize(currentX: Double(xInSelf))
+            self.applySyncedState()
+        }
+        button.onResizeEnd = { [weak self] cancelled in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.store.endWatchlistColumnResize(cancelled: cancelled)
+                await self.refreshAsyncState()
+            }
+        }
+        button.onResizeDoubleClickReset = { [weak self] colId in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.store.resetWatchlistColumnWidth(colId)
+                await self.refreshAsyncState()
+            }
+        }
+        button.onRightClick = { [weak self] ptInSelf in
+            self?.presentColumnHeaderContextMenu(atPointInSelf: ptInSelf)
+        }
+    }
+
+    // MARK: - Context Menu Presentation (`ANSWERS.md`, `watchlist.js`)
+
+    public func presentTitleContextMenu(atPointInSelf explicitPt: CGPoint? = nil) {
+        let list = activeList
+        let loc = store.localizer
+        let items: [ContextMenuItemSpec]
+        if list.isAutomatic {
+            items = [
+                ContextMenuItemSpec(id: "wl-hide:\(list.id)", title: loc.string("watchlist.hideList"))
+            ]
+        } else {
+            items = [
+                ContextMenuItemSpec(id: "wl-ren:\(list.id)", title: loc.string("watchlist.rename")),
+                ContextMenuItemSpec(id: "wl-del:\(list.id)", title: loc.string("watchlist.deleteList"), isDestructive: true)
+            ]
+        }
+        let localPt = explicitPt ?? CGPoint(x: titleButtonRect.minX, y: titleButtonRect.maxY + 4)
+        let rootPt = enclosingWorkspaceRootView.map { convert(localPt, to: $0) } ?? localPt
+        store.presentContextMenu(ContextMenuOverlay(x: Double(rootPt.x), y: Double(rootPt.y), items: items))
+    }
+
+    public func presentColumnHeaderContextMenu(atPointInSelf localPt: CGPoint) {
+        let isCustomized = !columnLayout.isDefault
+        let item = ContextMenuItemSpec(
+            id: "wl-resetCols",
+            title: store.localizer.string("watchlist.resetColumns"),
+            isEnabled: isCustomized,
+            disabledReason: isCustomized ? nil : "The columns are as Keel sets them."
         )
+        let rootPt = enclosingWorkspaceRootView.map { convert(localPt, to: $0) } ?? localPt
+        store.presentContextMenu(ContextMenuOverlay(x: Double(rootPt.x), y: Double(rootPt.y), items: [item]))
+    }
+
+    public func presentSymbolRowContextMenu(symbol: String, atPointInSelf localPt: CGPoint) {
+        store.setSelection(.symbol(symbol))
+        contextMenuHighlightedSymbol = symbol
+
+        let list = activeList
+        let loc = store.localizer
+        let pb = store.phraseBook
+        let inst = CanonicalMarket.instrument(for: symbol)
+        let isIndex = (inst?.kind == .index)
+        let idxWhy = pb.indexNotTradable
+        let proxyNote = inst?.proxyETFSymbol.map { " \($0) has a chain." } ?? ""
+        let gate = store.currentTradeGate(forSymbol: symbol)
+        let isFixed = !list.canEditSymbols
+        let allLists = cachedSnapshot?.lists ?? store.watchlists
+        let otherUserLists = allLists.filter { $0.canEditSymbols && $0.id != list.id }
+        let moveLabel = isFixed ? loc.string("watchlist.addToList") : loc.string("watchlist.moveToList")
+
+        let items: [ContextMenuItemSpec] = [
+            TradeMenuSpecCodec.withShortcut(
+                actionId: "wl-ql:\(symbol)",
+                title: loc.string("a11y.quickLook"),
+                shortcutText: "Space",
+                commandId: .quickLook
+            ),
+            TradeMenuSpecCodec.separator(1),
+            ContextMenuItemSpec(id: "wl-openCharts:\(symbol)", title: loc.string("watchlist.openInCharts")),
+            ContextMenuItemSpec(
+                id: "wl-chain:\(symbol)",
+                title: loc.string("watchlist.optionChain"),
+                isEnabled: !isIndex,
+                disabledReason: isIndex ? "\(idxWhy)\(proxyNote)" : nil
+            ),
+            TradeMenuSpecCodec.separator(2),
+            ContextMenuItemSpec(
+                id: "wl-buy:\(symbol)",
+                title: loc.string("watchlist.buyEllipsis"),
+                isEnabled: !isIndex && gate.isAllowed,
+                disabledReason: isIndex ? idxWhy : (gate.isAllowed ? nil : gate.reason)
+            ),
+            ContextMenuItemSpec(
+                id: "wl-sell:\(symbol)",
+                title: loc.string("watchlist.sellEllipsis"),
+                isEnabled: !isIndex && gate.isAllowed,
+                disabledReason: isIndex ? idxWhy : (gate.isAllowed ? nil : gate.reason)
+            ),
+            ContextMenuItemSpec(
+                id: "wl-alert:\(symbol)",
+                title: loc.string("watchlist.addAlertEllipsis"),
+                isEnabled: !isIndex || store.settings.alertConfiguration.allowIndexAlerts,
+                disabledReason: isIndex ? pb.indexNoAlerts : nil
+            ),
+            TradeMenuSpecCodec.separator(3),
+            TradeMenuSpecCodec.submenuParent(
+                actionId: "wl-moveMenu:\(list.id):\(symbol)",
+                title: moveLabel,
+                isEnabled: !otherUserLists.isEmpty,
+                disabledReason: otherUserLists.isEmpty ? "Make a list of your own first." : nil
+            ),
+            ContextMenuItemSpec(
+                id: "wl-remove:\(list.id):\(symbol)",
+                title: loc.string("watchlist.removeFromList"),
+                isEnabled: !isFixed,
+                disabledReason: isFixed ? list.fillReason : nil
+            )
+        ]
+
+        let rootPt = enclosingWorkspaceRootView.map { convert(localPt, to: $0) } ?? localPt
+        store.presentContextMenu(ContextMenuOverlay(x: Double(rootPt.x), y: Double(rootPt.y), items: items))
+    }
+
+    // MARK: - Row Building, Live Flash, & Sorting
+
+    private func buildDisplayRows(for list: WatchlistSet) -> [ListRowDisplayItem] {
+        let heldSymbols = store.effectivePositions
+            .filter { $0.quantity != 0 }
+            .map { $0.contract.symbol }
+        let heldSet = Set(heldSymbols)
         let alertSymbols = Set(
             store.alertEngineState.rules
                 .filter { $0.isEnabled }
                 .compactMap { $0.subject.underlyingSymbol }
         )
+
+        let baseSymbols: [String]
+        let snap = cachedSnapshot ?? WatchlistWorkspaceSnapshot(lists: store.watchlists, selectedListId: store.selectedWatchlistId)
+        let resolvedList = snap.resolvedLists(
+            heldSymbols: heldSymbols,
+            activeAlertSymbols: Array(alertSymbols)
+        ).first(where: { $0.id == list.id })
+        baseSymbols = resolvedList?.symbols ?? list.symbols
+
         let selectedSym: String?
         if case .symbol(let s) = store.selection {
             selectedSym = s
@@ -268,7 +964,22 @@ public final class ListPaneView: NSView, KeelThemeable {
             selectedSym = nil
         }
 
-        var items: [ListRowDisplayItem] = list.symbols.map { sym in
+        let scannerRows: [String: ScannerRow]
+        if let code = list.scannerCode {
+            let rows = store.watchlistUIState.scannerRowsByCode[code]
+                ?? ((try? NewsAndScannerDataset.runScanner(code: code, tick: 0, limit: 50)) ?? [])
+            scannerRows = Dictionary(uniqueKeysWithValues: rows.map { ($0.symbol, $0) })
+        } else {
+            scannerRows = [:]
+        }
+
+        let isLiveConnected = store.connectionState.isConnected && !store.replayEngine.isReplaying
+        let versionChanged = store.stateVersion != lastSeenStoreVersion
+        if versionChanged {
+            lastSeenStoreVersion = store.stateVersion
+        }
+
+        var items: [ListRowDisplayItem] = baseSymbols.enumerated().map { rawIndex, sym in
             let quote = store.equityOrIndexQuote(forSymbol: sym)
             let inst = CanonicalMarket.instrument(for: sym)
             let cid = store.equityAndIndexContractIdsBySymbol[sym]
@@ -281,8 +992,24 @@ public final class ListPaneView: NSView, KeelThemeable {
             let vol = Double(quote?.volume ?? 0)
             let isRising = chgPct >= 0
 
+            if let prevPrice = lastRenderedPricesBySymbol[sym],
+               abs(prevPrice - last) > 1e-6,
+               isLiveConnected,
+               !theme.reduceMotion {
+                flashStateBySymbol[sym] = (isUp: last > prevPrice, tick: Int(store.stateVersion & 0xFFFF))
+            }
+            lastRenderedPricesBySymbol[sym] = last
+            let activeFlash: Int
+            if let f = flashStateBySymbol[sym], f.tick == Int(store.stateVersion & 0xFFFF) {
+                activeFlash = f.isUp ? 1 : -1
+            } else {
+                activeFlash = 0
+            }
+
+            let scannerRow = scannerRows[sym]
             let changeColText = formatThirdColumn(
                 scannerCode: list.scannerCode,
+                scannerMetricValue: scannerRow?.metricValue,
                 change: chg,
                 changePercent: chgPct,
                 volume: vol,
@@ -290,6 +1017,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             )
             let thirdSortValue = thirdColumnNumericValue(
                 scannerCode: list.scannerCode,
+                scannerMetricValue: scannerRow?.metricValue,
                 change: chg,
                 changePercent: chgPct,
                 volume: vol
@@ -297,6 +1025,7 @@ public final class ListPaneView: NSView, KeelThemeable {
 
             return ListRowDisplayItem(
                 symbol: sym,
+                originalIndex: rawIndex,
                 lastPrice: last,
                 thirdValue: thirdSortValue,
                 changePercent: chgPct,
@@ -308,15 +1037,21 @@ public final class ListPaneView: NSView, KeelThemeable {
                 isHeld: heldSet.contains(sym),
                 hasActiveAlert: alertSymbols.contains(sym),
                 hasParkedDraft: hasParked,
-                isDelayed: quote?.feedKind.isDelayed == true,
-                isSelected: selectedSym == sym
+                isDelayed: quote?.feedKind.isDelayed == true || inst?.feedKind.isDelayed == true,
+                isSelected: selectedSym == sym,
+                flashDirection: activeFlash,
+                isLiftedForDrag: false,
+                dragTranslationY: 0
             )
         }
 
         if let sortState = sortStateByListId[list.id] {
-            if isPointerInsideList,
+            let storeHeld = store.watchlistUIState.heldSymbolOrderByListId[list.id]
+            let activeHeldOrder = heldSymbolOrderWhilePointing ?? storeHeld
+            if (isPointerInsideList || store.watchlistUIState.isPointerOverRows),
                sortState.column != .symbol,
-               let frozenOrder = heldSymbolOrderWhilePointing {
+               let frozenOrder = activeHeldOrder,
+               !frozenOrder.isEmpty {
                 let bySym = Dictionary(uniqueKeysWithValues: items.map { ($0.symbol, $0) })
                 var ordered: [ListRowDisplayItem] = frozenOrder.compactMap { bySym[$0] }
                 let included = Set(ordered.map(\.symbol))
@@ -334,17 +1069,17 @@ public final class ListPaneView: NSView, KeelThemeable {
                         if lhs.lastPrice != rhs.lastPrice {
                             return asc ? (lhs.lastPrice < rhs.lastPrice) : (lhs.lastPrice > rhs.lastPrice)
                         }
-                        return lhs.symbol < rhs.symbol
+                        return lhs.originalIndex < rhs.originalIndex
                     case .change:
                         if lhs.thirdValue != rhs.thirdValue {
                             return asc ? (lhs.thirdValue < rhs.thirdValue) : (lhs.thirdValue > rhs.thirdValue)
                         }
-                        return lhs.symbol < rhs.symbol
+                        return lhs.originalIndex < rhs.originalIndex
                     case .changePercent:
                         if lhs.changePercent != rhs.changePercent {
                             return asc ? (lhs.changePercent < rhs.changePercent) : (lhs.changePercent > rhs.changePercent)
                         }
-                        return lhs.symbol < rhs.symbol
+                        return lhs.originalIndex < rhs.originalIndex
                     }
                 }
                 if isPointerInsideList && sortState.column != .symbol {
@@ -352,6 +1087,20 @@ public final class ListPaneView: NSView, KeelThemeable {
                 }
             }
         }
+
+        // Apply active press-and-drag lift & sibling room-making (`sidebar-drag-symbol-dark.png`)
+        if let drag = store.watchlistUIState.reorderDrag,
+           drag.kind == .symbolRow,
+           drag.listId == list.id,
+           drag.hasExceededThreshold {
+            items = items.enumerated().map { idx, item in
+                var copy = item
+                copy.isLiftedForDrag = (idx == drag.fromIndex)
+                copy.dragTranslationY = CGFloat(drag.translationY(forRowAt: idx))
+                return copy
+            }
+        }
+
         return items
     }
 
@@ -359,12 +1108,7 @@ public final class ListPaneView: NSView, KeelThemeable {
         guard let code = scannerCode, let preset = WatchlistScannerPreset(rawValue: code) else {
             return false
         }
-        switch preset {
-        case .mostActive, .hotByVolume, .gapUpAtOpen, .highestOptionIV:
-            return true
-        case .topPercentGainers, .topPercentLosers:
-            return false
-        }
+        return preset.usesScannerFigureColumn
     }
 
     private func thirdColumnHeaderTitle(scannerCode: String?) -> String {
@@ -374,7 +1118,7 @@ public final class ListPaneView: NSView, KeelThemeable {
         }
         switch preset {
         case .mostActive: return loc.string("shell.col.volume")
-        case .hotByVolume: return loc.string("shell.col.relativeVolume")
+        case .hotByVolume: return "\u{00D7} Vol"
         case .gapUpAtOpen: return loc.string("shell.col.openGapPercent")
         case .highestOptionIV: return loc.string("shell.col.impliedVol")
         case .topPercentGainers, .topPercentLosers: return loc.string("shell.col.change")
@@ -383,6 +1127,7 @@ public final class ListPaneView: NSView, KeelThemeable {
 
     private func formatThirdColumn(
         scannerCode: String?,
+        scannerMetricValue: Double?,
         change: Double,
         changePercent: Double,
         volume: Double,
@@ -393,21 +1138,44 @@ public final class ListPaneView: NSView, KeelThemeable {
         }
         switch preset {
         case .mostActive:
-            return KeelFormat.volume(volume)
+            return Self.compactWatchlistVolume(scannerMetricValue ?? volume)
         case .hotByVolume:
-            let ratio = max(1.0, volume / 25_000_000.0)
+            let ratio = scannerMetricValue ?? max(1.0, volume / 25_000_000.0)
             return "\(KeelFormat.decimal(ratio, decimals: 1))\u{00D7}"
         case .gapUpAtOpen:
-            return KeelFormat.percent(changePercent * 0.65, decimals: 2)
+            return KeelFormat.percent(scannerMetricValue ?? (changePercent * 0.65), decimals: 2)
         case .highestOptionIV:
-            return "\(KeelFormat.decimal(max(18.0, abs(changePercent) * 14.0 + 24.0), decimals: 1))%"
+            if let metric = scannerMetricValue {
+                let pct = metric <= 3.0 ? (metric * 100.0).rounded() : metric.rounded()
+                return "\(Int(pct))%"
+            }
+            return "\(Int(max(18.0, abs(changePercent) * 14.0 + 24.0).rounded()))%"
         case .topPercentGainers, .topPercentLosers:
             return KeelFormat.signed(change, decimals: decimals)
         }
     }
 
+    private static func compactWatchlistVolume(_ raw: Double) -> String {
+        guard raw.isFinite, raw >= 0 else { return KeelFormat.emDash }
+        func fmt(_ scaled: Double, suffix: String) -> String {
+            let dp = scaled >= 100.0 ? 0 : (scaled >= 10.0 ? 1 : 2)
+            return "\(KeelFormat.decimal(scaled, decimals: dp))\(suffix)"
+        }
+        if raw >= 1_000_000_000.0 {
+            return fmt(raw / 1_000_000_000.0, suffix: "B")
+        }
+        if raw >= 1_000_000.0 {
+            return fmt(raw / 1_000_000.0, suffix: "M")
+        }
+        if raw >= 1_000.0 {
+            return fmt(raw / 1_000.0, suffix: "K")
+        }
+        return KeelFormat.integer(Int(raw.rounded()))
+    }
+
     private func thirdColumnNumericValue(
         scannerCode: String?,
+        scannerMetricValue: Double?,
         change: Double,
         changePercent: Double,
         volume: Double
@@ -416,12 +1184,11 @@ public final class ListPaneView: NSView, KeelThemeable {
             return change
         }
         switch preset {
-        case .mostActive, .hotByVolume:
-            return volume
-        case .gapUpAtOpen:
-            return changePercent * 0.65
-        case .highestOptionIV:
-            return max(18.0, abs(changePercent) * 14.0 + 24.0)
+        case .mostActive, .hotByVolume, .gapUpAtOpen, .highestOptionIV:
+            if let metric = scannerMetricValue {
+                return metric
+            }
+            return preset == .mostActive || preset == .hotByVolume ? volume : abs(changePercent)
         case .topPercentGainers, .topPercentLosers:
             return change
         }
@@ -429,15 +1196,12 @@ public final class ListPaneView: NSView, KeelThemeable {
 
     // MARK: - Layout & Geometry
 
-    private var titleRowRect: CGRect {
-        CGRect(x: 0, y: 0, width: bounds.width, height: 36)
-    }
-
-    private var titleButtonRect: CGRect {
+    public var titleButtonRect: CGRect {
         let font = KeelTypography.systemFont(ofSize: 14, weight: .bold, tabularDigits: false)
         let nameW = KeelTypography.measureSingleLine(activeList.name, font: font).width
-        let maxW = max(64, bounds.width - 54)
-        return CGRect(x: 8, y: 6, width: min(maxW, ceil(nameW + 26)), height: 26)
+        let ibExtra: CGFloat = activeList.isScanner ? 28 : 0
+        let maxW = max(64, bounds.width - 54 - ibExtra)
+        return CGRect(x: 8, y: 5, width: min(maxW, ceil(nameW + 26)), height: 26)
     }
 
     private var headerRowRect: CGRect {
@@ -448,38 +1212,34 @@ public final class ListPaneView: NSView, KeelThemeable {
         !store.connectionState.isConnected && !store.replayEngine.isReplaying
     }
 
+    private var isShowingReplayLine: Bool {
+        store.replayEngine.isReplaying
+    }
+
     private var isHoldingOrderOverlayVisible: Bool {
-        guard isPointerInsideList, let sort = sortStateByListId[activeList.id] else {
+        let hovering = isPointerInsideList || store.watchlistUIState.isPointerOverRows
+        guard hovering, let sort = sortStateByListId[activeList.id] else {
             return false
         }
         return sort.column != .symbol
     }
 
-    private func columnFrames(in rowWidth: CGFloat) -> [(column: SortColumn, rect: CGRect)] {
-        let cols = visibleColumns
+    fileprivate func columnFrames(in headerInnerWidth: CGFloat) -> [(column: SortColumn, rect: CGRect)] {
+        let resolved = resolvedColumnLayout
         let innerPad: CGFloat = 6
-        let usable = max(120, rowWidth - innerPad * 2)
+        let usable = max(120, headerInnerWidth - innerPad * 2)
         var fixedSum: CGFloat = 0
-        for col in cols where col != .symbol {
-            switch col {
-            case .last: fixedSum += 60
-            case .change: fixedSum += 50
-            case .changePercent: fixedSum += 54
-            case .symbol: break
-            }
+        for colId in resolved.visibleColumns where colId != .symbol {
+            fixedSum += CGFloat(resolved.widthsByColumn[colId] ?? colId.defaultWidth)
         }
         let symW = max(72, usable - fixedSum)
         var x = innerPad
         var out: [(SortColumn, CGRect)] = []
-        for col in cols {
-            let w: CGFloat
-            switch col {
-            case .symbol: w = symW
-            case .last: w = 60
-            case .change: w = 50
-            case .changePercent: w = 54
-            }
-            out.append((col, CGRect(x: x, y: 0, width: w, height: 22)))
+        for colId in resolved.visibleColumns {
+            let w: CGFloat = (colId == .symbol)
+                ? symW
+                : CGFloat(resolved.widthsByColumn[colId] ?? colId.defaultWidth)
+            out.append((SortColumn(colId), CGRect(x: x, y: 0, width: w, height: 22)))
             x += w
         }
         return out
@@ -490,17 +1250,34 @@ public final class ListPaneView: NSView, KeelThemeable {
         let plusSize = plusButton.intrinsicContentSize
         plusButton.frame = CGRect(
             x: max(8, bounds.width - plusSize.width - 8),
-            y: 7,
+            y: 6,
             width: plusSize.width,
             height: plusSize.height
         )
 
+        let fieldMaxX = max(48, plusButton.frame.minX - 6)
+        if let titleRenameField {
+            titleRenameField.frame = CGRect(x: 8, y: 5, width: max(40, fieldMaxX - 8), height: 26)
+        }
+        if let addSymbolField {
+            addSymbolField.frame = CGRect(x: 8, y: 5, width: max(40, fieldMaxX - 8), height: 26)
+        }
+
+        let headBox = headerRowRect
+        let frames = columnFrames(in: headBox.width)
+        for (idx, btn) in headerButtons.enumerated() where idx < frames.count {
+            btn.frame = frames[idx].rect.offsetBy(dx: headBox.minX, dy: headBox.minY)
+        }
+
         var yCursor: CGFloat = 60
         if let noteBarView {
-            noteBarView.frame = CGRect(x: 10, y: yCursor, width: max(0, bounds.width - 20), height: 26)
-            yCursor += 30
+            noteBarView.frame = CGRect(x: 10, y: yCursor, width: max(0, bounds.width - 20), height: 28)
+            yCursor += 32
         }
         if isShowingFrozenLine {
+            yCursor += 26
+        }
+        if isShowingReplayLine {
             yCursor += 26
         }
 
@@ -508,7 +1285,6 @@ public final class ListPaneView: NSView, KeelThemeable {
         scrollView.frame = CGRect(x: 0, y: yCursor, width: bounds.width, height: listHeight)
 
         let docHeight = max(listHeight, CGFloat(rowsView.rows.count) * 28.0 + 12.0)
-        rowsView.columns = visibleColumns
         rowsView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: docHeight)
     }
 
@@ -531,80 +1307,67 @@ public final class ListPaneView: NSView, KeelThemeable {
         isPointerInsideList = true
         if let sort = sortStateByListId[activeList.id], sort.column != .symbol {
             heldSymbolOrderWhilePointing = rowsView.rows.map(\.symbol)
+            Task { @MainActor in
+                await store.setWatchlistRowsPointerHovered(true)
+            }
             needsDisplay = true
         }
     }
 
     override public func mouseExited(with event: NSEvent) {
         isPointerInsideList = false
-        if heldSymbolOrderWhilePointing != nil {
+        if heldSymbolOrderWhilePointing != nil || store.watchlistUIState.isPointerOverRows {
             heldSymbolOrderWhilePointing = nil
+            Task { @MainActor in
+                await store.setWatchlistRowsPointerHovered(false)
+            }
             reloadFromStore()
         }
     }
 
     override public func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        if titleButtonRect.contains(pt) {
-            cycleVisibleList(delta: 1)
-            return
-        }
-        let headRect = headerRowRect
-        if headRect.contains(pt) {
-            let localX = pt.x - headRect.minX
-            for (col, frame) in columnFrames(in: headRect.width) where localX >= frame.minX && localX <= frame.maxX {
-                cycleSort(on: col)
-                return
+        let showingTitle = (titleRenameField == nil && addSymbolField == nil)
+        if showingTitle && titleButtonRect.contains(pt) {
+            if event.modifierFlags.contains(.control) {
+                presentTitleContextMenu(atPointInSelf: pt)
+            } else {
+                let anchor = anchorRectInRoot(for: titleButtonRect)
+                Task { @MainActor in
+                    await store.toggleWatchlistPickerPopover(anchor: anchor)
+                    await refreshAsyncState()
+                }
             }
+            return
         }
         super.mouseDown(with: event)
     }
 
+    override public func rightMouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let showingTitle = (titleRenameField == nil && addSymbolField == nil)
+        if showingTitle && titleButtonRect.contains(pt) {
+            presentTitleContextMenu(atPointInSelf: pt)
+            return
+        }
+        if headerRowRect.contains(pt) {
+            presentColumnHeaderContextMenu(atPointInSelf: pt)
+            return
+        }
+        super.rightMouseDown(with: event)
+    }
+
     override public func keyDown(with event: NSEvent) {
-        switch event.keyCode {
-        case 123: // Left arrow switches to previous list (`ANSWERS.md`)
-            cycleVisibleList(delta: -1)
-        case 124: // Right arrow switches to next list (`ANSWERS.md`)
-            cycleVisibleList(delta: 1)
-        case 126: // Up arrow walks symbols
-            stepSelectedSymbol(delta: -1)
-        case 125: // Down arrow walks symbols
-            stepSelectedSymbol(delta: 1)
-        case 36: // Return opens selected symbol on Trade
-            if case .symbol(let sym) = store.selection {
-                Task { @MainActor in
-                    await store.selectSymbol(sym, page: .trade, tradeSubView: .chart)
+        if let keyInput = MainWindowController.convertKeyEvent(event, in: window) {
+            Task { @MainActor in
+                let handled = await store.handleWatchlistKeyEvent(keyInput)
+                if handled {
+                    await refreshAsyncState()
                 }
             }
-        default:
-            super.keyDown(with: event)
+            return
         }
-    }
-
-    private func cycleVisibleList(delta: Int) {
-        let visible = store.watchlists.filter { !$0.isHidden }
-        guard visible.count > 1 else { return }
-        let idx = visible.firstIndex(where: { $0.id == activeList.id }) ?? 0
-        let nextIdx = (idx + delta + visible.count * 2) % visible.count
-        let nextId = visible[nextIdx].id
-        Task { @MainActor in
-            _ = try? await store.watchlistStore.selectList(id: nextId)
-            reloadFromStore()
-        }
-    }
-
-    private func stepSelectedSymbol(delta: Int) {
-        let rows = rowsView.rows
-        guard !rows.isEmpty else { return }
-        let currentIdx: Int
-        if case .symbol(let sym) = store.selection,
-           let found = rows.firstIndex(where: { $0.symbol == sym }) {
-            currentIdx = found
-        } else {
-            currentIdx = delta > 0 ? -1 : rows.count
-        }
-        let clamped = min(rows.count - 1, max(0, currentIdx + delta))
-        store.setSelection(.symbol(rows[clamped].symbol))
+        super.keyDown(with: event)
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -624,58 +1387,30 @@ public final class ListPaneView: NSView, KeelThemeable {
         let list = activeList
         let loc = store.localizer
 
-        // 1. Title pull-down (`Mine ⌄` + optional `IB` tag)
-        let titleFont = KeelTypography.systemFont(ofSize: 14, weight: .bold, tabularDigits: false)
-        let titleBtn = titleButtonRect
-        let nameWidth = min(max(36, titleBtn.width - 20), KeelTypography.measureSingleLine(list.name, font: titleFont).width + 2)
-        let nameRect = CGRect(x: titleBtn.minX + 6, y: titleBtn.minY, width: nameWidth, height: titleBtn.height)
-        KeelTypography.drawSingleLine(list.name, in: nameRect, font: titleFont, color: primaryInk, alignment: .left)
+        // 1. Title pull-down (`Mine ⌄` + optional `IB` tag) when neither renaming nor adding
+        if titleRenameField == nil && addSymbolField == nil {
+            let titleFont = KeelTypography.systemFont(ofSize: 14, weight: .bold, tabularDigits: false)
+            let titleBtn = titleButtonRect
+            if store.overlays.popover?.id == WatchlistPickerPopoverViewModel.popoverId {
+                KeelDrawing.fillRoundedRect(titleBtn, radius: 6, color: theme.selectedRowUnfocused)
+            }
+            let nameWidth = min(max(36, titleBtn.width - 20), KeelTypography.measureSingleLine(list.name, font: titleFont).width + 2)
+            let nameRect = CGRect(x: titleBtn.minX + 6, y: titleBtn.minY, width: nameWidth, height: titleBtn.height)
+            KeelTypography.drawSingleLine(list.name, in: nameRect, font: titleFont, color: primaryInk, alignment: .left)
 
-        let chevRect = CGRect(x: nameRect.maxX + 3, y: titleBtn.midY - 5, width: 10, height: 10)
-        KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1.4, color: secondaryInk)
+            let chevRect = CGRect(x: nameRect.maxX + 3, y: titleBtn.midY - 4.5, width: 9, height: 9)
+            KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1.4, color: secondaryInk)
 
-        if list.isScanner {
-            let ibModel = KeelTagModel(text: "IB", tone: .scannerIB, isCompact: true)
-            let ibSize = KeelTagView.measuredSize(for: ibModel)
-            let ibRect = CGRect(x: chevRect.maxX + 5, y: titleBtn.midY - ibSize.height * 0.5, width: ibSize.width, height: ibSize.height)
-            KeelTagView.draw(model: ibModel, in: ibRect, theme: theme)
+            if list.isScanner {
+                let ibModel = KeelTagModel(text: "IB", tone: .scannerIB, isCompact: true)
+                let ibSize = KeelTagView.measuredSize(for: ibModel)
+                let ibRect = CGRect(x: chevRect.maxX + 6, y: titleBtn.midY - ibSize.height * 0.5, width: ibSize.width, height: ibSize.height)
+                KeelTagView.draw(model: ibModel, in: ibRect, theme: theme)
+            }
         }
 
-        // 2. Sortable column heads (`Symbol`, `Last`, `Chg`, `Chg %`)
+        // 2. Column header bottom divider, drop indicator, resize width badge, & floating column-move chip
         let headBox = headerRowRect
-        let activeSort = sortStateByListId[list.id]
-        for (col, localFrame) in columnFrames(in: headBox.width) {
-            let cellRect = localFrame.offsetBy(dx: headBox.minX, dy: headBox.minY)
-            let isSorted = (activeSort?.column == col)
-            let font = KeelTypography.systemFont(ofSize: 11, weight: isSorted ? .bold : .medium, tabularDigits: false)
-            let fg = isSorted ? primaryInk : secondaryInk
-            let label: String
-            switch col {
-            case .symbol: label = loc.string("shell.col.symbol")
-            case .last: label = loc.string("shell.col.last")
-            case .change: label = thirdColumnHeaderTitle(scannerCode: list.scannerCode)
-            case .changePercent: label = loc.string("shell.col.changePercent")
-            }
-
-            if col == .symbol {
-                let textRect = CGRect(x: cellRect.minX + 10, y: cellRect.minY, width: max(0, cellRect.width - 20), height: cellRect.height)
-                KeelTypography.drawSingleLine(label, in: textRect, font: font, color: fg, alignment: .left)
-                if isSorted, let order = activeSort?.order {
-                    let labelW = KeelTypography.measureSingleLine(label, font: font).width
-                    let arrRect = CGRect(x: min(cellRect.maxX - 10, textRect.minX + labelW + 3), y: cellRect.midY - 4, width: 8, height: 8)
-                    KeelDrawing.drawChevron(direction: order == .ascending ? .up : .down, in: arrRect, lineWidth: 1.3, color: fg)
-                }
-            } else {
-                let arrowReserve: CGFloat = isSorted ? 11 : 0
-                let textRect = CGRect(x: cellRect.minX, y: cellRect.minY, width: max(0, cellRect.width - arrowReserve), height: cellRect.height)
-                KeelTypography.drawSingleLine(label, in: textRect, font: font, color: fg, alignment: .right)
-                if isSorted, let order = activeSort?.order {
-                    let arrRect = CGRect(x: cellRect.maxX - 9, y: cellRect.midY - 4, width: 8, height: 8)
-                    KeelDrawing.drawChevron(direction: order == .ascending ? .up : .down, in: arrRect, lineWidth: 1.3, color: fg)
-                }
-            }
-        }
-
         let headDivider = NSBezierPath()
         headDivider.lineWidth = 1.0
         headDivider.move(to: CGPoint(x: headBox.minX, y: headBox.maxY + 0.5))
@@ -683,10 +1418,40 @@ public final class ListPaneView: NSView, KeelThemeable {
         theme.separator.setStroke()
         headDivider.stroke()
 
-        // 3. Frozen banner pill when offline (`shell-offline-banner-dark.png`)
+        if let moveDrag = store.watchlistUIState.columnMoveDrag, moveDrag.hasExceededThreshold {
+            let frames = columnFrames(in: headBox.width)
+            let srcIdx = frames.firstIndex(where: { $0.column.columnId == moveDrag.column }) ?? 1
+            if frames.indices.contains(moveDrag.destinationVisibleIndex), moveDrag.destinationVisibleIndex != srcIdx {
+                let targetFrame = frames[moveDrag.destinationVisibleIndex].rect.offsetBy(dx: headBox.minX, dy: headBox.minY)
+                let barX = (moveDrag.destinationVisibleIndex < srcIdx) ? targetFrame.minX : (targetFrame.maxX - 2)
+                KeelDrawing.fillRoundedRect(CGRect(x: barX, y: targetFrame.minY + 1, width: 2, height: 20), radius: 1, color: theme.accent)
+            }
+            let chipText = moveDrag.column.label
+            let chipFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
+            let chipW = ceil(KeelTypography.measureSingleLine(chipText, font: chipFont).width) + 20
+            let chipX = min(max(headBox.minX, headBox.minX + CGFloat(moveDrag.currentX) - chipW * 0.5), max(headBox.minX, headBox.maxX - chipW))
+            let chipRect = CGRect(x: chipX, y: headBox.minY, width: chipW, height: 22)
+            KeelDrawing.fillRoundedRect(chipRect, radius: 6, color: theme.liftedSurface)
+            KeelDrawing.strokeRoundedRect(chipRect, radius: 6, lineWidth: 0.75, color: theme.line)
+            KeelTypography.drawSingleLine(chipText, in: chipRect, font: chipFont, color: theme.text, alignment: .center)
+        }
+
+        if let resize = store.watchlistUIState.columnResize {
+            let frames = columnFrames(in: headBox.width)
+            if let hit = frames.first(where: { $0.column.columnId == resize.column }) {
+                let hRect = hit.rect.offsetBy(dx: headBox.minX, dy: headBox.minY)
+                let bFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: true)
+                let bW = ceil(KeelTypography.measureSingleLine(resize.badgeText, font: bFont).width) + 10
+                let badgeRect = CGRect(x: hRect.maxX - bW, y: headBox.maxY + 2, width: bW, height: 18)
+                KeelDrawing.fillRoundedRect(badgeRect, radius: 4, color: theme.accent)
+                KeelTypography.drawSingleLine(resize.badgeText, in: badgeRect, font: bFont, color: theme.onTint, alignment: .center)
+            }
+        }
+
+        // 3. Frozen / Replay status lines
+        var statusY = 60.0 + (noteBarView != nil ? 32.0 : 0.0)
         if isShowingFrozenLine {
-            var y = 60.0 + (noteBarView != nil ? 30.0 : 0.0)
-            let pillRect = CGRect(x: 10, y: y, width: max(0, bounds.width - 20), height: 22)
+            let pillRect = CGRect(x: 10, y: statusY, width: max(0, bounds.width - 20), height: 22)
             KeelDrawing.fillRoundedRect(pillRect, radius: 6, color: theme.warningSoft)
             let sinceTime = store.lastDisconnectedAt.map { date -> String in
                 var cal = Calendar(identifier: .gregorian)
@@ -703,16 +1468,31 @@ public final class ListPaneView: NSView, KeelThemeable {
                 color: theme.warning,
                 alignment: .left
             )
-            y += 26
+            statusY += 26
+        }
+        if isShowingReplayLine {
+            let pillRect = CGRect(x: 10, y: statusY, width: max(0, bounds.width - 20), height: 22)
+            KeelDrawing.fillRoundedRect(pillRect, radius: 6, color: theme.sunk)
+            let m = store.replayEngine.moment
+            let dayText = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
+            let timeText = KeelFormat.timeOfDay(minute: m.calendarMinuteET)
+            let replayText = loc.format("watchlist.replayAsOf", dayText, timeText)
+            KeelTypography.drawSingleLine(
+                replayText,
+                in: pillRect.insetBy(dx: 8, dy: 0),
+                font: KeelTypography.font(.callout),
+                color: theme.muted,
+                alignment: .left
+            )
         }
 
         // 4. "Order held while you point" floating bottom pill (`ANSWERS.md`, `watchlist.css` `.wl-heldl`)
         if isHoldingOrderOverlayVisible {
-            let heldRect = CGRect(x: 10, y: max(60, bounds.height - 30), width: max(0, bounds.width - 20), height: 22)
+            let heldRect = CGRect(x: 10, y: max(60, bounds.height - 28), width: max(0, bounds.width - 20), height: 22)
             KeelDrawing.fillRoundedRect(heldRect, radius: 6, color: theme.liftedSurface)
             KeelDrawing.strokeRoundedRect(heldRect, radius: 6, lineWidth: 0.75, color: theme.line)
             KeelTypography.drawSingleLine(
-                loc.string("shell.list.orderHeld"),
+                loc.string("watchlist.orderHeldOverlay"),
                 in: heldRect.insetBy(dx: 8, dy: 0),
                 font: KeelTypography.font(.callout),
                 color: theme.text,
@@ -722,10 +1502,233 @@ public final class ListPaneView: NSView, KeelThemeable {
     }
 }
 
+// MARK: - Accessible Column Header Button With Left-Edge Resize & Horizontal Move
+
+@MainActor
+private final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
+    var model: ListPaneView.ColumnHeaderItem {
+        didSet {
+            setAccessibilityLabel(model.accessibilityLabel)
+            toolTip = model.tooltip
+            needsDisplay = true
+        }
+    }
+
+    var isEmbeddedInSidebar: Bool {
+        didSet { needsDisplay = true }
+    }
+
+    var resizeGripToolTip: String = ""
+
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    var onSortClicked: ((WatchlistColumnId) -> Void)?
+    var onColumnMoveStart: ((WatchlistColumnId, CGFloat) -> Void)?
+    var onColumnMoveUpdate: ((CGFloat) -> Void)?
+    var onColumnMoveEnd: ((Bool) -> Void)?
+    var onResizeStart: ((WatchlistColumnId, CGFloat) -> Void)?
+    var onResizeUpdate: ((CGFloat) -> Void)?
+    var onResizeEnd: ((Bool) -> Void)?
+    var onResizeDoubleClickReset: ((WatchlistColumnId) -> Void)?
+    var onRightClick: ((CGPoint) -> Void)?
+
+    private enum DragMode {
+        case none
+        case resizing
+        case movingOrClicking
+    }
+
+    private var dragMode: DragMode = .none
+    private var isHovered = false
+    private var isGripHovered = false
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(
+        model: ListPaneView.ColumnHeaderItem,
+        isEmbeddedInSidebar: Bool,
+        resizeGripToolTip: String,
+        theme: KeelTheme
+    ) {
+        self.model = model
+        self.isEmbeddedInSidebar = isEmbeddedInSidebar
+        self.resizeGripToolTip = resizeGripToolTip
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(model.accessibilityLabel)
+        toolTip = model.tooltip
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    private var leftGripRect: CGRect {
+        CGRect(x: 0, y: 1, width: 7, height: max(0, bounds.height - 2))
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onSortClicked?(model.id)
+        return true
+    }
+
+    override func resetCursorRects() {
+        if model.hasLeftResizeGrip {
+            addCursorRect(leftGripRect, cursor: .resizeLeftRight)
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let inGrip = model.hasLeftResizeGrip && leftGripRect.contains(pt)
+        if inGrip != isGripHovered {
+            isGripHovered = inGrip
+            toolTip = inGrip ? resizeGripToolTip : model.tooltip
+            needsDisplay = true
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        isGripHovered = false
+        toolTip = model.tooltip
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if event.modifierFlags.contains(.control), let parent = superview {
+            onRightClick?( convert(pt, to: parent) )
+            return
+        }
+        if model.hasLeftResizeGrip && leftGripRect.contains(pt) {
+            if event.clickCount >= 2 {
+                onResizeDoubleClickReset?(model.id)
+                return
+            }
+            dragMode = .resizing
+            if let parent = superview {
+                onResizeStart?(model.id, convert(pt, to: parent).x)
+            }
+            return
+        }
+        dragMode = .movingOrClicking
+        if let parent = superview {
+            let xInHeader = convert(pt, to: parent).x - 6
+            onColumnMoveStart?(model.id, xInHeader)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let parent = superview else { return }
+        let ptInParent = parent.convert(event.locationInWindow, from: nil)
+        switch dragMode {
+        case .none:
+            break
+        case .resizing:
+            onResizeUpdate?(ptInParent.x)
+        case .movingOrClicking:
+            onColumnMoveUpdate?(ptInParent.x - 6)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let mode = dragMode
+        dragMode = .none
+        switch mode {
+        case .none:
+            break
+        case .resizing:
+            onResizeEnd?(false)
+        case .movingOrClicking:
+            onColumnMoveEnd?(false)
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard let parent = superview else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        onRightClick?(convert(pt, to: parent))
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 36 {
+            onSortClicked?(model.id)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+        let alpha: CGFloat = model.isDragMoveSource ? 0.40 : 1.0
+        let primaryInk = (isEmbeddedInSidebar ? theme.glassInk : theme.text).withAlphaComponent(alpha)
+        let secondaryInk = (isEmbeddedInSidebar ? theme.glassSecondaryInk : theme.muted).withAlphaComponent(alpha)
+        let fg = (model.isSorting || isHovered) ? primaryInk : secondaryInk
+        let font = KeelTypography.systemFont(
+            ofSize: 11,
+            weight: model.isBold ? .bold : .medium,
+            tabularDigits: false
+        )
+
+        if model.hasLeftResizeGrip && (isGripHovered || model.isResizeActive) {
+            KeelDrawing.fillRoundedRect(CGRect(x: 0, y: 2, width: 1.5, height: max(0, rect.height - 4)), radius: 0.75, color: theme.accent)
+        }
+
+        if window?.firstResponder === self {
+            KeelDrawing.drawFocusRing(rect.insetBy(dx: 1, dy: 1), radius: 5, color: theme.focusRing)
+        }
+
+        if !model.isNumeric {
+            let textRect = CGRect(x: 10, y: 0, width: max(0, rect.width - 20), height: rect.height)
+            KeelTypography.drawSingleLine(model.label, in: textRect, font: font, color: fg, alignment: .left)
+            if let dir = model.sortArrowDirection {
+                let labelW = KeelTypography.measureSingleLine(model.label, font: font).width
+                let arrRect = CGRect(x: min(rect.maxX - 10, textRect.minX + labelW + 3), y: rect.midY - 3.5, width: 7, height: 7)
+                KeelDrawing.drawChevron(direction: dir == .ascending ? .up : .down, in: arrRect, lineWidth: 1.3, color: fg)
+            }
+        } else {
+            let arrowReserve: CGFloat = model.sortArrowDirection != nil ? 10 : 0
+            let textRect = CGRect(x: 2, y: 0, width: max(0, rect.width - 2 - arrowReserve), height: rect.height)
+            KeelTypography.drawSingleLine(model.label, in: textRect, font: font, color: fg, alignment: .right)
+            if let dir = model.sortArrowDirection {
+                let arrRect = CGRect(x: rect.maxX - 8, y: rect.midY - 3.5, width: 7, height: 7)
+                KeelDrawing.drawChevron(direction: dir == .ascending ? .up : .down, in: arrRect, lineWidth: 1.3, color: fg)
+            }
+        }
+    }
+}
+
 // MARK: - Internal Watchlist Rows Document View
 
 struct ListRowDisplayItem: Sendable, Hashable {
     let symbol: String
+    let originalIndex: Int
     let lastPrice: Double
     let thirdValue: Double
     let changePercent: Double
@@ -739,6 +1742,9 @@ struct ListRowDisplayItem: Sendable, Hashable {
     let hasParkedDraft: Bool
     let isDelayed: Bool
     let isSelected: Bool
+    let flashDirection: Int
+    var isLiftedForDrag: Bool
+    var dragTranslationY: CGFloat
 }
 
 @MainActor
@@ -747,11 +1753,17 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
-    var columns: [ListPaneView.SortColumn] = [.symbol, .last, .change, .changePercent] {
+    var columnFramesProvider: ((CGFloat) -> [(column: ListPaneView.SortColumn, rect: CGRect)])?
+
+    var isEmbeddedInSidebar: Bool = true {
         didSet { needsDisplay = true }
     }
 
-    var isEmbeddedInSidebar: Bool = true {
+    var isListFocused: Bool = false {
+        didSet { needsDisplay = true }
+    }
+
+    var contextMenuHighlightedSymbol: String? {
         didSet { needsDisplay = true }
     }
 
@@ -767,7 +1779,14 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
-    var onSelectSymbol: ((_ symbol: String, _ doubleClick: Bool) -> Void)?
+    var onPressStart: ((Int, CGFloat) -> Void)?
+    var onPressDrag: ((CGFloat) -> Void)?
+    var onPressEnd: ((_ rowIndex: Int, _ didMove: Bool, _ doubleClick: Bool, _ cancelled: Bool) -> Void)?
+    var onContextMenu: ((Int, CGPoint) -> Void)?
+
+    private var pressedIndex: Int?
+    private var pressStartY: CGFloat = 0
+    private var pressDidExceedThreshold = false
 
     init(theme: KeelTheme) {
         self.theme = theme
@@ -785,7 +1804,38 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         let pt = convert(event.locationInWindow, from: nil)
         let idx = Int(pt.y / 28.0)
         guard rows.indices.contains(idx) else { return }
-        onSelectSymbol?(rows[idx].symbol, event.clickCount >= 2)
+        if event.modifierFlags.contains(.control) {
+            onContextMenu?(idx, pt)
+            return
+        }
+        pressedIndex = idx
+        pressStartY = pt.y
+        pressDidExceedThreshold = false
+        onPressStart?(idx, pt.y)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard pressedIndex != nil else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        if abs(pt.y - pressStartY) >= 4.0 {
+            pressDidExceedThreshold = true
+        }
+        onPressDrag?(pt.y)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let idx = pressedIndex else { return }
+        let moved = pressDidExceedThreshold
+        pressedIndex = nil
+        pressDidExceedThreshold = false
+        onPressEnd?(idx, moved, event.clickCount >= 2, false)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let idx = Int(pt.y / 28.0)
+        guard rows.indices.contains(idx) else { return }
+        onContextMenu?(idx, pt)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -793,110 +1843,117 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         let secondaryInk = isEmbeddedInSidebar ? theme.glassSecondaryInk : theme.muted
 
         guard !rows.isEmpty else {
-            let emptyRect = CGRect(x: 16, y: 10, width: max(0, bounds.width - 32), height: 24)
-            KeelTypography.drawSingleLine(
+            let emptyRect = CGRect(x: 16, y: 10, width: max(0, bounds.width - 32), height: 32)
+            KeelTypography.drawWrapped(
                 emptyText,
                 in: emptyRect,
-                font: KeelTypography.font(.callout),
+                style: .callout,
                 color: secondaryInk,
                 alignment: .left
             )
             return
         }
 
-        let rowBoxW = max(120, bounds.width - 12)
-        var fixedSum: CGFloat = 0
-        for col in columns where col != .symbol {
-            switch col {
-            case .last: fixedSum += 60
-            case .change: fixedSum += 50
-            case .changePercent: fixedSum += 54
-            case .symbol: break
-            }
-        }
-        let innerUsable = max(120, rowBoxW - 12)
-        let symW = max(72, innerUsable - fixedSum)
-
+        let colFrames = columnFramesProvider?(bounds.width) ?? []
         let symFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
         let lastFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         let chgFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        let priceAlpha: CGFloat = isFrozen ? 0.55 : 1.0
+        let numAlpha: CGFloat = isFrozen ? 0.55 : 1.0
 
-        for (index, item) in rows.enumerated() {
-            let rowRect = CGRect(x: 6, y: CGFloat(index) * 28.0, width: rowBoxW, height: 28.0)
-            if !rowRect.intersects(dirtyRect) { continue }
+        // Pass 0 draws stationary/shifted rows; Pass 1 draws any lifted dragged row on top with card elevation.
+        for pass in 0...1 {
+            for (idx, row) in rows.enumerated() {
+                if (pass == 0 && row.isLiftedForDrag) || (pass == 1 && !row.isLiftedForDrag) {
+                    continue
+                }
+                let y = CGFloat(idx) * 28.0 + row.dragTranslationY
+                let rowBox = CGRect(x: 6, y: y, width: max(0, bounds.width - 12), height: 28)
 
-            if item.isSelected {
-                KeelDrawing.fillRoundedRect(rowRect, radius: KeelMetrics.rowCornerRadius, color: theme.selectedRowUnfocused)
-            }
+                let showStrongSelection = !row.isLiftedForDrag && (
+                    contextMenuHighlightedSymbol == row.symbol
+                        || (row.isSelected && isListFocused)
+                )
 
-            var x = rowRect.minX + 6
-            for col in columns {
-                switch col {
-                case .symbol:
-                    let cellRect = CGRect(x: x, y: rowRect.minY, width: symW, height: rowRect.height)
-                    if item.isHeld {
-                        let dotRect = CGRect(x: cellRect.minX, y: cellRect.midY - 3, width: 6, height: 6)
-                        KeelDrawing.fillRoundedRect(dotRect, radius: 3, color: secondaryInk)
-                    }
-                    let textStartX = cellRect.minX + 10
-                    let symMeasure = KeelTypography.measureSingleLine(item.symbol, font: symFont).width
-                    let maxSymW = max(24, cellRect.width - 10 - (item.hasActiveAlert ? 15 : 0) - (item.isDelayed ? 16 : 0))
-                    let drawnSymW = min(maxSymW, symMeasure + 2)
-                    let symRect = CGRect(x: textStartX, y: cellRect.minY, width: drawnSymW, height: cellRect.height)
-                    KeelTypography.drawSingleLine(item.symbol, in: symRect, font: symFont, color: primaryInk, alignment: .left)
+                if row.isLiftedForDrag {
+                    KeelDrawing.fillRoundedRect(rowBox, radius: 7.5, color: theme.liftedSurface)
+                    KeelDrawing.strokeRoundedRect(rowBox, radius: 7.5, lineWidth: 1.0, color: theme.line)
+                } else if showStrongSelection {
+                    KeelDrawing.fillRoundedRect(rowBox, radius: 7.5, color: theme.selectedRowFocused)
+                }
 
-                    var markX = symRect.maxX + 3
-                    if item.hasActiveAlert && markX + 11 <= cellRect.maxX {
-                        let bellRect = CGRect(x: markX, y: cellRect.midY - 5.5, width: 11, height: 11)
-                        KeelDrawing.drawSymbol(named: "bell", in: bellRect, pointSize: 10, color: secondaryInk)
-                        markX += 13
-                    }
-                    if item.hasParkedDraft && markX + 11 <= cellRect.maxX {
-                        let penRect = CGRect(x: markX, y: cellRect.midY - 5.5, width: 11, height: 11)
-                        KeelDrawing.drawSymbol(named: "pencil", in: penRect, pointSize: 10, color: secondaryInk)
-                        markX += 13
-                    }
-                    if item.isDelayed && markX + 14 <= cellRect.maxX {
-                        let dTag = KeelTagModel(text: "D", tone: .warning, isCompact: true)
-                        KeelTagView.draw(model: dTag, in: CGRect(x: markX, y: cellRect.midY - 7.5, width: 14, height: 15), theme: theme)
-                    }
-                    x += symW
+                let rowPrimary = showStrongSelection ? NSColor.white : primaryInk
+                let rowSecondary = showStrongSelection ? NSColor.white.withAlphaComponent(0.85) : secondaryInk
 
-                case .last:
-                    let cellRect = CGRect(x: x, y: rowRect.minY, width: 60, height: rowRect.height)
-                    KeelTypography.drawSingleLine(
-                        item.formattedLast,
-                        in: cellRect,
-                        font: lastFont,
-                        color: primaryInk.withAlphaComponent(primaryInk.alphaComponent * priceAlpha),
-                        alignment: .right
+                for (col, localFrame) in colFrames {
+                    let cellRect = CGRect(
+                        x: rowBox.minX + localFrame.minX,
+                        y: rowBox.minY,
+                        width: localFrame.width,
+                        height: rowBox.height
                     )
-                    x += 60
 
-                case .change:
-                    let cellRect = CGRect(x: x, y: rowRect.minY, width: 50, height: rowRect.height)
-                    let baseColor = item.isScannerFigureColumn ? secondaryInk : (item.isRising ? theme.rise : theme.fall)
-                    KeelTypography.drawSingleLine(
-                        item.formattedThird,
-                        in: cellRect,
-                        font: chgFont,
-                        color: baseColor.withAlphaComponent(baseColor.alphaComponent * priceAlpha),
-                        alignment: .right
-                    )
-                    x += 50
+                    switch col {
+                    case .symbol:
+                        if row.isHeld {
+                            let dotRect = CGRect(x: cellRect.minX, y: cellRect.midY - 3, width: 6, height: 6)
+                            KeelDrawing.fillRoundedRect(dotRect, radius: 3, color: rowSecondary)
+                        }
+                        let symStartX = cellRect.minX + 10
+                        let measuredSymW = min(
+                            max(24, cellRect.maxX - symStartX - 4),
+                            ceil(KeelTypography.measureSingleLine(row.symbol, font: symFont).width) + 2
+                        )
+                        let symRect = CGRect(x: symStartX, y: cellRect.minY, width: measuredSymW, height: cellRect.height)
+                        KeelTypography.drawSingleLine(row.symbol, in: symRect, font: symFont, color: rowPrimary, alignment: .left)
 
-                case .changePercent:
-                    let cellRect = CGRect(x: x, y: rowRect.minY, width: 54, height: rowRect.height)
-                    let baseColor = item.isRising ? theme.rise : theme.fall
-                    KeelTypography.drawSingleLine(
-                        item.formattedChangePercent,
-                        in: cellRect,
-                        font: chgFont,
-                        color: baseColor.withAlphaComponent(baseColor.alphaComponent * priceAlpha),
-                        alignment: .right
-                    )
-                    x += 54
+                        var markX = symRect.maxX + 3
+                        if row.hasActiveAlert && markX + 12 <= cellRect.maxX {
+                            let bellBox = CGRect(x: markX, y: cellRect.midY - 6, width: 12, height: 12)
+                            KeelDrawing.drawSymbol(named: "bell", in: bellBox, pointSize: 10.5, weight: .regular, color: rowSecondary)
+                            markX += 15
+                        }
+                        if row.hasParkedDraft && markX + 12 <= cellRect.maxX {
+                            let penBox = CGRect(x: markX, y: cellRect.midY - 6, width: 12, height: 12)
+                            KeelDrawing.drawSymbol(named: "pencil", in: penBox, pointSize: 10.5, weight: .regular, color: rowSecondary)
+                            markX += 15
+                        }
+                        if row.isDelayed && markX + 14 <= cellRect.maxX {
+                            let dTag = KeelTagModel(text: "D", tone: .warning, isCompact: true)
+                            let dSize = KeelTagView.measuredSize(for: dTag)
+                            let dRect = CGRect(x: markX, y: cellRect.midY - dSize.height * 0.5, width: dSize.width, height: dSize.height)
+                            KeelTagView.draw(model: dTag, in: dRect, theme: theme)
+                        }
+
+                    case .last:
+                        if row.flashDirection != 0 && !showStrongSelection {
+                            let flashColor = row.flashDirection > 0 ? theme.riseSoft : theme.fallSoft
+                            KeelDrawing.fillRoundedRect(cellRect.insetBy(dx: 1, dy: 4), radius: 4, color: flashColor)
+                        }
+                        KeelTypography.drawSingleLine(
+                            row.formattedLast,
+                            in: cellRect,
+                            font: lastFont,
+                            color: rowPrimary.withAlphaComponent(numAlpha),
+                            alignment: .right
+                        )
+
+                    case .change:
+                        let fg: NSColor
+                        if showStrongSelection {
+                            fg = NSColor.white
+                        } else if row.isScannerFigureColumn {
+                            fg = rowSecondary.withAlphaComponent(numAlpha)
+                        } else {
+                            fg = (row.isRising ? theme.rise : theme.fall).withAlphaComponent(numAlpha)
+                        }
+                        KeelTypography.drawSingleLine(row.formattedThird, in: cellRect, font: chgFont, color: fg, alignment: .right)
+
+                    case .changePercent:
+                        let fg = showStrongSelection
+                            ? NSColor.white
+                            : (row.isRising ? theme.rise : theme.fall).withAlphaComponent(numAlpha)
+                        KeelTypography.drawSingleLine(row.formattedChangePercent, in: cellRect, font: chgFont, color: fg, alignment: .right)
+                    }
                 }
             }
         }

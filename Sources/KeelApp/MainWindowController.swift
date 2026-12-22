@@ -46,6 +46,12 @@ public final class MainWindowController: NSWindowController {
     /// Current sidebar width in points, clamped to `212...340 pt` (`ANSWERS.md`).
     public private(set) var sidebarWidth: CGFloat = KeelMetrics.sidebarDefaultWidth
 
+    // A03 Watchlist & Chart Overlays
+    public private(set) var manageListsSheetView: ManageListsSheet?
+    public private(set) var watchlistPickerPopoverView: WatchlistPickerPopover?
+    public private(set) var addSymbolPopoverView: AddSymbolPopover?
+    public private(set) var chartIntervalPopoverView: ChartIntervalPopover?
+
     public private(set) var theme: KeelTheme
 
     private let rootView: WorkspaceRootContainerView
@@ -168,6 +174,7 @@ public final class MainWindowController: NSWindowController {
         guard clamped != sidebarWidth else { return }
         sidebarWidth = clamped
         toolbarController.sidebarWidth = clamped
+        store.setWatchlistSidebarWidth(Int(clamped))
         rootView.needsLayout = true
         rootView.layoutSubtreeIfNeeded()
         sidebarViewController.listPaneView.reloadFromStore()
@@ -351,18 +358,29 @@ public final class MainWindowController: NSWindowController {
         lockScreenCoverView.isHidden = !locked
         unlockedWorkspaceLayer.setAccessibilityHidden(locked)
 
-        // Modal sheets (`OrderWindowSheetController`, `AlertWindowSheetController`, or generic sheet)
+        // Modal sheets (`OrderWindowSheetController`, `AlertWindowSheetController`, `ManageListsSheet`, or generic sheet)
         let sheetId = store.overlays.sheet?.id
+        if !locked, sheetId == WatchlistManageSheetViewModel.sheetId, store.overlays.sheet?.argument == "new" {
+            store.closeSheet(WatchlistManageSheetViewModel.sheetId)
+            Task { @MainActor [weak self] in
+                _ = await self?.store.startNewWatchlistFlow()
+            }
+        }
+        let effectiveSheetId = store.overlays.sheet?.id
         let showOrderWindow = !locked && (
-            sheetId == "orderWindow"
-                || sheetId == "review"
+            effectiveSheetId == "orderWindow"
+                || effectiveSheetId == "review"
                 || store.activeOrderDraft != nil
                 || store.isOrderReviewOpen
         )
-        let showAlertWindow = !locked && !showOrderWindow && (sheetId == "alertwin")
+        let showAlertWindow = !locked && !showOrderWindow && (effectiveSheetId == "alertwin")
+        let showManageLists = !locked && !showOrderWindow && !showAlertWindow && (effectiveSheetId == WatchlistManageSheetViewModel.sheetId)
         orderWindowSheetController.view.isHidden = !showOrderWindow
         alertWindowSheetController.view.isHidden = !showAlertWindow
-        syncGenericSheetOverlay(sheetId: (!locked && !showOrderWindow && !showAlertWindow) ? sheetId : nil)
+        syncManageListsSheetOverlay(isVisible: showManageLists)
+        syncGenericSheetOverlay(
+            sheetId: (!locked && !showOrderWindow && !showAlertWindow && !showManageLists) ? effectiveSheetId : nil
+        )
 
         // Auxiliary windows (`Settings`, `Keyboard Shortcuts`, `About Keel`)
         let auxId = locked ? nil : store.overlays.auxiliaryWindow?.id
@@ -374,11 +392,28 @@ public final class MainWindowController: NSWindowController {
         shortcutsWindowController.embeddedCardView.isHidden = !showShortcuts
         aboutWindowController.embeddedCardView.isHidden = !showAbout
 
-        // Popovers (`CommandPalettePopover`, `BellPopoverController`, or generic popover)
-        let pop = locked ? nil : store.overlays.popover
+        // Popovers (`CommandPalettePopover`, `BellPopoverController`, Watchlist/Chart popovers, or generic popover)
+        var pop = locked ? nil : store.overlays.popover
+        if !locked,
+           pop?.id == WatchlistAddResultsPopoverViewModel.popoverId,
+           !store.watchlistUIState.isAddFieldActive {
+            store.closePopover()
+            pop = nil
+            Task { @MainActor [weak self] in
+                _ = await self?.store.openWatchlistAddSymbolField()
+            }
+        }
         commandPalettePopover.isHidden = (pop?.id != "palette")
         bellPopoverController.view.isHidden = (pop?.id != "notifications.bell")
-        syncGenericPopoverOverlay(popover: (pop?.id != "palette" && pop?.id != "notifications.bell") ? pop : nil)
+        let isA03Popover = (
+            pop?.id == WatchlistPickerPopoverViewModel.popoverId
+                || pop?.id == WatchlistAddResultsPopoverViewModel.popoverId
+                || pop?.id == TradeChartToolbarViewModel.intervalPopoverId
+        )
+        syncWatchlistAndChartPopovers(popover: isA03Popover ? pop : nil)
+        syncGenericPopoverOverlay(
+            popover: (pop?.id != "palette" && pop?.id != "notifications.bell" && !isA03Popover) ? pop : nil
+        )
 
         // Confirmation Alert (`Cancel Order`, `Cancel All`, trade gate refusal)
         syncConfirmationAlertOverlay(alert: locked ? nil : store.overlays.confirmationAlert)
@@ -388,6 +423,95 @@ public final class MainWindowController: NSWindowController {
 
         rootView.needsLayout = true
         rootView.needsDisplay = true
+    }
+
+    private func syncManageListsSheetOverlay(isVisible: Bool) {
+        guard isVisible else {
+            manageListsSheetView?.removeFromSuperview()
+            manageListsSheetView = nil
+            return
+        }
+        if let existing = manageListsSheetView {
+            existing.theme = theme
+            existing.reloadFromStore()
+        } else {
+            let sheet = ManageListsSheet(store: store, theme: theme)
+            rootView.addSubview(sheet, positioned: .below, relativeTo: auxiliaryScrimView)
+            manageListsSheetView = sheet
+        }
+    }
+
+    private func syncWatchlistAndChartPopovers(popover: PopoverOverlay?) {
+        guard let popover else {
+            watchlistPickerPopoverView?.removeFromSuperview()
+            watchlistPickerPopoverView = nil
+            addSymbolPopoverView?.removeFromSuperview()
+            addSymbolPopoverView = nil
+            chartIntervalPopoverView?.removeFromSuperview()
+            chartIntervalPopoverView = nil
+            return
+        }
+
+        if popover.id != WatchlistPickerPopoverViewModel.popoverId {
+            watchlistPickerPopoverView?.removeFromSuperview()
+            watchlistPickerPopoverView = nil
+        }
+        if popover.id != WatchlistAddResultsPopoverViewModel.popoverId {
+            addSymbolPopoverView?.removeFromSuperview()
+            addSymbolPopoverView = nil
+        }
+        if popover.id != TradeChartToolbarViewModel.intervalPopoverId {
+            chartIntervalPopoverView?.removeFromSuperview()
+            chartIntervalPopoverView = nil
+        }
+
+        switch popover.id {
+        case WatchlistPickerPopoverViewModel.popoverId:
+            if let existing = watchlistPickerPopoverView {
+                existing.theme = theme
+                existing.isScannerSubmenuOpen = (store.overlays.contextMenu?.items.first?.id.hasPrefix("wl-scan:") == true)
+                existing.reloadFromStore()
+            } else {
+                let picker = WatchlistPickerPopover(store: store, theme: theme)
+                picker.isScannerSubmenuOpen = (store.overlays.contextMenu?.items.first?.id.hasPrefix("wl-scan:") == true)
+                rootView.addSubview(picker, positioned: .below, relativeTo: lockScreenCoverView)
+                watchlistPickerPopoverView = picker
+            }
+
+        case WatchlistAddResultsPopoverViewModel.popoverId:
+            let activeListPane = store.settings.showSidebar
+                ? sidebarViewController.listPaneView
+                : tradePageViewController.listPaneView
+            if let existing = addSymbolPopoverView {
+                existing.theme = theme
+                existing.reloadFromStore()
+            } else {
+                let addPop = AddSymbolPopover(store: store, theme: theme)
+                rootView.addSubview(addPop, positioned: .below, relativeTo: lockScreenCoverView)
+                addSymbolPopoverView = addPop
+            }
+            activeListPane.onCommitInAddField = { [weak self] in
+                guard let self else { return }
+                let chosen = self.addSymbolPopoverView?.highlightedCandidateSymbol
+                Task { @MainActor in
+                    _ = await self.store.commitWatchlistAddSymbol(chosen)
+                    await activeListPane.refreshAsyncState()
+                }
+            }
+
+        case TradeChartToolbarViewModel.intervalPopoverId:
+            if let existing = chartIntervalPopoverView {
+                existing.theme = theme
+                existing.reloadFromStore()
+            } else {
+                let ivPop = ChartIntervalPopover(store: store, theme: theme)
+                rootView.addSubview(ivPop, positioned: .below, relativeTo: lockScreenCoverView)
+                chartIntervalPopoverView = ivPop
+            }
+
+        default:
+            break
+        }
     }
 
     private func syncGenericSheetOverlay(sheetId: String?) {
@@ -454,6 +578,12 @@ public final class MainWindowController: NSWindowController {
                 theme: theme,
                 onSelectButton: { [weak self] buttonId, _ in
                     guard let self else { return }
+                    if buttonId == "deleteList", self.store.watchlistUIState.pendingDeleteListId != nil {
+                        Task { @MainActor in
+                            _ = await self.store.confirmPendingWatchlistDeletion()
+                        }
+                        return
+                    }
                     if let idx = self.store.overlays.confirmationAlert?.buttons.firstIndex(where: { $0.id == buttonId }) {
                         Task { @MainActor in
                             await self.store.answerConfirmationAlert(buttonIndex: idx)
@@ -495,17 +625,13 @@ public final class MainWindowController: NSWindowController {
             rootView.addSubview(menuView)
             openMenuOverlayView = menuView
         } else if let ctx = store.overlays.contextMenu, !ctx.items.isEmpty {
+            let byId = Dictionary(uniqueKeysWithValues: ctx.items.map { ($0.id, $0) })
             let menuView = KeelMenuView(
-                contextItems: ctx.items,
+                rows: TradeMenuSpecCodec.toMenuRows(ctx.items),
                 theme: activeTheme,
-                onSelectSpec: { [weak self] spec in
-                    guard let self else { return }
-                    self.store.presentContextMenu(nil)
-                    if let cmdId = spec.commandId {
-                        Task { @MainActor in
-                            _ = await self.store.dispatchCommand(cmdId)
-                        }
-                    }
+                onSelectItem: { [weak self] rawId in
+                    guard let self, let spec = byId[rawId] else { return }
+                    self.handleContextMenuItemSelected(spec)
                 }
             )
             menuView.onDismiss = { [weak self] in
@@ -593,6 +719,7 @@ public final class MainWindowController: NSWindowController {
         // Sheets & Confirmation Alerts
         orderWindowSheetController.view.frame = bounds
         alertWindowSheetController.view.frame = bounds
+        manageListsSheetView?.frame = bounds
         genericSheetView?.frame = bounds
         confirmationAlertView?.frame = bounds
 
@@ -615,6 +742,33 @@ public final class MainWindowController: NSWindowController {
                 CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
             } ?? toolbarController.bellButtonAnchor(in: rootView)
             bellPopoverController.place(at: anchor, within: bounds)
+        }
+
+        if let pickerPop = watchlistPickerPopoverView {
+            let activeListPane = store.settings.showSidebar
+                ? sidebarViewController.listPaneView
+                : tradePageViewController.listPaneView
+            let anchor = store.overlays.popover?.anchor.map {
+                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+            } ?? activeListPane.titleAnchorInRoot(rootView)
+            pickerPop.place(at: anchor, within: bounds)
+        }
+
+        if let addPop = addSymbolPopoverView {
+            let activeListPane = store.settings.showSidebar
+                ? sidebarViewController.listPaneView
+                : tradePageViewController.listPaneView
+            let anchor = store.overlays.popover?.anchor.map {
+                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+            } ?? activeListPane.addFieldAnchorInRoot(rootView)
+            addPop.place(at: anchor, within: bounds)
+        }
+
+        if let ivPop = chartIntervalPopoverView {
+            let anchor = store.overlays.popover?.anchor.map {
+                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+            } ?? tradePageViewController.chartToolbarView.moreButtonAnchorInRoot(rootView)
+            ivPop.place(at: anchor, within: bounds)
         }
 
         if let genericPopHost = genericPopoverHostView, let pop = store.overlays.popover {
@@ -669,6 +823,93 @@ public final class MainWindowController: NSWindowController {
             width: w,
             height: h
         )
+    }
+
+    private func handleContextMenuItemSelected(_ spec: ContextMenuItemSpec) {
+        store.presentContextMenu(nil)
+        sidebarViewController.listPaneView.contextMenuHighlightedSymbol = nil
+        tradePageViewController.listPaneView.contextMenuHighlightedSymbol = nil
+
+        if let cmdId = spec.commandId {
+            Task { @MainActor in
+                _ = await store.dispatchCommand(cmdId)
+            }
+            return
+        }
+
+        let actionId = TradeMenuSpecCodec.actionIdentifier(from: spec.id)
+        Task { @MainActor in
+            if actionId.hasPrefix("wl-hide:") {
+                let id = String(actionId.dropFirst("wl-hide:".count))
+                await store.setWatchlistHidden(id: id, isHidden: true)
+            } else if actionId.hasPrefix("wl-ren:") {
+                let id = String(actionId.dropFirst("wl-ren:".count))
+                await store.beginWatchlistTitleRename(listId: id)
+            } else if actionId.hasPrefix("wl-del:") {
+                let id = String(actionId.dropFirst("wl-del:".count))
+                _ = await store.requestDeleteWatchlist(id: id)
+            } else if actionId.hasPrefix("wl-scan:") {
+                let code = String(actionId.dropFirst("wl-scan:".count))
+                if let preset = WatchlistScannerPreset(rawValue: code) {
+                    _ = await store.createWatchlistScanner(preset: preset)
+                }
+            } else if actionId == "wl-resetCols" {
+                await store.resetAllWatchlistColumns()
+            } else if actionId.hasPrefix("wl-openCharts:") {
+                let sym = String(actionId.dropFirst("wl-openCharts:".count))
+                await store.selectSymbol(sym, page: .charts, tradeSubView: nil)
+            } else if actionId.hasPrefix("wl-chain:") {
+                let sym = String(actionId.dropFirst("wl-chain:".count))
+                await store.selectSymbol(sym, page: .trade, tradeSubView: .optionChain)
+            } else if actionId.hasPrefix("wl-buy:") {
+                let sym = String(actionId.dropFirst("wl-buy:".count))
+                _ = store.openOrderTicket(symbol: sym, side: .buy)
+            } else if actionId.hasPrefix("wl-sell:") {
+                let sym = String(actionId.dropFirst("wl-sell:".count))
+                _ = store.openOrderTicket(symbol: sym, side: .sell)
+            } else if actionId.hasPrefix("wl-alert:") {
+                let sym = String(actionId.dropFirst("wl-alert:".count))
+                store.openSheet("alertwin", argument: sym)
+            } else if actionId.hasPrefix("wl-remove:") {
+                let parts = actionId.dropFirst("wl-remove:".count).split(separator: ":")
+                if parts.count == 2 {
+                    _ = try? await store.watchlistStore.removeSymbol(String(parts[1]), fromListId: String(parts[0]))
+                    await sidebarViewController.listPaneView.refreshAsyncState()
+                    await tradePageViewController.listPaneView.refreshAsyncState()
+                }
+            } else if actionId.hasPrefix("ch-ma:") {
+                if let p = Int(actionId.dropFirst("ch-ma:".count)) {
+                    await store.toggleTradeChartMovingAverage(p)
+                }
+            } else if actionId == "ch-vol" {
+                store.setTradeChartShowVolume(!store.tradeChartState.showVolume)
+            } else if actionId == "ch-vap" {
+                _ = await store.dispatchCommand(.vap)
+            } else if actionId.hasPrefix("ch-meas:") {
+                let raw = String(actionId.dropFirst("ch-meas:".count))
+                if let kind = MeasureKind(rawValue: raw) {
+                    store.setTradeChartTool(.measure(kind))
+                }
+            } else if actionId.hasPrefix("ch-pat:") {
+                let raw = String(actionId.dropFirst("ch-pat:".count))
+                if let kind = PatternKind(rawValue: raw) {
+                    store.setTradeChartTool(.pattern(kind))
+                }
+            } else if actionId.hasPrefix("ch-alertAt:") {
+                let pxStr = String(actionId.dropFirst("ch-alertAt:".count)).replacingOccurrences(of: ",", with: "")
+                if let px = Double(pxStr) {
+                    _ = await store.createInstantPriceAlert(atRawPrice: px)
+                }
+            } else if actionId == "ch-zoomIn" {
+                store.zoomTradeChart(by: 1)
+            } else if actionId == "ch-zoomOut" {
+                store.zoomTradeChart(by: -1)
+            } else if actionId == "ch-ext" {
+                store.setTradeChartExtendedHours(!store.tradeChartState.showExtendedHours)
+            } else if actionId == "ch-unpin" {
+                store.unpinTradeChartBar()
+            }
+        }
     }
 
     private static func menuBarAnchorX(for section: MenuSectionId) -> CGFloat {
