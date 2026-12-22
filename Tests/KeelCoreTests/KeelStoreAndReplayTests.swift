@@ -334,7 +334,7 @@ struct KeelStoreAndReplayTests {
         // a falling VIX quote (13.50 vs 14.00) is favorable (green).
         let canonicalVix = try #require(rthStrip.items.first(where: { $0.baseSymbol == "VIX" }))
         #expect(canonicalVix.isInverse == true)
-        #expect(canonicalVix.changePercent > 0)
+        #expect((canonicalVix.changePercent ?? 0) > 0)
         #expect(canonicalVix.isRising == true)
         #expect(canonicalVix.tone == .adverse)
         #expect(canonicalVix.colorRole == .red)
@@ -351,7 +351,7 @@ struct KeelStoreAndReplayTests {
             settings: store.settings,
             timestamp: clock.now,
             replayMoment: nil,
-            quotesByContractId: [vixContract.id: fallingVixQuote]
+            instruments: ["VIX": MarketStripInstrument(contract: vixContract, quote: fallingVixQuote)]
         )
         let fallingVixItem = try #require(fallingStrip.items.first(where: { $0.baseSymbol == "VIX" }))
         #expect(fallingVixItem.isRising == false)
@@ -370,12 +370,13 @@ struct KeelStoreAndReplayTests {
             settings: swappedSettings,
             timestamp: clock.now,
             replayMoment: nil,
-            quotesByContractId: [vixContract.id: risingVixQuote]
+            instruments: ["VIX": MarketStripInstrument(contract: vixContract, quote: risingVixQuote)]
         )
         #expect(swappedRisingStrip.items.first(where: { $0.baseSymbol == "VIX" })?.colorRole == .green)
 
         // 2. Enable optional mini-chart in Settings: SPX/NDX/RUT/VIX all get 36x14 sparklines during regular hours.
         try await store.setShowMarketStripMiniChart(true)
+        await store.market.settled()
         let rthWithMini = store.marketStrip
         #expect(rthWithMini.showMiniCharts == true)
         #expect(rthWithMini.items.allSatisfy { $0.miniChart != nil && !($0.miniChart?.line.isEmpty ?? true) })

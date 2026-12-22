@@ -149,7 +149,7 @@ public final class MarketHub {
 
     private var generationCounter: UInt64 = 0
     private var currentGenerationByKey: [String: UInt64] = [:]
-    private var activeTaskByGenerationKey: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
+    internal private(set) var activeTaskByGenerationKey: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
     private var inFlightFactsKeys: Set<String> = []
     private var inFlightLoadOlderKeys: Set<MarketBarSeriesKey> = []
     private var inFlightArticleKeys: Set<MarketArticleKey> = []
@@ -1104,10 +1104,17 @@ public final class MarketHub {
             slot.graceTask = nil
 
             let needsSubscribe: Bool
+            // The role that is given back when another one takes its place, so that a broker that counts readers loses none.
+            var replacedRole: MarketQuoteRole?
             if forceAfterReconnect || slot.subscribedRole == nil {
                 needsSubscribe = true
-            } else if slot.subscribedRole == .alert && desired.role == .foreground {
-                needsSubscribe = (broker is any MarketExtendedBroker)
+            } else if let held = slot.subscribedRole, held != desired.role {
+                if broker is any MarketExtendedBroker {
+                    needsSubscribe = (desired.role == .foreground)
+                } else {
+                    needsSubscribe = true
+                    replacedRole = held
+                }
             } else {
                 needsSubscribe = false
             }
@@ -1118,11 +1125,14 @@ public final class MarketHub {
             if needsSubscribe {
                 let targetContract = desired.contract
                 let role = desired.role
-                launchGenerationGuardedOperation(key: "quoteSub|\(cid)") { [broker] _ in
+                launchGenerationGuardedOperation(key: "quoteSub|\(cid)") { [broker, replacedRole] _ in
                     if let ext = broker as? any MarketExtendedBroker {
                         await ext.subscribeQuotes([targetContract], forRole: role)
                     } else {
-                        await broker.subscribeQuotes([targetContract])
+                        await broker.subscribeQuotes([targetContract], for: role.readerRole)
+                        if let replacedRole {
+                            await broker.unsubscribeQuotes([targetContract], for: replacedRole.readerRole)
+                        }
                     }
                 }
             }
@@ -1155,7 +1165,7 @@ public final class MarketHub {
                     if let ext = broker as? any MarketExtendedBroker {
                         await ext.unsubscribeQuotes([contractToUnsub], forRole: role)
                     } else {
-                        await broker.unsubscribeQuotes([contractToUnsub])
+                        await broker.unsubscribeQuotes([contractToUnsub], for: role.readerRole)
                     }
                 }
             }
@@ -1744,7 +1754,7 @@ public final class MarketHub {
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
-                    self.storeQueryFailure(error, into: &self.volumeByPriceReadings, key: key)
+                    self.storeQueryFailure(error, into: \.volumeByPriceReadings, key: key)
                 }
             }
         }
@@ -1809,7 +1819,7 @@ public final class MarketHub {
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
-                    self.storeQueryFailure(error, into: &self.pastSessionsReadings, key: cid)
+                    self.storeQueryFailure(error, into: \.pastSessionsReadings, key: cid)
                 }
             }
         }
@@ -1882,7 +1892,7 @@ public final class MarketHub {
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
-                    self.storeQueryFailure(error, into: &self.volatilityReadings, key: key)
+                    self.storeQueryFailure(error, into: \.volatilityReadings, key: key)
                 }
             }
         }
@@ -1929,7 +1939,7 @@ public final class MarketHub {
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
-                    self.storeQueryFailure(error, into: &self.expirationsReadings, key: sym)
+                    self.storeQueryFailure(error, into: \.expirationsReadings, key: sym)
                 }
             }
         }
@@ -1979,7 +1989,7 @@ public final class MarketHub {
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
-                    self.storeQueryFailure(error, into: &self.chainReadings, key: key)
+                    self.storeQueryFailure(error, into: \.chainReadings, key: key)
                 }
             }
         }
@@ -2028,7 +2038,7 @@ public final class MarketHub {
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
-                    self.storeQueryFailure(error, into: &self.headlinesReadings, key: key)
+                    self.storeQueryFailure(error, into: \.headlinesReadings, key: key)
                 }
             }
         }
@@ -2082,7 +2092,7 @@ public final class MarketHub {
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
-                    self.storeQueryFailure(error, into: &self.scanReadings, key: code)
+                    self.storeQueryFailure(error, into: \.scanReadings, key: code)
                 }
             }
         }
@@ -2286,19 +2296,20 @@ public final class MarketHub {
 
     private func storeQueryFailure<Key: Hashable, Value: Sendable>(
         _ error: any Error,
-        into table: inout [Key: MarketReading<Value>],
+        // A path and not `inout`: who is told of the refusal reads the same table.
+        into table: ReferenceWritableKeyPath<MarketHub, [Key: MarketReading<Value>]>,
         key: Key
     ) {
         let brokerErr = Self.asBrokerError(error)
         if !connectionState.isConnected,
            case .notConnected = brokerErr,
-           table[key]?.isReady == true {
+           self[keyPath: table][key]?.isReady == true {
             return
         }
-        if case .notConnected = brokerErr, table[key]?.isReady == true {
+        if case .notConnected = brokerErr, self[keyPath: table][key]?.isReady == true {
             return
         }
-        table[key] = .refused(brokerErr)
+        self[keyPath: table][key] = .refused(brokerErr)
         notifyChanged()
     }
 
@@ -2370,6 +2381,11 @@ public final class MarketHub {
             self.endInFlightOperation(token: token)
         }
         activeTaskByGenerationKey[key] = (token: token, task: task)
+    }
+
+    /// Work that belongs to an answer of the broker; `settled()` waits for it.
+    internal func track(_ operation: @escaping @MainActor () async -> Void) {
+        launchTrackedOperation(operation)
     }
 
     private func launchTrackedOperation(_ operation: @escaping @MainActor () async -> Void) {

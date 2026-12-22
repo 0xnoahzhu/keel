@@ -215,7 +215,12 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
             }
 
             let mainFg: NSColor = isFrozen ? theme.muted : theme.text
-            let baseChangeColor: NSColor = (item.colorRole == .green) ? theme.baseGreen : theme.danger
+            let baseChangeColor: NSColor
+            switch item.colorRole {
+            case .green: baseChangeColor = theme.baseGreen
+            case .red: baseChangeColor = theme.danger
+            case .neutral: baseChangeColor = theme.muted
+            }
             let chgFg: NSColor
             if isFrozen {
                 chgFg = baseChangeColor.withAlphaComponent(0.55)

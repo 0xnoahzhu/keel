@@ -1,7 +1,6 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 // MARK: - Store Navigation, Selection & Overlay Value Types
 
@@ -38,7 +37,7 @@ public struct NavigationState: Sendable, Hashable, Codable {
 
     public init(
         page: WorkspacePageId = .portfolio,
-        activeSymbol: String = "NVDA",
+        activeSymbol: String = "",
         tradeSubView: TradeSubView = .chart,
         portfolioDisplayMode: WorkspaceDisplayMode = .list,
         tradeDisplayMode: WorkspaceDisplayMode = .list,
@@ -352,7 +351,7 @@ public final class KeelStore {
     public var accessibilityLabels: AccessibilityLabels { AccessibilityLabels(localizer: localizer) }
 
     public private(set) var navigation: NavigationState = NavigationState(page: .portfolio)
-    public private(set) var selection: WorkspaceSelection? = .position(id: "NVDA")
+    public private(set) var selection: WorkspaceSelection?
     public private(set) var multiSelectedPositionIds: [String] = []
     public private(set) var overlays: WorkspaceOverlayState = WorkspaceOverlayState()
     public private(set) var undoSnapshot: UndoSnapshot = UndoSnapshot(undoEntries: [], redoEntries: [], notesByArea: [:])
@@ -440,7 +439,15 @@ public final class KeelStore {
         var wasVisible: Bool
     }
 
-    private let seedCanonicalDataOnEmptyDisk: Bool
+    private let firstStart: FirstStartContent
+    /// What `MarketNeedPlan` could not ask a quote for yet, because IB has not named the contract.
+    internal var symbolsWithoutContract: Set<String> = []
+    internal var isUpdatingMarketNeeds: Bool = false
+    /// Text of the add field that was sent with Return before IB had answered.
+    internal var addWhenFoundQuery: String?
+    internal var pastQuotes: [String: (version: UInt64, moment: ReplayMoment, quote: Quote?)] = [:]
+    /// Tests and snapshots with an answering broker read what `start()` asked for as soon as it returns.
+    internal var waitsForFirstAnswers: Bool = false
     private let useIsolatedSampleDayFolder: Bool
     private var eventStreamTask: Task<Void, Never>?
     private var replayPlaybackTask: Task<Void, Never>?
@@ -449,6 +456,7 @@ public final class KeelStore {
     private var isProcessingBrokerEvent: Bool = false
     private var processedBrokerEventCount: UInt64 = 0
     private var simulationTickCount: Int = 0
+    private var questionTask: Task<Void, Never>?
     private var nextNotificationSequence: Int = 1
     private var heldConfirmationAlertWhileLocked: ConfirmationAlertOverlay?
     private var observerOrder: [UUID] = []
@@ -474,7 +482,8 @@ public final class KeelStore {
         undoStack: UndoStack = UndoStack(),
         effects: SystemEffects = .silent(),
         replayEngine: ReplayEngine? = nil,
-        seedCanonicalDataOnEmptyDisk: Bool = true,
+        accountId: String? = nil,
+        firstStart: FirstStartContent = .empty,
         useIsolatedSampleDayFolder: Bool = false,
         refreshInterval: Duration = .zero
     ) throws(StorageError) {
@@ -492,13 +501,17 @@ public final class KeelStore {
         let transientAccountDisk = isolatedSampleDisk ?? diskStore
         self.refreshInterval = refreshInterval
         let resolvedSettingsStore = settingsStore ?? SettingsStore(diskStore: diskStore, undoStack: undoStack)
-        let resolvedWatchlistStore = watchlistStore ?? WatchlistStore(diskStore: diskStore, undoStack: undoStack)
+        let resolvedWatchlistStore = watchlistStore ?? WatchlistStore(
+            diskStore: diskStore,
+            undoStack: undoStack,
+            firstLists: WatchlistSet.firstStart(with: firstStart.lists)
+        )
         let resolvedNotificationStore = notificationStore ?? NotificationStore(diskStore: transientAccountDisk, undoStack: undoStack)
         let resolvedLedger: OrderLedger
         if let orderLedger {
             resolvedLedger = orderLedger
         } else {
-            resolvedLedger = try OrderLedger(diskStore: transientAccountDisk, accountId: CanonicalMarket.accountId)
+            resolvedLedger = try OrderLedger(diskStore: transientAccountDisk, accountId: accountId ?? AccountFigures.defaultMockAccountId)
         }
         let resolvedLockSymbols = lockSymbolList ?? LockSymbolList(diskStore: diskStore, undoStack: undoStack)
         let resolvedLockManager = lockManager ?? LockManager(
@@ -518,73 +531,15 @@ public final class KeelStore {
         self.lockManager = resolvedLockManager
         self.replayEngine = replayEngine ?? ReplayEngine()
         self.market = MarketHub(broker: broker, clock: clock, diskStore: transientAccountDisk)
-        self.seedCanonicalDataOnEmptyDisk = seedCanonicalDataOnEmptyDisk
+        self.firstStart = firstStart
         self.replayEngine.updateLiveClock(date: clock.now)
         self.configureT27MarketHubCallbacks()
-
-        // Pre-index canonical US contracts by `Contract.id`.
-        for symbol in CanonicalMarket.allSymbols {
-            if let contract = CanonicalMarket.contract(for: symbol) {
-                contractsById[contract.id] = contract
-                equityAndIndexContractIdsBySymbol[symbol] = contract.id
-            }
-        }
-        let tslaPut = CanonicalMarket.heldTSLAPutContract
-        contractsById[tslaPut.id] = tslaPut
     }
 
     deinit {
         eventStreamTask?.cancel()
         replayPlaybackTask?.cancel()
         collectedFlushTask?.cancel()
-    }
-
-    /// Creates a fully isolated, temporary-directory, silent-effects `KeelStore` backed by `SimulatedBroker` on `TestClock` (`RULES.md` Rule 15).
-    public static func makeInMemoryTestStore(
-        clock: TestClock = TestClock(),
-        broker: (any KeelBroker)? = nil,
-        rootDirectory: URL? = nil,
-        initialSettings: KeelSettings? = nil,
-        initialPIN: String? = "123456",
-        lockOnLaunch: Bool = false,
-        effects: SystemEffects = .silent(),
-        seedCanonicalData: Bool = true,
-        refreshInterval: Duration = .zero
-    ) async throws -> (store: KeelStore, rootDirectory: URL) {
-        let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
-        let disk = try DiskStore(rootDirectory: rootURL)
-        if let initialSettings {
-            try await disk.writeJSON(initialSettings, to: disk.settingsFileURL)
-        }
-        let undo = UndoStack()
-        let settingsStore = SettingsStore(diskStore: disk, undoStack: undo)
-        let lockSymbols = LockSymbolList(diskStore: disk, undoStack: undo)
-        let lockManager = LockManager(
-            diskStore: disk,
-            secretStore: effects.secretStore,
-            biometricAuth: effects.biometricAuth,
-            clock: clock,
-            settingsStore: settingsStore,
-            lockSymbolList: lockSymbols,
-            undoStack: undo
-        )
-        if let initialPIN {
-            _ = try await lockManager.setInitialPIN(initialPIN, lockImmediately: lockOnLaunch)
-        }
-        let resolvedBroker = broker ?? SimulatedBroker(clock: clock)
-        let store = try KeelStore(
-            broker: resolvedBroker,
-            clock: clock,
-            diskStore: disk,
-            settingsStore: settingsStore,
-            lockManager: lockManager,
-            lockSymbolList: lockSymbols,
-            undoStack: undo,
-            effects: effects,
-            seedCanonicalDataOnEmptyDisk: seedCanonicalData,
-            refreshInterval: refreshInterval
-        )
-        return (store, rootURL)
     }
 
     // MARK: - Lifecycle (`start`, `shutdown`, `addObserver`)
@@ -632,8 +587,8 @@ public final class KeelStore {
         }
         _ = try await notificationStore.setRetentionDays(loadedSettings.notificationRetentionDays, asOf: clock.now)
         let existingNotifs = try await notificationStore.allEntries(isLocked: false)
-        if existingNotifs.isEmpty && seedCanonicalDataOnEmptyDisk {
-            try await notificationStore.appendAll(CanonicalMarket.notifications, asOf: clock.now)
+        if existingNotifs.isEmpty, !firstStart.notifications.isEmpty {
+            try await notificationStore.appendAll(firstStart.notifications, asOf: clock.now)
         }
 
         let persistedAlerts: [AlertRule]?
@@ -646,8 +601,8 @@ public final class KeelStore {
         let initialRules: [AlertRule]
         if let persistedAlerts {
             initialRules = persistedAlerts
-        } else if seedCanonicalDataOnEmptyDisk {
-            initialRules = CanonicalMarket.alerts
+        } else if !firstStart.alerts.isEmpty {
+            initialRules = firstStart.alerts
             try await diskStore.saveAlerts(initialRules)
         } else {
             initialRules = []
@@ -674,8 +629,9 @@ public final class KeelStore {
         let currentLock = try await lockManager.state()
         lockState = currentLock
 
-        let stream = broker.events()
         try await broker.connect()
+        // Listened to from here on: what the broker said before it was connected is not a lost connection.
+        let stream = broker.events()
 
         // Prime initial broker state synchronously before returning so callers never race the async event task.
         connectionState = await broker.connectionState()
@@ -701,11 +657,15 @@ public final class KeelStore {
             _ = try? await orderLedger.recordExecutions(liveExecutions, confirmedLiveFromIB: true)
         }
         liveBulletins = await broker.bulletins()
-        if let headlines = try? await broker.headlines(symbol: nil, limit: 16) {
-            liveHeadlines = headlines
-        }
         _ = try? await lockSymbolList.setGatewayConnected(connectionState.isConnected)
         await startT27MarketHub()
+        // The app does not wait for the news: a Gateway that is slow with them would hold up the window.
+        market.track { [weak self, broker] in
+            guard let found = try? await broker.headlines(symbol: nil, limit: 16), let self else { return }
+            let known = Set(self.liveHeadlines.map(\.id))
+            self.liveHeadlines += found.filter { !known.contains($0.id) }
+            self.recordCollectedNumberChange()
+        }
 
         isStarted = true
         eventStreamTask = Task { @MainActor [weak self] in
@@ -718,8 +678,10 @@ public final class KeelStore {
             }
         }
 
-        await subscribeInitialMarketData()
+        chooseFirstSymbol()
+        updateMarketNeeds()
         await flushBrokerEvents()
+        if waitsForFirstAnswers { await market.settled() }
         await refreshNotificationsAndUndoState()
         bumpVersion()
     }
@@ -732,6 +694,8 @@ public final class KeelStore {
         abortActiveReviewForShutdown()
         collectedFlushTask?.cancel()
         collectedFlushTask = nil
+        questionTask?.cancel()
+        questionTask = nil
         hasPendingCollectedChanges = false
         replayPlaybackTask?.cancel()
         replayPlaybackTask = nil
@@ -848,8 +812,8 @@ public final class KeelStore {
         case .notification, .tradeDay, .timelineEvent, .none:
             candidate = nil
         }
-        if let candidate, let inst = CanonicalMarket.instrument(for: candidate), inst.kind != .index {
-            return inst.symbol
+        if let candidate, let contract = knownContract(forSymbol: candidate), contract.kind != .index {
+            return contract.symbol
         }
         return navigation.activeSymbol
     }
@@ -861,18 +825,9 @@ public final class KeelStore {
 
     /// Evaluates the trade gate, optionally checking whether `symbol` is a read-only index.
     public func currentTradeGate(forSymbol rawSymbol: String?) -> TradeActionGate {
-        let assetKind = rawSymbol.flatMap { sym -> AssetKind? in
-            if let inst = CanonicalMarket.instrument(for: sym) {
-                return inst.kind
-            }
-            if let cid = equityAndIndexContractIdsBySymbol[sym.uppercased()],
-               let contract = contractsById[cid] {
-                return contract.kind
-            }
-            return nil
-        }
+        let assetKind = rawSymbol.flatMap { knownContract(forSymbol: $0)?.kind }
         let m = replayEngine.moment
-        let dayLabel = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).label
+        let dayLabel = exchangeCalendar.dayInfo(for: m.tradeDate).label
         return phraseBook.tradeGate(
             isLocked: isLocked,
             isReplaying: replayEngine.isReplaying,
@@ -932,18 +887,9 @@ public final class KeelStore {
     /// Look up a quote strictly by `Contract.id` (`ANSWERS.md` & `T21`), marking it `.frozen` during an outage or returning the replayed historical quote while replaying.
     public func quote(for contract: Contract) -> Quote? {
         if replayEngine.isReplaying {
-            if contract.kind != .option {
-                return replayEngine.replayedQuote(for: contract.symbol)
-            }
-            return nil
+            return pastQuote(for: contract)
         }
-        guard let q = liveQuotesByContractId[contract.id] else {
-            if contract.kind != .option,
-               let fallback = BarGenerator.quote(symbol: contract.symbol, tick: simulationTickCount) {
-                return connectionState.isConnected ? fallback : Self.frozenCopy(of: fallback)
-            }
-            return nil
-        }
+        guard let q = liveQuotesByContractId[contract.id] else { return nil }
         return connectionState.isConnected ? q : Self.frozenCopy(of: q)
     }
 
@@ -957,10 +903,7 @@ public final class KeelStore {
         if let cid = equityAndIndexContractIdsBySymbol[norm], let contract = contractsById[cid] {
             return quote(for: contract)
         }
-        if let contract = CanonicalMarket.contract(for: norm) {
-            return quote(for: contract)
-        }
-        return nil
+        return knownContract(forSymbol: norm).flatMap(quote(for:))
     }
 
     /// Current Market Strip presentation model (`SPX/NDX/RUT/VIX`, night `SPY/QQQ/IWM` ETF stand-ins, `Closed` & inverse `VIX`, optional mini-charts, frozen state).
@@ -991,8 +934,7 @@ public final class KeelStore {
             settings: settings,
             timestamp: ts,
             replayMoment: m.isLive ? nil : m,
-            simulationTick: simulationTickCount,
-            quotesByContractId: liveQuotesByContractId,
+            instruments: marketStripInstruments(),
             isConnected: connectionState.isConnected,
             lostConnectionTimeText: lostText,
             isPeekOpen: overlays.isPeekOpen,
@@ -1014,13 +956,13 @@ public final class KeelStore {
             return cached.status
         }
         viewModelBuildCount &+= 1
-        let acctId = liveAccount?.accountId ?? gatewayInfo?.accountId ?? CanonicalMarket.accountId
+        let acctId = liveAccount?.accountId ?? gatewayInfo?.accountId ?? "\u{2014}"
         let acctMode = liveAccount?.mode ?? gatewayInfo?.accountMode ?? AccountMode.inferred(fromAccountId: acctId)
         let refDate = m.isLive ? now : m.timestamp
         let sessionText = phraseBook.toolbarSessionStatus(schedule: .usEquities, at: refDate)
         let replayText: String?
         if replayEngine.isReplaying {
-            let dayLabel = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).label
+            let dayLabel = exchangeCalendar.dayInfo(for: m.tradeDate).label
             replayText = localizer.format("replay.replayingDate", explained(dayLabel))
         } else {
             replayText = nil
@@ -1065,8 +1007,7 @@ public final class KeelStore {
 
     public func commandMenuState() -> CommandMenuState {
         let sym = effectiveTradeSymbol
-        let inst = CanonicalMarket.instrument(for: sym)
-        let isTradable = (inst?.kind != .index)
+        let isTradable = !sym.isEmpty && knownContract(forSymbol: sym)?.kind != .index
         let canAlert = isTradable || settings.alertConfiguration.allowIndexAlerts
         let hasPos = effectivePositions.contains { $0.contract.symbol == sym && $0.quantity != 0 }
         let hasWorking = liveOpenOrders.contains { ord in
@@ -1547,7 +1488,7 @@ public final class KeelStore {
         if let draft = activeOrderDraft, draft.contract.symbol != norm {
             closeOrderWindowParkingDraft()
         }
-        if CanonicalMarket.instrument(for: norm)?.kind == .index {
+        if knownContract(forSymbol: norm)?.kind == .index {
             selection = .index(norm)
         } else {
             selection = .symbol(norm)
@@ -1751,7 +1692,7 @@ public final class KeelStore {
             return
         }
         let targetSymbol: String
-        if doubleClick, item.isReadOnlyIndex, let proxy = CanonicalMarket.instrument(for: item.displaySymbol)?.proxyETFSymbol {
+        if doubleClick, item.isReadOnlyIndex, let proxy = knownContract(forSymbol: item.displaySymbol)?.proxyETFSymbol {
             targetSymbol = proxy
         } else {
             targetSymbol = item.displaySymbol
@@ -1780,7 +1721,6 @@ public final class KeelStore {
     public func addMarketStripSymbol(_ symbol: String) async throws(StorageError) {
         let updated = try await settingsStore.addMarketStripSymbol(symbol)
         applyLoadedSettings(updated)
-        await subscribeMarketStripContracts()
         await refreshUndoSnapshot()
         bumpVersion()
     }
@@ -2018,7 +1958,7 @@ public final class KeelStore {
             raiseTradeGateDeniedAlert(reason: gate.reason)
             return false
         }
-        guard let contract = CanonicalMarket.contract(for: rawSymbol) ?? (try? Contract.stock(rawSymbol)),
+        guard let contract = knownContract(forSymbol: rawSymbol) ?? (try? Contract.stock(rawSymbol)),
               contract.kind != .index else {
             return false
         }
@@ -2319,12 +2259,11 @@ public final class KeelStore {
     public func addOrReplaceAlertRule(_ rule: AlertRule) async throws(StorageError) {
         if let contract = rule.subject.contract {
             registerContract(contract)
-            await broker.subscribeQuotes([contract])
-        } else if let sym = rule.subject.underlyingSymbol, let contract = CanonicalMarket.contract(for: sym) {
+            await askForQuote(of: contract, inAlert: true)
+        } else if let sym = rule.subject.underlyingSymbol, let contract = knownContract(forSymbol: sym) {
             registerContract(contract)
-            await broker.subscribeQuotes([contract])
+            await askForQuote(of: contract, inAlert: true)
         }
-        await flushBrokerEvents()
 
         if let idx = alertEngineState.rules.firstIndex(where: { $0.id == rule.id }) {
             alertEngineState.rules[idx] = rule
@@ -2560,6 +2499,7 @@ public final class KeelStore {
             for pos in positions {
                 registerContract(pos.contract)
             }
+            updateMarketNeeds()
             let sounded = await runLiveAlertEvaluation()
             if !sounded {
                 recordCollectedNumberChange()
@@ -3016,53 +2956,43 @@ public final class KeelStore {
 
     // MARK: - Private Helpers
 
-    private func subscribeInitialMarketData() async {
-        var contractsToSubscribe: [String: Contract] = [:]
-        if let activeContract = CanonicalMarket.contract(for: navigation.activeSymbol) {
-            contractsToSubscribe[activeContract.id] = activeContract
-        }
-        for pos in livePositions {
-            contractsToSubscribe[pos.contract.id] = pos.contract
-        }
-        for rule in alertEngineState.rules where rule.isEnabled {
-            if let c = rule.subject.contract {
-                contractsToSubscribe[c.id] = c
-            } else if let sym = rule.subject.underlyingSymbol, let c = CanonicalMarket.contract(for: sym) {
-                contractsToSubscribe[c.id] = c
-            }
-        }
-        for sym in settings.marketStripSymbols {
-            if let c = CanonicalMarket.contract(for: sym) {
-                contractsToSubscribe[c.id] = c
-            }
-            if let proxy = CanonicalMarket.instrument(for: sym)?.proxyETFSymbol,
-               let pc = CanonicalMarket.contract(for: proxy) {
-                contractsToSubscribe[pc.id] = pc
-            }
-        }
-        for (_, c) in contractsToSubscribe {
-            registerContract(c)
-        }
-        if !contractsToSubscribe.isEmpty {
-            await broker.subscribeQuotes(Array(contractsToSubscribe.values))
+    /// Asks for the quote of one contract and returns when the broker has taken the question; an answer that comes at once is
+    /// read by then. The needs of the surfaces keep the subscription.
+    internal func askForQuote(of contract: Contract, inAlert: Bool = false) async {
+        guard isStarted, !market.isQuoteNeeded(contract) else { return }
+        market.setNeeds([inAlert ? .alertQuote(contract) : .quote(contract)], for: .question)
+        await market.quotesAsked(for: contract)
+        await flushBrokerEvents()
+        questionTask?.cancel()
+        let clock = clock
+        questionTask = Task { @MainActor [weak self] in
+            try? await clock.sleep(for: .seconds(3))
+            if !Task.isCancelled { self?.market.release(.question) }
         }
     }
 
-    private func subscribeMarketStripContracts() async {
-        var stripContracts: [Contract] = []
-        for sym in settings.marketStripSymbols {
-            if let c = CanonicalMarket.contract(for: sym) {
-                registerContract(c)
-                stripContracts.append(c)
-            }
-            if let proxy = CanonicalMarket.instrument(for: sym)?.proxyETFSymbol,
-               let pc = CanonicalMarket.contract(for: proxy) {
-                registerContract(pc)
-                stripContracts.append(pc)
-            }
-        }
-        if !stripContracts.isEmpty {
-            await broker.subscribeQuotes(stripContracts)
+    /// Keeps a contract that the hub has learned; nobody is told, since nothing of it is on screen yet.
+    internal func takeOver(_ contract: Contract) {
+        guard contractsById[contract.id] != contract else { return }
+        registerContract(contract)
+    }
+
+    /// What the workspace opens on when nothing was saved: the symbol of the demo content, a held one, the first of the
+    /// lists, or the first of the market strip.
+    private func chooseFirstSymbol() {
+        let symbol = firstStart.activeSymbol
+            ?? livePositions.first?.contract.symbol
+            ?? watchlists.lazy.compactMap(\.symbols.first).first
+            ?? settings.marketStripSymbols.first
+            ?? "SPX"
+        navigation.activeSymbol = symbol
+        guard selection == nil else { return }
+        if let held = livePositions.first(where: { $0.contract.symbol == symbol }) {
+            selection = .position(id: held.id)
+        } else if knownContract(forSymbol: symbol)?.kind == .index {
+            selection = .index(symbol)
+        } else {
+            selection = .symbol(symbol)
         }
     }
 
@@ -3161,6 +3091,7 @@ public final class KeelStore {
         collectedFlushTask = nil
         hasPendingCollectedChanges = false
         stateVersion &+= 1
+        updateMarketNeeds()
         deliverToVisibleObservers()
     }
 
@@ -3438,7 +3369,7 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    /// The stock, ETF, or index behind a symbol, from the broker first and from the known instruments otherwise.
+    /// The stock, ETF, or index behind a symbol, as IB, the positions or the orders have named it.
     public func equityOrIndexContract(forSymbol rawSymbol: String) -> Contract? {
         if let id = equityAndIndexContractIdsBySymbol[rawSymbol], let contract = contractsById[id] {
             return contract
@@ -3447,7 +3378,7 @@ public final class KeelStore {
         if let id = equityAndIndexContractIdsBySymbol[symbol], let contract = contractsById[id] {
             return contract
         }
-        return CanonicalMarket.contract(for: symbol)
+        return market.knownContract(symbol)
     }
 
     /// Keeps the contract of a symbol that IB found, so that the symbol is known from now on.
@@ -4097,7 +4028,9 @@ public final class KeelStore {
     private func configureT27MarketHubCallbacks() {
         market.onChange = { [weak self] in
             // Market data is collected like the numbers of the messages; a message that is being read is told when it was read.
-            guard let self, !self.isProcessingBrokerEvent else { return }
+            guard let self else { return }
+            self.marketHubDidChange()
+            guard !self.isProcessingBrokerEvent else { return }
             self.recordCollectedNumberChange()
         }
         market.eventFlushHook = { [weak self] in

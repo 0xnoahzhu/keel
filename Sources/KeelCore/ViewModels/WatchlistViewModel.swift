@@ -1,7 +1,6 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 // MARK: - Watchlist Drag Sessions, Column Sizing, & UI State (`ANSWERS.md`, `watchlist.js`, `chrome.js`)
 
@@ -215,6 +214,8 @@ public struct WatchlistSymbolRowViewModel: Sendable, Hashable, Codable, Identifi
     public let id: String
     public let symbol: String
     public let companyName: String
+    /// One sentence when IB Gateway refuses the symbol or its quotes.
+    public let refusalText: String?
     public let index: Int
     public let isSelected: Bool
     public let isHeld: Bool
@@ -529,11 +530,6 @@ extension KeelStore {
             chartsGridState.hoveredLensIndex = nil
         }
 
-        if let snap = try? await watchlistStore.snapshot(),
-           let list = snap.lists.first(where: { $0.id == id }),
-           let code = list.scannerCode {
-            await ensureScannerRowsLoaded(scannerCode: code)
-        }
         await refreshT16UndoAndWatchlists()
         return true
     }
@@ -591,10 +587,8 @@ extension KeelStore {
     @discardableResult
     public func createWatchlistScanner(preset: WatchlistScannerPreset) async -> WatchlistSet? {
         closeT16PopoverIfMatching(WatchlistPickerPopoverViewModel.popoverId)
-        let rows = (try? await broker.runScanner(code: preset.rawValue, limit: 50))
-            ?? ((try? NewsAndScannerDataset.runScanner(code: preset.rawValue, tick: currentSimulationTick, limit: 50)) ?? [])
-        watchlistUIState.scannerRowsByCode[preset.rawValue] = rows
-        let symbols = rows.map(\.symbol)
+        // The list begins empty; its rows come in when IB has answered the scan (`takeScannerRows`).
+        let symbols = (market.scan(preset.rawValue).value ?? []).map(\.symbol)
         guard let created = try? await watchlistStore.createScannerList(preset: preset, symbols: symbols) else {
             return nil
         }
@@ -785,7 +779,9 @@ extension KeelStore {
 
     public func updateWatchlistAddQuery(_ query: String, anchor: OverlayAnchorRect? = nil) {
         watchlistUIState.addQuery = query
+        addWhenFoundQuery = nil
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        _ = market.search(trimmed)
         if !trimmed.isEmpty {
             openT16Popover(WatchlistAddResultsPopoverViewModel.popoverId, anchor: anchor)
         } else {
@@ -811,21 +807,29 @@ extension KeelStore {
             ?? snap.lists.first(where: { $0.canEditSymbols && !$0.isHidden })
         guard let target else { return false }
 
-        let chosenSymbol: String?
+        let matches = searchWatchlistCandidates(query: watchlistUIState.addQuery)
+        let chosenSymbol: String
         if let explicitSymbol {
             chosenSymbol = explicitSymbol
+        } else if let match = matches.first(where: { !target.symbols.contains($0.symbol) }) {
+            chosenSymbol = match.symbol
         } else {
-            let matches = searchWatchlistCandidates(query: watchlistUIState.addQuery)
-            chosenSymbol = matches.first(where: { !target.symbols.contains($0.symbol) })?.symbol
+            // Return before IB has answered: the symbol is added when the answer arrives, if the text still stands.
+            let query = watchlistUIState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            if matches.isEmpty, !query.isEmpty, case .waiting = market.search(query) { addWhenFoundQuery = query }
+            return false
         }
-        guard let chosenSymbol else { return false }
+        if let found = matches.first(where: { $0.symbol == chosenSymbol })?.contract {
+            registerT16Contract(found)
+            market.registerKnownContracts([found])
+        }
 
         guard (try? await watchlistStore.addSymbol(chosenSymbol, toListId: target.id)) != nil else {
             return false
         }
-        if let contract = CanonicalMarket.contract(for: chosenSymbol) {
-            registerT16Contract(contract)
-            await broker.subscribeQuotes([contract])
+        addWhenFoundQuery = nil
+        if let contract = knownContract(forSymbol: chosenSymbol) {
+            await askForQuote(of: contract)
         }
         // Field stays active with cleared query so the user can immediately type the next symbol (`ANSWERS.md`).
         watchlistUIState.addQuery = ""
@@ -1396,48 +1400,71 @@ extension KeelStore {
         return result
     }
 
-    internal func searchWatchlistCandidates(query rawQuery: String, limit: Int = 8) -> [SymbolSearchMatch] {
-        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
-        let normalizedQuery = SymbolSearchMatch.normalizeQuery(trimmed).lowercased()
-        var matches: [SymbolSearchMatch] = []
-
-        for sym in CanonicalMarket.allSymbols {
-            guard let inst = CanonicalMarket.instrument(for: sym),
-                  let contract = CanonicalMarket.contract(for: sym) else {
-                continue
-            }
-            let symLower = inst.symbol.lowercased()
-            let nameLower = inst.name.lowercased()
-            if symLower.hasPrefix(normalizedQuery) || nameLower.contains(normalizedQuery) {
-                matches.append(
-                    SymbolSearchMatch(
-                        contract: contract,
-                        name: inst.name,
-                        primaryExchange: inst.primaryExchange
-                    )
-                )
-            }
+    /// Symbols for `rawQuery`: those of the lists, the positions and the orders at once and first, then what IB found.
+    public func searchWatchlistCandidates(query rawQuery: String, limit: Int = 8) -> [SymbolSearchMatch] {
+        let query = SymbolSearchMatch.normalizeQuery(rawQuery).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return [] }
+        var bySymbol: [String: Contract] = [:]
+        for contract in Contract.builtInIndices + contractsById.values where contract.kind != .option {
+            bySymbol[contract.symbol] = contract
         }
-        matches.sort { lhs, rhs in
-            let lExact = lhs.symbol.lowercased() == normalizedQuery
-            let rExact = rhs.symbol.lowercased() == normalizedQuery
-            if lExact != rExact { return lExact }
-            let lPrefix = lhs.symbol.lowercased().hasPrefix(normalizedQuery)
-            let rPrefix = rhs.symbol.lowercased().hasPrefix(normalizedQuery)
-            if lPrefix != rPrefix { return lPrefix }
-            return lhs.symbol < rhs.symbol
+        for symbol in Set(watchlists.flatMap(\.symbols)) where bySymbol[symbol] == nil {
+            bySymbol[symbol] = market.knownContract(symbol)
         }
+        func rank(_ symbol: String) -> Int {
+            let lowered = symbol.lowercased()
+            return lowered == query ? 0 : lowered.hasPrefix(query) ? 1 : 2
+        }
+        var matches = bySymbol.values
+            .filter { rank($0.symbol) < 2 || ($0.name ?? "").lowercased().contains(query) }
+            .map { SymbolSearchMatch(contract: $0) }
+            .sorted { (rank($0.symbol), $0.symbol) < (rank($1.symbol), $1.symbol) }
+        let known = Set(matches.map(\.symbol))
+        matches += (market.searchReading(rawQuery).value ?? []).filter { !known.contains($0.symbol) }
         return Array(matches.prefix(max(1, limit)))
     }
 
-    private func ensureScannerRowsLoaded(scannerCode: String) async {
-        let cleaned = scannerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if let rows = try? await broker.runScanner(code: cleaned, limit: 50) {
-            watchlistUIState.scannerRowsByCode[cleaned] = rows
-            try? await watchlistStore.refreshScannerSymbols(scannerCode: cleaned, symbols: rows.map(\.symbol))
-        } else if let fallback = try? NewsAndScannerDataset.runScanner(code: cleaned, tick: currentSimulationTick, limit: 50) {
-            watchlistUIState.scannerRowsByCode[cleaned] = fallback
+    /// What a list says while it has no row: how to fill it, or that the scan is on its way or refused.
+    public func emptyText(of list: WatchlistSet) -> String {
+        guard let code = list.scannerCode else {
+            return localizer.string(list.canEditSymbols ? "watchlist.emptyUser" : "watchlist.emptyAuto")
+        }
+        switch market.scan(code) {
+        case .waiting: return localizer.string("watchlist.scanWaiting")
+        case .refused(let error): return refusalSentence(error)
+        case .ready: return localizer.string("watchlist.scanEmpty")
+        }
+    }
+
+    /// What the results of the add field say while they have no row.
+    public func addSymbolEmptyText(query: String) -> String {
+        guard !query.isEmpty else { return localizer.string("watchlist.typeSymbolPrompt") }
+        switch market.searchReading(query) {
+        case .waiting: return localizer.string("watchlist.searchingIB")
+        case .refused(let error): return refusalSentence(error)
+        case .ready: return localizer.format("watchlist.noMatchQuery", query)
+        }
+    }
+
+    /// Adds the symbol that was asked for with Return before IB had answered.
+    internal func commitAddWhenFound() {
+        guard let query = addWhenFoundQuery else { return }
+        if case .waiting = market.searchReading(query) { return }
+        addWhenFoundQuery = nil
+        guard query == watchlistUIState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        market.track { [weak self] in _ = await self?.commitWatchlistAddSymbol() }
+    }
+
+    /// Takes the answers of the scanner lists: the rows with their figures, and the symbols as members of the list.
+    internal func takeScannerRows() {
+        for code in Set(watchlists.compactMap(\.scannerCode)) {
+            guard let rows = market.scan(code).value, watchlistUIState.scannerRowsByCode[code] != rows else { continue }
+            watchlistUIState.scannerRowsByCode[code] = rows
+            market.track { [weak self] in
+                guard let self else { return }
+                try? await self.watchlistStore.refreshScannerSymbols(scannerCode: code, symbols: rows.map(\.symbol))
+                await self.refreshT16UndoAndWatchlists()
+            }
         }
     }
 
@@ -1468,7 +1495,7 @@ extension KeelStore {
         if replayEngine.isReplaying {
             let m = replayEngine.moment
             let dayShort = WorkspaceDayNames(language: localizer.language).translated(
-                CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
+                exchangeCalendar.dayInfo(for: m.tradeDate).shortLabel
             )
             replayText = localizer.format("watchlist.replayAsOf", dayShort, KeelFormat.timeOfDay(minute: m.calendarMinuteET))
         } else {
@@ -1551,15 +1578,13 @@ extension KeelStore {
         let scannerPreset = list.scannerPreset
         let scannerRows: [ScannerRow]
         if let code = list.scannerCode {
-            scannerRows = watchlistUIState.scannerRowsByCode[code]
-                ?? ((try? NewsAndScannerDataset.runScanner(code: code, tick: currentSimulationTick, limit: 50)) ?? [])
+            scannerRows = watchlistUIState.scannerRowsByCode[code] ?? []
         } else {
             scannerRows = []
         }
-        let scannerRowBySym = Dictionary(uniqueKeysWithValues: scannerRows.map { ($0.symbol, $0) })
+        let scannerRowBySym = Dictionary(scannerRows.map { ($0.symbol, $0) }) { first, _ in first }
 
-        // Update flash tracking on live ticks
-        let tickNow = currentSimulationTick
+        let tickNow = flashClock
         if connectionState.isConnected && !replayEngine.isReplaying {
             for sym in list.symbols {
                 if let last = equityOrIndexQuote(forSymbol: sym)?.last {
@@ -1593,9 +1618,9 @@ extension KeelStore {
 
         let rowVMs: [WatchlistSymbolRowViewModel] = orderedSymbols.enumerated().map { idx, sym in
             let q = equityOrIndexQuote(forSymbol: sym)
-            let inst = CanonicalMarket.instrument(for: sym)
-            let dp = (inst?.last ?? q?.last ?? 100.0) < 1.0 ? 4 : 2
-            let flashDir = (watchlistUIState.flashTickBySymbol[sym] == tickNow && tickNow > 0)
+            let contract = knownContract(forSymbol: sym)
+            let dp = (q?.last ?? 100.0) < 1.0 ? 4 : 2
+            let flashDir = isFlashing(since: watchlistUIState.flashTickBySymbol[sym], at: tickNow)
                 ? (watchlistUIState.flashDirectionBySymbol[sym] ?? 0)
                 : 0
             let isHeld = heldSet.contains(sym)
@@ -1662,7 +1687,8 @@ extension KeelStore {
             return WatchlistSymbolRowViewModel(
                 id: "wl-r-\(list.id)-\(sym)",
                 symbol: sym,
-                companyName: inst?.name ?? sym,
+                companyName: companyName(forSymbol: sym),
+                refusalText: refusal(ofSymbol: sym),
                 index: idx,
                 isSelected: selectedSym == sym,
                 isHeld: isHeld,
@@ -1678,7 +1704,7 @@ extension KeelStore {
                 contextMenuItems: buildSymbolRowContextMenu(
                     list: list,
                     symbol: sym,
-                    instrument: inst,
+                    contract: contract,
                     otherUserLists: userEditableTargets
                 )
             )
@@ -1713,8 +1739,7 @@ extension KeelStore {
         let displayListName = list.localizedDisplayName(using: localizer)
         let ibTip: String?
         if let code = list.scannerCode {
-            let sName = list.scannerPreset?.localizedDisplayName(using: localizer)
-                ?? WatchlistScannerPreset.displayName(forScannerCode: code)
+            let sName = scannerName(code: code)
             ibTip = localizer.format("watchlist.scannerTopTip", "\(phraseBook.scanner)", "\(sName)")
         } else {
             ibTip = nil
@@ -1746,7 +1771,7 @@ extension KeelStore {
             activeSort: sortState,
             rows: rowVMs,
             isEmpty: rowVMs.isEmpty,
-            emptyText: isFixed ? localizer.string("watchlist.emptyAuto") : localizer.string("watchlist.emptyUser"),
+            emptyText: emptyText(of: list),
             isFrozen: isFrozen,
             frozenText: frozenText,
             isReplaying: replayEngine.isReplaying,
@@ -1932,13 +1957,13 @@ extension KeelStore {
     private func buildSymbolRowContextMenu(
         list: WatchlistSet,
         symbol: String,
-        instrument: CanonicalInstrument?,
+        contract: Contract?,
         otherUserLists: [WatchlistSet]
     ) -> [ContextMenuItemSpec] {
         // `ANSWERS.md`: No sort commands, no Move Up / Move Down!
-        let isIndex = (instrument?.kind == .index)
+        let isIndex = (contract?.kind == .index)
         let idxWhy = phraseBook.indexNotTradable
-        let proxyNote = instrument?.proxyETFSymbol.map { " \($0) has a chain." } ?? ""
+        let proxyNote = contract?.proxyETFSymbol.map { " \($0) has a chain." } ?? ""
         let gate = currentTradeGate(forSymbol: symbol)
         let isFixed = !list.canEditSymbols
         let moveLabel = isFixed ? localizer.string("watchlist.addToList") : localizer.string("watchlist.moveToList")
@@ -2083,9 +2108,7 @@ extension KeelStore {
             )
         }
 
-        let emptyText = q.isEmpty
-            ? localizer.string("watchlist.typeSymbolPrompt")
-            : localizer.format("watchlist.noMatchQuery", q)
+        let emptyText = addSymbolEmptyText(query: q)
 
         return WatchlistAddResultsPopoverViewModel(
             isOpen: true,

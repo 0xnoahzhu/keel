@@ -31,15 +31,19 @@ public struct SnapshotContext {
 public struct SnapshotCase: Sendable {
     public let name: String
     public let size: CGSize
+    /// Whether the store begins with the lists, alerts and notifications of the sample day, or as a first start does.
+    public let hasDemoContent: Bool
     public let prepare: @MainActor @Sendable (SnapshotContext) async throws -> Void
 
     public init(
         name: String,
         size: CGSize = KeelMetrics.windowDefaultSize,
+        hasDemoContent: Bool = true,
         prepare: @escaping @MainActor @Sendable (SnapshotContext) async throws -> Void = { _ in }
     ) {
         self.name = name
         self.size = size
+        self.hasDemoContent = hasDemoContent
         self.prepare = prepare
     }
 }
@@ -151,7 +155,7 @@ public enum SnapshotHarness {
             clock: clock,
             initialSettings: KeelSettings(language: language),
             effects: .silent(),
-            seedCanonicalData: true
+            seedCanonicalData: snapshotCase.hasDemoContent
         )
         defer {
             try? FileManager.default.removeItem(at: tempDir)

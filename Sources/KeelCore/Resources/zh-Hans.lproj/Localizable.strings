@@ -3603,3 +3603,14 @@
 "peek.book.noTrades" = "面板打开后还没有成交。";
 "peek.news.waiting" = "正在等待新闻…";
 "peek.day.unknown" = "Keel 没有这一天的全部成交记录。";
+// A18: the lists, the strip and the Portfolio from the broker
+"market.unknownSymbol" = "IB 不认识代码 %@。";
+"market.notConnected" = "IB Gateway 未连接。";
+"market.refusedWithCode" = "IB Gateway 不提供此数据（错误 %@：%@）。";
+"market.refused" = "IB Gateway 不提供此数据：%@";
+"watchlist.searchingIB" = "正在 IB 搜索…";
+"watchlist.scanWaiting" = "正在等待 IB 的扫描结果。";
+"watchlist.scanEmpty" = "IB 的扫描没有结果。";
+"account.stampWaiting" = "正在等待 IB 发送账户数据";
+"account.marginPostExpiryTitleNoDate" = "到期后";
+"portfolio.fact.postExpirationHelpNoDate" = "若最近到期的期权按现状到期，届时的保证金与超额流动性（IB：Post-Expiration 数值）。";

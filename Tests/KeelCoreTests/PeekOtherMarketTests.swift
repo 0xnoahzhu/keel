@@ -28,9 +28,8 @@ struct PeekOtherMarketTests {
         let disk = try DiskStore(rootDirectory: root)
         // The record of fills belongs to one account: that market's.
         let store = try KeelStore(
-            broker: broker, clock: clock, diskStore: disk,
-            orderLedger: OrderLedger(diskStore: disk, accountId: OtherMarketBroker.accountId),
-            effects: .silent(), seedCanonicalDataOnEmptyDisk: false, refreshInterval: .zero
+            broker: broker, clock: clock, diskStore: disk, effects: .silent(),
+            accountId: OtherMarketBroker.accountId, firstStart: .empty, refreshInterval: .zero
         )
         try await store.start()
         store.openPeek()
@@ -239,8 +238,8 @@ struct PeekOtherMarketTests {
         await desk.broker.setMode(.refusing(error))
         desk.store.setSelection(.symbol("KLYR"))
         let panel = await desk.store.settledPeekPanel()
-        #expect(panel.head.sentence == String(describing: error))
-        #expect(panel.stage.statusText == String(describing: error))
+        #expect(panel.head.sentence == desk.store.refusalSentence(error))
+        #expect(panel.stage.statusText == desk.store.refusalSentence(error))
         #expect(!panel.isWaitingForMarket)
         expectNoHalfEmptyText(panel, "refused")
 
@@ -340,6 +339,33 @@ struct PeekOtherMarketTests {
         let running = bars.first { $0.timestamp <= at && $0.timestamp.addingTimeInterval(300) > at }
         let panel = await store.settledPeekPanel()
         #expect(panel.head.answerValue == KeelFormat.decimal(running?.open ?? ended.close, decimals: 2))
+        await store.shutdown()
+    }
+
+    // MARK: - The Same as the Lists
+
+    @Test("The panel shows the names and prices of the list, live and at a past moment between two five-minute bars")
+    func sameAsTheLists() async throws {
+        let (store, root) = try await KeelStore.makeInMemoryTestStore(clock: TestClock())
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await store.start()
+        store.openPeek()
+        for minute in [nil, 700, 703, 1_102] {
+            if let minute { #expect(store.enterReplay(dayOffset: -1, relativeMinuteET: minute)) }
+            await store.market.settled()
+            let rows = await store.watchlistViewModel().rows
+            #expect(rows.count > 3)
+            for row in rows {
+                store.setSelection(.symbol(row.symbol))
+                let panel = await store.settledPeekPanel()
+                let label: Comment = "\(row.symbol), minute \(minute ?? -1)"
+                #expect(panel.head.answerValue == row.cells.first { $0.id == .last }?.text, label)
+                #expect(panel.head.pillText == row.cells.first { $0.id == .changePercent }?.text, label)
+                let title = store.companyName(forSymbol: row.symbol)
+                #expect(row.companyName == title && title != row.symbol, label)
+                #expect(String(describing: panel).contains(title), label)
+            }
+        }
         await store.shutdown()
     }
 

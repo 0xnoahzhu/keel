@@ -48,7 +48,7 @@ struct StorageAndUndoTests {
         defer { cleanupTempRoot(rootURL) }
 
         let undoStack = UndoStack()
-        let watchlistStore = WatchlistStore(diskStore: diskStore, undoStack: undoStack)
+        let watchlistStore = WatchlistStore(diskStore: diskStore, undoStack: undoStack, firstLists: WatchlistSet.sevenTestLists)
 
         // 1. Canonical defaults load cleanly (one list at a time, no collapsed state, `All` unions user lists + held).
         let initial = try await watchlistStore.load()
@@ -1423,7 +1423,7 @@ struct StorageAndUndoTests {
         let freshRoot = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-t07-wl")
         defer { cleanupTempRoot(freshRoot) }
         let freshDisk = try DiskStore(rootDirectory: freshRoot)
-        let freshWL = WatchlistStore(diskStore: freshDisk, undoStack: undo)
+        let freshWL = WatchlistStore(diskStore: freshDisk, undoStack: undo, firstLists: WatchlistSet.sevenTestLists)
         _ = try await freshWL.load()
 
         let fortyA = String(repeating: "A", count: 40)

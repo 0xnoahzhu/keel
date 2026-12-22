@@ -73,7 +73,7 @@ public enum AccountFigureId: String, Sendable, Hashable, Codable, CaseIterable, 
     /// Verbatim hover explanation from `KD.ACCOUNT_HELP` (`keel-data.js` lines 125–142).
     public func helpText(
         lookAheadAtLabel: String = "4:00 PM",
-        postExpirationLabel: String = "Dec 18"
+        postExpirationLabel: String? = nil
     ) -> String {
         switch self {
         case .netLiquidation:
@@ -111,6 +111,9 @@ public enum AccountFigureId: String, Sendable, Hashable, Codable, CaseIterable, 
         case .lookAhead:
             return "What the margin will be after the next margin change, at \(lookAheadAtLabel) today (IB: Look Ahead values)."
         case .postExpiration:
+            guard let postExpirationLabel else {
+                return "What the margin and the excess would be if the next options expire as they stand (IB: Post-Expiration values)."
+            }
             return "What the margin and the excess would be if the options expiring \(postExpirationLabel) expire as they stand (IB: Post-Expiration values)."
         }
     }
@@ -739,7 +742,8 @@ public enum AccountProjection: Sendable {
         }
 
         let laAt = active.lookAhead?.atLabel ?? "4:00 PM"
-        let peLabel = active.postExpiration?.expiryLabel ?? "Dec 18"
+        let peLabel: String? = active.postExpiration?.expiryLabel
+        let postExpirationTitle = peLabel.map { "After the options expiring \($0)" } ?? "After expiration"
 
         func scenarioArrow(_ value: Double?, signed: Bool = false) -> String? {
             guard effectiveScenario != nil, let value, value.isFinite else { return nil }
@@ -930,7 +934,7 @@ public enum AccountProjection: Sendable {
         )
         let entryPostExp = AccountFigureEntry(
             id: .postExpiration,
-            caption: "After the options expiring \(peLabel)",
+            caption: postExpirationTitle,
             formattedValue: effectivePostExpiration.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
             rawValue: effectivePostExpiration?.excessLiquidity,
             helpText: AccountFigureId.postExpiration.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
@@ -967,7 +971,7 @@ public enum AccountProjection: Sendable {
             lookAheadExcessLiquidityText: effectiveLookAhead.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
             lookAheadAvailableFundsText: effectiveLookAhead.map { KeelFormat.decimal($0.availableFunds, decimals: 2) } ?? KeelFormat.emDash,
             lookAheadHelpText: AccountFigureId.lookAhead.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
-            postExpirationTitle: "After the options expiring \(peLabel)",
+            postExpirationTitle: postExpirationTitle,
             postExpirationMarginText: effectivePostExpiration.map { KeelFormat.decimal($0.margin, decimals: 2) } ?? KeelFormat.emDash,
             postExpirationExcessLiquidityText: effectivePostExpiration.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
             postExpirationHelpText: AccountFigureId.postExpiration.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),

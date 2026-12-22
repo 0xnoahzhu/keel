@@ -253,7 +253,7 @@ private struct PeekNeedBuilder {
         if replayDate == nil {
             needs.insert(.quote(contract))
         }
-        for one in replayDate == nil ? series : series.union([.today, .daily]) {
+        for one in replayDate == nil ? series : series.union([.minutes, .today, .daily]) {
             needs.insert(one.need(for: contract, replayDate: replayDate))
         }
     }

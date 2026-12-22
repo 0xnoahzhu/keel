@@ -257,24 +257,20 @@ public struct WatchlistSet: Sendable, Hashable, Codable, Identifiable {
         return ordered
     }
 
-    /// Canonical `DATA-KIT` v1.1 default lists (`keel-data.js` line 175).
-    public static let canonicalDefaults: [WatchlistSet] = {
-        let mine = ["NVDA", "AAPL", "MSFT", "AMZN", "META", "TSLA", "AMD", "SPY", "QQQ"]
-        let macro = ["SPY", "QQQ", "IWM", "AAPL", "AMZN", "META"]
-        let semis = ["NVDA", "AMD", "AVGO", "TSM"]
-        let etfs = ["SPY", "QQQ", "IWM"]
-        let heldDefault = ["NVDA", "AAPL", "MSFT", "AMD", "META", "TSLA", "SPY"]
-        let alertsDefault = ["NVDA", "AAPL", "TSLA"]
-        return [
-            WatchlistSet(id: automaticAllId, name: "All", symbols: mine + semis + macro + heldDefault, isAutomatic: true),
-            WatchlistSet(id: automaticHeldId, name: "Held", symbols: heldDefault, isAutomatic: true),
-            WatchlistSet(id: "mine", name: "Mine", symbols: mine),
-            WatchlistSet(id: "macro", name: "Macro", symbols: macro),
-            WatchlistSet(id: "semis", name: "Semis", symbols: semis),
-            WatchlistSet(id: "etfs", name: "Index ETFs", symbols: etfs),
-            WatchlistSet(id: automaticWithAlertsId, name: "With alerts", symbols: alertsDefault, isAutomatic: true)
-        ]
-    }()
+    /// The lists of a first start: the automatic ones, which fill themselves, and one empty list of the user called `Mine`.
+    public static let firstStart: [WatchlistSet] = [
+        WatchlistSet(id: automaticAllId, name: "All", symbols: [], isAutomatic: true),
+        WatchlistSet(id: automaticHeldId, name: "Held", symbols: [], isAutomatic: true),
+        WatchlistSet(id: "mine", name: "Mine", symbols: []),
+        WatchlistSet(id: automaticWithAlertsId, name: "With alerts", symbols: [], isAutomatic: true)
+    ]
+
+    /// The lists of a first start with other content than an empty list (`FirstStartContent.lists`).
+    public static func firstStart(with lists: [Watchlist]) -> [WatchlistSet] {
+        guard !lists.isEmpty else { return firstStart }
+        let given = lists.map { WatchlistSet($0) }
+        return given + firstStart.filter { automatic in automatic.isAutomatic && !given.contains { $0.id == automatic.id } }
+    }
 }
 
 /// Watchlist column identifiers and measured min/max/default widths (`ANSWERS.md`, `watchlist.js` `COLS`).
@@ -597,7 +593,7 @@ public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
 
     public init(
         schemaVersion: Int = 2,
-        lists: [WatchlistSet] = WatchlistSet.canonicalDefaults,
+        lists: [WatchlistSet] = WatchlistSet.firstStart,
         selectedListId: String = WatchlistSet.defaultSelectedId,
         sortByListId: [String: WatchlistSortState] = [:],
         columnLayout: WatchlistColumnLayout = WatchlistColumnLayout(),
@@ -609,7 +605,7 @@ public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
             uniqueLists.append(list)
         }
         if uniqueLists.isEmpty {
-            uniqueLists = WatchlistSet.canonicalDefaults
+            uniqueLists = WatchlistSet.firstStart
         }
         self.schemaVersion = max(1, schemaVersion)
         self.lists = uniqueLists
@@ -632,7 +628,7 @@ public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             schemaVersion: try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1,
-            lists: try container.decodeIfPresent([WatchlistSet].self, forKey: .lists) ?? WatchlistSet.canonicalDefaults,
+            lists: try container.decodeIfPresent([WatchlistSet].self, forKey: .lists) ?? WatchlistSet.firstStart,
             selectedListId: try container.decodeIfPresent(String.self, forKey: .selectedListId) ?? WatchlistSet.defaultSelectedId,
             sortByListId: try container.decodeIfPresent([String: WatchlistSortState].self, forKey: .sortByListId) ?? [:],
             columnLayout: try container.decodeIfPresent(WatchlistColumnLayout.self, forKey: .columnLayout) ?? WatchlistColumnLayout(),
@@ -777,22 +773,29 @@ public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
 public actor WatchlistStore {
     private let diskStore: DiskStore
     private let undoStack: UndoStack?
+    /// The lists shown while nothing has been saved yet.
+    private let firstLists: [WatchlistSet]
     private var state: WatchlistWorkspaceSnapshot
     private var hasLoadedFromDisk: Bool = false
 
-    public init(diskStore: DiskStore, undoStack: UndoStack? = nil) {
+    public init(
+        diskStore: DiskStore,
+        undoStack: UndoStack? = nil,
+        firstLists: [WatchlistSet] = WatchlistSet.firstStart
+    ) {
         self.diskStore = diskStore
         self.undoStack = undoStack
-        self.state = WatchlistWorkspaceSnapshot()
+        self.firstLists = firstLists
+        self.state = WatchlistWorkspaceSnapshot(lists: firstLists)
     }
 
-    /// Loads `data/watchlists.json` if present (including older pre-T16 snapshots) or initializes canonical defaults in memory.
+    /// Loads `data/watchlists.json` if present (including older pre-T16 snapshots) or begins with the lists of a first start.
     @discardableResult
     public func load() async throws(StorageError) -> WatchlistWorkspaceSnapshot {
         if let loaded = try await diskStore.readJSON(WatchlistWorkspaceSnapshot.self, at: diskStore.watchlistsFileURL) {
             state = loaded
         } else {
-            state = WatchlistWorkspaceSnapshot()
+            state = WatchlistWorkspaceSnapshot(lists: firstLists)
         }
         hasLoadedFromDisk = true
         return state

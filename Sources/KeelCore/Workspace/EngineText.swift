@@ -170,11 +170,12 @@ public struct WorkspaceDayNames: Sendable, Hashable {
             return english
         }
         guard words.count == 3 else {
-            return date(TradeDate(year: TradeDate.canonicalMockToday.year, month: month + 1, day: day))
+            // The year is not written; a leap year lets February 29 be read.
+            return date(TradeDate(year: 2_028, month: month + 1, day: day))
         }
-        // The weekday tells the year apart: the latest date within three years that falls on it.
-        let nearby = (-2...1).map { TradeDate(year: TradeDate.canonicalMockToday.year + $0, month: month + 1, day: day) }
-        guard let match = nearby.last(where: { $0.weekday.shortName == words[0] }) else {
+        // The year is not written, so any year will do in which that day falls on that weekday: one of 28 in a row does.
+        let sameDays = (2_001...2_028).lazy.map { TradeDate(year: $0, month: month + 1, day: day) }
+        guard let match = sameDays.first(where: { $0.month == month + 1 && $0.weekday.shortName == words[0] }) else {
             return english
         }
         return weekdayAndDate(match)
@@ -200,7 +201,8 @@ public struct WorkspaceDayNames: Sendable, Hashable {
     ]
 
     private static func dayOfReferenceWeek(named name: String) -> TradeDate? {
-        (0..<7).map { TradeDate.canonicalMockToday.addingCalendarDays($0) }.first { $0.weekday.shortName == name }
+        // Any seven days in a row hold every weekday once.
+        (1...7).map { TradeDate(year: 2_028, month: 1, day: $0) }.first { $0.weekday.shortName == name }
     }
 }
 

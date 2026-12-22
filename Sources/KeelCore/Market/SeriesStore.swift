@@ -267,6 +267,33 @@ public final class SeriesStore {
             }
 
             let last = bars[lastIdx]
+            // A trade outside regular hours says nothing about a series of regular hours.
+            let tradeTime = quote.lastTradeTimestamp
+            let tradeSession = tradeTime.map { SessionSchedule.usEquities.session(at: $0) }
+            if !key.extendedHours, key.interval.isIntraday, let tradeSession, tradeSession != .regular {
+                continue
+            }
+            // A trade after the end of the last bar begins the next one; it does not stretch the last bar over the time between.
+            if let tradeTime, let length = key.interval.durationSeconds, length <= 1_800,
+               tradeTime.timeIntervalSince(last.timestamp) >= Double(length) {
+                let steps = (tradeTime.timeIntervalSince(last.timestamp) / Double(length)).rounded(.down)
+                bars.append(
+                    Bar(
+                        timestamp: last.timestamp.addingTimeInterval(steps * Double(length)),
+                        open: price,
+                        high: price,
+                        low: price,
+                        close: price,
+                        volume: 0,
+                        interval: last.interval,
+                        session: tradeSession?.rawValue
+                    )
+                )
+                record.reading = .ready(bars, asOf: asOf)
+                seriesByKey[key] = record
+                didChange = true
+                continue
+            }
             let updated = Bar(
                 timestamp: last.timestamp,
                 open: last.open,

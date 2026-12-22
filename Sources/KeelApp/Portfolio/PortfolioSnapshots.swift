@@ -131,6 +131,10 @@ public enum PortfolioSnapshots {
             if let optionPosId {
                 _ = pvc.presentContextMenuForPosition(id: optionPosId, atRootPoint: CGPoint(x: 852, y: 364))
             }
+        },
+        // A18: a first start without demo content. The list `Mine` is empty, and there is no alert.
+        SnapshotCase(name: "first-start", hasDemoContent: false) { ctx in
+            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
         }
     ]
 

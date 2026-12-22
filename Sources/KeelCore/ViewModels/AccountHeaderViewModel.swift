@@ -1,7 +1,6 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 // MARK: - Semantic Value Tone & Account Header Layout
 
@@ -355,10 +354,25 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
     public let marginOutlook: MarginOutlookPopoverViewModel
     public let whatIf: WhatIfStressViewModel
 
+    /// Stands in for the account until IB has sent it; `build(hasArrived: false)` shows a dash for every figure.
+    static let figuresBeforeArrival: AccountFigures = {
+        do {
+            return try AccountFigures(
+                netLiquidation: 0, dayPnL: 0, unrealizedPnL: 0, realizedPnL: 0, excessLiquidity: 0, buyingPower: 0,
+                initialMargin: 0, maintenanceMargin: 0, cash: 0, stockMarketValue: 0, optionMarketValue: 0,
+                equityWithLoan: 0, availableFunds: 0, leverage: 0, dayTradesRemaining: 0
+            )
+        } catch {
+            preconditionFailure("Empty account figures must be valid.")
+        }
+    }()
+
     // MARK: - Pure Deterministic Builder
 
     public static func build(
         snapshot: AccountFigures,
+        hasArrived: Bool = true,
+        upcomingTradingDays: [TradeDate] = [],
         livePnL: LiveAccountPnLUpdate? = nil,
         positionRows: [PositionRow],
         accountState: AccountWorkspaceState = AccountWorkspaceState(),
@@ -413,7 +427,9 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         let dayNames = WorkspaceDayNames(language: localizer.language)
         let asOf = projected.figures.asOfLabel ?? localizer.string("tradeDetail.now").lowercased()
         let localizedStamp: String
-        if let replayDayLabel {
+        if !hasArrived {
+            localizedStamp = localizer.string("account.stampWaiting")
+        } else if let replayDayLabel {
             localizedStamp = localizer.format("account.stampReplay", asOf, dayNames.translated(replayDayLabel))
         } else if isFrozen {
             localizedStamp = phraseBook.frozenSince(lostConnectionAtLabel ?? asOf)
@@ -429,6 +445,11 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         }
 
         let heroById = Dictionary(uniqueKeysWithValues: projected.heroTiles.map { ($0.id, $0) })
+
+        // What the account has not told yet stands as a dash.
+        func shown(_ text: String?) -> String {
+            hasArrived ? text ?? KeelFormat.emDash : KeelFormat.emDash
+        }
 
         func makeTile(
             _ id: AccountFigureId,
@@ -450,19 +471,19 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             return AccountHeroTileViewModel(
                 id: id,
                 caption: localizer.string(captionKey),
-                formattedValue: entry?.formattedValue ?? KeelFormat.emDash,
-                valueTone: tone,
-                colorRole: tone.colorRole(riseAndFall: riseAndFall),
-                subtitle: subtitle,
+                formattedValue: shown(entry?.formattedValue),
+                valueTone: hasArrived ? tone : .neutral,
+                colorRole: (hasArrived ? tone : .neutral).colorRole(riseAndFall: riseAndFall),
+                subtitle: hasArrived ? subtitle : nil,
                 subtitleTone: subtitleTone,
                 scenarioProjectionText: entry?.scenarioProjectionText,
                 helpTooltip: help,
                 isHero: isHero,
                 isDimmedWhenFrozen: dimWhenFrozen && isFrozen,
                 opensMarginOutlookPopover: opensMargin,
-                cushionBand: band,
-                cushionBandWord: word,
-                cushionBarPercent: barPct
+                cushionBand: hasArrived ? band : nil,
+                cushionBandWord: hasArrived ? word : nil,
+                cushionBarPercent: hasArrived ? barPct : nil
             )
         }
 
@@ -536,7 +557,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             return AccountDetailFigureViewModel(
                 id: id,
                 caption: localizer.string(key),
-                formattedValue: entry?.formattedValue ?? KeelFormat.emDash,
+                formattedValue: shown(entry?.formattedValue),
                 helpTooltip: entry?.helpText ?? id.helpText(),
                 isMarginLoan: id == .cash && projected.isMarginLoan
             )
@@ -544,8 +565,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
 
         // Margin Outlook Popover (`account.margin`)
         let rawOutlook = projected.marginOutlook
-        let dayTokens = ["Mon", "Tue", "Wed", "Thu"]
-        let upcomingTrades: [MarginDayTradeForecastItem] = dayTokens.enumerated().map { idx, day in
+        let upcomingTrades: [MarginDayTradeForecastItem] = upcomingTradingDays.enumerated().map { idx, day in
             let countString: String
             if rawOutlook.upcomingDayTrades.indices.contains(idx) {
                 countString = String(rawOutlook.upcomingDayTrades[idx])
@@ -554,32 +574,34 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             }
             return MarginDayTradeForecastItem(
                 id: "ac-dt\(idx)",
-                dayLabel: dayNames.translated(day),
-                countText: countString
+                dayLabel: dayNames.weekday(day),
+                countText: shown(countString)
             )
         }
         let engineText = EngineText(localizer: localizer)
-        let peLabel = dayNames.translated(projected.figures.postExpiration?.expiryLabel ?? "Dec 18")
+        let postExpirationTitle = projected.figures.postExpiration.map {
+            localizer.format("account.marginPostExpiryTitle", dayNames.translated($0.expiryLabel))
+        } ?? localizer.string("account.marginPostExpiryTitleNoDate")
         let marginOutlookVM = MarginOutlookPopoverViewModel(
             isOpen: isMarginPopoverOpen,
             lookAheadTitle: localizer.string("account.marginLookAheadTitle"),
             lookAheadWhenText: engineText.explained(rawOutlook.lookAheadWhenLabel),
-            lookAheadExcessLiquidityText: rawOutlook.lookAheadExcessLiquidityText,
-            lookAheadInitialMarginText: rawOutlook.lookAheadInitialMarginText,
-            lookAheadMaintenanceMarginText: rawOutlook.lookAheadMaintenanceMarginText,
-            lookAheadAvailableFundsText: rawOutlook.lookAheadAvailableFundsText,
+            lookAheadExcessLiquidityText: shown(rawOutlook.lookAheadExcessLiquidityText),
+            lookAheadInitialMarginText: shown(rawOutlook.lookAheadInitialMarginText),
+            lookAheadMaintenanceMarginText: shown(rawOutlook.lookAheadMaintenanceMarginText),
+            lookAheadAvailableFundsText: shown(rawOutlook.lookAheadAvailableFundsText),
             lookAheadHelpText: engineText.explained(rawOutlook.lookAheadHelpText),
-            postExpirationTitle: localizer.format("account.marginPostExpiryTitle", peLabel),
-            postExpirationExcessLiquidityText: rawOutlook.postExpirationExcessLiquidityText,
-            postExpirationMarginText: rawOutlook.postExpirationMarginText,
+            postExpirationTitle: postExpirationTitle,
+            postExpirationExcessLiquidityText: shown(rawOutlook.postExpirationExcessLiquidityText),
+            postExpirationMarginText: shown(rawOutlook.postExpirationMarginText),
             postExpirationHelpText: engineText.explained(rawOutlook.postExpirationHelpText),
-            cushionText: rawOutlook.cushionText,
+            cushionText: shown(rawOutlook.cushionText),
             cushionBand: rawOutlook.cushionBand,
             cushionTone: SemanticValueTone.forCushionBand(rawOutlook.cushionBand),
             cushionHelpText: rawOutlook.cushionHelpText,
-            smaText: rawOutlook.smaText,
+            smaText: shown(rawOutlook.smaText),
             smaHelpText: rawOutlook.smaHelpText,
-            dayTradesLeftText: rawOutlook.dayTradesTodayText ?? KeelFormat.emDash,
+            dayTradesLeftText: shown(rawOutlook.dayTradesTodayText),
             upcomingDayTrades: upcomingTrades,
             dayTradesHelpText: rawOutlook.dayTradesHelpText,
             freshnessStamp: localizer.format("account.marginOutlookStamp", asOf)

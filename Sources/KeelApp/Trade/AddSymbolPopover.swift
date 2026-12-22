@@ -1,7 +1,6 @@
 import AppKit
 import KeelCore
 import KeelDomain
-import KeelSimulate
 import KeelStorage
 import KeelUI
 
@@ -144,22 +143,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         guard !q.isEmpty else {
             return ([], loc.string("watchlist.typeSymbolPrompt"))
         }
-        let normQ = SymbolSearchMatch.normalizeQuery(q).lowercased()
-        var matches: [(symbol: String, name: String, kind: AssetKind)] = []
-        for sym in CanonicalMarket.allSymbols {
-            guard let inst = CanonicalMarket.instrument(for: sym),
-                  inst.kind == .stock || inst.kind == .etf || inst.kind == .index else { continue }
-            if sym.lowercased().hasPrefix(normQ) || inst.name.lowercased().contains(normQ) {
-                matches.append((sym, inst.name, inst.kind))
-            }
-        }
-        matches.sort { lhs, rhs in
-            let lPre = lhs.symbol.lowercased().hasPrefix(normQ)
-            let rPre = rhs.symbol.lowercased().hasPrefix(normQ)
-            if lPre != rPre { return lPre }
-            return lhs.symbol < rhs.symbol
-        }
-        let top = Array(matches.prefix(8))
+        let top = store.searchWatchlistCandidates(query: q)
         let firstFree = top.firstIndex { target?.symbols.contains($0.symbol) != true }
         let items: [AddSymbolCandidateDisplayItem] = top.enumerated().map { idx, m in
             let already = (target?.symbols.contains(m.symbol) == true)
@@ -179,8 +163,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
                 tooltip: already ? nil : loc.format("watchlist.addMatchToTip", m.symbol, targetName)
             )
         }
-        let empty = loc.format("watchlist.noMatchQuery", q)
-        return (items, empty)
+        return (items, store.addSymbolEmptyText(query: q))
     }
 
     @available(*, unavailable)

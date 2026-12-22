@@ -73,7 +73,7 @@ extension PeekBuildContext {
             let day = market.bars(series.day, of: contract)
             let before = market.bars(series.before, of: contract)
             if let error = day.error ?? before.error {
-                return curve(status: String(describing: error))
+                return curve(status: localizer.refusalSentence(error))
             }
             guard let dayBars = day.value, let beforeBars = before.value else {
                 return curve(status: phraseBook.waitingHistory)

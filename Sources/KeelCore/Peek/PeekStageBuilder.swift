@@ -1166,7 +1166,7 @@ public enum PeekStageBuilder: Sendable {
         let note: String?
         switch bookReading {
         case .waiting: note = context.localizer.string("peek.book.waiting")
-        case .refused(let error): note = String(describing: error)
+        case .refused(let error): note = context.localizer.refusalSentence(error)
         case .ready(let snapshot, _): note = snapshot.note?.isEmpty == false ? snapshot.note : nil
         }
         let sourceCaption = !bookReading.isReady ? "" : bookSnapshot.isFullDepthSubscribed
@@ -1177,7 +1177,7 @@ public enum PeekStageBuilder: Sendable {
         let rawPrints = printsReading.value ?? []
         let printsNote: String?
         if let error = printsReading.error {
-            printsNote = String(describing: error)
+            printsNote = context.localizer.refusalSentence(error)
         } else {
             printsNote = rawPrints.isEmpty ? context.localizer.string("peek.book.noTrades") : nil
         }
@@ -1227,7 +1227,7 @@ public enum PeekStageBuilder: Sendable {
         if sourceList.isEmpty {
             let answer: String
             if let error = own.error ?? general.error {
-                answer = String(describing: error)
+                answer = context.localizer.refusalSentence(error)
             } else if own.isWaiting || general.isWaiting {
                 answer = context.localizer.string("peek.news.waiting")
             } else {

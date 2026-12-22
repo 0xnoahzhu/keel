@@ -1,7 +1,6 @@
 import AppKit
 import KeelCore
 import KeelDomain
-import KeelSimulate
 import KeelStorage
 import KeelUI
 
@@ -321,8 +320,8 @@ public final class ListPaneView: NSView, KeelThemeable {
         if let first = visible.first {
             return first
         }
-        return WatchlistSet.canonicalDefaults.first(where: { $0.id == WatchlistSet.defaultSelectedId })
-            ?? WatchlistSet(id: "mine", name: "Mine", symbols: ["NVDA", "AAPL", "MSFT", "AMZN", "META", "TSLA", "AMD", "SPY", "QQQ"])
+        return WatchlistSet.firstStart.first { $0.id == WatchlistSet.defaultSelectedId }
+            ?? WatchlistSet(id: WatchlistSet.defaultSelectedId, name: "Mine", symbols: [])
     }
 
     private var activeWatchlistSortField: WatchlistSortField {
@@ -541,9 +540,7 @@ public final class ListPaneView: NSView, KeelThemeable {
         rowsView.isListFocused = (window?.firstResponder === self) || (contextMenuHighlightedSymbol != nil)
         rowsView.isSelectionPreviewed = isEmbeddedInSidebar && store.overlays.isPeekOpen
         rowsView.isFrozen = !store.connectionState.isConnected && !store.replayEngine.isReplaying
-        rowsView.emptyText = list.canEditSymbols
-            ? loc.string("watchlist.emptyUser")
-            : loc.string("watchlist.emptyAuto")
+        rowsView.emptyText = store.emptyText(of: list)
 
         setAccessibilityLabel(listDisplayName)
         needsLayout = true
@@ -932,10 +929,10 @@ public final class ListPaneView: NSView, KeelThemeable {
         let list = activeList
         let loc = store.localizer
         let pb = store.phraseBook
-        let inst = CanonicalMarket.instrument(for: symbol)
-        let isIndex = (inst?.kind == .index)
+        let contract = store.knownContract(forSymbol: symbol)
+        let isIndex = (contract?.kind == .index)
         let idxWhy = pb.indexNotTradable
-        let proxyNote = inst?.proxyETFSymbol.map { " \($0) has a chain." } ?? ""
+        let proxyNote = contract?.proxyETFSymbol.map { " \($0) has a chain." } ?? ""
         let gate = store.currentTradeGate(forSymbol: symbol)
         let isFixed = !list.canEditSymbols
         let allLists = cachedSnapshot?.lists ?? store.watchlists
@@ -1025,9 +1022,8 @@ public final class ListPaneView: NSView, KeelThemeable {
 
         let scannerRows: [String: ScannerRow]
         if let code = list.scannerCode {
-            let rows = store.watchlistUIState.scannerRowsByCode[code]
-                ?? ((try? NewsAndScannerDataset.runScanner(code: code, tick: 0, limit: 50)) ?? [])
-            scannerRows = Dictionary(uniqueKeysWithValues: rows.map { ($0.symbol, $0) })
+            let rows = store.watchlistUIState.scannerRowsByCode[code] ?? []
+            scannerRows = Dictionary(rows.map { ($0.symbol, $0) }) { first, _ in first }
         } else {
             scannerRows = [:]
         }
@@ -1040,24 +1036,22 @@ public final class ListPaneView: NSView, KeelThemeable {
 
         var items: [ListRowDisplayItem] = baseSymbols.enumerated().map { rawIndex, sym in
             let quote = store.equityOrIndexQuote(forSymbol: sym)
-            let inst = CanonicalMarket.instrument(for: sym)
             let cid = store.equityAndIndexContractIdsBySymbol[sym]
             let hasParked = cid.map { store.parkedOrderDraftsByKey[$0] != nil } ?? false
             let decimals = 2
-            let last = quote?.last ?? inst?.last ?? 0
-            let prev = quote?.previousClose ?? inst?.previousClose ?? last
-            let chg = quote?.change ?? (last - prev)
-            let chgPct = quote?.changePercent ?? (prev > 0 ? ((last - prev) / prev * 100.0) : (inst?.changePercent ?? 0))
-            let vol = Double(quote?.volume ?? 0)
-            let isRising = chgPct >= 0
+            let last = quote?.last
+            let chg = quote?.change
+            let chgPct = quote?.changePercent
 
-            if let prevPrice = lastRenderedPricesBySymbol[sym],
-               abs(prevPrice - last) > 1e-6,
-               isLiveConnected,
-               !theme.reduceMotion {
-                flashStateBySymbol[sym] = (isUp: last > prevPrice, tick: Int(store.stateVersion & 0xFFFF))
+            if let last {
+                if let prevPrice = lastRenderedPricesBySymbol[sym],
+                   abs(prevPrice - last) > 1e-6,
+                   isLiveConnected,
+                   !theme.reduceMotion {
+                    flashStateBySymbol[sym] = (isUp: last > prevPrice, tick: Int(store.stateVersion & 0xFFFF))
+                }
+                lastRenderedPricesBySymbol[sym] = last
             }
-            lastRenderedPricesBySymbol[sym] = last
             let activeFlash: Int
             if let f = flashStateBySymbol[sym], f.tick == Int(store.stateVersion & 0xFFFF) {
                 activeFlash = f.isUp ? 1 : -1
@@ -1070,16 +1064,12 @@ public final class ListPaneView: NSView, KeelThemeable {
                 scannerCode: list.scannerCode,
                 scannerMetricValue: scannerRow?.metricValue,
                 change: chg,
-                changePercent: chgPct,
-                volume: vol,
                 decimals: decimals
             )
             let thirdSortValue = thirdColumnNumericValue(
                 scannerCode: list.scannerCode,
                 scannerMetricValue: scannerRow?.metricValue,
-                change: chg,
-                changePercent: chgPct,
-                volume: vol
+                change: chg
             )
 
             return ListRowDisplayItem(
@@ -1092,11 +1082,12 @@ public final class ListPaneView: NSView, KeelThemeable {
                 formattedThird: changeColText,
                 formattedChangePercent: KeelFormat.percent(chgPct, decimals: 2),
                 isScannerFigureColumn: isCustomScannerFigure(scannerCode: list.scannerCode),
-                isRising: isRising,
+                isRising: chgPct.map { $0 >= 0 },
                 isHeld: heldSet.contains(sym),
                 hasActiveAlert: alertSymbols.contains(sym),
                 hasParkedDraft: hasParked,
-                isDelayed: quote?.feedKind.isDelayed == true || inst?.feedKind.isDelayed == true,
+                isDelayed: quote?.feedKind.isDelayed == true,
+                refusal: store.refusal(ofSymbol: sym),
                 isSelected: selectedSym == sym,
                 flashDirection: activeFlash,
                 isLiftedForDrag: false,
@@ -1121,24 +1112,19 @@ public final class ListPaneView: NSView, KeelThemeable {
             } else {
                 items.sort { lhs, rhs in
                     let asc = sortState.order == .ascending
+                    let values: (Double?, Double?)
                     switch sortState.column {
-                    case .symbol:
-                        return asc ? (lhs.symbol < rhs.symbol) : (lhs.symbol > rhs.symbol)
-                    case .last:
-                        if lhs.lastPrice != rhs.lastPrice {
-                            return asc ? (lhs.lastPrice < rhs.lastPrice) : (lhs.lastPrice > rhs.lastPrice)
-                        }
-                        return lhs.originalIndex < rhs.originalIndex
-                    case .change:
-                        if lhs.thirdValue != rhs.thirdValue {
-                            return asc ? (lhs.thirdValue < rhs.thirdValue) : (lhs.thirdValue > rhs.thirdValue)
-                        }
-                        return lhs.originalIndex < rhs.originalIndex
-                    case .changePercent:
-                        if lhs.changePercent != rhs.changePercent {
-                            return asc ? (lhs.changePercent < rhs.changePercent) : (lhs.changePercent > rhs.changePercent)
-                        }
-                        return lhs.originalIndex < rhs.originalIndex
+                    case .symbol: return asc ? (lhs.symbol < rhs.symbol) : (lhs.symbol > rhs.symbol)
+                    case .last: values = (lhs.lastPrice, rhs.lastPrice)
+                    case .change: values = (lhs.thirdValue, rhs.thirdValue)
+                    case .changePercent: values = (lhs.changePercent, rhs.changePercent)
+                    }
+                    switch values {
+                    case (let left?, let right?) where left != right: return asc ? left < right : left > right
+                    // What is not known yet stands at the end, whichever way the column is sorted.
+                    case (.some, nil): return true
+                    case (nil, .some): return false
+                    default: return lhs.originalIndex < rhs.originalIndex
                     }
                 }
                 if isPointerInsideList && sortState.column != .symbol {
@@ -1181,28 +1167,24 @@ public final class ListPaneView: NSView, KeelThemeable {
     private func formatThirdColumn(
         scannerCode: String?,
         scannerMetricValue: Double?,
-        change: Double,
-        changePercent: Double,
-        volume: Double,
+        change: Double?,
         decimals: Int
     ) -> String {
-        guard let code = scannerCode, let preset = WatchlistScannerPreset(rawValue: code) else {
+        guard let code = scannerCode, let preset = WatchlistScannerPreset(rawValue: code), preset.usesScannerFigureColumn else {
             return KeelFormat.signed(change, decimals: decimals)
         }
+        // The figure is the scanner's own; IB does not always send one.
+        guard let metric = scannerMetricValue, metric.isFinite else { return KeelFormat.emDash }
         switch preset {
         case .mostActive:
-            return Self.compactWatchlistVolume(scannerMetricValue ?? volume)
+            return Self.compactWatchlistVolume(metric)
         case .hotByVolume:
-            let ratio = scannerMetricValue ?? max(1.0, volume / 25_000_000.0)
-            return "\(KeelFormat.decimal(ratio, decimals: 1))\u{00D7}"
+            return "\(KeelFormat.decimal(metric, decimals: 1))\u{00D7}"
         case .gapUpAtOpen:
-            return KeelFormat.percent(scannerMetricValue ?? (changePercent * 0.65), decimals: 2)
+            return KeelFormat.percent(metric, decimals: 2)
         case .highestOptionIV:
-            if let metric = scannerMetricValue {
-                let pct = metric <= 3.0 ? (metric * 100.0).rounded() : metric.rounded()
-                return "\(Int(pct))%"
-            }
-            return "\(Int(max(18.0, abs(changePercent) * 14.0 + 24.0).rounded()))%"
+            let pct = metric <= 3.0 ? (metric * 100.0).rounded() : metric.rounded()
+            return "\(Int(pct))%"
         case .topPercentGainers, .topPercentLosers:
             return KeelFormat.signed(change, decimals: decimals)
         }
@@ -1229,22 +1211,9 @@ public final class ListPaneView: NSView, KeelThemeable {
     private func thirdColumnNumericValue(
         scannerCode: String?,
         scannerMetricValue: Double?,
-        change: Double,
-        changePercent: Double,
-        volume: Double
-    ) -> Double {
-        guard let code = scannerCode, let preset = WatchlistScannerPreset(rawValue: code) else {
-            return change
-        }
-        switch preset {
-        case .mostActive, .hotByVolume, .gapUpAtOpen, .highestOptionIV:
-            if let metric = scannerMetricValue {
-                return metric
-            }
-            return preset == .mostActive || preset == .hotByVolume ? volume : abs(changePercent)
-        case .topPercentGainers, .topPercentLosers:
-            return change
-        }
+        change: Double?
+    ) -> Double? {
+        isCustomScannerFigure(scannerCode: scannerCode) ? scannerMetricValue : change
     }
 
     // MARK: - Layout & Geometry
@@ -1508,13 +1477,7 @@ public final class ListPaneView: NSView, KeelThemeable {
         if isShowingFrozenLine {
             let pillRect = CGRect(x: 10, y: statusY, width: max(0, bounds.width - 20), height: 22)
             KeelDrawing.fillRoundedRect(pillRect, radius: 6, color: theme.warningSoft)
-            let sinceTime = store.lastDisconnectedAt.map { date -> String in
-                var cal = Calendar(identifier: .gregorian)
-                cal.timeZone = TradeDate.easternTimeZone
-                let comps = cal.dateComponents([.hour, .minute], from: date)
-                let minET = (comps.hour ?? 13) * 60 + (comps.minute ?? 52)
-                return "\(KeelFormat.timeOfDay(minute: minET)) ET"
-            } ?? "1:52 PM ET"
+            let sinceTime = "\(EasternWallTime(date: store.lastDisconnectedAt ?? store.clock.now).timeLabel) ET"
             let frozenText = store.phraseBook.frozenSince(sinceTime)
             KeelTypography.drawSingleLine(
                 frozenText,
@@ -1530,7 +1493,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             KeelDrawing.fillRoundedRect(pillRect, radius: 6, color: theme.sunk)
             let m = store.replayEngine.moment
             let dayText = WorkspaceDayNames(language: loc.language).translated(
-                CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
+                store.exchangeCalendar.dayInfo(for: m.tradeDate).shortLabel
             )
             let timeText = KeelFormat.timeOfDay(minute: m.calendarMinuteET)
             let replayText = loc.format("watchlist.replayAsOf", dayText, timeText)
@@ -1787,18 +1750,22 @@ private final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemea
 struct ListRowDisplayItem: Sendable, Hashable {
     let symbol: String
     let originalIndex: Int
-    let lastPrice: Double
-    let thirdValue: Double
-    let changePercent: Double
+    /// `nil` until IB has sent a quote; the cell shows a dash.
+    let lastPrice: Double?
+    let thirdValue: Double?
+    let changePercent: Double?
     let formattedLast: String
     let formattedThird: String
     let formattedChangePercent: String
     let isScannerFigureColumn: Bool
-    let isRising: Bool
+    /// `nil` while no change is known.
+    let isRising: Bool?
     let isHeld: Bool
     let hasActiveAlert: Bool
     let hasParkedDraft: Bool
     let isDelayed: Bool
+    /// One sentence when IB Gateway refuses the symbol or its quotes.
+    let refusal: String?
     let isSelected: Bool
     let flashDirection: Int
     var isLiftedForDrag: Bool
@@ -1808,7 +1775,10 @@ struct ListRowDisplayItem: Sendable, Hashable {
 @MainActor
 private final class ListRowsContentView: NSView, KeelThemeable {
     var rows: [ListRowDisplayItem] = [] {
-        didSet { needsDisplay = true }
+        didSet {
+            needsDisplay = true
+            if rows.map(\.refusal) != oldValue.map(\.refusal) { updateRefusalTips() }
+        }
     }
 
     var columnFramesProvider: ((CGFloat) -> [(column: ListPaneView.SortColumn, rect: CGRect)])?
@@ -1900,12 +1870,34 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         onContextMenu?(idx, pt)
     }
 
+    /// The rows whose symbol IB refuses say so under the pointer.
+    private func updateRefusalTips() {
+        removeAllToolTips()
+        for (index, row) in rows.enumerated() where row.refusal != nil {
+            addToolTip(CGRect(x: 0, y: CGFloat(index) * 28.0, width: 10_000, height: 28), owner: self, userData: nil)
+        }
+    }
+
+    @objc func view(
+        _ view: NSView,
+        stringForToolTip tag: NSView.ToolTipTag,
+        point: NSPoint,
+        userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        let index = Int(point.y / 28.0)
+        return rows.indices.contains(index) ? rows[index].refusal ?? "" : ""
+    }
+
+    private func changeInk(_ row: ListRowDisplayItem, none: NSColor) -> NSColor {
+        row.isRising.map { $0 ? theme.rise : theme.fall } ?? none
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let primaryInk = isEmbeddedInSidebar ? theme.glassInk : theme.text
         let secondaryInk = isEmbeddedInSidebar ? theme.glassSecondaryInk : theme.muted
 
         guard !rows.isEmpty else {
-            let emptyRect = CGRect(x: 16, y: 10, width: max(0, bounds.width - 32), height: 32)
+            let emptyRect = CGRect(x: 16, y: 10, width: max(0, bounds.width - 32), height: 80)
             KeelTypography.drawWrapped(
                 emptyText,
                 in: emptyRect,
@@ -2008,14 +2000,14 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                         } else if row.isScannerFigureColumn {
                             fg = rowSecondary.withAlphaComponent(numAlpha)
                         } else {
-                            fg = (row.isRising ? theme.rise : theme.fall).withAlphaComponent(numAlpha)
+                            fg = changeInk(row, none: rowSecondary).withAlphaComponent(numAlpha)
                         }
                         KeelTypography.drawSingleLine(row.formattedThird, in: cellRect, font: chgFont, color: fg, alignment: .right)
 
                     case .changePercent:
                         let fg = showStrongSelection
                             ? NSColor.white
-                            : (row.isRising ? theme.rise : theme.fall).withAlphaComponent(numAlpha)
+                            : changeInk(row, none: rowSecondary).withAlphaComponent(numAlpha)
                         KeelTypography.drawSingleLine(row.formattedChangePercent, in: cellRect, font: chgFont, color: fg, alignment: .right)
                     }
                 }

@@ -431,8 +431,8 @@ struct PortfolioPageTests {
 
         await store.shutdown()
 
-        // 4. All 14 A02 PortfolioSnapshots and the one of A14 are registered and sample A02 cases render valid Light & Dark PNGs
-        #expect(PortfolioSnapshots.cases.count == 15)
+        // 4. All 14 A02 PortfolioSnapshots, the one of A14 and the one of A18 are registered and sample A02 cases render valid Light & Dark PNGs
+        #expect(PortfolioSnapshots.cases.count == 16)
         #expect(PortfolioSnapshots.cases.contains { $0.name == "portfolio-peek-narrow" })
         let outDir = tempDir.appendingPathComponent("a02-snaps", isDirectory: true)
         let sampleRecords = try await SnapshotHarness.runAll(

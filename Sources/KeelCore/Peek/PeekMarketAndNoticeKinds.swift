@@ -483,7 +483,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         if pictureMode == .payoff, leg == nil {
             let status: String
             if let error = chainReading.error ?? context.market.refusal(und) {
-                status = String(describing: error)
+                status = context.localizer.refusalSentence(error)
             } else if !context.clock.isLive {
                 status = context.localizer.string("peek.chart.payoffLiveOnly")
             } else if chainReading.isReady, chainRow == nil {

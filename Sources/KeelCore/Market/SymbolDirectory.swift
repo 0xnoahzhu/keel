@@ -260,7 +260,7 @@ public final class SymbolDirectory {
 
     // MARK: - Keys & Normalization Helpers
 
-    public static func normalizeSymbol(_ raw: String) -> String {
+    public nonisolated static func normalizeSymbol(_ raw: String) -> String {
         (try? Contract.normalizeUSSymbol(raw))
             ?? raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
     }

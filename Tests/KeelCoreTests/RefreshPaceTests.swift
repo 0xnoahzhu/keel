@@ -431,6 +431,7 @@ struct RefreshPaceTests {
     func replayedPositions() async throws {
         let f = try await makeFixture()
         #expect(f.store.enterReplay(dayOffset: 0, relativeMinuteET: 600))
+        await f.store.market.settled()
         let rows = f.store.currentPortfolioPositionRows()
         for row in rows where row.contract.kind != .option {
             let last = try #require(f.store.equityOrIndexQuote(forSymbol: row.contract.symbol)?.last)

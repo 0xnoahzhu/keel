@@ -90,7 +90,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 clock: clock,
                 diskStore: disk,
                 effects: effects,
-                seedCanonicalDataOnEmptyDisk: true,
+                firstStart: DemoContent.sampleDay,
                 useIsolatedSampleDayFolder: isolateSampleDay,
                 refreshInterval: .milliseconds(200)
             )

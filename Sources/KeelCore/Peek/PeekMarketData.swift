@@ -27,7 +27,8 @@ internal struct PeekInstrument: Sendable {
         let source = facts?.contract ?? contract
         hasFacts = facts != nil
         self.symbol = symbol
-        name = source?.name ?? contract?.name ?? symbol
+        // An empty name is no name: the symbol stands there, as in the lists.
+        name = [source?.name, contract?.name].lazy.compactMap { $0 }.first { !$0.isEmpty } ?? symbol
         kind = source?.kind ?? .stock
         primaryExchange = source?.primaryExchange ?? contract?.primaryExchange
         industry = source?.category ?? source?.industry
@@ -56,6 +57,8 @@ internal struct PeekInstrument: Sendable {
 internal enum PeekBarSeries: Sendable, Hashable {
     /// 5-minute bars of the trade date on screen.
     case today
+    /// 1-minute bars of the trade date that is replayed: its price is read from them, as in the lists.
+    case minutes
     /// 5-minute bars of one past trade date.
     case day(TradeDate)
     /// 30-minute bars of five trade dates.
@@ -76,6 +79,11 @@ internal enum PeekBarSeries: Sendable, Hashable {
             return (
                 MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: extended, isLive: isLive, tradeDate: replayDate),
                 Self.dayCount
+            )
+        case .minutes:
+            return (
+                MarketBarSeriesKey(contract: contract, interval: .minute1, extendedHours: true, isLive: isLive, tradeDate: replayDate),
+                MarketNeed.replayDayBarCount
             )
         case .day(let date):
             return (MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: extended, tradeDate: date), Self.dayCount)
@@ -258,18 +266,21 @@ extension PeekBuildContext {
         let schedule = market.schedule(symbol)
         let known = market.instrument(symbol)
         let ended = fiveMinuteBars(for: symbol)
-        let last = price(symbol, at: clock.timestamp)
+        let past = market.bars(.minutes, symbol).value.flatMap { minuteBars in
+            MarketHub.pastQuote(
+                symbol: symbol, at: clock.timestamp, minuteBars: minuteBars, dailyBars: market.bars(.daily, symbol).value ?? []
+            )
+        }
         let regular = ended.filter { Self.session(of: $0, schedule: schedule) == .regular }
         let day = BarStatistics.dayStats(bars: ended, tradeDate: clock.tradeDate, upTo: clock.timestamp, schedule: schedule)
-        let daily = pastDailyBars(symbol)
-        let range = BarStatistics.week52Range(dailyBars: daily)
+        let range = BarStatistics.week52Range(dailyBars: pastDailyBars(symbol))
         return Quote(
             symbol: symbol,
-            last: last,
+            last: past?.last,
             open: regular.first?.open,
             high: regular.isEmpty ? nil : regular.map(\.high).max(),
             low: regular.isEmpty ? nil : regular.map(\.low).min(),
-            previousClose: daily.last?.close,
+            previousClose: past?.previousClose,
             vwap: day?.vwap,
             volume: ended.isEmpty ? nil : ended.reduce(0) { $0 + max(0, $1.volume) },
             averageVolume: known?.averageVolume,
@@ -285,7 +296,7 @@ extension PeekBuildContext {
     /// The 5-minute bars of the trade date on screen up to this moment.
     ///
     /// Before the first trade of a new trade date the last one IB has is shown. In a replay a bar that was still running
-    /// shows only its opening price: its close and range came later.
+    /// shows only what its minutes had brought by then: its close and range came later.
     func fiveMinuteBars(for rawSymbol: String) -> [Bar] {
         let symbol = Self.normalized(rawSymbol)
         let schedule = market.schedule(symbol)
@@ -295,7 +306,10 @@ extension PeekBuildContext {
             let date = bars.contains { schedule.tradeDate(at: $0.timestamp) == clock.tradeDate } ? clock.tradeDate : shown
             return bars.filter { schedule.tradeDate(at: $0.timestamp) == date }
         }
-        return Self.known(bars.filter { schedule.tradeDate(at: $0.timestamp) == clock.tradeDate }, at: clock.timestamp, minutes: 5)
+        return Self.known(
+            bars.filter { schedule.tradeDate(at: $0.timestamp) == clock.tradeDate }, at: clock.timestamp, minutes: 5,
+            minuteBars: market.bars(.minutes, symbol).value ?? []
+        )
     }
 
     /// The 5-minute bars of one past trade date.
@@ -421,7 +435,7 @@ extension PeekBuildContext {
     func chartStatus(_ series: PeekBarSeries, _ symbol: String) -> String {
         switch market.bars(series, symbol) {
         case .waiting: return phraseBook.waitingHistory
-        case .refused(let error): return String(describing: error)
+        case .refused(let error): return localizer.refusalSentence(error)
         case .ready: return localizer.string("peek.chart.noBars")
         }
     }
@@ -434,14 +448,17 @@ extension PeekBuildContext {
         SessionKind(rawValue: bar.session ?? "") ?? schedule.session(at: bar.timestamp)
     }
 
-    /// What was known of `bars` at `moment`.
-    private static func known(_ bars: [Bar], at moment: Date, minutes: Int) -> [Bar] {
+    /// What was known of `bars` at `moment`: of the one that was still running its opening price, and what `minuteBars` add to it.
+    private static func known(_ bars: [Bar], at moment: Date, minutes: Int, minuteBars: [Bar] = []) -> [Bar] {
         bars.compactMap { bar in
             guard bar.timestamp <= moment else { return nil }
             guard bar.timestamp.addingTimeInterval(Double(minutes) * 60.0) > moment else { return bar }
+            let parts = minuteBars.isEmpty ? [] : known(minuteBars.filter { $0.timestamp >= bar.timestamp }, at: moment, minutes: 1)
             return Bar(
-                timestamp: bar.timestamp, open: bar.open, high: bar.open, low: bar.open, close: bar.open,
-                volume: 0, interval: bar.interval, session: bar.session
+                timestamp: bar.timestamp, open: bar.open,
+                high: parts.map(\.high).reduce(bar.open, max), low: parts.map(\.low).reduce(bar.open, min),
+                close: parts.last?.close ?? bar.open,
+                volume: parts.reduce(0) { $0 + max(0, $1.volume) }, interval: bar.interval, session: bar.session
             )
         }
     }

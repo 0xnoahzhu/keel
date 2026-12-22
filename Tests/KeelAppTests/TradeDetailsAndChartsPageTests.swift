@@ -880,7 +880,10 @@ struct ChartsPageTests {
         grid.keyDown(with: try keyDown(124))
         try await page.wait(for: "the second chart to be selected") { grid.tileViews[1].content.tile.isSelected }
         grid.keyDown(with: try keyDown(51))
-        try await page.wait(for: "three charts") { grid.tileViews.count == 3 }
+        // The list changes a moment before its Undo is recorded; quotes that arrive in between refresh the page already.
+        try await page.wait(for: "three charts and their Undo") {
+            grid.tileViews.count == 3 && !page.store.undoSnapshot.undoEntries.isEmpty
+        }
         #expect(grid.tileViews.map { $0.content.tile.symbol } == ["NVDA", "AVGO", "TSM"])
         _ = await page.store.dispatchCommand(.undo)
         page.refresh()

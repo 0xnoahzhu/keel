@@ -48,6 +48,7 @@ struct TradeAndChartsViewModelTests {
         #expect(afterRename.addPlaceholderText == "Add to Focus Tech")
 
         store.updateWatchlistAddQuery("AVGO")
+        await store.market.settled()
         #expect(await store.commitWatchlistAddSymbol() == true)
         // Add field remains open for the next symbol!
         #expect(store.watchlistUIState.isAddFieldActive == true)
@@ -142,6 +143,7 @@ struct TradeAndChartsViewModelTests {
 
         // Scanner list (`Most active` -> `Vol` figure column, `IB` badge, and scanner-rank drag refusal).
         let scannerList = try #require(await store.createWatchlistScanner(preset: .mostActive))
+        await store.market.settled()
         let scannerVM = await store.watchlistViewModel()
         #expect(scannerVM.listId == scannerList.id)
         #expect(scannerVM.showsIBScannerTag == true)

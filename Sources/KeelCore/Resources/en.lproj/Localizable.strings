@@ -3603,3 +3603,14 @@
 "peek.book.noTrades" = "No trade since the panel opened.";
 "peek.news.waiting" = "Waiting for headlines…";
 "peek.day.unknown" = "Keel does not have every fill of this day.";
+// A18: the lists, the strip and the Portfolio from the broker
+"market.unknownSymbol" = "IB does not know the symbol %@.";
+"market.notConnected" = "IB Gateway is not connected.";
+"market.refusedWithCode" = "IB Gateway does not send this (error %@: %@).";
+"market.refused" = "IB Gateway does not send this: %@";
+"watchlist.searchingIB" = "Searching IB…";
+"watchlist.scanWaiting" = "The scan of IB is on its way.";
+"watchlist.scanEmpty" = "The scan of IB found nothing.";
+"account.stampWaiting" = "Waiting for the account from IB";
+"account.marginPostExpiryTitleNoDate" = "After expiration";
+"portfolio.fact.postExpirationHelpNoDate" = "What the margin and the excess would be if the next options expire as they stand (IB: Post-Expiration values).";

@@ -1,7 +1,6 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 // MARK: - Portfolio Tabs, Cell Pencil-Edit, `MODK` Modify Specs, & Workspace State
 
@@ -890,7 +889,7 @@ extension KeelStore {
         let rows = precomputedPositionRows ?? currentPortfolioPositionRows()
         let snapshot = currentEffectiveAccountFigures(positionRows: rows)
         let replayLabel = replayEngine.isReplaying
-            ? CanonicalMarket.dayInfo(tradeDayOffset: replayEngine.moment.tradeDayOffset).label
+            ? exchangeCalendar.dayInfo(for: replayEngine.moment.tradeDate).label
             : nil
         let lostLabel = currentLostConnectionClockLabel()
         let selectedPosId: String?
@@ -901,6 +900,8 @@ extension KeelStore {
         }
         return AccountHeaderViewModel.build(
             snapshot: snapshot,
+            hasArrived: liveAccount != nil,
+            upcomingTradingDays: upcomingTradingDays(count: 4),
             livePnL: replayEngine.isReplaying ? nil : liveAccountPnL,
             positionRows: rows,
             accountState: accountState,
@@ -1687,11 +1688,12 @@ extension KeelStore {
         quotesBySym.reserveCapacity(relevantSymbols.count)
         var betas: [String: Double] = [:]
         betas.reserveCapacity(relevantSymbols.count)
+        let benchmark = knownContract(forSymbol: PortfolioCalculator.benchmarkSymbol)
         for sym in relevantSymbols {
             if let q = equityOrIndexQuote(forSymbol: sym) {
                 quotesBySym[sym] = q
             }
-            if let b = CanonicalMarket.instrument(for: sym)?.beta {
+            if let contract = knownContract(forSymbol: sym), let b = market.beta(of: contract, against: benchmark) {
                 betas[sym] = b
             }
         }
@@ -1702,12 +1704,11 @@ extension KeelStore {
             }
         }
         let refTD = currentReferenceTradeDate()
-        let acct = liveAccount ?? CanonicalMarket.accountFigures(tick: currentSimulationTick)
         let rows = PortfolioCalculator.positionRows(
             positions: positions,
             quotesBySymbol: quotesBySym,
             optionQuotesByContractId: optionQuotesByCid,
-            account: replayEngine.isReplaying ? nil : acct,
+            account: replayEngine.isReplaying ? nil : liveAccount,
             netLiquidationOverride: replayEngine.isReplaying
                 ? replayEngine.replayedAccount().netLiquidation
                 : nil,
@@ -1722,9 +1723,10 @@ extension KeelStore {
     }
 
     internal func currentEffectiveAccountFigures(positionRows: [PositionRow]) -> AccountFigures {
-        let base = liveAccount ?? CanonicalMarket.accountFigures(tick: currentSimulationTick)
+        guard let base = liveAccount else { return AccountHeaderViewModel.figuresBeforeArrival }
         if replayEngine.isReplaying {
             let rp = replayEngine.replayedAccount()
+            let asOfMinute = EasternWallTime(date: replayEngine.moment.timestamp).minuteOfDay
             let summedUnr = positionRows.reduce(0.0) { $0 + ($1.unrealizedPnL ?? 0.0) }
             if let replayed = try? AccountFigures(
                 accountId: base.accountId,
@@ -1750,8 +1752,8 @@ extension KeelStore {
                 cushion: base.cushion,
                 dayTradesRemaining: base.dayTradesRemaining,
                 dayTradesRemainingWindow: base.dayTradesRemainingWindow,
-                asOfLabel: KeelFormat.timeOfDay(minute: rp.minuteET),
-                asOfMinuteET: rp.minuteET,
+                asOfLabel: KeelFormat.timeOfDay(minute: asOfMinute),
+                asOfMinuteET: asOfMinute,
                 asOfTimestamp: rp.timestamp,
                 lookAhead: nil,
                 postExpiration: nil
@@ -1769,7 +1771,7 @@ extension KeelStore {
 
     internal func currentReferenceTradeDate() -> TradeDate {
         if replayEngine.isReplaying {
-            return TradeDate(mockDayOffset: replayEngine.moment.tradeDayOffset)
+            return replayEngine.moment.tradeDate
         }
         return SessionSchedule.usEquities.tradeDate(at: clock.now)
     }
@@ -1973,7 +1975,7 @@ extension KeelStore {
         let replayBanner: String?
         if replayEngine.isReplaying {
             let m = replayEngine.moment
-            let dayLbl = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).label
+            let dayLbl = exchangeCalendar.dayInfo(for: m.tradeDate).label
             if localizer.language == .english {
                 replayBanner = localizer.format("portfolio.replayBanner", dayLbl, KeelFormat.timeOfDay(minute: m.calendarMinuteET))
             } else {
@@ -2090,9 +2092,17 @@ extension KeelStore {
         )
     }
 
+    /// Milliseconds of the clock, by which a changed price stops flashing.
+    internal var flashClock: Int { Int((clock.now.timeIntervalSince1970 * 1_000).rounded()) }
+
+    /// A price that has changed flashes for one second.
+    internal func isFlashing(since changedAt: Int?, at now: Int) -> Bool {
+        changedAt.map { now - $0 < 1_000 } ?? false
+    }
+
     private func updatePositionFlashTracking(rows: [PositionRow]) {
         guard connectionState.isConnected, !replayEngine.isReplaying else { return }
-        let tick = currentSimulationTick
+        let tick = flashClock
         for row in rows {
             guard let last = row.lastPrice else { continue }
             if let prev = portfolioState.lastSeenPriceByPositionId[row.id], abs(last - prev) >= 1e-9 {
@@ -2360,7 +2370,7 @@ extension KeelStore {
 
         // Grouped Position Rows & Subtotals
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
-        let tickNow = currentSimulationTick
+        let tickNow = flashClock
         let phrases = TradingPhrases(localizer: localizer, now: nowRef)
 
         for group in projection.groups {
@@ -2794,7 +2804,7 @@ extension KeelStore {
             let isQtySelected = isQtyEditable && (portfolioState.selectedCell == PortfolioSelectedCell(positionId: row.id, column: .quantity))
             let isQtyEditing = isQtySelected && (portfolioState.activeCellEdit?.positionId == row.id && portfolioState.activeCellEdit?.column == .quantity)
             let flash: Int
-            if col == .last, portfolioState.flashTickByPositionId[row.id] == tickNow, tickNow > 0 {
+            if col == .last, isFlashing(since: portfolioState.flashTickByPositionId[row.id], at: tickNow) {
                 flash = portfolioState.flashDirectionByPositionId[row.id] ?? 0
             } else {
                 flash = 0
@@ -3724,6 +3734,28 @@ extension KeelStore {
         )
     }
 
+    /// The next trading days after today, for the day trades IB counts ahead.
+    private func upcomingTradingDays(count: Int) -> [TradeDate] {
+        let schedule = SessionSchedule.usEquities
+        var days: [TradeDate] = []
+        var day = currentReferenceTradeDate()
+        for _ in 0..<count {
+            day = schedule.nextTradingDay(after: day)
+            days.append(day)
+        }
+        return days
+    }
+
+    /// Forty points of the day; empty until the bars are there, and the tile keeps the place of its chart.
+    private func galleryChart(forSymbol symbol: String) -> [Double] {
+        knownContract(forSymbol: symbol).map { smallChart(for: $0, count: 40) } ?? []
+    }
+
+    private func galleryChangeText(_ percent: Double?) -> String {
+        guard let percent else { return KeelFormat.emDash }
+        return "\(percent >= 0 ? "\u{25B2} " : "\u{25BC} ")\(KeelFormat.percent(percent, decimals: 2))"
+    }
+
     private func buildPortfolioGallery(
         posRows: [PositionRow],
         workingOrders: [Order],
@@ -3748,11 +3780,11 @@ extension KeelStore {
             for group in projection.groups {
                 let main = group.rows.first(where: { !$0.isOption }) ?? group.rows[0]
                 let q = equityOrIndexQuote(forSymbol: group.underlyingSymbol)
-                let chgPct = q?.changePercent ?? main.changePercent ?? 0.0
-                let up = chgPct >= 0.0
-                let sparkPts = BarGenerator.sparkline(symbol: group.underlyingSymbol, count: 40)
+                let chgPct = q?.changePercent ?? main.changePercent
+                let sparkPts = galleryChart(forSymbol: group.underlyingSymbol)
                 let spark = ChartGeometry.spark(values: sparkPts, width: 202, height: main.isOption ? 88 : 62, baseline: q?.previousClose)
-                let combinedUnr = group.rows.reduce(0.0) { $0 + ($1.unrealizedPnL ?? 0.0) }
+                let knownUnr = group.rows.compactMap(\.unrealizedPnL)
+                let combinedUnr = knownUnr.isEmpty ? nil : knownUnr.reduce(0.0, +)
                 let groupOrders = group.rows.flatMap(\.workingOrders)
                 let hasStop = groupOrders.contains(where: \.isProtectiveStopOrder)
                 let isSelected = group.rows.contains { selection == .position(id: $0.id) }
@@ -3805,7 +3837,7 @@ extension KeelStore {
                         ? (extra.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.integer(abs(extra.quantity))
                         : formatPositionQuantity(extra)
                     let legName = "\(sidePrefix) \(optPart)"
-                    let unr = extra.unrealizedPnL ?? 0.0
+                    let unr = extra.unrealizedPnL
                     lines.append(
                         PortfolioGalleryTileLineViewModel(
                             id: "pk-tp-\(extra.id)",
@@ -3828,8 +3860,8 @@ extension KeelStore {
                         underlyingSymbol: group.underlyingSymbol,
                         titleText: group.underlyingSymbol,
                         headerRightText: q?.last.map { KeelFormat.decimal($0, decimals: 2) } ?? (main.lastPrice.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash),
-                        changeText: "\(up ? "\u{25B2} " : "\u{25BC} ")\(KeelFormat.percent(chgPct, decimals: 2))",
-                        changeTone: up ? .positive : .negative,
+                        changeText: galleryChangeText(chgPct),
+                        changeTone: chgPct.map { $0 >= 0 ? .positive : .negative } ?? .neutral,
                         sideBadgeText: nil,
                         sideTone: .neutral,
                         subtitleText: sub,
@@ -3855,11 +3887,11 @@ extension KeelStore {
             for ord in workingOrders where filterSym == nil || ord.contract.symbol == filterSym {
                 let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
                 let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
-                let chgPct = q?.changePercent ?? 0.0
-                let up = chgPct >= 0.0
+                let chgPct = q?.changePercent
                 let lvlPx = ord.contract.kind == .option ? nil : (ord.primaryTriggerLevel ?? ord.relevantLimitPrice)
-                var sparkPts = BarGenerator.sparkline(symbol: ord.contract.symbol, count: 40)
-                if let lvlPx {
+                var sparkPts = galleryChart(forSymbol: ord.contract.symbol)
+                let hasChart = !sparkPts.isEmpty
+                if hasChart, let lvlPx {
                     sparkPts.append(lvlPx)
                 }
                 let spark = ChartGeometry.spark(values: sparkPts, width: 202, height: 60, baseline: q?.previousClose)
@@ -3882,8 +3914,8 @@ extension KeelStore {
                         underlyingSymbol: ord.contract.symbol,
                         titleText: ord.contract.symbol,
                         headerRightText: q?.last.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash,
-                        changeText: "\(up ? "\u{25B2} " : "\u{25BC} ")\(KeelFormat.percent(chgPct, decimals: 2))",
-                        changeTone: up ? .positive : .negative,
+                        changeText: galleryChangeText(chgPct),
+                        changeTone: chgPct.map { $0 >= 0 ? .positive : .negative } ?? .neutral,
                         sideBadgeText: sideBadge,
                         sideTone: ord.side == .buy ? .positive : .negative,
                         subtitleText: subDetail,
@@ -3891,7 +3923,7 @@ extension KeelStore {
                         statusOrPnLTone: (ord.status == .pendingCancel || ord.status == .preCancelled) ? .warning : .neutral,
                         sentenceText: nil,
                         sparkline: spark,
-                        dashedOrderLevelY: lvlPx != nil ? spark.lastY : nil,
+                        dashedOrderLevelY: hasChart && lvlPx != nil ? spark.lastY : nil,
                         hasNoProtectiveStopWarning: false,
                         averageCostLabel: nil,
                         lines: [

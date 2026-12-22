@@ -1,7 +1,6 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 /// Semantic direction/favorability tone for a Market Strip cell (`strip.js` `good ? 'up' : 'down'`).
 ///
@@ -10,12 +9,15 @@ import KeelSimulate
 public enum MarketStripSemanticTone: String, Sendable, Hashable, Codable, CaseIterable {
     case favorable = "up"
     case adverse = "down"
+    /// No change is known yet.
+    case neutral = "none"
 }
 
 /// Concrete display color polarity after applying `RiseAndFallColorChoice` (`greenUp` vs `redUp` / `ud-swap`).
 public enum MarketStripColorRole: String, Sendable, Hashable, Codable, CaseIterable {
     case green
     case red
+    case neutral
 }
 
 /// Small inline status pill shown next to a Market Strip symbol (`ETF`, `Closed`, or `Delayed`).
@@ -32,9 +34,10 @@ public struct MarketStripItemViewModel: Sendable, Hashable, Codable, Identifiabl
     /// Displayed symbol at the active session (`"SPY"`, `"QQQ"`, `"IWM"` outside regular hours for `SPX/NDX/RUT`; otherwise `baseSymbol`).
     public let displaySymbol: String
     public let name: String
-    public let lastPrice: Double
-    public let change: Double
-    public let changePercent: Double
+    /// `nil` until IB has sent a quote; the cell shows a dash.
+    public let lastPrice: Double?
+    public let change: Double?
+    public let changePercent: Double?
     public let decimals: Int
     public let formattedLast: String
     public let formattedChangePercent: String
@@ -56,6 +59,24 @@ public struct MarketStripItemViewModel: Sendable, Hashable, Codable, Identifiabl
 
     public var id: String { baseSymbol }
     public var isProxyETF: Bool { proxyForSymbol != nil }
+}
+
+/// What the broker has said about one symbol of the strip, or about the ETF that stands in for it.
+public struct MarketStripInstrument: Sendable, Hashable {
+    /// `nil` until IB has named the contract.
+    public let contract: Contract?
+    public let quote: Quote?
+    /// Prices of today's regular hours, or of the replayed day up to its moment; empty when they are not there.
+    public let chart: [Double]
+    /// One sentence when IB Gateway refuses the symbol.
+    public let refusal: String?
+
+    public init(contract: Contract?, quote: Quote? = nil, chart: [Double] = [], refusal: String? = nil) {
+        self.contract = contract
+        self.quote = quote
+        self.chart = chart
+        self.refusal = refusal
+    }
 }
 
 /// Immutable presentation snapshot of the top Market Strip (`FEATURE-SPEC.md` §1 & §9.1, `ANSWERS.md` Q5, `strip.js`).
@@ -98,8 +119,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         settings: KeelSettings,
         timestamp: Date,
         replayMoment: ReplayMoment?,
-        simulationTick: Int = 0,
-        quotesByContractId: [String: Quote] = [:],
+        instruments: [String: MarketStripInstrument] = [:],
         isConnected: Bool = true,
         lostConnectionTimeText: String? = nil,
         isPeekOpen: Bool = false,
@@ -107,7 +127,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         localizer: Localizer = .english
     ) -> MarketStripViewModel {
         let a11y = AccessibilityLabels(localizer: localizer)
-        let session = resolveSession(timestamp: timestamp, replayMoment: replayMoment)
+        let session = SessionSchedule.usEquities.session(at: timestamp)
 
         guard settings.showMarketStrip else {
             return MarketStripViewModel(
@@ -132,241 +152,102 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             frozenTip = nil
         }
 
-        let wall = EasternWallTime(date: timestamp)
-        let calDayOffset = replayMoment?.calendarDayOffset ?? min(0, wall.calendarDate.mockDayOffset)
-        let calMinuteET = replayMoment?.calendarMinuteET ?? wall.minuteOfDay
-        let sparkDayOffset = replayMoment?.tradeDayOffset ?? 0
-
-        let canonicalIndexCells = CanonicalMarket.marketStrip(
-            tick: simulationTick,
-            minuteET: calMinuteET,
-            dayOffset: calDayOffset
-        )
         let outsideRegular = (session != .regular)
-
-        let configuredSymbols = Array(settings.marketStripSymbols.prefix(KeelSettings.maxMarketStripSymbols))
         let adverseColorWord = settings.riseAndFall.isSwapped
             ? localizer.string("strip.color.green")
             : localizer.string("strip.color.red")
 
         var builtItems: [MarketStripItemViewModel] = []
-        builtItems.reserveCapacity(configuredSymbols.count)
-
-        for rawCode in configuredSymbols {
-            let code = (try? Contract.normalizeUSSymbol(rawCode))
-                ?? rawCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        for rawCode in settings.marketStripSymbols.prefix(KeelSettings.maxMarketStripSymbols) {
+            let code = SymbolDirectory.normalizeSymbol(rawCode)
             guard !code.isEmpty else { continue }
 
-            if let canonicalCell = canonicalIndexCells.first(where: { $0.baseSymbol == code }) {
-                // Ensure session-driven proxy override holds even on dates outside CanonicalMarket's 2026 calendar.
-                let baseInst = CanonicalMarket.instrument(for: code)
-                let proxySym = outsideRegular ? baseInst?.proxyETFSymbol : nil
-                let displaySym = proxySym ?? code
-                let activeInst = CanonicalMarket.instrument(for: displaySym)
-                let activeContract = CanonicalMarket.contract(for: displaySym)
-                let liveQuote: Quote? = isReplaying ? nil : activeContract.flatMap { quotesByContractId[$0.id] }
+            let own = instruments[code]
+            let isIndex = own?.contract?.kind == .index
+            // Outside regular hours an index stands still: its ETF stands in for it, or the cell says `Closed`.
+            let proxySym = outsideRegular && isIndex ? own?.contract?.proxyETFSymbol : nil
+            let displaySym = proxySym ?? code
+            let shown = proxySym.map { instruments[$0] } ?? own
+            let isClosed = isIndex && outsideRegular && (proxySym == nil || session == .closed)
 
-                let isClosed = (outsideRegular && proxySym == nil) || session == .closed
-                let last: Double
-                let chg: Double
-                let chgPct: Double
-                if !isClosed, let q = liveQuote, let qLast = q.last {
-                    last = qLast
-                    chg = q.change ?? canonicalCell.change
-                    chgPct = q.changePercent ?? canonicalCell.changePercent
-                } else if displaySym == canonicalCell.symbol {
-                    last = canonicalCell.last
-                    chg = canonicalCell.change
-                    chgPct = canonicalCell.changePercent
-                } else if let q = BarGenerator.quote(symbol: displaySym, tick: simulationTick), let qLast = q.last {
-                    last = qLast
-                    chg = q.change ?? 0.0
-                    chgPct = q.changePercent ?? 0.0
-                } else {
-                    last = activeInst?.last ?? canonicalCell.last
-                    chg = 0.0
-                    chgPct = activeInst?.changePercent ?? canonicalCell.changePercent
-                }
+            let quote = shown?.quote
+            let last = quote?.last
+            let chgPct = quote?.changePercent
+            let isDelayed = !isReplaying && quote?.feedKind.isDelayed == true
+            let isInverse = (code == "VIX")
+            let isRising = (chgPct ?? 0) >= 0
+            let tone: MarketStripSemanticTone = chgPct == nil ? .neutral : (isInverse ? !isRising : isRising) ? .favorable : .adverse
 
-                let isDelayed = (!isReplaying) && ((liveQuote?.feedKind.isDelayed == true) || (activeInst?.feedKind.isDelayed == true))
-                let isInverse = (code == "VIX")
-                let isRising = chgPct >= 0.0
-                let isFavorable = isInverse ? !isRising : isRising
-                let tone: MarketStripSemanticTone = isFavorable ? .favorable : .adverse
-                let colorRole = resolveColorRole(tone: tone, riseAndFall: settings.riseAndFall)
+            let tag: MarketStripCellTag?
+            if proxySym != nil {
+                tag = .etf
+            } else if isClosed {
+                tag = .closed
+            } else if isDelayed {
+                tag = .delayed
+            } else {
+                tag = nil
+            }
+            let tagText = localizedTagText(tag, localizer: localizer)
 
-                let tag: MarketStripCellTag?
-                if proxySym != nil {
-                    tag = .etf
-                } else if isClosed {
-                    tag = .closed
-                } else if isDelayed {
-                    tag = .delayed
-                } else {
-                    tag = nil
-                }
-                let tagText = localizedTagText(tag, localizer: localizer)
+            let points = shown?.chart ?? []
+            let mini: SparklineGeometry? = settings.showMarketStripMiniChart && !isClosed && !points.isEmpty
+                ? ChartGeometry.spark(
+                    values: points,
+                    width: miniChartWidth,
+                    height: miniChartHeight,
+                    baseline: quote?.previousClose
+                )
+                : nil
 
-                let mini: SparklineGeometry?
-                if settings.showMarketStripMiniChart && !isClosed {
-                    let sparkVals = BarGenerator.sparkline(
-                        symbol: displaySym,
-                        count: miniChartSampleCount,
-                        dayOffset: sparkDayOffset
-                    )
-                    let prevClose = BarGenerator.dayStats(symbol: displaySym, dayOffset: sparkDayOffset)?.previousClose
-                        ?? activeInst?.previousClose
-                    mini = sparkVals.isEmpty ? nil : ChartGeometry.spark(
-                        values: sparkVals,
-                        width: miniChartWidth,
-                        height: miniChartHeight,
-                        baseline: prevClose
-                    )
-                } else {
-                    mini = nil
-                }
+            let displayName = shown?.contract?.name.flatMap { $0.isEmpty ? nil : $0 } ?? displaySym
+            let isIndexDisplay = isIndex && proxySym == nil
+            let tip = shown?.refusal ?? buildTooltip(
+                name: displayName,
+                proxyForSymbol: proxySym != nil ? code : nil,
+                isClosed: isClosed,
+                isInverse: isInverse && chgPct != nil,
+                isRising: isRising,
+                adverseColorWord: adverseColorWord,
+                isReadOnlyIndex: isIndexDisplay,
+                localizer: localizer
+            )
+            let fmtLast = KeelFormat.decimal(last, decimals: 2)
+            let fmtPct = KeelFormat.percent(chgPct, decimals: 2)
 
-                let displayName = activeInst?.name ?? canonicalCell.name
-                let isIndexDisplay = (activeInst?.kind == .index)
-                let tip = buildTooltip(
+            builtItems.append(
+                MarketStripItemViewModel(
+                    baseSymbol: code,
+                    displaySymbol: displaySym,
                     name: displayName,
-                    proxyForSymbol: proxySym != nil ? code : nil,
-                    isClosed: isClosed,
+                    lastPrice: last,
+                    change: quote?.change,
+                    changePercent: chgPct,
+                    decimals: 2,
+                    formattedLast: fmtLast,
+                    formattedChangePercent: fmtPct,
                     isInverse: isInverse,
                     isRising: isRising,
-                    adverseColorWord: adverseColorWord,
+                    tone: tone,
+                    colorRole: resolveColorRole(tone: tone, riseAndFall: settings.riseAndFall),
+                    tag: tag,
+                    tagText: tagText,
+                    proxyForSymbol: proxySym != nil ? code : nil,
+                    isClosed: isClosed,
+                    isDelayed: isDelayed,
                     isReadOnlyIndex: isIndexDisplay,
-                    localizer: localizer
-                )
-                let fmtLast = KeelFormat.decimal(last, decimals: canonicalCell.decimals)
-                let fmtPct = KeelFormat.percent(chgPct, decimals: 2)
-                let isSelected = isPeekOpen && isIndexDisplay && (peekSelectedIndexSymbol == displaySym)
-
-                builtItems.append(
-                    MarketStripItemViewModel(
-                        baseSymbol: code,
+                    isSelectedInPeek: isPeekOpen && isIndexDisplay && (peekSelectedIndexSymbol == displaySym),
+                    miniChart: mini,
+                    tooltip: tip,
+                    accessibilityLabel: a11y.marketStripCellLabel(
                         displaySymbol: displaySym,
-                        name: displayName,
-                        lastPrice: last,
-                        change: chg,
-                        changePercent: chgPct,
-                        decimals: canonicalCell.decimals,
+                        tagText: tagText,
                         formattedLast: fmtLast,
                         formattedChangePercent: fmtPct,
-                        isInverse: isInverse,
-                        isRising: isRising,
-                        tone: tone,
-                        colorRole: colorRole,
-                        tag: tag,
-                        tagText: tagText,
-                        proxyForSymbol: proxySym != nil ? code : nil,
-                        isClosed: isClosed,
-                        isDelayed: isDelayed,
-                        isReadOnlyIndex: isIndexDisplay,
-                        isSelectedInPeek: isSelected,
-                        miniChart: mini,
-                        tooltip: tip,
-                        accessibilityLabel: a11y.marketStripCellLabel(
-                            displaySymbol: displaySym,
-                            tagText: tagText,
-                            formattedLast: fmtLast,
-                            formattedChangePercent: fmtPct,
-                            isFrozen: isFrozen
-                        )
+                        isFrozen: isFrozen
                     )
                 )
-            } else {
-                // User-added US stock or ETF on the Market Strip (`strip.js` line 11).
-                let inst = CanonicalMarket.instrument(for: code)
-                let contract = CanonicalMarket.contract(for: code) ?? (try? Contract.stock(code))
-                let liveQuote: Quote? = isReplaying ? nil : contract.flatMap { quotesByContractId[$0.id] }
-
-                let quote: Quote?
-                if let replayMoment {
-                    if let px = BarGenerator.price(
-                        symbol: code,
-                        dayOffset: replayMoment.calendarDayOffset,
-                        minuteET: replayMoment.calendarMinuteET
-                    ) {
-                        let stats = BarGenerator.dayStats(symbol: code, dayOffset: replayMoment.tradeDayOffset)
-                        let pc = stats?.previousClose ?? inst?.previousClose ?? px
-                        quote = Quote(symbol: code, last: px, previousClose: pc, lastTradeTimestamp: timestamp)
-                    } else {
-                        quote = nil
-                    }
-                } else {
-                    quote = liveQuote ?? BarGenerator.quote(symbol: code, tick: simulationTick)
-                }
-
-                guard let resolvedLast = quote?.last ?? inst?.last else {
-                    continue
-                }
-                let prevClose = quote?.previousClose ?? inst?.previousClose ?? resolvedLast
-                let chg = quote?.change ?? (resolvedLast - prevClose)
-                let chgPct = quote?.changePercent
-                    ?? (prevClose > 0 ? ((resolvedLast - prevClose) / prevClose * 100.0) : (inst?.changePercent ?? 0.0))
-                let isRising = chgPct >= 0.0
-                let tone: MarketStripSemanticTone = isRising ? .favorable : .adverse
-                let colorRole = resolveColorRole(tone: tone, riseAndFall: settings.riseAndFall)
-                let isDelayed = (!isReplaying) && ((quote?.feedKind.isDelayed == true) || (inst?.feedKind.isDelayed == true))
-                let tag: MarketStripCellTag? = isDelayed ? .delayed : nil
-                let tagText = localizedTagText(tag, localizer: localizer)
-
-                let mini: SparklineGeometry?
-                if settings.showMarketStripMiniChart {
-                    let sparkVals = BarGenerator.sparkline(
-                        symbol: code,
-                        count: miniChartSampleCount,
-                        dayOffset: sparkDayOffset
-                    )
-                    mini = sparkVals.isEmpty ? nil : ChartGeometry.spark(
-                        values: sparkVals,
-                        width: miniChartWidth,
-                        height: miniChartHeight,
-                        baseline: prevClose
-                    )
-                } else {
-                    mini = nil
-                }
-
-                let displayName = inst?.name ?? code
-                let fmtLast = KeelFormat.decimal(resolvedLast, decimals: 2)
-                let fmtPct = KeelFormat.percent(chgPct, decimals: 2)
-
-                builtItems.append(
-                    MarketStripItemViewModel(
-                        baseSymbol: code,
-                        displaySymbol: code,
-                        name: displayName,
-                        lastPrice: resolvedLast,
-                        change: chg,
-                        changePercent: chgPct,
-                        decimals: 2,
-                        formattedLast: fmtLast,
-                        formattedChangePercent: fmtPct,
-                        isInverse: false,
-                        isRising: isRising,
-                        tone: tone,
-                        colorRole: colorRole,
-                        tag: tag,
-                        tagText: tagText,
-                        proxyForSymbol: nil,
-                        isClosed: false,
-                        isDelayed: isDelayed,
-                        isReadOnlyIndex: false,
-                        isSelectedInPeek: false,
-                        miniChart: mini,
-                        tooltip: displayName,
-                        accessibilityLabel: a11y.marketStripCellLabel(
-                            displaySymbol: code,
-                            tagText: tagText,
-                            formattedLast: fmtLast,
-                            formattedChangePercent: fmtPct,
-                            isFrozen: isFrozen
-                        )
-                    )
-                )
-            }
+            )
         }
 
         return MarketStripViewModel(
@@ -383,26 +264,13 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
 
     // MARK: - Helpers
 
-    private static func resolveSession(timestamp: Date, replayMoment: ReplayMoment?) -> SessionKind {
-        if let replayMoment {
-            return BarGenerator.session(
-                dayOffset: replayMoment.calendarDayOffset,
-                minuteET: replayMoment.calendarMinuteET
-            )
-        }
-        let wall = EasternWallTime(date: timestamp)
-        let mockOffset = wall.calendarDate.mockDayOffset
-        if mockOffset <= 0 && mockOffset >= -BarGenerator.maxHistoricalDailyBars {
-            return BarGenerator.session(dayOffset: mockOffset, minuteET: wall.minuteOfDay)
-        }
-        return SessionSchedule.usEquities.session(at: timestamp)
-    }
-
     private static func resolveColorRole(
         tone: MarketStripSemanticTone,
         riseAndFall: RiseAndFallColorChoice
     ) -> MarketStripColorRole {
         switch (tone, riseAndFall.isSwapped) {
+        case (.neutral, _):
+            return .neutral
         case (.favorable, false), (.adverse, true):
             return .green
         case (.adverse, false), (.favorable, true):

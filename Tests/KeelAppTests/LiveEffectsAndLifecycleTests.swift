@@ -585,18 +585,22 @@ struct LiveEffectsAndLifecycleTests {
         }
 
         let (app1, store1) = try await start()
-        store1.market.setNeeds([.facts("NVDA")], for: .tradeFacts)
+        // COST is in no list and no position of the sample day, so that no start asks for it by itself.
+        store1.market.setNeeds([.facts("COST")], for: .tradeFacts)
         await store1.market.settled()
-        #expect(store1.market.facts("NVDA").value != nil)
+        #expect(store1.market.facts("COST").value != nil)
 
         let sampleDisk = try #require(store1.sampleDayDiskStore)
-        #expect(try await sampleDisk.allCachedContracts().contains { $0.contract.symbol == "NVDA" })
+        #expect(try await sampleDisk.allCachedContracts().contains { $0.contract.symbol == "COST" })
         #expect(try await store1.diskStore.allCachedContracts().isEmpty)
         #expect(try await store1.diskStore.allCachedMarketRules().isEmpty)
         _ = await app1.performGracefulQuit()
 
         let (app2, store2) = try await start()
-        #expect(try await #require(store2.sampleDayDiskStore).allCachedContracts().isEmpty)
+        await store2.market.settled()
+        let factsAfterSecondStart = try await #require(store2.sampleDayDiskStore).allCachedContracts()
+        #expect(!factsAfterSecondStart.contains { $0.contract.symbol == "COST" })
+        #expect(store2.market.knownContract("COST") == nil)
         _ = await app2.performGracefulQuit()
     }
 
