@@ -13,6 +13,11 @@ Read on 2026-12-22 between 2:20 and 2:29 AM New York time (the Overnight session
 - SPX on CBOE has the zone `US/Central`: `20261222:0830-20261222:1500;20261223:0830-20261223:1500;20261224:0830-20261224:1200`. The zone belongs to the contract; convert it.
 - **Options have hours of their own.** Options on AAPL, TSLA, SPY, QQQ, F and PFE, `tradingHours`:
   `20261222:0730-20261222:0925;20261222:0930-20261222:1615;20261223:0730-20261223:0925;20261223:0930-20261223:1615;20261224:0730-20261224:0925;20261224:0930-20261224:1315`; `liquidHours` 0930-1600 (SPY and QQQ 0930-1615), 1300 on the half day. Options on KO: 0930-1600 in both, 1300 on the half day. An AAPL option had 5-minute bars from 7:30 to 9:20 AM and from 9:30 AM to 4:10 PM on Dec 21.
+- **Which options trade when** (one call of Jan 15 2027 for each symbol, asked on Dec 22):
+  - 7:30 to 9:25 AM and 9:30 AM to 4:15 PM, regular session until 4:00 PM: NVDA AAPL MSFT AMZN META TSLA AMD AVGO TSM GOOGL NFLX INTC MU MRVL PLTR ORCL BAC F PFE.
+  - The same hours, regular session until 4:15 PM: SPY QQQ IWM GLD.
+  - 9:30 AM to 4:15 PM only, all of it regular: DIA SOXL SMH TLT.
+  - 9:30 AM to 4:00 PM only: QCOM ARM SMCI COIN COST RIVN SOFI CRM UBER DIS JPM XOM NIO ANT KO VST.
 - Past sessions (historical data, `SCHEDULE`, `1 day`, `35 D`). With useRTH 0: 4:00 AM to 8:00 PM up to the trade date Fri Dec 4 2026, and 9:00 PM to 8:00 PM from the trade date Mon Dec 7 on, which is when the 23-hour day began; the half day Nov 27 ends at 5:00 PM. With useRTH 1: 9:30 AM to 4:00 PM, 1:00 PM on the half day. A holiday (Nov 26) has no row. For options the request is refused (162, "No data of type EODChart"): use the calendar of the underlying with the option's own hours.
 
 ## Quotes, depth and history
@@ -54,6 +59,22 @@ Read on 2026-12-22 between 2:20 and 2:29 AM New York time (the Overnight session
 - Accepted for AAPL: MKT, LMT, STP, STP LMT, TRAIL (amount and percent), TRAIL LIMIT, TRAIL MIT, TRAIL LIT, MIT, LIT, MTL, MOC, LOC, MKT and LMT with OPG, REL (amount, and percentOffset 0.01), MIDPRICE, SNAP MKT, SNAP MID, Adaptive on LMT and MKT. For an AAPL option: MKT, LMT, STP, STP LMT, TRAIL, TRAIL LIMIT, MIT, LIT, MTL, REL, SNAP MKT, SNAP MID, Adaptive on LMT; MIDPRICE gets 387.
 - A preview accepts the form of an order. It does not show how an offset is applied: the three wire questions of T03 stay open.
 
+## Real orders
+
+Placed by the owner in Tape (client 7) on the paper account on 2026-12-22 between about 3:00 and 3:25 AM New York time. The probe only watched, from clients of its own.
+
+- **Orders of other programs.** `reqAllOpenOrders` lists them for every client, with orderId, permId, clientId, parent and status. Their changes are not pushed: they show only when one asks again (asked once a second for 25 minutes, no unrequested order message came). `reqExecutions` without a filter gives the fills of all clients with their commission reports, and positions are pushed. A master client id is not needed for this.
+- **A market order without outsideRth, placed at night** (sell 100 TSLA): `PreSubmitted`, no message, no `whyHeld`. The app has to say by itself that the order waits for 9:30 AM.
+- **A limit order with outsideRth works at night on SMART**: `Submitted`. A buy of 1 ANT at 146.00, above the ask, filled within about a second: 145.58 on ARCA, time `20261222 03:19:48 US/Eastern`, side `BOT`, `lastLiquidity` 2, commission 1.000003 USD, no `realizedPNL` on an opening fill. A sell at exactly the bid (VST, 146.00) did not fill in two minutes.
+- **A changed price** keeps orderId and permId: `PendingSubmit`, a second later `Submitted`.
+- **The average cost includes the commission.** After the fill the position came twice within 40 ms: `avgCost` 145.58, then 146.580003.
+- **Finished orders** (`reqCompletedOrders`; apiOnly 0 and 1 gave the same) can be read by a client that was not connected when they finished: contract, side, type, prices, tif, outsideRth, clientId, orderId, permId, status, `completedTime` (`20261222 03:20:41 US/Eastern`) and `completedStatus` (`Cancelled by Trader`, `Filled Size: 1`). A filled order has `filledQuantity` but no `totalQuantity`; a cancelled one has `totalQuantity` and, when nothing was filled, no `filledQuantity`. There is no time of placing and no trace of a changed price (146.00 to 145.50: only 145.50 is left).
+- **A cancel seen from another client**: `PendingCancel`, a second later the order is gone from the open orders. No `Cancelled` status comes; the finished orders tell what happened.
+- **An entry with target and stop**: the two children have `parentId`, `parentPermId` and `ocaGroup` (the permId of the entry, as text), ocaType 3. While the entry works they are `PreSubmitted` with `whyHeld` `child` (target) and `child,trigger` (stop). Tape's stop was an STP without outsideRth: if its entry fills at night, nothing protects the position until 9:30 AM.
+- **Fields of other order types are filled in as well**: `trailStopPrice` on market, limit and stop orders, `lmtPrice` on a stop. Read a field only when the type of the order uses it.
+- Symbol search also returns prediction-market contracts (type IND on KALSHI and FORECASTX), bonds without a symbol, funds, and delisted stocks (primary exchange VALUE).
+- `lastNDays` and `specificDates` in the executions filter are accepted at server version 228; whether they reach back further than today is checked on the evening of Dec 22.
+
 ## Settings and connection
 
 - ConfigRequest (server version 219 and later) is answered by IB Gateway: `lockAndExit` (time, AM or PM, `restart`), `api.settings` (readOnlyApi, prepareDailyPnL, exposeTradingScheduleToApi, maintainAndResubmitOrdersOnReconnect and more; masterClientId only when it is set), precautions, smart routing. The Connection pane can show Read-Only API and the nightly restart from it.
@@ -61,4 +82,4 @@ Read on 2026-12-22 between 2:20 and 2:29 AM New York time (the Overnight session
 
 ## Still open
 
-The Early hour itself (8:00 to 9:00 PM: quotes, previews), and everything that needs a real order: executions by day, changing the hours of a working order, exercise, what a fill at night reports.
+The Early hour itself (8:00 to 9:00 PM: quotes, previews), exercise, changing the hours of a working order. Being watched on Dec 22: a market order at the open, how an expired day order is reported, and whether finished orders and fills of earlier days are still given.

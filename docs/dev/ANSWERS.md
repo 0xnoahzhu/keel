@@ -47,3 +47,9 @@
 - `T10` and `T11`: prices, sizes and volumes are read as decimals, fractions included; `-1` with size 0 is "no quote"; error 165 is an empty scanner list; 2152 is a note. A preview waits for the answer with margins and joins the warning, the suggested size and a following 201 to it.
 - `T12`: the mock gateway answers in the recorded forms: the hour strings, the two-step preview, the refusals 387, 10052, 10168 and 201, the metadata in front of headlines.
 - `T20`: index quotes fall back to delayed data when 10168 or 354 comes, and are marked as delayed.
+
+## Added 2026-12-22, from real orders on the paper account
+
+- `docs/dev/GATEWAY-FACTS.md` has a new section, "Real orders". `T12` plays these sequences. `T20` follows them: it asks for all open orders every two or three seconds, because changes of other programs' orders are not pushed; it reads the finished orders when one leaves the list; it waits a moment (0.3 s) with a position that changes right after a fill, because it comes twice, without and with the commission; it reads a price field only when the type of the order uses it.
+- The owner decided that a feature whose data the interface does not give is not built. The first case is `T23`: no record of cancelled orders of Keel's own. `A02`: the Cancelled tab has no day groups and no day filter; its sentence is "Cancelled orders come from IBKR and cover today only." `A04`: a replayed past day shows no cancelled orders. Where the prototype or an older document still shows earlier days, this wins.
+- Older fills: the evening of 2026-12-22 shows whether IB gives the fills of the last seven days. Until the coordinator writes the answer here, the import of statements stays as it is and is not extended.

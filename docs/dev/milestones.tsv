@@ -10,6 +10,7 @@ T13	feat(simulate): add the broker protocol and the canonical market dataset	log
 T14	feat(simulate): implement in-memory SimulatedBroker with matching and outages	logic
 T21	feat(domain): name the contract in market data events and end live bars	logic
 T22	fix(hours): follow the option sessions and hours recorded from the paper gateway	logic
+T23	refactor(orders): show only what the broker reports about finished orders	logic
 T15	feat(core): add 7-language localization, store, replay engine, and menu router	logic
 T16	feat(core): add Portfolio, Watchlist, Trade, and Charts grid view models	logic
 T17	feat(core): add Space Quick Look Peek view models for all 11 preview kinds	logic
