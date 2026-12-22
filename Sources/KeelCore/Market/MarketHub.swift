@@ -1,0 +1,2824 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+/// Central `@MainActor` market-data coordinator (`PLAN.md` T27).
+///
+/// `MarketHub` is the single reader of `KeelBroker`'s market-data surface:
+/// - Tracks declarative `Set<MarketNeed>` per `MarketSurface`, deduplicating identical needs across surfaces
+///   and holding released needs for a 3-second grace window so page flips do not re-subscribe.
+/// - Enforces IB's `<= 3` concurrent order books (deferring `unsubscribeDepth` until first rows arrive)
+///   and `<= 5` concurrent trade print streams, explaining in the reading why an evicted oldest surface lost its slot.
+/// - Re-requests active needs after a connection outage while keeping prior `.ready(value, asOf)` readings intact.
+/// - Caches symbol facts once per trade date in `contracts.json` and `market-rules.json` via `DiskStore`.
+/// - Guards every async request with a monotonic generation counter so late answers never overwrite newer ones.
+/// - Delegates bar series (`<= 60` unneeded series) and trade prints (`<= 500` per contract) to `SeriesStore`.
+@MainActor
+public final class MarketHub {
+    // MARK: - Limit Refusal Constants
+
+    public static let bookLimitErrorCode = 309
+    public static let bookLimitRefusalMessage = "IB gives three order books at a time."
+    public static let tradesLimitErrorCode = 10_190
+    public static let tradesLimitRefusalMessage = "IB gives five streams of trades at a time."
+
+    // MARK: - Internal Key & Slot Types
+
+    private struct VolumeByPriceKey: Hashable {
+        let contractId: String
+        let regularHoursOnly: Bool
+    }
+
+    private struct VolatilityKey: Hashable {
+        let contractId: String
+        let kind: MarketVolatilityKind
+    }
+
+    private struct OptionChainKey: Hashable {
+        let symbol: String
+        let expiry: String
+    }
+
+    private struct QuoteSlot {
+        var contract: Contract
+        var subscribedRole: MarketQuoteRole?
+        var graceTask: Task<Void, Never>?
+    }
+
+    private struct BookSlot {
+        var contract: Contract
+        var requestedRows: Int
+        var isSubscribedOnWire: Bool
+        var hasReceivedFirstRows: Bool
+        var pendingUnsubscribeOnFirstRows: Bool
+        var isInGracePeriod: Bool
+        var graceTask: Task<Void, Never>?
+    }
+
+    private struct TradesSlot {
+        var contract: Contract
+        var isSubscribedOnWire: Bool
+        var isInGracePeriod: Bool
+        var graceTask: Task<Void, Never>?
+    }
+
+    private struct BarLease {
+        var key: MarketBarSeriesKey
+        var requestedCount: Int
+        var isLiveSubscribed: Bool
+        var graceTask: Task<Void, Never>?
+    }
+
+    private struct QueryLease<Key: Hashable> {
+        var key: Key
+        var parameter: Int
+        var graceTask: Task<Void, Never>?
+    }
+
+    // MARK: - Public Dependencies & State
+
+    public let broker: any KeelBroker
+    public let clock: any KeelClock
+    public let diskStore: DiskStore
+    public let configuration: MarketHubConfiguration
+    public let seriesStore: SeriesStore
+    public let symbolDirectory: SymbolDirectory
+
+    public private(set) var isStarted: Bool = false
+    public private(set) var connectionState: BrokerConnectionState = .disconnected
+    public private(set) var lastDepthSubscriptionNotice: String?
+
+    /// Invoked on `@MainActor` whenever any reading in `MarketHub` changes.
+    public var onChange: (@MainActor () -> Void)?
+
+    /// Optional hook set by `KeelStore` so `settled()` also drains any pending store event loop turns.
+    internal var eventFlushHook: (@MainActor () async -> Void)?
+
+    // MARK: - Declarative Surface State
+
+    private var needsBySurface: [MarketSurface: Set<MarketNeed>] = [:]
+    private var requestOrderCounter: UInt64 = 0
+    private var bookOrderBySurfaceAndContract: [MarketSurface: [String: UInt64]] = [:]
+    private var tradesOrderBySurfaceAndContract: [MarketSurface: [String: UInt64]] = [:]
+
+    // MARK: - Subscriptions & Query Leases
+
+    private var quoteSlotsByContractId: [String: QuoteSlot] = [:]
+    private var bookSlotsByContractId: [String: BookSlot] = [:]
+    private var tradesSlotsByContractId: [String: TradesSlot] = [:]
+    private var barLeasesByKey: [MarketBarSeriesKey: BarLease] = [:]
+
+    private var volumeByPriceLeases: [VolumeByPriceKey: QueryLease<VolumeByPriceKey>] = [:]
+    private var pastSessionsLeases: [String: QueryLease<String>] = [:]
+    private var volatilityLeases: [VolatilityKey: QueryLease<VolatilityKey>] = [:]
+    private var expirationsLeases: [String: QueryLease<String>] = [:]
+    private var chainLeases: [OptionChainKey: QueryLease<OptionChainKey>] = [:]
+    private var headlinesLeases: [String?: QueryLease<String?>] = [:]
+    private var scanLeases: [String: QueryLease<String>] = [:]
+    private var scannerDescriptorsLeaseGraceTask: Task<Void, Never>?
+    private var isScannerDescriptorsLeased: Bool = false
+    private var newsProvidersLeaseGraceTask: Task<Void, Never>?
+    private var isNewsProvidersLeased: Bool = false
+
+    // MARK: - Cached Synchronous Readings
+
+    private var quotesByContractId: [String: MarketReading<Quote>] = [:]
+    private var greeksByContractId: [String: MarketReading<OptionGreeks>] = [:]
+    private var booksByContractId: [String: MarketReading<OrderBookSnapshot>] = [:]
+    private var volumeByPriceReadings: [VolumeByPriceKey: MarketReading<[VolumePriceBucket]>] = [:]
+    private var pastSessionsReadings: [String: MarketReading<[HistoricalDaySchedule]>] = [:]
+    private var volatilityReadings: [VolatilityKey: MarketReading<[MarketVolatilitySample]>] = [:]
+    private var expirationsReadings: [String: MarketReading<[OptionExpirationSpec]>] = [:]
+    private var chainReadings: [OptionChainKey: MarketReading<OptionChainSnapshot>] = [:]
+    private var headlinesReadings: [String?: MarketReading<[NewsHeadline]>] = [:]
+    private var scanReadings: [String: MarketReading<[ScannerRow]>] = [:]
+    private var scannerDescriptorsReading: MarketReading<[ScannerDescriptor]> = .waiting
+    private var newsProvidersReading: MarketReading<[NewsProvider]> = .waiting
+    private var articleReadings: [MarketArticleKey: MarketReading<NewsArticleBody>] = [:]
+    private var optionModelReadings: [MarketOptionModelKey: MarketReading<OptionModelQuote>] = [:]
+
+    // MARK: - Search Throttling State (`1 question / second`, newest text wins)
+
+    private var searchReadingsByQuery: [String: MarketReading<[SymbolSearchMatch]>] = [:]
+    private var lastSearchDispatchedAt: Date?
+    private var inFlightSearchQueryKey: String?
+    private var pendingSearchQuery: (normalized: String, key: String)?
+    private var searchThrottleTask: Task<Void, Never>?
+
+    // MARK: - Generation & In-Flight Settled Tracking
+
+    private var generationCounter: UInt64 = 0
+    private var currentGenerationByKey: [String: UInt64] = [:]
+    private var activeTaskByGenerationKey: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
+    private var inFlightFactsKeys: Set<String> = []
+    private var inFlightLoadOlderKeys: Set<MarketBarSeriesKey> = []
+    private var inFlightArticleKeys: Set<MarketArticleKey> = []
+    private var inFlightOptionModelKeys: Set<MarketOptionModelKey> = []
+
+    private var nextInFlightToken: UInt64 = 1
+    private var activeInFlightTokens: Set<UInt64> = []
+    private var settledWaiters: [CheckedContinuation<Void, Never>] = []
+
+    // Standalone event stream (when not driven externally by `KeelStore`)
+    private var eventStreamTask: Task<Void, Never>?
+    private var isProcessingDirectEvent: Bool = false
+    private var directProcessedEventCount: UInt64 = 0
+
+    // MARK: - Initialization
+
+    public init(
+        broker: any KeelBroker,
+        clock: any KeelClock,
+        diskStore: DiskStore,
+        configuration: MarketHubConfiguration = MarketHubConfiguration()
+    ) {
+        self.broker = broker
+        self.clock = clock
+        self.diskStore = diskStore
+        self.configuration = configuration
+        self.seriesStore = SeriesStore(
+            maxUnneededSeries: configuration.maxUnneededSeries,
+            maxTradesPerContract: configuration.maxTradesPerContract
+        )
+        self.symbolDirectory = SymbolDirectory()
+    }
+
+    deinit {
+        eventStreamTask?.cancel()
+        searchThrottleTask?.cancel()
+    }
+
+    // MARK: - Lifecycle (`start`, `stop`, `handle`)
+
+    /// Loads persisted `contracts.json` and `market-rules.json` from disk, reads the broker's connection state,
+    /// and optionally attaches a direct `broker.events()` listener (default `true`; `KeelStore` passes `false` and forwards events via `handle(_:)`).
+    public func start(attachEventStream: Bool = true) async {
+        guard !isStarted else { return }
+        await symbolDirectory.loadFromDisk(diskStore: diskStore, now: clock.now)
+
+        let stream: AsyncStream<BrokerEvent>? = attachEventStream ? broker.events() : nil
+        connectionState = await broker.connectionState()
+        isStarted = true
+
+        if let stream {
+            eventStreamTask = Task { @MainActor [weak self] in
+                for await event in stream {
+                    guard !Task.isCancelled, let self else { break }
+                    self.isProcessingDirectEvent = true
+                    self.handle(event)
+                    self.isProcessingDirectEvent = false
+                    self.directProcessedEventCount &+= 1
+                }
+            }
+        }
+
+        if !needsBySurface.isEmpty {
+            reconcileAllNeeds(forceAfterReconnect: false)
+        }
+    }
+
+    /// Cancels all active tasks, grace timers, and event listeners, clearing wire-subscription state cleanly.
+    public func stop() async {
+        eventStreamTask?.cancel()
+        eventStreamTask = nil
+        isProcessingDirectEvent = false
+
+        searchThrottleTask?.cancel()
+        searchThrottleTask = nil
+        pendingSearchQuery = nil
+        inFlightSearchQueryKey = nil
+
+        cancelAllGraceTasks()
+        cancelAllInFlightTasks()
+
+        quoteSlotsByContractId.removeAll()
+        bookSlotsByContractId.removeAll()
+        tradesSlotsByContractId.removeAll()
+        barLeasesByKey.removeAll()
+        volumeByPriceLeases.removeAll()
+        pastSessionsLeases.removeAll()
+        volatilityLeases.removeAll()
+        expirationsLeases.removeAll()
+        chainLeases.removeAll()
+        headlinesLeases.removeAll()
+        scanLeases.removeAll()
+        isScannerDescriptorsLeased = false
+        isNewsProvidersLeased = false
+        inFlightFactsKeys.removeAll()
+        inFlightLoadOlderKeys.removeAll()
+        inFlightArticleKeys.removeAll()
+        inFlightOptionModelKeys.removeAll()
+
+        isStarted = false
+        resumeSettledWaitersIfIdle()
+    }
+
+    /// Registers already-known contracts (for example from positions or working/completed orders) in `SymbolDirectory`.
+    public func registerKnownContracts(_ contracts: [Contract], asOf: Date? = nil) {
+        guard !contracts.isEmpty else { return }
+        let stamp = asOf ?? clock.now
+        for contract in contracts {
+            symbolDirectory.registerContract(contract, asOf: stamp)
+        }
+    }
+
+    /// Processes a single `BrokerEvent` from `KeelBroker.events()`.
+    public func handle(_ event: BrokerEvent) {
+        let now = clock.now
+        switch event {
+        case .connectionChanged(let newState):
+            let wasConnected = connectionState.isConnected
+            connectionState = newState
+            if wasConnected && !newState.isConnected {
+                handleConnectionLost()
+                notifyChanged()
+            } else if !wasConnected && newState.isConnected {
+                handleConnectionRestored()
+                notifyChanged()
+            }
+
+        case .outageRecovered:
+            if !connectionState.isConnected {
+                return
+            }
+
+        case .positionsUpdated(let positions):
+            for pos in positions {
+                symbolDirectory.registerContract(pos.contract, asOf: now)
+            }
+
+        case .orderUpdated(let order):
+            symbolDirectory.registerContract(order.contract, asOf: now)
+
+        case .ordersSnapshot(let open, let completed):
+            for ord in open {
+                symbolDirectory.registerContract(ord.contract, asOf: now)
+            }
+            for comp in completed {
+                symbolDirectory.registerContract(comp.order.contract, asOf: now)
+            }
+
+        case .executionRecorded(let exec):
+            symbolDirectory.registerContract(exec.contract, asOf: now)
+
+        case .quoteUpdated(let contractId, let incomingQuote):
+            let mergedQuote = mergeExistingGreeksIfNeeded(into: incomingQuote, contractId: contractId)
+            quotesByContractId[contractId] = .ready(mergedQuote, asOf: now)
+            if let g = mergedQuote.greeks {
+                greeksByContractId[contractId] = .ready(g, asOf: now)
+            }
+            _ = seriesStore.applyQuoteToNonLiveSeries(
+                contractId: contractId,
+                quote: mergedQuote,
+                asOf: now
+            )
+            updateCachedChainWithOptionQuote(contractId: contractId, quote: mergedQuote, asOf: now)
+            notifyChanged()
+
+        case .depthUpdated(let contractId, let snapshot):
+            let hasRows = !snapshot.bids.isEmpty || !snapshot.asks.isEmpty
+            let effectiveSnapshot = applyNotice2152IfNeeded(to: snapshot)
+            if var slot = bookSlotsByContractId[contractId] {
+                if hasRows {
+                    slot.hasReceivedFirstRows = true
+                }
+                if slot.pendingUnsubscribeOnFirstRows && slot.hasReceivedFirstRows {
+                    bookSlotsByContractId.removeValue(forKey: contractId)
+                    let contractToUnsub = slot.contract
+                    launchTrackedOperation { [broker] in
+                        await broker.unsubscribeDepth(contractToUnsub)
+                    }
+                    // Freeing a depth slot may allow a queued winning book to subscribe immediately.
+                    reconcileBooks(forceAfterReconnect: false)
+                    notifyChanged()
+                    return
+                }
+                bookSlotsByContractId[contractId] = slot
+            }
+            // Do not overwrite an eviction refusal with a trailing snapshot from before unsubscribe took effect.
+            if let current = booksByContractId[contractId],
+               case .refused(let err) = current,
+               case .gatewayError(let code, _) = err,
+               code == Self.bookLimitErrorCode,
+               bookSlotsByContractId[contractId]?.isSubscribedOnWire != true {
+                return
+            }
+            booksByContractId[contractId] = .ready(effectiveSnapshot, asOf: now)
+            notifyChanged()
+
+        case .tradePrint(let contractId, let print):
+            // Ignore late prints if this stream was evicted for exceeding the 5-stream limit.
+            if tradesSlotsByContractId[contractId]?.isSubscribedOnWire != true,
+               case .refused = seriesStore.tradesReading(forContractId: contractId) {
+                return
+            }
+            seriesStore.recordTradePrint(contractId: contractId, print: print, asOf: now)
+            notifyChanged()
+
+        case .liveBarUpdated(let contract, let interval, let extendedHours, let bar):
+            symbolDirectory.registerContract(contract, asOf: now)
+            if seriesStore.applyLiveBar(
+                contractId: contract.id,
+                interval: interval,
+                extendedHours: extendedHours,
+                bar: bar,
+                asOf: now
+            ) {
+                notifyChanged()
+            }
+
+        case .optionGreeksUpdated(let contract, let greeks):
+            symbolDirectory.registerContract(contract, asOf: now)
+            greeksByContractId[contract.id] = .ready(greeks, asOf: now)
+            if case .ready(let existingQuote, _) = quotesByContractId[contract.id] {
+                let updatedQuote = Self.replacingGreeks(on: existingQuote, with: greeks)
+                quotesByContractId[contract.id] = .ready(updatedQuote, asOf: now)
+            }
+            updateCachedChainWithOptionGreeks(contract: contract, greeks: greeks, asOf: now)
+            notifyChanged()
+
+        case .headlineReceived(let headline):
+            prependLiveHeadline(headline, asOf: now)
+            notifyChanged()
+
+        case .brokerNotice(let code, let message, _):
+            if code == 2_152 {
+                lastDepthSubscriptionNotice = message
+                for (cid, reading) in booksByContractId {
+                    if case .ready(let snap, let asOf) = reading, snap.note == nil {
+                        let annotated = OrderBookSnapshot(
+                            symbol: snap.symbol,
+                            bids: snap.bids,
+                            asks: snap.asks,
+                            isFullDepthSubscribed: snap.isFullDepthSubscribed,
+                            limitation: snap.limitation,
+                            note: message
+                        )
+                        booksByContractId[cid] = .ready(annotated, asOf: asOf)
+                    }
+                }
+                notifyChanged()
+            }
+
+        default:
+            break
+        }
+    }
+
+    // MARK: - Declarative Surface Needs (`setNeeds`, `release`)
+
+    /// Declares the complete set of `MarketNeed`s currently required by `surface`.
+    public func setNeeds(_ needs: Set<MarketNeed>, for surface: MarketSurface) {
+        let previous = needsBySurface[surface] ?? []
+        if previous == needs {
+            return
+        }
+
+        if needs.isEmpty {
+            needsBySurface.removeValue(forKey: surface)
+            bookOrderBySurfaceAndContract.removeValue(forKey: surface)
+            tradesOrderBySurfaceAndContract.removeValue(forKey: surface)
+        } else {
+            needsBySurface[surface] = needs
+            updateRequestOrdering(for: surface, newNeeds: needs)
+        }
+
+        for need in needs {
+            registerContractFromNeed(need)
+        }
+
+        guard isStarted else { return }
+        reconcileAllNeeds(forceAfterReconnect: false)
+    }
+
+    /// Releases all `MarketNeed`s held by `surface` (for example when `surface` is hidden or closed).
+    public func release(_ surface: MarketSurface) {
+        guard needsBySurface.removeValue(forKey: surface) != nil else {
+            return
+        }
+        bookOrderBySurfaceAndContract.removeValue(forKey: surface)
+        tradesOrderBySurfaceAndContract.removeValue(forKey: surface)
+
+        guard isStarted else { return }
+        reconcileAllNeeds(forceAfterReconnect: false)
+    }
+
+    /// Current needs declared for `surface`.
+    public func needs(for surface: MarketSurface) -> Set<MarketNeed> {
+        needsBySurface[surface] ?? []
+    }
+
+    /// Surfaces that currently hold at least one `MarketNeed`.
+    public var activeSurfaces: Set<MarketSurface> {
+        Set(needsBySurface.keys)
+    }
+
+    // MARK: - Synchronous Readers (Never Wait, Start Nothing)
+
+    public func facts(_ symbol: String) -> MarketReading<ContractMetadata> {
+        symbolDirectory.facts(forSymbol: symbol)
+    }
+
+    public func facts(_ contract: Contract) -> MarketReading<ContractMetadata> {
+        symbolDirectory.facts(for: contract)
+    }
+
+    public func contract(_ symbol: String) -> MarketReading<Contract> {
+        symbolDirectory.contract(forSymbol: symbol)
+    }
+
+    public func contract(id: String) -> MarketReading<Contract> {
+        symbolDirectory.contract(id: id)
+    }
+
+    public func knownContract(_ symbol: String) -> Contract? {
+        symbolDirectory.knownContract(forSymbol: symbol)
+    }
+
+    public func knownContract(id: String) -> Contract? {
+        symbolDirectory.knownContract(id: id)
+    }
+
+    public func quote(_ contract: Contract) -> MarketReading<Quote> {
+        quote(contractId: contract.id)
+    }
+
+    public func quote(contractId: String) -> MarketReading<Quote> {
+        guard let reading = quotesByContractId[contractId] else {
+            return .waiting
+        }
+        if !connectionState.isConnected, case .ready(let q, let asOf) = reading {
+            return .ready(Self.frozenQuote(q), asOf: asOf)
+        }
+        return reading
+    }
+
+    public func quote(symbol: String) -> MarketReading<Quote> {
+        switch symbolDirectory.contract(forSymbol: symbol) {
+        case .ready(let c, _):
+            return quote(contractId: c.id)
+        case .refused(let err):
+            return .refused(err)
+        case .waiting:
+            // Also check canonical stock/etf/index IDs in case a quote arrived by contract before metadata was queried.
+            let norm = SymbolDirectory.normalizeSymbol(symbol)
+            for prefix in ["stock", "etf", "index"] {
+                let candidateId = "\(prefix):\(norm)"
+                if let found = quotesByContractId[candidateId] {
+                    if !connectionState.isConnected, case .ready(let q, let asOf) = found {
+                        return .ready(Self.frozenQuote(q), asOf: asOf)
+                    }
+                    return found
+                }
+            }
+            return .waiting
+        }
+    }
+
+    public func greeks(_ contract: Contract) -> MarketReading<OptionGreeks> {
+        greeks(contractId: contract.id)
+    }
+
+    public func greeks(contractId: String) -> MarketReading<OptionGreeks> {
+        greeksByContractId[contractId] ?? .waiting
+    }
+
+    public func book(_ contract: Contract) -> MarketReading<OrderBookSnapshot> {
+        if contract.kind == .index {
+            return .refused(.gatewayError(code: 321, message: OrderBookLimitation.indexHasNoOrderBook.note))
+        }
+        return book(contractId: contract.id)
+    }
+
+    public func book(contractId: String) -> MarketReading<OrderBookSnapshot> {
+        booksByContractId[contractId] ?? .waiting
+    }
+
+    public func trades(_ contract: Contract) -> MarketReading<[TradePrint]> {
+        if contract.kind == .index {
+            return .refused(.gatewayError(code: 321, message: "An index has no trades stream."))
+        }
+        return trades(contractId: contract.id)
+    }
+
+    public func trades(contractId: String) -> MarketReading<[TradePrint]> {
+        seriesStore.tradesReading(forContractId: contractId)
+    }
+
+    public func bars(_ key: MarketBarSeriesKey) -> MarketReading<[Bar]> {
+        seriesStore.reading(for: key)
+    }
+
+    public func bars(
+        _ contract: Contract,
+        interval: BarInterval,
+        extendedHours: Bool = false,
+        live: Bool = false,
+        tradeDate: TradeDate? = nil
+    ) -> MarketReading<[Bar]> {
+        seriesStore.reading(
+            for: MarketBarSeriesKey(
+                contract: contract,
+                interval: interval,
+                extendedHours: extendedHours,
+                isLive: live,
+                tradeDate: tradeDate
+            )
+        )
+    }
+
+    public func volumeByPrice(
+        _ contract: Contract,
+        regularHoursOnly: Bool = false
+    ) -> MarketReading<[VolumePriceBucket]> {
+        volumeByPriceReadings[VolumeByPriceKey(contractId: contract.id, regularHoursOnly: regularHoursOnly)] ?? .waiting
+    }
+
+    public func pastSessions(_ contract: Contract) -> MarketReading<[HistoricalDaySchedule]> {
+        pastSessionsReadings[contract.id] ?? .waiting
+    }
+
+    public func volatility(
+        _ contract: Contract,
+        kind: MarketVolatilityKind = .implied
+    ) -> MarketReading<[MarketVolatilitySample]> {
+        volatilityReadings[VolatilityKey(contractId: contract.id, kind: kind)] ?? .waiting
+    }
+
+    public func expirations(_ underlying: String) -> MarketReading<[OptionExpirationSpec]> {
+        expirationsReadings[SymbolDirectory.normalizeSymbol(underlying)] ?? .waiting
+    }
+
+    public func expirations(_ contract: Contract) -> MarketReading<[OptionExpirationSpec]> {
+        expirations(contract.symbol)
+    }
+
+    public func chain(_ underlying: String, expiry: String) -> MarketReading<OptionChainSnapshot> {
+        let key = OptionChainKey(
+            symbol: SymbolDirectory.normalizeSymbol(underlying),
+            expiry: MarketNeed.cleanExpiry(expiry)
+        )
+        return chainReadings[key] ?? .waiting
+    }
+
+    public func chain(_ contract: Contract, expiry: String) -> MarketReading<OptionChainSnapshot> {
+        chain(contract.symbol, expiry: expiry)
+    }
+
+    public func headlines(_ symbol: String? = nil) -> MarketReading<[NewsHeadline]> {
+        let key = symbol.map(SymbolDirectory.normalizeSymbol)
+        return headlinesReadings[key] ?? .waiting
+    }
+
+    public func scan(_ code: String) -> MarketReading<[ScannerRow]> {
+        scanReadings[MarketNeed.cleanCode(code)] ?? .waiting
+    }
+
+    public func scannerDescriptors() -> MarketReading<[ScannerDescriptor]> {
+        scannerDescriptorsReading
+    }
+
+    public func newsProviders() -> MarketReading<[NewsProvider]> {
+        newsProvidersReading
+    }
+
+    /// Pure non-triggering inspection of symbol search state for `rawQuery`.
+    public func searchReading(_ rawQuery: String) -> MarketReading<[SymbolSearchMatch]> {
+        let normalized = SymbolSearchMatch.normalizeQuery(rawQuery)
+        if normalized.isEmpty {
+            return .ready([], asOf: clock.now)
+        }
+        return searchReadingsByQuery[normalized.uppercased()] ?? .waiting
+    }
+
+    /// Pure non-triggering inspection of a cached news article.
+    public func articleReading(_ key: MarketArticleKey) -> MarketReading<NewsArticleBody> {
+        articleReadings[key] ?? .waiting
+    }
+
+    // MARK: - On-Demand Non-Blocking Questions (`loadOlder`, `search`, `article`, `optionModel`)
+
+    /// Requests `count` historical bars older than the earliest currently loaded bar of `key` (`PLAN.md` T27).
+    public func loadOlder(_ key: MarketBarSeriesKey, count: Int = 120) {
+        guard isStarted,
+              !inFlightLoadOlderKeys.contains(key),
+              !seriesStore.hasReachedEarliestHistory(for: key),
+              let earliest = seriesStore.earliestBar(for: key) else {
+            return
+        }
+
+        let clampedCount = max(1, count)
+        let baseGenKey = Self.barsGenKey(for: key)
+        let seriesGenerationAtStart = currentGenerationByKey[baseGenKey] ?? 0
+        let loadGenKey = "older|\(baseGenKey)"
+        inFlightLoadOlderKeys.insert(key)
+
+        // Request `clampedCount + 1` ending at `earliest.timestamp` so both inclusive and exclusive
+        // broker `endTimestamp` implementations join without a gap, while `SeriesStore` deduplicates any overlap.
+        let resolvedContract = symbolDirectory.knownContract(id: key.contract.id) ?? key.contract
+        let query = BarQuery.ending(at: earliest.timestamp, count: clampedCount + 1)
+
+        launchGenerationGuardedOperation(key: loadGenKey) { [weak self, broker] isCurrent in
+            do {
+                let olderBars = try await broker.bars(
+                    contract: resolvedContract,
+                    interval: key.interval,
+                    query: query,
+                    extendedHours: key.extendedHours,
+                    keepUpToDate: false
+                )
+                guard let self else { return }
+                self.inFlightLoadOlderKeys.remove(key)
+                guard isCurrent(),
+                      (self.currentGenerationByKey[baseGenKey] ?? 0) == seriesGenerationAtStart else {
+                    return
+                }
+                if self.seriesStore.mergeOlderBars(olderBars, for: key, asOf: self.clock.now) {
+                    self.notifyChanged()
+                }
+            } catch {
+                guard let self else { return }
+                self.inFlightLoadOlderKeys.remove(key)
+            }
+        }
+    }
+
+    /// Convenience overload of `loadOlder` taking `Contract` and series flags directly.
+    public func loadOlder(
+        _ contract: Contract,
+        interval: BarInterval,
+        extendedHours: Bool = false,
+        live: Bool = false,
+        count: Int = 120
+    ) {
+        loadOlder(
+            MarketBarSeriesKey(
+                contract: contract,
+                interval: interval,
+                extendedHours: extendedHours,
+                isLive: live
+            ),
+            count: count
+        )
+    }
+
+    /// Requests symbol search matches for `rawQuery`, throttled to at most one question per second with newest-text-wins (`PLAN.md` T27).
+    @discardableResult
+    public func search(_ rawQuery: String) -> MarketReading<[SymbolSearchMatch]> {
+        let normalized = SymbolSearchMatch.normalizeQuery(rawQuery)
+        let now = clock.now
+        guard !normalized.isEmpty else {
+            pendingSearchQuery = nil
+            searchThrottleTask?.cancel()
+            searchThrottleTask = nil
+            return .ready([], asOf: now)
+        }
+
+        let queryKey = normalized.uppercased()
+        if let existing = searchReadingsByQuery[queryKey], existing.isReady {
+            return existing
+        }
+
+        guard isStarted else {
+            return searchReadingsByQuery[queryKey] ?? .waiting
+        }
+
+        if inFlightSearchQueryKey == queryKey {
+            if pendingSearchQuery?.key == queryKey {
+                pendingSearchQuery = nil
+            }
+            return .waiting
+        }
+
+        let spacing = configuration.searchSpacingSeconds
+        let canDispatchImmediately: Bool
+        if spacing <= 0 {
+            canDispatchImmediately = true
+        } else if let lastAt = lastSearchDispatchedAt {
+            canDispatchImmediately = (now.timeIntervalSince(lastAt) + 1e-5 >= spacing) && (searchThrottleTask == nil)
+        } else {
+            canDispatchImmediately = (searchThrottleTask == nil)
+        }
+
+        searchReadingsByQuery[queryKey] = .waiting
+
+        if canDispatchImmediately {
+            lastSearchDispatchedAt = now
+            pendingSearchQuery = nil
+            dispatchSearch(normalizedQuery: normalized, queryKey: queryKey)
+        } else {
+            pendingSearchQuery = (normalized: normalized, key: queryKey)
+            if searchThrottleTask == nil {
+                let anchor = lastSearchDispatchedAt ?? now
+                let deadline = anchor.addingTimeInterval(spacing)
+                let clock = self.clock
+                searchThrottleTask = Task { @MainActor [weak self] in
+                    do {
+                        try await clock.sleep(until: deadline)
+                    } catch {
+                        return
+                    }
+                    guard !Task.isCancelled, let self, self.isStarted else { return }
+                    self.searchThrottleTask = nil
+                    if let next = self.pendingSearchQuery {
+                        self.pendingSearchQuery = nil
+                        self.lastSearchDispatchedAt = self.clock.now
+                        self.dispatchSearch(normalizedQuery: next.normalized, queryKey: next.key)
+                    }
+                }
+            }
+        }
+
+        return searchReadingsByQuery[queryKey] ?? .waiting
+    }
+
+    /// Requests the full body of a news story (`PLAN.md` T27).
+    @discardableResult
+    public func article(_ key: MarketArticleKey) -> MarketReading<NewsArticleBody> {
+        if let existing = articleReadings[key], existing.isReady {
+            return existing
+        }
+        guard isStarted else {
+            return articleReadings[key] ?? .waiting
+        }
+        guard !inFlightArticleKeys.contains(key) else {
+            return articleReadings[key] ?? .waiting
+        }
+
+        articleReadings[key] = .waiting
+        inFlightArticleKeys.insert(key)
+        let genKey = "article|\(key.providerCode)|\(key.articleId)"
+
+        launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+            do {
+                let body = try await broker.newsArticle(
+                    providerCode: key.providerCode,
+                    articleId: key.articleId
+                )
+                guard let self else { return }
+                self.inFlightArticleKeys.remove(key)
+                guard isCurrent() else { return }
+                self.articleReadings[key] = .ready(body, asOf: self.clock.now)
+                self.notifyChanged()
+            } catch {
+                guard let self else { return }
+                self.inFlightArticleKeys.remove(key)
+                guard isCurrent() else { return }
+                self.articleReadings[key] = .refused(Self.asBrokerError(error))
+                self.notifyChanged()
+            }
+        }
+
+        return articleReadings[key] ?? .waiting
+    }
+
+    @discardableResult
+    public func article(providerCode: String, articleId: String) -> MarketReading<NewsArticleBody> {
+        article(MarketArticleKey(providerCode: providerCode, articleId: articleId))
+    }
+
+    @discardableResult
+    public func article(_ headline: NewsHeadline) -> MarketReading<NewsArticleBody> {
+        article(MarketArticleKey(headline: headline))
+    }
+
+    /// Requests an option model price or implied volatility calculation from the broker (`calculateOptionModel`).
+    @discardableResult
+    public func optionModel(
+        contract: Contract,
+        optionPrice: Double? = nil,
+        impliedVol: Double? = nil,
+        spot: Double
+    ) -> MarketReading<OptionModelQuote> {
+        let key = MarketOptionModelKey(
+            contract: contract,
+            optionPrice: optionPrice,
+            impliedVol: impliedVol,
+            spot: spot
+        )
+        if let existing = optionModelReadings[key], existing.isReady {
+            return existing
+        }
+        guard isStarted, !inFlightOptionModelKeys.contains(key) else {
+            return optionModelReadings[key] ?? .waiting
+        }
+
+        optionModelReadings[key] = .waiting
+        inFlightOptionModelKeys.insert(key)
+        let resolvedContract = symbolDirectory.knownContract(id: contract.id) ?? contract
+        let genKey = "optModel|\(contract.id)|\(key.optionPriceBits ?? 0)|\(key.impliedVolBits ?? 0)|\(key.spotBits)"
+
+        launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+            do {
+                let model = try await broker.calculateOptionModel(
+                    contract: resolvedContract,
+                    optionPrice: optionPrice,
+                    impliedVol: impliedVol,
+                    spot: spot
+                )
+                guard let self else { return }
+                self.inFlightOptionModelKeys.remove(key)
+                guard isCurrent() else { return }
+                self.optionModelReadings[key] = .ready(model, asOf: self.clock.now)
+                self.notifyChanged()
+            } catch {
+                guard let self else { return }
+                self.inFlightOptionModelKeys.remove(key)
+                guard isCurrent() else { return }
+                self.optionModelReadings[key] = .refused(Self.asBrokerError(error))
+                self.notifyChanged()
+            }
+        }
+
+        return optionModelReadings[key] ?? .waiting
+    }
+
+    // MARK: - Deterministic Settled Barrier (`settled()`)
+
+    /// Suspends until all in-flight broker/disk operations and queued broker events have completed (`PLAN.md` T27).
+    public func settled() async {
+        // Yield first so any tasks woken on `TestClock` immediately before `settled()` enter their preamble.
+        await Task.yield()
+
+        while true {
+            while !activeInFlightTokens.isEmpty {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    if activeInFlightTokens.isEmpty {
+                        continuation.resume()
+                    } else {
+                        settledWaiters.append(continuation)
+                    }
+                }
+            }
+
+            if let eventFlushHook {
+                await eventFlushHook()
+            } else {
+                await drainDirectEventStreamTurns()
+            }
+
+            await Task.yield()
+            if activeInFlightTokens.isEmpty && !isProcessingDirectEvent {
+                break
+            }
+        }
+    }
+
+    private func drainDirectEventStreamTurns(cycles: Int = 8) async {
+        guard eventStreamTask != nil else { return }
+        var idleTurns = 0
+        while idleTurns < cycles {
+            let countBefore = directProcessedEventCount
+            await Task.yield()
+            if isProcessingDirectEvent || directProcessedEventCount != countBefore {
+                idleTurns = 0
+            } else {
+                idleTurns += 1
+            }
+        }
+    }
+
+    // MARK: - Internal Need Reconciliation
+
+    private func reconcileAllNeeds(forceAfterReconnect: Bool) {
+        reconcileFacts()
+        reconcileQuotes(forceAfterReconnect: forceAfterReconnect)
+        reconcileBooks(forceAfterReconnect: forceAfterReconnect)
+        reconcileTrades(forceAfterReconnect: forceAfterReconnect)
+        reconcileBars(forceAfterReconnect: forceAfterReconnect)
+        reconcileVolumeByPrice(forceAfterReconnect: forceAfterReconnect)
+        reconcilePastSessions(forceAfterReconnect: forceAfterReconnect)
+        reconcileVolatility(forceAfterReconnect: forceAfterReconnect)
+        reconcileExpirations(forceAfterReconnect: forceAfterReconnect)
+        reconcileChains(forceAfterReconnect: forceAfterReconnect)
+        reconcileHeadlines(forceAfterReconnect: forceAfterReconnect)
+        reconcileScans(forceAfterReconnect: forceAfterReconnect)
+        reconcileScannerDescriptors(forceAfterReconnect: forceAfterReconnect)
+        reconcileNewsProviders(forceAfterReconnect: forceAfterReconnect)
+    }
+
+    private func handleConnectionLost() {
+        // When the broker link drops, wire subscriptions end with the socket while cached `.ready(value, asOf)` stays readable.
+        cancelAllInFlightTasks()
+        inFlightFactsKeys.removeAll()
+        inFlightLoadOlderKeys.removeAll()
+        inFlightArticleKeys.removeAll()
+        inFlightOptionModelKeys.removeAll()
+        inFlightSearchQueryKey = nil
+
+        for (cid, var slot) in quoteSlotsByContractId {
+            slot.subscribedRole = nil
+            quoteSlotsByContractId[cid] = slot
+        }
+        for (cid, var slot) in bookSlotsByContractId {
+            slot.isSubscribedOnWire = false
+            slot.hasReceivedFirstRows = false
+            slot.pendingUnsubscribeOnFirstRows = false
+            bookSlotsByContractId[cid] = slot
+        }
+        for (cid, var slot) in tradesSlotsByContractId {
+            slot.isSubscribedOnWire = false
+            tradesSlotsByContractId[cid] = slot
+        }
+        for (key, var lease) in barLeasesByKey {
+            lease.isLiveSubscribed = false
+            barLeasesByKey[key] = lease
+        }
+    }
+
+    private func handleConnectionRestored() {
+        reconcileAllNeeds(forceAfterReconnect: true)
+    }
+
+    // MARK: 1. Facts (`once a trade date` + `contracts.json` & `market-rules.json`)
+
+    private func reconcileFacts() {
+        let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
+        var requestedSymbols: Set<String> = []
+        var requestedContracts: [String: Contract] = [:]
+
+        for needs in needsBySurface.values {
+            for need in needs {
+                switch need {
+                case .facts(let rawSym):
+                    let norm = SymbolDirectory.normalizeSymbol(rawSym)
+                    if !norm.isEmpty {
+                        requestedSymbols.insert(norm)
+                    }
+                case .contractFacts(let c):
+                    requestedContracts[c.id] = symbolDirectory.knownContract(id: c.id) ?? c
+                default:
+                    break
+                }
+            }
+        }
+
+        for sym in requestedSymbols {
+            let factsKey = SymbolDirectory.symbolFactsKey(for: sym)
+            guard !inFlightFactsKeys.contains(factsKey),
+                  symbolDirectory.shouldFetchFacts(forKey: factsKey, currentTradeDate: today) else {
+                continue
+            }
+            switch symbolDirectory.makeMetadataProbeContract(forSymbol: sym) {
+            case .failure(let err):
+                symbolDirectory.storeFactsFailure(
+                    err,
+                    forFactsKey: factsKey,
+                    requestedSymbol: sym,
+                    preserveReadyOnDisconnect: !connectionState.isConnected
+                )
+                notifyChanged()
+            case .success(let probe):
+                fetchFacts(probeContract: probe, factsKey: factsKey, requestedSymbol: sym)
+            }
+        }
+
+        for (cid, contract) in requestedContracts {
+            let factsKey = SymbolDirectory.contractIdFactsKey(cid)
+            guard !inFlightFactsKeys.contains(factsKey),
+                  symbolDirectory.shouldFetchFacts(forKey: factsKey, currentTradeDate: today) else {
+                continue
+            }
+            fetchFacts(
+                probeContract: contract,
+                factsKey: factsKey,
+                requestedSymbol: contract.kind == .option ? nil : contract.symbol
+            )
+        }
+    }
+
+    private func fetchFacts(
+        probeContract: Contract,
+        factsKey: String,
+        requestedSymbol: String?
+    ) {
+        inFlightFactsKeys.insert(factsKey)
+        let genKey = "facts|\(factsKey)"
+
+        launchGenerationGuardedOperation(key: genKey) { [weak self, broker, diskStore] isCurrent in
+            do {
+                let metadata = try await broker.contractMetadata(for: probeContract)
+                guard let self else { return }
+                self.inFlightFactsKeys.remove(factsKey)
+                guard isCurrent() else { return }
+                let now = self.clock.now
+                let toPersist = self.symbolDirectory.storeFacts(
+                    metadata,
+                    requestedSymbol: requestedSymbol,
+                    asOf: now
+                )
+                try? await diskStore.cacheContract(
+                    toPersist.contractToCache,
+                    timeZoneId: metadata.timeZoneId,
+                    at: now
+                )
+                try? await diskStore.cacheMarketRule(toPersist.ruleToCache, at: now)
+                self.notifyChanged()
+            } catch {
+                guard let self else { return }
+                self.inFlightFactsKeys.remove(factsKey)
+                guard isCurrent() else { return }
+                self.symbolDirectory.storeFactsFailure(
+                    Self.asBrokerError(error),
+                    forFactsKey: factsKey,
+                    requestedSymbol: requestedSymbol,
+                    preserveReadyOnDisconnect: !self.connectionState.isConnected
+                )
+                self.notifyChanged()
+            }
+        }
+    }
+
+    // MARK: 2. Quotes (`.quote` foreground + `.alertQuote` alert role)
+
+    private func reconcileQuotes(forceAfterReconnect: Bool) {
+        var desiredByContractId: [String: (contract: Contract, role: MarketQuoteRole)] = [:]
+
+        for needs in needsBySurface.values {
+            for need in needs {
+                switch need {
+                case .quote(let c):
+                    let best = symbolDirectory.knownContract(id: c.id) ?? c
+                    desiredByContractId[c.id] = (best, .foreground)
+                case .alertQuote(let c):
+                    let best = symbolDirectory.knownContract(id: c.id) ?? c
+                    if let existing = desiredByContractId[c.id], existing.role == .foreground {
+                        desiredByContractId[c.id] = (best, .foreground)
+                    } else {
+                        desiredByContractId[c.id] = (best, .alert)
+                    }
+                default:
+                    break
+                }
+            }
+        }
+
+        for (cid, desired) in desiredByContractId {
+            var slot = quoteSlotsByContractId[cid] ?? QuoteSlot(
+                contract: desired.contract,
+                subscribedRole: nil,
+                graceTask: nil
+            )
+            slot.contract = desired.contract
+            slot.graceTask?.cancel()
+            slot.graceTask = nil
+
+            let needsSubscribe: Bool
+            if forceAfterReconnect || slot.subscribedRole == nil {
+                needsSubscribe = true
+            } else if slot.subscribedRole == .alert && desired.role == .foreground {
+                needsSubscribe = (broker is any MarketExtendedBroker)
+            } else {
+                needsSubscribe = false
+            }
+
+            slot.subscribedRole = desired.role
+            quoteSlotsByContractId[cid] = slot
+
+            if needsSubscribe {
+                let targetContract = desired.contract
+                let role = desired.role
+                launchGenerationGuardedOperation(key: "quoteSub|\(cid)") { [broker] _ in
+                    if let ext = broker as? any MarketExtendedBroker {
+                        await ext.subscribeQuotes([targetContract], forRole: role)
+                    } else {
+                        await broker.subscribeQuotes([targetContract])
+                    }
+                }
+            }
+        }
+
+        for cid in Array(quoteSlotsByContractId.keys) where desiredByContractId[cid] == nil {
+            guard var slot = quoteSlotsByContractId[cid] else { continue }
+            guard slot.graceTask == nil else { continue }
+            let grace = configuration.releaseGraceSeconds
+            let clock = self.clock
+            let deadline = clock.now.addingTimeInterval(grace)
+            slot.graceTask = Task { @MainActor [weak self] in
+                do {
+                    if grace > 0 {
+                        try await clock.sleep(until: deadline)
+                    }
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, let self, self.isStarted else { return }
+                guard !self.isQuoteNeededNow(contractId: cid),
+                      let expiring = self.quoteSlotsByContractId.removeValue(forKey: cid) else {
+                    return
+                }
+                guard let role = expiring.subscribedRole else { return }
+                let contractToUnsub = expiring.contract
+                // Invalidate any lingering subscribe generation before unsubscribing.
+                self.bumpGeneration(for: "quoteSub|\(cid)")
+                self.launchTrackedOperation { [broker = self.broker] in
+                    if let ext = broker as? any MarketExtendedBroker {
+                        await ext.unsubscribeQuotes([contractToUnsub], forRole: role)
+                    } else {
+                        await broker.unsubscribeQuotes([contractToUnsub])
+                    }
+                }
+            }
+            quoteSlotsByContractId[cid] = slot
+        }
+    }
+
+    private func isQuoteNeededNow(contractId: String) -> Bool {
+        for needs in needsBySurface.values {
+            for need in needs {
+                switch need {
+                case .quote(let c), .alertQuote(let c):
+                    if c.id == contractId { return true }
+                default:
+                    break
+                }
+            }
+        }
+        return false
+    }
+
+    // MARK: 3. Order Books (`<= 3` limit, oldest loses slot with reason, cancel only after first rows)
+
+    private func reconcileBooks(forceAfterReconnect: Bool) {
+        var neededByContractId: [String: (contract: Contract, rows: Int, newestOrder: UInt64)] = [:]
+
+        for (surface, needs) in needsBySurface {
+            for need in needs {
+                guard case .book(let rawContract, let rows) = need else { continue }
+                let contract = symbolDirectory.knownContract(id: rawContract.id) ?? rawContract
+                if contract.kind == .index {
+                    booksByContractId[contract.id] = .refused(
+                        .gatewayError(code: 321, message: OrderBookLimitation.indexHasNoOrderBook.note)
+                    )
+                    continue
+                }
+                let surfaceOrder = bookOrderBySurfaceAndContract[surface]?[contract.id] ?? 0
+                if let existing = neededByContractId[contract.id] {
+                    neededByContractId[contract.id] = (
+                        contract: contract,
+                        rows: max(existing.rows, max(1, rows)),
+                        newestOrder: max(existing.newestOrder, surfaceOrder)
+                    )
+                } else {
+                    neededByContractId[contract.id] = (
+                        contract: contract,
+                        rows: max(1, rows),
+                        newestOrder: surfaceOrder
+                    )
+                }
+            }
+        }
+
+        // Sort needed books from newest surface request to oldest so the last-asking surface wins.
+        let rankedNeeded = neededByContractId.values.sorted { lhs, rhs in
+            if lhs.newestOrder != rhs.newestOrder {
+                return lhs.newestOrder > rhs.newestOrder
+            }
+            return lhs.contract.id < rhs.contract.id
+        }
+
+        let maxBooks = configuration.maxActiveBooks
+        let winners = Array(rankedNeeded.prefix(maxBooks))
+        let evicted = Array(rankedNeeded.dropFirst(maxBooks))
+        let winningIds = Set(winners.map { $0.contract.id })
+        let evictedIds = Set(evicted.map { $0.contract.id })
+
+        var didMutateReadings = false
+
+        // 1. Mark evicted books refused with explicit reason and release their wire slots (honoring first-rows rule).
+        let refusal = BrokerError.gatewayError(
+            code: Self.bookLimitErrorCode,
+            message: Self.bookLimitRefusalMessage
+        )
+        for item in evicted {
+            let cid = item.contract.id
+            if booksByContractId[cid] != .refused(refusal) {
+                booksByContractId[cid] = .refused(refusal)
+                didMutateReadings = true
+            }
+            if var slot = bookSlotsByContractId[cid] {
+                slot.graceTask?.cancel()
+                slot.graceTask = nil
+                slot.isInGracePeriod = false
+                releaseWireBookSlot(&slot, contractId: cid)
+                if slot.isSubscribedOnWire {
+                    bookSlotsByContractId[cid] = slot
+                } else {
+                    bookSlotsByContractId.removeValue(forKey: cid)
+                }
+            }
+        }
+
+        // 2. Handle unneeded books: if a new winner needs a wire slot and all 3 wire slots are full,
+        //    reclaim unneeded grace-period books immediately before any winner is blocked.
+        let unneededIds = bookSlotsByContractId.keys.filter { !winningIds.contains($0) && !evictedIds.contains($0) }
+        var wireCount = bookSlotsByContractId.values.reduce(0) { $0 + ($1.isSubscribedOnWire ? 1 : 0) }
+        let unsubscribedWinnerCount = winners.reduce(0) { count, item in
+            let activeOnWire = bookSlotsByContractId[item.contract.id]?.isSubscribedOnWire == true
+                && bookSlotsByContractId[item.contract.id]?.pendingUnsubscribeOnFirstRows == false
+            return count + (activeOnWire ? 0 : 1)
+        }
+
+        for cid in unneededIds.sorted() {
+            guard var slot = bookSlotsByContractId[cid] else { continue }
+            let mustReclaimImmediately = (wireCount + unsubscribedWinnerCount > maxBooks)
+                && slot.isSubscribedOnWire
+                && !slot.pendingUnsubscribeOnFirstRows
+            if mustReclaimImmediately {
+                slot.graceTask?.cancel()
+                slot.graceTask = nil
+                slot.isInGracePeriod = false
+                let wasOnWire = slot.isSubscribedOnWire
+                releaseWireBookSlot(&slot, contractId: cid)
+                if wasOnWire && !slot.isSubscribedOnWire {
+                    wireCount -= 1
+                }
+                if slot.isSubscribedOnWire {
+                    bookSlotsByContractId[cid] = slot
+                } else {
+                    bookSlotsByContractId.removeValue(forKey: cid)
+                }
+            } else if slot.isSubscribedOnWire && !slot.pendingUnsubscribeOnFirstRows && !slot.isInGracePeriod {
+                slot.isInGracePeriod = true
+                let grace = configuration.releaseGraceSeconds
+                let clock = self.clock
+                let deadline = clock.now.addingTimeInterval(grace)
+                slot.graceTask = Task { @MainActor [weak self] in
+                    do {
+                        if grace > 0 {
+                            try await clock.sleep(until: deadline)
+                        }
+                    } catch {
+                        return
+                    }
+                    guard !Task.isCancelled, let self, self.isStarted else { return }
+                    guard !self.isBookNeededNow(contractId: cid),
+                          var expiring = self.bookSlotsByContractId[cid] else {
+                        return
+                    }
+                    expiring.graceTask = nil
+                    expiring.isInGracePeriod = false
+                    self.releaseWireBookSlot(&expiring, contractId: cid)
+                    if expiring.isSubscribedOnWire {
+                        self.bookSlotsByContractId[cid] = expiring
+                    } else {
+                        self.bookSlotsByContractId.removeValue(forKey: cid)
+                        self.reconcileBooks(forceAfterReconnect: false)
+                    }
+                }
+                bookSlotsByContractId[cid] = slot
+            }
+        }
+
+        // 3. Activate winners up to available wire capacity (`<= maxBooks`).
+        wireCount = bookSlotsByContractId.values.reduce(0) { $0 + ($1.isSubscribedOnWire ? 1 : 0) }
+        for winner in winners {
+            let cid = winner.contract.id
+            var slot = bookSlotsByContractId[cid] ?? BookSlot(
+                contract: winner.contract,
+                requestedRows: winner.rows,
+                isSubscribedOnWire: false,
+                hasReceivedFirstRows: false,
+                pendingUnsubscribeOnFirstRows: false,
+                isInGracePeriod: false,
+                graceTask: nil
+            )
+            slot.contract = winner.contract
+            slot.requestedRows = max(slot.requestedRows, winner.rows)
+            slot.graceTask?.cancel()
+            slot.graceTask = nil
+            slot.isInGracePeriod = false
+
+            // Clear any earlier 309 eviction refusal now that this contract won a slot again.
+            if let existingReading = booksByContractId[cid],
+               case .refused = existingReading {
+                booksByContractId[cid] = .waiting
+                didMutateReadings = true
+            }
+
+            if slot.isSubscribedOnWire && slot.pendingUnsubscribeOnFirstRows && !forceAfterReconnect {
+                // Rescued before first rows arrived: wire subscription is still live!
+                slot.pendingUnsubscribeOnFirstRows = false
+                bookSlotsByContractId[cid] = slot
+                continue
+            }
+
+            if !slot.isSubscribedOnWire || forceAfterReconnect {
+                if forceAfterReconnect || wireCount < maxBooks {
+                    if !slot.isSubscribedOnWire {
+                        wireCount += 1
+                    }
+                    slot.isSubscribedOnWire = true
+                    slot.hasReceivedFirstRows = false
+                    slot.pendingUnsubscribeOnFirstRows = false
+                    bookSlotsByContractId[cid] = slot
+
+                    let targetContract = slot.contract
+                    let targetRows = slot.requestedRows
+                    launchGenerationGuardedOperation(key: "bookSub|\(cid)") { [broker] _ in
+                        await broker.subscribeDepth(targetContract, rows: targetRows)
+                    }
+                } else {
+                    // Waiting for a `pendingUnsubscribeOnFirstRows` slot to receive its first rows and close.
+                    bookSlotsByContractId[cid] = slot
+                }
+            } else {
+                bookSlotsByContractId[cid] = slot
+            }
+        }
+
+        if didMutateReadings {
+            notifyChanged()
+        }
+    }
+
+    private func releaseWireBookSlot(_ slot: inout BookSlot, contractId: String) {
+        guard slot.isSubscribedOnWire else { return }
+        bumpGeneration(for: "bookSub|\(contractId)")
+        if slot.hasReceivedFirstRows {
+            slot.isSubscribedOnWire = false
+            slot.pendingUnsubscribeOnFirstRows = false
+            let contractToUnsub = slot.contract
+            launchTrackedOperation { [broker] in
+                await broker.unsubscribeDepth(contractToUnsub)
+            }
+        } else {
+            // IB ignores cancelMktDepth before first rows arrive and keeps the depth slot occupied.
+            slot.pendingUnsubscribeOnFirstRows = true
+        }
+    }
+
+    private func isBookNeededNow(contractId: String) -> Bool {
+        for needs in needsBySurface.values {
+            for need in needs {
+                if case .book(let c, _) = need, c.id == contractId {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    // MARK: 4. Trades / Time & Sales (`<= 5` limit, oldest loses slot with reason)
+
+    private func reconcileTrades(forceAfterReconnect: Bool) {
+        var neededByContractId: [String: (contract: Contract, newestOrder: UInt64)] = [:]
+
+        for (surface, needs) in needsBySurface {
+            for need in needs {
+                guard case .trades(let rawContract) = need else { continue }
+                let contract = symbolDirectory.knownContract(id: rawContract.id) ?? rawContract
+                if contract.kind == .index {
+                    seriesStore.setTradesRefusal(
+                        .gatewayError(code: 321, message: "An index has no trades stream."),
+                        forContractId: contract.id
+                    )
+                    continue
+                }
+                let surfaceOrder = tradesOrderBySurfaceAndContract[surface]?[contract.id] ?? 0
+                if let existing = neededByContractId[contract.id] {
+                    neededByContractId[contract.id] = (
+                        contract: contract,
+                        newestOrder: max(existing.newestOrder, surfaceOrder)
+                    )
+                } else {
+                    neededByContractId[contract.id] = (
+                        contract: contract,
+                        newestOrder: surfaceOrder
+                    )
+                }
+            }
+        }
+
+        let rankedNeeded = neededByContractId.values.sorted { lhs, rhs in
+            if lhs.newestOrder != rhs.newestOrder {
+                return lhs.newestOrder > rhs.newestOrder
+            }
+            return lhs.contract.id < rhs.contract.id
+        }
+
+        let maxStreams = configuration.maxActiveTradeStreams
+        let winners = Array(rankedNeeded.prefix(maxStreams))
+        let evicted = Array(rankedNeeded.dropFirst(maxStreams))
+        let winningIds = Set(winners.map { $0.contract.id })
+        let evictedIds = Set(evicted.map { $0.contract.id })
+
+        var didMutateReadings = false
+        let refusal = BrokerError.gatewayError(
+            code: Self.tradesLimitErrorCode,
+            message: Self.tradesLimitRefusalMessage
+        )
+
+        // 1. Evict overflow streams beyond 5 and explain why in `trades(_:)`.
+        for item in evicted {
+            let cid = item.contract.id
+            if seriesStore.tradesReading(forContractId: cid) != .refused(refusal) {
+                seriesStore.setTradesRefusal(refusal, forContractId: cid)
+                didMutateReadings = true
+            }
+            if let slot = tradesSlotsByContractId.removeValue(forKey: cid) {
+                slot.graceTask?.cancel()
+                if slot.isSubscribedOnWire {
+                    bumpGeneration(for: "tradesSub|\(cid)")
+                    let contractToUnsub = slot.contract
+                    launchTrackedOperation { [broker] in
+                        await broker.unsubscribeTimeAndSales(contractToUnsub)
+                    }
+                }
+            }
+        }
+
+        // 2. Reclaim unneeded grace-period trade slots if a new winner needs the slot immediately; otherwise 3s grace.
+        let unneededIds = tradesSlotsByContractId.keys.filter { !winningIds.contains($0) && !evictedIds.contains($0) }
+        var wireCount = tradesSlotsByContractId.values.reduce(0) { $0 + ($1.isSubscribedOnWire ? 1 : 0) }
+        let unsubscribedWinnerCount = winners.reduce(0) { count, item in
+            count + (tradesSlotsByContractId[item.contract.id]?.isSubscribedOnWire == true ? 0 : 1)
+        }
+
+        for cid in unneededIds.sorted() {
+            guard var slot = tradesSlotsByContractId[cid] else { continue }
+            let mustReclaimImmediately = (wireCount + unsubscribedWinnerCount > maxStreams) && slot.isSubscribedOnWire
+            if mustReclaimImmediately {
+                slot.graceTask?.cancel()
+                tradesSlotsByContractId.removeValue(forKey: cid)
+                wireCount -= 1
+                bumpGeneration(for: "tradesSub|\(cid)")
+                let contractToUnsub = slot.contract
+                launchTrackedOperation { [broker] in
+                    await broker.unsubscribeTimeAndSales(contractToUnsub)
+                }
+            } else if slot.isSubscribedOnWire && !slot.isInGracePeriod {
+                slot.isInGracePeriod = true
+                let grace = configuration.releaseGraceSeconds
+                let clock = self.clock
+                let deadline = clock.now.addingTimeInterval(grace)
+                slot.graceTask = Task { @MainActor [weak self] in
+                    do {
+                        if grace > 0 {
+                            try await clock.sleep(until: deadline)
+                        }
+                    } catch {
+                        return
+                    }
+                    guard !Task.isCancelled, let self, self.isStarted else { return }
+                    guard !self.isTradesNeededNow(contractId: cid),
+                          let expiring = self.tradesSlotsByContractId.removeValue(forKey: cid) else {
+                        return
+                    }
+                    guard expiring.isSubscribedOnWire else { return }
+                    self.bumpGeneration(for: "tradesSub|\(cid)")
+                    let contractToUnsub = expiring.contract
+                    self.launchTrackedOperation { [broker = self.broker] in
+                        await broker.unsubscribeTimeAndSales(contractToUnsub)
+                    }
+                }
+                tradesSlotsByContractId[cid] = slot
+            }
+        }
+
+        // 3. Subscribe winning streams.
+        for winner in winners {
+            let cid = winner.contract.id
+            var slot = tradesSlotsByContractId[cid] ?? TradesSlot(
+                contract: winner.contract,
+                isSubscribedOnWire: false,
+                isInGracePeriod: false,
+                graceTask: nil
+            )
+            slot.contract = winner.contract
+            slot.graceTask?.cancel()
+            slot.graceTask = nil
+            slot.isInGracePeriod = false
+
+            if case .refused = seriesStore.tradesReading(forContractId: cid) {
+                seriesStore.setTradesRefusal(nil, forContractId: cid)
+                didMutateReadings = true
+            }
+
+            if !slot.isSubscribedOnWire || forceAfterReconnect {
+                slot.isSubscribedOnWire = true
+                tradesSlotsByContractId[cid] = slot
+                let targetContract = slot.contract
+                launchGenerationGuardedOperation(key: "tradesSub|\(cid)") { [broker] _ in
+                    await broker.subscribeTimeAndSales(targetContract)
+                }
+            } else {
+                tradesSlotsByContractId[cid] = slot
+            }
+        }
+
+        if didMutateReadings {
+            notifyChanged()
+        }
+    }
+
+    private func isTradesNeededNow(contractId: String) -> Bool {
+        for needs in needsBySurface.values {
+            for need in needs {
+                if case .trades(let c) = need, c.id == contractId {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    // MARK: 5. Bar Series (`.bars`)
+
+    private func reconcileBars(forceAfterReconnect: Bool) {
+        var desiredByKey: [MarketBarSeriesKey: (key: MarketBarSeriesKey, count: Int)] = [:]
+
+        for needs in needsBySurface.values {
+            for need in needs {
+                guard case .bars(let rawKey, let explicitCount) = need else { continue }
+                let resolvedContract = symbolDirectory.knownContract(id: rawKey.contract.id) ?? rawKey.contract
+                let resolvedKey = MarketBarSeriesKey(
+                    contract: resolvedContract,
+                    interval: rawKey.interval,
+                    extendedHours: rawKey.extendedHours,
+                    isLive: rawKey.isLive,
+                    tradeDate: rawKey.tradeDate
+                )
+                let wantedCount = max(1, explicitCount ?? configuration.defaultBarCount)
+                if let existing = desiredByKey[resolvedKey] {
+                    desiredByKey[resolvedKey] = (resolvedKey, max(existing.count, wantedCount))
+                } else {
+                    desiredByKey[resolvedKey] = (resolvedKey, wantedCount)
+                }
+            }
+        }
+
+        seriesStore.setNeededKeys(Set(desiredByKey.keys))
+
+        for (key, desired) in desiredByKey {
+            let genKey = Self.barsGenKey(for: key)
+            if var existingLease = barLeasesByKey[key] {
+                existingLease.key = desired.key
+                existingLease.graceTask?.cancel()
+                existingLease.graceTask = nil
+
+                let needsMoreBars = desired.count > existingLease.requestedCount
+                    && seriesStore.cachedBarCount(for: key) < desired.count
+                    && !seriesStore.hasReachedEarliestHistory(for: key)
+                    && activeTaskByGenerationKey[genKey] == nil
+
+                let shouldFetch = forceAfterReconnect
+                    || (key.isLive && !existingLease.isLiveSubscribed)
+                    || needsMoreBars
+
+                existingLease.requestedCount = max(existingLease.requestedCount, desired.count)
+                if shouldFetch {
+                    existingLease.isLiveSubscribed = key.isLive
+                }
+                barLeasesByKey[key] = existingLease
+
+                if shouldFetch {
+                    fetchBarSeries(key: desired.key, count: existingLease.requestedCount)
+                }
+            } else {
+                barLeasesByKey[key] = BarLease(
+                    key: desired.key,
+                    requestedCount: desired.count,
+                    isLiveSubscribed: key.isLive,
+                    graceTask: nil
+                )
+                fetchBarSeries(key: desired.key, count: desired.count)
+            }
+        }
+
+        for existingKey in Array(barLeasesByKey.keys) where desiredByKey[existingKey] == nil {
+            guard var lease = barLeasesByKey[existingKey], lease.graceTask == nil else { continue }
+            let grace = configuration.releaseGraceSeconds
+            let clock = self.clock
+            let deadline = clock.now.addingTimeInterval(grace)
+            lease.graceTask = Task { @MainActor [weak self] in
+                do {
+                    if grace > 0 {
+                        try await clock.sleep(until: deadline)
+                    }
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, let self, self.isStarted else { return }
+                guard !self.isBarSeriesNeededNow(existingKey),
+                      let expiring = self.barLeasesByKey.removeValue(forKey: existingKey) else {
+                    return
+                }
+                self.cancelGenerationTask(for: Self.barsGenKey(for: existingKey))
+                if expiring.isLiveSubscribed {
+                    let targetContract = expiring.key.contract
+                    let interval = expiring.key.interval
+                    let ext = expiring.key.extendedHours
+                    self.launchTrackedOperation { [broker = self.broker] in
+                        await broker.stopLiveBars(
+                            contract: targetContract,
+                            interval: interval,
+                            extendedHours: ext
+                        )
+                    }
+                }
+            }
+            barLeasesByKey[existingKey] = lease
+        }
+    }
+
+    private func fetchBarSeries(key: MarketBarSeriesKey, count: Int) {
+        let genKey = Self.barsGenKey(for: key)
+        let query: BarQuery
+        if let td = key.tradeDate {
+            query = .tradeDay(td, count: count)
+        } else {
+            query = .latest(count: count)
+        }
+
+        launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+            do {
+                let bars = try await broker.bars(
+                    contract: key.contract,
+                    interval: key.interval,
+                    query: query,
+                    extendedHours: key.extendedHours,
+                    keepUpToDate: key.isLive
+                )
+                guard let self, isCurrent() else { return }
+                self.seriesStore.storeInitialBars(bars, for: key, asOf: self.clock.now)
+                self.notifyChanged()
+            } catch {
+                guard let self, isCurrent() else { return }
+                self.seriesStore.storeFailure(
+                    Self.asBrokerError(error),
+                    for: key,
+                    preserveExistingReadyOnDisconnect: !self.connectionState.isConnected
+                )
+                self.notifyChanged()
+            }
+        }
+    }
+
+    private func isBarSeriesNeededNow(_ target: MarketBarSeriesKey) -> Bool {
+        for needs in needsBySurface.values {
+            for need in needs {
+                if case .bars(let key, _) = need, key == target {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    // MARK: 6. Volume by Price, Past Sessions, Volatility, Options, News, Scanners
+
+    private func reconcileVolumeByPrice(forceAfterReconnect: Bool) {
+        var desired: [VolumeByPriceKey: Contract] = [:]
+        for needs in needsBySurface.values {
+            for need in needs {
+                if case .volumeByPrice(let c, let rth) = need {
+                    let key = VolumeByPriceKey(contractId: c.id, regularHoursOnly: rth)
+                    desired[key] = symbolDirectory.knownContract(id: c.id) ?? c
+                }
+            }
+        }
+
+        for (key, contract) in desired {
+            let genKey = "vap|\(key.contractId)|\(key.regularHoursOnly)"
+            if var lease = volumeByPriceLeases[key] {
+                lease.graceTask?.cancel()
+                lease.graceTask = nil
+                volumeByPriceLeases[key] = lease
+                if !forceAfterReconnect { continue }
+            } else {
+                volumeByPriceLeases[key] = QueryLease(key: key, parameter: 0, graceTask: nil)
+                if let existing = volumeByPriceReadings[key], case .refused = existing {
+                    volumeByPriceReadings[key] = .waiting
+                }
+            }
+
+            launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+                do {
+                    let buckets = try await broker.volumeProfile(
+                        contract: contract,
+                        regularHoursOnly: key.regularHoursOnly
+                    )
+                    guard let self, isCurrent() else { return }
+                    self.volumeByPriceReadings[key] = .ready(buckets, asOf: self.clock.now)
+                    self.notifyChanged()
+                } catch {
+                    guard let self, isCurrent() else { return }
+                    self.storeQueryFailure(error, into: &self.volumeByPriceReadings, key: key)
+                }
+            }
+        }
+
+        scheduleQueryLeaseGraces(
+            leases: &volumeByPriceLeases,
+            desiredKeys: Set(desired.keys),
+            genKeyPrefix: { "vap|\($0.contractId)|\($0.regularHoursOnly)" }
+        )
+    }
+
+    private func reconcilePastSessions(forceAfterReconnect: Bool) {
+        var desired: [String: (contract: Contract, days: Int)] = [:]
+        for needs in needsBySurface.values {
+            for need in needs {
+                if case .pastSessions(let c, let days) = need {
+                    let best = symbolDirectory.knownContract(id: c.id) ?? c
+                    let clamped = max(1, days)
+                    if let existing = desired[c.id] {
+                        desired[c.id] = (best, max(existing.days, clamped))
+                    } else {
+                        desired[c.id] = (best, clamped)
+                    }
+                }
+            }
+        }
+
+        for (cid, item) in desired {
+            let genKey = "sched|\(cid)"
+            if var lease = pastSessionsLeases[cid] {
+                lease.graceTask?.cancel()
+                lease.graceTask = nil
+                let needsWiderRange = item.days > lease.parameter && activeTaskByGenerationKey[genKey] == nil
+                lease.parameter = max(lease.parameter, item.days)
+                pastSessionsLeases[cid] = lease
+                if !forceAfterReconnect && !needsWiderRange { continue }
+            } else {
+                pastSessionsLeases[cid] = QueryLease(key: cid, parameter: item.days, graceTask: nil)
+                if let existing = pastSessionsReadings[cid], case .refused = existing {
+                    pastSessionsReadings[cid] = .waiting
+                }
+            }
+
+            let targetContract = item.contract
+            let targetDays = pastSessionsLeases[cid]?.parameter ?? item.days
+            launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+                do {
+                    let schedules: [HistoricalDaySchedule]
+                    if let ext = broker as? any MarketExtendedBroker {
+                        schedules = try await ext.tradingSchedule(for: targetContract, lastDays: targetDays)
+                    } else {
+                        let meta = try await broker.contractMetadata(for: targetContract)
+                        guard let self else { return }
+                        schedules = Self.extractHistoricalSchedules(
+                            from: meta.schedule,
+                            lastDays: targetDays,
+                            now: self.clock.now
+                        )
+                    }
+                    guard let self, isCurrent() else { return }
+                    self.pastSessionsReadings[cid] = .ready(schedules, asOf: self.clock.now)
+                    self.notifyChanged()
+                } catch {
+                    guard let self, isCurrent() else { return }
+                    self.storeQueryFailure(error, into: &self.pastSessionsReadings, key: cid)
+                }
+            }
+        }
+
+        scheduleQueryLeaseGraces(
+            leases: &pastSessionsLeases,
+            desiredKeys: Set(desired.keys),
+            genKeyPrefix: { "sched|\($0)" }
+        )
+    }
+
+    private func reconcileVolatility(forceAfterReconnect: Bool) {
+        var desired: [VolatilityKey: (contract: Contract, days: Int)] = [:]
+        for needs in needsBySurface.values {
+            for need in needs {
+                if case .volatility(let c, let kind, let days) = need {
+                    let key = VolatilityKey(contractId: c.id, kind: kind)
+                    let best = symbolDirectory.knownContract(id: c.id) ?? c
+                    let clamped = max(1, days)
+                    if let existing = desired[key] {
+                        desired[key] = (best, max(existing.days, clamped))
+                    } else {
+                        desired[key] = (best, clamped)
+                    }
+                }
+            }
+        }
+
+        for (key, item) in desired {
+            let genKey = "vol|\(key.contractId)|\(key.kind.rawValue)"
+            if var lease = volatilityLeases[key] {
+                lease.graceTask?.cancel()
+                lease.graceTask = nil
+                let needsWiderRange = item.days > lease.parameter && activeTaskByGenerationKey[genKey] == nil
+                lease.parameter = max(lease.parameter, item.days)
+                volatilityLeases[key] = lease
+                if !forceAfterReconnect && !needsWiderRange { continue }
+            } else {
+                volatilityLeases[key] = QueryLease(key: key, parameter: item.days, graceTask: nil)
+                if let existing = volatilityReadings[key], case .refused = existing {
+                    volatilityReadings[key] = .waiting
+                }
+            }
+
+            let targetContract = item.contract
+            let targetDays = volatilityLeases[key]?.parameter ?? item.days
+            launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+                do {
+                    let samples: [MarketVolatilitySample]
+                    if let ext = broker as? any MarketExtendedBroker {
+                        samples = try await ext.volatilitySeries(
+                            for: targetContract,
+                            kind: key.kind,
+                            lastDays: targetDays
+                        )
+                    } else {
+                        let meta = try await broker.contractMetadata(for: targetContract)
+                        guard let self else { return }
+                        let now = self.clock.now
+                        let td = meta.schedule.tradeDate(at: now)
+                        let scalar = (key.kind == .implied) ? meta.optionImpliedVolatility : meta.historicalVolatility
+                        if let scalar, scalar.isFinite, scalar > 0 {
+                            samples = [MarketVolatilitySample(tradeDate: td, timestamp: now, value: scalar)]
+                        } else {
+                            samples = []
+                        }
+                    }
+                    guard let self, isCurrent() else { return }
+                    self.volatilityReadings[key] = .ready(samples, asOf: self.clock.now)
+                    self.notifyChanged()
+                } catch {
+                    guard let self, isCurrent() else { return }
+                    self.storeQueryFailure(error, into: &self.volatilityReadings, key: key)
+                }
+            }
+        }
+
+        scheduleQueryLeaseGraces(
+            leases: &volatilityLeases,
+            desiredKeys: Set(desired.keys),
+            genKeyPrefix: { "vol|\($0.contractId)|\($0.kind.rawValue)" }
+        )
+    }
+
+    private func reconcileExpirations(forceAfterReconnect: Bool) {
+        var desiredSymbols: Set<String> = []
+        for needs in needsBySurface.values {
+            for need in needs {
+                if case .expirations(let sym) = need {
+                    let norm = SymbolDirectory.normalizeSymbol(sym)
+                    if !norm.isEmpty {
+                        desiredSymbols.insert(norm)
+                    }
+                }
+            }
+        }
+
+        for sym in desiredSymbols {
+            let genKey = "exp|\(sym)"
+            if var lease = expirationsLeases[sym] {
+                lease.graceTask?.cancel()
+                lease.graceTask = nil
+                expirationsLeases[sym] = lease
+                if !forceAfterReconnect { continue }
+            } else {
+                expirationsLeases[sym] = QueryLease(key: sym, parameter: 0, graceTask: nil)
+                if let existing = expirationsReadings[sym], case .refused = existing {
+                    expirationsReadings[sym] = .waiting
+                }
+            }
+
+            launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+                do {
+                    let specs = try await broker.optionExpirations(underlying: sym)
+                    guard let self, isCurrent() else { return }
+                    self.expirationsReadings[sym] = .ready(specs, asOf: self.clock.now)
+                    self.notifyChanged()
+                } catch {
+                    guard let self, isCurrent() else { return }
+                    self.storeQueryFailure(error, into: &self.expirationsReadings, key: sym)
+                }
+            }
+        }
+
+        scheduleQueryLeaseGraces(
+            leases: &expirationsLeases,
+            desiredKeys: desiredSymbols,
+            genKeyPrefix: { "exp|\($0)" }
+        )
+    }
+
+    private func reconcileChains(forceAfterReconnect: Bool) {
+        var desiredKeys: Set<OptionChainKey> = []
+        for needs in needsBySurface.values {
+            for need in needs {
+                if case .chain(let sym, let exp) = need {
+                    let normSym = SymbolDirectory.normalizeSymbol(sym)
+                    let normExp = MarketNeed.cleanExpiry(exp)
+                    if !normSym.isEmpty, !normExp.isEmpty {
+                        desiredKeys.insert(OptionChainKey(symbol: normSym, expiry: normExp))
+                    }
+                }
+            }
+        }
+
+        for key in desiredKeys {
+            let genKey = "chain|\(key.symbol)|\(key.expiry)"
+            if var lease = chainLeases[key] {
+                lease.graceTask?.cancel()
+                lease.graceTask = nil
+                chainLeases[key] = lease
+                if !forceAfterReconnect { continue }
+            } else {
+                chainLeases[key] = QueryLease(key: key, parameter: 0, graceTask: nil)
+                if let existing = chainReadings[key], case .refused = existing {
+                    chainReadings[key] = .waiting
+                }
+            }
+
+            launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+                do {
+                    let snap = try await broker.optionChain(underlying: key.symbol, expiryId: key.expiry)
+                    guard let self, isCurrent() else { return }
+                    let now = self.clock.now
+                    self.registerOptionChainContracts(from: snap, asOf: now)
+                    self.chainReadings[key] = .ready(snap, asOf: now)
+                    self.notifyChanged()
+                } catch {
+                    guard let self, isCurrent() else { return }
+                    self.storeQueryFailure(error, into: &self.chainReadings, key: key)
+                }
+            }
+        }
+
+        scheduleQueryLeaseGraces(
+            leases: &chainLeases,
+            desiredKeys: desiredKeys,
+            genKeyPrefix: { "chain|\($0.symbol)|\($0.expiry)" }
+        )
+    }
+
+    private func reconcileHeadlines(forceAfterReconnect: Bool) {
+        var desired: [String?: Int] = [:]
+        for needs in needsBySurface.values {
+            for need in needs {
+                if case .headlines(let sym, let lim) = need {
+                    let key = sym.map(SymbolDirectory.normalizeSymbol)
+                    let clamped = max(1, lim)
+                    desired[key] = max(desired[key] ?? 0, clamped)
+                }
+            }
+        }
+
+        for (key, limit) in desired {
+            let genKey = "news|\(key ?? "*ALL*")"
+            if var lease = headlinesLeases[key] {
+                lease.graceTask?.cancel()
+                lease.graceTask = nil
+                let needsMore = limit > lease.parameter && activeTaskByGenerationKey[genKey] == nil
+                lease.parameter = max(lease.parameter, limit)
+                headlinesLeases[key] = lease
+                if !forceAfterReconnect && !needsMore { continue }
+            } else {
+                headlinesLeases[key] = QueryLease(key: key, parameter: limit, graceTask: nil)
+                if let existing = headlinesReadings[key], case .refused = existing {
+                    headlinesReadings[key] = .waiting
+                }
+            }
+
+            let targetLimit = headlinesLeases[key]?.parameter ?? limit
+            launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+                do {
+                    let items = try await broker.headlines(symbol: key, limit: targetLimit)
+                    guard let self, isCurrent() else { return }
+                    self.headlinesReadings[key] = .ready(items, asOf: self.clock.now)
+                    self.notifyChanged()
+                } catch {
+                    guard let self, isCurrent() else { return }
+                    self.storeQueryFailure(error, into: &self.headlinesReadings, key: key)
+                }
+            }
+        }
+
+        scheduleQueryLeaseGraces(
+            leases: &headlinesLeases,
+            desiredKeys: Set(desired.keys),
+            genKeyPrefix: { "news|\($0 ?? "*ALL*")" }
+        )
+    }
+
+    private func reconcileScans(forceAfterReconnect: Bool) {
+        var desired: [String: Int] = [:]
+        for needs in needsBySurface.values {
+            for need in needs {
+                if case .scan(let code, let lim) = need {
+                    let clean = MarketNeed.cleanCode(code)
+                    if !clean.isEmpty {
+                        desired[clean] = max(desired[clean] ?? 0, max(1, lim))
+                    }
+                }
+            }
+        }
+
+        for (code, limit) in desired {
+            let genKey = "scan|\(code)"
+            if var lease = scanLeases[code] {
+                lease.graceTask?.cancel()
+                lease.graceTask = nil
+                let needsMore = limit > lease.parameter && activeTaskByGenerationKey[genKey] == nil
+                lease.parameter = max(lease.parameter, limit)
+                scanLeases[code] = lease
+                if !forceAfterReconnect && !needsMore { continue }
+            } else {
+                scanLeases[code] = QueryLease(key: code, parameter: limit, graceTask: nil)
+                if let existing = scanReadings[code], case .refused = existing {
+                    scanReadings[code] = .waiting
+                }
+            }
+
+            let targetLimit = scanLeases[code]?.parameter ?? limit
+            launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+                do {
+                    let rows = try await broker.runScanner(code: code, limit: targetLimit)
+                    guard let self, isCurrent() else { return }
+                    let now = self.clock.now
+                    for row in rows {
+                        self.symbolDirectory.registerContract(row.contract, asOf: now)
+                    }
+                    self.scanReadings[code] = .ready(rows, asOf: now)
+                    self.notifyChanged()
+                } catch {
+                    guard let self, isCurrent() else { return }
+                    self.storeQueryFailure(error, into: &self.scanReadings, key: code)
+                }
+            }
+        }
+
+        scheduleQueryLeaseGraces(
+            leases: &scanLeases,
+            desiredKeys: Set(desired.keys),
+            genKeyPrefix: { "scan|\($0)" }
+        )
+    }
+
+    private func reconcileScannerDescriptors(forceAfterReconnect: Bool) {
+        let needed = needsBySurface.values.contains { needs in
+            needs.contains(.scannerDescriptors)
+        }
+        if needed {
+            scannerDescriptorsLeaseGraceTask?.cancel()
+            scannerDescriptorsLeaseGraceTask = nil
+            if !isScannerDescriptorsLeased || forceAfterReconnect {
+                isScannerDescriptorsLeased = true
+                launchGenerationGuardedOperation(key: "scannerDescriptors") { [weak self, broker] isCurrent in
+                    let descriptors = await broker.scannerDescriptors()
+                    guard let self, isCurrent() else { return }
+                    self.scannerDescriptorsReading = .ready(descriptors, asOf: self.clock.now)
+                    self.notifyChanged()
+                }
+            }
+        } else if isScannerDescriptorsLeased && scannerDescriptorsLeaseGraceTask == nil {
+            let grace = configuration.releaseGraceSeconds
+            let clock = self.clock
+            let deadline = clock.now.addingTimeInterval(grace)
+            scannerDescriptorsLeaseGraceTask = Task { @MainActor [weak self] in
+                do {
+                    if grace > 0 { try await clock.sleep(until: deadline) }
+                } catch { return }
+                guard !Task.isCancelled, let self, self.isStarted else { return }
+                let stillNeeded = self.needsBySurface.values.contains { $0.contains(.scannerDescriptors) }
+                if !stillNeeded {
+                    self.isScannerDescriptorsLeased = false
+                    self.scannerDescriptorsLeaseGraceTask = nil
+                    self.cancelGenerationTask(for: "scannerDescriptors")
+                }
+            }
+        }
+    }
+
+    private func reconcileNewsProviders(forceAfterReconnect: Bool) {
+        let needed = needsBySurface.values.contains { needs in
+            needs.contains(.newsProviders)
+        }
+        if needed {
+            newsProvidersLeaseGraceTask?.cancel()
+            newsProvidersLeaseGraceTask = nil
+            if !isNewsProvidersLeased || forceAfterReconnect {
+                isNewsProvidersLeased = true
+                launchGenerationGuardedOperation(key: "newsProviders") { [weak self, broker] isCurrent in
+                    let providers = await broker.newsProviders()
+                    guard let self, isCurrent() else { return }
+                    self.newsProvidersReading = .ready(providers, asOf: self.clock.now)
+                    self.notifyChanged()
+                }
+            }
+        } else if isNewsProvidersLeased && newsProvidersLeaseGraceTask == nil {
+            let grace = configuration.releaseGraceSeconds
+            let clock = self.clock
+            let deadline = clock.now.addingTimeInterval(grace)
+            newsProvidersLeaseGraceTask = Task { @MainActor [weak self] in
+                do {
+                    if grace > 0 { try await clock.sleep(until: deadline) }
+                } catch { return }
+                guard !Task.isCancelled, let self, self.isStarted else { return }
+                let stillNeeded = self.needsBySurface.values.contains { $0.contains(.newsProviders) }
+                if !stillNeeded {
+                    self.isNewsProvidersLeased = false
+                    self.newsProvidersLeaseGraceTask = nil
+                    self.cancelGenerationTask(for: "newsProviders")
+                }
+            }
+        }
+    }
+
+    private func scheduleQueryLeaseGraces<Key: Hashable>(
+        leases: inout [Key: QueryLease<Key>],
+        desiredKeys: Set<Key>,
+        genKeyPrefix: @escaping (Key) -> String
+    ) {
+        let grace = configuration.releaseGraceSeconds
+        let clock = self.clock
+        let deadline = clock.now.addingTimeInterval(grace)
+        for existingKey in Array(leases.keys) where !desiredKeys.contains(existingKey) {
+            guard var lease = leases[existingKey], lease.graceTask == nil else { continue }
+            let genKey = genKeyPrefix(existingKey)
+            lease.graceTask = Task { @MainActor [weak self] in
+                do {
+                    if grace > 0 {
+                        try await clock.sleep(until: deadline)
+                    }
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, let self, self.isStarted else { return }
+                self.expireQueryLeaseIfStillUnneeded(key: existingKey, genKey: genKey)
+            }
+            leases[existingKey] = lease
+        }
+    }
+
+    private func expireQueryLeaseIfStillUnneeded<Key: Hashable>(key: Key, genKey: String) {
+        if let vapKey = key as? VolumeByPriceKey {
+            let needed = needsBySurface.values.contains { needs in
+                needs.contains {
+                    if case .volumeByPrice(let c, let rth) = $0 {
+                        return c.id == vapKey.contractId && rth == vapKey.regularHoursOnly
+                    }
+                    return false
+                }
+            }
+            if !needed {
+                volumeByPriceLeases.removeValue(forKey: vapKey)
+                cancelGenerationTask(for: genKey)
+            }
+        } else if let volKey = key as? VolatilityKey {
+            let needed = needsBySurface.values.contains { needs in
+                needs.contains {
+                    if case .volatility(let c, let kind, _) = $0 {
+                        return c.id == volKey.contractId && kind == volKey.kind
+                    }
+                    return false
+                }
+            }
+            if !needed {
+                volatilityLeases.removeValue(forKey: volKey)
+                cancelGenerationTask(for: genKey)
+            }
+        } else if let chainKey = key as? OptionChainKey {
+            let needed = needsBySurface.values.contains { needs in
+                needs.contains {
+                    if case .chain(let sym, let exp) = $0 {
+                        return SymbolDirectory.normalizeSymbol(sym) == chainKey.symbol
+                            && MarketNeed.cleanExpiry(exp) == chainKey.expiry
+                    }
+                    return false
+                }
+            }
+            if !needed {
+                chainLeases.removeValue(forKey: chainKey)
+                cancelGenerationTask(for: genKey)
+            }
+        } else if genKey.hasPrefix("sched|"), let cid = key as? String {
+            let needed = needsBySurface.values.contains { needs in
+                needs.contains {
+                    if case .pastSessions(let c, _) = $0 { return c.id == cid }
+                    return false
+                }
+            }
+            if !needed {
+                pastSessionsLeases.removeValue(forKey: cid)
+                cancelGenerationTask(for: genKey)
+            }
+        } else if genKey.hasPrefix("exp|"), let sym = key as? String {
+            let needed = needsBySurface.values.contains { needs in
+                needs.contains {
+                    if case .expirations(let s) = $0 {
+                        return SymbolDirectory.normalizeSymbol(s) == sym
+                    }
+                    return false
+                }
+            }
+            if !needed {
+                expirationsLeases.removeValue(forKey: sym)
+                cancelGenerationTask(for: genKey)
+            }
+        } else if genKey.hasPrefix("scan|"), let code = key as? String {
+            let needed = needsBySurface.values.contains { needs in
+                needs.contains {
+                    if case .scan(let c, _) = $0 {
+                        return MarketNeed.cleanCode(c) == code
+                    }
+                    return false
+                }
+            }
+            if !needed {
+                scanLeases.removeValue(forKey: code)
+                cancelGenerationTask(for: genKey)
+            }
+        } else if genKey.hasPrefix("news|"), let optSym = key as? String? {
+            let needed = needsBySurface.values.contains { needs in
+                needs.contains {
+                    if case .headlines(let s, _) = $0 {
+                        return s.map(SymbolDirectory.normalizeSymbol) == optSym
+                    }
+                    return false
+                }
+            }
+            if !needed {
+                headlinesLeases.removeValue(forKey: optSym)
+                cancelGenerationTask(for: genKey)
+            }
+        }
+    }
+
+    private func storeQueryFailure<Key: Hashable, Value: Sendable>(
+        _ error: any Error,
+        into table: inout [Key: MarketReading<Value>],
+        key: Key
+    ) {
+        let brokerErr = Self.asBrokerError(error)
+        if !connectionState.isConnected,
+           case .notConnected = brokerErr,
+           table[key]?.isReady == true {
+            return
+        }
+        if case .notConnected = brokerErr, table[key]?.isReady == true {
+            return
+        }
+        table[key] = .refused(brokerErr)
+        notifyChanged()
+    }
+
+    // MARK: - Search Execution
+
+    private func dispatchSearch(normalizedQuery: String, queryKey: String) {
+        inFlightSearchQueryKey = queryKey
+        let genKey = "search|\(queryKey)"
+
+        launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
+            do {
+                let matches = try await broker.searchSymbols(query: normalizedQuery)
+                guard let self else { return }
+                if self.inFlightSearchQueryKey == queryKey {
+                    self.inFlightSearchQueryKey = nil
+                }
+                guard isCurrent() else { return }
+                let now = self.clock.now
+                for match in matches {
+                    self.symbolDirectory.registerContract(match.contract, asOf: now)
+                }
+                self.searchReadingsByQuery[queryKey] = .ready(matches, asOf: now)
+                self.notifyChanged()
+            } catch {
+                guard let self else { return }
+                if self.inFlightSearchQueryKey == queryKey {
+                    self.inFlightSearchQueryKey = nil
+                }
+                guard isCurrent() else { return }
+                self.searchReadingsByQuery[queryKey] = .refused(Self.asBrokerError(error))
+                self.notifyChanged()
+            }
+        }
+    }
+
+    // MARK: - Generation & In-Flight Task Primitives
+
+    @discardableResult
+    private func bumpGeneration(for key: String) -> UInt64 {
+        generationCounter &+= 1
+        let gen = generationCounter
+        currentGenerationByKey[key] = gen
+        if let old = activeTaskByGenerationKey.removeValue(forKey: key) {
+            old.task.cancel()
+            endInFlightOperation(token: old.token)
+        }
+        return gen
+    }
+
+    private func cancelGenerationTask(for key: String) {
+        _ = bumpGeneration(for: key)
+    }
+
+    private func launchGenerationGuardedOperation(
+        key: String,
+        operation: @escaping @MainActor (_ isCurrent: @MainActor () -> Bool) async -> Void
+    ) {
+        let generation = bumpGeneration(for: key)
+        let token = beginInFlightOperation()
+        let task = Task { @MainActor [weak self] in
+            await operation { [weak self] in
+                guard let self, self.isStarted else { return false }
+                return self.currentGenerationByKey[key] == generation
+            }
+            guard let self else { return }
+            if self.activeTaskByGenerationKey[key]?.token == token {
+                self.activeTaskByGenerationKey.removeValue(forKey: key)
+            }
+            self.endInFlightOperation(token: token)
+        }
+        activeTaskByGenerationKey[key] = (token: token, task: task)
+    }
+
+    private func launchTrackedOperation(_ operation: @escaping @MainActor () async -> Void) {
+        let token = beginInFlightOperation()
+        Task { @MainActor [weak self] in
+            await operation()
+            self?.endInFlightOperation(token: token)
+        }
+    }
+
+    private func beginInFlightOperation() -> UInt64 {
+        let token = nextInFlightToken
+        nextInFlightToken &+= 1
+        activeInFlightTokens.insert(token)
+        return token
+    }
+
+    private func endInFlightOperation(token: UInt64) {
+        if activeInFlightTokens.remove(token) != nil {
+            resumeSettledWaitersIfIdle()
+        }
+    }
+
+    private func resumeSettledWaitersIfIdle() {
+        guard activeInFlightTokens.isEmpty, !settledWaiters.isEmpty else { return }
+        let waiters = settledWaiters
+        settledWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    private func cancelAllInFlightTasks() {
+        generationCounter &+= 1
+        currentGenerationByKey.removeAll()
+        let tasks = activeTaskByGenerationKey.values
+        activeTaskByGenerationKey.removeAll()
+        for item in tasks {
+            item.task.cancel()
+        }
+        activeInFlightTokens.removeAll()
+        resumeSettledWaitersIfIdle()
+    }
+
+    private func cancelAllGraceTasks() {
+        for slot in quoteSlotsByContractId.values { slot.graceTask?.cancel() }
+        for slot in bookSlotsByContractId.values { slot.graceTask?.cancel() }
+        for slot in tradesSlotsByContractId.values { slot.graceTask?.cancel() }
+        for lease in barLeasesByKey.values { lease.graceTask?.cancel() }
+        for lease in volumeByPriceLeases.values { lease.graceTask?.cancel() }
+        for lease in pastSessionsLeases.values { lease.graceTask?.cancel() }
+        for lease in volatilityLeases.values { lease.graceTask?.cancel() }
+        for lease in expirationsLeases.values { lease.graceTask?.cancel() }
+        for lease in chainLeases.values { lease.graceTask?.cancel() }
+        for lease in headlinesLeases.values { lease.graceTask?.cancel() }
+        for lease in scanLeases.values { lease.graceTask?.cancel() }
+        scannerDescriptorsLeaseGraceTask?.cancel()
+        scannerDescriptorsLeaseGraceTask = nil
+        newsProvidersLeaseGraceTask?.cancel()
+        newsProvidersLeaseGraceTask = nil
+    }
+
+    // MARK: - Helpers
+
+    private func notifyChanged() {
+        onChange?()
+    }
+
+    private func updateRequestOrdering(for surface: MarketSurface, newNeeds: Set<MarketNeed>) {
+        var surfaceBooks = bookOrderBySurfaceAndContract[surface] ?? [:]
+        var nextBookIds: Set<String> = []
+        var surfaceTrades = tradesOrderBySurfaceAndContract[surface] ?? [:]
+        var nextTradeIds: Set<String> = []
+
+        for need in newNeeds {
+            switch need {
+            case .book(let c, _):
+                nextBookIds.insert(c.id)
+                if surfaceBooks[c.id] == nil {
+                    requestOrderCounter &+= 1
+                    surfaceBooks[c.id] = requestOrderCounter
+                }
+            case .trades(let c):
+                nextTradeIds.insert(c.id)
+                if surfaceTrades[c.id] == nil {
+                    requestOrderCounter &+= 1
+                    surfaceTrades[c.id] = requestOrderCounter
+                }
+            default:
+                break
+            }
+        }
+
+        surfaceBooks = surfaceBooks.filter { nextBookIds.contains($0.key) }
+        surfaceTrades = surfaceTrades.filter { nextTradeIds.contains($0.key) }
+        bookOrderBySurfaceAndContract[surface] = surfaceBooks
+        tradesOrderBySurfaceAndContract[surface] = surfaceTrades
+    }
+
+    private func registerContractFromNeed(_ need: MarketNeed) {
+        let now = clock.now
+        switch need {
+        case .contractFacts(let c),
+             .quote(let c),
+             .alertQuote(let c),
+             .book(let c, _),
+             .trades(let c),
+             .volumeByPrice(let c, _),
+             .pastSessions(let c, _),
+             .volatility(let c, _, _):
+            symbolDirectory.registerContract(c, asOf: now)
+        case .bars(let key, _):
+            symbolDirectory.registerContract(key.contract, asOf: now)
+        default:
+            break
+        }
+    }
+
+    private func registerOptionChainContracts(from snapshot: OptionChainSnapshot, asOf: Date) {
+        let expiry = MarketNeed.cleanExpiry(snapshot.expiryId)
+        guard expiry.count == 8 else { return }
+        for row in snapshot.rows where !row.isAdjustedNonStandard {
+            if let call = try? Contract.option(
+                underlying: snapshot.symbol,
+                expiry: expiry,
+                strike: row.strike,
+                right: .call
+            ) {
+                symbolDirectory.registerContract(call, asOf: asOf)
+            }
+            if let put = try? Contract.option(
+                underlying: snapshot.symbol,
+                expiry: expiry,
+                strike: row.strike,
+                right: .put
+            ) {
+                symbolDirectory.registerContract(put, asOf: asOf)
+            }
+        }
+    }
+
+    private func mergeExistingGreeksIfNeeded(into incoming: Quote, contractId: String) -> Quote {
+        guard incoming.greeks == nil,
+              case .ready(let existingGreeks, _) = greeksByContractId[contractId] else {
+            return incoming
+        }
+        return Self.replacingGreeks(on: incoming, with: existingGreeks)
+    }
+
+    private func applyNotice2152IfNeeded(to snapshot: OrderBookSnapshot) -> OrderBookSnapshot {
+        guard snapshot.note == nil, let notice = lastDepthSubscriptionNotice else {
+            return snapshot
+        }
+        return OrderBookSnapshot(
+            symbol: snapshot.symbol,
+            bids: snapshot.bids,
+            asks: snapshot.asks,
+            isFullDepthSubscribed: snapshot.isFullDepthSubscribed,
+            limitation: snapshot.limitation,
+            note: notice
+        )
+    }
+
+    private func prependLiveHeadline(_ headline: NewsHeadline, asOf: Date) {
+        if case .ready(var allItems, _) = headlinesReadings[nil],
+           !allItems.contains(where: { $0.id == headline.id }) {
+            allItems.insert(headline, at: 0)
+            headlinesReadings[nil] = .ready(allItems, asOf: asOf)
+        }
+        for rawSym in headline.relatedSymbols {
+            let norm = SymbolDirectory.normalizeSymbol(rawSym)
+            let key: String? = norm
+            if case .ready(var symItems, _) = headlinesReadings[key],
+               !symItems.contains(where: { $0.id == headline.id }) {
+                symItems.insert(headline, at: 0)
+                headlinesReadings[key] = .ready(symItems, asOf: asOf)
+            }
+        }
+    }
+
+    private func updateCachedChainWithOptionQuote(contractId: String, quote: Quote, asOf: Date) {
+        guard let optContract = symbolDirectory.knownContract(id: contractId),
+              let spec = optContract.option,
+              spec.multiplier == 100 else {
+            return
+        }
+        let key = OptionChainKey(symbol: optContract.symbol, expiry: spec.expiry)
+        guard case .ready(let snap, _) = chainReadings[key] else { return }
+        let updatedRows = snap.rows.map { row -> OptionChainRow in
+            guard !row.isAdjustedNonStandard, abs(row.strike - spec.strike) < 1e-6 else {
+                return row
+            }
+            if spec.right == .call {
+                let updatedCall = Self.mergingQuote(quote, into: row.call)
+                return OptionChainRow(
+                    strike: row.strike,
+                    call: updatedCall,
+                    put: row.put,
+                    spot: snap.spot,
+                    expectedMove: snap.expectedMove,
+                    isAdjustedNonStandard: row.isAdjustedNonStandard
+                )
+            } else {
+                let updatedPut = Self.mergingQuote(quote, into: row.put)
+                return OptionChainRow(
+                    strike: row.strike,
+                    call: row.call,
+                    put: updatedPut,
+                    spot: snap.spot,
+                    expectedMove: snap.expectedMove,
+                    isAdjustedNonStandard: row.isAdjustedNonStandard
+                )
+            }
+        }
+        guard updatedRows != snap.rows else { return }
+        let rebuiltChain = OptionChain(
+            symbol: snap.symbol,
+            expiryId: snap.expiryId,
+            expiryDate: snap.expiryDate,
+            expiryLabel: snap.expiryLabel,
+            dte: snap.dte,
+            spot: snap.spot,
+            impliedVolatility: snap.impliedVolatility,
+            ivRank: snap.ivRank,
+            expectedMove: snap.expectedMove,
+            strikeStep: snap.strikeStep,
+            rows: updatedRows,
+            atmIndex: snap.atmIndex
+        )
+        chainReadings[key] = .ready(
+            OptionChainSnapshot(
+                chain: rebuiltChain,
+                historicalVolatility: snap.historicalVolatility,
+                feedKind: snap.feedKind,
+                asOfTimestamp: asOf
+            ),
+            asOf: asOf
+        )
+    }
+
+    private func updateCachedChainWithOptionGreeks(contract: Contract, greeks: OptionGreeks, asOf: Date) {
+        guard let spec = contract.option, spec.multiplier == 100 else { return }
+        let key = OptionChainKey(symbol: contract.symbol, expiry: spec.expiry)
+        guard case .ready(let snap, _) = chainReadings[key] else { return }
+        let updatedRows = snap.rows.map { row -> OptionChainRow in
+            guard !row.isAdjustedNonStandard, abs(row.strike - spec.strike) < 1e-6 else {
+                return row
+            }
+            if spec.right == .call {
+                let updatedCall = Self.mergingGreeks(greeks, into: row.call)
+                return OptionChainRow(
+                    strike: row.strike,
+                    call: updatedCall,
+                    put: row.put,
+                    spot: snap.spot,
+                    expectedMove: snap.expectedMove,
+                    isAdjustedNonStandard: row.isAdjustedNonStandard
+                )
+            } else {
+                let updatedPut = Self.mergingGreeks(greeks, into: row.put)
+                return OptionChainRow(
+                    strike: row.strike,
+                    call: row.call,
+                    put: updatedPut,
+                    spot: snap.spot,
+                    expectedMove: snap.expectedMove,
+                    isAdjustedNonStandard: row.isAdjustedNonStandard
+                )
+            }
+        }
+        guard updatedRows != snap.rows else { return }
+        let rebuiltChain = OptionChain(
+            symbol: snap.symbol,
+            expiryId: snap.expiryId,
+            expiryDate: snap.expiryDate,
+            expiryLabel: snap.expiryLabel,
+            dte: snap.dte,
+            spot: snap.spot,
+            impliedVolatility: snap.impliedVolatility,
+            ivRank: snap.ivRank,
+            expectedMove: snap.expectedMove,
+            strikeStep: snap.strikeStep,
+            rows: updatedRows,
+            atmIndex: snap.atmIndex
+        )
+        chainReadings[key] = .ready(
+            OptionChainSnapshot(
+                chain: rebuiltChain,
+                historicalVolatility: snap.historicalVolatility,
+                feedKind: snap.feedKind,
+                asOfTimestamp: asOf
+            ),
+            asOf: asOf
+        )
+    }
+
+    private static func mergingQuote(_ quote: Quote, into leg: OptionChainQuote) -> OptionChainQuote {
+        OptionChainQuote(
+            bid: quote.bid ?? leg.bid,
+            ask: quote.ask ?? leg.ask,
+            mid: quote.midpoint ?? leg.mid,
+            last: quote.last ?? leg.last,
+            mark: quote.markPrice ?? leg.mark,
+            impliedVolatility: quote.greeks?.impliedVolatility ?? quote.optionImpliedVolatility ?? leg.impliedVolatility,
+            delta: quote.greeks?.delta ?? leg.delta,
+            gamma: quote.greeks?.gamma ?? leg.gamma,
+            theta: quote.greeks?.theta ?? leg.theta,
+            vega: quote.greeks?.vega ?? leg.vega,
+            openInterest: quote.openInterest ?? leg.openInterest,
+            volume: quote.volume ?? leg.volume,
+            heldQuantity: leg.heldQuantity,
+            hasWorkingOrder: leg.hasWorkingOrder,
+            isAdjustedNonStandard: leg.isAdjustedNonStandard
+        )
+    }
+
+    private static func mergingGreeks(_ greeks: OptionGreeks, into leg: OptionChainQuote) -> OptionChainQuote {
+        OptionChainQuote(
+            bid: leg.bid,
+            ask: leg.ask,
+            mid: leg.mid,
+            last: leg.last,
+            mark: greeks.optionPrice ?? leg.mark,
+            impliedVolatility: greeks.impliedVolatility ?? leg.impliedVolatility,
+            delta: greeks.delta ?? leg.delta,
+            gamma: greeks.gamma ?? leg.gamma,
+            theta: greeks.theta ?? leg.theta,
+            vega: greeks.vega ?? leg.vega,
+            openInterest: leg.openInterest,
+            volume: leg.volume,
+            heldQuantity: leg.heldQuantity,
+            hasWorkingOrder: leg.hasWorkingOrder,
+            isAdjustedNonStandard: leg.isAdjustedNonStandard
+        )
+    }
+
+    private static func replacingGreeks(on quote: Quote, with greeks: OptionGreeks) -> Quote {
+        Quote(
+            symbol: quote.symbol,
+            last: quote.last,
+            lastSize: quote.lastSize,
+            bid: quote.bid,
+            ask: quote.ask,
+            bidSize: quote.bidSize,
+            askSize: quote.askSize,
+            open: quote.open,
+            high: quote.high,
+            low: quote.low,
+            previousClose: quote.previousClose,
+            regularClose: quote.regularClose,
+            markPrice: greeks.optionPrice ?? quote.markPrice,
+            vwap: quote.vwap,
+            volume: quote.volume,
+            averageVolume: quote.averageVolume,
+            openInterest: quote.openInterest,
+            week52High: quote.week52High,
+            week52Low: quote.week52Low,
+            historicalVolatility: quote.historicalVolatility,
+            optionImpliedVolatility: greeks.impliedVolatility ?? quote.optionImpliedVolatility,
+            shortableShares: quote.shortableShares,
+            shortableLevel: quote.shortableLevel,
+            borrowFeeRate: quote.borrowFeeRate,
+            indicativeNAV: quote.indicativeNAV,
+            greeks: greeks,
+            isHalted: quote.isHalted,
+            tickDirection: quote.tickDirection,
+            feedKind: quote.feedKind,
+            lastTradeTimestamp: quote.lastTradeTimestamp
+        )
+    }
+
+    private static func frozenQuote(_ quote: Quote) -> Quote {
+        let frozenFeed: MarketDataFeedKind = quote.feedKind.isDelayed ? .delayedFrozen : .frozen
+        return Quote(
+            symbol: quote.symbol,
+            last: quote.last,
+            lastSize: quote.lastSize,
+            bid: quote.bid,
+            ask: quote.ask,
+            bidSize: quote.bidSize,
+            askSize: quote.askSize,
+            open: quote.open,
+            high: quote.high,
+            low: quote.low,
+            previousClose: quote.previousClose,
+            regularClose: quote.regularClose,
+            markPrice: quote.markPrice,
+            vwap: quote.vwap,
+            volume: quote.volume,
+            averageVolume: quote.averageVolume,
+            openInterest: quote.openInterest,
+            week52High: quote.week52High,
+            week52Low: quote.week52Low,
+            historicalVolatility: quote.historicalVolatility,
+            optionImpliedVolatility: quote.optionImpliedVolatility,
+            shortableShares: quote.shortableShares,
+            shortableLevel: quote.shortableLevel,
+            borrowFeeRate: quote.borrowFeeRate,
+            indicativeNAV: quote.indicativeNAV,
+            greeks: quote.greeks,
+            isHalted: quote.isHalted,
+            tickDirection: quote.tickDirection,
+            feedKind: frozenFeed,
+            lastTradeTimestamp: quote.lastTradeTimestamp
+        )
+    }
+
+    private static func extractHistoricalSchedules(
+        from schedule: SessionSchedule,
+        lastDays: Int,
+        now: Date
+    ) -> [HistoricalDaySchedule] {
+        var out: [HistoricalDaySchedule] = []
+        var cursor = schedule.tradeDate(at: now)
+        var scannedCalendarDays = 0
+        let maxCalendarScan = max(14, lastDays * 3)
+        while out.count < lastDays && scannedCalendarDays < maxCalendarScan {
+            if schedule.isTradingDay(cursor) {
+                let regOpen = schedule.regularOpenMinute(on: cursor)
+                let regClose = schedule.regularCloseMinute(on: cursor)
+                let extClose = schedule.afterHoursCloseMinute(on: cursor)
+                let segments = schedule.segments(for: cursor)
+                let hasEarly = segments.contains { $0.kind == .early }
+                out.append(
+                    HistoricalDaySchedule(
+                        tradeDate: cursor,
+                        regularOpenMinute: regOpen,
+                        regularCloseMinute: regClose,
+                        extendedCloseMinute: extClose,
+                        includesEarlyInTradingHours: hasEarly,
+                        hasEarlyPauseGap: !hasEarly && schedule.hasEarlySession
+                    )
+                )
+            }
+            cursor = cursor.addingCalendarDays(-1)
+            scannedCalendarDays += 1
+        }
+        return out.reversed()
+    }
+
+    private static func barsGenKey(for key: MarketBarSeriesKey) -> String {
+        let tdPart = key.tradeDate?.yyyymmdd ?? "live"
+        return "bars|\(key.contract.id)|\(key.interval.rawValue)|\(key.extendedHours)|\(key.isLive)|\(tdPart)"
+    }
+
+    private static func asBrokerError(_ error: any Error) -> BrokerError {
+        if let brokerErr = error as? BrokerError {
+            return brokerErr
+        }
+        return .gatewayError(code: -1, message: error.localizedDescription)
+    }
+}

@@ -1,0 +1,360 @@
+import Foundation
+import KeelDomain
+
+/// Bounded in-memory time-series and trade-print cache owned by `MarketHub` (`PLAN.md` T27).
+///
+/// - Retains every needed bar series plus up to `maxUnneededSeries` (`60`) least-recently-used unneeded series.
+/// - Joins older paged bars without gaps or duplicate timestamps (`loadOlder`).
+/// - Applies `liveBarUpdated` events (replacing or appending the latest bar) and moves the last point
+///   of non-live current series (`isLive == false && tradeDate == nil`) along with live quotes.
+/// - Retains up to `maxTradesPerContract` (`500`) newest trade prints per `Contract.id`.
+@MainActor
+public final class SeriesStore {
+    private struct SeriesRecord {
+        var key: MarketBarSeriesKey
+        var reading: MarketReading<[Bar]>
+        var isNeeded: Bool
+        var hasReachedEarliestHistory: Bool
+        var lastTouchedSequence: UInt64
+    }
+
+    private struct TradeTapeRecord {
+        var prints: [TradePrint]
+        var lastUpdatedAt: Date?
+        var refusal: BrokerError?
+    }
+
+    public private(set) var maxUnneededSeries: Int
+    public private(set) var maxTradesPerContract: Int
+
+    private var seriesByKey: [MarketBarSeriesKey: SeriesRecord] = [:]
+    private var tradesByContractId: [String: TradeTapeRecord] = [:]
+    private var touchCounter: UInt64 = 0
+
+    public init(
+        maxUnneededSeries: Int = 60,
+        maxTradesPerContract: Int = 500
+    ) {
+        self.maxUnneededSeries = max(0, maxUnneededSeries)
+        self.maxTradesPerContract = max(1, maxTradesPerContract)
+    }
+
+    // MARK: - Bar Series Lifecycle & Reading
+
+    /// Total number of bar series currently held in memory (needed + unneeded).
+    public var totalSeriesCount: Int {
+        seriesByKey.count
+    }
+
+    /// Number of bar series currently held in memory that no surface needs right now.
+    public var unneededSeriesCount: Int {
+        seriesByKey.values.reduce(0) { $0 + ($1.isNeeded ? 0 : 1) }
+    }
+
+    /// Synchronous reading for `key` (never starts a fetch; returns `.waiting` when unknown).
+    public func reading(for key: MarketBarSeriesKey) -> MarketReading<[Bar]> {
+        seriesByKey[key]?.reading ?? .waiting
+    }
+
+    /// Whether `key` has already paged back to the earliest bar the broker can supply.
+    public func hasReachedEarliestHistory(for key: MarketBarSeriesKey) -> Bool {
+        seriesByKey[key]?.hasReachedEarliestHistory ?? false
+    }
+
+    /// Earliest bar currently cached for `key`, if `.ready` and non-empty.
+    public func earliestBar(for key: MarketBarSeriesKey) -> Bar? {
+        seriesByKey[key]?.reading.value?.first
+    }
+
+    /// Current bar count cached for `key`, or `0` if not `.ready`.
+    public func cachedBarCount(for key: MarketBarSeriesKey) -> Int {
+        seriesByKey[key]?.reading.value?.count ?? 0
+    }
+
+    /// Updates which bar series keys are currently needed, preserving prior `.ready` readings and enforcing the 60-unneeded-series LRU cap.
+    public func setNeededKeys(_ neededKeys: Set<MarketBarSeriesKey>) {
+        for needed in neededKeys {
+            touchCounter &+= 1
+            if var existing = seriesByKey[needed] {
+                existing.key = needed
+                existing.isNeeded = true
+                existing.lastTouchedSequence = touchCounter
+                if case .refused = existing.reading {
+                    existing.reading = .waiting
+                }
+                seriesByKey[needed] = existing
+            } else {
+                seriesByKey[needed] = SeriesRecord(
+                    key: needed,
+                    reading: .waiting,
+                    isNeeded: true,
+                    hasReachedEarliestHistory: false,
+                    lastTouchedSequence: touchCounter
+                )
+            }
+        }
+
+        for existingKey in Array(seriesByKey.keys) where !neededKeys.contains(existingKey) {
+            guard var record = seriesByKey[existingKey], record.isNeeded else { continue }
+            touchCounter &+= 1
+            record.isNeeded = false
+            record.lastTouchedSequence = touchCounter
+            seriesByKey[existingKey] = record
+        }
+
+        evictOverflowUnneededSeries()
+    }
+
+    /// Stores a fresh initial or refreshed bar response for `key`, sorted ascending and deduplicated by `Bar.timestamp`.
+    public func storeInitialBars(
+        _ incoming: [Bar],
+        for key: MarketBarSeriesKey,
+        asOf: Date
+    ) {
+        let cleaned = Self.deduplicatedSortedBars(incoming)
+        touchCounter &+= 1
+        let wasNeeded = seriesByKey[key]?.isNeeded ?? false
+        seriesByKey[key] = SeriesRecord(
+            key: key,
+            reading: .ready(cleaned, asOf: asOf),
+            isNeeded: wasNeeded,
+            hasReachedEarliestHistory: incoming.isEmpty,
+            lastTouchedSequence: touchCounter
+        )
+        evictOverflowUnneededSeries()
+    }
+
+    /// Merges an older page of bars into an existing series without gaps or duplicate timestamps.
+    ///
+    /// Returns `true` if the stored bar array changed or `hasReachedEarliestHistory` updated.
+    @discardableResult
+    public func mergeOlderBars(
+        _ olderPage: [Bar],
+        for key: MarketBarSeriesKey,
+        asOf: Date
+    ) -> Bool {
+        guard var record = seriesByKey[key],
+              case .ready(let existingBars, _) = record.reading else {
+            return false
+        }
+
+        let cleanedOlder = Self.deduplicatedSortedBars(olderPage)
+        let previousEarliest = existingBars.first?.timestamp
+        let addedStrictlyOlder: Bool
+        if let prevEarliest = previousEarliest {
+            addedStrictlyOlder = cleanedOlder.contains { $0.timestamp < prevEarliest }
+        } else {
+            addedStrictlyOlder = !cleanedOlder.isEmpty
+        }
+
+        // Merge by timestamp: older page first, then existing newer bars winning on any boundary overlap.
+        var byTimestamp: [Date: Bar] = [:]
+        byTimestamp.reserveCapacity(cleanedOlder.count + existingBars.count)
+        for bar in cleanedOlder {
+            byTimestamp[bar.timestamp] = bar
+        }
+        for bar in existingBars {
+            byTimestamp[bar.timestamp] = bar
+        }
+        let merged = byTimestamp.values.sorted { $0.timestamp < $1.timestamp }
+
+        touchCounter &+= 1
+        record.lastTouchedSequence = touchCounter
+        if !addedStrictlyOlder {
+            let changedFlag = !record.hasReachedEarliestHistory
+            record.hasReachedEarliestHistory = true
+            seriesByKey[key] = record
+            return changedFlag
+        }
+
+        let changed = (merged != existingBars)
+        record.reading = .ready(merged, asOf: asOf)
+        seriesByKey[key] = record
+        return changed
+    }
+
+    /// Records a broker refusal for `key`, preserving any previously `.ready` bars during transient connection loss.
+    public func storeFailure(
+        _ error: BrokerError,
+        for key: MarketBarSeriesKey,
+        preserveExistingReadyOnDisconnect: Bool
+    ) {
+        if preserveExistingReadyOnDisconnect,
+           case .notConnected = error,
+           seriesByKey[key]?.reading.isReady == true {
+            return
+        }
+        touchCounter &+= 1
+        if var record = seriesByKey[key] {
+            record.reading = .refused(error)
+            record.lastTouchedSequence = touchCounter
+            seriesByKey[key] = record
+        } else {
+            seriesByKey[key] = SeriesRecord(
+                key: key,
+                reading: .refused(error),
+                isNeeded: false,
+                hasReachedEarliestHistory: false,
+                lastTouchedSequence: touchCounter
+            )
+            evictOverflowUnneededSeries()
+        }
+    }
+
+    /// Applies a `liveBarUpdated` event: replaces a bar with matching timestamp or appends a newer bar (`PLAN.md` T27).
+    @discardableResult
+    public func applyLiveBar(
+        contractId: String,
+        interval: BarInterval,
+        extendedHours: Bool,
+        bar: Bar,
+        asOf: Date
+    ) -> Bool {
+        var didChange = false
+        for (key, var record) in seriesByKey {
+            guard key.contract.id == contractId,
+                  key.interval == interval,
+                  key.extendedHours == extendedHours,
+                  key.tradeDate == nil,
+                  case .ready(var bars, _) = record.reading else {
+                continue
+            }
+
+            if let lastIdx = bars.indices.last, bars[lastIdx].timestamp == bar.timestamp {
+                if bars[lastIdx] != bar {
+                    bars[lastIdx] = bar
+                }
+            } else if let last = bars.last, bar.timestamp > last.timestamp {
+                bars.append(bar)
+            } else if let matchIdx = bars.firstIndex(where: { $0.timestamp == bar.timestamp }) {
+                bars[matchIdx] = bar
+            } else if bars.isEmpty {
+                bars = [bar]
+            } else {
+                // Out-of-order earlier bar timestamp: insert in sorted position.
+                bars.append(bar)
+                bars.sort { $0.timestamp < $1.timestamp }
+            }
+
+            record.reading = .ready(bars, asOf: asOf)
+            seriesByKey[key] = record
+            didChange = true
+        }
+        return didChange
+    }
+
+    /// Moves the last point of every `.ready` current series WITHOUT a live bar stream (`isLive == false && tradeDate == nil`)
+    /// to follow incoming `Quote` prices (`PLAN.md` T27, "the last point of a series without a live stream follows the quote").
+    @discardableResult
+    public func applyQuoteToNonLiveSeries(
+        contractId: String,
+        quote: Quote,
+        asOf: Date
+    ) -> Bool {
+        let candidatePrice = quote.last ?? quote.markPrice
+        guard let price = candidatePrice, price.isFinite, price > 0 else {
+            return false
+        }
+
+        var didChange = false
+        for (key, var record) in seriesByKey {
+            guard key.contract.id == contractId,
+                  !key.isLive,
+                  key.tradeDate == nil,
+                  case .ready(var bars, _) = record.reading,
+                  let lastIdx = bars.indices.last else {
+                continue
+            }
+
+            let last = bars[lastIdx]
+            let updated = Bar(
+                timestamp: last.timestamp,
+                open: last.open,
+                high: max(last.high, price),
+                low: min(last.low, price),
+                close: price,
+                volume: last.volume,
+                vwap: last.vwap,
+                tradeCount: last.tradeCount,
+                interval: last.interval,
+                session: last.session,
+                tradeDayOffset: last.tradeDayOffset
+            )
+            if updated != last {
+                bars[lastIdx] = updated
+            }
+            record.reading = .ready(bars, asOf: asOf)
+            seriesByKey[key] = record
+            didChange = true
+        }
+        return didChange
+    }
+
+    private func evictOverflowUnneededSeries() {
+        var unneeded: [(key: MarketBarSeriesKey, seq: UInt64)] = []
+        for (key, record) in seriesByKey where !record.isNeeded {
+            unneeded.append((key, record.lastTouchedSequence))
+        }
+        guard unneeded.count > maxUnneededSeries else { return }
+        unneeded.sort { $0.seq < $1.seq }
+        let excessCount = unneeded.count - maxUnneededSeries
+        for item in unneeded.prefix(excessCount) {
+            seriesByKey.removeValue(forKey: item.key)
+        }
+    }
+
+    private static func deduplicatedSortedBars(_ bars: [Bar]) -> [Bar] {
+        guard !bars.isEmpty else { return [] }
+        var byTimestamp: [Date: Bar] = [:]
+        byTimestamp.reserveCapacity(bars.count)
+        for bar in bars {
+            byTimestamp[bar.timestamp] = bar
+        }
+        return byTimestamp.values.sorted { $0.timestamp < $1.timestamp }
+    }
+
+    // MARK: - Trade Prints (`<= 500` Newest Prints per Contract)
+
+    /// Appends a live trade print at index `0` (newest first), trimming to `maxTradesPerContract` (`500`).
+    public func recordTradePrint(
+        contractId: String,
+        print: TradePrint,
+        asOf: Date
+    ) {
+        var tape = tradesByContractId[contractId] ?? TradeTapeRecord(prints: [], lastUpdatedAt: nil, refusal: nil)
+        tape.prints.insert(print, at: 0)
+        if tape.prints.count > maxTradesPerContract {
+            tape.prints.removeLast(tape.prints.count - maxTradesPerContract)
+        }
+        tape.lastUpdatedAt = asOf
+        tape.refusal = nil
+        tradesByContractId[contractId] = tape
+    }
+
+    /// Marks `contractId`'s trade stream as refused (for example when evicted by a 6th concurrent stream),
+    /// while retaining previously collected prints in memory so history is preserved if re-activated.
+    public func setTradesRefusal(_ error: BrokerError?, forContractId contractId: String) {
+        var tape = tradesByContractId[contractId] ?? TradeTapeRecord(prints: [], lastUpdatedAt: nil, refusal: nil)
+        tape.refusal = error
+        tradesByContractId[contractId] = tape
+    }
+
+    /// Synchronous reading of recent trade prints for `contractId`.
+    public func tradesReading(forContractId contractId: String) -> MarketReading<[TradePrint]> {
+        guard let tape = tradesByContractId[contractId] else {
+            return .waiting
+        }
+        if let refusal = tape.refusal {
+            return .refused(refusal)
+        }
+        guard let asOf = tape.lastUpdatedAt else {
+            return .waiting
+        }
+        return .ready(tape.prints, asOf: asOf)
+    }
+
+    /// Number of stored trade prints for `contractId` (capped at `maxTradesPerContract`, `500`).
+    public func storedTradeCount(forContractId contractId: String) -> Int {
+        tradesByContractId[contractId]?.prints.count ?? 0
+    }
+}

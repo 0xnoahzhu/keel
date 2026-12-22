@@ -339,6 +339,7 @@ public final class KeelStore {
     public let undoStack: UndoStack
     public let effects: SystemEffects
     public let replayEngine: ReplayEngine
+    public let market: MarketHub
 
     // MARK: - Published Workspace State
 
@@ -482,8 +483,10 @@ public final class KeelStore {
         self.lockSymbolList = resolvedLockSymbols
         self.lockManager = resolvedLockManager
         self.replayEngine = replayEngine ?? ReplayEngine()
+        self.market = MarketHub(broker: broker, clock: clock, diskStore: diskStore)
         self.seedCanonicalDataOnEmptyDisk = seedCanonicalDataOnEmptyDisk
         self.replayEngine.updateLiveClock(date: clock.now)
+        self.configureT27MarketHubCallbacks()
 
         // Pre-index canonical US contracts by `Contract.id`.
         for symbol in CanonicalMarket.allSymbols {
@@ -620,6 +623,7 @@ public final class KeelStore {
             liveHeadlines = headlines
         }
         _ = try? await lockSymbolList.setGatewayConnected(connectionState.isConnected)
+        await startT27MarketHub()
 
         isStarted = true
         eventStreamTask = Task { @MainActor [weak self] in
@@ -649,6 +653,7 @@ public final class KeelStore {
         eventStreamTask = nil
         isProcessingBrokerEvent = false
         isStarted = false
+        await stopT27MarketHub()
         await broker.disconnect()
         bumpVersion()
     }
@@ -2285,6 +2290,7 @@ public final class KeelStore {
 
     private func processBrokerEvent(_ event: BrokerEvent) async {
         replayEngine.updateLiveClock(date: clock.now)
+        forwardT27BrokerEvent(event)
 
         switch event {
         case .connectionChanged(let newState):
@@ -3667,5 +3673,35 @@ public final class KeelStore {
     internal func refreshT17NotificationsAndUndo() async {
         await refreshNotificationsAndUndoState()
         bumpVersion()
+    }
+
+    // MARK: - T27 MarketHub Integration
+
+    private func configureT27MarketHubCallbacks() {
+        market.onChange = { [weak self] in
+            guard let self, !self.isProcessingBrokerEvent else { return }
+            self.bumpVersion()
+        }
+        market.eventFlushHook = { [weak self] in
+            await self?.flushBrokerEvents()
+        }
+    }
+
+    private func startT27MarketHub() async {
+        await market.start(attachEventStream: false)
+        var initialContracts = livePositions.map(\.contract)
+        initialContracts.append(contentsOf: liveOpenOrders.map(\.contract))
+        initialContracts.append(contentsOf: liveCompletedOrders.map(\.order.contract))
+        initialContracts.append(contentsOf: liveExecutions.map(\.contract))
+        market.registerKnownContracts(initialContracts, asOf: clock.now)
+        market.handle(.connectionChanged(connectionState))
+    }
+
+    private func stopT27MarketHub() async {
+        await market.stop()
+    }
+
+    private func forwardT27BrokerEvent(_ event: BrokerEvent) {
+        market.handle(event)
     }
 }
