@@ -1,25 +1,38 @@
 import AppKit
 import KeelCore
+import KeelDomain
+import KeelStorage
 import KeelUI
 
-/// `⇧⌘N` 3-column `Notifications` reading page (`PLAN.md` "Working at the same time", filled by `A08`).
+/// The Notifications page (`⇧⌘N`): categories, the list by day, and the notification that is read (`FEATURE-SPEC.md` §7).
 @MainActor
 public final class NotificationsPageViewController: NSViewController {
     public let store: KeelStore
+    let coordinator: AlertsCoordinator
+    let pageView: NotificationsPageView
 
     public var theme: KeelTheme {
-        didSet {
-            surfaceView.theme = theme
-        }
+        didSet { pageView.theme = theme }
     }
 
-    private let surfaceView: NotificationsPagePlaceholderView
+    private var observerToken: UUID?
+    private var isShown = false
+    private var keyboardLoan = AlertsKeyboardLoan()
+    /// The alert whose day the reading column has asked for.
+    private var sparklineId: String?
 
-    public init(store: KeelStore, theme: KeelTheme = .default) {
+    public init(store: KeelStore, theme: KeelTheme = .default, coordinator: AlertsCoordinator? = nil) {
         self.store = store
         self.theme = theme
-        self.surfaceView = NotificationsPagePlaceholderView(theme: theme)
+        let shared = coordinator ?? AlertsCoordinator(store: store)
+        self.coordinator = shared
+        pageView = NotificationsPageView(coordinator: shared, theme: theme)
         super.init(nibName: nil, bundle: nil)
+        shared.listen { [weak self] in self?.refresh() }
+        observerToken = store.addObserver { [weak self] in
+            self?.refresh()
+        }
+        refresh()
     }
 
     @available(*, unavailable)
@@ -28,47 +41,405 @@ public final class NotificationsPageViewController: NSViewController {
     }
 
     override public func loadView() {
-        view = surfaceView
+        view = pageView
     }
-}
 
-@MainActor
-private final class NotificationsPagePlaceholderView: KeelFlippedView, KeelThemeable {
-    var theme: KeelTheme {
-        didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
-            needsDisplay = true
+    public func stop() {
+        observerToken.map(store.removeObserver)
+        observerToken = nil
+    }
+
+    private func refresh() {
+        let isPageShown = store.navigation.page == .notifications
+        if isPageShown {
+            pageView.refresh()
+            loadSparkline()
+            if !isShown {
+                // The arrow keys walk the list as soon as the page is there.
+                Task { @MainActor [weak self] in
+                    guard let self, self.store.navigation.page == .notifications, self.store.overlays.sheet == nil,
+                          self.store.overlays.popover == nil else { return }
+                    self.pageView.reclaimKeys()
+                }
+            }
+        }
+        let wasLeft = isShown && !isPageShown
+        isShown = isPageShown
+        if wasLeft {
+            keyboardLoan.end(for: pageView, keyboard: coordinator.menus.keyboard)
+            coordinator.forgetLevel()
         }
     }
 
-    init(theme: KeelTheme) {
-        self.theme = theme
-        super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+    private func loadSparkline() {
+        let shown = coordinator.notifications.shownId
+        guard shown != sparklineId else { return }
+        sparklineId = shown
+        Task { @MainActor [coordinator] in
+            await coordinator.notifications.loadSparkline()
+        }
+    }
+}
+
+/// The three columns. Below 900 points the categories become a pop-up above the list.
+@MainActor
+final class NotificationsPageView: AlertsSurfaceView {
+    private static let categoriesWidth: CGFloat = 200
+    private static let listWidth: CGFloat = 340
+    private static let narrowListWidth: CGFloat = 300
+    private static let headHeight: CGFloat = 40
+
+    private let coordinator: AlertsCoordinator
+    private var model: NotificationsViewModel { coordinator.notifications }
+
+    let categories: NotificationCategoriesView
+    private let categoriesScroll: AlertsScrollColumn
+    let categoryButton: KeelPullDownButton
+    private let titleLabel: AlertsTextView
+    private let countLabel: AlertsTextView
+    let markAllButton: KeelButton
+    let replayBox: NotificationQuoteView
+    let note: AlertsNoteStripView
+    let list: NotificationListView
+    let listScroll: AlertsScrollColumn
+    let reader: NotificationReaderView
+    let readerScroll: AlertsScrollColumn
+    private var menuTargetId: String?
+    private var readerId: String?
+    private var selectedId: String?
+
+    init(coordinator: AlertsCoordinator, theme: KeelTheme) {
+        self.coordinator = coordinator
+        categories = NotificationCategoriesView(theme: theme)
+        categoriesScroll = AlertsScrollColumn(documentView: categories)
+        categoryButton = KeelPullDownButton(title: "", size: .small, theme: theme)
+        titleLabel = AlertsTextView(size: 13, lineHeight: 16, weight: .bold, theme: theme)
+        countLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .muted, theme: theme)
+        markAllButton = KeelButton(title: "", size: .small, theme: theme)
+        replayBox = NotificationQuoteView(style: .guidance, theme: theme)
+        note = AlertsNoteStripView(insets: NSEdgeInsets(top: 2, left: 10, bottom: 6, right: 10), theme: theme)
+        list = NotificationListView(metrics: .page, theme: theme)
+        listScroll = AlertsScrollColumn(documentView: list)
+        reader = NotificationReaderView(theme: theme)
+        readerScroll = AlertsScrollColumn(documentView: reader)
+        super.init(theme: theme)
+        keyboard = coordinator.menus.keyboard
+        [categoriesScroll, categoryButton, titleLabel, countLabel, markAllButton, replayBox, note, listScroll,
+         readerScroll].forEach(addSubview)
+        connect()
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("NotificationsPageViewController")
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
+    override var acceptsFirstResponder: Bool { true }
+
+    /// `AlertsCoordinator.handleKey` hears every key first; what arrives here is done with.
+    override func keyDown(with event: NSEvent) {}
+
+    override func mouseDown(with event: NSEvent) { reclaimKeys() }
+
+    private var isNarrow: Bool { bounds.width > 0 && Double(bounds.width) < NotificationsViewModel.narrowPageWidth }
+
+    private func connect() {
+        categories.onChoose = { [weak self] category in
+            self?.model.chooseCategory(category)
+            self?.reclaimKeys()
+        }
+        categoryButton.onPress = { [weak self] _ in self?.openCategoryMenu() }
+        markAllButton.onAction = { [weak self] in
+            self?.run { await $0.notifications.markAllRead() }
+            self?.reclaimKeys()
+        }
+        list.onPick = { [weak self] id in
+            self?.run { await $0.notifications.select(id) }
+            self?.reclaimKeys()
+        }
+        list.onOpen = { [weak self] id in self?.run { await $0.perform(.primary, on: id) } }
+        list.onReplay = { [weak self] id in self?.run { await $0.perform(.replayMoment, on: id) } }
+        list.onDismiss = { [weak self] id in
+            self?.run { await $0.notifications.delete(id) }
+            self?.reclaimKeys()
+        }
+        list.onOpenMenu = { [weak self] id, point, view in
+            self?.menuTargetId = id
+            self?.coordinator.openMenu(for: id, at: point, in: view)
+        }
+        list.onShowAll = { [weak self] in
+            self?.model.chooseCategory(.all)
+            self?.reclaimKeys()
+        }
+        reader.onCommand = { [weak self] command in
+            guard let self, let id = self.reader.reader?.id else { return }
+            self.run { await $0.perform(command, on: id) }
+            self.reclaimKeys()
+        }
+        reader.onTypeLevel = { [weak self] in self?.model.typeLevel($0) }
+        reader.onSaveLevel = { [weak self] in
+            self?.run { _ = await $0.notifications.commitLevel() }
+            self?.reclaimKeys()
+        }
+        reader.onCancelLevel = { [weak self] in
+            self?.model.cancelMovingLevel()
+            self?.reclaimKeys()
+        }
+    }
+
+    private func run(_ action: @escaping @MainActor (AlertsCoordinator) async -> Void) {
+        Task { @MainActor [coordinator] in
+            await action(coordinator)
+        }
+    }
+
+    private func openCategoryMenu() {
+        coordinator.menus.open(model.categories.map { category in
+            .item(title: category.menuTitle, isChecked: category.isSelected) { [weak self] in
+                self?.model.chooseCategory(category.id)
+            }
+        }, under: categoryButton)
+    }
+
+    // MARK: Contents
+
+    func refresh() {
+        let model = model
+        categories.show(model.categories, heading: model.tabTitle(.notifications))
+        titleLabel.text = model.pageTitle
+        categoryButton.title = model.pageTitle
+        categoryButton.setAccessibilityLabel(model.pageTitle)
+        countLabel.text = model.pageCountText
+        markAllButton.title = model.markAllReadTitle
+        markAllButton.isEnabled = model.canMarkAllRead
+        markAllButton.disabledReason = model.markAllReadOffReason
+        replayBox.text = model.replayText ?? ""
+        replayBox.isHidden = model.replayText == nil
+        // Alerts have no place of their own on this page, so their note is shown here as well.
+        note.show([.notifications, .alerts], from: coordinator)
+        list.show(
+            model.pageGroups,
+            words: NotificationRowView.Words(model: model),
+            menuTargetId: coordinator.menus.isOpen ? menuTargetId : nil,
+            emptyText: model.pageEmptyText,
+            showAllTitle: model.showAllTitle
+        )
+        setAccessibilityLabel(model.tabTitle(.notifications))
+        refreshReader()
+        layoutIfChanged([
+            categories.rows.map(\.item), model.tabTitle(.notifications), model.pageTitle, model.pageCountText,
+            model.markAllReadTitle, model.replayText, note.note, list.groups, model.pageEmptyText, model.showAllTitle,
+            reader.reader, model.isPopoverOpen ? nil : model.levelEditor, model.readerFooter
+        ])
+    }
+
+    private func refreshReader() {
+        let width = NotificationReaderView.contentWidth(forWidth: readerColumnWidth)
+        reader.show(model.reader(width: Double(width)), model: model)
+        readerWidth = width
+    }
+
+    /// The width the small chart of the reading column was made for.
+    private var readerWidth: CGFloat = 0
+
+    // MARK: Layout
+
+    private var categoriesColumnWidth: CGFloat { isNarrow ? 0 : Self.categoriesWidth }
+    private var listColumnWidth: CGFloat { isNarrow ? Self.narrowListWidth : Self.listWidth }
+    private var readerColumnWidth: CGFloat { max(0, bounds.width - categoriesColumnWidth - listColumnWidth) }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        categoriesScroll.isHidden = isNarrow
+        categoryButton.isHidden = !isNarrow
+        titleLabel.isHidden = isNarrow
+        countLabel.isHidden = isNarrow
+
+        place(categoriesScroll, x: 0, y: 0, width: categoriesColumnWidth, height: height)
+        categoriesScroll.fit(categories.height)
+
+        let listLeft = categoriesColumnWidth
+        let middle = Self.headHeight * 0.5
+        let markWidth = markAllButton.intrinsicContentSize.width
+        let markLeft = listLeft + listColumnWidth - 12 - markWidth
+        place(markAllButton, x: markLeft, midY: middle)
+        var x = listLeft + 12
+        if isNarrow {
+            place(categoryButton, x: x, midY: middle, width: min(categoryButton.intrinsicContentSize.width, markLeft - x - 6))
+        } else {
+            let titleWidth = min(titleLabel.fittingWidth, markLeft - x - 6)
+            x = place(titleLabel, x: x, midY: middle, width: titleWidth) + 6
+            place(countLabel, x: x, midY: middle, width: min(countLabel.fittingWidth, max(0, markLeft - x - 6)))
+        }
+
+        var top = Self.headHeight
+        if !replayBox.isHidden {
+            let width = listColumnWidth - 24
+            let boxHeight = replayBox.height(forWidth: width)
+            place(replayBox, x: listLeft + 12, y: top, width: width, height: boxHeight)
+            top += boxHeight + 6
+        }
+        place(note, x: listLeft, y: top, width: listColumnWidth, height: note.height)
+        top += note.height
+        // The line between the columns stays free.
+        place(listScroll, x: listLeft, y: top, width: listColumnWidth - 1, height: height - top)
+        listScroll.fit(list.height(forWidth: listScroll.contentSize.width))
+
+        place(readerScroll, x: listLeft + listColumnWidth, y: 0, width: readerColumnWidth, height: height)
+        if readerWidth != NotificationReaderView.contentWidth(forWidth: readerColumnWidth) {
+            refreshReader()
+        }
+        readerScroll.fit(reader.height(forWidth: readerScroll.contentSize.width))
+        if readerId != reader.reader?.id {
+            readerId = reader.reader?.id
+            reader.scroll(.zero)
+        }
+        revealSelection()
+    }
+
+    /// The arrow keys may lead below the end of the visible list.
+    private func revealSelection() {
+        let selected = model.shownId
+        guard selected != selectedId else { return }
+        selectedId = selected
+        list.layoutSubtreeIfNeeded()
+        list.revealSelection()
     }
 
     override func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
-
-        let cardRect = bounds.insetBy(dx: 14, dy: 14)
-        if cardRect.width > 40, cardRect.height > 40 {
-            KeelDrawing.strokeRoundedRect(cardRect, radius: KeelMetrics.cardCornerRadius, lineWidth: 1.0, color: theme.line)
+        theme.line.setFill()
+        if !isNarrow {
+            leading(CGRect(x: categoriesColumnWidth - 1, y: 0, width: 1, height: bounds.height)).fill()
         }
+        leading(CGRect(x: categoriesColumnWidth + listColumnWidth - 1, y: 0, width: 1, height: bounds.height)).fill()
+    }
+}
+
+// MARK: - Categories
+
+/// The left column: Needs Action first, then All and Unread, then the kinds, each with its count.
+@MainActor
+final class NotificationCategoriesView: AlertsSurfaceView {
+    private static let headingHeight: CGFloat = 40
+    private static let kindsGap: CGFloat = 12
+
+    var onChoose: ((NotificationPageCategory) -> Void)?
+    private let headingLabel: AlertsTextView
+    private(set) var rows: [NotificationCategoryRowView] = []
+
+    override init(theme: KeelTheme) {
+        headingLabel = AlertsTextView(size: 15, lineHeight: 20, weight: .bold, theme: theme)
+        super.init(theme: theme)
+        addSubview(headingLabel)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.list)
+    }
+
+    func show(_ items: [NotificationCategoryRow], heading: String) {
+        headingLabel.text = heading
+        setAccessibilityLabel(heading)
+        while rows.count < items.count {
+            let row = NotificationCategoryRowView(theme: theme)
+            row.onPress = { [weak self] in self?.onChoose?($0) }
+            addSubview(row)
+            rows.append(row)
+        }
+        for (row, item) in zip(rows, items) {
+            row.item = item
+        }
+        needsLayout = true
+    }
+
+    private func isFirstKind(_ index: Int) -> Bool {
+        guard rows.indices.contains(index), case .kind = rows[index].item?.id else { return false }
+        guard index > 0, case .kind = rows[index - 1].item?.id else { return true }
+        return false
+    }
+
+    var height: CGFloat {
+        let gap = rows.indices.contains(where: isFirstKind) ? Self.kindsGap : 0
+        return Self.headingHeight + CGFloat(rows.count) * NotificationCategoryRowView.height + gap + 8
+    }
+
+    override func layout() {
+        super.layout()
+        place(headingLabel, x: 16, y: 12, width: bounds.width - 32, height: 20)
+        var top = Self.headingHeight
+        for (index, row) in rows.enumerated() {
+            if isFirstKind(index) { top += Self.kindsGap }
+            place(row, x: 8, y: top, width: bounds.width - 16, height: NotificationCategoryRowView.height)
+            top += NotificationCategoryRowView.height
+        }
+    }
+}
+
+@MainActor
+final class NotificationCategoryRowView: AlertsSurfaceView {
+    static let height: CGFloat = 28
+
+    var onPress: ((NotificationPageCategory) -> Void)?
+    private var isHovered = false { didSet { needsDisplay = true } }
+
+    var item: NotificationCategoryRow? {
+        didSet {
+            guard item != oldValue, let item else { return }
+            setAccessibilityLabel(item.countText.isEmpty ? item.title : "\(item.title), \(item.countText)")
+            setAccessibilitySelected(item.isSelected)
+            needsDisplay = true
+        }
+    }
+
+    override init(theme: KeelTheme) {
+        super.init(theme: theme)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+
+    func press() {
+        if let item { onPress?(item.id) }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        press()
+        return true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+    override func mouseDown(with event: NSEvent) { press() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let item else { return }
+        if item.isSelected {
+            KeelDrawing.fillRoundedRect(bounds, radius: 7, color: theme.selectedRowUnfocused)
+        } else if isHovered {
+            KeelDrawing.fillRoundedRect(bounds, radius: 7, color: theme.hoverOverlay)
+        }
+        let countFont = KeelTypography.systemFont(ofSize: 12, weight: item.isUrgent ? .semibold : .regular, tabularDigits: true)
+        let countWidth = item.countText.isEmpty ? 0 : KeelTypography.measureSingleLine(item.countText, font: countFont).width + 1
         KeelTypography.drawSingleLine(
-            "NotificationsPageViewController",
-            in: bounds.insetBy(dx: 24, dy: 0),
-            font: KeelTypography.font(.title3, emphasized: true, tabularDigits: false),
-            color: theme.muted,
-            alignment: .center
+            item.title,
+            in: leading(CGRect(x: 10, y: 0, width: max(0, bounds.width - 20 - countWidth - 8), height: bounds.height)),
+            font: KeelTypography.systemFont(ofSize: 13, weight: item.isSelected ? .semibold : .regular),
+            color: theme.text,
+            alignment: isRightToLeft ? .right : .left
+        )
+        KeelTypography.drawSingleLine(
+            item.countText,
+            in: leading(CGRect(x: bounds.width - 10 - countWidth, y: 0, width: countWidth, height: bounds.height)),
+            font: countFont,
+            color: item.isUrgent ? theme.danger : theme.muted,
+            alignment: isRightToLeft ? .left : .right
         )
     }
 }

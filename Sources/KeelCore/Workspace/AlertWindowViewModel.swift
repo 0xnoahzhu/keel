@@ -1200,3 +1200,120 @@ public final class AlertWindowViewModel {
         return stretches
     }
 }
+
+// MARK: - A08: The Preview's Values for the Chart View
+
+/// What the chart of the window draws: the bars of the last five trading days and the alert's values on them.
+///
+/// `AlertPreview` has the words around the chart; the chart view lays these values out itself.
+public struct AlertPreviewSeries: Sendable, Hashable {
+    /// Where the condition came true.
+    public struct Mark: Sendable, Hashable {
+        public let barIndex: Int
+        /// `nil` puts the mark above the bar, for a volume.
+        public let price: Double?
+        public let isFilled: Bool
+        public let tooltip: String
+    }
+
+    /// The pane of RSI, MACD or KDJ, with one value for each bar.
+    public struct Pane: Sendable, Hashable {
+        public let title: String
+        public let lines: [[Double?]]
+        public let referenceLevels: [Double]
+        public let fixedMinimum: Double?
+        public let fixedMaximum: Double?
+    }
+
+    public let bars: [Bar]
+    public let decimals: Int
+    public let schedule: SessionSchedule
+    /// The day's name under its first bar, by trading day.
+    public let dayLabels: [Int: String]
+    public let level: Double?
+    /// The part of `Enters a Range` that is near enough to be shown.
+    public let rangeLow: Double?
+    public let rangeHigh: Double?
+    /// The prices of the alert that are near enough to be kept in view.
+    public let pricesInView: [Double]
+    public let lastPrice: Double?
+    /// The average or the Bollinger band, one value for each bar.
+    public let overlay: [Double?]
+    public let marks: [Mark]
+    public let pane: Pane?
+}
+
+extension AlertWindowViewModel {
+    /// The chart of the preview, or `nil` for the account and while there are no bars.
+    public var previewSeries: AlertPreviewSeries? {
+        guard subject.category != .account, let data = dataset(for: hours) else { return nil }
+        let result = previewResult
+        let bars = data.displayedOneHourBars
+        let parameters = parameters(for: kind)
+        let days = WorkspaceDayNames(language: localizer.language)
+        let level = catalog.chartLevelPrice(for: kind, parameters: parameters, context: openingContext)
+        let range = catalog.chartRangeZone(for: kind, parameters: parameters, context: openingContext)
+            .flatMap { Self.partWithinReach(of: $0, bars: bars) }
+        return AlertPreviewSeries(
+            bars: bars,
+            decimals: subject.priceDecimals,
+            schedule: data.schedule,
+            dayLabels: Dictionary(
+                bars.compactMap(\.tradeDayOffset).map { ($0, days.date(TradeDate(mockDayOffset: $0))) },
+                uniquingKeysWith: { first, _ in first }
+            ),
+            level: level,
+            rangeLow: range?.low,
+            rangeHigh: range?.high,
+            pricesInView: Self.pricesWorthShowing([level, range?.low, range?.high], bars: bars),
+            lastPrice: makeContext().quote?.last,
+            overlay: result.overlayLine,
+            marks: result.events.map { event in
+                AlertPreviewSeries.Mark(
+                    barIndex: event.displayedOneHourBarIndex,
+                    price: event.price,
+                    isFilled: event.soundsUnderSelectedRule,
+                    tooltip: localizer.slotted(
+                        event.soundsUnderSelectedRule ? "alertwin.dot.sounds" : "alertwin.dot.quiet",
+                        ["t": "\(days.date(event.tradeDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"]
+                    )
+                )
+            },
+            pane: result.subpane.map { pane in
+                AlertPreviewSeries.Pane(
+                    title: pane.title,
+                    lines: pane.lines.map { Self.valuePerBar($0, at: pane.displayedOneHourIndices, count: bars.count) },
+                    referenceLevels: pane.referenceLevels,
+                    fixedMinimum: pane.fixedMinimum,
+                    fixedMaximum: pane.fixedMaximum
+                )
+            }
+        )
+    }
+
+    /// A range far from the market would flatten the candles like a far level.
+    private static func partWithinReach(of range: (low: Double, high: Double), bars: [Bar]) -> (low: Double, high: Double)? {
+        guard let high = bars.map(\.high).max(), let low = bars.map(\.low).min() else { return nil }
+        let reach = max(high - low, high * 0.01)
+        let bottom = max(range.low, low - reach)
+        let top = min(range.high, high + reach)
+        return bottom < top ? (bottom, top) : nil
+    }
+
+    /// An indicator may stand on shorter or longer bars than the chart: the last value of an hour counts, and a straight line
+    /// joins the hours between two values.
+    private static func valuePerBar(_ line: [Double?], at barIndices: [Int], count: Int) -> [Double?] {
+        var values = [Double?](repeating: nil, count: count)
+        for (value, index) in zip(line, barIndices) where value != nil && values.indices.contains(index) {
+            values[index] = value
+        }
+        let known = values.indices.filter { values[$0] != nil }
+        for (start, end) in zip(known, known.dropFirst()) where end - start > 1 {
+            guard let from = values[start], let to = values[end] else { continue }
+            for index in (start + 1)..<end {
+                values[index] = from + (to - from) * Double(index - start) / Double(end - start)
+            }
+        }
+        return values
+    }
+}

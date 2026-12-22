@@ -1211,8 +1211,8 @@ internal enum ChartOverlays {
             )
         }
 
-        // 3. Last-price dotted horizontal hairline across plot
-        if let ly = plan.lastPriceLineY, !layout.isCompactSparkTile {
+        // 3. Last-price dotted horizontal hairline across plot (A08: the preview of an alert has only the tag)
+        if let ly = plan.lastPriceLineY, !layout.isCompactSparkTile, layout.style != .alert {
             ctx.saveGState()
             ctx.setStrokeColor(theme.muted.cgColor)
             ctx.setLineWidth(1.0)

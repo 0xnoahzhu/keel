@@ -170,7 +170,8 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
         case .charts:
             candidateAreas = [.alerts]
         case .notifications:
-            candidateAreas = [.notifications, .alerts]
+            // A08: the page shows its notes in its own list column.
+            candidateAreas = []
         }
         for area in candidateAreas {
             if let note = notes[area] {

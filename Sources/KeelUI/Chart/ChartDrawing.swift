@@ -716,7 +716,7 @@ internal enum ChartDrawing {
             ctx.fill(fullRect)
             KeelDrawing.fillRoundedRect(wellRect, radius: 12.0, color: theme.background)
             KeelDrawing.strokeRoundedRect(wellRect, radius: 12.0, lineWidth: 1.0, color: theme.separator)
-        } else if layout.isCompactSparkTile {
+        } else if layout.isCompactSparkTile || layout.style == .alert {
             theme.panel.setFill()
             ctx.fill(fullRect)
         } else {
@@ -819,7 +819,7 @@ internal enum ChartDrawing {
                     frame: frame,
                     fillStyle: model.candleFillStyle,
                     isFrozen: model.isFrozen,
-                    groundColor: layout.isCompactSparkTile ? theme.panel : theme.background,
+                    groundColor: layout.isCompactSparkTile || layout.style == .alert ? theme.panel : theme.background,
                     indexFilter: { $0 < historicalEndExclusive },
                     theme: theme
                 )
@@ -916,7 +916,7 @@ internal enum ChartDrawing {
                 frame: frame,
                 fillStyle: model.candleFillStyle,
                 isFrozen: model.isFrozen,
-                groundColor: layout.isCompactSparkTile ? theme.panel : theme.background,
+                groundColor: layout.isCompactSparkTile || layout.style == .alert ? theme.panel : theme.background,
                 indexFilter: { $0 == lastIdx },
                 theme: theme
             )

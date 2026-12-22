@@ -38,6 +38,8 @@ public final class MainWindowController: NSWindowController {
     public let commandPalettePopover: CommandPalettePopover
     public let alertWindowSheetController: AlertWindowSheetController
     public let bellPopoverController: BellPopoverController
+    /// A08: what the alert window, the bell's popover and the Notifications page share.
+    public let alertsCoordinator: AlertsCoordinator
     public let settingsWindowController: SettingsWindowController
     public let lockScreenCoverView: LockScreenCoverView
     public let shortcutsWindowController: ShortcutsWindowController
@@ -82,13 +84,17 @@ public final class MainWindowController: NSWindowController {
         self.portfolioPageViewController = PortfolioPageViewController(store: store, theme: initialTheme)
         self.tradePageViewController = TradePageViewController(store: store, theme: initialTheme)
         self.chartsPageViewController = ChartsPageViewController(store: store, theme: initialTheme)
-        self.notificationsPageViewController = NotificationsPageViewController(store: store, theme: initialTheme)
+        // A08: the alerts' view model watches the market from the start of the app, not from the first look at the bell.
+        let alerts = AlertsCoordinator(store: store)
+        self.alertsCoordinator = alerts
+        self.notificationsPageViewController = NotificationsPageViewController(store: store, theme: initialTheme, coordinator: alerts)
 
         self.peekContainerController = PeekContainerController(store: store, theme: initialTheme)
         self.orderWindowSheetController = OrderWindowSheetController(store: store, theme: initialTheme)
         self.commandPalettePopover = CommandPalettePopover(store: store, theme: initialTheme)
-        self.alertWindowSheetController = AlertWindowSheetController(store: store, theme: initialTheme)
-        self.bellPopoverController = BellPopoverController(store: store, theme: initialTheme)
+        self.alertWindowSheetController = AlertWindowSheetController(store: store, theme: initialTheme, menus: alerts.menus)
+        alerts.alertWindow = alertWindowSheetController
+        self.bellPopoverController = BellPopoverController(store: store, theme: initialTheme, coordinator: alerts)
         self.settingsWindowController = SettingsWindowController(store: store, theme: initialTheme)
         self.lockScreenCoverView = LockScreenCoverView(store: store, theme: initialTheme)
         self.shortcutsWindowController = ShortcutsWindowController(store: store, theme: initialTheme)
@@ -129,6 +135,8 @@ public final class MainWindowController: NSWindowController {
             }
             keyWin.onRouteKeyEvent = { [weak self] event in
                 guard let self else { return false }
+                // A08: a key of an open menu stops there.
+                guard !self.alertsCoordinator.menus.hasKey(event) else { return false }
                 Task { @MainActor in
                     _ = await self.handleAppKitKeyEvent(event)
                 }
@@ -141,6 +149,8 @@ public final class MainWindowController: NSWindowController {
         aboutWindowController.onUserActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
 
         assembleHierarchy()
+        alerts.menus.rootView = root
+        toolbarController.notifications = alerts.notifications
         observerToken = store.addObserver { [weak self] in
             self?.syncFromStore()
         }
@@ -191,6 +201,9 @@ public final class MainWindowController: NSWindowController {
             store.removeObserver(token)
             observerToken = nil
         }
+        alertsCoordinator.stop()
+        bellPopoverController.stop()
+        notificationsPageViewController.stop()
         commandPalettePopover.stop()
         sidebarViewController.listPaneView.stop()
         tradePageViewController.stop()
@@ -208,6 +221,10 @@ public final class MainWindowController: NSWindowController {
         }
         if store.isLocked {
             return await lockScreenCoverView.handleKeyInput(keyInput)
+        }
+        // A08: the New Alert window, the bell's popover and the Notifications page have keys of their own.
+        if let outcome = await alertsCoordinator.handleKey(keyInput) {
+            return outcome
         }
         return await store.handleKeyEvent(keyInput)
     }
@@ -261,6 +278,8 @@ public final class MainWindowController: NSWindowController {
         }
         rootView.onKeyDown = { [weak self] event in
             guard let self else { return }
+            // A08: the live window has already sent this key to `handleAppKitKeyEvent`; once more would act on it twice.
+            guard !(self.window is KeyRoutingWindow) else { return }
             Task { @MainActor in
                 _ = await self.handleAppKitKeyEvent(event)
             }
@@ -660,6 +679,9 @@ public final class MainWindowController: NSWindowController {
             rootView.addSubview(tipView)
             tooltipOverlayView = tipView
         }
+
+        // A08: the alert surfaces fill in their own menus (check marks, reasons, what a line does).
+        alertsCoordinator.menus.adopt(openMenuOverlayView)
     }
 
     private func layoutWorkspace() {

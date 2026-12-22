@@ -49,6 +49,12 @@ public final class ToolbarController: NSObject, NSToolbarDelegate {
         toolbarView.reloadFromStore()
     }
 
+    /// A08: gives the bell its help tag, its slash while alerts are quiet, and the popover that opens on every alert.
+    public var notifications: NotificationsViewModel? {
+        get { toolbarView.notifications }
+        set { toolbarView.notifications = newValue }
+    }
+
     /// Returns the Bell button's anchor rectangle in `coordinateView` coordinates for placing `BellPopoverController`.
     public func bellButtonAnchor(in coordinateView: NSView) -> CGRect {
         toolbarView.bellButtonAnchor(in: coordinateView)
@@ -203,9 +209,14 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    fileprivate var notifications: NotificationsViewModel? {
+        didSet { reloadFromStore() }
+    }
+
     private static func makeBellAndLockItems(
         store: KeelStore,
-        status: ToolbarStatusSnapshot
+        status: ToolbarStatusSnapshot,
+        bell: NotificationBell? = nil
     ) -> [KeelGlassCapsuleItem] {
         let a11y = store.accessibilityLabels
         let badge = status.notificationBadge
@@ -214,9 +225,9 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         return [
             KeelGlassCapsuleItem(
                 id: "bell",
-                symbolName: "bell",
+                symbolName: bell?.isQuiet == true ? "bell.slash" : "bell",
                 accessibilityLabel: a11y.notificationsBellLabel(badge: badge),
-                toolTip: a11y.notificationsBellLabel(badge: badge),
+                toolTip: bell?.tooltip ?? a11y.notificationsBellLabel(badge: badge),
                 badgeText: badgeText,
                 badgeIsUrgent: badge.isUrgent,
                 isToggled: isBellOpen
@@ -270,7 +281,11 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
                     width: Double(rect.width),
                     height: Double(rect.height)
                 )
-                self.store.togglePopover("notifications.bell", anchor: anchor)
+                if let notifications = self.notifications {
+                    notifications.togglePopover(anchor: anchor)
+                } else {
+                    self.store.togglePopover("notifications.bell", anchor: anchor)
+                }
             } else if itemId == "lock" {
                 Task { @MainActor in
                     _ = await self.store.dispatchCommand(.lock)
@@ -377,7 +392,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             ]
         }
 
-        bellAndLockGroup.items = Self.makeBellAndLockItems(store: store, status: status)
+        bellAndLockGroup.items = Self.makeBellAndLockItems(store: store, status: status, bell: notifications?.bell)
         searchField.placeholder = store.localizer.string("toolbar.searchPlaceholder")
 
         needsLayout = true

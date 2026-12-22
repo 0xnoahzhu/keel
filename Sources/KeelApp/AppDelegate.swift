@@ -86,7 +86,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let winCtrl = mainWindowController
         if let activeStore = store {
             Task { @MainActor in
-                await winCtrl?.lockScreenCoverView.stop()
+                await winCtrl?.shutdown()
                 await activeStore.shutdown()
             }
         }
