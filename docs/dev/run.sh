@@ -343,8 +343,8 @@ main() {
           id=$(slot_id $s)
           if [[ -n $id ]] && is_done "$id"; then unclaim "$id"; rm -f "$L/slot-$s.id" "$L/slot-$s.state"; id=""; fi
           if [[ -z $id ]]; then
-            (( $(relay_open) < SESSIONS )) || break
-            id=$(ready) || break
+            (( $(relay_open) < SESSIONS )) || continue
+            id=$(ready) || continue
             claim "$id" || continue
             rm -f "$L/slot-$s.state"; print -r -- "$id" > "$L/slot-$s.id"
           fi
@@ -415,8 +415,8 @@ main() {
       id=$(slot_id $s)
       if [[ -n $id ]] && is_done "$id"; then rm -f "$L/slot-$s.id" "$L/slot-$s.state"; id=""; fi
       if [[ -z $id ]]; then
-        (( $(relay_open) < SESSIONS )) || break
-        id=$(ready) || break
+        (( $(relay_open) < SESSIONS )) || continue
+        id=$(ready) || continue
         rm -f "$L/slot-$s.state"; print -r -- "$id" > "$L/slot-$s.id"
       fi
       rm -f "$L/slot-$s.rc"

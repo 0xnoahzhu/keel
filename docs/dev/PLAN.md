@@ -492,6 +492,7 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
 - **Do not:** change the design, or open the app with a window (Rule 15).
 - **Read:** `docs/dev/{RULES,ANSWERS}.md`, `Sources/KeelUI/Layers/KeelMenus.swift`, `Sources/KeelCore/CommandRouter.swift`, `Sources/KeelApp/{MainWindowController,MenuController,AppDelegate}.swift`, `design/docs/LIQUID-GLASS-RULES.md` (menus, windows).
 - **Snapshots:** no new names; all pictures stay as they are.
+- **Also (found on 2026-12-22, when several sessions tested at once):** the check in `Tests/KeelUITests/ChartCanvasTests.swift` that sixteen chart tiles are drawn in less than 100 ms measures the time on the clock and fails when the computer is busy. It measures the time of its own work instead (`clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)`), with the same limit.
 
 ### A22 — The Boundary Is Shut (`ui`, after `A17` to `A21`)
 - **Goal:** The compiler and the tests keep the invented market below the broker.
@@ -502,6 +503,7 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
   4. A test lets that market move one step and finds a change on every surface that shows prices: list, strip, positions, account, chart, small charts, book, trades, chain, order window, preview panel.
   5. After every surface was opened and closed, the broker has no subscription left but those of the page on screen, the positions, the orders and the alerts, and `Settings › Data Budget` shows that number.
 - **Snapshots:** no new names; all pictures stay as they are.
+- **Also (found on 2026-12-22, when `A16` met `T27`):** outside the sample day, a damaged `caches/contracts.json` is ignored at the start and never replaced, so what the broker says about a symbol is not kept again until Reset Keel. The next write replaces it; a test begins with a damaged file.
 
 ### A23 — One Reading Direction (`ui`, beside `A22`)
 - **Goal:** Both languages are read from left to right (Rule 16), so nothing mirrors the interface any more. About 370 places in 90 files still ask for the direction.
