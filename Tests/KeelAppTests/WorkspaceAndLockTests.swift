@@ -73,6 +73,11 @@ struct WorkspaceAndLockTests {
         #expect(clock.now.timeIntervalSince(almostIdle) >= 60)
         winCtrl.syncFromStore()
         #expect(!winCtrl.lockScreenCoverView.isHidden)
+        // The sound follows the lock in the same task: a busy computer may run this test in between.
+        let patience = ContinuousClock.now + .seconds(20)
+        while !sounds.playedCues.contains(.lock), ContinuousClock.now < patience {
+            try await Task.sleep(for: .milliseconds(5))
+        }
         #expect(sounds.playedCues.contains(.lock))
 
         await winCtrl.lockScreenCoverView.stop()
