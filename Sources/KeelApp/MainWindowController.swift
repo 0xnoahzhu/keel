@@ -222,8 +222,11 @@ public final class MainWindowController: NSWindowController {
         if store.isLocked {
             return await lockScreenCoverView.handleKeyInput(keyInput)
         }
-        // A08: the New Alert window, the bell's popover and the Notifications page have keys of their own.
-        if let outcome = await alertsCoordinator.handleKey(keyInput) {
+        // The prototype's order (`chrome.js`, `KA.key`): a window, a field or a button of the alerts (A08), then the preview panel (A05),
+        // then the lists of the bell and of the Notifications page. While the panel is open, the arrow keys and Return are the panel's.
+        let width = Double(workspaceRootView.bounds.width)
+        let panel: (KeyInputEvent) async -> Bool = { [store] in await store.handlePeekKeyEvent($0, windowWidth: width) }
+        if let outcome = await alertsCoordinator.handleKey(keyInput, panel: panel) {
             return outcome
         }
         return await store.handleKeyEvent(keyInput)
@@ -735,21 +738,13 @@ public final class MainWindowController: NSWindowController {
         notificationsPageViewController.view.frame = pageLocalBounds
 
         if store.overlays.isPeekOpen {
-            if isPeekDocked {
-                peekContainerController.view.frame = CGRect(
-                    x: bounds.width - PeekContainerController.dockedWidth - peekGutter,
-                    y: toolbarH + peekGutter,
-                    width: PeekContainerController.dockedWidth,
-                    height: max(180, bounds.height - toolbarH - peekGutter * 2)
-                )
-            } else {
-                peekContainerController.view.frame = CGRect(
-                    x: max(8, bounds.width - PeekContainerController.dockedWidth - 20),
-                    y: toolbarH + peekGutter,
-                    width: PeekContainerController.dockedWidth,
-                    height: min(PeekContainerController.floatingHeight, max(200, bounds.height - toolbarH - 28))
-                )
-            }
+            peekContainerController.view.frame = peekContainerController.workspaceFrame(
+                in: bounds,
+                toolbarHeight: toolbarH
+            )
+            peekContainerController.syncLiveFloatingWindowIfApplicable(hostWindow: window)
+        } else {
+            peekContainerController.syncLiveFloatingWindowIfApplicable(hostWindow: window)
         }
 
         // Sheets & Confirmation Alerts

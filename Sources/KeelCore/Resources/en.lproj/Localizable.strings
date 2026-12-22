@@ -2386,3 +2386,22 @@
 "chartsPage.searchNone" = "No stock, ETF or index matches.";
 "chartsPage.keepOnTopTip" = "Keep this window above the main window";
 "chartsPage.backTip" = "Close this window and show the set on the Charts page";
+
+/* A05 */
+"peek.bar.close" = "Close";
+"peek.bar.closeTip" = "Close (Esc)";
+"peek.bar.open" = "Open";
+"peek.cmd.more" = "More";
+"peek.book.depthTitle" = "Depth";
+"peek.book.timeAndSalesTitle" = "Time and Sales";
+"peek.book.newestFirst" = "Newest first";
+"peek.book.colVenue" = "Venue";
+"peek.book.colPrice" = "Price";
+"peek.book.colSize" = "Size";
+"peek.book.colTime" = "Time";
+"peek.book.colAt" = "At";
+"peek.book.emptyNews" = "No recent headlines for this symbol.";
+"peek.several.colDay" = "Day";
+"peek.several.colDayPnL" = "Day P&L";
+"peek.several.colUnrealized" = "Unrealized";
+"peek.several.colNetLiq" = "Net liq.";

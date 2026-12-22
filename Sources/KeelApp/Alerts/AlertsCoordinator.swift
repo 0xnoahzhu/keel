@@ -118,7 +118,11 @@ public final class AlertsCoordinator {
     private static let handled = KeyDispatchOutcome.handledByPeek
 
     /// Keys of the window, the popover and the page, or `nil` for a key that is none of theirs.
-    func handleKey(_ event: KeyInputEvent) async -> KeyDispatchOutcome? {
+    /// `panel` stands for the preview panel: it is asked after the window, the field and the buttons, and before the lists.
+    func handleKey(
+        _ event: KeyInputEvent,
+        panel: (KeyInputEvent) async -> Bool = { _ in false }
+    ) async -> KeyDispatchOutcome? {
         let overlays = store.overlays
         // An open menu, a question and a menu of the menu bar have their own keys.
         guard overlays.contextMenu == nil, overlays.openMenuId == nil, overlays.confirmationAlert == nil else { return nil }
@@ -131,6 +135,7 @@ public final class AlertsCoordinator {
             return await handleLevelKey(event) ? Self.handled : nil
         }
         guard !event.isEditingText else { return nil }
+        if await panel(event) { return Self.handled }
         if event.key == .return, event.modifiers.isEmpty {
             return await openSelected() ? Self.handled : nil
         }

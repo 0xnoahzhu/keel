@@ -1,28 +1,110 @@
 import AppKit
 import KeelCore
+import KeelDomain
 import KeelUI
 
-/// `520 pt` opaque Space Quick Look (`Peek`) preview panel (`Space` / `⌘Y`; `PLAN.md` "Working at the same time", filled by `A05`).
+/// `520 pt` opaque Space Quick Look (`Peek`) preview panel controller across all 11 kinds (`PLAN.md` A05, `PANEL.md` v2.3).
+///
+/// Hosts:
+/// - `PeekHeaderAndTabsView` (Regions 1, 2, 3: Title Bar, Head, Tab Row + `R2` drag-to-float & double-click home);
+/// - `PeekStageCanvasView` (Region 4a: `504 × 232` `qp-well` plot, `24 pt` Bézier leader rail, markers, payoff/day/multi-series);
+/// - `PeekOverviewLowerView` & `PeekDetailsScrollView` (Region 4b & `Details`: 2-col facts, Kind 2 `Time left` strip, Kind 11 `Several` table, `QP.coverage`);
+/// - `PeekBookAndNewsView` (`Book` 8-level ladder + 15-print tape & `News` 6 headlines);
+/// - `PeekCommandBarView` + `KeelMenuView` `More` overflow menu (Regions 5 & 6: capsule commands with key caps & consequence footer);
+/// - `PeekFloatingPanel` (`NSPanel`) for live interactive window detachment (`R2`), while rendering off-screen in `workspaceRootView`
+///   during tests and `--snapshot` runs so zero windows ever appear on the owner's screen (`RULES.md` Rule 15).
 @MainActor
 public final class PeekContainerController: NSViewController {
     public static let dockedWidth: CGFloat = KeelMetrics.peekPanelWidth
-    public static let floatingHeight: CGFloat = 540
+    public static let floatingHeight: CGFloat = CGFloat(PeekPanelMetrics.referenceHeightWithFoot)
 
     public let store: KeelStore
 
     public var theme: KeelTheme {
         didSet {
-            surfaceView.theme = theme
+            rootHostView.theme = theme
+            cardView.theme = theme
+            headerAndTabsView.theme = theme
+            stageCanvasView.theme = theme
+            overviewLowerView.theme = theme
+            bookAndNewsView.theme = theme
+            detailsScrollView.theme = theme
+            commandBarView.theme = theme
+            moreMenuView?.theme = theme
+            rootHostView.needsDisplay = true
         }
     }
 
-    private let surfaceView: PeekPlaceholderView
+    public private(set) var viewModel: PeekPanelViewModel
+
+    public let cardView: PeekCardSurfaceView
+    public let headerAndTabsView: PeekHeaderAndTabsView
+    public let stageCanvasView: PeekStageCanvasView
+    public let overviewLowerView: PeekOverviewLowerView
+    public let bookAndNewsView: PeekBookAndNewsView
+    public let detailsScrollView: PeekDetailsScrollView
+    public let commandBarView: PeekCommandBarView
+
+    public private(set) var moreMenuView: KeelMenuView?
+    public private(set) var floatingPanel: PeekFloatingPanel?
+
+    private let rootHostView: PeekRootHostView
+    private let bodyContainerView = KeelFlippedView()
+    private let overviewContainerView = KeelFlippedView()
+    private var observerToken: UUID?
+    private var isSyncingStore = false
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
         self.theme = theme
-        self.surfaceView = PeekPlaceholderView(theme: theme)
+        let initialVM = store.peekPanelViewModel()
+        self.viewModel = initialVM
+        let loc = store.localizer
+
+        self.rootHostView = PeekRootHostView(theme: theme)
+        self.cardView = PeekCardSurfaceView(theme: theme)
+        self.headerAndTabsView = PeekHeaderAndTabsView(
+            titleBar: initialVM.titleBar,
+            head: initialVM.head,
+            tabRow: initialVM.tabRow,
+            localizer: loc,
+            theme: theme
+        )
+        self.stageCanvasView = PeekStageCanvasView(stage: initialVM.stage, theme: theme)
+        self.overviewLowerView = PeekOverviewLowerView(
+            optionTimeLeftStrip: initialVM.optionTimeLeftStrip,
+            facts: initialVM.overviewFacts,
+            severalTable: initialVM.severalTable,
+            localizer: loc,
+            theme: theme
+        )
+        self.bookAndNewsView = PeekBookAndNewsView(
+            mode: initialVM.isNewsVisible ? .news : .book,
+            bookTab: initialVM.bookTab,
+            newsItems: initialVM.newsItems,
+            newsSourceCaption: initialVM.newsSourceCaption,
+            localizer: loc,
+            theme: theme
+        )
+        self.detailsScrollView = PeekDetailsScrollView(
+            groups: initialVM.detailGroups,
+            theme: theme
+        )
+        self.commandBarView = PeekCommandBarView(
+            commandBar: initialVM.commandBar,
+            footer: initialVM.footer,
+            localizer: loc,
+            theme: theme
+        )
+
         super.init(nibName: nil, bundle: nil)
+
+        assembleHierarchy()
+        wireInteractions()
+        observerToken = store.addObserver { [weak self] in
+            self?.syncFromStore()
+        }
+        syncFromStore()
     }
 
     @available(*, unavailable)
@@ -31,12 +113,363 @@ public final class PeekContainerController: NSViewController {
     }
 
     override public func loadView() {
-        view = surfaceView
+        view = rootHostView
+    }
+
+    /// Exact card height (`582 pt` with footer, `554 pt` without footer; invariant across all tabs of a kind per `PANEL.md` R9).
+    public var preferredPanelHeight: CGFloat {
+        CGFloat(viewModel.panelHeight)
+    }
+
+    /// Computes the workspace frame (in `workspaceBounds` top-left flipped coordinates) for `PeekContainerController.view`,
+    /// preserving the docked `520 pt` home slot (`R1`) or the clamped floating drag origin (`R2`).
+    public func workspaceFrame(
+        in workspaceBounds: CGRect,
+        toolbarHeight: CGFloat
+    ) -> CGRect {
+        let gutter: CGFloat = CGFloat(PeekPanelMetrics.dockedGutter)
+        if !store.overlays.isPeekFloating {
+            return CGRect(
+                x: workspaceBounds.width - Self.dockedWidth - gutter,
+                y: toolbarHeight + gutter,
+                width: Self.dockedWidth,
+                height: max(180.0, workspaceBounds.height - toolbarHeight - gutter * 2.0)
+            )
+        }
+        let vm = store.peekPanelViewModel(
+            windowWidth: Double(workspaceBounds.width),
+            windowHeight: Double(workspaceBounds.height)
+        )
+        let rect = vm.layout.panelRect
+        // Allow 20 pt bottom margin inside transparent `rootHostView` so the floating card's drop shadow renders cleanly.
+        let shadowAllowance: CGFloat = 20.0
+        return CGRect(
+            x: CGFloat(rect.x),
+            y: CGFloat(rect.y),
+            width: CGFloat(rect.width),
+            height: min(
+                CGFloat(rect.height) + shadowAllowance,
+                max(CGFloat(rect.height), workspaceBounds.height - CGFloat(rect.y))
+            )
+        )
+    }
+
+    /// Creates or returns the detached `PeekFloatingPanel` (`NSPanel`, `defer: true`, never ordered on screen in headless mode per Rule 15).
+    @discardableResult
+    public func ensureFloatingPanel(inHostWindow hostWindow: NSWindow? = nil) -> PeekFloatingPanel {
+        let rect = CGRect(
+            x: CGFloat(viewModel.layout.panelRect.x),
+            y: CGFloat(viewModel.layout.panelRect.y),
+            width: Self.dockedWidth,
+            height: preferredPanelHeight
+        )
+        let panel: PeekFloatingPanel
+        if let existing = floatingPanel {
+            panel = existing
+        } else {
+            let created = PeekFloatingPanel(contentRect: rect)
+            created.onDoubleClickHome = { [weak self] in
+                self?.store.dockPeekHome()
+            }
+            floatingPanel = created
+            panel = created
+        }
+
+        if let hostWindow {
+            panel.syncPlacement(workspacePanelRect: rect, inHostWindow: hostWindow)
+        } else {
+            panel.setContentSize(NSSize(width: Self.dockedWidth, height: preferredPanelHeight))
+        }
+        return panel
+    }
+
+    /// Synchronizes live `NSPanel` detachment when running inside a visible interactive `NSWindow`
+    /// (strictly a no-op during headless unit tests and `--snapshot` runs per `RULES.md` Rule 15).
+    public func syncLiveFloatingWindowIfApplicable(hostWindow: NSWindow?) {
+        let isLiveVisibleHost = (
+            hostWindow != nil
+                && hostWindow?.isVisible == true
+                && !OffscreenRenderer.isRenderingOffscreen
+                && NSApplication.shared.activationPolicy() != .prohibited
+        )
+
+        guard isLiveVisibleHost, let liveHost = hostWindow else {
+            if cardView.superview !== rootHostView {
+                cardView.removeFromSuperview()
+                rootHostView.addSubview(cardView)
+            }
+            if let fp = floatingPanel, fp.parent != nil {
+                liveHostSafeDetach(fp)
+            }
+            return
+        }
+
+        if store.overlays.isPeekOpen && store.overlays.isPeekFloating {
+            let panel = ensureFloatingPanel(inHostWindow: liveHost)
+            if cardView.superview !== panel.contentView {
+                cardView.removeFromSuperview()
+                panel.contentView?.addSubview(cardView)
+                cardView.frame = CGRect(x: 0, y: 0, width: Self.dockedWidth, height: preferredPanelHeight)
+            }
+            if panel.parent !== liveHost {
+                liveHost.addChildWindow(panel, ordered: .above)
+            }
+            panel.orderFront(nil)
+        } else {
+            if let fp = floatingPanel {
+                liveHostSafeDetach(fp)
+            }
+            if cardView.superview !== rootHostView {
+                cardView.removeFromSuperview()
+                rootHostView.addSubview(cardView)
+            }
+        }
+    }
+
+    private func liveHostSafeDetach(_ panel: PeekFloatingPanel) {
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+    }
+
+    // MARK: - Hierarchy & Wiring
+
+    private func assembleHierarchy() {
+        rootHostView.addSubview(cardView)
+        rootHostView.onLayout = { [weak self] in
+            self?.layoutPeekSurface()
+        }
+
+        cardView.addSubview(headerAndTabsView)
+        cardView.addSubview(bodyContainerView)
+        cardView.addSubview(commandBarView)
+
+        bodyContainerView.addSubview(overviewContainerView)
+        overviewContainerView.addSubview(stageCanvasView)
+        overviewContainerView.addSubview(overviewLowerView)
+
+        bodyContainerView.addSubview(bookAndNewsView)
+        bodyContainerView.addSubview(detailsScrollView)
+    }
+
+    private func currentWorkspaceSize() -> (width: Double, height: Double) {
+        if let sup = rootHostView.superview, sup.bounds.width >= 600, sup.bounds.height >= 400 {
+            return (Double(sup.bounds.width), Double(sup.bounds.height))
+        }
+        return (
+            PeekLayoutGeometry.defaultWindowWidth,
+            Double(KeelMetrics.windowDefaultSize.height)
+        )
+    }
+
+    private func dismissMoreMenuIfOpen() {
+        if store.overlays.isPeekMoreMenuOpen {
+            store.setPeekMoreMenuOpen(false)
+        }
+    }
+
+    private func wireInteractions() {
+        let dismissClosure: () -> Void = { [weak self] in
+            self?.dismissMoreMenuIfOpen()
+        }
+
+        cardView.onBackgroundMouseDown = dismissClosure
+        headerAndTabsView.onBackgroundInteraction = dismissClosure
+        stageCanvasView.onBackgroundInteraction = dismissClosure
+        overviewLowerView.onBackgroundInteraction = dismissClosure
+        bookAndNewsView.onBackgroundInteraction = dismissClosure
+        detailsScrollView.onBackgroundInteraction = dismissClosure
+        commandBarView.onBackgroundInteraction = dismissClosure
+
+        headerAndTabsView.onClose = { [weak self] in
+            self?.store.closePeek()
+        }
+        headerAndTabsView.onOpen = { [weak self] in
+            guard let self else { return }
+            let ws = self.currentWorkspaceSize()
+            Task { @MainActor in
+                _ = await self.store.activatePeekOpen(windowWidth: ws.width)
+            }
+        }
+        headerAndTabsView.onSelectTab = { [weak self] tab in
+            self?.store.selectPeekTab(tab)
+        }
+        headerAndTabsView.onSelectRange = { [weak self] range in
+            self?.store.selectPeekRange(range)
+        }
+        headerAndTabsView.onSelectPictureMode = { [weak self] mode in
+            self?.store.selectPeekContractPictureMode(mode)
+        }
+        headerAndTabsView.onBeginTitleDrag = { [weak self] in
+            guard let self else { return }
+            let ws = self.currentWorkspaceSize()
+            self.store.beginPeekTitleBarDrag(windowWidth: ws.width, windowHeight: ws.height)
+        }
+        headerAndTabsView.onUpdateTitleDrag = { [weak self] dx, dy in
+            guard let self else { return }
+            let ws = self.currentWorkspaceSize()
+            self.store.updatePeekTitleBarDrag(
+                deltaX: Double(dx),
+                deltaY: Double(dy),
+                windowWidth: ws.width,
+                windowHeight: ws.height
+            )
+        }
+        headerAndTabsView.onEndTitleDrag = { [weak self] in
+            self?.store.endPeekTitleBarDrag()
+        }
+        headerAndTabsView.onDoubleClickTitleBar = { [weak self] in
+            self?.store.dockPeekHome()
+        }
+
+        commandBarView.onSelectCommand = { [weak self] btn in
+            guard let self, btn.isEnabled else { return }
+            Task { @MainActor in
+                _ = await self.store.executePeekCommand(btn.action)
+            }
+        }
+        commandBarView.onToggleMoreMenu = { [weak self] in
+            self?.store.togglePeekMoreMenu()
+        }
+    }
+
+    // MARK: - Store Synchronization & Layout
+
+    public func syncFromStore() {
+        guard !isSyncingStore else { return }
+        isSyncingStore = true
+        defer { isSyncingStore = false }
+
+        let ws = currentWorkspaceSize()
+        let nextVM = store.peekPanelViewModel(windowWidth: ws.width, windowHeight: ws.height)
+        viewModel = nextVM
+        let loc = store.localizer
+
+        cardView.setAccessibilityLabel(nextVM.accessibilityLabel)
+
+        headerAndTabsView.localizer = loc
+        headerAndTabsView.titleBar = nextVM.titleBar
+        headerAndTabsView.head = nextVM.head
+        headerAndTabsView.tabRow = nextVM.tabRow
+
+        stageCanvasView.stage = nextVM.stage
+
+        overviewLowerView.localizer = loc
+        overviewLowerView.optionTimeLeftStrip = nextVM.optionTimeLeftStrip
+        overviewLowerView.facts = nextVM.overviewFacts
+        overviewLowerView.severalTable = nextVM.severalTable
+
+        overviewContainerView.isHidden = !nextVM.isOverviewVisible
+
+        bookAndNewsView.localizer = loc
+        bookAndNewsView.mode = nextVM.isNewsVisible ? .news : .book
+        bookAndNewsView.bookTab = nextVM.bookTab
+        bookAndNewsView.newsItems = nextVM.newsItems
+        bookAndNewsView.newsSourceCaption = nextVM.newsSourceCaption
+        bookAndNewsView.isHidden = !(nextVM.isBookVisible || nextVM.isNewsVisible)
+
+        detailsScrollView.groups = nextVM.detailGroups
+        detailsScrollView.isHidden = !nextVM.isDetailsVisible
+
+        commandBarView.localizer = loc
+        commandBarView.commandBar = nextVM.commandBar
+        commandBarView.footer = nextVM.footer
+
+        syncMoreMenuOverlay(commandBar: nextVM.commandBar)
+
+        rootHostView.cardHeight = preferredPanelHeight
+        rootHostView.needsLayout = true
+        rootHostView.needsDisplay = true
+        cardView.needsDisplay = true
+    }
+
+    private func syncMoreMenuOverlay(commandBar: PeekCommandBarViewModel) {
+        moreMenuView?.removeFromSuperview()
+        moreMenuView = nil
+
+        guard commandBar.isMoreMenuOpen, !commandBar.moreItems.isEmpty else {
+            return
+        }
+
+        let byId = Dictionary(uniqueKeysWithValues: commandBar.moreItems.map { ($0.id, $0) })
+        let rows: [KeelMenuView.Row] = commandBar.moreItems.map { item in
+            .item(KeelMenuView.Item(
+                id: item.id,
+                title: item.title,
+                isEnabled: item.isEnabled,
+                isDestructive: item.id == "del",
+                disabledReason: item.disabledReason
+            ))
+        }
+        var activeTheme = theme
+        activeTheme.isWindowInactive = false
+        let menu = KeelMenuView(
+            rows: rows,
+            theme: activeTheme,
+            onSelectItem: { [weak self] itemId in
+                guard let self, let chosen = byId[itemId], chosen.isEnabled else { return }
+                Task { @MainActor in
+                    _ = await self.store.executePeekCommand(chosen.action)
+                }
+            }
+        )
+        menu.onDismiss = { [weak self] in
+            self?.store.setPeekMoreMenuOpen(false)
+        }
+        cardView.addSubview(menu)
+        moreMenuView = menu
+    }
+
+    private func layoutPeekSurface() {
+        let panelW = Self.dockedWidth
+        let panelH = preferredPanelHeight
+
+        if cardView.superview === rootHostView {
+            cardView.frame = CGRect(x: 0, y: 0, width: panelW, height: panelH)
+        }
+
+        let headerH = headerAndTabsView.preferredHeight
+        headerAndTabsView.frame = CGRect(x: 0, y: 0, width: panelW, height: headerH)
+
+        let bodyH = CGFloat(viewModel.bodyHeight)
+        bodyContainerView.frame = CGRect(x: 0, y: headerH, width: panelW, height: bodyH)
+
+        overviewContainerView.frame = bodyContainerView.bounds
+        let stageH = PeekStageCanvasView.stageHeight
+        stageCanvasView.frame = CGRect(x: 0, y: 0, width: panelW, height: stageH)
+        overviewLowerView.frame = CGRect(
+            x: 0,
+            y: stageH,
+            width: panelW,
+            height: max(0, bodyH - stageH)
+        )
+
+        bookAndNewsView.frame = bodyContainerView.bounds
+        detailsScrollView.frame = bodyContainerView.bounds
+
+        let cmdAndFootH = commandBarView.preferredHeight
+        let cmdY = headerH + bodyH
+        commandBarView.frame = CGRect(x: 0, y: cmdY, width: panelW, height: cmdAndFootH)
+
+        if let menu = moreMenuView {
+            let size = menu.intrinsicContentSize
+            let menuW = max(200.0, size.width)
+            let rightEdge = panelW - CGFloat(PeekPanelMetrics.contentInsetX)
+            menu.frame = CGRect(
+                x: max(8.0, rightEdge - menuW),
+                y: max(8.0, cmdY + 4.0 - size.height),
+                width: menuW,
+                height: size.height
+            )
+        }
     }
 }
 
+// MARK: - Root Host View & Opaque Graphite Card Surface (`panel.css` `.qp-panel`)
+
+/// Transparent host container allowing `PeekCardSurfaceView` to hold its exact `582 pt` / `554 pt` height
+/// and cast a soft drop shadow below `cardHeight` without painting below the card (`peek-stock-position-*.png`).
 @MainActor
-private final class PeekPlaceholderView: KeelFlippedView, KeelThemeable {
+internal final class PeekRootHostView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
@@ -44,13 +477,20 @@ private final class PeekPlaceholderView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    var cardHeight: CGFloat = CGFloat(PeekPanelMetrics.referenceHeightWithFoot) {
+        didSet {
+            if cardHeight != oldValue {
+                needsDisplay = true
+            }
+        }
+    }
+
+    var onLayout: (() -> Void)?
+
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
-        setAccessibilityElement(true)
-        setAccessibilityRole(.group)
-        setAccessibilityLabel("PeekContainerController")
     }
 
     @available(*, unavailable)
@@ -58,18 +498,84 @@ private final class PeekPlaceholderView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    override func layout() {
+        super.layout()
+        onLayout?()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // Clicks below the `582 pt` / `554 pt` card pass straight through to the workspace behind.
+        let local = superview?.convert(point, to: self) ?? point
+        if local.y > cardHeight {
+            return nil
+        }
+        return super.hitTest(point)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        guard bounds.width > 0, cardHeight > 0 else { return }
+        let cardRect = CGRect(x: 0, y: 0, width: min(bounds.width, PeekContainerController.dockedWidth), height: cardHeight)
+        guard bounds.height > cardHeight + 2.0,
+              let ctx = NSGraphicsContext.current?.cgContext else {
+            return
+        }
+        // Subtle lower drop shadow when there is room below the card inside `rootHostView`.
+        let isDark = PeekThemePalette.isDarkCurrentAppearance()
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: 6),
+            blur: 16,
+            color: NSColor.black.withAlphaComponent(isDark ? 0.28 : 0.14).cgColor
+        )
+        let cgPath = CGPath(roundedRect: cardRect.insetBy(dx: 1, dy: 1), cornerWidth: 14.0, cornerHeight: 14.0, transform: nil)
+        ctx.addPath(cgPath)
+        ctx.setFillColor(theme.panel.cgColor)
+        ctx.fillPath()
+        ctx.restoreGState()
+    }
+}
+
+/// Opaque Graphite `--panel` card (`520 × 582` or `520 × 554`, `radius = 14 pt`, `PANEL.md` §2 "Look").
+@MainActor
+public final class PeekCardSurfaceView: KeelFlippedView, KeelThemeable {
+    public static let cornerRadius: CGFloat = 14.0
+
+    public var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            needsDisplay = true
+        }
+    }
+
+    public var onBackgroundMouseDown: (() -> Void)?
+
+    public init(theme: KeelTheme = .default) {
+        self.theme = theme
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        onBackgroundMouseDown?()
+        super.mouseDown(with: event)
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
-        KeelDrawing.fillRoundedRect(rect, radius: 12, color: theme.background)
-        KeelDrawing.strokeRoundedRect(rect, radius: 12, lineWidth: 1.0, color: theme.line)
-
-        KeelTypography.drawSingleLine(
-            "PeekContainerController",
-            in: rect.insetBy(dx: 16, dy: 0),
-            font: KeelTypography.font(.title3, emphasized: true, tabularDigits: false),
-            color: theme.muted,
-            alignment: .center
+        KeelDrawing.fillRoundedRect(rect, radius: Self.cornerRadius, color: theme.panel)
+        KeelDrawing.strokeRoundedRect(
+            rect,
+            radius: Self.cornerRadius,
+            lineWidth: theme.increaseContrast ? 1.25 : 1.0,
+            color: theme.line
         )
     }
 }

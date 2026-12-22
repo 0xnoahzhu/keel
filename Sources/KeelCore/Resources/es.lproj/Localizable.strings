@@ -2386,3 +2386,22 @@
 "chartsPage.searchNone" = "No hay acciones, ETF ni índices que coincidan.";
 "chartsPage.keepOnTopTip" = "Mantener esta ventana sobre la ventana principal";
 "chartsPage.backTip" = "Cerrar esta ventana y mostrar el grupo en la página Gráficos";
+
+/* A05 */
+"peek.bar.close" = "Cerrar";
+"peek.bar.closeTip" = "Cerrar (Esc)";
+"peek.bar.open" = "Abrir";
+"peek.cmd.more" = "Más";
+"peek.book.depthTitle" = "Profundidad";
+"peek.book.timeAndSalesTitle" = "Hora y ventas";
+"peek.book.newestFirst" = "Más recientes primero";
+"peek.book.colVenue" = "Mercado";
+"peek.book.colPrice" = "Precio";
+"peek.book.colSize" = "Tamaño";
+"peek.book.colTime" = "Hora";
+"peek.book.colAt" = "En";
+"peek.book.emptyNews" = "No hay titulares recientes para este símbolo.";
+"peek.several.colDay" = "Día";
+"peek.several.colDayPnL" = "P y G día";
+"peek.several.colUnrealized" = "No realizado";
+"peek.several.colNetLiq" = "Liq. neta";

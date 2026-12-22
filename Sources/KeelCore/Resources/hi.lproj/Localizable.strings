@@ -2386,3 +2386,22 @@
 "chartsPage.searchNone" = "कोई स्टॉक, ETF या सूचकांक मेल नहीं खाता।";
 "chartsPage.keepOnTopTip" = "इस विंडो को मुख्य विंडो के ऊपर रखें";
 "chartsPage.backTip" = "यह विंडो बंद करें और सेट को चार्ट पेज पर दिखाएँ";
+
+/* A05 */
+"peek.bar.close" = "बंद करें";
+"peek.bar.closeTip" = "बंद करें (Esc)";
+"peek.bar.open" = "खोलें";
+"peek.cmd.more" = "अधिक";
+"peek.book.depthTitle" = "गहराई";
+"peek.book.timeAndSalesTitle" = "समय और सौदे";
+"peek.book.newestFirst" = "नवीनतम पहले";
+"peek.book.colVenue" = "एक्सचेंज";
+"peek.book.colPrice" = "मूल्य";
+"peek.book.colSize" = "मात्रा";
+"peek.book.colTime" = "समय";
+"peek.book.colAt" = "पक्ष";
+"peek.book.emptyNews" = "इस प्रतीक के लिए कोई हालिया समाचार नहीं है।";
+"peek.several.colDay" = "दिन";
+"peek.several.colDayPnL" = "दिन P&L";
+"peek.several.colUnrealized" = "अप्राप्त";
+"peek.several.colNetLiq" = "नेट लिक.";

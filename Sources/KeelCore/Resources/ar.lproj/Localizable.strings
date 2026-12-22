@@ -2386,3 +2386,22 @@
 "chartsPage.searchNone" = "لا يوجد سهم أو صندوق ETF أو مؤشر مطابق.";
 "chartsPage.keepOnTopTip" = "إبقاء هذه النافذة فوق النافذة الرئيسية";
 "chartsPage.backTip" = "إغلاق هذه النافذة وإظهار المجموعة في صفحة المخططات";
+
+/* A05 */
+"peek.bar.close" = "إغلاق";
+"peek.bar.closeTip" = "إغلاق (Esc)";
+"peek.bar.open" = "فتح";
+"peek.cmd.more" = "المزيد";
+"peek.book.depthTitle" = "العمق";
+"peek.book.timeAndSalesTitle" = "الوقت والصفقات";
+"peek.book.newestFirst" = "الأحدث أولاً";
+"peek.book.colVenue" = "السوق";
+"peek.book.colPrice" = "السعر";
+"peek.book.colSize" = "الحجم";
+"peek.book.colTime" = "الوقت";
+"peek.book.colAt" = "عند";
+"peek.book.emptyNews" = "لا توجد عناوين حديثة لهذا الرمز.";
+"peek.several.colDay" = "اليوم";
+"peek.several.colDayPnL" = "ربح/خسارة اليوم";
+"peek.several.colUnrealized" = "غير محقق";
+"peek.several.colNetLiq" = "صافي التصفية";

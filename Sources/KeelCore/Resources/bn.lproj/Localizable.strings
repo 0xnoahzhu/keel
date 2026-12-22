@@ -2386,3 +2386,22 @@
 "chartsPage.searchNone" = "কোনও স্টক, ETF বা সূচক মেলেনি।";
 "chartsPage.keepOnTopTip" = "এই উইন্ডোটি মূল উইন্ডোর উপরে রাখুন";
 "chartsPage.backTip" = "এই উইন্ডো বন্ধ করে সেটটি চার্ট পৃষ্ঠায় দেখান";
+
+/* A05 */
+"peek.bar.close" = "বন্ধ করুন";
+"peek.bar.closeTip" = "বন্ধ করুন (Esc)";
+"peek.bar.open" = "খুলুন";
+"peek.cmd.more" = "আরও";
+"peek.book.depthTitle" = "গভীরতা";
+"peek.book.timeAndSalesTitle" = "সময় ও লেনদেন";
+"peek.book.newestFirst" = "নতুনগুলি আগে";
+"peek.book.colVenue" = "বাজার";
+"peek.book.colPrice" = "মূল্য";
+"peek.book.colSize" = "পরিমাণ";
+"peek.book.colTime" = "সময়";
+"peek.book.colAt" = "দিক";
+"peek.book.emptyNews" = "এই প্রতীকের জন্য কোনো সাম্প্রতিক শিরোনাম নেই।";
+"peek.several.colDay" = "দিন";
+"peek.several.colDayPnL" = "দিনের লাভ/ক্ষতি";
+"peek.several.colUnrealized" = "অবাস্তবায়িত";
+"peek.several.colNetLiq" = "নেট লিক.";

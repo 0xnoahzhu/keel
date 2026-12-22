@@ -2386,3 +2386,22 @@
 "chartsPage.searchNone" = "没有匹配的股票、ETF 或指数。";
 "chartsPage.keepOnTopTip" = "让此窗口保持在主窗口上方";
 "chartsPage.backTip" = "关闭此窗口，并在“图表”页面显示该分组";
+
+/* A05 */
+"peek.bar.close" = "关闭";
+"peek.bar.closeTip" = "关闭 (Esc)";
+"peek.bar.open" = "打开";
+"peek.cmd.more" = "更多";
+"peek.book.depthTitle" = "深度";
+"peek.book.timeAndSalesTitle" = "逐笔成交";
+"peek.book.newestFirst" = "最新在前";
+"peek.book.colVenue" = "场所";
+"peek.book.colPrice" = "价格";
+"peek.book.colSize" = "数量";
+"peek.book.colTime" = "时间";
+"peek.book.colAt" = "方向";
+"peek.book.emptyNews" = "该标的暂无近期新闻。";
+"peek.several.colDay" = "当日";
+"peek.several.colDayPnL" = "当日盈亏";
+"peek.several.colUnrealized" = "浮动盈亏";
+"peek.several.colNetLiq" = "净值占比";
