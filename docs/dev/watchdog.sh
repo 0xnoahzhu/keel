@@ -9,6 +9,7 @@ STEP=${KEEL_WATCH_STEP:-20}         # seconds between two looks
 STUCK=${KEEL_WATCH_STUCK:-180}      # a test process without any progress for this long is stuck
 ORPHAN=${KEEL_WATCH_ORPHAN:-60}     # a build or test whose session has ended, without progress for this long
 LONGEST=${KEEL_WATCH_LONGEST:-900}  # a program built in one of the folders runs at most this long
+HAND=${KEEL_WATCH_HAND:-5400}       # a copy of the app that a session uses with the hidden hand (docs/dev/hand)
 typeset -A last since first seen
 
 say() { print -r -- "$(date '+%m-%d %H:%M:%S') watchdog: $*" >> "$LOG" }
@@ -32,7 +33,12 @@ write_stack() {  # what each thread of a stuck process is doing: Keel's own fram
   local full
   [[ -d "$2/.build" ]] || return 0
   full=$(mktemp -t keel-stuck) || return 0
-  sample "$1" 1 -file "$full" > /dev/null 2>&1
+  # "sample" can hang itself, when the process ends meanwhile or somebody else looks at it as well
+  local s n=0
+  sample "$1" 1 -file "$full" > /dev/null 2>&1 &
+  s=$!
+  while kill -0 $s 2>/dev/null && (( n++ < ${KEEL_WATCH_SAMPLE:-20} )); do sleep 1; done
+  kill -KILL $s 2>/dev/null; wait $s 2>/dev/null
   {
     print -r -- "$(date '+%m-%d %H:%M:%S'): this test process made no progress for $3 seconds and was ended."
     awk 'function flush() {if (inthread && inner != "") print "    ... " inner; inner = ""}
@@ -67,7 +73,7 @@ while kill -0 "$RUN" 2>/dev/null; do
       say "ended a stuck test in ${f:t} (no progress for $idle seconds; the stack is in .build/stuck-test.txt)"
     elif [[ $kind == tool && $ppid == 1 ]] && (( idle >= ORPHAN )); then
       end_process $pid; say "ended a left-over ${${cmd%% *}:t} in ${f:t}"
-    elif [[ $kind == program ]] && (( now - first[$pid] >= LONGEST )); then
+    elif [[ $kind == program ]] && (( now - first[$pid] >= ${${${(M)cmd:#*/.build/hand/*}:+$HAND}:-$LONGEST} )); then
       end_process $pid; say "ended ${${cmd%% *}:t} in ${f:t}: it ran for $(( now - first[$pid] )) seconds"
     fi
   done
