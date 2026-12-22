@@ -143,8 +143,9 @@ public enum SnapshotHarness {
                 to: outputDirectory,
                 name: snapshotCase.name
             )
-            await windowController.lockScreenCoverView.stop()
+            await windowController.shutdown()
             await store.shutdown()
+            await Task.yield()
             return SnapshotRunRecord(
                 name: snapshotCase.name,
                 lightURL: rendered.lightURL,
@@ -153,8 +154,9 @@ public enum SnapshotHarness {
                 darkMetrics: rendered.darkMetrics
             )
         } catch {
-            await windowController.lockScreenCoverView.stop()
+            await windowController.shutdown()
             await store.shutdown()
+            await Task.yield()
             throw error
         }
     }

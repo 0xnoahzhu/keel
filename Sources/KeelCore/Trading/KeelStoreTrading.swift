@@ -400,6 +400,13 @@ extension KeelStore {
         session?.cancel()
     }
 
+    func abortActiveReviewForShutdown() {
+        let session = trading.review
+        trading.review = nil
+        trading.reviewSheet = nil
+        session?.abortForShutdown()
+    }
+
     /// Trades in other hours, after IBKR refused the chosen ones (10378). The draft of the window follows.
     public func useHoursInReview(_ choice: TradingHoursChoice) {
         trading.review?.useHours(choice)

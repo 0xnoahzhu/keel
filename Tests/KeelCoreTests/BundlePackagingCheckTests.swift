@@ -1,0 +1,502 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import KeelDomain
+@testable import KeelStorage
+@testable import KeelCore
+
+@Suite("KeelCore A11 — Final App Packaging, Layered Icon Pipeline, and Bundle Smoke Verification", .serialized)
+struct BundlePackagingCheckTests {
+
+    private struct CommandResult: Sendable {
+        let status: Int32
+        let stdout: String
+        let stderr: String
+    }
+
+    private struct PackagingTestError: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    /// Repository root resolved from `#filePath` (`.../Tests/KeelCoreTests/BundlePackagingCheckTests.swift`).
+    private static var repoRootURL: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+    }
+
+    /// Locates an already-compiled SwiftPM binary directory containing both `KeelApp` and `Keel_KeelCore.bundle`,
+    /// building into an isolated scratch folder only if `KeelApp` was not yet compiled (never contending for `.build/.lock`).
+    private static func resolvePrebuiltBinDirectory(scratchContainer: URL) async throws -> URL {
+        let fm = FileManager.default
+        let activeBinDir = Localizer.resourceBundle.bundleURL.deletingLastPathComponent()
+        let candidateDirs = [
+            activeBinDir,
+            repoRootURL.appendingPathComponent(".build/debug", isDirectory: true),
+            repoRootURL.appendingPathComponent(".build/arm64-apple-macosx/debug", isDirectory: true),
+            repoRootURL.appendingPathComponent(".build/x86_64-apple-macosx/debug", isDirectory: true)
+        ]
+
+        for dir in candidateDirs {
+            let exe = dir.appendingPathComponent("KeelApp", isDirectory: false)
+            let resBundle = dir.appendingPathComponent("Keel_KeelCore.bundle", isDirectory: true)
+            if fm.isExecutableFile(atPath: exe.path), fm.fileExists(atPath: resBundle.path) {
+                return dir
+            }
+        }
+
+        // Isolated fallback scratch build if a single-target test filter ran before `KeelApp` was compiled.
+        let isolatedScratch = scratchContainer.appendingPathComponent("keel-isolated-build", isDirectory: true)
+        let moduleCache = isolatedScratch.appendingPathComponent("module-cache", isDirectory: true)
+        try fm.createDirectory(at: moduleCache, withIntermediateDirectories: true)
+
+        var env = ProcessInfo.processInfo.environment
+        env["CLANG_MODULE_CACHE_PATH"] = moduleCache.path
+        env["SWIFTPM_MODULECACHE_OVERRIDE"] = moduleCache.path
+
+        let buildRes = try await runCommand(
+            executable: "/usr/bin/swift",
+            arguments: [
+                "build",
+                "--disable-sandbox",
+                "--jobs", "4",
+                "--scratch-path", isolatedScratch.path,
+                "--product", "KeelApp"
+            ],
+            currentDirectory: repoRootURL,
+            environment: env,
+            logDirectory: scratchContainer
+        )
+        guard buildRes.status == 0 else {
+            throw PackagingTestError(
+                description: "Isolated KeelApp build failed (\(buildRes.status)): \(buildRes.stderr)"
+            )
+        }
+
+        let pathRes = try await runCommand(
+            executable: "/usr/bin/swift",
+            arguments: [
+                "build",
+                "--disable-sandbox",
+                "--jobs", "4",
+                "--scratch-path", isolatedScratch.path,
+                "--show-bin-path"
+            ],
+            currentDirectory: repoRootURL,
+            environment: env,
+            logDirectory: scratchContainer
+        )
+        guard pathRes.status == 0 else {
+            throw PackagingTestError(
+                description: "Failed to query isolated bin path (\(pathRes.status)): \(pathRes.stderr)"
+            )
+        }
+        let resolvedPath = pathRes.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        return URL(fileURLWithPath: resolvedPath, isDirectory: true)
+    }
+
+    /// Runs an external process non-blockingly (zero semaphores, zero `DispatchGroup.wait()`, zero pipe buffer deadlocks),
+    /// terminating the child cleanly on cancellation or stall.
+    private static func runCommand(
+        executable: String,
+        arguments: [String],
+        currentDirectory: URL,
+        environment: [String: String]? = nil,
+        logDirectory: URL,
+        stallTimeoutSeconds: Int = 120,
+        progressDirectory: URL? = nil
+    ) async throws -> CommandResult {
+        let fm = FileManager.default
+        let runId = UUID().uuidString
+        let stdoutURL = logDirectory.appendingPathComponent("cmd-\(runId)-out.log")
+        let stderrURL = logDirectory.appendingPathComponent("cmd-\(runId)-err.log")
+        fm.createFile(atPath: stdoutURL.path, contents: nil)
+        fm.createFile(atPath: stderrURL.path, contents: nil)
+
+        let outHandle = try FileHandle(forWritingTo: stdoutURL)
+        let errHandle = try FileHandle(forWritingTo: stderrURL)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.currentDirectoryURL = currentDirectory
+        if let environment {
+            process.environment = environment
+        }
+        process.standardOutput = outHandle
+        process.standardError = errHandle
+
+        let finished = Atomic<Bool>(false)
+        process.terminationHandler = { _ in
+            finished.store(true, ordering: .releasing)
+        }
+
+        defer {
+            if process.isRunning {
+                process.terminate()
+            }
+            try? outHandle.close()
+            try? errHandle.close()
+            try? fm.removeItem(at: stdoutURL)
+            try? fm.removeItem(at: stderrURL)
+        }
+
+        try process.run()
+
+        var seenPNGFiles = Set<String>()
+        var lastProgressInstant = ContinuousClock.now
+
+        try await withTaskCancellationHandler {
+            while !finished.load(ordering: .acquiring) {
+                try await Task.sleep(for: .milliseconds(75))
+
+                if let progressDirectory {
+                    let entries = (try? fm.contentsOfDirectory(atPath: progressDirectory.path)) ?? []
+                    let pngEntries = entries.filter { $0.hasSuffix(".png") }
+                    if pngEntries.count > seenPNGFiles.count {
+                        for file in pngEntries where !seenPNGFiles.contains(file) {
+                            let url = progressDirectory.appendingPathComponent(file)
+                            if let header = try? Data(contentsOf: url, options: .mappedIfSafe), header.count >= 24 {
+                                seenPNGFiles.insert(file)
+                            }
+                        }
+                        lastProgressInstant = ContinuousClock.now
+                    }
+                }
+
+                let elapsedWithoutProgress = lastProgressInstant.duration(to: ContinuousClock.now)
+                if elapsedWithoutProgress > .seconds(stallTimeoutSeconds) {
+                    process.terminate()
+                    throw PackagingTestError(
+                        description: "Command \(executable) \(arguments.joined(separator: " ")) stalled for \(stallTimeoutSeconds)s"
+                    )
+                }
+            }
+        } onCancel: {
+            if process.isRunning {
+                process.terminate()
+            }
+        }
+
+        try? outHandle.close()
+        try? errHandle.close()
+
+        let stdoutData = (try? Data(contentsOf: stdoutURL)) ?? Data()
+        let stderrData = (try? Data(contentsOf: stderrURL)) ?? Data()
+        return CommandResult(
+            status: process.terminationStatus,
+            stdout: String(decoding: stdoutData, as: UTF8.self),
+            stderr: String(decoding: stderrData, as: UTF8.self)
+        )
+    }
+
+    /// Reads big-endian `UInt32` at `offset` in `data`.
+    private static func readUInt32BE(_ data: Data, at offset: Int) -> UInt32 {
+        let b0 = UInt32(data[data.startIndex + offset]) << 24
+        let b1 = UInt32(data[data.startIndex + offset + 1]) << 16
+        let b2 = UInt32(data[data.startIndex + offset + 2]) << 8
+        let b3 = UInt32(data[data.startIndex + offset + 3])
+        return b0 | b1 | b2 | b3
+    }
+
+    /// Parses PNG magic signature and `IHDR` pixel dimensions `(width, height)`.
+    private static func parsePNGDimensions(from pngData: Data) throws -> (width: Int, height: Int) {
+        let pngSignature = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        guard pngData.count >= 24,
+              pngData.prefix(8) == pngSignature,
+              String(decoding: pngData.subdata(in: 12..<16), as: UTF8.self) == "IHDR" else {
+            throw PackagingTestError(description: "Invalid PNG signature or missing IHDR header")
+        }
+        let width = Int(readUInt32BE(pngData, at: 16))
+        let height = Int(readUInt32BE(pngData, at: 20))
+        return (width, height)
+    }
+
+    /// Parses an Apple `.icns` container and returns its `OSType -> (width, height)` PNG slot map.
+    private static func inspectICNSFile(at url: URL) throws -> [String: (width: Int, height: Int)] {
+        let data = try Data(contentsOf: url)
+        guard data.count >= 16,
+              String(decoding: data.subdata(in: 0..<4), as: UTF8.self) == "icns" else {
+            throw PackagingTestError(description: "\(url.lastPathComponent) lacks 'icns' magic header")
+        }
+        let declaredTotal = Int(readUInt32BE(data, at: 4))
+        #expect(declaredTotal == data.count)
+
+        var cursor = 8
+        var hasTOC = false
+        var slotDimensions: [String: (width: Int, height: Int)] = [:]
+
+        while cursor + 8 <= data.count {
+            let chunkType = String(decoding: data.subdata(in: cursor..<(cursor + 4)), as: UTF8.self)
+            let chunkLength = Int(readUInt32BE(data, at: cursor + 4))
+            guard chunkLength >= 8, cursor + chunkLength <= data.count else {
+                throw PackagingTestError(description: "Malformed ICNS chunk \(chunkType) in \(url.lastPathComponent)")
+            }
+            if chunkType == "TOC " {
+                hasTOC = true
+            } else {
+                let payload = data.subdata(in: (cursor + 8)..<(cursor + chunkLength))
+                slotDimensions[chunkType] = try parsePNGDimensions(from: payload)
+            }
+            cursor += chunkLength
+        }
+
+        #expect(cursor == data.count)
+        #expect(hasTOC)
+        return slotDimensions
+    }
+
+    @Test("Sources/KeelApp/Resources/Info.plist declares macOS 27 metadata, high-DPI, 7 localizations, dark/light icons, and zero xib/storyboard keys")
+    func infoPlistTemplateMetadataAndSevenLanguages() throws {
+        let plistURL = Self.repoRootURL.appendingPathComponent("Sources/KeelApp/Resources/Info.plist")
+        let plistData = try Data(contentsOf: plistURL)
+        let rawPlist = try PropertyListSerialization.propertyList(from: plistData, options: [], format: nil)
+        let plist = try #require(rawPlist as? [String: Any])
+
+        #expect(plist["CFBundleIdentifier"] as? String == "com.keel.trading")
+        #expect(plist["CFBundleName"] as? String == "Keel")
+        #expect(plist["CFBundleDisplayName"] as? String == "Keel")
+        #expect(plist["CFBundleExecutable"] as? String == "KeelApp")
+        #expect(plist["CFBundlePackageType"] as? String == "APPL")
+        #expect(plist["CFBundleShortVersionString"] as? String == "0.1")
+        #expect(plist["CFBundleVersion"] as? String == "1")
+        #expect(plist["LSMinimumSystemVersion"] as? String == "27.0")
+        #expect(plist["NSHighResolutionCapable"] as? Bool == true)
+        #expect(plist["NSPrincipalClass"] as? String == "NSApplication")
+        #expect(plist["CFBundleDevelopmentRegion"] as? String == "en")
+
+        // Rule 16: all 7 supported languages declared in CFBundleLocalizations.
+        let localizations = try #require(plist["CFBundleLocalizations"] as? [String])
+        let expectedLanguages = SupportedLanguage.allCases.map(\.rawValue)
+        #expect(localizations == expectedLanguages)
+        #expect(localizations.count == 7)
+
+        // Primary + dark/light icon entries (PLAN.md A11).
+        #expect(plist["CFBundleIconFile"] as? String == "AppIcon")
+        #expect(plist["CFBundleIconName"] as? String == "AppIcon")
+        let iconsDict = try #require(plist["CFBundleIcons"] as? [String: Any])
+        let primaryIcon = try #require(iconsDict["CFBundlePrimaryIcon"] as? [String: Any])
+        #expect(primaryIcon["CFBundleIconName"] as? String == "AppIcon")
+        let alternateIcons = try #require(iconsDict["CFBundleAlternateIcons"] as? [String: Any])
+        let darkIcon = try #require(alternateIcons["AppIconDark"] as? [String: Any])
+        let lightIcon = try #require(alternateIcons["AppIconLight"] as? [String: Any])
+        #expect(darkIcon["CFBundleIconName"] as? String == "AppIconDark")
+        #expect(lightIcon["CFBundleIconName"] as? String == "AppIconLight")
+
+        // Local network permission description (GATEWAY-FACTS.md §Settings and connection).
+        let localNetDesc = try #require(plist["NSLocalNetworkUsageDescription"] as? String)
+        #expect(!localNetDesc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+        // Rule 14 & LIQUID-GLASS-RULES.md §17: programmatic AppKit only, native macOS 27 Liquid Glass.
+        #expect(plist["NSMainStoryboardFile"] == nil)
+        #expect(plist["NSMainNibFile"] == nil)
+        #expect(plist["UIDesignRequiresCompatibility"] == nil)
+    }
+
+    @Test("scripts/build-icons.py builds multi-slot Dark/Light .icns files and 1024x1024 6-appearance layered AppIcon.icon resources")
+    func buildIconsPipelineProducesMultiSlotIcnsAndLayeredIconBundle() async throws {
+        let tempDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a11-icons-test")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let outResources = tempDir.appendingPathComponent("Resources", isDirectory: true)
+        let result = try await Self.runCommand(
+            executable: "/usr/bin/python3",
+            arguments: [
+                Self.repoRootURL.appendingPathComponent("scripts/build-icons.py").path,
+                "--source-dir", Self.repoRootURL.appendingPathComponent("design/icon").path,
+                "--output-dir", outResources.path
+            ],
+            currentDirectory: Self.repoRootURL,
+            logDirectory: tempDir
+        )
+        #expect(result.status == 0, "build-icons.py failed: \(result.stderr)")
+
+        let expectedSlots: [String: Int] = [
+            "icp4": 16,
+            "ic11": 32,
+            "icp5": 32,
+            "ic12": 64,
+            "ic07": 128,
+            "ic13": 256,
+            "ic08": 256,
+            "ic14": 512,
+            "ic09": 512,
+            "ic10": 1024
+        ]
+
+        for icnsName in ["AppIcon.icns", "AppIconDark.icns", "AppIconLight.icns"] {
+            let icnsURL = outResources.appendingPathComponent(icnsName)
+            let slots = try Self.inspectICNSFile(at: icnsURL)
+            #expect(slots.count == expectedSlots.count)
+            for (slotCode, px) in expectedSlots {
+                let dims = try #require(slots[slotCode], "Missing \(slotCode) in \(icnsName)")
+                #expect(dims.width == px && dims.height == px)
+            }
+        }
+
+        let darkIcnsData = try Data(contentsOf: outResources.appendingPathComponent("AppIconDark.icns"))
+        let lightIcnsData = try Data(contentsOf: outResources.appendingPathComponent("AppIconLight.icns"))
+        #expect(darkIcnsData != lightIcnsData)
+
+        // Layered Icon Composer bundle (`AppIcon.icon/icon.json` + 3 square 1024x1024 flat PNG layers).
+        let layeredDir = outResources.appendingPathComponent("AppIcon.icon", isDirectory: true)
+        let manifestData = try Data(contentsOf: layeredDir.appendingPathComponent("icon.json"))
+        let manifest = try #require(JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
+        let canvas = try #require(manifest["canvas"] as? [String: Any])
+        #expect(canvas["width"] as? Int == 1024)
+        #expect(canvas["height"] as? Int == 1024)
+
+        let layers = try #require(manifest["layers"] as? [[String: Any]])
+        #expect(layers.map { $0["id"] as? String } == ["tile", "grey-candles", "blue-candle"])
+        for layer in layers {
+            let relPath = try #require(layer["image"] as? String)
+            let pngData = try Data(contentsOf: layeredDir.appendingPathComponent(relPath))
+            let dims = try Self.parsePNGDimensions(from: pngData)
+            #expect(dims.width == 1024 && dims.height == 1024)
+        }
+
+        let appearances = try #require(manifest["appearances"] as? [String: Any])
+        #expect(
+            Set(appearances.keys) == Set([
+                "default", "dark", "clear-light", "clear-dark", "tinted-light", "tinted-dark"
+            ])
+        )
+
+        // Direct PNG/SVG bundle resources for AboutWindowController.
+        for png512 in ["icon-dark-512.png", "icon-light-512.png"] {
+            let data = try Data(contentsOf: outResources.appendingPathComponent(png512))
+            let dims = try Self.parsePNGDimensions(from: data)
+            #expect(dims.width == 512 && dims.height == 512)
+        }
+        #expect(FileManager.default.fileExists(atPath: outResources.appendingPathComponent("icon-layers.svg").path))
+    }
+
+    @Test("scripts/make-app.sh builds ad-hoc signed build/Keel.app with 7 .lproj catalogs and renders every registered snapshot cleanly")
+    func makeAppBuildsSignedSelfContainedBundleAndRendersCumulativeSnapshotSuite() async throws {
+        let fm = FileManager.default
+        let tempDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a11-bundle-smoke")
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let prebuiltBinDir = try await Self.resolvePrebuiltBinDirectory(scratchContainer: tempDir)
+        let appURL = Self.repoRootURL.appendingPathComponent("build/Keel.app", isDirectory: true)
+
+        // 1. Assemble and ad-hoc sign build/Keel.app via scripts/make-app.sh.
+        let makeRes = try await Self.runCommand(
+            executable: "/bin/zsh",
+            arguments: [
+                Self.repoRootURL.appendingPathComponent("scripts/make-app.sh").path,
+                "--bin-dir", prebuiltBinDir.path,
+                "--output", appURL.path
+            ],
+            currentDirectory: Self.repoRootURL,
+            logDirectory: tempDir
+        )
+        #expect(makeRes.status == 0, "make-app.sh failed: \(makeRes.stderr)")
+
+        // 2. Verify strict deep ad-hoc code signature.
+        let signRes = try await Self.runCommand(
+            executable: "/usr/bin/codesign",
+            arguments: ["--verify", "--deep", "--strict", appURL.path],
+            currentDirectory: Self.repoRootURL,
+            logDirectory: tempDir
+        )
+        #expect(signRes.status == 0, "codesign verification failed: \(signRes.stderr)")
+
+        // 3. Verify Contents/ structure, Info.plist, Keel_KeelCore.bundle, 7 .lproj catalogs, and icon resources.
+        let contentsURL = appURL.appendingPathComponent("Contents", isDirectory: true)
+        let macOSBinaryURL = contentsURL.appendingPathComponent("MacOS/KeelApp", isDirectory: false)
+        let resourcesURL = contentsURL.appendingPathComponent("Resources", isDirectory: true)
+
+        #expect(fm.isExecutableFile(atPath: macOSBinaryURL.path))
+        let pkgInfo = try String(contentsOf: contentsURL.appendingPathComponent("PkgInfo"), encoding: .utf8)
+        #expect(pkgInfo == "APPL????")
+
+        let sourcePlistData = try Data(contentsOf: Self.repoRootURL.appendingPathComponent("Sources/KeelApp/Resources/Info.plist"))
+        let bundledPlistData = try Data(contentsOf: contentsURL.appendingPathComponent("Info.plist"))
+        #expect(bundledPlistData == sourcePlistData)
+
+        #expect(fm.fileExists(atPath: resourcesURL.appendingPathComponent("Keel_KeelCore.bundle").path))
+
+        let expectedEnglishCount = Localizer.allKeys(for: .english).count
+        for lang in SupportedLanguage.allCases {
+            let stringsURL = resourcesURL
+                .appendingPathComponent("\(lang.rawValue).lproj", isDirectory: true)
+                .appendingPathComponent("Localizable.strings", isDirectory: false)
+            #expect(fm.fileExists(atPath: stringsURL.path), "Missing \(lang.rawValue).lproj/Localizable.strings")
+            let data = try Data(contentsOf: stringsURL)
+            let rawDict = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
+            let dict = try #require(rawDict as? [String: String])
+            #expect(dict.count == expectedEnglishCount)
+        }
+
+        for requiredResource in [
+            "AppIcon.icns",
+            "AppIconDark.icns",
+            "AppIconLight.icns",
+            "AppIcon.icon/icon.json",
+            "AppIcon.icon/Assets/01-tile.png",
+            "AppIcon.icon/Assets/02-grey-candles.png",
+            "AppIcon.icon/Assets/03-blue-candle.png",
+            "icon-dark-512.png",
+            "icon-light-512.png",
+            "icon-layers.svg"
+        ] {
+            #expect(
+                fm.fileExists(atPath: resourcesURL.appendingPathComponent(requiredResource).path),
+                "Missing bundled icon resource \(requiredResource)"
+            )
+        }
+
+        // 4. Parse docs/dev/snapshots.tsv (confirming A11\t- registration and collecting all registered screens).
+        let snapshotsTSVURL = Self.repoRootURL.appendingPathComponent("docs/dev/snapshots.tsv")
+        let tsvText = try String(contentsOf: snapshotsTSVURL, encoding: .utf8)
+        var hasA11Entry = false
+        var expectedScreenNames: [String] = []
+        for rawLine in tsvText.split(whereSeparator: \.isNewline) {
+            let line = String(rawLine)
+            if line.hasPrefix("#") { continue }
+            let cols = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard cols.count >= 2 else { continue }
+            let milestone = String(cols[0]).trimmingCharacters(in: .whitespaces)
+            let screen = String(cols[1]).trimmingCharacters(in: .whitespaces)
+            if milestone == "A11" && screen == "-" {
+                hasA11Entry = true
+            }
+            if screen != "-" && !screen.isEmpty {
+                expectedScreenNames.append(screen)
+            }
+        }
+        #expect(hasA11Entry, "Expected A11\\t- registration in docs/dev/snapshots.tsv")
+        #expect(!expectedScreenNames.isEmpty)
+
+        // 5. Execute build/Keel.app/Contents/MacOS/KeelApp --snapshot <tmp> end-to-end across all registered screens (Rules 14-16).
+        let snapshotsOutURL = tempDir.appendingPathComponent("snapshots", isDirectory: true)
+        try fm.createDirectory(at: snapshotsOutURL, withIntermediateDirectories: true)
+
+        let snapRes = try await Self.runCommand(
+            executable: macOSBinaryURL.path,
+            arguments: ["--snapshot", snapshotsOutURL.path],
+            currentDirectory: Self.repoRootURL,
+            logDirectory: tempDir,
+            stallTimeoutSeconds: 120,
+            progressDirectory: snapshotsOutURL
+        )
+        #expect(snapRes.status == 0, "Keel.app --snapshot exited with \(snapRes.status): \(snapRes.stderr)")
+
+        for screenName in expectedScreenNames {
+            let lightURL = snapshotsOutURL.appendingPathComponent("\(screenName)-light.png")
+            let darkURL = snapshotsOutURL.appendingPathComponent("\(screenName)-dark.png")
+            #expect(fm.fileExists(atPath: lightURL.path), "Missing \(screenName)-light.png from Keel.app --snapshot")
+            #expect(fm.fileExists(atPath: darkURL.path), "Missing \(screenName)-dark.png from Keel.app --snapshot")
+
+            let lightData = try Data(contentsOf: lightURL)
+            let darkData = try Data(contentsOf: darkURL)
+            let lightDims = try Self.parsePNGDimensions(from: lightData)
+            let darkDims = try Self.parsePNGDimensions(from: darkData)
+            #expect(lightDims.width >= 600 && lightDims.height >= 400)
+            #expect(darkDims.width == lightDims.width && darkDims.height == lightDims.height)
+            #expect(lightData != darkData, "Light and Dark snapshots for \(screenName) must differ")
+        }
+    }
+}

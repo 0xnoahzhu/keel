@@ -67,6 +67,16 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         searchTask?.cancel()
     }
 
+    /// Cancels any in-flight async symbol search and unregisters the store observer prior to teardown.
+    public func stop() {
+        searchTask?.cancel()
+        searchTask = nil
+        if let token = storeObserverToken {
+            store.removeObserver(token)
+            storeObserverToken = nil
+        }
+    }
+
     // MARK: - Public Placement & Programmatic Test Entry Points
 
     public var queryText: String {
@@ -84,14 +94,19 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
 
     /// Places the `640 pt` Command Palette Liquid Glass popover relative to `anchor` within `windowBounds`.
     public func place(at anchor: CGRect, within windowBounds: CGRect) {
+        if viewModel == nil || !bodyView.hasConfiguredContent {
+            ensureViewModel()
+            if let vm = viewModel {
+                bodyView.configure(viewModel: vm, localizer: store.localizer)
+            }
+        }
+        applyPopoverPlacement(at: anchor, within: windowBounds)
+    }
+
+    private func applyPopoverPlacement(at anchor: CGRect, within windowBounds: CGRect) {
         lastAnchor = anchor
         lastWindowBounds = windowBounds
         frame = windowBounds
-
-        ensureViewModel()
-        if let vm = viewModel {
-            bodyView.configure(viewModel: vm, localizer: store.localizer)
-        }
 
         let desiredH = min(Self.maximumBodyHeight, max(220, bodyView.preferredBodyHeight))
         let bodySize = CGSize(width: Self.preferredBodySize.width, height: desiredH)
@@ -213,18 +228,18 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         guard let vm = viewModel else { return }
         bodyView.configure(viewModel: vm, localizer: store.localizer)
         if let anchor = lastAnchor, let winBounds = lastWindowBounds, bounds.width > 0 {
-            place(at: anchor, within: winBounds)
+            applyPopoverPlacement(at: anchor, within: winBounds)
         }
     }
 
     private func scheduleSymbolSearchIfNeeded() {
         searchTask?.cancel()
         searchTask = nil
-        guard let query = viewModel?.searchText, !query.isEmpty else { return }
+        guard store.isStarted, let query = viewModel?.searchText, !query.isEmpty else { return }
+        let store = self.store
         searchTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            let found = await self.store.searchSymbols(query)
-            guard !Task.isCancelled else { return }
+            let found = await store.searchSymbols(query)
+            guard !Task.isCancelled, let self, self.store.isStarted else { return }
             self.viewModel?.receive(matches: found, for: query)
             self.refreshBodyAndPlacement()
         }
@@ -356,6 +371,7 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
     private var localizer: Localizer
     private var placeholderText: String = ""
     private(set) var preferredBodyHeight: CGFloat = 320
+    private(set) var hasConfiguredContent: Bool = false
 
     private let inputField = PaletteInputTextField()
     private let resultsScrollView = PaletteOverlayScrollView()
@@ -483,6 +499,7 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
         let contentH = y + 6
         resultsDocumentView.frame = CGRect(x: 0, y: 0, width: totalW, height: contentH)
         preferredBodyHeight = 44 + contentH + 30
+        hasConfiguredContent = true
         needsLayout = true
         needsDisplay = true
     }

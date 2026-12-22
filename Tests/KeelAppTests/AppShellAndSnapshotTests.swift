@@ -242,4 +242,70 @@ struct AppShellAndSnapshotTests {
         let parsed = try KeelCommandLineMode.parse(arguments: ["KeelApp", "--snapshot", outDir.path, "--only", "shell-portfolio"])
         #expect(parsed == .snapshot(outputDirectory: URL(fileURLWithPath: outDir.path, isDirectory: true), filterNames: ["shell-portfolio"]))
     }
+
+    @Test("CommandPalettePopover avoids mid-layout subview rebuilds and MainWindowController.shutdown cleanly releases OptionChain, Palette, Review, and Store")
+    func commandPaletteLayoutStabilityAndCrossMilestoneSnapshotTeardown() async throws {
+        OffscreenRenderer.prepareHeadlessApplication()
+
+        weak var weakStore: KeelStore?
+        weak var weakWinCtrl: MainWindowController?
+        weak var weakOptionChain: OptionChainViewController?
+        weak var weakPalette: CommandPalettePopover?
+
+        let tempRoot = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-teardown-test")
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        do {
+            let clock = TestClock()
+            let (store, _) = try await KeelStore.makeInMemoryTestStore(clock: clock, rootDirectory: tempRoot)
+            try await store.start()
+            let winCtrl = MainWindowController(store: store, createLiveWindow: false)
+            winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
+
+            weakStore = store
+            weakWinCtrl = winCtrl
+            weakOptionChain = winCtrl.tradePageViewController.optionChainViewController
+            weakPalette = winCtrl.commandPalettePopover
+
+            // Trigger Option Chain background load + Order Ticket + armed Review, mirroring ticket-option-review -> palette-default.
+            _ = await store.dispatchCommand(.trade)
+            _ = await store.dispatchCommand(.chain)
+            let optionContract = try CanonicalMarket.optionContract(
+                underlying: "NVDA",
+                expiry: "20261211",
+                strike: 172.50,
+                right: .put
+            )
+            _ = await store.openOrderTicket(for: optionContract, side: .buy)
+            winCtrl.syncFromStore()
+            _ = winCtrl.orderWindowSheetController.triggerReviewButton()
+
+            // Open Command Palette and verify layoutSubtreeIfNeeded() does not tear down & recreate documentView subviews mid-layout.
+            await store.closeOrderWindow()
+            _ = await store.dispatchCommand(.search)
+            winCtrl.syncFromStore()
+            let scrollViews = winCtrl.commandPalettePopover.popoverView.contentView.subviews.compactMap { $0 as? NSScrollView }
+            let docView = try #require(scrollViews.first?.documentView)
+            let idsBeforeLayout = docView.subviews.map(ObjectIdentifier.init)
+            #expect(!idsBeforeLayout.isEmpty)
+
+            winCtrl.workspaceRootView.needsLayout = true
+            winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
+            let idsAfterLayout = docView.subviews.map(ObjectIdentifier.init)
+            #expect(idsBeforeLayout == idsAfterLayout)
+
+            await winCtrl.shutdown()
+            await store.shutdown()
+            await Task.yield()
+        }
+
+        for _ in 0..<4 {
+            await Task.yield()
+        }
+
+        #expect(weakOptionChain == nil)
+        #expect(weakPalette == nil)
+        #expect(weakWinCtrl == nil)
+        #expect(weakStore == nil)
+    }
 }

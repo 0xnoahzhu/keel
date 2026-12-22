@@ -122,6 +122,12 @@ public final class OrderReviewSession {
         finish(.cancelled)
     }
 
+    /// Cancels in-flight preview and arming tasks unconditionally when `KeelStore` shuts down.
+    func abortForShutdown() {
+        stopTasks()
+        onChange = nil
+    }
+
     private func finish(_ result: OrderReviewOutcome) {
         outcome = result
         stopTasks()

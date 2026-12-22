@@ -105,6 +105,7 @@ public final class ListPaneView: NSView, KeelThemeable {
     private var cachedSnapshot: WatchlistWorkspaceSnapshot?
     private var cachedViewModel: WatchlistViewModel?
     private var observerToken: UUID?
+    private var asyncRefreshTask: Task<Void, Never>?
     private var isPointerInsideList = false
     private var heldSymbolOrderWhilePointing: [String]?
     private var trackingAreaRef: NSTrackingArea?
@@ -202,14 +203,10 @@ public final class ListPaneView: NSView, KeelThemeable {
         observerToken = store.addObserver { [weak self] in
             guard let self else { return }
             self.reloadFromStore()
-            Task { @MainActor [weak self] in
-                await self?.refreshAsyncState()
-            }
+            self.scheduleAsyncRefreshIfStarted()
         }
         reloadFromStore()
-        Task { @MainActor [weak self] in
-            await self?.refreshAsyncState()
-        }
+        scheduleAsyncRefreshIfStarted()
     }
 
     @available(*, unavailable)
@@ -220,6 +217,25 @@ public final class ListPaneView: NSView, KeelThemeable {
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { true }
 
+    /// Cancels any pending watchlist refresh task and unregisters the store observer on teardown.
+    public func stop() {
+        asyncRefreshTask?.cancel()
+        asyncRefreshTask = nil
+        if let token = observerToken {
+            store.removeObserver(token)
+            observerToken = nil
+        }
+    }
+
+    private func scheduleAsyncRefreshIfStarted() {
+        guard store.isStarted else { return }
+        asyncRefreshTask?.cancel()
+        asyncRefreshTask = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled, self.store.isStarted else { return }
+            await self.refreshAsyncState()
+        }
+    }
+
     private var containerWidthInt: Int {
         let raw = bounds.width > 1 ? Int(bounds.width.rounded()) : (isEmbeddedInSidebar ? store.watchlistUIState.sidebarWidth : 300)
         return max(212, min(340, raw))
@@ -227,13 +243,16 @@ public final class ListPaneView: NSView, KeelThemeable {
 
     /// Synchronizes asynchronously with `WatchlistStore` actor and `store.watchlistViewModel(containerWidth:)`.
     public func refreshAsyncState() async {
+        guard !Task.isCancelled else { return }
         let snap = try? await store.watchlistStore.snapshot()
+        guard !Task.isCancelled else { return }
         if let snap {
             cachedSnapshot = snap
             columnLayout = snap.columnLayout
             syncLocalSortMap(from: snap)
         }
         let vm = await store.watchlistViewModel(containerWidth: containerWidthInt)
+        guard !Task.isCancelled else { return }
         cachedViewModel = vm
         applySyncedState()
     }

@@ -83,6 +83,9 @@ let package = Package(
         .executableTarget(
             name: "KeelApp",
             dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI"],
+            exclude: [
+                "Resources/Info.plist"
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

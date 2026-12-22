@@ -53,6 +53,7 @@ public final class PortfolioPageViewController: NSViewController {
 
     private let surfaceView: PortfolioSurfaceView
     private var observerToken: UUID?
+    private var ledgerRefreshTask: Task<Void, Never>?
     private var cachedLedgerGroups: [TradeDayFillGroup]?
     private var lastSyncedLedgerKey: String = ""
     private var isSyncingStore: Bool = false
@@ -176,14 +177,27 @@ public final class PortfolioPageViewController: NSViewController {
         scheduleLedgerRefreshIfNeeded(force: false)
     }
 
+    /// Cancels any pending ledger refresh task and unregisters the store observer on teardown.
+    public func stop() {
+        ledgerRefreshTask?.cancel()
+        ledgerRefreshTask = nil
+        if let token = observerToken {
+            store.removeObserver(token)
+            observerToken = nil
+        }
+    }
+
     /// Refreshes multi-day fill history from `OrderLedger` (merging any persisted or imported Flex Statement rows) and re-syncs views.
     public func refreshFromLedger() async {
+        guard !Task.isCancelled else { return }
         let refTD = SessionSchedule.usEquities.tradeDate(
             at: store.replayEngine.isReplaying ? store.replayEngine.moment.timestamp : store.clock.now
         )
         if let groups = try? await store.orderLedger.fillGroups(range: .all, currentTradeDate: refTD) {
+            guard !Task.isCancelled else { return }
             cachedLedgerGroups = groups
         }
+        guard !Task.isCancelled else { return }
         syncFromStore()
     }
 
@@ -192,8 +206,10 @@ public final class PortfolioPageViewController: NSViewController {
         let key = "\(store.liveExecutions.count):\(store.portfolioState.fillRange.rawValue):\(store.replayEngine.isReplaying)"
         guard force || key != lastSyncedLedgerKey else { return }
         lastSyncedLedgerKey = key
-        Task { @MainActor [weak self] in
-            await self?.refreshFromLedger()
+        ledgerRefreshTask?.cancel()
+        ledgerRefreshTask = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled, self.store.isStarted else { return }
+            await self.refreshFromLedger()
         }
     }
 

@@ -1,19 +1,58 @@
 #!/bin/zsh
 # Assembles and ad-hoc signs build/Keel.app with the compiled SwiftPM KeelApp binary,
-# AppIcon.icns + light/dark icon assets from design/icon/, and all 7 .lproj localizations.
+# Sources/KeelApp/Resources/Info.plist, compiled multi-size .icns + layered AppIcon.icon
+# resources from design/icon/ (via scripts/build-icons.py), and all 7 .lproj localizations.
+#
+# Usage: zsh scripts/make-app.sh [--output <path/to/Keel.app>] [--bin-dir <prebuilt-bin-dir>]
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
-mkdir -p "$REPO_ROOT/.build/module-cache"
-export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$REPO_ROOT/.build/module-cache}"
-export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-$REPO_ROOT/.build/module-cache}"
-
-swift build --disable-sandbox --jobs 4 --product KeelApp
-BIN_DIR="$(swift build --disable-sandbox --jobs 4 --show-bin-path)"
-
 APP_DIR="$REPO_ROOT/build/Keel.app"
+PREBUILT_BIN_DIR=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --output)
+      if [ $# -lt 2 ]; then
+        echo "Missing path after --output" >&2
+        exit 2
+      fi
+      APP_DIR="$2"
+      shift 2
+      ;;
+    --bin-dir)
+      if [ $# -lt 2 ]; then
+        echo "Missing path after --bin-dir" >&2
+        exit 2
+      fi
+      PREBUILT_BIN_DIR="$2"
+      shift 2
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [ -n "$PREBUILT_BIN_DIR" ]; then
+  BIN_DIR="$(cd "$PREBUILT_BIN_DIR" && pwd)"
+else
+  mkdir -p "$REPO_ROOT/.build/module-cache"
+  export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$REPO_ROOT/.build/module-cache}"
+  export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-$REPO_ROOT/.build/module-cache}"
+
+  swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --product KeelApp
+  BIN_DIR="$(swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --show-bin-path)"
+fi
+
+if [ ! -x "$BIN_DIR/KeelApp" ]; then
+  echo "Missing compiled KeelApp executable at $BIN_DIR/KeelApp" >&2
+  exit 1
+fi
+
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RES_DIR="$CONTENTS_DIR/Resources"
@@ -24,9 +63,11 @@ mkdir -p "$MACOS_DIR" "$RES_DIR"
 cp "$BIN_DIR/KeelApp" "$MACOS_DIR/KeelApp"
 chmod +x "$MACOS_DIR/KeelApp"
 
-if [ -d "$BIN_DIR/Keel_KeelCore.bundle" ]; then
-  cp -R "$BIN_DIR/Keel_KeelCore.bundle" "$RES_DIR/Keel_KeelCore.bundle"
+if [ ! -d "$BIN_DIR/Keel_KeelCore.bundle" ]; then
+  echo "Missing SwiftPM resource bundle at $BIN_DIR/Keel_KeelCore.bundle" >&2
+  exit 1
 fi
+cp -R "$BIN_DIR/Keel_KeelCore.bundle" "$RES_DIR/Keel_KeelCore.bundle"
 
 # Bundle all 7 required .lproj localization folders (Rule 16)
 for lang in en zh-Hans hi es fr ar bn; do
@@ -35,73 +76,20 @@ for lang in en zh-Hans hi es fr ar bn; do
      "$RES_DIR/$lang.lproj/Localizable.strings"
 done
 
-# Assemble AppIcon.icns and light/dark icon assets from design/icon/ cut-outs
-ICON_512_DARK="$REPO_ROOT/design/icon/icon-dark-512.png"
-ICON_512_LIGHT="$REPO_ROOT/design/icon/icon-light-512.png"
-ICON_LAYERS_SVG="$REPO_ROOT/design/icon/icon-layers.svg"
+# Assemble .icns bundles and layered macOS 27 icon resources from design/icon/
+python3 "$REPO_ROOT/scripts/build-icons.py" \
+  --source-dir "$REPO_ROOT/design/icon" \
+  --output-dir "$RES_DIR"
 
-cp "$ICON_512_DARK" "$RES_DIR/icon-dark-512.png"
-cp "$ICON_512_LIGHT" "$RES_DIR/icon-light-512.png"
-cp "$ICON_LAYERS_SVG" "$RES_DIR/icon-layers.svg"
-
-python3 - "$ICON_512_DARK" "$ICON_512_LIGHT" "$RES_DIR/AppIcon.icns" "$RES_DIR/AppIconLight.icns" <<'PY'
-import sys
-from PIL import Image
-
-dark_src, light_src, dark_icns, light_icns = sys.argv[1:5]
-for src, dst in ((dark_src, dark_icns), (light_src, light_icns)):
-    im = Image.open(src).convert("RGBA")
-    if im.size != (1024, 1024):
-        im = im.resize((1024, 1024), Image.Resampling.LANCZOS)
-    im.save(dst, format="ICNS")
-PY
+INFO_PLIST_SRC="$REPO_ROOT/Sources/KeelApp/Resources/Info.plist"
+if [ ! -f "$INFO_PLIST_SRC" ]; then
+  echo "Missing Info.plist template at $INFO_PLIST_SRC" >&2
+  exit 1
+fi
+cp "$INFO_PLIST_SRC" "$CONTENTS_DIR/Info.plist"
+/usr/bin/plutil -lint "$CONTENTS_DIR/Info.plist" >/dev/null
 
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
-
-cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleDevelopmentRegion</key>
-    <string>en</string>
-    <key>CFBundleDisplayName</key>
-    <string>Keel</string>
-    <key>CFBundleExecutable</key>
-    <string>KeelApp</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.keel.trading</string>
-    <key>CFBundleInfoDictionaryVersion</key>
-    <string>6.0</string>
-    <key>CFBundleLocalizations</key>
-    <array>
-        <string>en</string>
-        <string>zh-Hans</string>
-        <string>hi</string>
-        <string>es</string>
-        <string>fr</string>
-        <string>ar</string>
-        <string>bn</string>
-    </array>
-    <key>CFBundleName</key>
-    <string>Keel</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>27.0</string>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>NSPrincipalClass</key>
-    <string>NSApplication</string>
-</dict>
-</plist>
-PLIST
 
 /usr/bin/xattr -cr "$APP_DIR" 2>/dev/null || true
 /usr/bin/codesign --force --deep --sign - "$APP_DIR"

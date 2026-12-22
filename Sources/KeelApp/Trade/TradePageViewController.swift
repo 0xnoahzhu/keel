@@ -110,6 +110,18 @@ public final class TradePageViewController: NSViewController {
         lastProjectedBox
     }
 
+    /// Cancels in-flight interaction/watchlist/option-chain tasks and unregisters the store observer on teardown.
+    public func stop() {
+        pendingInteractionTask?.cancel()
+        pendingInteractionTask = nil
+        listPaneView.stop()
+        optionChainViewController.stop()
+        if let token = observerToken {
+            store.removeObserver(token)
+            observerToken = nil
+        }
+    }
+
     /// Asynchronously refreshes `currentChartViewModel` and `listPaneView` against `store`.
     public func refreshAsyncState() async {
         await pendingInteractionTask?.value

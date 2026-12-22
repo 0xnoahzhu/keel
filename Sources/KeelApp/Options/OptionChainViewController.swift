@@ -52,6 +52,8 @@ public final class OptionChainViewController: NSViewController {
     private var isSyncingStore = false
     private var activeLoadKey: String?
     private var activePreviewKey: String?
+    private var chainLoadTask: Task<Void, Never>?
+    private var comboPreviewTask: Task<Void, Never>?
     private var activeContractMenuState: (strike: Double, right: OptionRight, items: [OptionContractMenuItem])?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
@@ -144,6 +146,20 @@ public final class OptionChainViewController: NSViewController {
         view = surfaceView
     }
 
+    /// Cancels in-flight option chain and combo preview tasks and unregisters the store observer on teardown.
+    public func stop() {
+        chainLoadTask?.cancel()
+        chainLoadTask = nil
+        comboPreviewTask?.cancel()
+        comboPreviewTask = nil
+        activeLoadKey = nil
+        activePreviewKey = nil
+        if let token = observerToken {
+            store.removeObserver(token)
+            observerToken = nil
+        }
+    }
+
     // MARK: - Store & Broker Chain Synchronization
 
     private static func makeEnvironment(from store: KeelStore) -> OptionChainEnvironment {
@@ -193,6 +209,7 @@ public final class OptionChainViewController: NSViewController {
 
     /// Loads option expirations and the selected (plus any leg-referenced) expiration chain from `KeelStore`'s broker.
     public func ensureChainLoaded() async {
+        guard !Task.isCancelled, store.isStarted else { return }
         guard let contract = store.equityOrIndexContract(forSymbol: store.navigation.activeSymbol) else {
             syncFromStore()
             return
@@ -204,7 +221,9 @@ public final class OptionChainViewController: NSViewController {
 
         if store.trading.expirations[contract.symbol] == nil {
             await store.loadFacts(for: contract)
+            guard !Task.isCancelled, store.isStarted else { return }
             _ = await store.loadOptionExpirations(for: contract)
+            guard !Task.isCancelled, store.isStarted else { return }
         }
 
         if let env = store.optionChainEnvironment(for: contract) {
@@ -213,8 +232,10 @@ public final class OptionChainViewController: NSViewController {
 
         var guardCount = 0
         while let missingId = viewModel.missingExpiryId, guardCount < 4 {
+            guard !Task.isCancelled, store.isStarted else { return }
             guardCount += 1
             let ok = await store.loadOptionChain(for: contract, expiryId: missingId)
+            guard !Task.isCancelled, store.isStarted else { return }
             if let env = store.optionChainEnvironment(for: contract) {
                 viewModel.receive(env)
             }
@@ -225,17 +246,23 @@ public final class OptionChainViewController: NSViewController {
 
         let legExpiryIds = Set(viewModel.builder.legs.compactMap(\.expiryId))
         for legExp in legExpiryIds where store.trading.chains[contract.symbol]?[legExp] == nil {
+            guard !Task.isCancelled, store.isStarted else { return }
             if await store.loadOptionChain(for: contract, expiryId: legExp),
+               !Task.isCancelled,
+               store.isStarted,
                let env = store.optionChainEnvironment(for: contract) {
                 viewModel.receive(env)
             }
         }
 
+        guard !Task.isCancelled, store.isStarted else { return }
         await refreshComboPreviewIfNeeded()
+        guard !Task.isCancelled, store.isStarted else { return }
         syncViews()
     }
 
     private func scheduleChainLoadIfNeeded() {
+        guard store.isStarted else { return }
         let env = viewModel.environment
         guard env.underlying.isTradable else { return }
         let needsExpiries = env.expirations.isEmpty
@@ -244,9 +271,10 @@ public final class OptionChainViewController: NSViewController {
 
         let loadKey = "\(env.underlying.symbol):\(missingExp ?? "expiries")"
         guard activeLoadKey != loadKey else { return }
+        chainLoadTask?.cancel()
         activeLoadKey = loadKey
-        Task { @MainActor [weak self] in
-            guard let self else { return }
+        chainLoadTask = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled, self.store.isStarted else { return }
             defer {
                 if self.activeLoadKey == loadKey {
                     self.activeLoadKey = nil
@@ -257,30 +285,36 @@ public final class OptionChainViewController: NSViewController {
     }
 
     private func scheduleComboPreviewIfNeeded() {
-        guard let subject = viewModel.builder.previewSubject else { return }
+        guard store.isStarted, let subject = viewModel.builder.previewSubject else { return }
         let key = "\(subject.draft.contract.symbol):\(subject.legs.map { "\($0.mergeKey)=\($0.quantity)" }.joined(separator: ","))"
         guard activePreviewKey != key else { return }
+        comboPreviewTask?.cancel()
         activePreviewKey = key
-        Task { @MainActor [weak self] in
-            guard let self else { return }
+        comboPreviewTask = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled, self.store.isStarted else { return }
             defer {
                 if self.activePreviewKey == key {
                     self.activePreviewKey = nil
                 }
             }
             await self.refreshComboPreviewIfNeeded()
+            guard !Task.isCancelled, self.store.isStarted else { return }
             self.syncViews()
         }
     }
 
     private func refreshComboPreviewIfNeeded() async {
-        guard let subject = viewModel.builder.previewSubject,
+        guard !Task.isCancelled,
+              store.isStarted,
+              let subject = viewModel.builder.previewSubject,
               let ticketEnv = store.orderTicketEnvironment(for: subject.draft.contract) else {
             return
         }
         let reviewVM = OrderReviewViewModel.combination(subject, environment: ticketEnv)
         guard let request = reviewVM.previewRequest,
-              let preview = try? await store.previewOrder(request) else {
+              let preview = try? await store.previewOrder(request),
+              !Task.isCancelled,
+              store.isStarted else {
             return
         }
         viewModel.builder.receive(preview: preview, for: subject)

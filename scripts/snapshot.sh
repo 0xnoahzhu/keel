@@ -18,9 +18,7 @@ mkdir -p "$REPO_ROOT/.build/module-cache"
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$REPO_ROOT/.build/module-cache}"
 export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-$REPO_ROOT/.build/module-cache}"
 
-BIN_DIR="$(swift build --disable-sandbox --jobs 4 --show-bin-path)"
-if [ ! -x "$BIN_DIR/KeelApp" ]; then
-  swift build --disable-sandbox --jobs 4 --product KeelApp
-fi
+swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --product KeelApp
+BIN_DIR="$(swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --show-bin-path)"
 
 exec "$BIN_DIR/KeelApp" --snapshot "$OUT_DIR" "$@"

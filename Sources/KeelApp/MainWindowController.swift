@@ -185,6 +185,20 @@ public final class MainWindowController: NSWindowController {
         lockScreenCoverView.noteUserActivity()
     }
 
+    /// Cleanly stops child background tasks and detaches store observers before tearing down an offscreen or live window hierarchy.
+    public func shutdown() async {
+        if let token = observerToken {
+            store.removeObserver(token)
+            observerToken = nil
+        }
+        commandPalettePopover.stop()
+        sidebarViewController.listPaneView.stop()
+        tradePageViewController.stop()
+        portfolioPageViewController.stop()
+        settingsWindowController.viewModel.lockStocks.closeSearch()
+        await lockScreenCoverView.stop()
+    }
+
     /// Converts an AppKit `NSEvent` into `KeyInputEvent` and dispatches it through `KeelStore.handleKeyEvent(_:)`.
     @discardableResult
     public func handleAppKitKeyEvent(_ event: NSEvent) async -> KeyDispatchOutcome {

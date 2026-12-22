@@ -640,6 +640,7 @@ public final class KeelStore {
 
     /// Cleanly cancels background event & replay tasks and disconnects the broker so zero tasks outlive tests.
     public func shutdown() async {
+        abortActiveReviewForShutdown()
         replayPlaybackTask?.cancel()
         replayPlaybackTask = nil
         _ = replayEngine.pause()
