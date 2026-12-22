@@ -4,11 +4,11 @@ The prompt names the milestone (for example T05 or A03). Read `docs/dev/RULES.md
 
 For an interface milestone, open the pictures of your screens before you write code, and build what they show: the same parts in the same places, the same words, sizes and distances. The measures and colours are in `design/mockup-src/`. When your snapshots exist, open each one beside its picture and list the differences you left, with the reason, in your report. Prices and times may differ (the simulated market is not the mockup's data); the layout may not. A picture without a snapshot in the plan shows a state you must still build.
 
-Do exactly that milestone: its files, its public interface, its tests. Keep everything that exists building and passing; change earlier code only where your milestone needs it, and say so in the report. Write only under `Package.swift`, `Sources/`, `Tests/`, `scripts/` and `docs/dev/`.
+Do exactly that milestone: its files, its public interface, its tests. Keep everything that exists building and passing; change earlier code only where your milestone needs it, and say so in the report. Other sessions build other milestones at this moment, each in its own copy: "Working at the same time" in section 2 of `docs/dev/PLAN.md` says how to stay out of each other's way; it is binding for every milestone. Write only under `Package.swift`, `Sources/`, `Tests/`, `scripts/` and `docs/dev/`.
 
 You are finished when the coordinator's check passes. It runs, outside your sandbox:
-`swift build --disable-sandbox -Xswiftc -warnings-as-errors`
-`swift test --disable-sandbox -Xswiftc -warnings-as-errors`
+`swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors`
+`swift test --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors`
 `zsh docs/dev/accept.sh`
 and, for an interface milestone, `zsh scripts/snapshot.sh <folder>` followed by `python3 docs/dev/check-snapshots.py docs/dev/snapshots.tsv <folder> <milestone>`: every picture listed in `docs/dev/snapshots.tsv` must exist in light and dark and must not be blank, and your milestone must have registered its screens there. Run all of it yourself first if your sandbox allows it. The snapshot names in the plan are the minimum: register every window, pane, sheet, popover and notable state that your milestone builds.
 Then write `docs/dev/reports/<milestone>.md`, at most 40 lines: what was built, the public interface, the tests, what is not done, questions.

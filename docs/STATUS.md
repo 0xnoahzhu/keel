@@ -2,7 +2,9 @@
 
 **As of 2026-12-21, 09:10 Pacific time.** This page is rewritten at each milestone; the date above says how old it is. The past is in [HISTORY.md](HISTORY.md), the standing rules in [DECISIONS.md](DECISIONS.md). The page as it stood before the owner chose a design: [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
-## Newest state (2026-12-22, 02:00 Pacific)
+## Newest state (2026-12-22, 03:10 Pacific)
+
+Since about 03:10 several steps are built at the same time, each in its own copy, and Claude sessions take over while agy has no quota (`docs/dev/README.md`). At 03:01 fourteen steps of what are now 37 were in `main`; no screen of the app exists yet.
 
 The page below this section was written before development started and is out of date where it says "design only".
 

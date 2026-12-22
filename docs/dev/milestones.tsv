@@ -17,6 +17,8 @@ T16	feat(core): add Portfolio, Watchlist, Trade, and Charts grid view models	log
 T17	feat(core): add Space Quick Look Peek view models for all 11 preview kinds	logic
 T18	feat(core): add Order Window, Review, Command Palette, and Option Chain view models	logic
 T19	feat(core): add New Alert window, Notifications, Settings, and Lock view models	logic
+A13	feat(ui): add theme tokens and the shared AppKit controls	logic
+A12	feat(ui): add the chart canvas	logic
 A01	feat(app): add macOS 27 app shell, menus, snapshot runner, and app bundler	ui
 A02	feat(app): build Portfolio page tables, gallery, account header, and what-if	ui
 A03	feat(app): build watchlist pane and Core Graphics interactive chart view	ui
