@@ -1,0 +1,1682 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+import KeelSimulate
+
+// MARK: - Charts Grid Intervals, Sync Moment, Set-Tab Drag, & Pop-Out State
+
+/// The 5 rapid-switch bar intervals on the `Charts` multi-chart grid (`grid.js` `IVS`).
+public enum ChartsGridInterval: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
+    case minute1 = "1m"
+    case minute5 = "5m"
+    case minute15 = "15m"
+    case hour1 = "1h"
+    case day1 = "1D"
+
+    public var id: String { rawValue }
+
+    public var label: String { rawValue }
+
+    public var barInterval: BarInterval {
+        switch self {
+        case .minute1: return .minute1
+        case .minute5: return .minute5
+        case .minute15: return .minute15
+        case .hour1: return .hour1
+        case .day1: return .day1
+        }
+    }
+
+    public var next: ChartsGridInterval {
+        let all = Self.allCases
+        guard let idx = all.firstIndex(of: self) else { return .minute5 }
+        return all[(idx + 1) % all.count]
+    }
+}
+
+/// Shared Eastern timestamp `(dayOffset, minuteOfDayET)` linking crosshairs across tiles of equal or differing intervals (`1m`, `15m`, `1D`; `grid.js` `cross`).
+public struct SyncedCrosshairMoment: Sendable, Hashable, Codable {
+    public let sourceSymbol: String
+    public let dayOffset: Int
+    public let minuteOfDayET: Double
+
+    public init(sourceSymbol: String, dayOffset: Int, minuteOfDayET: Double) {
+        self.sourceSymbol = sourceSymbol
+        self.dayOffset = dayOffset
+        self.minuteOfDayET = minuteOfDayET
+    }
+}
+
+/// Active horizontal drag session on a `Charts` set tab (`> 4 pt` threshold; `Esc` cancels; drop reorders visible lists in `WatchlistStore`, keeping hidden lists in place).
+public struct ChartsSetTabDragSession: Sendable, Hashable, Codable {
+    public static let dragThresholdPoints: Double = 4.0
+
+    public let setId: String
+    public let shownSetIds: [String]
+    public let fromIndex: Int
+    public var toIndex: Int
+    public let startX: Double
+    public var currentX: Double
+    public var hasExceededThreshold: Bool
+    public let tabPitch: Double
+    public let settleDurationSeconds: Double
+
+    public init(
+        setId: String,
+        shownSetIds: [String],
+        fromIndex: Int,
+        toIndex: Int,
+        startX: Double,
+        currentX: Double? = nil,
+        hasExceededThreshold: Bool = false,
+        tabPitch: Double = 88.0,
+        reduceMotion: Bool = false
+    ) {
+        self.setId = setId
+        self.shownSetIds = shownSetIds
+        self.fromIndex = fromIndex
+        self.toIndex = toIndex
+        self.startX = startX
+        self.currentX = currentX ?? startX
+        self.hasExceededThreshold = hasExceededThreshold
+        self.tabPitch = max(24.0, tabPitch)
+        self.settleDurationSeconds = reduceMotion ? 0.0 : 0.16
+    }
+
+    public var dragOffsetX: Double {
+        currentX - startX
+    }
+}
+
+/// Auxiliary popped-out multi-chart window state (`620 × 420` default frame, `Keep on Top`, `Back to Main Window`; `grid.js` `outs`).
+public struct ChartPopOutWindowState: Sendable, Hashable, Codable, Identifiable {
+    public static let defaultWidth: Double = 620.0
+    public static let defaultHeight: Double = 420.0
+
+    public var id: String { setId }
+    public let setId: String
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+    public var keepOnTop: Bool
+
+    public init(
+        setId: String,
+        x: Double,
+        y: Double,
+        width: Double = ChartPopOutWindowState.defaultWidth,
+        height: Double = ChartPopOutWindowState.defaultHeight,
+        keepOnTop: Bool = false
+    ) {
+        self.setId = setId
+        self.x = x
+        self.y = y
+        self.width = max(320.0, width)
+        self.height = max(240.0, height)
+        self.keepOnTop = keepOnTop
+    }
+
+    public var frameRect: OverlayAnchorRect {
+        OverlayAnchorRect(x: x, y: y, width: width, height: height)
+    }
+}
+
+/// Mutable state slice for the `Charts` 1–16 multi-chart grid (`KeelStore.chartsGridState`).
+public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
+    public var activeSetId: String
+    public var selectedTileSymbol: String?
+    public var toolbarInterval: ChartsGridInterval
+    public var perSymbolIntervals: [String: ChartsGridInterval]
+    public var isIntervalSynced: Bool
+    public var isCrosshairSynced: Bool
+    public var isLensEnabled: Bool
+    public var hoveredLensIndex: Int?
+    public var pinnedLensIndex: Int?
+    public var arrangeMode: GridArrangeMode
+    public var syncedCrosshairTime: SyncedCrosshairMoment?
+    public var addQuery: String
+    public var addHighlightedIndex: Int
+    public var renamingSetId: String?
+    public var setRenameText: String
+    public var pendingDeleteSetId: String?
+    public var setTabDrag: ChartsSetTabDragSession?
+    public var poppedOutWindows: [ChartPopOutWindowState]
+    public var rememberedPopOutFramesBySetId: [String: OverlayAnchorRect]
+
+    public init(
+        activeSetId: String = WatchlistSet.defaultSelectedId,
+        selectedTileSymbol: String? = nil,
+        toolbarInterval: ChartsGridInterval = .minute5,
+        perSymbolIntervals: [String: ChartsGridInterval] = [:],
+        isIntervalSynced: Bool = true,
+        isCrosshairSynced: Bool = true,
+        isLensEnabled: Bool = false,
+        hoveredLensIndex: Int? = nil,
+        pinnedLensIndex: Int? = nil,
+        arrangeMode: GridArrangeMode = .myOrder,
+        syncedCrosshairTime: SyncedCrosshairMoment? = nil,
+        addQuery: String = "",
+        addHighlightedIndex: Int = 0,
+        renamingSetId: String? = nil,
+        setRenameText: String = "",
+        pendingDeleteSetId: String? = nil,
+        setTabDrag: ChartsSetTabDragSession? = nil,
+        poppedOutWindows: [ChartPopOutWindowState] = [],
+        rememberedPopOutFramesBySetId: [String: OverlayAnchorRect] = [:]
+    ) {
+        self.activeSetId = activeSetId
+        self.selectedTileSymbol = selectedTileSymbol
+        self.toolbarInterval = toolbarInterval
+        self.perSymbolIntervals = perSymbolIntervals
+        self.isIntervalSynced = isIntervalSynced
+        self.isCrosshairSynced = isCrosshairSynced
+        self.isLensEnabled = isLensEnabled
+        self.hoveredLensIndex = hoveredLensIndex
+        self.pinnedLensIndex = pinnedLensIndex
+        self.arrangeMode = arrangeMode
+        self.syncedCrosshairTime = syncedCrosshairTime
+        self.addQuery = addQuery
+        self.addHighlightedIndex = addHighlightedIndex
+        self.renamingSetId = renamingSetId
+        self.setRenameText = setRenameText
+        self.pendingDeleteSetId = pendingDeleteSetId
+        self.setTabDrag = setTabDrag
+        self.poppedOutWindows = poppedOutWindows
+        self.rememberedPopOutFramesBySetId = rememberedPopOutFramesBySetId
+    }
+}
+
+// MARK: - Charts Grid Set Tabs, Tiles, Add Popover, & Pop-Out Presentation Models
+
+/// Visual detail level of a grid tile (`<= 4` tiles or Lens-focused tile -> `.detailedCandles`; `> 4` non-focused tiles -> `.miniSparkline`; `grid.js` `tileMode`).
+public enum ChartsGridTileRenderMode: String, Sendable, Hashable, Codable {
+    case detailedCandles = "tile"
+    case miniSparkline = "mini"
+}
+
+/// Classification of a `Charts` set tab (`user`, `automatic`, or `scanner`).
+public enum ChartsSetKind: String, Sendable, Hashable, Codable, CaseIterable {
+    case user
+    case automatic
+    case scanner
+
+    public init(set: WatchlistSet) {
+        if set.isAutomatic {
+            self = .automatic
+        } else if set.isScanner {
+            self = .scanner
+        } else {
+            self = .user
+        }
+    }
+}
+
+/// Set tab shown along the left side of the `Charts` toolbar (`grid.js` `tab`).
+public struct ChartsSetTabViewModel: Sendable, Hashable, Codable, Identifiable {
+    public var id: String { setId }
+    public let setId: String
+    public let name: String
+    public let kind: ChartsSetKind
+    public let isSelected: Bool
+    public let isPoppedOut: Bool
+    public let popOutBadgeGlyph: String?
+    public let isRenaming: Bool
+    public let renameText: String?
+    public let isDragLifted: Bool
+    public let dragTranslationX: Double
+    public let settleDurationSeconds: Double
+    public let tooltip: String
+}
+
+/// Overflow menu item inside the `+N` set overflow button (`grid.js` `moreMenu`).
+public struct ChartsOverflowSetItemViewModel: Sendable, Hashable, Codable, Identifiable {
+    public var id: String { setId }
+    public let setId: String
+    public let name: String
+    public let displayLabel: String
+    public let isPoppedOut: Bool
+}
+
+/// Interval segment button in the `Charts` toolbar (`1m`, `5m`, `15m`, `1h`, `1D`).
+public struct ChartsIntervalSegmentViewModel: Sendable, Hashable, Codable, Identifiable {
+    public var id: String { interval.rawValue }
+    public let interval: ChartsGridInterval
+    public let label: String
+    public let isSelected: Bool
+    public let tooltip: String
+}
+
+/// Horizontal price level (`Avg`, `Working Order`, `Alert`) inside a `.detailedCandles` tile.
+public struct ChartsTileHorizontalLevelViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let kind: ChartPriceLevelKind
+    public let price: Double
+    public let y: Double
+    public let labelY: Double
+    public let label: String
+}
+
+/// Synced vertical crosshair line projected onto a grid tile via `ChartGeometry.indexAtTime` (`grid.js` `crossD` / `link`).
+public struct ChartsTileSyncedCrosshairViewModel: Sendable, Hashable, Codable {
+    public let barIndex: Int
+    public let x: Double
+    public let height: Double
+    public let svgPath: String
+    public let barTimestamp: Date
+}
+
+/// Single chart tile in the 1–16 `Charts` grid or in a popped-out set window (`grid.js` `tile`).
+public struct ChartsGridTileViewModel: Sendable, Hashable, Codable, Identifiable {
+    public var id: String { "\(hostId):\(symbol)" }
+    public let hostId: String
+    public let tileIndex: Int
+    public let symbol: String
+    public let name: String
+    public let isReadOnlyIndex: Bool
+    public let isDelayed: Bool
+    public let isFrozen: Bool
+    public let frozenStatusText: String?
+    public let cell: CellRect
+    public let renderMode: ChartsGridTileRenderMode
+    public let isSelected: Bool
+    public let isLensFocused: Bool
+    public let isLensPinned: Bool
+    public let interval: ChartsGridInterval
+    public let isIntervalFixedBySync: Bool
+    public let intervalTooltip: String
+    public let lastText: String
+    public let changePercentText: String
+    public let tone: SemanticValueTone
+    public let colorRole: SemanticColorRole
+    public let canRemoveFromSet: Bool
+    public let removeTooltip: String
+    public let bars: [Bar]
+    public let frame: ChartFrame
+    public let readout: BarReadout?
+    public let countdownOrStatusText: String?
+    public let horizontalLevels: [ChartsTileHorizontalLevelViewModel]
+    public let syncedCrosshair: ChartsTileSyncedCrosshairViewModel?
+}
+
+/// Search candidate row in the `+ Add symbol` popover (`grid.js` `addVals`).
+public struct ChartsAddSymbolCandidateViewModel: Sendable, Hashable, Codable, Identifiable {
+    public var id: String { symbol }
+    public let symbol: String
+    public let name: String
+    public let kindLabel: String
+    public let isAlreadyInSet: Bool
+    public let isHighlighted: Bool
+    public let tooltip: String
+}
+
+/// `+ Add symbol` popover (`16`-symbol cap, `Return` adds & keeps open; `grid.js` `addVals`).
+public struct ChartsAddSymbolPopoverViewModel: Sendable, Hashable, Codable {
+    public static let popoverId = "grid.add"
+
+    public let isOpen: Bool
+    public let query: String
+    public let candidates: [ChartsAddSymbolCandidateViewModel]
+    public let hasNoMatches: Bool
+    public let footerText: String
+}
+
+/// Popped-out auxiliary set window presentation model (`620 × 420` remembered frame, `Keep on Top`, `Back to Main Window`; `grid.js` `outVals`).
+public struct ChartsPopOutWindowViewModel: Sendable, Hashable, Codable, Identifiable {
+    public var id: String { setId }
+    public let setId: String
+    public let setName: String
+    public let windowTitle: String
+    public let frame: OverlayAnchorRect
+    public let isFrontmostPopOut: Bool
+    public let keepOnTop: Bool
+    public let keepOnTopButtonLabel: String
+    public let backToMainWindowButtonLabel: String
+    public let tiles: [ChartsGridTileViewModel]
+}
+
+/// Result of fitting visible set tabs into `availableWidth` (`ANSWERS.md`, `grid.js` `fitTabs`).
+public struct FittedChartsSetTabs: Sendable, Hashable, Codable {
+    public let shown: [WatchlistSet]
+    public let overflowing: [WatchlistSet]
+
+    public init(shown: [WatchlistSet], overflowing: [WatchlistSet]) {
+        self.shown = shown
+        self.overflowing = overflowing
+    }
+}
+
+/// Complete immutable, `Sendable` presentation model for the `Charts` 1–16 multi-chart grid and its popped-out set windows (`PLAN.md` §2 T16).
+public struct ChartsGridViewModel: Sendable, Hashable, Codable {
+    public static let maxTiles = GridLayout.maxTilesPerSet // 16
+
+    public let activeSetId: String?
+    public let activeSetName: String
+    public let activeSetKind: ChartsSetKind
+    public let visibleTabSets: [ChartsSetTabViewModel]
+    public let overflowSets: [ChartsOverflowSetItemViewModel]
+    public let hasOverflowMenu: Bool
+    public let overflowButtonLabel: String?
+    public let toolbarIntervals: [ChartsIntervalSegmentViewModel]
+    public let activeToolbarInterval: ChartsGridInterval
+    public let isIntervalSynced: Bool
+    public let isCrosshairSynced: Bool
+    public let isLensEnabled: Bool
+    public let isLensAvailable: Bool
+    public let isLensPinned: Bool
+    public let lensTooltip: String
+    public let arrangeMode: GridArrangeMode
+    public let arrangeButtonLabel: String
+    public let availableArrangeModes: [GridArrangeMode]
+    public let tileCount: Int
+    public let tileCounterText: String
+    public let canAddSymbol: Bool
+    public let addSymbolTooltip: String
+    public let addPopover: ChartsAddSymbolPopoverViewModel
+    public let canPopOutActiveSet: Bool
+    public let isActiveSetPoppedOut: Bool
+    public let popOutButtonTooltip: String
+    public let gridAreaBox: ChartBox
+    public let tiles: [ChartsGridTileViewModel]
+    public let isEmpty: Bool
+    public let emptyMessage: String?
+    public let isReplaying: Bool
+    public let replayBannerText: String?
+    public let listsUndoBanner: InlineNote?
+    public let poppedOutWindows: [ChartsPopOutWindowViewModel]
+
+    /// Fits visible set tabs into `availableWidth`, ensuring `activeSetId` is always shown and placing ONLY non-fitting sets into `overflowing` (`ANSWERS.md`, `grid.js` `fitTabs`).
+    public static func fitTabs(
+        sets: [WatchlistSet],
+        activeSetId: String?,
+        poppedOutSetIds: Set<String> = [],
+        availableWidth: Double
+    ) -> FittedChartsSetTabs {
+        func estimatedTabWidth(_ set: WatchlistSet) -> Double {
+            let badgeWidth = poppedOutSetIds.contains(set.id) ? 18.0 : 0.0
+            return 22.0 + Double(set.name.count) * 7.0 + badgeWidth + 3.0
+        }
+
+        var used = 0.0
+        var shown: [WatchlistSet] = []
+        var rest: [WatchlistSet] = []
+
+        for set in sets {
+            let w = estimatedTabWidth(set)
+            if used + w <= availableWidth {
+                shown.append(set)
+                used += w
+            } else {
+                rest.append(set)
+            }
+        }
+
+        if let activeSetId,
+           let overflowIdx = rest.firstIndex(where: { $0.id == activeSetId }) {
+            let active = rest.remove(at: overflowIdx)
+            if !shown.isEmpty {
+                let displaced = shown.removeLast()
+                rest.insert(displaced, at: 0)
+            }
+            shown.append(active)
+        }
+
+        return FittedChartsSetTabs(shown: shown, overflowing: rest)
+    }
+}
+
+// MARK: - KeelStore Multi-Chart Grid View-Model Projection & Actions
+
+extension KeelStore {
+    /// Builds the `ChartsGridViewModel` for `box` (default `1160 × 760` workspace content area).
+    public func chartsGridViewModel(
+        box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 1160.0, height: 760.0),
+        availableTabsWidth explicitTabsWidth: Double? = nil
+    ) async -> ChartsGridViewModel {
+        let wlSnapshot = (try? await watchlistStore.snapshot())
+            ?? WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId)
+        return buildChartsGridViewModel(
+            box: box,
+            explicitTabsWidth: explicitTabsWidth,
+            watchlistSnapshot: wlSnapshot
+        )
+    }
+
+    // MARK: - Set Tab Selection (Independent of Sidebar), Drag Reorder, Rename, Hide, & Delete
+
+    /// Selects a set tab on the `Charts` page **without** changing `selectedWatchlistId` in the sidebar (`ANSWERS.md`).
+    public func selectChartsGridSet(id: String) {
+        chartsGridState.activeSetId = id
+        chartsGridState.hoveredLensIndex = nil
+        chartsGridState.pinnedLensIndex = nil
+        chartsGridState.renamingSetId = nil
+        notifyT16StateChanged()
+    }
+
+    public func beginChartsSetRename(id: String) async {
+        guard let snap = try? await watchlistStore.snapshot(),
+              let target = snap.lists.first(where: { $0.id == id }),
+              target.canRename else {
+            return
+        }
+        chartsGridState.renamingSetId = id
+        chartsGridState.setRenameText = target.name
+        setTextInputFocused(true)
+    }
+
+    public func updateChartsSetRenameText(_ text: String) {
+        chartsGridState.setRenameText = text
+        notifyT16StateChanged()
+    }
+
+    public func commitChartsSetRename() async {
+        guard let setId = chartsGridState.renamingSetId else { return }
+        let text = chartsGridState.setRenameText
+        chartsGridState.renamingSetId = nil
+        setTextInputFocused(false)
+        _ = try? await watchlistStore.renameList(id: setId, to: text)
+        await refreshT16UndoAndWatchlists()
+    }
+
+    public func cancelChartsSetRename() {
+        guard chartsGridState.renamingSetId != nil else { return }
+        chartsGridState.renamingSetId = nil
+        setTextInputFocused(false)
+    }
+
+    /// Starts dragging a shown set tab horizontally along the `Charts` toolbar (`> 4 pt` threshold; `Esc` cancels).
+    public func beginChartsSetTabDrag(
+        atShownIndex shownIndex: Int,
+        startX: Double,
+        box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 1160.0, height: 760.0),
+        availableTabsWidth: Double? = nil
+    ) async {
+        let vm = await chartsGridViewModel(box: box, availableTabsWidth: availableTabsWidth)
+        let shownIds = vm.visibleTabSets.map(\.setId)
+        guard shownIds.indices.contains(shownIndex) else { return }
+        let setId = shownIds[shownIndex]
+        guard chartsGridState.renamingSetId != setId else { return }
+        chartsGridState.setTabDrag = ChartsSetTabDragSession(
+            setId: setId,
+            shownSetIds: shownIds,
+            fromIndex: shownIndex,
+            toIndex: shownIndex,
+            startX: startX,
+            reduceMotion: reduceMotion
+        )
+        notifyT16StateChanged()
+    }
+
+    public func updateChartsSetTabDrag(currentX: Double, tabMidpoints: [Double] = []) {
+        guard var drag = chartsGridState.setTabDrag else { return }
+        drag.currentX = currentX
+        let dx = currentX - drag.startX
+        if abs(dx) >= ChartsSetTabDragSession.dragThresholdPoints {
+            drag.hasExceededThreshold = true
+        }
+        if drag.hasExceededThreshold {
+            if tabMidpoints.count == drag.shownSetIds.count {
+                var dest = 0
+                for idx in 1..<tabMidpoints.count where currentX > tabMidpoints[idx] {
+                    dest = idx
+                }
+                drag.toIndex = max(0, min(drag.shownSetIds.count - 1, dest))
+            } else {
+                let slotShift = Int((dx / drag.tabPitch).rounded())
+                drag.toIndex = max(0, min(drag.shownSetIds.count - 1, drag.fromIndex + slotShift))
+            }
+        }
+        chartsGridState.setTabDrag = drag
+        notifyT16StateChanged()
+    }
+
+    /// Commits or cancels a horizontal set-tab drag, reordering `WatchlistStore` as 1 Undo step while keeping hidden sets in place (`ANSWERS.md`).
+    public func endChartsSetTabDrag(cancelled: Bool = false) async {
+        guard let drag = chartsGridState.setTabDrag else { return }
+        chartsGridState.setTabDrag = nil
+        if !drag.hasExceededThreshold {
+            if !cancelled {
+                selectChartsGridSet(id: drag.setId)
+            } else {
+                notifyT16StateChanged()
+            }
+            return
+        }
+        guard !cancelled, drag.fromIndex != drag.toIndex else {
+            notifyT16StateChanged()
+            return
+        }
+        _ = try? await watchlistStore.moveVisibleList(
+            shownIds: drag.shownSetIds,
+            from: drag.fromIndex,
+            to: drag.toIndex
+        )
+        await refreshT16UndoAndWatchlists()
+    }
+
+    /// Builds the right-click context menu for a `Charts` set tab (`Rename`, `Pop Out`/`Bring Window to Front`, `Delete Set…` or `Hide Set`; zero `Move Left`/`Move Right` items per `ANSWERS.md`).
+    public func chartsSetContextMenu(
+        setId: String,
+        x: Double = 0.0,
+        y: Double = 0.0,
+        present: Bool = true
+    ) async -> [ContextMenuItemSpec] {
+        guard let snap = try? await watchlistStore.snapshot(),
+              let set = snap.lists.first(where: { $0.id == setId }) else {
+            return []
+        }
+        let isOut = chartsGridState.poppedOutWindows.contains(where: { $0.setId == setId })
+        let popTitle = isOut
+            ? localizer.string("charts.bringToFront")
+            : localizer.string("charts.popOut")
+
+        let items: [ContextMenuItemSpec]
+        if set.isAutomatic {
+            items = [
+                ContextMenuItemSpec(id: "popOut:\(setId)", title: popTitle),
+                ContextMenuItemSpec(id: "hideSet:\(setId)", title: localizer.string("charts.hideSet"))
+            ]
+        } else {
+            items = [
+                ContextMenuItemSpec(id: "rename:\(setId)", title: localizer.string("watchlist.rename")),
+                ContextMenuItemSpec(id: "popOut:\(setId)", title: popTitle),
+                ContextMenuItemSpec(
+                    id: "deleteSet:\(setId)",
+                    title: localizer.string("charts.deleteSet"),
+                    isDestructive: true
+                )
+            ]
+        }
+        if present {
+            presentContextMenu(ContextMenuOverlay(x: x, y: y, items: items))
+        }
+        return items
+    }
+
+    /// Presents the `Delete Set…` confirmation alert (`grid.js` `askDelete`).
+    @discardableResult
+    public func requestDeleteChartsSet(id: String) async -> Bool {
+        guard let snap = try? await watchlistStore.snapshot(),
+              let target = snap.lists.first(where: { $0.id == id }),
+              target.canDelete else {
+            return false
+        }
+        chartsGridState.pendingDeleteSetId = id
+        presentT16ConfirmationAlert(
+            ConfirmationAlertOverlay(
+                kind: .informational,
+                title: "Delete the set \u{201C}\(target.name)\u{201D}?",
+                message: "It is also the watchlist list \(target.name), so it goes there too. Edit \u{203A} Undo brings it back.",
+                buttons: [
+                    AlertButtonSpec(id: "cancel", title: "Cancel", role: .cancel),
+                    AlertButtonSpec(id: "deleteSet", title: "Delete Set", role: .destructive)
+                ]
+            )
+        )
+        return true
+    }
+
+    @discardableResult
+    public func confirmPendingChartsSetDeletion() async -> Bool {
+        guard let id = chartsGridState.pendingDeleteSetId else { return false }
+        chartsGridState.pendingDeleteSetId = nil
+        dismissT16ConfirmationAlert()
+        chartsGridState.poppedOutWindows.removeAll(where: { $0.setId == id })
+        guard (try? await watchlistStore.deleteList(id: id)) != nil else { return false }
+        if chartsGridState.activeSetId == id,
+           let snap = try? await watchlistStore.snapshot() {
+            chartsGridState.activeSetId = snap.selectedListId
+        }
+        await refreshT16UndoAndWatchlists()
+        return true
+    }
+
+    // MARK: - Interval, Sync (`Interval` & `Crosshair`), `Lens`, `Arrange`, & Tile Navigation
+
+    public func setChartsToolbarInterval(_ interval: ChartsGridInterval) {
+        chartsGridState.toolbarInterval = interval
+        chartsGridState.perSymbolIntervals.removeAll()
+        notifyT16StateChanged()
+    }
+
+    public func setChartsIntervalSync(_ synced: Bool) {
+        guard chartsGridState.isIntervalSynced != synced else { return }
+        chartsGridState.isIntervalSynced = synced
+        if synced {
+            chartsGridState.perSymbolIntervals.removeAll()
+        }
+        notifyT16StateChanged()
+    }
+
+    public func setChartsCrosshairSync(_ synced: Bool) {
+        guard chartsGridState.isCrosshairSynced != synced else { return }
+        chartsGridState.isCrosshairSynced = synced
+        if !synced {
+            chartsGridState.syncedCrosshairTime = nil
+        }
+        notifyT16StateChanged()
+    }
+
+    /// Steps a single tile's interval when `Interval` sync is turned off (`grid.js` `stepIv`).
+    @discardableResult
+    public func stepChartsTileInterval(symbol rawSymbol: String) -> Bool {
+        guard !chartsGridState.isIntervalSynced,
+              let sym = try? Contract.normalizeUSSymbol(rawSymbol) else {
+            return false
+        }
+        let current = chartsGridState.perSymbolIntervals[sym] ?? chartsGridState.toolbarInterval
+        chartsGridState.perSymbolIntervals[sym] = current.next
+        notifyT16StateChanged()
+        return true
+    }
+
+    public func setChartsTileInterval(symbol rawSymbol: String, interval: ChartsGridInterval) {
+        guard let sym = try? Contract.normalizeUSSymbol(rawSymbol) else { return }
+        if chartsGridState.isIntervalSynced {
+            chartsGridState.toolbarInterval = interval
+            chartsGridState.perSymbolIntervals.removeAll()
+        } else {
+            chartsGridState.perSymbolIntervals[sym] = interval
+        }
+        notifyT16StateChanged()
+    }
+
+    /// Toggles `Lens` magnification (`factor = 2.2`, requires `>= 2` tiles; `grid.js` `lens`).
+    @discardableResult
+    public func toggleChartsLens() async -> Bool {
+        let vm = await chartsGridViewModel()
+        guard vm.tileCount >= 2 else { return false }
+        chartsGridState.isLensEnabled.toggle()
+        chartsGridState.hoveredLensIndex = nil
+        chartsGridState.pinnedLensIndex = nil
+        updateChartsTransientMarker()
+        notifyT16StateChanged()
+        return true
+    }
+
+    public func hoverChartsLensTile(at index: Int?) {
+        guard chartsGridState.isLensEnabled, chartsGridState.pinnedLensIndex == nil else { return }
+        if chartsGridState.hoveredLensIndex != index {
+            chartsGridState.hoveredLensIndex = index
+            notifyT16StateChanged()
+        }
+    }
+
+    /// Clicks a tile to select it and (when `Lens` is enabled on `>= 2` tiles) toggle Lens pinning on that tile (`grid.js` `tile.pick`).
+    public func clickChartsTile(at index: Int) async {
+        let vm = await chartsGridViewModel()
+        guard vm.tiles.indices.contains(index) else { return }
+        let sym = vm.tiles[index].symbol
+        chartsGridState.selectedTileSymbol = sym
+        let isIdx = CanonicalMarket.instrument(for: sym)?.kind == .index
+        setSelection(isIdx ? .index(sym) : .symbol(sym))
+
+        if chartsGridState.isLensEnabled && vm.tileCount >= 2 {
+            if chartsGridState.pinnedLensIndex == index {
+                chartsGridState.pinnedLensIndex = nil
+            } else {
+                chartsGridState.pinnedLensIndex = index
+                chartsGridState.hoveredLensIndex = index
+            }
+            updateChartsTransientMarker()
+            notifyT16StateChanged()
+        }
+    }
+
+    public func unpinChartsLens() {
+        guard chartsGridState.pinnedLensIndex != nil else { return }
+        chartsGridState.pinnedLensIndex = nil
+        updateChartsTransientMarker()
+        notifyT16StateChanged()
+    }
+
+    /// Changes display-only tile ordering (`My Order`, `By Change`, `Nearest to an Alert`, `Position Size`) without mutating the underlying `WatchlistSet` (`grid.js` `arrange`).
+    public func setChartsArrangeMode(_ mode: GridArrangeMode) {
+        guard chartsGridState.arrangeMode != mode else { return }
+        chartsGridState.arrangeMode = mode
+        chartsGridState.hoveredLensIndex = nil
+        chartsGridState.pinnedLensIndex = nil
+        updateChartsTransientMarker()
+        notifyT16StateChanged()
+    }
+
+    /// Updates the synced crosshair timestamp from hovering bar `barIndex` of `symbol` (`ChartGeometry.timeAt`), projecting onto all other tiles via `ChartGeometry.indexAtTime`.
+    public func hoverChartsTileBar(symbol rawSymbol: String, barIndex: Int) async {
+        guard let sym = try? Contract.normalizeUSSymbol(rawSymbol) else { return }
+        let vm = await chartsGridViewModel()
+        guard let tile = vm.tiles.first(where: { $0.symbol == sym }),
+              let wall = ChartGeometry.timeAt(bars: tile.bars, index: barIndex) else {
+            return
+        }
+        let minute = Double(wall.minuteOfDay) + Double(wall.second) / 60.0
+        chartsGridState.syncedCrosshairTime = SyncedCrosshairMoment(
+            sourceSymbol: sym,
+            dayOffset: wall.calendarDate.mockDayOffset,
+            minuteOfDayET: minute
+        )
+        notifyT16StateChanged()
+    }
+
+    public func hoverChartsTilePoint(symbol rawSymbol: String, localX: Double) async {
+        guard let sym = try? Contract.normalizeUSSymbol(rawSymbol) else { return }
+        let vm = await chartsGridViewModel()
+        guard let tile = vm.tiles.first(where: { $0.symbol == sym }) else { return }
+        let idx = tile.frame.barIndex(atX: localX)
+        guard idx >= 0 else { return }
+        await hoverChartsTileBar(symbol: sym, barIndex: idx)
+    }
+
+    public func clearChartsSyncedCrosshair() {
+        guard chartsGridState.syncedCrosshairTime != nil else { return }
+        chartsGridState.syncedCrosshairTime = nil
+        notifyT16StateChanged()
+    }
+
+    /// Walks tile selection (and pinned `Lens` focus when pinned) across the 1–16 grid with arrow keys (`GridLayout.neighbor`, `grid.js` `key`).
+    @discardableResult
+    public func walkChartsGrid(direction: GridNavigationDirection) async -> Bool {
+        let vm = await chartsGridViewModel()
+        guard !vm.tiles.isEmpty else { return false }
+        let cells = vm.tiles.map(\.cell)
+
+        if chartsGridState.isLensEnabled, let pinned = chartsGridState.pinnedLensIndex, cells.indices.contains(pinned) {
+            let next = GridLayout.neighbor(in: cells, from: pinned, direction: direction) ?? pinned
+            chartsGridState.pinnedLensIndex = next
+            chartsGridState.hoveredLensIndex = next
+            let sym = vm.tiles[next].symbol
+            chartsGridState.selectedTileSymbol = sym
+            let isIdx = CanonicalMarket.instrument(for: sym)?.kind == .index
+            setSelection(isIdx ? .index(sym) : .symbol(sym))
+            return true
+        }
+
+        let currentIdx = vm.tiles.firstIndex(where: \.isSelected)
+        let nextIdx: Int
+        if let currentIdx {
+            guard let neighbor = GridLayout.neighbor(in: cells, from: currentIdx, direction: direction) else {
+                return false
+            }
+            nextIdx = neighbor
+        } else {
+            nextIdx = 0
+        }
+        let sym = vm.tiles[nextIdx].symbol
+        chartsGridState.selectedTileSymbol = sym
+        let isIdx = CanonicalMarket.instrument(for: sym)?.kind == .index
+        setSelection(isIdx ? .index(sym) : .symbol(sym))
+        return true
+    }
+
+    // MARK: - `+ Add symbol` (`N/16` Cap) & Tile Removal
+
+    @discardableResult
+    public func openChartsAddSymbolPopover(anchor: OverlayAnchorRect? = nil) async -> Bool {
+        let vm = await chartsGridViewModel()
+        guard vm.canAddSymbol else { return false }
+        chartsGridState.addQuery = ""
+        chartsGridState.addHighlightedIndex = 0
+        openT16Popover(ChartsAddSymbolPopoverViewModel.popoverId, anchor: anchor)
+        return true
+    }
+
+    public func updateChartsAddSymbolQuery(_ query: String) {
+        chartsGridState.addQuery = query
+        chartsGridState.addHighlightedIndex = 0
+        notifyT16StateChanged()
+    }
+
+    public func moveChartsAddSymbolHighlight(by delta: Int) async {
+        let vm = await chartsGridViewModel()
+        let count = vm.addPopover.candidates.count
+        guard count > 0 else { return }
+        chartsGridState.addHighlightedIndex = max(0, min(count - 1, chartsGridState.addHighlightedIndex + delta))
+        notifyT16StateChanged()
+    }
+
+    /// Adds `symbol` (or the highlighted search match on `Return`) to the active `Charts` set, enforcing the `16`-symbol cap and keeping the popover open (`grid.js` `addSym`).
+    @discardableResult
+    public func commitChartsAddSymbol(_ explicitSymbol: String? = nil) async -> Bool {
+        let vm = await chartsGridViewModel()
+        guard let setId = vm.activeSetId, vm.canAddSymbol else { return false }
+
+        let targetSymbol: String?
+        if let explicitSymbol {
+            targetSymbol = explicitSymbol
+        } else {
+            let candidates = vm.addPopover.candidates
+            if candidates.indices.contains(chartsGridState.addHighlightedIndex),
+               !candidates[chartsGridState.addHighlightedIndex].isAlreadyInSet {
+                targetSymbol = candidates[chartsGridState.addHighlightedIndex].symbol
+            } else {
+                targetSymbol = candidates.first(where: { !$0.isAlreadyInSet })?.symbol
+            }
+        }
+        guard let chosen = targetSymbol else { return false }
+
+        guard (try? await watchlistStore.addSymbol(
+            chosen,
+            toListId: setId,
+            enforceChartsGridLimit: true
+        )) != nil else {
+            return false
+        }
+        if let contract = CanonicalMarket.contract(for: chosen) {
+            registerT16Contract(contract)
+            await broker.subscribeQuotes([contract])
+        }
+        chartsGridState.addQuery = ""
+        chartsGridState.addHighlightedIndex = 0
+        await refreshT16UndoAndWatchlists()
+        return true
+    }
+
+    @discardableResult
+    public func removeSymbolFromActiveChartsSet(_ rawSymbol: String) async -> Bool {
+        let vm = await chartsGridViewModel()
+        guard let setId = vm.activeSetId,
+              let snap = try? await watchlistStore.snapshot(),
+              let set = snap.lists.first(where: { $0.id == setId }),
+              set.canEditSymbols else {
+            return false
+        }
+        guard (try? await watchlistStore.removeSymbol(rawSymbol, fromListId: setId)) != nil else {
+            return false
+        }
+        await refreshT16UndoAndWatchlists()
+        return true
+    }
+
+    // MARK: - Multiple Simultaneous `Pop Out` Windows (`620 × 420` Remembered Frame, `Keep on Top`, `Back to Main Window`)
+
+    /// Opens `setId` (the active `Charts` set by default) in an auxiliary pop-out window, or brings its existing pop-out window to the front (`grid.js` `popOut`).
+    @discardableResult
+    public func popOutChartsSet(id explicitSetId: String? = nil) async -> Bool {
+        let snap = (try? await watchlistStore.snapshot())
+            ?? WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId)
+        let resolvedId = explicitSetId
+            ?? resolveActiveChartsSet(from: snap)?.id
+        guard let setId = resolvedId,
+              snap.lists.contains(where: { $0.id == setId }) else {
+            return false
+        }
+
+        if let existingIdx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == setId }) {
+            let existing = chartsGridState.poppedOutWindows.remove(at: existingIdx)
+            chartsGridState.poppedOutWindows.append(existing)
+            notifyT16StateChanged()
+            return true
+        }
+
+        let windowState: ChartPopOutWindowState
+        if let remembered = chartsGridState.rememberedPopOutFramesBySetId[setId] {
+            windowState = ChartPopOutWindowState(
+                setId: setId,
+                x: remembered.x,
+                y: remembered.y,
+                width: remembered.width,
+                height: remembered.height,
+                keepOnTop: false
+            )
+        } else {
+            let stagger = Double(chartsGridState.poppedOutWindows.count % 5) * 28.0
+            windowState = ChartPopOutWindowState(
+                setId: setId,
+                x: 380.0 + stagger,
+                y: 140.0 + stagger,
+                width: ChartPopOutWindowState.defaultWidth,
+                height: ChartPopOutWindowState.defaultHeight,
+                keepOnTop: false
+            )
+        }
+        chartsGridState.poppedOutWindows.append(windowState)
+        chartsGridState.rememberedPopOutFramesBySetId[setId] = windowState.frameRect
+        notifyT16StateChanged()
+        return true
+    }
+
+    public func toggleChartsPopOutKeepOnTop(setId: String) {
+        guard let idx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == setId }) else {
+            return
+        }
+        chartsGridState.poppedOutWindows[idx].keepOnTop.toggle()
+        notifyT16StateChanged()
+    }
+
+    public func moveChartsPopOutWindow(
+        setId: String,
+        x: Double,
+        y: Double,
+        width: Double? = nil,
+        height: Double? = nil
+    ) {
+        guard let idx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == setId }) else {
+            return
+        }
+        let clampedX = max(0.0, min(1440.0 - ChartPopOutWindowState.defaultWidth, x))
+        let clampedY = max(24.0, min(840.0, y))
+        chartsGridState.poppedOutWindows[idx].x = clampedX
+        chartsGridState.poppedOutWindows[idx].y = clampedY
+        if let width {
+            chartsGridState.poppedOutWindows[idx].width = max(320.0, width)
+        }
+        if let height {
+            chartsGridState.poppedOutWindows[idx].height = max(240.0, height)
+        }
+        chartsGridState.rememberedPopOutFramesBySetId[setId] = chartsGridState.poppedOutWindows[idx].frameRect
+        notifyT16StateChanged()
+    }
+
+    public func closeChartsPopOutWindow(setId: String) {
+        if let idx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == setId }) {
+            let win = chartsGridState.poppedOutWindows.remove(at: idx)
+            chartsGridState.rememberedPopOutFramesBySetId[setId] = win.frameRect
+            notifyT16StateChanged()
+        }
+    }
+
+    /// Closes `setId`'s pop-out window, focuses `setId` on the `Charts` page, and navigates to `Charts` without mutating the sidebar watchlist selection (`grid.js` `backToMain`).
+    public func returnChartsPopOutToMainWindow(setId: String) async {
+        closeChartsPopOutWindow(setId: setId)
+        chartsGridState.activeSetId = setId
+        await navigate(to: .charts)
+        notifyT16StateChanged()
+    }
+
+    /// Evaluates `Escape` on the `Charts` page (`setTabDrag -> renamingSetId -> pinnedLensIndex`; `grid.js` `esc`).
+    @discardableResult
+    public func handleChartsGridEscape() -> Bool {
+        if chartsGridState.setTabDrag != nil {
+            chartsGridState.setTabDrag = nil
+            notifyT16StateChanged()
+            return true
+        }
+        if chartsGridState.renamingSetId != nil {
+            cancelChartsSetRename()
+            return true
+        }
+        if chartsGridState.isLensEnabled && chartsGridState.pinnedLensIndex != nil {
+            unpinChartsLens()
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Internal Multi-Chart Grid Assembly
+
+    private func resolveResolvedSets(from snapshot: WatchlistWorkspaceSnapshot) -> [WatchlistSet] {
+        let heldStockSymbols = effectivePositions
+            .filter { $0.contract.kind != .option && $0.quantity != 0 }
+            .map(\.contract.symbol)
+        let alertedSymbols = alertEngineState.rules
+            .filter(\.isEnabled)
+            .compactMap(\.subject.underlyingSymbol)
+        let baseResolved = snapshot.resolvedLists(
+            heldSymbols: heldStockSymbols,
+            activeAlertSymbols: alertedSymbols
+        )
+        return baseResolved.map { list in
+            guard list.isScanner, let preset = list.scannerPreset else { return list }
+            let scanned = (watchlistUIState.scannerRowsByCode[preset.rawValue]?.map(\.symbol))
+                ?? ((try? NewsAndScannerDataset.runScanner(code: preset.rawValue, tick: currentSimulationTick))?.map(\.symbol))
+                ?? list.symbols
+            return WatchlistSet(
+                id: list.id,
+                name: list.name,
+                symbols: scanned,
+                isAutomatic: false,
+                isHidden: list.isHidden,
+                scannerCode: list.scannerCode
+            )
+        }
+    }
+
+    private func resolveActiveChartsSet(from snapshot: WatchlistWorkspaceSnapshot) -> WatchlistSet? {
+        let visible = resolveResolvedSets(from: snapshot).filter { !$0.isHidden }
+        if let active = visible.first(where: { $0.id == chartsGridState.activeSetId }) {
+            return active
+        }
+        if let sidebarSel = visible.first(where: { $0.id == snapshot.selectedListId }) {
+            return sidebarSel
+        }
+        return visible.first
+    }
+
+    private func buildChartsGridViewModel(
+        box: ChartBox,
+        explicitTabsWidth: Double?,
+        watchlistSnapshot: WatchlistWorkspaceSnapshot
+    ) -> ChartsGridViewModel {
+        let cleanW = max(200.0, floor(box.width))
+        let cleanH = max(160.0, floor(box.height))
+        let allResolvedSets = resolveResolvedSets(from: watchlistSnapshot)
+        let visibleSets = allResolvedSets.filter { !$0.isHidden }
+        let activeSet = visibleSets.first(where: { $0.id == chartsGridState.activeSetId })
+            ?? visibleSets.first(where: { $0.id == watchlistSnapshot.selectedListId })
+            ?? visibleSets.first
+
+        let poppedIds = Set(chartsGridState.poppedOutWindows.map(\.setId))
+        let defaultTabsAvail = max(
+            60.0,
+            cleanW - 16.0 - 640.0 - (replayEngine.isReplaying ? 170.0 : 0.0)
+        )
+        let fitted = ChartsGridViewModel.fitTabs(
+            sets: visibleSets,
+            activeSetId: activeSet?.id,
+            poppedOutSetIds: poppedIds,
+            availableWidth: explicitTabsWidth ?? defaultTabsAvail
+        )
+
+        let drag = chartsGridState.setTabDrag
+        let tabVMs: [ChartsSetTabViewModel] = fitted.shown.enumerated().map { idx, set in
+            let isPopped = poppedIds.contains(set.id)
+            let isRenaming = (chartsGridState.renamingSetId == set.id)
+            let isLifted = (drag?.hasExceededThreshold == true && drag?.fromIndex == idx)
+            var shiftX = 0.0
+            if let drag, drag.hasExceededThreshold {
+                if idx == drag.fromIndex {
+                    shiftX = drag.dragOffsetX
+                } else if drag.fromIndex < drag.toIndex && idx > drag.fromIndex && idx <= drag.toIndex {
+                    shiftX = -drag.tabPitch
+                } else if drag.toIndex < drag.fromIndex && idx >= drag.toIndex && idx < drag.fromIndex {
+                    shiftX = drag.tabPitch
+                }
+            }
+            let tip: String
+            if let fillWhy = set.fillReason {
+                tip = fillWhy
+            } else {
+                tip = "Double-click to rename"
+            }
+            return ChartsSetTabViewModel(
+                setId: set.id,
+                name: set.name,
+                kind: ChartsSetKind(set: set),
+                isSelected: set.id == activeSet?.id,
+                isPoppedOut: isPopped,
+                popOutBadgeGlyph: isPopped ? "\u{29C9}" : nil,
+                isRenaming: isRenaming,
+                renameText: isRenaming ? chartsGridState.setRenameText : nil,
+                isDragLifted: isLifted,
+                dragTranslationX: shiftX,
+                settleDurationSeconds: drag?.settleDurationSeconds ?? (reduceMotion ? 0.0 : 0.16),
+                tooltip: tip
+            )
+        }
+
+        let overflowVMs: [ChartsOverflowSetItemViewModel] = fitted.overflowing.map { set in
+            let isOut = poppedIds.contains(set.id)
+            return ChartsOverflowSetItemViewModel(
+                setId: set.id,
+                name: set.name,
+                displayLabel: set.name + (isOut ? " (in its own window)" : ""),
+                isPoppedOut: isOut
+            )
+        }
+
+        // Arrange symbols without mutating the underlying WatchlistSet
+        let arrangedSymbols = arrangeGridSymbols(activeSet?.symbols ?? [])
+        let cappedSymbols = Array(arrangedSymbols.prefix(ChartsGridViewModel.maxTiles))
+        let count = cappedSymbols.count
+
+        let undoNote = undoSnapshot.note(for: .lists)
+        let areaW = max(80.0, cleanW - 2.0 * GridLayout.defaultGap)
+        let areaH = max(
+            80.0,
+            cleanH - 44.0 - (undoNote != nil ? 36.0 : 0.0) - GridLayout.defaultGap
+        )
+        let areaBox = ChartBox(x: 0.0, y: 0.0, width: areaW, height: areaH)
+
+        let activeLensFocus: Int?
+        if chartsGridState.isLensEnabled && count >= 2 {
+            if let pin = chartsGridState.pinnedLensIndex, (0..<count).contains(pin) {
+                activeLensFocus = pin
+            } else if let hov = chartsGridState.hoveredLensIndex, (0..<count).contains(hov) {
+                activeLensFocus = hov
+            } else {
+                activeLensFocus = nil
+            }
+        } else {
+            activeLensFocus = nil
+        }
+
+        let cells = GridLayout.cells(
+            count: count,
+            box: areaBox,
+            gap: GridLayout.defaultGap,
+            lensFocus: activeLensFocus,
+            lensFactor: GridLayout.chartsPageLensFactor
+        )
+
+        let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
+        let tiles: [ChartsGridTileViewModel] = zip(cappedSymbols.indices, cells).map { idx, cell in
+            buildGridTile(
+                hostId: "main",
+                set: activeSet,
+                symbol: cappedSymbols[idx],
+                tileIndex: idx,
+                cell: cell,
+                totalCount: count,
+                lensFocusIndex: activeLensFocus,
+                forceMiniMode: false,
+                isFrozen: isFrozen
+            )
+        }
+
+        // Toolbar interval segments
+        let intervalSegments: [ChartsIntervalSegmentViewModel] = ChartsGridInterval.allCases.map { iv in
+            ChartsIntervalSegmentViewModel(
+                interval: iv,
+                label: iv.label,
+                isSelected: chartsGridState.toolbarInterval == iv,
+                tooltip: "Show every tile in \(iv.label) bars"
+            )
+        }
+
+        let canAdd = (activeSet?.canEditSymbols == true) && (count < ChartsGridViewModel.maxTiles)
+        let addWhy: String
+        if let activeSet {
+            if let fillWhy = activeSet.fillReason {
+                addWhy = fillWhy
+            } else if count >= ChartsGridViewModel.maxTiles {
+                addWhy = "A set holds up to 16 symbols. Remove one first."
+            } else {
+                addWhy = "Add a stock, ETF or index to \(activeSet.name) (A)"
+            }
+        } else {
+            addWhy = "Choose a set first."
+        }
+
+        let addPopover = buildAddSymbolPopover(activeSet: activeSet, currentTileCount: count)
+
+        let lensAvailable = count >= 2
+        let lensTip: String
+        if lensAvailable {
+            lensTip = chartsGridState.isLensEnabled
+                ? "Turn the lens off"
+                : "Turn the lens on: the tile under the pointer grows"
+        } else {
+            lensTip = localizer.string("charts.lensNeedsTwo")
+        }
+
+        let emptyMsg: String?
+        if count == 0 {
+            if let activeSet {
+                if !activeSet.canEditSymbols {
+                    emptyMsg = "\(activeSet.name) has no symbols right now. It fills itself from your account."
+                } else {
+                    emptyMsg = "\(activeSet.name) has no symbols yet. Add one to see its chart."
+                }
+            } else {
+                emptyMsg = "There is no set to show."
+            }
+        } else {
+            emptyMsg = nil
+        }
+
+        let replayBanner: String?
+        if replayEngine.isReplaying {
+            let m = replayEngine.moment
+            let dayShort = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
+            replayBanner = "Replaying \(dayShort), \(KeelFormat.timeOfDay(minute: m.calendarMinuteET)) ET"
+        } else {
+            replayBanner = nil
+        }
+
+        // Popped-out windows
+        let popOutVMs: [ChartsPopOutWindowViewModel] = chartsGridState.poppedOutWindows.enumerated().map { idx, win in
+            let set = allResolvedSets.first(where: { $0.id == win.setId })
+            let setSyms = Array(arrangeGridSymbols(set?.symbols ?? []).prefix(ChartsGridViewModel.maxTiles))
+            let popArea = ChartBox(
+                x: 0.0,
+                y: 0.0,
+                width: max(80.0, win.width - 16.0),
+                height: max(80.0, win.height - 60.0)
+            )
+            let popCells = GridLayout.cells(count: setSyms.count, box: popArea, gap: 6.0)
+            let popTiles: [ChartsGridTileViewModel] = zip(setSyms.indices, popCells).map { tIdx, cell in
+                buildGridTile(
+                    hostId: win.setId,
+                    set: set,
+                    symbol: setSyms[tIdx],
+                    tileIndex: tIdx,
+                    cell: cell,
+                    totalCount: max(setSyms.count, 5),
+                    lensFocusIndex: nil,
+                    forceMiniMode: true,
+                    isFrozen: isFrozen
+                )
+            }
+            let setName = set?.name ?? "Set"
+            let isTopmost = (idx == chartsGridState.poppedOutWindows.count - 1)
+            return ChartsPopOutWindowViewModel(
+                setId: win.setId,
+                setName: setName,
+                windowTitle: "\(setName) \u{00B7} Charts",
+                frame: win.frameRect,
+                isFrontmostPopOut: isTopmost,
+                keepOnTop: win.keepOnTop,
+                keepOnTopButtonLabel: win.keepOnTop
+                    ? localizer.string("charts.keepOnTopOn")
+                    : localizer.string("charts.keepOnTop"),
+                backToMainWindowButtonLabel: localizer.string("charts.backToMainWindow"),
+                tiles: popTiles
+            )
+        }
+
+        let isActivePopped = activeSet.map { poppedIds.contains($0.id) } ?? false
+
+        return ChartsGridViewModel(
+            activeSetId: activeSet?.id,
+            activeSetName: activeSet?.name ?? "Set",
+            activeSetKind: activeSet.map(ChartsSetKind.init(set:)) ?? .user,
+            visibleTabSets: tabVMs,
+            overflowSets: overflowVMs,
+            hasOverflowMenu: !overflowVMs.isEmpty,
+            overflowButtonLabel: overflowVMs.isEmpty ? nil : "+\(overflowVMs.count)",
+            toolbarIntervals: intervalSegments,
+            activeToolbarInterval: chartsGridState.toolbarInterval,
+            isIntervalSynced: chartsGridState.isIntervalSynced,
+            isCrosshairSynced: chartsGridState.isCrosshairSynced,
+            isLensEnabled: chartsGridState.isLensEnabled,
+            isLensAvailable: lensAvailable,
+            isLensPinned: chartsGridState.isLensEnabled && activeLensFocus != nil && chartsGridState.pinnedLensIndex == activeLensFocus,
+            lensTooltip: lensTip,
+            arrangeMode: chartsGridState.arrangeMode,
+            arrangeButtonLabel: chartsGridState.arrangeMode.label,
+            availableArrangeModes: GridArrangeMode.allCases,
+            tileCount: count,
+            tileCounterText: "\(count)/\(ChartsGridViewModel.maxTiles)",
+            canAddSymbol: canAdd,
+            addSymbolTooltip: addWhy,
+            addPopover: addPopover,
+            canPopOutActiveSet: activeSet != nil,
+            isActiveSetPoppedOut: isActivePopped,
+            popOutButtonTooltip: activeSet.map { "Open \($0.name) in its own window" } ?? "",
+            gridAreaBox: areaBox,
+            tiles: tiles,
+            isEmpty: count == 0,
+            emptyMessage: emptyMsg,
+            isReplaying: replayEngine.isReplaying,
+            replayBannerText: replayBanner,
+            listsUndoBanner: undoNote,
+            poppedOutWindows: popOutVMs
+        )
+    }
+
+    private func arrangeGridSymbols(_ symbols: [String]) -> [String] {
+        guard chartsGridState.arrangeMode != .myOrder else { return symbols }
+        var quotesMap: [String: Quote] = [:]
+        for sym in symbols {
+            if let q = equityOrIndexQuote(forSymbol: sym) ?? BarGenerator.quote(symbol: sym, tick: currentSimulationTick) {
+                quotesMap[sym] = q
+            }
+        }
+        var alertLevelsMap: [String: [Double]] = [:]
+        for rule in alertEngineState.rules where rule.isEnabled {
+            if let sym = rule.subject.underlyingSymbol, let lvl = rule.chartLevelPrice, lvl > 0.0 {
+                alertLevelsMap[sym, default: []].append(lvl)
+            }
+        }
+        var posSizeMap: [String: Double] = [:]
+        for row in currentPortfolioPositionRows() {
+            posSizeMap[row.underlyingSymbol, default: 0.0] += abs(row.marketValue ?? 0.0)
+        }
+        return GridLayout.arrange(
+            symbols: symbols,
+            mode: chartsGridState.arrangeMode,
+            quotesBySymbol: quotesMap,
+            activeAlertLevelsBySymbol: alertLevelsMap,
+            positionMarketValueBySymbol: posSizeMap
+        )
+    }
+
+    private func buildGridTile(
+        hostId: String,
+        set: WatchlistSet?,
+        symbol: String,
+        tileIndex: Int,
+        cell: CellRect,
+        totalCount: Int,
+        lensFocusIndex: Int?,
+        forceMiniMode: Bool,
+        isFrozen: Bool
+    ) -> ChartsGridTileViewModel {
+        let instSpec = CanonicalMarket.instrument(for: symbol)
+        let contract = CanonicalMarket.contract(for: symbol)
+        let schedule = contract.map { BarGenerator.sessionSchedule(for: $0) } ?? .usEquities
+        let isIdx = (instSpec?.kind == .index)
+        let dp = (contract?.minTick ?? 0.01) < 0.009 ? 4 : 2
+        let quote = equityOrIndexQuote(forSymbol: symbol)
+            ?? BarGenerator.quote(symbol: symbol, tick: currentSimulationTick)
+        let tileFrozen = isFrozen || (quote?.feedKind.isFrozen == true)
+
+        let effectiveIv = chartsGridState.isIntervalSynced
+            ? chartsGridState.toolbarInterval
+            : (chartsGridState.perSymbolIntervals[symbol] ?? chartsGridState.toolbarInterval)
+        let isFocused = (lensFocusIndex == tileIndex)
+        let renderMode: ChartsGridTileRenderMode = (!forceMiniMode && cell.usesDetailedTile(totalCount: totalCount))
+            ? .detailedCandles
+            : .miniSparkline
+
+        // Load bars for `symbol` at `effectiveIv`
+        let m = replayEngine.moment
+        var bars: [Bar]
+        if effectiveIv.barInterval.isIntraday {
+            let defaultCount: Int? = (effectiveIv == .hour1) ? 60 : nil
+            bars = BarGenerator.bars(
+                symbol: symbol,
+                interval: effectiveIv.barInterval,
+                dayOffset: replayEngine.isReplaying ? m.tradeDayOffset : nil,
+                untilMinuteET: replayEngine.isReplaying ? m.relativeMinuteET : nil,
+                count: defaultCount,
+                extendedHours: tradeChartState.showExtendedHours
+            )
+            if !tradeChartState.showExtendedHours {
+                bars = bars.filter { $0.session == SessionKind.regular.rawValue }
+            }
+        } else {
+            bars = BarGenerator.bars(symbol: symbol, interval: .day1, extendedHours: false)
+            if replayEngine.isReplaying {
+                bars = bars.filter { ($0.tradeDayOffset ?? 0) <= m.tradeDayOffset }
+            }
+        }
+        if !replayEngine.isReplaying, let lastPx = quote?.last, lastPx.isFinite, !bars.isEmpty {
+            let lastIdx = bars.count - 1
+            let tail = bars[lastIdx]
+            if abs(tail.close - lastPx) > 1e-9 {
+                bars[lastIdx] = Bar(
+                    timestamp: tail.timestamp,
+                    open: tail.open,
+                    high: max(tail.high, lastPx),
+                    low: min(tail.low, lastPx),
+                    close: lastPx,
+                    volume: tail.volume,
+                    vwap: tail.vwap,
+                    interval: tail.interval,
+                    session: tail.session,
+                    tradeDayOffset: tail.tradeDayOffset
+                )
+            }
+        }
+
+        let frame: ChartFrame
+        let readout: BarReadout?
+        let countdownText: String?
+        let tileLevels: [ChartsTileHorizontalLevelViewModel]
+        let plotHeightForCrosshair: Double
+
+        if renderMode == .detailedCandles {
+            let smallTile = cell.height < 260.0
+            let headerAllowance = smallTile ? 26.0 : (26.0 + 22.0)
+            let plotH = max(40.0, cell.height - headerAllowance)
+            let fw = max(60.0, cell.width - 46.0)
+            let fh = max(36.0, plotH - 18.0)
+            plotHeightForCrosshair = fh
+
+            let stepDiv = effectiveIv.barInterval.isIntraday ? (effectiveIv == .minute1 ? 3.5 : 4.2) : 5.5
+            let want = max(12, Int((fw / stepDiv).rounded()))
+            let fromIdx = max(0, bars.count - want)
+            let opts = ChartFrameOptions(
+                showVolume: tradeChartState.showVolume,
+                movingAverages: settings.showMovingAverages ? tradeChartState.enabledMovingAverages : [],
+                fromIndex: fromIdx,
+                gapRight: 3.0,
+                decimals: dp,
+                mode: .candles,
+                previousClose: quote?.previousClose,
+                targetYTicks: max(3, Int((fh / 60.0).rounded())),
+                interval: effectiveIv.barInterval,
+                schedule: schedule
+            )
+            frame = ChartGeometry.frame(
+                bars: bars,
+                box: ChartBox(x: 0.0, y: 0.0, width: fw, height: fh),
+                options: opts
+            )
+            readout = bars.isEmpty
+                ? nil
+                : ChartGeometry.readout(bars: bars, at: bars.count - 1, previousClose: quote?.previousClose, decimals: dp)
+
+            if replayEngine.isReplaying {
+                countdownText = nil
+            } else if tileFrozen {
+                countdownText = localizer.string("common.frozen")
+            } else {
+                let wallNow = EasternWallTime(date: clock.now)
+                let cd = ChartGeometry.countdown(
+                    interval: effectiveIv.barInterval,
+                    minuteOfDay: Double(wallNow.minuteOfDay) + Double(wallNow.second) / 60.0,
+                    tradeDate: schedule.tradeDate(wallTime: wallNow),
+                    schedule: schedule
+                )
+                countdownText = cd.isEmpty ? nil : cd
+            }
+
+            // Avg / Order / Alert levels inside detailed candle tiles
+            var rawItems: [ChartPriceLevel] = []
+            if let pos = effectivePositions.first(where: {
+                $0.contract.symbol == symbol && $0.contract.kind != .option && $0.quantity != 0
+            }) {
+                rawItems.append(
+                    ChartPriceLevel(
+                        id: "avg",
+                        price: pos.averagePrice,
+                        label: "Avg \(KeelFormat.decimal(pos.averagePrice, decimals: dp))",
+                        kind: .averageCost
+                    )
+                )
+            }
+            for ord in effectiveOpenOrders where ord.contract.symbol == symbol && ord.contract.kind != .option && ord.status.isWorking {
+                if let px = ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice, px > 0.0 {
+                    rawItems.append(
+                        ChartPriceLevel(
+                            id: "o:\(ord.id)",
+                            price: px,
+                            label: "\(ord.side.label) \(KeelFormat.decimal(px, decimals: dp))",
+                            kind: .order
+                        )
+                    )
+                }
+            }
+            for rule in alertEngineState.rules where rule.isEnabled && rule.subject.underlyingSymbol == symbol {
+                if let lvl = rule.chartLevelPrice, lvl > 0.0 {
+                    rawItems.append(
+                        ChartPriceLevel(
+                            id: "a:\(rule.id)",
+                            price: lvl,
+                            label: "Alert \(KeelFormat.decimal(lvl, decimals: dp))",
+                            kind: .alert
+                        )
+                    )
+                }
+            }
+            let placed = smallTile ? [] : ChartGeometry.levels(in: frame, items: rawItems, minGap: 20.0)
+            tileLevels = placed.filter { $0.offRange == nil }.map { p in
+                ChartsTileHorizontalLevelViewModel(
+                    id: p.id,
+                    kind: p.level.kind,
+                    price: p.price,
+                    y: p.y,
+                    labelY: p.labelY,
+                    label: p.label
+                )
+            }
+        } else {
+            let pw = max(40.0, cell.width - 2.0)
+            let ph = max(30.0, cell.height - 32.0)
+            plotHeightForCrosshair = ph
+            frame = ChartGeometry.mini(
+                bars: bars,
+                box: ChartBox(x: 0.0, y: 0.0, width: pw, height: ph),
+                mode: .line,
+                previousClose: quote?.previousClose,
+                decimals: dp
+            )
+            readout = nil
+            countdownText = tileFrozen ? localizer.string("common.frozen") : nil
+            tileLevels = []
+        }
+
+        // Cross-interval synced crosshair (`ChartGeometry.indexAtTime`)
+        let syncedCrosshair: ChartsTileSyncedCrosshairViewModel?
+        if chartsGridState.isCrosshairSynced,
+           let syncMoment = resolveActiveCrosshairSyncMoment(),
+           let matchedIdx = ChartGeometry.indexAtTime(
+               bars: bars,
+               dayOffset: syncMoment.dayOffset,
+               minuteOfDay: syncMoment.minuteOfDayET,
+               schedule: schedule
+           ),
+           matchedIdx >= frame.fromIndex && matchedIdx <= frame.toIndex,
+           bars.indices.contains(matchedIdx) {
+            let cx = ChartGeometry.snap(frame.x(forBarAt: matchedIdx), to: 0.1)
+            let roundedH = ChartGeometry.snap(plotHeightForCrosshair, to: 0.1)
+            syncedCrosshair = ChartsTileSyncedCrosshairViewModel(
+                barIndex: matchedIdx,
+                x: cx,
+                height: plotHeightForCrosshair,
+                svgPath: "M\(cx) 0V\(roundedH)",
+                barTimestamp: bars[matchedIdx].timestamp
+            )
+        } else {
+            syncedCrosshair = nil
+        }
+
+        let chgPct = quote?.changePercent ?? instSpec?.changePercent ?? 0.0
+        let chgVal = quote?.change ?? instSpec.map { $0.last - $0.previousClose } ?? 0.0
+        let tone: SemanticValueTone = chgVal >= 0.0 ? .positive : .negative
+        let isTileSelected = (chartsGridState.selectedTileSymbol == symbol)
+            || (selection == .symbol(symbol))
+            || (selection == .index(symbol))
+        let canRemove = (set?.canEditSymbols == true)
+        let removeTip: String
+        if let set {
+            if let fillWhy = set.fillReason {
+                removeTip = fillWhy
+            } else {
+                removeTip = "Remove \(symbol) from \(set.name)"
+            }
+        } else {
+            removeTip = ""
+        }
+
+        return ChartsGridTileViewModel(
+            hostId: hostId,
+            tileIndex: tileIndex,
+            symbol: symbol,
+            name: instSpec?.name ?? symbol,
+            isReadOnlyIndex: isIdx,
+            isDelayed: (quote?.feedKind.isDelayed == true) || (instSpec?.feedKind.isDelayed == true),
+            isFrozen: tileFrozen,
+            frozenStatusText: tileFrozen ? localizer.string("common.frozen") : nil,
+            cell: cell,
+            renderMode: renderMode,
+            isSelected: isTileSelected,
+            isLensFocused: isFocused,
+            isLensPinned: isFocused && chartsGridState.pinnedLensIndex == tileIndex,
+            interval: effectiveIv,
+            isIntervalFixedBySync: chartsGridState.isIntervalSynced,
+            intervalTooltip: chartsGridState.isIntervalSynced
+                ? "Interval follows the tools row (Sync \u{203A} Interval is on)"
+                : "Step to the next interval",
+            lastText: KeelFormat.decimal(quote?.last ?? instSpec?.last, decimals: dp),
+            changePercentText: KeelFormat.percent(chgPct, decimals: 2, signed: true),
+            tone: tone,
+            colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
+            canRemoveFromSet: canRemove,
+            removeTooltip: removeTip,
+            bars: bars,
+            frame: frame,
+            readout: readout,
+            countdownOrStatusText: countdownText,
+            horizontalLevels: tileLevels,
+            syncedCrosshair: syncedCrosshair
+        )
+    }
+
+    private func resolveActiveCrosshairSyncMoment() -> SyncedCrosshairMoment? {
+        if let gridMoment = chartsGridState.syncedCrosshairTime {
+            return gridMoment
+        }
+        if let chartHov = tradeChartState.hover,
+           let day = chartHov.dayOffset,
+           let min = chartHov.minuteOfDayET {
+            return SyncedCrosshairMoment(
+                sourceSymbol: navigation.activeSymbol,
+                dayOffset: day,
+                minuteOfDayET: min
+            )
+        }
+        return nil
+    }
+
+    private func buildAddSymbolPopover(
+        activeSet: WatchlistSet?,
+        currentTileCount: Int
+    ) -> ChartsAddSymbolPopoverViewModel {
+        let isOpen = (overlays.popover?.id == ChartsAddSymbolPopoverViewModel.popoverId)
+        let trimmed = chartsGridState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let existingSymbols = Set(activeSet?.symbols ?? [])
+
+        let matches: [CanonicalInstrument]
+        if trimmed.isEmpty {
+            matches = []
+        } else {
+            let upper = trimmed.uppercased()
+            matches = Array(
+                CanonicalMarket.allInstruments
+                    .filter { inst in
+                        inst.symbol.contains(upper) || inst.name.uppercased().contains(upper)
+                    }
+                    .sorted { lhs, rhs in
+                        let lExact = (lhs.symbol == upper) ? 0 : (lhs.symbol.hasPrefix(upper) ? 1 : 2)
+                        let rExact = (rhs.symbol == upper) ? 0 : (rhs.symbol.hasPrefix(upper) ? 1 : 2)
+                        if lExact != rExact { return lExact < rExact }
+                        return lhs.symbol < rhs.symbol
+                    }
+                    .prefix(7)
+            )
+        }
+
+        let hi = min(chartsGridState.addHighlightedIndex, max(0, matches.count - 1))
+        let setName = activeSet?.name ?? "the set"
+        let rows: [ChartsAddSymbolCandidateViewModel] = matches.enumerated().map { idx, inst in
+            let inSet = existingSymbols.contains(inst.symbol)
+            let kindLabel: String
+            switch inst.kind {
+            case .stock: kindLabel = "Stock"
+            case .etf: kindLabel = "ETF"
+            case .index: kindLabel = "Index, read only"
+            case .option: kindLabel = "Option"
+            }
+            return ChartsAddSymbolCandidateViewModel(
+                symbol: inst.symbol,
+                name: inst.name,
+                kindLabel: kindLabel,
+                isAlreadyInSet: inSet,
+                isHighlighted: idx == hi,
+                tooltip: inSet
+                    ? "\(inst.symbol) is already in \(setName)"
+                    : "Add \(inst.symbol) to \(setName)"
+            )
+        }
+
+        let footer = "\(activeSet?.name ?? "Set"): \(currentTileCount) of \(ChartsGridViewModel.maxTiles). Return adds; the field stays open."
+        return ChartsAddSymbolPopoverViewModel(
+            isOpen: isOpen,
+            query: chartsGridState.addQuery,
+            candidates: rows,
+            hasNoMatches: !trimmed.isEmpty && rows.isEmpty,
+            footerText: footer
+        )
+    }
+
+    private func updateChartsTransientMarker() {
+        let hasPinnedLens = chartsGridState.isLensEnabled && chartsGridState.pinnedLensIndex != nil
+        if hasPinnedLens {
+            setActiveTransientTool("charts.lens")
+        } else if overlays.activeTransientToolId == "charts.lens" {
+            setActiveTransientTool(nil)
+        }
+    }
+}

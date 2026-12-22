@@ -21,6 +21,65 @@ public enum WatchlistScannerPreset: String, Sendable, Hashable, Codable, CaseIte
         }
     }
 
+    /// Column header replacing `Chg` for scanners that display their own figure (`ANSWERS.md`, `watchlist.js` `FIG`).
+    /// Top % gainers and losers keep `Chg` (`nil`).
+    public var customFigureHeader: String? {
+        switch self {
+        case .topPercentGainers, .topPercentLosers:
+            return nil
+        case .mostActive:
+            return "Vol"
+        case .hotByVolume:
+            return "\u{00D7} Vol"
+        case .gapUpAtOpen:
+            return "Open %"
+        case .highestOptionIV:
+            return "IV"
+        }
+    }
+
+    /// Human-readable sort field name used in tooltips and `"Sorted by <field>."` notes (`watchlist.js` `FIG`).
+    public var customFigureSortName: String? {
+        switch self {
+        case .topPercentGainers, .topPercentLosers:
+            return nil
+        case .mostActive:
+            return "Volume"
+        case .hotByVolume:
+            return "Times Usual Volume"
+        case .gapUpAtOpen:
+            return "Change at the Open"
+        case .highestOptionIV:
+            return "Implied Volatility"
+        }
+    }
+
+    public var usesScannerFigureColumn: Bool {
+        customFigureHeader != nil
+    }
+
+    /// Formats a scanner row's `metricValue` for the scanner figure column (`watchlist.js` `FIG`).
+    public func formatScannerFigure(_ metricValue: Double) -> String? {
+        guard metricValue.isFinite else { return nil }
+        switch self {
+        case .topPercentGainers, .topPercentLosers:
+            return nil
+        case .mostActive:
+            return KeelFormat.compact(metricValue)
+        case .hotByVolume:
+            return "\(KeelFormat.decimal(metricValue, decimals: 1))\u{00D7}"
+        case .gapUpAtOpen:
+            return KeelFormat.percent(metricValue, decimals: 2)
+        case .highestOptionIV:
+            return "\(Int((metricValue * 100.0).rounded()))%"
+        }
+    }
+
+    public static func preset(forScannerCode code: String?) -> WatchlistScannerPreset? {
+        guard let code else { return nil }
+        return WatchlistScannerPreset(rawValue: code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
+    }
+
     public static func displayName(forScannerCode code: String) -> String {
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if let preset = WatchlistScannerPreset(rawValue: trimmed) {
@@ -30,11 +89,12 @@ public enum WatchlistScannerPreset: String, Sendable, Hashable, Codable, CaseIte
     }
 }
 
-/// Shared Watchlist / Charts set record persisted in `data/watchlists.json` (`FEATURE-SPEC.md` §3, §5, §8).
+/// Shared Watchlist / Charts set record persisted in `data/watchlists.json` (`FEATURE-SPEC.md` §3, §5, §8; `ANSWERS.md`).
 ///
-/// Trade Watchlist tabs/sections and Charts multi-chart sets read and mutate the exact same list collection;
-/// automatic lists (`All`, `Held`, `With alerts`) cannot be renamed or deleted (only shown/hidden and reordered),
-/// and neither automatic lists nor IB scanner lists accept manual symbol additions or removals.
+/// Trade Watchlist lists and Charts multi-chart sets read and mutate the exact same list collection:
+/// - Automatic lists (`All`, `Held`, `With alerts`) cannot be renamed or deleted (only shown/hidden), and keep
+///   any user-arranged symbol order (`customSymbolOrder`) beside their dynamically resolved members so new members join at the end.
+/// - Neither automatic lists nor IB scanner lists accept manual symbol additions or removals, and scanner lists keep IB's ranks.
 public struct WatchlistSet: Sendable, Hashable, Codable, Identifiable {
     public static let automaticAllId = Watchlist.automaticAllId
     public static let automaticHeldId = Watchlist.automaticHeldId
@@ -49,6 +109,8 @@ public struct WatchlistSet: Sendable, Hashable, Codable, Identifiable {
     public let isAutomatic: Bool
     public let isHidden: Bool
     public let scannerCode: String?
+    /// Optional user-defined symbol order preserved on automatic lists (`core.js` `l.order`, `ANSWERS.md`).
+    public let customSymbolOrder: [String]?
 
     public init(
         id: String,
@@ -56,9 +118,10 @@ public struct WatchlistSet: Sendable, Hashable, Codable, Identifiable {
         symbols: [String],
         isAutomatic: Bool = false,
         isHidden: Bool = false,
-        scannerCode: String? = nil
+        scannerCode: String? = nil,
+        customSymbolOrder: [String]? = nil
     ) {
-        let validSymbols = symbols.compactMap { try? Contract.normalizeUSSymbol($0) }
+        let validSymbols = Self.normalizeUniqueSymbols(symbols)
         let base = Watchlist(
             id: id,
             name: String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxListNameLength)),
@@ -67,22 +130,33 @@ public struct WatchlistSet: Sendable, Hashable, Codable, Identifiable {
             isHidden: isHidden
         )
         let cleanedScanner = scannerCode?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let resolvedScanner = (base.isAutomatic || cleanedScanner?.isEmpty != false) ? nil : cleanedScanner
+        let normalizedOrder: [String]?
+        if base.isAutomatic, let customSymbolOrder {
+            let cleanOrder = Self.normalizeUniqueSymbols(customSymbolOrder)
+            normalizedOrder = cleanOrder.isEmpty ? nil : cleanOrder
+        } else {
+            normalizedOrder = nil
+        }
+
         self.id = base.id
         self.name = base.name
         self.symbols = base.symbols
         self.isAutomatic = base.isAutomatic
         self.isHidden = base.isHidden
-        self.scannerCode = (base.isAutomatic || cleanedScanner?.isEmpty != false) ? nil : cleanedScanner
+        self.scannerCode = resolvedScanner
+        self.customSymbolOrder = normalizedOrder
     }
 
-    public init(_ watchlist: Watchlist, scannerCode: String? = nil) {
+    public init(_ watchlist: Watchlist, scannerCode: String? = nil, customSymbolOrder: [String]? = nil) {
         self.init(
             id: watchlist.id,
             name: watchlist.name,
             symbols: watchlist.symbols,
             isAutomatic: watchlist.isAutomatic,
             isHidden: watchlist.isHidden,
-            scannerCode: scannerCode
+            scannerCode: scannerCode,
+            customSymbolOrder: customSymbolOrder
         )
     }
 
@@ -94,40 +168,57 @@ public struct WatchlistSet: Sendable, Hashable, Codable, Identifiable {
             symbols: try container.decodeIfPresent([String].self, forKey: .symbols) ?? [],
             isAutomatic: try container.decodeIfPresent(Bool.self, forKey: .isAutomatic) ?? false,
             isHidden: try container.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false,
-            scannerCode: try container.decodeIfPresent(String.self, forKey: .scannerCode)
+            scannerCode: try container.decodeIfPresent(String.self, forKey: .scannerCode),
+            customSymbolOrder: try container.decodeIfPresent([String].self, forKey: .customSymbolOrder)
         )
     }
 
     public var isScanner: Bool { scannerCode != nil }
+    public var scannerPreset: WatchlistScannerPreset? { WatchlistScannerPreset.preset(forScannerCode: scannerCode) }
     public var canRename: Bool { !isAutomatic }
     public var canDelete: Bool { !isAutomatic }
     public var canEditSymbols: Bool { !isAutomatic && !isScanner }
+    /// User lists and automatic lists can both be put in order by dragging or `⌥↑`/`⌥↓`; scanner lists keep IB's ranks (`ANSWERS.md`).
+    public var canReorderSymbols: Bool { !isScanner }
 
-    /// Display label used in `Manage Lists` (`"<Name> (IB scanner)"` for scanner-backed lists, `watchlist.js` line 211).
+    /// Display label used in `Manage Lists` (`"<Name> (IB scanner)"` for scanner-backed lists, `watchlist.js` line 198).
     public var manageListsTitle: String {
         isScanner ? "\(name) (IB scanner)" : name
     }
 
-    /// Reason shown when manual symbol removal or addition is disabled (`watchlist.js` lines 32, 235).
-    public var symbolEditDisabledReason: String? {
+    /// Exact reason from `watchlist.js` `fillWhy` explaining why `+` and `Remove from List` are dimmed on fixed lists.
+    public var fillReason: String? {
         if isScanner {
-            return "IB\u{2019}s scanner decides what this list holds."
+            return "IB\u{2019}s scanner fills \(name)."
         }
-        if isAutomatic {
+        guard isAutomatic else { return nil }
+        switch id {
+        case Self.automaticAllId:
+            return "All holds every symbol of your lists. Choose a list to add to."
+        case Self.automaticHeldId:
+            return "Held is filled from your positions."
+        case Self.automaticWithAlertsId:
+            return "With alerts is filled from your alerts."
+        default:
             return "\(name) is automatic: Keel fills it."
         }
-        return nil
     }
 
-    /// Warning note posted to `.lists` when pressing `Delete` on a symbol in a fixed list (`watchlist.js` line 235).
+    /// Reason shown when manual symbol addition or removal is disabled (`watchlist.js` `fillWhy`).
+    public var symbolEditDisabledReason: String? {
+        fillReason
+    }
+
+    /// Verbatim warning note posted to `.lists` when pressing `Delete` on a symbol in a fixed list (`watchlist.js` line 231).
     public var symbolDeleteNoteWarning: String? {
-        if isScanner {
-            return "\(name) is filled by IB\u{2019}s scanner: its symbols cannot be removed."
-        }
-        if isAutomatic {
-            return "\(name) is filled by Keel: its symbols cannot be removed."
-        }
-        return nil
+        guard let reason = fillReason else { return nil }
+        return "\(reason) Its symbols cannot be removed."
+    }
+
+    /// Verbatim warning note posted to `.lists` when dragging a symbol in a scanner list (`watchlist.js` line 46, `ANSWERS.md`).
+    public var scannerRankDragRefusalNote: String? {
+        guard isScanner else { return nil }
+        return "IB\u{2019}s scanner ranks \(name): its order cannot be changed."
     }
 
     /// Projects to `KeelDomain.Watchlist`.
@@ -141,6 +232,31 @@ public struct WatchlistSet: Sendable, Hashable, Codable, Identifiable {
         )
     }
 
+    internal static func normalizeUniqueSymbols(_ rawSymbols: [String]) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        for raw in rawSymbols {
+            if let norm = try? Contract.normalizeUSSymbol(raw), seen.insert(norm).inserted {
+                result.append(norm)
+            }
+        }
+        return result
+    }
+
+    internal static func applySavedOrder(_ members: [String], savedOrder: [String]?) -> [String] {
+        guard let savedOrder, !savedOrder.isEmpty else { return members }
+        let memberSet = Set(members)
+        var ordered: [String] = []
+        var placed = Set<String>()
+        for sym in savedOrder where memberSet.contains(sym) && placed.insert(sym).inserted {
+            ordered.append(sym)
+        }
+        for sym in members where placed.insert(sym).inserted {
+            ordered.append(sym)
+        }
+        return ordered
+    }
+
     /// Canonical `DATA-KIT` v1.1 default lists (`keel-data.js` line 175).
     public static let canonicalDefaults: [WatchlistSet] = {
         let mine = ["NVDA", "AAPL", "MSFT", "AMZN", "META", "TSLA", "AMD", "SPY", "QQQ"]
@@ -150,7 +266,7 @@ public struct WatchlistSet: Sendable, Hashable, Codable, Identifiable {
         let heldDefault = ["NVDA", "AAPL", "MSFT", "AMD", "META", "TSLA", "SPY"]
         let alertsDefault = ["NVDA", "AAPL", "TSLA"]
         return [
-            WatchlistSet(id: automaticAllId, name: "All", symbols: mine + semis + macro, isAutomatic: true),
+            WatchlistSet(id: automaticAllId, name: "All", symbols: mine + semis + macro + heldDefault, isAutomatic: true),
             WatchlistSet(id: automaticHeldId, name: "Held", symbols: heldDefault, isAutomatic: true),
             WatchlistSet(id: "mine", name: "Mine", symbols: mine),
             WatchlistSet(id: "macro", name: "Macro", symbols: macro),
@@ -161,7 +277,9 @@ public struct WatchlistSet: Sendable, Hashable, Codable, Identifiable {
     }()
 }
 
-/// Trade Watchlist column identifiers and measured min/max/default widths (`FEATURE-SPEC.md` §3, `watchlist.js` `COLS`).
+/// Watchlist column identifiers and measured min/max/default widths (`ANSWERS.md`, `watchlist.js` `COLS`).
+///
+/// Widths: `Last` 60 (48 to 132), `Chg` 50 (44 to 120), `Chg %` 54 (48 to 120); `Symbol` takes what is left, at least 72.
 public enum WatchlistColumnId: String, Sendable, Hashable, Codable, CaseIterable {
     case symbol = "sym"
     case last = "last"
@@ -184,7 +302,7 @@ public enum WatchlistColumnId: String, Sendable, Hashable, Codable, CaseIterable
         case .symbol: return 72
         case .last: return 48
         case .change: return 44
-        case .changePercent: return 52
+        case .changePercent: return 48
         }
     }
 
@@ -199,10 +317,10 @@ public enum WatchlistColumnId: String, Sendable, Hashable, Codable, CaseIterable
 
     public var defaultWidth: Int {
         switch self {
-        case .symbol: return 84
-        case .last: return 64
-        case .change: return 56
-        case .changePercent: return 64
+        case .symbol: return 72
+        case .last: return 60
+        case .change: return 50
+        case .changePercent: return 54
         }
     }
 
@@ -211,8 +329,40 @@ public enum WatchlistColumnId: String, Sendable, Hashable, Codable, CaseIterable
     }
 }
 
+/// Effective visible columns and computed widths for a given sidebar/pane width (`ANSWERS.md`, `watchlist.js` `layoutCols`).
+public struct WatchlistResolvedColumnLayout: Sendable, Hashable, Codable {
+    public let containerWidth: Int
+    public let visibleColumns: [WatchlistColumnId]
+    public let omittedColumn: WatchlistColumnId?
+    public let symbolWidth: Int
+    public let widthsByColumn: [WatchlistColumnId: Int]
+    public let availableResizeRoom: Int
+
+    public init(
+        containerWidth: Int,
+        visibleColumns: [WatchlistColumnId],
+        omittedColumn: WatchlistColumnId?,
+        symbolWidth: Int,
+        widthsByColumn: [WatchlistColumnId: Int],
+        availableResizeRoom: Int
+    ) {
+        self.containerWidth = containerWidth
+        self.visibleColumns = visibleColumns
+        self.omittedColumn = omittedColumn
+        self.symbolWidth = symbolWidth
+        self.widthsByColumn = widthsByColumn
+        self.availableResizeRoom = availableResizeRoom
+    }
+}
+
 /// Persisted Watchlist table column order and custom widths (`Symbol` pinned first).
 public struct WatchlistColumnLayout: Sendable, Hashable, Codable {
+    public static let defaultSidebarWidth = 264
+    public static let minSidebarWidth = 212
+    public static let maxSidebarWidth = 340
+    public static let narrowOmitThreshold = 248
+    public static let horizontalPadding = 24
+
     public let columns: [WatchlistColumnId]
     public let customWidths: [WatchlistColumnId: Int]
 
@@ -228,7 +378,7 @@ public struct WatchlistColumnLayout: Sendable, Hashable, Codable {
             ordered.append(col)
         }
         var clamped: [WatchlistColumnId: Int] = [:]
-        for (col, width) in customWidths {
+        for (col, width) in customWidths where col != .symbol {
             clamped[col] = col.clampWidth(width)
         }
         self.columns = ordered
@@ -242,12 +392,14 @@ public struct WatchlistColumnLayout: Sendable, Hashable, Codable {
         var decodedWidths: [WatchlistColumnId: Int] = [:]
         if let stringKeyed = try? container.decodeIfPresent([String: Int].self, forKey: .customWidths) {
             for (rawKey, value) in stringKeyed {
-                if let col = WatchlistColumnId(rawValue: rawKey) {
+                if let col = WatchlistColumnId(rawValue: rawKey), col != .symbol {
                     decodedWidths[col] = value
                 }
             }
         } else if let enumKeyed = try? container.decodeIfPresent([WatchlistColumnId: Int].self, forKey: .customWidths) {
-            decodedWidths = enumKeyed
+            for (col, value) in enumKeyed where col != .symbol {
+                decodedWidths[col] = value
+            }
         }
         self.init(columns: decodedCols, customWidths: decodedWidths)
     }
@@ -256,11 +408,53 @@ public struct WatchlistColumnLayout: Sendable, Hashable, Codable {
         columns == WatchlistColumnId.defaultOrder && customWidths.isEmpty
     }
 
+    public static func clampSidebarWidth(_ rawWidth: Int) -> Int {
+        min(maxSidebarWidth, max(minSidebarWidth, rawWidth))
+    }
+
     public func width(for column: WatchlistColumnId) -> Int {
-        if let custom = customWidths[column] {
+        if column != .symbol, let custom = customWidths[column] {
             return column.clampWidth(custom)
         }
         return column.defaultWidth
+    }
+
+    /// Resolves visible columns and dynamic `Symbol` width for `containerWidth` (`ANSWERS.md`, `watchlist.js` `layoutCols`):
+    /// - Below `248 pt`, `Chg` is left out unless `Chg` or `scannerFigure` actively sorts the list, in which case `Chg %` is left out instead so the sorting column header always shows.
+    public func resolved(
+        forContainerWidth rawContainerWidth: Int = WatchlistColumnLayout.defaultSidebarWidth,
+        activeSortField: WatchlistSortField = .myOrder
+    ) -> WatchlistResolvedColumnLayout {
+        let clampedContainer = Self.clampSidebarWidth(rawContainerWidth)
+        let omitted: WatchlistColumnId?
+        if clampedContainer < Self.narrowOmitThreshold {
+            if activeSortField == .change || activeSortField == .scannerFigure {
+                omitted = .changePercent
+            } else {
+                omitted = .change
+            }
+        } else {
+            omitted = nil
+        }
+
+        let visible = columns.filter { $0 != omitted }
+        let trailingSum = visible.dropFirst().reduce(0) { $0 + width(for: $1) }
+        let symWidth = max(
+            WatchlistColumnId.symbol.minWidth,
+            clampedContainer - Self.horizontalPadding - trailingSum
+        )
+        var widthsMap: [WatchlistColumnId: Int] = [.symbol: symWidth]
+        for col in visible where col != .symbol {
+            widthsMap[col] = width(for: col)
+        }
+        return WatchlistResolvedColumnLayout(
+            containerWidth: clampedContainer,
+            visibleColumns: visible,
+            omittedColumn: omitted,
+            symbolWidth: symWidth,
+            widthsByColumn: widthsMap,
+            availableResizeRoom: max(0, symWidth - WatchlistColumnId.symbol.minWidth)
+        )
     }
 
     public func movingColumn(_ column: WatchlistColumnId, to destinationIndex: Int) -> WatchlistColumnLayout {
@@ -272,6 +466,7 @@ public struct WatchlistColumnLayout: Sendable, Hashable, Codable {
     }
 
     public func settingWidth(_ rawWidth: Int, for column: WatchlistColumnId) -> WatchlistColumnLayout {
+        guard column != .symbol else { return self }
         var nextWidths = customWidths
         nextWidths[column] = column.clampWidth(rawWidth)
         return WatchlistColumnLayout(columns: columns, customWidths: nextWidths)
@@ -282,15 +477,61 @@ public struct WatchlistColumnLayout: Sendable, Hashable, Codable {
         nextWidths.removeValue(forKey: column)
         return WatchlistColumnLayout(columns: columns, customWidths: nextWidths)
     }
+
+    public func resettingAll() -> WatchlistColumnLayout {
+        WatchlistColumnLayout()
+    }
 }
 
-/// Per-list sort field and 3-click cycle (`My Order`, `Symbol`, `Last`, `Chg`, `Change %`, `watchlist.js` lines 11–17).
+/// Per-list sort field (`My Order` / `IB's Rank`, `Symbol`, `Last`, `Change`, `Change %`, or `scannerFigure`, `ANSWERS.md`, `watchlist.js`).
 public enum WatchlistSortField: String, Sendable, Hashable, Codable, CaseIterable {
     case myOrder = "my"
     case symbol = "sym"
     case last = "last"
     case change = "chg"
     case changePercent = "pct"
+    case scannerFigure = "fig"
+
+    /// True when the field sorts on a live ticking number (`LIVE = /^(last|chg|pct|fig)$/` in `watchlist.js`).
+    public var isLiveNumeric: Bool {
+        switch self {
+        case .last, .change, .changePercent, .scannerFigure:
+            return true
+        case .myOrder, .symbol:
+            return false
+        }
+    }
+
+    /// Numbers sort from the largest first (`ascending == false`) on the first click; `Symbol` sorts from `A` (`ascending == true`) (`ANSWERS.md`).
+    public var firstClickAscending: Bool {
+        switch self {
+        case .symbol, .myOrder:
+            return true
+        case .last, .change, .changePercent, .scannerFigure:
+            return false
+        }
+    }
+
+    /// Human-readable field name used in sort tooltips and `"Sorted by <field>."` notes (`watchlist.js` `SORTS` & `sortsOf`).
+    public func displayName(
+        scannerPreset: WatchlistScannerPreset? = nil,
+        isScannerList: Bool = false
+    ) -> String {
+        switch self {
+        case .myOrder:
+            return (isScannerList || scannerPreset != nil) ? "IB\u{2019}s Rank" : "My Order"
+        case .symbol:
+            return "Symbol"
+        case .last:
+            return "Last"
+        case .change:
+            return "Change"
+        case .changePercent:
+            return "Change %"
+        case .scannerFigure:
+            return scannerPreset?.customFigureSortName ?? "Change"
+        }
+    }
 }
 
 public struct WatchlistSortState: Sendable, Hashable, Codable {
@@ -310,36 +551,54 @@ public struct WatchlistSortState: Sendable, Hashable, Codable {
         )
     }
 
-    /// Three-click header cycle: ascending -> descending -> `myOrder` (`watchlist.js` `nextSort`).
+    public var isSorted: Bool {
+        field != .myOrder
+    }
+
+    /// Three-click header cycle (`ANSWERS.md`, `watchlist.js` `nextSort`):
+    /// - 1st click: numbers from largest first (`ascending: false`), `Symbol` from `A` (`ascending: true`)
+    /// - 2nd click: turns the order round
+    /// - 3rd click: returns to `myOrder` (`IB's Rank` on scanner lists)
     public func next(toggling clickedField: WatchlistSortField) -> WatchlistSortState {
         guard clickedField != .myOrder else {
             return WatchlistSortState(field: .myOrder, ascending: true)
         }
+        let firstAscending = clickedField.firstClickAscending
         if field != clickedField {
-            return WatchlistSortState(field: clickedField, ascending: true)
+            return WatchlistSortState(field: clickedField, ascending: firstAscending)
         }
-        if ascending {
-            return WatchlistSortState(field: clickedField, ascending: false)
+        if ascending == firstAscending {
+            return WatchlistSortState(field: clickedField, ascending: !firstAscending)
         }
         return WatchlistSortState(field: .myOrder, ascending: true)
     }
 }
 
 /// Complete persisted Watchlist / Charts workspace snapshot stored in `data/watchlists.json`.
+///
+/// One list is shown at a time (`ANSWERS.md`); any legacy `collapsedListIds` field in an older `watchlists.json`
+/// is ignored cleanly during decoding so older workspaces load without migration failure.
 public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
     public var schemaVersion: Int
     public var lists: [WatchlistSet]
     public var selectedListId: String
-    public var collapsedListIds: Set<String>
     public var sortByListId: [String: WatchlistSortState]
     public var columnLayout: WatchlistColumnLayout
     public var nextListSequence: Int
 
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case lists
+        case selectedListId
+        case sortByListId
+        case columnLayout
+        case nextListSequence
+    }
+
     public init(
-        schemaVersion: Int = 1,
+        schemaVersion: Int = 2,
         lists: [WatchlistSet] = WatchlistSet.canonicalDefaults,
         selectedListId: String = WatchlistSet.defaultSelectedId,
-        collapsedListIds: Set<String> = [WatchlistSet.automaticAllId, WatchlistSet.automaticHeldId],
         sortByListId: [String: WatchlistSortState] = [:],
         columnLayout: WatchlistColumnLayout = WatchlistColumnLayout(),
         nextListSequence: Int = 1
@@ -352,7 +611,7 @@ public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
         if uniqueLists.isEmpty {
             uniqueLists = WatchlistSet.canonicalDefaults
         }
-        self.schemaVersion = schemaVersion
+        self.schemaVersion = max(1, schemaVersion)
         self.lists = uniqueLists
         if uniqueLists.contains(where: { $0.id == selectedListId && !$0.isHidden }) {
             self.selectedListId = selectedListId
@@ -363,8 +622,8 @@ public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
         } else {
             self.selectedListId = uniqueLists[0].id
         }
-        self.collapsedListIds = collapsedListIds
-        self.sortByListId = sortByListId
+        let validIds = Set(uniqueLists.map(\.id))
+        self.sortByListId = sortByListId.filter { validIds.contains($0.key) }
         self.columnLayout = columnLayout
         self.nextListSequence = max(1, nextListSequence)
     }
@@ -375,8 +634,6 @@ public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
             schemaVersion: try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1,
             lists: try container.decodeIfPresent([WatchlistSet].self, forKey: .lists) ?? WatchlistSet.canonicalDefaults,
             selectedListId: try container.decodeIfPresent(String.self, forKey: .selectedListId) ?? WatchlistSet.defaultSelectedId,
-            collapsedListIds: try container.decodeIfPresent(Set<String>.self, forKey: .collapsedListIds)
-                ?? [WatchlistSet.automaticAllId, WatchlistSet.automaticHeldId],
             sortByListId: try container.decodeIfPresent([String: WatchlistSortState].self, forKey: .sortByListId) ?? [:],
             columnLayout: try container.decodeIfPresent(WatchlistColumnLayout.self, forKey: .columnLayout) ?? WatchlistColumnLayout(),
             nextListSequence: try container.decodeIfPresent(Int.self, forKey: .nextListSequence) ?? 1
@@ -388,51 +645,128 @@ public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
     }
 
     public var selectedList: WatchlistSet? {
-        lists.first(where: { $0.id == selectedListId }) ?? visibleLists.first ?? lists.first
+        visibleLists.first(where: { $0.id == selectedListId })
+            ?? lists.first(where: { $0.id == selectedListId })
+            ?? visibleLists.first
+            ?? lists.first
     }
 
-    /// Resolves automatic lists (`All`, `Held`, `With alerts`) dynamically against live held positions and active alerts (`core.js` `KA.lists`).
+    public func sortState(forListId listId: String) -> WatchlistSortState {
+        sortByListId[listId] ?? WatchlistSortState()
+    }
+
+    /// Counts how many symbols of `listId` exist in no other user-owned list (`watchlist.js` `askDelete`).
+    public func exclusiveUserSymbolCount(ifDeletingListId listId: String) -> Int {
+        guard let target = lists.first(where: { $0.id == listId }), !target.isScanner else {
+            return 0
+        }
+        var otherUserSymbols = Set<String>()
+        for other in lists where !other.isAutomatic && !other.isScanner && other.id != listId {
+            otherUserSymbols.formUnion(other.symbols)
+        }
+        return target.symbols.filter { !otherUserSymbols.contains($0) }.count
+    }
+
+    /// Builds the verbatim delete-confirmation title and body (`nil` when empty so empty lists delete immediately, `watchlist.js` `askDelete`).
+    public func deleteConfirmationPrompt(forListId listId: String) -> (title: String, message: String)? {
+        guard let target = lists.first(where: { $0.id == listId }),
+              target.canDelete,
+              !target.symbols.isEmpty else {
+            return nil
+        }
+        let n = target.symbols.count
+        let k = exclusiveUserSymbolCount(ifDeletingListId: listId)
+        let leadSentence: String
+        if target.isScanner {
+            leadSentence = "IB\u{2019}s scanner fills it, so you can make it again at any time."
+        } else if k == 0 {
+            leadSentence = (n == 1)
+                ? "Its symbol stays in your other lists."
+                : "Its \(n) symbols stay in your other lists."
+        } else if k == n {
+            leadSentence = (n == 1)
+                ? "Its symbol is in no other list."
+                : "Its \(n) symbols are in no other list."
+        } else {
+            leadSentence = "\(k) of its \(n) symbols \(k == 1 ? "is" : "are") in no other list."
+        }
+        return (
+            title: "Delete the list \(target.name)?",
+            message: "\(leadSentence) The Charts set of the same name goes too. Undo brings both back."
+        )
+    }
+
+    /// Resolves automatic lists (`All`, `Held`, `With alerts`) dynamically against live held positions and active alerts (`core.js` `KA.lists`, `ANSWERS.md`).
+    ///
+    /// - `All` holds every symbol of the user's own lists, then what is held.
+    /// - Automatic lists apply any saved `customSymbolOrder`, with newly added members joining at the end.
     public func resolvedLists(
         heldSymbols: [String]? = nil,
         activeAlertSymbols: [String]? = nil
     ) -> [WatchlistSet] {
-        var unionUserSymbols: [String] = []
-        var seenUnion = Set<String>()
+        let normalizedHeld = heldSymbols.map(WatchlistSet.normalizeUniqueSymbols)
+        let normalizedAlerts = activeAlertSymbols.map(WatchlistSet.normalizeUniqueSymbols)
+        let fallbackHeld = normalizedHeld
+            ?? lists.first(where: { $0.id == WatchlistSet.automaticHeldId && $0.isAutomatic })?.symbols
+            ?? []
+
+        var allMembers: [String] = []
+        var seenAll = Set<String>()
         for list in lists where !list.isAutomatic && !list.isScanner {
-            for sym in list.symbols where seenUnion.insert(sym).inserted {
-                unionUserSymbols.append(sym)
+            for sym in list.symbols where seenAll.insert(sym).inserted {
+                allMembers.append(sym)
             }
+        }
+        for sym in fallbackHeld where seenAll.insert(sym).inserted {
+            allMembers.append(sym)
         }
 
         return lists.map { list in
             switch list.id {
             case WatchlistSet.automaticAllId where list.isAutomatic:
+                let ordered = WatchlistSet.applySavedOrder(allMembers, savedOrder: list.customSymbolOrder)
                 return WatchlistSet(
                     id: list.id,
                     name: list.name,
-                    symbols: unionUserSymbols,
+                    symbols: ordered,
                     isAutomatic: true,
-                    isHidden: list.isHidden
+                    isHidden: list.isHidden,
+                    customSymbolOrder: list.customSymbolOrder
                 )
             case WatchlistSet.automaticHeldId where list.isAutomatic:
-                let resolved = heldSymbols ?? list.symbols
+                let members = normalizedHeld ?? list.symbols
+                let ordered = WatchlistSet.applySavedOrder(members, savedOrder: list.customSymbolOrder)
                 return WatchlistSet(
                     id: list.id,
                     name: list.name,
-                    symbols: resolved,
+                    symbols: ordered,
                     isAutomatic: true,
-                    isHidden: list.isHidden
+                    isHidden: list.isHidden,
+                    customSymbolOrder: list.customSymbolOrder
                 )
             case WatchlistSet.automaticWithAlertsId where list.isAutomatic:
-                let resolved = activeAlertSymbols ?? list.symbols
+                let members = normalizedAlerts ?? list.symbols
+                let ordered = WatchlistSet.applySavedOrder(members, savedOrder: list.customSymbolOrder)
                 return WatchlistSet(
                     id: list.id,
                     name: list.name,
-                    symbols: resolved,
+                    symbols: ordered,
                     isAutomatic: true,
-                    isHidden: list.isHidden
+                    isHidden: list.isHidden,
+                    customSymbolOrder: list.customSymbolOrder
                 )
             default:
+                if list.isAutomatic {
+                    let ordered = WatchlistSet.applySavedOrder(list.symbols, savedOrder: list.customSymbolOrder)
+                    return WatchlistSet(
+                        id: list.id,
+                        name: list.name,
+                        symbols: ordered,
+                        isAutomatic: true,
+                        isHidden: list.isHidden,
+                        customSymbolOrder: list.customSymbolOrder
+                    )
+                }
                 return list
             }
         }
@@ -452,7 +786,7 @@ public actor WatchlistStore {
         self.state = WatchlistWorkspaceSnapshot()
     }
 
-    /// Loads `data/watchlists.json` if present (or initializes canonical defaults in memory) and returns the current workspace snapshot.
+    /// Loads `data/watchlists.json` if present (including older pre-T16 snapshots) or initializes canonical defaults in memory.
     @discardableResult
     public func load() async throws(StorageError) -> WatchlistWorkspaceSnapshot {
         if let loaded = try await diskStore.readJSON(WatchlistWorkspaceSnapshot.self, at: diskStore.watchlistsFileURL) {
@@ -537,7 +871,6 @@ public actor WatchlistStore {
         let previousSelectedId = state.selectedListId
         state.lists.append(created)
         state.selectedListId = created.id
-        state.collapsedListIds.remove(created.id)
         state.nextListSequence = seq + 1
         try await persist()
 
@@ -613,7 +946,7 @@ public actor WatchlistStore {
         return renamed
     }
 
-    /// Moves a list relative to its current position (`-1` up/left, `+1` down/right, `⌥↑`/`⌥↓`).
+    /// Moves a list relative to its current position in `Manage Lists` (`-1` up, `+1` down, `⌥↑`/`⌥↓`).
     @discardableResult
     public func moveList(id: String, by offset: Int) async throws(StorageError) -> Bool {
         try await ensureLoaded()
@@ -627,7 +960,7 @@ public actor WatchlistStore {
         return try await reorderList(id: id, toIndex: destination)
     }
 
-    /// Reorders a list to `destinationIndex` (drag-to-reorder in `Manage Lists` / `Manage Sets`), updating both Watchlist and Charts.
+    /// Reorders a list to `destinationIndex` in `Manage Lists`, updating both Watchlist and Charts as one undo step.
     @discardableResult
     public func reorderList(id: String, toIndex destinationIndex: Int) async throws(StorageError) -> Bool {
         try await ensureLoaded()
@@ -638,12 +971,58 @@ public actor WatchlistStore {
         guard clampedDestination != fromIndex else {
             return false
         }
+        var nextIds = state.lists.map(\.id)
+        let moved = nextIds.remove(at: fromIndex)
+        nextIds.insert(moved, at: clampedDestination)
+        return try await arrangeLists(nextIds)
+    }
 
+    /// Moves one of the currently shown lists (`shownIds`, e.g. visible lists in the popover or fitting tabs on `Charts`)
+    /// from `fromShownIndex` to `toShownIndex` while keeping hidden/unshown lists in their places (`chrome.js` `KA.moveList`, `ANSWERS.md`).
+    @discardableResult
+    public func moveVisibleList(
+        shownIds: [String],
+        from fromShownIndex: Int,
+        to toShownIndex: Int
+    ) async throws(StorageError) -> Bool {
+        try await ensureLoaded()
+        guard shownIds.indices.contains(fromShownIndex), shownIds.count >= 2 else {
+            return false
+        }
+        let clampedTo = min(shownIds.count - 1, max(0, toShownIndex))
+        guard clampedTo != fromShownIndex else {
+            return false
+        }
+
+        var movedShown = shownIds
+        let movedId = movedShown.remove(at: fromShownIndex)
+        movedShown.insert(movedId, at: clampedTo)
+
+        var allIds = state.lists.map(\.id).filter { $0 != movedId }
+        let insertionIndex: Int
+        if clampedTo > 0 {
+            let predecessorId = movedShown[clampedTo - 1]
+            insertionIndex = (allIds.firstIndex(of: predecessorId) ?? (allIds.count - 1)) + 1
+        } else {
+            let successorId = movedShown[1]
+            insertionIndex = allIds.firstIndex(of: successorId) ?? 0
+        }
+        allIds.insert(movedId, at: min(allIds.count, max(0, insertionIndex)))
+        return try await arrangeLists(allIds)
+    }
+
+    /// Applies an explicit full list ordering (`core.js` `listArrange`) as one `"Move List"` undo step.
+    @discardableResult
+    public func arrangeLists(_ orderedIds: [String]) async throws(StorageError) -> Bool {
+        try await ensureLoaded()
         let previousOrder = state.lists.map(\.id)
-        let moved = state.lists.remove(at: fromIndex)
-        state.lists.insert(moved, at: clampedDestination)
+        guard orderedIds.count == previousOrder.count,
+              Set(orderedIds) == Set(previousOrder),
+              orderedIds != previousOrder else {
+            return false
+        }
+        try await applyListOrder(orderedIds)
         let nextOrder = state.lists.map(\.id)
-        try await persist()
 
         await undoStack?.record(
             label: "Move List",
@@ -659,7 +1038,7 @@ public actor WatchlistStore {
         return true
     }
 
-    /// Deletes a non-automatic list (and its shared Charts set), falling back selection to `"mine"` or the first remaining list (`core.js` `listDelete`).
+    /// Deletes a non-automatic list (and its shared Charts set), falling back selection to `"mine"` or the first remaining visible list (`core.js` `listDelete`).
     @discardableResult
     public func deleteList(id: String) async throws(StorageError) -> WatchlistSet {
         try await ensureLoaded()
@@ -672,7 +1051,6 @@ public actor WatchlistStore {
         }
 
         let previousSelectedId = state.selectedListId
-        let wasCollapsed = state.collapsedListIds.remove(id) != nil
         let previousSort = state.sortByListId.removeValue(forKey: id)
         state.lists.remove(at: index)
         if state.selectedListId == id {
@@ -695,7 +1073,6 @@ public actor WatchlistStore {
                     target,
                     at: index,
                     restoreSelectedId: previousSelectedId,
-                    wasCollapsed: wasCollapsed,
                     previousSort: previousSort
                 )
             },
@@ -706,7 +1083,7 @@ public actor WatchlistStore {
         return target
     }
 
-    /// Shows or hides an automatic or user list (`Manage Lists` switch / section `Hide`).
+    /// Shows or hides an automatic, scanner, or user list (`Manage Lists` switch / list menu `Hide List`).
     @discardableResult
     public func setListHidden(id: String, isHidden: Bool) async throws(StorageError) -> WatchlistSet {
         try await ensureLoaded()
@@ -718,13 +1095,15 @@ public actor WatchlistStore {
             return existing
         }
         let previousSelectedId = state.selectedListId
+
         let updated = WatchlistSet(
             id: existing.id,
             name: existing.name,
             symbols: existing.symbols,
             isAutomatic: existing.isAutomatic,
             isHidden: isHidden,
-            scannerCode: existing.scannerCode
+            scannerCode: existing.scannerCode,
+            customSymbolOrder: existing.customSymbolOrder
         )
         state.lists[index] = updated
         if isHidden && state.selectedListId == id {
@@ -751,7 +1130,7 @@ public actor WatchlistStore {
         return updated
     }
 
-    /// Selects the active shared Watchlist / Charts set.
+    /// Selects the active shared Watchlist (`watchlist.js` `show`: clears any active `.lists` note).
     @discardableResult
     public func selectList(id: String) async throws(StorageError) -> Bool {
         try await ensureLoaded()
@@ -766,18 +1145,7 @@ public actor WatchlistStore {
         return true
     }
 
-    /// Updates sidebar section disclosure state (`collapsedListIds`).
-    public func setListCollapsed(id: String, isCollapsed: Bool) async throws(StorageError) {
-        try await ensureLoaded()
-        if isCollapsed {
-            state.collapsedListIds.insert(id)
-        } else {
-            state.collapsedListIds.remove(id)
-        }
-        try await persist()
-    }
-
-    /// Updates per-list sort order (`My Order`, `Symbol`, `Last`, `Chg`, `Change %`).
+    /// Updates per-list sort order (`My Order` / `IB's Rank`, `Symbol`, `Last`, `Chg`, `Change %`, or `scannerFigure`).
     public func setSort(_ sort: WatchlistSortState, forListId id: String) async throws(StorageError) {
         try await ensureLoaded()
         if sort.field == .myOrder {
@@ -788,7 +1156,7 @@ public actor WatchlistStore {
         try await persist()
     }
 
-    // MARK: - Symbol Operations (Add, Remove, Move Between Lists, Reorder, Scanner Refresh)
+    // MARK: - Symbol Operations (Add, Remove, Move Between Lists, Reorder incl. Automatic Lists, Scanner Refresh)
 
     /// Adds a validated US stock, ETF, or read-only index symbol to a user Watchlist / Charts set.
     @discardableResult
@@ -843,7 +1211,7 @@ public actor WatchlistStore {
         return updated
     }
 
-    /// Removes a symbol from a user Watchlist / Charts set, posting the verbatim `.lists` warning note when called on an automatic or scanner list (`watchlist.js` line 235).
+    /// Removes a symbol from a user Watchlist / Charts set, posting the verbatim `.lists` warning note when called on an automatic or scanner list (`watchlist.js` line 231).
     @discardableResult
     public func removeSymbol(
         _ rawSymbol: String,
@@ -895,7 +1263,7 @@ public actor WatchlistStore {
         return updated
     }
 
-    /// Moves a symbol to `destinationListId` (removing from `sourceListId` when `sourceListId` is editable, matching `watchlist.js` `Move to List`).
+    /// Moves a symbol to `destinationListId` (removing from `sourceListId` when `sourceListId` is editable, matching `watchlist.js` `Move to List` / `Add to List`).
     public func moveSymbol(
         _ rawSymbol: String,
         fromListId sourceListId: String,
@@ -952,10 +1320,13 @@ public actor WatchlistStore {
         try await persist()
 
         let capturedSourceRemovalIndex = removedFromSourceIndex
+        let wasMove = (capturedSourceRemovalIndex != nil)
+        let verbLabel = wasMove ? "Move \(symbol) to \(dest.name)" : "Add \(symbol) to \(dest.name)"
+        let note = wasMove ? "Moved \(symbol) to \(dest.name)." : "Added \(symbol) to \(dest.name)."
         await undoStack?.record(
-            label: "Move \(symbol) to \(dest.name)",
+            label: verbLabel,
             area: .lists,
-            noteText: "Moved \(symbol) to \(dest.name).",
+            noteText: note,
             undo: { [weak self] in
                 try await self?.applyRemoveSymbolDirect(symbol: symbol, listId: destinationListId)
                 if let capturedSourceRemovalIndex {
@@ -975,54 +1346,143 @@ public actor WatchlistStore {
         )
     }
 
-    /// Reorders a symbol within a user Watchlist / Charts set.
+    /// Reorders a symbol within a user OR automatic Watchlist / Charts set (`ANSWERS.md`, `core.js` `symArrange`).
+    ///
+    /// - Rejects scanner lists (posting `"IB’s scanner ranks <list>: its order cannot be changed."`) and lists currently sorted by a column head (posting `"Sorted by <field>."`).
+    /// - For automatic lists (`All`, `Held`, `With alerts`), saves the user's arrangement in `customSymbolOrder` beside the dynamic members so new members join at the end.
     @discardableResult
     public func reorderSymbol(
         _ rawSymbol: String,
         inListId listId: String,
-        toIndex destinationIndex: Int
+        toIndex destinationIndex: Int,
+        heldSymbols: [String]? = nil,
+        activeAlertSymbols: [String]? = nil
     ) async throws(StorageError) -> Bool {
         try await ensureLoaded()
         guard let listIndex = state.lists.firstIndex(where: { $0.id == listId }) else {
             return false
         }
         let target = state.lists[listIndex]
-        guard target.canEditSymbols else { return false }
-        let symbol = (try? Contract.normalizeUSSymbol(rawSymbol))
-            ?? rawSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard let fromIndex = target.symbols.firstIndex(of: symbol) else {
+        if let scannerRefusal = target.scannerRankDragRefusalNote {
+            await undoStack?.postNote(in: .lists, text: scannerRefusal, kind: .warning)
             return false
         }
-        let clamped = min(target.symbols.count - 1, max(0, destinationIndex))
+        let currentSort = state.sortState(forListId: listId)
+        if currentSort.isSorted {
+            let fieldName = currentSort.field.displayName(
+                scannerPreset: target.scannerPreset,
+                isScannerList: target.isScanner
+            )
+            await undoStack?.postNote(in: .lists, text: "Sorted by \(fieldName).", kind: .info)
+            return false
+        }
+
+        let symbol = (try? Contract.normalizeUSSymbol(rawSymbol))
+            ?? rawSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+
+        let currentMembers: [String]
+        if target.isAutomatic {
+            let resolved = state.resolvedLists(heldSymbols: heldSymbols, activeAlertSymbols: activeAlertSymbols)
+            currentMembers = resolved.first(where: { $0.id == listId })?.symbols ?? target.symbols
+        } else {
+            currentMembers = target.symbols
+        }
+
+        guard let fromIndex = currentMembers.firstIndex(of: symbol), currentMembers.count >= 2 else {
+            return false
+        }
+        let clamped = min(currentMembers.count - 1, max(0, destinationIndex))
         guard clamped != fromIndex else { return false }
 
-        let oldSymbols = target.symbols
-        var workingSymbols = oldSymbols
-        workingSymbols.remove(at: fromIndex)
-        workingSymbols.insert(symbol, at: clamped)
-        let nextSymbols = workingSymbols
-        state.lists[listIndex] = WatchlistSet(
-            id: target.id,
-            name: target.name,
-            symbols: nextSymbols,
-            isAutomatic: false,
-            isHidden: target.isHidden,
-            scannerCode: nil
-        )
-        try await persist()
+        var working = currentMembers
+        working.remove(at: fromIndex)
+        working.insert(symbol, at: clamped)
+        return try await arrangeSymbols(working, inListId: listId)
+    }
 
-        await undoStack?.record(
-            label: "Reorder \(target.name)",
-            area: .lists,
-            noteText: nil,
-            undo: { [weak self] in
-                try await self?.applyReplaceSymbolsDirect(listId: listId, symbols: oldSymbols)
-            },
-            redo: { [weak self] in
-                try await self?.applyReplaceSymbolsDirect(listId: listId, symbols: nextSymbols)
+    /// Applies an explicit symbol order to a user or automatic list (`core.js` `symArrange`) as one `"Move Symbol"` undo step.
+    @discardableResult
+    public func arrangeSymbols(
+        _ orderedSymbols: [String],
+        inListId listId: String
+    ) async throws(StorageError) -> Bool {
+        try await ensureLoaded()
+        guard let listIndex = state.lists.firstIndex(where: { $0.id == listId }) else {
+            return false
+        }
+        let target = state.lists[listIndex]
+        if let scannerRefusal = target.scannerRankDragRefusalNote {
+            await undoStack?.postNote(in: .lists, text: scannerRefusal, kind: .warning)
+            return false
+        }
+        let normalized = WatchlistSet.normalizeUniqueSymbols(orderedSymbols)
+        guard !normalized.isEmpty else { return false }
+
+        if target.isAutomatic {
+            let previousOrder = target.customSymbolOrder
+            let currentEffective = WatchlistSet.applySavedOrder(target.symbols, savedOrder: previousOrder)
+            if previousOrder == normalized || (previousOrder == nil && normalized == currentEffective) {
+                return false
             }
-        )
-        return true
+            var mergedOrder = normalized
+            if let previousOrder {
+                for sym in previousOrder where !mergedOrder.contains(sym) {
+                    mergedOrder.append(sym)
+                }
+            }
+            let nextSavedOrder = mergedOrder
+            state.lists[listIndex] = WatchlistSet(
+                id: target.id,
+                name: target.name,
+                symbols: WatchlistSet.applySavedOrder(target.symbols, savedOrder: nextSavedOrder),
+                isAutomatic: true,
+                isHidden: target.isHidden,
+                customSymbolOrder: nextSavedOrder
+            )
+            try await persist()
+
+            await undoStack?.record(
+                label: "Move Symbol",
+                area: .lists,
+                noteText: nil,
+                undo: { [weak self] in
+                    try await self?.applyAutomaticCustomOrderDirect(listId: listId, customOrder: previousOrder)
+                },
+                redo: { [weak self] in
+                    try await self?.applyAutomaticCustomOrderDirect(listId: listId, customOrder: nextSavedOrder)
+                }
+            )
+            return true
+        } else {
+            let oldSymbols = target.symbols
+            guard normalized.count == oldSymbols.count,
+                  Set(normalized) == Set(oldSymbols),
+                  normalized != oldSymbols else {
+                return false
+            }
+            state.lists[listIndex] = WatchlistSet(
+                id: target.id,
+                name: target.name,
+                symbols: normalized,
+                isAutomatic: false,
+                isHidden: target.isHidden,
+                scannerCode: nil
+            )
+            try await persist()
+
+            await undoStack?.record(
+                label: "Move Symbol",
+                area: .lists,
+                noteText: nil,
+                undo: { [weak self] in
+                    try await self?.applyReplaceSymbolsDirect(listId: listId, symbols: oldSymbols)
+                },
+                redo: { [weak self] in
+                    try await self?.applyReplaceSymbolsDirect(listId: listId, symbols: normalized)
+                }
+            )
+            return true
+        }
     }
 
     /// Refreshes symbols on all scanner-backed lists matching `scannerCode` without pushing onto `UndoStack`.
@@ -1032,7 +1492,7 @@ public actor WatchlistStore {
     ) async throws(StorageError) {
         try await ensureLoaded()
         let cleanedCode = scannerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let normalized = symbols.compactMap { try? Contract.normalizeUSSymbol($0) }
+        let normalized = WatchlistSet.normalizeUniqueSymbols(symbols)
         var changed = false
         for index in state.lists.indices where state.lists[index].scannerCode == cleanedCode {
             let current = state.lists[index]
@@ -1054,7 +1514,7 @@ public actor WatchlistStore {
         }
     }
 
-    // MARK: - Watchlist Column Layout (`Symbol` pinned first, bounded resize, Undo)
+    // MARK: - Watchlist Column Layout (`Symbol` pinned first, bounded resize, Reset Columns, Undo)
 
     @discardableResult
     public func updateColumnLayout(
@@ -1095,7 +1555,6 @@ public actor WatchlistStore {
     private func applyUndoRemoveCreatedList(id: String, restoreSelectedId: String?) async throws(StorageError) {
         try await ensureLoaded()
         state.lists.removeAll { $0.id == id }
-        state.collapsedListIds.remove(id)
         state.sortByListId.removeValue(forKey: id)
         if let restoreSelectedId, state.lists.contains(where: { $0.id == restoreSelectedId }) {
             state.selectedListId = restoreSelectedId
@@ -1117,7 +1576,6 @@ public actor WatchlistStore {
             state.lists.append(list)
         }
         state.selectedListId = list.id
-        state.collapsedListIds.remove(list.id)
         try await persist()
     }
 
@@ -1125,17 +1583,13 @@ public actor WatchlistStore {
         _ list: WatchlistSet,
         at index: Int,
         restoreSelectedId: String,
-        wasCollapsed: Bool,
         previousSort: WatchlistSortState?
     ) async throws(StorageError) {
         try await ensureLoaded()
         guard !state.lists.contains(where: { $0.id == list.id }) else { return }
         let clamped = min(state.lists.count, max(0, index))
         state.lists.insert(list, at: clamped)
-        if wasCollapsed {
-            state.collapsedListIds.insert(list.id)
-        }
-        if let previousSort {
+        if let previousSort, previousSort.field != .myOrder {
             state.sortByListId[list.id] = previousSort
         }
         if state.lists.contains(where: { $0.id == restoreSelectedId }) {
@@ -1154,7 +1608,8 @@ public actor WatchlistStore {
             symbols: existing.symbols,
             isAutomatic: existing.isAutomatic,
             isHidden: existing.isHidden,
-            scannerCode: existing.scannerCode
+            scannerCode: existing.scannerCode,
+            customSymbolOrder: existing.customSymbolOrder
         )
         try await persist()
     }
@@ -1186,7 +1641,8 @@ public actor WatchlistStore {
             symbols: existing.symbols,
             isAutomatic: existing.isAutomatic,
             isHidden: isHidden,
-            scannerCode: existing.scannerCode
+            scannerCode: existing.scannerCode,
+            customSymbolOrder: existing.customSymbolOrder
         )
         if state.lists.contains(where: { $0.id == selectedId }) {
             state.selectedListId = selectedId
@@ -1215,7 +1671,8 @@ public actor WatchlistStore {
             symbols: syms,
             isAutomatic: current.isAutomatic,
             isHidden: current.isHidden,
-            scannerCode: current.scannerCode
+            scannerCode: current.scannerCode,
+            customSymbolOrder: current.customSymbolOrder
         )
         try await persist()
     }
@@ -1230,7 +1687,8 @@ public actor WatchlistStore {
             symbols: current.symbols.filter { $0 != symbol },
             isAutomatic: current.isAutomatic,
             isHidden: current.isHidden,
-            scannerCode: current.scannerCode
+            scannerCode: current.scannerCode,
+            customSymbolOrder: current.customSymbolOrder
         )
         try await persist()
     }
@@ -1245,7 +1703,27 @@ public actor WatchlistStore {
             symbols: symbols,
             isAutomatic: current.isAutomatic,
             isHidden: current.isHidden,
-            scannerCode: current.scannerCode
+            scannerCode: current.scannerCode,
+            customSymbolOrder: current.customSymbolOrder
+        )
+        try await persist()
+    }
+
+    private func applyAutomaticCustomOrderDirect(
+        listId: String,
+        customOrder: [String]?
+    ) async throws(StorageError) {
+        try await ensureLoaded()
+        guard let index = state.lists.firstIndex(where: { $0.id == listId }) else { return }
+        let current = state.lists[index]
+        state.lists[index] = WatchlistSet(
+            id: current.id,
+            name: current.name,
+            symbols: WatchlistSet.applySavedOrder(current.symbols, savedOrder: customOrder),
+            isAutomatic: current.isAutomatic,
+            isHidden: current.isHidden,
+            scannerCode: current.scannerCode,
+            customSymbolOrder: customOrder
         )
         try await persist()
     }

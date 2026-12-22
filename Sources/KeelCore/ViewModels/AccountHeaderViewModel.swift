@@ -1,0 +1,755 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+import KeelSimulate
+
+// MARK: - Semantic Value Tone & Account Header Layout
+
+/// Resolved visual color role after applying the user's `RiseAndFallColorChoice` (`Green up` vs `Red up`, `GLASS-KIT.md`).
+public enum SemanticColorRole: String, Sendable, Hashable, Codable, CaseIterable {
+    case neutral
+    case green
+    case red
+    case amber
+}
+
+/// Semantic directional or status tone for formatted numbers, P&L figures, and margin bands.
+public enum SemanticValueTone: String, Sendable, Hashable, Codable, CaseIterable {
+    case neutral
+    case positive
+    case negative
+    case warning
+    case critical
+
+    public static func forSignedNumber(_ value: Double?) -> SemanticValueTone {
+        guard let value, value.isFinite else { return .neutral }
+        return value >= 0.0 ? .positive : .negative
+    }
+
+    public static func forCushionBand(_ band: MarginCushionBand) -> SemanticValueTone {
+        switch band {
+        case .comfortable: return .positive
+        case .watch: return .warning
+        case .low: return .critical
+        }
+    }
+
+    public func colorRole(riseAndFall: RiseAndFallColorChoice = .greenUp) -> SemanticColorRole {
+        switch self {
+        case .neutral:
+            return .neutral
+        case .positive:
+            return riseAndFall.isSwapped ? .red : .green
+        case .negative:
+            return riseAndFall.isSwapped ? .green : .red
+        case .warning:
+            return .amber
+        case .critical:
+            return .red
+        }
+    }
+}
+
+/// Layout density of the Account figures summary (`account.js` `{layout: 'row'|'column'|'line'}`).
+public enum AccountHeaderLayout: String, Sendable, Hashable, Codable, CaseIterable {
+    case row
+    case column
+    case line
+}
+
+/// Mutable state slice for the Account header and What-If stress controls (`KeelStore.accountState`).
+public struct AccountWorkspaceState: Sendable, Hashable, Codable {
+    public var isDetailsExpanded: Bool
+    public var whatIfMovePercent: Double
+    public var whatIfMoveInputText: String?
+    public var whatIfIVShiftPoints: Double
+    public var whatIfDaysElapsed: Double
+
+    public init(
+        isDetailsExpanded: Bool = true,
+        whatIfMovePercent: Double = -5.0,
+        whatIfMoveInputText: String? = nil,
+        whatIfIVShiftPoints: Double = 0.0,
+        whatIfDaysElapsed: Double = 0.0
+    ) {
+        self.isDetailsExpanded = isDetailsExpanded
+        self.whatIfMovePercent = WhatIfEngine.clampMove(whatIfMovePercent)
+        self.whatIfMoveInputText = whatIfMoveInputText
+        self.whatIfIVShiftPoints = whatIfIVShiftPoints
+        self.whatIfDaysElapsed = whatIfDaysElapsed
+    }
+}
+
+// MARK: - Account Header, Margin Outlook, & What-If View Models
+
+/// One of the 6 primary hero account tiles (`Net liquidation`, `Day P&L`, `Unrealized`, `Realized today`, `Excess liquidity`, `Buying power`; `account.js` `tiles`).
+public struct AccountHeroTileViewModel: Sendable, Hashable, Codable, Identifiable {
+    public static let marginOutlookPopoverId = "account.margin"
+
+    public let id: AccountFigureId
+    public let caption: String
+    public let formattedValue: String
+    public let valueTone: SemanticValueTone
+    public let colorRole: SemanticColorRole
+    public let subtitle: String?
+    public let subtitleTone: SemanticValueTone
+    public let scenarioProjectionText: String?
+    public let helpTooltip: String
+    public let isHero: Bool
+    public let isDimmedWhenFrozen: Bool
+    public let opensMarginOutlookPopover: Bool
+    public let cushionBand: MarginCushionBand?
+    public let cushionBandWord: String?
+    public let cushionBarPercent: Double?
+
+    public init(
+        id: AccountFigureId,
+        caption: String,
+        formattedValue: String,
+        valueTone: SemanticValueTone,
+        colorRole: SemanticColorRole,
+        subtitle: String? = nil,
+        subtitleTone: SemanticValueTone = .neutral,
+        scenarioProjectionText: String? = nil,
+        helpTooltip: String,
+        isHero: Bool = false,
+        isDimmedWhenFrozen: Bool = false,
+        opensMarginOutlookPopover: Bool = false,
+        cushionBand: MarginCushionBand? = nil,
+        cushionBandWord: String? = nil,
+        cushionBarPercent: Double? = nil
+    ) {
+        self.id = id
+        self.caption = caption
+        self.formattedValue = formattedValue
+        self.valueTone = valueTone
+        self.colorRole = colorRole
+        self.subtitle = subtitle
+        self.subtitleTone = subtitleTone
+        self.scenarioProjectionText = scenarioProjectionText
+        self.helpTooltip = helpTooltip
+        self.isHero = isHero
+        self.isDimmedWhenFrozen = isDimmedWhenFrozen
+        self.opensMarginOutlookPopover = opensMarginOutlookPopover
+        self.cushionBand = cushionBand
+        self.cushionBandWord = cushionBandWord
+        self.cushionBarPercent = cushionBarPercent
+    }
+}
+
+/// One of the 7 collapsible detail figures beneath the 6 hero tiles (`Cash`, `Stock value`, `Option value`, `Initial margin`, `Maintenance margin`, `Leverage`, `Accrued dividends`; `account.js` `detail`).
+public struct AccountDetailFigureViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: AccountFigureId
+    public let caption: String
+    public let formattedValue: String
+    public let helpTooltip: String
+    public let isMarginLoan: Bool
+
+    public init(
+        id: AccountFigureId,
+        caption: String,
+        formattedValue: String,
+        helpTooltip: String,
+        isMarginLoan: Bool = false
+    ) {
+        self.id = id
+        self.caption = caption
+        self.formattedValue = formattedValue
+        self.helpTooltip = helpTooltip
+        self.isMarginLoan = isMarginLoan
+    }
+}
+
+/// Upcoming day-trade window cell inside `MarginOutlookPopoverViewModel` (`Mon`..`Thu`, `account.js` `marginPop`).
+public struct MarginDayTradeForecastItem: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let dayLabel: String
+    public let countText: String
+
+    public init(id: String, dayLabel: String, countText: String) {
+        self.id = id
+        self.dayLabel = dayLabel
+        self.countText = countText
+    }
+}
+
+/// Presentation model for the `Margin Outlook` popover (`popover id: "account.margin"`, `account.js` `marginPop`).
+public struct MarginOutlookPopoverViewModel: Sendable, Hashable, Codable {
+    public let isOpen: Bool
+    public let lookAheadTitle: String
+    public let lookAheadWhenText: String
+    public let lookAheadExcessLiquidityText: String
+    public let lookAheadInitialMarginText: String
+    public let lookAheadMaintenanceMarginText: String
+    public let lookAheadAvailableFundsText: String
+    public let lookAheadHelpText: String
+
+    public let postExpirationTitle: String
+    public let postExpirationExcessLiquidityText: String
+    public let postExpirationMarginText: String
+    public let postExpirationHelpText: String
+
+    public let cushionText: String
+    public let cushionBand: MarginCushionBand
+    public let cushionTone: SemanticValueTone
+    public let cushionHelpText: String
+
+    public let smaText: String
+    public let smaHelpText: String
+
+    public let dayTradesLeftText: String
+    public let upcomingDayTrades: [MarginDayTradeForecastItem]
+    public let dayTradesHelpText: String
+    public let freshnessStamp: String
+
+    public init(
+        isOpen: Bool,
+        lookAheadTitle: String,
+        lookAheadWhenText: String,
+        lookAheadExcessLiquidityText: String,
+        lookAheadInitialMarginText: String,
+        lookAheadMaintenanceMarginText: String,
+        lookAheadAvailableFundsText: String,
+        lookAheadHelpText: String,
+        postExpirationTitle: String,
+        postExpirationExcessLiquidityText: String,
+        postExpirationMarginText: String,
+        postExpirationHelpText: String,
+        cushionText: String,
+        cushionBand: MarginCushionBand,
+        cushionTone: SemanticValueTone,
+        cushionHelpText: String,
+        smaText: String,
+        smaHelpText: String,
+        dayTradesLeftText: String,
+        upcomingDayTrades: [MarginDayTradeForecastItem],
+        dayTradesHelpText: String,
+        freshnessStamp: String
+    ) {
+        self.isOpen = isOpen
+        self.lookAheadTitle = lookAheadTitle
+        self.lookAheadWhenText = lookAheadWhenText
+        self.lookAheadExcessLiquidityText = lookAheadExcessLiquidityText
+        self.lookAheadInitialMarginText = lookAheadInitialMarginText
+        self.lookAheadMaintenanceMarginText = lookAheadMaintenanceMarginText
+        self.lookAheadAvailableFundsText = lookAheadAvailableFundsText
+        self.lookAheadHelpText = lookAheadHelpText
+        self.postExpirationTitle = postExpirationTitle
+        self.postExpirationExcessLiquidityText = postExpirationExcessLiquidityText
+        self.postExpirationMarginText = postExpirationMarginText
+        self.postExpirationHelpText = postExpirationHelpText
+        self.cushionText = cushionText
+        self.cushionBand = cushionBand
+        self.cushionTone = cushionTone
+        self.cushionHelpText = cushionHelpText
+        self.smaText = smaText
+        self.smaHelpText = smaHelpText
+        self.dayTradesLeftText = dayTradesLeftText
+        self.upcomingDayTrades = upcomingDayTrades
+        self.dayTradesHelpText = dayTradesHelpText
+        self.freshnessStamp = freshnessStamp
+    }
+}
+
+/// Quick-pick market move button (`−10%`, `−5%`, `+5%`, `+10%`) in the What-If stress pane.
+public struct WhatIfPresetButtonViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let movePercent: Double
+    public let label: String
+    public let isSelected: Bool
+
+    public init(id: String, movePercent: Double, label: String, isSelected: Bool) {
+        self.id = id
+        self.movePercent = movePercent
+        self.label = label
+        self.isSelected = isSelected
+    }
+}
+
+/// Top-4 contributor row in the What-If stress pane (`account.js` `top`).
+public struct WhatIfContributorRowViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let underlyingSymbol: String
+    public let label: String
+    public let formattedPnL: String
+    public let tone: SemanticValueTone
+    public let colorRole: SemanticColorRole
+    public let shareText: String
+    public let isFocused: Bool
+
+    public init(
+        id: String,
+        underlyingSymbol: String,
+        label: String,
+        formattedPnL: String,
+        tone: SemanticValueTone,
+        colorRole: SemanticColorRole,
+        shareText: String,
+        isFocused: Bool
+    ) {
+        self.id = id
+        self.underlyingSymbol = underlyingSymbol
+        self.label = label
+        self.formattedPnL = formattedPnL
+        self.tone = tone
+        self.colorRole = colorRole
+        self.shareText = shareText
+        self.isFocused = isFocused
+    }
+}
+
+/// Post-shock account balance summary item (`Net liquidation`, `Excess liquidity`, `Buying power`).
+public struct WhatIfAfterMetricViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let caption: String
+    public let formattedValue: String
+
+    public init(id: String, caption: String, formattedValue: String) {
+        self.id = id
+        self.caption = caption
+        self.formattedValue = formattedValue
+    }
+}
+
+/// Presentation model for the Portfolio `What-If` stress bar and `−20%..+20%` P&L curve (`FEATURE-SPEC.md` §2, `account.js` `whatif`).
+public struct WhatIfStressViewModel: Sendable, Hashable, Codable {
+    public static let plotWidth: Double = 400.0
+    public static let plotHeight: Double = 150.0
+
+    public let isOpen: Bool
+    public let isAvailable: Bool
+    public let disabledReason: String?
+    public let movePercent: Double
+    public let formattedMoveLabel: String
+    public let moveInputText: String
+    public let sliderProgressPercent: Double
+    public let focusUnderlyingSymbol: String?
+    public let chartTitle: String
+    public let scenario: StressScenario?
+    public let curvePoints: [StressCurvePoint]
+    public let svgCurvePath: String
+    public let zeroLineY: Double
+    public let currentMoveX: Double
+    public let yHighLabel: String
+    public let yLowLabel: String
+    public let currentCurvePnLText: String
+    public let currentCurveTone: SemanticValueTone
+    public let totalPnLText: String
+    public let totalTone: SemanticValueTone
+    public let presetSteps: [WhatIfPresetButtonViewModel]
+    public let topContributors: [WhatIfContributorRowViewModel]
+    public let afterAccountMetrics: [WhatIfAfterMetricViewModel]
+    public let provenanceNote: String
+}
+
+/// Complete testable presentation model for the Portfolio Account header, collapsible detail figures, Margin Outlook popover, and What-If stress pane (`PLAN.md` T16).
+public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
+    public let layout: AccountHeaderLayout
+    public let accountView: AccountView
+    public let tiles: [AccountHeroTileViewModel]
+    public let detailFigures: [AccountDetailFigureViewModel]
+    public let isDetailsExpanded: Bool
+    public let isFrozen: Bool
+    public let isReplay: Bool
+    public let freshnessStamp: String
+    public let marginOutlook: MarginOutlookPopoverViewModel
+    public let whatIf: WhatIfStressViewModel
+
+    // MARK: - Pure Deterministic Builder
+
+    public static func build(
+        snapshot: AccountFigures,
+        livePnL: LiveAccountPnLUpdate? = nil,
+        positionRows: [PositionRow],
+        accountState: AccountWorkspaceState = AccountWorkspaceState(),
+        isWhatIfOpen: Bool = false,
+        selectedPositionId: String? = nil,
+        isMarginPopoverOpen: Bool = false,
+        isConnected: Bool = true,
+        lostConnectionAtLabel: String? = nil,
+        replayDayLabel: String? = nil,
+        riseAndFall: RiseAndFallColorChoice = .greenUp,
+        layout: AccountHeaderLayout = .row,
+        localizer: Localizer = .english
+    ) -> AccountHeaderViewModel {
+        let isReplay = (replayDayLabel != nil)
+        let isFrozen = !isConnected && !isReplay
+        let focusSymbol: String?
+        if let selectedPositionId {
+            focusSymbol = positionRows.first(where: { $0.id == selectedPositionId })?.underlyingSymbol
+        } else {
+            focusSymbol = nil
+        }
+
+        let scenario: StressScenario?
+        if isWhatIfOpen && !isReplay {
+            scenario = WhatIfEngine.evaluate(
+                movePercent: accountState.whatIfMovePercent,
+                rows: positionRows,
+                account: AccountProjection.mergingLivePnL(
+                    snapshot: snapshot,
+                    livePnL: livePnL,
+                    positionRows: positionRows
+                ),
+                focusUnderlyingSymbol: focusSymbol,
+                ivShiftPoints: accountState.whatIfIVShiftPoints,
+                daysElapsed: accountState.whatIfDaysElapsed
+            )
+        } else {
+            scenario = nil
+        }
+
+        let projected = AccountProjection.project(
+            snapshot: snapshot,
+            livePnL: livePnL,
+            positionRows: positionRows,
+            stressScenario: scenario,
+            isConnected: isConnected,
+            lostConnectionAtLabel: lostConnectionAtLabel,
+            replayDayLabel: replayDayLabel
+        )
+
+        let phraseBook = PhraseBook(localizer: localizer)
+        let asOf = projected.figures.asOfLabel ?? "now"
+        let localizedStamp: String
+        if let replayDayLabel {
+            localizedStamp = localizer.format("account.stampReplay", asOf, replayDayLabel)
+        } else if isFrozen {
+            localizedStamp = phraseBook.frozenSince(lostConnectionAtLabel ?? asOf)
+        } else {
+            localizedStamp = localizer.format("account.stampLive", asOf)
+        }
+
+        let bandWord: String
+        switch projected.cushionBand {
+        case .comfortable: bandWord = localizer.string("account.band.comfortable")
+        case .watch: bandWord = localizer.string("account.band.watch")
+        case .low: bandWord = localizer.string("account.band.low")
+        }
+
+        let heroById = Dictionary(uniqueKeysWithValues: projected.heroTiles.map { ($0.id, $0) })
+
+        func makeTile(
+            _ id: AccountFigureId,
+            captionKey: String,
+            tone: SemanticValueTone,
+            subtitle: String? = nil,
+            subtitleTone: SemanticValueTone = .neutral,
+            isHero: Bool = false,
+            dimWhenFrozen: Bool = false,
+            opensMargin: Bool = false,
+            band: MarginCushionBand? = nil,
+            word: String? = nil,
+            barPct: Double? = nil,
+            extraTipSuffix: String? = nil
+        ) -> AccountHeroTileViewModel {
+            let entry = heroById[id]
+            let baseHelp = entry?.helpText ?? id.helpText()
+            let help = extraTipSuffix.map { "\(baseHelp) \($0)" } ?? baseHelp
+            return AccountHeroTileViewModel(
+                id: id,
+                caption: localizer.string(captionKey),
+                formattedValue: entry?.formattedValue ?? KeelFormat.emDash,
+                valueTone: tone,
+                colorRole: tone.colorRole(riseAndFall: riseAndFall),
+                subtitle: subtitle,
+                subtitleTone: subtitleTone,
+                scenarioProjectionText: entry?.scenarioProjectionText,
+                helpTooltip: help,
+                isHero: isHero,
+                isDimmedWhenFrozen: dimWhenFrozen && isFrozen,
+                opensMarginOutlookPopover: opensMargin,
+                cushionBand: band,
+                cushionBandWord: word,
+                cushionBarPercent: barPct
+            )
+        }
+
+        let dayTone = SemanticValueTone.forSignedNumber(projected.figures.dayPnL)
+        let unrTone = SemanticValueTone.forSignedNumber(projected.figures.unrealizedPnL)
+        let realTone = SemanticValueTone.forSignedNumber(projected.figures.realizedPnL)
+
+        let fullSixTiles: [AccountHeroTileViewModel] = [
+            makeTile(
+                .netLiquidation,
+                captionKey: layout == .line ? "account.netLiqShort" : "account.netLiquidation",
+                tone: .neutral,
+                isHero: true
+            ),
+            makeTile(
+                .dayPnL,
+                captionKey: "account.dayPnL",
+                tone: dayTone,
+                subtitle: layout == .line ? nil : heroById[.dayPnL]?.subtitle,
+                subtitleTone: dayTone,
+                dimWhenFrozen: true
+            ),
+            makeTile(
+                .unrealizedPnL,
+                captionKey: "account.unrealized",
+                tone: unrTone,
+                dimWhenFrozen: true
+            ),
+            makeTile(
+                .realizedPnL,
+                captionKey: "account.realizedToday",
+                tone: realTone
+            ),
+            makeTile(
+                .excessLiquidity,
+                captionKey: layout == .line ? "account.excessLiqShort" : "account.excessLiquidity",
+                tone: .neutral,
+                opensMargin: true,
+                band: (isReplay || layout == .line) ? nil : projected.cushionBand,
+                word: (isReplay || layout == .line) ? nil : bandWord,
+                barPct: (isReplay || layout == .line) ? nil : projected.cushionBarPercent,
+                extraTipSuffix: (layout == .line && !isReplay) ? "Now: \(bandWord)." : nil
+            ),
+            makeTile(
+                .buyingPower,
+                captionKey: "account.buyingPower",
+                tone: .neutral,
+                opensMargin: true
+            )
+        ]
+
+        let visibleTiles: [AccountHeroTileViewModel]
+        if layout == .line {
+            visibleTiles = [fullSixTiles[0], fullSixTiles[1], fullSixTiles[4]]
+        } else {
+            visibleTiles = fullSixTiles
+        }
+
+        let detailKeyMap: [(AccountFigureId, String)] = [
+            (.cash, projected.isMarginLoan ? "account.cashMarginLoan" : "account.cash"),
+            (.stockValue, "account.stockValue"),
+            (.optionValue, "account.optionValue"),
+            (.initialMargin, "account.initialMargin"),
+            (.maintenanceMargin, "account.maintenanceMargin"),
+            (.leverage, "account.leverage"),
+            (.accruedDividends, "account.accruedDividends")
+        ]
+        let detailById = Dictionary(uniqueKeysWithValues: projected.detailItems.map { ($0.id, $0) })
+        let detailFigures: [AccountDetailFigureViewModel] = detailKeyMap.map { id, key in
+            let entry = detailById[id]
+            return AccountDetailFigureViewModel(
+                id: id,
+                caption: localizer.string(key),
+                formattedValue: entry?.formattedValue ?? KeelFormat.emDash,
+                helpTooltip: entry?.helpText ?? id.helpText(),
+                isMarginLoan: id == .cash && projected.isMarginLoan
+            )
+        }
+
+        // Margin Outlook Popover (`account.margin`)
+        let rawOutlook = projected.marginOutlook
+        let dayNames = ["Mon", "Tue", "Wed", "Thu"]
+        let upcomingTrades: [MarginDayTradeForecastItem] = dayNames.enumerated().map { idx, day in
+            let countString: String
+            if rawOutlook.upcomingDayTrades.indices.contains(idx) {
+                countString = String(rawOutlook.upcomingDayTrades[idx])
+            } else {
+                countString = rawOutlook.dayTradesTodayText ?? KeelFormat.emDash
+            }
+            return MarginDayTradeForecastItem(
+                id: "ac-dt\(idx)",
+                dayLabel: day,
+                countText: countString
+            )
+        }
+        let peLabel = projected.figures.postExpiration?.expiryLabel ?? "Dec 18"
+        let marginOutlookVM = MarginOutlookPopoverViewModel(
+            isOpen: isMarginPopoverOpen,
+            lookAheadTitle: localizer.string("account.marginLookAheadTitle"),
+            lookAheadWhenText: rawOutlook.lookAheadWhenLabel,
+            lookAheadExcessLiquidityText: rawOutlook.lookAheadExcessLiquidityText,
+            lookAheadInitialMarginText: rawOutlook.lookAheadInitialMarginText,
+            lookAheadMaintenanceMarginText: rawOutlook.lookAheadMaintenanceMarginText,
+            lookAheadAvailableFundsText: rawOutlook.lookAheadAvailableFundsText,
+            lookAheadHelpText: rawOutlook.lookAheadHelpText,
+            postExpirationTitle: localizer.format("account.marginPostExpiryTitle", peLabel),
+            postExpirationExcessLiquidityText: rawOutlook.postExpirationExcessLiquidityText,
+            postExpirationMarginText: rawOutlook.postExpirationMarginText,
+            postExpirationHelpText: rawOutlook.postExpirationHelpText,
+            cushionText: rawOutlook.cushionText,
+            cushionBand: rawOutlook.cushionBand,
+            cushionTone: SemanticValueTone.forCushionBand(rawOutlook.cushionBand),
+            cushionHelpText: rawOutlook.cushionHelpText,
+            smaText: rawOutlook.smaText,
+            smaHelpText: rawOutlook.smaHelpText,
+            dayTradesLeftText: rawOutlook.dayTradesTodayText ?? KeelFormat.emDash,
+            upcomingDayTrades: upcomingTrades,
+            dayTradesHelpText: rawOutlook.dayTradesHelpText,
+            freshnessStamp: localizer.format("account.marginOutlookStamp", asOf)
+        )
+
+        // What-If Stress ViewModel (`account.js` `whatif`)
+        let whatIfVM = buildWhatIfViewModel(
+            scenario: scenario,
+            accountState: accountState,
+            isReplay: isReplay,
+            riseAndFall: riseAndFall,
+            localizer: localizer
+        )
+
+        return AccountHeaderViewModel(
+            layout: layout,
+            accountView: projected,
+            tiles: visibleTiles,
+            detailFigures: detailFigures,
+            isDetailsExpanded: accountState.isDetailsExpanded,
+            isFrozen: isFrozen,
+            isReplay: isReplay,
+            freshnessStamp: localizedStamp,
+            marginOutlook: marginOutlookVM,
+            whatIf: whatIfVM
+        )
+    }
+
+    private static func buildWhatIfViewModel(
+        scenario: StressScenario?,
+        accountState: AccountWorkspaceState,
+        isReplay: Bool,
+        riseAndFall: RiseAndFallColorChoice,
+        localizer: Localizer
+    ) -> WhatIfStressViewModel {
+        let clampedMove = WhatIfEngine.clampMove(accountState.whatIfMovePercent)
+        let formattedMove = WhatIfEngine.formatMoveLabel(clampedMove)
+        let defaultInput = formattedMove.hasSuffix("%")
+            ? String(formattedMove.dropLast())
+            : formattedMove
+        let inputText = accountState.whatIfMoveInputText ?? defaultInput
+        let progress = ((clampedMove + 20.0) / 40.0) * 100.0
+
+        let presets: [WhatIfPresetButtonViewModel] = WhatIfEngine.presetMoveSteps.map { step in
+            let sign = step < 0 ? KeelFormat.minusSign : "+"
+            return WhatIfPresetButtonViewModel(
+                id: "ac-m\(step < 0 ? "m" : "p")\(Int(abs(step)))",
+                movePercent: step,
+                label: "\(sign)\(Int(abs(step)))%",
+                isSelected: abs(step - clampedMove) < 1e-6
+            )
+        }
+
+        guard let scenario else {
+            return WhatIfStressViewModel(
+                isOpen: false,
+                isAvailable: !isReplay,
+                disabledReason: isReplay ? localizer.string("account.whatIfReplayBlocked") : nil,
+                movePercent: clampedMove,
+                formattedMoveLabel: formattedMove,
+                moveInputText: inputText,
+                sliderProgressPercent: progress,
+                focusUnderlyingSymbol: nil,
+                chartTitle: localizer.string("account.whatIfTitleAccount"),
+                scenario: nil,
+                curvePoints: [],
+                svgCurvePath: "",
+                zeroLineY: WhatIfStressViewModel.plotHeight / 2.0,
+                currentMoveX: (progress / 100.0) * WhatIfStressViewModel.plotWidth,
+                yHighLabel: "0",
+                yLowLabel: "0",
+                currentCurvePnLText: "0",
+                currentCurveTone: .neutral,
+                totalPnLText: "0.00",
+                totalTone: .neutral,
+                presetSteps: presets,
+                topContributors: [],
+                afterAccountMetrics: [],
+                provenanceNote: WhatIfEngine.provenanceNote
+            )
+        }
+
+        let pts = scenario.curve
+        let lo = pts.map(\.pnl).min() ?? 0.0
+        let hi = pts.map(\.pnl).max() ?? 0.0
+        let pad = ((hi - lo) * 0.08 > 0.001) ? ((hi - lo) * 0.08) : 1.0
+        let y0 = lo - pad
+        let y1 = hi + pad
+        let w = WhatIfStressViewModel.plotWidth
+        let h = WhatIfStressViewModel.plotHeight
+
+        func xFor(_ move: Double) -> Double {
+            ((move + 20.0) / 40.0) * w
+        }
+        func yFor(_ pnl: Double) -> Double {
+            guard abs(y1 - y0) > 1e-9 else { return h / 2.0 }
+            return h - ((pnl - y0) / (y1 - y0)) * h
+        }
+
+        let pathSegments = pts.enumerated().map { idx, pt in
+            let cmd = idx == 0 ? "M" : "L"
+            return String(format: "%@%.1f %.1f", locale: Locale(identifier: "en_US_POSIX"), cmd, xFor(pt.movePercent), yFor(pt.pnl))
+        }
+        let svgPath = pathSegments.joined(separator: " ")
+
+        let currentTone = SemanticValueTone.forSignedNumber(scenario.focusedPnL)
+        let totalTone = SemanticValueTone.forSignedNumber(scenario.totalPnL)
+
+        let title: String
+        if let focus = scenario.focusUnderlyingSymbol {
+            title = localizer.format("account.whatIfTitleSymbol", focus)
+        } else {
+            title = localizer.string("account.whatIfTitleAccount")
+        }
+
+        let contributors: [WhatIfContributorRowViewModel] = scenario.topContributors.map { row in
+            let tone = SemanticValueTone.forSignedNumber(row.scenarioPnL)
+            return WhatIfContributorRowViewModel(
+                id: row.id,
+                underlyingSymbol: row.underlyingSymbol,
+                label: row.label,
+                formattedPnL: KeelFormat.signed(row.scenarioPnL, decimals: 2),
+                tone: tone,
+                colorRole: tone.colorRole(riseAndFall: riseAndFall),
+                shareText: "\(KeelFormat.decimal(row.shareOfMovePercent, decimals: 0))%",
+                isFocused: scenario.focusUnderlyingSymbol == row.underlyingSymbol
+            )
+        }
+
+        let afterMetrics: [WhatIfAfterMetricViewModel] = [
+            WhatIfAfterMetricViewModel(
+                id: "nl",
+                caption: localizer.string("account.netLiquidation"),
+                formattedValue: KeelFormat.decimal(scenario.netLiquidationAfter, decimals: 2)
+            ),
+            WhatIfAfterMetricViewModel(
+                id: "ex",
+                caption: localizer.string("account.excessLiquidity"),
+                formattedValue: KeelFormat.decimal(scenario.excessLiquidityAfter, decimals: 2)
+            ),
+            WhatIfAfterMetricViewModel(
+                id: "bp",
+                caption: localizer.string("account.buyingPower"),
+                formattedValue: KeelFormat.decimal(scenario.buyingPowerAfter, decimals: 2)
+            )
+        ]
+
+        return WhatIfStressViewModel(
+            isOpen: true,
+            isAvailable: true,
+            disabledReason: nil,
+            movePercent: scenario.movePercent,
+            formattedMoveLabel: scenario.formattedMoveLabel,
+            moveInputText: inputText,
+            sliderProgressPercent: ((scenario.movePercent + 20.0) / 40.0) * 100.0,
+            focusUnderlyingSymbol: scenario.focusUnderlyingSymbol,
+            chartTitle: title,
+            scenario: scenario,
+            curvePoints: pts,
+            svgCurvePath: svgPath,
+            zeroLineY: yFor(0.0),
+            currentMoveX: xFor(scenario.movePercent),
+            yHighLabel: KeelFormat.signed(hi, decimals: 0),
+            yLowLabel: KeelFormat.signed(lo, decimals: 0),
+            currentCurvePnLText: KeelFormat.signed(scenario.focusedPnL, decimals: 0),
+            currentCurveTone: currentTone,
+            totalPnLText: KeelFormat.signed(scenario.totalPnL, decimals: 2),
+            totalTone: totalTone,
+            presetSteps: presets,
+            topContributors: contributors,
+            afterAccountMetrics: afterMetrics,
+            provenanceNote: WhatIfEngine.provenanceNote
+        )
+    }
+}

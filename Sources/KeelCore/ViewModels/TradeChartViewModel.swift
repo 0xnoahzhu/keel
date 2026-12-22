@@ -1,0 +1,3100 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+import KeelSimulate
+
+// MARK: - Chart Interval Catalog (28 Intervals Across 5 Groups + `★` Favorites)
+
+/// Category group in the Trade chart's `More` interval pull-down (`chart.js` `IVG`).
+public enum ChartIntervalGroupId: String, Sendable, Hashable, Codable, CaseIterable {
+    case seconds = "Seconds"
+    case minutes = "Minutes"
+    case hours = "Hours"
+    case daysAndLonger = "Days and Longer"
+    case ranges = "Ranges"
+
+    public var title: String { rawValue }
+
+    public var footnote: String? {
+        switch self {
+        case .seconds:
+            return "1\u{2013}30 s bars: last 6 months only"
+        case .minutes, .hours, .daysAndLonger, .ranges:
+            return nil
+        }
+    }
+}
+
+/// Descriptor for one of the 28 chart interval or range presets (`chart.js` `IVG`, `DATA`, `RANGE`, `COUNT`).
+public struct ChartIntervalSpec: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let shortLabel: String
+    public let longLabel: String
+    public let group: ChartIntervalGroupId
+    public let barInterval: BarInterval
+    public let rangeDailyBarCount: Int?
+    public let isYearToDateRange: Bool
+    public let defaultIntradayBarCount: Int?
+
+    public init(
+        id: String,
+        shortLabel: String,
+        longLabel: String,
+        group: ChartIntervalGroupId,
+        barInterval: BarInterval,
+        rangeDailyBarCount: Int? = nil,
+        isYearToDateRange: Bool = false,
+        defaultIntradayBarCount: Int? = nil
+    ) {
+        self.id = id
+        self.shortLabel = shortLabel
+        self.longLabel = longLabel
+        self.group = group
+        self.barInterval = barInterval
+        self.rangeDailyBarCount = rangeDailyBarCount
+        self.isYearToDateRange = isYearToDateRange
+        self.defaultIntradayBarCount = defaultIntradayBarCount
+    }
+
+    public var isRangePreset: Bool {
+        group == .ranges
+    }
+
+    public var isFullHistoryRange: Bool {
+        id == "r5Y" || id == "rMax"
+    }
+}
+
+/// Complete 28-entry chart interval catalog (`chart.js` `IVG`).
+public enum ChartIntervalCatalog: Sendable {
+    public static let defaultPinnedIds: [String] = ["1m", "5m", "15m", "1h", "D"]
+    public static let tileCycleIds: [String] = ["1m", "5m", "15m", "1h", "D"]
+    public static let availableMovingAverages: [Int] = [5, 10, 20, 50, 200]
+
+    public static let all: [ChartIntervalSpec] = [
+        // Seconds
+        ChartIntervalSpec(id: "1s", shortLabel: "1s", longLabel: "1 second", group: .seconds, barInterval: .second1),
+        ChartIntervalSpec(id: "5s", shortLabel: "5s", longLabel: "5 seconds", group: .seconds, barInterval: .second5),
+        ChartIntervalSpec(id: "10s", shortLabel: "10s", longLabel: "10 seconds", group: .seconds, barInterval: .minute1),
+        ChartIntervalSpec(id: "15s", shortLabel: "15s", longLabel: "15 seconds", group: .seconds, barInterval: .second15),
+        ChartIntervalSpec(id: "30s", shortLabel: "30s", longLabel: "30 seconds", group: .seconds, barInterval: .second30),
+        ChartIntervalSpec(id: "45s", shortLabel: "45s", longLabel: "45 seconds", group: .seconds, barInterval: .minute1),
+        // Minutes
+        ChartIntervalSpec(id: "1m", shortLabel: "1m", longLabel: "1 minute", group: .minutes, barInterval: .minute1),
+        ChartIntervalSpec(id: "2m", shortLabel: "2m", longLabel: "2 minutes", group: .minutes, barInterval: .minute1),
+        ChartIntervalSpec(id: "3m", shortLabel: "3m", longLabel: "3 minutes", group: .minutes, barInterval: .minute1),
+        ChartIntervalSpec(id: "5m", shortLabel: "5m", longLabel: "5 minutes", group: .minutes, barInterval: .minute5),
+        ChartIntervalSpec(id: "10m", shortLabel: "10m", longLabel: "10 minutes", group: .minutes, barInterval: .minute5),
+        ChartIntervalSpec(id: "15m", shortLabel: "15m", longLabel: "15 minutes", group: .minutes, barInterval: .minute15),
+        ChartIntervalSpec(id: "30m", shortLabel: "30m", longLabel: "30 minutes", group: .minutes, barInterval: .minute30, defaultIntradayBarCount: 48),
+        // Hours
+        ChartIntervalSpec(id: "1h", shortLabel: "1h", longLabel: "1 hour", group: .hours, barInterval: .hour1, defaultIntradayBarCount: 60),
+        ChartIntervalSpec(id: "2h", shortLabel: "2h", longLabel: "2 hours", group: .hours, barInterval: .hour1, defaultIntradayBarCount: 60),
+        ChartIntervalSpec(id: "3h", shortLabel: "3h", longLabel: "3 hours", group: .hours, barInterval: .hour4, defaultIntradayBarCount: 40),
+        ChartIntervalSpec(id: "4h", shortLabel: "4h", longLabel: "4 hours", group: .hours, barInterval: .hour4, defaultIntradayBarCount: 40),
+        // Days and Longer
+        ChartIntervalSpec(id: "D", shortLabel: "1D", longLabel: "Day", group: .daysAndLonger, barInterval: .day1),
+        ChartIntervalSpec(id: "W", shortLabel: "1W", longLabel: "Week", group: .daysAndLonger, barInterval: .week1),
+        ChartIntervalSpec(id: "M", shortLabel: "Mo", longLabel: "Month", group: .daysAndLonger, barInterval: .month1),
+        ChartIntervalSpec(id: "Q", shortLabel: "Qtr", longLabel: "Quarter", group: .daysAndLonger, barInterval: .month1),
+        ChartIntervalSpec(id: "Y", shortLabel: "Yr", longLabel: "Year", group: .daysAndLonger, barInterval: .month1),
+        // Ranges
+        ChartIntervalSpec(id: "r1M", shortLabel: "1M", longLabel: "1 month of daily bars", group: .ranges, barInterval: .day1, rangeDailyBarCount: 21),
+        ChartIntervalSpec(id: "r3M", shortLabel: "3M", longLabel: "3 months of daily bars", group: .ranges, barInterval: .day1, rangeDailyBarCount: 63),
+        ChartIntervalSpec(id: "rYTD", shortLabel: "YTD", longLabel: "Year to date, daily bars", group: .ranges, barInterval: .day1, rangeDailyBarCount: 230, isYearToDateRange: true),
+        ChartIntervalSpec(id: "r1Y", shortLabel: "1Y", longLabel: "1 year of daily bars", group: .ranges, barInterval: .day1, rangeDailyBarCount: 250),
+        ChartIntervalSpec(id: "r5Y", shortLabel: "5Y", longLabel: "5 years of weekly bars", group: .ranges, barInterval: .week1),
+        ChartIntervalSpec(id: "rMax", shortLabel: "Max", longLabel: "All monthly bars", group: .ranges, barInterval: .month1)
+    ]
+
+    private static let byId: [String: ChartIntervalSpec] = Dictionary(
+        uniqueKeysWithValues: all.map { ($0.id, $0) }
+    )
+
+    public static func spec(for rawId: String) -> ChartIntervalSpec {
+        if let direct = byId[rawId] {
+            return direct
+        }
+        if rawId == "1D", let daySpec = byId["D"] {
+            return daySpec
+        }
+        if rawId == "1W", let weekSpec = byId["W"] {
+            return weekSpec
+        }
+        if rawId == "1M", let monthSpec = byId["M"] {
+            return monthSpec
+        }
+        return byId["5m"] ?? all[9]
+    }
+
+    public static func nextTileIntervalId(after currentId: String) -> String {
+        let normalized = (currentId == "1D") ? "D" : currentId
+        if let idx = tileCycleIds.firstIndex(of: normalized) {
+            return tileCycleIds[(idx + 1) % tileCycleIds.count]
+        }
+        return "5m"
+    }
+}
+
+// MARK: - Chart Workspace State, Pinned Bars, Tools, Hover, & Tag Drag
+
+/// Timestamp anchor identifying a pinned bar across re-renders (`chart.js` `pin: {day, minute}`).
+public struct PinnedBarAnchor: Sendable, Hashable, Codable {
+    public let dayOffset: Int
+    public let minuteOfDayET: Int
+    public let secondET: Int
+
+    public init(dayOffset: Int, minuteOfDayET: Int, secondET: Int = 0) {
+        self.dayOffset = dayOffset
+        self.minuteOfDayET = minuteOfDayET
+        self.secondET = secondET
+    }
+
+    public init(bar: Bar) {
+        let wall = EasternWallTime(date: bar.timestamp)
+        self.dayOffset = wall.calendarDate.mockDayOffset
+        self.minuteOfDayET = wall.minuteOfDay
+        self.secondET = wall.second
+    }
+}
+
+/// Active Measure or Pattern tool selected on a chart instance (`chart.js` `tool`).
+public enum ActiveChartTool: Sendable, Hashable, Codable {
+    case measure(MeasureKind)
+    case pattern(PatternKind)
+
+    public var id: String {
+        switch self {
+        case .measure(let m): return "measure:\(m.rawValue)"
+        case .pattern(let p): return "pattern:\(p.rawValue)"
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .measure(let m): return m.title
+        case .pattern(let p): return p.title
+        }
+    }
+
+    public var isMeasure: Bool {
+        if case .measure = self { return true }
+        return false
+    }
+
+    public var isPattern: Bool {
+        if case .pattern = self { return true }
+        return false
+    }
+
+    public var bannerGuidanceText: String {
+        switch self {
+        case .measure:
+            return "Drag on the chart to measure. Esc leaves the tool."
+        case .pattern:
+            return "Drag across the bars of the pattern. Esc leaves the tool."
+        }
+    }
+}
+
+/// Anchor coordinate `(barIndex, price)` of a Measure or Pattern tool drag (`chart.js` `draw.a` / `draw.b`).
+public struct ChartToolAnchor: Sendable, Hashable, Codable {
+    public let barIndex: Int
+    public let price: Double
+
+    public init(barIndex: Int, price: Double) {
+        self.barIndex = barIndex
+        self.price = price
+    }
+}
+
+/// Active or completed Measure/Pattern drawing on a chart instance (`chart.js` `draw`).
+public struct ChartToolDragState: Sendable, Hashable, Codable {
+    public let tool: ActiveChartTool
+    public let start: ChartToolAnchor
+    public var end: ChartToolAnchor?
+    public var isActivelyDragging: Bool
+
+    public init(
+        tool: ActiveChartTool,
+        start: ChartToolAnchor,
+        end: ChartToolAnchor? = nil,
+        isActivelyDragging: Bool = false
+    ) {
+        self.tool = tool
+        self.start = start
+        self.end = end
+        self.isActivelyDragging = isActivelyDragging
+    }
+}
+
+/// Per-instance chart state (`"main"` on `Trade`, or tile IDs when reused).
+public struct ChartInstanceState: Sendable, Hashable, Codable {
+    public static let mainInstanceId = "main"
+
+    public var intervalId: String
+    public var zoomLevel: Int
+    public var pinnedBar: PinnedBarAnchor?
+    public var activeTool: ActiveChartTool?
+    public var toolDrawing: ChartToolDragState?
+
+    public init(
+        intervalId: String = "5m",
+        zoomLevel: Int = 0,
+        pinnedBar: PinnedBarAnchor? = nil,
+        activeTool: ActiveChartTool? = nil,
+        toolDrawing: ChartToolDragState? = nil
+    ) {
+        self.intervalId = ChartIntervalCatalog.spec(for: intervalId).id
+        self.zoomLevel = max(-6, min(8, zoomLevel))
+        self.pinnedBar = pinnedBar
+        self.activeTool = activeTool
+        self.toolDrawing = toolDrawing
+    }
+}
+
+/// Pointer or keyboard crosshair hover state on a chart (`chart.js` `hov`).
+public struct ChartHoverState: Sendable, Hashable, Codable {
+    public let instanceId: String
+    public let x: Double
+    public let y: Double
+    public let barIndex: Int
+    public let dayOffset: Int?
+    public let minuteOfDayET: Double?
+    public let isKeyboardDriven: Bool
+
+    public init(
+        instanceId: String,
+        x: Double,
+        y: Double,
+        barIndex: Int,
+        dayOffset: Int? = nil,
+        minuteOfDayET: Double? = nil,
+        isKeyboardDriven: Bool = false
+    ) {
+        self.instanceId = instanceId
+        self.x = x
+        self.y = y
+        self.barIndex = barIndex
+        self.dayOffset = dayOffset
+        self.minuteOfDayET = minuteOfDayET
+        self.isKeyboardDriven = isKeyboardDriven
+    }
+}
+
+/// Target mutated when a horizontal chart price tag is dragged (`chart.js` `labelVals`).
+public enum ChartDraggableTagTarget: Sendable, Hashable, Codable {
+    case workingOrder(orderId: String, fieldKey: PortfolioModifyFieldKey, basePrice: Double)
+    case alert(alertId: String, symbol: String, basePrice: Double)
+    case draftLimit
+    case draftStop
+    case draftTrigger
+    case draftTrailing
+    case draftLimitOffset
+    case draftPriceCap
+    case draftBracketStop
+    case draftBracketTarget
+
+    public var tagId: String {
+        switch self {
+        case .workingOrder(let orderId, _, _): return "o:\(orderId)"
+        case .alert(let alertId, _, _): return "a:\(alertId)"
+        case .draftLimit: return "d:entry"
+        case .draftStop: return "d:stopPrice"
+        case .draftTrigger: return "d:trigger"
+        case .draftTrailing: return "d:trail"
+        case .draftLimitOffset: return "d:lmtOffset"
+        case .draftPriceCap: return "d:cap"
+        case .draftBracketStop: return "d:stop"
+        case .draftBracketTarget: return "d:target"
+        }
+    }
+}
+
+/// Active horizontal price-tag drag session (`> 3 pt` threshold; `Esc` cancels; never sends an order directly).
+public struct ChartTagDragState: Sendable, Hashable, Codable {
+    public static let dragThresholdPoints: Double = 3.0
+
+    public let instanceId: String
+    public let target: ChartDraggableTagTarget
+    public let initialPrice: Double
+    public let startY: Double
+    public var currentY: Double
+    public var currentPrice: Double
+    public var hasMoved: Bool
+
+    public init(
+        instanceId: String,
+        target: ChartDraggableTagTarget,
+        initialPrice: Double,
+        startY: Double,
+        currentY: Double? = nil,
+        currentPrice: Double? = nil,
+        hasMoved: Bool = false
+    ) {
+        self.instanceId = instanceId
+        self.target = target
+        self.initialPrice = initialPrice
+        self.startY = startY
+        self.currentY = currentY ?? startY
+        self.currentPrice = currentPrice ?? initialPrice
+        self.hasMoved = hasMoved
+    }
+}
+
+/// Mutable state slice for the `Trade` chart & gallery (`KeelStore.tradeChartState`).
+public struct TradeChartWorkspaceState: Sendable, Hashable, Codable {
+    public var pinnedIntervals: [String]
+    public var showExtendedHours: Bool
+    public var enabledMovingAverages: [Int]
+    public var showVolume: Bool
+    public var chartMode: ChartMode
+    public var instancesById: [String: ChartInstanceState]
+    public var hover: ChartHoverState?
+    public var tagDrag: ChartTagDragState?
+
+    public init(
+        pinnedIntervals: [String] = ChartIntervalCatalog.defaultPinnedIds,
+        showExtendedHours: Bool = true,
+        enabledMovingAverages: [Int] = [20, 50],
+        showVolume: Bool = true,
+        chartMode: ChartMode = .candles,
+        instancesById: [String: ChartInstanceState] = [ChartInstanceState.mainInstanceId: ChartInstanceState()],
+        hover: ChartHoverState? = nil,
+        tagDrag: ChartTagDragState? = nil
+    ) {
+        self.pinnedIntervals = pinnedIntervals
+        self.showExtendedHours = showExtendedHours
+        self.enabledMovingAverages = enabledMovingAverages.sorted()
+        self.showVolume = showVolume
+        self.chartMode = chartMode
+        self.instancesById = instancesById
+        self.hover = hover
+        self.tagDrag = tagDrag
+    }
+
+    public func instance(for id: String = ChartInstanceState.mainInstanceId) -> ChartInstanceState {
+        instancesById[id] ?? ChartInstanceState()
+    }
+}
+
+// MARK: - Trade Quote Header, Toolbar, Overlays, & Gallery Presentation Models
+
+/// Action button in the Trade quote header (`Buy`, `Sell`, `Options`, `New Alert`).
+public struct TradeHeaderActionButtonViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let isEnabled: Bool
+    public let disabledReason: String?
+    public let tone: SemanticValueTone
+
+    public init(
+        id: String,
+        title: String,
+        isEnabled: Bool,
+        disabledReason: String? = nil,
+        tone: SemanticValueTone = .neutral
+    ) {
+        self.id = id
+        self.title = title
+        self.isEnabled = isEnabled
+        self.disabledReason = disabledReason
+        self.tone = tone
+    }
+}
+
+/// Top quote header of the `Trade` page (`chart.js` `headVals`, `FEATURE-SPEC.md` §3).
+public struct TradeQuoteHeaderViewModel: Sendable, Hashable, Codable {
+    public let symbol: String
+    public let name: String
+    public let assetKind: AssetKind
+    public let lastText: String
+    public let changeText: String
+    public let changePercentText: String
+    public let directionArrow: String
+    public let tone: SemanticValueTone
+    public let colorRole: SemanticColorRole
+    public let sessionTag: String?
+    public let sessionTooltip: String
+    public let extendedCloseComparisonLine: String?
+    public let lastTradeTimestampText: String
+    public let lastTradeTooltip: String
+    public let hasOrderBookQuote: Bool
+    public let bidAskText: String?
+    public let bidAskSizesText: String?
+    public let dayRangeText: String
+    public let volumeText: String?
+    public let isDelayed: Bool
+    public let isFrozen: Bool
+    public let frozenText: String?
+    public let frozenTooltip: String?
+    public let isReadOnlyIndex: Bool
+    public let readOnlyIndexExplanation: String?
+    public let proxyETFSymbol: String?
+    public let buyButton: TradeHeaderActionButtonViewModel?
+    public let sellButton: TradeHeaderActionButtonViewModel?
+    public let optionsButton: TradeHeaderActionButtonViewModel
+    public let newAlertButton: TradeHeaderActionButtonViewModel
+    public let activeAlertCount: Int
+    public let activeAlertBadgeText: String?
+    public let activeAlertBadgeTooltip: String?
+}
+
+/// Pinned interval chip on the Trade chart toolbar (`1m`, `5m`, `15m`, `1h`, `1D`).
+public struct ChartPinnedIntervalChipViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let shortLabel: String
+    public let tooltip: String
+    public let isSelected: Bool
+}
+
+/// Menu row in the `More` interval pull-down (`★` pin/unpin star alongside each of the 27 presets).
+public struct ChartIntervalMenuItemViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let shortLabel: String
+    public let longLabel: String
+    public let isSelected: Bool
+    public let isPinned: Bool
+    public let pinStarTooltip: String
+}
+
+/// Group section in the `More` interval pull-down (`Seconds`, `Minutes`, `Hours`, `Days and Longer`, `Ranges`).
+public struct ChartIntervalMenuGroupViewModel: Sendable, Hashable, Codable, Identifiable {
+    public var id: String { group.rawValue }
+    public let group: ChartIntervalGroupId
+    public let title: String
+    public let footnote: String?
+    public let items: [ChartIntervalMenuItemViewModel]
+}
+
+/// Indicator toggle item in the `Indicators` menu (`MA 5/10/20/50/200`, `Volume`, `Volume Profile`).
+public struct ChartIndicatorOptionViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let label: String
+    public let movingAveragePeriod: Int?
+    public let isChecked: Bool
+}
+
+/// Controls bar directly above the Trade candle plot (`chart.js` `barVals`).
+public struct TradeChartToolbarViewModel: Sendable, Hashable, Codable {
+    public static let intervalPopoverId = "chart.iv"
+
+    public let activeIntervalId: String
+    public let activeIntervalShortLabel: String
+    public let pinnedChips: [ChartPinnedIntervalChipViewModel]
+    public let moreButtonLabel: String
+    public let isMoreIntervalActive: Bool
+    public let isIntervalPopoverOpen: Bool
+    public let intervalMenuGroups: [ChartIntervalMenuGroupViewModel]
+    public let indicatorOptions: [ChartIndicatorOptionViewModel]
+    public let measureTools: [MeasureKind]
+    public let patternTools: [PatternKind]
+    public let activeTool: ActiveChartTool?
+    public let toolBannerText: String?
+    public let isExtendedHoursEnabled: Bool
+    public let extendedHoursLabel: String
+    public let extendedHoursTooltip: String
+    public let isHollowRisingCandles: Bool
+    public let areDetailsVisible: Bool
+    public let isReplaying: Bool
+    public let replayBadgeText: String?
+}
+
+/// Moving-average value displayed in the OHLCV readout strip (`MA 20`, `MA 50`, etc.).
+public struct ChartReadoutMovingAverageViewModel: Sendable, Hashable, Codable, Identifiable {
+    public var id: Int { period }
+    public let period: Int
+    public let label: String
+    public let formattedValue: String
+}
+
+/// Single-bar OHLCV + change + MA readout strip (`"Latest"`, `"Pinned"`, or hovered bar; `chart.js` `ro`).
+public struct TradeChartReadoutViewModel: Sendable, Hashable, Codable {
+    public enum SourceKind: String, Sendable, Hashable, Codable {
+        case latest
+        case pinned
+        case hovered
+    }
+
+    public let source: SourceKind
+    public let barIndex: Int
+    public let tagText: String?
+    public let timeLabel: String
+    public let openText: String
+    public let highText: String
+    public let lowText: String
+    public let closeText: String
+    public let changeSummaryText: String
+    public let volumeText: String
+    public let direction: Int
+    public let tone: SemanticValueTone
+    public let colorRole: SemanticColorRole
+    public let movingAverages: [ChartReadoutMovingAverageViewModel]
+}
+
+/// Highlighted volume column and `"Vol <volume>"` callout when a bar is click-pinned (`chart.js` `pinCol`).
+public struct PinnedVolumeColumnViewModel: Sendable, Hashable, Codable {
+    public let barIndex: Int
+    public let x: Double
+    public let y: Double
+    public let width: Double
+    public let height: Double
+    public let calloutLabel: String
+}
+
+/// Crosshair overlay for the hovered bar and cursor Y price (`chart.js` `cross`).
+public struct TradeChartCrosshairViewModel: Sendable, Hashable, Codable {
+    public let barIndex: Int
+    public let x: Double
+    public let y: Double
+    public let price: Double
+    public let priceLabel: String
+    public let timeLabel: String
+    public let isInsidePlot: Bool
+    public let isInsideVolume: Bool
+    public let svgPath: String
+}
+
+/// Right-axis last-price tag with live bar/session countdown or `"Frozen"` badge (`chart.js` `last`).
+public struct TradeChartLastPriceTagViewModel: Sendable, Hashable, Codable {
+    public let price: Double
+    public let y: Double
+    public let priceLabel: String
+    public let countdownOrStatusText: String?
+    public let isFrozen: Bool
+    public let tone: SemanticValueTone
+    public let colorRole: SemanticColorRole
+    public let tooltip: String
+    public let dottedLinePath: String
+}
+
+/// Volume-at-price overlay growing leftward from the chart's right edge (`chart.js` `profileVals`).
+public struct TradeChartVolumeProfileViewModel: Sendable, Hashable, Codable {
+    public let geometry: VolumeProfileGeometry
+    public let pointOfControl: VolumeProfileRow?
+    public let caption: String
+}
+
+/// De-collided horizontal price line and right-edge draggable/fixed tag (`Avg`, `Order`, `Alert`, `OrderDraft`; `chart.js` `lineItems` + `labelVals`).
+public struct TradeChartHorizontalLineViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let kind: ChartPriceLevelKind
+    public let price: Double
+    public let basePrice: Double
+    public let lineY: Double
+    public let labelY: Double
+    public let offRange: LevelOffRange?
+    public let displayText: String
+    public let pendingChipText: String?
+    public let isPendingModification: Bool
+    public let isDraggable: Bool
+    public let isDragging: Bool
+    public let isFixedQuoteMark: Bool
+    public let hasBellIcon: Bool
+    public let isSelectedOrder: Bool
+    public let dragTarget: ChartDraggableTagTarget?
+    public let orderId: String?
+    public let alertId: String?
+    public let side: OrderSide?
+    public let tooltip: String
+}
+
+/// Shaded risk, reward, trailing-band, or corner-note zone on the Trade chart (`chart.js` `zones`).
+public struct TradeChartZoneViewModel: Sendable, Hashable, Codable, Identifiable {
+    public enum Kind: String, Sendable, Hashable, Codable {
+        case bracketLoss
+        case bracketGain
+        case trailingBand
+        case cornerNote
+    }
+
+    public let id: String
+    public let kind: Kind
+    public let y: Double
+    public let height: Double
+    public let width: Double
+    public let labelText: String?
+}
+
+/// Pivot callout label drawn by a Pattern tool (`A`, `B`, `C`, `1`..`5`, `S`, `H`, `Neckline`, `Target`).
+public struct TradeChartToolMarkViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let label: String
+    public let x: Double
+    public let y: Double
+}
+
+/// Rule validation line inside a Measure or Pattern tool overlay card.
+public struct TradeChartToolRuleLineViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let text: String
+    public let isFailedRule: Bool
+}
+
+/// Drawn Measure (`Ruler`, `Price Range`, `Time Range`) or Pattern (`Triangle`..`Double Bottom`) overlay (`chart.js` `toolDraw`).
+public struct TradeChartToolOverlayViewModel: Sendable, Hashable, Codable {
+    public let tool: ActiveChartTool
+    public let title: String
+    public let solidSVGPaths: [String]
+    public let dashedSVGPaths: [String]
+    public let shadedBox: ChartBox?
+    public let marks: [TradeChartToolMarkViewModel]
+    public let ruleLines: [TradeChartToolRuleLineViewModel]
+    public let measurement: ChartMeasurement?
+    public let patternAnalysis: PatternAnalysis?
+}
+
+/// Empty-bars recovery prompt (e.g. pre-market when `Extended Hours` is turned off; `chart.js` `empty`).
+public struct TradeChartEmptyStateViewModel: Sendable, Hashable, Codable {
+    public enum RecoveryAction: String, Sendable, Hashable, Codable {
+        case showExtendedHours
+        case showDailyBars
+    }
+
+    public let message: String
+    public let actionTitle: String
+    public let action: RecoveryAction
+}
+
+/// Sparkline tile in `Trade` Gallery mode (`⌥⌘2`, `Q-Peek.src.html` `gallery` for `!L.pf`).
+public struct TradeGalleryTileViewModel: Sendable, Hashable, Codable, Identifiable {
+    public var id: String { symbol }
+    public let symbol: String
+    public let name: String
+    public let isReadOnlyIndex: Bool
+    public let lastText: String
+    public let changePercentText: String
+    public let tone: SemanticValueTone
+    public let colorRole: SemanticColorRole
+    public let isFrozen: Bool
+    public let sparkline: SparklineGeometry
+    public let heldPositionBadge: String?
+    public let activeAlertCount: Int
+    public let isSelected: Bool
+}
+
+/// Gallery presentation for the `Trade` page showing the selected watchlist's symbols as sparkline tiles (`Q-Peek.src.html` line 1007).
+public struct TradeGalleryViewModel: Sendable, Hashable, Codable {
+    public let isActive: Bool
+    public let listId: String
+    public let listTitle: String
+    public let symbolCountText: String
+    public let footerNote: String
+    public let tiles: [TradeGalleryTileViewModel]
+    public let emptyMessage: String?
+}
+
+/// Complete immutable, `Sendable` presentation model for the upper half (or full height when details are hidden) of the `Trade` page (`PLAN.md` §2 T16).
+public struct TradeChartViewModel: Sendable, Hashable, Codable {
+    public static let axisWidthPoints: Double = 58.0
+    public static let timeAxisHeightPoints: Double = 18.0
+    public static let toolbarHeightPoints: Double = 32.0
+    public static let readoutHeightPoints: Double = 22.0
+    public static let instantAlertSnapIncrement: Double = 0.05
+
+    public let instanceId: String
+    public let symbol: String
+    public let displayMode: WorkspaceDisplayMode
+    public let areDetailsVisible: Bool
+    public let box: ChartBox
+    public let plotWidth: Double
+    public let plotHeight: Double
+    public let quoteHeader: TradeQuoteHeaderViewModel
+    public let toolbar: TradeChartToolbarViewModel
+    public let bars: [Bar]
+    public let frame: ChartFrame
+    public let readout: TradeChartReadoutViewModel
+    public let pinnedVolumeHighlight: PinnedVolumeColumnViewModel?
+    public let crosshair: TradeChartCrosshairViewModel?
+    public let lastPriceTag: TradeChartLastPriceTagViewModel?
+    public let volumeProfile: TradeChartVolumeProfileViewModel?
+    public let horizontalLevels: [TradeChartHorizontalLineViewModel]
+    public let zones: [TradeChartZoneViewModel]
+    public let toolOverlay: TradeChartToolOverlayViewModel?
+    public let emptyState: TradeChartEmptyStateViewModel?
+    public let alertsUndoBanner: InlineNote?
+    public let gallery: TradeGalleryViewModel
+
+    /// Computes the Trade chart container height for `viewportHeight`, expanding into the lower half when `Hide Details` (`⇧⌘Y`) is active (`Q-Peek.src.html` line 522).
+    public static func recommendedChartHeight(
+        viewportHeight: Double = 796.0,
+        areDetailsVisible: Bool
+    ) -> Double {
+        let headerAndTimelineAllowance = 84.0
+        if areDetailsVisible {
+            let raw = viewportHeight - headerAndTimelineAllowance - 312.0
+            return min(max(raw, 240.0), 760.0)
+        }
+        return max(240.0, viewportHeight - headerAndTimelineAllowance)
+    }
+}
+
+// MARK: - KeelStore Trade Chart & Trade Gallery View-Model Projection & Actions
+
+extension KeelStore {
+    /// Builds the live or replayed `TradeChartViewModel` for `symbol` (`navigation.activeSymbol` by default).
+    public func tradeChartViewModel(
+        symbol explicitSymbol: String? = nil,
+        instanceId: String = ChartInstanceState.mainInstanceId,
+        box explicitBox: ChartBox? = nil,
+        viewportHeight: Double = 796.0
+    ) async -> TradeChartViewModel {
+        let resolvedSymbol = resolveTradeChartSymbol(explicitSymbol)
+        let detailsVisible = settings.showTradeDetails
+        let defaultHeight = TradeChartViewModel.recommendedChartHeight(
+            viewportHeight: viewportHeight,
+            areDetailsVisible: detailsVisible
+        )
+        let resolvedBox = explicitBox ?? ChartBox(x: 0.0, y: 0.0, width: 860.0, height: defaultHeight)
+        let wlSnapshot = (try? await watchlistStore.snapshot())
+            ?? WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId)
+        return buildTradeChartViewModel(
+            symbol: resolvedSymbol,
+            instanceId: instanceId,
+            box: resolvedBox,
+            watchlistSnapshot: wlSnapshot
+        )
+    }
+
+    // MARK: - Interval, Pinning, Zoom, Indicator, & `Hide Details` (`⇧⌘Y`) Actions
+
+    public func selectTradeChartInterval(
+        _ intervalId: String,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) {
+        let spec = ChartIntervalCatalog.spec(for: intervalId)
+        var inst = tradeChartState.instance(for: instanceId)
+        inst.intervalId = spec.id
+        inst.zoomLevel = 0
+        tradeChartState.instancesById[instanceId] = inst
+        closeT16PopoverIfMatching(TradeChartToolbarViewModel.intervalPopoverId)
+        notifyT16StateChanged()
+    }
+
+    public func stepTradeChartInterval(instanceId: String = ChartInstanceState.mainInstanceId) {
+        var inst = tradeChartState.instance(for: instanceId)
+        inst.intervalId = ChartIntervalCatalog.nextTileIntervalId(after: inst.intervalId)
+        inst.zoomLevel = 0
+        tradeChartState.instancesById[instanceId] = inst
+        notifyT16StateChanged()
+    }
+
+    /// Toggles `★` favorite pin status for `intervalId` on the chart toolbar (`chart.js` `ivMenu.star`).
+    public func togglePinnedChartInterval(_ intervalId: String) {
+        let canonicalId = ChartIntervalCatalog.spec(for: intervalId).id
+        if let idx = tradeChartState.pinnedIntervals.firstIndex(of: canonicalId) {
+            tradeChartState.pinnedIntervals.remove(at: idx)
+        } else {
+            let orderedIds = ChartIntervalCatalog.all.map(\.id)
+            var next = tradeChartState.pinnedIntervals
+            next.append(canonicalId)
+            next.sort { lhs, rhs in
+                (orderedIds.firstIndex(of: lhs) ?? 0) < (orderedIds.firstIndex(of: rhs) ?? 0)
+            }
+            tradeChartState.pinnedIntervals = next
+        }
+        notifyT16StateChanged()
+    }
+
+    public func toggleTradeChartIntervalPopover(
+        instanceId: String = ChartInstanceState.mainInstanceId,
+        anchor: OverlayAnchorRect? = nil
+    ) {
+        togglePopover(TradeChartToolbarViewModel.intervalPopoverId, anchor: anchor, argument: instanceId)
+    }
+
+    public func zoomTradeChart(by delta: Int, instanceId: String = ChartInstanceState.mainInstanceId) {
+        guard delta != 0 else { return }
+        var inst = tradeChartState.instance(for: instanceId)
+        inst.zoomLevel = max(-6, min(8, inst.zoomLevel + delta))
+        tradeChartState.instancesById[instanceId] = inst
+        notifyT16StateChanged()
+    }
+
+    public func setTradeChartZoom(_ zoom: Int, instanceId: String = ChartInstanceState.mainInstanceId) {
+        var inst = tradeChartState.instance(for: instanceId)
+        inst.zoomLevel = max(-6, min(8, zoom))
+        tradeChartState.instancesById[instanceId] = inst
+        notifyT16StateChanged()
+    }
+
+    public func setTradeChartExtendedHours(_ enabled: Bool) {
+        guard tradeChartState.showExtendedHours != enabled else { return }
+        tradeChartState.showExtendedHours = enabled
+        notifyT16StateChanged()
+    }
+
+    public func toggleTradeChartMovingAverage(_ period: Int) async {
+        guard ChartIntervalCatalog.availableMovingAverages.contains(period) else { return }
+        if !settings.showMovingAverages {
+            await setMovingAveragesVisible(true)
+        }
+        if let idx = tradeChartState.enabledMovingAverages.firstIndex(of: period) {
+            tradeChartState.enabledMovingAverages.remove(at: idx)
+        } else {
+            tradeChartState.enabledMovingAverages.append(period)
+            tradeChartState.enabledMovingAverages.sort()
+        }
+        notifyT16StateChanged()
+    }
+
+    public func setTradeChartShowVolume(_ show: Bool) {
+        guard tradeChartState.showVolume != show else { return }
+        tradeChartState.showVolume = show
+        notifyT16StateChanged()
+    }
+
+    /// Toggles the lower `Trade` details pane (`⇧⌘Y` / timeline chevron; `Q-Peek.src.html` line 769).
+    public func toggleTradeDetails() async {
+        await setTradeDetailsVisible(!settings.showTradeDetails)
+    }
+
+    // MARK: - Crosshair Hover, Keyboard Scrubbing, & Click-to-Pin Bar (`Esc` Unpins)
+
+    public func hoverTradeChart(
+        x: Double,
+        y: Double,
+        in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        symbol explicitSymbol: String? = nil,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) {
+        let sym = resolveTradeChartSymbol(explicitSymbol)
+        let computed = computeChartBarsAndFrame(symbol: sym, instanceId: instanceId, box: box)
+        let cross = ChartGeometry.crosshair(in: computed.frame, px: x, py: y)
+        let bar = computed.bars.indices.contains(cross.barIndex) ? computed.bars[cross.barIndex] : nil
+        let wall = bar.map { EasternWallTime(date: $0.timestamp) }
+        let minute = wall.map { Double($0.minuteOfDay) + Double($0.second) / 60.0 }
+        tradeChartState.hover = ChartHoverState(
+            instanceId: instanceId,
+            x: x,
+            y: y,
+            barIndex: cross.barIndex,
+            dayOffset: wall?.calendarDate.mockDayOffset,
+            minuteOfDayET: minute,
+            isKeyboardDriven: false
+        )
+        notifyT16StateChanged()
+    }
+
+    public func clearTradeChartHover(instanceId: String? = nil) {
+        if let instanceId, tradeChartState.hover?.instanceId != instanceId {
+            return
+        }
+        guard tradeChartState.hover != nil else { return }
+        tradeChartState.hover = nil
+        notifyT16StateChanged()
+    }
+
+    /// Scrubs the hovered bar left (`-1`) or right (`+1`) with arrow keys (`chart.js` `key`).
+    @discardableResult
+    public func stepTradeChartHoverBar(
+        direction: Int,
+        in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        symbol explicitSymbol: String? = nil,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) -> Bool {
+        guard direction != 0 else { return false }
+        let sym = resolveTradeChartSymbol(explicitSymbol)
+        let computed = computeChartBarsAndFrame(symbol: sym, instanceId: instanceId, box: box)
+        guard !computed.bars.isEmpty else { return false }
+
+        let inst = tradeChartState.instance(for: instanceId)
+        let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: computed.bars, schedule: computed.schedule)
+        let currentIdx: Int
+        if let hov = tradeChartState.hover, hov.instanceId == instanceId, hov.barIndex >= 0 {
+            currentIdx = hov.barIndex
+        } else if let pinnedIdx {
+            currentIdx = pinnedIdx
+        } else {
+            currentIdx = computed.bars.count - 1
+        }
+        let step = direction > 0 ? 1 : -1
+        let targetIdx = min(max(computed.frame.fromIndex, currentIdx + step), computed.bars.count - 1)
+        let bar = computed.bars[targetIdx]
+        let wall = EasternWallTime(date: bar.timestamp)
+        tradeChartState.hover = ChartHoverState(
+            instanceId: instanceId,
+            x: computed.frame.x(forBarAt: targetIdx),
+            y: computed.frame.y(forPrice: bar.close),
+            barIndex: targetIdx,
+            dayOffset: wall.calendarDate.mockDayOffset,
+            minuteOfDayET: Double(wall.minuteOfDay) + Double(wall.second) / 60.0,
+            isKeyboardDriven: true
+        )
+        notifyT16StateChanged()
+        return true
+    }
+
+    /// Clicks the chart plot to pin or unpin the bar under `x` (`chart.js` `svgEv.click`).
+    @discardableResult
+    public func clickTradeChartToTogglePinBar(
+        atX x: Double,
+        y: Double = 40.0,
+        in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        symbol explicitSymbol: String? = nil,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) -> PinnedBarAnchor? {
+        var inst = tradeChartState.instance(for: instanceId)
+        guard inst.activeTool == nil else { return inst.pinnedBar }
+        let sym = resolveTradeChartSymbol(explicitSymbol)
+        let computed = computeChartBarsAndFrame(symbol: sym, instanceId: instanceId, box: box)
+        guard x <= computed.plotWidth, !computed.bars.isEmpty else { return inst.pinnedBar }
+
+        let cross = ChartGeometry.crosshair(in: computed.frame, px: x, py: y)
+        guard computed.bars.indices.contains(cross.barIndex) else { return inst.pinnedBar }
+        let clickedAnchor = PinnedBarAnchor(bar: computed.bars[cross.barIndex])
+        if inst.pinnedBar == clickedAnchor {
+            inst.pinnedBar = nil
+        } else {
+            inst.pinnedBar = clickedAnchor
+        }
+        tradeChartState.instancesById[instanceId] = inst
+        updateChartTransientToolMarker()
+        notifyT16StateChanged()
+        return inst.pinnedBar
+    }
+
+    public func unpinTradeChartBar(instanceId: String = ChartInstanceState.mainInstanceId) {
+        var inst = tradeChartState.instance(for: instanceId)
+        guard inst.pinnedBar != nil else { return }
+        inst.pinnedBar = nil
+        tradeChartState.instancesById[instanceId] = inst
+        updateChartTransientToolMarker()
+        notifyT16StateChanged()
+    }
+
+    // MARK: - Horizontal Price-Tag Dragging (Order Pending Modify, Alert Move + Undo, OrderDraft Sync)
+
+    /// Starts dragging a modifiable working-order tag, price-level alert tag, or `OrderDraft` price tag (`chart.js` `labelVals`).
+    @discardableResult
+    public func beginTradeChartTagDrag(
+        tagId: String,
+        startY: Double,
+        in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        symbol explicitSymbol: String? = nil,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) -> Bool {
+        let sym = resolveTradeChartSymbol(explicitSymbol)
+        let wlSnapshot = WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId)
+        let vm = buildTradeChartViewModel(
+            symbol: sym,
+            instanceId: instanceId,
+            box: box,
+            watchlistSnapshot: wlSnapshot
+        )
+        guard let line = vm.horizontalLevels.first(where: { $0.id == tagId }),
+              line.isDraggable,
+              let target = line.dragTarget else {
+            return false
+        }
+        tradeChartState.tagDrag = ChartTagDragState(
+            instanceId: instanceId,
+            target: target,
+            initialPrice: line.price,
+            startY: startY
+        )
+        updateChartTransientToolMarker()
+        notifyT16StateChanged()
+        return true
+    }
+
+    public func updateTradeChartTagDrag(
+        currentY: Double,
+        in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        symbol explicitSymbol: String? = nil
+    ) {
+        guard var drag = tradeChartState.tagDrag else { return }
+        let dy = currentY - drag.startY
+        if abs(dy) >= ChartTagDragState.dragThresholdPoints {
+            drag.hasMoved = true
+        }
+        let sym = resolveTradeChartSymbol(explicitSymbol)
+        let computed = computeChartBarsAndFrame(symbol: sym, instanceId: drag.instanceId, box: box)
+        let y0 = computed.frame.y(forPrice: drag.initialPrice)
+        let rawPx = computed.frame.price(atY: y0 + dy)
+        let minTick = CanonicalMarket.contract(for: sym)?.minTick ?? 0.01
+        let snapped = max(minTick, ChartGeometry.snap(rawPx, to: minTick))
+        drag.currentY = currentY
+        drag.currentPrice = snapped
+        tradeChartState.tagDrag = drag
+        notifyT16StateChanged()
+    }
+
+    /// Commits or cancels an active price-tag drag (`chart.js` `labelVals.end`).
+    ///
+    /// - Working order tag: stages `PortfolioPendingOrderModification` (`"→ <px> · Modify…"`), never sending an order before Review confirmation! Clicking without dragging selects the order and opens Review if a pending change already exists.
+    /// - Alert tag: moves the alert's price level, saves `alerts.json`, and records `"Move Alert"` on `UndoStack` in `.alerts`.
+    /// - Draft tag: mutates `activeOrderDraft` (`isTouched = true`).
+    public func endTradeChartTagDrag(cancelled: Bool = false) async {
+        guard let drag = tradeChartState.tagDrag else { return }
+        tradeChartState.tagDrag = nil
+        updateChartTransientToolMarker()
+
+        if cancelled || !drag.hasMoved {
+            if !cancelled, !drag.hasMoved, case .workingOrder(let orderId, _, _) = drag.target {
+                setSelection(.order(id: orderId))
+                if portfolioState.pendingModificationsByOrderId[orderId] != nil && tradeGate.isAllowed {
+                    _ = openModifyOrderReview(orderId: orderId)
+                }
+            } else {
+                notifyT16StateChanged()
+            }
+            return
+        }
+
+        let newPrice = drag.currentPrice
+        switch drag.target {
+        case .workingOrder(let orderId, let fieldKey, let basePrice):
+            if abs(newPrice - basePrice) < 1e-6 {
+                portfolioState.pendingModificationsByOrderId.removeValue(forKey: orderId)
+            } else {
+                var patch = BrokerOrderPatch()
+                switch fieldKey {
+                case .limitPrice:
+                    patch.limitPrice = newPrice
+                case .stopPrice:
+                    patch.stopPrice = newPrice
+                case .triggerPrice:
+                    patch.triggerPrice = newPrice
+                case .trailingAmount:
+                    patch.trailing = .amount(newPrice)
+                case .priceCap:
+                    patch.priceCap = newPrice
+                case .trailingPercent:
+                    patch.trailing = .percent(newPrice)
+                }
+                if let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: patch) {
+                    portfolioState.pendingModificationsByOrderId[orderId] = pending
+                }
+            }
+            notifyT16StateChanged()
+
+        case .alert(let alertId, _, _):
+            _ = await moveAlertLevel(alertId: alertId, toPrice: newPrice)
+
+        case .draftLimit, .draftStop, .draftTrigger, .draftTrailing, .draftLimitOffset, .draftPriceCap, .draftBracketStop, .draftBracketTarget:
+            applyDraggedPriceToActiveOrderDraft(target: drag.target, price: newPrice)
+        }
+    }
+
+    /// Discards a staged chart/cell order modification before Review confirmation (`chart.js` `labelVals.drop`).
+    public func discardPendingOrderModification(orderId: String) {
+        guard portfolioState.pendingModificationsByOrderId.removeValue(forKey: orderId) != nil else {
+            return
+        }
+        notifyT16StateChanged()
+    }
+
+    // MARK: - Alert Level Move & `0.05`-Snapped Instant Chart Alert (`⌘Z` / `⇧⌘Z` Undo in `.alerts`)
+
+    /// Moves an existing price-level `AlertRule` to `rawNewPrice`, persisting to `DiskStore` and recording `"Move Alert"` on `UndoStack`.
+    @discardableResult
+    public func moveAlertLevel(alertId: String, toPrice rawNewPrice: Double) async -> Bool {
+        guard let existing = alertEngineState.rules.first(where: { $0.id == alertId }),
+              rawNewPrice.isFinite,
+              rawNewPrice > 0.0 else {
+            return false
+        }
+        let symbol = existing.subject.underlyingSymbol ?? navigation.activeSymbol
+        let currentQuote = equityOrIndexQuote(forSymbol: symbol)
+        let currentLast = currentQuote?.last
+        let snapped = AlertKindCatalog.snapToTick(rawNewPrice, minTick: existing.subject.minTick)
+        if let prevLevel = existing.chartLevelPrice, abs(prevLevel - snapped) < 1e-6 {
+            return false
+        }
+
+        let updated = existing.movingLevel(to: snapped, currentPrice: currentLast)
+        try? await addOrReplaceAlertRule(updated)
+
+        let dp = existing.subject.priceDecimals
+        let pxLabel = KeelFormat.decimal(snapped, decimals: dp)
+        await undoStack.record(
+            label: "Move Alert",
+            area: .alerts,
+            noteText: "Moved \(symbol) alert to \(pxLabel).",
+            undo: { @MainActor [weak self] in
+                guard let self else { return }
+                try? await self.addOrReplaceAlertRule(existing)
+            },
+            redo: { @MainActor [weak self] in
+                guard let self else { return }
+                try? await self.addOrReplaceAlertRule(updated)
+            }
+        )
+        await refreshT16UndoAndWatchlists()
+        return true
+    }
+
+    /// Creates a one-gesture `"Alert at <price>"` rule snapped to `0.05` (`chart.js` `chartMenu`, `PLAN.md` §2 T16), persisting to `DiskStore` and recording `"Add Alert"` on `UndoStack`.
+    @discardableResult
+    public func createInstantPriceAlert(
+        symbol explicitSymbol: String? = nil,
+        atRawPrice rawPrice: Double
+    ) async -> AlertRule? {
+        let sym = resolveTradeChartSymbol(explicitSymbol)
+        guard rawPrice.isFinite, rawPrice > 0.0,
+              let contract = CanonicalMarket.contract(for: sym) ?? (try? Contract.stock(sym)) else {
+            return nil
+        }
+        let allowIndex = settings.alertConfiguration.allowIndexAlerts
+        if contract.kind == .index && !allowIndex {
+            return nil
+        }
+        let snappedPrice = ChartGeometry.snap(rawPrice, to: TradeChartViewModel.instantAlertSnapIncrement)
+        guard snappedPrice > 0.0,
+              let subject = try? AlertSubject.forContract(contract, allowIndex: allowIndex) else {
+            return nil
+        }
+
+        let currentQuote = quote(for: contract)
+        let currentLast = currentQuote?.last ?? snappedPrice
+        let kind: AlertKindId = (snappedPrice >= currentLast) ? .risesAbove : .fallsBelow
+        let params: AlertParameterValues = [.value: .number(snappedPrice)]
+        let condition = AlertCondition(kind: kind, parameters: params, priceBasis: .last)
+        let ruleId = makeNextT16AlertId()
+
+        guard let created = try? AlertRule(
+            id: ruleId,
+            subject: subject,
+            condition: condition,
+            repeatRule: .onlyOnce,
+            hours: .preMarketToAfterHours,
+            note: "",
+            isEnabled: true,
+            isArmed: true,
+            createdAt: clock.now,
+            createdViaGesture: true,
+            chartLevelPrice: snappedPrice,
+            lastEvaluatedValue: currentLast,
+            allowIndexAlerts: allowIndex
+        ) else {
+            return nil
+        }
+
+        try? await addOrReplaceAlertRule(created)
+        let dp = Self.priceDecimals(forSymbol: sym)
+        let pxText = KeelFormat.decimal(snappedPrice, decimals: dp)
+        await undoStack.record(
+            label: "Add Alert",
+            area: .alerts,
+            noteText: "Alert set on \(sym) at \(pxText).",
+            undo: { @MainActor [weak self] in
+                guard let self else { return }
+                await self.removeT16AlertRule(id: ruleId)
+            },
+            redo: { @MainActor [weak self] in
+                guard let self else { return }
+                try? await self.addOrReplaceAlertRule(created)
+            }
+        )
+        await refreshT16UndoAndWatchlists()
+        return created
+    }
+
+    /// Creates an instant `0.05`-snapped price alert at pointer `(x, y)` inside `box` (right-click `"Alert at <px>"` or `⌥`-click on the chart).
+    @discardableResult
+    public func createInstantPriceAlertAtChartPoint(
+        x: Double,
+        y: Double,
+        in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        symbol explicitSymbol: String? = nil,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) async -> AlertRule? {
+        let sym = resolveTradeChartSymbol(explicitSymbol)
+        let computed = computeChartBarsAndFrame(symbol: sym, instanceId: instanceId, box: box)
+        let cross = ChartGeometry.crosshair(in: computed.frame, px: x, py: y)
+        return await createInstantPriceAlert(symbol: sym, atRawPrice: cross.price)
+    }
+
+    /// Builds and optionally presents the Trade chart right-click context menu (`Buy`, `Sell`, `Alert at <0.05-snapped>`, `Add Alert…`, `Show Option Chain`, `Zoom In/Out`, `Extended Hours`, `Unpin Bar`; `chart.js` `chartMenu`).
+    public func tradeChartContextMenu(
+        atX x: Double,
+        y: Double,
+        in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        symbol explicitSymbol: String? = nil,
+        instanceId: String = ChartInstanceState.mainInstanceId,
+        present: Bool = true
+    ) -> [ContextMenuItemSpec] {
+        let sym = resolveTradeChartSymbol(explicitSymbol)
+        let instSpec = CanonicalMarket.instrument(for: sym)
+        let isIndex = (instSpec?.kind == .index)
+        let gate = currentTradeGate(forSymbol: sym)
+        let computed = computeChartBarsAndFrame(symbol: sym, instanceId: instanceId, box: box)
+        let cross = ChartGeometry.crosshair(in: computed.frame, px: x, py: y)
+        let snappedAlertPx = ChartGeometry.snap(cross.price, to: TradeChartViewModel.instantAlertSnapIncrement)
+        let dp = Self.priceDecimals(forSymbol: sym)
+        let chartInst = tradeChartState.instance(for: instanceId)
+
+        var items: [ContextMenuItemSpec] = []
+        if !isIndex {
+            items.append(
+                ContextMenuItemSpec(
+                    id: "buy:\(sym)",
+                    title: "Buy \(sym)\u{2026}",
+                    commandId: .buy,
+                    isEnabled: gate.isAllowed,
+                    disabledReason: gate.isAllowed ? nil : gate.reason
+                )
+            )
+            items.append(
+                ContextMenuItemSpec(
+                    id: "sell:\(sym)",
+                    title: "Sell \(sym)\u{2026}",
+                    commandId: .sell,
+                    isEnabled: gate.isAllowed,
+                    disabledReason: gate.isAllowed ? nil : gate.reason
+                )
+            )
+            if snappedAlertPx > 0.0 {
+                let formattedPx = KeelFormat.decimal(snappedAlertPx, decimals: dp)
+                items.append(
+                    ContextMenuItemSpec(
+                        id: "alertAt:\(formattedPx)",
+                        title: localizer.format("trade.alertAtPrice", formattedPx),
+                        isEnabled: true
+                    )
+                )
+            }
+        }
+        let canCarryAlert = !isIndex || settings.alertConfiguration.allowIndexAlerts
+        items.append(
+            ContextMenuItemSpec(
+                id: "addAlert",
+                title: "Add Alert\u{2026}",
+                commandId: .alert,
+                isEnabled: canCarryAlert,
+                disabledReason: canCarryAlert ? nil : "An index has no alerts in Keel. Use its ETF."
+            )
+        )
+        items.append(
+            ContextMenuItemSpec(
+                id: "optionChain",
+                title: "Show Option Chain",
+                commandId: .chain,
+                isEnabled: !isIndex,
+                disabledReason: isIndex ? "An index has no options in Keel. Trade its ETF or its options." : nil
+            )
+        )
+        items.append(ContextMenuItemSpec(id: "zoomIn", title: "Zoom In"))
+        items.append(ContextMenuItemSpec(id: "zoomOut", title: "Zoom Out"))
+        items.append(
+            ContextMenuItemSpec(
+                id: "extendedHours",
+                title: localizer.string("trade.extendedHours")
+            )
+        )
+        items.append(
+            ContextMenuItemSpec(
+                id: "unpinBar",
+                title: "Unpin Bar",
+                isEnabled: chartInst.pinnedBar != nil
+            )
+        )
+        if present {
+            presentContextMenu(ContextMenuOverlay(x: x, y: y, items: items))
+        }
+        return items
+    }
+
+    // MARK: - Measure & Pattern Tool Selection, Dragging, & `Escape` Handling
+
+    /// Toggles or selects a `Measure` (`Ruler`, `Price Range`, `Time Range`) or `Patterns` (`Triangle`..`Double Bottom`) tool (`chart.js` `barVals`).
+    public func setTradeChartTool(
+        _ tool: ActiveChartTool?,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) {
+        var inst = tradeChartState.instance(for: instanceId)
+        if inst.activeTool == tool {
+            inst.activeTool = nil
+            inst.toolDrawing = nil
+        } else {
+            inst.activeTool = tool
+            inst.toolDrawing = nil
+        }
+        tradeChartState.instancesById[instanceId] = inst
+        updateChartTransientToolMarker()
+        notifyT16StateChanged()
+    }
+
+    @discardableResult
+    public func beginTradeChartToolDrag(
+        startX: Double,
+        startY: Double,
+        in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        symbol explicitSymbol: String? = nil,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) -> Bool {
+        var inst = tradeChartState.instance(for: instanceId)
+        guard let tool = inst.activeTool else { return false }
+        let sym = resolveTradeChartSymbol(explicitSymbol)
+        let computed = computeChartBarsAndFrame(symbol: sym, instanceId: instanceId, box: box)
+        guard !computed.bars.isEmpty else { return false }
+        let cross = ChartGeometry.crosshair(in: computed.frame, px: startX, py: startY)
+        guard cross.barIndex >= 0 else { return false }
+        inst.toolDrawing = ChartToolDragState(
+            tool: tool,
+            start: ChartToolAnchor(barIndex: cross.barIndex, price: cross.price),
+            end: nil,
+            isActivelyDragging: true
+        )
+        tradeChartState.instancesById[instanceId] = inst
+        updateChartTransientToolMarker()
+        notifyT16StateChanged()
+        return true
+    }
+
+    public func updateTradeChartToolDrag(
+        currentX: Double,
+        currentY: Double,
+        in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        symbol explicitSymbol: String? = nil,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) {
+        var inst = tradeChartState.instance(for: instanceId)
+        guard var drawing = inst.toolDrawing else { return }
+        let sym = resolveTradeChartSymbol(explicitSymbol)
+        let computed = computeChartBarsAndFrame(symbol: sym, instanceId: instanceId, box: box)
+        let cross = ChartGeometry.crosshair(in: computed.frame, px: currentX, py: currentY)
+        guard cross.barIndex >= 0 else { return }
+        drawing.end = ChartToolAnchor(barIndex: cross.barIndex, price: cross.price)
+        inst.toolDrawing = drawing
+        tradeChartState.instancesById[instanceId] = inst
+        notifyT16StateChanged()
+    }
+
+    public func endTradeChartToolDrag(
+        cancelled: Bool = false,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) {
+        var inst = tradeChartState.instance(for: instanceId)
+        guard var drawing = inst.toolDrawing else { return }
+        if cancelled || drawing.end == nil {
+            inst.toolDrawing = nil
+        } else {
+            drawing.isActivelyDragging = false
+            inst.toolDrawing = drawing
+        }
+        tradeChartState.instancesById[instanceId] = inst
+        updateChartTransientToolMarker()
+        notifyT16StateChanged()
+    }
+
+    public func clearTradeChartToolDrawing(
+        leaveTool: Bool = false,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) {
+        var inst = tradeChartState.instance(for: instanceId)
+        inst.toolDrawing = nil
+        if leaveTool {
+            inst.activeTool = nil
+        }
+        tradeChartState.instancesById[instanceId] = inst
+        updateChartTransientToolMarker()
+        notifyT16StateChanged()
+    }
+
+    /// Evaluates the Trade chart's innermost-first `Escape` ladder (`tagDrag -> activeTool/toolDrawing -> pinnedBar`; `chart.js` `esc`).
+    @discardableResult
+    public func handleTradeChartEscape() -> Bool {
+        if tradeChartState.tagDrag != nil {
+            tradeChartState.tagDrag = nil
+            updateChartTransientToolMarker()
+            notifyT16StateChanged()
+            return true
+        }
+        let sortedIds = tradeChartState.instancesById.keys.sorted()
+        if let toolId = sortedIds.first(where: {
+            let inst = tradeChartState.instancesById[$0]
+            return inst?.activeTool != nil || inst?.toolDrawing != nil
+        }) {
+            var inst = tradeChartState.instance(for: toolId)
+            inst.activeTool = nil
+            inst.toolDrawing = nil
+            tradeChartState.instancesById[toolId] = inst
+            updateChartTransientToolMarker()
+            notifyT16StateChanged()
+            return true
+        }
+        if let pinnedId = sortedIds.first(where: { tradeChartState.instancesById[$0]?.pinnedBar != nil }) {
+            var inst = tradeChartState.instance(for: pinnedId)
+            inst.pinnedBar = nil
+            tradeChartState.instancesById[pinnedId] = inst
+            updateChartTransientToolMarker()
+            notifyT16StateChanged()
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Trade Gallery Actions (`⌥⌘2`, Arrow Walk, `Return` Opens Chart)
+
+    /// Walks selection across `Trade` Gallery tiles in Finder reading order (`Q-Peek.src.html` `PK.walk`).
+    @discardableResult
+    public func walkTradeGallery(direction: GridNavigationDirection, columnsCount: Int = 4) async -> Bool {
+        let vm = await tradeChartViewModel()
+        let tiles = vm.gallery.tiles
+        guard !tiles.isEmpty else { return false }
+        let cols = max(1, columnsCount)
+        let n = tiles.count
+        let currentIndex = tiles.firstIndex(where: \.isSelected)
+
+        let nextIndex: Int
+        if let idx = currentIndex {
+            switch direction {
+            case .right:
+                nextIndex = min(n - 1, idx + 1)
+            case .left:
+                nextIndex = max(0, idx - 1)
+            case .down:
+                if idx + cols < n {
+                    nextIndex = idx + cols
+                } else if (idx / cols) < ((n - 1) / cols) {
+                    nextIndex = n - 1
+                } else {
+                    nextIndex = idx
+                }
+            case .up:
+                nextIndex = (idx - cols >= 0) ? (idx - cols) : idx
+            }
+        } else {
+            nextIndex = 0
+        }
+        let targetTile = tiles[nextIndex]
+        setSelection(targetTile.isReadOnlyIndex ? .index(targetTile.symbol) : .symbol(targetTile.symbol))
+        return true
+    }
+
+    /// Activates the currently selected `Trade` Gallery tile (`Return` or double-click), switching `Trade` back to `.list` chart view on that symbol.
+    @discardableResult
+    public func activateSelectedTradeGalleryTile() async -> Bool {
+        let vm = await tradeChartViewModel()
+        guard let selected = vm.gallery.tiles.first(where: \.isSelected) ?? vm.gallery.tiles.first else {
+            return false
+        }
+        setDisplayMode(.list, for: .trade)
+        await selectSymbol(selected.symbol, page: .trade, tradeSubView: .chart)
+        return true
+    }
+
+    // MARK: - Internal Trade Chart Construction Helpers
+
+    private struct ComputedBarsAndFrame {
+        let spec: ChartIntervalSpec
+        let schedule: SessionSchedule
+        let bars: [Bar]
+        let frame: ChartFrame
+        let plotWidth: Double
+        let plotHeight: Double
+        let frameHeight: Double
+        let enabledMAs: [Int]
+    }
+
+    private func resolveTradeChartSymbol(_ explicitSymbol: String?) -> String {
+        if let explicitSymbol,
+           let norm = try? Contract.normalizeUSSymbol(explicitSymbol) {
+            return norm
+        }
+        return navigation.activeSymbol
+    }
+
+    private func computeChartBarsAndFrame(
+        symbol: String,
+        instanceId: String,
+        box: ChartBox,
+        includePrices: [Double] = []
+    ) -> ComputedBarsAndFrame {
+        let inst = tradeChartState.instance(for: instanceId)
+        let spec = ChartIntervalCatalog.spec(for: inst.intervalId)
+        let dp = Self.priceDecimals(forSymbol: symbol)
+        let contract = CanonicalMarket.contract(for: symbol)
+        let schedule = contract.map { BarGenerator.sessionSchedule(for: $0) } ?? .usEquities
+        let quote = equityOrIndexQuote(forSymbol: symbol) ?? BarGenerator.quote(symbol: symbol, tick: currentSimulationTick)
+
+        let totalW = max(200.0, floor(box.width))
+        let totalH = max(120.0, floor(box.height))
+        let plotH = max(
+            40.0,
+            totalH - TradeChartViewModel.toolbarHeightPoints - TradeChartViewModel.readoutHeightPoints
+        )
+        let fw = max(80.0, totalW - TradeChartViewModel.axisWidthPoints)
+        let fh = max(40.0, plotH - TradeChartViewModel.timeAxisHeightPoints)
+
+        let bars = loadChartBars(
+            symbol: symbol,
+            spec: spec,
+            extendedHours: tradeChartState.showExtendedHours,
+            quote: quote
+        )
+
+        let mas: [Int] = settings.showMovingAverages ? tradeChartState.enabledMovingAverages : []
+        let baseStepDivisor: Double = spec.barInterval.isIntraday
+            ? (spec.barInterval == .minute1 ? 3.5 : 4.2)
+            : 5.5
+        let zoomFactor = pow(1.5, -Double(inst.zoomLevel))
+        let wantCount = max(12, Int(((fw / baseStepDivisor) * zoomFactor).rounded()))
+
+        let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: bars, schedule: schedule) ?? -1
+        let fromIndex: Int
+        let toIndex: Int?
+        if spec.isRangePreset || spec.isFullHistoryRange {
+            fromIndex = 0
+            toIndex = nil
+        } else if pinnedIdx >= 0 && pinnedIdx < bars.count - wantCount {
+            let shifted = max(0, pinnedIdx - Int((Double(wantCount) * 0.6).rounded()))
+            fromIndex = shifted
+            toIndex = min(bars.count - 1, shifted + wantCount - 1)
+        } else {
+            fromIndex = max(0, bars.count - wantCount)
+            toIndex = nil
+        }
+
+        let options = ChartFrameOptions(
+            showVolume: tradeChartState.showVolume,
+            movingAverages: mas,
+            includePrices: includePrices,
+            fromIndex: fromIndex,
+            toIndex: toIndex,
+            gapRight: 3.0,
+            decimals: dp,
+            mode: tradeChartState.chartMode,
+            previousClose: quote?.previousClose,
+            targetYTicks: max(3, Int((fh / 60.0).rounded())),
+            interval: spec.barInterval,
+            dayLabelStyle: .shortDate,
+            schedule: schedule
+        )
+        let frame = ChartGeometry.frame(
+            bars: bars,
+            box: ChartBox(x: 0.0, y: 0.0, width: fw, height: fh),
+            options: options
+        )
+        return ComputedBarsAndFrame(
+            spec: spec,
+            schedule: schedule,
+            bars: bars,
+            frame: frame,
+            plotWidth: fw,
+            plotHeight: plotH,
+            frameHeight: fh,
+            enabledMAs: mas
+        )
+    }
+
+    private func loadChartBars(
+        symbol: String,
+        spec: ChartIntervalSpec,
+        extendedHours: Bool,
+        quote: Quote?
+    ) -> [Bar] {
+        let isReplaying = replayEngine.isReplaying
+        let m = replayEngine.moment
+        var bars: [Bar]
+
+        if spec.barInterval.isIntraday || (spec.barInterval.durationSeconds ?? 60) < 60 {
+            bars = BarGenerator.bars(
+                symbol: symbol,
+                interval: spec.barInterval,
+                dayOffset: isReplaying ? m.tradeDayOffset : nil,
+                untilMinuteET: isReplaying ? m.relativeMinuteET : nil,
+                count: spec.defaultIntradayBarCount,
+                extendedHours: extendedHours
+            )
+            if !extendedHours {
+                bars = bars.filter { $0.session == SessionKind.regular.rawValue }
+            }
+        } else {
+            bars = BarGenerator.bars(
+                symbol: symbol,
+                interval: spec.barInterval,
+                extendedHours: false
+            )
+            if isReplaying {
+                bars = bars.filter { ($0.tradeDayOffset ?? 0) <= m.tradeDayOffset }
+            }
+            if spec.isYearToDateRange {
+                bars = bars.filter { ($0.tradeDayOffset ?? 0) >= -337 }
+            } else if let limit = spec.rangeDailyBarCount, bars.count > limit {
+                bars = Array(bars.suffix(limit))
+            }
+        }
+
+        // In live mode, the latest bar tracks the live quote's last price (`chart.js` `withLast`).
+        if !isReplaying, let lastPx = quote?.last, lastPx.isFinite, !bars.isEmpty {
+            let lastIdx = bars.count - 1
+            let tail = bars[lastIdx]
+            if abs(tail.close - lastPx) > 1e-9 {
+                bars[lastIdx] = Bar(
+                    timestamp: tail.timestamp,
+                    open: tail.open,
+                    high: max(tail.high, lastPx),
+                    low: min(tail.low, lastPx),
+                    close: lastPx,
+                    volume: tail.volume,
+                    vwap: tail.vwap,
+                    interval: tail.interval,
+                    session: tail.session,
+                    tradeDayOffset: tail.tradeDayOffset
+                )
+            }
+        }
+        return bars
+    }
+
+    private func resolvePinnedBarIndex(
+        anchor: PinnedBarAnchor?,
+        in bars: [Bar],
+        schedule: SessionSchedule
+    ) -> Int? {
+        guard let anchor, !bars.isEmpty else { return nil }
+        let minute = Double(anchor.minuteOfDayET) + Double(anchor.secondET) / 60.0
+        return ChartGeometry.indexAtTime(
+            bars: bars,
+            dayOffset: anchor.dayOffset,
+            minuteOfDay: minute,
+            schedule: schedule
+        )
+    }
+
+    private func buildTradeChartViewModel(
+        symbol: String,
+        instanceId: String,
+        box: ChartBox,
+        watchlistSnapshot: WatchlistWorkspaceSnapshot
+    ) -> TradeChartViewModel {
+        let inst = tradeChartState.instance(for: instanceId)
+        let instSpec = CanonicalMarket.instrument(for: symbol)
+        let dp = Self.priceDecimals(forSymbol: symbol)
+        let quote = equityOrIndexQuote(forSymbol: symbol)
+            ?? BarGenerator.quote(symbol: symbol, tick: currentSimulationTick)
+        let lastPrice = quote?.last ?? instSpec?.last ?? 0.0
+
+        let rawLineDescriptors = buildRawLineDescriptors(symbol: symbol, quote: quote, decimals: dp)
+        let nearIncludePrices: [Double] = rawLineDescriptors.compactMap { item -> Double? in
+            if item.kind == .draft || item.isFixedQuoteMark {
+                return item.price
+            }
+            if item.kind == .order && abs(item.price - item.basePrice) > 1e-6 {
+                return item.price
+            }
+            if lastPrice > 0.0 && abs(item.price - lastPrice) / lastPrice < 0.035 {
+                return item.price
+            }
+            return nil
+        }
+
+        let computed = computeChartBarsAndFrame(
+            symbol: symbol,
+            instanceId: instanceId,
+            box: box,
+            includePrices: nearIncludePrices
+        )
+
+        let quoteHeader = buildQuoteHeader(symbol: symbol, quote: quote, instrument: instSpec, decimals: dp, boxWidth: box.width)
+        let toolbar = buildToolbar(instanceId: instanceId, instance: inst, spec: computed.spec)
+
+        // Crosshair & active readout index (`hover` -> `pinned` -> `latest`)
+        var crosshairVM: TradeChartCrosshairViewModel?
+        var hoveredIndex: Int?
+        if let hov = tradeChartState.hover, hov.instanceId == instanceId, !computed.bars.isEmpty {
+            let cross = ChartGeometry.crosshair(in: computed.frame, px: hov.x, py: hov.y)
+            if computed.bars.indices.contains(cross.barIndex) {
+                hoveredIndex = cross.barIndex
+                let tLabel = formatChartBarTimestamp(computed.bars[cross.barIndex], interval: computed.spec.barInterval)
+                let hSegment = cross.isInsidePlot ? "M0 \(ChartGeometry.snap(cross.y))H\(ChartGeometry.snap(computed.plotWidth))" : ""
+                let svgPath = "M\(ChartGeometry.snap(cross.x)) 0V\(ChartGeometry.snap(computed.frameHeight))\(hSegment)"
+                crosshairVM = TradeChartCrosshairViewModel(
+                    barIndex: cross.barIndex,
+                    x: cross.x,
+                    y: cross.y,
+                    price: cross.price,
+                    priceLabel: cross.priceLabel,
+                    timeLabel: tLabel,
+                    isInsidePlot: cross.isInsidePlot,
+                    isInsideVolume: cross.isInsideVolume,
+                    svgPath: svgPath
+                )
+            }
+        }
+
+        let pinnedIndex = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: computed.bars, schedule: computed.schedule)
+        let readoutIndex: Int
+        let readoutSource: TradeChartReadoutViewModel.SourceKind
+        let readoutTag: String?
+        if let hoveredIndex {
+            readoutIndex = hoveredIndex
+            readoutSource = .hovered
+            readoutTag = nil
+        } else if let pinnedIndex {
+            readoutIndex = pinnedIndex
+            readoutSource = .pinned
+            readoutTag = localizer.string("trade.pinned")
+        } else {
+            readoutIndex = max(0, computed.bars.count - 1)
+            readoutSource = .latest
+            readoutTag = localizer.string("trade.latest")
+        }
+
+        let barReadout = ChartGeometry.readout(
+            bars: computed.bars,
+            at: readoutIndex,
+            previousClose: quote?.previousClose,
+            decimals: dp
+        )
+        let readoutTime = computed.bars.indices.contains(readoutIndex)
+            ? formatChartBarTimestamp(computed.bars[readoutIndex], interval: computed.spec.barInterval)
+            : ""
+        let readoutTone: SemanticValueTone = barReadout.direction > 0
+            ? .positive
+            : (barReadout.direction < 0 ? .negative : .neutral)
+        let maReadouts: [ChartReadoutMovingAverageViewModel] = computed.enabledMAs.map { period in
+            let series = Indicators.ma(computed.bars, period: period)
+            let val = series.indices.contains(readoutIndex) ? series[readoutIndex] : nil
+            return ChartReadoutMovingAverageViewModel(
+                period: period,
+                label: "MA \(period)",
+                formattedValue: val.map { KeelFormat.decimal($0, decimals: dp) } ?? ""
+            )
+        }
+        let readoutVM = TradeChartReadoutViewModel(
+            source: readoutSource,
+            barIndex: readoutIndex,
+            tagText: readoutTag,
+            timeLabel: readoutTime,
+            openText: barReadout.open,
+            highText: barReadout.high,
+            lowText: barReadout.low,
+            closeText: barReadout.close,
+            changeSummaryText: barReadout.open == KeelFormat.emDash
+                ? KeelFormat.emDash
+                : "\(barReadout.change) (\(barReadout.changePercent))",
+            volumeText: barReadout.volume,
+            direction: barReadout.direction,
+            tone: readoutTone,
+            colorRole: readoutTone.colorRole(riseAndFall: settings.riseAndFall),
+            movingAverages: maReadouts
+        )
+
+        let pinnedVolumeVM: PinnedVolumeColumnViewModel?
+        if let pinnedIndex,
+           pinnedIndex >= computed.frame.fromIndex,
+           pinnedIndex <= computed.frame.toIndex,
+           let volBox = computed.frame.volumeBox {
+            let xCenter = computed.frame.x(forBarAt: pinnedIndex)
+            let colW = max(4.0, computed.frame.step)
+            let pinnedBarReadout = ChartGeometry.readout(
+                bars: computed.bars,
+                at: pinnedIndex,
+                previousClose: quote?.previousClose,
+                decimals: dp
+            )
+            pinnedVolumeVM = PinnedVolumeColumnViewModel(
+                barIndex: pinnedIndex,
+                x: xCenter - max(2.0, computed.frame.step / 2.0),
+                y: volBox.y,
+                width: colW,
+                height: volBox.height,
+                calloutLabel: "Vol \(pinnedBarReadout.volume)"
+            )
+        } else {
+            pinnedVolumeVM = nil
+        }
+
+        // Last price axis tag + countdown / Frozen
+        let isFrozen = (quote?.feedKind.isFrozen == true) || (!connectionState.isConnected && !replayEngine.isReplaying)
+        let lastPriceTagVM: TradeChartLastPriceTagViewModel?
+        if lastPrice > 0.0, !computed.bars.isEmpty {
+            let ly = computed.frame.y(forPrice: lastPrice)
+            if ly >= 0.0 && ly <= computed.frame.plot.height {
+                let countdownText: String?
+                if replayEngine.isReplaying {
+                    countdownText = nil
+                } else if isFrozen {
+                    countdownText = localizer.string("common.frozen")
+                } else {
+                    let wallNow = EasternWallTime(date: clock.now)
+                    let cd = ChartGeometry.countdown(
+                        interval: computed.spec.barInterval,
+                        minuteOfDay: Double(wallNow.minuteOfDay) + Double(wallNow.second) / 60.0,
+                        tradeDate: computed.schedule.tradeDate(wallTime: wallNow),
+                        schedule: computed.schedule
+                    )
+                    countdownText = cd.isEmpty ? nil : cd
+                }
+                let changeVal = quote?.change ?? 0.0
+                let lTone: SemanticValueTone = isFrozen ? .neutral : (changeVal >= 0.0 ? .positive : .negative)
+                let tip: String
+                if isFrozen {
+                    let lost = currentLostConnectionClockLabel() ?? "now"
+                    tip = "Frozen since \(lost): the last price IB sent"
+                } else if computed.spec.barInterval.isIntraday {
+                    tip = "Last price; time left in this bar"
+                } else {
+                    tip = "Last price; time left until the session closes"
+                }
+                lastPriceTagVM = TradeChartLastPriceTagViewModel(
+                    price: lastPrice,
+                    y: ChartGeometry.snap(ly),
+                    priceLabel: KeelFormat.decimal(lastPrice, decimals: dp),
+                    countdownOrStatusText: countdownText,
+                    isFrozen: isFrozen,
+                    tone: lTone,
+                    colorRole: lTone.colorRole(riseAndFall: settings.riseAndFall),
+                    tooltip: tip,
+                    dottedLinePath: "M0 \(ChartGeometry.snap(ly))H\(ChartGeometry.snap(computed.plotWidth))"
+                )
+            } else {
+                lastPriceTagVM = nil
+            }
+        } else {
+            lastPriceTagVM = nil
+        }
+
+        // Volume profile
+        let volumeProfileVM: TradeChartVolumeProfileViewModel?
+        if settings.showVolumeProfile && !computed.bars.isEmpty {
+            let dayOff = replayEngine.isReplaying ? replayEngine.moment.tradeDayOffset : 0
+            let buckets = BarGenerator.volumeProfile(symbol: symbol, dayOffset: dayOff)
+            let bins = buckets.map { VolumeProfileBin(price: $0.price, size: $0.size) }
+            let vpGeom = ChartGeometry.volumeProfile(
+                bins: bins,
+                in: computed.frame,
+                maxWidth: (computed.plotWidth * 0.18).rounded()
+            )
+            let caption = (replayEngine.isReplaying && dayOff != 0)
+                ? "Volume profile: computed by Keel"
+                : "Volume profile: last 5 days (IB)"
+            volumeProfileVM = TradeChartVolumeProfileViewModel(
+                geometry: vpGeom,
+                pointOfControl: vpGeom.pointOfControl,
+                caption: caption
+            )
+        } else {
+            volumeProfileVM = nil
+        }
+
+        // De-collided horizontal price lines & tags
+        let levelInputs = rawLineDescriptors.map { item in
+            ChartPriceLevel(
+                id: item.id,
+                price: item.price,
+                label: item.label,
+                kind: item.kind,
+                isDraggable: item.isDraggable
+            )
+        }
+        let placedLevels = ChartGeometry.levels(in: computed.frame, items: levelInputs, minGap: 20.0)
+        let horizontalLines: [TradeChartHorizontalLineViewModel] = zip(rawLineDescriptors, placedLevels).map { raw, placed in
+            let prefix: String
+            switch placed.offRange {
+            case .above: prefix = "\u{2191} "
+            case .below: prefix = "\u{2193} "
+            case .none: prefix = ""
+            }
+            let bodyText = raw.pendingChipText ?? raw.label
+            let isSelectedOrd: Bool
+            if let oid = raw.orderId, case .order(let selId) = selection, selId == oid {
+                isSelectedOrd = true
+            } else {
+                isSelectedOrd = false
+            }
+            return TradeChartHorizontalLineViewModel(
+                id: raw.id,
+                kind: raw.kind,
+                price: raw.price,
+                basePrice: raw.basePrice,
+                lineY: placed.y,
+                labelY: placed.labelY,
+                offRange: placed.offRange,
+                displayText: prefix + bodyText,
+                pendingChipText: raw.pendingChipText,
+                isPendingModification: raw.pendingChipText != nil,
+                isDraggable: raw.isDraggable,
+                isDragging: tradeChartState.tagDrag?.target.tagId == raw.id,
+                isFixedQuoteMark: raw.isFixedQuoteMark,
+                hasBellIcon: raw.hasBellIcon,
+                isSelectedOrder: isSelectedOrd,
+                dragTarget: raw.dragTarget,
+                orderId: raw.orderId,
+                alertId: raw.alertId,
+                side: raw.side,
+                tooltip: raw.tooltip
+            )
+        }
+
+        // Draft risk/reward/trailing zones & corner notes
+        let zones = buildZones(
+            symbol: symbol,
+            quote: quote,
+            frame: computed.frame,
+            plotWidth: computed.plotWidth,
+            rawLines: rawLineDescriptors
+        )
+
+        // Active tool drawing overlay
+        let toolOverlay = buildToolOverlay(
+            drawing: inst.toolDrawing,
+            bars: computed.bars,
+            frame: computed.frame,
+            interval: computed.spec.barInterval,
+            decimals: dp
+        )
+
+        // Empty-bars state
+        let emptyState: TradeChartEmptyStateViewModel?
+        if computed.bars.isEmpty {
+            if !tradeChartState.showExtendedHours && computed.spec.barInterval.isIntraday {
+                let rpClause: String
+                if replayEngine.isReplaying {
+                    rpClause = " at \(KeelFormat.timeOfDay(minute: replayEngine.moment.calendarMinuteET)) ET"
+                } else {
+                    rpClause = ""
+                }
+                emptyState = TradeChartEmptyStateViewModel(
+                    message: "No regular-hours bars yet for \(symbol)\(rpClause).",
+                    actionTitle: "Show Extended Hours",
+                    action: .showExtendedHours
+                )
+            } else {
+                emptyState = TradeChartEmptyStateViewModel(
+                    message: "No \(computed.spec.longLabel.lowercased()) bars for \(symbol) here.",
+                    actionTitle: "Show Daily Bars",
+                    action: .showDailyBars
+                )
+            }
+        } else {
+            emptyState = nil
+        }
+
+        // Trade Gallery (selected watchlist symbols as sparkline tiles)
+        let gallery = buildTradeGallery(watchlistSnapshot: watchlistSnapshot, isFrozen: isFrozen)
+
+        return TradeChartViewModel(
+            instanceId: instanceId,
+            symbol: symbol,
+            displayMode: navigation.tradeDisplayMode,
+            areDetailsVisible: settings.showTradeDetails,
+            box: ChartBox(x: box.x, y: box.y, width: max(200.0, floor(box.width)), height: max(120.0, floor(box.height))),
+            plotWidth: computed.plotWidth,
+            plotHeight: computed.plotHeight,
+            quoteHeader: quoteHeader,
+            toolbar: toolbar,
+            bars: computed.bars,
+            frame: computed.frame,
+            readout: readoutVM,
+            pinnedVolumeHighlight: pinnedVolumeVM,
+            crosshair: crosshairVM,
+            lastPriceTag: lastPriceTagVM,
+            volumeProfile: volumeProfileVM,
+            horizontalLevels: horizontalLines,
+            zones: zones,
+            toolOverlay: toolOverlay,
+            emptyState: emptyState,
+            alertsUndoBanner: undoSnapshot.note(for: .alerts),
+            gallery: gallery
+        )
+    }
+
+    // MARK: - Quote Header, Toolbar, Lines, Zones, Tool Overlay, & Gallery Builders
+
+    private static func priceDecimals(forSymbol symbol: String) -> Int {
+        if let tick = CanonicalMarket.contract(for: symbol)?.minTick, tick > 0.0, tick < 0.009 {
+            return 4
+        }
+        return 2
+    }
+
+    private func buildQuoteHeader(
+        symbol: String,
+        quote: Quote?,
+        instrument: CanonicalInstrument?,
+        decimals dp: Int,
+        boxWidth: Double
+    ) -> TradeQuoteHeaderViewModel {
+        let isIndex = (instrument?.kind == .index)
+        let name = instrument?.name ?? symbol
+        let lastVal = quote?.last ?? instrument?.last
+        let fallbackChg = instrument.map { $0.last - $0.previousClose }
+        let chgVal = quote?.change ?? fallbackChg ?? 0.0
+        let chgPctVal = quote?.changePercent ?? instrument?.changePercent ?? 0.0
+        let tone: SemanticValueTone = chgVal >= 0.0 ? .positive : .negative
+        let colorRole = tone.colorRole(riseAndFall: settings.riseAndFall)
+
+        let refMoment = replayEngine.moment
+        let refTimestamp = refMoment.isLive ? clock.now : refMoment.timestamp
+        let contract = CanonicalMarket.contract(for: symbol)
+        let schedule = contract.map { BarGenerator.sessionSchedule(for: $0) } ?? .usEquities
+        let activeSession = schedule.session(at: refTimestamp)
+        let sessionSummary = phraseBook.toolbarSessionStatus(schedule: schedule, at: refTimestamp)
+
+        var extendedCloseLine: String?
+        if activeSession != .regular && !isIndex, let lastPx = lastVal, lastPx > 0.0 {
+            let dayOff = replayEngine.isReplaying ? refMoment.tradeDayOffset : 0
+            let statsDay = (activeSession == .after) ? dayOff : (dayOff - 1)
+            let closePx: Double?
+            if activeSession == .after {
+                closePx = BarGenerator.dayStats(symbol: symbol, dayOffset: statsDay)?.close ?? quote?.previousClose
+            } else {
+                closePx = quote?.previousClose ?? BarGenerator.dayStats(symbol: symbol, dayOffset: statsDay)?.close
+            }
+            if let closePx, closePx > 0.0 {
+                let extPct = ((lastPx - closePx) / closePx) * 100.0
+                extendedCloseLine = "Close 4:00 PM \(KeelFormat.decimal(closePx, decimals: dp)) \u{00B7} \(activeSession.label) \(KeelFormat.decimal(lastPx, decimals: dp)) \(KeelFormat.percent(extPct, decimals: 2, signed: true))"
+            }
+        }
+        let sessionTag: String? = (activeSession != .regular && extendedCloseLine == nil)
+            ? activeSession.label
+            : nil
+
+        let lastTimeText: String
+        if !replayEngine.isReplaying && boxWidth >= 1320.0 {
+            let wallNow = EasternWallTime(date: clock.now)
+            lastTimeText = (activeSession == .closed)
+                ? "Market closed \u{00B7} last quote from 4:00 PM"
+                : "Last trade \(wallNow.timeLabel) ET"
+        } else {
+            lastTimeText = ""
+        }
+
+        let lastTradeTip: String
+        if replayEngine.isReplaying {
+            let dayLbl = CanonicalMarket.dayInfo(tradeDayOffset: refMoment.tradeDayOffset).label
+            lastTradeTip = "Last trade as replayed: \(dayLbl), \(KeelFormat.timeOfDay(minute: refMoment.calendarMinuteET)) ET"
+        } else {
+            lastTradeTip = "Last trade at \(EasternWallTime(date: clock.now).timeLabel) ET"
+        }
+
+        let bidAsk: String?
+        let sizes: String?
+        let volText: String?
+        if isIndex {
+            bidAsk = nil
+            sizes = nil
+            volText = nil
+        } else {
+            if let bid = quote?.bid, let ask = quote?.ask {
+                bidAsk = "\(KeelFormat.decimal(bid, decimals: dp)) \u{00D7} \(KeelFormat.decimal(ask, decimals: dp))"
+            } else {
+                bidAsk = "\(KeelFormat.emDash) \u{00D7} \(KeelFormat.emDash)"
+            }
+            let bidLots = max(0, (quote?.bidSize ?? 0) / 100)
+            let askLots = max(0, (quote?.askSize ?? 0) / 100)
+            sizes = "\(KeelFormat.integer(bidLots)) \u{00D7} \(KeelFormat.integer(askLots))"
+            volText = quote?.volume.map(KeelFormat.volume) ?? KeelFormat.emDash
+        }
+
+        let rangeText: String
+        if let lo = quote?.low, let hi = quote?.high {
+            rangeText = "\(KeelFormat.decimal(lo, decimals: dp)) \u{2013} \(KeelFormat.decimal(hi, decimals: dp))"
+        } else {
+            rangeText = "\(KeelFormat.emDash) \u{2013} \(KeelFormat.emDash)"
+        }
+
+        let isDelayed = (quote?.feedKind.isDelayed == true) || (instrument?.feedKind.isDelayed == true)
+        let isFrozen = (quote?.feedKind.isFrozen == true) || (!connectionState.isConnected && !replayEngine.isReplaying)
+        let lostLabel = currentLostConnectionClockLabel()
+        let frozenText = isFrozen ? phraseBook.frozenSince(lostLabel ?? "now") : nil
+        let frozenTip = isFrozen ? "Prices stopped when the connection to IB Gateway was lost" : nil
+
+        let gate = currentTradeGate(forSymbol: symbol)
+        let buyBtn: TradeHeaderActionButtonViewModel?
+        let sellBtn: TradeHeaderActionButtonViewModel?
+        let indexExplanation: String?
+        if isIndex {
+            buyBtn = nil
+            sellBtn = nil
+            indexExplanation = OrderValidator.indexNotTradableReason
+        } else {
+            buyBtn = TradeHeaderActionButtonViewModel(
+                id: "buy",
+                title: "Buy",
+                isEnabled: gate.isAllowed,
+                disabledReason: gate.isAllowed ? "Buy \(symbol): opens the ticket, nothing is sent" : gate.reason,
+                tone: .positive
+            )
+            sellBtn = TradeHeaderActionButtonViewModel(
+                id: "sell",
+                title: "Sell",
+                isEnabled: gate.isAllowed,
+                disabledReason: gate.isAllowed ? "Sell \(symbol): opens the ticket, nothing is sent" : gate.reason,
+                tone: .negative
+            )
+            indexExplanation = nil
+        }
+
+        let optionsBtn = TradeHeaderActionButtonViewModel(
+            id: "options",
+            title: "Options",
+            isEnabled: !isIndex,
+            disabledReason: isIndex ? "An index has no options in Keel. Trade its ETF or its options." : nil
+        )
+        let canAlert = !isIndex || settings.alertConfiguration.allowIndexAlerts
+        let alertBtn = TradeHeaderActionButtonViewModel(
+            id: "alert",
+            title: "New Alert",
+            isEnabled: canAlert,
+            disabledReason: canAlert ? nil : "An index has no alerts in Keel. Use its ETF."
+        )
+
+        let activeAlertsOnSymbol = alertEngineState.rules.filter {
+            $0.isEnabled && $0.subject.underlyingSymbol == symbol
+        }.count
+
+        return TradeQuoteHeaderViewModel(
+            symbol: symbol,
+            name: name,
+            assetKind: instrument?.kind ?? .stock,
+            lastText: KeelFormat.decimal(lastVal, decimals: dp),
+            changeText: KeelFormat.signed(chgVal, decimals: dp),
+            changePercentText: KeelFormat.percent(chgPctVal, decimals: 2, signed: true),
+            directionArrow: chgVal >= 0.0 ? "\u{25B2}" : "\u{25BC}",
+            tone: tone,
+            colorRole: colorRole,
+            sessionTag: sessionTag,
+            sessionTooltip: sessionSummary,
+            extendedCloseComparisonLine: extendedCloseLine,
+            lastTradeTimestampText: lastTimeText,
+            lastTradeTooltip: lastTradeTip,
+            hasOrderBookQuote: !isIndex,
+            bidAskText: bidAsk,
+            bidAskSizesText: sizes,
+            dayRangeText: rangeText,
+            volumeText: volText,
+            isDelayed: isDelayed,
+            isFrozen: isFrozen,
+            frozenText: frozenText,
+            frozenTooltip: frozenTip,
+            isReadOnlyIndex: isIndex,
+            readOnlyIndexExplanation: indexExplanation,
+            proxyETFSymbol: instrument?.proxyETFSymbol,
+            buyButton: buyBtn,
+            sellButton: sellBtn,
+            optionsButton: optionsBtn,
+            newAlertButton: alertBtn,
+            activeAlertCount: activeAlertsOnSymbol,
+            activeAlertBadgeText: activeAlertsOnSymbol > 0 ? String(activeAlertsOnSymbol) : nil,
+            activeAlertBadgeTooltip: activeAlertsOnSymbol > 0
+                ? "\(activeAlertsOnSymbol) \(activeAlertsOnSymbol == 1 ? "alert" : "alerts") on \(symbol): show them"
+                : nil
+        )
+    }
+
+    private func buildToolbar(
+        instanceId: String,
+        instance: ChartInstanceState,
+        spec: ChartIntervalSpec
+    ) -> TradeChartToolbarViewModel {
+        let pinnedIds = tradeChartState.pinnedIntervals.filter { id in
+            ChartIntervalCatalog.all.contains(where: { $0.id == id })
+        }
+        let pinnedChips: [ChartPinnedIntervalChipViewModel] = pinnedIds.map { pinId in
+            let pinSpec = ChartIntervalCatalog.spec(for: pinId)
+            return ChartPinnedIntervalChipViewModel(
+                id: pinSpec.id,
+                shortLabel: pinSpec.shortLabel,
+                tooltip: pinSpec.longLabel,
+                isSelected: pinSpec.id == spec.id
+            )
+        }
+        let isCurrentPinned = pinnedIds.contains(spec.id)
+        let moreLabel = isCurrentPinned ? localizer.string("trade.more") : spec.shortLabel
+        let isIvPopOpen = overlays.popover?.id == TradeChartToolbarViewModel.intervalPopoverId
+            && (overlays.popover?.argument == nil || overlays.popover?.argument == instanceId)
+
+        let menuGroups: [ChartIntervalMenuGroupViewModel] = ChartIntervalGroupId.allCases.map { grp in
+            let groupSpecs = ChartIntervalCatalog.all.filter { $0.group == grp }
+            let items: [ChartIntervalMenuItemViewModel] = groupSpecs.map { item in
+                let pinned = pinnedIds.contains(item.id)
+                let tip = pinned
+                    ? "Unpin \(item.longLabel) from the chart bar"
+                    : "Pin \(item.longLabel) to the chart bar"
+                return ChartIntervalMenuItemViewModel(
+                    id: item.id,
+                    shortLabel: item.shortLabel,
+                    longLabel: item.longLabel,
+                    isSelected: item.id == spec.id,
+                    isPinned: pinned,
+                    pinStarTooltip: tip
+                )
+            }
+            return ChartIntervalMenuGroupViewModel(
+                group: grp,
+                title: grp.title,
+                footnote: grp.footnote,
+                items: items
+            )
+        }
+
+        var indicatorOptions: [ChartIndicatorOptionViewModel] = ChartIntervalCatalog.availableMovingAverages.map { m in
+            ChartIndicatorOptionViewModel(
+                id: "ma:\(m)",
+                label: "MA \(m)",
+                movingAveragePeriod: m,
+                isChecked: settings.showMovingAverages && tradeChartState.enabledMovingAverages.contains(m)
+            )
+        }
+        indicatorOptions.append(
+            ChartIndicatorOptionViewModel(
+                id: "volume",
+                label: "Volume",
+                movingAveragePeriod: nil,
+                isChecked: tradeChartState.showVolume
+            )
+        )
+        indicatorOptions.append(
+            ChartIndicatorOptionViewModel(
+                id: "volumeProfile",
+                label: "Volume Profile",
+                movingAveragePeriod: nil,
+                isChecked: settings.showVolumeProfile
+            )
+        )
+
+        let ext = tradeChartState.showExtendedHours
+        let extTip = "Extended hours: 9:00 PM (prior day) \u{2013} 8:00 PM ET. \(ext ? "Hide" : "Show") the Early, Overnight, Pre-market and After-hours bars"
+        let replayText: String? = replayEngine.isReplaying
+            ? localizer.format(
+                "replay.replayingDate",
+                CanonicalMarket.dayInfo(tradeDayOffset: replayEngine.moment.tradeDayOffset).label
+            )
+            : nil
+
+        return TradeChartToolbarViewModel(
+            activeIntervalId: spec.id,
+            activeIntervalShortLabel: spec.shortLabel,
+            pinnedChips: pinnedChips,
+            moreButtonLabel: moreLabel,
+            isMoreIntervalActive: !isCurrentPinned,
+            isIntervalPopoverOpen: isIvPopOpen,
+            intervalMenuGroups: menuGroups,
+            indicatorOptions: indicatorOptions,
+            measureTools: MeasureKind.allCases,
+            patternTools: PatternKind.allCases,
+            activeTool: instance.activeTool,
+            toolBannerText: instance.activeTool?.bannerGuidanceText,
+            isExtendedHoursEnabled: ext,
+            extendedHoursLabel: localizer.string("trade.extendedHours"),
+            extendedHoursTooltip: extTip,
+            isHollowRisingCandles: settings.candleStyle == .hollowRising,
+            areDetailsVisible: settings.showTradeDetails,
+            isReplaying: replayEngine.isReplaying,
+            replayBadgeText: replayText
+        )
+    }
+
+    private struct RawChartLineDescriptor {
+        let id: String
+        let kind: ChartPriceLevelKind
+        let price: Double
+        let basePrice: Double
+        let label: String
+        let pendingChipText: String?
+        let isDraggable: Bool
+        let isFixedQuoteMark: Bool
+        let hasBellIcon: Bool
+        let hasTrailingBand: Bool
+        let dragTarget: ChartDraggableTagTarget?
+        let orderId: String?
+        let alertId: String?
+        let side: OrderSide?
+        let tooltip: String
+    }
+
+    private func buildRawLineDescriptors(
+        symbol: String,
+        quote: Quote?,
+        decimals dp: Int
+    ) -> [RawChartLineDescriptor] {
+        var items: [RawChartLineDescriptor] = []
+        let activeDrag = tradeChartState.tagDrag
+        let gate = currentTradeGate(forSymbol: symbol)
+        let ownClientId = gatewayInfo?.clientId ?? 0
+
+        // 1. Held stock/ETF average cost line (`chart.js`: `p.kind === 'STK'`)
+        if let stockPos = effectivePositions.first(where: {
+            $0.contract.symbol == symbol && $0.contract.kind != .option && $0.quantity != 0
+        }) {
+            items.append(
+                RawChartLineDescriptor(
+                    id: "avg",
+                    kind: .averageCost,
+                    price: stockPos.averagePrice,
+                    basePrice: stockPos.averagePrice,
+                    label: "Avg \(KeelFormat.decimal(stockPos.averagePrice, decimals: dp)) \u{00B7} \(KeelFormat.integer(stockPos.quantity))",
+                    pendingChipText: nil,
+                    isDraggable: false,
+                    isFixedQuoteMark: false,
+                    hasBellIcon: false,
+                    hasTrailingBand: false,
+                    dragTarget: nil,
+                    orderId: nil,
+                    alertId: nil,
+                    side: nil,
+                    tooltip: "Your average cost"
+                )
+            )
+        }
+
+        // 2. Working stock/ETF orders (`ORDER-WINDOW-TYPES.md` §5; options & pegged/snapped orders draw no line)
+        let symbolOrders = effectiveOpenOrders.filter {
+            $0.contract.symbol == symbol && $0.status.isWorking
+        }
+        for order in symbolOrders {
+            guard order.contract.kind != .option, !order.isCombo else { continue }
+            let upper = order.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if upper == "MIDPRICE" || upper == "REL" || upper == "SNAP MID" || upper == "SNAP MKT" {
+                continue
+            }
+            let isTrailing = upper.hasPrefix("TRAIL")
+            let basePrice: Double?
+            let fieldKey: PortfolioModifyFieldKey
+            if upper == "MIT" {
+                basePrice = order.relevantTriggerPrice
+                fieldKey = .triggerPrice
+            } else if isTrailing {
+                if let trailStop = order.trailStopPrice, trailStop > 0.0 {
+                    basePrice = trailStop
+                } else if let qLast = quote?.last, qLast > 0.0 {
+                    let amt: Double
+                    if let aux = order.auxPrice, aux > 0.0 {
+                        amt = aux
+                    } else if let pct = order.trailingPercent, pct > 0.0 {
+                        amt = qLast * pct / 100.0
+                    } else {
+                        amt = 0.0
+                    }
+                    if amt > 0.0 {
+                        let sitsAbove = (upper == "TRAIL MIT") ? (order.side != .buy) : (order.side == .buy)
+                        basePrice = ChartGeometry.snap(qLast + (sitsAbove ? amt : -amt), to: 0.01)
+                    } else {
+                        basePrice = nil
+                    }
+                } else {
+                    basePrice = nil
+                }
+                fieldKey = .trailingAmount
+            } else if upper == "STP" {
+                basePrice = order.relevantStopPrice
+                fieldKey = .stopPrice
+            } else {
+                basePrice = order.relevantLimitPrice
+                fieldKey = .limitPrice
+            }
+
+            guard let mainPrice = basePrice, mainPrice.isFinite, mainPrice > 0.0 else { continue }
+            let tagId = "o:\(order.id)"
+            let isDragged = (activeDrag?.target.tagId == tagId)
+            let pendingMod = portfolioState.pendingModificationsByOrderId[order.id]
+            let shownPrice: Double
+            if isDragged, let dragPx = activeDrag?.currentPrice {
+                shownPrice = dragPx
+            } else if let pendPx = pendingMod?.displayPrice {
+                shownPrice = pendPx
+            } else {
+                shownPrice = mainPrice
+            }
+
+            let remainingQty = max(0, order.totalQuantity - order.filledQuantity)
+            let sideWord = (order.side == .buy) ? "Buy" : "Sell"
+            let typeWords: String
+            switch upper {
+            case "TRAIL", "TRAIL LIMIT": typeWords = "trailing stop"
+            case "TRAIL MIT": typeWords = "trailing trigger"
+            case "MIT": typeWords = "if touched"
+            case "LIT": typeWords = "limit if touched, limit"
+            case "STP LMT": typeWords = "stop limit, limit"
+            case "LOC": typeWords = "limit on close"
+            case "STP": typeWords = "stop"
+            case "LMT": typeWords = (order.tif == .opg) ? "limit on open" : "limit"
+            default: typeWords = upper.lowercased()
+            }
+            var lineLabel = "\(sideWord) \(typeWords) \(KeelFormat.decimal(mainPrice, decimals: dp)) \u{00D7} \(KeelFormat.integer(remainingQty))"
+            if order.outsideRth {
+                lineLabel += " \u{00B7} Ext"
+            }
+
+            let canModifyOrder = gate.isAllowed
+                && order.clientId == ownClientId
+                && order.status != .pendingCancel
+                && order.status != .preCancelled
+                && !OrderWaitingReason.hasChildHold(order.whyHeld)
+                && !isTrailing
+
+            let pendingChip: String?
+            if isDragged {
+                pendingChip = "\u{2192} \(KeelFormat.decimal(shownPrice, decimals: dp)) \u{00B7} Modify\u{2026}"
+            } else {
+                pendingChip = pendingMod?.summaryChipText
+            }
+
+            let tip: String
+            if pendingChip != nil {
+                tip = gate.isAllowed
+                    ? "Click to review the change; drag to adjust it. Nothing is sent before Confirm."
+                    : gate.reason
+            } else if canModifyOrder {
+                tip = "Drag to change the price; nothing is sent until you review it"
+            } else {
+                tip = gate.isAllowed ? "This order cannot be changed" : gate.reason
+            }
+
+            items.append(
+                RawChartLineDescriptor(
+                    id: tagId,
+                    kind: .order,
+                    price: shownPrice,
+                    basePrice: mainPrice,
+                    label: lineLabel,
+                    pendingChipText: pendingChip,
+                    isDraggable: canModifyOrder,
+                    isFixedQuoteMark: isTrailing,
+                    hasBellIcon: false,
+                    hasTrailingBand: false,
+                    dragTarget: canModifyOrder
+                        ? .workingOrder(orderId: order.id, fieldKey: fieldKey, basePrice: mainPrice)
+                        : nil,
+                    orderId: order.id,
+                    alertId: nil,
+                    side: order.side,
+                    tooltip: tip
+                )
+            )
+        }
+
+        // 3. Enabled price-level AlertRules for `symbol` (`chart.js` `KA.alerts`)
+        for rule in alertEngineState.rules where rule.isEnabled && rule.subject.underlyingSymbol == symbol {
+            guard rule.subject.category != .option || !rule.condition.kind.watchesOptionContract,
+                  let baseLevel = rule.chartLevelPrice,
+                  baseLevel.isFinite,
+                  baseLevel > 0.0 else {
+                continue
+            }
+            let tagId = "a:\(rule.id)"
+            let isDragged = (activeDrag?.target.tagId == tagId)
+            let shownPx = (isDragged ? activeDrag?.currentPrice : nil) ?? baseLevel
+            let movable: Bool
+            switch rule.condition.kind {
+            case .risesAbove, .fallsBelow, .bidRisesAbove, .askFallsBelow:
+                movable = true
+            default:
+                movable = false
+            }
+            let notePart = rule.note.isEmpty ? "" : " \u{00B7} \(rule.note)"
+            let baseSummary = "\(rule.summaryText)\(notePart)"
+            let tip = "\(baseSummary). \(movable ? "Drag to move the alert." : "Its level follows the alert.") Keel watches it while it is open."
+
+            items.append(
+                RawChartLineDescriptor(
+                    id: tagId,
+                    kind: .alert,
+                    price: shownPx,
+                    basePrice: baseLevel,
+                    label: "Alert \(KeelFormat.decimal(shownPx, decimals: dp))",
+                    pendingChipText: nil,
+                    isDraggable: movable,
+                    isFixedQuoteMark: !movable,
+                    hasBellIcon: true,
+                    hasTrailingBand: false,
+                    dragTarget: movable ? .alert(alertId: rule.id, symbol: symbol, basePrice: baseLevel) : nil,
+                    orderId: nil,
+                    alertId: rule.id,
+                    side: nil,
+                    tooltip: tip
+                )
+            )
+        }
+
+        // 4. Active stock/ETF OrderDraft lines across all 18 order types (`ORDER-WINDOW-TYPES.md` §5, `chart.js` `draftLines`)
+        if !replayEngine.isReplaying,
+           let draft = activeOrderDraft,
+           draft.contract.symbol == symbol,
+           !draft.isOption,
+           !draft.isCombo,
+           let entryId = draft.menuEntryId {
+            let acct = currentEffectiveAccountFigures(positionRows: [])
+            let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct)
+            let levels = metrics.levels
+            let buy = (draft.side == .buy)
+            let sidePrefix = buy ? "Buy " : "Sell "
+            let qtySuffix = " \u{00B7} \(KeelFormat.integer(max(0, metrics.shares)))"
+            let nearPx = buy ? (quote?.ask ?? quote?.last) : (quote?.bid ?? quote?.last)
+            let lastPx = quote?.last ?? levels.referencePrice
+
+            func resolveDraftPx(_ target: ChartDraggableTagTarget, fallback: Double?) -> Double? {
+                if activeDrag?.target == target, let dragged = activeDrag?.currentPrice {
+                    return dragged
+                }
+                return fallback
+            }
+
+            func appendDraggableDraftLine(
+                target: ChartDraggableTagTarget,
+                fallbackPrice: Double?,
+                hasTrailingBand: Bool = false,
+                tipFieldWord: String,
+                labelBuilder: (Double) -> String
+            ) {
+                guard let px = resolveDraftPx(target, fallback: fallbackPrice),
+                      px.isFinite,
+                      px > 0.0 else {
+                    return
+                }
+                let tip = (target == .draftTrailing)
+                    ? "Drag to change the trail: its distance to the last price"
+                    : "Drag to change the \(tipFieldWord) price of the ticket"
+                items.append(
+                    RawChartLineDescriptor(
+                        id: target.tagId,
+                        kind: .draft,
+                        price: px,
+                        basePrice: px,
+                        label: labelBuilder(px),
+                        pendingChipText: nil,
+                        isDraggable: true,
+                        isFixedQuoteMark: false,
+                        hasBellIcon: false,
+                        hasTrailingBand: hasTrailingBand,
+                        dragTarget: target,
+                        orderId: nil,
+                        alertId: nil,
+                        side: draft.side,
+                        tooltip: tip
+                    )
+                )
+            }
+
+            func appendQuoteMark(idSuffix: String, price: Double?, label: String) {
+                guard let price, price.isFinite, price > 0.0 else { return }
+                items.append(
+                    RawChartLineDescriptor(
+                        id: "d:\(idSuffix)",
+                        kind: .mark,
+                        price: price,
+                        basePrice: price,
+                        label: label,
+                        pendingChipText: nil,
+                        isDraggable: false,
+                        isFixedQuoteMark: true,
+                        hasBellIcon: false,
+                        hasTrailingBand: false,
+                        dragTarget: nil,
+                        orderId: nil,
+                        alertId: nil,
+                        side: draft.side,
+                        tooltip: "It moves with the quote: set the offset or the cap in the ticket"
+                    )
+                )
+            }
+
+            switch entryId {
+            case .limit, .limitOnOpen, .limitOnClose:
+                let word = (entryId == .limit)
+                    ? "limit "
+                    : (entryId == .limitOnClose ? "limit on close " : "limit on open ")
+                appendDraggableDraftLine(
+                    target: .draftLimit,
+                    fallbackPrice: draft.limitPrice ?? levels.limit,
+                    tipFieldWord: "limit"
+                ) { px in
+                    "\(sidePrefix)\(word)\(KeelFormat.decimal(px, decimals: dp))\(qtySuffix)"
+                }
+
+            case .market, .marketToLimit:
+                if let nearPx {
+                    appendQuoteMark(idSuffix: "mkt", price: nearPx, label: "Market \u{2248} \(KeelFormat.decimal(nearPx, decimals: dp))")
+                }
+
+            case .midPrice:
+                if let mid = levels.midpoint {
+                    appendQuoteMark(idSuffix: "mid", price: mid, label: "Mid \u{2248} \(KeelFormat.decimal(mid, decimals: 3))")
+                }
+                appendDraggableDraftLine(target: .draftPriceCap, fallbackPrice: draft.priceCap, tipFieldWord: "price cap") { px in
+                    "Cap \(KeelFormat.decimal(px, decimals: dp))"
+                }
+
+            case .stop:
+                appendDraggableDraftLine(target: .draftStop, fallbackPrice: draft.stopPrice ?? levels.stop, tipFieldWord: "stop") { px in
+                    "\(sidePrefix)stop \(KeelFormat.decimal(px, decimals: dp))\(qtySuffix)"
+                }
+
+            case .stopLimit:
+                appendDraggableDraftLine(target: .draftStop, fallbackPrice: draft.stopPrice ?? levels.stop, tipFieldWord: "stop") { px in
+                    "\(sidePrefix)stop \(KeelFormat.decimal(px, decimals: dp))\(qtySuffix)"
+                }
+                appendDraggableDraftLine(target: .draftLimit, fallbackPrice: draft.limitPrice ?? levels.limit, tipFieldWord: "limit") { px in
+                    "Limit \(KeelFormat.decimal(px, decimals: dp))"
+                }
+
+            case .trailingStop, .trailingStopLimit, .trailingMarketIfTouched:
+                let isMit = (entryId == .trailingMarketIfTouched)
+                appendDraggableDraftLine(
+                    target: .draftTrailing,
+                    fallbackPrice: levels.start,
+                    hasTrailingBand: true,
+                    tipFieldWord: "trail"
+                ) { px in
+                    let gap = KeelFormat.decimal(abs(px - lastPx), decimals: 2)
+                    let dirSuffix = isMit ? (px > lastPx ? " above" : " below") : " behind"
+                    let prefix = isMit ? "Trailing trigger " : "Trailing stop "
+                    return "\(prefix)\(KeelFormat.decimal(px, decimals: dp)) \u{00B7} \(gap)\(dirSuffix)"
+                }
+                if entryId == .trailingStopLimit {
+                    appendDraggableDraftLine(target: .draftLimitOffset, fallbackPrice: levels.limit, tipFieldWord: "limit offset") { px in
+                        "Limit \(KeelFormat.decimal(px, decimals: dp))"
+                    }
+                }
+
+            case .marketIfTouched:
+                appendDraggableDraftLine(target: .draftTrigger, fallbackPrice: draft.triggerPrice ?? levels.trigger, tipFieldWord: "trigger") { px in
+                    "\(sidePrefix)if touched \(KeelFormat.decimal(px, decimals: dp))\(qtySuffix)"
+                }
+
+            case .limitIfTouched:
+                appendDraggableDraftLine(target: .draftTrigger, fallbackPrice: draft.triggerPrice ?? levels.trigger, tipFieldWord: "trigger") { px in
+                    "\(sidePrefix)if touched \(KeelFormat.decimal(px, decimals: dp))\(qtySuffix)"
+                }
+                appendDraggableDraftLine(target: .draftLimit, fallbackPrice: draft.limitPrice ?? levels.limit, tipFieldWord: "limit") { px in
+                    "Limit \(KeelFormat.decimal(px, decimals: dp))"
+                }
+
+            case .relative:
+                if let peg = levels.peg {
+                    let offVal = KeelFormat.decimal(draft.offsetValue ?? 0.0, decimals: 2)
+                    let offUnit = (draft.offsetMode == .percent) ? " %" : ""
+                    appendQuoteMark(
+                        idSuffix: "peg",
+                        price: peg,
+                        label: "\(buy ? "Bid + " : "Ask \u{2212} ")\(offVal)\(offUnit) \u{2248} \(KeelFormat.decimal(peg, decimals: dp))"
+                    )
+                }
+                appendDraggableDraftLine(target: .draftPriceCap, fallbackPrice: draft.priceCap, tipFieldWord: "price cap") { px in
+                    "Cap \(KeelFormat.decimal(px, decimals: dp))"
+                }
+
+            case .snapToMidpoint, .snapToMarket:
+                if let peg = levels.peg {
+                    appendQuoteMark(idSuffix: "peg", price: peg, label: "Snaps to \u{2248} \(KeelFormat.decimal(peg, decimals: dp))")
+                }
+
+            case .marketOnOpen, .marketOnClose:
+                break
+            }
+
+            // Attached bracket / risk-sizing protective Stop & profit Target
+            if (draft.hasBracket || draft.sizeMode == .riskDollars), draft.bracketStopPrice != nil {
+                appendDraggableDraftLine(target: .draftBracketStop, fallbackPrice: draft.bracketStopPrice, tipFieldWord: "stop") { px in
+                    let riskClause = metrics.riskDollars.map { " \u{00B7} \(KeelFormat.minusSign)$\(KeelFormat.integer(Int($0.rounded())))" } ?? ""
+                    return "Stop \(KeelFormat.decimal(px, decimals: dp))\(riskClause)"
+                }
+            }
+            if draft.hasBracket, draft.bracketTargetPrice != nil {
+                appendDraggableDraftLine(target: .draftBracketTarget, fallbackPrice: draft.bracketTargetPrice, tipFieldWord: "target") { px in
+                    let rClause = metrics.rMultiple.map { " \u{00B7} +\(KeelFormat.decimal($0, decimals: 1)) R" } ?? ""
+                    return "Target \(KeelFormat.decimal(px, decimals: dp))\(rClause)"
+                }
+            }
+        }
+
+        return items
+    }
+
+    private func buildZones(
+        symbol: String,
+        quote: Quote?,
+        frame: ChartFrame,
+        plotWidth: Double,
+        rawLines: [RawChartLineDescriptor]
+    ) -> [TradeChartZoneViewModel] {
+        var zones: [TradeChartZoneViewModel] = []
+        guard !replayEngine.isReplaying,
+              let draft = activeOrderDraft,
+              draft.contract.symbol == symbol else {
+            return zones
+        }
+
+        if draft.isOption {
+            zones.append(
+                TradeChartZoneViewModel(
+                    id: "note:option",
+                    kind: .cornerNote,
+                    y: max(6.0, frame.box.height - 24.0),
+                    height: 0.0,
+                    width: 0.0,
+                    labelText: "Option prices are not drawn on the stock chart."
+                )
+            )
+            return zones
+        }
+
+        let acct = currentEffectiveAccountFigures(positionRows: [])
+        let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct)
+
+        let entryPrice = rawLines.first(where: {
+            $0.id == "d:entry" || $0.id == "d:stopPrice" || $0.id == "d:trigger"
+        })?.price ?? (metrics.price > 0.0 ? metrics.price : nil)
+
+        if let entryPx = entryPrice,
+           let stopLine = rawLines.first(where: { $0.id == "d:stop" }) {
+            let z = ChartGeometry.zone(in: frame, priceA: entryPx, priceB: stopLine.price)
+            let riskText = metrics.riskDollars.map { "\(KeelFormat.minusSign)$\(KeelFormat.integer(Int($0.rounded())))" }
+            zones.append(
+                TradeChartZoneViewModel(
+                    id: "zone:loss",
+                    kind: .bracketLoss,
+                    y: z.y,
+                    height: z.height,
+                    width: plotWidth,
+                    labelText: z.height > 14.0 ? riskText : nil
+                )
+            )
+        }
+
+        if let entryPx = entryPrice,
+           let targetLine = rawLines.first(where: { $0.id == "d:target" }) {
+            let z = ChartGeometry.zone(in: frame, priceA: entryPx, priceB: targetLine.price)
+            let rText = metrics.rMultiple.map { "+\(KeelFormat.decimal($0, decimals: 1)) R" }
+            zones.append(
+                TradeChartZoneViewModel(
+                    id: "zone:gain",
+                    kind: .bracketGain,
+                    y: z.y,
+                    height: z.height,
+                    width: plotWidth,
+                    labelText: z.height > 14.0 ? rText : nil
+                )
+            )
+        }
+
+        if let trailLine = rawLines.first(where: { $0.hasTrailingBand }),
+           let lastPx = quote?.last,
+           lastPx > 0.0 {
+            let z = ChartGeometry.zone(in: frame, priceA: trailLine.price, priceB: lastPx)
+            zones.append(
+                TradeChartZoneViewModel(
+                    id: "zone:trail",
+                    kind: .trailingBand,
+                    y: z.y,
+                    height: z.height,
+                    width: plotWidth,
+                    labelText: nil
+                )
+            )
+        }
+
+        if draft.menuEntryId == .marketOnClose || draft.menuEntryId == .marketOnOpen {
+            zones.append(
+                TradeChartZoneViewModel(
+                    id: "note:auction",
+                    kind: .cornerNote,
+                    y: max(6.0, frame.box.height - 24.0),
+                    height: 0.0,
+                    width: 0.0,
+                    labelText: "No price line: it takes the auction price."
+                )
+            )
+        }
+
+        return zones
+    }
+
+    private func buildToolOverlay(
+        drawing: ChartToolDragState?,
+        bars: [Bar],
+        frame: ChartFrame,
+        interval: BarInterval,
+        decimals dp: Int
+    ) -> TradeChartToolOverlayViewModel? {
+        guard let drawing, let end = drawing.end, !bars.isEmpty else { return nil }
+        let start = drawing.start
+        let i0 = max(0, min(start.barIndex, end.barIndex, bars.count - 1))
+        let i1 = min(bars.count - 1, max(0, start.barIndex, end.barIndex))
+
+        switch drawing.tool {
+        case .measure(let kind):
+            let m = PatternDetector.measure(
+                kind: kind,
+                bars: bars,
+                from: start.barIndex,
+                startPrice: start.price,
+                to: end.barIndex,
+                endPrice: end.price,
+                interval: interval,
+                decimals: dp
+            )
+            var solidPaths: [String] = []
+            var box: ChartBox?
+            let xA = ChartGeometry.snap(frame.x(forBarAt: m.startBarIndex))
+            let yA = ChartGeometry.snap(frame.y(forPrice: m.startPrice))
+            let xB = ChartGeometry.snap(frame.x(forBarAt: m.endBarIndex))
+            let yB = ChartGeometry.snap(frame.y(forPrice: m.endPrice))
+            switch kind {
+            case .ruler:
+                solidPaths.append("M\(xA) \(yA)L\(xB) \(yB)")
+            case .priceRange:
+                box = ChartBox(x: 0.0, y: min(yA, yB), width: frame.box.width, height: abs(yB - yA))
+            case .timeRange:
+                let xMin = frame.x(forBarAt: i0)
+                let xMax = frame.x(forBarAt: i1)
+                box = ChartBox(x: xMin, y: 0.0, width: max(0.0, xMax - xMin), height: frame.plot.height)
+            }
+            let rules = m.summaryLines.enumerated().map { idx, line in
+                TradeChartToolRuleLineViewModel(id: "m:\(idx)", text: line, isFailedRule: false)
+            }
+            return TradeChartToolOverlayViewModel(
+                tool: drawing.tool,
+                title: kind.title,
+                solidSVGPaths: solidPaths,
+                dashedSVGPaths: [],
+                shadedBox: box,
+                marks: [],
+                ruleLines: rules,
+                measurement: m,
+                patternAnalysis: nil
+            )
+
+        case .pattern(let kind):
+            let analysis = PatternDetector.analyze(
+                kind: kind,
+                bars: bars,
+                from: start.barIndex,
+                to: end.barIndex,
+                startPrice: start.price,
+                endPrice: end.price
+            )
+            var solidPaths: [String] = []
+            var dashedPaths: [String] = []
+            for seg in analysis.lines {
+                let x0 = ChartGeometry.snap(frame.x(forBarAt: seg.startBarIndex))
+                let y0 = ChartGeometry.snap(frame.y(forPrice: seg.startPrice))
+                let x1: Double
+                if seg.isDashed && seg.startBarIndex == seg.endBarIndex {
+                    x1 = ChartGeometry.snap(min(frame.box.width, x0 + 80.0))
+                } else {
+                    x1 = ChartGeometry.snap(frame.x(forBarAt: seg.endBarIndex))
+                }
+                let y1 = ChartGeometry.snap(frame.y(forPrice: seg.endPrice))
+                let path = "M\(x0) \(y0)L\(x1) \(y1)"
+                if seg.isDashed {
+                    dashedPaths.append(path)
+                } else {
+                    solidPaths.append(path)
+                }
+            }
+            var marks: [TradeChartToolMarkViewModel] = analysis.pivots.enumerated().compactMap { idx, pivot in
+                guard !pivot.label.isEmpty else { return nil }
+                return TradeChartToolMarkViewModel(
+                    id: "piv:\(idx):\(pivot.label)",
+                    label: pivot.label,
+                    x: ChartGeometry.snap(frame.x(forBarAt: pivot.barIndex)),
+                    y: ChartGeometry.snap(frame.y(forPrice: pivot.price))
+                )
+            }
+            if let neck = analysis.necklinePrice, analysis.pivots.count > 1 {
+                marks.append(
+                    TradeChartToolMarkViewModel(
+                        id: "neckline",
+                        label: "Neckline \(KeelFormat.decimal(neck, decimals: dp))",
+                        x: ChartGeometry.snap(frame.x(forBarAt: analysis.pivots[1].barIndex)),
+                        y: ChartGeometry.snap(frame.y(forPrice: neck))
+                    )
+                )
+            }
+            if let target = analysis.targetPrice, let lastPivot = analysis.pivots.last {
+                marks.append(
+                    TradeChartToolMarkViewModel(
+                        id: "target",
+                        label: "Target \(KeelFormat.decimal(target, decimals: dp))",
+                        x: ChartGeometry.snap(frame.x(forBarAt: lastPivot.barIndex)),
+                        y: ChartGeometry.snap(frame.y(forPrice: target))
+                    )
+                )
+            }
+            let ruleLines: [TradeChartToolRuleLineViewModel] = analysis.displayRules.enumerated().map { idx, text in
+                TradeChartToolRuleLineViewModel(
+                    id: "r:\(idx)",
+                    text: text,
+                    isFailedRule: text.hasSuffix(": no")
+                )
+            }
+            return TradeChartToolOverlayViewModel(
+                tool: drawing.tool,
+                title: analysis.title,
+                solidSVGPaths: solidPaths,
+                dashedSVGPaths: dashedPaths,
+                shadedBox: nil,
+                marks: marks,
+                ruleLines: ruleLines,
+                measurement: nil,
+                patternAnalysis: analysis
+            )
+        }
+    }
+
+    private func buildTradeGallery(
+        watchlistSnapshot: WatchlistWorkspaceSnapshot,
+        isFrozen: Bool
+    ) -> TradeGalleryViewModel {
+        let isGalleryActive = (navigation.tradeDisplayMode == .gallery)
+        let heldStockSymbols = Set(
+            effectivePositions
+                .filter { $0.contract.kind != .option && $0.quantity != 0 }
+                .map(\.contract.symbol)
+        )
+        let alertedSymbols = Set(
+            alertEngineState.rules
+                .filter(\.isEnabled)
+                .compactMap(\.subject.underlyingSymbol)
+        )
+        let baseResolved = watchlistSnapshot.resolvedLists(
+            heldSymbols: Array(heldStockSymbols),
+            activeAlertSymbols: Array(alertedSymbols)
+        )
+        let resolvedLists: [WatchlistSet] = baseResolved.map { list in
+            guard list.isScanner, let preset = list.scannerPreset else { return list }
+            let scanned = (watchlistUIState.scannerRowsByCode[preset.rawValue]?.map(\.symbol))
+                ?? ((try? NewsAndScannerDataset.runScanner(code: preset.rawValue, tick: currentSimulationTick))?.map(\.symbol))
+                ?? list.symbols
+            return WatchlistSet(
+                id: list.id,
+                name: list.name,
+                symbols: scanned,
+                isAutomatic: false,
+                isHidden: list.isHidden,
+                scannerCode: list.scannerCode
+            )
+        }
+        let activeList = resolvedLists.first(where: { $0.id == watchlistSnapshot.selectedListId })
+            ?? resolvedLists.first
+            ?? WatchlistSet(id: WatchlistSet.defaultSelectedId, name: "Mine", symbols: [])
+
+        let selectedSym: String?
+        switch selection {
+        case .symbol(let s), .index(let s):
+            selectedSym = s
+        default:
+            selectedSym = navigation.activeSymbol
+        }
+
+        let dayOff = replayEngine.isReplaying ? replayEngine.moment.tradeDayOffset : 0
+        let tiles: [TradeGalleryTileViewModel] = activeList.symbols.enumerated().map { idx, sym in
+            let instSpec = CanonicalMarket.instrument(for: sym)
+            let isIdx = (instSpec?.kind == .index)
+            let dp = Self.priceDecimals(forSymbol: sym)
+            let q = equityOrIndexQuote(forSymbol: sym) ?? BarGenerator.quote(symbol: sym, tick: currentSimulationTick)
+            let chgPct = q?.changePercent ?? instSpec?.changePercent ?? 0.0
+            let tone: SemanticValueTone = chgPct >= 0.0 ? .positive : .negative
+            let sparkSeries = BarGenerator.sparkline(symbol: sym, count: 40, dayOffset: dayOff)
+            let spark = ChartGeometry.spark(
+                values: sparkSeries,
+                width: 180.0,
+                height: 44.0,
+                baseline: q?.previousClose ?? instSpec?.previousClose
+            )
+            let pos = effectivePositions.first(where: {
+                $0.contract.symbol == sym && $0.contract.kind != .option && $0.quantity != 0
+            })
+            let posBadge = pos.map { "\($0.quantity > 0 ? "+" : "")\(KeelFormat.integer($0.quantity)) sh" }
+            let alertCount = alertEngineState.rules.filter {
+                $0.isEnabled && $0.subject.underlyingSymbol == sym
+            }.count
+            let isTileSelected: Bool
+            if let selectedSym, activeList.symbols.contains(selectedSym) {
+                isTileSelected = (sym == selectedSym)
+            } else {
+                isTileSelected = (idx == 0)
+            }
+            return TradeGalleryTileViewModel(
+                symbol: sym,
+                name: instSpec?.name ?? sym,
+                isReadOnlyIndex: isIdx,
+                lastText: KeelFormat.decimal(q?.last ?? instSpec?.last, decimals: dp),
+                changePercentText: KeelFormat.percent(chgPct, decimals: 2, signed: true),
+                tone: tone,
+                colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
+                isFrozen: isFrozen || (q?.feedKind.isFrozen == true),
+                sparkline: spark,
+                heldPositionBadge: posBadge,
+                activeAlertCount: alertCount,
+                isSelected: isTileSelected
+            )
+        }
+
+        let countWord = tiles.count == 1 ? "symbol" : "symbols"
+        return TradeGalleryViewModel(
+            isActive: isGalleryActive,
+            listId: activeList.id,
+            listTitle: activeList.name,
+            symbolCountText: "\(tiles.count) \(countWord)",
+            footerNote: "Space previews the selected tile. Return opens it on Trade.",
+            tiles: tiles,
+            emptyMessage: tiles.isEmpty ? "This list is empty." : nil
+        )
+    }
+
+    private func applyDraggedPriceToActiveOrderDraft(target: ChartDraggableTagTarget, price: Double) {
+        guard let draft = activeOrderDraft, price.isFinite, price > 0.0 else { return }
+        let quote = quote(for: draft.contract)
+        let minTick = draft.contract.minTick > 0 ? draft.contract.minTick : 0.01
+        let snapped = OrderPriceGrid.snap(price, contract: draft.contract)
+
+        let updated = draft.editing { d in
+            switch target {
+            case .draftLimit:
+                d.limitPrice = snapped
+                d.rememberedLimitPrice = snapped
+            case .draftStop:
+                d.stopPrice = snapped
+                d.rememberedStopPrice = snapped
+            case .draftTrigger:
+                d.triggerPrice = snapped
+                d.rememberedTriggerPrice = snapped
+            case .draftTrailing:
+                let lastPx = quote?.last ?? snapped
+                let gap = abs(snapped - lastPx)
+                guard gap >= minTick, lastPx > 0.0 else { return }
+                if d.trailing?.mode == .percent {
+                    let pct = max(0.01, ChartGeometry.snap((gap / lastPx) * 100.0, to: 0.01))
+                    d.trailing = .percent(pct)
+                } else {
+                    d.trailing = .amount(OrderPriceGrid.snap(gap, increment: minTick))
+                }
+                d.initialStop = nil
+            case .draftLimitOffset:
+                let acct = currentEffectiveAccountFigures(positionRows: [])
+                let levels = TicketCalculator.evaluate(d, quote: quote, account: acct).levels
+                let anchor = levels.start ?? snapped
+                d.limitOffset = max(0.0, OrderPriceGrid.snap(abs(snapped - anchor), increment: minTick))
+            case .draftPriceCap:
+                d.priceCap = snapped
+            case .draftBracketStop:
+                d.bracketStopPrice = snapped
+            case .draftBracketTarget:
+                d.bracketTargetPrice = snapped
+            case .workingOrder, .alert:
+                break
+            }
+        }
+        replaceT16ActiveOrderDraft(updated)
+    }
+
+    private func formatChartBarTimestamp(_ bar: Bar, interval: BarInterval) -> String {
+        let wall = EasternWallTime(date: bar.timestamp)
+        let dayOff = wall.calendarDate.mockDayOffset
+        let dayLabel = CanonicalMarket.dayInfo(tradeDayOffset: dayOff).label
+        if interval.isIntraday || (interval.durationSeconds ?? 60) < 60 {
+            return "\(dayLabel) \u{00B7} \(wall.timeLabel) ET"
+        }
+        return dayLabel
+    }
+
+    private func updateChartTransientToolMarker() {
+        let hasActiveToolOrPin = (tradeChartState.tagDrag != nil)
+            || tradeChartState.instancesById.values.contains {
+                $0.activeTool != nil || $0.toolDrawing != nil || $0.pinnedBar != nil
+            }
+        if hasActiveToolOrPin {
+            setActiveTransientTool("trade.chart")
+        } else if overlays.activeTransientToolId == "trade.chart" {
+            setActiveTransientTool(nil)
+        }
+    }
+}

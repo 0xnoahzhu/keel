@@ -50,23 +50,44 @@ struct StorageAndUndoTests {
         let undoStack = UndoStack()
         let watchlistStore = WatchlistStore(diskStore: diskStore, undoStack: undoStack)
 
-        // 1. Canonical defaults load cleanly.
+        // 1. Canonical defaults load cleanly (one list at a time, no collapsed state, `All` unions user lists + held).
         let initial = try await watchlistStore.load()
         #expect(initial.selectedListId == "mine")
-        #expect(initial.collapsedListIds == Set(["all", "held"]))
         #expect(initial.lists.map(\.id) == ["all", "held", "mine", "macro", "semis", "etfs", "alerts"])
+        #expect(WatchlistColumnId.last.defaultWidth == 60)
+        #expect(WatchlistColumnId.change.defaultWidth == 50)
+        #expect(WatchlistColumnId.changePercent.defaultWidth == 54)
+        #expect(WatchlistColumnId.changePercent.minWidth == 48)
+        #expect(WatchlistColumnId.symbol.minWidth == 72)
 
-        // Automatic lists resolve live held positions & active alerts dynamically.
+        // Automatic lists resolve live held positions & active alerts dynamically, and `All` appends held symbols not in user lists.
         let dynamicResolved = try await watchlistStore.lists(
-            heldSymbols: ["NVDA", "TSLA"],
+            heldSymbols: ["NVDA", "TSLA", "COST"],
             activeAlertSymbols: ["AAPL", "brk.b"]
         )
+        let allSet = try #require(dynamicResolved.first { $0.id == "all" })
         let heldSet = try #require(dynamicResolved.first { $0.id == "held" })
         let alertsSet = try #require(dynamicResolved.first { $0.id == "alerts" })
-        #expect(heldSet.symbols == ["NVDA", "TSLA"])
+        #expect(allSet.symbols.last == "COST")
+        #expect(heldSet.symbols == ["NVDA", "TSLA", "COST"])
         #expect(alertsSet.symbols == ["AAPL", "BRK B"])
 
-        // Automatic lists cannot be renamed, deleted, or have symbols manually removed.
+        // Automatic lists can be put in order too (`customSymbolOrder`), with new members joining at the end (`ANSWERS.md`).
+        let reorderedHeld = try await watchlistStore.reorderSymbol(
+            "COST",
+            inListId: "held",
+            toIndex: 0,
+            heldSymbols: ["NVDA", "TSLA", "COST"]
+        )
+        #expect(reorderedHeld)
+        let heldWithNewMember = try await watchlistStore.lists(
+            heldSymbols: ["NVDA", "TSLA", "COST", "ORCL"]
+        )
+        #expect(heldWithNewMember.first(where: { $0.id == "held" })?.symbols == ["COST", "NVDA", "TSLA", "ORCL"])
+        _ = try await undoStack.undo()
+        #expect(try await watchlistStore.lists(heldSymbols: ["NVDA", "TSLA", "COST"]).first(where: { $0.id == "held" })?.symbols == ["NVDA", "TSLA", "COST"])
+
+        // Automatic lists cannot be renamed, deleted, or have symbols manually removed (verbatim `watchlist.js` words).
         await #expect(throws: StorageError.self) {
             _ = try await watchlistStore.renameList(id: "all", to: "Everything")
         }
@@ -78,7 +99,7 @@ struct StorageAndUndoTests {
         }
         let autoWarnNote = await undoStack.note(for: .lists)
         #expect(autoWarnNote?.kind == .warning)
-        #expect(autoWarnNote?.text == "All is filled by Keel: its symbols cannot be removed.")
+        #expect(autoWarnNote?.text == "All holds every symbol of your lists. Choose a list to add to. Its symbols cannot be removed.")
 
         // 2. Create user list (with auto-numbering for duplicate names) + add normalized symbol + Charts 16-symbol cap.
         let created1 = try await watchlistStore.createList(name: "New List", symbols: ["NVDA"])
@@ -119,7 +140,7 @@ struct StorageAndUndoTests {
         #expect(try await watchlistStore.snapshot().lists.first(where: { $0.id == created2.id })?.symbols == ["BRK B"])
         #expect(try await watchlistStore.snapshot().lists.first(where: { $0.id == created1.id })?.symbols.contains("BRK B") == false)
 
-        // 4. IB Scanner list lifecycle.
+        // 4. IB Scanner list lifecycle (verbatim `watchlist.js` words and rank drag refusal).
         let scannerList = try await watchlistStore.createScannerList(
             preset: .topPercentGainers,
             symbols: ["NVDA", "AMD"]
@@ -129,7 +150,10 @@ struct StorageAndUndoTests {
         await #expect(throws: StorageError.self) {
             _ = try await watchlistStore.removeSymbol("NVDA", fromListId: scannerList.id)
         }
-        #expect(await undoStack.note(for: .lists)?.text == "Top % gainers is filled by IB\u{2019}s scanner: its symbols cannot be removed.")
+        #expect(await undoStack.note(for: .lists)?.text == "IB\u{2019}s scanner fills Top % gainers. Its symbols cannot be removed.")
+        let scannerReorder = try await watchlistStore.reorderSymbol("AMD", inListId: scannerList.id, toIndex: 0)
+        #expect(!scannerReorder)
+        #expect(await undoStack.note(for: .lists)?.text == "IB\u{2019}s scanner ranks Top % gainers: its order cannot be changed.")
 
         let undoCountBeforeRefresh = await undoStack.snapshot().undoEntries.count
         try await watchlistStore.refreshScannerSymbols(scannerCode: "TOP_PERC_GAIN", symbols: ["AVGO", "TSM", "NVDA"])
@@ -143,10 +167,13 @@ struct StorageAndUndoTests {
         #expect(try await watchlistStore.snapshot().selectedListId == "mine")
         #expect(await undoStack.note(for: .lists)?.text == "List \u{201C}Breakouts\u{201D} deleted.")
 
-        // 6. Watchlist column bounds (`Symbol` pinned first, bounded widths) and `.columns` note isolation.
+        // 6. Watchlist column bounds (`Symbol` pinned first, bounded widths, `< 248 pt` omission) and `.columns` note isolation.
         var colLayout = WatchlistColumnLayout()
         colLayout = colLayout.movingColumn(.symbol, to: 3)
         #expect(colLayout.columns.first == .symbol)
+        #expect(colLayout.resolved(forContainerWidth: 240, activeSortField: .myOrder).omittedColumn == .change)
+        #expect(colLayout.resolved(forContainerWidth: 240, activeSortField: .change).omittedColumn == .changePercent)
+        #expect(colLayout.resolved(forContainerWidth: 240, activeSortField: .scannerFigure).omittedColumn == .changePercent)
         colLayout = colLayout.movingColumn(.changePercent, to: 1).settingWidth(300, for: .last).settingWidth(10, for: .change)
         #expect(colLayout.columns == [.symbol, .changePercent, .last, .change])
         #expect(colLayout.width(for: .last) == 132)
@@ -156,14 +183,18 @@ struct StorageAndUndoTests {
         #expect(await undoStack.note(for: .columns)?.text == "Moved Chg %.")
         #expect(await undoStack.note(for: .lists)?.text == "List \u{201C}Breakouts\u{201D} deleted.")
 
-        // 3-click sort cycle (`asc -> desc -> myOrder`).
+        // 3-click sort cycle (`ANSWERS.md`: numbers sort from largest first, `Symbol` from `A`).
         let s0 = WatchlistSortState()
         let s1 = s0.next(toggling: .changePercent)
         let s2 = s1.next(toggling: .changePercent)
         let s3 = s2.next(toggling: .changePercent)
-        #expect(s1 == WatchlistSortState(field: .changePercent, ascending: true))
-        #expect(s2 == WatchlistSortState(field: .changePercent, ascending: false))
+        #expect(s1 == WatchlistSortState(field: .changePercent, ascending: false))
+        #expect(s2 == WatchlistSortState(field: .changePercent, ascending: true))
         #expect(s3 == WatchlistSortState(field: .myOrder, ascending: true))
+        let sym1 = s0.next(toggling: .symbol)
+        let sym2 = sym1.next(toggling: .symbol)
+        #expect(sym1 == WatchlistSortState(field: .symbol, ascending: true))
+        #expect(sym2 == WatchlistSortState(field: .symbol, ascending: false))
 
         // 7. Multi-step `⌘Z` (`undo()`) and `⇧⌘Z` (`redo()`) with disk verification!
         // Step back 1: undo column change.
@@ -202,6 +233,35 @@ struct StorageAndUndoTests {
         #expect(persistedSnap.columnLayout.columns == [.symbol, .changePercent, .last, .change])
         #expect(persistedSnap.lists.contains(where: { $0.id == created1.id }))
         #expect(persistedSnap.lists.contains(where: { $0.id == scannerList.id }))
+
+        // 8. Older-form `watchlists.json` containing legacy `collapsedListIds` and lacking `customSymbolOrder` loads cleanly (`ANSWERS.md`).
+        let (legacyDisk, legacyRoot) = try makeIsolatedDiskStore(function: "legacyWatchlistsJSON")
+        defer { cleanupTempRoot(legacyRoot) }
+        let legacyJSON = """
+        {
+          "schemaVersion": 1,
+          "lists": [
+            {"id": "all", "name": "All", "symbols": ["NVDA", "AAPL"], "isAutomatic": true, "isHidden": false},
+            {"id": "mine", "name": "Mine", "symbols": ["NVDA", "MSFT"], "isAutomatic": false, "isHidden": false}
+          ],
+          "selectedListId": "mine",
+          "collapsedListIds": ["all", "held"],
+          "sortByListId": {"mine": {"field": "pct", "ascending": false}},
+          "columnLayout": {"columns": ["sym", "last", "chg", "pct"], "customWidths": {"last": 64}},
+          "nextListSequence": 3
+        }
+        """
+        try FileManager.default.createDirectory(
+            at: legacyDisk.watchlistsFileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data(legacyJSON.utf8).write(to: legacyDisk.watchlistsFileURL)
+        let legacyLoaded = try await WatchlistStore(diskStore: legacyDisk).load()
+        #expect(legacyLoaded.selectedListId == "mine")
+        #expect(legacyLoaded.lists.map(\.id) == ["all", "mine"])
+        #expect(legacyLoaded.sortState(forListId: "mine") == WatchlistSortState(field: .changePercent, ascending: false))
+        #expect(legacyLoaded.columnLayout.width(for: .last) == 64)
+        #expect(legacyLoaded.nextListSequence == 3)
     }
 
     // MARK: - 2. Six-Pane SettingsStore, 7 Languages + RTL, Launch Page, & Market Strip Reorder
@@ -1378,13 +1438,12 @@ struct StorageAndUndoTests {
         _ = try await freshWL.setListHidden(id: "semis", isHidden: true)
         #expect(try await freshWL.snapshot().selectedListId == "mine")
 
-        try await freshWL.setListCollapsed(id: long3.id, isCollapsed: true)
         try await freshWL.setSort(WatchlistSortState(field: .last, ascending: false), forListId: long3.id)
         _ = try await freshWL.deleteList(id: long3.id)
-        #expect(try await freshWL.snapshot().collapsedListIds.contains(long3.id) == false)
+        #expect(try await freshWL.snapshot().lists.contains(where: { $0.id == long3.id }) == false)
         #expect(try await freshWL.snapshot().sortByListId[long3.id] == nil)
         _ = try await undo.undo()
-        #expect(try await freshWL.snapshot().collapsedListIds.contains(long3.id))
+        #expect(try await freshWL.snapshot().lists.contains(where: { $0.id == long3.id }) == true)
         #expect(try await freshWL.snapshot().sortByListId[long3.id] == WatchlistSortState(field: .last, ascending: false))
 
         // 4. `UndoStack` preserves stack & inline note when `undoAction` or `redoAction` throws.

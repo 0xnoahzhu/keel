@@ -1,0 +1,3706 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+import KeelSimulate
+
+// MARK: - Portfolio Tabs, Cell Pencil-Edit, `MODK` Modify Specs, & Workspace State
+
+/// The 4 full-page tabs of the `Portfolio` workspace (`FEATURE-SPEC.md` §2, `portfolio.js` `TABS`).
+public enum PortfolioTabId: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
+    case positions
+    case orders
+    case filled
+    case cancelled
+
+    public var id: String { rawValue }
+
+    public func localizedTitle(using localizer: Localizer) -> String {
+        switch self {
+        case .positions: return localizer.string("portfolio.tab.positions")
+        case .orders: return localizer.string("portfolio.tab.orders")
+        case .filled: return localizer.string("portfolio.tab.filled")
+        case .cancelled: return localizer.string("portfolio.tab.cancelled")
+        }
+    }
+}
+
+/// Inline pencil-editable columns on a `Positions` row (`portfolio.js` `EDIT` + `qty`).
+public enum PortfolioEditableCellColumn: String, Sendable, Hashable, Codable, CaseIterable {
+    case quantity = "qty"
+    case entry = "entry"
+    case stop = "stop"
+    case target = "target"
+}
+
+/// Focused editable cell coordinate in the `Positions` table.
+public struct PortfolioSelectedCell: Sendable, Hashable, Codable {
+    public let positionId: String
+    public let column: PortfolioEditableCellColumn
+
+    public init(positionId: String, column: PortfolioEditableCellColumn) {
+        self.positionId = positionId
+        self.column = column
+    }
+}
+
+/// Active inline pencil-edit text buffer (`Return` parks a draft or stages a pending modification; never sends an order).
+public struct PortfolioActiveCellEdit: Sendable, Hashable, Codable {
+    public let positionId: String
+    public let column: PortfolioEditableCellColumn
+    public var text: String
+
+    public init(positionId: String, column: PortfolioEditableCellColumn, text: String) {
+        self.positionId = positionId
+        self.column = column
+        self.text = text
+    }
+}
+
+/// Pending, unsent modification staged on a working order by inline cell pencil-edit or chart-line drag (`core.js` `pending`).
+public struct PortfolioPendingOrderModification: Sendable, Hashable, Codable {
+    public let orderId: String
+    public let patch: BrokerOrderPatch
+    public let displayPrice: Double?
+    public let summaryChipText: String
+
+    public init(
+        orderId: String,
+        patch: BrokerOrderPatch,
+        displayPrice: Double?,
+        summaryChipText: String
+    ) {
+        self.orderId = orderId
+        self.patch = patch
+        self.displayPrice = displayPrice
+        self.summaryChipText = summaryChipText
+    }
+
+    public static func make(
+        orderId: String,
+        patch: BrokerOrderPatch,
+        decimals: Int = 2
+    ) -> PortfolioPendingOrderModification? {
+        guard !patch.isEmpty else { return nil }
+        let trailingAmt = (patch.trailing?.mode == .amount) ? patch.trailing?.value : nil
+        let shownPrice = patch.limitPrice ?? patch.stopPrice ?? patch.triggerPrice ?? patch.priceCap ?? patch.initialStop ?? trailingAmt
+        let token: String
+        if let shownPrice {
+            token = KeelFormat.decimal(shownPrice, decimals: decimals)
+        } else if let trailing = patch.trailing, trailing.mode == .percent {
+            token = "\(KeelFormat.decimal(trailing.value, decimals: 2))%"
+        } else if let qty = patch.quantity {
+            token = "\u{00D7} \(KeelFormat.integer(qty))"
+        } else {
+            token = "changed"
+        }
+        return PortfolioPendingOrderModification(
+            orderId: orderId,
+            patch: patch,
+            displayPrice: shownPrice,
+            summaryChipText: "\u{2192} \(token) \u{00B7} Modify\u{2026}"
+        )
+    }
+}
+
+/// Active column-header drag session (`> 4 pt` threshold; `< 4 pt` is a sort click; `Esc` cancels; `Symbol` pinned first).
+public struct PortfolioColumnDragSession: Sendable, Hashable, Codable {
+    public static let dragThresholdPoints: Double = 4.0
+
+    public let column: PortfolioColumnId
+    public let startX: Double
+    public var currentX: Double
+    public var hasExceededThreshold: Bool
+    public var destinationIndex: Int
+    public var dropLineX: Double
+
+    public init(
+        column: PortfolioColumnId,
+        startX: Double,
+        currentX: Double,
+        hasExceededThreshold: Bool = false,
+        destinationIndex: Int = 1,
+        dropLineX: Double = 0.0
+    ) {
+        self.column = column
+        self.startX = startX
+        self.currentX = currentX
+        self.hasExceededThreshold = hasExceededThreshold
+        self.destinationIndex = max(1, destinationIndex)
+        self.dropLineX = dropLineX
+    }
+}
+
+/// Active column-edge resize session (`[defaultWidth ... 640 pt]`; `Esc` reverts to `previousLayout`).
+public struct PortfolioColumnResizeSession: Sendable, Hashable, Codable {
+    public let column: PortfolioColumnId
+    public let startX: Double
+    public let initialWidth: Double
+    public var currentWidth: Double
+    public let previousLayout: PortfolioColumnLayout
+
+    public init(
+        column: PortfolioColumnId,
+        startX: Double,
+        initialWidth: Double,
+        currentWidth: Double,
+        previousLayout: PortfolioColumnLayout
+    ) {
+        self.column = column
+        self.startX = startX
+        self.initialWidth = initialWidth
+        self.currentWidth = currentWidth
+        self.previousLayout = previousLayout
+    }
+}
+
+/// Primary price/trail field exposed by the inline `Modify…` popover for each of the 18+10 order types (`portfolio.js` `MODK`, `ORDER-WINDOW-TYPES.md` §12 M2).
+public enum PortfolioModifyFieldKey: String, Sendable, Hashable, Codable, CaseIterable {
+    case limitPrice
+    case stopPrice
+    case triggerPrice
+    case priceCap
+    case trailingAmount
+    case trailingPercent
+}
+
+/// Exact `MODK` descriptor mapping a working `Order` to the single price/trail field editable in the `Modify…` popover (`nil` when market-priced: quantity-only).
+public struct PortfolioModifyFieldSpec: Sendable, Hashable, Codable {
+    public let field: PortfolioModifyFieldKey?
+    public let label: String
+    public let currentValue: Double?
+    public let isPercentage: Bool
+
+    public init(
+        field: PortfolioModifyFieldKey?,
+        label: String,
+        currentValue: Double?,
+        isPercentage: Bool = false
+    ) {
+        self.field = field
+        self.label = label
+        self.currentValue = currentValue
+        self.isPercentage = isPercentage
+    }
+
+    public var isQuantityOnly: Bool {
+        field == nil
+    }
+
+    /// Evaluates `MODK` across all 18 stock/ETF and 10 option order types (`portfolio.js` line 82).
+    public static func spec(for order: Order) -> PortfolioModifyFieldSpec {
+        let upper = order.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch upper {
+        case "MKT", "MKT+OPG", "MTL", "MOC", "SNAP MID", "SNAP MKT":
+            return PortfolioModifyFieldSpec(field: nil, label: "", currentValue: nil, isPercentage: false)
+        case "MIT", "LIT":
+            return PortfolioModifyFieldSpec(
+                field: .triggerPrice,
+                label: "Trigger price",
+                currentValue: order.relevantTriggerPrice,
+                isPercentage: false
+            )
+        case "TRAIL", "TRAIL LIMIT", "TRAIL MIT":
+            let usesPercent = (order.trailingPercent != nil) && !((order.auxPrice ?? 0.0) > 0.0)
+            if usesPercent {
+                return PortfolioModifyFieldSpec(
+                    field: .trailingPercent,
+                    label: "Trailing %",
+                    currentValue: order.trailingPercent,
+                    isPercentage: true
+                )
+            }
+            return PortfolioModifyFieldSpec(
+                field: .trailingAmount,
+                label: "Trailing amount",
+                currentValue: order.auxPrice,
+                isPercentage: false
+            )
+        case "MIDPRICE", "REL":
+            return PortfolioModifyFieldSpec(
+                field: .priceCap,
+                label: "Price cap",
+                currentValue: order.relevantPriceCap,
+                isPercentage: false
+            )
+        case "STP":
+            return PortfolioModifyFieldSpec(
+                field: .stopPrice,
+                label: "Stop price",
+                currentValue: order.relevantStopPrice,
+                isPercentage: false
+            )
+        default:
+            return PortfolioModifyFieldSpec(
+                field: .limitPrice,
+                label: "Limit price",
+                currentValue: order.relevantLimitPrice,
+                isPercentage: false
+            )
+        }
+    }
+
+    /// Builds a `BrokerOrderPatch` comparing user-entered `parsedPrice` and `parsedQuantity` against `order`.
+    public func buildPatch(
+        for order: Order,
+        parsedPrice: Double?,
+        parsedQuantity: Int?
+    ) -> BrokerOrderPatch {
+        var patch = BrokerOrderPatch()
+        if let field, let px = parsedPrice, px.isFinite, px > 0.0 {
+            let changed = (currentValue == nil) || (abs(px - (currentValue ?? 0.0)) >= 1e-6)
+            if changed {
+                switch field {
+                case .limitPrice:
+                    patch.limitPrice = px
+                case .stopPrice:
+                    patch.stopPrice = px
+                case .triggerPrice:
+                    patch.triggerPrice = px
+                case .trailingAmount:
+                    patch.trailing = .amount(px)
+                case .trailingPercent:
+                    if px < 100.0 {
+                        patch.trailing = .percent(px)
+                    }
+                case .priceCap:
+                    patch.priceCap = px
+                }
+            }
+        }
+        if let qty = parsedQuantity, qty > 0, qty != order.totalQuantity {
+            patch.quantity = qty
+        }
+        return patch
+    }
+}
+
+/// Mutable state slice for the `Portfolio` page (`KeelStore.portfolioState`).
+public struct PortfolioWorkspaceState: Sendable, Hashable, Codable {
+    public var activeTab: PortfolioTabId
+    public var assetFilter: PortfolioAssetFilter
+    public var orderSymbolFilter: String?
+    public var fillRange: FillHistoryRange
+    public var columnLayout: PortfolioColumnLayout
+    public var sort: PortfolioSortDescriptor?
+    public var isPositionsTableHovered: Bool
+    public var heldGroupOrder: [String]?
+    public var columnDrag: PortfolioColumnDragSession?
+    public var columnResize: PortfolioColumnResizeSession?
+    public var isInlineEditColumnsVisible: Bool
+    public var selectedCell: PortfolioSelectedCell?
+    public var activeCellEdit: PortfolioActiveCellEdit?
+    public var pendingModificationsByOrderId: [String: PortfolioPendingOrderModification]
+    public var isCancelAllArmed: Bool
+    public var modifyPopoverOrderId: String?
+    public var modifyPriceText: String
+    public var modifyQuantityText: String
+    public var clearedRejectedOrderIds: Set<String>
+    public var lastSeenPriceByPositionId: [String: Double]
+    public var flashDirectionByPositionId: [String: Int]
+    public var flashTickByPositionId: [String: Int]
+
+    public init(
+        activeTab: PortfolioTabId = .positions,
+        assetFilter: PortfolioAssetFilter = .all,
+        orderSymbolFilter: String? = nil,
+        fillRange: FillHistoryRange = .today,
+        columnLayout: PortfolioColumnLayout = .default,
+        sort: PortfolioSortDescriptor? = nil,
+        isPositionsTableHovered: Bool = false,
+        heldGroupOrder: [String]? = nil,
+        columnDrag: PortfolioColumnDragSession? = nil,
+        columnResize: PortfolioColumnResizeSession? = nil,
+        isInlineEditColumnsVisible: Bool = false,
+        selectedCell: PortfolioSelectedCell? = nil,
+        activeCellEdit: PortfolioActiveCellEdit? = nil,
+        pendingModificationsByOrderId: [String: PortfolioPendingOrderModification] = [:],
+        isCancelAllArmed: Bool = false,
+        modifyPopoverOrderId: String? = nil,
+        modifyPriceText: String = "",
+        modifyQuantityText: String = "",
+        clearedRejectedOrderIds: Set<String> = [],
+        lastSeenPriceByPositionId: [String: Double] = [:],
+        flashDirectionByPositionId: [String: Int] = [:],
+        flashTickByPositionId: [String: Int] = [:]
+    ) {
+        self.activeTab = activeTab
+        self.assetFilter = assetFilter
+        self.orderSymbolFilter = orderSymbolFilter
+        self.fillRange = fillRange
+        self.columnLayout = columnLayout
+        self.sort = sort
+        self.isPositionsTableHovered = isPositionsTableHovered
+        self.heldGroupOrder = heldGroupOrder
+        self.columnDrag = columnDrag
+        self.columnResize = columnResize
+        self.isInlineEditColumnsVisible = isInlineEditColumnsVisible
+        self.selectedCell = selectedCell
+        self.activeCellEdit = activeCellEdit
+        self.pendingModificationsByOrderId = pendingModificationsByOrderId
+        self.isCancelAllArmed = isCancelAllArmed
+        self.modifyPopoverOrderId = modifyPopoverOrderId
+        self.modifyPriceText = modifyPriceText
+        self.modifyQuantityText = modifyQuantityText
+        self.clearedRejectedOrderIds = clearedRejectedOrderIds
+        self.lastSeenPriceByPositionId = lastSeenPriceByPositionId
+        self.flashDirectionByPositionId = flashDirectionByPositionId
+        self.flashTickByPositionId = flashTickByPositionId
+    }
+}
+
+// MARK: - Portfolio Table, Popover, & Gallery Presentation Structs
+
+public struct PortfolioTabButtonViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: PortfolioTabId
+    public let title: String
+    public let count: Int
+    public let countText: String
+    public let isSelected: Bool
+}
+
+public struct PortfolioFilterSegmentViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let isSelected: Bool
+}
+
+public struct PortfolioActionButtonViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let isEnabled: Bool
+    public let disabledReason: String?
+    public let isDestructive: Bool
+
+    public init(
+        id: String,
+        title: String,
+        isEnabled: Bool = true,
+        disabledReason: String? = nil,
+        isDestructive: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.isEnabled = isEnabled
+        self.disabledReason = disabledReason
+        self.isDestructive = isDestructive
+    }
+}
+
+/// Column header in the `Positions` table (`Symbol` pinned first, sortable, draggable > 4 pt, edge-resizable up to 640 pt).
+public struct PortfolioPositionsHeaderCellViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let columnId: PortfolioColumnId?
+    public let editableColumn: PortfolioEditableCellColumn?
+    public let label: String
+    public let width: Double
+    public let isNumeric: Bool
+    public let isPinnedFirst: Bool
+    public let isMovable: Bool
+    public let hasResizeGrip: Bool
+    public let sortDirection: SortDirection?
+    public let isDragSource: Bool
+    public let tooltip: String
+}
+
+/// Individual cell in a `Positions` row (supporting live `Last` tick flash, What-If scenario values, and inline pencil-editing).
+public struct PortfolioPositionCellViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let columnKey: String
+    public let text: String
+    public let tone: SemanticValueTone
+    public let colorRole: SemanticColorRole
+    public let isFrozen: Bool
+    public let flashDirection: Int
+    public let isEditable: Bool
+    public let isCellSelected: Bool
+    public let isActivelyEditing: Bool
+    public let editingText: String?
+    public let hasPendingChange: Bool
+    public let pendingFromText: String?
+    public let pendingToText: String?
+    public let extraLegCountBadge: String?
+    public let tooltip: String?
+}
+
+/// Single rendered row in the `Positions` table (`positionRow`, `groupSubtotalRow`, `orderSentenceSubrow`, `draftRow`, or `totalFooterRow`).
+public struct PortfolioPositionsTableRowViewModel: Sendable, Hashable, Codable, Identifiable {
+    public enum Kind: String, Sendable, Hashable, Codable {
+        case sectionHeader
+        case draft
+        case position
+        case orderSentenceSubrow
+        case groupSubtotal
+        case loneWorkingOrder
+        case totalFooter
+    }
+
+    public let id: String
+    public let kind: Kind
+    public let positionId: String?
+    public let orderId: String?
+    public let draftKey: String?
+    public let underlyingSymbol: String
+    public let symbolTitle: String
+    public let subtitleName: String
+    public let isChildOfMultiRowGroup: Bool
+    public let isSelected: Bool
+    public let isMultiSelected: Bool
+    public let isDelayed: Bool
+    public let workingOrderChipText: String?
+    public let workingOrderMoreBadge: String?
+    public let workingOrderChipTooltip: String?
+    public let primaryWorkingOrderId: String?
+    public let cells: [PortfolioPositionCellViewModel]
+    public let hoverActions: [PortfolioActionButtonViewModel]
+    public let contextMenuItems: [ContextMenuItemSpec]
+}
+
+/// Column Chooser popover (`popover id: "portfolio.columns"`).
+/// Per `ANSWERS.md`, rows have no Move Up / Move Down menu items because their controls are in view and dragging + `⌥↑`/`⌥↓` order them.
+public struct PortfolioColumnChooserRowViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: PortfolioColumnId
+    public let label: String
+    public let isPinnedFirst: Bool
+    public let canHideAndMove: Bool
+}
+
+public struct PortfolioColumnChooserGroupViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: PortfolioColumnGroup
+    public let title: String
+    public let items: [PortfolioColumnChooserAddItemViewModel]
+}
+
+public struct PortfolioColumnChooserAddItemViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: PortfolioColumnId
+    public let label: String
+    public let tooltip: String?
+}
+
+public struct PortfolioColumnChooserViewModel: Sendable, Hashable, Codable {
+    public static let popoverId = "portfolio.columns"
+
+    public let isOpen: Bool
+    public let shownColumns: [PortfolioColumnChooserRowViewModel]
+    public let addableGroups: [PortfolioColumnChooserGroupViewModel]
+    public let isDefault: Bool
+    public let resetButtonTitle: String
+    public let inlineNote: InlineNote?
+}
+
+public struct PortfolioPositionsTabViewModel: Sendable, Hashable, Codable {
+    public let filters: [PortfolioFilterSegmentViewModel]
+    public let headers: [PortfolioPositionsHeaderCellViewModel]
+    public let rows: [PortfolioPositionsTableRowViewModel]
+    public let totalFooterRow: PortfolioPositionsTableRowViewModel
+    public let selectablePositionIds: [String]
+    public let isEmpty: Bool
+    public let emptyText: String
+    public let isSortedByLiveColumn: Bool
+    public let isOrderHeldWhilePointing: Bool
+    public let topHintText: String?
+    public let isColumnsButtonEnabled: Bool
+    public let columnsButtonDisabledReason: String?
+    public let activeColumnDragLabel: String?
+    public let activeColumnDragDropLineX: Double?
+}
+
+/// Working order row on the `Orders` tab (`portfolio.js` `orders`, enriched with `T23` `OrderGroup`, `OrderWaitingReason`, & `StopProtectionGapWarning`).
+public struct PortfolioWorkingOrderRowViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let orderId: String
+    public let underlyingSymbol: String
+    public let instrumentDisplayLabel: String
+    public let titleText: String
+    public let detailText: String
+    public let quantityText: String
+    public let isPartiallyFilled: Bool
+    public let fillProgressPercent: Double
+    public let partialFillTooltip: String?
+    public let priceCellText: String
+    public let distanceText: String
+    public let distanceTooltip: String?
+    public let tifText: String
+    public let hoursBadgeText: String?
+    public let hoursTooltip: String?
+    public let statusLabel: String
+    public let statusDetailText: String
+    public let isStatusWarning: Bool
+    public let isPlacedInAnotherApp: Bool
+    public let placedInAnotherAppNote: String?
+    public let groupId: String?
+    public let groupRole: OrderGroupRole?
+    public let waitingReason: OrderWaitingReason?
+    public let stopGapWarning: StopProtectionGapWarning?
+    public let pendingModification: PortfolioPendingOrderModification?
+    public let isSelected: Bool
+    public let actions: [PortfolioActionButtonViewModel]
+    public let contextMenuItems: [ContextMenuItemSpec]
+}
+
+/// Row under `Done today` on the `Orders` tab (today's fills, today's cancelled orders, and rejected orders, newest first).
+public struct PortfolioDoneTodayRowViewModel: Sendable, Hashable, Codable, Identifiable {
+    public enum EntryKind: String, Sendable, Hashable, Codable {
+        case fill
+        case cancelled
+        case rejected
+    }
+
+    public let id: String
+    public let entityId: String
+    public let kind: EntryKind
+    public let underlyingSymbol: String
+    public let instrumentLabel: String
+    public let titleText: String
+    public let quantityText: String
+    public let priceText: String
+    public let summaryLine: String
+    public let stateLabel: String
+    public let stateDetail: String
+    public let timeLabel: String?
+    public let replayMinuteET: Int?
+    public let isRejected: Bool
+    public let isSelected: Bool
+    public let contextMenuItems: [ContextMenuItemSpec]
+}
+
+public struct PortfolioOrdersTabViewModel: Sendable, Hashable, Codable {
+    public let workingRows: [PortfolioWorkingOrderRowViewModel]
+    public let orderGroups: [OrderGroup]
+    public let doneTodayRows: [PortfolioDoneTodayRowViewModel]
+    public let symbolFilter: String?
+    public let isEmpty: Bool
+    public let emptyText: String
+    public let cancellableOrderCount: Int
+    public let canCancelAll: Bool
+    public let cancelAllDisabledReason: String?
+    public let isCancelAllArmed: Bool
+    public let cancelAllArmedPromptText: String
+}
+
+/// Inline `Modify…` popover (`popover id: "portfolio.modify"`), driven by `PortfolioModifyFieldSpec` (`MODK`).
+public struct PortfolioModifyPopoverViewModel: Sendable, Hashable, Codable {
+    public static let popoverId = "portfolio.modify"
+
+    public let isOpen: Bool
+    public let orderId: String?
+    public let titleText: String
+    public let detailText: String
+    public let fieldSpec: PortfolioModifyFieldSpec?
+    public let showsPriceField: Bool
+    public let priceFieldLabel: String
+    public let marketPriceOnlyNote: String?
+    public let priceInputText: String
+    public let quantityInputText: String
+    public let canReviewChange: Bool
+    public let disabledReason: String?
+    public let proposedPatch: BrokerOrderPatch?
+    public let footerLine: String
+}
+
+/// Single execution row on the `Filled` tab (`portfolio.js` `filled`).
+public struct PortfolioFilledRowViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let executionId: String
+    public let underlyingSymbol: String
+    public let instrumentLabel: String
+    public let timeLabel: String
+    public let timeTooltip: String
+    public let isPriorEveningFill: Bool
+    public let sideWord: String
+    public let sideTone: SemanticValueTone
+    public let quantityText: String
+    public let priceText: String
+    public let sessionAndVenueText: String
+    public let commissionText: String
+    public let isWaitingForCommission: Bool
+    public let specialMarkText: String?
+    public let specialMarkTooltip: String?
+    public let realizedPnLText: String
+    public let realizedTone: SemanticValueTone
+    public let replayDayOffset: Int
+    public let replayMinuteET: Int
+    public let isSelected: Bool
+    public let contextMenuItems: [ContextMenuItemSpec]
+}
+
+/// Trade-date group header + rows on the `Filled` tab (`Today (from IBKR)`, `IB Gateway`, `Recorded by Keel`, `IB statement`).
+public struct PortfolioFilledDaySectionViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let tradeDate: TradeDate
+    public let dayLabel: String
+    public let fillCountLabel: String
+    public let commissionSubtotalText: String
+    public let realizedSubtotalText: String
+    public let realizedTone: SemanticValueTone
+    public let provenancePillText: String
+    public let provenanceTooltip: String
+    public let rows: [PortfolioFilledRowViewModel]
+}
+
+public struct PortfolioFilledTabViewModel: Sendable, Hashable, Codable {
+    public let rangeSegments: [PortfolioFilterSegmentViewModel]
+    public let activeRange: FillHistoryRange
+    public let daySections: [PortfolioFilledDaySectionViewModel]
+    public let isEmpty: Bool
+    public let showsStatementSetupHint: Bool
+    public let statementSetupHintText: String
+}
+
+/// Single cancelled/expired order row on the `Cancelled` tab (`ANSWERS.md` & `T23`: today-only from IBKR, no day groups, no day filter).
+public struct PortfolioCancelledRowViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let orderId: String
+    public let underlyingSymbol: String
+    public let instrumentLabel: String
+    public let timeLabel: String
+    public let orderSummaryText: String
+    public let quantityText: String
+    public let tifText: String
+    public let reasonText: String
+    public let replayMinuteET: Int?
+    public let isSelected: Bool
+    public let contextMenuItems: [ContextMenuItemSpec]
+}
+
+public struct PortfolioCancelledTabViewModel: Sendable, Hashable, Codable {
+    public let rows: [PortfolioCancelledRowViewModel]
+    public let isEmpty: Bool
+    public var hasDayGroups: Bool { false }
+    public var hasDayFilter: Bool { false }
+    /// Verbatim sentence required by `ANSWERS.md` & `T23`: `"Cancelled orders come from IBKR and cover today only."`.
+    public let provenanceSentence: String
+}
+
+/// Sub-line inside a 4-tab `Portfolio` Gallery tile (`Q-Peek.src.html` `PK.tile`).
+public struct PortfolioGalleryTileLineViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let timePrefix: String?
+    public let text: String
+    public let rightValueText: String?
+    public let tone: SemanticValueTone
+    public let hasOrderMarker: Bool
+    public let isStopMarker: Bool
+    public let tooltip: String?
+}
+
+/// Gallery tile across all 4 `Portfolio` tabs (`Positions` grouped by underlying, `Orders` working orders, `Filled` trade-date tiles, `Cancelled` today's cancelled orders).
+public struct PortfolioGalleryTileViewModel: Sendable, Hashable, Codable, Identifiable {
+    public enum Kind: String, Sendable, Hashable, Codable {
+        case underlyingPosition
+        case workingOrder
+        case fillTradeDay
+        case cancelledOrder
+    }
+
+    public let id: String
+    public let kind: Kind
+    public let selectionTarget: WorkspaceSelection
+    public let underlyingSymbol: String
+    public let titleText: String
+    public let headerRightText: String
+    public let changeText: String?
+    public let changeTone: SemanticValueTone
+    public let sideBadgeText: String?
+    public let sideTone: SemanticValueTone
+    public let subtitleText: String
+    public let statusOrPnLText: String
+    public let statusOrPnLTone: SemanticValueTone
+    public let sentenceText: String?
+    public let sparkline: SparklineGeometry?
+    public let dashedOrderLevelY: Double?
+    public let hasNoProtectiveStopWarning: Bool
+    public let averageCostLabel: String?
+    public let lines: [PortfolioGalleryTileLineViewModel]
+    public let footerLeftText: String?
+    public let footerRightText: String?
+    public let isFrozen: Bool
+    public let isSelected: Bool
+    public let contextMenuItems: [ContextMenuItemSpec]
+}
+
+public struct PortfolioGalleryViewModel: Sendable, Hashable, Codable {
+    public let isActive: Bool
+    public let activeTab: PortfolioTabId
+    public let tiles: [PortfolioGalleryTileViewModel]
+    public let isEmpty: Bool
+    public let emptyText: String
+    public let footerGuidanceNote: String
+}
+
+// MARK: - PortfolioViewModel
+
+/// Complete testable `KeelCore` presentation model for the `Portfolio` page (`PLAN.md` T16, `FEATURE-SPEC.md` §2, `portfolio.js`).
+public struct PortfolioViewModel: Sendable, Hashable, Codable {
+    public let displayMode: WorkspaceDisplayMode
+    public let activeTab: PortfolioTabId
+    public let tabs: [PortfolioTabButtonViewModel]
+    public let accountHeader: AccountHeaderViewModel
+    public let isFrozen: Bool
+    public let frozenText: String?
+    public let isReplaying: Bool
+    public let replayBannerText: String?
+    public let positionsTab: PortfolioPositionsTabViewModel
+    public let ordersTab: PortfolioOrdersTabViewModel
+    public let filledTab: PortfolioFilledTabViewModel
+    public let cancelledTab: PortfolioCancelledTabViewModel
+    public let gallery: PortfolioGalleryViewModel
+    public let columnChooser: PortfolioColumnChooserViewModel
+    public let modifyPopover: PortfolioModifyPopoverViewModel
+    public let ordersInlineNote: InlineNote?
+    public let columnsInlineNote: InlineNote?
+
+    // MARK: - Pure Cell Pencil-Edit Parsers (`portfolio.js` `parsePx` & `qtyWords`)
+
+    /// Parses user-typed cell price strings (`"185.50"`, `"bid"`, `"ask"`, `"last"`, `"mid"`, `"+1%"`, `"−2%"`) without sending any order (`portfolio.js` `parsePx`).
+    public static func parseTypedCellPrice(
+        _ rawText: String,
+        quote: Quote?,
+        referencePrice: Double?
+    ) -> Double? {
+        let cleaned = KeelFormat.normalizeMinus(rawText)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: "")
+            .lowercased()
+        guard !cleaned.isEmpty else { return nil }
+
+        switch cleaned {
+        case "bid":
+            return quote?.bid.flatMap { $0 > 0 ? ChartGeometry.snap($0, to: 0.01) : nil }
+        case "ask":
+            return quote?.ask.flatMap { $0 > 0 ? ChartGeometry.snap($0, to: 0.01) : nil }
+        case "last":
+            return quote?.last.flatMap { $0 > 0 ? ChartGeometry.snap($0, to: 0.01) : nil }
+        case "mid":
+            return quote?.midpoint.flatMap { $0 > 0 ? ChartGeometry.snap($0, to: 0.01) : nil }
+        default:
+            break
+        }
+
+        if cleaned.hasSuffix("%") {
+            let numberPart = String(cleaned.dropLast())
+            if (numberPart.hasPrefix("+") || numberPart.hasPrefix("-")),
+               let pct = Double(numberPart),
+               pct.isFinite,
+               let base = referencePrice,
+               base.isFinite,
+               base > 0 {
+                let adjusted = ChartGeometry.snap(base * (1.0 + pct / 100.0), to: 0.01)
+                return adjusted > 0 ? adjusted : nil
+            }
+            return nil
+        }
+
+        guard let value = Double(cleaned), value.isFinite, value > 0 else {
+            return nil
+        }
+        return ChartGeometry.snap(value, to: 0.01)
+    }
+
+    /// Evaluates a typed target position quantity in cell pencil-edit mode (`portfolio.js` `qtyWords`).
+    public static func describeQuantityEdit(
+        currentSignedQuantity: Int,
+        typedText: String
+    ) -> (isValid: Bool, deltaQuantity: Int, orderSide: OrderSide, hintText: String) {
+        let cleaned = typedText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: "")
+        let heldAbs = abs(currentSignedQuantity)
+        guard let targetAbs = Int(cleaned), targetAbs >= 0, targetAbs != heldAbs else {
+            return (false, 0, .buy, "Type the quantity you want to hold.")
+        }
+        let delta = targetAbs - heldAbs
+        let isLong = currentSignedQuantity >= 0
+        let shouldBuy = isLong ? (delta > 0) : (delta < 0)
+        let side: OrderSide = shouldBuy ? .buy : .sell
+        let absDelta = abs(delta)
+        let hint = "\(side.label) \(KeelFormat.integer(absDelta)) to reach \(KeelFormat.integer(targetAbs)) (Return parks a draft)"
+        return (true, absDelta, side, hint)
+    }
+}
+
+// MARK: - KeelStore Portfolio & Account Extensions
+
+extension KeelStore {
+    /// Builds the live `AccountHeaderViewModel` (6 hero tiles, 7 detail figures, Margin Outlook popover, What-If stress test).
+    public func accountHeaderViewModel(layout: AccountHeaderLayout = .row) -> AccountHeaderViewModel {
+        let rows = currentPortfolioPositionRows()
+        let snapshot = currentEffectiveAccountFigures(positionRows: rows)
+        let replayLabel = replayEngine.isReplaying
+            ? CanonicalMarket.dayInfo(tradeDayOffset: replayEngine.moment.tradeDayOffset).label
+            : nil
+        let lostLabel = currentLostConnectionClockLabel()
+        let selectedPosId: String?
+        if case .position(let pid) = selection {
+            selectedPosId = pid
+        } else {
+            selectedPosId = nil
+        }
+        return AccountHeaderViewModel.build(
+            snapshot: snapshot,
+            livePnL: replayEngine.isReplaying ? nil : liveAccountPnL,
+            positionRows: rows,
+            accountState: accountState,
+            isWhatIfOpen: isWhatIfOpen,
+            selectedPositionId: selectedPosId,
+            isMarginPopoverOpen: overlays.popover?.id == AccountHeroTileViewModel.marginOutlookPopoverId,
+            isConnected: connectionState.isConnected,
+            lostConnectionAtLabel: lostLabel,
+            replayDayLabel: replayLabel,
+            riseAndFall: settings.riseAndFall,
+            layout: layout,
+            localizer: localizer
+        )
+    }
+
+    /// Builds the complete `PortfolioViewModel` across all 4 tabs (`Positions`, `Orders`, `Filled`, `Cancelled`) in `List` and `Gallery` modes.
+    public func portfolioViewModel() async -> PortfolioViewModel {
+        let currentTD = currentReferenceTradeDate()
+        let fillGroupsForRange = (try? await orderLedger.fillGroups(
+            range: portfolioState.fillRange,
+            currentTradeDate: currentTD
+        )) ?? []
+        let todayFillGroups = (try? await orderLedger.fillGroups(
+            range: .today,
+            currentTradeDate: currentTD
+        )) ?? []
+        let showStmtHint = (try? await orderLedger.shouldShowStatementSetupHint(
+            range: portfolioState.fillRange,
+            currentTradeDate: currentTD
+        )) ?? (portfolioState.fillRange == .sevenDays)
+        return buildPortfolioViewModel(
+            fillGroupsForRange: fillGroupsForRange,
+            todayFillGroups: todayFillGroups,
+            showStatementHint: showStmtHint,
+            currentTradeDate: currentTD
+        )
+    }
+
+    // MARK: - Account & What-If Mutations
+
+    public func setAccountDetailsExpanded(_ expanded: Bool) {
+        guard accountState.isDetailsExpanded != expanded else { return }
+        accountState.isDetailsExpanded = expanded
+        notifyT16StateChanged()
+    }
+
+    public func setWhatIfOpen(_ open: Bool) {
+        if open && replayEngine.isReplaying {
+            return
+        }
+        setT16WhatIfOpenFlag(open)
+        if !open {
+            accountState.whatIfMoveInputText = nil
+        }
+        notifyT16StateChanged()
+    }
+
+    public func setWhatIfMovePercent(_ rawMove: Double) {
+        guard !replayEngine.isReplaying else { return }
+        accountState.whatIfMovePercent = WhatIfEngine.clampMove(rawMove)
+        accountState.whatIfMoveInputText = nil
+        setT16WhatIfOpenFlag(true)
+        notifyT16StateChanged()
+    }
+
+    public func setWhatIfMoveInputText(_ text: String?) {
+        accountState.whatIfMoveInputText = text
+        notifyT16StateChanged()
+    }
+
+    @discardableResult
+    public func commitWhatIfMoveInputText() -> Bool {
+        guard let text = accountState.whatIfMoveInputText else { return false }
+        if let parsed = WhatIfEngine.parseMoveText(text) {
+            setWhatIfMovePercent(parsed)
+            return true
+        }
+        accountState.whatIfMoveInputText = nil
+        notifyT16StateChanged()
+        return false
+    }
+
+    public func nudgeWhatIfMove(direction: Int, isShift: Bool = false) {
+        let next = WhatIfEngine.nudgeMove(
+            accountState.whatIfMovePercent,
+            direction: direction,
+            isLargeStep: isShift
+        )
+        setWhatIfMovePercent(next)
+    }
+
+    public func resetWhatIfMove() {
+        setWhatIfMovePercent(0.0)
+    }
+
+    public func clearWhatIfUnderlyingFocus() {
+        setSelection(nil)
+    }
+
+    public func toggleMarginOutlookPopover(anchor: OverlayAnchorRect? = nil) {
+        togglePopover(AccountHeroTileViewModel.marginOutlookPopoverId, anchor: anchor)
+    }
+
+    // MARK: - Portfolio Tab, Filter, Range, & Hover Freeze Mutations
+
+    public func selectPortfolioTab(_ tab: PortfolioTabId, symbolFilter: String? = nil) {
+        portfolioState.activeTab = tab
+        portfolioState.isCancelAllArmed = false
+        if let symbolFilter {
+            portfolioState.orderSymbolFilter = symbolFilter
+        }
+        notifyT16StateChanged()
+    }
+
+    public func setPortfolioAssetFilter(_ filter: PortfolioAssetFilter) {
+        portfolioState.assetFilter = filter
+        notifyT16StateChanged()
+    }
+
+    public func setPortfolioOrderSymbolFilter(_ symbol: String?) {
+        if let symbol, !symbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            portfolioState.orderSymbolFilter = (try? Contract.normalizeUSSymbol(symbol))
+                ?? symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        } else {
+            portfolioState.orderSymbolFilter = nil
+        }
+        notifyT16StateChanged()
+    }
+
+    public func setPortfolioFillRange(_ range: FillHistoryRange) {
+        portfolioState.fillRange = range
+        notifyT16StateChanged()
+    }
+
+    /// Freezes or unfreezes `Positions` row order while sorted by a live ticking column (`FEATURE-SPEC.md` §2, `portfolio.js` `enter`/`leave`).
+    public func setPortfolioPositionsHovered(_ hovered: Bool) {
+        portfolioState.isPositionsTableHovered = hovered
+        if hovered {
+            if portfolioState.sort?.column.isLive == true, portfolioState.heldGroupOrder == nil {
+                let projection = PortfolioCalculator.projectPositions(
+                    rows: currentPortfolioPositionRows(),
+                    filter: portfolioState.assetFilter,
+                    sort: portfolioState.sort,
+                    heldGroupOrder: nil
+                )
+                portfolioState.heldGroupOrder = projection.groups.map(\.underlyingSymbol)
+            }
+        } else {
+            portfolioState.heldGroupOrder = nil
+        }
+        notifyT16StateChanged()
+    }
+
+    /// Clicks a `Positions` column header to cycle `ascending -> descending -> nil` (`portfolio.js` `sortClick`).
+    public func togglePortfolioSort(column: PortfolioColumnId) {
+        portfolioState.sort = PortfolioSortDescriptor.toggled(
+            current: portfolioState.sort,
+            clickedColumn: column
+        )
+        portfolioState.heldGroupOrder = nil
+        if portfolioState.isPositionsTableHovered, portfolioState.sort?.column.isLive == true {
+            let projection = PortfolioCalculator.projectPositions(
+                rows: currentPortfolioPositionRows(),
+                filter: portfolioState.assetFilter,
+                sort: portfolioState.sort,
+                heldGroupOrder: nil
+            )
+            portfolioState.heldGroupOrder = projection.groups.map(\.underlyingSymbol)
+        }
+        notifyT16StateChanged()
+    }
+
+    // MARK: - Portfolio Column Chooser, Header Drag (> 4 pt), Edge Resize (<= 640 pt), & Undo
+
+    public func togglePortfolioColumnChooser(anchor: OverlayAnchorRect? = nil) {
+        guard !isWhatIfOpen else { return }
+        togglePopover(PortfolioColumnChooserViewModel.popoverId, anchor: anchor)
+    }
+
+    public func beginPortfolioColumnDrag(column: PortfolioColumnId, startX: Double) {
+        let initialIdx = portfolioState.columnLayout.visibleColumns.firstIndex(of: column) ?? 1
+        portfolioState.columnDrag = PortfolioColumnDragSession(
+            column: column,
+            startX: startX,
+            currentX: startX,
+            hasExceededThreshold: false,
+            destinationIndex: max(1, initialIdx),
+            dropLineX: startX
+        )
+        notifyT16StateChanged()
+    }
+
+    /// Updates a `Positions` column drag; movement `<= 4 pt` stays a click, and `Symbol` remains pinned at index 0.
+    public func updatePortfolioColumnDrag(
+        currentX: Double,
+        columnMidpoints: [(column: PortfolioColumnId, leftX: Double, rightX: Double)] = []
+    ) {
+        guard var drag = portfolioState.columnDrag else { return }
+        drag.currentX = currentX
+        if abs(currentX - drag.startX) > PortfolioColumnDragSession.dragThresholdPoints {
+            drag.hasExceededThreshold = true
+        }
+        if drag.column != .symbol && drag.hasExceededThreshold {
+            let others = columnMidpoints.filter { $0.column != drag.column }
+            if !others.isEmpty {
+                let passed = others.filter { (($0.leftX + $0.rightX) / 2.0) < currentX }.count
+                let dest = max(1, min(others.count, passed))
+                drag.destinationIndex = dest
+                drag.dropLineX = dest < others.count ? others[dest].leftX : others[others.count - 1].rightX
+            }
+        }
+        portfolioState.columnDrag = drag
+        notifyT16StateChanged()
+    }
+
+    /// Ends a `Positions` column drag (`< 4 pt` without `Esc` sorts the column; `Esc` cancels without mutating; drop pushes `"Undo Column Change"`).
+    public func endPortfolioColumnDrag(cancelled: Bool = false) async {
+        guard let drag = portfolioState.columnDrag else { return }
+        portfolioState.columnDrag = nil
+        if !drag.hasExceededThreshold {
+            if !cancelled {
+                togglePortfolioSort(column: drag.column)
+            } else {
+                notifyT16StateChanged()
+            }
+            return
+        }
+        guard !cancelled, drag.column != .symbol else {
+            notifyT16StateChanged()
+            return
+        }
+        await applyPortfolioColumnLayout(
+            portfolioState.columnLayout.moving(drag.column, to: drag.destinationIndex),
+            noteText: "Moved \(drag.column.label)."
+        )
+    }
+
+    public func movePortfolioColumn(_ column: PortfolioColumnId, toIndex destinationIndex: Int) async {
+        guard column != .symbol else { return }
+        await applyPortfolioColumnLayout(
+            portfolioState.columnLayout.moving(column, to: destinationIndex),
+            noteText: "Moved \(column.label)."
+        )
+    }
+
+    public func movePortfolioColumnByKeyboard(_ column: PortfolioColumnId, offset: Int) async {
+        guard column != .symbol,
+              offset != 0,
+              let currentIdx = portfolioState.columnLayout.visibleColumns.firstIndex(of: column) else {
+            return
+        }
+        let targetIdx = max(1, min(portfolioState.columnLayout.visibleColumns.count - 1, currentIdx + offset))
+        guard targetIdx != currentIdx else { return }
+        await movePortfolioColumn(column, toIndex: targetIdx)
+    }
+
+    public func setPortfolioColumnVisible(_ column: PortfolioColumnId, isVisible: Bool) async {
+        guard column != .symbol else { return }
+        let next = isVisible
+            ? portfolioState.columnLayout.showing(column)
+            : portfolioState.columnLayout.hiding(column)
+        let note = "\(column.label) is \(isVisible ? "shown" : "hidden")."
+        await applyPortfolioColumnLayout(next, noteText: note)
+    }
+
+    public func beginPortfolioColumnResize(column: PortfolioColumnId, startX: Double) {
+        let w0 = portfolioState.columnLayout.width(for: column)
+        portfolioState.columnResize = PortfolioColumnResizeSession(
+            column: column,
+            startX: startX,
+            initialWidth: w0,
+            currentWidth: w0,
+            previousLayout: portfolioState.columnLayout
+        )
+        notifyT16StateChanged()
+    }
+
+    public func updatePortfolioColumnResize(currentX: Double) {
+        guard var session = portfolioState.columnResize else { return }
+        let delta = currentX - session.startX
+        let clamped = PortfolioColumnLayout.clampWidth(session.initialWidth + delta, for: session.column)
+        session.currentWidth = clamped
+        portfolioState.columnResize = session
+        portfolioState.columnLayout = portfolioState.columnLayout.resizing(session.column, to: clamped)
+        notifyT16StateChanged()
+    }
+
+    public func endPortfolioColumnResize(cancelled: Bool = false) async {
+        guard let session = portfolioState.columnResize else { return }
+        portfolioState.columnResize = nil
+        if cancelled {
+            portfolioState.columnLayout = session.previousLayout
+            notifyT16StateChanged()
+            return
+        }
+        let finalLayout = portfolioState.columnLayout
+        portfolioState.columnLayout = session.previousLayout
+        let widthInt = Int(finalLayout.width(for: session.column).rounded())
+        await applyPortfolioColumnLayout(
+            finalLayout,
+            noteText: "\(session.column.label) is \(widthInt) px wide."
+        )
+    }
+
+    /// Double-click on a column's right edge restores its default width (`FEATURE-SPEC.md` §2).
+    public func resetPortfolioColumnWidth(_ column: PortfolioColumnId) async {
+        guard portfolioState.columnLayout.customWidths[column] != nil else { return }
+        await applyPortfolioColumnLayout(
+            portfolioState.columnLayout.resettingWidth(of: column),
+            noteText: "\(column.label) is back to its default width."
+        )
+    }
+
+    public func resetAllPortfolioColumns() async {
+        await applyPortfolioColumnLayout(
+            .default,
+            noteText: "Columns are back to the default order and widths."
+        )
+    }
+
+    private func applyPortfolioColumnLayout(_ nextLayout: PortfolioColumnLayout, noteText: String) async {
+        let previousLayout = portfolioState.columnLayout
+        guard nextLayout != previousLayout else { return }
+        portfolioState.columnLayout = nextLayout
+        await undoStack.record(
+            label: "Undo Column Change",
+            area: .columns,
+            noteText: noteText,
+            undo: { @MainActor [weak self] in
+                self?.portfolioState.columnLayout = previousLayout
+            },
+            redo: { @MainActor [weak self] in
+                self?.portfolioState.columnLayout = nextLayout
+            }
+        )
+        await refreshT16UndoAndWatchlists()
+    }
+
+    // MARK: - Cell Pencil-Edit (Opens/Parks Draft or Pending Patch Without Sending)
+
+    public func setPortfolioInlineEditMode(_ enabled: Bool) {
+        portfolioState.isInlineEditColumnsVisible = enabled
+        if !enabled {
+            portfolioState.selectedCell = nil
+            portfolioState.activeCellEdit = nil
+        }
+        notifyT16StateChanged()
+    }
+
+    public func selectPortfolioCell(positionId: String, column: PortfolioEditableCellColumn) {
+        setSelection(.position(id: positionId))
+        portfolioState.selectedCell = PortfolioSelectedCell(positionId: positionId, column: column)
+        notifyT16StateChanged()
+    }
+
+    @discardableResult
+    public func beginPortfolioCellEdit(positionId: String, column: PortfolioEditableCellColumn) -> Bool {
+        let rows = currentPortfolioPositionRows()
+        guard let row = rows.first(where: { $0.id == positionId }) else { return false }
+        if row.isOption && column == .quantity {
+            return false
+        }
+        setSelection(.position(id: positionId))
+        portfolioState.selectedCell = PortfolioSelectedCell(positionId: positionId, column: column)
+
+        let seedText: String
+        switch column {
+        case .quantity:
+            seedText = String(abs(row.quantity))
+        case .entry:
+            seedText = firstLegDisplayPrice(orders: row.workingOrderLegs.entry)
+        case .stop:
+            seedText = firstLegDisplayPrice(orders: row.workingOrderLegs.stop)
+        case .target:
+            seedText = firstLegDisplayPrice(orders: row.workingOrderLegs.target)
+        }
+        portfolioState.activeCellEdit = PortfolioActiveCellEdit(
+            positionId: positionId,
+            column: column,
+            text: seedText
+        )
+        setTextInputFocused(true)
+        return true
+    }
+
+    public func updatePortfolioCellEditText(_ text: String) {
+        guard var edit = portfolioState.activeCellEdit else { return }
+        edit.text = text
+        portfolioState.activeCellEdit = edit
+        notifyT16StateChanged()
+    }
+
+    public func stepPortfolioCellEdit(direction: Int, isShift: Bool = false) {
+        guard var edit = portfolioState.activeCellEdit, direction != 0 else { return }
+        let rows = currentPortfolioPositionRows()
+        guard let row = rows.first(where: { $0.id == edit.positionId }) else { return }
+        let mult = (direction > 0 ? 1 : -1) * (isShift ? 10 : 1)
+
+        if edit.column == .quantity {
+            let current = Int(edit.text.replacingOccurrences(of: ",", with: "")) ?? abs(row.quantity)
+            edit.text = String(max(0, current + mult))
+        } else {
+            let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
+            let base = PortfolioViewModel.parseTypedCellPrice(edit.text, quote: q, referencePrice: row.lastPrice)
+                ?? row.lastPrice
+                ?? row.averagePrice
+            let nextPx = max(0.01, ChartGeometry.snap(base + Double(mult) * 0.01, to: 0.01))
+            edit.text = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), nextPx)
+        }
+        portfolioState.activeCellEdit = edit
+        notifyT16StateChanged()
+    }
+
+    public func cancelPortfolioCellEdit() {
+        portfolioState.activeCellEdit = nil
+        setTextInputFocused(false)
+    }
+
+    /// Commits a cell pencil-edit: parks an `OrderDraft` or stages a `PortfolioPendingOrderModification`, **never** transmitting an order (`FEATURE-SPEC.md` §2, `portfolio.js` `commitEdit`).
+    @discardableResult
+    public func commitPortfolioCellEdit() async -> Bool {
+        guard let edit = portfolioState.activeCellEdit else { return false }
+        portfolioState.activeCellEdit = nil
+        setTextInputFocused(false)
+
+        let rows = currentPortfolioPositionRows()
+        guard let row = rows.first(where: { $0.id == edit.positionId }) else {
+            notifyT16StateChanged()
+            return false
+        }
+
+        if edit.column == .quantity {
+            let parsed = PortfolioViewModel.describeQuantityEdit(
+                currentSignedQuantity: row.quantity,
+                typedText: edit.text
+            )
+            guard parsed.isValid else {
+                notifyT16StateChanged()
+                return false
+            }
+            let q = quote(for: row.contract)
+            let defaultLimit = (parsed.orderSide == .buy) ? (q?.ask ?? q?.last) : (q?.bid ?? q?.last)
+            let draft = OrderDraft(
+                contract: row.contract,
+                side: parsed.orderSide,
+                orderType: "LMT",
+                sizeMode: .shares,
+                quantity: parsed.deltaQuantity,
+                limitPrice: defaultLimit,
+                tif: settings.defaultTimeInForce,
+                tradingHours: settings.defaultTradingHours,
+                isTouched: true
+            )
+            parkOrderDraftDirectly(draft)
+            await undoStack.postNote(
+                in: .orders,
+                text: "Parked a draft: \(parsed.orderSide.label) \(KeelFormat.integer(parsed.deltaQuantity)) \(row.underlyingSymbol). It shows under Pending; nothing was sent.",
+                kind: .info
+            )
+            await refreshT16UndoAndWatchlists()
+            return true
+        }
+
+        let legOrders: [Order]
+        switch edit.column {
+        case .entry: legOrders = row.workingOrderLegs.entry
+        case .stop: legOrders = row.workingOrderLegs.stop
+        case .target: legOrders = row.workingOrderLegs.target
+        case .quantity: legOrders = []
+        }
+
+        let existingOrder = legOrders.first
+        let existingPrice = existingOrder.flatMap { ord in
+            ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice ?? ord.relevantPriceCap
+        }
+        let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
+        guard let typedPrice = PortfolioViewModel.parseTypedCellPrice(
+            edit.text,
+            quote: q,
+            referencePrice: existingPrice ?? row.lastPrice
+        ) else {
+            await undoStack.postNote(
+                in: .orders,
+                text: "Type a price, or bid, ask, last or a percentage such as +1%.",
+                kind: .warning
+            )
+            await refreshT16UndoAndWatchlists()
+            return false
+        }
+
+        if let existingOrder {
+            let spec = PortfolioModifyFieldSpec.spec(for: existingOrder)
+            let patch = spec.buildPatch(for: existingOrder, parsedPrice: typedPrice, parsedQuantity: nil)
+            guard let pending = PortfolioPendingOrderModification.make(orderId: existingOrder.id, patch: patch) else {
+                notifyT16StateChanged()
+                return false
+            }
+            portfolioState.pendingModificationsByOrderId[existingOrder.id] = pending
+            notifyT16StateChanged()
+            return true
+        }
+
+        let side: OrderSide
+        if edit.column == .entry {
+            side = row.isLong ? .buy : .sell
+        } else {
+            side = row.isLong ? .sell : .buy
+        }
+        let isStopLeg = (edit.column == .stop)
+        let draft = OrderDraft(
+            contract: row.contract,
+            side: side,
+            orderType: isStopLeg ? "STP" : "LMT",
+            sizeMode: .shares,
+            quantity: edit.column == .entry ? 100 : abs(row.quantity),
+            limitPrice: isStopLeg ? nil : typedPrice,
+            stopPrice: isStopLeg ? typedPrice : nil,
+            tif: settings.defaultTimeInForce,
+            tradingHours: settings.defaultTradingHours,
+            isTouched: true
+        )
+        parkOrderDraftDirectly(draft)
+        let kindWord = isStopLeg ? "stop" : "limit"
+        await undoStack.postNote(
+            in: .orders,
+            text: "Parked a draft: \(side.label) \(row.underlyingSymbol) \(kindWord) \(KeelFormat.decimal(typedPrice, decimals: 2)). It shows under Pending; nothing was sent.",
+            kind: .info
+        )
+        await refreshT16UndoAndWatchlists()
+        return true
+    }
+
+    public func dropPendingOrderModification(orderId: String) {
+        portfolioState.pendingModificationsByOrderId.removeValue(forKey: orderId)
+        notifyT16StateChanged()
+    }
+
+    @discardableResult
+    public func resumeParkedDraft(key: String) -> Bool {
+        guard let parked = parkedOrderDraftsByKey[key] else { return false }
+        let gate = currentTradeGate(forSymbol: parked.contract.symbol)
+        guard gate.isAllowed else {
+            raiseT16GateAlert(gate.reason)
+            return false
+        }
+        activateT16OrderDraft(parked, removeParkedKey: key)
+        return true
+    }
+
+    @discardableResult
+    public func discardOrderDraft(key: String) async -> Bool {
+        if let active = activeOrderDraft, (active.contract.id == key || active.contract.symbol == key) {
+            clearT16ActiveOrderDraft()
+            if active.isTouched {
+                let sym = active.contract.symbol
+                await undoStack.record(
+                    label: "Discard Draft",
+                    area: .draft,
+                    noteText: "Discarded the \(sym) draft.",
+                    undo: { @MainActor [weak self] in
+                        self?.parkOrderDraftDirectly(active)
+                    },
+                    redo: { @MainActor [weak self] in
+                        self?.removeT16ParkedDraft(key: active.contract.id)
+                    }
+                )
+                await refreshT16UndoAndWatchlists()
+            }
+            return true
+        }
+        guard let parked = parkedOrderDraftsByKey[key]
+            ?? parkedOrderDraftsByKey.values.first(where: { $0.contract.symbol == key }) else {
+            return false
+        }
+        let actualKey = parkedOrderDraftsByKey[key] != nil ? key : parked.contract.id
+        removeT16ParkedDraft(key: actualKey)
+        let sym = parked.contract.symbol
+        await undoStack.record(
+            label: "Discard Draft",
+            area: .draft,
+            noteText: "Discarded the \(sym) draft.",
+            undo: { @MainActor [weak self] in
+                self?.parkOrderDraftDirectly(parked)
+            },
+            redo: { @MainActor [weak self] in
+                self?.removeT16ParkedDraft(key: actualKey)
+            }
+        )
+        await refreshT16UndoAndWatchlists()
+        return true
+    }
+
+    // MARK: - `MODK` Modify Popover & Two-Step `Cancel All`
+
+    @discardableResult
+    public func openModifyOrderPopover(orderId: String, anchor: OverlayAnchorRect? = nil) -> Bool {
+        guard let order = effectiveOpenOrders.first(where: { $0.id == orderId && $0.status.isWorking }) else {
+            return false
+        }
+        if portfolioState.pendingModificationsByOrderId[orderId] != nil {
+            return openModifyOrderReview(orderId: orderId)
+        }
+        let spec = PortfolioModifyFieldSpec.spec(for: order)
+        let initialPx: String
+        if let cur = spec.currentValue, spec.field != nil {
+            initialPx = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), cur)
+        } else {
+            initialPx = ""
+        }
+        portfolioState.modifyPopoverOrderId = orderId
+        portfolioState.modifyPriceText = initialPx
+        portfolioState.modifyQuantityText = String(order.totalQuantity)
+        openT16Popover(PortfolioModifyPopoverViewModel.popoverId, anchor: anchor, argument: orderId)
+        return true
+    }
+
+    public func updateModifyPopoverPriceText(_ text: String) {
+        portfolioState.modifyPriceText = text
+        notifyT16StateChanged()
+    }
+
+    public func updateModifyPopoverQuantityText(_ text: String) {
+        portfolioState.modifyQuantityText = text
+        notifyT16StateChanged()
+    }
+
+    public func nudgeModifyPopoverPrice(direction: Int, isShift: Bool = false) {
+        guard direction != 0,
+              let orderId = portfolioState.modifyPopoverOrderId,
+              let order = effectiveOpenOrders.first(where: { $0.id == orderId }) else {
+            return
+        }
+        let spec = PortfolioModifyFieldSpec.spec(for: order)
+        guard spec.field != nil else { return }
+        let step = Double((direction > 0 ? 1 : -1) * (isShift ? 10 : 1)) * (spec.isPercentage ? 0.1 : 0.01)
+        let current = Double(portfolioState.modifyPriceText.replacingOccurrences(of: ",", with: ""))
+            ?? spec.currentValue
+            ?? 0.0
+        let next = max(0.01, ChartGeometry.snap(current + step, to: 0.01))
+        portfolioState.modifyPriceText = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), next)
+        notifyT16StateChanged()
+    }
+
+    public func nudgeModifyPopoverQuantity(direction: Int, isShift: Bool = false) {
+        guard direction != 0,
+              let orderId = portfolioState.modifyPopoverOrderId,
+              let order = effectiveOpenOrders.first(where: { $0.id == orderId }) else {
+            return
+        }
+        let step = (direction > 0 ? 1 : -1) * (isShift ? 10 : 1)
+        let current = Int(portfolioState.modifyQuantityText.replacingOccurrences(of: ",", with: "")) ?? order.totalQuantity
+        portfolioState.modifyQuantityText = String(max(1, current + step))
+        notifyT16StateChanged()
+    }
+
+    /// Validates the `Modify…` popover and transitions into Order Review without transmitting anything to IBKR (`portfolio.js` `modPop`).
+    @discardableResult
+    public func submitModifyPopoverToReview() -> Bool {
+        guard let orderId = portfolioState.modifyPopoverOrderId,
+              let order = effectiveOpenOrders.first(where: { $0.id == orderId && $0.status.isWorking }) else {
+            return false
+        }
+        let gate = tradeGate
+        guard gate.isAllowed else {
+            raiseT16GateAlert(gate.reason)
+            return false
+        }
+        guard canOrderBeModified(order).allowed else { return false }
+
+        let spec = PortfolioModifyFieldSpec.spec(for: order)
+        let parsedPx = Double(
+            KeelFormat.normalizeMinus(portfolioState.modifyPriceText)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: ",", with: "")
+        )
+        let parsedQty = Int(
+            portfolioState.modifyQuantityText
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: ",", with: "")
+        )
+        let patch = spec.buildPatch(for: order, parsedPrice: parsedPx, parsedQuantity: parsedQty)
+        guard let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: patch) else {
+            return false
+        }
+        portfolioState.pendingModificationsByOrderId[orderId] = pending
+        closeT16PopoverIfMatching(PortfolioModifyPopoverViewModel.popoverId)
+        return openModifyOrderReview(orderId: orderId)
+    }
+
+    @discardableResult
+    public func openModifyOrderReview(orderId: String) -> Bool {
+        let gate = tradeGate
+        guard gate.isAllowed else {
+            raiseT16GateAlert(gate.reason)
+            return false
+        }
+        guard let order = effectiveOpenOrders.first(where: { $0.id == orderId && $0.status.isWorking }),
+              canOrderBeModified(order).allowed else {
+            return false
+        }
+        openT16ReviewForOrderModification(orderId: orderId)
+        return true
+    }
+
+    /// Step 1 of two-step `Cancel All` on the `Orders` tab (`portfolio.js` `cancelAll`).
+    @discardableResult
+    public func armPortfolioCancelAll() -> Bool {
+        guard tradeGate.isAllowed else { return false }
+        let cancellable = effectiveOpenOrders.filter { canOrderBeCancelled($0).allowed }
+        guard !cancellable.isEmpty else { return false }
+        portfolioState.activeTab = .orders
+        portfolioState.isCancelAllArmed = true
+        notifyT16StateChanged()
+        return true
+    }
+
+    public func disarmPortfolioCancelAll() {
+        guard portfolioState.isCancelAllArmed else { return }
+        portfolioState.isCancelAllArmed = false
+        notifyT16StateChanged()
+    }
+
+    /// Step 2 of two-step `Cancel All`: disarms the inline bar and raises the confirmation alert (`portfolio.js` `confirmAll`).
+    @discardableResult
+    public func confirmArmedPortfolioCancelAll() -> Bool {
+        guard portfolioState.isCancelAllArmed else { return false }
+        portfolioState.isCancelAllArmed = false
+        return askCancelAllOrders()
+    }
+
+    public func clearRejectedOrder(id: String) {
+        portfolioState.clearedRejectedOrderIds.insert(id)
+        notifyT16StateChanged()
+    }
+
+    /// Walks selection across `Portfolio` Gallery tiles in Finder reading order (`Q-Peek.src.html` `PK.walk`).
+    @discardableResult
+    public func walkPortfolioGallery(direction: GridNavigationDirection, columnsCount: Int = 4) async -> Bool {
+        let vm = await portfolioViewModel()
+        let tiles = vm.gallery.tiles
+        guard !tiles.isEmpty else { return false }
+        let cols = max(1, columnsCount)
+        let n = tiles.count
+        let currentIndex = tiles.firstIndex(where: \.isSelected)
+
+        let nextIndex: Int
+        if let idx = currentIndex {
+            switch direction {
+            case .right:
+                nextIndex = min(n - 1, idx + 1)
+            case .left:
+                nextIndex = max(0, idx - 1)
+            case .down:
+                if idx + cols < n {
+                    nextIndex = idx + cols
+                } else if (idx / cols) < ((n - 1) / cols) {
+                    nextIndex = n - 1
+                } else {
+                    nextIndex = idx
+                }
+            case .up:
+                nextIndex = (idx - cols >= 0) ? (idx - cols) : idx
+            }
+        } else {
+            nextIndex = 0
+        }
+        setSelection(tiles[nextIndex].selectionTarget)
+        return true
+    }
+
+    // MARK: - Internal Portfolio ViewModel Assembly
+
+    internal func currentPortfolioPositionRows() -> [PositionRow] {
+        var quotesBySym: [String: Quote] = [:]
+        for sym in CanonicalMarket.allSymbols {
+            if let q = equityOrIndexQuote(forSymbol: sym) {
+                quotesBySym[sym] = q
+            }
+        }
+        var optionQuotesByCid: [String: Quote] = [:]
+        for pos in effectivePositions where pos.contract.kind == .option {
+            if let q = quote(for: pos.contract) {
+                optionQuotesByCid[pos.contract.id] = q
+            }
+        }
+        var betas: [String: Double] = [:]
+        for sym in CanonicalMarket.allSymbols {
+            if let b = CanonicalMarket.instrument(for: sym)?.beta {
+                betas[sym] = b
+            }
+        }
+        let refTD = currentReferenceTradeDate()
+        let acct = liveAccount ?? CanonicalMarket.accountFigures(tick: currentSimulationTick)
+        return PortfolioCalculator.positionRows(
+            positions: effectivePositions,
+            quotesBySymbol: quotesBySym,
+            optionQuotesByContractId: optionQuotesByCid,
+            account: replayEngine.isReplaying ? nil : acct,
+            netLiquidationOverride: replayEngine.isReplaying
+                ? replayEngine.replayedAccount().netLiquidation
+                : nil,
+            workingOrders: effectiveOpenOrders,
+            todaysFills: replayEngine.isReplaying ? nil : liveExecutions,
+            betasBySymbol: betas,
+            referenceTradeDate: refTD
+        )
+    }
+
+    internal func currentEffectiveAccountFigures(positionRows: [PositionRow]) -> AccountFigures {
+        let base = liveAccount ?? CanonicalMarket.accountFigures(tick: currentSimulationTick)
+        if replayEngine.isReplaying {
+            let rp = replayEngine.replayedAccount()
+            let summedUnr = positionRows.reduce(0.0) { $0 + ($1.unrealizedPnL ?? 0.0) }
+            if let replayed = try? AccountFigures(
+                accountId: base.accountId,
+                mode: base.mode,
+                currency: base.currency,
+                netLiquidation: rp.netLiquidation,
+                dayPnL: rp.dayPnL,
+                unrealizedPnL: summedUnr,
+                realizedPnL: rp.realizedPnL,
+                excessLiquidity: base.excessLiquidity,
+                buyingPower: base.buyingPower,
+                initialMargin: base.initialMargin,
+                maintenanceMargin: base.maintenanceMargin,
+                cash: base.cash,
+                stockMarketValue: base.stockMarketValue,
+                optionMarketValue: base.optionMarketValue,
+                equityWithLoan: base.equityWithLoan,
+                availableFunds: base.availableFunds,
+                leverage: base.leverage,
+                accruedDividends: base.accruedDividends,
+                accruedInterest: base.accruedInterest,
+                sma: base.sma,
+                cushion: base.cushion,
+                dayTradesRemaining: base.dayTradesRemaining,
+                dayTradesRemainingWindow: base.dayTradesRemainingWindow,
+                asOfLabel: KeelFormat.timeOfDay(minute: rp.minuteET),
+                asOfMinuteET: rp.minuteET,
+                asOfTimestamp: rp.timestamp,
+                lookAhead: nil,
+                postExpiration: nil
+            ) {
+                return replayed
+            }
+        }
+        return base
+    }
+
+    internal func currentReferenceTradeDate() -> TradeDate {
+        if replayEngine.isReplaying {
+            return TradeDate(mockDayOffset: replayEngine.moment.tradeDayOffset)
+        }
+        return SessionSchedule.usEquities.tradeDate(at: clock.now)
+    }
+
+    internal func currentLostConnectionClockLabel() -> String? {
+        if case .reconnecting(let lostAt, _) = connectionState {
+            return PhraseBook.easternClockLabel(for: lostAt)
+        }
+        return lastDisconnectedAt.map(PhraseBook.easternClockLabel(for:))
+    }
+
+    private func firstLegDisplayPrice(orders: [Order]) -> String {
+        guard let first = orders.first else { return "" }
+        if let pendingPx = portfolioState.pendingModificationsByOrderId[first.id]?.displayPrice {
+            return String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), pendingPx)
+        }
+        let px = first.relevantStopPrice ?? first.relevantTriggerPrice ?? first.relevantLimitPrice ?? first.relevantPriceCap
+        guard let px else { return "" }
+        return String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), px)
+    }
+
+    private func canOrderBeModified(_ order: Order) -> (allowed: Bool, reason: String) {
+        if !tradeGate.isAllowed {
+            return (false, tradeGate.reason)
+        }
+        if !order.status.isWorking {
+            return (false, "This order is no longer working.")
+        }
+        if order.status == .pendingCancel || order.status == .preCancelled {
+            return (false, phraseBook.cancelling)
+        }
+        let ownClientId = gatewayInfo?.clientId ?? 0
+        if order.clientId != ownClientId {
+            return (false, phraseBook.outsideKeel)
+        }
+        if OrderWaitingReason.hasChildHold(order.whyHeld) {
+            return (false, phraseBook.heldAtIB)
+        }
+        if order.isCombo {
+            return (false, "Cancel it and place a new one to change it.")
+        }
+        return (true, "")
+    }
+
+    private func canOrderBeCancelled(_ order: Order) -> (allowed: Bool, reason: String) {
+        if !tradeGate.isAllowed {
+            return (false, tradeGate.reason)
+        }
+        if !order.status.isWorking {
+            return (false, "This order is no longer working.")
+        }
+        if order.status == .pendingCancel || order.status == .preCancelled {
+            return (false, phraseBook.cancelling)
+        }
+        let ownClientId = gatewayInfo?.clientId ?? 0
+        if order.clientId != ownClientId {
+            return (false, phraseBook.outsideKeel)
+        }
+        if OrderWaitingReason.hasChildHold(order.whyHeld) {
+            return (false, phraseBook.heldAtIB)
+        }
+        return (true, "")
+    }
+
+    private func buildPortfolioViewModel(
+        fillGroupsForRange: [TradeDayFillGroup],
+        todayFillGroups: [TradeDayFillGroup],
+        showStatementHint: Bool,
+        currentTradeDate: TradeDate
+    ) -> PortfolioViewModel {
+        let posRows = currentPortfolioPositionRows()
+        updatePositionFlashTracking(rows: posRows)
+
+        let acctVM = accountHeaderViewModel(layout: .row)
+        let activeScenario = acctVM.whatIf.isOpen ? acctVM.whatIf.scenario : nil
+
+        let openOrders = effectiveOpenOrders.filter { !portfolioState.clearedRejectedOrderIds.contains($0.id) }
+        let workingOrders = openOrders.filter { $0.status.isWorking }
+        let rejectedOrders = openOrders.filter { $0.status == .inactive }
+
+        let cancelledCompleted = effectiveCompletedOrders.filter {
+            $0.outcome == .cancelled || $0.outcome == .expired
+        }
+        let todayFillsCount = todayFillGroups.first(where: { $0.tradeDate == currentTradeDate })?.rows.count ?? 0
+
+        let counts: [PortfolioTabId: Int] = [
+            .positions: posRows.count,
+            .orders: workingOrders.count,
+            .filled: todayFillsCount,
+            .cancelled: cancelledCompleted.count
+        ]
+        let tabs: [PortfolioTabButtonViewModel] = PortfolioTabId.allCases.map { tab in
+            let c = counts[tab] ?? 0
+            return PortfolioTabButtonViewModel(
+                id: tab,
+                title: tab.localizedTitle(using: localizer),
+                count: c,
+                countText: String(c),
+                isSelected: portfolioState.activeTab == tab
+            )
+        }
+
+        let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
+        let frozenText = isFrozen ? phraseBook.frozenSince(currentLostConnectionClockLabel() ?? "now") : nil
+        let replayBanner: String?
+        if replayEngine.isReplaying {
+            let m = replayEngine.moment
+            let dayLbl = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).label
+            replayBanner = "Positions as of \(dayLbl), \(KeelFormat.timeOfDay(minute: m.calendarMinuteET)) ET"
+        } else {
+            replayBanner = nil
+        }
+
+        let positionsTab = buildPositionsTab(
+            allRows: posRows,
+            scenario: activeScenario,
+            workingOrders: workingOrders,
+            isFrozen: isFrozen
+        )
+        let ordersTab = buildOrdersTab(
+            workingOrders: workingOrders,
+            rejectedOrders: rejectedOrders,
+            todayFillGroups: todayFillGroups,
+            cancelledCompleted: cancelledCompleted,
+            currentTradeDate: currentTradeDate
+        )
+        let filledTab = buildFilledTab(
+            fillGroups: fillGroupsForRange,
+            showStatementHint: showStatementHint,
+            currentTradeDate: currentTradeDate
+        )
+        let cancelledTab = buildCancelledTab(cancelledCompleted: cancelledCompleted)
+        let gallery = buildPortfolioGallery(
+            posRows: posRows,
+            workingOrders: workingOrders,
+            fillGroups: fillGroupsForRange,
+            cancelledCompleted: cancelledCompleted,
+            isFrozen: isFrozen
+        )
+        let columnChooser = buildColumnChooser()
+        let modifyPopover = buildModifyPopover(workingOrders: workingOrders)
+
+        return PortfolioViewModel(
+            displayMode: navigation.portfolioDisplayMode,
+            activeTab: portfolioState.activeTab,
+            tabs: tabs,
+            accountHeader: acctVM,
+            isFrozen: isFrozen,
+            frozenText: frozenText,
+            isReplaying: replayEngine.isReplaying,
+            replayBannerText: replayBanner,
+            positionsTab: positionsTab,
+            ordersTab: ordersTab,
+            filledTab: filledTab,
+            cancelledTab: cancelledTab,
+            gallery: gallery,
+            columnChooser: columnChooser,
+            modifyPopover: modifyPopover,
+            ordersInlineNote: undoSnapshot.note(for: .orders),
+            columnsInlineNote: undoSnapshot.note(for: .columns)
+        )
+    }
+
+    private func updatePositionFlashTracking(rows: [PositionRow]) {
+        guard connectionState.isConnected, !replayEngine.isReplaying else { return }
+        let tick = currentSimulationTick
+        for row in rows {
+            guard let last = row.lastPrice else { continue }
+            if let prev = portfolioState.lastSeenPriceByPositionId[row.id], abs(last - prev) >= 1e-9 {
+                portfolioState.flashDirectionByPositionId[row.id] = (last > prev) ? 1 : -1
+                portfolioState.flashTickByPositionId[row.id] = tick
+            }
+            portfolioState.lastSeenPriceByPositionId[row.id] = last
+        }
+    }
+
+    private func buildPositionsTab(
+        allRows: [PositionRow],
+        scenario: StressScenario?,
+        workingOrders: [Order],
+        isFrozen: Bool
+    ) -> PortfolioPositionsTabViewModel {
+        let filters: [PortfolioFilterSegmentViewModel] = [
+            PortfolioFilterSegmentViewModel(
+                id: PortfolioAssetFilter.all.rawValue,
+                title: localizer.string("portfolio.filter.all"),
+                isSelected: portfolioState.assetFilter == .all
+            ),
+            PortfolioFilterSegmentViewModel(
+                id: PortfolioAssetFilter.stocks.rawValue,
+                title: localizer.string("portfolio.filter.stocks"),
+                isSelected: portfolioState.assetFilter == .stocks
+            ),
+            PortfolioFilterSegmentViewModel(
+                id: PortfolioAssetFilter.options.rawValue,
+                title: localizer.string("portfolio.filter.options"),
+                isSelected: portfolioState.assetFilter == .options
+            )
+        ]
+
+        let heldGroups = (portfolioState.isPositionsTableHovered && portfolioState.sort?.column.isLive == true)
+            ? portfolioState.heldGroupOrder
+            : nil
+        let projection = PortfolioCalculator.projectPositions(
+            rows: allRows,
+            filter: portfolioState.assetFilter,
+            sort: scenario == nil ? portfolioState.sort : nil,
+            heldGroupOrder: scenario == nil ? heldGroups : nil
+        )
+
+        let editMode = portfolioState.isInlineEditColumnsVisible && (scenario == nil)
+        let sentenceMode = (settings.orderWording == .long) && (scenario == nil)
+        let activeDrag = portfolioState.columnDrag
+        let dragSourceCol = (activeDrag?.hasExceededThreshold == true) ? activeDrag?.column : nil
+
+        // Build Headers
+        var headers: [PortfolioPositionsHeaderCellViewModel] = []
+        if scenario != nil {
+            let scenDefs: [(String, PortfolioColumnId?, String, Double, Bool)] = [
+                ("sym", .symbol, PortfolioColumnId.symbol.label, 150, false),
+                ("qty", .quantity, PortfolioColumnId.quantity.label, 56, true),
+                ("last", .last, PortfolioColumnId.last.label, 58, true),
+                ("spx", nil, "Scenario price", 100, true),
+                ("spnl", nil, "Scenario P&L", 100, true),
+                ("share", nil, "Share of the move", 116, true)
+            ]
+            for (idx, item) in scenDefs.enumerated() {
+                headers.append(
+                    PortfolioPositionsHeaderCellViewModel(
+                        id: "pf-th-\(item.0)",
+                        columnId: item.1,
+                        editableColumn: nil,
+                        label: item.2,
+                        width: item.3,
+                        isNumeric: item.4,
+                        isPinnedFirst: idx == 0,
+                        isMovable: false,
+                        hasResizeGrip: false,
+                        sortDirection: nil,
+                        isDragSource: false,
+                        tooltip: ""
+                    )
+                )
+            }
+        } else {
+            let visibleCols = portfolioState.columnLayout.visibleColumns
+            for (idx, col) in visibleCols.enumerated() {
+                let dir = (portfolioState.sort?.column == col) ? portfolioState.sort?.direction : nil
+                let tip = col.provenanceHelpText ?? "Sort by \(col.label). Drag to move the column"
+                headers.append(
+                    PortfolioPositionsHeaderCellViewModel(
+                        id: "pf-th-\(col.rawValue)",
+                        columnId: col,
+                        editableColumn: col == .quantity && editMode ? .quantity : nil,
+                        label: col.label,
+                        width: portfolioState.columnLayout.width(for: col),
+                        isNumeric: col.isNumeric,
+                        isPinnedFirst: idx == 0,
+                        isMovable: !col.isPinnedFirst,
+                        hasResizeGrip: true,
+                        sortDirection: dir,
+                        isDragSource: dragSourceCol == col,
+                        tooltip: tip
+                    )
+                )
+                if editMode && idx == 1 {
+                    for (eCol, eLabel) in [(PortfolioEditableCellColumn.entry, "Entry"), (.stop, "Stop"), (.target, "Target")] {
+                        headers.append(
+                            PortfolioPositionsHeaderCellViewModel(
+                                id: "pf-th-\(eCol.rawValue)",
+                                columnId: nil,
+                                editableColumn: eCol,
+                                label: eLabel,
+                                width: 148,
+                                isNumeric: true,
+                                isPinnedFirst: false,
+                                isMovable: false,
+                                hasResizeGrip: false,
+                                sortDirection: nil,
+                                isDragSource: false,
+                                tooltip: ""
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        let scenarioRowMap: [String: StressPositionRow]
+        if let scenario {
+            scenarioRowMap = Dictionary(uniqueKeysWithValues: scenario.rows.map { ($0.id, $0) })
+        } else {
+            scenarioRowMap = [:]
+        }
+
+        var tableRows: [PortfolioPositionsTableRowViewModel] = []
+
+        // Inline Edit Mode: Top section for open & parked drafts ("Pending: drafts not yet sent")
+        if editMode {
+            var allDrafts: [(key: String, draft: OrderDraft, isOpen: Bool)] = []
+            if let openDraft = activeOrderDraft {
+                allDrafts.append((openDraft.contract.id, openDraft, true))
+            }
+            for key in parkedOrderDraftsByKey.keys.sorted() {
+                if let d = parkedOrderDraftsByKey[key] {
+                    allDrafts.append((key, d, false))
+                }
+            }
+            if !allDrafts.isEmpty {
+                tableRows.append(
+                    PortfolioPositionsTableRowViewModel(
+                        id: "pf-g-pend",
+                        kind: .sectionHeader,
+                        positionId: nil,
+                        orderId: nil,
+                        draftKey: nil,
+                        underlyingSymbol: "",
+                        symbolTitle: "Pending: drafts not yet sent",
+                        subtitleName: "",
+                        isChildOfMultiRowGroup: false,
+                        isSelected: false,
+                        isMultiSelected: false,
+                        isDelayed: false,
+                        workingOrderChipText: nil,
+                        workingOrderMoreBadge: nil,
+                        workingOrderChipTooltip: nil,
+                        primaryWorkingOrderId: nil,
+                        cells: [],
+                        hoverActions: [],
+                        contextMenuItems: []
+                    )
+                )
+                for item in allDrafts {
+                    let d = item.draft
+                    let isStopDraft = d.orderType.hasPrefix("STP")
+                    let entryPx = d.limitPrice ?? d.stopPrice
+                    let draftCells: [PortfolioPositionCellViewModel] = headers.dropFirst().enumerated().map { cIdx, h in
+                        let text: String
+                        if h.columnId == .quantity {
+                            let sign = d.side == .buy ? "+" : KeelFormat.minusSign
+                            text = "\(sign)\(KeelFormat.integer(d.quantity))"
+                        } else if h.editableColumn == .entry {
+                            text = (!isStopDraft && entryPx != nil) ? KeelFormat.decimal(entryPx ?? 0, decimals: 2) : ""
+                        } else if h.editableColumn == .stop {
+                            if isStopDraft, let entryPx {
+                                text = KeelFormat.decimal(entryPx, decimals: 2)
+                            } else if let bStop = d.bracketStopPrice {
+                                text = KeelFormat.decimal(bStop, decimals: 2)
+                            } else {
+                                text = ""
+                            }
+                        } else if h.editableColumn == .target {
+                            text = d.bracketTargetPrice.map { KeelFormat.decimal($0, decimals: 2) } ?? ""
+                        } else {
+                            text = ""
+                        }
+                        return PortfolioPositionCellViewModel(
+                            id: "dr-\(item.key)-\(cIdx)",
+                            columnKey: h.id,
+                            text: text,
+                            tone: .neutral,
+                            colorRole: .neutral,
+                            isFrozen: false,
+                            flashDirection: 0,
+                            isEditable: false,
+                            isCellSelected: false,
+                            isActivelyEditing: false,
+                            editingText: nil,
+                            hasPendingChange: false,
+                            pendingFromText: nil,
+                            pendingToText: nil,
+                            extraLegCountBadge: nil,
+                            tooltip: nil
+                        )
+                    }
+                    tableRows.append(
+                        PortfolioPositionsTableRowViewModel(
+                            id: "pf-dr-\(item.key)",
+                            kind: .draft,
+                            positionId: nil,
+                            orderId: nil,
+                            draftKey: item.key,
+                            underlyingSymbol: d.contract.symbol,
+                            symbolTitle: d.contract.displayLabel,
+                            subtitleName: item.isOpen ? "The open draft" : "A parked draft",
+                            isChildOfMultiRowGroup: false,
+                            isSelected: false,
+                            isMultiSelected: false,
+                            isDelayed: false,
+                            workingOrderChipText: "pending",
+                            workingOrderMoreBadge: nil,
+                            workingOrderChipTooltip: nil,
+                            primaryWorkingOrderId: nil,
+                            cells: draftCells,
+                            hoverActions: [
+                                PortfolioActionButtonViewModel(
+                                    id: "pf-res-\(item.key)",
+                                    title: "Resume",
+                                    isEnabled: !item.isOpen,
+                                    disabledReason: item.isOpen ? "This draft is already open." : nil
+                                ),
+                                PortfolioActionButtonViewModel(
+                                    id: "pf-dis-\(item.key)",
+                                    title: "Discard",
+                                    isEnabled: true
+                                )
+                            ],
+                            contextMenuItems: [
+                                ContextMenuItemSpec(
+                                    id: "resume-\(item.key)",
+                                    title: "Resume Draft",
+                                    isEnabled: !item.isOpen,
+                                    disabledReason: item.isOpen ? "This draft is already open." : nil
+                                ),
+                                ContextMenuItemSpec(id: "discard-\(item.key)", title: "Discard Draft")
+                            ]
+                        )
+                    )
+                }
+            }
+        }
+
+        // Grouped Position Rows & Subtotals
+        let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        let tickNow = currentSimulationTick
+
+        for group in projection.groups {
+            let isMultiGroup = group.rows.count > 1
+            for row in group.rows {
+                let isSelected = (selection == .position(id: row.id))
+                let isMulti = multiSelectedPositionIds.contains(row.id)
+                let cells = buildPositionRowCells(
+                    row: row,
+                    headers: Array(headers.dropFirst()),
+                    scenarioRow: scenarioRowMap[row.id],
+                    isScenarioMode: scenario != nil,
+                    isEditMode: editMode,
+                    isFrozen: isFrozen,
+                    tickNow: tickNow,
+                    nowRef: nowRef
+                )
+
+                let firstWorking = row.workingOrders.first
+                let showChip = (firstWorking != nil) && !sentenceMode && !editMode
+                let chipTitle: String?
+                let chipTooltip: String?
+                if showChip, let firstWorking {
+                    let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
+                    let desc = OrderDescriber.describe(firstWorking, context: OrderDescriptionContext(quote: q, now: nowRef))
+                    chipTitle = desc.title
+                    let listWords = row.workingOrders.map { ord in
+                        let d = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                        return "\(d.title) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))"
+                    }.joined(separator: ", ")
+                    chipTooltip = "Show the working orders on \(row.underlyingSymbol): \(listWords)"
+                } else {
+                    chipTitle = nil
+                    chipTooltip = nil
+                }
+
+                let gate = currentTradeGate(forSymbol: row.underlyingSymbol)
+                let hoverActs: [PortfolioActionButtonViewModel]
+                if scenario != nil {
+                    hoverActs = []
+                } else {
+                    hoverActs = [
+                        PortfolioActionButtonViewModel(
+                            id: "pf-add-\(row.id)",
+                            title: localizer.string("portfolio.action.add"),
+                            isEnabled: gate.isAllowed,
+                            disabledReason: gate.isAllowed ? nil : gate.reason
+                        ),
+                        PortfolioActionButtonViewModel(
+                            id: "pf-red-\(row.id)",
+                            title: localizer.string("portfolio.action.reduce"),
+                            isEnabled: gate.isAllowed,
+                            disabledReason: gate.isAllowed ? nil : gate.reason
+                        ),
+                        PortfolioActionButtonViewModel(
+                            id: "pf-close-\(row.id)",
+                            title: localizer.string("portfolio.action.close"),
+                            isEnabled: gate.isAllowed,
+                            disabledReason: gate.isAllowed ? nil : gate.reason
+                        ),
+                        PortfolioActionButtonViewModel(
+                            id: "pf-opt-\(row.id)",
+                            title: localizer.string("portfolio.action.options"),
+                            isEnabled: true
+                        )
+                    ]
+                }
+
+                let ctxMenu = buildPositionContextMenu(row: row, gate: gate)
+
+                tableRows.append(
+                    PortfolioPositionsTableRowViewModel(
+                        id: "pf-p-\(row.id)",
+                        kind: .position,
+                        positionId: row.id,
+                        orderId: nil,
+                        draftKey: nil,
+                        underlyingSymbol: row.underlyingSymbol,
+                        symbolTitle: row.tableSymbolTitle,
+                        subtitleName: row.name,
+                        isChildOfMultiRowGroup: isMultiGroup,
+                        isSelected: isSelected,
+                        isMultiSelected: isMulti,
+                        isDelayed: row.isDelayed,
+                        workingOrderChipText: chipTitle,
+                        workingOrderMoreBadge: (showChip && row.workingOrders.count > 1) ? "+\(row.workingOrders.count - 1)" : nil,
+                        workingOrderChipTooltip: chipTooltip,
+                        primaryWorkingOrderId: firstWorking?.id,
+                        cells: cells,
+                        hoverActions: hoverActs,
+                        contextMenuItems: ctxMenu
+                    )
+                )
+
+                if sentenceMode {
+                    let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
+                    for ord in row.workingOrders {
+                        let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                        tableRows.append(
+                            PortfolioPositionsTableRowViewModel(
+                                id: "pf-s-\(ord.id)",
+                                kind: .orderSentenceSubrow,
+                                positionId: row.id,
+                                orderId: ord.id,
+                                draftKey: nil,
+                                underlyingSymbol: row.underlyingSymbol,
+                                symbolTitle: formatShortOrderSentence(ord, description: desc),
+                                subtitleName: desc.sentence,
+                                isChildOfMultiRowGroup: true,
+                                isSelected: selection == .order(id: ord.id),
+                                isMultiSelected: false,
+                                isDelayed: false,
+                                workingOrderChipText: nil,
+                                workingOrderMoreBadge: nil,
+                                workingOrderChipTooltip: nil,
+                                primaryWorkingOrderId: ord.id,
+                                cells: [],
+                                hoverActions: [],
+                                contextMenuItems: buildWorkingOrderContextMenu(ord)
+                            )
+                        )
+                    }
+                }
+            }
+
+            if group.showsSubtotalRow {
+                let groupScenPnL: Double? = scenario.map { _ in
+                    group.rows.reduce(0.0) { $0 + (scenarioRowMap[$1.id]?.scenarioPnL ?? 0.0) }
+                }
+                tableRows.append(
+                    buildTotalsRow(
+                        id: "pf-sub-\(group.underlyingSymbol)",
+                        kind: .groupSubtotal,
+                        underlyingSymbol: group.underlyingSymbol,
+                        title: "\(group.underlyingSymbol) subtotal",
+                        totals: group.subtotal,
+                        scenarioPnL: groupScenPnL,
+                        headers: Array(headers.dropFirst()),
+                        isFrozen: isFrozen
+                    )
+                )
+            }
+        }
+
+        // Inline Edit Mode: Bottom section for lone working orders on symbols with no position
+        if editMode {
+            let heldSymbols = Set(allRows.map(\.underlyingSymbol))
+            let loneOrders = workingOrders.filter { !heldSymbols.contains($0.contract.symbol) }
+            if !loneOrders.isEmpty {
+                tableRows.append(
+                    PortfolioPositionsTableRowViewModel(
+                        id: "pf-g-lone",
+                        kind: .sectionHeader,
+                        positionId: nil,
+                        orderId: nil,
+                        draftKey: nil,
+                        underlyingSymbol: "",
+                        symbolTitle: "Working, no position",
+                        subtitleName: "",
+                        isChildOfMultiRowGroup: false,
+                        isSelected: false,
+                        isMultiSelected: false,
+                        isDelayed: false,
+                        workingOrderChipText: nil,
+                        workingOrderMoreBadge: nil,
+                        workingOrderChipTooltip: nil,
+                        primaryWorkingOrderId: nil,
+                        cells: [],
+                        hoverActions: [],
+                        contextMenuItems: []
+                    )
+                )
+                for ord in loneOrders {
+                    let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
+                    let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                    let modCheck = canOrderBeModified(ord)
+                    let canCheck = canOrderBeCancelled(ord)
+                    let isStopOrd = ord.isProtectiveStopOrder
+                    let px = ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice
+                    let loneCells: [PortfolioPositionCellViewModel] = headers.dropFirst().enumerated().map { idx, h in
+                        let text: String
+                        if h.columnId == .quantity {
+                            let sign = ord.side == .buy ? "+" : KeelFormat.minusSign
+                            text = "\(sign)\(KeelFormat.integer(ord.totalQuantity))"
+                        } else if h.editableColumn == .entry {
+                            text = (!isStopOrd && px != nil) ? KeelFormat.decimal(px ?? 0, decimals: 2) : ""
+                        } else if h.editableColumn == .stop {
+                            text = (isStopOrd && px != nil) ? KeelFormat.decimal(px ?? 0, decimals: 2) : ""
+                        } else {
+                            text = ""
+                        }
+                        return PortfolioPositionCellViewModel(
+                            id: "lone-\(ord.id)-\(idx)",
+                            columnKey: h.id,
+                            text: text,
+                            tone: .neutral,
+                            colorRole: .neutral,
+                            isFrozen: false,
+                            flashDirection: 0,
+                            isEditable: false,
+                            isCellSelected: false,
+                            isActivelyEditing: false,
+                            editingText: nil,
+                            hasPendingChange: false,
+                            pendingFromText: nil,
+                            pendingToText: nil,
+                            extraLegCountBadge: nil,
+                            tooltip: nil
+                        )
+                    }
+                    tableRows.append(
+                        PortfolioPositionsTableRowViewModel(
+                            id: "pf-w-\(ord.id)",
+                            kind: .loneWorkingOrder,
+                            positionId: nil,
+                            orderId: ord.id,
+                            draftKey: nil,
+                            underlyingSymbol: ord.contract.symbol,
+                            symbolTitle: ord.contract.symbol,
+                            subtitleName: desc.sentence,
+                            isChildOfMultiRowGroup: false,
+                            isSelected: selection == .order(id: ord.id),
+                            isMultiSelected: false,
+                            isDelayed: false,
+                            workingOrderChipText: desc.title,
+                            workingOrderMoreBadge: nil,
+                            workingOrderChipTooltip: nil,
+                            primaryWorkingOrderId: ord.id,
+                            cells: loneCells,
+                            hoverActions: [
+                                PortfolioActionButtonViewModel(
+                                    id: "pf-wm-\(ord.id)",
+                                    title: localizer.string("portfolio.action.modify"),
+                                    isEnabled: modCheck.allowed,
+                                    disabledReason: modCheck.allowed ? nil : modCheck.reason
+                                ),
+                                PortfolioActionButtonViewModel(
+                                    id: "pf-wc-\(ord.id)",
+                                    title: localizer.string("portfolio.action.cancel"),
+                                    isEnabled: canCheck.allowed,
+                                    disabledReason: canCheck.allowed ? nil : canCheck.reason
+                                )
+                            ],
+                            contextMenuItems: buildWorkingOrderContextMenu(ord)
+                        )
+                    )
+                }
+            }
+        }
+
+        let totalScenPnL: Double? = scenario.map { _ in
+            projection.rows.reduce(0.0) { $0 + (scenarioRowMap[$1.id]?.scenarioPnL ?? 0.0) }
+        }
+        let posWord = projection.rows.count == 1 ? "position" : "positions"
+        let totalRow = buildTotalsRow(
+            id: "pf-total",
+            kind: .totalFooter,
+            underlyingSymbol: "",
+            title: "Total \u{00B7} \(projection.rows.count) \(posWord)",
+            totals: projection.totals,
+            scenarioPnL: totalScenPnL,
+            headers: Array(headers.dropFirst()),
+            isFrozen: isFrozen
+        )
+
+        let emptyText: String
+        if allRows.isEmpty {
+            emptyText = "No positions yet. Positions appear here when an order fills."
+        } else {
+            let kindWord = portfolioState.assetFilter == .options ? "option" : "stock"
+            emptyText = "No \(kindWord) positions. Choose All to see the others."
+        }
+
+        // Top Hint: Cell Pencil-Edit hint wins over pointer-hover freeze hint (`portfolio.js` lines 473-474).
+        let topHint: String?
+        if let activeEdit = portfolioState.activeCellEdit,
+           let editedRow = allRows.first(where: { $0.id == activeEdit.positionId }) {
+            if activeEdit.column == .quantity {
+                topHint = PortfolioViewModel.describeQuantityEdit(
+                    currentSignedQuantity: editedRow.quantity,
+                    typedText: activeEdit.text
+                ).hintText
+            } else {
+                topHint = localizer.string("portfolio.cellEditPriceHint")
+            }
+        } else if projection.isOrderHeldWhilePointing {
+            topHint = localizer.string("portfolio.orderHeldHint")
+        } else {
+            topHint = nil
+        }
+
+        return PortfolioPositionsTabViewModel(
+            filters: filters,
+            headers: headers,
+            rows: tableRows,
+            totalFooterRow: totalRow,
+            selectablePositionIds: projection.rows.map(\.id),
+            isEmpty: projection.rows.isEmpty,
+            emptyText: emptyText,
+            isSortedByLiveColumn: projection.isSortedByLiveColumn,
+            isOrderHeldWhilePointing: projection.isOrderHeldWhilePointing,
+            topHintText: topHint,
+            isColumnsButtonEnabled: scenario == nil,
+            columnsButtonDisabledReason: scenario != nil ? localizer.string("portfolio.columnsWhatIfBlocked") : nil,
+            activeColumnDragLabel: dragSourceCol?.label,
+            activeColumnDragDropLineX: dragSourceCol != nil ? activeDrag?.dropLineX : nil
+        )
+    }
+
+    private func buildPositionRowCells(
+        row: PositionRow,
+        headers: [PortfolioPositionsHeaderCellViewModel],
+        scenarioRow: StressPositionRow?,
+        isScenarioMode: Bool,
+        isEditMode: Bool,
+        isFrozen: Bool,
+        tickNow: Int,
+        nowRef: Date
+    ) -> [PortfolioPositionCellViewModel] {
+        headers.enumerated().map { idx, header in
+            if isScenarioMode {
+                let text: String
+                var tone: SemanticValueTone = .neutral
+                switch header.id {
+                case "pf-th-qty":
+                    text = formatPositionQuantity(row)
+                case "pf-th-last":
+                    text = row.lastPrice.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
+                case "pf-th-spx":
+                    text = scenarioRow?.scenarioPrice.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
+                case "pf-th-spnl":
+                    if let spnl = scenarioRow?.scenarioPnL {
+                        text = KeelFormat.signed(spnl, decimals: 2)
+                        tone = SemanticValueTone.forSignedNumber(spnl)
+                    } else {
+                        text = KeelFormat.emDash
+                    }
+                case "pf-th-share":
+                    text = scenarioRow.map { "\(KeelFormat.decimal($0.shareOfMovePercent, decimals: 1))%" } ?? KeelFormat.emDash
+                default:
+                    text = KeelFormat.emDash
+                }
+                return PortfolioPositionCellViewModel(
+                    id: "c-\(row.id)-\(idx)",
+                    columnKey: header.id,
+                    text: text,
+                    tone: tone,
+                    colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
+                    isFrozen: false,
+                    flashDirection: 0,
+                    isEditable: false,
+                    isCellSelected: false,
+                    isActivelyEditing: false,
+                    editingText: nil,
+                    hasPendingChange: false,
+                    pendingFromText: nil,
+                    pendingToText: nil,
+                    extraLegCountBadge: nil,
+                    tooltip: nil
+                )
+            }
+
+            if let editCol = header.editableColumn, editCol != .quantity {
+                let legOrders: [Order]
+                switch editCol {
+                case .entry: legOrders = row.workingOrderLegs.entry
+                case .stop: legOrders = row.workingOrderLegs.stop
+                case .target: legOrders = row.workingOrderLegs.target
+                case .quantity: legOrders = []
+                }
+                let firstOrd = legOrders.first
+                let basePx = firstOrd.flatMap { $0.relevantStopPrice ?? $0.relevantTriggerPrice ?? $0.relevantLimitPrice ?? $0.relevantPriceCap }
+                let pendPx = firstOrd.flatMap { portfolioState.pendingModificationsByOrderId[$0.id]?.displayPrice }
+                let isSelectedCell = (portfolioState.selectedCell == PortfolioSelectedCell(positionId: row.id, column: editCol))
+                let isEditingCell = isSelectedCell && (portfolioState.activeCellEdit?.positionId == row.id && portfolioState.activeCellEdit?.column == editCol)
+                let tip: String
+                if let firstOrd {
+                    let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
+                    let d = OrderDescriber.describe(firstOrd, context: OrderDescriptionContext(quote: q, now: nowRef))
+                    let more = legOrders.count > 1 ? " and \(legOrders.count - 1) more" : ""
+                    tip = "\(d.title) \u{00D7} \(KeelFormat.integer(firstOrd.remainingQuantity))\(more)"
+                } else {
+                    let article = editCol == .entry ? "an" : "a"
+                    tip = "Double-click to add \(article) \(editCol.rawValue) order (parked as a draft)"
+                }
+                return PortfolioPositionCellViewModel(
+                    id: "c-\(row.id)-\(idx)",
+                    columnKey: header.id,
+                    text: basePx.map { KeelFormat.decimal($0, decimals: 2) } ?? "",
+                    tone: .neutral,
+                    colorRole: .neutral,
+                    isFrozen: false,
+                    flashDirection: 0,
+                    isEditable: true,
+                    isCellSelected: isSelectedCell,
+                    isActivelyEditing: isEditingCell,
+                    editingText: isEditingCell ? portfolioState.activeCellEdit?.text : nil,
+                    hasPendingChange: !isEditingCell && (pendPx != nil),
+                    pendingFromText: basePx.map { KeelFormat.decimal($0, decimals: 2) },
+                    pendingToText: pendPx.map { KeelFormat.decimal($0, decimals: 2) },
+                    extraLegCountBadge: legOrders.count > 1 ? "+\(legOrders.count - 1)" : nil,
+                    tooltip: tip
+                )
+            }
+
+            let col = header.columnId ?? .last
+            let (text, tone) = formatPositionColumn(row: row, column: col)
+            let isQtyEditable = isEditMode && col == .quantity && !row.isOption
+            let isQtySelected = isQtyEditable && (portfolioState.selectedCell == PortfolioSelectedCell(positionId: row.id, column: .quantity))
+            let isQtyEditing = isQtySelected && (portfolioState.activeCellEdit?.positionId == row.id && portfolioState.activeCellEdit?.column == .quantity)
+            let flash: Int
+            if col == .last, portfolioState.flashTickByPositionId[row.id] == tickNow, tickNow > 0 {
+                flash = portfolioState.flashDirectionByPositionId[row.id] ?? 0
+            } else {
+                flash = 0
+            }
+
+            return PortfolioPositionCellViewModel(
+                id: "c-\(row.id)-\(idx)",
+                columnKey: col.rawValue,
+                text: text,
+                tone: tone,
+                colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
+                isFrozen: col.isLive && isFrozen,
+                flashDirection: flash,
+                isEditable: isQtyEditable,
+                isCellSelected: isQtySelected,
+                isActivelyEditing: isQtyEditing,
+                editingText: isQtyEditing ? portfolioState.activeCellEdit?.text : nil,
+                hasPendingChange: false,
+                pendingFromText: nil,
+                pendingToText: nil,
+                extraLegCountBadge: nil,
+                tooltip: isQtyEditable ? "Double-click to change the quantity (parked as a draft)" : nil
+            )
+        }
+    }
+
+    private func formatPositionQuantity(_ row: PositionRow) -> String {
+        if row.isOption {
+            let prefix = row.quantity < 0 ? "Short " : "Long "
+            return prefix + KeelFormat.integer(abs(row.quantity))
+        }
+        return KeelFormat.integer(row.quantity)
+    }
+
+    private func formatPositionColumn(row: PositionRow, column: PortfolioColumnId) -> (String, SemanticValueTone) {
+        let dash = KeelFormat.emDash
+        switch column {
+        case .symbol:
+            return (row.tableSymbolTitle, .neutral)
+        case .quantity:
+            return (formatPositionQuantity(row), .neutral)
+        case .averageCost:
+            return (KeelFormat.decimal(row.averagePrice, decimals: 2), .neutral)
+        case .last:
+            return (row.lastPrice.map { KeelFormat.decimal($0, decimals: 2) } ?? dash, .neutral)
+        case .dayPnL:
+            guard let v = row.dayPnL else { return (dash, .neutral) }
+            return (KeelFormat.signed(v, decimals: 2), .forSignedNumber(v))
+        case .unrealized:
+            guard let v = row.unrealizedPnL else { return (dash, .neutral) }
+            let pctPart = row.unrealizedPercent.map { "  \(KeelFormat.percent($0, decimals: 2))" } ?? ""
+            return ("\(KeelFormat.signed(v, decimals: 2))\(pctPart)", .forSignedNumber(v))
+        case .marketValue:
+            return (row.marketValue.map { KeelFormat.decimal($0, decimals: 2) } ?? dash, .neutral)
+        case .percentOfNetLiq:
+            return (row.percentOfNetLiquidation.map { "\(KeelFormat.decimal($0, decimals: 1))%" } ?? dash, .neutral)
+        case .costBasis:
+            return (KeelFormat.decimal(row.costBasis, decimals: 2), .neutral)
+        case .bid:
+            return (row.isOption ? dash : (row.bid.map { KeelFormat.decimal($0, decimals: 2) } ?? dash), .neutral)
+        case .ask:
+            return (row.isOption ? dash : (row.ask.map { KeelFormat.decimal($0, decimals: 2) } ?? dash), .neutral)
+        case .dayRange:
+            guard !row.isOption, let lo = row.dayLow, let hi = row.dayHigh else { return (dash, .neutral) }
+            return ("\(KeelFormat.decimal(lo, decimals: 2)) \(dash) \(KeelFormat.decimal(hi, decimals: 2))", .neutral)
+        case .volume:
+            guard !row.isOption, let vol = row.volume else { return (dash, .neutral) }
+            return (KeelFormat.volume(vol), .neutral)
+        case .realizedToday:
+            guard !row.isOption, let real = row.realizedTodayPnL else { return (dash, .neutral) }
+            return (KeelFormat.signed(real, decimals: 2), .forSignedNumber(real))
+        case .betaWeightedDelta:
+            return (row.betaWeightedDelta.map { "\(KeelFormat.decimal($0, decimals: 0)) SPY" } ?? dash, .neutral)
+        case .beta:
+            return (row.beta.map { KeelFormat.decimal($0, decimals: 2) } ?? dash, .neutral)
+        case .delta:
+            return (row.positionDelta.map { KeelFormat.decimal($0, decimals: 0) } ?? dash, .neutral)
+        case .gamma:
+            return (row.positionGamma.map { KeelFormat.decimal($0, decimals: 2) } ?? dash, .neutral)
+        case .theta:
+            return (row.positionTheta.map { KeelFormat.signed($0, decimals: 2) } ?? dash, .neutral)
+        case .vega:
+            return (row.positionVega.map { KeelFormat.signed($0, decimals: 2) } ?? dash, .neutral)
+        case .maintenanceMargin:
+            return (row.estimatedMaintenanceMargin.map { KeelFormat.decimal($0, decimals: 0) } ?? dash, .neutral)
+        case .daysToExpiry:
+            return (row.daysToExpiry.map(String.init) ?? dash, .neutral)
+        case .impliedVolatility:
+            guard row.isOption, let iv = row.impliedVolatility else { return (dash, .neutral) }
+            let pct = iv < 2.0 ? iv * 100.0 : iv
+            return ("\(KeelFormat.decimal(pct, decimals: 1))%", .neutral)
+        }
+    }
+
+    private func buildTotalsRow(
+        id: String,
+        kind: PortfolioPositionsTableRowViewModel.Kind,
+        underlyingSymbol: String,
+        title: String,
+        totals: PortfolioTotals,
+        scenarioPnL: Double?,
+        headers: [PortfolioPositionsHeaderCellViewModel],
+        isFrozen: Bool
+    ) -> PortfolioPositionsTableRowViewModel {
+        let cells: [PortfolioPositionCellViewModel] = headers.enumerated().map { idx, header in
+            var text = ""
+            var tone: SemanticValueTone = .neutral
+            var freezeCell = false
+            if header.id == "pf-th-spnl", let scenarioPnL {
+                text = KeelFormat.signed(scenarioPnL, decimals: 2)
+                tone = .forSignedNumber(scenarioPnL)
+            } else if let col = header.columnId {
+                switch col {
+                case .dayPnL:
+                    text = KeelFormat.signed(totals.dayPnL, decimals: 2)
+                    tone = .forSignedNumber(totals.dayPnL)
+                    freezeCell = isFrozen
+                case .unrealized:
+                    text = KeelFormat.signed(totals.unrealizedPnL, decimals: 2)
+                    tone = .forSignedNumber(totals.unrealizedPnL)
+                    freezeCell = isFrozen
+                case .marketValue:
+                    text = KeelFormat.decimal(totals.marketValue, decimals: 2)
+                    freezeCell = isFrozen
+                case .percentOfNetLiq:
+                    text = "\(KeelFormat.decimal(totals.percentOfNetLiquidation, decimals: 1))%"
+                    freezeCell = isFrozen
+                case .betaWeightedDelta:
+                    text = "\(KeelFormat.decimal(totals.betaWeightedDelta, decimals: 0)) SPY"
+                    freezeCell = isFrozen
+                default:
+                    break
+                }
+            }
+            return PortfolioPositionCellViewModel(
+                id: "\(id)-c\(idx)",
+                columnKey: header.id,
+                text: text,
+                tone: tone,
+                colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
+                isFrozen: freezeCell,
+                flashDirection: 0,
+                isEditable: false,
+                isCellSelected: false,
+                isActivelyEditing: false,
+                editingText: nil,
+                hasPendingChange: false,
+                pendingFromText: nil,
+                pendingToText: nil,
+                extraLegCountBadge: nil,
+                tooltip: nil
+            )
+        }
+        return PortfolioPositionsTableRowViewModel(
+            id: id,
+            kind: kind,
+            positionId: nil,
+            orderId: nil,
+            draftKey: nil,
+            underlyingSymbol: underlyingSymbol,
+            symbolTitle: title,
+            subtitleName: "",
+            isChildOfMultiRowGroup: false,
+            isSelected: false,
+            isMultiSelected: false,
+            isDelayed: false,
+            workingOrderChipText: nil,
+            workingOrderMoreBadge: nil,
+            workingOrderChipTooltip: nil,
+            primaryWorkingOrderId: nil,
+            cells: cells,
+            hoverActions: [],
+            contextMenuItems: []
+        )
+    }
+
+    private func buildPositionContextMenu(row: PositionRow, gate: TradeActionGate) -> [ContextMenuItemSpec] {
+        var items: [ContextMenuItemSpec] = [
+            ContextMenuItemSpec(
+                id: "add-\(row.id)",
+                title: "Add to Position\u{2026}",
+                isEnabled: gate.isAllowed,
+                disabledReason: gate.isAllowed ? nil : gate.reason
+            ),
+            ContextMenuItemSpec(
+                id: "reduce-\(row.id)",
+                title: "Reduce Position\u{2026}",
+                isEnabled: gate.isAllowed,
+                disabledReason: gate.isAllowed ? nil : gate.reason
+            ),
+            ContextMenuItemSpec(
+                id: "close-\(row.id)",
+                title: "Close Position\u{2026}",
+                isEnabled: gate.isAllowed,
+                disabledReason: gate.isAllowed ? nil : gate.reason
+            )
+        ]
+        if row.isOption {
+            let canEx = gate.isAllowed && row.isLong
+            let exWhy: String?
+            if !gate.isAllowed {
+                exWhy = gate.reason
+            } else if !row.isLong {
+                exWhy = "Only a long option can be exercised: you are short this contract."
+            } else {
+                exWhy = nil
+            }
+            items.append(
+                ContextMenuItemSpec(
+                    id: "exercise-\(row.id)",
+                    title: "Exercise\u{2026}",
+                    isEnabled: canEx,
+                    disabledReason: exWhy
+                )
+            )
+        }
+        items.append(contentsOf: [
+            ContextMenuItemSpec(id: "alert-\(row.id)", title: "Add Alert\u{2026}"),
+            ContextMenuItemSpec(id: "chart-\(row.id)", title: "Show \(row.underlyingSymbol) on Chart"),
+            ContextMenuItemSpec(id: "chain-\(row.id)", title: "Open \(row.underlyingSymbol) Option Chain"),
+            ContextMenuItemSpec(
+                id: "orders-\(row.id)",
+                title: "Show Orders for \(row.underlyingSymbol)",
+                isEnabled: !row.workingOrders.isEmpty,
+                disabledReason: row.workingOrders.isEmpty ? "No working orders on \(row.underlyingSymbol)." : nil
+            )
+        ])
+        return items
+    }
+
+    private func buildWorkingOrderContextMenu(_ order: Order) -> [ContextMenuItemSpec] {
+        let mod = canOrderBeModified(order)
+        let can = canOrderBeCancelled(order)
+        let sym = order.contract.symbol
+        return [
+            ContextMenuItemSpec(
+                id: "mod-\(order.id)",
+                title: "Modify\u{2026}",
+                isEnabled: mod.allowed,
+                disabledReason: mod.allowed ? nil : mod.reason
+            ),
+            ContextMenuItemSpec(
+                id: "cancel-\(order.id)",
+                title: "Cancel Order\u{2026}",
+                isEnabled: can.allowed,
+                isDestructive: true,
+                disabledReason: can.allowed ? nil : can.reason
+            ),
+            ContextMenuItemSpec(id: "alert-\(order.id)", title: "Add Alert\u{2026}"),
+            ContextMenuItemSpec(id: "chart-\(order.id)", title: "Show on Chart"),
+            ContextMenuItemSpec(id: "filter-\(order.id)", title: "Show Only \(sym)")
+        ]
+    }
+
+    private func formatShortOrderSentence(_ order: Order, description: OrderDescription) -> String {
+        let upper = order.orderType.uppercased()
+        let word: String
+        switch upper {
+        case "STP": word = " stop"
+        case "LMT": word = " limit"
+        case "STP LMT": word = " stop limit"
+        default: word = " \(upper.lowercased())"
+        }
+        let px = order.relevantStopPrice ?? order.relevantTriggerPrice ?? order.relevantLimitPrice
+        let atClause = px.map { "\(KeelFormat.decimal($0, decimals: 2))\(word)" } ?? "market"
+        let distSuffix: String
+        if abs(description.distancePercent) >= 0.05 {
+            distSuffix = " \u{00B7} \(KeelFormat.decimal(abs(description.distancePercent), decimals: 1))% \(description.distancePercent < 0 ? "below" : "above")"
+        } else {
+            distSuffix = ""
+        }
+        return "\(order.side.label) \(KeelFormat.integer(order.remainingQuantity)) at \(atClause), \(order.tif.rawValue)\(distSuffix)"
+    }
+
+    private func buildOrdersTab(
+        workingOrders: [Order],
+        rejectedOrders: [Order],
+        todayFillGroups: [TradeDayFillGroup],
+        cancelledCompleted: [CompletedOrder],
+        currentTradeDate: TradeDate
+    ) -> PortfolioOrdersTabViewModel {
+        let filterSym = portfolioState.orderSymbolFilter
+        let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        let sentenceMode = (settings.orderWording == .long)
+        let ownClientId = gatewayInfo?.clientId ?? 0
+
+        let filteredWorking = workingOrders.filter { filterSym == nil || $0.contract.symbol == filterSym }
+        let groups = OrderGroup.group(filteredWorking, now: nowRef)
+        var groupRoleByOrderId: [String: (groupId: String, role: OrderGroupRole, stopGap: StopProtectionGapWarning?)] = [:]
+        for g in groups where g.isLinkedGroup {
+            for m in g.members {
+                groupRoleByOrderId[m.order.id] = (g.id, m.role, m.stopGapWarning)
+            }
+        }
+
+        let workingRows: [PortfolioWorkingOrderRowViewModel] = filteredWorking.map { ord in
+            let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
+            let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+            let waiting = ord.waitingReason(now: nowRef)
+            let grpInfo = groupRoleByOrderId[ord.id]
+            let isOther = (ord.clientId != ownClientId)
+            let modCheck = canOrderBeModified(ord)
+            let canCheck = canOrderBeCancelled(ord)
+            let isPartial = ord.filledQuantity > 0 && ord.filledQuantity < ord.totalQuantity
+            let progressPct = ord.totalQuantity > 0 ? (Double(ord.filledQuantity) / Double(ord.totalQuantity)) * 100.0 : 0.0
+            let qtyText = isPartial
+                ? "\(KeelFormat.integer(ord.filledQuantity)) / \(KeelFormat.integer(ord.totalQuantity))"
+                : KeelFormat.integer(ord.totalQuantity)
+
+            let titleText: String
+            if sentenceMode {
+                titleText = formatShortOrderSentence(ord, description: desc)
+            } else {
+                titleText = formatOrderTableTitle(ord, description: desc)
+            }
+
+            let statusDetail: String
+            if let stopGap = grpInfo?.stopGap {
+                statusDetail = stopGap.text
+            } else if let waiting {
+                statusDetail = waiting.text
+            } else {
+                statusDetail = desc.stateNote
+            }
+
+            return PortfolioWorkingOrderRowViewModel(
+                id: "pf-o-\(ord.id)",
+                orderId: ord.id,
+                underlyingSymbol: ord.contract.symbol,
+                instrumentDisplayLabel: ord.contract.displayLabel,
+                titleText: titleText,
+                detailText: sentenceMode ? desc.sentence : desc.detail,
+                quantityText: qtyText,
+                isPartiallyFilled: isPartial,
+                fillProgressPercent: progressPct,
+                partialFillTooltip: isPartial ? "Partial: \(KeelFormat.integer(ord.filledQuantity)) of \(KeelFormat.integer(ord.totalQuantity)) filled" : nil,
+                priceCellText: formatOrderPriceCell(ord, quote: q),
+                distanceText: formatOrderDistanceCell(ord, quote: q),
+                distanceTooltip: desc.distanceText.isEmpty ? nil : desc.distanceText,
+                tifText: ord.tif.rawValue,
+                hoursBadgeText: desc.hoursMark.isEmpty ? nil : desc.hoursMark,
+                hoursTooltip: desc.hoursText,
+                statusLabel: desc.state,
+                statusDetailText: statusDetail,
+                isStatusWarning: ord.status == .pendingCancel || ord.status == .preCancelled || grpInfo?.stopGap != nil,
+                isPlacedInAnotherApp: isOther,
+                placedInAnotherAppNote: isOther ? phraseBook.outsideKeel : nil,
+                groupId: grpInfo?.groupId,
+                groupRole: grpInfo?.role,
+                waitingReason: waiting,
+                stopGapWarning: grpInfo?.stopGap,
+                pendingModification: portfolioState.pendingModificationsByOrderId[ord.id],
+                isSelected: selection == .order(id: ord.id),
+                actions: [
+                    PortfolioActionButtonViewModel(
+                        id: "pf-mod-\(ord.id)",
+                        title: localizer.string("portfolio.action.modify"),
+                        isEnabled: modCheck.allowed,
+                        disabledReason: modCheck.allowed ? nil : modCheck.reason
+                    ),
+                    PortfolioActionButtonViewModel(
+                        id: "pf-can-\(ord.id)",
+                        title: localizer.string("portfolio.action.cancel"),
+                        isEnabled: canCheck.allowed,
+                        disabledReason: canCheck.allowed ? nil : canCheck.reason,
+                        isDestructive: true
+                    )
+                ],
+                contextMenuItems: buildWorkingOrderContextMenu(ord)
+            )
+        }
+
+        // Done Today rows (fills + today's cancelled + rejected, newest first)
+        struct SortableDoneItem {
+            let sortKey: Double
+            let vm: PortfolioDoneTodayRowViewModel
+        }
+        var doneItems: [SortableDoneItem] = []
+
+        if let todayGroup = todayFillGroups.first(where: { $0.tradeDate == currentTradeDate }) {
+            for fillRow in todayGroup.rows {
+                let ex = fillRow.execution
+                guard filterSym == nil || ex.contract.symbol == filterSym else { continue }
+                let wall = EasternWallTime(date: ex.timestamp)
+                let verb = ex.side == .buy ? "Bought" : "Sold"
+                let pxStr = KeelFormat.decimal(ex.price, decimals: 2)
+                let qtyStr = KeelFormat.integer(ex.quantity)
+                let inst = ex.contract.displayLabel
+                doneItems.append(
+                    SortableDoneItem(
+                        sortKey: ex.timestamp.timeIntervalSince1970,
+                        vm: PortfolioDoneTodayRowViewModel(
+                            id: "pf-d-\(ex.id)",
+                            entityId: ex.id,
+                            kind: .fill,
+                            underlyingSymbol: ex.contract.symbol,
+                            instrumentLabel: inst,
+                            titleText: verb,
+                            quantityText: qtyStr,
+                            priceText: pxStr,
+                            summaryLine: "\(verb) \(qtyStr) \(inst) at \(pxStr)",
+                            stateLabel: "Filled",
+                            stateDetail: "Filled \u{00B7} \(ex.venue)",
+                            timeLabel: wall.timeLabel,
+                            replayMinuteET: wall.minuteOfDay,
+                            isRejected: false,
+                            isSelected: selection == .fill(id: ex.id),
+                            contextMenuItems: [
+                                ContextMenuItemSpec(id: "replay-\(ex.id)", title: "Replay This Moment"),
+                                ContextMenuItemSpec(id: "chart-\(ex.id)", title: "Show on Chart")
+                            ]
+                        )
+                    )
+                )
+            }
+        }
+
+        for comp in cancelledCompleted {
+            let ord = comp.order
+            guard filterSym == nil || ord.contract.symbol == filterSym else { continue }
+            let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
+            let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: comp.completedAt ?? nowRef))
+            let wall = comp.completedAt.map(EasternWallTime.init(date:))
+            let px = ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice
+            let pxStr = px.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
+            let qtyStr = KeelFormat.integer(ord.remainingQuantity > 0 ? ord.remainingQuantity : ord.totalQuantity)
+            let atSuffix = (px != nil) ? " at \(pxStr)" : ""
+            doneItems.append(
+                SortableDoneItem(
+                    sortKey: (comp.completedAt ?? nowRef).timeIntervalSince1970,
+                    vm: PortfolioDoneTodayRowViewModel(
+                        id: "pf-d-\(ord.id)",
+                        entityId: ord.id,
+                        kind: .cancelled,
+                        underlyingSymbol: ord.contract.symbol,
+                        instrumentLabel: ord.contract.displayLabel,
+                        titleText: desc.title,
+                        quantityText: qtyStr,
+                        priceText: pxStr,
+                        summaryLine: "\(desc.title) \(qtyStr) \(ord.contract.displayLabel)\(atSuffix)",
+                        stateLabel: comp.outcome.label,
+                        stateDetail: comp.statusText.isEmpty ? comp.outcome.label : comp.statusText,
+                        timeLabel: wall?.timeLabel,
+                        replayMinuteET: wall?.minuteOfDay,
+                        isRejected: false,
+                        isSelected: selection == .cancelledOrder(id: ord.id),
+                        contextMenuItems: [
+                            ContextMenuItemSpec(id: "replay-\(ord.id)", title: "Replay This Moment"),
+                            ContextMenuItemSpec(id: "chart-\(ord.id)", title: "Show on Chart")
+                        ]
+                    )
+                )
+            )
+        }
+
+        for rej in rejectedOrders where filterSym == nil || rej.contract.symbol == filterSym {
+            let q = equityOrIndexQuote(forSymbol: rej.contract.symbol)
+            let desc = OrderDescriber.describe(rej, context: OrderDescriptionContext(quote: q, now: nowRef))
+            let px = rej.relevantStopPrice ?? rej.relevantTriggerPrice ?? rej.relevantLimitPrice
+            let pxStr = px.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
+            let qtyStr = KeelFormat.integer(rej.totalQuantity)
+            let reason = rej.rejectReason.map { "Rejected by IBKR: \($0)." } ?? "Rejected by IBKR."
+            doneItems.append(
+                SortableDoneItem(
+                    sortKey: Double.greatestFiniteMagnitude / 4.0,
+                    vm: PortfolioDoneTodayRowViewModel(
+                        id: "pf-d-\(rej.id)",
+                        entityId: rej.id,
+                        kind: .rejected,
+                        underlyingSymbol: rej.contract.symbol,
+                        instrumentLabel: rej.contract.displayLabel,
+                        titleText: desc.title,
+                        quantityText: qtyStr,
+                        priceText: pxStr,
+                        summaryLine: "\(desc.title) \(qtyStr) \(rej.contract.displayLabel)" + (px != nil ? " at \(pxStr)" : ""),
+                        stateLabel: "Rejected",
+                        stateDetail: reason,
+                        timeLabel: nil,
+                        replayMinuteET: nil,
+                        isRejected: true,
+                        isSelected: selection == .order(id: rej.id),
+                        contextMenuItems: [
+                            ContextMenuItemSpec(
+                                id: "replay-\(rej.id)",
+                                title: "Replay This Moment",
+                                isEnabled: false,
+                                disabledReason: "IBKR rejected it before it worked."
+                            ),
+                            ContextMenuItemSpec(id: "chart-\(rej.id)", title: "Show on Chart"),
+                            ContextMenuItemSpec(id: "clear-\(rej.id)", title: "Clear Rejected Order")
+                        ]
+                    )
+                )
+            )
+        }
+
+        let sortedDone = doneItems.sorted { $0.sortKey > $1.sortKey }.map(\.vm)
+        let cancellableCount = filteredWorking.filter { canOrderBeCancelled($0).allowed }.count
+        let canCancelAll = tradeGate.isAllowed && cancellableCount > 0
+        let cancelAllReason: String?
+        if !tradeGate.isAllowed {
+            cancelAllReason = tradeGate.reason
+        } else if cancellableCount == 0 {
+            cancelAllReason = localizer.string("portfolio.cancelAllNone")
+        } else {
+            cancelAllReason = nil
+        }
+        let armedPrompt = cancellableCount == 1
+            ? localizer.string("portfolio.cancelAllArmOne")
+            : localizer.format("portfolio.cancelAllArmMany", cancellableCount)
+
+        let emptyOrdersText: String
+        if let filterSym {
+            emptyOrdersText = "No working orders on \(filterSym)."
+        } else {
+            emptyOrdersText = "No working orders. Orders you place appear here until they fill or are cancelled."
+        }
+
+        return PortfolioOrdersTabViewModel(
+            workingRows: workingRows,
+            orderGroups: groups,
+            doneTodayRows: sortedDone,
+            symbolFilter: filterSym,
+            isEmpty: workingRows.isEmpty,
+            emptyText: emptyOrdersText,
+            cancellableOrderCount: cancellableCount,
+            canCancelAll: canCancelAll,
+            cancelAllDisabledReason: cancelAllReason,
+            isCancelAllArmed: portfolioState.isCancelAllArmed,
+            cancelAllArmedPromptText: armedPrompt
+        )
+    }
+
+    private func formatOrderTableTitle(_ order: Order, description: OrderDescription) -> String {
+        let upper = order.orderType.uppercased()
+        if (upper == "LMT" || upper == "MKT" || upper == "STP") && order.tif != .opg {
+            return description.title
+        }
+        let chip = order.menuEntryId?.entry.chip ?? upper
+        var result = "\(order.side.label) \(chip)"
+        if (upper == "STP LMT" || upper == "LIT" || (upper == "LMT" && order.tif == .opg)),
+           let lmt = order.relevantLimitPrice {
+            result += " \u{00B7} limit \(KeelFormat.decimal(lmt, decimals: 2))"
+        } else if upper == "LOC", let lmt = order.relevantLimitPrice {
+            result += " \(KeelFormat.decimal(lmt, decimals: 2))"
+        }
+        return result
+    }
+
+    private func formatOrderPriceCell(_ order: Order, quote: Quote?) -> String {
+        let upper = order.orderType.uppercased()
+        if order.contract.kind == .option, let px = order.relevantLimitPrice ?? order.relevantStopPrice ?? order.relevantTriggerPrice {
+            return KeelFormat.decimal(px, decimals: 2)
+        }
+        switch upper {
+        case "STP LMT":
+            return order.relevantStopPrice.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
+        case "LIT", "MIT":
+            return order.relevantTriggerPrice.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
+        case "STP":
+            return order.relevantStopPrice.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
+        case "TRAIL", "TRAIL LIMIT", "TRAIL MIT":
+            if let trailStop = order.relevantTrailStopPrice, trailStop > 0 {
+                return KeelFormat.decimal(trailStop, decimals: 2)
+            }
+            if let last = quote?.last, last > 0 {
+                let amt: Double
+                if let aux = order.auxPrice, aux > 0 {
+                    amt = aux
+                } else if let pct = order.trailingPercent, pct > 0 {
+                    amt = last * pct / 100.0
+                } else {
+                    amt = 0.0
+                }
+                if amt > 0 {
+                    let addUp = (upper == "TRAIL MIT") ? (order.side != .buy) : (order.side == .buy)
+                    let computed = ChartGeometry.snap(last + (addUp ? amt : -amt), to: 0.01)
+                    return KeelFormat.decimal(computed, decimals: 2)
+                }
+            }
+            return "Trailing"
+        case "SNAP MID", "SNAP MKT":
+            return "Snap"
+        case "MIDPRICE":
+            if let cap = order.relevantPriceCap {
+                return "Mid \u{2264} \(KeelFormat.decimal(cap, decimals: 2))"
+            }
+            return "Mid"
+        case "REL":
+            if let cap = order.relevantPriceCap {
+                return "Rel \u{2264} \(KeelFormat.decimal(cap, decimals: 2))"
+            }
+            return "Relative"
+        case "MOC":
+            return "At close"
+        case "MKT", "MTL":
+            return order.tif == .opg ? "At open" : "Market"
+        default:
+            if let lmt = order.relevantLimitPrice {
+                return KeelFormat.decimal(lmt, decimals: 2)
+            }
+            return order.tif == .opg ? "At open" : "Market"
+        }
+    }
+
+    private func formatOrderDistanceCell(_ order: Order, quote: Quote?) -> String {
+        let dash = KeelFormat.emDash
+        guard order.contract.kind != .option else { return dash }
+        let upper = order.orderType.uppercased()
+        if ["MKT", "MTL", "MIDPRICE", "REL", "SNAP MID", "SNAP MKT", "MOC"].contains(upper) || (upper == "MKT" && order.tif == .opg) {
+            return dash
+        }
+        if upper.hasPrefix("TRAIL") {
+            if let pct = order.trailingPercent, !((order.auxPrice ?? 0) > 0) {
+                return "trails \(KeelFormat.decimal(pct, decimals: pct.rounded() == pct ? 0 : 2)) %"
+            }
+            if let amt = order.auxPrice, amt > 0 {
+                return "trails \(KeelFormat.decimal(amt, decimals: 2))"
+            }
+            return dash
+        }
+        let level = order.primaryTriggerLevel ?? order.relevantLimitPrice
+        guard let level, let last = quote?.last, last > 0 else { return dash }
+        let pct = ((level / last) - 1.0) * 100.0
+        return "\(KeelFormat.decimal(abs(pct), decimals: 1))% \(pct < 0 ? "below" : "above") last"
+    }
+
+    private func buildFilledTab(
+        fillGroups: [TradeDayFillGroup],
+        showStatementHint: Bool,
+        currentTradeDate: TradeDate
+    ) -> PortfolioFilledTabViewModel {
+        let ranges: [(FillHistoryRange, String)] = [
+            (.today, localizer.string("portfolio.range.today")),
+            (.twoDays, localizer.string("portfolio.range.twoDays")),
+            (.sevenDays, localizer.string("portfolio.range.sevenDays"))
+        ]
+        let segments = ranges.map { range, title in
+            PortfolioFilterSegmentViewModel(
+                id: range.rawValue,
+                title: title,
+                isSelected: portfolioState.fillRange == range
+            )
+        }
+
+        let sections: [PortfolioFilledDaySectionViewModel] = fillGroups.map { group in
+            let rows: [PortfolioFilledRowViewModel] = group.rows.map { row in
+                let ex = row.execution
+                let wall = EasternWallTime(date: ex.timestamp)
+                let dayOffset = ex.tradeDayOffset ?? wall.calendarDate.calendarDays(from: currentTradeDate)
+                let sideWord = ex.side == .buy ? "Bought" : "Sold"
+                let sideTone: SemanticValueTone = ex.side == .buy ? .positive : .negative
+                let sessWord = phraseBook.sessionName(row.session)
+                let waitingComm = (ex.commission == nil)
+                let commText = waitingComm
+                    ? localizer.string("portfolio.waitingForIBKR")
+                    : KeelFormat.decimal(ex.commission ?? 0.0, decimals: 2)
+                let mark: String?
+                let markTip: String?
+                if ex.isLiquidation {
+                    mark = "Liquidated by IBKR"
+                    markTip = "IB closed this position itself (IB-initiated liquidation)"
+                } else if ex.pendingPriceRevision {
+                    mark = "Price may be revised by IBKR"
+                    markTip = "IBKR flagged this price as pending a revision; a corrected fill may follow"
+                } else {
+                    mark = nil
+                    markTip = nil
+                }
+                let realText = ex.realizedPnL.map { KeelFormat.signed($0, decimals: 2) } ?? ""
+                let realTone = SemanticValueTone.forSignedNumber(ex.realizedPnL)
+
+                return PortfolioFilledRowViewModel(
+                    id: "pf-f-\(ex.id)",
+                    executionId: ex.id,
+                    underlyingSymbol: ex.contract.symbol,
+                    instrumentLabel: ex.contract.displayLabel,
+                    timeLabel: row.displayTimeLabel,
+                    timeTooltip: row.priorEveningExplanation ?? "Replay this moment",
+                    isPriorEveningFill: row.isPriorEveningFill,
+                    sideWord: sideWord,
+                    sideTone: sideTone,
+                    quantityText: KeelFormat.integer(ex.quantity),
+                    priceText: KeelFormat.decimal(ex.price, decimals: 2),
+                    sessionAndVenueText: "\(sessWord) \u{00B7} \(ex.venue)",
+                    commissionText: commText,
+                    isWaitingForCommission: waitingComm,
+                    specialMarkText: mark,
+                    specialMarkTooltip: markTip,
+                    realizedPnLText: realText,
+                    realizedTone: realTone,
+                    replayDayOffset: dayOffset,
+                    replayMinuteET: wall.minuteOfDay,
+                    isSelected: selection == .fill(id: ex.id),
+                    contextMenuItems: [
+                        ContextMenuItemSpec(id: "replay-\(ex.id)", title: "Replay This Moment"),
+                        ContextMenuItemSpec(id: "chart-\(ex.id)", title: "Show on Chart")
+                    ]
+                )
+            }
+            return PortfolioFilledDaySectionViewModel(
+                id: group.id,
+                tradeDate: group.tradeDate,
+                dayLabel: group.tradeDate.label(relativeToYear: currentTradeDate.year),
+                fillCountLabel: group.fillCountLabel,
+                commissionSubtotalText: "Commission \(KeelFormat.decimal(group.totalCommission, decimals: 2))",
+                realizedSubtotalText: "Realized \(KeelFormat.signed(group.totalRealizedPnL, decimals: 2))",
+                realizedTone: SemanticValueTone.forSignedNumber(group.totalRealizedPnL),
+                provenancePillText: group.pillLabel,
+                provenanceTooltip: group.sourceNote,
+                rows: rows
+            )
+        }
+
+        return PortfolioFilledTabViewModel(
+            rangeSegments: segments,
+            activeRange: portfolioState.fillRange,
+            daySections: sections,
+            isEmpty: sections.isEmpty || sections.allSatisfy({ $0.rows.isEmpty }),
+            showsStatementSetupHint: showStatementHint,
+            statementSetupHintText: OrderLedger.olderFillsStatementHint
+        )
+    }
+
+    private func buildCancelledTab(cancelledCompleted: [CompletedOrder]) -> PortfolioCancelledTabViewModel {
+        let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        let rows: [PortfolioCancelledRowViewModel] = cancelledCompleted.map { comp in
+            let ord = comp.order
+            let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
+            let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: comp.completedAt ?? nowRef))
+            let wall = comp.completedAt.map(EasternWallTime.init(date:))
+            let qty = ord.remainingQuantity > 0 ? ord.remainingQuantity : ord.totalQuantity
+            return PortfolioCancelledRowViewModel(
+                id: "pf-c-\(ord.id)",
+                orderId: ord.id,
+                underlyingSymbol: ord.contract.symbol,
+                instrumentLabel: ord.contract.displayLabel,
+                timeLabel: wall?.timeLabel ?? "",
+                orderSummaryText: desc.title,
+                quantityText: KeelFormat.integer(qty),
+                tifText: ord.tif.rawValue,
+                reasonText: comp.statusText,
+                replayMinuteET: wall?.minuteOfDay,
+                isSelected: selection == .cancelledOrder(id: ord.id),
+                contextMenuItems: [
+                    ContextMenuItemSpec(id: "replay-\(ord.id)", title: "Replay This Moment"),
+                    ContextMenuItemSpec(id: "chart-\(ord.id)", title: "Show on Chart")
+                ]
+            )
+        }
+        return PortfolioCancelledTabViewModel(
+            rows: rows,
+            isEmpty: rows.isEmpty,
+            provenanceSentence: CompletedOrder.cancelledTodayOnlySentence
+        )
+    }
+
+    private func buildColumnChooser() -> PortfolioColumnChooserViewModel {
+        let isOpen = overlays.popover?.id == PortfolioColumnChooserViewModel.popoverId
+        let visible = portfolioState.columnLayout.visibleColumns
+        let shown: [PortfolioColumnChooserRowViewModel] = visible.map { col in
+            PortfolioColumnChooserRowViewModel(
+                id: col,
+                label: col.label,
+                isPinnedFirst: col.isPinnedFirst,
+                canHideAndMove: !col.isPinnedFirst
+            )
+        }
+        let groups: [PortfolioColumnChooserGroupViewModel] = PortfolioColumnGroup.allCases.compactMap { group in
+            let items = PortfolioColumnId.allCases
+                .filter { $0.group == group && !visible.contains($0) }
+                .map { PortfolioColumnChooserAddItemViewModel(id: $0, label: $0.label, tooltip: $0.provenanceHelpText) }
+            guard !items.isEmpty else { return nil }
+            return PortfolioColumnChooserGroupViewModel(id: group, title: group.rawValue, items: items)
+        }
+        return PortfolioColumnChooserViewModel(
+            isOpen: isOpen,
+            shownColumns: shown,
+            addableGroups: groups,
+            isDefault: portfolioState.columnLayout.isDefault,
+            resetButtonTitle: localizer.string("portfolio.resetColumns"),
+            inlineNote: undoSnapshot.note(for: .columns)
+        )
+    }
+
+    private func buildModifyPopover(workingOrders: [Order]) -> PortfolioModifyPopoverViewModel {
+        let isOpen = overlays.popover?.id == PortfolioModifyPopoverViewModel.popoverId
+        let targetId = portfolioState.modifyPopoverOrderId ?? overlays.popover?.argument
+        guard isOpen,
+              let targetId,
+              let order = workingOrders.first(where: { $0.id == targetId }) else {
+            return PortfolioModifyPopoverViewModel(
+                isOpen: false,
+                orderId: nil,
+                titleText: "",
+                detailText: "",
+                fieldSpec: nil,
+                showsPriceField: false,
+                priceFieldLabel: "",
+                marketPriceOnlyNote: nil,
+                priceInputText: "",
+                quantityInputText: "",
+                canReviewChange: false,
+                disabledReason: nil,
+                proposedPatch: nil,
+                footerLine: localizer.string("portfolio.modifyReviewFooter")
+            )
+        }
+
+        let q = equityOrIndexQuote(forSymbol: order.contract.symbol)
+        let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        let desc = OrderDescriber.describe(order, context: OrderDescriptionContext(quote: q, now: nowRef))
+        let spec = PortfolioModifyFieldSpec.spec(for: order)
+        let parsedPx = Double(
+            KeelFormat.normalizeMinus(portfolioState.modifyPriceText)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: ",", with: "")
+        )
+        let parsedQty = Int(
+            portfolioState.modifyQuantityText
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: ",", with: "")
+        )
+        let patch = spec.buildPatch(for: order, parsedPrice: parsedPx, parsedQuantity: parsedQty)
+        let modCheck = canOrderBeModified(order)
+
+        let why: String?
+        if !tradeGate.isAllowed {
+            why = tradeGate.reason
+        } else if !modCheck.allowed {
+            why = modCheck.reason
+        } else if patch.isEmpty {
+            if spec.field != nil {
+                why = "Change the \(spec.label.lowercased()) or the quantity first."
+            } else {
+                why = "Change the quantity first: the market sets this order\u{2019}s price."
+            }
+        } else {
+            why = nil
+        }
+
+        return PortfolioModifyPopoverViewModel(
+            isOpen: true,
+            orderId: order.id,
+            titleText: localizer.format("portfolio.modifyTitle", desc.title),
+            detailText: desc.detail,
+            fieldSpec: spec,
+            showsPriceField: spec.field != nil,
+            priceFieldLabel: spec.label,
+            marketPriceOnlyNote: spec.isQuantityOnly ? localizer.string("portfolio.modifyMarketNote") : nil,
+            priceInputText: portfolioState.modifyPriceText,
+            quantityInputText: portfolioState.modifyQuantityText,
+            canReviewChange: why == nil,
+            disabledReason: why,
+            proposedPatch: patch.isEmpty ? nil : patch,
+            footerLine: localizer.string("portfolio.modifyReviewFooter")
+        )
+    }
+
+    private func buildPortfolioGallery(
+        posRows: [PositionRow],
+        workingOrders: [Order],
+        fillGroups: [TradeDayFillGroup],
+        cancelledCompleted: [CompletedOrder],
+        isFrozen: Bool
+    ) -> PortfolioGalleryViewModel {
+        let isGallery = (navigation.portfolioDisplayMode == .gallery)
+        let tab = portfolioState.activeTab
+        let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        var tiles: [PortfolioGalleryTileViewModel] = []
+
+        switch tab {
+        case .positions:
+            let projection = PortfolioCalculator.projectPositions(
+                rows: posRows,
+                filter: portfolioState.assetFilter,
+                sort: nil,
+                heldGroupOrder: nil
+            )
+            for group in projection.groups {
+                let main = group.rows.first(where: { !$0.isOption }) ?? group.rows[0]
+                let q = equityOrIndexQuote(forSymbol: group.underlyingSymbol)
+                let chgPct = q?.changePercent ?? main.changePercent ?? 0.0
+                let up = chgPct >= 0.0
+                let sparkPts = BarGenerator.sparkline(symbol: group.underlyingSymbol, count: 40)
+                let spark = ChartGeometry.spark(values: sparkPts, width: 202, height: main.isOption ? 88 : 62, baseline: q?.previousClose)
+                let combinedUnr = group.rows.reduce(0.0) { $0 + ($1.unrealizedPnL ?? 0.0) }
+                let groupOrders = group.rows.flatMap(\.workingOrders)
+                let hasStop = groupOrders.contains(where: \.isProtectiveStopOrder)
+                let isSelected = group.rows.contains { selection == .position(id: $0.id) }
+                let sub: String
+                if !main.isOption {
+                    sub = "\(KeelFormat.integer(abs(main.quantity))) \(main.quantity < 0 ? "short" : "shares")"
+                } else {
+                    sub = "\(main.quantity < 0 ? "Short " : "Long ")\(KeelFormat.integer(abs(main.quantity))) \(main.label.replacingOccurrences(of: "\(group.underlyingSymbol) ", with: ""))"
+                }
+
+                var lines: [PortfolioGalleryTileLineViewModel] = []
+                for ord in groupOrders {
+                    let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                    lines.append(
+                        PortfolioGalleryTileLineViewModel(
+                            id: "pk-to-\(ord.id)",
+                            timePrefix: nil,
+                            text: "\(desc.title) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))",
+                            rightValueText: nil,
+                            tone: .neutral,
+                            hasOrderMarker: true,
+                            isStopMarker: ord.isProtectiveStopOrder,
+                            tooltip: desc.sentence
+                        )
+                    )
+                }
+                for extra in group.rows where extra.id != main.id {
+                    let legName = "\(extra.quantity < 0 ? "Short " : "Long ")\(KeelFormat.integer(abs(extra.quantity))) \(extra.label.replacingOccurrences(of: "\(group.underlyingSymbol) ", with: ""))"
+                    let unr = extra.unrealizedPnL ?? 0.0
+                    lines.append(
+                        PortfolioGalleryTileLineViewModel(
+                            id: "pk-tp-\(extra.id)",
+                            timePrefix: nil,
+                            text: legName,
+                            rightValueText: KeelFormat.signed(unr, decimals: 2),
+                            tone: .forSignedNumber(unr),
+                            hasOrderMarker: false,
+                            isStopMarker: false,
+                            tooltip: extra.name
+                        )
+                    )
+                }
+
+                tiles.append(
+                    PortfolioGalleryTileViewModel(
+                        id: "pk-t-\(main.id)",
+                        kind: .underlyingPosition,
+                        selectionTarget: .position(id: main.id),
+                        underlyingSymbol: group.underlyingSymbol,
+                        titleText: group.underlyingSymbol,
+                        headerRightText: q?.last.map { KeelFormat.decimal($0, decimals: 2) } ?? (main.lastPrice.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash),
+                        changeText: "\(up ? "\u{25B2} " : "\u{25BC} ")\(KeelFormat.percent(chgPct, decimals: 2))",
+                        changeTone: up ? .positive : .negative,
+                        sideBadgeText: nil,
+                        sideTone: .neutral,
+                        subtitleText: sub,
+                        statusOrPnLText: KeelFormat.signed(combinedUnr, decimals: 2),
+                        statusOrPnLTone: .forSignedNumber(combinedUnr),
+                        sentenceText: nil,
+                        sparkline: spark,
+                        dashedOrderLevelY: nil,
+                        hasNoProtectiveStopWarning: !main.isOption && !hasStop,
+                        averageCostLabel: !main.isOption ? KeelFormat.decimal(main.averagePrice, decimals: 2) : nil,
+                        lines: lines,
+                        footerLeftText: nil,
+                        footerRightText: nil,
+                        isFrozen: isFrozen,
+                        isSelected: isSelected,
+                        contextMenuItems: buildPositionContextMenu(row: main, gate: currentTradeGate(forSymbol: group.underlyingSymbol))
+                    )
+                )
+            }
+
+        case .orders:
+            let filterSym = portfolioState.orderSymbolFilter
+            for ord in workingOrders where filterSym == nil || ord.contract.symbol == filterSym {
+                let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
+                let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                let chgPct = q?.changePercent ?? 0.0
+                let up = chgPct >= 0.0
+                let lvlPx = ord.contract.kind == .option ? nil : (ord.primaryTriggerLevel ?? ord.relevantLimitPrice)
+                var sparkPts = BarGenerator.sparkline(symbol: ord.contract.symbol, count: 40)
+                if let lvlPx {
+                    sparkPts.append(lvlPx)
+                }
+                let spark = ChartGeometry.spark(values: sparkPts, width: 202, height: 60, baseline: q?.previousClose)
+                let dist = formatOrderDistanceCell(ord, quote: q)
+                let levelWord = desc.tileFootLabel.isEmpty ? formatOrderPriceCell(ord, quote: q) : desc.tileFootLabel
+
+                tiles.append(
+                    PortfolioGalleryTileViewModel(
+                        id: "pk-t-\(ord.id)",
+                        kind: .workingOrder,
+                        selectionTarget: .order(id: ord.id),
+                        underlyingSymbol: ord.contract.symbol,
+                        titleText: ord.contract.symbol,
+                        headerRightText: q?.last.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash,
+                        changeText: "\(up ? "\u{25B2} " : "\u{25BC} ")\(KeelFormat.percent(chgPct, decimals: 2))",
+                        changeTone: up ? .positive : .negative,
+                        sideBadgeText: ord.side.label,
+                        sideTone: ord.side == .buy ? .positive : .negative,
+                        subtitleText: desc.detail,
+                        statusOrPnLText: desc.state,
+                        statusOrPnLTone: (ord.status == .pendingCancel || ord.status == .preCancelled) ? .warning : .neutral,
+                        sentenceText: nil,
+                        sparkline: spark,
+                        dashedOrderLevelY: lvlPx != nil ? spark.lastY : nil,
+                        hasNoProtectiveStopWarning: false,
+                        averageCostLabel: nil,
+                        lines: [
+                            PortfolioGalleryTileLineViewModel(
+                                id: "pk-t-\(ord.id)-px",
+                                timePrefix: nil,
+                                text: levelWord,
+                                rightValueText: dist == KeelFormat.emDash ? nil : dist,
+                                tone: .neutral,
+                                hasOrderMarker: lvlPx != nil,
+                                isStopMarker: ord.isProtectiveStopOrder,
+                                tooltip: desc.sentence
+                            )
+                        ],
+                        footerLeftText: "\(ord.tif.label) \u{00B7} \(desc.hoursText)",
+                        footerRightText: nil,
+                        isFrozen: isFrozen,
+                        isSelected: selection == .order(id: ord.id),
+                        contextMenuItems: buildWorkingOrderContextMenu(ord)
+                    )
+                )
+            }
+
+        case .filled:
+            let refYear = currentReferenceTradeDate().year
+            for group in fillGroups where !group.rows.isEmpty {
+                let dayId = "d-\(group.id)"
+                let isSelected: Bool = {
+                    if selection == .tradeDay(id: dayId) { return true }
+                    if case .fill(let fid) = selection {
+                        return group.rows.contains(where: { $0.id == fid })
+                    }
+                    return false
+                }()
+                var lines: [PortfolioGalleryTileLineViewModel] = group.rows.prefix(5).map { r in
+                    let ex = r.execution
+                    let sign = ex.side == .buy ? "+" : KeelFormat.minusSign
+                    return PortfolioGalleryTileLineViewModel(
+                        id: "pk-tf-\(ex.id)",
+                        timePrefix: r.displayTimeLabel,
+                        text: "\(sign)\(KeelFormat.integer(ex.quantity)) \(ex.contract.symbol)",
+                        rightValueText: KeelFormat.decimal(ex.price, decimals: 2),
+                        tone: ex.side == .buy ? .positive : .negative,
+                        hasOrderMarker: false,
+                        isStopMarker: false,
+                        tooltip: nil
+                    )
+                }
+                if group.rows.count > 5 {
+                    let rem = group.rows.count - 5
+                    lines.append(
+                        PortfolioGalleryTileLineViewModel(
+                            id: "\(dayId)-more",
+                            timePrefix: nil,
+                            text: "+\(rem) more \(rem == 1 ? "fill" : "fills")",
+                            rightValueText: nil,
+                            tone: .neutral,
+                            hasOrderMarker: false,
+                            isStopMarker: false,
+                            tooltip: nil
+                        )
+                    )
+                }
+                tiles.append(
+                    PortfolioGalleryTileViewModel(
+                        id: "pk-t-\(dayId)",
+                        kind: .fillTradeDay,
+                        selectionTarget: .tradeDay(id: dayId),
+                        underlyingSymbol: group.rows[0].execution.contract.symbol,
+                        titleText: group.tradeDate.label(relativeToYear: refYear),
+                        headerRightText: group.fillCountLabel,
+                        changeText: nil,
+                        changeTone: .neutral,
+                        sideBadgeText: group.hasRealizedPnL ? "Realized" : nil,
+                        sideTone: .neutral,
+                        subtitleText: group.hasRealizedPnL ? KeelFormat.signed(group.totalRealizedPnL, decimals: 2) : "No realized P&L",
+                        statusOrPnLText: "times in ET",
+                        statusOrPnLTone: .neutral,
+                        sentenceText: nil,
+                        sparkline: nil,
+                        dashedOrderLevelY: nil,
+                        hasNoProtectiveStopWarning: false,
+                        averageCostLabel: nil,
+                        lines: lines,
+                        footerLeftText: group.pillLabel,
+                        footerRightText: "Commission \(KeelFormat.decimal(group.totalCommission, decimals: 2))",
+                        isFrozen: false,
+                        isSelected: isSelected,
+                        contextMenuItems: [
+                            ContextMenuItemSpec(id: "ql-\(dayId)", title: "Quick Look"),
+                            ContextMenuItemSpec(id: "replay-\(dayId)", title: "Replay This Moment")
+                        ]
+                    )
+                )
+            }
+
+        case .cancelled:
+            for comp in cancelledCompleted {
+                let ord = comp.order
+                let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
+                let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: comp.completedAt ?? nowRef))
+                let wall = comp.completedAt.map(EasternWallTime.init(date:))
+                let whenText = wall.map { "\($0.calendarDate.shortLabel), \($0.timeLabel) ET" } ?? ""
+                tiles.append(
+                    PortfolioGalleryTileViewModel(
+                        id: "pk-t-\(ord.id)",
+                        kind: .cancelledOrder,
+                        selectionTarget: .cancelledOrder(id: ord.id),
+                        underlyingSymbol: ord.contract.symbol,
+                        titleText: ord.contract.symbol,
+                        headerRightText: whenText,
+                        changeText: nil,
+                        changeTone: .neutral,
+                        sideBadgeText: nil,
+                        sideTone: .neutral,
+                        subtitleText: "",
+                        statusOrPnLText: "",
+                        statusOrPnLTone: .neutral,
+                        sentenceText: desc.sentence,
+                        sparkline: nil,
+                        dashedOrderLevelY: nil,
+                        hasNoProtectiveStopWarning: false,
+                        averageCostLabel: nil,
+                        lines: [
+                            PortfolioGalleryTileLineViewModel(
+                                id: "pk-t-\(ord.id)-why",
+                                timePrefix: nil,
+                                text: comp.statusText.isEmpty ? "IBKR gave no reason" : comp.statusText,
+                                rightValueText: nil,
+                                tone: .neutral,
+                                hasOrderMarker: false,
+                                isStopMarker: false,
+                                tooltip: nil
+                            )
+                        ],
+                        footerLeftText: phraseBook.todayFromIBKR,
+                        footerRightText: nil,
+                        isFrozen: false,
+                        isSelected: selection == .cancelledOrder(id: ord.id),
+                        contextMenuItems: [
+                            ContextMenuItemSpec(id: "ql-\(ord.id)", title: "Quick Look"),
+                            ContextMenuItemSpec(id: "replay-\(ord.id)", title: "Replay This Moment"),
+                            ContextMenuItemSpec(
+                                id: "again-\(ord.id)",
+                                title: "Place Again\u{2026}",
+                                isEnabled: tradeGate.isAllowed,
+                                disabledReason: tradeGate.isAllowed ? nil : tradeGate.reason
+                            )
+                        ]
+                    )
+                )
+            }
+        }
+
+        let note: String
+        switch tab {
+        case .positions: note = "Space previews the selected tile. Return opens it on Trade."
+        case .orders, .cancelled: note = "Space previews the selected order. Return opens it on Trade."
+        case .filled: note = "Click a fill, then Space to preview it (a selected day: its newest fill)."
+        }
+
+        let emptyText: String
+        switch tab {
+        case .positions:
+            emptyText = posRows.isEmpty
+                ? "No positions yet. Positions appear here when an order fills."
+                : "No \(portfolioState.assetFilter == .options ? "option" : "stock") positions. Choose All to see the others."
+        case .orders:
+            emptyText = "No working orders."
+        case .filled:
+            emptyText = "No fills in this range. Choose 7 days to see older trade dates."
+        case .cancelled:
+            emptyText = "No cancelled orders."
+        }
+
+        return PortfolioGalleryViewModel(
+            isActive: isGallery,
+            activeTab: tab,
+            tiles: tiles,
+            isEmpty: tiles.isEmpty,
+            emptyText: emptyText,
+            footerGuidanceNote: note
+        )
+    }
+}

@@ -2836,4 +2836,136 @@ public final class KeelStore {
             return .modifiersOnly
         }
     }
+
+    // MARK: - T16 Workspace View-Model State & Internal Hooks
+
+    public var accountState: AccountWorkspaceState = AccountWorkspaceState()
+    public var portfolioState: PortfolioWorkspaceState = PortfolioWorkspaceState()
+    public var watchlistUIState: WatchlistUIState = WatchlistUIState()
+    public var tradeChartState: TradeChartWorkspaceState = TradeChartWorkspaceState()
+    public var tradeDetailState: TradeDetailWorkspaceState = TradeDetailWorkspaceState()
+    public var chartsGridState: ChartsGridWorkspaceState = ChartsGridWorkspaceState()
+    private var nextT16AlertSequence: Int = 1
+
+    internal var currentSimulationTick: Int {
+        simulationTickCount
+    }
+
+    internal func notifyT16StateChanged() {
+        bumpVersion()
+    }
+
+    internal func refreshT16UndoAndWatchlists() async {
+        if let wl = try? await watchlistStore.snapshot() {
+            watchlists = wl.lists
+            selectedWatchlistId = wl.selectedListId
+        }
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    internal func setT16WhatIfOpenFlag(_ open: Bool) {
+        isWhatIfOpen = open
+    }
+
+    internal func raiseT16GateAlert(_ reason: String) {
+        raiseTradeGateDeniedAlert(reason: reason)
+    }
+
+    internal func registerT16Contract(_ contract: Contract) {
+        registerContract(contract)
+    }
+
+    internal func parkOrderDraftDirectly(_ draft: OrderDraft) {
+        parkedOrderDraftsByKey[draft.contract.id] = draft
+        bumpVersion()
+    }
+
+    internal func activateT16OrderDraft(_ draft: OrderDraft, removeParkedKey: String?) {
+        if let key = removeParkedKey {
+            parkedOrderDraftsByKey.removeValue(forKey: key)
+        }
+        activeOrderDraft = draft
+        isActiveOrderDraftTouched = true
+        isOrderReviewOpen = false
+        overlays.sheet = SheetOverlay(id: "orderWindow")
+        bumpVersion()
+    }
+
+    internal func replaceT16ActiveOrderDraft(_ draft: OrderDraft) {
+        activeOrderDraft = draft
+        isActiveOrderDraftTouched = true
+        bumpVersion()
+    }
+
+    internal func clearT16ActiveOrderDraft() {
+        activeOrderDraft = nil
+        isActiveOrderDraftTouched = false
+        isOrderReviewOpen = false
+        if overlays.sheet?.id == "orderWindow" || overlays.sheet?.id == "review" {
+            overlays.sheet = nil
+        }
+        bumpVersion()
+    }
+
+    internal func removeT16ParkedDraft(key: String) {
+        parkedOrderDraftsByKey.removeValue(forKey: key)
+        bumpVersion()
+    }
+
+    internal func openT16Popover(
+        _ id: String,
+        anchor: OverlayAnchorRect? = nil,
+        argument: String? = nil
+    ) {
+        guard !isLocked else { return }
+        overlays.openMenuId = nil
+        overlays.contextMenu = nil
+        overlays.tooltip = nil
+        overlays.popover = PopoverOverlay(id: id, anchor: anchor, argument: argument)
+        bumpVersion()
+    }
+
+    internal func closeT16PopoverIfMatching(_ id: String) {
+        guard overlays.popover?.id == id else { return }
+        overlays.popover = nil
+        bumpVersion()
+    }
+
+    internal func openT16ReviewForOrderModification(orderId: String) {
+        guard !isLocked else { return }
+        isOrderReviewOpen = true
+        overlays.sheet = SheetOverlay(id: "review", argument: orderId)
+        bumpVersion()
+    }
+
+    internal func presentT16ConfirmationAlert(_ alert: ConfirmationAlertOverlay) {
+        guard !isLocked else { return }
+        overlays.openMenuId = nil
+        overlays.contextMenu = nil
+        overlays.popover = nil
+        overlays.tooltip = nil
+        overlays.confirmationAlert = alert
+        bumpVersion()
+    }
+
+    internal func dismissT16ConfirmationAlert() {
+        overlays.confirmationAlert = nil
+        bumpVersion()
+    }
+
+    internal func makeNextT16AlertId() -> String {
+        var candidate: String
+        repeat {
+            candidate = "t16-al-\(nextT16AlertSequence)"
+            nextT16AlertSequence += 1
+        } while alertEngineState.rules.contains(where: { $0.id == candidate })
+        return candidate
+    }
+
+    internal func removeT16AlertRule(id: String) async {
+        alertEngineState.rules.removeAll(where: { $0.id == id })
+        try? await diskStore.saveAlerts(alertEngineState.rules)
+        bumpVersion()
+    }
 }
