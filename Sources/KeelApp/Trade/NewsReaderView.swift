@@ -1,0 +1,378 @@
+import AppKit
+import KeelCore
+import KeelUI
+
+/// `News` tab of the details pane (`PLAN.md` A04, `detail.html`, `trade-news-dark.png`, `trade-news-reader-dark.png`):
+/// the headlines with a filter by provider, IB's bulletins below them, and the article itself in the same place.
+@MainActor
+public final class NewsReaderView: KeelFlippedView, KeelThemeable {
+    static let providerMenuId = "detail.newsProvider"
+    static let headlineMenuId = "detail.news"
+
+    public var viewModel: TradeNewsViewModel? {
+        didSet {
+            guard oldValue != viewModel else { return }
+            applyViewModel(scrollsToTop: oldValue?.openArticle?.id != viewModel?.openArticle?.id)
+        }
+    }
+
+    public var localizer: Localizer {
+        didSet { applyViewModel(scrollsToTop: false) }
+    }
+
+    public var theme: KeelTheme {
+        didSet {
+            providerButton.theme = theme
+            list.theme = theme
+            backButton.theme = theme
+            unreadLink.theme = theme
+            replayLink.theme = theme
+            articleView.theme = theme
+            applyViewModel(scrollsToTop: false)
+            needsDisplay = true
+        }
+    }
+
+    public let providerButton: KeelPullDownButton
+    public let backButton: KeelButton
+    let list: PageRowList
+    let unreadLink: PageLinkView
+    let replayLink: PageLinkView
+    let articleView: NewsArticleTextView
+
+    public var onOpenHeadline: ((String) -> Void)?
+    public var onSelectHeadline: ((String) -> Void)?
+    public var onHeadlineMenu: ((_ id: String, _ anchor: CGRect) -> Void)?
+    public var onProviderMenu: ((_ anchor: CGRect) -> Void)?
+    public var onCloseArticle: (() -> Void)?
+    public var onMarkUnread: (() -> Void)?
+    public var onReplayArticle: ((String) -> Void)?
+
+    private static let headHeight: CGFloat = 30
+    private static let bulletinPrefix = "bulletin:"
+
+    init(localizer: Localizer, theme: KeelTheme = .default) {
+        self.localizer = localizer
+        self.theme = theme
+        self.providerButton = KeelPullDownButton(title: "", style: .plain, size: .small, theme: theme)
+        self.list = PageRowList(accessibilityLabel: localizer.string("detail.tab.news"), theme: theme)
+        self.backButton = KeelButton(title: "", leadingSymbolName: "chevron.left", size: .small, theme: theme)
+        self.unreadLink = PageLinkView(title: "", theme: theme)
+        self.replayLink = PageLinkView(title: "", theme: theme)
+        self.articleView = NewsArticleTextView(theme: theme)
+        super.init(frame: .zero)
+        for view in [providerButton, list, backButton, unreadLink, replayLink, articleView] as [NSView] {
+            addSubview(view)
+        }
+
+        providerButton.onPress = { [weak self] _ in
+            guard let self else { return }
+            self.onProviderMenu?(self.providerButton.frame)
+        }
+        list.onPress = { [weak self] id, _ in self?.onOpenHeadline?(id) }
+        list.onOpen = { [weak self] id in self?.onOpenHeadline?(id) }
+        list.onMenu = { [weak self] id, rect in
+            guard let self else { return }
+            self.onHeadlineMenu?(id, self.convert(rect, from: self.list))
+        }
+        list.onWalk = { [weak self] step in self?.walk(step) }
+        backButton.onAction = { [weak self] in self?.onCloseArticle?() }
+        unreadLink.onAction = { [weak self] in self?.onMarkUnread?() }
+        replayLink.onAction = { [weak self] in
+            if let id = self?.viewModel?.openArticle?.id { self?.onReplayArticle?(id) }
+        }
+        applyViewModel(scrollsToTop: true)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public var acceptsFirstResponder: Bool { viewModel?.openArticle != nil }
+
+    // MARK: - Keyboard
+
+    /// Up and Down go to the next headline; while an article is open they open the next article.
+    public func walk(_ step: Int) {
+        guard let vm = viewModel, !vm.headlines.isEmpty else { return }
+        let current = vm.headlines.firstIndex(where: \.isSelected)
+        let next = min(vm.headlines.count - 1, max(0, (current ?? (step > 0 ? -1 : vm.headlines.count)) + step))
+        guard next != current else { return }
+        if vm.openArticle != nil {
+            onOpenHeadline?(vm.headlines[next].id)
+        } else {
+            onSelectHeadline?(vm.headlines[next].id)
+            list.scrollToSelection()
+        }
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 126: walk(-1)
+        case 125: walk(1)
+        default: super.keyDown(with: event)
+        }
+    }
+
+    // MARK: - Content
+
+    private func applyViewModel(scrollsToTop: Bool) {
+        let isReading = viewModel?.openArticle != nil
+        for view in [providerButton, list] as [NSView] { view.isHidden = isReading }
+        for view in [backButton, unreadLink, replayLink, articleView] as [NSView] { view.isHidden = !isReading }
+
+        let selected = viewModel?.providerFilters.first(where: \.isSelected)
+        providerButton.title = selected?.providerCode == nil
+            ? localizer.string("tradeDetail.allProviders")
+            : (selected?.title ?? "")
+        providerButton.toolTip = localizer.string("tradeDetail.providerTip")
+        providerButton.setAccessibilityLabel("\(localizer.string("tradeDetail.providerTip")), \(providerButton.title)")
+        backButton.title = localizer.string("tradeDetail.back")
+        backButton.customToolTip = localizer.string("tradeDetail.backTip")
+        unreadLink.title = localizer.string("tradeDetail.markUnread")
+        replayLink.title = localizer.string("replayBar.replayThisMoment")
+        list.listLabel = localizer.string("detail.tab.news")
+        list.items = makeItems()
+
+        if let article = viewModel?.openArticle {
+            articleView.show(article, scrollsToTop: scrollsToTop)
+        }
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private func makeItems() -> [PageRowList.Item] {
+        guard let vm = viewModel else { return [] }
+        var items = vm.headlines.map { headlineItem($0) }
+        if let empty = vm.emptyMessage {
+            items.append(PageRowList.Item(id: "empty", height: 40, label: empty) { row in
+                row.place.draw(empty, in: row.box(x: 10, width: row.frame.width - 20), font: KeelTypography.font(.body), color: row.theme.muted)
+            })
+        }
+        if !vm.bulletins.isEmpty {
+            let title = localizer.string("tradeDetail.bulletins")
+            items.append(PageSectionHeading.item(id: "bulletins", title: title))
+            items += vm.bulletins.map { bulletinItem($0) }
+        }
+        return items
+    }
+
+    private func headlineItem(_ headline: TradeNewsHeadlineRowViewModel) -> PageRowList.Item {
+        // Two lines at most for the headline (17 pt each), then the provider and the time.
+        let width = max(80, bounds.width - 34)
+        let font = KeelTypography.systemFont(ofSize: 13, weight: headline.isRead ? .regular : .semibold)
+        let isTwoLines = KeelTypography.measureSingleLine(headline.cleanHeadline, font: font).width > width
+        let readState = localizer.string(headline.isRead ? "tradeDetail.read" : "tradeDetail.unread")
+        return PageRowList.Item(
+            id: headline.id,
+            height: isTwoLines ? 61 : 44,
+            highlight: .row,
+            isSelected: headline.isSelected,
+            label: "\(headline.cleanHeadline), \(headline.metadataLine), \(readState)",
+            isPressable: true
+        ) { row in
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.minimumLineHeight = 17
+            paragraph.maximumLineHeight = 17
+            paragraph.alignment = row.place.leading
+            let textBox = row.place.mirrored(row.box(x: 17, y: 5, width: row.frame.width - 34, height: isTwoLines ? 34 : 17))
+            (headline.cleanHeadline as NSString).draw(
+                with: textBox,
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                attributes: [.font: font, .foregroundColor: row.ink, .paragraphStyle: paragraph]
+            )
+            row.place.draw(
+                headline.metadataLine,
+                in: row.box(x: 17, y: isTwoLines ? 40 : 23, width: row.frame.width - 34, height: 16),
+                font: KeelTypography.font(.callout),
+                color: row.secondaryInk
+            )
+        }
+    }
+
+    private func bulletinItem(_ bulletin: TradeBulletinViewModel) -> PageRowList.Item {
+        PageRowList.Item(
+            id: Self.bulletinPrefix + bulletin.id,
+            height: 44,
+            toolTip: bulletin.body,
+            label: "\(bulletin.title), \(bulletin.timestampLabel), \(bulletin.body)"
+        ) { row in
+            row.place.draw(
+                bulletin.title,
+                in: row.box(x: 17, y: 5, width: row.frame.width - 34, height: 17),
+                font: KeelTypography.font(.body),
+                color: row.theme.text
+            )
+            row.place.draw(
+                "\(bulletin.timestampLabel) \u{00B7} \(bulletin.body)",
+                in: row.box(x: 17, y: 23, width: row.frame.width - 34, height: 16),
+                font: KeelTypography.font(.callout),
+                color: row.theme.muted
+            )
+        }
+    }
+
+    // MARK: - Layout and Drawing
+
+    override public func layout() {
+        super.layout()
+        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let head = Self.headHeight
+        let titleWidth = ceil(titleSize.width)
+
+        let provider = providerButton.intrinsicContentSize
+        providerButton.frame = place.rect(x: 10 + titleWidth + 8, y: (head - provider.height) * 0.5, width: provider.width, height: provider.height)
+
+        let back = backButton.intrinsicContentSize
+        backButton.frame = place.rect(x: 10, y: (head - back.height) * 0.5, width: back.width, height: back.height)
+        let replay = replayLink.intrinsicContentSize
+        let unread = unreadLink.intrinsicContentSize
+        replayLink.frame = place.rect(x: bounds.width - 10 - replay.width, y: 5, width: replay.width, height: replay.height)
+        unreadLink.frame = place.rect(x: bounds.width - 10 - replay.width - 6 - unread.width, y: 5, width: unread.width, height: unread.height)
+
+        let body = CGRect(x: 0, y: head, width: bounds.width, height: max(0, bounds.height - head))
+        if list.frame.width != body.width {
+            list.items = makeItems()
+        }
+        list.frame = body
+        articleView.frame = body
+    }
+
+    private var titleFont: NSFont { KeelTypography.font(.headline, emphasized: true) }
+
+    private var titleSize: CGSize {
+        KeelTypography.measureSingleLine(localizer.string("detail.tab.news"), font: titleFont)
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        theme.background.setFill()
+        bounds.fill()
+        guard let vm = viewModel, vm.openArticle == nil else { return }
+        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        place.draw(
+            localizer.string("detail.tab.news"),
+            in: CGRect(x: 10, y: 0, width: ceil(titleSize.width) + 2, height: Self.headHeight),
+            font: titleFont,
+            color: theme.text
+        )
+        let captionX = 10 + ceil(titleSize.width) + 8 + providerButton.intrinsicContentSize.width + 12
+        place.draw(
+            vm.caption,
+            in: CGRect(x: captionX, y: 0, width: max(0, bounds.width - 10 - captionX), height: Self.headHeight),
+            font: KeelTypography.font(.callout),
+            color: theme.muted,
+            atEnd: true
+        )
+    }
+}
+
+/// Heading of a group of rows (`.dt-sh`): 11 pt, muted, `26 pt` high.
+@MainActor
+enum PageSectionHeading {
+    static func item(id: String, title: String) -> PageRowList.Item {
+        PageRowList.Item(id: "head:\(id)", height: 26, label: title) { row in
+            row.place.draw(
+                title,
+                in: row.box(x: 10, y: 9, width: row.frame.width - 20, height: 14),
+                font: KeelTypography.systemFont(ofSize: 11, weight: .semibold),
+                color: row.theme.muted
+            )
+        }
+    }
+}
+
+/// The open article: headline, provider, time and symbols, then the paragraphs, all of it selectable.
+@MainActor
+final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme {
+        didSet {
+            if let article { show(article, scrollsToTop: false) }
+        }
+    }
+
+    private let scrollView = NSScrollView()
+    private let textView = ArticleBodyTextView(frame: .zero)
+    private var article: TradeNewsArticleReaderViewModel?
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.textContainerInset = NSSize(width: 9, height: 4)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.textContainer?.widthTracksTextView = true
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.documentView = textView
+        addSubview(scrollView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    var plainText: String { textView.string }
+
+    func show(_ article: TradeNewsArticleReaderViewModel, scrollsToTop: Bool) {
+        self.article = article
+        let alignment: NSTextAlignment = theme.layoutDirection == .rightToLeft ? .right : .left
+        let text = NSMutableAttributedString()
+        func append(_ string: String, font: NSFont, color: NSColor, lineHeight: CGFloat, before: CGFloat) {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.minimumLineHeight = lineHeight
+            paragraph.maximumLineHeight = lineHeight
+            paragraph.paragraphSpacingBefore = before
+            paragraph.alignment = alignment
+            text.append(NSAttributedString(
+                string: (text.length == 0 ? "" : "\n") + string,
+                attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+            ))
+        }
+        append(article.cleanHeadline, font: KeelTypography.font(.title3, emphasized: true), color: theme.text, lineHeight: 20, before: 0)
+        let meta = article.relatedSymbolsLine.isEmpty
+            ? article.metadataLine
+            : "\(article.metadataLine) \u{00B7} \(article.relatedSymbolsLine)"
+        append(meta, font: KeelTypography.font(.callout), color: theme.muted, lineHeight: 15, before: 4)
+        for paragraph in article.paragraphs {
+            append(paragraph, font: KeelTypography.font(.body), color: theme.text, lineHeight: 19, before: 10)
+        }
+        textView.textStorage?.setAttributedString(text)
+        textView.selectedTextAttributes = [.backgroundColor: theme.selectionSoft]
+        textView.setAccessibilityLabel(article.cleanHeadline)
+        if scrollsToTop {
+            textView.scrollToBeginningOfDocument(nil)
+        }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        scrollView.frame = bounds
+        scrollView.fitDocument { width in
+            self.textView.minSize = NSSize(width: 0, height: self.scrollView.contentSize.height)
+            self.textView.maxSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+            self.textView.setFrameSize(NSSize(width: width, height: self.textView.frame.height))
+            self.textView.sizeToFit()
+            return self.textView.frame.height
+        }
+    }
+}
+
+/// Escape is answered by the store, which closes one layer at a time (`KeelStore.handleEscape`); the text only keeps quiet.
+private final class ArticleBodyTextView: NSTextView {
+    override func cancelOperation(_ sender: Any?) {}
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode != 53 {
+            super.keyDown(with: event)
+        }
+    }
+}

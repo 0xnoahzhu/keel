@@ -3030,6 +3030,65 @@ extension KeelStore {
         )
     }
 
+    // MARK: A04: gallery and chart tiles, built at once
+
+    /// The gallery of the Trade page from the lists the store holds, without waiting for the list store (`TradeGalleryView`).
+    public func tradeGalleryViewModelImmediate() -> TradeGalleryViewModel {
+        buildTradeGallery(
+            watchlistSnapshot: WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId),
+            isFrozen: !connectionState.isConnected && !replayEngine.isReplaying
+        )
+    }
+
+    /// The line of the day behind one gallery tile: 5-minute closes and the previous close (`PK.tile`, `KC.mini`).
+    public func tradeGalleryTileFrame(symbol: String, width: Double, height: Double) -> ChartFrame {
+        let quote = equityOrIndexQuote(forSymbol: symbol) ?? BarGenerator.quote(symbol: symbol, tick: currentSimulationTick)
+        let moment = replayEngine.moment
+        var bars = BarGenerator.bars(
+            symbol: symbol,
+            interval: .minute5,
+            dayOffset: replayEngine.isReplaying ? moment.tradeDayOffset : nil,
+            untilMinuteET: replayEngine.isReplaying ? moment.relativeMinuteET : nil,
+            extendedHours: tradeChartState.showExtendedHours
+        )
+        if !replayEngine.isReplaying, let last = quote?.last, last.isFinite, let tail = bars.last {
+            bars[bars.count - 1] = Bar(
+                timestamp: tail.timestamp,
+                open: tail.open,
+                high: max(tail.high, last),
+                low: min(tail.low, last),
+                close: last,
+                volume: tail.volume,
+                vwap: tail.vwap,
+                interval: tail.interval,
+                session: tail.session,
+                tradeDayOffset: tail.tradeDayOffset
+            )
+        }
+        return ChartGeometry.mini(
+            bars: bars,
+            box: ChartBox(x: 0.0, y: 0.0, width: width, height: height),
+            previousClose: quote?.previousClose,
+            decimals: Self.priceDecimals(forSymbol: symbol)
+        )
+    }
+
+    /// The lines a chart tile draws for `symbol`, worded as on the Trade page's own chart (`chart.js` `lineItems`).
+    public func chartTilePriceLines(symbol: String) -> [ChartTilePriceLine] {
+        let quote = equityOrIndexQuote(forSymbol: symbol) ?? BarGenerator.quote(symbol: symbol, tick: currentSimulationTick)
+        return buildRawLineDescriptors(symbol: symbol, quote: quote, decimals: Self.priceDecimals(forSymbol: symbol)).map {
+            ChartTilePriceLine(
+                id: $0.id,
+                kind: $0.kind,
+                price: $0.price,
+                label: $0.label,
+                side: $0.side,
+                hasBellIcon: $0.hasBellIcon,
+                tooltip: $0.tooltip
+            )
+        }
+    }
+
     private func applyDraggedPriceToActiveOrderDraft(target: ChartDraggableTagTarget, price: Double) {
         guard let draft = activeOrderDraft, price.isFinite, price > 0.0 else { return }
         let quote = quote(for: draft.contract)

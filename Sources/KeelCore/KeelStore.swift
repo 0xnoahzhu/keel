@@ -991,6 +991,11 @@ public final class KeelStore {
             return true
         }
 
+        // A04: on the Charts page these two commands act on the set shown there.
+        if navigation.page == .charts, id == .addSymbol || id == .popOut {
+            return id == .addSymbol ? await openChartsAddSymbolPopover() : await popOutChartsSet()
+        }
+
         switch id {
         // Keel
         case .about:
@@ -1992,6 +1997,11 @@ public final class KeelStore {
 
         if pressed.role == .cancel {
             bumpVersion()
+            return
+        }
+        // A04: `Delete Set` on the Charts page.
+        if pressed.id == "deleteSet" {
+            _ = await confirmPendingChartsSetDeletion()
             return
         }
         switch alert.kind {

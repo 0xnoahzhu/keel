@@ -1,0 +1,174 @@
+import AppKit
+import KeelCore
+import KeelUI
+
+/// One set of charts in a window of its own (`Pop Out`, `FEATURE-SPEC.md` §5, `grid.html` `gr-out`): 620 × 420, with
+/// `Keep on Top` and `Back to Main Window`. Every set can have one; its tiles are always the small lines.
+@MainActor
+public final class ChartPopoutWindowController: NSWindowController, NSWindowDelegate {
+    public let setId: String
+
+    /// The person closed the window.
+    var onClose: ((String) -> Void)?
+    var onMove: ((_ setId: String, _ frame: NSRect) -> Void)?
+    private var isClosingFromStore = false
+
+    /// `frame` in screen coordinates.
+    init(setId: String, pane: ChartPopoutContentView, frame: NSRect) {
+        self.setId = setId
+        let window = NSWindow(
+            contentRect: frame,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: true
+        )
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = NSSize(width: 320, height: 240)
+        window.contentView = pane
+        window.setFrame(frame, display: false)
+        super.init(window: window)
+        window.delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func update(title: String, isOnTop: Bool) {
+        window?.title = title
+        window?.level = isOnTop ? .floating : .normal
+    }
+
+    /// Closes the window because the store no longer has it.
+    func closeFromStore() {
+        isClosingFromStore = true
+        close()
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        if !isClosingFromStore { onClose?(setId) }
+    }
+
+    public func windowDidMove(_ notification: Notification) { reportFrame() }
+    public func windowDidResize(_ notification: Notification) { reportFrame() }
+
+    private func reportFrame() {
+        if let window, window.isVisible, !isClosingFromStore { onMove?(setId, window.frame) }
+    }
+}
+
+/// What a popped-out window shows: a title row with two buttons over the tiles of the set.
+@MainActor
+public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
+    static let titleHeight: CGFloat = 44
+
+    var localizer: Localizer {
+        didSet { applyTexts() }
+    }
+
+    public var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            keepOnTopButton.theme = theme
+            backButton.theme = theme
+            gridView.theme = theme
+            menuOverlay.theme = theme
+            titleLabel.color = theme.text
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    public let keepOnTopButton: KeelButton
+    public let backButton: KeelButton
+    public let gridView: MultiChartGridView
+    let titleLabel = PageLabelView(font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false), alignment: .center)
+    let menuOverlay: PageMenuOverlayView
+    /// The set has its own window, so the menu is not one of the main window's popovers.
+    var menuRows: ((ChartsGridTileViewModel) -> [KeelMenuView.Row])?
+    var onMenuItem: ((_ id: String, _ tile: ChartsGridTileViewModel) -> Void)?
+    private var menuTile: ChartsGridTileViewModel?
+
+    init(localizer: Localizer, theme: KeelTheme) {
+        self.localizer = localizer
+        self.theme = theme
+        self.keepOnTopButton = KeelButton(title: "", size: .small, theme: theme)
+        self.backButton = KeelButton(title: "", size: .small, theme: theme)
+        self.gridView = MultiChartGridView(localizer: localizer, theme: theme)
+        self.menuOverlay = PageMenuOverlayView(theme: theme)
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        titleLabel.color = theme.text
+        for sub in [titleLabel, keepOnTopButton, backButton, gridView] as [NSView] { addSubview(sub) }
+        applyTexts()
+        menuOverlay.closesOnEscape = true
+        menuOverlay.onDismiss = { [weak self] in self?.menuOverlay.hide() }
+        menuOverlay.onSelect = { [weak self] id in
+            guard let self, let tile = self.menuTile else { return }
+            self.menuOverlay.hide()
+            self.onMenuItem?(id, tile)
+        }
+        gridView.onMenu = { [weak self] tile, rect in self?.openMenu(of: tile, at: rect) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public var isOpaque: Bool { true }
+
+    private func applyTexts() {
+        gridView.localizer = localizer
+        keepOnTopButton.customToolTip = localizer.string("chartsPage.keepOnTopTip")
+        backButton.customToolTip = localizer.string("chartsPage.backTip")
+    }
+
+    func show(_ viewModel: ChartsPopOutWindowViewModel, tiles: [ChartTileContent], linkedBar: (ChartsGridTileViewModel) -> Int?) {
+        titleLabel.text = viewModel.windowTitle
+        keepOnTopButton.title = viewModel.keepOnTopButtonLabel
+        keepOnTopButton.isToggled = viewModel.keepOnTop
+        backButton.title = viewModel.backToMainWindowButtonLabel
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        gridView.show(tiles, linkedBar: linkedBar)
+    }
+
+    private func openMenu(of tile: ChartsGridTileViewModel, at rect: CGRect) {
+        guard let rows = menuRows?(tile), !rows.isEmpty else { return }
+        menuTile = tile
+        let root = PageOverlaySupport.rootView(of: self)
+        menuOverlay.show(rows: rows, at: root.convert(rect, from: gridView), in: root)
+    }
+
+    /// Room for the tiles inside a window of this size.
+    static func gridFrame(in bounds: CGRect) -> CGRect {
+        CGRect(x: 8, y: titleHeight, width: max(80, bounds.width - 16), height: max(80, bounds.height - titleHeight - 8))
+            .insetBy(dx: -MultiChartGridView.margin, dy: -MultiChartGridView.margin)
+    }
+
+    override public func layout() {
+        super.layout()
+        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let backWidth = backButton.intrinsicContentSize.width
+        let topWidth = keepOnTopButton.intrinsicContentSize.width
+        let y = (Self.titleHeight - KeelControlSize.small.height) * 0.5
+        backButton.frame = place.rect(x: bounds.width - 10 - backWidth, y: y, width: backWidth, height: 22)
+        keepOnTopButton.frame = place.rect(x: bounds.width - 18 - backWidth - topWidth, y: y, width: topWidth, height: 22)
+        titleLabel.frame = place.rect(
+            x: 80,
+            y: 0,
+            width: max(0, bounds.width - 26 - backWidth - topWidth - 80),
+            height: Self.titleHeight
+        )
+        gridView.frame = Self.gridFrame(in: bounds)
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        theme.background.setFill()
+        bounds.fill()
+    }
+}

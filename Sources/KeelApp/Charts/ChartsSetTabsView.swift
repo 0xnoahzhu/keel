@@ -1,0 +1,565 @@
+import AppKit
+import KeelCore
+import KeelUI
+
+/// The sets of the Charts page in one capsule (`grid.html` `gr-tabs`): a click shows a set, a double click renames it, a
+/// drag changes the order, a right click opens its commands. Only the sets that do not fit are behind `+2` at the end.
+///
+/// `KeelTabBar` has no field for a new name, no mark for a set in its own window and no pull-down at its end.
+@MainActor
+final class ChartsSetTabsView: KeelFlippedView, KeelThemeable {
+    static let height: CGFloat = 28
+
+    private static let font = KeelTypography.systemFont(ofSize: 13, weight: .medium)
+    private static let inset: CGFloat = 3
+    private static let gap: CGFloat = 2
+    private static let padding: CGFloat = 11
+    private static let markSize: CGFloat = 12
+    private static let renameWidth: CGFloat = 96
+    private static let shortestTab: CGFloat = 44
+
+    var tabs: [ChartsSetTabViewModel] = [] {
+        didSet {
+            guard oldValue != tabs else { return }
+            syncRenameField()
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    /// `+2`, or nil when every set has its tab.
+    var overflowLabel: String? {
+        didSet { needsDisplay = true }
+    }
+
+    var overflowToolTip = ""
+
+    var renameLabel = ""
+
+    var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            reorderController.theme = theme
+            renameField?.theme = theme
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    var onSelect: ((String) -> Void)?
+    var onBeginRename: ((String) -> Void)?
+    var onRenameText: ((String) -> Void)?
+    var onCommitRename: (() -> Void)?
+    var onMenu: ((_ setId: String, _ rect: CGRect) -> Void)?
+    var onOverflow: ((_ rect: CGRect) -> Void)?
+    var onMove: ((_ from: Int, _ to: Int) -> Void)?
+    /// True while a tab is lifted, so that the page can let Escape put it back.
+    var onDragActive: ((Bool) -> Void)?
+
+    let reorderController: KeelReorderController
+    private(set) var renameField: KeelTextField?
+    private var hoveredId: String?
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        self.reorderController = KeelReorderController(axis: .horizontal, theme: theme)
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        setAccessibilityElement(true)
+        setAccessibilityRole(.tabGroup)
+        reorderController.onStateChanged = { [weak self] state in
+            self?.onDragActive?(state != nil)
+            self?.needsDisplay = true
+        }
+        reorderController.onCommitMove = { [weak self] from, to in self?.onMove?(from, to) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    // MARK: - Places
+
+    private static func textWidth(_ text: String) -> CGFloat {
+        ceil(KeelTypography.measureSingleLine(text, font: font).width)
+    }
+
+    private static func tabWidth(name: String, isPoppedOut: Bool, isRenaming: Bool = false) -> CGFloat {
+        if isRenaming { return renameWidth + 2 * padding - 8 }
+        return max(28, textWidth(name) + 2 * padding + (isPoppedOut ? 4 + markSize : 0))
+    }
+
+    private static func overflowWidth(_ label: String) -> CGFloat {
+        7 + textWidth(label) + 4 + markSize + 7
+    }
+
+    /// Room the capsule needs for these sets.
+    static func width(of sets: [(name: String, isPoppedOut: Bool)], overflowLabel: String?) -> CGFloat {
+        var widths = sets.map { tabWidth(name: $0.name, isPoppedOut: $0.isPoppedOut) }
+        if let overflowLabel { widths.append(overflowWidth(overflowLabel)) }
+        return 2 * inset + widths.reduce(0, +) + CGFloat(max(0, widths.count - 1)) * gap
+    }
+
+    /// The room of the strip; a name that is longer than it is shortened.
+    var availableWidth: CGFloat = .greatestFiniteMagnitude {
+        didSet {
+            if availableWidth != oldValue { needsLayout = true; needsDisplay = true }
+        }
+    }
+
+    var preferredWidth: CGFloat {
+        guard let last = leadingFrames().last else { return 0 }
+        return last.maxX + Self.inset
+    }
+
+    /// The tabs and, when there is one, the `+2` item, measured from the leading edge.
+    private func leadingFrames() -> [CGRect] {
+        var x = Self.inset
+        var widths = tabs.map { Self.tabWidth(name: $0.name, isPoppedOut: $0.isPoppedOut, isRenaming: $0.isRenaming) }
+        if let overflowLabel { widths.append(Self.overflowWidth(overflowLabel)) }
+        let total = 2 * Self.inset + widths.reduce(0, +) + CGFloat(max(0, widths.count - 1)) * Self.gap
+        if total > availableWidth, let longest = widths.indices.dropLast(overflowLabel == nil ? 0 : 1).max(by: { widths[$0] < widths[$1] }) {
+            widths[longest] = max(Self.shortestTab, widths[longest] - (total - availableWidth))
+        }
+        return widths.map { width in
+            defer { x += width + Self.gap }
+            return CGRect(x: x, y: Self.inset, width: width, height: Self.height - 2 * Self.inset)
+        }
+    }
+
+    private var place: PageLeadingLayout { PageLeadingLayout(width: bounds.width, theme: theme) }
+
+    func frame(ofTab index: Int) -> CGRect {
+        place.mirrored(leadingFrames()[index])
+    }
+
+    var overflowFrame: CGRect? {
+        guard overflowLabel != nil, let last = leadingFrames().last else { return nil }
+        return place.mirrored(last)
+    }
+
+    private func leadingPoint(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: theme.layoutDirection == .rightToLeft ? bounds.width - point.x : point.x, y: point.y)
+    }
+
+    private func tabIndex(at point: CGPoint) -> Int? {
+        let frames = leadingFrames()
+        return tabs.indices.first { frames[$0].insetBy(dx: -1, dy: -Self.inset).contains(leadingPoint(point)) }
+    }
+
+    // MARK: - Renaming
+
+    private func syncRenameField() {
+        guard let renamed = tabs.first(where: \.isRenaming) else {
+            renameField?.removeFromSuperview()
+            renameField = nil
+            return
+        }
+        guard renameField == nil else { return }
+        let field = KeelTextField(
+            text: renamed.renameText ?? renamed.name,
+            accessibilityLabel: renameLabel,
+            size: .small,
+            theme: theme,
+            onTextChanged: { [weak self] text in self?.onRenameText?(text) },
+            onCommit: { [weak self] _ in self?.onCommitRename?() }
+        )
+        renameField = field
+        addSubview(field)
+    }
+
+    override func layout() {
+        super.layout()
+        guard let renameField, let index = tabs.firstIndex(where: \.isRenaming) else { return }
+        renameField.frame = frame(ofTab: index).insetBy(dx: Self.padding - 4, dy: 0)
+        renameField.layoutSubtreeIfNeeded()
+        if let window, renameField.window === window, !hasFocusedRenameField,
+           let input = renameField.subviews.first(where: { $0 is NSTextField }) {
+            window.makeFirstResponder(input)
+        }
+    }
+
+    private var hasFocusedRenameField: Bool {
+        guard let renameField, let editor = window?.firstResponder as? NSTextView else { return false }
+        return editor.isDescendant(of: renameField)
+    }
+
+    // MARK: - Pointer
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let index = tabIndex(at: point)
+        setHovered(index.map { tabs[$0].id } ?? (overflowFrame?.contains(point) == true ? "" : nil))
+        toolTip = index.map { tabs[$0].tooltip } ?? (hoveredId == "" ? overflowToolTip : nil)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setHovered(nil)
+        toolTip = nil
+    }
+
+    private func setHovered(_ id: String?) {
+        guard hoveredId != id else { return }
+        hoveredId = id
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        press(at: convert(event.locationInWindow, from: nil), clickCount: event.clickCount)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        drag(to: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        release(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if let index = tabIndex(at: convert(event.locationInWindow, from: nil)) {
+            onMenu?(tabs[index].setId, frame(ofTab: index))
+        }
+    }
+
+    func press(at point: CGPoint, clickCount: Int = 1) {
+        if let overflowFrame, overflowFrame.contains(point) {
+            onOverflow?(overflowFrame)
+            return
+        }
+        guard let index = tabIndex(at: point), !tabs[index].isRenaming else { return }
+        if clickCount == 2 {
+            reorderController.cancelActiveDrag()
+            onBeginRename?(tabs[index].setId)
+            return
+        }
+        reorderController.beginPress(
+            sourceIndex: index,
+            anchorPoint: leadingPoint(point),
+            itemFrames: Array(leadingFrames().prefix(tabs.count))
+        )
+        if !reorderController.hasPendingOrActivePress {
+            onSelect?(tabs[index].setId)
+        }
+    }
+
+    func drag(to point: CGPoint) {
+        guard reorderController.hasPendingOrActivePress else { return }
+        reorderController.updateDrag(currentPoint: leadingPoint(point))
+    }
+
+    func release(at point: CGPoint) {
+        guard let pressed = reorderController.pressedSourceIndex else { return }
+        let outcome = reorderController.endPress(at: leadingPoint(point))
+        if !outcome.didActivateDrag, tabs.indices.contains(pressed) {
+            onSelect?(tabs[pressed].setId)
+        }
+    }
+
+    // MARK: - Keys and VoiceOver
+
+    override func keyDown(with event: NSEvent) {
+        guard event.keyCode == 123 || event.keyCode == 124,
+              let current = tabs.firstIndex(where: \.isSelected) else {
+            super.keyDown(with: event)
+            return
+        }
+        let isForward = (event.keyCode == 124) != (theme.layoutDirection == .rightToLeft)
+        if event.modifierFlags.contains(.option) {
+            _ = reorderController.moveByKeyboard(from: current, delta: isForward ? 1 : -1, itemCount: tabs.count)
+        } else {
+            let next = current + (isForward ? 1 : -1)
+            if tabs.indices.contains(next) { onSelect?(tabs[next].setId) }
+        }
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        var children: [Any] = tabs.enumerated().map { index, tab in
+            let select: @MainActor () -> Void = { [weak self] in self?.onSelect?(tab.setId) }
+            return PageAccessibilityElement.make(
+                label: tab.name,
+                rect: frame(ofTab: index),
+                in: self,
+                isSelected: tab.isSelected,
+                onPress: select
+            )
+        }
+        if let overflowFrame {
+            let open: @MainActor () -> Void = { [weak self] in self?.onOverflow?(overflowFrame) }
+            children.append(PageAccessibilityElement.make(label: overflowToolTip, rect: overflowFrame, in: self, onPress: open))
+        }
+        if let renameField { children.append(renameField) }
+        return children
+    }
+
+    // MARK: - Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !tabs.isEmpty else { return }
+        let capsule = bounds
+        KeelDrawing.fillRoundedRect(capsule, radius: capsule.height * 0.5, color: theme.sunk)
+        KeelDrawing.strokeRoundedRect(capsule, radius: capsule.height * 0.5, lineWidth: 0.75, color: theme.line)
+
+        let order = tabs.indices.filter { !reorderController.isItemLifted(at: $0) }
+            + tabs.indices.filter { reorderController.isItemLifted(at: $0) }
+        order.forEach(drawTab)
+
+        if let overflowLabel, let overflowFrame {
+            if hoveredId == "" {
+                KeelDrawing.fillRoundedRect(overflowFrame, radius: overflowFrame.height * 0.5, color: theme.hoverOverlay)
+            }
+            let isMirrored = theme.layoutDirection == .rightToLeft
+            let textWidth = Self.textWidth(overflowLabel)
+            KeelTypography.drawSingleLine(
+                overflowLabel,
+                in: CGRect(
+                    x: isMirrored ? overflowFrame.maxX - 7 - textWidth : overflowFrame.minX + 7,
+                    y: overflowFrame.minY,
+                    width: textWidth + 2,
+                    height: overflowFrame.height
+                ),
+                font: Self.font,
+                color: theme.text,
+                alignment: .left
+            )
+            KeelDrawing.drawSymbol(
+                named: "chevron.down",
+                in: CGRect(
+                    x: isMirrored ? overflowFrame.minX + 7 : overflowFrame.maxX - 7 - Self.markSize,
+                    y: overflowFrame.midY - Self.markSize * 0.5,
+                    width: Self.markSize,
+                    height: Self.markSize
+                ),
+                pointSize: 9,
+                color: theme.text
+            )
+        }
+        if window?.firstResponder === self {
+            KeelDrawing.drawFocusRing(capsule, radius: capsule.height * 0.5, color: theme.focusRing)
+        }
+    }
+
+    private func drawTab(_ index: Int) {
+        let tab = tabs[index]
+        guard !tab.isRenaming else { return }
+        let isMirrored = theme.layoutDirection == .rightToLeft
+        let shift = reorderController.translation(forItemAt: index)
+        let box = frame(ofTab: index).offsetBy(dx: isMirrored ? -shift : shift, dy: 0)
+        let isLifted = reorderController.isItemLifted(at: index)
+        if isLifted || tab.isSelected {
+            KeelDrawing.fillRoundedRect(box, radius: box.height * 0.5, color: theme.liftedSurface)
+        } else if hoveredId == tab.id {
+            KeelDrawing.fillRoundedRect(box, radius: box.height * 0.5, color: theme.hoverOverlay)
+        }
+        if isLifted {
+            KeelDrawing.strokeRoundedRect(box, radius: box.height * 0.5, lineWidth: 1, color: theme.accent)
+        }
+        let markRoom = tab.isPoppedOut ? Self.markSize + 4 : 0
+        let textWidth = min(Self.textWidth(tab.name), box.width - 2 * Self.padding - markRoom)
+        let textX = tab.isPoppedOut ? Self.padding : (box.width - textWidth) * 0.5
+        KeelTypography.drawSingleLine(
+            tab.name,
+            in: CGRect(
+                x: isMirrored ? box.maxX - textX - textWidth : box.minX + textX,
+                y: box.minY,
+                width: textWidth + 2,
+                height: box.height
+            ),
+            font: Self.font,
+            color: theme.text,
+            alignment: .left
+        )
+        if tab.isPoppedOut {
+            let markX = textX + textWidth + 4
+            KeelDrawing.drawSymbol(
+                named: "macwindow.on.rectangle",
+                in: CGRect(
+                    x: isMirrored ? box.maxX - markX - Self.markSize : box.minX + markX,
+                    y: box.midY - Self.markSize * 0.5,
+                    width: Self.markSize,
+                    height: Self.markSize
+                ),
+                pointSize: 10,
+                color: theme.text.withAlphaComponent(0.75)
+            )
+        }
+    }
+}
+
+/// `+ Add Symbol 4/16`: a standard small button whose count is a quieter second text (`grid.html` `gr-add`).
+@MainActor
+final class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
+    var title: String {
+        didSet {
+            setAccessibilityLabel(title)
+            needsDisplay = true
+        }
+    }
+
+    var countText: String {
+        didSet {
+            setAccessibilityValue(countText)
+            needsDisplay = true
+        }
+    }
+
+    var isEnabled = true {
+        didSet {
+            setAccessibilityEnabled(isEnabled)
+            needsDisplay = true
+        }
+    }
+
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    var onAction: (() -> Void)?
+
+    private static let titleFont = KeelTypography.systemFont(ofSize: 12, weight: .medium)
+    private static let countFont = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
+    private var isHovered = false
+    private var isPressed = false
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(title: String, countText: String = "", theme: KeelTheme) {
+        self.title = title
+        self.countText = countText
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(title)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var acceptsFirstResponder: Bool { isEnabled }
+    override var canBecomeKeyView: Bool { isEnabled }
+
+    /// Only `+ 4/16`, for a narrow window; the help tag and VoiceOver keep the words.
+    var isCompact = false {
+        didSet {
+            if isCompact != oldValue { needsDisplay = true }
+        }
+    }
+
+    private var titleWidth: CGFloat { ceil(KeelTypography.measureSingleLine(title, font: Self.titleFont).width) }
+
+    private func countX(isCompact: Bool) -> CGFloat { isCompact ? 26 : 26 + titleWidth + 7 }
+
+    func size(isCompact: Bool) -> NSSize {
+        NSSize(width: countX(isCompact: isCompact) + countWidth + 9, height: KeelControlSize.small.height)
+    }
+    private var countWidth: CGFloat { ceil(KeelTypography.measureSingleLine(countText, font: Self.countFont).width) }
+
+    override var intrinsicContentSize: NSSize {
+        size(isCompact: isCompact)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = isEnabled
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        isPressed = false
+        needsDisplay = true
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { trigger() }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36 {
+            trigger()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool { trigger() }
+
+    @discardableResult
+    func trigger() -> Bool {
+        guard isEnabled else { return false }
+        onAction?()
+        return true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = KeelControlSize.small.cornerRadius
+        KeelDrawing.fillRoundedRect(bounds, radius: radius, color: isEnabled ? theme.controlFill : theme.controlSubtleFill)
+        if isEnabled, isPressed || isHovered {
+            KeelDrawing.fillRoundedRect(bounds, radius: radius, color: isPressed ? theme.pressOverlay : theme.hoverOverlay)
+        }
+        KeelDrawing.strokeRoundedRect(bounds, radius: radius, lineWidth: theme.increaseContrast ? 1.25 : 1, color: theme.line)
+        if window?.firstResponder === self {
+            KeelDrawing.drawFocusRing(bounds, radius: radius, color: theme.focusRing)
+        }
+
+        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let ink = isEnabled ? theme.text : theme.muted.withAlphaComponent(0.42)
+        KeelDrawing.drawSymbol(
+            named: "plus",
+            in: place.rect(x: 9, y: bounds.midY - 6.5, width: 13, height: 13),
+            pointSize: 11,
+            color: ink
+        )
+        if !isCompact {
+            place.draw(
+                title,
+                in: CGRect(x: 26, y: 0, width: titleWidth + 2, height: bounds.height),
+                font: Self.titleFont,
+                color: ink
+            )
+        }
+        place.draw(
+            countText,
+            in: CGRect(x: countX(isCompact: isCompact), y: 0, width: countWidth + 2, height: bounds.height),
+            font: Self.countFont,
+            color: theme.muted.withAlphaComponent(isEnabled ? 1 : 0.42)
+        )
+    }
+}

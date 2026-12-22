@@ -1,0 +1,797 @@
+import AppKit
+import KeelCore
+import KeelDomain
+import KeelStorage
+import KeelUI
+
+/// What one tile shows: its view model and the settings it shares with the chart of the Trade page.
+struct ChartTileContent: Equatable {
+    var tile: ChartsGridTileViewModel
+    var context: ChartTileContext
+    var averages: [Int] = []
+    var showsVolume = true
+    var isHollowRising = true
+    var isReplaying = false
+    var sessionLabels: [SessionKind: String] = [:]
+}
+
+/// 1 to 16 charts side by side (`FEATURE-SPEC.md` §5, `grid.html` `gr-area`): up to four are full candles, more are small
+/// lines. The places come from the view model; a tile moves to a new place in 0.18 s, at once with Reduce Motion.
+@MainActor
+public final class MultiChartGridView: KeelFlippedView, KeelThemeable {
+    /// Room around the area for the outline of the outermost tiles.
+    static let margin: CGFloat = 2
+    static let moveDuration: TimeInterval = 0.18
+    /// Rest of the pointer before the lens follows it to another tile.
+    static let lensDelay: TimeInterval = 0.09
+
+    var localizer: Localizer {
+        didSet { setAccessibilityLabel(localizer.string("chartsPage.tiles")) }
+    }
+
+    public var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            tileViews.forEach { $0.theme = theme }
+            emptyView.theme = theme
+            needsDisplay = true
+        }
+    }
+
+    var onSelect: ((ChartsGridTileViewModel) -> Void)?
+    var onOpen: ((ChartsGridTileViewModel) -> Void)?
+    var onMenu: ((_ tile: ChartsGridTileViewModel, _ rect: CGRect) -> Void)?
+    var onRemove: ((ChartsGridTileViewModel) -> Void)?
+    var onStepInterval: ((ChartsGridTileViewModel) -> Void)?
+    /// The bar under the pointer in one tile, nil when the pointer leaves it.
+    var onHoverBar: ((_ tile: ChartsGridTileViewModel, _ bar: Bar?) -> Void)?
+    /// The tile the pointer rests on, nil outside the tiles.
+    var onRest: ((Int?) -> Void)?
+    var onWalk: ((GridNavigationDirection) -> Void)?
+    var onEmptyAction: (() -> Void)? {
+        didSet { emptyView.onAction = onEmptyAction }
+    }
+
+    /// The tiles on show, in the order of the set.
+    private(set) var tileViews: [ChartTileView] = []
+    private(set) var emptyText: String?
+    let emptyView: KeelEmptyStateView
+    private var hoveredTileId: String?
+    private var restTask: Task<Void, Never>?
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(localizer: Localizer, theme: KeelTheme) {
+        self.localizer = localizer
+        self.theme = theme
+        self.emptyView = KeelEmptyStateView(title: "", subtitle: "", theme: theme)
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(localizer.string("chartsPage.tiles"))
+        emptyView.isHidden = true
+        addSubview(emptyView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    // MARK: - Content
+
+    /// Shows `contents`. Tiles that stay keep their view, so that they can move to their new place.
+    func show(_ contents: [ChartTileContent], linkedBar: (ChartsGridTileViewModel) -> Int?) {
+        var known = Dictionary(uniqueKeysWithValues: tileViews.map { ($0.content.tile.id, $0) })
+        let hadTiles = !tileViews.isEmpty
+        tileViews = contents.map { content in
+            if let existing = known.removeValue(forKey: content.tile.id) {
+                existing.content = content
+                move(existing, to: frame(of: content.tile.cell), animated: hadTiles)
+                return existing
+            }
+            let view = ChartTileView(content: content, localizer: localizer, theme: theme)
+            wire(view)
+            view.targetFrame = frame(of: content.tile.cell)
+            view.frame = view.targetFrame
+            addSubview(view)
+            return view
+        }
+        known.values.forEach { $0.removeFromSuperview() }
+        if let hoveredTileId, !contents.contains(where: { $0.tile.id == hoveredTileId }) {
+            self.hoveredTileId = nil
+        }
+        for view in tileViews {
+            view.localizer = localizer
+            view.isPointerInside = view.content.tile.id == hoveredTileId
+        }
+        updateLinkedBars(linkedBar)
+    }
+
+    /// Marks in every tile the moment under the pointer; cheap, because it follows every move of the pointer.
+    func updateLinkedBars(_ linkedBar: (ChartsGridTileViewModel) -> Int?) {
+        for view in tileViews {
+            view.linkedBar = linkedBar(view.content.tile)
+        }
+    }
+
+    func showEmptyState(title: String, message: String?, action: String?) {
+        emptyText = message
+        emptyView.isHidden = message == nil
+        emptyView.title = title
+        emptyView.subtitle = message ?? ""
+        emptyView.actionTitle = action
+        needsLayout = true
+    }
+
+    /// Place of a cell; the first tile stands at the right in right-to-left languages.
+    func frame(of cell: CellRect) -> CGRect {
+        let areaWidth = bounds.width - 2 * Self.margin
+        let x = theme.layoutDirection == .rightToLeft
+            ? areaWidth - CGFloat(cell.x + cell.width)
+            : CGFloat(cell.x)
+        return CGRect(x: x, y: CGFloat(cell.y), width: CGFloat(cell.width), height: CGFloat(cell.height))
+            .insetBy(dx: -ChartTileView.outset, dy: -ChartTileView.outset)
+            .offsetBy(dx: Self.margin, dy: Self.margin)
+    }
+
+    private func move(_ view: ChartTileView, to target: CGRect, animated: Bool) {
+        guard view.targetFrame != target else { return }
+        view.targetFrame = target
+        guard animated, window != nil, !theme.reduceMotion else {
+            view.frame = target
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.moveDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            view.animator().frame = target
+        }
+    }
+
+    /// Puts every tile in its place at once: the window changed its size, the tiles did not move.
+    func placeTilesNow() {
+        for view in tileViews {
+            view.targetFrame = frame(of: view.content.tile.cell)
+            view.frame = view.targetFrame
+        }
+    }
+
+    override public func layout() {
+        super.layout()
+        emptyView.frame = bounds
+    }
+
+    private func wire(_ view: ChartTileView) {
+        view.onSelect = { [weak self] tile in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self)
+            self.onSelect?(tile)
+        }
+        view.onOpen = { [weak self] tile in self?.onOpen?(tile) }
+        view.onMenu = { [weak self, weak view] tile, rect in
+            guard let self, let view else { return }
+            self.onMenu?(tile, self.convert(rect, from: view))
+        }
+        view.onRemove = { [weak self] tile in self?.onRemove?(tile) }
+        view.onStepInterval = { [weak self] tile in self?.onStepInterval?(tile) }
+        view.onHoverBar = { [weak self] tile, bar in self?.onHoverBar?(tile, bar) }
+    }
+
+    // MARK: - Pointer
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override public func mouseMoved(with event: NSEvent) {
+        pointerMoved(to: convert(event.locationInWindow, from: nil))
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        pointerMoved(to: nil)
+    }
+
+    /// Follows the pointer; nil when it has left the tiles.
+    func pointerMoved(to point: CGPoint?) {
+        let hit = point.flatMap { point in tileViews.first { $0.targetFrame.contains(point) } }
+        let id = hit?.content.tile.id
+        if id != hoveredTileId {
+            hoveredTileId = id
+            tileViews.forEach { $0.isPointerInside = $0 === hit }
+            rest(on: hit?.content.tile.tileIndex, isLeaving: point == nil)
+        }
+        if let hit, let point {
+            hit.pointerMoved(to: convert(point, to: hit))
+        }
+    }
+
+    /// The gap between two tiles does not count as leaving them.
+    private func rest(on index: Int?, isLeaving: Bool) {
+        restTask?.cancel()
+        restTask = nil
+        guard index != nil || isLeaving else { return }
+        guard window != nil else {
+            onRest?(index)
+            return
+        }
+        restTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.lensDelay))
+            if !Task.isCancelled { self?.onRest?(index) }
+        }
+    }
+
+    // MARK: - Keys
+
+    override public var acceptsFirstResponder: Bool { true }
+
+    override public func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        let isMirrored = theme.layoutDirection == .rightToLeft
+        let selected = tileViews.first { $0.content.tile.isSelected }?.content.tile
+        switch event.keyCode {
+        case 123: onWalk?(isMirrored ? .right : .left)
+        case 124: onWalk?(isMirrored ? .left : .right)
+        case 126: onWalk?(.up)
+        case 125: onWalk?(.down)
+        case 36, 76:
+            if let selected { onOpen?(selected) }
+        case 51:
+            if let selected, selected.canRemoveFromSet { onRemove?(selected) }
+        default: super.keyDown(with: event)
+        }
+    }
+}
+
+/// One chart of the grid: candles with a readout row, or a small line (`grid.html` `gr-tile`, `chart.html` `ch-tile`).
+@MainActor
+final class ChartTileView: KeelFlippedView, KeelThemeable {
+    /// The outline stands outside the tile, the view is larger by this much on every side.
+    static let outset: CGFloat = 2
+    static let lineHeadHeight: CGFloat = 30
+    static let candleHeadHeight: CGFloat = 26
+    static let readoutHeight: CGFloat = 22
+    /// Below this height a tile with candles has no readout row and no words on its lines.
+    static let compactHeight: CGFloat = 260
+
+    var content: ChartTileContent {
+        didSet {
+            if oldValue != content { applyContent() }
+        }
+    }
+
+    var localizer: Localizer {
+        didSet { applyTexts() }
+    }
+
+    var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            for control in [openButton, removeButton] { control.theme = theme }
+            intervalButton.theme = theme
+            canvas?.theme = theme
+            outlineView.theme = theme
+            needsDisplay = true
+        }
+    }
+
+    var isPointerInside = false {
+        didSet {
+            guard oldValue != isPointerInside else { return }
+            if !isPointerInside {
+                hoveredBar = nil
+                toolTip = nil
+            }
+            applyActionVisibility()
+            needsDisplay = true
+        }
+    }
+
+    /// The bar at the moment another tile points at.
+    var linkedBar: Int? {
+        didSet {
+            guard oldValue != linkedBar else { return }
+            applyCrosshair()
+            needsDisplay = true
+        }
+    }
+
+    /// The bar under the pointer in this tile; the readout row shows it.
+    private(set) var hoveredBar: Int? {
+        didSet {
+            guard oldValue != hoveredBar else { return }
+            applyCrosshair()
+            needsDisplay = true
+            let bars = content.tile.bars
+            onHoverBar?(content.tile, hoveredBar.flatMap { bars.indices.contains($0) ? bars[$0] : nil })
+        }
+    }
+
+    /// Where the tile is going, or stands when it does not move.
+    var targetFrame: CGRect = .zero
+
+    var onSelect: ((ChartsGridTileViewModel) -> Void)?
+    var onOpen: ((ChartsGridTileViewModel) -> Void)?
+    var onMenu: ((_ tile: ChartsGridTileViewModel, _ rect: CGRect) -> Void)?
+    var onRemove: ((ChartsGridTileViewModel) -> Void)?
+    var onStepInterval: ((ChartsGridTileViewModel) -> Void)?
+    var onHoverBar: ((_ tile: ChartsGridTileViewModel, _ bar: Bar?) -> Void)?
+
+    let openButton: KeelIconButton
+    let removeButton: KeelIconButton
+    let intervalButton: KeelButton
+    private(set) var canvas: ChartCanvasView?
+    private let outlineView: ChartTileOutlineView
+
+    init(content: ChartTileContent, localizer: Localizer, theme: KeelTheme) {
+        self.content = content
+        self.localizer = localizer
+        self.theme = theme
+        self.openButton = KeelIconButton(
+            symbolName: "arrow.up.right",
+            accessibilityTitle: localizer.string("chartsPage.openOnTradeTip"),
+            sizeStyle: .compact20,
+            theme: theme
+        )
+        self.removeButton = KeelIconButton(
+            symbolName: "xmark",
+            accessibilityTitle: content.tile.removeTooltip,
+            sizeStyle: .compact20,
+            theme: theme
+        )
+        self.intervalButton = KeelButton(title: content.tile.interval.label, size: .mini, theme: theme)
+        self.outlineView = ChartTileOutlineView(theme: theme)
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+
+        addSubview(outlineView)
+        for control in [openButton, removeButton, intervalButton] as [NSView] { addSubview(control) }
+        openButton.onAction = { [weak self] in self.map { $0.onOpen?($0.content.tile) } }
+        removeButton.onAction = { [weak self] in self.map { $0.onRemove?($0.content.tile) } }
+        intervalButton.onAction = { [weak self] in self.map { $0.onStepInterval?($0.content.tile) } }
+        applyContent()
+        applyTexts()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    // MARK: - Content
+
+    private var tile: ChartsGridTileViewModel { content.tile }
+    var showsCandles: Bool { tile.renderMode == .detailedCandles }
+    private var isCompact: Bool { CGFloat(tile.cell.height) < Self.compactHeight }
+    var showsReadoutRow: Bool { showsCandles && !isCompact }
+
+    /// What the readout row shows: the bar under the pointer, else the latest one.
+    var readout: BarReadout? {
+        guard let hoveredBar, tile.bars.indices.contains(hoveredBar) else { return tile.readout }
+        return ChartGeometry.readout(
+            bars: tile.bars,
+            at: hoveredBar,
+            previousClose: content.context.previousClose,
+            decimals: tile.frame.decimals
+        )
+    }
+
+    private func applyContent() {
+        if let hoveredBar, !tile.bars.indices.contains(hoveredBar) { self.hoveredBar = nil }
+        if showsCandles {
+            if canvas == nil {
+                let view = ChartCanvasView(model: canvasModel(), style: .tile, theme: theme)
+                view.onHover = { [weak self] event in self?.hoveredBar = event?.barIndex }
+                canvas = view
+                addSubview(view, positioned: .below, relativeTo: outlineView)
+            } else {
+                canvas?.model = canvasModel()
+            }
+        } else {
+            canvas?.removeFromSuperview()
+            canvas = nil
+        }
+        outlineView.isSelected = tile.isSelected
+        intervalButton.title = tile.interval.label
+        intervalButton.customToolTip = tile.intervalTooltip
+        removeButton.isEnabled = tile.canRemoveFromSet
+        applyTexts()
+        applyActionVisibility()
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private func applyTexts() {
+        openButton.accessibilityTitle = localizer.string("chartsPage.openOnTradeTip")
+        openButton.toolTip = openButton.accessibilityTitle
+        removeButton.accessibilityTitle = tile.removeTooltip
+        removeButton.toolTip = tile.removeTooltip
+        setAccessibilitySelected(tile.isSelected)
+        setAccessibilityLabel(
+            ([tile.symbol, tile.name, tile.lastText, tile.changePercentText, tile.interval.label] + marks.map(\.model.text))
+                .joined(separator: ", ")
+        )
+    }
+
+    private var isOnPage: Bool { tile.hostId == ChartsPageViewController.mainHostId }
+
+    private func applyActionVisibility() {
+        let isActive = isOnPage && (isPointerInside || (tile.isSelected && !showsCandles))
+        openButton.isHidden = showsCandles || !isActive
+        removeButton.isHidden = !isActive || (showsCandles && !tile.canRemoveFromSet)
+        // A small tile whose interval follows the tools row shows it as plain text (`grid.css` `gr-iv.fixed`).
+        intervalButton.isHidden = !showsCandles && (tile.isIntervalFixedBySync || !isOnPage)
+    }
+
+    private func applyCrosshair() {
+        guard let canvas else { return }
+        let crosshair = hoveredBar == nil ? linkedBar.map { ChartCrosshairState.linkedBar(barIndex: $0) } : nil
+        if canvas.model.crosshair != crosshair { canvas.model.crosshair = crosshair }
+    }
+
+    private func canvasModel() -> ChartCanvasModel {
+        let range = tile.frame.fromIndex...max(tile.frame.fromIndex, tile.frame.toIndex)
+        return ChartCanvasModel(
+            bars: tile.bars,
+            interval: tile.interval.barInterval,
+            decimals: tile.frame.decimals,
+            candleFillStyle: content.isHollowRising ? .hollow : .filled,
+            sessionLabels: content.sessionLabels,
+            schedule: content.context.schedule,
+            previousClose: content.context.previousClose,
+            lastPrice: content.isReplaying ? nil : content.context.lastPrice,
+            lastPriceIsUp: tile.tone != .negative,
+            isFrozen: tile.isFrozen,
+            averages: content.averages.map(ChartAverageSpec.ma),
+            showsVolume: content.showsVolume,
+            lines: content.context.lines.map(taggedLine),
+            crosshair: hoveredBar == nil ? linkedBar.map { .linkedBar(barIndex: $0) } : nil,
+            visibleRange: tile.bars.isEmpty ? nil : range,
+            accessibilitySummary: "\(tile.symbol) \(tile.interval.label)"
+        )
+    }
+
+    private func taggedLine(_ line: ChartTilePriceLine) -> ChartTaggedLine {
+        let tone: ChartLineTone
+        switch line.kind {
+        case .averageCost: tone = .averageCost
+        case .order: tone = line.side == .sell ? .sellOrder : .buyOrder
+        case .alert: tone = .alert
+        case .draft: tone = .draftEntry
+        case .last: tone = .lastPrice
+        case .mark: tone = .neutral
+        }
+        return ChartTaggedLine(
+            id: line.id,
+            price: line.price,
+            label: line.label,
+            tone: tone,
+            tagPlacement: isCompact ? .none : .automatic,
+            showsBellIcon: line.hasBellIcon,
+            tooltip: line.tooltip
+        )
+    }
+
+    // MARK: - Places
+
+    /// The tile itself, without the room for its outline.
+    var tileRect: CGRect { bounds.insetBy(dx: Self.outset, dy: Self.outset) }
+
+    private var headRect: CGRect {
+        CGRect(
+            x: tileRect.minX,
+            y: tileRect.minY,
+            width: tileRect.width,
+            height: showsCandles ? Self.candleHeadHeight : Self.lineHeadHeight
+        )
+    }
+
+    private var readoutRect: CGRect {
+        CGRect(x: tileRect.minX, y: headRect.maxY, width: tileRect.width, height: showsReadoutRow ? Self.readoutHeight : 0)
+    }
+
+    var plotRect: CGRect {
+        let top = showsCandles ? readoutRect.maxY : headRect.maxY
+        return CGRect(x: tileRect.minX, y: top, width: tileRect.width, height: max(0, tileRect.maxY - top))
+    }
+
+    /// `rect` measured from the leading edge of the tile.
+    private func placed(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> CGRect {
+        CGRect(
+            x: theme.layoutDirection == .rightToLeft ? tileRect.maxX - x - width : tileRect.minX + x,
+            y: tileRect.minY + y,
+            width: width,
+            height: height
+        )
+    }
+
+    private var actionPlateRect: CGRect {
+        placed(x: tileRect.width - 6 - 46, y: 32, width: 46, height: 24)
+    }
+
+    private static let symbolFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold)
+    private static let candleSymbolFont = KeelTypography.systemFont(ofSize: 13, weight: .bold)
+    private static let priceFont = KeelTypography.systemFont(ofSize: 13, tabularDigits: true)
+    private static let candlePriceFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+    private static let changeFont = KeelTypography.systemFont(ofSize: 12, tabularDigits: true)
+
+    /// Width of the symbol, the price and the change before the interval in the head of a tile with candles.
+    private var candleHeadTextWidth: CGFloat {
+        let parts = [
+            (tile.symbol, Self.candleSymbolFont),
+            (tile.lastText, Self.candlePriceFont),
+            (tile.changePercentText, Self.changeFont)
+        ]
+        return parts.reduce(0) { $0 + ceil(KeelTypography.measureSingleLine($1.0, font: $1.1).width) + 6 }
+    }
+
+    override func layout() {
+        super.layout()
+        outlineView.frame = bounds
+        canvas?.frame = plotRect
+        let intervalWidth = max(28, intervalButton.intrinsicContentSize.width)
+        if showsCandles {
+            intervalButton.frame = placed(
+                x: min(8 + candleHeadTextWidth, max(8, tileRect.width - 6 - 26 - intervalWidth)),
+                y: (Self.candleHeadHeight - 18) * 0.5,
+                width: intervalWidth,
+                height: 18
+            )
+            removeButton.frame = placed(x: tileRect.width - 6 - 20, y: 3, width: 20, height: 20)
+        } else {
+            intervalButton.frame = placed(
+                x: tileRect.width - 6 - intervalWidth,
+                y: (Self.lineHeadHeight - 18) * 0.5,
+                width: intervalWidth,
+                height: 18
+            )
+            openButton.frame = placed(x: tileRect.width - 6 - 44, y: 34, width: 20, height: 20)
+            removeButton.frame = placed(x: tileRect.width - 6 - 22, y: 34, width: 20, height: 20)
+        }
+    }
+
+    // MARK: - Pointer
+
+    /// The chart below is only looked at: a click selects the tile, and the lens and the menu belong to the tile.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let superview, frame.contains(point) else { return nil }
+        let local = convert(point, from: superview)
+        for control in [openButton, removeButton, intervalButton] as [NSView]
+        where !control.isHidden && control.frame.contains(local) {
+            return control
+        }
+        return self
+    }
+
+    /// Follows the pointer: a tile with a line finds its own bar, the canvas of a tile with candles does it itself.
+    func pointerMoved(to point: CGPoint) {
+        toolTip = toolTipText(at: point)
+        guard !showsCandles else { return }
+        let plot = plotRect
+        guard plot.contains(point), plot.width > 0, !tile.bars.isEmpty else {
+            hoveredBar = nil
+            return
+        }
+        let x = Double((point.x - plot.minX) / plot.width) * tile.frame.box.width
+        let index = tile.frame.barIndex(atX: x)
+        hoveredBar = tile.bars.indices.contains(index) ? index : nil
+    }
+
+    private func toolTipText(at point: CGPoint) -> String? {
+        if let mark = marks.first(where: { $0.rect.contains(point) }) { return mark.toolTip }
+        guard headRect.contains(point) else { return nil }
+        let symbolWidth = KeelTypography.measureSingleLine(tile.symbol, font: Self.symbolFont).width
+        return placed(x: 0, y: 0, width: 9 + symbolWidth + 4, height: headRect.height).contains(point) ? tile.name : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            onOpen?(tile)
+        } else if event.clickCount == 1 {
+            onSelect?(tile)
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        onMenu?(tile, CGRect(x: point.x, y: point.y, width: 1, height: 1))
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onSelect?(tile)
+        return true
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        ([openButton, removeButton, intervalButton] as [NSView]).filter { !$0.isHidden }
+    }
+
+    // MARK: - Drawing
+
+    private struct Mark {
+        let model: KeelTagModel
+        let toolTip: String
+        let rect: CGRect
+    }
+
+    /// `Delayed`, `Index` and `Frozen`, below the head of a small tile and in the head of a tile with candles.
+    private var marks: [Mark] {
+        var texts: [(String, KeelTagTone, String)] = []
+        if showsCandles {
+            if let session = content.context.sessionTag { texts.append((session, .info, "")) }
+            if tile.isFrozen { texts.append((localizer.string("phrase.frozen"), .warning, localizer.string("chartsPage.frozenTip"))) }
+            if tile.isDelayed { texts.append((localizer.string("phrase.delayed"), .warning, localizer.string("chartsPage.delayedTip"))) }
+        } else if isOnPage {
+            if tile.isDelayed { texts.append((localizer.string("phrase.delayed"), .neutral, localizer.string("chartsPage.delayedTip"))) }
+            if tile.isReadOnlyIndex { texts.append((localizer.string("chartsPage.index"), .neutral, localizer.string("chartsPage.indexTip"))) }
+            if tile.isFrozen { texts.append((localizer.string("phrase.frozen"), .warning, localizer.string("chartsPage.frozenTip"))) }
+        }
+        let gap: CGFloat = showsCandles ? 6 : 4
+        var x: CGFloat = showsCandles ? 8 + candleHeadTextWidth + max(28, intervalButton.intrinsicContentSize.width) + gap : 8
+        return texts.map { text, tone, toolTip in
+            let model = KeelTagModel(text: text, tone: tone, isCompact: true)
+            let size = KeelTagView.measuredSize(for: model)
+            defer { x += size.width + gap }
+            return Mark(
+                model: model,
+                toolTip: toolTip,
+                rect: placed(x: x, y: showsCandles ? (Self.candleHeadHeight - size.height) * 0.5 : 32, width: size.width, height: size.height)
+            )
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(tileRect, radius: 8, color: showsCandles ? theme.background : theme.panel)
+        if showsCandles {
+            drawCandleHead()
+            if showsReadoutRow { drawReadoutRow() }
+        } else {
+            drawLineTile()
+        }
+    }
+
+    private var changeColor: NSColor { tile.tone == .negative ? theme.fall : theme.rise }
+
+    private func drawLineTile() {
+        let plot = plotRect
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: tileRect, xRadius: 8, yRadius: 8).addClip()
+        MiniLineDrawing(
+            frame: tile.frame,
+            isRising: tile.tone != .negative,
+            lineWidth: 1.4,
+            showsArea: true,
+            baseDash: [3, 3],
+            baseColor: theme.muted.withAlphaComponent(0.6),
+            crosshairBar: linkedBar,
+            alpha: tile.isFrozen ? 0.55 : 1
+        ).draw(in: plot, theme: theme)
+        NSGraphicsContext.restoreGraphicsState()
+
+        let head = CGRect(x: tileRect.minX + 9, y: tileRect.minY, width: tileRect.width - 15, height: Self.lineHeadHeight)
+        var row = TileRow(box: head, theme: theme)
+        if !intervalButton.isHidden {
+            row.skipTrailing(intervalButton.frame.width + 6)
+        } else if tile.cell.width >= 260 {
+            row.trailing(tile.interval.label, font: KeelTypography.systemFont(ofSize: 11), color: theme.muted, inset: 5)
+        }
+        row.leading(tile.symbol, font: Self.symbolFont, color: theme.text)
+        row.leading(
+            tile.lastText,
+            font: Self.priceFont,
+            color: theme.text.withAlphaComponent(tile.isFrozen ? 0.55 : 1)
+        )
+        row.leading(tile.changePercentText, font: Self.changeFont, color: changeColor)
+        if !isOnPage, tile.isFrozen {
+            row.tag(KeelTagModel(text: localizer.string("phrase.frozen"), tone: .warning, isCompact: true))
+        }
+
+        for mark in marks { KeelTagView.draw(model: mark.model, in: mark.rect, theme: theme) }
+        if !removeButton.isHidden {
+            KeelDrawing.fillRoundedRect(actionPlateRect, radius: 7, color: theme.panel)
+        }
+    }
+
+    private func drawCandleHead() {
+        let head = CGRect(x: tileRect.minX + 8, y: tileRect.minY, width: tileRect.width - 14, height: Self.candleHeadHeight)
+        var row = TileRow(box: head, theme: theme)
+        row.leading(tile.symbol, font: Self.candleSymbolFont, color: theme.text)
+        row.leading(
+            tile.lastText,
+            font: Self.candlePriceFont,
+            color: theme.text.withAlphaComponent(tile.isFrozen ? 0.55 : 1)
+        )
+        row.leading(tile.changePercentText, font: Self.changeFont, color: changeColor)
+        row.skipLeading(intervalButton.frame.width + 6)
+        for mark in marks where mark.rect.maxX < tileRect.maxX - 26 && mark.rect.minX > tileRect.minX {
+            KeelTagView.draw(model: mark.model, in: mark.rect, theme: theme)
+            row.skipLeading(mark.rect.width + 6)
+        }
+        if isCompact, let readout {
+            row.skipTrailing(20 + 6)
+            row.trailing(readout.close, font: Self.changeFont, color: theme.text)
+            if row.room > 24 {
+                row.trailing(readout.time, font: Self.changeFont, color: theme.muted)
+            }
+        }
+    }
+
+    /// `1:50 PM  O 184.94  H 185.06  L 184.30  C 184.35  −0.59 (−0.32%)  Vol 804.8K  Latest`, as far as it fits.
+    private func drawReadoutRow() {
+        guard let readout else { return }
+        let font = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
+        let box = CGRect(x: readoutRect.minX + 10, y: readoutRect.minY, width: readoutRect.width - 12, height: readoutRect.height)
+        var row = TileRow(box: box, theme: theme)
+        let isUp = readout.direction > 0
+        let toneColor = readout.direction == 0 ? theme.muted : (isUp ? theme.rise : theme.fall)
+        let parts: [[(String, NSColor)]] = [
+            [(readout.time, theme.muted)],
+            [("O", theme.muted), (readout.open, theme.text)],
+            [("H", theme.muted), (readout.high, theme.text)],
+            [("L", theme.muted), (readout.low, theme.text)],
+            [("C", theme.muted), (readout.close, theme.text)],
+            [("\(readout.change) (\(readout.changePercent))", toneColor)],
+            [("Vol", theme.muted), (readout.volume, theme.text)]
+        ]
+        for part in parts {
+            let width = part.reduce(0) { $0 + ceil(KeelTypography.measureSingleLine($1.0, font: font).width) + 3 }
+            guard row.room >= width - 3 else { return }
+            for (index, piece) in part.enumerated() {
+                row.leading(piece.0, font: font, color: piece.1, gap: index == part.count - 1 ? 7 : 3)
+            }
+        }
+        if hoveredBar == nil {
+            let latest = KeelTagModel(text: localizer.string("trade.latest"), tone: .neutral, isCompact: true)
+            if row.room >= KeelTagView.measuredSize(for: latest).width { row.tag(latest) }
+        }
+    }
+}
+
+/// The hairline around a tile, or the thicker line around the selected one; above the chart, which has square corners.
+@MainActor
+private final class ChartTileOutlineView: KeelFlippedView {
+    var isSelected = false {
+        didSet { needsDisplay = true }
+    }
+
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let width: CGFloat = isSelected ? 2 : 0.5
+        let outer = bounds.insetBy(dx: ChartTileView.outset - width, dy: ChartTileView.outset - width)
+        KeelDrawing.strokeRoundedRect(
+            outer,
+            radius: 8 + width,
+            lineWidth: width,
+            color: isSelected ? theme.tint : theme.line
+        )
+    }
+}

@@ -1,25 +1,121 @@
 import AppKit
 import KeelCore
+import KeelDomain
+import KeelStorage
 import KeelUI
 
-/// `Charts` 1–16 multi-chart grid page (`⌘3`; `PLAN.md` "Working at the same time", filled by `A04`).
+/// The `Charts` page (`⌘3`, `FEATURE-SPEC.md` §5, `grid.html`): the sets as tabs, the tools and 1 to 16 charts. A set can
+/// also have a window of its own.
 @MainActor
 public final class ChartsPageViewController: NSViewController {
+    public static let syncMenuId = "grid.sync"
+    public static let arrangeMenuId = "grid.arrange"
+    public static let moreSetsMenuId = "grid.more"
+    public static let setMenuId = "grid.set"
+    public static let tileMenuId = "grid.tile"
+    /// Marks of this page on the store's Escape ladder.
+    static let lensToolId = "charts.lens"
+    static let tabDragToolId = "charts.tabDrag"
+
+    static let toolsHeight: CGFloat = 44
+    static let noteHeight: CGFloat = 28
+    private static let margin: CGFloat = 8
+
     public let store: KeelStore
 
     public var theme: KeelTheme {
         didSet {
             surfaceView.theme = theme
+            let themed: [any KeelThemeable] = [
+                setTabs, intervalSegments, syncButton, lensSwitch, unpinButton, arrangeButton, addButton, popOutButton,
+                replayTag, gridView, addPopover, menuOverlay
+            ]
+            for control in themed { control.theme = theme }
+            noteBar?.theme = theme
+            popOutPanes.values.forEach { $0.theme = theme }
+            surfaceView.needsLayout = true
         }
     }
 
-    private let surfaceView: ChartsPlaceholderView
+    public private(set) var viewModel: ChartsGridViewModel
+
+    let setTabs: ChartsSetTabsView
+    public let intervalSegments: KeelSegmentedControl
+    public let syncButton: KeelPullDownButton
+    public let lensSwitch: KeelSwitch
+    public let unpinButton: KeelButton
+    public let arrangeButton: KeelPullDownButton
+    let addButton: ChartsAddSymbolButton
+    public let popOutButton: KeelIconButton
+    let replayTag: KeelTagView
+    public let gridView: MultiChartGridView
+    let addPopover: ChartsAddSymbolPopover
+    let menuOverlay: PageMenuOverlayView
+    private(set) var noteBar: KeelNoteBarView?
+    /// What the sets in windows of their own show, by the id of the set; the windows exist only in the running app.
+    public private(set) var popOutPanes: [String: ChartPopoutContentView] = [:]
+    public private(set) var popOutWindows: [String: ChartPopoutWindowController] = [:]
+
+    private let surfaceView: ChartsSurfaceView
+    private var popOutFrames: [String: NSRect] = [:]
+    private var popOutsHiddenByLock: Set<String> = []
+    private var answeredPopOutRequests = 0
+    private var toolsWidth: CGFloat = 566
+    private var builtSize: CGSize = .zero
+    private var holdsLensMark = false
+    private var isSyncing = false
+    private var observerToken: UUID?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
         self.theme = theme
-        self.surfaceView = ChartsPlaceholderView(theme: theme)
+        let loc = store.localizer
+        let startSize = CGSize(width: 1178, height: 796)
+        let startModel = store.chartsGridViewModelImmediate(
+            box: ChartBox(x: 0, y: 0, width: Double(startSize.width), height: Double(startSize.height))
+        )
+        self.viewModel = startModel
+        self.surfaceView = ChartsSurfaceView(theme: theme)
+        self.setTabs = ChartsSetTabsView(theme: theme)
+        self.intervalSegments = KeelSegmentedControl(
+            segments: startModel.toolbarIntervals.map { KeelSegmentItem(id: $0.id, title: $0.label, toolTip: $0.tooltip) },
+            selectedId: startModel.activeToolbarInterval.rawValue,
+            size: .small,
+            accessibilityLabel: loc.string("charts.syncInterval"),
+            theme: theme
+        )
+        self.syncButton = KeelPullDownButton(title: loc.string("charts.sync"), size: .small, theme: theme)
+        self.lensSwitch = KeelSwitch(isOn: false, labelText: loc.string("charts.lens"), theme: theme)
+        self.unpinButton = KeelButton(title: loc.string("chartsPage.unpin"), role: .plain, size: .small, theme: theme)
+        self.arrangeButton = KeelPullDownButton(title: startModel.arrangeButtonLabel, size: .small, theme: theme)
+        self.addButton = ChartsAddSymbolButton(title: loc.string("chartsPage.addSymbol"), theme: theme)
+        self.popOutButton = KeelIconButton(
+            symbolName: "macwindow.on.rectangle",
+            accessibilityTitle: loc.string("charts.popOut"),
+            sizeStyle: .compact20,
+            isBordered: true,
+            theme: theme
+        )
+        self.replayTag = KeelTagView(text: "", tone: .warning, theme: theme)
+        self.gridView = MultiChartGridView(localizer: loc, theme: theme)
+        self.addPopover = ChartsAddSymbolPopover(viewModel: startModel.addPopover, localizer: loc, theme: theme)
+        self.menuOverlay = PageMenuOverlayView(theme: theme)
         super.init(nibName: nil, bundle: nil)
+
+        let parts: [NSView] = [
+            setTabs, replayTag, intervalSegments, syncButton, lensSwitch, unpinButton, arrangeButton, addButton, popOutButton, gridView
+        ]
+        parts.forEach(surfaceView.addSubview)
+        surfaceView.onLayout = { [weak self] in self?.layoutSurface() }
+        surfaceView.onShown = { [weak self] in
+            if let self { PageOverlaySupport.offerKeyboard(to: self.gridView) }
+        }
+        wireTools()
+        wireTabs()
+        wireGrid()
+        wireOverlays()
+        observerToken = store.addObserver { [weak self] in self?.syncFromStore() }
+        syncFromStore()
     }
 
     @available(*, unavailable)
@@ -30,10 +126,636 @@ public final class ChartsPageViewController: NSViewController {
     override public func loadView() {
         view = surfaceView
     }
+
+    // MARK: - Actions
+
+    private func perform(_ action: @escaping @MainActor (KeelStore) async -> Void) {
+        Task { @MainActor [store] in await action(store) }
+    }
+
+    private func wireTools() {
+        intervalSegments.onSelect = { [weak self] id in
+            if let interval = ChartsGridInterval(rawValue: id) { self?.store.setChartsToolbarInterval(interval) }
+        }
+        syncButton.onPress = { [weak self] rect in
+            guard let self else { return }
+            self.openMenu(Self.syncMenuId, at: rect, of: self.syncButton)
+        }
+        arrangeButton.onPress = { [weak self] rect in
+            guard let self else { return }
+            self.openMenu(Self.arrangeMenuId, at: rect, of: self.arrangeButton)
+        }
+        lensSwitch.onToggle = { [weak self] _ in self?.perform { _ = await $0.toggleChartsLens() } }
+        unpinButton.onAction = { [weak self] in self?.store.unpinChartsLens() }
+        addButton.onAction = { [weak self] in self?.toggleAddPopover() }
+        popOutButton.onAction = { [weak self] in self?.perform { _ = await $0.popOutChartsSet() } }
+    }
+
+    private func wireTabs() {
+        setTabs.onSelect = { [weak self] id in self?.store.selectChartsGridSet(id: id) }
+        setTabs.onBeginRename = { [weak self] id in self?.perform { await $0.beginChartsSetRename(id: id) } }
+        setTabs.onRenameText = { [weak self] text in self?.store.updateChartsSetRenameText(text) }
+        setTabs.onCommitRename = { [weak self] in self?.perform { await $0.commitChartsSetRename() } }
+        setTabs.onMenu = { [weak self] id, rect in
+            guard let self else { return }
+            self.openMenu(Self.setMenuId, at: rect, of: self.setTabs, argument: id)
+        }
+        setTabs.onOverflow = { [weak self] rect in
+            guard let self else { return }
+            self.openMenu(Self.moreSetsMenuId, at: rect, of: self.setTabs)
+        }
+        setTabs.onMove = { [weak self] from, to in
+            guard let self else { return }
+            let shown = self.viewModel.visibleTabSets.map(\.setId)
+            self.perform { await $0.moveChartsSetTab(shownIds: shown, from: from, to: to) }
+        }
+        setTabs.onDragActive = { [weak self] isActive in self?.markTabDrag(isActive) }
+    }
+
+    private func wireGrid() {
+        gridView.onSelect = { [weak self] tile in self?.perform { await $0.clickChartsTile(at: tile.tileIndex) } }
+        gridView.onOpen = { [weak self] tile in self?.open(tile.symbol) }
+        gridView.onMenu = { [weak self] tile, rect in
+            guard let self else { return }
+            self.openMenu(Self.tileMenuId, at: rect, of: self.gridView, argument: tile.symbol)
+        }
+        gridView.onRemove = { [weak self] tile in
+            self?.perform { _ = await $0.removeSymbolFromActiveChartsSet(tile.symbol) }
+        }
+        gridView.onStepInterval = { [weak self] tile in _ = self?.store.stepChartsTileInterval(symbol: tile.symbol) }
+        gridView.onHoverBar = { [weak self] tile, bar in self?.pointerIsOn(bar, of: tile) }
+        gridView.onRest = { [weak self] index in self?.store.hoverChartsLensTile(at: index) }
+        gridView.onWalk = { [weak self] direction in self?.perform { _ = await $0.walkChartsGrid(direction: direction) } }
+        gridView.onEmptyAction = { [weak self] in self?.toggleAddPopover() }
+    }
+
+    private func wireOverlays() {
+        addPopover.onQuery = { [weak self] text in self?.store.updateChartsAddSymbolQuery(text) }
+        addPopover.onAdd = { [weak self] symbol in self?.perform { _ = await $0.commitChartsAddSymbol(symbol) } }
+        addPopover.onHighlight = { [weak self] index in self?.store.highlightChartsAddSymbol(at: index) }
+        addPopover.onMoveHighlight = { [weak self] step in self?.perform { await $0.moveChartsAddSymbolHighlight(by: step) } }
+        addPopover.onClose = { [weak self] in self?.store.closePopover() }
+        menuOverlay.onDismiss = { [weak self] in self?.store.closePopover() }
+        menuOverlay.onSelect = { [weak self] id in self?.runMenuItem(id) }
+    }
+
+    func open(_ symbol: String) {
+        store.unpinChartsLens()
+        perform { await $0.selectSymbol(symbol, page: .trade) }
+    }
+
+    public func toggleAddPopover() {
+        if store.overlays.popover?.id == ChartsAddSymbolPopoverViewModel.popoverId {
+            store.closePopover()
+        } else {
+            let anchor = PageOverlaySupport.anchor(for: addButton.bounds, of: addButton)
+            perform { _ = await $0.openChartsAddSymbolPopover(anchor: anchor) }
+        }
+    }
+
+    /// The other tiles, here and in the windows, mark the moment under the pointer (`Sync`, `Crosshair`).
+    private func pointerIsOn(_ bar: Bar?, of tile: ChartsGridTileViewModel) {
+        guard store.setChartsCrosshairBar(symbol: tile.symbol, bar: bar) else { return }
+        gridView.updateLinkedBars(store.chartsLinkedBarIndex)
+        popOutPanes.values.forEach { $0.gridView.updateLinkedBars(store.chartsLinkedBarIndex) }
+    }
+
+    /// While a tab is lifted, Escape puts it back and does nothing else.
+    private func markTabDrag(_ isActive: Bool) {
+        if isActive {
+            if store.overlays.activeTransientToolId != Self.tabDragToolId { store.setActiveTransientTool(Self.tabDragToolId) }
+        } else if store.overlays.activeTransientToolId == Self.tabDragToolId {
+            store.setActiveTransientTool(viewModel.isLensPinned ? Self.lensToolId : nil)
+        }
+    }
+
+    // MARK: - Menus
+
+    private func openMenu(_ id: String, at rect: CGRect, of view: NSView, argument: String? = nil) {
+        store.togglePopover(id, anchor: PageOverlaySupport.anchor(for: rect, of: view), argument: argument)
+    }
+
+    /// Rows of the menu that is open, or none for a popover of another kind.
+    public func openMenuRows() -> [KeelMenuView.Row] {
+        guard let popover = store.overlays.popover else { return [] }
+        let loc = store.localizer
+        switch popover.id {
+        case Self.syncMenuId:
+            return [
+                .header(loc.string("chartsPage.linkTiles")),
+                .item(.init(id: "interval", title: loc.string("charts.syncInterval"), isChecked: viewModel.isIntervalSynced)),
+                .item(.init(id: "crosshair", title: loc.string("charts.syncCrosshair"), isChecked: viewModel.isCrosshairSynced))
+            ]
+        case Self.arrangeMenuId:
+            return [.header(loc.string("chartsPage.arrangeTiles"))] + viewModel.availableArrangeModes.map {
+                .item(.init(id: $0.rawValue, title: $0.label, isChecked: $0 == viewModel.arrangeMode))
+            }
+        case Self.moreSetsMenuId:
+            return viewModel.overflowSets.map { .item(.init(id: $0.setId, title: $0.displayLabel)) }
+        case Self.setMenuId:
+            return setMenuRows(setId: popover.argument ?? "")
+        case Self.tileMenuId:
+            guard let tile = viewModel.tiles.first(where: { $0.symbol == popover.argument }) else { return [] }
+            return tileMenuRows(of: tile, setName: viewModel.activeSetName)
+        default:
+            return []
+        }
+    }
+
+    private func setMenuRows(setId: String) -> [KeelMenuView.Row] {
+        guard let tab = viewModel.visibleTabSets.first(where: { $0.setId == setId }) else { return [] }
+        let loc = store.localizer
+        let popOut = KeelMenuView.Row.item(.init(
+            id: "popOut",
+            title: loc.string(tab.isPoppedOut ? "charts.bringToFront" : "charts.popOut")
+        ))
+        if tab.kind == .automatic {
+            return [popOut, .item(.init(id: "hide", title: loc.string("charts.hideSet")))]
+        }
+        return [
+            .item(.init(id: "rename", title: loc.string("watchlist.rename"))),
+            .separator,
+            popOut,
+            .separator,
+            .item(.init(id: "delete", title: loc.string("charts.deleteSet"), isDestructive: true))
+        ]
+    }
+
+    /// `setName` is the set the tile belongs to: the one on the page, or the one in a window of its own.
+    func tileMenuRows(of tile: ChartsGridTileViewModel, setName: String) -> [KeelMenuView.Row] {
+        let loc = store.localizer
+        var rows: [KeelMenuView.Row] = [
+            .item(.init(id: "open", title: loc.format("portfolio.menu.openSymbolOnTrade", tile.symbol))),
+            .separator,
+            .header(loc.string("charts.syncInterval"))
+        ]
+        rows += ChartsGridInterval.allCases.map {
+            .item(.init(id: "interval:\($0.rawValue)", title: $0.label, isChecked: $0 == tile.interval))
+        }
+        if tile.hostId == Self.mainHostId, viewModel.isLensEnabled, viewModel.isLensAvailable {
+            rows += [
+                .separator,
+                .item(.init(id: "lens", title: loc.string(tile.isLensPinned ? "chartsPage.unpinLens" : "chartsPage.pinLens")))
+            ]
+        }
+        rows += [
+            .separator,
+            .item(.init(
+                id: "remove",
+                title: loc.format("chartsPage.removeFrom", setName),
+                isEnabled: tile.canRemoveFromSet,
+                disabledReason: tile.canRemoveFromSet ? nil : tile.removeTooltip
+            ))
+        ]
+        return rows
+    }
+
+    static let mainHostId = "main"
+
+    public func runMenuItem(_ id: String) {
+        guard let popover = store.overlays.popover else { return }
+        store.closePopover()
+        switch popover.id {
+        case Self.syncMenuId:
+            if id == "interval" {
+                store.setChartsIntervalSync(!viewModel.isIntervalSynced)
+            } else {
+                store.setChartsCrosshairSync(!viewModel.isCrosshairSynced)
+            }
+        case Self.arrangeMenuId:
+            if let mode = GridArrangeMode(rawValue: id) { store.setChartsArrangeMode(mode) }
+        case Self.moreSetsMenuId:
+            store.selectChartsGridSet(id: id)
+        case Self.setMenuId:
+            if let setId = popover.argument { runSetMenuItem(id, setId: setId) }
+        case Self.tileMenuId:
+            if let tile = viewModel.tiles.first(where: { $0.symbol == popover.argument }), let setId = viewModel.activeSetId {
+                runTileMenuItem(id, tile: tile, setId: setId)
+            }
+        default:
+            break
+        }
+    }
+
+    private func runSetMenuItem(_ id: String, setId: String) {
+        switch id {
+        case "rename": perform { await $0.beginChartsSetRename(id: setId) }
+        case "popOut": perform { _ = await $0.popOutChartsSet(id: setId) }
+        case "hide": perform { await $0.setWatchlistHidden(id: setId, isHidden: true) }
+        case "delete": perform { _ = await $0.requestDeleteChartsSet(id: setId) }
+        default: break
+        }
+    }
+
+    func runTileMenuItem(_ id: String, tile: ChartsGridTileViewModel, setId: String) {
+        switch id {
+        case "open": open(tile.symbol)
+        case "lens":
+            if tile.isLensPinned {
+                store.unpinChartsLens()
+            } else {
+                store.pinChartsLens(at: tile.tileIndex)
+            }
+        case "remove": perform { await $0.removeChartsSymbol(tile.symbol, fromSetId: setId) }
+        default:
+            if id.hasPrefix("interval:"), let interval = ChartsGridInterval(rawValue: String(id.dropFirst(9))) {
+                store.setChartsTileInterval(symbol: tile.symbol, interval: interval)
+            }
+        }
+    }
+
+    // MARK: - Store
+
+    private var isOnShow: Bool { store.navigation.page == .charts }
+
+    public func syncFromStore() {
+        guard !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        followEscape()
+        if isOnShow || !store.chartsGridState.poppedOutWindows.isEmpty {
+            store.alignChartsTileWithSelection()
+            rebuild()
+        }
+        syncPopOuts()
+        surfaceView.needsLayout = true
+    }
+
+    /// Escape takes the mark of this page off the store's ladder; the page then ends what the mark stood for.
+    private func followEscape() {
+        let mark = store.overlays.activeTransientToolId
+        if holdsLensMark, store.chartsGridState.pinnedLensIndex != nil, mark != Self.lensToolId, mark != Self.tabDragToolId {
+            store.unpinChartsLens()
+        }
+        if setTabs.reorderController.isDragging, mark != Self.tabDragToolId {
+            setTabs.reorderController.cancelActiveDrag()
+        }
+        if store.chartsGridState.renamingSetId != nil, !store.overlays.isTextInputFocused {
+            store.cancelChartsSetRename()
+        }
+    }
+
+    private func rebuild() {
+        let size = surfaceView.bounds.width > 0 ? surfaceView.bounds.size : CGSize(width: 1178, height: 796)
+        builtSize = size
+        applyTexts()
+        // The tools take the room they need (`Unpin`, the replay tag, a longer word): then the tabs are counted again.
+        for _ in 0..<2 {
+            let countedWith = toolsWidth
+            viewModel = store.chartsGridViewModelImmediate(
+                box: ChartBox(x: 0, y: 0, width: Double(size.width), height: Double(size.height)),
+                availableTabsWidth: tabsWidth(inPageOfWidth: size.width)
+            )
+            applyTools()
+            layoutTools()
+            if toolsWidth == countedWith { break }
+        }
+        holdsLensMark = viewModel.isLensPinned && store.overlays.activeTransientToolId == Self.lensToolId
+        applyGrid()
+    }
+
+    /// The view model counts seven points for a letter; names in other scripts are wider, so the drawn widths decide.
+    private func tabsWidth(inPageOfWidth pageWidth: CGFloat) -> Double {
+        let sets = store.watchlists.filter { !$0.isHidden }
+        let popped = Set(store.chartsGridState.poppedOutWindows.map(\.setId))
+        let room = max(60, pageWidth - 2 * Self.margin - toolsWidth - Self.margin)
+        var width = min(room, max(60, pageWidth - 2 * Self.margin - 640))
+        while width > 60 {
+            let fitted = ChartsGridViewModel.fitTabs(
+                sets: sets,
+                activeSetId: store.chartsGridState.activeSetId,
+                poppedOutSetIds: popped,
+                availableWidth: Double(width)
+            )
+            let needed = ChartsSetTabsView.width(
+                of: fitted.shown.map { ($0.name, popped.contains($0.id)) },
+                overflowLabel: fitted.overflowing.isEmpty ? nil : "+\(fitted.overflowing.count)"
+            )
+            if needed <= room { break }
+            width -= 12
+        }
+        return Double(width)
+    }
+
+    private func applyTexts() {
+        let loc = store.localizer
+        gridView.localizer = loc
+        addPopover.localizer = loc
+        setTabs.overflowToolTip = loc.string("chartsPage.moreSets")
+        setTabs.renameLabel = loc.string("chartsPage.setName")
+        setTabs.setAccessibilityLabel(loc.string("chartsPage.sets"))
+        syncButton.title = loc.string("charts.sync")
+        syncButton.toolTip = loc.string("chartsPage.syncTip")
+        unpinButton.title = loc.string("chartsPage.unpin")
+        unpinButton.customToolTip = loc.string("chartsPage.unpinTip")
+        arrangeButton.toolTip = loc.string("chartsPage.arrangeTip")
+        addButton.title = loc.string("chartsPage.addSymbol")
+        replayTag.toolTip = loc.string("chartsPage.replayTip")
+    }
+
+    private func applyTools() {
+        let vm = viewModel
+        setTabs.tabs = vm.visibleTabSets
+        setTabs.overflowLabel = vm.overflowButtonLabel
+        intervalSegments.segments = vm.toolbarIntervals.map { KeelSegmentItem(id: $0.id, title: $0.label, toolTip: $0.tooltip) }
+        intervalSegments.selectedId = vm.activeToolbarInterval.rawValue
+        lensSwitch.isOn = vm.isLensEnabled
+        lensSwitch.isEnabled = vm.isLensAvailable
+        lensSwitch.toolTip = vm.lensTooltip
+        arrangeButton.title = vm.arrangeButtonLabel
+        addButton.countText = vm.tileCounterText
+        addButton.isEnabled = vm.canAddSymbol
+        addButton.toolTip = vm.addSymbolTooltip
+        popOutButton.isEnabled = vm.canPopOutActiveSet
+        popOutButton.toolTip = vm.popOutButtonTooltip
+        replayTag.model = KeelTagModel(text: vm.replayBannerText ?? "", tone: .warning)
+    }
+
+    private func applyGrid() {
+        let vm = viewModel
+        addPopover.viewModel = vm.addPopover
+        applyNote(vm.listsUndoBanner)
+        gridView.show(vm.tiles.map(content), linkedBar: store.chartsLinkedBarIndex)
+        gridView.showEmptyState(
+            title: store.localizer.string("chartsPage.noCharts"),
+            message: vm.isEmpty ? vm.emptyMessage : nil,
+            action: vm.isEmpty && vm.canAddSymbol ? store.localizer.string("chartsPage.emptyAdd") : nil
+        )
+    }
+
+    private func content(of tile: ChartsGridTileViewModel) -> ChartTileContent {
+        let labels = SessionKind.allCases.map { ($0, store.phraseBook.sessionName($0)) }
+        return ChartTileContent(
+            tile: tile,
+            context: store.chartTileContext(for: tile),
+            averages: store.settings.showMovingAverages ? store.tradeChartState.enabledMovingAverages : [],
+            showsVolume: store.tradeChartState.showVolume,
+            isHollowRising: store.settings.candleStyle == .hollowRising,
+            isReplaying: viewModel.isReplaying,
+            sessionLabels: Dictionary(uniqueKeysWithValues: labels)
+        )
+    }
+
+    private func applyNote(_ note: InlineNote?) {
+        guard let note else {
+            noteBar?.removeFromSuperview()
+            noteBar = nil
+            return
+        }
+        let model = KeelNoteBarModel(
+            text: note.text,
+            undoTitle: note.canUndo ? store.phraseBook.undo : nil,
+            dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
+        )
+        let bar = noteBar ?? KeelNoteBarView(model: model, theme: theme)
+        bar.model = model
+        bar.onUndo = { [weak self] in self?.perform { _ = await $0.performUndo(entryId: note.undoEntryId) } }
+        bar.onDismiss = { [weak self] in self?.perform { await $0.dismissInlineNote(in: .lists) } }
+        if noteBar == nil {
+            noteBar = bar
+            surfaceView.addSubview(bar)
+        }
+    }
+
+    // MARK: - Windows of Their Own
+
+    private func syncPopOuts() {
+        let shown = store.chartsGridState.poppedOutWindows.isEmpty ? [] : viewModel.poppedOutWindows
+        for id in popOutPanes.keys where !shown.contains(where: { $0.setId == id }) {
+            popOutPanes[id] = nil
+            popOutsHiddenByLock.remove(id)
+            popOutWindows.removeValue(forKey: id)?.closeFromStore()
+        }
+        for item in shown {
+            let pane = popOutPanes[item.setId] ?? makePopOutPane(setId: item.setId)
+            popOutPanes[item.setId] = pane
+            pane.localizer = store.localizer
+            pane.show(item, tiles: item.tiles.map(content), linkedBar: store.chartsLinkedBarIndex)
+            showPopOutWindow(for: item, pane: pane)
+        }
+        let requests = store.chartsGridState.popOutRequestCount
+        if requests != answeredPopOutRequests, let last = shown.last, !store.isLocked {
+            popOutWindows[last.setId]?.window?.makeKeyAndOrderFront(nil)
+        }
+        answeredPopOutRequests = requests
+    }
+
+    private func makePopOutPane(setId: String) -> ChartPopoutContentView {
+        let pane = ChartPopoutContentView(localizer: store.localizer, theme: theme)
+        pane.keepOnTopButton.onAction = { [weak self] in self?.store.toggleChartsPopOutKeepOnTop(setId: setId) }
+        pane.backButton.onAction = { [weak self] in
+            self?.view.window?.makeKeyAndOrderFront(nil)
+            self?.perform { await $0.returnChartsPopOutToMainWindow(setId: setId) }
+        }
+        pane.gridView.onSelect = { [weak self] tile in
+            self?.store.setSelection(tile.isReadOnlyIndex ? .index(tile.symbol) : .symbol(tile.symbol))
+        }
+        pane.gridView.onOpen = { [weak self] tile in
+            self?.view.window?.makeKeyAndOrderFront(nil)
+            self?.open(tile.symbol)
+        }
+        pane.gridView.onHoverBar = { [weak self] tile, bar in self?.pointerIsOn(bar, of: tile) }
+        pane.menuRows = { [weak self] tile in
+            guard let self, let item = self.viewModel.poppedOutWindows.first(where: { $0.setId == setId }) else { return [] }
+            return self.tileMenuRows(of: tile, setName: item.setName)
+        }
+        pane.onMenuItem = { [weak self] id, tile in self?.runTileMenuItem(id, tile: tile, setId: setId) }
+        return pane
+    }
+
+    /// Opens the window beside the main one. Snapshots and tests have no main window and get only the pane.
+    private func showPopOutWindow(for item: ChartsPopOutWindowViewModel, pane: ChartPopoutContentView) {
+        guard let mainWindow = surfaceView.window else { return }
+        let controller: ChartPopoutWindowController
+        if let existing = popOutWindows[item.setId] {
+            controller = existing
+        } else {
+            let frame = popOutFrames[item.setId] ?? NSRect(
+                x: mainWindow.frame.minX + CGFloat(item.frame.x),
+                y: mainWindow.frame.maxY - CGFloat(item.frame.y) - CGFloat(item.frame.height),
+                width: CGFloat(item.frame.width),
+                height: CGFloat(item.frame.height)
+            )
+            controller = ChartPopoutWindowController(setId: item.setId, pane: pane, frame: frame)
+            controller.onClose = { [weak self] id in self?.store.closeChartsPopOutWindow(setId: id) }
+            controller.onMove = { [weak self] id, frame in self?.popOutWindowMoved(id, to: frame) }
+            popOutWindows[item.setId] = controller
+        }
+        controller.update(title: item.windowTitle, isOnTop: item.keepOnTop)
+        // A set can show what is held: the lock hides its window and brings it back.
+        if store.isLocked, controller.window?.isVisible == true {
+            popOutsHiddenByLock.insert(item.setId)
+            controller.window?.orderOut(nil)
+        } else if !store.isLocked, popOutsHiddenByLock.remove(item.setId) != nil {
+            controller.window?.orderFront(nil)
+        }
+    }
+
+    private func popOutWindowMoved(_ setId: String, to frame: NSRect) {
+        popOutFrames[setId] = frame
+        guard let mainWindow = surfaceView.window,
+              let state = store.chartsGridState.poppedOutWindows.first(where: { $0.setId == setId }),
+              CGFloat(state.width) != frame.width || CGFloat(state.height) != frame.height else { return }
+        store.moveChartsPopOutWindow(
+            setId: setId,
+            x: Double(frame.minX - mainWindow.frame.minX),
+            y: Double(mainWindow.frame.maxY - frame.maxY),
+            width: Double(frame.width),
+            height: Double(frame.height)
+        )
+    }
+
+    // MARK: - Layout
+
+    private func layoutSurface() {
+        if isOnShow, surfaceView.bounds.width > 0, surfaceView.bounds.size != builtSize {
+            isSyncing = true
+            rebuild()
+            isSyncing = false
+        }
+        layoutTools()
+        let top = Self.toolsHeight + (noteBar == nil ? 0 : Self.noteHeight + Self.margin)
+        let width = surfaceView.bounds.width - 2 * Self.margin
+        noteBar?.frame = CGRect(x: Self.margin, y: Self.toolsHeight, width: max(0, width), height: Self.noteHeight)
+        let area = CGRect(
+            x: Self.margin,
+            y: top,
+            width: max(0, width),
+            height: max(0, surfaceView.bounds.height - top - Self.margin)
+        ).insetBy(dx: -MultiChartGridView.margin, dy: -MultiChartGridView.margin)
+        if gridView.frame != area {
+            gridView.frame = area
+            gridView.placeTilesNow()
+        }
+        placeOverlays()
+    }
+
+    /// What the tools show; in a narrow window they give way to the tabs.
+    private struct ToolsForm {
+        var isAddCompact = false
+        var showsReplayTag: Bool
+        var showsLensWord = true
+        var showsUnpin: Bool
+        var gap: CGFloat = 8
+    }
+
+    /// The tools that `form` shows, from the end of the row to its middle.
+    private func toolsFromEnd(_ form: ToolsForm) -> [(view: NSView, size: NSSize)] {
+        // The row is tight: 6 pt beside each interval, not the 10 of a control that stands alone (`grid.css` `gr-ivs`).
+        let segments = intervalSegments.intrinsicContentSize
+        let lensWord = KeelTypography.measureSingleLine(store.localizer.string("charts.lens"), font: KeelTypography.font(.body)).width
+        let lensWidth = KeelMetrics.switchSize.width + (form.showsLensWord ? ceil(8 + lensWord) : 0)
+        var tools: [(view: NSView, size: NSSize)] = [
+            (popOutButton, NSSize(width: 22, height: 22)),
+            (addButton, addButton.size(isCompact: form.isAddCompact)),
+            (arrangeButton, arrangeButton.intrinsicContentSize)
+        ]
+        if form.showsUnpin { tools.append((unpinButton, unpinButton.intrinsicContentSize)) }
+        tools += [
+            (lensSwitch, NSSize(width: lensWidth, height: lensSwitch.intrinsicContentSize.height)),
+            (syncButton, syncButton.intrinsicContentSize),
+            (intervalSegments, NSSize(width: segments.width - 8 * CGFloat(intervalSegments.segments.count), height: segments.height))
+        ]
+        if form.showsReplayTag { tools.append((replayTag, replayTag.intrinsicContentSize)) }
+        return tools
+    }
+
+    /// First the words of `Add Symbol` go, then the replay tag, whose news the title of the window has too, the word
+    /// beside the Lens switch, `Unpin`, which Escape and the switch do as well, and last half of the gaps.
+    private func toolsForm(inPageOfWidth pageWidth: CGFloat) -> ToolsForm {
+        let sets = store.watchlists.filter { !$0.isHidden }
+        let active = sets.first { $0.id == store.chartsGridState.activeSetId } ?? sets.first
+        let isPoppedOut = store.chartsGridState.poppedOutWindows.contains { $0.setId == active?.id }
+        let smallestTabs = ChartsSetTabsView.width(
+            of: active.map { [($0.name, isPoppedOut)] } ?? [],
+            overflowLabel: sets.count > 1 ? "+\(sets.count - 1)" : nil
+        )
+        let room = pageWidth - 3 * Self.margin - smallestTabs
+        var form = ToolsForm(showsReplayTag: viewModel.replayBannerText != nil, showsUnpin: viewModel.isLensPinned)
+        let steps: [(inout ToolsForm) -> Void] = [
+            { $0.isAddCompact = true },
+            { $0.showsReplayTag = false },
+            { $0.showsLensWord = false },
+            { $0.showsUnpin = false },
+            { $0.gap = 4 }
+        ]
+        for step in steps where width(ofTools: form) > room {
+            step(&form)
+        }
+        return form
+    }
+
+    private func width(ofTools form: ToolsForm) -> CGFloat {
+        let tools = toolsFromEnd(form)
+        return tools.map(\.size.width).reduce(0, +) + form.gap * CGFloat(max(0, tools.count - 1))
+    }
+
+    /// The tools stand at the end of the row, the sets at its start.
+    private func layoutTools() {
+        let bounds = surfaceView.bounds
+        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let form = toolsForm(inPageOfWidth: bounds.width)
+        toolsWidth = width(ofTools: form)
+        addButton.isCompact = form.isAddCompact
+        if replayTag.isHidden == form.showsReplayTag { replayTag.isHidden.toggle() }
+        if unpinButton.isHidden == form.showsUnpin { unpinButton.isHidden.toggle() }
+        let lensWord = form.showsLensWord ? store.localizer.string("charts.lens") : nil
+        if lensSwitch.labelText != lensWord { lensSwitch.labelText = lensWord }
+
+        var end = bounds.width - Self.margin
+        for tool in toolsFromEnd(form) {
+            tool.view.frame = place.rect(
+                x: end - tool.size.width,
+                y: ((Self.toolsHeight - tool.size.height) * 0.5).rounded(),
+                width: tool.size.width,
+                height: tool.size.height
+            )
+            end -= tool.size.width + form.gap
+        }
+        setTabs.availableWidth = max(60, bounds.width - 3 * Self.margin - toolsWidth)
+        setTabs.frame = place.rect(
+            x: Self.margin,
+            y: (Self.toolsHeight - ChartsSetTabsView.height) * 0.5,
+            width: setTabs.preferredWidth,
+            height: ChartsSetTabsView.height
+        )
+    }
+
+    private func placeOverlays() {
+        let root = PageOverlaySupport.rootView(of: surfaceView)
+        guard isOnShow, let popover = store.overlays.popover else {
+            menuOverlay.hide()
+            closeAddPopover()
+            return
+        }
+        if popover.id == ChartsAddSymbolPopoverViewModel.popoverId {
+            menuOverlay.hide()
+            PageOverlaySupport.attach(addPopover, to: root)
+            // The key A opens it without a place of its own.
+            let anchor = PageOverlaySupport.rect(of: popover.anchor) ?? root.convert(addButton.bounds, from: addButton)
+            addPopover.place(at: anchor, within: root.bounds)
+            return
+        }
+        closeAddPopover()
+        let rows = openMenuRows()
+        guard !rows.isEmpty, let anchor = PageOverlaySupport.rect(of: popover.anchor) else {
+            menuOverlay.hide()
+            return
+        }
+        menuOverlay.show(rows: rows, at: anchor, in: root)
+    }
+
+    private func closeAddPopover() {
+        guard addPopover.superview != nil else { return }
+        let window = addPopover.window
+        addPopover.removeFromSuperview()
+        window?.makeFirstResponder(gridView)
+    }
 }
 
+/// The ground of the page; it tells the controller about its size and about being shown.
 @MainActor
-private final class ChartsPlaceholderView: KeelFlippedView, KeelThemeable {
+private final class ChartsSurfaceView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
@@ -41,13 +763,13 @@ private final class ChartsPlaceholderView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    var onLayout: (() -> Void)?
+    var onShown: (() -> Void)?
+
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
-        setAccessibilityElement(true)
-        setAccessibilityRole(.group)
-        setAccessibilityLabel("ChartsPageViewController")
     }
 
     @available(*, unavailable)
@@ -55,20 +777,18 @@ private final class ChartsPlaceholderView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    override func layout() {
+        super.layout()
+        onLayout?()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        onShown?()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
-
-        let cardRect = bounds.insetBy(dx: 14, dy: 14)
-        if cardRect.width > 40, cardRect.height > 40 {
-            KeelDrawing.strokeRoundedRect(cardRect, radius: KeelMetrics.cardCornerRadius, lineWidth: 1.0, color: theme.line)
-        }
-        KeelTypography.drawSingleLine(
-            "ChartsPageViewController",
-            in: bounds.insetBy(dx: 24, dy: 0),
-            font: KeelTypography.font(.title3, emphasized: true, tabularDigits: false),
-            color: theme.muted,
-            alignment: .center
-        )
     }
 }

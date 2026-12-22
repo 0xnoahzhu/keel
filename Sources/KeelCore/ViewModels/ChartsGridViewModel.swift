@@ -143,6 +143,8 @@ public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
     public var setTabDrag: ChartsSetTabDragSession?
     public var poppedOutWindows: [ChartPopOutWindowState]
     public var rememberedPopOutFramesBySetId: [String: OverlayAnchorRect]
+    /// Counts the requests for the window of a set, so that the page raises a window that is open already.
+    public var popOutRequestCount: Int = 0
 
     public init(
         activeSetId: String = WatchlistSet.defaultSelectedId,
@@ -899,6 +901,7 @@ extension KeelStore {
               snap.lists.contains(where: { $0.id == setId }) else {
             return false
         }
+        chartsGridState.popOutRequestCount += 1
 
         if let existingIdx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == setId }) {
             let existing = chartsGridState.poppedOutWindows.remove(at: existingIdx)
@@ -1118,7 +1121,8 @@ extension KeelStore {
         let cappedSymbols = Array(arrangedSymbols.prefix(ChartsGridViewModel.maxTiles))
         let count = cappedSymbols.count
 
-        let undoNote = undoSnapshot.note(for: .lists)
+        // The sidebar shows this note too: one Undo at a time, the page has it while the sidebar is hidden.
+        let undoNote = settings.showSidebar ? nil : undoSnapshot.note(for: .lists)
         let areaW = max(80.0, cleanW - 2.0 * GridLayout.defaultGap)
         let areaH = max(
             80.0,
@@ -1677,6 +1681,155 @@ extension KeelStore {
             setActiveTransientTool("charts.lens")
         } else if overlays.activeTransientToolId == "charts.lens" {
             setActiveTransientTool(nil)
+        }
+    }
+}
+
+// MARK: - A04: the Charts page, built at once
+
+/// A price line of a chart tile: the average cost, a working order, an alert or the open order ticket.
+public struct ChartTilePriceLine: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let kind: ChartPriceLevelKind
+    public let price: Double
+    public let label: String
+    public let side: OrderSide?
+    public let hasBellIcon: Bool
+    public let tooltip: String
+}
+
+/// What a tile with candles shows besides its view model.
+public struct ChartTileContext: Sendable, Hashable {
+    public let previousClose: Double?
+    public let lastPrice: Double?
+    public let schedule: SessionSchedule
+    /// The session outside regular hours, for the head of the tile.
+    public let sessionTag: String?
+    public let lines: [ChartTilePriceLine]
+
+    public init(
+        previousClose: Double?,
+        lastPrice: Double?,
+        schedule: SessionSchedule,
+        sessionTag: String?,
+        lines: [ChartTilePriceLine]
+    ) {
+        self.previousClose = previousClose
+        self.lastPrice = lastPrice
+        self.schedule = schedule
+        self.sessionTag = sessionTag
+        self.lines = lines
+    }
+}
+
+extension KeelStore {
+    /// The Charts page from the lists the store holds, without waiting for the list store (`ChartsPageViewController`).
+    public func chartsGridViewModelImmediate(
+        box: ChartBox,
+        availableTabsWidth: Double? = nil
+    ) -> ChartsGridViewModel {
+        buildChartsGridViewModel(
+            box: box,
+            explicitTabsWidth: availableTabsWidth,
+            watchlistSnapshot: WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId)
+        )
+    }
+
+    /// Takes over the bar under the pointer, or none, so that the other tiles mark the same moment (`Sync`,
+    /// `Crosshair`). It moves with the pointer: the page asks its tiles again instead of building everything anew.
+    @discardableResult
+    public func setChartsCrosshairBar(symbol: String, bar: Bar?) -> Bool {
+        var moment: SyncedCrosshairMoment?
+        if let bar, chartsGridState.isCrosshairSynced {
+            let wall = EasternWallTime(date: bar.timestamp)
+            moment = SyncedCrosshairMoment(
+                sourceSymbol: symbol,
+                dayOffset: wall.calendarDate.mockDayOffset,
+                minuteOfDayET: Double(wall.minuteOfDay) + Double(wall.second) / 60.0
+            )
+        }
+        guard chartsGridState.syncedCrosshairTime != moment else { return false }
+        chartsGridState.syncedCrosshairTime = moment
+        return true
+    }
+
+    /// The bar of `tile` that holds the moment another tile points at; nil when there is none or it is out of sight.
+    public func chartsLinkedBarIndex(in tile: ChartsGridTileViewModel) -> Int? {
+        guard chartsGridState.isCrosshairSynced, let moment = chartsGridState.syncedCrosshairTime,
+              let index = ChartGeometry.indexAtTime(
+                  bars: tile.bars,
+                  dayOffset: moment.dayOffset,
+                  minuteOfDay: moment.minuteOfDayET,
+                  schedule: chartTileSchedule(symbol: tile.symbol)
+              ),
+              tile.bars.indices.contains(index),
+              index >= tile.frame.fromIndex, index <= tile.frame.toIndex else {
+            return nil
+        }
+        return index
+    }
+
+    private func chartTileSchedule(symbol: String) -> SessionSchedule {
+        CanonicalMarket.contract(for: symbol).map { BarGenerator.sessionSchedule(for: $0) } ?? .usEquities
+    }
+
+    /// Prices, session and lines for the candles of `tile`.
+    public func chartTileContext(for tile: ChartsGridTileViewModel) -> ChartTileContext {
+        let schedule = chartTileSchedule(symbol: tile.symbol)
+        let moment = replayEngine.moment
+        let session = schedule.session(at: moment.isLive ? clock.now : moment.timestamp)
+        let quote = equityOrIndexQuote(forSymbol: tile.symbol)
+            ?? BarGenerator.quote(symbol: tile.symbol, tick: currentSimulationTick)
+        return ChartTileContext(
+            previousClose: quote?.previousClose,
+            lastPrice: quote?.last,
+            schedule: schedule,
+            sessionTag: session == .regular ? nil : phraseBook.sessionName(session),
+            lines: tile.renderMode == .detailedCandles ? chartTilePriceLines(symbol: tile.symbol) : []
+        )
+    }
+
+    /// Keeps the lens on this tile (`Pin Lens Here`).
+    public func pinChartsLens(at index: Int) {
+        guard chartsGridState.isLensEnabled, chartsGridState.pinnedLensIndex != index else { return }
+        chartsGridState.pinnedLensIndex = index
+        chartsGridState.hoveredLensIndex = index
+        updateChartsTransientMarker()
+        notifyT16StateChanged()
+    }
+
+    /// Takes `symbol` out of a set that need not be the one on the page: it can be in a window of its own.
+    public func removeChartsSymbol(_ symbol: String, fromSetId setId: String) async {
+        guard watchlists.first(where: { $0.id == setId })?.canEditSymbols == true,
+              (try? await watchlistStore.removeSymbol(symbol, fromListId: setId)) != nil else { return }
+        await refreshT16UndoAndWatchlists()
+    }
+
+    /// The pointer is on this row of the symbols found.
+    public func highlightChartsAddSymbol(at index: Int) {
+        guard chartsGridState.addHighlightedIndex != index else { return }
+        chartsGridState.addHighlightedIndex = index
+        notifyT16StateChanged()
+    }
+
+    /// Puts the set at `from` in the place of the one at `to`; hidden sets keep theirs, and one Undo takes it back.
+    public func moveChartsSetTab(shownIds: [String], from: Int, to: Int) async {
+        guard shownIds.indices.contains(from), shownIds.indices.contains(to), from != to else { return }
+        _ = try? await watchlistStore.moveVisibleList(shownIds: shownIds, from: from, to: to)
+        await refreshT16UndoAndWatchlists()
+    }
+
+    /// Lets the chosen tile follow a symbol chosen elsewhere (the sidebar, the quick search), so that only one is marked.
+    public func alignChartsTileWithSelection() {
+        switch selection {
+        case .symbol(let symbol), .index(let symbol):
+            if chartsGridState.selectedTileSymbol != symbol {
+                chartsGridState.selectedTileSymbol = symbol
+            }
+        case nil:
+            break
+        default:
+            chartsGridState.selectedTileSymbol = nil
         }
     }
 }

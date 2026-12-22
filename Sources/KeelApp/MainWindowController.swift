@@ -266,7 +266,7 @@ public final class MainWindowController: NSWindowController {
             modifiers: mods,
             isEditingText: editingText,
             isCapsLockOn: flags.contains(.capsLock),
-            isTimelineFocused: false
+            isTimelineFocused: isReplayTimelineFocused(in: window)
         )
     }
 

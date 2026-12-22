@@ -901,11 +901,9 @@ extension KeelStore {
         let liveStreamPrints = livePrintsByContractId[cid] ?? []
 
         let sourcePrints: [TradePrint]
-        let refQuote: Quote?
         let queuedCount: Int
         if paused, let frozenPrints = tradeDetailState.pausedTapePrints {
             sourcePrints = frozenPrints
-            refQuote = tradeDetailState.pausedTapeQuote ?? quote
             let liveArrived = max(0, liveStreamPrints.count - tradeDetailState.pausedLivePrintBaselineCount)
             let tickArrived = max(0, currentSimulationTick - (tradeDetailState.pausedTapeTick ?? currentSimulationTick))
             queuedCount = max(liveArrived, tickArrived)
@@ -913,33 +911,18 @@ extension KeelStore {
             sourcePrints = !liveStreamPrints.isEmpty
                 ? liveStreamPrints
                 : ChainAndBookGenerator.timeAndSales(symbol: baseSymbol, tick: currentSimulationTick, count: 30)
-            refQuote = quote
             queuedCount = 0
         }
 
         let avail = tapeHeight - 52.0 - Double(bannerNotes.count) * 18.0 - 20.0
         let visibleCount = max(1, min(30, Int(floor(avail / 22.0))))
-        let bid = refQuote?.bid
-        let ask = refQuote?.ask
 
         let rows: [TradeTapePrintRowViewModel] = Array(sourcePrints.prefix(visibleCount)).enumerated().map { idx, p in
-            let resolvedSide: PrintSide
-            switch p.side {
-            case .buy, .sell:
-                resolvedSide = p.side
-            case .mid:
-                if let bid, p.price <= bid {
-                    resolvedSide = .sell
-                } else if let ask, p.price >= ask {
-                    resolvedSide = .buy
-                } else {
-                    resolvedSide = .mid
-                }
-            }
             let glyph: String
             let word: String
             let tone: SemanticValueTone
-            switch resolvedSide {
+            // The side was judged against the quote of the print's own moment; the quote of now says nothing about it.
+            switch p.side {
             case .buy:
                 glyph = "\u{25B2}"
                 word = "At ask"
@@ -1053,7 +1036,11 @@ extension KeelStore {
             return item.providerCode == selectedProvider
         }
 
-        let headlineRows: [TradeNewsHeadlineRowViewModel] = filtered.map { n in
+        // Headlines about the symbol first, then the market's, each newest first (`keel-data.js` `news`).
+        let isAbout = { (n: NewsHeadline) in n.directlyMentionsQuerySymbol || n.relatedSymbols.contains(baseSymbol) }
+        let ordered = filtered.filter(isAbout) + filtered.filter { !isAbout($0) }
+
+        let headlineRows: [TradeNewsHeadlineRowViewModel] = ordered.map { n in
             let cleanTitle = TradeDetailViewModel.stripIBHeadlineMetadata(n.headline)
             let dayPrefix = (n.dayOffset == 0)
                 ? ""
@@ -1072,7 +1059,7 @@ extension KeelStore {
                 minuteET: n.minuteET,
                 isRead: isRead,
                 isSelected: tradeDetailState.selectedHeadlineId == n.id,
-                directlyMentionsSymbol: n.directlyMentionsQuerySymbol || n.relatedSymbols.contains(baseSymbol)
+                directlyMentionsSymbol: isAbout(n)
             )
         }
 
@@ -1761,5 +1748,41 @@ extension KeelStore {
             isEmptyActionEnabled: isTradable ? gate.isAllowed : true,
             emptyActionDisabledReason: (isTradable && !gate.isAllowed) ? gate.reason : nil
         )
+    }
+}
+
+// MARK: - A04: details pane without waiting for the ledger
+
+extension KeelStore {
+    /// The details pane for the symbol on show, built at once from what the store holds.
+    ///
+    /// `fillGroups` are the groups the page read from the ledger last (`tradeDetailFillGroups()`).
+    public func tradeDetailViewModelImmediate(
+        box: ChartBox,
+        fillGroups: [TradeDayFillGroup]
+    ) -> TradeDetailViewModel {
+        let symbol = navigation.activeSymbol
+        return buildTradeDetailViewModel(
+            baseSymbol: symbol,
+            contract: CanonicalMarket.contract(for: symbol),
+            box: box,
+            fillGroups: fillGroups,
+            currentTradeDate: currentReferenceTradeDate()
+        )
+    }
+
+    /// The fills of the last seven trade dates, for the Activity tab.
+    public func tradeDetailFillGroups() async -> [TradeDayFillGroup] {
+        (try? await orderLedger.fillGroups(range: .sevenDays, currentTradeDate: currentReferenceTradeDate())) ?? []
+    }
+
+    /// An article open for reading is the store's transient tool, so Escape closes it first.
+    public static let newsReaderToolId = "detail.reader"
+
+    /// Marks a headline as the selected one without opening it (the arrow keys and the right-click menu).
+    public func selectNewsHeadline(id: String?) {
+        guard tradeDetailState.selectedHeadlineId != id else { return }
+        tradeDetailState.selectedHeadlineId = id
+        notifyT16StateChanged()
     }
 }

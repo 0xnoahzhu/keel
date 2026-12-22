@@ -1,0 +1,349 @@
+import AppKit
+import KeelCore
+import KeelUI
+
+/// Places drawn text and marks from the leading edge, mirrored for right-to-left languages.
+@MainActor
+struct PageLeadingLayout {
+    let width: CGFloat
+    let isMirrored: Bool
+
+    init(width: CGFloat, theme: KeelTheme) {
+        self.width = width
+        self.isMirrored = theme.layoutDirection == .rightToLeft
+    }
+
+    var leading: NSTextAlignment { isMirrored ? .right : .left }
+    var trailing: NSTextAlignment { isMirrored ? .left : .right }
+
+    func rect(x: CGFloat, y: CGFloat, width w: CGFloat, height h: CGFloat) -> CGRect {
+        CGRect(x: isMirrored ? width - x - w : x, y: y, width: w, height: h)
+    }
+
+    func mirrored(_ rect: CGRect) -> CGRect {
+        self.rect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
+    }
+
+    /// Draws one line inside a box measured from the leading edge.
+    func draw(
+        _ text: String,
+        in box: CGRect,
+        font: NSFont,
+        color: NSColor,
+        atEnd: Bool = false
+    ) {
+        KeelTypography.drawSingleLine(
+            text,
+            in: mirrored(box),
+            font: font,
+            color: color,
+            alignment: atEnd ? trailing : leading
+        )
+    }
+}
+
+/// A drawn row or cell that VoiceOver can read and press.
+final class PageAccessibilityElement: NSAccessibilityElement {
+    private let onPress: (@MainActor () -> Void)?
+
+    init(onPress: (@MainActor () -> Void)? = nil) {
+        self.onPress = onPress
+        super.init()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let onPress else { return false }
+        MainActor.assumeIsolated { onPress() }
+        return true
+    }
+
+    /// Describes `rect` of `view` with `label`; `onPress` makes it a button.
+    @MainActor
+    static func make(
+        label: String,
+        value: String? = nil,
+        rect: CGRect,
+        in view: NSView,
+        isSelected: Bool = false,
+        onPress: (@MainActor () -> Void)? = nil
+    ) -> PageAccessibilityElement {
+        let element = PageAccessibilityElement(onPress: onPress)
+        element.setAccessibilityParent(view)
+        element.setAccessibilityRole(onPress == nil ? .staticText : .button)
+        element.setAccessibilityLabel(label)
+        element.setAccessibilitySelected(isSelected)
+        if let value {
+            element.setAccessibilityValue(value)
+        }
+        let windowRect = view.convert(rect, to: nil)
+        element.setAccessibilityFrame(view.window?.convertToScreen(windowRect) ?? windowRect)
+        return element
+    }
+}
+
+/// Text in the accent color that runs one action, for small commands inside a pane (`.link` in the prototype).
+@MainActor
+final class PageLinkView: KeelFlippedView, KeelThemeable {
+    var title: String {
+        didSet {
+            setAccessibilityLabel(title)
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    var onAction: (() -> Void)?
+
+    private let font = KeelTypography.font(.callout)
+    private var isHovered = false
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(title: String, theme: KeelTheme, onAction: (() -> Void)? = nil) {
+        self.title = title
+        self.theme = theme
+        self.onAction = onAction
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(title)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { true }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: ceil(KeelTypography.measureSingleLine(title, font: font).width) + 2, height: 20)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            trigger()
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36 {
+            trigger()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        trigger()
+        return true
+    }
+
+    func trigger() {
+        onAction?()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelTypography.drawSingleLine(title, in: bounds, font: font, color: theme.accent, alignment: .center)
+        if isHovered {
+            let width = KeelTypography.measureSingleLine(title, font: font).width
+            theme.accent.setFill()
+            CGRect(x: bounds.midX - width * 0.5, y: bounds.midY + 7, width: width, height: 1).fill()
+        }
+        if window?.firstResponder === self {
+            KeelDrawing.drawFocusRing(bounds.insetBy(dx: -1, dy: 1), radius: 4, color: theme.focusRing)
+        }
+    }
+}
+
+/// One line of text with its own help tag, for figures that stand between the controls of a bar.
+@MainActor
+final class PageLabelView: KeelFlippedView {
+    var text: String {
+        didSet {
+            guard oldValue != text else { return }
+            setAccessibilityValue(text)
+            needsDisplay = true
+        }
+    }
+
+    var font: NSFont {
+        didSet { needsDisplay = true }
+    }
+
+    var color: NSColor {
+        didSet { needsDisplay = true }
+    }
+
+    var alignment: NSTextAlignment {
+        didSet { needsDisplay = true }
+    }
+
+    /// For a text that lies on a button: the button below gets the clicks.
+    var letsClicksThrough = false
+
+    init(
+        text: String = "",
+        font: NSFont = KeelTypography.font(.body),
+        color: NSColor = .labelColor,
+        alignment: NSTextAlignment = .left
+    ) {
+        self.text = text
+        self.font = font
+        self.color = color
+        self.alignment = alignment
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    var measuredWidth: CGFloat {
+        KeelTypography.measureSingleLine(text, font: font).width
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        letsClicksThrough ? nil : super.hitTest(point)
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let size = KeelTypography.measureSingleLine(text, font: font)
+        return NSSize(width: size.width, height: size.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelTypography.drawSingleLine(text, in: bounds, font: font, color: color, alignment: alignment)
+    }
+}
+
+/// One line of a tile, filled from both ends; mirrored in right-to-left languages.
+@MainActor
+struct TileRow {
+    let box: CGRect
+    let theme: KeelTheme
+    private var leadingX: CGFloat = 0
+    private var trailingX: CGFloat = 0
+
+    init(box: CGRect, theme: KeelTheme) {
+        self.box = box
+        self.theme = theme
+    }
+
+    /// Room left between what stands at the two ends.
+    var room: CGFloat { max(0, box.width - leadingX - trailingX) }
+
+    private var isMirrored: Bool { theme.layoutDirection == .rightToLeft }
+
+    private func fromLeading(_ x: CGFloat, width: CGFloat) -> CGRect {
+        CGRect(x: isMirrored ? box.maxX - x - width : box.minX + x, y: box.minY, width: width, height: box.height)
+    }
+
+    mutating func leading(_ text: String, font: NSFont, color: NSColor, reserving: CGFloat = 0, gap: CGFloat = 6) {
+        let width = min(ceil(KeelTypography.measureSingleLine(text, font: font).width) + 2, max(0, room - reserving))
+        KeelTypography.drawSingleLine(
+            text,
+            in: fromLeading(leadingX, width: width),
+            font: font,
+            color: color,
+            alignment: isMirrored ? .right : .left
+        )
+        leadingX += width - 2 + gap
+    }
+
+    mutating func trailing(_ text: String, font: NSFont, color: NSColor, inset: CGFloat = 0, gap: CGFloat = 6) {
+        trailingX += inset
+        let width = min(ceil(KeelTypography.measureSingleLine(text, font: font).width) + 2, room)
+        KeelTypography.drawSingleLine(
+            text,
+            in: fromLeading(box.width - trailingX - width, width: width),
+            font: font,
+            color: color,
+            alignment: isMirrored ? .left : .right
+        )
+        trailingX += width - 2 + gap
+    }
+
+    /// Leaves room for a control that stands in the row.
+    mutating func skipLeading(_ width: CGFloat) { leadingX += width }
+    mutating func skipTrailing(_ width: CGFloat) { trailingX += width }
+
+    mutating func dot(diameter: CGFloat, color: NSColor, gap: CGFloat = 6) {
+        let rect = fromLeading(leadingX, width: diameter)
+        color.setFill()
+        NSBezierPath(ovalIn: CGRect(x: rect.minX, y: rect.midY - diameter * 0.5, width: diameter, height: diameter)).fill()
+        leadingX += diameter + gap
+    }
+
+    mutating func symbol(_ name: String, size: CGFloat, color: NSColor, gap: CGFloat = 6) {
+        let rect = fromLeading(leadingX, width: size)
+        KeelDrawing.drawSymbol(
+            named: name,
+            in: CGRect(x: rect.minX, y: rect.midY - size * 0.5, width: size, height: size),
+            pointSize: size,
+            color: color
+        )
+        leadingX += size + gap
+    }
+
+    mutating func tag(_ model: KeelTagModel, gap: CGFloat = 6) {
+        let size = KeelTagView.measuredSize(for: model)
+        let rect = fromLeading(leadingX, width: size.width)
+        KeelTagView.draw(
+            model: model,
+            in: CGRect(x: rect.minX, y: rect.midY - size.height * 0.5, width: size.width, height: size.height),
+            theme: theme
+        )
+        leadingX += size.width + gap
+    }
+}
+
+// MARK: - Scroll areas
+
+extension NSScrollView {
+    /// Sizes the document to the width that is free beside the scroll bar: with a mouse, or with `Show scroll bars:
+    /// Always`, the bar takes a strip of the view, and it does so even after a style of its own was asked for.
+    func fitDocument(heightForWidth: (CGFloat) -> CGFloat) {
+        guard let documentView else { return }
+        documentView.autoresizingMask = [.width]
+        for _ in 0..<2 {
+            let free = contentSize
+            documentView.setFrameSize(NSSize(width: free.width, height: max(free.height, heightForWidth(free.width))))
+            reflectScrolledClipView(contentView)
+            tile()
+            if contentSize.width == free.width { break }
+        }
+    }
+}

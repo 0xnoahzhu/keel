@@ -1,27 +1,103 @@
 import AppKit
 import KeelCore
+import KeelDomain
+import KeelSimulate
 import KeelUI
 
-/// Collapsible (`⇧⌘R`) 24-hour Day Replay timeline bar on the `Trade` page (`PLAN.md` "Working at the same time", filled by `A04`).
+/// Collapsible (`⇧⌘R`) 24-hour Day Replay bar of the `Trade` page (`PLAN.md` A04, `timeline.html`, `trade-replay-dark.png`).
+///
+/// One `40 pt` row: day before, date (opens the P&L calendar), day after, the track of the trade date with its session
+/// bands, P&L curve, event marks and playhead, the moment, the day's P&L, play, `1× / 10× / 60×`, `Live` or
+/// `Back to Today`, and the chevron that hides Book, News, Facts and Activity (`⇧⌘Y`). Collapsed it keeps a `28 pt` row
+/// with the date, the day's P&L, the number of events and `Live` / `Back to Today`; a click on its empty part opens it.
 @MainActor
 public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
+    public static let calendarPopoverId = "timeline.calendar"
+    static let eventMenuPopoverId = "timeline.event"
+    static let trackHeight: CGFloat = 28
+    static let smallestTrack: CGFloat = 120
+
     public let store: KeelStore
 
     public var theme: KeelTheme {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            applyThemeToControls()
+            needsLayout = true
             needsDisplay = true
         }
     }
 
+    public private(set) var viewModel: ReplayTimelineViewModel
+
+    public let previousDayButton: KeelIconButton
+    public let dateButton: KeelButton
+    public let nextDayButton: KeelIconButton
+    public let trackView: ReplayTrackView
+    public let playButton: KeelIconButton
+    public let speedSegments: KeelSegmentedControl
+    public let speedButton: KeelButton
+    public let backToTodayButton: KeelButton
+    public let detailsButton: KeelIconButton
+    public let calendarPopover: ReplayCalendarPopover
+
+    private let dateLabel = PageLabelView(alignment: .center)
+    private let timeLabel = PageLabelView()
+    private let pnlLabel = PageLabelView()
+    private let eventsLabel = PageLabelView()
+    private let liveTag: ReplayLiveTagView
+    private let eventMenu: PageMenuOverlayView
+    private var builtTrackWidth: CGFloat
+    private var observerToken: UUID?
+
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
         self.theme = theme
+        let initialTrackWidth: CGFloat = 548
+        let initial = store.replayTimelineViewModel(
+            trackWidth: Double(initialTrackWidth),
+            trackHeight: Double(Self.trackHeight)
+        )
+        let loc = store.localizer
+        self.viewModel = initial
+        self.builtTrackWidth = initialTrackWidth
+        self.previousDayButton = KeelIconButton(symbolName: "chevron.left", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        self.dateButton = KeelButton(title: "", role: .plain, size: .small, theme: theme)
+        self.nextDayButton = KeelIconButton(symbolName: "chevron.right", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        self.trackView = ReplayTrackView(viewModel: initial, localizer: loc, theme: theme)
+        self.playButton = KeelIconButton(symbolName: "play.fill", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        self.speedSegments = KeelSegmentedControl(segments: [], size: .mini, theme: theme)
+        self.speedButton = KeelButton(title: "", role: .plain, size: .small, theme: theme)
+        self.backToTodayButton = KeelButton(title: "", role: .primary, size: .small, theme: theme)
+        self.detailsButton = KeelIconButton(symbolName: "chevron.down", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        self.liveTag = ReplayLiveTagView(theme: theme)
+        self.calendarPopover = ReplayCalendarPopover(
+            viewModel: store.replayEngine.calendarViewModel(localizer: loc),
+            localizer: loc,
+            theme: theme
+        )
+        self.eventMenu = PageMenuOverlayView(theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("ReplayTimelineBarView")
+
+        dateLabel.font = KeelTypography.systemFont(ofSize: 12, weight: .semibold)
+        dateLabel.setAccessibilityElement(false)
+        // On top of its button, whose hover and press colors would cover it otherwise.
+        dateLabel.letsClicksThrough = true
+        for view in [
+            previousDayButton, dateButton, dateLabel, nextDayButton, trackView, timeLabel, pnlLabel, eventsLabel,
+            playButton, speedSegments, speedButton, liveTag, backToTodayButton, detailsButton
+        ] as [NSView] {
+            addSubview(view)
+        }
+        wireActions()
+        applyThemeToControls()
+        observerToken = store.addObserver { [weak self] in
+            self?.syncFromStore()
+        }
+        syncFromStore()
     }
 
     @available(*, unavailable)
@@ -33,23 +109,807 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         NSSize(width: 600, height: store.replayEngine.isCollapsed ? 28 : 40)
     }
 
+    // MARK: - Actions
+
+    private func wireActions() {
+        previousDayButton.onAction = { [weak self] in _ = self?.store.stepReplayDay(-1) }
+        nextDayButton.onAction = { [weak self] in _ = self?.store.stepReplayDay(1) }
+        dateButton.onAction = { [weak self] in self?.toggleCalendar() }
+        playButton.onAction = { [weak self] in self?.store.toggleReplayPlayback() }
+        speedSegments.onSelect = { [weak self] id in
+            if let raw = Int(id), let speed = ReplaySpeed(rawValue: raw) {
+                self?.store.setReplaySpeed(speed)
+            }
+        }
+        speedButton.onAction = { [weak self] in
+            guard let self else { return }
+            self.store.setReplaySpeed(self.viewModel.speed.nextSpeed)
+        }
+        backToTodayButton.onAction = { [weak self] in _ = self?.store.returnToLive() }
+        detailsButton.onAction = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in await self.store.toggleTradeDetails() }
+        }
+
+        trackView.onMoveToMinute = { [weak self] minute in self?.moveToMinute(minute) }
+        trackView.onSelectEvent = { [weak self] pin in
+            guard let self else { return }
+            self.store.setSelection(.timelineEvent(id: pin.event.id))
+            self.moveToMinute(pin.relativeMinuteET)
+        }
+        trackView.onEventMenu = { [weak self] pin, point in self?.openEventMenu(for: pin, at: point) }
+
+        calendarPopover.onPickDay = { [weak self] offset in self?.enterDay(offset) }
+        calendarPopover.onStepMonth = { [weak self] delta in
+            guard let self else { return }
+            self.store.replayEngine.stepCalendarMonth(delta)
+            self.syncCalendarModel()
+            self.needsLayout = true
+        }
+        calendarPopover.onClose = { [weak self] in self?.store.closePopover() }
+
+        eventMenu.onDismiss = { [weak self] in self?.store.closePopover() }
+        eventMenu.onSelect = { [weak self] itemId in self?.runEventMenuItem(itemId) }
+    }
+
+    /// Opens the calendar at the date button, or closes it.
+    public func toggleCalendar() {
+        if store.overlays.popover?.id == Self.calendarPopoverId {
+            store.closePopover()
+        } else {
+            store.togglePopover(Self.calendarPopoverId, anchor: PageOverlaySupport.anchor(for: dateButton.bounds, of: dateButton))
+        }
+    }
+
+    /// Enters a day chosen in the calendar at the minute on show; today goes back to live.
+    public func enterDay(_ dayOffset: Int) {
+        if dayOffset == 0 {
+            _ = store.returnToLive()
+        } else {
+            _ = store.enterReplay(dayOffset: dayOffset, relativeMinuteET: viewModel.moment.relativeMinuteET)
+        }
+        store.closePopover()
+    }
+
+    /// Moves the playhead inside the day on show; today, a minute at or after now is live.
+    public func moveToMinute(_ minute: Int) {
+        let axis = viewModel.axis
+        _ = store.enterReplay(
+            dayOffset: viewModel.moment.tradeDayOffset,
+            relativeMinuteET: min(axis.endMinute, max(axis.startMinute, minute))
+        )
+    }
+
+    private func openEventMenu(for pin: ReplayTimelineEventPin, at point: CGPoint) {
+        store.setSelection(.timelineEvent(id: pin.event.id))
+        store.togglePopover(
+            Self.eventMenuPopoverId,
+            anchor: PageOverlaySupport.anchor(for: CGRect(x: point.x, y: point.y, width: 1, height: 1), of: trackView),
+            argument: pin.event.id
+        )
+    }
+
+    private var pinUnderMenu: ReplayTimelineEventPin? {
+        guard let popover = store.overlays.popover, popover.id == Self.eventMenuPopoverId else { return nil }
+        return viewModel.eventPins.first { $0.event.id == popover.argument }
+    }
+
+    func eventMenuRows() -> [KeelMenuView.Row] {
+        guard let pin = pinUnderMenu else { return [] }
+        let loc = store.localizer
+        var rows: [KeelMenuView.Row] = [
+            .item(.init(id: "replay", title: loc.string("replayBar.replayThisMoment")))
+        ]
+        if let symbol = pin.event.symbol {
+            rows.append(.item(.init(id: "chart", title: loc.format("replayBar.showChart", symbol))))
+        }
+        return rows
+    }
+
+    func runEventMenuItem(_ itemId: String) {
+        guard let pin = pinUnderMenu else { return }
+        store.closePopover()
+        switch itemId {
+        case "replay":
+            moveToMinute(pin.relativeMinuteET)
+        case "chart":
+            guard let symbol = pin.event.symbol else { return }
+            Task { @MainActor [weak self] in
+                await self?.store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
+            }
+        default:
+            break
+        }
+    }
+
+    // MARK: - Store
+
+    public func syncFromStore() {
+        let isShown = store.navigation.page == .trade
+            && store.navigation.tradeSubView == .chart
+            && store.navigation.tradeDisplayMode == .list
+        let popoverId = store.overlays.popover?.id
+        let ownsPopover = popoverId == Self.calendarPopoverId || popoverId == Self.eventMenuPopoverId
+        guard isShown || ownsPopover || calendarPopover.superview != nil || eventMenu.superview != nil else { return }
+
+        rebuildViewModel()
+        if popoverId == Self.calendarPopoverId {
+            syncCalendarModel()
+        }
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private func rebuildViewModel() {
+        viewModel = store.replayTimelineViewModel(
+            trackWidth: Double(builtTrackWidth),
+            trackHeight: Double(Self.trackHeight)
+        )
+        applyViewModel()
+    }
+
+    private func syncCalendarModel() {
+        calendarPopover.localizer = store.localizer
+        calendarPopover.viewModel = store.replayEngine.calendarViewModel(localizer: store.localizer)
+    }
+
+    private func applyViewModel() {
+        let loc = store.localizer
+        let labels = store.accessibilityLabels
+        let vm = viewModel
+        let isLive = vm.moment.isLive
+
+        dateLabel.text = vm.dateLabel
+        dateButton.setAccessibilityExpanded(store.overlays.popover?.id == Self.calendarPopoverId)
+        dateButton.accessibilityTitle = labels.replayCalendarButtonLabel(dateLabel: vm.dateLabel)
+        let starts = vm.axis.dayInfo.startsLabel ?? vm.dateLabel
+        dateButton.customToolTip = loc.format(
+            vm.axis.dayInfo.isHalfDay ? "replayBar.chooseHalfDay" : "replayBar.chooseDay",
+            starts
+        )
+
+        previousDayButton.accessibilityTitle = labels.replayPreviousDayLabel()
+        previousDayButton.toolTip = loc.string("replayBar.previousDay")
+        nextDayButton.accessibilityTitle = labels.replayNextDayLabel()
+        nextDayButton.toolTip = loc.string("replayBar.nextDay")
+        nextDayButton.isEnabled = vm.canStepNextDay
+
+        timeLabel.text = vm.timeLabelET
+        pnlLabel.text = vm.formattedDayPnL
+        pnlLabel.color = vm.isPositiveDayPnL ? theme.rise : theme.fall
+        pnlLabel.toolTip = loc.format("replayBar.dayPnL", vm.dateLabel)
+        pnlLabel.setAccessibilityLabel(loc.format("replayBar.dayPnL", vm.dateLabel))
+        eventsLabel.text = vm.eventsCountText
+
+        playButton.symbolName = vm.isPlaying ? "pause.fill" : "play.fill"
+        playButton.accessibilityTitle = labels.replayPlayPauseLabel(isPlaying: vm.isPlaying)
+        playButton.toolTip = loc.string(vm.isPlaying ? "replay.pauseTooltip" : "replay.playTooltip")
+
+        speedSegments.segments = ReplaySpeed.allCases.map {
+            KeelSegmentItem(id: "\($0.rawValue)", title: $0.label, toolTip: $0.tooltip(localizer: loc))
+        }
+        speedSegments.selectedId = "\(vm.speed.rawValue)"
+        speedSegments.setAccessibilityLabel(loc.string("replayBar.speed"))
+        speedButton.title = vm.speed.label
+        speedButton.customToolTip = loc.string("replayBar.speedTip")
+        speedButton.accessibilityTitle = "\(loc.string("replayBar.speed")), \(vm.speed.label)"
+
+        liveTag.text = loc.string("replay.live")
+        liveTag.toolTip = loc.string("replay.liveTooltip")
+        backToTodayButton.title = loc.string("replay.backToToday")
+        backToTodayButton.customToolTip = loc.string("replay.backToTodayTooltip")
+
+        detailsButton.symbolName = vm.areTradeDetailsVisible ? "chevron.down" : "chevron.up"
+        detailsButton.accessibilityTitle = vm.detailsToggleLabel
+        detailsButton.toolTip = loc.format("replayBar.detailsTip", vm.detailsToggleLabel)
+
+        trackView.localizer = loc
+        trackView.selectedEventId = {
+            if case .timelineEvent(let id) = store.selection { return id }
+            return nil
+        }()
+        trackView.viewModel = vm
+
+        toolTip = vm.isCollapsed ? loc.string("replayBar.expandTip") : nil
+        setAccessibilityLabel(
+            labels.replayTimelineLabel(dateLabel: vm.dateLabel, timeLabel: vm.timeLabelET, isLive: isLive)
+        )
+    }
+
+    private func applyThemeToControls() {
+        previousDayButton.theme = theme
+        dateButton.theme = theme
+        nextDayButton.theme = theme
+        trackView.theme = theme
+        playButton.theme = theme
+        speedSegments.theme = theme
+        speedButton.theme = theme
+        backToTodayButton.theme = theme
+        detailsButton.theme = theme
+        liveTag.theme = theme
+        calendarPopover.theme = theme
+        eventMenu.theme = theme
+        dateLabel.color = theme.text
+        timeLabel.color = theme.text
+        eventsLabel.color = theme.muted
+        pnlLabel.color = viewModel.isPositiveDayPnL ? theme.rise : theme.fall
+        let isMirrored = theme.layoutDirection == .rightToLeft
+        previousDayButton.symbolName = isMirrored ? "chevron.right" : "chevron.left"
+        nextDayButton.symbolName = isMirrored ? "chevron.left" : "chevron.right"
+    }
+
+    // MARK: - Layout
+
+    override public func layout() {
+        super.layout()
+        layoutRow()
+        syncOverlays()
+    }
+
+    /// What the row shows. In a narrow window its parts give way one after the other, and the track keeps at least the
+    /// `120 pt` for which the engine counts its positions.
+    private struct RowForm {
+        /// Under 720 pt (the preview docked beside the chart) the speeds fold into one button.
+        var foldsSpeeds: Bool
+        var gap: CGFloat = 6
+        var smallestDate: CGFloat = 92
+        var showsSpeed = true
+        var showsPnL = true
+        var showsTrack = true
+        /// The view of the track is 10 pt wider than the track on both sides, for the head of the playhead.
+        var trackInset: CGFloat { max(10, gap * 2) }
+    }
+
+    private struct RowWidths {
+        let date: CGFloat
+        let time: CGFloat
+        let pnl: CGFloat
+        let speed: CGFloat
+        let live: CGFloat
+        /// What is left for the track.
+        let free: CGFloat
+    }
+
+    private func widths(of form: RowForm) -> RowWidths {
+        let gap = form.gap
+        let date = max(form.smallestDate, ceil(dateLabel.measuredWidth) + 16)
+        let time = max(70, ceil(timeLabel.measuredWidth) + 2)
+        let pnl = ceil(pnlLabel.measuredWidth) + 2
+        let speed: CGFloat = form.foldsSpeeds ? speedButton.intrinsicContentSize.width : 92
+        let live = viewModel.moment.isLive
+            ? liveTag.intrinsicContentSize.width
+            : backToTodayButton.intrinsicContentSize.width
+        let leading = 12 + 20 + gap + date + gap + 20 + form.trackInset
+        let trailing = gap * 2 + 4 + time + gap * 2 + (form.showsPnL ? pnl + gap : 0) + 20 + gap
+            + (form.showsSpeed ? speed + gap : 0) + live + gap + 20 + 12
+        return RowWidths(date: date, time: time, pnl: pnl, speed: speed, live: live, free: bounds.width - leading - trailing)
+    }
+
+    private func rowForm() -> RowForm {
+        var form = RowForm(foldsSpeeds: bounds.width < 720)
+        let steps: [(inout RowForm) -> Void] = [
+            { $0.foldsSpeeds = true },
+            { $0.gap = 4; $0.smallestDate = 76 },
+            { $0.showsSpeed = false },
+            { $0.showsPnL = false },
+            { $0.showsTrack = false }
+        ]
+        for step in steps where widths(of: form).free < Self.smallestTrack {
+            step(&form)
+        }
+        return form
+    }
+
+    private func layoutRow() {
+        let width = bounds.width
+        guard width > 0, bounds.height > 0 else { return }
+        let isCollapsed = viewModel.isCollapsed
+        let isLive = viewModel.moment.isLive
+        let form = rowForm()
+        let widths = widths(of: form)
+        let gap = form.gap
+
+        let trackWidth = max(Self.smallestTrack, min(max(Self.smallestTrack, width - 600), widths.free)).rounded(.down)
+        if !isCollapsed && abs(trackWidth - builtTrackWidth) >= 1 {
+            builtTrackWidth = trackWidth
+            rebuildViewModel()
+        }
+
+        let midY = bounds.height * 0.5
+        func place(_ view: NSView, x: CGFloat, width w: CGFloat, height h: CGFloat) {
+            let resolvedX = theme.layoutDirection == .rightToLeft ? (width - x - w) : x
+            view.frame = CGRect(x: resolvedX, y: (midY - h * 0.5).rounded(), width: w, height: h)
+        }
+
+        trackView.isHidden = isCollapsed || !form.showsTrack
+        timeLabel.isHidden = isCollapsed
+        playButton.isHidden = isCollapsed
+        pnlLabel.isHidden = !form.showsPnL && !isCollapsed
+        speedSegments.isHidden = isCollapsed || form.foldsSpeeds
+        speedButton.isHidden = isCollapsed || !form.foldsSpeeds || !form.showsSpeed
+        liveTag.isHidden = !isLive
+        backToTodayButton.isHidden = isLive
+
+        var x: CGFloat = 12
+        place(previousDayButton, x: x, width: 20, height: 20)
+        x += 20 + gap
+        place(dateButton, x: x, width: widths.date, height: 22)
+        place(dateLabel, x: x, width: widths.date, height: 22)
+        x += widths.date + gap
+        place(nextDayButton, x: x, width: 20, height: 20)
+        x += 20 + form.trackInset
+
+        let eventsX = x + widths.pnl + 12
+        let eventsWidth = ceil(eventsLabel.measuredWidth) + 2
+        if isCollapsed {
+            place(pnlLabel, x: x, width: widths.pnl, height: 20)
+            place(eventsLabel, x: eventsX, width: eventsWidth, height: 20)
+        } else if form.showsTrack {
+            let trackX = theme.layoutDirection == .rightToLeft ? (width - x - builtTrackWidth) : x
+            trackView.placeTrack(CGRect(
+                x: trackX,
+                y: (midY - Self.trackHeight * 0.5).rounded(),
+                width: builtTrackWidth,
+                height: Self.trackHeight
+            ))
+        }
+        if form.showsTrack { x += trackWidth + gap * 2 + 4 }
+        if !isCollapsed { place(timeLabel, x: x, width: widths.time, height: 20) }
+        x += widths.time + gap * 2
+        if form.showsPnL {
+            if !isCollapsed { place(pnlLabel, x: x, width: widths.pnl, height: 20) }
+            x += widths.pnl + gap
+        }
+        place(playButton, x: x, width: 20, height: 20)
+        x += 20 + gap
+        if form.showsSpeed {
+            place(speedSegments, x: x, width: 92, height: 18)
+            place(speedButton, x: x, width: widths.speed, height: 20)
+            x += widths.speed + gap
+        }
+        eventsLabel.isHidden = !isCollapsed || eventsX + eventsWidth + gap > x
+        place(liveTag, x: x, width: liveTag.intrinsicContentSize.width, height: 20)
+        place(backToTodayButton, x: x, width: backToTodayButton.intrinsicContentSize.width, height: 20)
+        x += widths.live + gap
+        place(detailsButton, x: x, width: 20, height: 20)
+    }
+
+    private func syncOverlays() {
+        let popover = store.isLocked ? nil : store.overlays.popover
+        let root = PageOverlaySupport.rootView(of: self)
+
+        if popover?.id == Self.calendarPopoverId {
+            PageOverlaySupport.attach(calendarPopover, to: root)
+            let anchor = PageOverlaySupport.rect(of: popover?.anchor) ?? defaultCalendarAnchor(in: root)
+            calendarPopover.place(at: anchor, within: root.bounds)
+        } else if calendarPopover.superview != nil {
+            calendarPopover.removeFromSuperview()
+        }
+
+        if popover?.id == Self.eventMenuPopoverId, let anchor = PageOverlaySupport.rect(of: popover?.anchor) {
+            eventMenu.show(rows: eventMenuRows(), at: anchor, in: root)
+        } else {
+            eventMenu.hide()
+        }
+    }
+
+    /// `Trade › Replay Day…` carries no anchor: the date button while it is on screen, otherwise the middle under the toolbar.
+    private func defaultCalendarAnchor(in root: NSView) -> CGRect {
+        if !isHiddenOrHasHiddenAncestor, bounds.width > 0 {
+            return root.convert(dateButton.bounds, from: dateButton)
+        }
+        return CGRect(x: root.bounds.midX - 40, y: KeelMetrics.toolbarHeight - 8, width: 80, height: 8)
+    }
+
+    // MARK: - Pointer & Drawing
+
+    override public func mouseDown(with event: NSEvent) {
+        guard viewModel.isCollapsed else {
+            super.mouseDown(with: event)
+            return
+        }
+        Task { @MainActor [weak self] in
+            await self?.store.setReplayTimelineCollapsed(false)
+        }
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
+    }
+}
 
-        let topLine = NSBezierPath()
-        topLine.lineWidth = 1.0
-        topLine.move(to: CGPoint(x: 0, y: 0.5))
-        topLine.line(to: CGPoint(x: bounds.width, y: 0.5))
-        theme.line.setStroke()
-        topLine.stroke()
+extension MainWindowController {
+    /// True while the replay track has the keyboard: Space plays and the arrow keys move through the day (`timeline.js` `key`).
+    static func isReplayTimelineFocused(in window: NSWindow?) -> Bool {
+        window?.firstResponder is ReplayTrackView
+    }
+}
 
-        KeelTypography.drawSingleLine(
-            "ReplayTimelineBarView",
-            in: bounds.insetBy(dx: 14, dy: 0),
-            font: KeelTypography.font(.callout, emphasized: true, tabularDigits: false),
-            color: theme.muted,
-            alignment: .center
+// MARK: - Track
+
+/// The trade date from `8:00 PM` the evening before (Sunday `6:00 PM` for a Monday) to `8:00 PM`, drawn on one strip.
+///
+/// A press jumps to that minute and a drag moves the playhead; a mark selects its event and jumps to it.
+@MainActor
+public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
+    /// Room around the strip for the playhead's knob and for marks at the ends of the day.
+    static let margin = NSEdgeInsets(top: 6, left: 10, bottom: 2, right: 10)
+
+    public var viewModel: ReplayTimelineViewModel {
+        didSet {
+            setAccessibilityValue(viewModel.timeLabelET)
+            needsDisplay = true
+        }
+    }
+
+    public var localizer: Localizer {
+        didSet { setAccessibilityLabel(localizer.string("replayBar.trackTip")) }
+    }
+
+    public var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    var selectedEventId: String? {
+        didSet { needsDisplay = true }
+    }
+
+    var onMoveToMinute: ((Int) -> Void)?
+    var onSelectEvent: ((ReplayTimelineEventPin) -> Void)?
+    var onEventMenu: ((ReplayTimelineEventPin, CGPoint) -> Void)?
+
+    private var isDraggingPlayhead = false
+    private var hoveredEventId: String?
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(viewModel: ReplayTimelineViewModel, localizer: Localizer, theme: KeelTheme) {
+        self.viewModel = viewModel
+        self.localizer = localizer
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.slider)
+        setAccessibilityLabel(localizer.string("replayBar.trackTip"))
+        setAccessibilityValue(viewModel.timeLabelET)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public var acceptsFirstResponder: Bool { true }
+
+    func placeTrack(_ rect: CGRect) {
+        let margin = Self.margin
+        frame = CGRect(
+            x: rect.minX - margin.left,
+            y: rect.minY - margin.top,
+            width: rect.width + margin.left + margin.right,
+            height: rect.height + margin.top + margin.bottom
         )
+    }
+
+    /// The strip itself inside this view.
+    public var trackRect: CGRect {
+        CGRect(
+            x: Self.margin.left,
+            y: Self.margin.top,
+            width: max(0, bounds.width - Self.margin.left - Self.margin.right),
+            height: max(0, bounds.height - Self.margin.top - Self.margin.bottom)
+        )
+    }
+
+    /// Marks spread so that neighbours stay apart, each still nearest to its own minute.
+    public var markPositions: [(pin: ReplayTimelineEventPin, x: CGFloat)] {
+        let pins = viewModel.eventPins
+        let width = Double(trackRect.width)
+        guard width > 12 else { return [] }
+        let spread = LevelSpreader.spread(pins.map(\.trueX), minGap: 9, bounds: 6...(width - 6))
+        return zip(pins, spread).map { ($0, trackRect.minX + CGFloat($1)) }
+    }
+
+    private func mark(at point: CGPoint) -> ReplayTimelineEventPin? {
+        let candidates = markPositions.filter { abs($0.x - point.x) <= 10 && abs(point.y - trackRect.midY) <= 10 }
+        return candidates.min { abs($0.x - point.x) < abs($1.x - point.x) }?.pin
+    }
+
+    private func minute(at point: CGPoint) -> Int {
+        viewModel.axis.relativeMinute(
+            atX: Double(min(trackRect.width, max(0, point.x - trackRect.minX))),
+            trackWidth: Double(trackRect.width)
+        )
+    }
+
+    // MARK: - Pointer
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override public func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let pin = mark(at: point)
+        toolTip = pin?.tooltip ?? bandTooltip(at: point)
+        if pin?.event.id != hoveredEventId {
+            hoveredEventId = pin?.event.id
+            needsDisplay = true
+        }
+    }
+
+    private func bandTooltip(at point: CGPoint) -> String {
+        let x = Double(point.x - trackRect.minX)
+        if let closed = viewModel.axis.closedFromMinute,
+           x >= viewModel.axis.xPosition(forRelativeMinute: closed, trackWidth: Double(trackRect.width)) {
+            return localizer.format("replayBar.closedHalfDay", viewModel.dateLabel)
+        }
+        if let band = viewModel.sessionBands.first(where: { x >= $0.x && x < $0.x + $0.width }) {
+            return "\(band.tooltip)\n\(localizer.string("replayBar.trackTip"))"
+        }
+        return localizer.string("replayBar.trackTip")
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        hoveredEventId = nil
+        needsDisplay = true
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        press(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override public func mouseDragged(with event: NSEvent) {
+        drag(to: convert(event.locationInWindow, from: nil))
+    }
+
+    override public func mouseUp(with event: NSEvent) {
+        isDraggingPlayhead = false
+    }
+
+    override public func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let pin = mark(at: point) {
+            onEventMenu?(pin, point)
+        }
+    }
+
+    func press(at point: CGPoint) {
+        if let pin = mark(at: point) {
+            isDraggingPlayhead = false
+            onSelectEvent?(pin)
+        } else {
+            isDraggingPlayhead = true
+            onMoveToMinute?(minute(at: point))
+        }
+    }
+
+    func drag(to point: CGPoint) {
+        guard isDraggingPlayhead else { return }
+        onMoveToMinute?(minute(at: point))
+    }
+
+    /// The window sends Space and the arrow keys to the store, which plays or moves the playhead; nothing is left to do here.
+    override public func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 49, 123, 124: break
+        default: super.keyDown(with: event)
+        }
+    }
+
+    override public func accessibilityPerformIncrement() -> Bool {
+        onMoveToMinute?(viewModel.moment.relativeMinuteET + 5)
+        return true
+    }
+
+    override public func accessibilityPerformDecrement() -> Bool {
+        onMoveToMinute?(viewModel.moment.relativeMinuteET - 5)
+        return true
+    }
+
+    // MARK: - Drawing
+
+    override public func draw(_ dirtyRect: NSRect) {
+        let track = trackRect
+        guard track.width > 0, track.height > 0 else { return }
+
+        for band in viewModel.sessionBands {
+            bandColor(band.session).setFill()
+            CGRect(x: track.minX + CGFloat(band.x), y: track.minY, width: CGFloat(band.width), height: track.height).fill()
+        }
+        if let closed = viewModel.axis.closedFromMinute {
+            let x = track.minX + CGFloat(viewModel.axis.xPosition(forRelativeMinute: closed, trackWidth: Double(track.width)))
+            drawHatching(in: CGRect(x: x, y: track.minY, width: track.maxX - x, height: track.height))
+        }
+        if let futureX = viewModel.futureRegionStartX {
+            theme.background.withAlphaComponent(0.55).setFill()
+            CGRect(x: track.minX + CGFloat(futureX), y: track.minY, width: track.width - CGFloat(futureX), height: track.height)
+                .fill(using: .sourceOver)
+        }
+        for gap in connectionGaps(in: track) {
+            theme.warning.withAlphaComponent(0.35).setFill()
+            gap.fill(using: .sourceOver)
+        }
+
+        drawZeroLine(in: track)
+        drawCurve(in: track)
+
+        let playheadX = track.minX + CGFloat(viewModel.playheadX)
+        theme.tint.setFill()
+        CGRect(x: playheadX - 1, y: track.minY, width: 2, height: track.height).fill()
+
+        for mark in markPositions {
+            drawMark(mark.pin, atX: mark.x, midY: track.minY + 14)
+        }
+
+        KeelDrawing.fillRoundedRect(
+            CGRect(x: playheadX - 6, y: track.minY - 3, width: 12, height: 6),
+            radius: 3,
+            color: theme.tint
+        )
+        if window?.firstResponder === self {
+            KeelDrawing.drawFocusRing(track.insetBy(dx: -2, dy: -2), radius: 4, color: theme.focusRing)
+        }
+    }
+
+    private func bandColor(_ session: SessionKind) -> NSColor {
+        switch session {
+        case .regular: return theme.controlFill
+        case .overnight: return theme.panel
+        default: return theme.sunk
+        }
+    }
+
+    private func drawHatching(in rect: CGRect) {
+        guard rect.width > 0 else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: rect).addClip()
+        theme.faint.withAlphaComponent(0.35).setStroke()
+        let path = NSBezierPath()
+        path.lineWidth = 1
+        var x = rect.minX - rect.height
+        while x < rect.maxX {
+            path.move(to: CGPoint(x: x, y: rect.maxY))
+            path.line(to: CGPoint(x: x + rect.height, y: rect.minY))
+            x += 5
+        }
+        path.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// A lost connection covers the time it lasted (`IB Gateway connection lost for 0:42`).
+    func connectionGaps(in track: CGRect) -> [CGRect] {
+        viewModel.eventPins.compactMap { pin in
+            guard pin.event.kind == .connection,
+                  let match = pin.event.text.firstMatch(of: /lost for (\d+):(\d+)/),
+                  let hours = Int(match.1), let minutes = Int(match.2) else {
+                return nil
+            }
+            let endX = viewModel.axis.xPosition(
+                forRelativeMinute: pin.relativeMinuteET + hours * 60 + minutes,
+                trackWidth: Double(track.width)
+            )
+            return CGRect(
+                x: track.minX + CGFloat(pin.trueX),
+                y: track.minY,
+                width: max(3, CGFloat(endX - pin.trueX)),
+                height: track.height
+            )
+        }
+    }
+
+    private func drawZeroLine(in track: CGRect) {
+        let zero = NSBezierPath()
+        zero.lineWidth = 1
+        zero.setLineDash([2, 2], count: 2, phase: 0)
+        zero.move(to: CGPoint(x: track.minX, y: track.midY))
+        zero.line(to: CGPoint(x: track.maxX, y: track.midY))
+        theme.line.setStroke()
+        zero.stroke()
+    }
+
+    private func drawCurve(in track: CGRect) {
+        let points = viewModel.pnlCurvePoints
+        guard points.count > 1 else { return }
+        let curve = NSBezierPath()
+        curve.lineWidth = 1.4
+        curve.lineJoinStyle = .round
+        for (index, point) in points.enumerated() {
+            let target = CGPoint(x: track.minX + CGFloat(point.x), y: track.minY + CGFloat(point.y))
+            if index == 0 { curve.move(to: target) } else { curve.line(to: target) }
+        }
+        theme.accent.setStroke()
+        curve.stroke()
+    }
+
+    private func drawMark(_ pin: ReplayTimelineEventPin, atX x: CGFloat, midY: CGFloat) {
+        let isSelected = pin.event.id == selectedEventId
+        if isSelected || pin.event.id == hoveredEventId {
+            KeelDrawing.fillRoundedRect(
+                CGRect(x: x - 10, y: midY - 10, width: 20, height: 20),
+                radius: 10,
+                color: theme.hoverOverlay
+            )
+        }
+
+        var size = CGSize(width: 7, height: 7)
+        var radius: CGFloat = 3.5
+        let color: NSColor
+        switch pin.event.kind {
+        case .fill:
+            color = theme.accent
+        case .order:
+            color = theme.fall
+            radius = 1
+        case .cancel:
+            color = theme.faint
+            radius = 1
+        case .alert:
+            color = theme.warning
+        case .connection:
+            color = theme.text
+            size = CGSize(width: 3, height: 10)
+            radius = 1
+        case .news:
+            color = theme.muted
+            size = CGSize(width: 5, height: 5)
+            radius = 2.5
+        }
+        let dot = CGRect(x: x - size.width * 0.5, y: midY - size.height * 0.5, width: size.width, height: size.height)
+        let ring: CGFloat = isSelected ? 2 : 1.5
+        KeelDrawing.fillRoundedRect(
+            dot.insetBy(dx: -ring, dy: -ring),
+            radius: radius + ring,
+            color: isSelected ? theme.tint : theme.background
+        )
+        KeelDrawing.fillRoundedRect(dot, radius: radius, color: color)
+    }
+}
+
+/// Green `Live` tag of the replay bar; the green stays green when rise and fall are swapped.
+@MainActor
+final class ReplayLiveTagView: KeelFlippedView, KeelThemeable {
+    var text: String = "" {
+        didSet {
+            setAccessibilityLabel(text)
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    private static let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: ceil(KeelTypography.measureSingleLine(text, font: Self.font).width) + 16, height: 20)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(bounds, radius: 5, color: theme.baseGreenSoft)
+        KeelTypography.drawSingleLine(text, in: bounds, font: Self.font, color: theme.baseGreen, alignment: .center)
     }
 }

@@ -1,4 +1,222 @@
-/// `A04` Charts & Trade-detail snapshot registry (`PLAN.md` "Working at the same time" item 4, filled by `A04`).
+import AppKit
+import KeelCore
+import KeelDomain
+import KeelUI
+
+/// `A04` snapshot registry: the lower half of the Trade page, the Trade gallery and the Charts page
+/// (`PLAN.md` "Working at the same time" item 4).
 public enum ChartsSnapshots {
-    public static let cases: [SnapshotCase] = []
+    public static let cases: [SnapshotCase] = tradeCases + chartsCases
+
+    // MARK: - Trade: replay bar and details
+
+    private static let tradeCases: [SnapshotCase] = [
+        SnapshotCase(name: "trade-book-and-tape") { ctx in
+            await openTrade(ctx, tab: .book)
+        },
+        SnapshotCase(name: "trade-news") { ctx in
+            await openTrade(ctx, tab: .news)
+        },
+        SnapshotCase(name: "trade-news-reader") { ctx in
+            await openTrade(ctx, tab: .news)
+            if let first = ctx.windowController.tradePageViewController.detailViewController.viewModel.news.headlines.first {
+                await ctx.windowController.tradePageViewController.detailViewController.openArticle(id: first.id)
+            }
+        },
+        SnapshotCase(name: "trade-facts-and-hours") { ctx in
+            await openTrade(ctx, tab: .facts)
+        },
+        SnapshotCase(name: "trade-activity") { ctx in
+            await openTrade(ctx, tab: .activity)
+            await ctx.windowController.tradePageViewController.detailViewController.refreshFills()
+        },
+        SnapshotCase(name: "trade-hide-details") { ctx in
+            await openTrade(ctx, tab: .book)
+            await ctx.store.setTradeDetailsVisible(false)
+        },
+        SnapshotCase(name: "trade-replay") { ctx in
+            await openTrade(ctx, tab: .book)
+            _ = ctx.store.enterReplay(dayOffset: -1, relativeMinuteET: 850)
+        },
+        SnapshotCase(name: "trade-replay-collapsed") { ctx in
+            await openTrade(ctx, tab: .book)
+            await ctx.store.setReplayTimelineCollapsed(true)
+        },
+        SnapshotCase(name: "trade-replay-calendar") { ctx in
+            await openTrade(ctx, tab: .book)
+            ctx.windowController.tradePageViewController.replayTimelineBarView.toggleCalendar()
+        },
+        SnapshotCase(name: "trade-tape-paused") { ctx in
+            await openTrade(ctx, tab: .book)
+            ctx.windowController.tradePageViewController.detailViewController.bookAndTapeView.tapePane.onHoverChanged?(true)
+            await ctx.store.stepSimulatedTick(count: 4)
+        },
+        SnapshotCase(name: "trade-news-providers") { ctx in
+            await openTrade(ctx, tab: .news)
+            let news = ctx.windowController.tradePageViewController.detailViewController.newsView
+            news.onProviderMenu?(news.providerButton.frame)
+        },
+        SnapshotCase(name: "trade-gallery") { ctx in
+            _ = await openGallery(ctx)
+        },
+        SnapshotCase(name: "trade-gallery-menu") { ctx in
+            let tiles = await openGallery(ctx).tilesView
+            if let second = tiles.tiles.dropFirst().first {
+                let rect = tiles.frame(ofTile: 1)
+                tiles.onMenu?(second.model, CGRect(x: rect.midX, y: rect.midY, width: 1, height: 1))
+            }
+        }
+    ]
+
+    // MARK: - Charts
+
+    private static let chartsCases: [SnapshotCase] = [
+        SnapshotCase(name: "charts-grid-4up") { ctx in
+            await openCharts(ctx, setId: "semis")
+        },
+        SnapshotCase(name: "charts-grid-9up") { ctx in
+            await openCharts(ctx, setId: "mine")
+        },
+        SnapshotCase(name: "charts-grid-lens") { ctx in
+            let page = await openCharts(ctx, setId: "semis")
+            _ = await ctx.store.toggleChartsLens()
+            settle(ctx)
+            // The pointer rests in the first tile: the tile grows and its bar is marked in the others.
+            page.gridView.pointerMoved(to: CGPoint(x: 200, y: 200))
+            settle(ctx)
+            if let canvas = page.gridView.tileViews.first?.canvas {
+                canvas.simulateHover(at: CGPoint(x: canvas.bounds.width * 0.33, y: canvas.bounds.height * 0.27))
+            }
+        },
+        SnapshotCase(name: "charts-add-symbol") { ctx in
+            await openCharts(ctx, setId: "semis")
+            _ = await ctx.store.openChartsAddSymbolPopover()
+            ctx.store.updateChartsAddSymbolQuery("am")
+        },
+        SnapshotCase(name: "charts-set-menu") { ctx in
+            let page = await openCharts(ctx, setId: "semis")
+            if let index = page.viewModel.visibleTabSets.firstIndex(where: { $0.setId == "semis" }) {
+                page.setTabs.onMenu?("semis", page.setTabs.frame(ofTab: index))
+            }
+        },
+        SnapshotCase(name: "charts-sync-menu") { ctx in
+            let page = await openCharts(ctx, setId: "semis")
+            page.syncButton.onPress?(page.syncButton.bounds)
+        },
+        SnapshotCase(name: "charts-arrange-menu") { ctx in
+            let page = await openCharts(ctx, setId: "mine")
+            page.arrangeButton.onPress?(page.arrangeButton.bounds)
+        },
+        SnapshotCase(name: "charts-rename-set") { ctx in
+            await openCharts(ctx, setId: "semis")
+            await ctx.store.beginChartsSetRename(id: "semis")
+        },
+        SnapshotCase(name: "charts-replay") { ctx in
+            await openCharts(ctx, setId: "semis")
+            _ = ctx.store.enterReplay(dayOffset: -1, relativeMinuteET: 850)
+        },
+        SnapshotCase(name: "charts-tile-menu") { ctx in
+            let page = await openCharts(ctx, setId: "mine")
+            if let tile = page.gridView.tileViews.dropFirst().first {
+                page.gridView.onMenu?(tile.content.tile, tile.frame.insetBy(dx: tile.frame.width * 0.4, dy: tile.frame.height * 0.4))
+            }
+        },
+        SnapshotCase(name: "charts-pop-out") { ctx in
+            let page = await openCharts(ctx, setId: "semis")
+            _ = await ctx.store.popOutChartsSet(id: "semis")
+            settle(ctx)
+            showPopOut(ctx, page: page, setId: "semis")
+        },
+        SnapshotCase(name: "charts-frozen") { ctx in
+            await openCharts(ctx, setId: "mine")
+            await ctx.store.setSimulatedConnection(up: false)
+        },
+        SnapshotCase(name: "charts-frozen-candles") { ctx in
+            await openCharts(ctx, setId: "semis")
+            await ctx.store.setSimulatedConnection(up: false)
+        },
+        SnapshotCase(name: "charts-empty") { ctx in
+            let page = await openCharts(ctx, setId: "etfs")
+            for tile in page.viewModel.tiles {
+                _ = await ctx.store.removeSymbolFromActiveChartsSet(tile.symbol)
+            }
+        }
+    ]
+
+    // MARK: - Steps shared by the cases
+
+    @MainActor
+    private static func settle(_ ctx: SnapshotContext) {
+        ctx.windowController.syncFromStore()
+        ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
+    }
+
+    @MainActor
+    @discardableResult
+    private static func openCharts(_ ctx: SnapshotContext, setId: String) async -> ChartsPageViewController {
+        _ = await ctx.store.dispatchCommand(.charts)
+        ctx.store.selectChartsGridSet(id: setId)
+        settle(ctx)
+        return ctx.windowController.chartsPageViewController
+    }
+
+    @MainActor
+    private static func openGallery(_ ctx: SnapshotContext) async -> TradeGalleryView {
+        _ = await ctx.store.dispatchCommand(.trade)
+        ctx.store.setDisplayMode(.gallery, for: .trade)
+        settle(ctx)
+        return ctx.windowController.tradePageViewController.galleryView
+    }
+
+    /// A set in its own window, drawn over the page: a snapshot has only one surface.
+    @MainActor
+    private static func showPopOut(_ ctx: SnapshotContext, page: ChartsPageViewController, setId: String) {
+        guard let pane = page.popOutPanes[setId],
+              let place = page.viewModel.poppedOutWindows.first(where: { $0.setId == setId })?.frame else { return }
+        let outer = SnapshotWindowFrameView(
+            frame: CGRect(x: place.x, y: place.y, width: place.width, height: place.height).insetBy(dx: -1, dy: -1),
+            theme: page.theme
+        )
+        ctx.windowController.workspaceRootView.addSubview(outer)
+        pane.frame = outer.bounds.insetBy(dx: 1, dy: 1)
+        outer.addSubview(pane)
+        outer.addSubview(SnapshotWindowButtonsView(frame: CGRect(x: 15, y: 16, width: 54, height: 14)))
+        page.syncFromStore()
+    }
+
+    @MainActor
+    private static func openTrade(_ ctx: SnapshotContext, tab: TradeDetailTabId) async {
+        _ = await ctx.store.dispatchCommand(.trade)
+        ctx.store.selectTradeDetailTab(tab)
+        settle(ctx)
+    }
+}
+
+/// The outline that the system gives a window: a picture has only the content view.
+private final class SnapshotWindowFrameView: KeelFlippedView {
+    private let theme: KeelTheme
+
+    init(frame: CGRect, theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: frame)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        theme.line.setFill()
+        bounds.fill()
+    }
+}
+
+private final class SnapshotWindowButtonsView: KeelFlippedView {
+    override func draw(_ dirtyRect: NSRect) {
+        for (index, color) in [NSColor.systemRed, .systemYellow, .systemGreen].enumerated() {
+            color.setFill()
+            NSBezierPath(ovalIn: CGRect(x: CGFloat(index) * 20, y: 0, width: 13, height: 13)).fill()
+        }
+    }
 }
