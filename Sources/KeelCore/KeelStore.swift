@@ -1871,31 +1871,15 @@ public final class KeelStore {
             activeOrderDraft = resumed
             isActiveOrderDraftTouched = true
         } else {
-            let q = quote(for: contract)
-            let defaultLimit = (side == .buy) ? (q?.ask ?? q?.last) : (q?.bid ?? q?.last)
-            let resolvedTif: TimeInForce = (menuOrderType == .marketOnOpen || menuOrderType == .limitOnOpen)
-                ? .opg
-                : settings.defaultTimeInForce
-            let resolvedOrderType: String
-            switch menuOrderType {
-            case .marketOnOpen: resolvedOrderType = "MKT"
-            case .limitOnOpen: resolvedOrderType = "LMT"
-            default: resolvedOrderType = menuOrderType.rawValue
-            }
+            // The defaults of Settings and of the order type (hours, size mode, stop and target) come from the ticket (T18).
+            guard let environment = orderTicketEnvironment(for: contract) else { return false }
             let touched = (menuOrderType != .limit || quantity != 100)
-            let draft = OrderDraft(
-                contract: contract,
-                side: side,
-                orderType: resolvedOrderType,
-                sizeMode: settings.defaultQuantityMode,
-                quantity: max(1, quantity),
-                riskDollars: settings.defaultRiskPerTradeUSD,
-                limitPrice: menuOrderType == .limit ? defaultLimit : nil,
-                stopPrice: menuOrderType == .stop ? defaultLimit : nil,
-                tif: resolvedTif,
-                tradingHours: settings.defaultTradingHours,
-                isTouched: touched
-            )
+            var draft = OrderTicketViewModel.freshDraft(side: side, menuType: menuOrderType, environment: environment)
+            if touched {
+                draft.sizeMode = .shares
+                draft.quantity = max(1, quantity)
+            }
+            draft.isTouched = touched
             activeOrderDraft = draft
             isActiveOrderDraftTouched = touched
         }
@@ -1903,6 +1887,7 @@ public final class KeelStore {
         isOrderReviewOpen = false
         overlays.sheet = SheetOverlay(id: "orderWindow")
         bumpVersion()
+        Task { [weak self] in await self?.loadFacts(for: contract) }
         return true
     }
 
@@ -1964,21 +1949,18 @@ public final class KeelStore {
             raiseTradeGateDeniedAlert(reason: phraseBook.outsideKeel)
             return false
         }
-        if suppressCancelOrderAlertToday {
+        if isCancelAlertResting {
             Task { @MainActor [weak self] in
                 _ = try? await self?.cancelOrder(id: id)
             }
             return true
         }
-        overlays.confirmationAlert = ConfirmationAlertOverlay(
-            kind: .cancelSingleOrder(orderId: id),
-            title: "Cancel this order?",
-            message: "\(phraseBook.cancelling)",
-            buttons: [
-                AlertButtonSpec(id: "keep", title: "Keep Order", role: .cancel),
-                AlertButtonSpec(id: "cancel", title: "Cancel Order", role: .destructive)
-            ],
-            suppressionLabel: "Do not ask again today"
+        overlays.confirmationAlert = CancelOrderAlerts.single(
+            order,
+            quote: quote(for: order.contract),
+            schedule: order.contract.sessionSchedule(),
+            now: clock.now,
+            localizer: localizer
         )
         bumpVersion()
         return true
@@ -1993,19 +1975,7 @@ public final class KeelStore {
         }
         let workingCount = liveOpenOrders.filter { $0.status.isWorking }.count
         guard workingCount > 0 else { return false }
-        let title = workingCount == 1
-            ? "Cancel the working order?"
-            : "Cancel all \(workingCount) working orders?"
-        let keepLabel = workingCount == 1 ? "Keep Order" : "Keep Orders"
-        overlays.confirmationAlert = ConfirmationAlertOverlay(
-            kind: .cancelAllOrders,
-            title: title,
-            message: "IBKR is asked to cancel every working order in this account, including orders placed in other apps. Each may still fill until IBKR confirms.",
-            buttons: [
-                AlertButtonSpec(id: "keep", title: keepLabel, role: .cancel),
-                AlertButtonSpec(id: "cancelAll", title: "Cancel All Orders", role: .destructive)
-            ]
-        )
+        overlays.confirmationAlert = CancelOrderAlerts.all(count: workingCount, localizer: localizer)
         bumpVersion()
         return true
     }
@@ -2027,6 +1997,7 @@ public final class KeelStore {
         case .cancelSingleOrder(let orderId):
             if suppressed {
                 suppressCancelOrderAlertToday = true
+                trading.cancelAlertRestsOn = currentTradeDate
             }
             _ = try? await cancelOrder(id: orderId)
         case .cancelAllOrders:
@@ -2098,6 +2069,73 @@ public final class KeelStore {
             throw KeelStoreOrderGateError.blocked(gate)
         }
         try await broker.exerciseOption(request)
+        bumpVersion()
+    }
+
+    // MARK: - T18: Order Window, Review, Palette & Option Chain (`Trading/KeelStoreTrading.swift` holds the rest)
+
+    /// Facts IBKR sent for the trading views, the open review, and what the palette remembers.
+    public internal(set) var trading = TradingWorkspace()
+
+    /// Shows the order window on `draft`, or its review. The draft of another contract is parked first.
+    func showOrderWindow(_ draft: OrderDraft, isUnderReview: Bool) {
+        if let open = activeOrderDraft, open.contract.id != draft.contract.id { closeOrderWindowParkingDraft() }
+        registerContract(draft.contract)
+        parkedOrderDraftsByKey[draft.contract.id] = nil
+        activeOrderDraft = draft
+        isActiveOrderDraftTouched = draft.isTouched
+        isOrderReviewOpen = isUnderReview
+        openSheet(Self.orderWindowSheetId)
+    }
+
+    /// Shows a review that has no order window behind it: closing, a combination, an exercise.
+    func showReview(argument: String?) {
+        closeOrderWindowParkingDraft()
+        isOrderReviewOpen = true
+        openSheet(Self.reviewSheetId, argument: argument)
+    }
+
+    func setOrderDraft(_ draft: OrderDraft?, isReviewOpen: Bool) {
+        activeOrderDraft = draft
+        isActiveOrderDraftTouched = draft?.isTouched ?? false
+        isOrderReviewOpen = isReviewOpen
+        bumpVersion()
+    }
+
+    func parkOrderDraft(_ draft: OrderDraft?, key: String) {
+        parkedOrderDraftsByKey[key] = draft
+        bumpVersion()
+    }
+
+    /// Makes a contract known that came from a search or from an option chain.
+    func addKnownContract(_ contract: Contract) {
+        registerContract(contract)
+    }
+
+    func showTradeGateAlert(reason: String) {
+        raiseTradeGateDeniedAlert(reason: reason)
+    }
+
+    /// The box `Do not ask again today` in the open alert.
+    public func setConfirmationAlertSuppression(_ isOn: Bool) {
+        overlays.confirmationAlert?.isSuppressionChecked = isOn
+        bumpVersion()
+    }
+
+    func showList(id: String) async -> Bool {
+        guard watchlists.contains(where: { $0.id == id }) else { return false }
+        _ = try? await watchlistStore.selectList(id: id)
+        selectedWatchlistId = id
+        bumpVersion()
+        return true
+    }
+
+    func refreshTradingNotes() async {
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    func tradingDidChange() {
         bumpVersion()
     }
 
@@ -2752,10 +2790,10 @@ public final class KeelStore {
         overlays.tooltip = nil
         overlays.confirmationAlert = ConfirmationAlertOverlay(
             kind: .tradeGateDenied,
-            title: "Orders cannot be sent right now",
+            title: localizer.string("review.blocked.title"),
             message: reason,
             buttons: [
-                AlertButtonSpec(id: "ok", title: "OK", role: .default)
+                AlertButtonSpec(id: "ok", title: localizer.string("review.blocked.ok"), role: .default)
             ]
         )
         bumpVersion()

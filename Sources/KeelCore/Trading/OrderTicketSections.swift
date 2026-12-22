@@ -1,0 +1,444 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// The pieces an order window shows, as finished text (`TICKET.md`, `ticket.js`). `OrderTicketViewModel` builds them.
+
+// MARK: - Inputs
+
+/// Everything the order window reads from the rest of the app at one moment.
+public struct OrderTicketEnvironment: Sendable, Hashable {
+    public var contract: Contract
+    public var quote: Quote?
+    /// The position in exactly this contract, if any.
+    public var position: Position?
+    public var account: AccountFigures
+    public var schedule: SessionSchedule
+    public var priceIncrementRule: PriceIncrementRule?
+    public var serverVersion: Int?
+    /// API order types IB lists for this contract; nil when not known yet.
+    public var supportedOrderTypes: [String]?
+    public var symbolSupportsEarly: Bool
+    /// IB's own words when the account cannot trade the contract.
+    public var ineligibilityReason: String?
+    public var gate: TradeActionGate
+    public var now: Date
+    /// Clock text (`"1:40 PM ET"`) of the moment the connection was lost.
+    public var frozenSince: String?
+    public var isReplaying: Bool
+    public var settings: KeelSettings
+    /// Contracts an order condition can watch.
+    public var conditionContracts: [Contract]
+    /// Quotes for `conditionContracts`, by `Contract.id`.
+    public var conditionQuotes: [String: Quote]
+    public var localizer: Localizer
+
+    public init(
+        contract: Contract,
+        quote: Quote? = nil,
+        position: Position? = nil,
+        account: AccountFigures,
+        schedule: SessionSchedule? = nil,
+        priceIncrementRule: PriceIncrementRule? = nil,
+        serverVersion: Int? = nil,
+        supportedOrderTypes: [String]? = nil,
+        symbolSupportsEarly: Bool = true,
+        ineligibilityReason: String? = nil,
+        gate: TradeActionGate = .allowed,
+        now: Date,
+        frozenSince: String? = nil,
+        isReplaying: Bool = false,
+        settings: KeelSettings = KeelSettings(),
+        conditionContracts: [Contract] = [],
+        conditionQuotes: [String: Quote] = [:],
+        localizer: Localizer = .english
+    ) {
+        self.contract = contract
+        self.quote = quote
+        self.position = position
+        self.account = account
+        self.schedule = schedule ?? contract.sessionSchedule()
+        self.priceIncrementRule = priceIncrementRule
+        self.serverVersion = serverVersion
+        self.supportedOrderTypes = supportedOrderTypes
+        self.symbolSupportsEarly = symbolSupportsEarly
+        self.ineligibilityReason = ineligibilityReason
+        self.gate = gate
+        self.now = now
+        self.frozenSince = frozenSince
+        self.isReplaying = isReplaying
+        self.settings = settings
+        self.conditionContracts = conditionContracts
+        self.conditionQuotes = conditionQuotes
+        self.localizer = localizer
+    }
+
+    public var isOption: Bool { contract.kind == .option }
+
+    /// Words for this moment, in the user's language.
+    public var phrases: TradingPhrases { TradingPhrases(localizer: localizer, now: now) }
+
+    /// Units held in this contract; negative when short.
+    public var heldQuantity: Int { position?.quantity ?? 0 }
+
+    public func validationContext(isWorkingOrder: Bool) -> OrderValidationContext {
+        OrderValidationContext(
+            serverVersion: serverVersion,
+            supportedOrderTypes: supportedOrderTypes,
+            symbolSupportsEarly: symbolSupportsEarly,
+            isWorkingOrder: isWorkingOrder,
+            ineligibilityReason: ineligibilityReason,
+            schedule: schedule,
+            optionHasExtendedHours: isOption ? schedule.hasExtendedSessions : nil
+        )
+    }
+}
+
+// MARK: - Shared Pieces
+
+/// Direction of a figure. Colors follow the rise and fall setting in the views.
+public enum TradingTone: String, Sendable, Hashable, Codable, CaseIterable {
+    case up, down, neutral
+}
+
+/// One choice of a segmented control, a menu or a row of radio buttons.
+public struct TicketOption: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let isSelected: Bool
+    /// Why it cannot be chosen now; nil when it can.
+    public let disabledReason: String?
+
+    public init(id: String, title: String, isSelected: Bool = false, disabledReason: String? = nil) {
+        self.id = id
+        self.title = title
+        self.isSelected = isSelected
+        self.disabledReason = disabledReason
+    }
+
+    public var isEnabled: Bool { disabledReason == nil }
+}
+
+/// A line of text with a weight: a refusal is red, a note is grey.
+public struct TicketNotice: Sendable, Hashable, Codable {
+    public let text: String
+    public let isRefusal: Bool
+
+    public init(_ text: String, isRefusal: Bool = false) {
+        self.text = text
+        self.isRefusal = isRefusal
+    }
+}
+
+/// Every field of the order window that takes typed text.
+public enum OrderTicketField: String, Sendable, Hashable, Codable, CaseIterable {
+    case size, limitPrice, stopPrice, triggerPrice, trailing, initialStop, limitOffset, offset, priceCap
+    case bracketStop, bracketTarget, goodAfterTime, displaySize, adjustTrigger, adjustStop
+}
+
+/// A text field as it stands: what it shows, and what is wrong with it.
+public struct TicketFieldState: Sendable, Hashable, Codable, Identifiable {
+    public let id: OrderTicketField
+    public let label: String
+    public let text: String
+    public let placeholder: String
+    /// Grey line under the field.
+    public let help: String
+    public let error: String?
+    /// The `$` and `%` choices beside a distance.
+    public let units: [TicketOption]
+    /// `Bid`, `Mid`, `Ask` under a limit; `25%`, `50%`, `All` under a size.
+    public let quickPicks: [TicketOption]
+    /// Why the field is read-only; nil when it can be edited.
+    public let lockedReason: String?
+
+    public init(
+        id: OrderTicketField,
+        label: String,
+        text: String,
+        placeholder: String = "",
+        help: String = "",
+        error: String? = nil,
+        units: [TicketOption] = [],
+        quickPicks: [TicketOption] = [],
+        lockedReason: String? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.text = text
+        self.placeholder = placeholder
+        self.help = help
+        self.error = error
+        self.units = units
+        self.quickPicks = quickPicks
+        self.lockedReason = lockedReason
+    }
+}
+
+// MARK: - Sections
+
+/// `Frozen`, `Delayed` or `Replay` beside the prices, with the reason.
+public struct TicketMark: Sendable, Hashable, Codable {
+    public let title: String
+    public let help: String
+}
+
+public struct TicketHeaderSection: Sendable, Hashable, Codable {
+    /// `"Buy NVDA"`, `"Modify: Buy limit 184.00"`.
+    public let title: String
+    public let companyName: String
+    public let lastText: String
+    public let changeText: String
+    public let changeTone: TradingTone
+    /// `"184.35 × 184.36"`.
+    public let bidAskText: String
+    public let sizesText: String
+    public let modeTag: String
+    public let isLive: Bool
+    public let accountText: String
+    public let marks: [TicketMark]
+    /// `"IV 48.8% · Delta −0.16 · 7 days left"` for an option.
+    public let optionFigures: String?
+    /// Why this contract cannot be traded, or what a working order keeps.
+    public let notice: TicketNotice?
+}
+
+public struct TicketSideSection: Sendable, Hashable, Codable {
+    public let options: [TicketOption]
+    /// `"Buying adds to the 600 NVDA you hold."`
+    public let positionLine: String
+}
+
+public struct TicketSizeSection: Sendable, Hashable, Codable {
+    /// `Shares`, `$`, `Risk $`; empty for options and for a working order.
+    public let modes: [TicketOption]
+    public let field: TicketFieldState
+    /// `"= $18,436.00 at 184.36"`, or why there is no size yet.
+    public let line: TicketNotice?
+    /// Title of the button that attaches the stop `Risk $` needs; nil when it is not needed.
+    public let addStopTitle: String?
+}
+
+public struct TicketTypeEntry: Sendable, Hashable, Codable, Identifiable {
+    public let id: OrderMenuEntryId
+    public let title: String
+    public let isSelected: Bool
+    public let disabledReason: String?
+
+    public var isEnabled: Bool { disabledReason == nil }
+}
+
+public struct TicketTypeGroup: Sendable, Hashable, Codable, Identifiable {
+    public let id: OrderMenuGroup
+    public let title: String
+    public let entries: [TicketTypeEntry]
+}
+
+public struct TicketTypeSection: Sendable, Hashable, Codable {
+    public let title: String
+    public let groups: [TicketTypeGroup]
+    /// What the chosen type does, then what triggers it (options), then where the type comes from.
+    public let notes: [String]
+    /// The reason of an entry that was pressed but cannot be chosen, or what changed with the type.
+    public let message: TicketNotice?
+}
+
+public struct TicketPriceSection: Sendable, Hashable, Codable {
+    public let fields: [TicketFieldState]
+    /// `"Stop now 181.50; it falls with the price and never rises."`
+    public let summary: String
+    public let priceStepText: String
+}
+
+public struct TicketBracketSection: Sendable, Hashable, Codable {
+    public let title: String
+    public let isOn: Bool
+    public let disabledReason: String?
+    public let fields: [TicketFieldState]
+    /// `"−$369.00 at the stop · +$738.00 at the target (2.0 R)"`.
+    public let outcomeText: String
+    public let linkText: String
+}
+
+public struct TicketDateOption: Sendable, Hashable, Codable, Identifiable {
+    public let date: TradeDate
+    public let title: String
+    public let isSelected: Bool
+
+    public var id: String { date.yyyymmdd }
+}
+
+public struct TicketTimeInForceSection: Sendable, Hashable, Codable {
+    public let options: [TicketOption]
+    public let note: String
+    /// Shown for `GTD` only.
+    public let datesTitle: String
+    public let dates: [TicketDateOption]
+}
+
+/// The trade-date bar of one trading-hours choice, with its words in the user's language (`HOURS-SPEC.md`).
+public struct TicketCoverageBar: Sendable, Hashable, Codable {
+    public struct Segment: Sendable, Hashable, Codable {
+        public let kind: SessionKind
+        public let title: String
+        public let from: Double
+        public let to: Double
+        public let isCovered: Bool
+        /// `"Overnight, 8:00 PM to 3:50 AM ET"`.
+        public let help: String
+    }
+
+    public let segments: [Segment]
+    public let ticks: [CoverageTick]
+    /// Position of now from 0 to 1; nil when now lies outside this trade date.
+    public let nowPosition: Double?
+    public let nowLabel: String
+}
+
+public struct TicketHoursRow: Sendable, Hashable, Codable, Identifiable {
+    public let id: TradingHoursChoice
+    public let title: String
+    /// The option's hours, or the reason under the row. Two neighbours with one reason show it once.
+    public let detail: String
+    public let isSelected: Bool
+    public let disabledReason: String?
+    public let help: String
+    public let bar: TicketCoverageBar
+
+    public var isEnabled: Bool { disabledReason == nil }
+}
+
+public struct TicketHoursSection: Sendable, Hashable, Codable {
+    public let title: String
+    /// `"Trade date Fri, Dec 4"`.
+    public let tradeDateText: String
+    public let rows: [TicketHoursRow]
+    /// The large bar of the chosen hours; nil for options.
+    public let bar: TicketCoverageBar?
+    /// `"Working now. Ends 4:00 PM ET."`
+    public let status: String
+    public let notices: [TicketNotice]
+}
+
+public struct TicketConditionEditor: Sendable, Hashable, Codable {
+    public enum Kind: String, Sendable, Hashable, Codable, CaseIterable {
+        case sendOnlyWhen
+        case cancelIf
+    }
+
+    public var kind: Kind
+    public var symbolText: String
+    public var `operator`: OrderConditionOperator
+    public var priceText: String
+}
+
+public struct TicketConditionEditorSection: Sendable, Hashable, Codable {
+    public let kinds: [TicketOption]
+    public let operators: [TicketOption]
+    public let symbolText: String
+    public let priceText: String
+    /// `"Last 612.40"`, or what is wrong.
+    public let note: TicketNotice
+    public let canCommit: Bool
+}
+
+public struct TicketMoreSection: Sendable, Hashable, Codable {
+    /// `"More from IB (2 set, 1 does not fit)"`.
+    public let header: String
+    public let isOpen: Bool
+    public let adaptiveIsOn: Bool
+    public let adaptiveReason: String?
+    public let priorities: [TicketOption]
+    /// `"Send only when SPY is above 615.00"`, or that there is no condition.
+    public let conditionText: String
+    public let conditionNote: String
+    public let conditionReason: String?
+    public let hasCondition: Bool
+    public let editor: TicketConditionEditorSection?
+    public let goodAfter: TicketFieldState
+    public let displaySize: TicketFieldState
+    public let adjustment: [TicketFieldState]
+    public let adjustmentNote: String
+    /// How IBKR triggers this order: it is IBKR's default and not a choice in Keel.
+    public let triggerText: String?
+}
+
+/// One figure of the `If it fills` row, or one changed value of a working order.
+public struct TicketImpactCell: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let value: String
+    public let detail: String
+    public let tone: TradingTone
+}
+
+public struct OrderChangeRow: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let label: String
+    public let before: String
+    public let after: String
+}
+
+public struct TicketFooterSection: Sendable, Hashable, Codable {
+    public let title: String
+    public let cells: [TicketImpactCell]
+    public let changes: [OrderChangeRow]
+    /// Shown in place of `changes` while a working order has none.
+    public let emptyText: String
+    public let sentence: String
+    public let notices: [TicketNotice]
+    public let reviewTitle: String
+    public let reviewDisabledReason: String?
+    /// `Clear`, or `Discard Change` for a working order.
+    public let clearTitle: String
+    public let isClearEnabled: Bool
+    public let closeTitle: String
+}
+
+public struct TicketOptionQuoteSection: Sendable, Hashable, Codable {
+    public let rows: [TicketImpactCell]
+    public let note: String
+}
+
+// MARK: - Chart
+
+/// Lines of the draft on the chart. The raw value is the line's identity while it is dragged.
+public enum TicketChartLineId: String, Sendable, Hashable, Codable, CaseIterable {
+    case entry, trigger, limit, trailing, priceCap, marker, bracketStop, bracketTarget
+}
+
+public struct TicketChartLine: Sendable, Hashable, Codable, Identifiable {
+    public let id: TicketChartLineId
+    public let price: Double
+    public let label: String
+    public let side: OrderSide
+    public let isDraggable: Bool
+    public let help: String
+
+    /// The same line as a price level for `LevelSpreader`.
+    public var priceLevel: ChartPriceLevel {
+        ChartPriceLevel(id: "draft.\(id.rawValue)", price: price, label: label, kind: .draft, isDraggable: isDraggable)
+    }
+}
+
+public struct TicketChartZone: Sendable, Hashable, Codable {
+    public enum Kind: String, Sendable, Hashable, Codable {
+        case loss, gain, trail
+    }
+
+    public let kind: Kind
+    public let lowPrice: Double
+    public let highPrice: Double
+    public let label: String
+}
+
+public struct TicketChartSection: Sendable, Hashable, Codable {
+    public let lines: [TicketChartLine]
+    public let zones: [TicketChartZone]
+    /// `"No price line: it takes the auction price."`
+    public let cornerNote: String?
+
+    public func line(_ id: TicketChartLineId) -> TicketChartLine? {
+        lines.first { $0.id == id }
+    }
+}

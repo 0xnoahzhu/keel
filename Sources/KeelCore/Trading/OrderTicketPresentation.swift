@@ -1,0 +1,809 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// What the order window shows, worked out from the draft (`ticket.js`, `hours.js`, `chart.js`).
+
+extension OrderTicketViewModel {
+    private var localizer: Localizer { environment.localizer }
+    private var phrases: TradingPhrases { environment.phrases }
+
+    private func t(_ key: String, _ arguments: String...) -> String {
+        localizer.format(key, arguments: arguments)
+    }
+
+    private var isBuying: Bool { draft.side == .buy }
+
+    /// `NVDA`, or the option contract by its full name.
+    private var instrument: String { phrases.contractName(draft.contract) }
+
+    // MARK: - Header
+
+    public var header: TicketHeaderSection {
+        let quote = environment.quote
+        let change = quote?.change
+        var changeText = ""
+        if let change {
+            changeText = KeelFormat.signed(change)
+            if let percent = quote?.changePercent {
+                changeText += " (\(KeelFormat.percent(percent)))"
+            }
+        }
+        return TicketHeaderSection(
+            title: headerTitle,
+            companyName: draft.contract.name ?? "",
+            lastText: quote?.last.map(phrases.price) ?? KeelFormat.emDash,
+            changeText: changeText,
+            changeTone: (change ?? 0) > 0 ? .up : (change ?? 0) < 0 ? .down : .neutral,
+            bidAskText: "\(quote?.bid.map(phrases.price) ?? KeelFormat.emDash) \u{00D7} \(quote?.ask.map(phrases.price) ?? KeelFormat.emDash)",
+            sizesText: "\(KeelFormat.integer(quote?.bidSize)) \u{00D7} \(KeelFormat.integer(quote?.askSize))",
+            modeTag: localizer.string(environment.account.mode == .live ? "toolbar.live" : "toolbar.paper"),
+            isLive: environment.account.mode == .live,
+            accountText: t("ticket.account", environment.account.accountId),
+            marks: headerMarks,
+            optionFigures: optionFigures,
+            notice: headerNotice
+        )
+    }
+
+    private var headerTitle: String {
+        if let modifiedOrder {
+            return t("ticket.title.modify", phrases.title(of: Self.draft(for: modifiedOrder), quote: environment.quote))
+        }
+        return t(isBuying ? "ticket.title.buy" : "ticket.title.sell", instrument)
+    }
+
+    private var headerMarks: [TicketMark] {
+        var marks: [TicketMark] = []
+        if environment.isReplaying {
+            marks.append(TicketMark(title: t("ticket.mark.replay"), help: t("ticket.mark.replayHelp")))
+        }
+        if let since = environment.frozenSince {
+            marks.append(TicketMark(title: t("phrase.frozen"), help: t("ticket.mark.frozenHelp", since)))
+        }
+        if environment.quote?.feedKind.isDelayed == true {
+            marks.append(TicketMark(title: t("phrase.delayed"), help: t("ticket.mark.delayedHelp")))
+        }
+        return marks
+    }
+
+    private var optionFigures: String? {
+        guard let option = draft.contract.option else { return nil }
+        var parts: [String] = []
+        if let volatility = environment.quote?.greeks?.impliedVolatility ?? environment.quote?.optionImpliedVolatility {
+            parts.append("IV \(KeelFormat.percent(volatility * 100, decimals: 1, signed: false))")
+        }
+        if let delta = environment.quote?.greeks?.delta {
+            parts.append("Delta \(KeelFormat.decimal(delta))")
+        }
+        if let expiry = TradeDate(yyyymmdd: option.expiry) {
+            parts.append(phrases.daysLeft(expiry.calendarDays(from: EasternWallTime(date: environment.now).calendarDate)))
+        }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    private var headerNotice: TicketNotice? {
+        if let reason = environment.ineligibilityReason {
+            return TicketNotice(t("ticket.fact.ineligible", reason), isRefusal: true)
+        }
+        return isModifying ? TicketNotice(t("ticket.modify.keeps")) : nil
+    }
+
+    // MARK: - Side and Size
+
+    public var side: TicketSideSection {
+        let locked = isModifying ? t("ticket.side.locked") : nil
+        return TicketSideSection(
+            options: [OrderSide.buy, .sell].map { side in
+                TicketOption(
+                    id: side.rawValue,
+                    title: t(side == .buy ? "ticket.side.buy" : "ticket.side.sell"),
+                    isSelected: side == draft.side,
+                    disabledReason: side == draft.side ? nil : locked
+                )
+            },
+            positionLine: positionLine
+        )
+    }
+
+    private var positionLine: String {
+        let held = environment.heldQuantity
+        let amount = KeelFormat.integer(abs(held))
+        if isOption {
+            let units = t(abs(held) == 1 ? "ticket.word.contract" : "ticket.word.contracts")
+            switch (isBuying, held.signum()) {
+            case (true, 1): return t("ticket.side.buyAdds", amount, units)
+            case (true, -1): return t("ticket.side.buyCovers", amount)
+            case (true, _): return t("ticket.side.buyOpens", instrument)
+            case (false, 1): return t("ticket.side.sellReduces", amount, units)
+            case (false, -1): return t("ticket.side.sellAddsShort", amount)
+            case (false, _): return t("ticket.side.sellWrites")
+            }
+        }
+        let symbol = draft.contract.symbol
+        switch (isBuying, held.signum()) {
+        case (true, 1): return t("ticket.side.buyAdds", amount, symbol)
+        case (true, -1): return t("ticket.side.buyCovers", amount)
+        case (true, _): return t("ticket.side.buyOpens", symbol)
+        case (false, 1): return t("ticket.side.sellReduces", amount, symbol)
+        case (false, -1): return t("ticket.side.sellAddsShort", amount)
+        case (false, _): return t("ticket.side.sellShort", symbol)
+        }
+    }
+
+    public var size: TicketSizeSection {
+        let modes: [OrderSizeMode] = isOption || isModifying ? [] : OrderSizeMode.allCases
+        return TicketSizeSection(
+            modes: modes.map {
+                TicketOption(id: $0.rawValue, title: t("ticket.size.mode.\($0.rawValue)"), isSelected: $0 == draft.sizeMode)
+            },
+            field: TicketFieldState(
+                id: .size,
+                label: sizeLabel,
+                text: typedText[.size] ?? sizeText,
+                help: fieldNotes[.size] ?? "",
+                error: error(for: .size),
+                quickPicks: sizePicks
+            ),
+            line: sizeLine,
+            addStopTitle: needsStopForRisk ? t("ticket.size.addStop") : nil
+        )
+    }
+
+    private var sizeLabel: String {
+        if isOption { return t("ticket.size.contracts") }
+        switch draft.sizeMode {
+        case .shares: return t("ticket.size.quantity")
+        case .dollars: return t("ticket.size.amount")
+        case .riskDollars: return t("ticket.size.risk")
+        }
+    }
+
+    private var sizeText: String {
+        guard draft.sizeMode != .shares else { return KeelFormat.integer(draft.quantity) }
+        return currentSize.map { KeelFormat.decimal($0) } ?? ""
+    }
+
+    /// Parts of the position to sell: a quarter, a half, all of it.
+    private var sizePicks: [TicketOption] {
+        guard !isModifying, !isBuying, environment.heldQuantity > 0 else { return [] }
+        return [("25", "25%"), ("50", "50%"), ("100", t("ticket.size.all"))].map { TicketOption(id: $0.0, title: $0.1) }
+    }
+
+    private var needsStopForRisk: Bool {
+        draft.sizeMode == .riskDollars && (!draft.hasBracket || draft.bracketStopPrice == nil) && bracketReason == nil
+    }
+
+    private var sizeLine: TicketNotice? {
+        if draft.sizeMode == .riskDollars, !draft.hasBracket || draft.bracketStopPrice == nil {
+            return TicketNotice(bracketReason ?? t("ticket.size.riskNeedsStop"), isRefusal: true)
+        }
+        guard !hasPriceProblem, error(for: .size) == nil else { return nil }
+        let price = metrics.price
+        if isOption {
+            let units = Double(draft.quantity * draft.contract.multiplier)
+            return TicketNotice(
+                "= \(KeelFormat.usd(price * units)) (\(phrases.price(price)) \u{00D7} \(draft.contract.multiplier) \u{00D7} \(KeelFormat.integer(draft.quantity)))"
+            )
+        }
+        switch draft.sizeMode {
+        case .shares:
+            return TicketNotice(t("ticket.size.amountAt", KeelFormat.usd(metrics.notional), phrases.price(price)))
+        case .dollars:
+            return TicketNotice(metrics.shares > 0
+                ? t("ticket.size.wholeShares", KeelFormat.integer(metrics.shares))
+                : t("ticket.size.belowOne"), isRefusal: metrics.shares == 0)
+        case .riskDollars:
+            guard let stop = draft.bracketStopPrice, metrics.shares > 0 else {
+                return TicketNotice(phrases.text(TicketCalculator.riskSizingNeedsStopMessage), isRefusal: true)
+            }
+            return TicketNotice(t(
+                "ticket.size.riskSum",
+                KeelFormat.usd(draft.riskDollars ?? 0),
+                phrases.price(abs(price - stop)),
+                KeelFormat.integer(metrics.shares)
+            ))
+        }
+    }
+
+    // MARK: - Order Type
+
+    public var type: TicketTypeSection {
+        let entryId = draft.menuEntryId
+        var notes: [String] = []
+        if let entryId {
+            notes.append(phrases.typeNote(entryId, side: draft.side))
+            if isOption, entryId.entry.optionTriggerNote != nil {
+                notes.append(phrases.text(OrderMenu.optionDefaultTriggerNote))
+            }
+            if entryId.entry.paperNote != nil {
+                notes.append(phrases.text(OrderMenu.paperAcceptedNote))
+            }
+        }
+        return TicketTypeSection(
+            title: entryId.map(phrases.typeLabel) ?? draft.orderType,
+            groups: OrderMenu.groups.map { group in
+                TicketTypeGroup(
+                    id: group,
+                    title: t("ticket.typeGroup.\(group.rawValue)"),
+                    entries: OrderMenu.entries(in: group).map { entry in
+                        TicketTypeEntry(
+                            id: entry.id,
+                            title: phrases.typeLabel(entry.id),
+                            isSelected: entry.id == entryId,
+                            disabledReason: typeReason(entry.id)
+                        )
+                    }
+                )
+            },
+            notes: notes,
+            message: message
+        )
+    }
+
+    // MARK: - Prices
+
+    /// The fields of the chosen type, in the order they stand in the window.
+    var priceFields: [OrderTicketField] {
+        guard let entry = draft.menuEntryId?.entry else { return draft.limitPrice == nil ? [] : [.limitPrice] }
+        return entry.fields.map { kind in
+            switch kind {
+            case .limitPrice: return .limitPrice
+            case .stopPrice: return .stopPrice
+            case .triggerPrice: return .triggerPrice
+            case .trailing: return .trailing
+            case .initialStart: return .initialStop
+            case .limitOffset: return .limitOffset
+            case .pegOffset: return .offset
+            case .priceCap: return .priceCap
+            }
+        }
+    }
+
+    public var prices: TicketPriceSection {
+        let step = priceIncrement()
+        let stepText = KeelFormat.decimal(step, decimals: step < 0.01 ? 4 : 2)
+        return TicketPriceSection(
+            fields: priceFields.map(priceField),
+            summary: hasPriceProblem ? "" : phrases.text(metrics.fieldSummaryLine),
+            priceStepText: t(environment.priceIncrementRule == nil ? "ticket.price.step" : "ticket.price.stepFromIB", stepText)
+        )
+    }
+
+    private func priceField(_ field: OrderTicketField) -> TicketFieldState {
+        TicketFieldState(
+            id: field,
+            label: label(for: field),
+            text: typedText[field] ?? storedText(for: field),
+            help: fieldNotes[field] ?? help(for: field),
+            error: error(for: field),
+            units: units(for: field),
+            quickPicks: field == .limitPrice && !isModifying ? limitPicks : [],
+            lockedReason: lockedReason(for: field)
+        )
+    }
+
+    func label(for field: OrderTicketField) -> String {
+        switch field {
+        case .size: return sizeLabel
+        case .trailing: return t(draft.trailing?.mode == .percent ? "ticket.field.trailingPercent" : "ticket.field.trailing")
+        case .offset: return t(draft.offsetMode == .percent ? "ticket.field.offsetPercent" : "ticket.field.offset")
+        case .initialStop where isModifying:
+            return t(draft.menuEntryId == .trailingMarketIfTouched ? "ticket.field.triggerNow" : "ticket.field.stopNow")
+        default: return t("ticket.field.\(field.rawValue)")
+        }
+    }
+
+    private func storedText(for field: OrderTicketField) -> String {
+        switch field {
+        case .trailing: return draft.trailing.map { KeelFormat.decimal($0.value) } ?? ""
+        case .limitOffset: return phrases.price(draft.limitOffset ?? 0)
+        case .offset: return KeelFormat.decimal(draft.offsetValue ?? 0)
+        case .goodAfterTime: return draft.goodAfterTime ?? ""
+        case .displaySize: return draft.displaySize.map { KeelFormat.integer($0) } ?? ""
+        default: return price(in: field).map(phrases.price) ?? ""
+        }
+    }
+
+    private func units(for field: OrderTicketField) -> [TicketOption] {
+        let mode: OrderOffsetMode
+        switch field {
+        case .trailing: mode = draft.trailing?.mode ?? .amount
+        case .offset where draft.menuEntryId == .relative: mode = draft.offsetMode
+        default: return []
+        }
+        return OrderOffsetMode.allCases.map { TicketOption(id: $0.rawValue, title: $0.symbol, isSelected: $0 == mode) }
+    }
+
+    private var limitPicks: [TicketOption] {
+        let quote = environment.quote
+        return [("bid", quote?.bid), ("mid", quote?.midpoint), ("ask", quote?.ask)].map { name, value in
+            TicketOption(
+                id: name,
+                title: t("ticket.word.\(name)"),
+                disabledReason: value == nil ? phrases.text("No \(name) price right now.") : nil
+            )
+        }
+    }
+
+    private func help(for field: OrderTicketField) -> String {
+        switch field {
+        case .limitPrice, .stopPrice, .triggerPrice:
+            guard let price = price(in: field), let last = lastPrice, !isOption else { return "" }
+            let gap = price - last
+            guard abs(gap) >= 0.005 else { return t("ticket.price.atLast") }
+            return t(
+                gap > 0 ? "ticket.price.aboveLast" : "ticket.price.belowLast",
+                phrases.price(abs(gap)),
+                KeelFormat.percent(abs(gap / last) * 100, signed: false)
+            )
+        case .initialStop:
+            guard isModifying else { return draft.initialStop == nil ? t("ticket.price.followsQuote") : "" }
+            let rises = draft.menuEntryId == .trailingMarketIfTouched ? isBuying : !isBuying
+            return t(rises ? "ticket.price.movesUp" : "ticket.price.movesDown")
+        case .priceCap:
+            return t(isBuying ? "ticket.price.capBuy" : "ticket.price.capSell")
+        default:
+            return ""
+        }
+    }
+
+    /// What is wrong with a field: typed text that cannot be read, or a value the order cannot have.
+    func error(for field: OrderTicketField) -> String? {
+        if let typed = fieldErrors[field] { return typed }
+        let name: String
+        switch field {
+        case .size: name = "qty"
+        case .displaySize: name = "iceberg"
+        default: name = field.rawValue
+        }
+        return metrics.fieldProblems.first { $0.field == name }.map { phrases.text($0.text) }
+    }
+
+    private var hasPriceProblem: Bool {
+        priceFields.contains { error(for: $0) != nil }
+    }
+
+    // MARK: - Stop and Target
+
+    public var bracket: TicketBracketSection {
+        let isOn = draft.hasBracket
+        var outcome: [String] = []
+        if let risk = metrics.riskDollars {
+            outcome.append(t("ticket.bracket.atStop", KeelFormat.usd(-abs(risk))))
+        }
+        if let reward = metrics.rewardDollars {
+            let gain = KeelFormat.usd(abs(reward), signed: true)
+            outcome.append(metrics.rMultiple.map { t("ticket.bracket.atTargetMultiple", gain, KeelFormat.decimal($0, decimals: 1)) }
+                ?? t("ticket.bracket.atTarget", gain))
+        }
+        return TicketBracketSection(
+            title: t("ticket.bracket.title"),
+            isOn: isOn,
+            disabledReason: isOn && !isModifying ? nil : bracketReason,
+            fields: isOn ? [.bracketStop, .bracketTarget].map(priceField) : [],
+            outcomeText: isOn && !hasPriceProblem ? outcome.joined(separator: " \u{00B7} ") : "",
+            linkText: isOn ? t("ticket.bracket.linked") : ""
+        )
+    }
+
+    // MARK: - Time in Force
+
+    public var timeInForce: TicketTimeInForceSection {
+        var tifs: [TimeInForce] = [.day, .gtc, .ioc, .gtd]
+        if isOption { tifs.append(.fok) }
+        if !tifs.contains(draft.tif) { tifs.append(draft.tif) }
+        let note = draft.tif == .opg
+            ? t("ticket.tif.openingLine", draft.menuEntryId.map(phrases.typeLabel) ?? draft.orderType)
+            : t("ticket.tif.note.\(draft.tif.rawValue)")
+        return TicketTimeInForceSection(
+            options: tifs.map { tif in
+                TicketOption(
+                    id: tif.rawValue,
+                    title: tif.rawValue,
+                    isSelected: tif == draft.tif,
+                    disabledReason: tif == draft.tif ? nil : metrics.validation.inert.tifs[tif].map(phrases.text)
+                )
+            },
+            note: note,
+            datesTitle: draft.tif == .gtd ? t("ticket.tif.dates") : "",
+            dates: draft.tif == .gtd
+                ? goodTillDates.map { TicketDateOption(date: $0, title: phrases.day($0), isSelected: $0 == goodTillDate) }
+                : []
+        )
+    }
+
+    // MARK: - Trading Hours
+
+    public var hours: TicketHoursSection {
+        let schedule = environment.schedule
+        let now = environment.now
+        let validation = metrics.validation
+        let offered = isModifying ? [draft.tradingHours] : validation.offeredHoursChoices
+        let reasons = offered.map { $0 == draft.tradingHours ? nil : validation.inert.hours[$0].map(phrases.text) }
+        let rows = offered.enumerated().map { index, choice -> TicketHoursRow in
+            let reason = reasons[index]
+            let repeatsBelow = index + 1 < offered.count && reason != nil && reasons[index + 1] == reason
+            return TicketHoursRow(
+                id: choice,
+                title: phrases.hoursLabel(choice),
+                detail: repeatsBelow ? "" : reason ?? (isOption ? optionHoursText(choice) : ""),
+                isSelected: choice == draft.tradingHours,
+                disabledReason: reason,
+                help: reason ?? phrases.text(schedule.hint(for: choice)),
+                bar: phrases.coverageBar(schedule.coverage(for: choice, now: now))
+            )
+        }
+        var notices = validation.problems.filter { $0.field == "hours" }
+            .map { TicketNotice(phrases.text($0.text), isRefusal: true) }
+        notices += validation.warnings.filter { $0.id == "hours" || $0.id == "W10" }
+            .map { TicketNotice(phrases.text($0.text)) }
+        if draft.tradingHours == .earlyDay {
+            notices.append(TicketNotice(phrases.text(HoursSentences.earlyDayPreviewHistoryNote)))
+        }
+        if isOption, !schedule.hasExtendedSessions {
+            notices.append(TicketNotice(phrases.text(HoursSentences.optionsRegularOnly)))
+        }
+        if isModifying {
+            notices.append(TicketNotice(phrases.text(HoursSentences.workingOrderKeepsHours)))
+        }
+        return TicketHoursSection(
+            title: t("ticket.hours.title"),
+            tradeDateText: t("ticket.hours.tradeDate", phrases.day(schedule.tradeDate(at: now))),
+            rows: isOption && !schedule.hasExtendedSessions ? [] : rows,
+            bar: isOption ? nil : phrases.coverageBar(schedule.coverage(for: draft.tradingHours, now: now)),
+            status: phrases.text(schedule.statusSentence(choice: draft.tradingHours, tif: draft.tif, now: now)),
+            notices: notices.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        )
+    }
+
+    /// `"7:30 AM – 4:15 PM ET"`: the hours of this option contract on this trade date.
+    private func optionHoursText(_ choice: TradingHoursChoice) -> String {
+        let covered = environment.schedule.coverage(for: choice, now: environment.now).segments.filter(\.isCovered)
+        guard let first = covered.first, let last = covered.last else { return "" }
+        return t("ticket.hours.span", first.startLabel, last.endLabel)
+    }
+
+    // MARK: - More From IB
+
+    public var more: TicketMoreSection {
+        let inert = metrics.validation.inert
+        let adaptiveIsOn = draft.algoStrategy != nil
+        let condition = draft.cancelCondition ?? draft.conditions.first
+        let conditionReason = draft.cancelCondition == nil ? inert.sendCondition : inert.cancelCondition
+        return TicketMoreSection(
+            header: moreHeader,
+            isOpen: isMoreFromIBOpen,
+            adaptiveIsOn: adaptiveIsOn,
+            adaptiveReason: inert.algo.map { phrases.text($0) + (adaptiveIsOn ? " " + t("ticket.more.adaptiveRemove") : "") },
+            priorities: adaptiveIsOn
+                ? AdaptivePriority.allCases.map {
+                    TicketOption(id: $0.rawValue, title: t("ticket.priority.\($0.rawValue)"), isSelected: $0 == draft.adaptivePriority)
+                }
+                : [],
+            conditionText: condition.map {
+                t(
+                    draft.cancelCondition == nil ? "ticket.condition.sendOnlyWhen" : "ticket.condition.cancelIfText",
+                    phrases.condition($0, isCancel: draft.cancelCondition != nil)
+                )
+            } ?? t("ticket.condition.none"),
+            conditionNote: condition == nil ? "" : t(draft.cancelCondition == nil ? "ticket.condition.heldNote" : "ticket.condition.cancelNote"),
+            conditionReason: condition == nil ? nil : conditionReason.map(phrases.text),
+            hasCondition: condition != nil,
+            editor: conditionEditor.map(editorSection),
+            goodAfter: moreField(.goodAfterTime, help: t("ticket.more.goodAfterHelp"), reason: inert.goodAfterTime),
+            displaySize: moreField(.displaySize, help: displaySizeHelp, reason: inert.iceberg),
+            adjustment: [
+                moreField(.adjustTrigger, help: "", reason: inert.adjustableStop),
+                moreField(.adjustStop, help: "", reason: inert.adjustableStop)
+            ],
+            adjustmentNote: adjustmentNote,
+            triggerText: triggerText
+        )
+    }
+
+    private var moreHeader: String {
+        let set = metrics.validation.moreFromIBSetCount
+        let misfits = metrics.validation.moreFromIBMisfitCount
+        guard set > 0 else { return t("ticket.more.title") }
+        return misfits > 0
+            ? t("ticket.more.titleMisfit", String(set), String(misfits))
+            : t("ticket.more.titleSet", String(set))
+    }
+
+    /// A field of this group. A value that is set but does not fit stays editable, so that it can be removed.
+    private func moreField(_ field: OrderTicketField, help: String, reason: String?) -> TicketFieldState {
+        let text = typedText[field] ?? storedText(for: field)
+        return TicketFieldState(
+            id: field,
+            label: label(for: field),
+            text: text,
+            help: fieldNotes[field] ?? help,
+            error: error(for: field) ?? (text.isEmpty ? nil : reason.map(phrases.text)),
+            lockedReason: lockedReason(for: field) ?? (text.isEmpty ? reason.map(phrases.text) : nil)
+        )
+    }
+
+    private var displaySizeHelp: String {
+        draft.displaySize.map { t("ticket.more.displayShows", KeelFormat.integer($0)) } ?? t("ticket.more.displayBlank")
+    }
+
+    private var adjustmentNote: String {
+        if let trigger = draft.adjustableStop?.triggerPrice, let stop = draft.adjustableStop?.adjustedStopPrice {
+            return t("ticket.more.adjustNote", phrases.price(trigger), phrases.price(stop))
+        }
+        return t("ticket.more.adjustBlank")
+    }
+
+    private var triggerText: String? {
+        switch draft.menuEntryId {
+        case .stop, .stopLimit, .trailingStop, .trailingStopLimit, .trailingMarketIfTouched, .marketIfTouched, .limitIfTouched:
+            return t("ticket.more.triggerOn", phrases.text(
+                isOption ? "Double bid/ask (IBKR default for options)" : "Last (IBKR default for stocks)"
+            ))
+        default:
+            return nil
+        }
+    }
+
+    private func editorSection(_ editor: TicketConditionEditor) -> TicketConditionEditorSection {
+        let inert = metrics.validation.inert
+        let problem = conditionProblem(editor)
+        let last = conditionQuote(editor.symbolText)?.last
+        return TicketConditionEditorSection(
+            kinds: TicketConditionEditor.Kind.allCases.map { kind in
+                TicketOption(
+                    id: kind.rawValue,
+                    title: t("ticket.condition.kind.\(kind.rawValue)"),
+                    isSelected: kind == editor.kind,
+                    disabledReason: (kind == .sendOnlyWhen ? inert.sendCondition : inert.cancelCondition).map(phrases.text)
+                )
+            },
+            operators: [OrderConditionOperator.above, .below].map {
+                TicketOption(
+                    id: $0.rawValue,
+                    title: t($0 == .above ? "ticket.condition.above" : "ticket.condition.below"),
+                    isSelected: $0 == editor.operator
+                )
+            },
+            symbolText: editor.symbolText,
+            priceText: editor.priceText,
+            note: problem.map { TicketNotice($0, isRefusal: true) }
+                ?? TicketNotice(last.map { t("ticket.condition.last", phrases.price($0)) } ?? ""),
+            canCommit: problem == nil
+        )
+    }
+
+    // MARK: - Footer
+
+    public var footer: TicketFooterSection {
+        var notices = blockingProblems.map { TicketNotice($0, isRefusal: true) }
+        if !hasPriceProblem {
+            notices += metrics.problems.filter(Self.isLeftToIB).map { TicketNotice(phrases.text($0)) }
+            notices += metrics.warnings.map { TicketNotice(phrases.text($0.text)) }
+        }
+        return TicketFooterSection(
+            title: t(isModifying ? "ticket.impact.change" : "ticket.impact.title"),
+            cells: isModifying ? [] : impactCells,
+            changes: changes,
+            emptyText: isModifying && patch.isEmpty ? t("ticket.modify.noChange") : "",
+            sentence: hasPriceProblem ? "" : phrases.sentence(
+                for: draft,
+                quantity: metrics.shares,
+                quote: environment.quote,
+                rule: environment.priceIncrementRule,
+                schedule: environment.schedule,
+                now: environment.now
+            ),
+            notices: notices.reduce(into: []) { if !$0.contains($1) { $0.append($1) } },
+            reviewTitle: t(isModifying ? "ticket.action.reviewChange" : "ticket.action.review"),
+            reviewDisabledReason: reviewDisabledReason,
+            clearTitle: t(isModifying ? "ticket.action.discardChange" : "ticket.action.clear"),
+            isClearEnabled: isModifying ? !patch.isEmpty : draft.isTouched,
+            closeTitle: t("ticket.action.close")
+        )
+    }
+
+    /// Buying power is IB's to judge: its preview answers, so the ticket only says it (`core.js` `openRv`).
+    private static func isLeftToIB(_ problem: String) -> Bool {
+        problem == TicketCalculator.insufficientBuyingPowerMessage
+    }
+
+    private var blockingProblems: [String] {
+        let fieldTexts = Set(metrics.fieldProblems.map(\.text))
+        return metrics.problems
+            .filter { !Self.isLeftToIB($0) && !fieldTexts.contains($0) }
+            .map(phrases.text)
+    }
+
+    /// Why the order cannot be reviewed yet; nil when it can. First the app, then the account, then the fields.
+    public var reviewDisabledReason: String? {
+        if !environment.gate.isAllowed { return environment.gate.reason }
+        if let reason = environment.ineligibilityReason { return t("ticket.fact.ineligible", reason) }
+        let shown: [OrderTicketField] = [.size] + priceFields
+            + (draft.hasBracket ? [.bracketStop, .bracketTarget] : [])
+            + [.goodAfterTime, .displaySize, .adjustTrigger, .adjustStop]
+        for field in shown {
+            guard let problem = error(for: field) else { continue }
+            return field == .size ? problem : t("ticket.fieldProblem", label(for: field), problem)
+        }
+        if let modifiedOrder {
+            if patch.isEmpty { return t("ticket.modify.noChange") }
+            if draft.quantity <= modifiedOrder.filledQuantity {
+                return phrases.text("The quantity must be more than the \(KeelFormat.integer(modifiedOrder.filledQuantity)) already filled.")
+            }
+        }
+        return blockingProblems.first
+    }
+
+    private var impactCells: [TicketImpactCell] {
+        let isUnknown = hasPriceProblem || metrics.shares == 0
+        func cell(_ id: String, _ value: String, _ detail: String = "", tone: TradingTone = .neutral) -> TicketImpactCell {
+            TicketImpactCell(
+                id: id,
+                title: t("ticket.impact.\(id)"),
+                value: isUnknown ? KeelFormat.emDash : value,
+                detail: isUnknown ? "" : detail,
+                tone: isUnknown ? .neutral : tone
+            )
+        }
+        let after = metrics.positionAfter
+        let afterText = isOption
+            ? "\(KeelFormat.integer(after.quantity)) \(t(abs(after.quantity) == 1 ? "ticket.word.contract" : "ticket.word.contracts"))"
+            : "\(KeelFormat.integer(after.quantity)) \(draft.contract.symbol)"
+        var cells = [
+            cell("amount", KeelFormat.usd(metrics.notional), isOption
+                ? "\(phrases.price(metrics.price)) \u{00D7} \(draft.contract.multiplier) \u{00D7} \(KeelFormat.integer(metrics.shares))"
+                : t("ticket.impact.ofNetLiquidation", KeelFormat.percent(metrics.percentOfNetLiquidation, decimals: 1, signed: false))),
+            cell("position", after.quantity == 0 ? t("ticket.impact.flat") : afterText,
+                 after.quantity == 0 ? "" : t("ticket.impact.average", KeelFormat.decimal(after.averagePrice)))
+        ]
+        if isOption {
+            if !isBuying, after.quantity < 0 {
+                cells.append(cell("margin", t("ticket.impact.inReview"), t("phrase.ibPreview")))
+            } else {
+                cells.append(cell("buyingPower", KeelFormat.usd(metrics.buyingPowerAfter), t("phrase.estimate")))
+            }
+            cells.append(cell("commission", "\(t("phrase.est")) \(KeelFormat.usd(metrics.estimatedCommission))"))
+            return cells
+        }
+        cells.append(cell("buyingPower", KeelFormat.usd(metrics.buyingPowerAfter)))
+        if let risk = metrics.riskDollars {
+            cells.append(cell(
+                "loss",
+                KeelFormat.usd(-abs(risk)),
+                metrics.distanceToStopPercent.map { t("ticket.impact.away", KeelFormat.percent(abs($0), signed: false)) } ?? "",
+                tone: .down
+            ))
+        }
+        if let reward = metrics.rewardDollars {
+            cells.append(cell(
+                "gain",
+                KeelFormat.usd(abs(reward), signed: true),
+                metrics.rMultiple.map { "\(KeelFormat.decimal($0, decimals: 1)) R" } ?? "",
+                tone: .up
+            ))
+        }
+        cells.append(cell("commission", "\(t("phrase.est")) \(KeelFormat.usd(metrics.estimatedCommission))"))
+        let margin = TicketCalculator.stockInitialMarginChange(
+            contract: draft.contract,
+            side: draft.side,
+            heldQuantity: environment.heldQuantity,
+            orderQuantity: metrics.shares,
+            price: metrics.price
+        )
+        cells.append(cell("margin", KeelFormat.signed(margin), t("phrase.estimate")))
+        if draft.tradingHours != .regular {
+            cells.append(cell("outsideMargin", t("ticket.impact.inReview"), t("ticket.impact.withPreview")))
+        }
+        return cells
+    }
+
+    // MARK: - Option Quote
+
+    /// The left pane of an option ticket, in place of the order book.
+    public var optionQuote: TicketOptionQuoteSection? {
+        guard isOption else { return nil }
+        let quote = environment.quote
+        func row(_ id: String, _ value: String?) -> TicketImpactCell {
+            TicketImpactCell(id: id, title: t("ticket.optionQuote.\(id)"), value: value ?? KeelFormat.emDash, detail: "", tone: .neutral)
+        }
+        let volatility = quote?.greeks?.impliedVolatility ?? quote?.optionImpliedVolatility
+        return TicketOptionQuoteSection(
+            rows: [
+                row("bid", quote?.bid.map(phrases.price)),
+                row("ask", quote?.ask.map(phrases.price)),
+                row("mid", quote?.midpoint.map { KeelFormat.decimal($0, decimals: 3) }),
+                row("last", quote?.last.map(phrases.price)),
+                row("volume", quote?.volume.map { KeelFormat.integer($0) }),
+                row("openInterest", quote?.openInterest.map { KeelFormat.integer($0) }),
+                row("volatility", volatility.map { KeelFormat.percent($0 * 100, decimals: 1, signed: false) }),
+                row("delta", quote?.greeks?.delta.map { KeelFormat.decimal($0) })
+            ],
+            note: t("ticket.optionQuote.note")
+        )
+    }
+
+    // MARK: - Chart
+
+    /// The draft's lines and zones on the chart. A line that can be dragged moves its field, and the field moves the line.
+    public var chart: TicketChartSection {
+        guard !isOption else {
+            return TicketChartSection(lines: [], zones: [], cornerNote: t("ticket.chart.optionNote"))
+        }
+        let levels = metrics.levels
+        let quantity = KeelFormat.integer(metrics.shares)
+        var lines: [TicketChartLine] = []
+        var zones: [TicketChartZone] = []
+        func add(_ id: TicketChartLineId, _ price: Double?, _ key: String, _ arguments: [String], help: String? = nil) {
+            guard let price, price > 0, price.isFinite else { return }
+            lines.append(TicketChartLine(
+                id: id,
+                price: price,
+                label: localizer.format("ticket.chart.\(key)", arguments: arguments),
+                side: draft.side,
+                isDraggable: help != nil,
+                help: help ?? t("ticket.chart.markHelp")
+            ))
+        }
+        func entryKey(_ name: String) -> String { "\(name).\(isBuying ? "buy" : "sell")" }
+        func drag(_ name: String) -> String { t("ticket.chart.drag", t("ticket.chart.drag.\(name)")) }
+
+        switch draft.menuEntryId {
+        case .limit, .limitOnOpen, .limitOnClose:
+            let key = draft.menuEntryId == .limit ? "limit" : draft.menuEntryId == .limitOnOpen ? "limitOnOpen" : "limitOnClose"
+            add(.entry, draft.limitPrice, entryKey(key), [phrases.price(draft.limitPrice ?? 0), quantity], help: drag("limit"))
+        case .market, .marketToLimit:
+            add(.marker, levels.referencePrice, "market", [phrases.price(levels.referencePrice)])
+        case .midPrice:
+            add(.marker, levels.midpoint, "midpoint", [KeelFormat.decimal(levels.midpoint ?? 0, decimals: 3)])
+            add(.priceCap, draft.priceCap, "cap", [phrases.price(draft.priceCap ?? 0)], help: drag("cap"))
+        case .stop:
+            add(.entry, draft.stopPrice, entryKey("stop"), [phrases.price(draft.stopPrice ?? 0), quantity], help: drag("stop"))
+        case .stopLimit:
+            add(.trigger, draft.stopPrice, entryKey("stop"), [phrases.price(draft.stopPrice ?? 0), quantity], help: drag("stop"))
+            add(.limit, draft.limitPrice, "limitPart", [phrases.price(draft.limitPrice ?? 0)], help: drag("limit"))
+        case .marketIfTouched:
+            add(.entry, draft.triggerPrice, entryKey("touched"), [phrases.price(draft.triggerPrice ?? 0), quantity], help: drag("trigger"))
+        case .limitIfTouched:
+            add(.trigger, draft.triggerPrice, entryKey("touched"), [phrases.price(draft.triggerPrice ?? 0), quantity], help: drag("trigger"))
+            add(.limit, draft.limitPrice, "limitPart", [phrases.price(draft.limitPrice ?? 0)], help: drag("limit"))
+        case .trailingStop, .trailingStopLimit, .trailingMarketIfTouched:
+            if let start = levels.start, let last = lastPrice {
+                let isTouched = draft.menuEntryId == .trailingMarketIfTouched
+                let key = isTouched ? (start > last ? "trailingTriggerAbove" : "trailingTriggerBelow") : "trailingStop"
+                add(.trailing, start, key, [phrases.price(start), phrases.distance(draft.trailing)], help: t("ticket.chart.dragTrail"))
+                zones.append(TicketChartZone(kind: .trail, lowPrice: min(start, last), highPrice: max(start, last), label: ""))
+                if draft.menuEntryId == .trailingStopLimit {
+                    add(.limit, levels.limit, "limitPart", [phrases.price(levels.limit ?? 0)], help: drag("limitOffset"))
+                }
+            }
+        case .relative:
+            let sign = isBuying ? "+" : KeelFormat.minusSign
+            let offset = phrases.distance(TrailingDistance(mode: draft.offsetMode, value: draft.offsetValue ?? 0))
+            add(.marker, levels.peg, isBuying ? "relativeBid" : "relativeAsk", ["\(sign) \(offset)", phrases.price(levels.peg ?? 0)])
+            add(.priceCap, draft.priceCap, "cap", [phrases.price(draft.priceCap ?? 0)], help: drag("cap"))
+        case .snapToMidpoint, .snapToMarket:
+            add(.marker, levels.peg, "snap", [phrases.price(levels.peg ?? 0)])
+        case .marketOnOpen, .marketOnClose, nil:
+            break
+        }
+
+        if draft.hasBracket, metrics.price > 0 {
+            let entry = metrics.price
+            if let stop = draft.bracketStopPrice, stop > 0 {
+                let loss = metrics.riskDollars.map { KeelFormat.usd(-abs($0), decimals: 0) } ?? KeelFormat.emDash
+                add(.bracketStop, stop, "bracketStop", [phrases.price(stop), loss], help: drag("stop"))
+                zones.append(TicketChartZone(kind: .loss, lowPrice: min(entry, stop), highPrice: max(entry, stop), label: loss))
+            }
+            if let target = draft.bracketTargetPrice, target > 0 {
+                let gain = metrics.rMultiple.map { "+\(KeelFormat.decimal($0, decimals: 1)) R" }
+                    ?? metrics.rewardDollars.map { KeelFormat.usd(abs($0), decimals: 0, signed: true) } ?? KeelFormat.emDash
+                add(.bracketTarget, target, "bracketTarget", [phrases.price(target), gain], help: drag("target"))
+                zones.append(TicketChartZone(kind: .gain, lowPrice: min(entry, target), highPrice: max(entry, target), label: gain))
+            }
+        }
+        let isAuctionPriced = draft.menuEntryId == .marketOnOpen || draft.menuEntryId == .marketOnClose
+        return TicketChartSection(lines: lines, zones: zones, cornerNote: isAuctionPriced ? t("ticket.chart.auctionNote") : nil)
+    }
+}

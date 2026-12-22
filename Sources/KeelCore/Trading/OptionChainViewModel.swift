@@ -1,0 +1,820 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// The option chain: calls left, puts right, strikes between them (`FEATURE-SPEC.md` §6, `options.js`).
+
+// MARK: - Input
+
+/// What the option chain and the strategy builder are worked out from.
+public struct OptionChainEnvironment: Sendable, Hashable {
+    /// The stock, ETF or index whose options are shown.
+    public var underlying: Contract
+    public var quote: Quote?
+    public var expirations: [OptionExpirationSpec]
+    /// The chains received so far, by expiry id.
+    public var chains: [String: OptionChainSnapshot]
+    public var positions: [Position]
+    public var workingOrders: [Order]
+    public var account: AccountFigures
+    public var gate: TradeActionGate
+    public var isReplaying: Bool
+    /// The connection is lost: quotes and the chain stand still since then.
+    public var frozenSince: Date?
+    /// Options traded today and on an average day (generic ticks 100 and 105).
+    public var optionVolumeToday: Int?
+    public var optionVolumeAverage: Int?
+    public var serverVersion: Int?
+    public var schedule: SessionSchedule
+    public var now: Date
+    public var settings: KeelSettings
+    public var localizer: Localizer
+
+    public init(
+        underlying: Contract,
+        quote: Quote? = nil,
+        expirations: [OptionExpirationSpec] = [],
+        chains: [String: OptionChainSnapshot] = [:],
+        positions: [Position] = [],
+        workingOrders: [Order] = [],
+        account: AccountFigures,
+        gate: TradeActionGate = .allowed,
+        isReplaying: Bool = false,
+        frozenSince: Date? = nil,
+        optionVolumeToday: Int? = nil,
+        optionVolumeAverage: Int? = nil,
+        serverVersion: Int? = nil,
+        schedule: SessionSchedule = .usOptions,
+        now: Date,
+        settings: KeelSettings = KeelSettings(),
+        localizer: Localizer = .english
+    ) {
+        self.underlying = underlying
+        self.quote = quote
+        self.expirations = expirations
+        self.chains = chains
+        self.positions = positions
+        self.workingOrders = workingOrders
+        self.account = account
+        self.gate = gate
+        self.isReplaying = isReplaying
+        self.frozenSince = frozenSince
+        self.optionVolumeToday = optionVolumeToday
+        self.optionVolumeAverage = optionVolumeAverage
+        self.serverVersion = serverVersion
+        self.schedule = schedule
+        self.now = now
+        self.settings = settings
+        self.localizer = localizer
+    }
+
+    var phrases: TradingPhrases { TradingPhrases(localizer: localizer, now: now) }
+
+    /// Shares of the underlying in the account.
+    var heldShares: Int {
+        positions.filter { $0.contract.id == underlying.id }.reduce(0) { $0 + $1.quantity }
+    }
+
+    func held(_ contract: Contract) -> Int {
+        positions.first { $0.contract.id == contract.id }?.quantity ?? 0
+    }
+
+    /// The combination preview of IBKR needs IB Gateway 10.53.
+    var canPreviewCombinations: Bool {
+        (serverVersion ?? 0) >= HoursSentences.earlyMinimumServerVersion
+    }
+}
+
+// MARK: - Pieces
+
+public struct OptionChainHeader: Sendable, Hashable {
+    public let symbol: String
+    public let name: String
+    public let lastText: String
+    public let changeText: String
+    public let changeTone: TradingTone
+    /// `IV 48.8%`, of the options at the money.
+    public let impliedVolatilityText: String?
+    /// `HV 42.1%`, how much the price really moved.
+    public let historicalVolatilityText: String?
+    /// 0 to 100, for the bar beside the word.
+    public let impliedVolatilityRank: Int?
+    public let rankText: String?
+    public let expectedMoveText: String?
+    public let volumeText: String?
+    public let greeksText: String
+    /// Frozen, delayed or today's chain during a replay.
+    public let notices: [TicketNotice]
+    public let buyTitle: String
+    public let sellTitle: String
+    public let tradeDisabledReason: String?
+}
+
+public struct OptionExpiryChip: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let title: String
+    public let daysText: String
+    public let moveText: String
+    public let kindText: String
+    /// The company reports before this expiry.
+    public let hasEarnings: Bool
+    public let isSelected: Bool
+    public let help: String
+}
+
+/// The chips that fit the width, and whether the arrows beside them lead on.
+public struct OptionExpiryStrip: Sendable, Hashable {
+    public let chips: [OptionExpiryChip]
+    public let canGoBack: Bool
+    public let canGoOn: Bool
+}
+
+public struct OptionColumnHead: Sendable, Hashable, Identifiable {
+    public let id: OptionChainColumn
+    public let title: String
+}
+
+public struct OptionColumnChoice: Sendable, Hashable, Identifiable {
+    public let id: OptionChainColumn
+    public let title: String
+    public let isChosen: Bool
+    /// Bid and Ask are always shown.
+    public let lockedReason: String?
+}
+
+public struct OptionCell: Sendable, Hashable, Identifiable {
+    public let id: OptionChainColumn
+    public let text: String
+    /// `+1` or `−1` while the contract is a leg of the strategy.
+    public let legText: String?
+    public let isInTheMoney: Bool
+    /// The keyboard is here.
+    public let isCursor: Bool
+    /// What a click does, or why a figure is missing.
+    public let help: String?
+    /// A click on Ask buys one contract into the strategy, a click on Bid sells one.
+    public let legSide: OrderSide?
+}
+
+public struct OptionStrikeTag: Sendable, Hashable, Identifiable {
+    public enum Kind: String, Sendable, Hashable, CaseIterable {
+        case heldCall, heldPut, working, adjusted
+    }
+
+    public let id: Kind
+    public let text: String
+    public let help: String
+}
+
+public struct OptionStrikeRow: Sendable, Hashable, Identifiable {
+    /// The strike price.
+    public let id: Double
+    public let strikeText: String
+    public let tags: [OptionStrikeTag]
+    public let isAtTheMoney: Bool
+    public let isInsideExpectedMove: Bool
+    /// The dashed lines of the expected move run above the first and below the last strike inside it.
+    public let isFirstInside: Bool
+    public let isLastInside: Bool
+    public let help: String?
+    /// From the outside in: Bid and Ask stand beside the strike.
+    public let calls: [OptionCell]
+    public let puts: [OptionCell]
+}
+
+/// The line of the current price, with the shares of the strategy.
+public struct OptionSpotRow: Sendable, Hashable {
+    public let priceText: String
+    public let buyTitle: String
+    public let sellTitle: String
+    /// `+100 sh` while shares are a leg.
+    public let legText: String?
+}
+
+public enum OptionChainRowItem: Sendable, Hashable {
+    case strike(OptionStrikeRow)
+    case spot(OptionSpotRow)
+}
+
+/// Where the keyboard stands in the chain.
+public struct OptionChainCursor: Sendable, Hashable {
+    public enum Cell: Int, Sendable, Hashable, CaseIterable {
+        case callBid, callAsk, putBid, putAsk
+
+        public var right: OptionRight { self == .callBid || self == .callAsk ? .call : .put }
+        public var side: OrderSide { self == .callAsk || self == .putAsk ? .buy : .sell }
+    }
+
+    public var strike: Double
+    public var cell: Cell
+}
+
+/// What the page has to do; everything else the view model does itself.
+public enum OptionChainAction: Sendable, Hashable {
+    /// One contract, or the shares, in the order window.
+    case openTicket(Contract, side: OrderSide)
+    case addAlert(Contract)
+    case reviewExercise(Contract)
+    case openChain(symbol: String)
+}
+
+public struct OptionContractMenuItem: Sendable, Hashable, Identifiable {
+    public enum Command: Sendable, Hashable {
+        case perform(OptionChainAction)
+        case addLeg(OrderSide)
+        case removeLeg
+    }
+
+    public let id: String
+    public let title: String
+    public let command: Command
+    public let disabledReason: String?
+    public let startsSection: Bool
+
+    public var isEnabled: Bool { disabledReason == nil }
+}
+
+// MARK: - Option Chain
+
+public struct OptionChainViewModel: Sendable, Hashable {
+    public enum Phase: Sendable, Hashable {
+        /// Calls, puts and strikes are there.
+        case chain
+        case loading(text: String)
+        /// The symbol has no options.
+        case unavailable(text: String)
+        /// An index: its ETF has the options.
+        case index(text: String, buttonTitle: String, symbol: String)
+    }
+
+    public private(set) var environment: OptionChainEnvironment
+    public private(set) var expiryId: String?
+    public private(set) var chosenColumns: [OptionChainColumn]
+    public private(set) var cursor: OptionChainCursor?
+    public private(set) var isFocused = false
+    private var firstVisibleExpiry = 0
+    /// Every symbol keeps its expiry and its strategy while the page shows another one.
+    private var kept: [String: Kept] = [:]
+    /// The strategy beside the chain. Its legs are marked in the chain.
+    public var builder: StrategyBuilderViewModel
+
+    private struct Kept: Sendable, Hashable {
+        var expiryId: String?
+        var strategy: StrategyDraft
+    }
+
+    public init(
+        environment: OptionChainEnvironment,
+        expiryId: String? = nil,
+        columns: [OptionChainColumn] = OptionChainColumn.defaultColumns
+    ) {
+        self.environment = environment
+        let known = environment.expirations
+        // The first expiry with some days left: today's options are for those who look for them.
+        let start = known.first { $0.id == expiryId } ?? known.first { $0.dte >= 5 } ?? known.first
+        self.expiryId = start?.id ?? expiryId
+        self.chosenColumns = Self.ordered(columns)
+        self.builder = StrategyBuilderViewModel(environment: environment, expiryId: start?.id ?? expiryId)
+    }
+
+    /// Takes new quotes, chains, positions and orders. The expiry, the columns and the strategy stay.
+    public mutating func receive(_ newEnvironment: OptionChainEnvironment) {
+        guard newEnvironment.underlying.id == environment.underlying.id else {
+            var kept = kept
+            kept[environment.underlying.id] = Kept(expiryId: expiryId, strategy: builder.draft)
+            let returning = kept.removeValue(forKey: newEnvironment.underlying.id)
+            let hadFocus = isFocused
+            self = OptionChainViewModel(environment: newEnvironment, expiryId: returning?.expiryId, columns: chosenColumns)
+            self.kept = kept
+            isFocused = hadFocus
+            if let strategy = returning?.strategy { builder.restore(strategy) }
+            return
+        }
+        environment = newEnvironment
+        if expiry == nil {
+            expiryId = (newEnvironment.expirations.first { $0.dte >= 5 } ?? newEnvironment.expirations.first)?.id
+        }
+        builder.receive(newEnvironment, expiryId: expiryId)
+    }
+
+    public var phase: Phase {
+        guard environment.underlying.isTradable else {
+            let proxy = environment.underlying.proxyETFSymbol ?? "SPY"
+            return .index(
+                text: t("options.index.text", environment.underlying.symbol),
+                buttonTitle: t("options.index.open", proxy),
+                symbol: proxy
+            )
+        }
+        if chain != nil { return .chain }
+        guard !environment.expirations.isEmpty || expiryId != nil else {
+            return .unavailable(text: t("palette.symbol.noOptions", environment.underlying.symbol))
+        }
+        return .loading(text: t("options.loading"))
+    }
+
+    public var expiry: OptionExpirationSpec? { environment.expirations.first { $0.id == expiryId } }
+    public var snapshot: OptionChainSnapshot? { expiryId.flatMap { environment.chains[$0] } }
+    var chain: OptionChain? { snapshot?.chain }
+
+    /// The expiry whose chain is still missing, for the page to ask IBKR for.
+    public var missingExpiryId: String? { chain == nil && environment.underlying.isTradable ? expiryId : nil }
+
+    var phrases: TradingPhrases { environment.phrases }
+
+    func t(_ key: String, _ arguments: String...) -> String {
+        environment.localizer.format(key, arguments: arguments)
+    }
+}
+
+// MARK: - Expiries and Columns
+
+extension OptionChainViewModel {
+    @discardableResult
+    public mutating func chooseExpiry(_ id: String) -> Bool {
+        guard id != expiryId, environment.expirations.contains(where: { $0.id == id }) else { return false }
+        expiryId = id
+        builder.receive(environment, expiryId: id)
+        return true
+    }
+
+    /// ← and →: the expiry before or after. False at either end.
+    @discardableResult
+    public mutating func stepExpiry(by step: Int) -> Bool {
+        let all = environment.expirations
+        guard let index = all.firstIndex(where: { $0.id == expiryId }) else { return false }
+        return chooseExpiry(all[min(max(index + step, 0), all.count - 1)].id)
+    }
+
+    static let chipWidth = 132.0
+
+    private func visibleRange(width: Double) -> Range<Int> {
+        let count = environment.expirations.count
+        let fitting = max(2, Int(((width - 80) / Self.chipWidth).rounded(.down)))
+        guard count > fitting else { return 0..<count }
+        let start = min(max(firstVisibleExpiry, 0), count - fitting)
+        return start..<(start + fitting)
+    }
+
+    /// Brings the chosen expiry into the row of chips after a key moved it.
+    public mutating func revealExpiry(width: Double) {
+        guard let index = environment.expirations.firstIndex(where: { $0.id == expiryId }) else { return }
+        let range = visibleRange(width: width)
+        if index < range.lowerBound { firstVisibleExpiry = index }
+        if index >= range.upperBound { firstVisibleExpiry = index - range.count + 1 }
+    }
+
+    /// The arrows beside the chips.
+    public mutating func scrollExpiries(by step: Int, width: Double) {
+        let range = visibleRange(width: width)
+        firstVisibleExpiry = min(max(range.lowerBound + step, 0), environment.expirations.count - range.count)
+    }
+
+    public func expiryStrip(width: Double) -> OptionExpiryStrip {
+        let range = visibleRange(width: width)
+        let phrases = phrases
+        let chips = environment.expirations[range].map { spec in
+            let move = KeelFormat.decimal(spec.expectedMove)
+            return OptionExpiryChip(
+                id: spec.id,
+                title: phrases.shortDay(spec.tradeDate),
+                daysText: spec.dte == 0 ? t("options.expiry.today") : t("options.expiry.days", String(spec.dte)),
+                moveText: "\u{00B1}\(move)",
+                kindText: t("options.expiry.\(spec.kind.rawValue)"),
+                hasEarnings: spec.spansEarnings,
+                isSelected: spec.id == expiryId,
+                help: t(
+                    "options.expiry.help",
+                    phrases.day(spec.tradeDate),
+                    phrases.daysLeft(spec.dte),
+                    "\u{00B1}$\(move)",
+                    "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%",
+                    KeelFormat.timeOfDay(minute: spec.lastTradeMinuteET)
+                ) + (spec.spansEarnings ? " " + t("options.expiry.earnings") : "")
+            )
+        }
+        return OptionExpiryStrip(
+            chips: chips,
+            canGoBack: range.lowerBound > 0,
+            canGoOn: range.upperBound < environment.expirations.count
+        )
+    }
+
+    /// `"Fri, Dec 11 · 7 days left · Last trade 4:00 PM ET"`.
+    public var expiryLine: String? {
+        expiry.map {
+            [
+                phrases.day($0.tradeDate),
+                phrases.daysLeft($0.dte),
+                t("options.expiry.lastTrade", KeelFormat.timeOfDay(minute: $0.lastTradeMinuteET))
+            ].joined(separator: " \u{00B7} ")
+        }
+    }
+
+    // MARK: Columns
+
+    private static func ordered(_ columns: [OptionChainColumn]) -> [OptionChainColumn] {
+        OptionChainColumn.allCases.filter { $0.isAlwaysVisible || columns.contains($0) }
+    }
+
+    public var columnChoices: [OptionColumnChoice] {
+        OptionChainColumn.allCases.map { column in
+            OptionColumnChoice(
+                id: column,
+                title: t("options.column.\(column.rawValue)"),
+                isChosen: chosenColumns.contains(column),
+                lockedReason: column.isAlwaysVisible ? t("options.columns.fixed") : nil
+            )
+        }
+    }
+
+    @discardableResult
+    public mutating func toggleColumn(_ column: OptionChainColumn) -> Bool {
+        guard !column.isAlwaysVisible else { return false }
+        chosenColumns = Self.ordered(
+            chosenColumns.contains(column) ? chosenColumns.filter { $0 != column } : chosenColumns + [column]
+        )
+        return true
+    }
+
+    /// The columns of one side that fit, Bid and Ask first.
+    public func visibleColumns(width: Double) -> [OptionChainColumn] {
+        OptionChain.fittingColumns(chosen: chosenColumns, availableWidth: width)
+    }
+
+    /// Said in the column chooser when the width leaves some of them out.
+    public func droppedColumnsText(width: Double) -> String? {
+        visibleColumns(width: width).count < chosenColumns.count ? t("options.columns.dropped") : nil
+    }
+
+    /// Calls mirror the puts: their outer columns stand on the left, Bid and Ask beside the strike.
+    private static func callOrder(_ columns: [OptionChainColumn]) -> [OptionChainColumn] {
+        Array(columns.dropFirst(2).reversed()) + Array(columns.prefix(2))
+    }
+
+    public func columnHeads(width: Double) -> (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) {
+        let columns = visibleColumns(width: width)
+        func heads(_ columns: [OptionChainColumn]) -> [OptionColumnHead] {
+            columns.map { OptionColumnHead(id: $0, title: t("options.column.\($0.rawValue)")) }
+        }
+        return (heads(Self.callOrder(columns)), t("options.column.strike"), heads(columns))
+    }
+}
+
+// MARK: - Header and Rows
+
+extension OptionChainViewModel {
+    public var header: OptionChainHeader {
+        let quote = environment.quote
+        let underlying = environment.underlying
+        let change = quote?.change
+        var notices: [TicketNotice] = []
+        if let since = environment.frozenSince {
+            notices.append(TicketNotice(
+                t(
+                    "phrase.frozenSince",
+                    t("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: since).minuteOfDay))
+                ),
+                isRefusal: false
+            ))
+        }
+        if quote?.feedKind.isDelayed == true || snapshot?.feedKind.isDelayed == true {
+            notices.append(TicketNotice(t("phrase.delayed"), isRefusal: false))
+        }
+        if environment.isReplaying { notices.append(TicketNotice(t("options.replay"), isRefusal: false)) }
+        let isTradable = underlying.isTradable
+        return OptionChainHeader(
+            symbol: underlying.symbol,
+            name: underlying.name ?? underlying.symbol,
+            lastText: KeelFormat.decimal(quote?.last),
+            changeText: change.map { "\(KeelFormat.signed($0)) (\(KeelFormat.percent(quote?.changePercent)))" } ?? "",
+            changeTone: change.map { $0 > 0 ? .up : $0 < 0 ? .down : .neutral } ?? .neutral,
+            impliedVolatilityText: chain.map {
+                t("options.iv", "\(KeelFormat.decimal($0.impliedVolatility * 100, decimals: 1))%")
+            },
+            historicalVolatilityText: snapshot?.historicalVolatility.map {
+                t("options.hv", "\(KeelFormat.decimal($0 * 100, decimals: 1))%")
+            },
+            impliedVolatilityRank: chain?.ivRank,
+            rankText: chain.map { t("options.rank.\($0.ivRankBand.rawValue)", String($0.ivRank)) },
+            expectedMoveText: expiry.map {
+                t("options.expectedMove", "\u{00B1}$\(KeelFormat.decimal($0.expectedMove))", phrases.shortDay($0.tradeDate))
+            },
+            volumeText: volumeText,
+            greeksText: t("options.greeks"),
+            notices: notices,
+            buyTitle: t("options.buyShares"),
+            sellTitle: t("options.sellShares"),
+            tradeDisabledReason: isTradable
+                ? (environment.gate.isAllowed ? nil : environment.gate.reason)
+                : t("phrase.indexNotTradable")
+        )
+    }
+
+    private var volumeText: String? {
+        guard environment.underlying.isTradable, let today = environment.optionVolumeToday else { return nil }
+        guard let average = environment.optionVolumeAverage else { return t("options.volumeToday", KeelFormat.volume(today)) }
+        return t("options.volume", KeelFormat.volume(today), KeelFormat.volume(average))
+    }
+
+    /// Buy Shares and Sell Shares open the order window.
+    public func tradeShares(_ side: OrderSide) -> OptionChainAction? {
+        header.tradeDisabledReason == nil ? .openTicket(environment.underlying, side: side) : nil
+    }
+
+    /// One contract of the chain on screen.
+    public func contract(strike: Double, right: OptionRight) -> Contract? {
+        guard let expiry else { return nil }
+        return try? Contract.option(
+            underlying: environment.underlying.symbol,
+            expiry: expiry.id,
+            strike: strike,
+            right: right,
+            multiplier: expiry.multiplier,
+            tradingClass: expiry.tradingClass
+        )
+    }
+
+    /// The strikes and, among them, the line of the current price.
+    public func rows(width: Double) -> [OptionChainRowItem] {
+        guard let chain, let expiry else { return [] }
+        let columns = visibleColumns(width: width)
+        let phrases = phrases
+        let legs = Dictionary(builder.legs.map { ($0.mergeKey, $0.quantity) }, uniquingKeysWith: +)
+        let held = Dictionary(environment.positions.map { ($0.contract.id, $0.quantity) }, uniquingKeysWith: +)
+        let working = Set(environment.workingOrders.filter { $0.status.isWorking }.flatMap { order in
+            [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
+        })
+        let inside = chain.rows.map(\.isInsideExpectedMove)
+        let decimals = Self.strikeDecimals(step: chain.strikeStep)
+        let cursor = isFocused ? currentCursor : nil
+        let day = phrases.shortDay(expiry.tradeDate)
+
+        var items: [OptionChainRowItem] = []
+        var hasSpot = false
+        for (index, row) in chain.rows.enumerated() {
+            if !hasSpot, row.strike > chain.spot {
+                items.append(.spot(spotRow(chain)))
+                hasSpot = true
+            }
+            func side(_ right: OptionRight) -> (cells: [OptionCell], contractId: String, name: String) {
+                let quote = right == .call ? row.call : row.put
+                let contract = contract(strike: row.strike, right: right)
+                let name = contract.map { phrases.contractName($0) } ?? ""
+                let leg = StrategyLeg.option(right: right, strike: row.strike, quantity: 1, expiryId: expiry.id)
+                let inStrategy = legs[leg.mergeKey] ?? 0
+                let cells = (right == .call ? Self.callOrder(columns) : columns).map { column in
+                    cell(
+                        column,
+                        quote: quote,
+                        name: name,
+                        legQuantity: inStrategy,
+                        isInTheMoney: right == .call ? row.isCallInTheMoney : row.isPutInTheMoney,
+                        isCursor: cursor.map { $0.strike == row.strike && $0.cell.right == right && ($0.cell.side == .buy ? .ask : .bid) == column } ?? false
+                    )
+                }
+                return (cells, contract?.id ?? "", name)
+            }
+            let call = side(.call), put = side(.put)
+            var tags: [OptionStrikeTag] = []
+            for (kind, side, letter) in [(OptionStrikeTag.Kind.heldCall, call, "C"), (.heldPut, put, "P")] {
+                guard let quantity = held[side.contractId], quantity != 0 else { continue }
+                tags.append(OptionStrikeTag(
+                    id: kind,
+                    text: "\(quantity > 0 ? "+" : KeelFormat.minusSign)\(KeelFormat.integer(abs(quantity)))\(letter)",
+                    help: t(quantity > 0 ? "options.tag.held" : "options.tag.short", KeelFormat.integer(abs(quantity)), side.name)
+                ))
+            }
+            if working.contains(call.contractId) || working.contains(put.contractId) {
+                tags.append(OptionStrikeTag(id: .working, text: "W", help: t("options.tag.working")))
+            }
+            if row.isAdjustedNonStandard || row.call.isAdjustedNonStandard || row.put.isAdjustedNonStandard {
+                tags.append(OptionStrikeTag(id: .adjusted, text: t("options.tag.adjusted"), help: t("options.tag.adjustedHelp")))
+            }
+            items.append(.strike(OptionStrikeRow(
+                id: row.strike,
+                strikeText: KeelFormat.decimal(row.strike, decimals: decimals),
+                tags: tags,
+                isAtTheMoney: index == chain.atmIndex,
+                isInsideExpectedMove: inside[index],
+                isFirstInside: index == inside.firstIndex(of: true),
+                isLastInside: index == inside.lastIndex(of: true),
+                help: inside[index] ? t("options.insideMove", day) : nil,
+                calls: call.cells,
+                puts: put.cells
+            )))
+        }
+        if !hasSpot { items.append(.spot(spotRow(chain))) }
+        return items
+    }
+
+    /// Strikes in whole dollars, halves or quarters.
+    static func strikeDecimals(step: Double) -> Int {
+        if abs(step - step.rounded()) < 1e-9 { return 0 }
+        return abs(step * 10 - (step * 10).rounded()) < 1e-9 ? 1 : 2
+    }
+
+    private func spotRow(_ chain: OptionChain) -> OptionSpotRow {
+        let shares = builder.legs.filter { $0.kind == .stock }.reduce(0) { $0 + $1.quantity }
+        return OptionSpotRow(
+            priceText: KeelFormat.decimal(chain.spot),
+            buyTitle: t("options.spot.buy"),
+            sellTitle: t("options.spot.sell"),
+            legText: shares == 0 ? nil : t(
+                "options.spot.shares",
+                "\(shares > 0 ? "+" : KeelFormat.minusSign)\(KeelFormat.integer(abs(shares)))"
+            )
+        )
+    }
+
+    private func cell(
+        _ column: OptionChainColumn,
+        quote: OptionChainQuote,
+        name: String,
+        legQuantity: Int,
+        isInTheMoney: Bool,
+        isCursor: Bool
+    ) -> OptionCell {
+        let side: OrderSide? = column == .ask ? .buy : column == .bid ? .sell : nil
+        var help: String?
+        let text: String
+        switch column {
+        case .bid, .ask:
+            let price = column == .bid ? quote.bid : quote.ask
+            text = KeelFormat.decimal(price)
+            help = t(column == .ask ? "options.cell.buy" : "options.cell.sell", name, text)
+        case .last: text = KeelFormat.decimal(quote.last)
+        case .mark: text = KeelFormat.decimal(quote.mark)
+        case .iv: text = quote.impliedVolatility.map { KeelFormat.decimal($0 * 100, decimals: 1) } ?? KeelFormat.emDash
+        case .delta: text = KeelFormat.decimal(quote.delta)
+        case .gamma: text = KeelFormat.decimal(quote.gamma, decimals: 4)
+        case .theta: text = KeelFormat.decimal(quote.theta, decimals: 3)
+        case .vega: text = KeelFormat.decimal(quote.vega, decimals: 3)
+        case .openInterest: text = Self.count(quote.openInterest)
+        case .volume: text = Self.count(quote.volume)
+        }
+        if [.iv, .delta, .gamma, .theta, .vega].contains(column), text == KeelFormat.emDash {
+            help = quote.missingGreeksReason.map(phrases.text) ?? t("options.fact.notComputed")
+        }
+        let isLeg = side.map { ($0 == .buy) == (legQuantity > 0) && legQuantity != 0 } ?? false
+        return OptionCell(
+            id: column,
+            text: text,
+            legText: isLeg ? "\(legQuantity > 0 ? "+" : KeelFormat.minusSign)\(KeelFormat.integer(abs(legQuantity)))" : nil,
+            isInTheMoney: isInTheMoney,
+            isCursor: isCursor,
+            help: help,
+            legSide: side
+        )
+    }
+
+    /// `8,120`, and from ten thousand on `12.4K`.
+    private static func count(_ value: Int?) -> String {
+        guard let value else { return KeelFormat.emDash }
+        return value >= 10_000 ? KeelFormat.volume(value) : KeelFormat.integer(value)
+    }
+}
+
+// MARK: - Clicks, Menu and Keys
+
+extension OptionChainViewModel {
+    /// A click on Ask buys one contract into the strategy, on Bid sells one: the same cell again stacks, the other one
+    /// nets, and at zero the leg is gone.
+    @discardableResult
+    public mutating func clickCell(strike: Double, right: OptionRight, side: OrderSide) -> Bool {
+        guard let chain, let expiry, let quote = chain.quote(strike: strike, right: right) else { return false }
+        cursor = OptionChainCursor(strike: strike, cell: Self.cell(right: right, side: side))
+        builder.add(
+            StrategyLeg.option(
+                right: right,
+                strike: strike,
+                quantity: 1,
+                price: quote.mid,
+                bid: quote.bid,
+                ask: quote.ask,
+                impliedVolatility: quote.impliedVolatility,
+                dte: Double(expiry.dte),
+                expiryId: expiry.id,
+                symbol: environment.underlying.symbol,
+                multiplier: expiry.multiplier
+            ),
+            quantity: side == .buy ? 1 : -1
+        )
+        return true
+    }
+
+    /// `Buy 100 sh` and `Sell 100 sh` on the line of the current price.
+    public mutating func addShares(_ side: OrderSide) {
+        builder.addShares(side)
+    }
+
+    private static func cell(right: OptionRight, side: OrderSide) -> OptionChainCursor.Cell {
+        switch (right, side) {
+        case (.call, .sell): .callBid
+        case (.call, .buy): .callAsk
+        case (.put, .sell): .putBid
+        case (.put, .buy): .putAsk
+        }
+    }
+
+    /// The menu of one contract: the option ticket, the strategy, an alert, exercise.
+    public func menu(strike: Double, right: OptionRight) -> [OptionContractMenuItem] {
+        guard let contract = contract(strike: strike, right: right) else { return [] }
+        let name = phrases.contractName(contract)
+        let gate = environment.gate.isAllowed ? nil : environment.gate.reason
+        let probe = StrategyLeg.option(right: right, strike: strike, quantity: 1, expiryId: contract.option?.expiry)
+        let isLeg = builder.legs.contains { $0.mergeKey == probe.mergeKey }
+        func item(
+            _ id: String,
+            _ title: String,
+            _ command: OptionContractMenuItem.Command,
+            _ reason: String? = nil,
+            startsSection: Bool = false
+        ) -> OptionContractMenuItem {
+            OptionContractMenuItem(id: id, title: title, command: command, disabledReason: reason, startsSection: startsSection)
+        }
+        return [
+            item("buy", t("options.menu.buy", name), .perform(.openTicket(contract, side: .buy)), gate),
+            item("sell", t("options.menu.sell", name), .perform(.openTicket(contract, side: .sell)), gate),
+            item("addLong", t("options.menu.addLong", name), .addLeg(.buy), startsSection: true),
+            item("addShort", t("options.menu.addShort", name), .addLeg(.sell)),
+            item("remove", t("options.menu.remove"), .removeLeg, isLeg ? nil : t("options.menu.notInStrategy")),
+            item("alert", t("options.menu.alert"), .perform(.addAlert(contract)), startsSection: true),
+            item(
+                "exercise",
+                t("options.menu.exercise"),
+                .perform(.reviewExercise(contract)),
+                OrderReviewViewModel.exerciseReason(
+                    contract: contract,
+                    held: environment.held(contract),
+                    localizer: environment.localizer
+                ) ?? gate
+            )
+        ]
+    }
+
+    /// Runs a menu item. What the page has to do comes back.
+    public mutating func choose(_ item: OptionContractMenuItem, strike: Double, right: OptionRight) -> OptionChainAction? {
+        guard item.isEnabled else { return nil }
+        switch item.command {
+        case .perform(let action):
+            return action
+        case .addLeg(let side):
+            clickCell(strike: strike, right: right, side: side)
+        case .removeLeg:
+            builder.remove(StrategyLeg.option(right: right, strike: strike, quantity: 1, expiryId: expiryId).mergeKey)
+        }
+        return nil
+    }
+
+    // MARK: Keyboard
+
+    public mutating func setFocused(_ isFocused: Bool) {
+        self.isFocused = isFocused
+    }
+
+    /// The cursor, or the Ask of the call at the money before it was moved.
+    var currentCursor: OptionChainCursor? {
+        guard let chain, !chain.rows.isEmpty else { return nil }
+        if let cursor, chain.rows.contains(where: { $0.strike == cursor.strike }) { return cursor }
+        return OptionChainCursor(strike: chain.rows[chain.atmIndex].strike, cell: cursor?.cell ?? .callAsk)
+    }
+
+    public enum KeyOutcome: Sendable, Hashable {
+        case ignored, handled
+        case perform(OptionChainAction)
+    }
+
+    /// ← → change the expiry, ⌥← ⌥→ the cell, ↑ ↓ the strike; Return adds the leg. B and S open the option ticket for the
+    /// contract under the cursor.
+    public mutating func handleKey(_ event: KeyInputEvent) -> KeyOutcome {
+        guard isFocused, !event.isEditingText, let chain, var next = currentCursor else { return .ignored }
+        if event.modifiers == [.option], event.key == .arrowLeft || event.key == .arrowRight {
+            let index = next.cell.rawValue + (event.key == .arrowRight ? 1 : -1)
+            next.cell = OptionChainCursor.Cell(rawValue: min(max(index, 0), 3)) ?? next.cell
+            cursor = next
+            return .handled
+        }
+        guard event.modifiers.isEmpty else { return .ignored }
+        switch event.key {
+        case .arrowLeft, .arrowRight:
+            stepExpiry(by: event.key == .arrowRight ? 1 : -1)
+            return .handled
+        case .arrowUp, .arrowDown:
+            let index = chain.rows.firstIndex { $0.strike == next.strike } ?? chain.atmIndex
+            next.strike = chain.rows[min(max(index + (event.key == .arrowDown ? 1 : -1), 0), chain.rows.count - 1)].strike
+            cursor = next
+            return .handled
+        case .return:
+            clickCell(strike: next.strike, right: next.cell.right, side: next.cell.side)
+            return .handled
+        case .letter("b"), .letter("s"):
+            guard environment.gate.isAllowed, let contract = contract(strike: next.strike, right: next.cell.right) else {
+                return .ignored
+            }
+            return .perform(.openTicket(contract, side: event.key == .letter("b") ? .buy : .sell))
+        default:
+            return .ignored
+        }
+    }
+}

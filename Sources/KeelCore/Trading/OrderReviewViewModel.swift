@@ -1,0 +1,957 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+// The one review sheet: nothing is sent without it (`FEATURE-SPEC.md` §8, `TICKET.md`, `review.js`).
+
+// MARK: - Pieces
+
+public enum OrderReviewKind: String, Sendable, Hashable, Codable, CaseIterable {
+    case place, modify, close, combo, exercise
+}
+
+/// One line with a label: what the order type adds, or a figure of the preview.
+public struct OrderReviewRow: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let label: String
+    public let value: String
+}
+
+/// One leg of a combination.
+public struct OrderReviewLeg: Sendable, Hashable, Codable, Identifiable {
+    public let id: Int
+    public let side: OrderSide
+    public let sideText: String
+    public let quantityText: String
+    public let instrumentText: String
+    public let priceText: String
+}
+
+/// A warning line. One that must be ticked has a box, and Confirm waits for it.
+public struct OrderReviewWarningRow: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let text: String
+    public let mustTick: Bool
+    public let isTicked: Bool
+    public let isBlocking: Bool
+}
+
+/// A margin figure of the preview before the order, its change, and after it.
+public struct OrderReviewMarginRow: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let label: String
+    public let before: String
+    public let change: String
+    public let after: String
+}
+
+/// A button that repairs a refused order: it changes the trading hours and asks for the preview again.
+public struct OrderReviewFix: Sendable, Hashable, Codable, Identifiable {
+    public let id: TradingHoursChoice
+    public let title: String
+}
+
+public struct OrderReviewPreviewSection: Sendable, Hashable, Codable {
+    public let caption: String
+    /// While IBKR is asked.
+    public let askingText: String?
+    public let marginHeads: [String]
+    public let marginRows: [OrderReviewMarginRow]
+    public let lines: [OrderReviewRow]
+    /// Margin outside regular hours, for an order that works there.
+    public let outsideHoursText: String?
+    public let refusalText: String?
+    public let fixes: [OrderReviewFix]
+    /// A refusal without a way out.
+    public let cannotSendText: String?
+    public let suggestionText: String?
+    public let useSuggestionTitle: String?
+}
+
+public struct OrderReviewHoursSection: Sendable, Hashable, Codable {
+    /// Only stocks and ETFs; an option shows the sentence of its own hours.
+    public let bar: TicketCoverageBar?
+    public let status: String
+    /// The order does not work yet: its hours have not begun.
+    public let isWaiting: Bool
+}
+
+public struct OrderReviewFooterSection: Sendable, Hashable, Codable {
+    /// Why Confirm is dimmed; empty when it is not.
+    public let statusText: String
+    public let cancelTitle: String
+    public let confirmTitle: String
+    public let confirmHelp: String
+    public let isConfirmEnabled: Bool
+    public let isCancelEnabled: Bool
+    public let isLive: Bool
+}
+
+/// What a confirmed review hands to the broker.
+public enum OrderReviewSubmission: Sendable, Hashable {
+    case place(BrokerOrderRequest)
+    case modify(orderId: String, patch: BrokerOrderPatch)
+    case exercise(OptionExerciseRequest)
+}
+
+/// Why a review cannot be opened, in the user's words.
+public struct OrderReviewRefusal: Error, Sendable, Hashable {
+    public let text: String
+
+    public init(_ text: String) {
+        self.text = text
+    }
+}
+
+/// A combination of the strategy builder on its way to the review.
+public struct ComboReviewSubject: Sendable, Hashable {
+    public let draft: OrderDraft
+    /// The whole strategy, with the shares it takes from the account.
+    public let legs: [StrategyLeg]
+    /// Profit and loss at the price of the order.
+    public let summary: StrategySummary
+    /// The middle of the market for one combination, per share.
+    public let marketPrice: Double
+
+    public init(draft: OrderDraft, legs: [StrategyLeg], summary: StrategySummary, marketPrice: Double? = nil) {
+        self.draft = draft
+        self.legs = legs
+        self.summary = summary
+        self.marketPrice = marketPrice ?? abs(summary.comboQuote.mid) / Double(max(1, draft.quantity))
+    }
+}
+
+// MARK: - Review
+
+/// The review of one order, change, closing order, combination or exercise.
+///
+/// It keeps the order as it was when the sheet opened. IBKR's preview comes in through `receive(preview:)`; Confirm arms
+/// 0.6 seconds after the sheet opened, when the preview is there, the trade gate is open and every warning is ticked
+/// (`ReviewArmingState`). `confirm()` returns what has to be sent, and only when all of that holds.
+public struct OrderReviewViewModel: Sendable, Hashable {
+    enum PreviewAnswer: Sendable, Hashable {
+        case asking
+        case ready(OrderWhatIfPreview)
+        /// The Gateway cannot preview a combination: Keel's own figures stand in.
+        case estimated
+        case refused(OrderPreviewRefusal)
+        /// An exercise has no preview.
+        case notNeeded
+    }
+
+    public let kind: OrderReviewKind
+    public private(set) var environment: OrderTicketEnvironment
+    /// The order of a new order, a change or a closing order.
+    public private(set) var ticket: OrderTicketViewModel?
+    public let combo: ComboReviewSubject?
+    public let exercise: OptionExerciseRequest?
+    public private(set) var arming: ReviewArmingState
+    private(set) var answer: PreviewAnswer = .asking
+
+    /// The quote the order was written at; the warnings compare with it.
+    let quoteAtReview: Quote?
+    let heldAtReview: Int
+    /// Orders that go when a position is closed.
+    let cancelledOrders: [Order]
+    /// The user's other working orders on this contract.
+    let otherOrders: [Order]
+    let hasAttachedOrders: Bool
+
+    private init(
+        kind: OrderReviewKind,
+        environment: OrderTicketEnvironment,
+        ticket: OrderTicketViewModel? = nil,
+        combo: ComboReviewSubject? = nil,
+        exercise: OptionExerciseRequest? = nil,
+        cancelledOrders: [Order] = [],
+        otherOrders: [Order] = [],
+        hasAttachedOrders: Bool = false
+    ) {
+        self.kind = kind
+        self.environment = environment
+        self.ticket = ticket
+        self.combo = combo
+        self.exercise = exercise
+        self.quoteAtReview = environment.quote
+        self.heldAtReview = environment.heldQuantity
+        self.cancelledOrders = cancelledOrders
+        self.otherOrders = otherOrders
+        self.hasAttachedOrders = hasAttachedOrders
+        self.arming = ReviewArmingState(warnings: [], previewPhase: .asking)
+        restart()
+    }
+
+    // MARK: - Opening
+
+    /// Reviews what stands in an order window: a new order, or the change of a working one.
+    public static func order(
+        in ticket: OrderTicketViewModel,
+        workingOrders: [Order] = [],
+        clientId: Int = 0
+    ) -> OrderReviewViewModel {
+        guard !ticket.draft.isClosingPosition || ticket.isModifying else {
+            return closing(ticket, workingOrders: workingOrders, clientId: clientId)
+        }
+        let others = competing(workingOrders, contractId: ticket.draft.contract.id, reviewed: ticket.modifiedOrder)
+        return OrderReviewViewModel(
+            kind: ticket.isModifying ? .modify : .place,
+            environment: ticket.environment,
+            ticket: ticket,
+            otherOrders: others,
+            hasAttachedOrders: ticket.modifiedOrder.map { order in
+                workingOrders.contains { $0.parentId == order.orderId && order.orderId != 0 && isLive($0) }
+            } ?? false
+        )
+    }
+
+    /// Closes the position of `environment`, all of it or a part, at a limit on the market's side. Closing all of it also
+    /// cancels Keel's other working orders on the contract (`FEATURE-SPEC.md` §3).
+    public static func close(
+        quantity: Int? = nil,
+        limitPrice: Double? = nil,
+        environment: OrderTicketEnvironment,
+        workingOrders: [Order] = [],
+        clientId: Int = 0
+    ) -> Result<OrderReviewViewModel, OrderReviewRefusal> {
+        let localizer = environment.localizer
+        let phrases = environment.phrases
+        let held = environment.heldQuantity
+        let name = phrases.contractLabel(environment.contract)
+        guard held != 0 else {
+            return .failure(OrderReviewRefusal(localizer.format("review.close.noPosition", name)))
+        }
+        let size = quantity ?? abs(held)
+        guard (1...abs(held)).contains(size) else {
+            return .failure(OrderReviewRefusal(localizer.format("review.quantityRange", KeelFormat.integer(abs(held)))))
+        }
+        let live = workingOrders.filter { $0.contract.id == environment.contract.id && isLive($0) }
+        guard !live.contains(where: { $0.orderRef == closingReference }) else {
+            return .failure(OrderReviewRefusal(localizer.format("review.close.working", name)))
+        }
+        var settled = environment
+        settled.settings.attachBracketByDefault = false
+        var draft = OrderTicketViewModel.freshDraft(side: held > 0 ? .sell : .buy, environment: settled)
+        draft.sizeMode = .shares
+        draft.quantity = size
+        draft.isClosingPosition = true
+        draft.isTouched = true
+        draft.note = closingReference
+        if let limitPrice, limitPrice.isFinite, limitPrice > 0 { draft.limitPrice = limitPrice }
+        let ticket = OrderTicketViewModel(draft: draft, environment: environment)
+        return .success(closing(ticket, workingOrders: workingOrders, clientId: clientId))
+    }
+
+    private static func closing(
+        _ ticket: OrderTicketViewModel,
+        workingOrders: [Order],
+        clientId: Int
+    ) -> OrderReviewViewModel {
+        var ticket = ticket
+        if ticket.draft.note?.isEmpty != false {
+            var marked = ticket.draft
+            marked.note = closingReference
+            ticket.receive(draft: marked)
+        }
+        let isFull = ticket.metrics.shares >= abs(ticket.environment.heldQuantity)
+        let own = workingOrders.filter {
+            $0.contract.id == ticket.draft.contract.id && $0.clientId == clientId && isLive($0)
+        }
+        return OrderReviewViewModel(
+            kind: .close,
+            environment: ticket.environment,
+            ticket: ticket,
+            cancelledOrders: isFull ? own : []
+        )
+    }
+
+    /// The reference a closing order carries, so that a second one is not offered while it works.
+    static let closingReference = "keel.close"
+
+    public static func combination(
+        _ subject: ComboReviewSubject,
+        environment: OrderTicketEnvironment
+    ) -> OrderReviewViewModel {
+        OrderReviewViewModel(kind: .combo, environment: environment, combo: subject)
+    }
+
+    /// Exercises a held long option, or lets it lapse. IB takes the instruction without a preview.
+    public static func exercise(
+        _ action: OptionExerciseAction,
+        quantity: Int? = nil,
+        environment: OrderTicketEnvironment
+    ) -> Result<OrderReviewViewModel, OrderReviewRefusal> {
+        let held = environment.heldQuantity
+        if let reason = exerciseReason(contract: environment.contract, held: held, localizer: environment.localizer) {
+            return .failure(OrderReviewRefusal(reason))
+        }
+        let size = quantity ?? held
+        guard (1...held).contains(size) else {
+            return .failure(OrderReviewRefusal(
+                environment.localizer.format("review.quantityRange", KeelFormat.integer(held))
+            ))
+        }
+        return .success(OrderReviewViewModel(
+            kind: .exercise,
+            environment: environment,
+            exercise: OptionExerciseRequest(
+                accountId: environment.account.accountId,
+                contract: environment.contract,
+                action: action,
+                quantity: size
+            )
+        ))
+    }
+
+    /// Why a contract cannot be exercised; nil for a held long option.
+    public static func exerciseReason(contract: Contract, held: Int, localizer: Localizer) -> String? {
+        guard contract.kind == .option else { return localizer.string("review.exercise.notOption") }
+        if held < 0 { return localizer.string("review.exercise.short") }
+        return held == 0 ? localizer.string("review.exercise.none") : nil
+    }
+
+    private static func isLive(_ order: Order) -> Bool {
+        order.status.isWorking && order.remainingQuantity > 0
+    }
+
+    /// The working orders that can fill beside the reviewed one. Orders that wait for their entry order cannot yet, and of
+    /// a group that cancels itself only one can.
+    private static func competing(_ workingOrders: [Order], contractId: String, reviewed: Order?) -> [Order] {
+        let live = workingOrders.filter(isLive)
+        let parents = Set(live.map(\.orderId).filter { $0 != 0 })
+        var groups = Set([reviewed?.ocaGroup].compactMap(\.self).filter { !$0.isEmpty })
+        return live.filter { order in
+            guard order.contract.id == contractId, order.id != reviewed?.id else { return false }
+            if let parent = order.parentId, parents.contains(parent) { return false }
+            guard let group = order.ocaGroup, !group.isEmpty else { return true }
+            return groups.insert(group).inserted
+        }
+    }
+
+    // MARK: - State
+
+    private var phrases: TradingPhrases { environment.phrases }
+    private var localizer: Localizer { environment.localizer }
+
+    private func t(_ key: String, _ arguments: String...) -> String {
+        localizer.format(key, arguments: arguments)
+    }
+
+    /// The order with its size in whole shares or contracts.
+    var reviewedDraft: OrderDraft? {
+        guard let ticket else { return combo?.draft }
+        var draft = ticket.draft
+        if draft.sizeMode != .shares {
+            draft.quantity = ticket.metrics.shares
+            draft.sizeMode = .shares
+        }
+        return draft
+    }
+
+    /// Asks again from the start: a new preview, the 0.6 seconds, and the warnings. A warning that did not change keeps
+    /// its tick.
+    private mutating func restart() {
+        let ticked = Set(arming.warnings.filter { arming.tickedWarningIds.contains($0.id) })
+        let warnings = makeWarnings()
+        answer = kind == .exercise ? .notNeeded : .asking
+        arming = ReviewArmingState(
+            warnings: warnings,
+            tickedWarningIds: Set(warnings.filter(ticked.contains).map(\.id)),
+            previewPhase: kind == .exercise ? .ready : .asking,
+            tradingBlockedReason: environment.gate.isAllowed ? nil : environment.gate.reason
+        )
+    }
+
+    /// What IBKR is asked to preview; nil for an exercise.
+    public var previewRequest: BrokerOrderRequest? {
+        guard let draft = reviewedDraft else { return nil }
+        return BrokerOrderRequest(
+            draft: draft,
+            resolvedQuantity: draft.quantity,
+            accountId: environment.account.accountId,
+            bracketStopType: environment.settings.defaultBracketStopType.rawValue,
+            cancelsWorkingOrderIds: cancelledOrders.map(\.id)
+        )
+    }
+
+    /// Takes the trade gate, the position and the working orders as they are now. The order itself stays as it was.
+    public mutating func receive(_ newEnvironment: OrderTicketEnvironment, workingOrders: [Order]? = nil) {
+        guard newEnvironment.contract.id == environment.contract.id else { return }
+        environment.gate = newEnvironment.gate
+        environment.now = newEnvironment.now
+        environment.localizer = newEnvironment.localizer
+        arming.tradingBlockedReason = environment.gate.isAllowed ? nil : environment.gate.reason
+        arming.problems = staleReason(held: newEnvironment.heldQuantity, workingOrders: workingOrders).map { [$0] } ?? []
+    }
+
+    /// Why the order in the sheet no longer fits the account.
+    private func staleReason(held: Int, workingOrders: [Order]?) -> String? {
+        switch kind {
+        case .close, .exercise:
+            guard held != heldAtReview else { return nil }
+            return t("review.stale.position", phrases.contractLabel(environment.contract))
+        case .modify:
+            guard let workingOrders, let order = ticket?.modifiedOrder else { return nil }
+            return workingOrders.contains { $0.id == order.id && Self.isLive($0) } ? nil : t("review.stale.order")
+        case .place, .combo:
+            return nil
+        }
+    }
+
+    // MARK: - Preview
+
+    public mutating func receive(preview: OrderWhatIfPreview) {
+        guard kind != .exercise else { return }
+        if let reason = preview.rejectReason, !reason.isEmpty {
+            refuse(OrderPreviewRefusal(code: nil, text: t("review.rejected", Self.withoutStop(reason))))
+            return
+        }
+        answer = .ready(preview)
+        arming.previewPhase = .ready
+        arming.refusalText = nil
+        arming.warnings.removeAll { $0.id == Self.previewWarningId }
+        if let text = preview.warningText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            arming.warnings.append(ReviewWarning(
+                id: Self.previewWarningId,
+                text: t("review.warning.preview", phrases.text(text)),
+                mustTick: true
+            ))
+        }
+    }
+
+    static let previewWarningId = "preview"
+
+    /// Takes the reason why IBKR sent no preview. Early + Day comes with the two choices that work (10378); a Gateway
+    /// that cannot preview combinations (360) leaves them to Keel's own figures.
+    public mutating func receive(previewFailure error: any Error) {
+        guard kind != .exercise else { return }
+        if kind == .combo, case .comboWhatIfUnsupported? = error as? BrokerError {
+            answer = .estimated
+            arming.previewPhase = .ready
+            arming.refusalText = nil
+            return
+        }
+        var choices: [TradingHoursChoice] = []
+        var code: Int?
+        if case .earlyDayUnsupported(let refusedCode, _, let suggested)? = error as? BrokerError {
+            code = refusedCode
+            choices = kind == .modify ? [] : suggested
+        }
+        refuse(OrderPreviewRefusal(code: code, text: Self.message(for: error, phrases: phrases), suggestedHoursChoices: choices))
+    }
+
+    private mutating func refuse(_ refusal: OrderPreviewRefusal) {
+        answer = .refused(refusal)
+        arming.previewPhase = .refused
+        arming.refusalText = refusal.text
+    }
+
+    /// An error of the broker or the trade gate in the user's words. IBKR's own messages stay as they are.
+    public static func message(for error: any Error, phrases: TradingPhrases) -> String {
+        let localizer = phrases.localizer
+        if case .blocked(let gate)? = error as? KeelStoreOrderGateError { return gate.reason }
+        if let refusal = error as? OrderReviewRefusal { return refusal.text }
+        guard let error = error as? BrokerError else { return localizer.string("review.refused") }
+        switch error {
+        case .orderNotFound: return localizer.string("review.stale.order")
+        case .orderRejected(_, let reason): return localizer.format("review.rejected", withoutStop(reason))
+        default: return phrases.text(error.description)
+        }
+    }
+
+    private static func withoutStop(_ reason: String) -> String {
+        reason.hasSuffix(".") ? String(reason.dropLast()) : reason
+    }
+
+    // MARK: - Actions
+
+    /// Moves the arming clock.
+    public mutating func advanceTime(by seconds: Double) {
+        arming.advanceTime(by: seconds)
+    }
+
+    public mutating func toggleWarning(_ id: String) {
+        guard !arming.isSending else { return }
+        arming.toggleTick(warningId: id)
+    }
+
+    /// Repairs the 10378 refusal: the same order in other trading hours, previewed again. False when not offered.
+    @discardableResult
+    public mutating func useHours(_ choice: TradingHoursChoice) -> Bool {
+        guard case .refused(let refusal) = answer, refusal.suggestedHoursChoices.contains(choice), var changed = ticket else {
+            return false
+        }
+        changed.chooseHours(choice)
+        guard changed.draft.tradingHours == choice else { return false }
+        ticket = changed
+        restart()
+        return true
+    }
+
+    /// The size IBKR suggested, when it is smaller than the order's.
+    var suggestedQuantity: Int? {
+        guard kind == .place, case .ready(let preview) = answer, let size = preview.suggestedSize,
+              let quantity = reviewedDraft?.quantity, size >= 1, size < Double(quantity) else { return nil }
+        return Int(size.rounded(.down))
+    }
+
+    /// Takes the suggested size and reviews again. False when IBKR suggested none.
+    @discardableResult
+    public mutating func useSuggestedSize() -> Bool {
+        guard let size = suggestedQuantity, var changed = ticket else { return false }
+        changed.receive(draft: changed.draft.editing { draft in
+            draft.sizeMode = .shares
+            draft.quantity = size
+        })
+        ticket = changed
+        restart()
+        return true
+    }
+
+    /// Confirms the order: only an armed review returns something to send, and only once.
+    public mutating func confirm() -> OrderReviewSubmission? {
+        guard arming.isArmed, let submission else { return nil }
+        arming.isSending = true
+        return submission
+    }
+
+    private var submission: OrderReviewSubmission? {
+        switch kind {
+        case .exercise:
+            return exercise.map(OrderReviewSubmission.exercise)
+        case .modify:
+            guard let ticket, let order = ticket.modifiedOrder, !ticket.patch.isEmpty else { return nil }
+            return .modify(orderId: order.id, patch: ticket.patch)
+        case .place, .close, .combo:
+            return previewRequest.map(OrderReviewSubmission.place)
+        }
+    }
+
+    /// The order was not taken: the sheet stays open and says why.
+    public mutating func sendingFailed(_ error: any Error) {
+        arming.isSending = false
+        refuse(OrderPreviewRefusal(code: nil, text: Self.message(for: error, phrases: phrases)))
+    }
+
+    /// `"Sent to IBKR: Sell 600 NVDA, stop 172.00, …"`.
+    public var sentText: String { t("review.sent", sentence) }
+
+    public enum KeyOutcome: Sendable, Hashable {
+        case ignored, confirm, cancel
+    }
+
+    /// Return confirms, but only an armed review; Esc cancels and loses nothing.
+    public func handleKey(_ event: KeyInputEvent) -> KeyOutcome {
+        guard event.modifiers.isEmpty else { return .ignored }
+        switch event.key {
+        case .return: return arming.isArmed ? .confirm : .ignored
+        case .escape: return arming.isSending ? .ignored : .cancel
+        default: return .ignored
+        }
+    }
+}
+
+// MARK: - Warnings
+
+extension OrderReviewViewModel {
+    private func makeWarnings() -> [ReviewWarning] {
+        switch kind {
+        case .place, .modify, .close:
+            guard var draft = reviewedDraft else { return [] }
+            // What was filled already is in the position.
+            draft.quantity = max(1, draft.quantity - (ticket?.modifiedOrder?.filledQuantity ?? 0))
+            let context = ReviewWarningContext(
+                accountNetLiquidation: environment.account.netLiquidation,
+                accountMode: environment.account.mode,
+                ordersCancelledByClose: cancelledOrders,
+                priceIncrementRule: environment.priceIncrementRule
+            )
+            var warnings = OrderDescriber.warnings(
+                draft,
+                quoteAtReview: quoteAtReview,
+                position: environment.position,
+                context: context
+            ).map(translated)
+            if let working = workingOrdersWarning(draft, hasShortWarning: warnings.contains { $0.id == "short" }) {
+                warnings.append(working)
+            }
+            return warnings
+        case .combo:
+            return comboWarnings
+        case .exercise:
+            guard environment.account.mode == .live else { return [] }
+            return [ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true)]
+        }
+    }
+
+    /// The same warning in the user's words. A cancelled order is named from the order itself.
+    private func translated(_ warning: ReviewWarning) -> ReviewWarning {
+        var text = phrases.text(warning.text)
+        if let order = cancelledOrders.first(where: { warning.id == "cancel-\($0.id)" }) {
+            text = t(
+                "review.warning.cancels",
+                title(of: order),
+                KeelFormat.integer(order.remainingQuantity),
+                phrases.contractLabel(order.contract)
+            )
+        }
+        return ReviewWarning(id: warning.id, text: text, mustTick: warning.mustTick, isBlocking: warning.isBlocking)
+    }
+
+    private func title(of order: Order) -> String {
+        phrases.title(of: OrderTicketViewModel.draft(for: order), quote: quoteAtReview)
+    }
+
+    /// Each order fits the position, but together with the working ones it does not.
+    private func workingOrdersWarning(_ draft: OrderDraft, hasShortWarning: Bool) -> ReviewWarning? {
+        guard !hasShortWarning, !draft.isClosingPosition else { return nil }
+        let same = otherOrders.filter { $0.side == draft.side }
+        let working = same.reduce(0) { $0 + $1.remainingQuantity }
+        let held = environment.heldQuantity
+        guard working > 0, draft.side == .sell ? held > 0 : held < 0 else { return nil }
+        let excess = draft.quantity + working - abs(held)
+        guard excess > 0 else { return nil }
+        let list = same.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.integer($0.remainingQuantity))" }.joined(separator: ", ")
+        let key = draft.side == .buy ? "workingLong" : draft.isOption ? "workingShortOption" : "workingShort"
+        return ReviewWarning(
+            id: "working",
+            text: localizer.format("review.warning.\(key)", arguments: [list, KeelFormat.integer(excess)]),
+            mustTick: true
+        )
+    }
+
+    private var comboWarnings: [ReviewWarning] {
+        guard let combo else { return [] }
+        var warnings = combo.summary.warnings.enumerated().map { index, text in
+            ReviewWarning(id: "strategy-\(index)", text: phrases.text(text), mustTick: false)
+        }
+        if combo.draft.orderType == "MKT" {
+            warnings.append(ReviewWarning(id: "W1", text: phrases.text(TicketCalculator.marketOrderNotice), mustTick: true))
+        } else if let net = netWarning(combo) {
+            warnings.append(net)
+        }
+        if environment.account.mode == .live {
+            warnings.append(ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true))
+        }
+        return warnings
+    }
+
+    /// A net price more than a tenth away from the market's. It must be ticked when it is to the user's disadvantage.
+    private func netWarning(_ combo: ComboReviewSubject) -> ReviewWarning? {
+        let market = combo.marketPrice
+        guard let limit = combo.draft.limitPrice.map(abs), limit > 0, market >= 0.01 else { return nil }
+        let share = (limit - market) / market
+        guard abs(share) > 0.10 + 1e-9 else { return nil }
+        let isDebit = combo.draft.side == .buy
+        let key = "\(isDebit ? "netDebit" : "netCredit")\(share > 0 ? "Above" : "Below")"
+        return ReviewWarning(
+            id: "net",
+            text: localizer.format("review.warning.\(key)", arguments: [
+                phrases.price(limit),
+                KeelFormat.percent(abs(share) * 100, decimals: 0, signed: false),
+                phrases.price(market)
+            ]),
+            mustTick: isDebit == (share > 0)
+        )
+    }
+}
+
+// MARK: - What the Sheet Shows
+
+extension OrderReviewViewModel {
+    public var title: String { t("review.title.\(kind.rawValue)") }
+    public var accountText: String { t("ticket.account", environment.account.accountId) }
+    public var isLive: Bool { environment.account.mode == .live }
+    public var modeTag: String { t(isLive ? "toolbar.live" : "toolbar.paper") }
+
+    /// The whole order in one sentence.
+    public var sentence: String {
+        if let exercise { return exerciseSentence(exercise) }
+        guard let draft = reviewedDraft else { return "" }
+        return phrases.sentence(
+            for: draft,
+            quantity: draft.quantity,
+            quote: quoteAtReview,
+            rule: environment.priceIncrementRule,
+            schedule: environment.schedule,
+            now: environment.now
+        )
+    }
+
+    /// The rows an order type adds: what it does now, what follows, what triggers it (`ORDER-WINDOW-TYPES.md` §4.2).
+    public var details: [OrderReviewRow] {
+        guard let draft = reviewedDraft, kind == .place || kind == .modify else { return [] }
+        return OrderDescriber.reviewRows(
+            draft,
+            context: OrderDescriptionContext(quote: quoteAtReview, now: environment.now, schedule: environment.schedule),
+            rule: environment.priceIncrementRule
+        ).enumerated().map { index, row in
+            OrderReviewRow(id: "detail-\(index)", label: phrases.text(row.label), value: phrases.text(row.value))
+        }
+    }
+
+    /// What a change changes. Empty for everything else.
+    public var changes: [OrderChangeRow] { ticket?.changes ?? [] }
+
+    /// Lines below the sentence: what is sent along, cancelled or realized with the order.
+    public var notes: [String] {
+        var notes: [String] = []
+        if kind == .place, let attached = attachedOrdersText { notes.append(attached) }
+        if kind == .place, let outcome = outcomeText { notes.append(outcome) }
+        if !cancelledOrders.isEmpty {
+            notes.append(t("review.cancels", cancelledOrders.map { order in
+                let key = order.contract.kind == .option ? "review.cancelledContracts" : "review.cancelledShares"
+                return t(key, title(of: order), KeelFormat.integer(order.remainingQuantity))
+            }.joined(separator: ", ")))
+        }
+        if let realized = realizedPnL {
+            notes.append(t("review.realized", KeelFormat.usd(realized, signed: true)))
+        }
+        if kind == .modify {
+            if hasAttachedOrders, let quantity = ticket?.patch.quantity {
+                notes.append(t("review.modify.attached", KeelFormat.integer(quantity)))
+            }
+            notes.append(phrases.text(HoursSentences.workingOrderKeepsHours))
+        }
+        return notes
+    }
+
+    private var attachedOrdersText: String? {
+        guard let draft = reviewedDraft, draft.hasBracket else { return nil }
+        let exitKey = draft.side == .buy ? "ticket.title.sell" : "ticket.title.buy"
+        let isStopLimit = environment.settings.defaultBracketStopType == .stopLimit
+        let stop = draft.bracketStopPrice.map {
+            t(exitKey, t(isStopLimit ? "ticket.what.stopLimitShort" : "ticket.what.stop", phrases.price($0)))
+        }
+        let target = draft.bracketTargetPrice.map { t(exitKey, t("ticket.what.limit", phrases.price($0))) }
+        switch (stop, target) {
+        case (let stop?, let target?): return t("review.bracket.both", stop, target)
+        case (let only?, nil), (nil, let only?): return t("review.bracket.one", only)
+        case (nil, nil): return nil
+        }
+    }
+
+    private var outcomeText: String? {
+        guard let ticket, ticket.draft.hasBracket else { return nil }
+        let parts = [
+            ticket.metrics.riskDollars.map { t("review.outcome.stop", KeelFormat.usd(-abs($0))) },
+            ticket.metrics.rewardDollars.map { t("review.outcome.target", KeelFormat.usd(abs($0), signed: true)) }
+        ].compactMap(\.self)
+        return parts.isEmpty ? nil : t("review.outcome.note", parts.joined(separator: " \u{00B7} "))
+    }
+
+    /// Profit or loss of closing at the order's price, before commission.
+    var realizedPnL: Double? {
+        guard kind == .close, let position = environment.position, let draft = reviewedDraft,
+              let price = draft.limitPrice else { return nil }
+        let direction = position.quantity > 0 ? 1.0 : -1.0
+        return (price - position.averagePrice) * Double(draft.quantity * position.contract.multiplier) * direction
+    }
+
+    // MARK: Combination
+
+    public var legs: [OrderReviewLeg] {
+        (combo?.legs ?? []).enumerated().map { index, leg in
+            OrderReviewLeg(
+                id: index,
+                side: leg.side,
+                sideText: t(leg.isHeld ? "options.leg.held" : leg.side == .buy ? "ticket.side.buy" : "ticket.side.sell"),
+                quantityText: KeelFormat.integer(abs(leg.quantity)),
+                instrumentText: phrases.legName(leg),
+                priceText: leg.price.map(phrases.price) ?? KeelFormat.emDash
+            )
+        }
+    }
+
+    /// Net debit or credit, largest loss and largest gain of the combination.
+    public var comboFigures: [OrderReviewRow] {
+        guard let summary = combo?.summary else { return [] }
+        let unlimited = t("review.combo.unlimited")
+        return [
+            OrderReviewRow(
+                id: "net",
+                label: t(summary.netKind == .credit ? "review.combo.netCredit" : "review.combo.netDebit"),
+                value: KeelFormat.usd(abs(summary.net))
+            ),
+            OrderReviewRow(
+                id: "loss",
+                label: t("review.combo.largestLoss"),
+                value: summary.unlimitedLoss ? unlimited : summary.maxLoss.map { KeelFormat.usd(-abs($0)) } ?? KeelFormat.emDash
+            ),
+            OrderReviewRow(
+                id: "gain",
+                label: t("review.combo.largestGain"),
+                value: summary.unlimitedProfit
+                    ? unlimited
+                    : summary.maxProfit.map { KeelFormat.usd(abs($0), signed: true) } ?? KeelFormat.emDash
+            )
+        ]
+    }
+
+    // MARK: Exercise
+
+    private func exerciseSentence(_ request: OptionExerciseRequest) -> String {
+        let name = phrases.contractLabel(request.contract)
+        let size = KeelFormat.integer(request.quantity)
+        guard request.action == .exercise, let option = request.contract.option else {
+            return t("review.exercise.lapse", size, name)
+        }
+        let shares = KeelFormat.integer(request.quantity * option.multiplier)
+        return t(
+            option.right == .call ? "review.exercise.buys" : "review.exercise.sells",
+            size, name, shares, request.contract.symbol, phrases.price(option.strike)
+        )
+    }
+
+    /// The instruction and what it does to shares and cash.
+    public var exerciseRows: [OrderReviewRow] {
+        guard let exercise, let option = exercise.contract.option else { return [] }
+        let isLapse = exercise.action == .lapse
+        let shares = exercise.quantity * option.multiplier
+        let effect = isLapse ? t("review.exercise.lapseEffect") : t(
+            option.right == .call ? "review.exercise.buyEffect" : "review.exercise.sellEffect",
+            KeelFormat.integer(shares),
+            exercise.contract.symbol,
+            phrases.price(option.strike),
+            KeelFormat.usd(Double(shares) * option.strike)
+        )
+        return [OrderReviewRow(
+            id: "instruction",
+            label: t(isLapse ? "review.exercise.actionLapse" : "review.exercise.actionExercise"),
+            value: "\(t("review.exercise.instruction")) \(effect)"
+        )]
+    }
+
+    // MARK: Hours
+
+    /// The trade-date bar and when the order works. A combination and an exercise have none.
+    public var hours: OrderReviewHoursSection? {
+        guard let draft = reviewedDraft, kind != .combo else { return nil }
+        let schedule = environment.schedule
+        let coverage = schedule.coverage(for: draft.tradingHours, now: environment.now)
+        let isOpen = coverage.nowPosition.map { position in
+            coverage.segments.contains { $0.isCovered && $0.from <= position && position < $0.to }
+        } ?? false
+        return OrderReviewHoursSection(
+            bar: draft.isOption ? nil : phrases.coverageBar(coverage),
+            status: phrases.text(schedule.statusSentence(choice: draft.tradingHours, tif: draft.tif, now: environment.now)),
+            isWaiting: !isOpen || draft.tif == .opg
+        )
+    }
+
+    // MARK: Preview and Buttons
+
+    public var warnings: [OrderReviewWarningRow] {
+        arming.warnings.map {
+            OrderReviewWarningRow(
+                id: $0.id,
+                text: $0.text,
+                mustTick: $0.mustTick,
+                isTicked: arming.tickedWarningIds.contains($0.id),
+                isBlocking: $0.isBlocking
+            )
+        }
+    }
+
+    public var preview: OrderReviewPreviewSection {
+        var marginRows: [OrderReviewMarginRow] = []
+        var lines: [OrderReviewRow] = []
+        var outside: String?
+        var refusal: OrderPreviewRefusal?
+        func commission(_ low: Double?, _ high: Double?) -> OrderReviewRow {
+            let figures = [low, high].compactMap(\.self).map { KeelFormat.usd($0) }
+            let value: String
+            switch (figures.first, figures.last) {
+            case (let low?, let high?) where low != high: value = t("review.preview.range", low, high)
+            case (let only?, _): value = t("review.preview.about", only)
+            default: value = KeelFormat.emDash
+            }
+            return OrderReviewRow(id: "commission", label: t("ticket.impact.commission"), value: value)
+        }
+        switch answer {
+        case .asking:
+            break
+        case .refused(let reason):
+            refusal = reason
+        case .notNeeded:
+            lines.append(OrderReviewRow(
+                id: "commission",
+                label: t("ticket.impact.commission"),
+                value: exercise?.action == .lapse ? t("review.preview.none") : t("review.preview.about", KeelFormat.usd(0))
+            ))
+        case .estimated:
+            lines.append(OrderReviewRow(
+                id: "buyingPower",
+                label: t("review.preview.buyingPower"),
+                value: KeelFormat.usd(combo?.summary.buyingPower ?? 0)
+            ))
+            if let draft = reviewedDraft {
+                let estimate = TicketCalculator.estimateWhatIf(draft, quote: quoteAtReview, account: environment.account)
+                lines.append(commission(estimate.commissionMin, estimate.commissionMax))
+            }
+        case .ready(let preview):
+            marginRows = self.marginRows(preview)
+            lines.append(commission(preview.commissionMin ?? preview.commission, preview.commissionMax ?? preview.commission))
+            if marginRows.isEmpty {
+                lines.append(OrderReviewRow(id: "margin", label: t("review.preview.margin"), value: t("review.preview.noMargin")))
+            }
+            if kind != .combo, let draft = reviewedDraft, !draft.isOption, draft.tradingHours != .regular {
+                outside = preview.initMarginAfterOutsideRth.map { t("review.preview.outside", KeelFormat.usd($0)) }
+                    ?? t("review.preview.noOutside")
+            }
+        }
+        return OrderReviewPreviewSection(
+            caption: answer == .estimated ? t("review.preview.comboCaption") : t("phrase.ibPreview"),
+            askingText: answer == .asking ? t("review.preview.asking") : nil,
+            marginHeads: marginRows.isEmpty ? [] : ["before", "change", "after"].map { t("review.preview.\($0)") },
+            marginRows: marginRows,
+            lines: lines,
+            outsideHoursText: outside,
+            refusalText: refusal?.text,
+            fixes: (refusal?.suggestedHoursChoices ?? []).map {
+                OrderReviewFix(id: $0, title: t("review.fix.\($0.rawValue)"))
+            },
+            cannotSendText: refusal.map { $0.suggestedHoursChoices.isEmpty } == true ? t("review.preview.cannotSend") : nil,
+            suggestionText: suggestedQuantity.map { t("review.preview.suggested", KeelFormat.integer($0)) },
+            useSuggestionTitle: suggestedQuantity == nil ? nil : t("review.preview.useSuggested")
+        )
+    }
+
+    private func marginRows(_ preview: OrderWhatIfPreview) -> [OrderReviewMarginRow] {
+        func row(_ id: String, _ before: Double?, _ change: Double?, _ after: Double?) -> OrderReviewMarginRow? {
+            guard let change = change ?? zipDifference(before, after) else { return nil }
+            return OrderReviewMarginRow(
+                id: id,
+                label: t("review.preview.\(id)"),
+                before: KeelFormat.decimal(before),
+                change: KeelFormat.signed(change),
+                after: KeelFormat.decimal(after)
+            )
+        }
+        return [
+            row("initial", preview.initMarginBefore, preview.initMarginChange, preview.initMarginAfter),
+            row("maintenance", preview.maintMarginBefore, preview.maintMarginChange, preview.maintMarginAfter),
+            row("equity", preview.equityWithLoanBefore, preview.equityWithLoanChange, preview.equityWithLoanAfter)
+        ].compactMap(\.self)
+    }
+
+    private func zipDifference(_ before: Double?, _ after: Double?) -> Double? {
+        guard let before, let after else { return nil }
+        return after - before
+    }
+
+    public var footer: OrderReviewFooterSection {
+        let isArmed = arming.isArmed
+        let status = isArmed ? "" : phrases.text(arming.statusReason)
+        return OrderReviewFooterSection(
+            statusText: arming.refusalText == nil ? status : "",
+            cancelTitle: t("review.action.cancel"),
+            confirmTitle: t(arming.isSending
+                ? "review.action.sending"
+                : isLive ? "review.action.confirmLive" : "review.action.confirm"),
+            confirmHelp: isArmed ? t("review.action.confirmHelp") : status,
+            isConfirmEnabled: isArmed,
+            isCancelEnabled: !arming.isSending,
+            isLive: isLive
+        )
+    }
+}

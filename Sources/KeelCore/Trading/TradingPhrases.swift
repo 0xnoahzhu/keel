@@ -1,0 +1,552 @@
+import Foundation
+import Synchronization
+import KeelDomain
+
+/// Writes orders, hours and option contracts in the user's language (`RULES.md` rule 16, `ANSWERS.md`).
+///
+/// Two ways lead to a text. An order's sentence, title and conditions are written from the order's own values, one key
+/// for each clause. The domain's explanations (why a choice is refused, what a field needs, when an order works) come as
+/// finished English: `text(_:)` finds the key whose English text it is and fills the user's version with the same values.
+/// Those keys have `fact` as their second part; words inside them have `term`. Text without a key is IB's own and stays
+/// as it is.
+public struct TradingPhrases: Sendable, Hashable {
+    public let localizer: Localizer
+    /// The calendar day the user reads this on: dates of another year show their year.
+    public let today: TradeDate
+
+    public init(localizer: Localizer = .english, today: TradeDate) {
+        self.localizer = localizer
+        self.today = today
+    }
+
+    public init(localizer: Localizer = .english, now: Date) {
+        self.init(localizer: localizer, today: EasternWallTime(date: now).calendarDate)
+    }
+
+    private var isEnglish: Bool { localizer.language == .english }
+
+    private func t(_ key: String, _ arguments: String...) -> String {
+        localizer.format(key, arguments: arguments)
+    }
+
+    // MARK: - Figures
+
+    /// A price with two decimals, or four when the price has them.
+    public func price(_ value: Double) -> String {
+        let cents = value * 100
+        return KeelFormat.decimal(value, decimals: abs(cents - cents.rounded()) > 1e-6 ? 4 : 2)
+    }
+
+    /// `"3.69"` or `"2 %"`.
+    public func distance(_ distance: TrailingDistance?) -> String {
+        guard let distance else { return KeelFormat.decimal(0) }
+        guard distance.mode == .percent else { return KeelFormat.decimal(distance.value) }
+        var digits = KeelFormat.decimal(distance.value, decimals: 4)
+        while digits.hasSuffix("0") { digits.removeLast() }
+        if digits.hasSuffix(".") { digits.removeLast() }
+        return "\(digits) %"
+    }
+
+    // MARK: - Days
+
+    /// `"Fri, Dec 4"`.
+    public func day(_ date: TradeDate) -> String {
+        if isEnglish { return date.label(relativeToYear: today.year) }
+        return formatted(date, date.year == today.year ? "EEEMMMd" : "EEEMMMdyyyy")
+    }
+
+    /// `"Dec 4"`.
+    public func shortDay(_ date: TradeDate) -> String {
+        if isEnglish { return date.year == today.year ? date.shortLabel : "\(date.shortLabel) \(date.year)" }
+        return formatted(date, date.year == today.year ? "MMMd" : "MMMdyyyy")
+    }
+
+    /// A day the domain wrote in English, in the user's words.
+    public func dayText(_ label: String) -> String {
+        guard !isEnglish, let date = parsedDay(label) else { return label }
+        return label.contains(",") ? day(date) : shortDay(date)
+    }
+
+    /// Reads `Fri, Dec 4`, `Dec 4`, `Dec 4 2027` or `20261204`. A label without a year means the next such day.
+    public func parsedDay(_ label: String) -> TradeDate? {
+        if let date = TradeDate(yyyymmdd: label) { return date }
+        guard let match = label.wholeMatch(of: #/(?:[A-Z][a-z]{2},? )?([A-Z][a-z]{2}) (\d{1,2})(?:,? (\d{4}))?/#),
+              let month = Self.months.firstIndex(of: String(match.1)),
+              let dayNumber = Int(match.2) else { return nil }
+        if let year = match.3.flatMap({ Int($0) }) {
+            return TradeDate(validatingYear: year, month: month + 1, day: dayNumber)
+        }
+        guard let sameYear = TradeDate(validatingYear: today.year, month: month + 1, day: dayNumber) else { return nil }
+        return sameYear.calendarDays(from: today) < -180
+            ? TradeDate(validatingYear: today.year + 1, month: month + 1, day: dayNumber)
+            : sameYear
+    }
+
+    /// `"7 days left"`.
+    public func daysLeft(_ days: Int) -> String {
+        if days <= 0 { return t("ticket.option.expiresToday") }
+        return days == 1 ? t("ticket.option.dayLeft") : t("ticket.option.daysLeft", String(days))
+    }
+
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    private static let dayCache = Mutex<[String: String]>([:])
+
+    /// A day through the system's formats for the language, with the digits 0 to 9 everywhere.
+    private func formatted(_ date: TradeDate, _ template: String) -> String {
+        let key = "\(localizer.language.rawValue)|\(template)|\(date.yyyymmdd)"
+        if let cached = Self.dayCache.withLock({ $0[key] }) { return cached }
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "\(localizer.language.localeIdentifier)@numbers=latn")
+        formatter.timeZone = TradeDate.easternTimeZone
+        formatter.setLocalizedDateFormatFromTemplate(template)
+        let text = formatter.string(from: date.easternDate(hour: 12, minute: 0))
+        Self.dayCache.withLock { $0[key] = text }
+        return text
+    }
+
+    private func weekdayName(_ english: String) -> String {
+        guard !isEnglish, let offset = (0..<7).first(where: { today.addingCalendarDays($0).weekday.fullName == english }) else {
+            return english
+        }
+        return formatted(today.addingCalendarDays(offset), "EEEE")
+    }
+
+    // MARK: - Names
+
+    public func typeLabel(_ type: OrderMenuEntryId) -> String {
+        t("ticket.type.\(type)")
+    }
+
+    /// What the type does. A type that waits for a price says in which direction.
+    public func typeNote(_ type: OrderMenuEntryId, side: OrderSide) -> String {
+        let sided = "ticket.typeNote.\(type).\(side == .buy ? "buy" : "sell")"
+        return Localizer.english.hasKey(sided) ? t(sided) : t("ticket.typeNote.\(type)")
+    }
+
+    public func hoursLabel(_ choice: TradingHoursChoice) -> String {
+        t("hours.choice.\(choice.rawValue)")
+    }
+
+    /// `"NVDA"`, or `"NVDA Dec 11 185 Call"` for an option.
+    public func contractName(_ contract: Contract, isPlural: Bool = false) -> String {
+        guard let option = contract.option else { return contract.symbol }
+        let key = "ticket.contract.\(option.right == .call ? "call" : "put")\(isPlural ? "s" : "")"
+        return t(key, contract.symbol, expiryDay(option), option.strikeLabel)
+    }
+
+    /// `"NVDA Dec 11 185 C"`, as the lists write it.
+    public func contractLabel(_ contract: Contract) -> String {
+        guard let option = contract.option else { return contract.symbol }
+        return "\(contract.symbol) \(expiryDay(option)) \(option.strikeLabel) \(option.right.rawValue)"
+    }
+
+    private func expiryDay(_ option: OptionSpec) -> String {
+        guard !isEnglish else { return option.shortExpiryLabel }
+        return expiryDay(option.expiry)
+    }
+
+    /// `"Dec 11"` for an expiry as IB writes it, `20261211`.
+    public func expiryDay(_ expiry: String) -> String {
+        guard let date = TradeDate(yyyymmdd: expiry) else { return expiry }
+        return isEnglish ? date.shortLabel : formatted(date, "MMMd")
+    }
+
+    /// `"NVDA Dec 11 185 Call"`, or `"NVDA shares"` for the stock leg of a strategy.
+    public func legName(_ leg: StrategyLeg) -> String {
+        let symbol = leg.symbol ?? ""
+        guard leg.kind == .option, let right = leg.right, let strike = leg.strike else { return t("review.combo.shares", symbol) }
+        return t(
+            right == .call ? "ticket.contract.call" : "ticket.contract.put",
+            symbol, expiryDay(leg.expiryId ?? ""), KeelFormat.decimal(strike, decimals: strike == strike.rounded() ? 0 : 1)
+        )
+    }
+
+    /// The name of a combination: a template of the strategy builder, or what the user's order carries.
+    public func comboName(_ name: String?) -> String {
+        guard let name, !name.isEmpty else { return t("ticket.combo.combination") }
+        guard let template = StrategyTemplateId.allCases.first(where: { $0.name == name }) else { return name }
+        return t("options.template.\(template.rawValue)")
+    }
+
+    /// The trade-date bar with session names and tooltips in the user's language.
+    public func coverageBar(_ bar: CoverageBar) -> TicketCoverageBar {
+        let names = PhraseBook(localizer: localizer)
+        return TicketCoverageBar(
+            segments: bar.segments.map { segment in
+                TicketCoverageBar.Segment(
+                    kind: segment.kind,
+                    title: names.sessionName(segment.kind),
+                    from: segment.from,
+                    to: segment.to,
+                    isCovered: segment.isCovered,
+                    help: t("ticket.hours.segment", names.sessionName(segment.kind), segment.startLabel, segment.endLabel)
+                )
+            },
+            ticks: bar.ticks,
+            nowPosition: bar.nowPosition,
+            nowLabel: t("ticket.hours.now")
+        )
+    }
+
+    // MARK: - Orders in Words
+
+    /// `"Buy limit 184.00"`, `"Sell trailing stop 2 %"`.
+    public func title(of draft: OrderDraft, quote: Quote? = nil, rule: PriceIncrementRule? = nil) -> String {
+        guard !draft.isCombo else {
+            return t(draft.side == .buy ? "ticket.title.buy" : "ticket.title.sell", "\(draft.contract.symbol) \(comboName(draft.comboName))")
+        }
+        let words: String
+        switch draft.menuEntryId {
+        case .stopLimit:
+            words = t("ticket.what.stopLimitShort", price(draft.limitPrice ?? 0))
+        case .trailingStop:
+            words = t("ticket.what.trailingStopShort", distance(draft.trailing))
+        default:
+            words = what(draft, quote: quote, rule: rule)
+        }
+        return t(draft.side == .buy ? "ticket.title.buy" : "ticket.title.sell", words)
+    }
+
+    /// The whole order as one sentence: what is bought or sold, at which price, for how long, in which hours, and on
+    /// which conditions (`ORDER-WINDOW-TYPES.md` §4.1).
+    public func sentence(
+        for draft: OrderDraft,
+        quantity: Int,
+        quote: Quote? = nil,
+        rule: PriceIncrementRule? = nil,
+        schedule: SessionSchedule,
+        now: Date
+    ) -> String {
+        let isBuying = draft.side == .buy
+        let hours = hoursClause(draft.isCombo ? .regular : draft.tradingHours, tif: draft.tif, schedule: schedule, now: now)
+        guard !draft.isCombo else {
+            return joined([title(of: draft), legCount(draft.comboLegs.count), comboPrice(draft), hours])
+        }
+        let head: String
+        if draft.isOption {
+            let name = contractName(draft.contract, isPlural: quantity != 1)
+            head = t(isBuying ? "ticket.sentence.buyContracts" : "ticket.sentence.sellContracts", KeelFormat.integer(quantity), name)
+        } else {
+            head = t(
+                isBuying ? "ticket.sentence.buyShares" : "ticket.sentence.sellShares",
+                KeelFormat.integer(quantity),
+                draft.contract.symbol
+            )
+        }
+        var parts = [head, what(draft, quote: quote, rule: rule)]
+        if let auction = draft.menuEntryId.flatMap({ OrderDescriber.auctionTiming(for: $0, now: now, schedule: schedule) }) {
+            switch (auction.kind, auction.isToday) {
+            case (.opening, _): parts.append(t("ticket.sentence.openingAuction", auction.timeLabel, day(auction.tradeDate)))
+            case (.closing, true): parts.append(t("ticket.sentence.closingAuctionToday", auction.timeLabel))
+            case (.closing, false): parts.append(t("ticket.sentence.closingAuction", auction.timeLabel, day(auction.tradeDate)))
+            }
+        } else {
+            if draft.tif == .gtd, let date = draft.goodTillDate, !date.isEmpty {
+                parts.append(t("ticket.tif.words.untilDate", dayText(date)))
+            } else {
+                parts.append(t("ticket.tif.words.\(draft.tif.rawValue)"))
+            }
+            parts.append(hours)
+        }
+        if let algorithm = draft.algoStrategy, !algorithm.isEmpty {
+            parts.append(algorithm == "Adaptive"
+                ? t("ticket.sentence.adaptive", t("ticket.priority.\((draft.adaptivePriority ?? .normal).rawValue)"))
+                : algorithm)
+        }
+        if let cancel = draft.cancelCondition {
+            parts.append(t("ticket.sentence.cancelIf", condition(cancel, isCancel: true)))
+        } else if let first = draft.conditions.first {
+            let words = draft.conditions.dropFirst().reduce(condition(first, isCancel: false)) {
+                t("ticket.condition.and", $0, condition($1, isCancel: false))
+            }
+            parts.append(t("ticket.sentence.onlyIf", words))
+        }
+        return joined(parts)
+    }
+
+    /// A working order as one sentence.
+    public func sentence(for order: Order, quote: Quote? = nil, schedule: SessionSchedule, now: Date) -> String {
+        sentence(
+            for: OrderTicketViewModel.draft(for: order),
+            quantity: order.totalQuantity,
+            quote: quote,
+            schedule: schedule,
+            now: now
+        )
+    }
+
+    public func joined(_ clauses: [String]) -> String {
+        clauses.joined(separator: t("ticket.sentence.separator"))
+    }
+
+    public func legCount(_ count: Int) -> String {
+        count == 1 ? t("ticket.combo.oneLeg") : t("ticket.combo.legs", String(count))
+    }
+
+    /// `"net debit 2.35"`, or `market`.
+    public func comboPrice(_ draft: OrderDraft) -> String {
+        guard draft.orderType != "MKT" else { return t("ticket.what.market") }
+        return t(draft.side == .buy ? "ticket.combo.netDebit" : "ticket.combo.netCredit", price(abs(draft.limitPrice ?? 0)))
+    }
+
+    /// `"SPY is above 615.00"`, or `"SPY rises above 615.00"` for a cancel condition.
+    public func condition(_ condition: OrderConditionSpec, isCancel: Bool) -> String {
+        let isAbove = condition.operator == .above
+        let key = isCancel ? (isAbove ? "risesAbove" : "fallsBelow") : (isAbove ? "isAbove" : "isBelow")
+        return t("ticket.condition.\(key)", condition.symbol ?? "", price(condition.threshold ?? 0))
+    }
+
+    /// `"regular hours (until 4:00 PM ET)"`. The end comes from the domain's rule for the time in force.
+    private func hoursClause(_ choice: TradingHoursChoice, tif: TimeInForce, schedule: SessionSchedule, now: Date) -> String {
+        let clause = HoursSentences.reviewHoursClause(
+            choice: choice,
+            tif: tif,
+            tradeDate: schedule.tradeDate(at: now),
+            schedule: schedule
+        )
+        let words = t("ticket.sentence.hours.\(choice.rawValue)")
+        guard let until = clause.firstMatch(of: #/\(until (.+) ET\)/#) else { return words }
+        return t("ticket.sentence.until", words, String(until.1))
+    }
+
+    /// What the order does, without its size and time.
+    func what(_ draft: OrderDraft, quote: Quote?, rule: PriceIncrementRule? = nil) -> String {
+        let isBuying = draft.side == .buy
+        let levels = TicketCalculator.levels(for: draft, quote: quote, rule: rule)
+        func key(_ name: String, _ values: Double?...) -> String {
+            localizer.format("ticket.what.\(name)", arguments: values.map { price($0 ?? 0) })
+        }
+        guard let type = draft.menuEntryId else {
+            let name = draft.orderType.lowercased()
+            return (draft.limitPrice ?? draft.stopPrice).map { "\(name) \(price($0))" } ?? name
+        }
+        let cap = draft.priceCap.flatMap { $0 > 0 ? key(isBuying ? "atMost" : "atLeast", $0) : nil }
+        let start = levels.start ?? draft.initialStop
+        let offset = abs(draft.offsetValue ?? 0)
+        switch type {
+        case .limit: return key("limit", draft.limitPrice ?? levels.referencePrice)
+        case .market: return key("market")
+        case .marketToLimit: return key("marketToLimit")
+        case .midPrice: return joined([key("midpoint")] + (cap.map { [$0] } ?? []))
+        case .stop: return key("stop", draft.stopPrice ?? levels.referencePrice)
+        case .stopLimit: return joined([key("stop", draft.stopPrice), key("thenLimit", draft.limitPrice)])
+        case .trailingStop, .trailingStopLimit:
+            let trail = start.map { t("ticket.what.trailingStopNow", distance(draft.trailing), price($0)) }
+                ?? t("ticket.what.trailingStop", distance(draft.trailing))
+            return type == .trailingStop ? trail : joined([trail, key("thenLimitPast", draft.limitOffset.map(abs))])
+        case .trailingMarketIfTouched:
+            return start.map { t("ticket.what.trailingTouchedNow", distance(draft.trailing), price($0)) }
+                ?? t("ticket.what.trailingTouched", distance(draft.trailing))
+        case .marketIfTouched: return key("marketIfTouched", draft.triggerPrice)
+        case .limitIfTouched: return joined([key("limitIfTouched", draft.triggerPrice), key("thenLimit", draft.limitPrice)])
+        case .marketOnOpen: return key("marketOnOpen")
+        case .limitOnOpen: return key("limitOnOpen", draft.limitPrice)
+        case .marketOnClose: return key("marketOnClose")
+        case .limitOnClose: return key("limitOnClose", draft.limitPrice)
+        case .relative:
+            let words = t(
+                isBuying ? "ticket.what.relativeBid" : "ticket.what.relativeAsk",
+                distance(TrailingDistance(mode: draft.offsetMode, value: offset))
+            )
+            return joined([words] + (cap.map { [$0] } ?? []))
+        case .snapToMidpoint:
+            guard offset > 1e-9 else { return key("snapMidpoint") }
+            return key(isBuying ? "snapMidpointLess" : "snapMidpointPlus", offset)
+        case .snapToMarket:
+            guard offset > 1e-9 else { return key(isBuying ? "snapAsk" : "snapBid") }
+            return key(isBuying ? "snapAskLess" : "snapBidPlus", offset)
+        }
+    }
+
+    // MARK: - Typed Prices
+
+    /// What a typed price became: `rounded to 184.05`, `bid 184.10`, `+0.50% from bid 184.10`.
+    public func priceNote(_ english: String) -> String {
+        guard !isEnglish else { return english }
+        if let match = english.wholeMatch(of: #/rounded to (\S+)/#) {
+            return t("ticket.note.rounded", String(match.1))
+        }
+        if let match = english.wholeMatch(of: #/(\S+) from (.+)/#) {
+            return t("ticket.note.moved", String(match.1), quoted(String(match.2)))
+        }
+        return quoted(english)
+    }
+
+    /// `"bid 184.10"` with the word in the user's language.
+    private func quoted(_ english: String) -> String {
+        let parts = english.split(separator: " ")
+        guard parts.count == 2, let key = Self.book.terms[String(parts[0])] else { return english }
+        return "\(localizer.string(key)) \(parts[1])"
+    }
+
+    // MARK: - The Domain's Explanations
+
+    /// An explanation of the domain in the user's language. Sentence by sentence: what has no key stays as it is.
+    public func text(_ english: String) -> String {
+        guard !isEnglish, !english.isEmpty else { return english }
+        if let whole = translation(of: english) { return whole }
+        let sentences = Self.sentences(of: english)
+        guard sentences.count > 1 else { return english }
+        let isFullWidth = localizer.language == .simplifiedChinese
+        return sentences.map { translation(of: $0) ?? $0 }.joined(separator: isFullWidth ? "" : " ")
+    }
+
+    /// A single word or name of the domain, such as a market holiday.
+    public func term(_ english: String) -> String {
+        isEnglish ? english : word(english, depth: 0)
+    }
+
+    /// The sentences of `english` that no key covers. Tests use it to keep the catalog complete.
+    func untranslated(in english: String) -> [String] {
+        let reader = isEnglish ? TradingPhrases(localizer: Localizer(language: .simplifiedChinese), today: today) : self
+        guard !english.isEmpty, reader.translation(of: english) == nil else { return [] }
+        return Self.sentences(of: english).filter { reader.translation(of: $0) == nil }
+    }
+
+    private func translation(of english: String, depth: Int = 0) -> String? {
+        if let key = Self.book.exact[english] { return localizer.string(key) }
+        guard depth < 3 else { return nil }
+        for template in Self.book.templates {
+            guard let captures = template.captures(in: english) else { continue }
+            return localizer.format(template.key, arguments: captures.map { word(String($0), depth: depth + 1) })
+        }
+        return nil
+    }
+
+    /// A value inside an explanation: a figure stays, a word, a day, a time or an order type is written anew.
+    private func word(_ english: String, depth: Int) -> String {
+        guard english.contains(where: \.isLowercase) || english.contains("ET") else { return english }
+        if let key = Self.book.terms[english] { return localizer.string(key) }
+        if let type = Self.book.types[english] { return typeLabel(type) }
+        if let choice = TradingHoursChoice.allCases.first(where: { $0.label == english }) { return hoursLabel(choice) }
+        if parsedDay(english) != nil { return dayText(english) }
+        if english.wholeMatch(of: #/[A-Z][a-z]+day/#) != nil { return weekdayName(english) }
+        if let clock = clock(english) { return clock }
+        if let match = english.wholeMatch(of: #/([A-Z][A-Z0-9. ]*) ([A-Z][a-z]{2} \d{1,2}) ([\d.]+) (Call|Put|C|P)s?/#) {
+            let day = dayText(String(match.2))
+            let isCall = match.4.hasPrefix("C")
+            guard match.4.count > 1 else { return "\(match.1) \(day) \(match.3) \(match.4)" }
+            return t(isCall ? "ticket.contract.call" : "ticket.contract.put", String(match.1), day, String(match.3))
+        }
+        if let whole = translation(of: english, depth: depth) { return whole }
+        let list = english.components(separatedBy: ", ")
+        return list.count > 1 ? joined(list.map { word($0, depth: depth) }) : english
+    }
+
+    /// `"at 9:30 AM ET tomorrow"`, `"Monday 9:30 AM ET"`, `"9:00 PM"`.
+    private func clock(_ english: String) -> String? {
+        guard let match = english.wholeMatch(of: #/(at )?([A-Z][a-z]+day )?(\d{1,2}:\d{2} [AP]M) ET( tomorrow)?/#) else {
+            return nil
+        }
+        let time = String(match.3)
+        let moment: String
+        if let weekday = match.2 {
+            moment = t("ticket.when.weekday", weekdayName(weekday.trimmingCharacters(in: .whitespaces)), time)
+        } else {
+            moment = t(match.4 == nil ? "ticket.when.time" : "ticket.when.tomorrow", time)
+        }
+        return match.1 == nil ? moment : t("ticket.when.at", moment)
+    }
+
+    /// Splits at a full stop that is followed by a new sentence.
+    static func sentences(of text: String) -> [String] {
+        var result: [String] = []
+        var start = text.startIndex
+        for boundary in text.matches(of: #/\. (?=[A-Z0-9])/#) {
+            let end = text.index(after: boundary.range.lowerBound)
+            result.append(String(text[start..<end]))
+            start = boundary.range.upperBound
+        }
+        result.append(String(text[start...]))
+        return result
+    }
+
+    // MARK: - Finding the Key of a Text
+
+    /// An English text with gaps, cut at its gaps.
+    private struct Template: Sendable {
+        let key: String
+        let pieces: [String]
+        let literalLength: Int
+
+        func captures(in text: String) -> [Substring]? {
+            Self.captures(pieces[...], in: text[...])
+        }
+
+        private static func captures(_ pieces: ArraySlice<String>, in text: Substring) -> [Substring]? {
+            guard let literal = pieces.first, text.hasPrefix(literal) else { return nil }
+            let rest = text.dropFirst(literal.count)
+            let remaining = pieces.dropFirst()
+            guard let next = remaining.first else { return rest.isEmpty ? [] : nil }
+            if next.isEmpty {
+                return remaining.count == 1 && isValue(rest) ? [rest] : nil
+            }
+            var from = rest.startIndex
+            while let range = rest.range(of: next, range: from..<rest.endIndex) {
+                let value = rest[..<range.lowerBound]
+                if isValue(value), let others = captures(remaining, in: rest[range.lowerBound...]) {
+                    return [value] + others
+                }
+                from = rest.index(after: range.lowerBound)
+            }
+            return nil
+        }
+
+        /// A value is short and stays inside its sentence.
+        private static func isValue(_ text: Substring) -> Bool {
+            !text.isEmpty && text.count <= 80 && text.firstMatch(of: #/\. [A-Z]/#) == nil
+        }
+    }
+
+    private struct Book: Sendable {
+        var exact: [String: String] = [:]
+        var templates: [Template] = []
+        var terms: [String: String] = [:]
+        var types: [String: OrderMenuEntryId] = [:]
+    }
+
+    /// Keys of earlier steps whose English text the domain and the broker also use.
+    private static let sharedKeys = [
+        "phrase.indexNotTradable", "phrase.heldAtIB", "phrase.outsideKeel", "phrase.cancelling", "phrase.arming",
+        "phrase.gateLocked", "phrase.gateDisconnected", "phrase.gateViewOnly"
+    ]
+
+    private static let book: Book = {
+        var book = Book()
+        let english = Localizer.english
+        for key in Localizer.allKeys(for: .english).sorted() {
+            let parts = key.split(separator: ".")
+            guard parts.count >= 3 else {
+                if sharedKeys.contains(key) { book.exact[english.string(key)] = key }
+                continue
+            }
+            let text = english.string(key)
+            if parts[1] == "term" {
+                book.terms[text] = key
+            } else if parts[1] == "fact" {
+                let pieces = text.replacingOccurrences(of: "%%", with: "%\u{0}")
+                    .components(separatedBy: "%@")
+                    .map { $0.replacingOccurrences(of: "%\u{0}", with: "%") }
+                if pieces.count == 1 {
+                    book.exact[pieces[0]] = key
+                } else {
+                    book.templates.append(
+                        Template(key: key, pieces: pieces, literalLength: pieces.reduce(0) { $0 + $1.count })
+                    )
+                }
+            }
+        }
+        book.templates.sort { ($0.literalLength, $1.key) > ($1.literalLength, $0.key) }
+        for entry in OrderMenu.entries {
+            book.types[entry.phrase] = entry.id
+            book.types[entry.label] = entry.id
+            book.types[entry.label.lowercased()] = entry.id
+            // `a market order`: the article and the last word often stand outside the gap of a template.
+            if let match = entry.phrase.wholeMatch(of: #/an? (.+) order/#) {
+                book.types[String(match.1)] = entry.id
+            }
+        }
+        return book
+    }()
+}
