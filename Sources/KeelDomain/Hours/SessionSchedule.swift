@@ -652,7 +652,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         }
         return customHolidays[date]
             ?? Self.standardNYSEHolidayName(on: date)
-            ?? (parsed == nil ? nil : "Market Holiday")
+            ?? ((parsed != nil && date.weekday.isWeekday) ? "Market Holiday" : nil)
     }
 
     /// Whether `date` is an active US trading day.

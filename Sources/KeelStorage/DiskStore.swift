@@ -313,6 +313,11 @@ public actor DiskStore {
             .appendingPathComponent("fills.jsonl", isDirectory: false)
     }
 
+    public nonisolated func knownTradeDatesFileURL(forAccountId accountId: String) throws(StorageError) -> URL {
+        try ledgerDirectory(forAccountId: accountId)
+            .appendingPathComponent("known-dates.json", isDirectory: false)
+    }
+
     // MARK: - Reset Keel Wipe (`LOCK-SPEC.md` §5)
 
     /// Wipes `config/`, `caches/`, and `logs/` while keeping `data/` (`watchlists.json`, `alerts.json`,

@@ -57,6 +57,19 @@ public struct SimulatedSubscriptionTracker: Sendable {
         let extendedHours: Bool
     }
 
+    private struct QuoteRoleCounts: Sendable, Hashable {
+        var foreground: Int = 0
+        var alert: Int = 0
+
+        var total: Int {
+            foreground + alert
+        }
+
+        var isAlertOnly: Bool {
+            foreground == 0 && alert > 0
+        }
+    }
+
     public let marketDataLinesLimit: Int
     public let depthLinesLimit: Int
     public let tickByTickStreamsLimit: Int
@@ -67,6 +80,8 @@ public struct SimulatedSubscriptionTracker: Sendable {
 
     /// Active streaming quote subscriptions in least-recently-used (`oldest -> newest`) order.
     public private(set) var quoteContracts: [Contract] = []
+    /// Alert-only quote subscriptions currently shed/deferred off active lines due to `marketDataLinesLimit` pressure, in FIFO order (`PLAN.md` `T26` §3).
+    public private(set) var deferredAlertContracts: [Contract] = []
     /// Active Level 2 order-book subscriptions in least-recently-used (`oldest -> newest`) order (`<= 3`).
     public private(set) var depthSubscriptions: [SimulatedDepthSubscription] = []
     /// Active Time & Sales tick-by-tick subscriptions in least-recently-used (`oldest -> newest`) order (`<= 3`).
@@ -78,7 +93,7 @@ public struct SimulatedSubscriptionTracker: Sendable {
     /// Whether quotes are paused due to a competing live session (`10197`).
     public var isPausedByCompetingSession: Bool = false
 
-    private var quoteReaderCounts: [String: Int] = [:]
+    private var quoteRoleCounts: [String: QuoteRoleCounts] = [:]
     private var timeAndSalesReaderCounts: [String: Int] = [:]
     private var historyStamps: [WeightedHistoryStamp] = []
 
@@ -100,12 +115,22 @@ public struct SimulatedSubscriptionTracker: Sendable {
         self.accountRefreshMinutes = max(1, accountRefreshMinutes)
     }
 
-    // MARK: - Quotes (`<= 100` Shared Market Data Lines, Ref-Counted by `Contract.id`)
+    // MARK: - Quotes (`<= 100` Shared Market Data Lines, Ref-Counted by `Contract.id` & `QuoteReaderRole`)
 
-    /// Subscribes `contracts` to streaming quotes, incrementing reader counts for already-active `Contract.id`s
-    /// and evicting the oldest shared market-data lines when exceeding `marketDataLinesLimit`.
+    /// Subscribes `contracts` to streaming quotes for `.foreground`, incrementing reader counts for already-active `Contract.id`s
+    /// and shedding alert-only lines first when exceeding `marketDataLinesLimit`.
     @discardableResult
     public mutating func subscribeQuotes(_ contracts: [Contract]) -> [Contract] {
+        subscribeQuotes(contracts, for: .foreground)
+    }
+
+    /// Subscribes `contracts` to streaming quotes under `role` (`.foreground` or `.alert`), sharing one line across concurrent
+    /// readers of the same `Contract.id` and shedding alert-only lines first when `marketDataLinesLimit` is reached (`PLAN.md` `T26` §3).
+    @discardableResult
+    public mutating func subscribeQuotes(
+        _ contracts: [Contract],
+        for role: QuoteReaderRole
+    ) -> [Contract] {
         var seenInCall = Set<String>()
         var activeBatch: [Contract] = []
 
@@ -113,13 +138,41 @@ public struct SimulatedSubscriptionTracker: Sendable {
             let key = Self.subscriptionKey(for: contract)
             guard seenInCall.insert(key).inserted else { continue }
 
-            let nextCount = (quoteReaderCounts[key] ?? 0) + 1
-            quoteReaderCounts[key] = nextCount
-            quoteContracts.removeAll { Self.subscriptionKey(for: $0) == key }
+            // 1. Already active on a shared line: increment role count and refresh LRU position.
+            if let activeIdx = quoteContracts.firstIndex(where: { Self.subscriptionKey(for: $0) == key }) {
+                var counts = quoteRoleCounts[key] ?? QuoteRoleCounts()
+                incrementCount(&counts, for: role)
+                quoteRoleCounts[key] = counts
+                quoteContracts.remove(at: activeIdx)
+                quoteContracts.append(contract)
+                activeBatch.append(contract)
+                continue
+            }
+
+            // 2. Currently deferred off-wire as an alert-only subscription.
+            var counts = quoteRoleCounts[key] ?? QuoteRoleCounts()
+            let wasDeferred = deferredAlertContracts.contains { Self.subscriptionKey(for: $0) == key }
+            if wasDeferred {
+                deferredAlertContracts.removeAll { Self.subscriptionKey(for: $0) == key }
+            }
+            incrementCount(&counts, for: role)
+            quoteRoleCounts[key] = counts
+
+            // If still alert-only while capacity is full with zero alert-only lines to rotate, defer without evicting foreground/live-bar lines.
+            if counts.isAlertOnly,
+               quoteContracts.count + liveBarSubscriptions.count >= marketDataLinesLimit,
+               !quoteContracts.contains(where: { isAlertOnlyKey(Self.subscriptionKey(for: $0)) }) {
+                deferredAlertContracts.append(contract)
+                continue
+            }
+
             quoteContracts.append(contract)
             activeBatch.append(contract)
 
-            let evictedQuoteIds = enforceSharedMarketDataLineLimit(preferringQuotesOverLiveBars: true)
+            let evictedQuoteIds = enforceSharedMarketDataLineLimit(
+                preferringQuotesOverLiveBars: true,
+                protectedQuoteKey: key
+            )
             if !evictedQuoteIds.isEmpty {
                 activeBatch.removeAll { evictedQuoteIds.contains(Self.subscriptionKey(for: $0)) }
             }
@@ -127,28 +180,69 @@ public struct SimulatedSubscriptionTracker: Sendable {
         return activeBatch
     }
 
-    /// Decrements reader counts for `contracts`, ending each quote subscription only when its last reader leaves.
-    public mutating func unsubscribeQuotes(_ contracts: [Contract]) {
-        guard !contracts.isEmpty else { return }
+    /// Decrements reader counts for `contracts` (preferring `.foreground`, falling back to `.alert` when no foreground lease is held),
+    /// ending each quote subscription only when its last reader leaves and promoting any deferred alert lines that now fit.
+    @discardableResult
+    public mutating func unsubscribeQuotes(_ contracts: [Contract]) -> [Contract] {
+        guard !contracts.isEmpty else { return [] }
         var seenInCall = Set<String>()
         for contract in contracts {
             let key = Self.subscriptionKey(for: contract)
             guard seenInCall.insert(key).inserted,
-                  let existing = quoteReaderCounts[key] else {
+                  var counts = quoteRoleCounts[key] else {
                 continue
             }
-            if existing > 1 {
-                quoteReaderCounts[key] = existing - 1
-            } else {
-                quoteReaderCounts.removeValue(forKey: key)
-                quoteContracts.removeAll { Self.subscriptionKey(for: $0) == key }
+            if counts.foreground > 0 {
+                counts.foreground -= 1
+            } else if counts.alert > 0 {
+                counts.alert -= 1
             }
+            applyUpdatedQuoteCounts(counts, forKey: key)
+        }
+        return promoteDeferredAlertsIfPossible()
+    }
+
+    /// Decrements reader counts for `contracts` under `role`, ending each quote subscription only when its last reader leaves
+    /// and returning any deferred alert contracts newly promoted onto active lines (`PLAN.md` `T26` §3).
+    @discardableResult
+    public mutating func unsubscribeQuotes(
+        _ contracts: [Contract],
+        for role: QuoteReaderRole
+    ) -> [Contract] {
+        guard !contracts.isEmpty else { return [] }
+        var seenInCall = Set<String>()
+        for contract in contracts {
+            let key = Self.subscriptionKey(for: contract)
+            guard seenInCall.insert(key).inserted,
+                  var counts = quoteRoleCounts[key] else {
+                continue
+            }
+            decrementCount(&counts, for: role)
+            applyUpdatedQuoteCounts(counts, forKey: key)
+        }
+        return promoteDeferredAlertsIfPossible()
+    }
+
+    /// Current total reader count (`foreground + alert`) for `contract`'s quote subscription (`0` when unsubscribed).
+    public func quoteReaderCount(for contract: Contract) -> Int {
+        quoteRoleCounts[Self.subscriptionKey(for: contract)]?.total ?? 0
+    }
+
+    /// Current role-specific reader count for `contract`'s quote subscription (`0` when unsubscribed under `role`).
+    public func quoteReaderCount(for contract: Contract, role: QuoteReaderRole) -> Int {
+        guard let counts = quoteRoleCounts[Self.subscriptionKey(for: contract)] else {
+            return 0
+        }
+        switch role {
+        case .foreground: return counts.foreground
+        case .alert: return counts.alert
         }
     }
 
-    /// Current active reader count for `contract`'s quote subscription (`0` when unsubscribed).
-    public func quoteReaderCount(for contract: Contract) -> Int {
-        quoteReaderCounts[Self.subscriptionKey(for: contract)] ?? 0
+    /// True when `contract` is currently active on a shared market-data line and held exclusively by `.alert` readers.
+    public func isAlertOnlyQuote(_ contract: Contract) -> Bool {
+        let key = Self.subscriptionKey(for: contract)
+        return isAlertOnlyKey(key) && quoteContracts.contains { Self.subscriptionKey(for: $0) == key }
     }
 
     // MARK: - Level 2 Market Depth (`<= 3` Books, Ref-Counted + LRU Eviction)
@@ -277,7 +371,10 @@ public struct SimulatedSubscriptionTracker: Sendable {
         )
         liveBarSubscriptions.append(updated)
         if existing == nil {
-            _ = enforceSharedMarketDataLineLimit(preferringQuotesOverLiveBars: false)
+            _ = enforceSharedMarketDataLineLimit(
+                preferringQuotesOverLiveBars: false,
+                protectedQuoteKey: nil
+            )
         }
         return (updated, existing == nil)
     }
@@ -291,6 +388,19 @@ public struct SimulatedSubscriptionTracker: Sendable {
         interval: BarInterval,
         extendedHours: Bool
     ) -> Bool {
+        unregisterLiveBarsAndPromoteQuotes(
+            contract: contract,
+            interval: interval,
+            extendedHours: extendedHours
+        ).ended
+    }
+
+    /// Decrements a `keepUpToDate` live candlestick subscription's reader count, promoting any deferred alert quote lines if capacity frees up.
+    public mutating func unregisterLiveBarsAndPromoteQuotes(
+        contract: Contract,
+        interval: BarInterval,
+        extendedHours: Bool
+    ) -> (ended: Bool, promotedQuotes: [Contract]) {
         let key = LiveBarKey(
             contractId: Self.subscriptionKey(for: contract),
             interval: interval,
@@ -303,7 +413,7 @@ public struct SimulatedSubscriptionTracker: Sendable {
                 extendedHours: $0.extendedHours
             ) == key
         }) else {
-            return false
+            return (false, [])
         }
 
         let current = liveBarSubscriptions[idx]
@@ -314,10 +424,11 @@ public struct SimulatedSubscriptionTracker: Sendable {
                 extendedHours: current.extendedHours,
                 readerCount: current.readerCount - 1
             )
-            return false
+            return (false, [])
         } else {
             liveBarSubscriptions.remove(at: idx)
-            return true
+            let promoted = promoteDeferredAlertsIfPossible()
+            return (true, promoted)
         }
     }
 
@@ -401,7 +512,8 @@ public struct SimulatedSubscriptionTracker: Sendable {
     /// Resets all active subscriptions and rolling historical counters.
     public mutating func reset() {
         quoteContracts.removeAll()
-        quoteReaderCounts.removeAll()
+        deferredAlertContracts.removeAll()
+        quoteRoleCounts.removeAll()
         depthSubscriptions.removeAll()
         timeAndSalesContracts.removeAll()
         timeAndSalesReaderCounts.removeAll()
@@ -417,23 +529,90 @@ public struct SimulatedSubscriptionTracker: Sendable {
         contract.id
     }
 
-    private mutating func enforceSharedMarketDataLineLimit(preferringQuotesOverLiveBars: Bool) -> Set<String> {
+    private func isAlertOnlyKey(_ key: String) -> Bool {
+        quoteRoleCounts[key]?.isAlertOnly ?? false
+    }
+
+    private func incrementCount(_ counts: inout QuoteRoleCounts, for role: QuoteReaderRole) {
+        switch role {
+        case .foreground:
+            counts.foreground += 1
+        case .alert:
+            counts.alert += 1
+        }
+    }
+
+    private func decrementCount(_ counts: inout QuoteRoleCounts, for role: QuoteReaderRole) {
+        switch role {
+        case .foreground:
+            if counts.foreground > 0 {
+                counts.foreground -= 1
+            }
+        case .alert:
+            if counts.alert > 0 {
+                counts.alert -= 1
+            }
+        }
+    }
+
+    private mutating func applyUpdatedQuoteCounts(_ counts: QuoteRoleCounts, forKey key: String) {
+        if counts.total > 0 {
+            quoteRoleCounts[key] = counts
+        } else {
+            quoteRoleCounts.removeValue(forKey: key)
+            quoteContracts.removeAll { Self.subscriptionKey(for: $0) == key }
+            deferredAlertContracts.removeAll { Self.subscriptionKey(for: $0) == key }
+        }
+    }
+
+    private mutating func promoteDeferredAlertsIfPossible() -> [Contract] {
+        var promoted: [Contract] = []
+        while quoteContracts.count + liveBarSubscriptions.count < marketDataLinesLimit,
+              !deferredAlertContracts.isEmpty {
+            let next = deferredAlertContracts.removeFirst()
+            let key = Self.subscriptionKey(for: next)
+            guard (quoteRoleCounts[key]?.total ?? 0) > 0 else { continue }
+            quoteContracts.append(next)
+            promoted.append(next)
+        }
+        return promoted
+    }
+
+    private mutating func enforceSharedMarketDataLineLimit(
+        preferringQuotesOverLiveBars: Bool,
+        protectedQuoteKey: String?
+    ) -> Set<String> {
         var evictedQuoteIds = Set<String>()
         while quoteContracts.count + liveBarSubscriptions.count > marketDataLinesLimit {
+            // 1. Always shed the oldest alert-only quote line FIRST (`MarketDataBudget` parity, `PLAN.md` `T26` §3),
+            //    parking it in `deferredAlertContracts` so it restores automatically when capacity frees up.
+            if let alertIdx = quoteContracts.firstIndex(where: { contract in
+                let key = Self.subscriptionKey(for: contract)
+                return key != protectedQuoteKey && isAlertOnlyKey(key)
+            }) {
+                let shed = quoteContracts.remove(at: alertIdx)
+                let key = Self.subscriptionKey(for: shed)
+                if !deferredAlertContracts.contains(where: { Self.subscriptionKey(for: $0) == key }) {
+                    deferredAlertContracts.append(shed)
+                }
+                evictedQuoteIds.insert(key)
+                continue
+            }
+
             if preferringQuotesOverLiveBars {
                 // Keep the newly added/promoted quote (`quoteContracts.last`) alive:
                 // evict older quotes first when available, otherwise evict the oldest live-bar stream.
                 if quoteContracts.count > 1 {
                     let evicted = quoteContracts.removeFirst()
                     let key = Self.subscriptionKey(for: evicted)
-                    quoteReaderCounts.removeValue(forKey: key)
+                    quoteRoleCounts.removeValue(forKey: key)
                     evictedQuoteIds.insert(key)
                 } else if !liveBarSubscriptions.isEmpty {
                     liveBarSubscriptions.removeFirst()
                 } else if !quoteContracts.isEmpty {
                     let evicted = quoteContracts.removeFirst()
                     let key = Self.subscriptionKey(for: evicted)
-                    quoteReaderCounts.removeValue(forKey: key)
+                    quoteRoleCounts.removeValue(forKey: key)
                     evictedQuoteIds.insert(key)
                 } else {
                     break
@@ -442,7 +621,7 @@ public struct SimulatedSubscriptionTracker: Sendable {
                 if !quoteContracts.isEmpty {
                     let evicted = quoteContracts.removeFirst()
                     let key = Self.subscriptionKey(for: evicted)
-                    quoteReaderCounts.removeValue(forKey: key)
+                    quoteRoleCounts.removeValue(forKey: key)
                     evictedQuoteIds.insert(key)
                 } else if liveBarSubscriptions.count > 1 {
                     liveBarSubscriptions.removeFirst()

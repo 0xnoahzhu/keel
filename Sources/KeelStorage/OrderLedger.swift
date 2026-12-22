@@ -188,10 +188,20 @@ public struct LedgerStatementMergeReport: Sendable, Hashable, Codable {
     }
 }
 
-/// Per-account daily execution ledger persisted under `data/ledger/<account>/fills.jsonl`.
+private struct KnownTradeDatesEnvelope: Sendable, Codable {
+    var schemaVersion: Int = 1
+    /// Trade dates that were over when their answer came.
+    var tradeDates: [TradeDate]
+    /// Trade dates that were still running when IB Gateway last answered: later fills may be missing.
+    var runningTradeDates: [TradeDate]?
+}
+
+/// Per-account daily execution ledger persisted under `data/ledger/<account>/fills.jsonl` (with complete-answer coverage in `known-dates.json`).
 ///
 /// - Groups every fill by **New York trade date** (`8:00 PM` ET evening roll, `6:00 PM` ET Sunday roll; `HOURS-SPEC.md` §1).
 /// - Stamps honest provenance (`Today (from IBKR)` / `IB Gateway` / `Recorded by Keel` / `IB statement`; `FEATURE-SPEC.md` §2, §9.3) and never presents Keel's partial local recording as complete multi-day history.
+/// - Remembers which `TradeDate`s were given a complete answer by IB Gateway or an imported IB statement (`PLAN.md` `T26`). An answer for the
+///   running day counts only as long as that day runs: whoever reads the Gateway asks once more after the day's end (`8:00 PM` ET) to close it.
 /// - Deduplicates live IB Gateway executions, Keel-recorded executions, and imported IB Flex XML/CSV statement fills.
 /// - Cancelled orders are reported directly by `KeelBroker.completedOrders()` for today only and are never recorded locally (`ANSWERS.md`, `PLAN.md` T23 §1).
 public actor OrderLedger {
@@ -204,6 +214,8 @@ public actor OrderLedger {
     public nonisolated let accountId: String
     private let diskStore: DiskStore
     private var fills: [OrderExecution] = []
+    private var knownDates: Set<TradeDate> = []
+    private var runningDates: Set<TradeDate> = []
     private var liveSessionConfirmedExecIds: Set<String> = []
     private var hasLoadedFromDisk: Bool = false
 
@@ -233,12 +245,70 @@ public actor OrderLedger {
 
     // MARK: - Disk Loading & Reset Survival
 
-    /// Loads `data/ledger/<account>/fills.jsonl` from `DiskStore` (any legacy `cancelled.jsonl` file already on disk is ignored, not deleted).
+    /// Loads `data/ledger/<account>/fills.jsonl` and `known-dates.json` from `DiskStore` (any legacy `cancelled.jsonl` file already on disk is ignored, not deleted).
     public func load() async throws(StorageError) {
         let fillsURL = try diskStore.fillsLedgerFileURL(forAccountId: accountId)
         let loadedFills = try await diskStore.readJSONLines(OrderExecution.self, at: fillsURL)
         fills = Self.sortedFillsDescending(loadedFills.filter { $0.accountId == accountId })
+
+        let knownURL = try diskStore.knownTradeDatesFileURL(forAccountId: accountId)
+        if let envelope = try await diskStore.readJSON(KnownTradeDatesEnvelope.self, at: knownURL) {
+            knownDates = Set(envelope.tradeDates)
+            runningDates = Set(envelope.runningTradeDates ?? [])
+        } else {
+            // Seed any previously persisted statement-sourced trade dates if `known-dates.json` did not exist yet.
+            knownDates = Set(
+                fills
+                    .filter { $0.source == .ibStatement }
+                    .map { Self.tradeDate(for: $0.contract, at: $0.timestamp) }
+            )
+        }
         hasLoadedFromDisk = true
+    }
+
+    // MARK: - Known / Complete Trade Dates (`PLAN.md` `T26`)
+
+    /// The trade dates of which this ledger has every fill, seen from `currentTradeDate`: past days that were over when IB Gateway or a statement answered for them, and the running day if IB Gateway has answered for it.
+    public func knownTradeDates(currentTradeDate: TradeDate) async throws(StorageError) -> Set<TradeDate> {
+        try await ensureLoaded()
+        return runningDates.contains(currentTradeDate) ? knownDates.union([currentTradeDate]) : knownDates
+    }
+
+    /// True when every fill of `tradeDate` is known (as opposed to an unanswered, or a partially observed day).
+    public func isTradeDateKnown(
+        _ tradeDate: TradeDate,
+        currentTradeDate: TradeDate
+    ) async throws(StorageError) -> Bool {
+        try await knownTradeDates(currentTradeDate: currentTradeDate).contains(tradeDate)
+    }
+
+    /// Records IB Gateway's answer to a question for executions, given at `answeredAt` and covering `coveredTradeDates` (also when it is empty: a day without trades).
+    ///
+    /// A day that was over by then is known for good; the day that was running is known while it runs; a later one is ignored.
+    @discardableResult
+    public func recordGatewayExecutions(
+        _ incoming: [OrderExecution],
+        coveredTradeDates: Set<TradeDate>,
+        answeredAt: Date
+    ) async throws(StorageError) -> [OrderExecution] {
+        let stored = try await recordExecutions(incoming, confirmedLiveFromIB: true)
+        let running = SessionSchedule.usEquities.tradeDate(at: answeredAt)
+        try await noteKnownTradeDates(
+            coveredTradeDates.filter { $0 < running },
+            running: coveredTradeDates.contains(running) ? running : nil
+        )
+        return stored
+    }
+
+    private func noteKnownTradeDates(_ dates: Set<TradeDate>, running: TradeDate? = nil) async throws(StorageError) {
+        let newKnown = knownDates.union(dates)
+        let newRunning = (running.map { [$0] } ?? runningDates).subtracting(newKnown)
+        guard newKnown != knownDates || newRunning != runningDates else { return }
+        knownDates = newKnown
+        runningDates = newRunning
+        let url = try diskStore.knownTradeDatesFileURL(forAccountId: accountId)
+        let envelope = KnownTradeDatesEnvelope(tradeDates: knownDates.sorted(), runningTradeDates: runningDates.sorted())
+        try await diskStore.writeJSON(envelope, to: url)
     }
 
     // MARK: - Recording Live & Local Fills
@@ -285,9 +355,11 @@ public actor OrderLedger {
         return storedResults
     }
 
-    /// Merges statement-sourced executions (`DataSourceTag.ibStatement`) from `StatementImporter`, deduplicating against existing IB Gateway, Keel-recorded, and prior statement fills.
+    /// Merges statement-sourced executions (`DataSourceTag.ibStatement`) from `StatementImporter`, deduplicating against existing IB Gateway, Keel-recorded, and prior statement fills, and marking the trade dates it covers as known, except `incompleteTradeDates`.
     public func mergeStatementExecutions(
-        _ statementExecutions: [OrderExecution]
+        _ statementExecutions: [OrderExecution],
+        coveredTradeDates explicitCoveredDates: Set<TradeDate> = [],
+        incompleteTradeDates: Set<TradeDate> = []
     ) async throws(StorageError) -> LedgerStatementMergeReport {
         try await ensureLoaded()
         var importedCount = 0
@@ -352,6 +424,8 @@ public actor OrderLedger {
             fills = Self.sortedFillsDescending(fills)
             try await persistFills()
         }
+
+        try await noteKnownTradeDates(coveredDates.union(explicitCoveredDates).subtracting(incompleteTradeDates))
 
         return LedgerStatementMergeReport(
             importedCount: importedCount,

@@ -400,15 +400,40 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     // MARK: - KeelBroker: Market-Data Subscriptions & Budget Tracking
 
     public func subscribeQuotes(_ contracts: [Contract]) async {
+        await subscribeQuotes(contracts, for: .foreground)
+    }
+
+    public func subscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async {
         catchUpAutomaticClockIfDue()
         guard !contracts.isEmpty else { return }
-        let activeBatch = subscriptions.subscribeQuotes(contracts)
+        let activeBatch = subscriptions.subscribeQuotes(contracts, for: role)
         let now = currentSimulationTimestamp(forTick: currentTick)
         emitBudgetSnapshot(asOf: now)
+        publishInitialQuotes(for: activeBatch, at: now)
+    }
 
-        guard isConnectionUp, !subscriptions.isPausedByCompetingSession else { return }
+    public func unsubscribeQuotes(_ contracts: [Contract]) async {
+        catchUpAutomaticClockIfDue()
+        guard !contracts.isEmpty else { return }
+        let promoted = subscriptions.unsubscribeQuotes(contracts)
+        let now = currentSimulationTimestamp(forTick: currentTick)
+        emitBudgetSnapshot(asOf: now)
+        publishInitialQuotes(for: promoted, at: now)
+    }
+
+    public func unsubscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async {
+        catchUpAutomaticClockIfDue()
+        guard !contracts.isEmpty else { return }
+        let promoted = subscriptions.unsubscribeQuotes(contracts, for: role)
+        let now = currentSimulationTimestamp(forTick: currentTick)
+        emitBudgetSnapshot(asOf: now)
+        publishInitialQuotes(for: promoted, at: now)
+    }
+
+    private func publishInitialQuotes(for contracts: [Contract], at now: Date) {
+        guard !contracts.isEmpty, isConnectionUp, !subscriptions.isPausedByCompetingSession else { return }
         let tick = effectiveQuoteTick
-        for contract in activeBatch {
+        for contract in contracts {
             let rootSym = contract.symbol
             if CanonicalMarket.rawInstrumentSpec(for: rootSym)?.feedKind == .delayed,
                delayedNoticeEmittedSymbols.insert(rootSym).inserted {
@@ -427,13 +452,6 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 }
             }
         }
-    }
-
-    public func unsubscribeQuotes(_ contracts: [Contract]) async {
-        catchUpAutomaticClockIfDue()
-        guard !contracts.isEmpty else { return }
-        subscriptions.unsubscribeQuotes(contracts)
-        emitBudgetSnapshot(asOf: currentSimulationTimestamp(forTick: currentTick))
     }
 
     public func subscribeDepth(_ contract: Contract, rows: Int) async {
@@ -537,12 +555,58 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         extendedHours: Bool
     ) async {
         catchUpAutomaticClockIfDue()
-        _ = subscriptions.unregisterLiveBars(
+        let outcome = subscriptions.unregisterLiveBarsAndPromoteQuotes(
             contract: contract,
             interval: interval,
             extendedHours: extendedHours
         )
-        emitBudgetSnapshot(asOf: currentSimulationTimestamp(forTick: currentTick))
+        let now = currentSimulationTimestamp(forTick: currentTick)
+        emitBudgetSnapshot(asOf: now)
+        publishInitialQuotes(for: outcome.promotedQuotes, at: now)
+    }
+
+    public func tradingSchedule(
+        for contract: Contract,
+        lastDays: Int
+    ) async throws -> [HistoricalDaySchedule] {
+        catchUpAutomaticClockIfDue()
+        try requireConnectedForQuery()
+        guard CanonicalMarket.rawInstrumentSpec(for: contract.symbol) != nil else {
+            throw BrokerError.unknownSymbol(contract.symbol)
+        }
+        guard lastDays > 0 else { return [] }
+        let now = currentSimulationTimestamp(forTick: currentTick)
+        subscriptions.recordHistoryRequest(at: now, weight: 1)
+        emitBudgetSnapshot(asOf: now)
+        let endTradeDate = SessionSchedule.usEquities.tradeDate(at: now)
+        return BarGenerator.historicalDaySchedules(
+            for: contract,
+            endingOn: endTradeDate,
+            lastDays: lastDays
+        )
+    }
+
+    public func volatilityHistory(
+        for contract: Contract,
+        kind: VolatilityKind,
+        lastDays: Int
+    ) async throws -> [VolatilityPoint] {
+        catchUpAutomaticClockIfDue()
+        try requireConnectedForQuery()
+        guard CanonicalMarket.rawInstrumentSpec(for: contract.symbol) != nil else {
+            throw BrokerError.unknownSymbol(contract.symbol)
+        }
+        guard lastDays > 0 else { return [] }
+        let now = currentSimulationTimestamp(forTick: currentTick)
+        subscriptions.recordHistoryRequest(at: now, weight: 1)
+        emitBudgetSnapshot(asOf: now)
+        let endTradeDate = SessionSchedule.usEquities.tradeDate(at: now)
+        return BarGenerator.volatilityPoints(
+            symbol: contract.symbol,
+            kind: kind,
+            endingOn: endTradeDate,
+            lastDays: lastDays
+        )
     }
 
     public func volumeProfile(

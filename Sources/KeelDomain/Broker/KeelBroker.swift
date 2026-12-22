@@ -19,7 +19,10 @@ public protocol KeelBroker: Sendable {
     func quoteAtFill(contract: Contract, at: Date) async -> BidAskSnapshot?
 
     func subscribeQuotes(_ contracts: [Contract]) async
+    /// Like `subscribeQuotes(_:)`, which means `.foreground`; a line that only `.alert` readers hold is the first to go when the lines run out.
+    func subscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async
     func unsubscribeQuotes(_ contracts: [Contract]) async
+    func unsubscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async
     func subscribeDepth(_ contract: Contract, rows: Int) async
     func unsubscribeDepth(_ contract: Contract) async
     func subscribeTimeAndSales(_ contract: Contract) async
@@ -37,6 +40,18 @@ public protocol KeelBroker: Sendable {
         interval: BarInterval,
         extendedHours: Bool
     ) async
+    /// The sessions of the last `lastDays` trading days, oldest first; a holiday has no entry. IB refuses the question for options
+    /// (`GATEWAY-FACTS.md`, "Past sessions"): their days come from the calendar of the underlying with the option's own hours.
+    func tradingSchedule(
+        for contract: Contract,
+        lastDays: Int
+    ) async throws -> [HistoricalDaySchedule]
+    /// Daily implied or realized volatility of the last `lastDays` trading days, oldest first, as annualized fractions.
+    func volatilityHistory(
+        for contract: Contract,
+        kind: VolatilityKind,
+        lastDays: Int
+    ) async throws -> [VolatilityPoint]
     func volumeProfile(contract: Contract, regularHoursOnly: Bool) async throws -> [VolumePriceBucket]
     func optionExpirations(underlying: String) async throws -> [OptionExpirationSpec]
     func optionChain(underlying: String, expiryId: String) async throws -> OptionChainSnapshot
@@ -62,6 +77,41 @@ public protocol KeelBroker: Sendable {
     func cancelOrder(id: String) async throws
     func cancelAllOrders() async throws
     func exerciseOption(_ request: OptionExerciseRequest) async throws
+}
+
+extension KeelBroker {
+    public func subscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async {
+        _ = role
+        await subscribeQuotes(contracts)
+    }
+
+    public func unsubscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async {
+        _ = role
+        await unsubscribeQuotes(contracts)
+    }
+
+    public func tradingSchedule(
+        for contract: Contract,
+        lastDays: Int
+    ) async throws -> [HistoricalDaySchedule] {
+        _ = (contract, lastDays)
+        throw BrokerError.gatewayError(
+            code: 162,
+            message: "Historical trading schedule is not available."
+        )
+    }
+
+    public func volatilityHistory(
+        for contract: Contract,
+        kind: VolatilityKind,
+        lastDays: Int
+    ) async throws -> [VolatilityPoint] {
+        _ = (contract, kind, lastDays)
+        throw BrokerError.gatewayError(
+            code: 162,
+            message: "Historical volatility data is not available."
+        )
+    }
 }
 
 /// Snapshot of deterministic simulation controls exposed for the `Simulate` menu (`PLAN.md` §1.2, `chrome.js`).

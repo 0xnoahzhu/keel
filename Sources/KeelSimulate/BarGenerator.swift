@@ -2214,6 +2214,141 @@ public enum BarGenerator: Sendable {
         )
     }
 
+    /// Returns up to `lastDays` active historical trading-day schedule records for `contract` ending on or before `endTradeDate` (oldest first, omitting holidays, matching `KeelBroker.tradingSchedule`, `PLAN.md` `T26` §1).
+    public static func historicalDaySchedules(
+        for contract: Contract,
+        endingOn endTradeDate: TradeDate = .canonicalMockToday,
+        lastDays: Int
+    ) -> [HistoricalDaySchedule] {
+        guard lastDays > 0 else { return [] }
+        let profile: SessionSchedule.Profile
+        let fullDayRegularCloseMinute: Int
+        switch contract.kind {
+        case .stock, .etf:
+            profile = .usEquities
+            fullDayRegularCloseMinute = 960
+        case .option:
+            switch CanonicalMarket.optionSessionGroup(underlying: contract.symbol) {
+            case .extendedRegular400:
+                profile = .extendedOptions
+                fullDayRegularCloseMinute = 960
+            case .extendedRegular415:
+                profile = .extendedOptions
+                fullDayRegularCloseMinute = 975
+            case .regularOnly415:
+                profile = .regularHoursOnly
+                fullDayRegularCloseMinute = 975
+            case .regularOnly400:
+                profile = .regularHoursOnly
+                fullDayRegularCloseMinute = 960
+            }
+        case .index:
+            profile = .regularHoursOnly
+            fullDayRegularCloseMinute = 960
+        }
+
+        let startOffset = calendar.tradingDays.last ?? -580
+        var cursorOffset = min(dayMaxOffset, endTradeDate.mockDayOffset)
+        var collectedReversed: [HistoricalDaySchedule] = []
+        collectedReversed.reserveCapacity(lastDays)
+
+        while cursorOffset >= startOffset && collectedReversed.count < lastDays {
+            if isTradingDay(dayOffset: cursorOffset) {
+                let td = TradeDate(mockDayOffset: cursorOffset)
+                let isHalf = isHalfDay(dayOffset: cursorOffset)
+                let regOpen = 570
+                let regClose = isHalf ? 780 : fullDayRegularCloseMinute
+                let regStart = EasternWallTime(calendarDate: td, minuteOfDay: regOpen)
+                let regEnd = EasternWallTime(calendarDate: td, minuteOfDay: regClose)
+                let liquid = (try? HoursInterval(start: regStart, end: regEnd)).map { [$0] } ?? []
+
+                switch profile {
+                case .usEquities:
+                    let prevDay = td.addingCalendarDays(-1)
+                    let overnightStart = EasternWallTime(calendarDate: prevDay, minuteOfDay: 1_260)
+                    let extCloseMinute = isHalf ? 1_020 : 1_200
+                    let extEnd = EasternWallTime(calendarDate: td, minuteOfDay: extCloseMinute)
+                    let trading = (try? HoursInterval(start: overnightStart, end: extEnd)).map { [$0] } ?? []
+                    collectedReversed.append(
+                        HistoricalDaySchedule(
+                            tradeDate: td,
+                            tradingIntervals: trading,
+                            liquidIntervals: liquid,
+                            regularOpenMinute: regOpen,
+                            regularCloseMinute: regClose,
+                            extendedCloseMinute: extCloseMinute,
+                            includesEarlyInTradingHours: false,
+                            hasEarlyPauseGap: true
+                        )
+                    )
+                case .extendedOptions:
+                    let preStart = EasternWallTime(calendarDate: td, minuteOfDay: 450)
+                    let preEnd = EasternWallTime(calendarDate: td, minuteOfDay: 565)
+                    let extCloseMinute = isHalf ? 795 : 975
+                    let extEnd = EasternWallTime(calendarDate: td, minuteOfDay: extCloseMinute)
+                    var trading: [HoursInterval] = []
+                    if let preIv = try? HoursInterval(start: preStart, end: preEnd) {
+                        trading.append(preIv)
+                    }
+                    if let mainIv = try? HoursInterval(start: regStart, end: extEnd) {
+                        trading.append(mainIv)
+                    }
+                    collectedReversed.append(
+                        HistoricalDaySchedule(
+                            tradeDate: td,
+                            tradingIntervals: trading,
+                            liquidIntervals: liquid,
+                            regularOpenMinute: regOpen,
+                            regularCloseMinute: regClose,
+                            extendedCloseMinute: extCloseMinute,
+                            includesEarlyInTradingHours: false,
+                            hasEarlyPauseGap: false
+                        )
+                    )
+                case .regularHoursOnly:
+                    collectedReversed.append(
+                        HistoricalDaySchedule(
+                            tradeDate: td,
+                            tradingIntervals: liquid,
+                            liquidIntervals: liquid,
+                            regularOpenMinute: regOpen,
+                            regularCloseMinute: regClose,
+                            extendedCloseMinute: regClose,
+                            includesEarlyInTradingHours: false,
+                            hasEarlyPauseGap: false
+                        )
+                    )
+                }
+            }
+            cursorOffset -= 1
+        }
+
+        return collectedReversed.reversed()
+    }
+
+    /// Returns up to `lastDays` daily `VolatilityPoint` observations (oldest first) for `rawSymbol` and `kind` ending on or before `endTradeDate` (`PLAN.md` `T26` §2).
+    public static func volatilityPoints(
+        symbol rawSymbol: String,
+        kind: VolatilityKind,
+        endingOn endTradeDate: TradeDate = .canonicalMockToday,
+        lastDays: Int = 60
+    ) -> [VolatilityPoint] {
+        guard lastDays > 0 else { return [] }
+        let maxAvailable = maxHistoricalDailyBars - 40
+        let fetchCount = (endTradeDate >= .canonicalMockToday)
+            ? min(lastDays, maxAvailable)
+            : maxAvailable
+        let fullSeries = volatilityHistory(symbol: rawSymbol, days: fetchCount)
+        let filtered = (endTradeDate >= .canonicalMockToday)
+            ? fullSeries
+            : fullSeries.filter { $0.tradeDate <= endTradeDate }
+        let sliced = filtered.count > lastDays ? Array(filtered.suffix(lastDays)) : filtered
+        return sliced.map { pt in
+            let v = (kind == .implied) ? pt.impliedVolatility : pt.historicalVolatility
+            return VolatilityPoint(tradeDate: pt.tradeDate, value: v)
+        }
+    }
+
     /// Returns a `SessionSchedule` backed by `BarGenerator`'s full historical and forward NYSE calendar
     /// (as far back as all 400 daily bars reach, plus any explicit IB `tradingHours`/`liquidHours` on `contract`).
     public static func sessionSchedule(

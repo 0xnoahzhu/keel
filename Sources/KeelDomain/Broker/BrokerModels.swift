@@ -546,6 +546,64 @@ public struct BarQuery: Sendable, Hashable, Codable {
     }
 }
 
+/// Priority role of a quote subscriber across the shared market-data line budget (`PLAN.md` `T26` §3).
+public enum QuoteReaderRole: String, Sendable, Hashable, Codable, CaseIterable {
+    /// Active UI consumer (visible surface, held position, working order, or market strip) — retained ahead of alert-only lines.
+    case foreground
+    /// Background alert watcher — first to be shed when shared market-data lines reach capacity.
+    case alert
+}
+
+/// Kind of annualized volatility series requested from `KeelBroker.volatilityHistory` (`PLAN.md` `T26` §2, `GATEWAY-FACTS.md`).
+public enum VolatilityKind: String, Sendable, Hashable, Codable, CaseIterable {
+    /// Option implied volatility (IB `reqHistoricalData` `whatToShow = "OPTION_IMPLIED_VOLATILITY"`).
+    case implied
+    /// Realized / historical volatility (IB `reqHistoricalData` `whatToShow = "HISTORICAL_VOLATILITY"`).
+    case realized
+
+    /// Convenience alias for `.realized` matching IB's `"HISTORICAL_VOLATILITY"` naming.
+    public static let historical: VolatilityKind = .realized
+
+    /// IB `reqHistoricalData` `whatToShow` string corresponding to this volatility kind.
+    public var ibWhatToShow: String {
+        switch self {
+        case .implied:
+            return "OPTION_IMPLIED_VOLATILITY"
+        case .realized:
+            return "HISTORICAL_VOLATILITY"
+        }
+    }
+}
+
+/// Single daily volatility sample returned by `KeelBroker.volatilityHistory` (`PLAN.md` `T26` §2).
+public struct VolatilityPoint: Sendable, Hashable, Codable, Identifiable {
+    public let tradeDate: TradeDate
+    /// Annualized volatility fraction (e.g. `0.48` for `48.0%`), corresponding to the daily bar's `close`.
+    public let value: Double
+    public let open: Double?
+    public let high: Double?
+    public let low: Double?
+
+    public init(
+        tradeDate: TradeDate,
+        value: Double,
+        open: Double? = nil,
+        high: Double? = nil,
+        low: Double? = nil
+    ) {
+        self.tradeDate = tradeDate
+        self.value = value.isFinite ? max(0.0, value) : 0.0
+        self.open = open.flatMap { $0.isFinite ? max(0.0, $0) : nil }
+        self.high = high.flatMap { $0.isFinite ? max(0.0, $0) : nil }
+        self.low = low.flatMap { $0.isFinite ? max(0.0, $0) : nil }
+    }
+
+    public var id: TradeDate { tradeDate }
+    public var close: Double { value }
+    public var volatility: Double { value }
+    public var percent: Double { value * 100.0 }
+}
+
 /// Price-level volume bucket returned by `KeelBroker.volumeProfile` (`reqHistogramData` / `KD.volumeProfile`).
 public struct VolumePriceBucket: Sendable, Hashable, Codable {
     public let price: Double

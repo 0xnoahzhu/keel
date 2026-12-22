@@ -28,6 +28,37 @@ public struct StatementSkippedRow: Sendable, Hashable, Codable {
     }
 }
 
+/// The days one statement says it covers, for one account.
+public struct StatementPeriod: Sendable, Hashable, Codable {
+    /// `nil` where the file names its account elsewhere.
+    public let accountId: String?
+    public let dates: ClosedRange<TradeDate>
+    /// When IB wrote the statement. The trade date that was running then is not complete in it.
+    public let generatedAt: Date?
+
+    public init(accountId: String?, dates: ClosedRange<TradeDate>, generatedAt: Date? = nil) {
+        self.accountId = accountId
+        self.dates = dates
+        self.generatedAt = generatedAt
+    }
+
+    /// The trading days of the period that were over when the statement was written.
+    public var completeTradeDates: Set<TradeDate> {
+        let schedule = SessionSchedule.usEquities
+        let running = generatedAt.map { schedule.tradeDate(at: $0) }
+        var result = Set<TradeDate>()
+        // Twenty years are more than IB puts into a statement; a wider span is a misread one.
+        guard dates.upperBound.calendarDays(from: dates.lowerBound) <= 7_300 else { return result }
+        var cursor = dates.lowerBound
+        while cursor <= dates.upperBound {
+            if let running, cursor >= running { break }
+            if schedule.isTradingDay(cursor) { result.insert(cursor) }
+            cursor = cursor.addingCalendarDays(1)
+        }
+        return result
+    }
+}
+
 /// Parsed output from `StatementImporter` before or after merging into `OrderLedger`.
 public struct StatementParseResult: Sendable, Hashable, Codable {
     public let format: StatementFormat
@@ -35,19 +66,34 @@ public struct StatementParseResult: Sendable, Hashable, Codable {
     public let executions: [OrderExecution]
     public let skippedSummaryRowCount: Int
     public let skippedRows: [StatementSkippedRow]
+    /// The periods the file states for the imported account.
+    public let coveredPeriods: [StatementPeriod]
+    /// Trade dates of which the file holds rows but not all fills: outside its period, still running when it was written, or with a row Keel could not take over.
+    public let incompleteTradeDates: Set<TradeDate>
+
+    /// Trade dates the statement answers completely by its period, whether they have fills or not.
+    public var completeTradeDates: Set<TradeDate> {
+        coveredPeriods
+            .reduce(into: Set<TradeDate>()) { $0.formUnion($1.completeTradeDates) }
+            .subtracting(incompleteTradeDates)
+    }
 
     public init(
         format: StatementFormat,
         detectedAccountId: String?,
         executions: [OrderExecution],
         skippedSummaryRowCount: Int,
-        skippedRows: [StatementSkippedRow]
+        skippedRows: [StatementSkippedRow],
+        coveredPeriods: [StatementPeriod] = [],
+        incompleteTradeDates: Set<TradeDate> = []
     ) {
         self.format = format
         self.detectedAccountId = detectedAccountId
         self.executions = executions
         self.skippedSummaryRowCount = skippedSummaryRowCount
         self.skippedRows = skippedRows
+        self.coveredPeriods = coveredPeriods
+        self.incompleteTradeDates = incompleteTradeDates
     }
 }
 
@@ -90,7 +136,11 @@ public enum StatementImporter {
             filterAccountId: ledger.accountId,
             outOfScopePolicy: outOfScopePolicy
         )
-        let mergeReport = try await ledger.mergeStatementExecutions(parsed.executions)
+        let mergeReport = try await ledger.mergeStatementExecutions(
+            parsed.executions,
+            coveredTradeDates: parsed.completeTradeDates,
+            incompleteTradeDates: parsed.incompleteTradeDates
+        )
         return StatementImportResult(parseResult: parsed, mergeReport: mergeReport)
     }
 
@@ -170,6 +220,7 @@ public enum StatementImporter {
             fromRawRows: collector.rawTradeRows,
             format: .flexXML,
             detectedAccountId: collector.statementAccountId,
+            periods: collector.periods,
             defaultAccountId: defaultAccountId,
             filterAccountId: filterAccountId,
             outOfScopePolicy: outOfScopePolicy
@@ -194,6 +245,8 @@ public enum StatementImporter {
 
         var detectedAccountId: String?
         var currentSectionAccountId: String?
+        var periods: [StatementPeriod] = []
+        var generatedAt: Date?
         var extractedRawRows: [(rowNumber: Int, fields: [String: String])] = []
         var activeFlatHeader: [String]?
         var activeTradesSectionHeader: [String]?
@@ -216,6 +269,29 @@ public enum StatementImporter {
 
             // IB Multi-section Flex CSV envelope markers (`BOF`, `EOF`, `BOA`, `EOA`, `BOS`, `EOS`).
             if ["bof", "eof", "boa", "eoa", "bos", "eos"].contains(firstLower) {
+                if firstLower == "bof" || firstLower == "boa" {
+                    // `BOF`, account, query name, number of accounts, from, to, date and time of writing.
+                    let dateCells = cells.indices.dropFirst().filter { Self.parseStatementTradeDate(cells[$0]) != nil }
+                    if dateCells.count >= 2,
+                       let from = Self.parseStatementTradeDate(cells[dateCells[0]]),
+                       let to = Self.parseStatementTradeDate(cells[dateCells[1]]),
+                       from <= to {
+                        var written: Date?
+                        if dateCells.count >= 3 {
+                            let index = dateCells[2]
+                            let time = index + 1 < cells.count ? ";" + cells[index + 1] : ""
+                            written = Self.parseFlexibleEasternOrISOTimestamp(cells[index] + time)
+                                ?? Self.parseFlexibleEasternOrISOTimestamp(cells[index])
+                        }
+                        periods.append(
+                            StatementPeriod(
+                                accountId: cells[1].isEmpty ? nil : cells[1],
+                                dates: from...to,
+                                generatedAt: written
+                            )
+                        )
+                    }
+                }
                 if firstLower == "boa", cells.count >= 2, !cells[1].isEmpty {
                     currentSectionAccountId = cells[1]
                     if detectedAccountId == nil {
@@ -225,6 +301,23 @@ public enum StatementImporter {
                     currentSectionAccountId = nil
                 }
                 activeFlatHeader = nil
+                continue
+            }
+
+            if cells.count >= 4,
+               firstLower == "statement",
+               cells[1].lowercased() == "data",
+               cells[2].lowercased() == "period",
+               let parsedPeriod = Self.parseStatementPeriodRange(cells[3]) {
+                periods.append(StatementPeriod(accountId: nil, dates: parsedPeriod))
+                continue
+            }
+
+            if cells.count >= 4,
+               firstLower == "statement",
+               cells[1].lowercased() == "data",
+               cells[2].lowercased() == "whengenerated" {
+                generatedAt = Self.parseFlexibleEasternOrISOTimestamp(cells[3])
                 continue
             }
 
@@ -299,6 +392,9 @@ public enum StatementImporter {
             fromRawRows: extractedRawRows,
             format: .csv,
             detectedAccountId: detectedAccountId,
+            periods: periods.map {
+                StatementPeriod(accountId: $0.accountId, dates: $0.dates, generatedAt: $0.generatedAt ?? generatedAt)
+            },
             defaultAccountId: defaultAccountId,
             filterAccountId: filterAccountId,
             outOfScopePolicy: outOfScopePolicy
@@ -311,6 +407,7 @@ public enum StatementImporter {
         fromRawRows rawRows: [(rowNumber: Int, fields: [String: String])],
         format: StatementFormat,
         detectedAccountId: String?,
+        periods: [StatementPeriod],
         defaultAccountId: String,
         filterAccountId: String?,
         outOfScopePolicy: OutOfScopeImportPolicy
@@ -318,6 +415,7 @@ public enum StatementImporter {
         var executions: [OrderExecution] = []
         var skippedSummaryCount = 0
         var skippedRows: [StatementSkippedRow] = []
+        var incompleteTradeDates = Set<TradeDate>()
         var syntheticOccurrenceCounts: [String: Int] = [:]
 
         let normalizedFilterAccount: String?
@@ -329,6 +427,18 @@ public enum StatementImporter {
             }
         } else {
             normalizedFilterAccount = nil
+        }
+
+        let importedAccount = normalizedFilterAccount ?? detectedAccountId ?? defaultAccountId
+        let coveredPeriods = periods.filter { ($0.accountId ?? detectedAccountId ?? defaultAccountId) == importedAccount }
+
+        /// A fill of the account that Keel leaves out: what was held on that day cannot be worked out from the others.
+        func noteFillLeftOut(_ fields: [String: String], rowNumber: Int) {
+            if let timestamp = try? parseStatementTimestamp(from: fields, rowNumber: rowNumber) {
+                incompleteTradeDates.insert(SessionSchedule.usEquities.tradeDate(at: timestamp))
+            } else {
+                for period in coveredPeriods { incompleteTradeDates.formUnion(period.completeTradeDates) }
+            }
         }
 
         for entry in rawRows {
@@ -402,6 +512,7 @@ public enum StatementImporter {
                     throw .validationFailed("Row \(entry.rowNumber) (\(rawSymbol)): \(reason)")
                 }
                 skippedRows.append(StatementSkippedRow(rowNumber: entry.rowNumber, symbol: rawSymbol, reason: reason))
+                noteFillLeftOut(f, rowNumber: entry.rowNumber)
                 continue
             }
 
@@ -441,6 +552,7 @@ public enum StatementImporter {
                     throw .validationFailed("Row \(entry.rowNumber): \(reason)")
                 }
                 skippedRows.append(StatementSkippedRow(rowNumber: entry.rowNumber, symbol: contract.symbol, reason: reason))
+                noteFillLeftOut(f, rowNumber: entry.rowNumber)
                 continue
             }
             let roundedSignedQty = Int(roundedQtyDouble)
@@ -551,9 +663,19 @@ public enum StatementImporter {
                 skippedRows.append(
                     StatementSkippedRow(rowNumber: entry.rowNumber, symbol: contract.symbol, reason: error.description)
                 )
+                noteFillLeftOut(f, rowNumber: entry.rowNumber)
                 continue
             }
             executions.append(execution)
+        }
+
+        // A fill after 8:00 PM belongs to the next trade date, which the period does not hold in full.
+        if !coveredPeriods.isEmpty {
+            let complete = coveredPeriods.reduce(into: Set<TradeDate>()) { $0.formUnion($1.completeTradeDates) }
+            for execution in executions {
+                let date = OrderLedger.tradeDate(for: execution.contract, at: execution.timestamp)
+                if !complete.contains(date) { incompleteTradeDates.insert(date) }
+            }
         }
 
         return StatementParseResult(
@@ -561,7 +683,9 @@ public enum StatementImporter {
             detectedAccountId: detectedAccountId,
             executions: executions,
             skippedSummaryRowCount: skippedSummaryCount,
-            skippedRows: skippedRows
+            skippedRows: skippedRows,
+            coveredPeriods: coveredPeriods,
+            incompleteTradeDates: incompleteTradeDates
         )
     }
 
@@ -833,7 +957,7 @@ public enum StatementImporter {
         throw .statementParseFailed("Row \(rowNumber): missing dateTime or tradeDate.")
     }
 
-    private static func parseFlexibleEasternOrISOTimestamp(_ raw: String) -> Date? {
+    fileprivate static func parseFlexibleEasternOrISOTimestamp(_ raw: String) -> Date? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -1099,6 +1223,57 @@ public enum StatementImporter {
         guard let value = Double(cleaned), value.isFinite else { return nil }
         return Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")) ?? Decimal(value)
     }
+
+    fileprivate static func parseStatementTradeDate(_ raw: String) -> TradeDate? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let firstToken = trimmed.split { $0 == ";" || $0 == "T" || $0.isWhitespace }.first.map(String.init) ?? trimmed
+        if let ymd = parseYMD(firstToken) {
+            return TradeDate(validatingYear: ymd.year, month: ymd.month, day: ymd.day)
+        }
+        // Full or abbreviated English month format in Activity CSV Period (`"November 24, 2026"` / `"Dec 4, 2026"`).
+        let words = trimmed
+            .uppercased()
+            .replacingOccurrences(of: ",", with: " ")
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+        if words.count == 3 {
+            let prefix0 = String(words[0].prefix(3))
+            let prefix1 = String(words[1].prefix(3))
+            if let month = monthMap[prefix0],
+               let day = Int(words[1]),
+               let year = Int(words[2]),
+               let valid = TradeDate(validatingYear: year, month: month, day: day) {
+                return valid
+            }
+            if let day = Int(words[0]),
+               let month = monthMap[prefix1],
+               let year = Int(words[2]),
+               let valid = TradeDate(validatingYear: year, month: month, day: day) {
+                return valid
+            }
+        }
+        return nil
+    }
+
+    fileprivate static func parseStatementPeriodRange(_ raw: String) -> ClosedRange<TradeDate>? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let single = parseStatementTradeDate(trimmed) {
+            return single...single
+        }
+        let parts = trimmed
+            .replacingOccurrences(of: "\u{2013}", with: " - ")
+            .components(separatedBy: " - ")
+        if parts.count == 2,
+           let start = parseStatementTradeDate(parts[0]),
+           let end = parseStatementTradeDate(parts[1]),
+           start <= end {
+            return start...end
+        }
+        return nil
+    }
+
 }
 
 // MARK: - SAX XML Delegate Supporting Attribute-Based & Child-Element IB Flex XML
@@ -1106,10 +1281,13 @@ public enum StatementImporter {
 private final class FlexXMLCollector: NSObject, XMLParserDelegate {
     var sawFlexOrTradeRoot: Bool = false
     var statementAccountId: String?
+    var periods: [StatementPeriod] = []
     var rawTradeRows: [(rowNumber: Int, fields: [String: String])] = []
     var parseErrorMessage: String?
 
     private var currentStatementAccountId: String?
+    /// The period of the open statement; it counts once the statement turns out to hold a section of trades.
+    private var openPeriod: StatementPeriod?
     private var activeTradeFields: [String: String]?
     private var activeTradeLineNumber: Int = 0
     private var activeChildKey: String?
@@ -1128,15 +1306,34 @@ private final class FlexXMLCollector: NSObject, XMLParserDelegate {
         }
         if lower == "flexstatement" {
             currentStatementAccountId = nil
-            for (k, v) in attributeDict where StatementImporter.normalizeFieldKey(k) == "accountid" {
+            var stmtFrom: TradeDate?
+            var stmtTo: TradeDate?
+            var generatedAt: Date?
+            for (k, v) in attributeDict {
+                let normKey = StatementImporter.normalizeFieldKey(k)
                 let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
+                guard !trimmed.isEmpty else { continue }
+                if normKey == "accountid" {
                     currentStatementAccountId = trimmed
                     if statementAccountId == nil {
                         statementAccountId = trimmed
                     }
+                } else if normKey == "fromdate" {
+                    stmtFrom = StatementImporter.parseStatementTradeDate(trimmed)
+                } else if normKey == "todate" {
+                    stmtTo = StatementImporter.parseStatementTradeDate(trimmed)
+                } else if normKey == "whengenerated" {
+                    generatedAt = StatementImporter.parseFlexibleEasternOrISOTimestamp(trimmed)
                 }
             }
+            openPeriod = nil
+            if let lo = stmtFrom ?? stmtTo, let hi = stmtTo ?? stmtFrom, lo <= hi {
+                openPeriod = StatementPeriod(accountId: currentStatementAccountId, dates: lo...hi, generatedAt: generatedAt)
+            }
+        }
+        if ["trades", "tradeconfirms", "trade", "tradeconfirm"].contains(lower), let period = openPeriod {
+            periods.append(period)
+            openPeriod = nil
         }
         if lower == "trade" || lower == "tradeconfirm" {
             var normalized: [String: String] = [:]
