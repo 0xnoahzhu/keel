@@ -92,6 +92,21 @@ public enum AlertKindId: String, Sendable, Hashable, Codable, CaseIterable {
     case haltedOrResumed = "halt"
     case newHeadline = "news"
     case reminderAtTime = "time"
+
+    /// True for option-group conditions that evaluate the option contract's own quote, greeks, or expiration rather than the underlying stock (`ALERTS2.md` §Sentences, `ALERTS.md` §5).
+    public var watchesOptionContract: Bool {
+        switch self {
+        case .deltaBeyond,
+             .impliedVolAbove,
+             .impliedVolBelow,
+             .daysBeforeExpiry,
+             .optionPriceAbove,
+             .optionPriceBelow:
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 /// Evaluation family governing re-arm bands, quiet windows, and repeat restrictions (`ALERTS.md` §3.3, `ALERT-CONDITIONS.md`).
@@ -514,9 +529,16 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return [.value: .number(Self.roundNearPrice(last * 0.97))]
 
         case .entersRange:
+            let minTick = context.subject.minTick
             let hi = (last * 0.98).rounded()
             let width = max(1.0, (last * 0.01).rounded())
-            return [.low: .number(hi - width), .high: .number(hi)]
+            if hi - width >= minTick {
+                return [.low: .number(hi - width), .high: .number(hi)]
+            }
+            let safeHi = max(minTick * 2.0, Self.snapToTick(last * 0.98, minTick: minTick))
+            let safeWidth = max(minTick, Self.snapToTick(last * 0.01, minTick: minTick))
+            let safeLo = max(minTick, Self.snapToTick(safeHi - safeWidth, minTick: minTick))
+            return [.low: .number(safeLo), .high: .number(max(safeHi, Self.snapToTick(safeLo + minTick, minTick: minTick)))]
 
         case .upMoreThanPct, .downMoreThanPct:
             return [.value: .number(Self.computeUsualDailyMovePercent(dailyBars: context.dailyBars))]
@@ -555,7 +577,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let ma20 = Self.liveDailyMovingAverageThreshold(
                 dailyBars: context.dailyBars,
                 period: 20,
-                exponential: false
+                exponential: false,
+                forTradeDate: context.currentTradeDate
             )
             let dir = (ma20 != nil && last > (ma20 ?? last)) ? "down" : "up"
             return [.direction: .choice(dir), .period: .number(20)]
@@ -564,7 +587,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let ema20 = Self.liveDailyMovingAverageThreshold(
                 dailyBars: context.dailyBars,
                 period: 20,
-                exponential: true
+                exponential: true,
+                forTradeDate: context.currentTradeDate
             )
             let dir = (ema20 != nil && last > (ema20 ?? last)) ? "down" : "up"
             return [.direction: .choice(dir), .period: .number(20)]
@@ -585,14 +609,16 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return [:]
 
         case .positionPnLAbove:
-            let qty = Double(context.position?.quantity ?? 100)
+            let rawQty = context.position?.quantity ?? 100
+            let qty = Double(rawQty == 0 ? 100 : rawQty) * Double(max(1, context.position?.multiplier ?? 1))
             let avg = context.position?.averagePrice ?? last
             let pnl = (last - avg) * qty
             let posVal = abs(qty) * last
             return [.value: .number(Self.roundUp(pnl + posVal * 0.02, toMultipleOf: 1_000.0))]
 
         case .positionPnLBelow:
-            let qty = Double(context.position?.quantity ?? 100)
+            let rawQty = context.position?.quantity ?? 100
+            let qty = Double(rawQty == 0 ? 100 : rawQty) * Double(max(1, context.position?.multiplier ?? 1))
             let avg = context.position?.averagePrice ?? last
             let pnl = (last - avg) * qty
             let posVal = abs(qty) * last
@@ -602,7 +628,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return [.value: .number(1.0)]
 
         case .losesMoreThanToday:
-            let qty = Double(context.position?.quantity ?? 100)
+            let rawQty = context.position?.quantity ?? 100
+            let qty = Double(rawQty == 0 ? 100 : rawQty) * Double(max(1, context.position?.multiplier ?? 1))
             let posVal = abs(qty) * last
             let rounded = max(1_000.0, (posVal * 0.025 / 1_000.0).rounded() * 1_000.0)
             return [.value: .number(rounded)]
@@ -652,14 +679,16 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
                 ?? context.optionQuote?.midpoint
                 ?? context.optionQuote?.markPrice
                 ?? 1.0
-            return [.value: .number(Self.roundCents(base * 2.0))]
+            let minTick = context.subject.minTick
+            return [.value: .number(max(minTick, Self.snapToTick(base * 2.0, minTick: minTick)))]
 
         case .optionPriceBelow:
             let base = context.position?.averagePrice
                 ?? context.optionQuote?.midpoint
                 ?? context.optionQuote?.markPrice
                 ?? 1.0
-            return [.value: .number(max(0.01, Self.roundCents(base / 2.0)))]
+            let minTick = context.subject.minTick
+            return [.value: .number(max(minTick, Self.snapToTick(base / 2.0, minTick: minTick)))]
 
         case .accountDayPnLAbove:
             let dayPnL = context.account?.dayPnL ?? 0.0
@@ -721,12 +750,14 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             captured = context.quote?.high
         case .breaksTodayLow:
             captured = context.quote?.low
-        case .crossesPreviousClose:
-            captured = context.quote?.previousClose
+        case .crossesPreviousClose, .upMoreThanPct, .downMoreThanPct, .losesMoreThanToday:
+            captured = context.quote?.previousClose ?? context.position?.previousClose
         case .backToMyCost:
             captured = context.position?.averagePrice
         case .nearMyStop:
             captured = context.workingStopPrice
+        case .stockNearStrike:
+            captured = context.quote?.last ?? context.position?.greeks?.underlyingPrice
         case .stockCrossesBreakeven:
             captured = context.optionBreakevenPrice
         default:
@@ -1113,16 +1144,26 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return "now \(KeelFormat.integer(sz))"
         case .movingAverage:
             let n = v.int(for: .period, default: 20) ?? 20
-            guard let lvl = Self.liveDailyMovingAverageThreshold(dailyBars: context.dailyBars, period: n, exponential: false),
+            guard let lvl = Self.liveDailyMovingAverageThreshold(
+                dailyBars: context.dailyBars,
+                period: n,
+                exponential: false,
+                forTradeDate: context.currentTradeDate
+            ),
                   let last else { return "" }
             return "average now \(KeelFormat.decimal(lvl, decimals: dp)), price \(KeelFormat.decimal(last, decimals: dp))"
         case .exponentialMovingAverage:
             let n = v.int(for: .period, default: 20) ?? 20
-            guard let lvl = Self.liveDailyMovingAverageThreshold(dailyBars: context.dailyBars, period: n, exponential: true),
+            guard let lvl = Self.liveDailyMovingAverageThreshold(
+                dailyBars: context.dailyBars,
+                period: n,
+                exponential: true,
+                forTradeDate: context.currentTradeDate
+            ),
                   let last else { return "" }
             return "EMA now \(KeelFormat.decimal(lvl, decimals: dp)), price \(KeelFormat.decimal(last, decimals: dp))"
         case .rsi:
-            let bars = context.fiveMinuteBars
+            let bars = Self.indicatorBarsForNowText(intervalChoice: v.choice(for: .interval), context: context)
             guard !bars.isEmpty,
                   let lastRSI = Indicators.rsi(bars, period: 14).compactMap({ $0 }).last else {
                 return "RSI 14"
@@ -1131,8 +1172,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         case .macd:
             return "MACD 12, 26, 9"
         case .bollinger:
-            let bars = context.fiveMinuteBars
-            if let lastBB = Indicators.bollinger(bars, period: 20, width: 2.0).compactMap({ $0 }).last {
+            let bars = Self.indicatorBarsForNowText(intervalChoice: v.choice(for: .interval), context: context)
+            if let lastBB = Indicators.bollinger(bars, period: 20, width: 2.0, useSampleStdDev: false).compactMap({ $0 }).last {
                 return "band now \(KeelFormat.decimal(lastBB.lower, decimals: dp)) \u{2013} \(KeelFormat.decimal(lastBB.upper, decimals: dp))"
             }
             return "Bollinger 20, 2"
@@ -1141,22 +1182,27 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         case .backToMyCost:
             return nearText(context.position?.averagePrice)
         case .positionPnLAbove, .positionPnLBelow:
-            guard let pos = context.position, let last else { return "" }
-            let pnl = (last - pos.averagePrice) * Double(pos.quantity)
+            guard let pos = context.position, pos.quantity != 0, let last else { return "" }
+            let scale = Double(pos.quantity) * Double(max(1, pos.multiplier))
+            let pnl = (last - pos.averagePrice) * scale
             let target = v.number(for: .value) ?? 0.0
-            let atPx = pos.averagePrice + target / Double(pos.quantity)
+            let atPx = pos.averagePrice + target / scale
             return "now \(Self.formatUSD(pnl, signed: true)), at \(KeelFormat.decimal(atPx, decimals: dp))"
         case .nearMyStop:
             guard let stop = context.workingStopPrice else { return "" }
             let pct = v.number(for: .value) ?? 1.0
-            return nearText(stop * (1.0 + pct / 100.0))
+            let isShort = (context.position?.quantity ?? 1) < 0
+            let triggerPx = isShort ? stop * (1.0 - pct / 100.0) : stop * (1.0 + pct / 100.0)
+            return nearText(triggerPx)
         case .losesMoreThanToday:
             guard let pos = context.position,
+                  pos.quantity != 0,
                   let last,
                   let prev = context.quote?.previousClose else { return "" }
-            let todayPnL = (last - prev) * Double(pos.quantity)
+            let scale = Double(pos.quantity) * Double(max(1, pos.multiplier))
+            let todayPnL = (last - prev) * scale
             let loss = v.number(for: .value) ?? 1_000.0
-            let atPx = prev - loss / Double(pos.quantity)
+            let atPx = prev - loss / scale
             return "today now \(Self.formatUSD(todayPnL, signed: true)), at \(KeelFormat.decimal(atPx, decimals: dp))"
         case .stockNearStrike:
             guard let strike = context.subject.contract?.option?.strike, let last else { return "" }
@@ -1204,15 +1250,16 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         context: AlertSubjectContext
     ) -> Double? {
         let v = resolvedParameters(for: kind, overrides: parameters, context: context)
+        let minTick = context.subject.minTick
         switch kind {
         case .risesAbove, .fallsBelow:
             return v.number(for: .value)
         case .upMoreThanPct:
             guard let prev = context.quote?.previousClose, let pct = v.number(for: .value) else { return nil }
-            return Self.roundCents(prev * (1.0 + pct / 100.0))
+            return Self.snapToTick(prev * (1.0 + pct / 100.0), minTick: minTick)
         case .downMoreThanPct:
             guard let prev = context.quote?.previousClose, let pct = v.number(for: .value) else { return nil }
-            return Self.roundCents(prev * (1.0 - pct / 100.0))
+            return Self.snapToTick(prev * (1.0 - pct / 100.0), minTick: minTick)
         case .breaksTodayHigh:
             return context.quote?.high
         case .breaksTodayLow:
@@ -1223,21 +1270,25 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return context.position?.averagePrice
         case .positionPnLAbove, .positionPnLBelow:
             guard let pos = context.position, pos.quantity != 0, let target = v.number(for: .value) else { return nil }
-            return Self.roundCents(pos.averagePrice + target / Double(pos.quantity))
+            let scale = Double(pos.quantity) * Double(max(1, pos.multiplier))
+            return Self.snapToTick(pos.averagePrice + target / scale, minTick: minTick)
         case .nearMyStop:
             guard let stop = context.workingStopPrice, let pct = v.number(for: .value) else { return nil }
-            return Self.roundCents(stop * (1.0 + pct / 100.0))
+            let isShort = (context.position?.quantity ?? 1) < 0
+            let raw = isShort ? stop * (1.0 - pct / 100.0) : stop * (1.0 + pct / 100.0)
+            return Self.snapToTick(raw, minTick: minTick)
         case .losesMoreThanToday:
             guard let pos = context.position, pos.quantity != 0,
                   let prev = context.quote?.previousClose,
                   let loss = v.number(for: .value) else { return nil }
-            return Self.roundCents(prev - loss / Double(pos.quantity))
+            let scale = Double(pos.quantity) * Double(max(1, pos.multiplier))
+            return Self.snapToTick(prev - loss / scale, minTick: minTick)
         case .stockNearStrike:
             guard let strike = context.subject.contract?.option?.strike,
                   let pct = v.number(for: .value) else { return nil }
             let last = context.quote?.last ?? strike
             let sign = last >= strike ? 1.0 : -1.0
-            return Self.roundCents(strike * (1.0 + sign * pct / 100.0))
+            return Self.snapToTick(strike * (1.0 + sign * pct / 100.0), minTick: minTick)
         case .stockCrossesBreakeven:
             return context.optionBreakevenPrice
         default:
@@ -1259,6 +1310,14 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
 
     // MARK: - Math & Formatting Helpers (ALERTS2.md & alertwin.js)
 
+    /// Snaps `price` to the nearest multiple of `minTick` (`0.01`, `0.05`, `0.0001`, etc.) without binary floating-point drift.
+    public static func snapToTick(_ price: Double, minTick: Double = 0.01) -> Double {
+        guard price.isFinite else { return 0.0 }
+        let tick = (minTick.isFinite && minTick > 0) ? minTick : 0.01
+        let snapped = (price / tick).rounded() * tick
+        return (snapped * 100_000_000.0).rounded() / 100_000_000.0
+    }
+
     /// Rounds a price to the nearest `$5` above `$100`, `$1` from `$20`, or `$0.10` below (`ALERTS2.md` §Defaults, `alertwin.js` `roundNear`).
     public static func roundNearPrice(_ price: Double) -> Double {
         guard price.isFinite, price > 0 else { return 1.0 }
@@ -1266,16 +1325,19 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         return (((price / step).rounded() * step) * 100.0).rounded() / 100.0
     }
 
-    /// Quick-popover 3% step (`1.00` >= `$50`, `0.50` `$10..<$50`, `0.05` < `$10`), advancing one step if an existing alert already sits at that level (`ALERTS.md` §2.2 & §3.6, `qa-model.js`).
+    /// Quick-popover 3% step (`1.00` >= `$50`, `0.50` `$10..<$50`, `0.05` < `$10`, or `minTick` if larger), advancing one step if an existing alert already sits at that level (`ALERTS.md` §2.2 & §3.6, `qa-model.js`).
     public static func quickPopoverDefaultPrice(
         from basePrice: Double,
-        existingLevelsOnSameSide: [Double] = []
+        existingLevelsOnSameSide: [Double] = [],
+        minTick: Double = 0.01
     ) -> Double {
         guard basePrice.isFinite, basePrice > 0 else { return 1.0 }
-        let step: Double = basePrice >= 50.0 ? 1.0 : (basePrice >= 10.0 ? 0.5 : 0.05)
-        var candidate = (((basePrice * 1.03) / step).rounded() * step * 100.0).rounded() / 100.0
+        let rawStep: Double = basePrice >= 50.0 ? 1.0 : (basePrice >= 10.0 ? 0.5 : 0.05)
+        let tick = (minTick.isFinite && minTick > 0) ? minTick : 0.01
+        let step = max(rawStep, tick)
+        var candidate = Self.snapToTick(((basePrice * 1.03) / step).rounded() * step, minTick: tick)
         while existingLevelsOnSameSide.contains(where: { abs($0 - candidate) < 1e-6 }) {
-            candidate = ((candidate + step) * 100.0).rounded() / 100.0
+            candidate = Self.snapToTick(candidate + step, minTick: tick)
         }
         return candidate
     }
@@ -1324,26 +1386,69 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
     public static func liveDailyMovingAverageThreshold(
         dailyBars: [Bar],
         period: Int,
-        exponential: Bool
+        exponential: Bool,
+        forTradeDate: TradeDate? = nil
     ) -> Double? {
         let n = max(2, period)
-        let closes = dailyBars.map(\.close)
-        guard closes.count >= n else { return nil }
+        let sortedDaily = dailyBars.sorted { $0.timestamp < $1.timestamp }
+        let closes = sortedDaily.map(\.close)
+        let priorEndIndex: Int
+        if let forTradeDate {
+            // Locate the first bar on or after `forTradeDate`; if all daily bars precede `forTradeDate` (e.g. Pre-market/Overnight before today's daily bar exists), all bars in `sortedDaily` are prior closes.
+            if let matchIdx = sortedDaily.firstIndex(where: { TradeDate(easternCalendarDateOf: $0.timestamp) >= forTradeDate }) {
+                priorEndIndex = matchIdx
+            } else {
+                priorEndIndex = closes.count
+            }
+        } else {
+            priorEndIndex = closes.count - 1
+        }
+
         if exponential {
+            guard closes.count >= n, priorEndIndex >= n else { return nil }
             let emaSeries = Indicators.ema(closes, period: n)
-            // When dailyBars ends on today's forming bar, compare against prior close's EMA; if dailyBars ends on yesterday, use last.
-            // Following alertwin.js dayLevel: daily has 60 bars ending today (index count - 1), so e[i - 1] = emaSeries[count - 2].
-            return emaSeries[closes.count - 2]
+            return emaSeries[priorEndIndex - 1]
         } else {
             let priorCount = n - 1
-            let start = closes.count - 1 - priorCount
-            guard start >= 0 else { return nil }
+            guard priorEndIndex >= priorCount else { return nil }
+            let start = priorEndIndex - priorCount
             var sum = 0.0
-            for idx in start..<(closes.count - 1) {
+            for idx in start..<priorEndIndex {
                 sum += closes[idx]
             }
             return sum / Double(priorCount)
         }
+    }
+
+    private static func indicatorBarsForNowText(
+        intervalChoice: String?,
+        context: AlertSubjectContext
+    ) -> [Bar] {
+        let raw = context.fiveMinuteBars
+        guard !raw.isEmpty else { return [] }
+        if intervalChoice == "5m" {
+            let ds = AlertPreviewDataset(
+                symbol: context.subject.underlyingSymbol ?? "NVDA",
+                hours: .preMarketToAfterHours,
+                fiveMinuteBars: raw,
+                currentTradeDate: context.currentTradeDate,
+                schedule: context.schedule
+            )
+            let filtered = ds.fiveMinuteBars.map(\.bar)
+            return filtered.isEmpty ? raw : filtered
+        }
+        if raw.allSatisfy({ $0.interval == .hour1 }) {
+            return raw.sorted { $0.timestamp < $1.timestamp }
+        }
+        let ds = AlertPreviewDataset(
+            symbol: context.subject.underlyingSymbol ?? "NVDA",
+            hours: .preMarketToAfterHours,
+            fiveMinuteBars: raw,
+            currentTradeDate: context.currentTradeDate,
+            schedule: context.schedule
+        )
+        let hours = ds.oneHourBars.map(\.bar)
+        return hours.isEmpty ? raw : hours
     }
 
     internal static func roundCents(_ value: Double) -> Double {

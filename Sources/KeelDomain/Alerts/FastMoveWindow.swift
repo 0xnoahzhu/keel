@@ -142,8 +142,12 @@ public struct FastMoveWindow: Sendable, Hashable, Codable {
 
     private mutating func pruneOldSamples(currentSecondEpoch: Int) {
         let cutoff = currentSecondEpoch - retentionSeconds
+        // Keep one anchor sample at or immediately before `cutoff` so continuous streams with multi-second tick spacing never drop below full window coverage.
         if let firstKeepIndex = samples.firstIndex(where: { $0.secondEpoch >= cutoff }), firstKeepIndex > 0 {
-            samples.removeFirst(firstKeepIndex)
+            let anchorIndex = (samples[firstKeepIndex].secondEpoch > cutoff) ? (firstKeepIndex - 1) : firstKeepIndex
+            if anchorIndex > 0 {
+                samples.removeFirst(anchorIndex)
+            }
         }
     }
 }

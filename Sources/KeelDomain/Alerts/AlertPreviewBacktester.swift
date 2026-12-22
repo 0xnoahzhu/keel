@@ -214,7 +214,8 @@ public struct AlertPreviewDataset: Sendable, Hashable {
         self.symbol = symbol
         self.hours = hours
         self.schedule = schedule
-        self.dailyBars = dailyBars
+        let sortedDaily = dailyBars.sorted { $0.timestamp < $1.timestamp }
+        self.dailyBars = sortedDaily
 
         let allowedSessions = Set(hours.coveredSessions)
 
@@ -259,7 +260,7 @@ public struct AlertPreviewDataset: Sendable, Hashable {
         var builtHours: [AggregatedHourBar] = []
         var hourMap: [Int] = Array(repeating: 0, count: filtered5m.count)
         for (i, item) in filtered5m.enumerated() {
-            let bucket = (item.linearMinuteET + 30) / 60
+            let bucket = Int(floor(Double(item.linearMinuteET + 30) / 60.0))
             let hk = "\(item.tradeDate.yyyymmdd):\(bucket)"
             if let last = builtHours.last, last.bucketKey == hk {
                 let old = last.bar
@@ -333,7 +334,7 @@ public struct AlertPreviewDataset: Sendable, Hashable {
 
         // Daily bar index by trade date & previous closes.
         var dIndex: [TradeDate: Int] = [:]
-        for (idx, dBar) in dailyBars.enumerated() {
+        for (idx, dBar) in sortedDaily.enumerated() {
             let td = TradeDate(easternCalendarDateOf: dBar.timestamp)
             dIndex[td] = idx
         }
@@ -345,7 +346,7 @@ public struct AlertPreviewDataset: Sendable, Hashable {
         }
         for (tIdx, td) in tenDates.enumerated() where resolvedPrev[td] == nil {
             if let dailyIdx = dIndex[td], dailyIdx > 0 {
-                resolvedPrev[td] = dailyBars[dailyIdx - 1].close
+                resolvedPrev[td] = sortedDaily[dailyIdx - 1].close
             } else if tIdx > 0 {
                 let priorTD = tenDates[tIdx - 1]
                 if let lastPriorRegular = filtered5m.last(where: { $0.tradeDate == priorTD && $0.session == .regular }) {
@@ -908,13 +909,14 @@ public enum AlertPreviewBacktester: Sendable {
                 armed = true
             }
             guard item.session == .regular else { continue }
+            let rangeReadyMinute = (D.schedule.regularOpenMinute(on: item.tradeDate) ?? 570) + 30
             for p in intraBarPath(item.bar) {
                 guard let x = extreme else {
                     extreme = p
                     continue
                 }
                 let beyond = up ? (p > x) : (p < x)
-                if beyond && armed && item.minuteOfDayET >= 600 {
+                if beyond && armed && item.minuteOfDayET >= rangeReadyMinute {
                     events.append(RawPreviewEvent(fiveMinuteIndex: i, price: p))
                     armed = false
                 }
@@ -947,7 +949,7 @@ public enum AlertPreviewBacktester: Sendable {
             for i in D.displayStartFiveMinuteIndex..<D.fiveMinuteBars.count {
                 let item = D.fiveMinuteBars[i]
                 if item.tradeDate == latestTD {
-                    fiveMinLookup[item.minuteOfDayET - (item.minuteOfDayET % 5)] = i
+                    fiveMinLookup[item.linearMinuteET - (item.linearMinuteET % 5)] = i
                 }
             }
             var wasOn = false
@@ -963,7 +965,7 @@ public enum AlertPreviewBacktester: Sendable {
                 }
                 let isOn = move >= fraction
                 if isOn && !wasOn {
-                    let slot = O[i].minuteOfDayET - (O[i].minuteOfDayET % 5)
+                    let slot = O[i].linearMinuteET - (O[i].linearMinuteET % 5)
                     if let j = fiveMinLookup[slot] {
                         events.append(
                             RawPreviewEvent(

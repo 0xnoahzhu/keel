@@ -400,7 +400,8 @@ public struct AlertCondition: Sendable, Hashable, Codable {
         snapStep: Double = 0.05
     ) -> AlertCondition {
         let step = (snapStep.isFinite && snapStep > 0) ? snapStep : 0.05
-        let snapped = ((pointerPrice / step).rounded() * step * 100.0).rounded() / 100.0
+        let safePointer = (pointerPrice.isFinite && pointerPrice > 0) ? pointerPrice : max(step, currentLast)
+        let snapped = AlertKindCatalog.snapToTick(safePointer, minTick: step)
         if snapped >= currentLast {
             return .priceAbove(snapped, basis: .last)
         } else {
@@ -509,7 +510,12 @@ public struct AlertSubjectContext: Sendable, Hashable {
         if let schedule {
             self.schedule = schedule
         } else if let contract = subject.contract {
-            self.schedule = SessionSchedule.schedule(for: contract)
+            if contract.kind == .option && contract.tradingHours == nil && contract.liquidHours == nil {
+                // Preview bars on an option subject are the underlying US stock/ETF's intraday bars (ALERTS2.md §Sentences).
+                self.schedule = .usEquities
+            } else {
+                self.schedule = SessionSchedule.schedule(for: contract)
+            }
         } else {
             self.schedule = .usEquities
         }

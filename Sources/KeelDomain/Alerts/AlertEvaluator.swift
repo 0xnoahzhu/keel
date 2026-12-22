@@ -212,11 +212,27 @@ public struct AlertEngineState: Sendable, Hashable, Codable {
         self.reportedNoLineThisRun = reportedNoLineThisRun
     }
 
-    /// Validates scope against `configuration.allowIndexAlerts` and appends `rule`.
-    public func addingRule(_ rule: AlertRule) throws(DomainScopeError) -> AlertEngineState {
+    /// Validates scope against `configuration.allowIndexAlerts` and appends `rule` (disarming if `snapshot` shows the condition is already met so new alerts never fire at once, `ALERTS.md` §2.3 & §3.8).
+    public func addingRule(
+        _ rule: AlertRule,
+        snapshot: AlertMarketSnapshot? = nil,
+        catalog: AlertKindCatalog = .shared
+    ) throws(DomainScopeError) -> AlertEngineState {
         try rule.subject.validateScope(allowIndexAlerts: configuration.allowIndexAlerts)
+        var prepared = rule
+        if let snapshot, prepared.isEnabled {
+            let currentlyMet = AlertEvaluator.isConditionCurrentlyMet(
+                rule: prepared,
+                snapshot: snapshot,
+                fastMoveWindows: fastMoveWindows,
+                catalog: catalog
+            )
+            if currentlyMet && prepared.isArmed {
+                prepared = prepared.copying(isArmed: false)
+            }
+        }
         var copy = self
-        copy.rules.append(rule)
+        copy.rules.append(prepared)
         return copy
     }
 
@@ -411,6 +427,7 @@ public enum AlertEvaluator: Sendable {
         let matchedHeadlineIds: [String]
         let matchedHeadlineCount: Int
         let isDelayedFeed: Bool
+        let indicatorRearmedSinceLastTrigger: Bool
     }
 
     /// Evaluates one market snapshot across all rules in `state`.
@@ -556,19 +573,26 @@ public enum AlertEvaluator: Sendable {
                 rule = rule.copying(notAgainTodayTradeDate: .some(nil))
             }
 
-            // Reset daily-only state on a new trade date (`8:00 PM` ET roll) for cumulative volume/turnover & day-move/extremes.
+            // Reset daily-only state on a new trade date (`8:00 PM` ET roll) for cumulative volume/turnover, day-move/extremes, daily P&L, and reminders.
             let isNewTradeDate = (rule.lastEvaluatedTradeDate != nil && rule.lastEvaluatedTradeDate != currentTD)
             if isNewTradeDate {
+                let resetsDaily: Bool
                 switch spec.family {
-                case .cumulativeVolume, .dayMove, .dayExtreme, .pullback:
+                case .cumulativeVolume, .dayMove, .dayExtreme, .pullback, .reminder:
+                    resetsDaily = true
+                default:
+                    resetsDaily = (rule.condition.kind == .losesMoreThanToday
+                        || rule.condition.kind == .accountDayPnLAbove
+                        || rule.condition.kind == .accountDayPnLBelow)
+                }
+                if resetsDaily {
                     rule = rule.copying(
                         isArmed: true,
+                        lastEvaluatedValue: .some(nil),
                         runningSessionHigh: .some(nil),
                         runningSessionLow: .some(nil),
                         runningExtremeTradeDate: .some(currentTD)
                     )
-                default:
-                    break
                 }
             }
 
@@ -587,6 +611,10 @@ public enum AlertEvaluator: Sendable {
             guard probe.isEvaluatable else {
                 nextState.rules[idx] = rule
                 continue
+            }
+
+            if !rule.isArmed && probe.indicatorRearmedSinceLastTrigger {
+                rule = rule.copying(isArmed: true)
             }
 
             // Persist running tracking fields (`high`, `low`, `halted`, `tradeDate`).
@@ -884,7 +912,7 @@ public enum AlertEvaluator: Sendable {
                     alertId: nil,
                     inAppNotification: summaryItem,
                     systemNotification: sysSummary,
-                    shouldPlaySound: true,
+                    shouldPlaySound: nextState.recentSoundTimestamps.count <= nextState.configuration.coalesceLimitPerMinute,
                     replacementKey: "alert-coalesced-burst",
                     isTimeSensitive: nextState.configuration.letAlertsThroughFocus,
                     actions: [],
@@ -999,7 +1027,7 @@ public enum AlertEvaluator: Sendable {
                 subject: rule.subject,
                 conditionKind: rule.condition.kind
             )
-            if rule.subject.category == .option {
+            if rule.subject.category == .option && rule.condition.kind.watchesOptionContract {
                 return "Options trade in regular hours only \u{00B7} from \(nextOpen)"
             }
             return "Outside its hours \u{00B7} from \(nextOpen)"
@@ -1063,10 +1091,10 @@ public enum AlertEvaluator: Sendable {
             return "Crossed while Keel was closed"
         }
 
-        if let level = rule.chartLevelPrice,
-           let cur = probe.currentValue,
+        if let level = effectiveChartLevelPrice(for: rule, snapshot: snapshot),
+           let cur = statusPriceValue(for: rule, probe: probe, snapshot: snapshot),
            cur > 0,
-           (spec.family == .priceLevel || spec.family == .dayMove || spec.family == .nearStrike) {
+           (spec.family == .priceLevel || spec.family == .dayMove || spec.family == .nearStrike || rule.condition.kind == .losesMoreThanToday || rule.condition.kind == .positionPnLAbove || rule.condition.kind == .positionPnLBelow) {
             let dp = rule.subject.priceDecimals
             let sym = rule.subject.underlyingSymbol ?? rule.subject.title
             let isUp = isUpperDirection(for: rule, currentPrice: cur)
@@ -1093,12 +1121,18 @@ public enum AlertEvaluator: Sendable {
     // MARK: - Internal Condition Probing Across All 44 Kinds
 
     private static func scheduleForRule(_ rule: AlertRule, fallback: SessionSchedule) -> SessionSchedule {
+        if case .option(let contract, _) = rule.subject {
+            if rule.condition.kind.watchesOptionContract {
+                if contract.tradingHours != nil || contract.liquidHours != nil {
+                    return SessionSchedule.schedule(for: contract)
+                }
+                return (fallback.profile == .regularHoursOnly) ? fallback : .usOptions
+            }
+            return fallback
+        }
         if let contract = rule.subject.contract {
             if contract.tradingHours != nil || contract.liquidHours != nil {
                 return SessionSchedule.schedule(for: contract)
-            }
-            if contract.kind == .option {
-                return .usOptions
             }
         }
         return fallback
@@ -1106,10 +1140,10 @@ public enum AlertEvaluator: Sendable {
 
     private static func resolvePrimaryQuote(for rule: AlertRule, snapshot: AlertMarketSnapshot) -> Quote? {
         if case .option(let contract, _) = rule.subject {
-            if rule.condition.kind == .stockNearStrike || rule.condition.kind == .stockCrossesBreakeven {
-                return snapshot.quotesBySymbol[contract.symbol]
+            if rule.condition.kind.watchesOptionContract {
+                return snapshot.quotesByContractId[contract.id] ?? snapshot.quotesBySymbol[contract.displayLabel]
             }
-            return snapshot.quotesByContractId[contract.id] ?? snapshot.quotesBySymbol[contract.displayLabel] ?? snapshot.quotesBySymbol[contract.symbol]
+            return snapshot.quotesBySymbol[contract.symbol]
         }
         if let cid = rule.subject.contract?.id, let q = snapshot.quotesByContractId[cid] {
             return q
@@ -1157,9 +1191,73 @@ public enum AlertEvaluator: Sendable {
 
     private static func snapshotUsesContractKey(_ rule: AlertRule) -> Bool {
         if case .option = rule.subject {
-            return rule.condition.kind != .stockNearStrike && rule.condition.kind != .stockCrossesBreakeven
+            return rule.condition.kind.watchesOptionContract
         }
         return false
+    }
+
+    private static func statusPriceValue(
+        for rule: AlertRule,
+        probe: ConditionProbe,
+        snapshot: AlertMarketSnapshot
+    ) -> Double? {
+        switch rule.condition.kind {
+        case .upMoreThanPct, .downMoreThanPct, .losesMoreThanToday, .positionPnLAbove, .positionPnLBelow:
+            return resolvePrimaryQuote(for: rule, snapshot: snapshot)?.last
+        default:
+            return probe.currentValue
+        }
+    }
+
+    private static func effectiveChartLevelPrice(
+        for rule: AlertRule,
+        snapshot: AlertMarketSnapshot
+    ) -> Double? {
+        let v = rule.condition.parameters
+        let minTick = rule.subject.minTick
+        let q = resolvePrimaryQuote(for: rule, snapshot: snapshot)
+        let pos = resolvePosition(for: rule, snapshot: snapshot)
+        switch rule.condition.kind {
+        case .upMoreThanPct:
+            if let prev = q?.previousClose ?? q?.regularClose, let pct = v.number(for: .value) {
+                return AlertKindCatalog.snapToTick(prev * (1.0 + pct / 100.0), minTick: minTick)
+            }
+        case .downMoreThanPct:
+            if let prev = q?.previousClose ?? q?.regularClose, let pct = v.number(for: .value) {
+                return AlertKindCatalog.snapToTick(prev * (1.0 - pct / 100.0), minTick: minTick)
+            }
+        case .backToMyCost:
+            return pos?.averagePrice ?? rule.condition.capturedReferencePrice ?? rule.chartLevelPrice
+        case .positionPnLAbove, .positionPnLBelow:
+            if let pos, pos.quantity != 0, let target = v.number(for: .value) {
+                let scale = Double(pos.quantity) * Double(max(1, pos.multiplier))
+                return AlertKindCatalog.snapToTick(pos.averagePrice + target / scale, minTick: minTick)
+            }
+        case .nearMyStop:
+            if let stop = resolveWorkingStopPrice(for: rule, pos: pos, snapshot: snapshot),
+               let pct = v.number(for: .value) {
+                let isShort = (pos?.quantity ?? 1) < 0
+                let raw = isShort ? stop * (1.0 - pct / 100.0) : stop * (1.0 + pct / 100.0)
+                return AlertKindCatalog.snapToTick(raw, minTick: minTick)
+            }
+        case .losesMoreThanToday:
+            if let pos, pos.quantity != 0,
+               let prev = q?.previousClose ?? pos.previousClose,
+               let loss = v.number(for: .value) {
+                let scale = Double(pos.quantity) * Double(max(1, pos.multiplier))
+                return AlertKindCatalog.snapToTick(prev - abs(loss) / scale, minTick: minTick)
+            }
+        case .stockNearStrike:
+            if let strike = rule.subject.contract?.option?.strike,
+               let pct = v.number(for: .value) {
+                let cur = q?.last ?? rule.lastEvaluatedValue ?? strike
+                let sign = cur >= strike ? 1.0 : -1.0
+                return AlertKindCatalog.snapToTick(strike * (1.0 + sign * pct / 100.0), minTick: minTick)
+            }
+        default:
+            break
+        }
+        return rule.chartLevelPrice
     }
 
     private static func isUpperDirection(for rule: AlertRule, currentPrice: Double) -> Bool {
@@ -1179,7 +1277,7 @@ public enum AlertEvaluator: Sendable {
             return (rule.subject.position?.quantity ?? 1) < 0
         case .stockNearStrike:
             let strike = rule.subject.contract?.option?.strike ?? currentPrice
-            return (rule.lastEvaluatedValue ?? currentPrice) < strike
+            return currentPrice < strike
         default:
             return true
         }
@@ -1212,7 +1310,8 @@ public enum AlertEvaluator: Sendable {
             updatedHalted: nil,
             matchedHeadlineIds: [],
             matchedHeadlineCount: 0,
-            isDelayedFeed: false
+            isDelayedFeed: false,
+            indicatorRearmedSinceLastTrigger: false
         )
 
         let kind = rule.condition.kind
@@ -1235,7 +1334,7 @@ public enum AlertEvaluator: Sendable {
         func priceLevelProbe(price: Double?, level: Double?, up: Bool) -> ConditionProbe {
             guard let price, price > 0, let level, level.isFinite else { return notReady }
             let bd = AlertKindCatalog.priceRearmBand(forLevel: level, minTick: minTick)
-            let rearmPx = AlertKindCatalog.roundCents(up ? (level - bd) : (level + bd))
+            let rearmPx = AlertKindCatalog.snapToTick(up ? (level - bd) : (level + bd), minTick: minTick)
             let rearmStr = KeelFormat.decimal(rearmPx, decimals: dp)
             let dipPhrase = up ? "a dip to \(rearmStr)" : "a rise to \(rearmStr)"
             let missing = "Silent: \(sym) had not \(up ? "dipped to" : "risen to") \(rearmStr)"
@@ -1258,7 +1357,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: isDelayed
+                isDelayedFeed: isDelayed,
+                indicatorRearmedSinceLastTrigger: false
             )
         }
 
@@ -1283,7 +1383,8 @@ public enum AlertEvaluator: Sendable {
                     updatedHalted: nil,
                     matchedHeadlineIds: [],
                     matchedHeadlineCount: 0,
-                    isDelayedFeed: isDelayed
+                    isDelayedFeed: isDelayed,
+                    indicatorRearmedSinceLastTrigger: false
                 )
             }
             let swapped = (currentSide != prevSide)
@@ -1304,7 +1405,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: isDelayed
+                isDelayedFeed: isDelayed,
+                indicatorRearmedSinceLastTrigger: false
             )
         }
 
@@ -1357,14 +1459,15 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: isDelayed
+                isDelayedFeed: isDelayed,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .upMoreThanPct, .downMoreThanPct:
             let up = (kind == .upMoreThanPct)
             guard let q = quote,
                   let price = q.last,
-                  let refClose = (currentSession == .after ? (q.regularClose ?? q.previousClose) : q.previousClose),
+                  let refClose = q.previousClose ?? q.regularClose,
                   refClose > 0,
                   let threshold = v.number(for: .value) else { return notReady }
             let chgPct = ((price - refClose) / refClose) * 100.0
@@ -1388,18 +1491,30 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: isDelayed
+                isDelayedFeed: isDelayed,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .breaksTodayHigh, .breaksTodayLow:
             let up = (kind == .breaksTodayHigh)
             guard let q = quote, let price = q.last, price > 0 else { return notReady }
-            let seedHigh = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionHigh : nil) ?? q.high ?? rule.condition.capturedReferencePrice ?? price
-            let seedLow = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionLow : nil) ?? q.low ?? rule.condition.capturedReferencePrice ?? price
+            let capturedForToday = (rule.lastEvaluatedTradeDate == nil || rule.lastEvaluatedTradeDate == currentTD)
+                ? rule.condition.capturedReferencePrice
+                : nil
+            let seedHigh = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionHigh : nil)
+                ?? capturedForToday
+                ?? q.high
+                ?? price
+            let seedLow = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionLow : nil)
+                ?? capturedForToday
+                ?? q.low
+                ?? price
             let refLevel = up ? seedHigh : seedLow
             let beyond = up ? (price > refLevel) : (price < refLevel)
-            let newHigh = max(seedHigh, price)
-            let newLow = min(seedLow, price)
+            let quoteHighToday = (currentSession == .regular) ? (q.high ?? price) : price
+            let quoteLowToday = (currentSession == .regular) ? (q.low ?? price) : price
+            let newHigh = max(seedHigh, max(price, quoteHighToday))
+            let newLow = min(seedLow, min(price, quoteLowToday))
             let bd = AlertKindCatalog.priceRearmBand(forLevel: refLevel, minTick: minTick)
             let back = up ? (price <= refLevel - bd) : (price >= refLevel + bd)
             return ConditionProbe(
@@ -1418,7 +1533,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: isDelayed
+                isDelayedFeed: isDelayed,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .crossesPreviousClose:
@@ -1452,7 +1568,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .pullbackFromHigh, .bounceFromLow:
@@ -1462,8 +1579,10 @@ public enum AlertEvaluator: Sendable {
             let frac = pct / 100.0
             let prevHigh = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionHigh : nil) ?? q.high ?? price
             let prevLow = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionLow : nil) ?? q.low ?? price
-            let runHigh = max(prevHigh, price)
-            let runLow = min(prevLow, price)
+            let quoteHighToday = (currentSession == .regular) ? (q.high ?? price) : price
+            let quoteLowToday = (currentSession == .regular) ? (q.low ?? price) : price
+            let runHigh = max(prevHigh, max(price, quoteHighToday))
+            let runLow = min(prevLow, min(price, quoteLowToday))
             let ref = fromHigh ? runHigh : runLow
             let triggerPx = fromHigh ? ref * (1.0 - frac) : ref * (1.0 + frac)
             let rearmPx = fromHigh ? ref * (1.0 - frac / 2.0) : ref * (1.0 + frac / 2.0)
@@ -1486,7 +1605,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .volumeAbove:
@@ -1508,7 +1628,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .usualFiveMinVolume:
@@ -1538,7 +1659,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .turnoverAbove:
@@ -1563,7 +1685,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .bidSizeAbove, .askSizeAbove:
@@ -1589,7 +1712,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .movingAverage, .exponentialMovingAverage:
@@ -1601,7 +1725,8 @@ public enum AlertEvaluator: Sendable {
             guard let level = AlertKindCatalog.liveDailyMovingAverageThreshold(
                 dailyBars: daily,
                 period: n,
-                exponential: isEMA
+                exponential: isEMA,
+                forTradeDate: currentTD
             ) else {
                 return notReady
             }
@@ -1610,7 +1735,14 @@ public enum AlertEvaluator: Sendable {
         case .rsi:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let bars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let rawBars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let bars = effectiveIndicatorBars(
+                rawBars,
+                quote: quote,
+                timing: rule.condition.indicatorTiming,
+                now: snapshot.timestamp,
+                interval: iv
+            )
             guard bars.count >= 2 else { return notReady }
             let rsiSeries = Indicators.rsi(bars, period: 14)
             guard let curr = rsiSeries.last ?? nil,
@@ -1619,6 +1751,13 @@ public enum AlertEvaluator: Sendable {
             let threshold = v.number(for: .value) ?? 70.0
             let crossed = up ? (prev <= threshold && curr > threshold) : (prev >= threshold && curr < threshold)
             let back = up ? (curr <= threshold - 2.0) : (curr >= threshold + 2.0)
+            let rearmedInPriorBars = hasIndicatorRearmedSinceTrigger(
+                bars: bars,
+                lastTriggeredTimestamp: rule.lastTriggeredBarTimestamp
+            ) { idx in
+                guard let val = rsiSeries[idx] else { return false }
+                return up ? (val <= threshold - 2.0) : (val >= threshold + 2.0)
+            }
             return ConditionProbe(
                 isEvaluatable: true,
                 isMet: crossed,
@@ -1635,13 +1774,21 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: rearmedInPriorBars
             )
 
         case .macd:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let bars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let rawBars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let bars = effectiveIndicatorBars(
+                rawBars,
+                quote: quote,
+                timing: rule.condition.indicatorTiming,
+                now: snapshot.timestamp,
+                interval: iv
+            )
             guard bars.count >= 2 else { return notReady }
             let pts = Indicators.macd(bars, fast: 12, slow: 26, signal: 9)
             let prev = pts[pts.count - 2]
@@ -1649,6 +1796,12 @@ public enum AlertEvaluator: Sendable {
             let up = (v.choice(for: .direction) != "down")
             let crossed = up ? (prev.dif <= prev.dea && curr.dif > curr.dea) : (prev.dif >= prev.dea && curr.dif < curr.dea)
             let back = up ? (curr.dif <= curr.dea) : (curr.dif >= curr.dea)
+            let rearmedInPriorBars = hasIndicatorRearmedSinceTrigger(
+                bars: bars,
+                lastTriggeredTimestamp: rule.lastTriggeredBarTimestamp
+            ) { idx in
+                up ? (pts[idx].dif <= pts[idx].dea) : (pts[idx].dif >= pts[idx].dea)
+            }
             return ConditionProbe(
                 isEvaluatable: true,
                 isMet: crossed,
@@ -1665,21 +1818,43 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: rearmedInPriorBars
             )
 
         case .bollinger:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let bars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let rawBars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let bars = effectiveIndicatorBars(
+                rawBars,
+                quote: quote,
+                timing: rule.condition.indicatorTiming,
+                now: snapshot.timestamp,
+                interval: iv
+            )
             guard let lastBar = bars.last else { return notReady }
             let bb = Indicators.bollinger(bars, period: 20, width: 2.0, useSampleStdDev: false)
             guard let point = bb.last ?? nil else { return notReady }
             let up = (v.choice(for: .direction) != "down")
-            let px = quote?.last ?? (up ? lastBar.high : lastBar.low)
+            let px: Double
+            let met: Bool
+            if rule.condition.indicatorTiming == .live, let livePx = quote?.last, livePx > 0 {
+                px = livePx
+                met = up ? (max(livePx, lastBar.high) >= point.upper) : (min(livePx, lastBar.low) <= point.lower)
+            } else {
+                px = up ? lastBar.high : lastBar.low
+                met = up ? (lastBar.high >= point.upper) : (lastBar.low <= point.lower)
+            }
             let bandLevel = up ? point.upper : point.lower
-            let met = up ? (max(px, lastBar.high) >= bandLevel) : (min(px, lastBar.low) <= bandLevel)
             let back = up ? (px < bandLevel) : (px > bandLevel)
+            let rearmedInPriorBars = hasIndicatorRearmedSinceTrigger(
+                bars: bars,
+                lastTriggeredTimestamp: rule.lastTriggeredBarTimestamp
+            ) { idx in
+                guard let bPoint = bb[idx] else { return false }
+                return up ? (bars[idx].high < bPoint.upper) : (bars[idx].low > bPoint.lower)
+            }
             return ConditionProbe(
                 isEvaluatable: true,
                 isMet: met,
@@ -1696,13 +1871,21 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: rearmedInPriorBars
             )
 
         case .kdj:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let bars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let rawBars = snapshot.barsBySeries[AlertBarSeriesKey(symbol: rawSym, interval: iv)] ?? []
+            let bars = effectiveIndicatorBars(
+                rawBars,
+                quote: quote,
+                timing: rule.condition.indicatorTiming,
+                now: snapshot.timestamp,
+                interval: iv
+            )
             guard bars.count >= 2 else { return notReady }
             let pts = Indicators.kdj(bars, period: 9, kSmooth: 3, dSmooth: 3)
             let prev = pts[pts.count - 2]
@@ -1710,6 +1893,12 @@ public enum AlertEvaluator: Sendable {
             let up = (v.choice(for: .direction) != "down")
             let crossed = up ? (prev.k <= prev.d && curr.k > curr.d) : (prev.k >= prev.d && curr.k < curr.d)
             let back = up ? (curr.k <= curr.d) : (curr.k >= curr.d)
+            let rearmedInPriorBars = hasIndicatorRearmedSinceTrigger(
+                bars: bars,
+                lastTriggeredTimestamp: rule.lastTriggeredBarTimestamp
+            ) { idx in
+                up ? (pts[idx].k <= pts[idx].d) : (pts[idx].k >= pts[idx].d)
+            }
             return ConditionProbe(
                 isEvaluatable: true,
                 isMet: crossed,
@@ -1726,7 +1915,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: rearmedInPriorBars
             )
 
         case .backToMyCost:
@@ -1769,7 +1959,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: isDelayed
+                isDelayedFeed: isDelayed,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .nearMyStop:
@@ -1808,7 +1999,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: isDelayed
+                isDelayedFeed: isDelayed,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .stockNearStrike:
@@ -1835,7 +2027,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: isDelayed
+                isDelayedFeed: isDelayed,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .stockCrossesBreakeven:
@@ -1873,7 +2066,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .impliedVolAbove, .impliedVolBelow:
@@ -1904,7 +2098,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .daysBeforeExpiry:
@@ -1929,7 +2124,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .optionPriceAbove, .optionPriceBelow:
@@ -1963,7 +2159,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .marginCushionBelow:
@@ -1989,7 +2186,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .haltedOrResumed:
@@ -2012,7 +2210,8 @@ public enum AlertEvaluator: Sendable {
                     updatedHalted: curHalted,
                     matchedHeadlineIds: [],
                     matchedHeadlineCount: 0,
-                    isDelayedFeed: false
+                    isDelayedFeed: false,
+                    indicatorRearmedSinceLastTrigger: false
                 )
             }
             let changed = (curHalted != prevHalted)
@@ -2032,7 +2231,8 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: curHalted,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .newHeadline:
@@ -2061,7 +2261,8 @@ public enum AlertEvaluator: Sendable {
                     updatedHalted: nil,
                     matchedHeadlineIds: [],
                     matchedHeadlineCount: 0,
-                    isDelayedFeed: false
+                    isDelayedFeed: false,
+                    indicatorRearmedSinceLastTrigger: false
                 )
             }
             return ConditionProbe(
@@ -2080,22 +2281,26 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: fresh.map(\.id),
                 matchedHeadlineCount: fresh.count,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
 
         case .reminderAtTime:
             let timing = AlertReminderTiming(rawValue: v.choice(for: .value) ?? "") ?? .minutesBeforeClose15
-            guard wallNow.calendarDate == currentTD,
-                  let targetMin = timing.targetMinuteET(on: currentTD, schedule: ruleSchedule) else {
+            guard let targetMin = timing.targetMinuteET(on: currentTD, schedule: ruleSchedule) else {
                 return notReady
             }
             let alreadyFiredToday = (rule.lastFiredReminderTradeDate == currentTD)
-            let reached = !alreadyFiredToday && wallNow.minuteOfDay >= targetMin
+            let onTargetCalendarDay = (wallNow.calendarDate == currentTD)
+            let targetDeadline = currentTD.easternDate(minuteOfDay: targetMin, second: 59)
+            let createdAfterTarget = (rule.createdAt > targetDeadline)
+            let reached = onTargetCalendarDay && !alreadyFiredToday && !createdAfterTarget && (wallNow.minuteOfDay >= targetMin)
+            let beforeTargetMoment = !onTargetCalendarDay || wallNow.minuteOfDay < targetMin
             return ConditionProbe(
                 isEvaluatable: true,
                 isMet: reached,
-                wasPreviouslyMet: alreadyFiredToday,
-                isClearlyBack: !alreadyFiredToday && wallNow.minuteOfDay < targetMin,
+                wasPreviouslyMet: alreadyFiredToday || (onTargetCalendarDay && createdAfterTarget),
+                isClearlyBack: !alreadyFiredToday && beforeTargetMoment,
                 currentValue: Double(wallNow.minuteOfDay),
                 formattedValue: wallNow.timeLabel,
                 rearmMissingReason: "Silent: reminder already sounded today",
@@ -2107,9 +2312,71 @@ public enum AlertEvaluator: Sendable {
                 updatedHalted: nil,
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
-                isDelayedFeed: false
+                isDelayedFeed: false,
+                indicatorRearmedSinceLastTrigger: false
             )
         }
+    }
+
+    private static func effectiveIndicatorBars(
+        _ rawBars: [Bar],
+        quote: Quote?,
+        timing: AlertIndicatorTriggerTiming,
+        now: Date,
+        interval: BarInterval
+    ) -> [Bar] {
+        guard timing == .live,
+              let px = quote?.last,
+              px.isFinite,
+              px > 0,
+              let lastBar = rawBars.last else {
+            return rawBars
+        }
+        var copy = rawBars
+        if let dur = interval.durationSeconds,
+           now >= lastBar.timestamp.addingTimeInterval(Double(dur)) {
+            copy.append(
+                Bar(
+                    timestamp: now,
+                    open: px,
+                    high: px,
+                    low: px,
+                    close: px,
+                    volume: 0,
+                    interval: interval,
+                    session: lastBar.session
+                )
+            )
+        } else {
+            copy[copy.count - 1] = Bar(
+                timestamp: lastBar.timestamp,
+                open: lastBar.open,
+                high: max(lastBar.high, px),
+                low: min(lastBar.low, px),
+                close: px,
+                volume: lastBar.volume,
+                vwap: lastBar.vwap,
+                tradeCount: lastBar.tradeCount,
+                interval: lastBar.interval,
+                session: lastBar.session,
+                tradeDayOffset: lastBar.tradeDayOffset
+            )
+        }
+        return copy
+    }
+
+    private static func hasIndicatorRearmedSinceTrigger(
+        bars: [Bar],
+        lastTriggeredTimestamp: Date?,
+        predicate: (Int) -> Bool
+    ) -> Bool {
+        guard let lastTriggeredTimestamp, bars.count >= 2 else { return false }
+        for idx in 0..<(bars.count - 1) where bars[idx].timestamp > lastTriggeredTimestamp {
+            if predicate(idx) {
+                return true
+            }
+        }
+        return false
     }
 
     // MARK: - Coalesced In-App & Redacted System Notifications (ALERTS.md §3.6, §3.7, §5 & LOCK-SPEC.md)

@@ -1191,4 +1191,566 @@ struct AlertEngineTests {
         #expect(upRes.deliveries.count == 1)
         #expect(upRes.deliveries[0].inAppNotification.body.contains("while the connection was down (1:40 to 1:52 PM)"))
     }
+
+    // MARK: - 6. Review Findings: Option/Underlying Quote & Schedule Isolation, 4:15 PM ETF Options
+
+    @Test("Option-contract vs underlying-stock conditions isolate quotes/hours and honor 4:15 PM ETF option schedules")
+    func optionVsUnderlyingQuoteIsolationAnd415ETFOptions() throws {
+        let fx = try makeCanonicalFixture()
+        let fri = TradeDate.canonicalMockToday
+        let optSubj = AlertSubject.forPosition(fx.tslaPutPosition)
+
+        // 1) Option-contract price alert MUST NOT fall back to underlying TSLA ($346.77) when option quote is missing:
+        let optMidRule = try AlertRule(
+            id: "opt-mid",
+            subject: optSubj,
+            condition: AlertCondition(kind: .optionPriceAbove, parameters: [.value: .number(19.60)]),
+            lastEvaluatedValue: 8.95
+        )
+        let missingOptQuoteSnap = AlertMarketSnapshot(
+            timestamp: fri.easternDate(hour: 13, minute: 52),
+            quotesBySymbol: ["TSLA": fx.tslaQuote],
+            quotesByContractId: [:]
+        )
+        let missingOptRes = AlertEvaluator.evaluate(
+            state: AlertEngineState(rules: [optMidRule]),
+            snapshot: missingOptQuoteSnap
+        )
+        #expect(missingOptRes.deliveries.isEmpty)
+
+        // 2) Underlying-stock condition selected on an option subject MUST watch TSLA ($346.77), never the $8.95 option quote:
+        let underlyingFallOnOptSubj = try AlertRule(
+            id: "opt-tsla-fall",
+            subject: optSubj,
+            condition: .priceBelow(335.00),
+            lastEvaluatedValue: 346.77
+        )
+        let bothQuotesSnap = AlertMarketSnapshot(
+            timestamp: fri.easternDate(hour: 13, minute: 52),
+            quotesBySymbol: ["TSLA": fx.tslaQuote],
+            quotesByContractId: [fx.tslaPutContract.id: fx.tslaPutQuote]
+        )
+        let noFalseFallRes = AlertEvaluator.evaluate(
+            state: AlertEngineState(rules: [underlyingFallOnOptSubj]),
+            snapshot: bothQuotesSnap
+        )
+        #expect(noFalseFallRes.deliveries.isEmpty)
+
+        // 3) `stockNearStrike` previews and fires in Pre-market / After-hours under `Pre-market to After-hours` (`ALERTS2.md` §Sentences):
+        let strikeCond = AlertCondition(
+            kind: .stockNearStrike,
+            parameters: [.value: .number(1.0)],
+            capturedReferencePrice: 346.77
+        )
+        let preMarketBars = [
+            Bar(timestamp: fri.easternDate(hour: 8, minute: 30), open: 347.0, high: 347.5, low: 346.5, close: 346.8, volume: 200_000, interval: .minute5),
+            Bar(timestamp: fri.easternDate(hour: 8, minute: 35), open: 346.8, high: 346.9, low: 342.8, close: 343.1, volume: 350_000, interval: .minute5)
+        ]
+        let optPreviewCtx = AlertSubjectContext(
+            subject: optSubj,
+            quote: fx.tslaQuote,
+            optionQuote: fx.tslaPutQuote,
+            position: fx.tslaPutPosition,
+            fiveMinuteBars: preMarketBars
+        )
+        let pvStrike = AlertPreviewBacktester.evaluate(
+            condition: strikeCond,
+            repeatRule: .onlyOnce,
+            hours: .preMarketToAfterHours,
+            context: optPreviewCtx
+        )
+        #expect(pvStrike.counts?.onlyOnce == 1)
+
+        let strikeRule = try AlertRule(
+            id: "opt-strike-after",
+            subject: optSubj,
+            condition: strikeCond,
+            hours: .preMarketToAfterHours,
+            lastEvaluatedValue: 346.77
+        )
+        let afterHoursStrikeSnap = AlertMarketSnapshot(
+            timestamp: fri.easternDate(hour: 16, minute: 20),
+            quotesBySymbol: ["TSLA": Quote(symbol: "TSLA", last: 342.90, previousClose: 347.99, feedKind: .live)],
+            quotesByContractId: [fx.tslaPutContract.id: fx.tslaPutQuote]
+        )
+        let strikeAfterRes = AlertEvaluator.evaluate(
+            state: AlertEngineState(rules: [strikeRule]),
+            snapshot: afterHoursStrikeSnap
+        )
+        #expect(strikeAfterRes.deliveries.count == 1)
+
+        // 4) 4:15 PM ETF option (`SPY` option with `1615` liquidHours) stays active at 4:10 PM ET, while standard 4:00 PM equity option is outside hours (`HOURS-SPEC.md` §1, `ALERTS.md` §5):
+        let spy415Hours = "20261204:0930-20261204:1615;20261207:0930-20261207:1615"
+        let spyOpt = try Contract(
+            symbol: "SPY",
+            kind: .option,
+            option: try OptionSpec(expiry: "20261218", strike: 600, right: .call),
+            tradingHours: spy415Hours,
+            liquidHours: spy415Hours
+        )
+        let spyOptSubj = try AlertSubject.forContract(spyOpt)
+        let spyOptRule = try AlertRule(
+            id: "spy-415",
+            subject: spyOptSubj,
+            condition: AlertCondition(kind: .optionPriceAbove, parameters: [.value: .number(5.00)]),
+            lastEvaluatedValue: 4.60
+        )
+        let tslaDeltaRule = try AlertRule(
+            id: "tsla-400",
+            subject: optSubj,
+            condition: AlertCondition(kind: .deltaBeyond, parameters: [.value: .number(-0.45)]),
+            lastEvaluatedValue: -0.38
+        )
+        let at410Snap = AlertMarketSnapshot(
+            timestamp: fri.easternDate(hour: 16, minute: 10),
+            quotesByContractId: [
+                spyOpt.id: Quote(symbol: "SPY", last: 5.20, bid: 5.15, ask: 5.25, feedKind: .live),
+                fx.tslaPutContract.id: Quote(symbol: "TSLA", last: 11.0, bid: 10.9, ask: 11.1, greeks: OptionGreeks(delta: -0.52), feedKind: .live)
+            ]
+        )
+        #expect(AlertEvaluator.statusLine(for: tslaDeltaRule, snapshot: at410Snap) == "Options trade in regular hours only \u{00B7} from Mon 9:30 AM ET")
+        let res410 = AlertEvaluator.evaluate(
+            state: AlertEngineState(rules: [spyOptRule, tslaDeltaRule]),
+            snapshot: at410Snap
+        )
+        #expect(res410.deliveries.compactMap(\.alertId) == ["spy-415"])
+    }
+
+    // MARK: - 7. Review Findings: 8:00 PM ET Daily P&L & Reminder Resets, DST, and Already-True Disarming
+
+    @Test("Daily P&L and reminder alerts reset across 8:00 PM ET & DST, ignore past-due creation times, and disarm already-true additions")
+    func dailyPnLReminderResetsDstAndAlreadyTrueAdditions() throws {
+        let fx = try makeCanonicalFixture()
+        let thu = TradeDate(year: 2026, month: 12, day: 3)
+        let fri = TradeDate.canonicalMockToday
+        let nvdaSubj = try AlertSubject.forContract(fx.nvdaContract)
+        let posSubj = AlertSubject.forPosition(fx.nvdaPosition)
+
+        // 1) `losesMoreThanToday` & `accountDayPnLBelow` (`Once a Day`) fire Thursday, roll at 8:00 PM ET, and fire on Friday's opening gap-down:
+        let posLossRule = try AlertRule(
+            id: "pos-loss-day",
+            subject: posSubj,
+            condition: AlertCondition(kind: .losesMoreThanToday, parameters: [.value: .number(3_000)], capturedReferencePrice: 185.00),
+            repeatRule: .onceADay,
+            lastEvaluatedValue: -500
+        )
+        let acctLossRule = try AlertRule(
+            id: "acct-loss-day",
+            subject: .account,
+            condition: AlertCondition(kind: .accountDayPnLBelow, parameters: [.value: .number(-2_500)]),
+            repeatRule: .onceADay,
+            lastEvaluatedValue: -500
+        )
+
+        func makeAcct(dayPnL: Double) throws -> AccountFigures {
+            try AccountFigures(
+                accountId: "DU0000000",
+                netLiquidation: 240_000,
+                dayPnL: dayPnL,
+                unrealizedPnL: 0,
+                realizedPnL: 0,
+                excessLiquidity: 100_000,
+                buyingPower: 300_000,
+                initialMargin: 140_000,
+                maintenanceMargin: 120_000,
+                cash: -100_000,
+                stockMarketValue: 340_000,
+                optionMarketValue: 0,
+                equityWithLoan: 240_000,
+                availableFunds: 90_000,
+                leverage: 1.4,
+                cushion: 0.41,
+                dayTradesRemaining: 3
+            )
+        }
+
+        var lossState = AlertEngineState(rules: [posLossRule, acctLossRule])
+        // Thursday 3:00 PM ET: NVDA down -$6/sh (-$3,600 on 600 sh) and account dayPnL -$3,200 -> both fire!
+        let thuLossSnap = AlertMarketSnapshot(
+            timestamp: thu.easternDate(hour: 15, minute: 0),
+            quotesBySymbol: ["NVDA": Quote(symbol: "NVDA", last: 179.00, previousClose: 185.00, feedKind: .live)],
+            positionsById: ["NVDA": fx.nvdaPosition],
+            account: try makeAcct(dayPnL: -3_200)
+        )
+        let thuLossRes = AlertEvaluator.evaluate(state: lossState, snapshot: thuLossSnap)
+        lossState = thuLossRes.state
+        #expect(thuLossRes.deliveries.count == 2)
+        #expect(!lossState.rules[0].isArmed && !lossState.rules[1].isArmed)
+
+        // Friday 9:31 AM ET: first tick on Friday is ALREADY a new -$3,600 gap-down from Thursday's 179.00 close -> both fire on the new trade date!
+        let friGapDownSnap = AlertMarketSnapshot(
+            timestamp: fri.easternDate(hour: 9, minute: 31),
+            quotesBySymbol: ["NVDA": Quote(symbol: "NVDA", last: 173.00, previousClose: 179.00, feedKind: .live)],
+            positionsById: ["NVDA": fx.nvdaPosition],
+            account: try makeAcct(dayPnL: -3_500)
+        )
+        let friLossRes = AlertEvaluator.evaluate(state: lossState, snapshot: friGapDownSnap)
+        #expect(Set(friLossRes.deliveries.compactMap(\.alertId)) == ["pos-loss-day", "acct-loss-day"])
+
+        // 2) `reminderAtTime` ("5 minutes before the open" = 9:25 AM ET) created at 1:52 PM ET on Friday before DST spring-forward (`2026-03-06`)
+        // does NOT fire retroactively at 1:52 PM Friday, and fires on Monday `2026-03-09` (EDT!) even when first evaluated at 9:25 AM EDT:
+        let preDstFri = TradeDate(year: 2026, month: 3, day: 6)
+        let postDstMon = TradeDate(year: 2026, month: 3, day: 9)
+        let open5Rule = try AlertRule(
+            id: "rem-open5",
+            subject: nvdaSubj,
+            condition: AlertCondition(kind: .reminderAtTime, parameters: [.value: .choice("open5")]),
+            repeatRule: .onceADay,
+            createdAt: preDstFri.easternDate(hour: 13, minute: 52)
+        )
+        let friAfternoonRes = AlertEvaluator.evaluate(
+            state: AlertEngineState(rules: [open5Rule]),
+            snapshot: AlertMarketSnapshot(timestamp: preDstFri.easternDate(hour: 13, minute: 53))
+        )
+        #expect(friAfternoonRes.deliveries.isEmpty)
+
+        // Next evaluation jumps directly to Monday 9:25 AM EDT (across Sunday March 8 DST spring-forward):
+        let monOpen5Res = AlertEvaluator.evaluate(
+            state: friAfternoonRes.state,
+            snapshot: AlertMarketSnapshot(timestamp: postDstMon.easternDate(hour: 9, minute: 25))
+        )
+        #expect(monOpen5Res.deliveries.count == 1)
+
+        // Next day Tuesday March 10 jumping directly to 9:25 AM EDT without an earlier morning tick ALSO fires because `isNewTradeDate` resets `.reminder`:
+        let postDstTue = TradeDate(year: 2026, month: 3, day: 10)
+        let tueOpen5Res = AlertEvaluator.evaluate(
+            state: monOpen5Res.state,
+            snapshot: AlertMarketSnapshot(timestamp: postDstTue.easternDate(hour: 9, minute: 25))
+        )
+        #expect(tueOpen5Res.deliveries.count == 1)
+
+        // 3) `addingRule(_:snapshot:)` disarms an alert whose condition is already true at creation (`ALERTS.md` §2.3 & §3.8):
+        let alreadyUpRule = try AlertRule(
+            id: "already-up-3pct",
+            subject: nvdaSubj,
+            condition: AlertCondition(kind: .upMoreThanPct, parameters: [.value: .number(3.0)], capturedReferencePrice: 178.39),
+            repeatRule: .onlyOnce
+        )
+        let snap152 = AlertMarketSnapshot(
+            timestamp: fri.easternDate(hour: 13, minute: 52),
+            quotesBySymbol: ["NVDA": fx.nvdaQuote] // +3.34% >= 3.0%
+        )
+        let addedState = try AlertEngineState().addingRule(alreadyUpRule, snapshot: snap152)
+        #expect(addedState.rules[0].isArmed == false)
+        let nextTickStillUp = AlertEvaluator.evaluate(
+            state: addedState,
+            snapshot: AlertMarketSnapshot(
+                timestamp: fri.easternDate(hour: 13, minute: 53),
+                quotesBySymbol: ["NVDA": Quote(symbol: "NVDA", last: 184.60, previousClose: 178.39, feedKind: .live)]
+            )
+        )
+        #expect(nextTickStillUp.deliveries.isEmpty)
+    }
+
+    // MARK: - 8. Review Findings: Short-Position Stops, Zero-Qty Safety, Dynamic Status Levels & Directional Gap Scanner
+
+    @Test("Short-position Near My Stop, zero-qty nowText, seeded chartLevelPrice, dynamic statusLine, and directional MissedAlertScanner hold")
+    func shortPositionStopZeroQtyDynamicStatusAndDirectionalScanner() throws {
+        let fx = try makeCanonicalFixture()
+        let catalog = AlertKindCatalog.shared
+        let thu = TradeDate(year: 2026, month: 12, day: 3)
+        let fri = TradeDate.canonicalMockToday
+        let mon = TradeDate(year: 2026, month: 12, day: 7)
+
+        // 1) Short 600 NVDA @ 176.20 with protective buy-stop at 188.00: `Near My Stop 1%` triggers BELOW the stop (`188 * 0.99 = 186.12`), never above it!
+        let shortPos = try Position(
+            id: "NVDA-SHORT",
+            accountId: "DU0000000",
+            contract: fx.nvdaContract,
+            quantity: -600,
+            averagePrice: 176.20,
+            marketPrice: 184.35,
+            previousClose: 178.39
+        )
+        let shortSubj = AlertSubject.forPosition(shortPos)
+        let shortCtx = AlertSubjectContext(
+            subject: shortSubj,
+            quote: fx.nvdaQuote,
+            position: shortPos,
+            workingStopPrice: 188.00
+        )
+        let shortStopCond = catalog.makeDefaultCondition(for: .nearMyStop, context: shortCtx)
+        #expect(catalog.chartLevelPrice(for: .nearMyStop, parameters: shortStopCond.parameters, context: shortCtx) == 186.12)
+        #expect(catalog.nowText(for: .nearMyStop, parameters: shortStopCond.parameters, context: shortCtx) == "now 184.35, 1.0% away")
+
+        // Bare `AlertRule.init` without explicit `summaryText` or `chartLevelPrice` preserves captured stop price `188.00` & level `186.12`:
+        let shortStopRule = try AlertRule(id: "short-stop", subject: shortSubj, condition: shortStopCond)
+        #expect(shortStopRule.summaryText == "NVDA within 1.0% of my stop 188.00")
+        #expect(shortStopRule.chartLevelPrice == 186.12)
+
+        // Missing-position context never produces NaN/Infinity in `nowText`:
+        let noPosCtx = AlertSubjectContext(subject: try AlertSubject.forContract(fx.nvdaContract), quote: fx.nvdaQuote, position: nil)
+        #expect(catalog.nowText(for: .positionPnLAbove, parameters: [.value: .number(2_000)], context: noPosCtx) == "")
+        #expect(catalog.nowText(for: .losesMoreThanToday, parameters: [.value: .number(2_000)], context: noPosCtx) == "")
+
+        // 2) `statusLine` dynamically follows a ratcheted working stop order:
+        let longSubj = AlertSubject.forPosition(fx.nvdaPosition)
+        let longCtx = AlertSubjectContext(subject: longSubj, quote: fx.nvdaQuote, position: fx.nvdaPosition, workingStopPrice: 172.00)
+        let longStopRule = try AlertRule(
+            id: "long-stop",
+            subject: longSubj,
+            condition: catalog.makeDefaultCondition(for: .nearMyStop, context: longCtx)
+        )
+        #expect(longStopRule.chartLevelPrice == 173.72)
+        let ratchetedStop = try Order(
+            id: "o-ratchet",
+            orderId: 4_099,
+            accountId: "DU0000000",
+            contract: fx.nvdaContract,
+            side: .sell,
+            orderType: "TRAIL",
+            totalQuantity: 600,
+            trailStopPrice: 180.00,
+            status: .submitted
+        )
+        let ratchetedSnap = AlertMarketSnapshot(
+            timestamp: fri.easternDate(hour: 14, minute: 0),
+            quotesBySymbol: ["NVDA": Quote(symbol: "NVDA", last: 185.00, previousClose: 178.39, feedKind: .live)],
+            positionsById: ["NVDA": fx.nvdaPosition],
+            workingOrders: [ratchetedStop]
+        )
+        // Stop 180.00 * 1.01 = 181.80 -> (181.80 / 185.00 - 1) = -1.73% -> "1.7% below the market":
+        #expect(AlertEvaluator.statusLine(for: longStopRule, snapshot: ratchetedSnap) == "1.7% below the market")
+
+        // 3) `MissedAlertScanner` enforces true condition direction:
+        // If NVDA was ALREADY below 173.72 (`lastEvaluatedValue = 173.00`) when Keel closed and rallied UP to 176.00,
+        // a downside `Near My Stop` alert must NOT report a false "rose above" missed alert!
+        let alreadyNearStop = longStopRule.copying(lastEvaluatedValue: .some(173.00))
+        let rallyBars = [
+            Bar(timestamp: fri.easternDate(hour: 9, minute: 35), open: 173.10, high: 176.00, low: 173.00, close: 175.80, volume: 800_000, interval: .minute1, session: "regular")
+        ]
+        let noFalseRallyScan = MissedAlertScanner.scanClosedGap(
+            rules: [alreadyNearStop],
+            closedAt: thu.easternDate(hour: 20, minute: 10),
+            openedAt: fri.easternDate(hour: 9, minute: 45),
+            oneMinuteBarsBySymbol: ["NVDA": rallyBars]
+        )
+        #expect(noFalseRallyScan.crossings.isEmpty)
+
+        // And across a multi-day closed gap, `.losesMoreThanToday` ($3,000 on 600 sh = -$5/sh from that day's `previousClose`) uses Monday's `previousClose` (190.00 -> 185.00):
+        let dailyLossRule = try AlertRule(
+            id: "gap-daily-loss",
+            subject: longSubj,
+            condition: AlertCondition(kind: .losesMoreThanToday, parameters: [.value: .number(3_000)], capturedReferencePrice: 178.39),
+            lastEvaluatedValue: 184.00
+        )
+        let multiDayBars = [
+            Bar(timestamp: fri.easternDate(hour: 15, minute: 55), open: 189.50, high: 190.20, low: 189.40, close: 190.00, volume: 900_000, interval: .minute1, session: "regular"),
+            Bar(timestamp: mon.easternDate(hour: 9, minute: 40), open: 188.00, high: 188.10, low: 184.60, close: 184.80, volume: 1_100_000, interval: .minute1, session: "regular")
+        ]
+        let multiDayScan = MissedAlertScanner.scanClosedGap(
+            rules: [dailyLossRule],
+            closedAt: thu.easternDate(hour: 20, minute: 10),
+            openedAt: mon.easternDate(hour: 9, minute: 50),
+            oneMinuteBarsBySymbol: ["NVDA": multiDayBars],
+            previousCloseBySymbolAndTradeDate: ["NVDA": [fri: 178.39, mon: 190.00]]
+        )
+        #expect(multiDayScan.crossings.count == 1)
+        #expect(multiDayScan.crossings[0].tradeDate == mon)
+        #expect(multiDayScan.crossings[0].crossingPrice == 185.00)
+    }
+
+    // MARK: - 9. Review Findings: After-Hours Today %, First-Tick Extreme, 1h Indicator Parity, Non-Penny Ticks & Editor Wake-Up
+
+    @Test("After-hours Today % move, first-tick high break, 1h nowText/live indicators, sub-penny/nickel minTicks, Edit wake-up, and FastMoveWindow anchor hold")
+    func afterHoursPctFirstTickHighIndicatorParityNonPennyTicksAndEditorWake() throws {
+        let fx = try makeCanonicalFixture()
+        let catalog = AlertKindCatalog.shared
+        let fri = TradeDate.canonicalMockToday
+        let nvdaSubj = try AlertSubject.forContract(fx.nvdaContract)
+
+        // 1) After-hours `Up More Than 5% Today` compares against `previousClose` (178.39 * 1.05 = 187.31), NOT 4:00 PM `regularClose` (184.35):
+        let up5Rule = try AlertRule(
+            id: "up5-ah",
+            subject: nvdaSubj,
+            condition: AlertCondition(kind: .upMoreThanPct, parameters: [.value: .number(5.0)], capturedReferencePrice: 178.39),
+            hours: .preMarketToAfterHours,
+            lastEvaluatedValue: 3.34
+        )
+        let ahQuote = Quote(symbol: "NVDA", last: 187.50, previousClose: 178.39, regularClose: 184.35, feedKind: .live)
+        let ahRes = AlertEvaluator.evaluate(
+            state: AlertEngineState(rules: [up5Rule]),
+            snapshot: AlertMarketSnapshot(timestamp: fri.easternDate(hour: 16, minute: 5), quotesBySymbol: ["NVDA": ahQuote])
+        )
+        #expect(ahRes.deliveries.count == 1)
+
+        // 2) `Breaks Today's High 185.83` fires even when IB updates `q.high` simultaneously with `q.last` (`186.10`) on the first evaluated tick:
+        let hiCtx = AlertSubjectContext(subject: nvdaSubj, quote: fx.nvdaQuote)
+        let hiRule = try AlertRule(
+            id: "hi-break",
+            subject: nvdaSubj,
+            condition: catalog.makeDefaultCondition(for: .breaksTodayHigh, context: hiCtx)
+        )
+        let simultaneousHighQuote = Quote(symbol: "NVDA", last: 186.10, high: 186.10, low: 180.33, previousClose: 178.39, feedKind: .live)
+        let hiRes = AlertEvaluator.evaluate(
+            state: AlertEngineState(rules: [hiRule]),
+            snapshot: AlertMarketSnapshot(timestamp: fri.easternDate(hour: 13, minute: 55), quotesBySymbol: ["NVDA": simultaneousHighQuote])
+        )
+        #expect(hiRes.deliveries.count == 1)
+
+        // 3) `nowText` for `1h` RSI & Bollinger matches the aggregated `1h` preview series (not raw `5m` bars),
+        // `.bollinger` `.onBarClose` ignores intra-bar live spikes until `.live` is chosen, `.rsi` re-arms across multi-bar dips,
+        // and `liveDailyMovingAverageThreshold` gives identical Friday thresholds before and after Friday's daily bar exists:
+        let fullCtx = AlertSubjectContext(
+            subject: nvdaSubj,
+            quote: fx.nvdaQuote,
+            dailyBars: fx.dailyBars,
+            fiveMinuteBars: fx.tenDayFiveMinuteBars
+        )
+        let previewDataset = AlertPreviewDataset(
+            symbol: "NVDA",
+            hours: .preMarketToAfterHours,
+            fiveMinuteBars: fx.tenDayFiveMinuteBars,
+            dailyBars: fx.dailyBars,
+            currentQuotePreviousClose: fx.nvdaQuote.previousClose,
+            currentTradeDate: fri
+        )
+        let expected1hRSI = try #require(Indicators.rsi(previewDataset.oneHourBars.map(\.bar), period: 14).compactMap({ $0 }).last)
+        let now1hRSI = catalog.nowText(
+            for: .rsi,
+            parameters: [.direction: .choice("up"), .value: .number(70), .interval: .choice("1h")],
+            context: fullCtx
+        )
+        #expect(now1hRSI == "RSI now \(KeelFormat.decimal(expected1hRSI, decimals: 0))")
+
+        let expected1hBB = try #require(Indicators.bollinger(previewDataset.oneHourBars.map(\.bar), period: 20, width: 2.0, useSampleStdDev: false).compactMap({ $0 }).last)
+        let now1hBB = catalog.nowText(
+            for: .bollinger,
+            parameters: [.direction: .choice("up"), .interval: .choice("1h")],
+            context: fullCtx
+        )
+        #expect(now1hBB == "band now \(KeelFormat.decimal(expected1hBB.lower, decimals: 2)) \u{2013} \(KeelFormat.decimal(expected1hBB.upper, decimals: 2))")
+
+        // Pre-market dailyBars (without today's forming daily bar) yields the exact same MA/EMA thresholds as with today's bar:
+        let preOpenDaily = Array(fx.dailyBars.dropLast())
+        #expect(
+            AlertKindCatalog.liveDailyMovingAverageThreshold(dailyBars: preOpenDaily, period: 20, exponential: false, forTradeDate: fri)
+                == AlertKindCatalog.liveDailyMovingAverageThreshold(dailyBars: fx.dailyBars, period: 20, exponential: false, forTradeDate: fri)
+        )
+        #expect(
+            AlertKindCatalog.liveDailyMovingAverageThreshold(dailyBars: preOpenDaily, period: 20, exponential: true, forTradeDate: fri)
+                == AlertKindCatalog.liveDailyMovingAverageThreshold(dailyBars: fx.dailyBars, period: 20, exponential: true, forTradeDate: fri)
+        )
+
+        // `.bollinger` `.onBarClose` vs `.live` & `.rsi` multi-bar dip-and-recross without intermediate poll:
+        let calm1hBars = previewDataset.oneHourBars.map(\.bar)
+        let last1h = try #require(calm1hBars.last)
+        let calmBB = try #require(Indicators.bollinger(calm1hBars, period: 20, width: 2.0, useSampleStdDev: false).last ?? nil)
+        if last1h.high < calmBB.upper {
+            let onCloseBoll = try AlertRule(
+                id: "boll-close",
+                subject: nvdaSubj,
+                condition: AlertCondition(kind: .bollinger, parameters: [.direction: .choice("up"), .interval: .choice("1h")], indicatorTiming: .onBarClose)
+            )
+            let liveBoll = try AlertRule(
+                id: "boll-live",
+                subject: nvdaSubj,
+                condition: AlertCondition(kind: .bollinger, parameters: [.direction: .choice("up"), .interval: .choice("1h")], indicatorTiming: .live)
+            )
+            let spikeQuote = Quote(symbol: "NVDA", last: calmBB.upper + 5.0, feedKind: .live)
+            let bollSnap = AlertMarketSnapshot(
+                timestamp: last1h.timestamp.addingTimeInterval(600),
+                quotesBySymbol: ["NVDA": spikeQuote],
+                barsBySeries: [AlertBarSeriesKey(symbol: "NVDA", interval: .hour1): calm1hBars]
+            )
+            let bollRes = AlertEvaluator.evaluate(state: AlertEngineState(rules: [onCloseBoll, liveBoll]), snapshot: bollSnap)
+            #expect(bollRes.deliveries.compactMap(\.alertId) == ["boll-live"])
+        }
+
+        // Multi-bar RSI dip-and-recross in a single multi-bar update:
+        var baseBars: [Bar] = []
+        for i in 0..<18 {
+            let c = 100.0 + (i.isMultiple(of: 2) ? 0.3 : -0.3)
+            baseBars.append(Bar(timestamp: fri.addingCalendarDays(-3).easternDate(minuteOfDay: 570 + i * 30), open: c, high: c + 0.2, low: c - 0.2, close: c, volume: 100_000, interval: .hour1))
+        }
+        let barA = Bar(timestamp: fri.easternDate(hour: 10, minute: 30), open: 100.0, high: 112.0, low: 100.0, close: 111.5, volume: 200_000, interval: .hour1) // RSI ~50 -> > 70
+        let barB = Bar(timestamp: fri.easternDate(hour: 11, minute: 30), open: 111.5, high: 111.5, low: 95.0, close: 95.5, volume: 200_000, interval: .hour1)  // RSI < 68 (dips > 2 pts!)
+        let barC = Bar(timestamp: fri.easternDate(hour: 12, minute: 30), open: 95.5, high: 129.0, low: 95.5, close: 128.5, volume: 200_000, interval: .hour1) // RSI > 70 again!
+        let rsiMultiRule = try AlertRule(
+            id: "rsi-multi",
+            subject: nvdaSubj,
+            condition: AlertCondition(kind: .rsi, parameters: [.direction: .choice("up"), .value: .number(70), .interval: .choice("1h")]),
+            repeatRule: .everyTime
+        )
+        let stepA = AlertEvaluator.evaluate(
+            state: AlertEngineState(rules: [rsiMultiRule]),
+            snapshot: AlertMarketSnapshot(timestamp: barA.timestamp, barsBySeries: [AlertBarSeriesKey(symbol: "NVDA", interval: .hour1): baseBars + [barA]])
+        )
+        #expect(stepA.deliveries.count == 1)
+        // Next poll arrives at 12:30 PM with both `barB` (dip) and `barC` (new cross): must re-arm from `barB` and sound on `barC`!
+        let stepC = AlertEvaluator.evaluate(
+            state: stepA.state,
+            snapshot: AlertMarketSnapshot(timestamp: barC.timestamp, barsBySeries: [AlertBarSeriesKey(symbol: "NVDA", interval: .hour1): baseBars + [barA, barB, barC]])
+        )
+        #expect(stepC.deliveries.count == 1)
+
+        // 4) Sub-penny (`0.0001`) re-arm band & nickel-tick (`0.05`) `movingLevel` snapping, plus `Edit Alert` waking `.turnedItselfOff`:
+        let subPennySubj = try AlertSubject.stock("SNDL", minTick: 0.0001)
+        var subState = AlertEngineState(
+            rules: [
+                try AlertRule(id: "sub", subject: subPennySubj, condition: .priceAbove(0.5000), repeatRule: .everyTime, lastEvaluatedValue: 0.4950)
+            ]
+        )
+        subState = AlertEvaluator.evaluate(
+            state: subState,
+            snapshot: AlertMarketSnapshot(timestamp: fri.easternDate(hour: 10, minute: 0), quotesBySymbol: ["SNDL": Quote(symbol: "SNDL", last: 0.5001, feedKind: .live)])
+        ).state
+        #expect(!subState.rules[0].isArmed)
+        // 0.05% of 0.5000 = 0.00025 -> ceil to 0.0001 = 0.0003 -> must dip to 0.4997 (0.4999 must NOT re-arm!):
+        let subShallow = AlertEvaluator.evaluate(
+            state: subState,
+            snapshot: AlertMarketSnapshot(timestamp: fri.easternDate(hour: 10, minute: 6), quotesBySymbol: ["SNDL": Quote(symbol: "SNDL", last: 0.4999, feedKind: .live)])
+        )
+        #expect(!subShallow.state.rules[0].isArmed)
+        let subDeep = AlertEvaluator.evaluate(
+            state: subShallow.state,
+            snapshot: AlertMarketSnapshot(timestamp: fri.easternDate(hour: 10, minute: 7), quotesBySymbol: ["SNDL": Quote(symbol: "SNDL", last: 0.4997, feedKind: .live)])
+        )
+        #expect(subDeep.state.rules[0].isArmed)
+
+        let nickelOpt = try Contract(
+            symbol: "AAPL",
+            kind: .option,
+            option: try OptionSpec(expiry: "20261218", strike: 220, right: .call),
+            minTick: 0.05
+        )
+        let nickelRule = try AlertRule(
+            id: "nickel",
+            subject: try AlertSubject.forContract(nickelOpt),
+            condition: AlertCondition(kind: .optionPriceAbove, parameters: [.value: .number(4.50)])
+        )
+        let movedNickel = nickelRule.movingLevel(to: 4.92, currentPrice: 4.40)
+        #expect(movedNickel.chartLevelPrice == 4.90)
+
+        // Editing a self-stopped `Only Once` rule to `Every Time` wakes it back up while keeping its sound record (`ALERTS.md` §2.5):
+        var selfOffRule = try AlertRule(id: "wake-edit", subject: nvdaSubj, condition: .priceAbove(185.00), repeatRule: .onlyOnce, lastEvaluatedValue: 184.35)
+        let firedOnce = AlertEvaluator.evaluate(
+            state: AlertEngineState(rules: [selfOffRule]),
+            snapshot: AlertMarketSnapshot(timestamp: fri.easternDate(hour: 13, minute: 53), quotesBySymbol: ["NVDA": Quote(symbol: "NVDA", last: 185.10, feedKind: .live)])
+        )
+        selfOffRule = firedOnce.state.rules[0]
+        #expect(!selfOffRule.isEnabled && selfOffRule.offReason == .turnedItselfOff && selfOffRule.sounds.count == 1)
+        let wokenRule = try selfOffRule.updatingFromEditor(
+            subject: selfOffRule.subject,
+            condition: selfOffRule.condition,
+            repeatRule: .everyTime,
+            hours: selfOffRule.hours,
+            note: "Keep watching",
+            currentlyMet: true
+        )
+        #expect(wokenRule.isEnabled && wokenRule.offReason == nil && !wokenRule.isArmed && wokenRule.sounds.count == 1)
+
+        // 5) `FastMoveWindow` with `retentionSeconds == 180` (`3m`) retains one anchor sample across 10-second tick spacing without dropping back to `.warmingUp`:
+        var tightWin = FastMoveWindow(retentionSeconds: 180)
+        let baseT = fri.easternDate(hour: 11, minute: 0, second: 0)
+        for step in 0...18 {
+            tightWin.record(price: 100.0, timestamp: baseT.addingTimeInterval(Double(step * 10)), feedKind: .live)
+        }
+        tightWin.record(price: 102.0, timestamp: baseT.addingTimeInterval(185), feedKind: .live)
+        if case .ready(let ref, let cur, _) = tightWin.evaluate(windowMinutes: 3, now: baseT.addingTimeInterval(185)) {
+            #expect(ref == 100.0 && cur == 102.0)
+        } else {
+            Issue.record("Expected FastMoveWindow to preserve continuous 3-minute coverage across 10s sample spacing.")
+        }
+    }
 }

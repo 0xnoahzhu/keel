@@ -167,7 +167,21 @@ public enum MissedAlertScanner: Sendable {
             let rawBars = (oneMinuteBarsBySymbol[sym] ?? []).sorted { $0.timestamp < $1.timestamp }
             guard !rawBars.isEmpty else { continue }
 
-            let ruleSchedule: SessionSchedule = (rule.subject.category == .option) ? .usOptions : schedule
+            let ruleSchedule: SessionSchedule
+            if rule.subject.category == .option && rule.condition.kind.watchesOptionContract {
+                if let contract = rule.subject.contract,
+                   (contract.tradingHours != nil || contract.liquidHours != nil) {
+                    ruleSchedule = SessionSchedule.schedule(for: contract)
+                } else {
+                    ruleSchedule = (schedule.profile == .regularHoursOnly) ? schedule : .usOptions
+                }
+            } else if let contract = rule.subject.contract,
+                      contract.kind != .option,
+                      (contract.tradingHours != nil || contract.liquidHours != nil) {
+                ruleSchedule = SessionSchedule.schedule(for: contract)
+            } else {
+                ruleSchedule = schedule
+            }
 
             // Seed baseline from `rule.lastEvaluatedValue` or the latest bar at or before `start`.
             var baselinePrice: Double? = rule.lastEvaluatedValue
@@ -270,21 +284,35 @@ public enum MissedAlertScanner: Sendable {
         schedule: SessionSchedule
     ) -> MissedAlertCrossing? {
         let dp = rule.subject.priceDecimals
-        let v = rule.condition.parameters
+        let resetsDaily = (rule.condition.kind == .upMoreThanPct
+            || rule.condition.kind == .downMoreThanPct
+            || rule.condition.kind == .losesMoreThanToday)
         var wasNotMetConfirmed = false
+        var currentScanTD: TradeDate? = nil
         var lastPrice = initialPrice
 
         for bar in gapBars {
             let wall = EasternWallTime(date: bar.timestamp)
-            let session = bar.session.flatMap(SessionKind.init(rawValue:)) ?? schedule.session(wallTime: wall)
+            let session = bar.session.flatMap(SessionKind.init(rawValue:)) ?? ruleScheduleOrDefault(schedule, bar: bar)
             let td = schedule.tradeDate(wallTime: wall)
+            if resetsDaily && currentScanTD != nil && td != currentScanTD {
+                wasNotMetConfirmed = false
+            }
+            currentScanTD = td
             let inHours = rule.hours.covers(session, subject: rule.subject, conditionKind: rule.condition.kind)
             let points = (bar.close >= bar.open)
                 ? [bar.open, bar.low, bar.high, bar.close]
                 : [bar.open, bar.high, bar.low, bar.close]
 
             if let seed = lastPrice, !wasNotMetConfirmed {
-                if let evalSeed = evaluateScalar(rule: rule, price: seed, prevPrice: nil, tradeDate: td, previousCloses: previousCloses),
+                if let evalSeed = evaluateScalar(
+                    rule: rule,
+                    price: seed,
+                    prevPrice: nil,
+                    initialPrice: initialPrice,
+                    tradeDate: td,
+                    previousCloses: previousCloses
+                ),
                    !evalSeed.met {
                     wasNotMetConfirmed = true
                 }
@@ -295,6 +323,7 @@ public enum MissedAlertScanner: Sendable {
                     rule: rule,
                     price: p,
                     prevPrice: lastPrice,
+                    initialPrice: initialPrice,
                     tradeDate: td,
                     previousCloses: previousCloses
                 ) else {
@@ -319,8 +348,11 @@ public enum MissedAlertScanner: Sendable {
                 lastPrice = p
             }
         }
-        _ = v
         return nil
+    }
+
+    private static func ruleScheduleOrDefault(_ schedule: SessionSchedule, bar: Bar) -> SessionKind {
+        schedule.session(wallTime: EasternWallTime(date: bar.timestamp))
     }
 
     private struct ScalarCheck {
@@ -356,10 +388,12 @@ public enum MissedAlertScanner: Sendable {
         rule: AlertRule,
         price: Double,
         prevPrice: Double?,
+        initialPrice: Double?,
         tradeDate: TradeDate,
         previousCloses: [TradeDate: Double]
     ) -> ScalarCheck? {
         let v = rule.condition.parameters
+        let minTick = rule.subject.minTick
         switch rule.condition.kind {
         case .risesAbove:
             guard let lvl = v.number(for: .value) else { return nil }
@@ -379,7 +413,7 @@ public enum MissedAlertScanner: Sendable {
 
         case .upMoreThanPct, .downMoreThanPct:
             let up = (rule.condition.kind == .upMoreThanPct)
-            guard let prevClose = previousCloses[tradeDate] ?? rule.condition.capturedReferencePrice,
+            guard let prevClose = previousCloses[tradeDate] ?? rule.subject.position?.previousClose ?? rule.condition.capturedReferencePrice,
                   prevClose > 0,
                   let pct = v.number(for: .value) else { return nil }
             let level = up ? prevClose * (1.0 + pct / 100.0) : prevClose * (1.0 - pct / 100.0)
@@ -387,23 +421,100 @@ public enum MissedAlertScanner: Sendable {
             return ScalarCheck(met: met, displayLevel: level, phrase: .movedPct(up: up, pct: pct))
 
         case .crossesPreviousClose, .stockCrossesBreakeven:
-            guard let lvl = rule.condition.capturedReferencePrice ?? previousCloses[tradeDate] else { return nil }
+            let lvl: Double?
+            if rule.condition.kind == .stockCrossesBreakeven {
+                lvl = rule.condition.capturedReferencePrice ?? rule.chartLevelPrice
+            } else {
+                lvl = previousCloses[tradeDate] ?? rule.condition.capturedReferencePrice ?? rule.chartLevelPrice
+            }
+            guard let lvl else { return nil }
             guard let prevPrice else {
                 return ScalarCheck(met: false, displayLevel: lvl, phrase: .crossed(lvl))
             }
             let crossed = (prevPrice < lvl && price >= lvl) || (prevPrice > lvl && price <= lvl)
             return ScalarCheck(met: crossed, displayLevel: lvl, phrase: .crossed(lvl))
 
-        case .backToMyCost, .positionPnLAbove, .positionPnLBelow, .nearMyStop, .losesMoreThanToday, .stockNearStrike:
-            guard let lvl = rule.chartLevelPrice else { return nil }
-            let ref = prevPrice ?? price
-            if ref <= lvl && price >= lvl && ref < lvl {
-                return ScalarCheck(met: true, displayLevel: lvl, phrase: .roseAbove(lvl))
+        case .backToMyCost:
+            guard let cost = rule.subject.position?.averagePrice ?? rule.condition.capturedReferencePrice ?? rule.chartLevelPrice else {
+                return nil
             }
-            if ref >= lvl && price <= lvl && ref > lvl {
-                return ScalarCheck(met: true, displayLevel: lvl, phrase: .fellBelow(lvl))
+            let baseline = initialPrice ?? prevPrice ?? price
+            let up = baseline < cost
+            return ScalarCheck(
+                met: up ? (price >= cost) : (price <= cost),
+                displayLevel: cost,
+                phrase: up ? .roseAbove(cost) : .fellBelow(cost)
+            )
+
+        case .positionPnLAbove, .positionPnLBelow:
+            let above = (rule.condition.kind == .positionPnLAbove)
+            let isLong: Bool
+            let lvl: Double?
+            if let pos = rule.subject.position, pos.quantity != 0, let target = v.number(for: .value) {
+                isLong = pos.quantity > 0
+                let scale = Double(pos.quantity) * Double(max(1, pos.multiplier))
+                lvl = AlertKindCatalog.snapToTick(pos.averagePrice + target / scale, minTick: minTick)
+            } else {
+                isLong = (rule.subject.position?.quantity ?? 1) > 0
+                lvl = rule.chartLevelPrice
             }
-            return ScalarCheck(met: false, displayLevel: lvl, phrase: .crossed(lvl))
+            guard let lvl else { return nil }
+            let up = above ? isLong : !isLong
+            return ScalarCheck(
+                met: up ? (price >= lvl) : (price <= lvl),
+                displayLevel: lvl,
+                phrase: up ? .roseAbove(lvl) : .fellBelow(lvl)
+            )
+
+        case .nearMyStop:
+            let isShort = (rule.subject.position?.quantity ?? 1) < 0
+            let lvl: Double?
+            if let stop = rule.condition.capturedReferencePrice, let pct = v.number(for: .value) {
+                let raw = isShort ? stop * (1.0 - pct / 100.0) : stop * (1.0 + pct / 100.0)
+                lvl = AlertKindCatalog.snapToTick(raw, minTick: minTick)
+            } else {
+                lvl = rule.chartLevelPrice
+            }
+            guard let lvl else { return nil }
+            return ScalarCheck(
+                met: isShort ? (price >= lvl) : (price <= lvl),
+                displayLevel: lvl,
+                phrase: isShort ? .roseAbove(lvl) : .fellBelow(lvl)
+            )
+
+        case .losesMoreThanToday:
+            let isShort = (rule.subject.position?.quantity ?? 1) < 0
+            let lvl: Double?
+            if let pos = rule.subject.position,
+               pos.quantity != 0,
+               let loss = v.number(for: .value),
+               let prevClose = previousCloses[tradeDate] ?? pos.previousClose ?? rule.condition.capturedReferencePrice {
+                let scale = Double(pos.quantity) * Double(max(1, pos.multiplier))
+                lvl = AlertKindCatalog.snapToTick(prevClose - abs(loss) / scale, minTick: minTick)
+            } else {
+                lvl = rule.chartLevelPrice
+            }
+            guard let lvl else { return nil }
+            return ScalarCheck(
+                met: isShort ? (price >= lvl) : (price <= lvl),
+                displayLevel: lvl,
+                phrase: isShort ? .roseAbove(lvl) : .fellBelow(lvl)
+            )
+
+        case .stockNearStrike:
+            guard let strike = rule.subject.contract?.option?.strike,
+                  let pct = v.number(for: .value) else { return nil }
+            let band = strike * (pct / 100.0)
+            let lo = AlertKindCatalog.snapToTick(strike - band, minTick: minTick)
+            let hi = AlertKindCatalog.snapToTick(strike + band, minTick: minTick)
+            let inside = (price >= lo - 1e-9 && price <= hi + 1e-9)
+            let gapped = prevPrice.map { ($0 < lo && price > hi) || ($0 > hi && price < lo) } ?? false
+            let ref = prevPrice ?? initialPrice ?? price
+            if ref > hi {
+                return ScalarCheck(met: inside || gapped, displayLevel: hi, phrase: .fellBelow(hi))
+            } else {
+                return ScalarCheck(met: inside || gapped, displayLevel: lo, phrase: .roseAbove(lo))
+            }
 
         default:
             return nil

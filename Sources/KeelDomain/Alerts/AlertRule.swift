@@ -113,19 +113,36 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
         }
     }
 
-    /// Effective covered sessions taking into account option regular-hours-only rules (`ALERTS.md` §2.3, §5).
+    /// Effective covered sessions taking into account option regular-hours-only rules (`ALERTS.md` §2.3, §5, `ALERTS2.md` §Sentences).
     public func effectiveSessions(for subject: AlertSubject, conditionKind: AlertKindId) -> [SessionKind] {
         if subject.category == .account || conditionKind == .newHeadline {
             return SessionKind.orderedTradingSessions
         }
-        if subject.category == .option && conditionKind != .stockNearStrike && conditionKind != .stockCrossesBreakeven {
-            return [.regular]
-        }
-        if subject.category == .option {
-            // Option contract subjects trade in regular hours only ("Options trade in regular hours only").
+        if subject.category == .option && conditionKind.watchesOptionContract {
+            // Option contract quotes/greeks trade in regular hours only ("Options trade in regular hours only").
             return [.regular]
         }
         return coveredSessions
+    }
+
+    private static func resolvedSchedule(
+        _ schedule: SessionSchedule,
+        subject: AlertSubject,
+        conditionKind: AlertKindId
+    ) -> SessionSchedule {
+        if subject.category == .option && conditionKind.watchesOptionContract {
+            if let contract = subject.contract,
+               (contract.tradingHours != nil || contract.liquidHours != nil) {
+                return SessionSchedule.schedule(for: contract)
+            }
+            return (schedule.profile == .regularHoursOnly) ? schedule : .usOptions
+        }
+        if let contract = subject.contract,
+           contract.kind != .option,
+           (contract.tradingHours != nil || contract.liquidHours != nil) {
+            return SessionSchedule.schedule(for: contract)
+        }
+        return schedule
     }
 
     /// Whether an alert with `subject` and `conditionKind` is active during `session`.
@@ -148,14 +165,15 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
         subject: AlertSubject,
         conditionKind: AlertKindId
     ) -> String {
-        let baseSchedule: SessionSchedule = (subject.category == .option) ? .usOptions : schedule
+        let baseSchedule = Self.resolvedSchedule(schedule, subject: subject, conditionKind: conditionKind)
         let nextTD = baseSchedule.nextTradingDay(after: currentTradeDate)
         let allowed = Set(effectiveSessions(for: subject, conditionKind: conditionKind))
         let segs = baseSchedule.segments(for: nextTD)
         if let firstSeg = segs.first(where: { allowed.contains($0.kind) }) {
             return "\(firstSeg.start.calendarDate.weekday.shortName) \(firstSeg.start.timeLabel) ET"
         }
-        return "\(nextTD.weekday.shortName) 9:30 AM ET"
+        let fallbackOpenMin = baseSchedule.regularOpenMinute(on: nextTD) ?? baseSchedule.defaultRegularOpenMinute
+        return "\(nextTD.weekday.shortName) \(KeelFormat.timeOfDay(minute: fallbackOpenMin)) ET"
     }
 
     /// Formats the next covered session opening from `now` (either later on the same trade date, such as `"4:00 PM ET"`, or on the next trade date, such as `"Mon 4:00 AM ET"`, `qa-model.js` `stateLine`).
@@ -165,7 +183,7 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
         subject: AlertSubject,
         conditionKind: AlertKindId
     ) -> String {
-        let baseSchedule: SessionSchedule = (subject.category == .option) ? .usOptions : schedule
+        let baseSchedule = Self.resolvedSchedule(schedule, subject: subject, conditionKind: conditionKind)
         let wallNow = EasternWallTime(date: now)
         let currentTD = baseSchedule.tradeDate(wallTime: wallNow)
         let allowed = Set(effectiveSessions(for: subject, conditionKind: conditionKind))
@@ -385,14 +403,16 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
     ) throws(DomainScopeError) {
         try subject.validateScope(allowIndexAlerts: allowIndexAlerts)
         let trimmedNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxNoteLength))
-        let resolvedContext = AlertSubjectContext(subject: subject)
+        let resolvedContext = Self.fallbackContext(for: subject, condition: condition, lastEvaluatedValue: lastEvaluatedValue)
         let resolvedSummary = summaryText
             ?? AlertKindCatalog.shared.summaryText(
                 for: condition.kind,
                 parameters: condition.parameters,
                 context: resolvedContext
             )
+        let fallbackBreakeven = (condition.kind == .stockCrossesBreakeven) ? condition.capturedReferencePrice : nil
         let resolvedLevel = chartLevelPrice
+            ?? fallbackBreakeven
             ?? AlertKindCatalog.shared.chartLevelPrice(
                 for: condition.kind,
                 parameters: condition.parameters,
@@ -539,24 +559,27 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
         return [.turnOff, .moveLevel]
     }
 
-    /// Suggested next price level when clicking `Move Level…` (`ALERTS.md` §3.6: `185.02 -> 191.00`).
+    /// Suggested next price level when clicking `Move Level…` (`ALERTS.md` §3.6: `185.02 -> 191.00`), snapped to `subject.minTick`.
     public func suggestedMoveLevel(
         from currentPrice: Double,
         existingLevelsOnSameSide: [Double] = []
     ) -> Double {
+        let minTick = subject.minTick
         let isBelow = (condition.kind == .fallsBelow || condition.kind == .askFallsBelow || condition.kind == .optionPriceBelow)
         if !isBelow {
             return AlertKindCatalog.quickPopoverDefaultPrice(
                 from: currentPrice,
-                existingLevelsOnSameSide: existingLevelsOnSameSide
+                existingLevelsOnSameSide: existingLevelsOnSameSide,
+                minTick: minTick
             )
         } else {
-            let step: Double = currentPrice >= 50.0 ? 1.0 : (currentPrice >= 10.0 ? 0.5 : 0.05)
-            var candidate = (((currentPrice * 0.97) / step).rounded() * step * 100.0).rounded() / 100.0
+            let rawStep: Double = currentPrice >= 50.0 ? 1.0 : (currentPrice >= 10.0 ? 0.5 : 0.05)
+            let step = max(rawStep, minTick)
+            var candidate = AlertKindCatalog.snapToTick(((currentPrice * 0.97) / step).rounded() * step, minTick: minTick)
             while candidate > step && existingLevelsOnSameSide.contains(where: { abs($0 - candidate) < 1e-6 }) {
-                candidate = ((candidate - step) * 100.0).rounded() / 100.0
+                candidate = AlertKindCatalog.snapToTick(candidate - step, minTick: minTick)
             }
-            return max(0.01, candidate)
+            return max(minTick, candidate)
         }
     }
 
@@ -592,7 +615,7 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
         catalog: AlertKindCatalog = .shared,
         context: AlertSubjectContext? = nil
     ) -> AlertRule {
-        let roundedLevel = (newLevel * 100.0).rounded() / 100.0
+        let roundedLevel = AlertKindCatalog.snapToTick(newLevel, minTick: subject.minTick)
         let updatedKind: AlertKindId
         switch condition.kind {
         case .risesAbove, .fallsBelow:
@@ -683,6 +706,11 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
             context: ctx
         )
 
+        let wakesFromSelfOff = (!startsFresh && !isEnabled && offReason == .turnedItselfOff && newRepeat != .onlyOnce)
+        let nextEnabled = startsFresh ? true : (wakesFromSelfOff ? true : isEnabled)
+        let nextOffReason: AlertOffReason? = (startsFresh || wakesFromSelfOff) ? nil : offReason
+        let nextArmed = (startsFresh || wakesFromSelfOff) ? !currentlyMet : isArmed
+
         return try AlertRule(
             id: id,
             subject: newSubject,
@@ -691,9 +719,9 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
             repeatRule: newRepeat,
             hours: newHours,
             note: newNote,
-            isEnabled: startsFresh ? true : isEnabled,
-            offReason: startsFresh ? nil : offReason,
-            isArmed: startsFresh ? !currentlyMet : isArmed,
+            isEnabled: nextEnabled,
+            offReason: nextOffReason,
+            isArmed: nextArmed,
             notAgainTodayTradeDate: startsFresh ? nil : notAgainTodayTradeDate,
             createdAt: createdAt,
             createdViaGesture: false,
@@ -712,6 +740,44 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
             sounds: startsFresh ? [] : sounds,
             marks: startsFresh ? [] : marks,
             allowIndexAlerts: allowIndexAlerts
+        )
+    }
+
+    private static func fallbackContext(
+        for subject: AlertSubject,
+        condition: AlertCondition,
+        lastEvaluatedValue: Double?
+    ) -> AlertSubjectContext {
+        let sym = subject.underlyingSymbol
+        let pos = subject.position
+        let cap = condition.capturedReferencePrice
+        var quote: Quote? = nil
+        if let sym {
+            let prev: Double?
+            switch condition.kind {
+            case .crossesPreviousClose, .upMoreThanPct, .downMoreThanPct, .losesMoreThanToday:
+                prev = pos?.previousClose ?? cap
+            default:
+                prev = pos?.previousClose
+            }
+            let high = (condition.kind == .breaksTodayHigh) ? cap : nil
+            let low = (condition.kind == .breaksTodayLow) ? cap : nil
+            let last: Double?
+            if subject.category == .option {
+                last = pos?.greeks?.underlyingPrice ?? ((condition.kind == .stockNearStrike) ? cap : lastEvaluatedValue)
+            } else {
+                last = pos?.marketPrice ?? lastEvaluatedValue
+            }
+            if prev != nil || high != nil || low != nil || last != nil {
+                quote = Quote(symbol: sym, last: last, high: high, low: low, previousClose: prev)
+            }
+        }
+        let stopPx = (condition.kind == .nearMyStop) ? cap : nil
+        return AlertSubjectContext(
+            subject: subject,
+            quote: quote,
+            position: pos,
+            workingStopPrice: stopPx
         )
     }
 
