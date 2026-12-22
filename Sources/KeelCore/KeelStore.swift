@@ -1,0 +1,2839 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+import KeelSimulate
+
+// MARK: - Store Navigation, Selection & Overlay Value Types
+
+/// Primary sub-surface inside the `Trade` page (`Chart` vs `Option Chain`).
+public enum TradeSubView: String, Sendable, Hashable, Codable, CaseIterable {
+    case chart
+    case optionChain = "options"
+}
+
+/// Entry on `KeelStore`'s back/forward navigation history stacks (`core.js` `hist`).
+public struct NavigationHistoryEntry: Sendable, Hashable, Codable {
+    public let page: WorkspacePageId
+    public let activeSymbol: String
+    public let tradeSubView: TradeSubView
+
+    public init(page: WorkspacePageId, activeSymbol: String, tradeSubView: TradeSubView) {
+        self.page = page
+        self.activeSymbol = activeSymbol
+        self.tradeSubView = tradeSubView
+    }
+}
+
+/// Active navigation state of the primary window (`FEATURE-SPEC.md` §1–3, §8; `Portfolio` default launch page).
+public struct NavigationState: Sendable, Hashable, Codable {
+    public static let maxHistoryDepth = 50
+
+    public var page: WorkspacePageId
+    public var activeSymbol: String
+    public var tradeSubView: TradeSubView
+    public var portfolioDisplayMode: WorkspaceDisplayMode
+    public var tradeDisplayMode: WorkspaceDisplayMode
+    public var backStack: [NavigationHistoryEntry]
+    public var forwardStack: [NavigationHistoryEntry]
+
+    public init(
+        page: WorkspacePageId = .portfolio,
+        activeSymbol: String = "NVDA",
+        tradeSubView: TradeSubView = .chart,
+        portfolioDisplayMode: WorkspaceDisplayMode = .list,
+        tradeDisplayMode: WorkspaceDisplayMode = .list,
+        backStack: [NavigationHistoryEntry] = [],
+        forwardStack: [NavigationHistoryEntry] = []
+    ) {
+        self.page = page
+        self.activeSymbol = activeSymbol
+        self.tradeSubView = tradeSubView
+        self.portfolioDisplayMode = portfolioDisplayMode
+        self.tradeDisplayMode = tradeDisplayMode
+        self.backStack = backStack
+        self.forwardStack = forwardStack
+    }
+
+    /// Active `List | Gallery` mode when on `Portfolio` or `Trade` chart view; `nil` on `Charts`, `Notifications`, or `Option Chain` (`Q-Peek.src.html` line 521).
+    public var activeDisplayMode: WorkspaceDisplayMode? {
+        switch page {
+        case .portfolio:
+            return portfolioDisplayMode
+        case .trade:
+            return tradeSubView == .chart ? tradeDisplayMode : nil
+        case .charts, .notifications:
+            return nil
+        }
+    }
+}
+
+/// Selected workspace entity driving Quick Look (`Peek`), Trade menu symbol context, and `Escape` deselection (`core.js` `sel`).
+public enum WorkspaceSelection: Sendable, Hashable, Codable {
+    case position(id: String)
+    case order(id: String)
+    case fill(id: String)
+    case cancelledOrder(id: String)
+    case alert(id: String)
+    case notification(id: String)
+    case symbol(String)
+    case index(String)
+    case tradeDay(id: String)
+    case timelineEvent(id: String)
+}
+
+/// Anchor rectangle in window coordinates for popovers and tooltips.
+public struct OverlayAnchorRect: Sendable, Hashable, Codable {
+    public let x: Double
+    public let y: Double
+    public let width: Double
+    public let height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+}
+
+/// Active popover descriptor (`palette`, `notifications.bell`, `timeline.calendar`, `watchlist.add`, etc.).
+public struct PopoverOverlay: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let anchor: OverlayAnchorRect?
+    public let argument: String?
+
+    public init(id: String, anchor: OverlayAnchorRect? = nil, argument: String? = nil) {
+        self.id = id
+        self.anchor = anchor
+        self.argument = argument
+    }
+}
+
+/// Active modal sheet descriptor (`orderWindow`, `alertwin`, `watchlist.lists`, `portfolio.export`, `shell.customize`).
+public struct SheetOverlay: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let argument: String?
+
+    public init(id: String, argument: String? = nil) {
+        self.id = id
+        self.argument = argument
+    }
+}
+
+/// Active auxiliary window descriptor (`settings`, `settings.shortcuts`, `settings.about`, `grid.popout`).
+public struct AuxiliaryWindowOverlay: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let settingsPane: SettingsPane?
+    public let focusTarget: String?
+
+    public init(id: String, settingsPane: SettingsPane? = nil, focusTarget: String? = nil) {
+        self.id = id
+        self.settingsPane = settingsPane
+        self.focusTarget = focusTarget
+    }
+}
+
+/// Semantic role for a modal confirmation alert button (`GLASS-KIT.md` R5, `LIQUID-GLASS-RULES.md` §9).
+public enum AlertButtonRole: String, Sendable, Hashable, Codable {
+    case cancel
+    case `default`
+    case destructive
+}
+
+/// Button inside a modal `ConfirmationAlertOverlay`.
+public struct AlertButtonSpec: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let role: AlertButtonRole?
+
+    public init(id: String, title: String, role: AlertButtonRole? = nil) {
+        self.id = id
+        self.title = title
+        self.role = role
+    }
+}
+
+/// Purpose tag for a modal `ConfirmationAlertOverlay`.
+public enum ConfirmationAlertKind: Sendable, Hashable, Codable {
+    case cancelSingleOrder(orderId: String)
+    case cancelAllOrders
+    case tradeGateDenied
+    case informational
+}
+
+/// Modal confirmation alert (`Cancel Order`, `Cancel All`, or trade-gate refusal; `GLASS-KIT.md` R5).
+///
+/// Irreversible order-cancel alerts deliberately omit a `.default` button so a reflex `Return` cancels nothing.
+public struct ConfirmationAlertOverlay: Sendable, Hashable, Codable {
+    public let kind: ConfirmationAlertKind
+    public let title: String
+    public let message: String
+    public let buttons: [AlertButtonSpec]
+    public let suppressionLabel: String?
+    public var isSuppressionChecked: Bool
+
+    public init(
+        kind: ConfirmationAlertKind,
+        title: String,
+        message: String,
+        buttons: [AlertButtonSpec],
+        suppressionLabel: String? = nil,
+        isSuppressionChecked: Bool = false
+    ) {
+        self.kind = kind
+        self.title = title
+        self.message = message
+        self.buttons = buttons
+        self.suppressionLabel = suppressionLabel
+        self.isSuppressionChecked = isSuppressionChecked
+    }
+}
+
+/// Active context-menu item descriptor (no icons, no keyboard shortcuts per `LIQUID-GLASS-RULES.md` §8).
+public struct ContextMenuItemSpec: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let commandId: CommandId?
+    public let isEnabled: Bool
+    public let isDestructive: Bool
+    public let disabledReason: String?
+
+    public init(
+        id: String,
+        title: String,
+        commandId: CommandId? = nil,
+        isEnabled: Bool = true,
+        isDestructive: Bool = false,
+        disabledReason: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.commandId = commandId
+        self.isEnabled = isEnabled
+        self.isDestructive = isDestructive
+        self.disabledReason = disabledReason
+    }
+}
+
+/// Open right-click context menu state.
+public struct ContextMenuOverlay: Sendable, Hashable, Codable {
+    public let x: Double
+    public let y: Double
+    public let items: [ContextMenuItemSpec]
+
+    public init(x: Double, y: Double, items: [ContextMenuItemSpec]) {
+        self.x = x
+        self.y = y
+        self.items = items
+    }
+}
+
+/// Open hover help tag (`data-tip` after 600 ms).
+public struct TooltipOverlay: Sendable, Hashable, Codable {
+    public let text: String
+    public let anchor: OverlayAnchorRect
+
+    public init(text: String, anchor: OverlayAnchorRect) {
+        self.text = text
+        self.anchor = anchor
+    }
+}
+
+/// Transient surface state evaluated by `CommandRouter.evaluateEscape(_:)` (`core.js` `ui`).
+public struct WorkspaceOverlayState: Sendable, Hashable, Codable {
+    public var tooltip: TooltipOverlay?
+    public var openMenuId: MenuSectionId?
+    public var contextMenu: ContextMenuOverlay?
+    public var popover: PopoverOverlay?
+    public var confirmationAlert: ConfirmationAlertOverlay?
+    public var sheet: SheetOverlay?
+    public var auxiliaryWindow: AuxiliaryWindowOverlay?
+    public var activeTransientToolId: String?
+    public var isPeekOpen: Bool
+    public var isPeekFloating: Bool
+    public var isPeekMoreMenuOpen: Bool
+    public var isTextInputFocused: Bool
+
+    public init(
+        tooltip: TooltipOverlay? = nil,
+        openMenuId: MenuSectionId? = nil,
+        contextMenu: ContextMenuOverlay? = nil,
+        popover: PopoverOverlay? = nil,
+        confirmationAlert: ConfirmationAlertOverlay? = nil,
+        sheet: SheetOverlay? = nil,
+        auxiliaryWindow: AuxiliaryWindowOverlay? = nil,
+        activeTransientToolId: String? = nil,
+        isPeekOpen: Bool = false,
+        isPeekFloating: Bool = false,
+        isPeekMoreMenuOpen: Bool = false,
+        isTextInputFocused: Bool = false
+    ) {
+        self.tooltip = tooltip
+        self.openMenuId = openMenuId
+        self.contextMenu = contextMenu
+        self.popover = popover
+        self.confirmationAlert = confirmationAlert
+        self.sheet = sheet
+        self.auxiliaryWindow = auxiliaryWindow
+        self.activeTransientToolId = activeTransientToolId
+        self.isPeekOpen = isPeekOpen
+        self.isPeekFloating = isPeekFloating
+        self.isPeekMoreMenuOpen = isPeekMoreMenuOpen
+        self.isTextInputFocused = isTextInputFocused
+    }
+}
+
+/// Bare status & chrome summary for the 52 pt macOS 27 `NSToolbar` (`FEATURE-SPEC.md` §1, §8, §9.5, `TOOLBAR-FIX.md`).
+///
+/// Always displays the account ID (`DU0000000`), `PAPER`/`LIVE` tag, and session text, with **no** green connection dot
+/// and **no** Settings gear button.
+public struct ToolbarStatusSnapshot: Sendable, Hashable, Codable {
+    public let pageTitle: String
+    public let accountId: String
+    public let accountMode: AccountMode
+    public let accountModeBadgeText: String
+    public let sessionStatusText: String
+    public let replayStatusText: String?
+    public let subtitleText: String
+    public let showBackToTodayButton: Bool
+    public let backToTodayButtonTitle: String
+    public let displayMode: WorkspaceDisplayMode?
+    public let isQuickLookOpen: Bool
+    public let notificationBadge: NotificationBadgeSummary
+    public var hasAlwaysOnConnectionIndicator: Bool { false }
+    public var hasToolbarSettingsButton: Bool { false }
+}
+
+/// Error raised when an order mutation is rejected by `KeelStore`'s trade gate (`lock`, `replay`, `disconnected`, `readOnlyAPI`, or `index`).
+public enum KeelStoreOrderGateError: Error, Sendable, Hashable, CustomStringConvertible {
+    case blocked(TradeActionGate)
+
+    public var description: String {
+        switch self {
+        case .blocked(let gate):
+            return gate.reason
+        }
+    }
+}
+
+// MARK: - KeelStore (`@MainActor` Central Workspace Coordinator)
+
+/// Central `@MainActor` application store coordinating `KeelBroker`, `KeelStorage`, `ReplayEngine`, `AlertEvaluator`,
+/// `MarketStripViewModel`, `CommandRouter`, 7-language `Localizer`, and silent-in-test `SystemEffects` (`PLAN.md` §1.3, §1.5, T15).
+///
+/// Contains zero `AppKit`, `SwiftUI`, `KeelWire`, `KeelIB`, or `Network` imports (`RULES.md` Rules 2, 12, 13).
+@MainActor
+public final class KeelStore {
+    // MARK: - Injected Dependencies
+
+    public let broker: any KeelBroker
+    public let simulationControl: (any BrokerSimulationControl)?
+    public let clock: any KeelClock
+    public let diskStore: DiskStore
+    public let settingsStore: SettingsStore
+    public let watchlistStore: WatchlistStore
+    public let notificationStore: NotificationStore
+    public let orderLedger: OrderLedger
+    public let lockManager: LockManager
+    public let lockSymbolList: LockSymbolList
+    public let undoStack: UndoStack
+    public let effects: SystemEffects
+    public let replayEngine: ReplayEngine
+
+    // MARK: - Published Workspace State
+
+    public private(set) var stateVersion: UInt64 = 0
+    public private(set) var isStarted: Bool = false
+
+    public private(set) var settings: KeelSettings = KeelSettings()
+    public private(set) var localizer: Localizer = .english
+    public var phraseBook: PhraseBook { PhraseBook(localizer: localizer) }
+    public var accessibilityLabels: AccessibilityLabels { AccessibilityLabels(localizer: localizer) }
+
+    public private(set) var navigation: NavigationState = NavigationState(page: .portfolio)
+    public private(set) var selection: WorkspaceSelection? = .position(id: "NVDA")
+    public private(set) var multiSelectedPositionIds: [String] = []
+    public private(set) var overlays: WorkspaceOverlayState = WorkspaceOverlayState()
+    public private(set) var undoSnapshot: UndoSnapshot = UndoSnapshot(undoEntries: [], redoEntries: [], notesByArea: [:])
+    public private(set) var lockState: LockState?
+
+    // Order draft & in-window review lifecycle (`core.js` `draft`, `parked`, `review`)
+    public private(set) var activeOrderDraft: OrderDraft?
+    public private(set) var isActiveOrderDraftTouched: Bool = false
+    public private(set) var parkedOrderDraftsByKey: [String: OrderDraft] = [:]
+    public private(set) var isOrderReviewOpen: Bool = false
+
+    // What-If stress panel toggle (`core.js` `whatIf`)
+    public private(set) var isWhatIfOpen: Bool = false
+
+    // Appearance & Simulate visual flags (`GLASS-KIT.md` §3 & §6)
+    public var systemIsLightAppearance: Bool = false {
+        didSet { bumpVersion() }
+    }
+    public private(set) var glassLevel: LiquidGlassLevel = .default
+    public private(set) var reduceTransparency: Bool = false
+    public private(set) var increaseContrast: Bool = false
+    public private(set) var showBorders: Bool = false
+    public private(set) var reduceMotion: Bool = false
+    public private(set) var isWindowInactive: Bool = false
+    public private(set) var isInspectorVisible: Bool = false
+    public private(set) var isToolbarVisible: Bool = true
+    public private(set) var isFullScreen: Bool = false
+    public private(set) var isPopOutWindow: Bool = false
+    public private(set) var keepAuxiliaryOnTop: Bool = false
+    public private(set) var holdPrices: Bool = false
+    public var isAppInForeground: Bool = true
+
+    // Live Broker & Market State (keyed strictly by `Contract.id` per `ANSWERS.md` & `T21`)
+    public private(set) var connectionState: BrokerConnectionState = .disconnected
+    public private(set) var lastDisconnectedAt: Date?
+    public private(set) var activeOutageNotificationId: String?
+    public private(set) var lastOutageRecovery: BrokerOutageRecoverySummary?
+    public private(set) var gatewayInfo: GatewayInfoSnapshot?
+    public private(set) var dataBudget: BrokerDataBudget = BrokerDataBudget()
+
+    public private(set) var liveAccount: AccountFigures?
+    public private(set) var liveAccountPnL: LiveAccountPnLUpdate?
+    public private(set) var livePositions: [Position] = []
+    public private(set) var liveOpenOrders: [Order] = []
+    public private(set) var liveCompletedOrders: [CompletedOrder] = []
+    public private(set) var liveExecutions: [OrderExecution] = []
+
+    public private(set) var contractsById: [String: Contract] = [:]
+    public private(set) var equityAndIndexContractIdsBySymbol: [String: String] = [:]
+    public private(set) var liveQuotesByContractId: [String: Quote] = [:]
+    public private(set) var liveDepthByContractId: [String: OrderBookSnapshot] = [:]
+    public private(set) var livePrintsByContractId: [String: [TradePrint]] = [:]
+    public private(set) var liveGreeksByContractId: [String: OptionGreeks] = [:]
+    public private(set) var liveBarsBySeries: [AlertBarSeriesKey: [Bar]] = [:]
+    public private(set) var liveHeadlines: [NewsHeadline] = []
+    public private(set) var liveBulletins: [ExchangeBulletin] = []
+
+    // Watchlists, Alerts & Notifications
+    public private(set) var watchlists: [WatchlistSet] = []
+    public private(set) var selectedWatchlistId: String = WatchlistSet.defaultSelectedId
+    public private(set) var alertEngineState: AlertEngineState = AlertEngineState()
+    public private(set) var notificationEntries: [StoredNotificationEntry] = []
+    public private(set) var notificationBadge: NotificationBadgeSummary = NotificationBadgeSummary(
+        unreadCount: 0,
+        needsActionCount: 0,
+        isUrgent: false
+    )
+    public private(set) var suppressCancelOrderAlertToday: Bool = false
+
+    // Internal tasks & observers
+    private let seedCanonicalDataOnEmptyDisk: Bool
+    private var eventStreamTask: Task<Void, Never>?
+    private var replayPlaybackTask: Task<Void, Never>?
+    private var isProcessingBrokerEvent: Bool = false
+    private var processedBrokerEventCount: UInt64 = 0
+    private var simulationTickCount: Int = 0
+    private var nextNotificationSequence: Int = 1
+    private var heldConfirmationAlertWhileLocked: ConfirmationAlertOverlay?
+    private var observers: [UUID: @MainActor () -> Void] = [:]
+
+    // MARK: - Initialization & Test Factory
+
+    public init(
+        broker: any KeelBroker,
+        simulationControl: (any BrokerSimulationControl)? = nil,
+        clock: any KeelClock,
+        diskStore: DiskStore,
+        settingsStore: SettingsStore? = nil,
+        watchlistStore: WatchlistStore? = nil,
+        notificationStore: NotificationStore? = nil,
+        orderLedger: OrderLedger? = nil,
+        lockManager: LockManager? = nil,
+        lockSymbolList: LockSymbolList? = nil,
+        undoStack: UndoStack = UndoStack(),
+        effects: SystemEffects = .silent(),
+        replayEngine: ReplayEngine? = nil,
+        seedCanonicalDataOnEmptyDisk: Bool = true
+    ) throws(StorageError) {
+        self.broker = broker
+        self.simulationControl = simulationControl ?? (broker as? any BrokerSimulationControl)
+        self.clock = clock
+        self.diskStore = diskStore
+        self.undoStack = undoStack
+        self.effects = effects
+        let resolvedSettingsStore = settingsStore ?? SettingsStore(diskStore: diskStore, undoStack: undoStack)
+        let resolvedWatchlistStore = watchlistStore ?? WatchlistStore(diskStore: diskStore, undoStack: undoStack)
+        let resolvedNotificationStore = notificationStore ?? NotificationStore(diskStore: diskStore, undoStack: undoStack)
+        let resolvedLedger: OrderLedger
+        if let orderLedger {
+            resolvedLedger = orderLedger
+        } else {
+            resolvedLedger = try OrderLedger(diskStore: diskStore, accountId: CanonicalMarket.accountId)
+        }
+        let resolvedLockSymbols = lockSymbolList ?? LockSymbolList(diskStore: diskStore, undoStack: undoStack)
+        let resolvedLockManager = lockManager ?? LockManager(
+            diskStore: diskStore,
+            secretStore: effects.secretStore,
+            biometricAuth: effects.biometricAuth,
+            clock: clock,
+            settingsStore: resolvedSettingsStore,
+            lockSymbolList: resolvedLockSymbols,
+            undoStack: undoStack
+        )
+        self.settingsStore = resolvedSettingsStore
+        self.watchlistStore = resolvedWatchlistStore
+        self.notificationStore = resolvedNotificationStore
+        self.orderLedger = resolvedLedger
+        self.lockSymbolList = resolvedLockSymbols
+        self.lockManager = resolvedLockManager
+        self.replayEngine = replayEngine ?? ReplayEngine()
+        self.seedCanonicalDataOnEmptyDisk = seedCanonicalDataOnEmptyDisk
+        self.replayEngine.updateLiveClock(date: clock.now)
+
+        // Pre-index canonical US contracts by `Contract.id`.
+        for symbol in CanonicalMarket.allSymbols {
+            if let contract = CanonicalMarket.contract(for: symbol) {
+                contractsById[contract.id] = contract
+                equityAndIndexContractIdsBySymbol[symbol] = contract.id
+            }
+        }
+        let tslaPut = CanonicalMarket.heldTSLAPutContract
+        contractsById[tslaPut.id] = tslaPut
+    }
+
+    deinit {
+        eventStreamTask?.cancel()
+        replayPlaybackTask?.cancel()
+    }
+
+    /// Creates a fully isolated, temporary-directory, silent-effects `KeelStore` backed by `SimulatedBroker` on `TestClock` (`RULES.md` Rule 15).
+    public static func makeInMemoryTestStore(
+        clock: TestClock = TestClock(),
+        broker: (any KeelBroker)? = nil,
+        rootDirectory: URL? = nil,
+        initialSettings: KeelSettings? = nil,
+        initialPIN: String? = "123456",
+        lockOnLaunch: Bool = false,
+        effects: SystemEffects = .silent(),
+        seedCanonicalData: Bool = true
+    ) async throws -> (store: KeelStore, rootDirectory: URL) {
+        let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
+        let disk = try DiskStore(rootDirectory: rootURL)
+        if let initialSettings {
+            try await disk.writeJSON(initialSettings, to: disk.settingsFileURL)
+        }
+        let undo = UndoStack()
+        let settingsStore = SettingsStore(diskStore: disk, undoStack: undo)
+        let lockSymbols = LockSymbolList(diskStore: disk, undoStack: undo)
+        let lockManager = LockManager(
+            diskStore: disk,
+            secretStore: effects.secretStore,
+            biometricAuth: effects.biometricAuth,
+            clock: clock,
+            settingsStore: settingsStore,
+            lockSymbolList: lockSymbols,
+            undoStack: undo
+        )
+        if let initialPIN {
+            _ = try await lockManager.setInitialPIN(initialPIN, lockImmediately: lockOnLaunch)
+        }
+        let resolvedBroker = broker ?? SimulatedBroker(clock: clock)
+        let store = try KeelStore(
+            broker: resolvedBroker,
+            clock: clock,
+            diskStore: disk,
+            settingsStore: settingsStore,
+            lockManager: lockManager,
+            lockSymbolList: lockSymbols,
+            undoStack: undo,
+            effects: effects,
+            seedCanonicalDataOnEmptyDisk: seedCanonicalData
+        )
+        return (store, rootURL)
+    }
+
+    // MARK: - Lifecycle (`start`, `shutdown`, `addObserver`)
+
+    /// Loads persisted state, resolves the startup page (`Portfolio` by default per `FEATURE-SPEC.md` §2 & §8), connects to `broker`, and starts consuming `broker.events()`.
+    public func start() async throws {
+        guard !isStarted else { return }
+        replayEngine.updateLiveClock(date: clock.now)
+
+        let loadedSettings = try await settingsStore.load()
+        applyLoadedSettings(loadedSettings)
+        navigation.page = loadedSettings.resolvedLaunchPage
+
+        let wlSnapshot = try await watchlistStore.load()
+        watchlists = wlSnapshot.lists
+        selectedWatchlistId = wlSnapshot.selectedListId
+
+        _ = try await notificationStore.load(asOf: clock.now)
+        _ = try await notificationStore.setRetentionDays(loadedSettings.notificationRetentionDays, asOf: clock.now)
+        let existingNotifs = try await notificationStore.allEntries(isLocked: false)
+        if existingNotifs.isEmpty && seedCanonicalDataOnEmptyDisk {
+            try await notificationStore.appendAll(CanonicalMarket.notifications, asOf: clock.now)
+        }
+
+        let persistedAlerts = try await diskStore.loadAlerts()
+        let initialRules: [AlertRule]
+        if let persistedAlerts {
+            initialRules = persistedAlerts
+        } else if seedCanonicalDataOnEmptyDisk {
+            initialRules = CanonicalMarket.alerts
+            try await diskStore.saveAlerts(initialRules)
+        } else {
+            initialRules = []
+        }
+        alertEngineState = AlertEngineState(
+            rules: initialRules,
+            configuration: loadedSettings.alertConfiguration
+        )
+
+        try await orderLedger.load()
+        _ = try await lockSymbolList.load()
+        let currentLock = try await lockManager.state()
+        lockState = currentLock
+
+        let stream = broker.events()
+        try await broker.connect()
+
+        // Prime initial broker state synchronously before returning so callers never race the async event task.
+        connectionState = await broker.connectionState()
+        gatewayInfo = await broker.gatewayInfo()
+        if let gw = gatewayInfo {
+            dataBudget = gw.budget
+        }
+        liveAccount = await broker.accountFigures()
+        livePositions = await broker.positions()
+        for pos in livePositions {
+            registerContract(pos.contract)
+        }
+        liveOpenOrders = await broker.openOrders()
+        for ord in liveOpenOrders {
+            registerContract(ord.contract)
+        }
+        liveCompletedOrders = await broker.completedOrders()
+        for comp in liveCompletedOrders {
+            registerContract(comp.order.contract)
+        }
+        liveExecutions = await broker.executions(lastNDays: 7)
+        if !liveExecutions.isEmpty {
+            _ = try? await orderLedger.recordExecutions(liveExecutions, confirmedLiveFromIB: true)
+        }
+        liveBulletins = await broker.bulletins()
+        if let headlines = try? await broker.headlines(symbol: nil, limit: 16) {
+            liveHeadlines = headlines
+        }
+        _ = try? await lockSymbolList.setGatewayConnected(connectionState.isConnected)
+
+        isStarted = true
+        eventStreamTask = Task { @MainActor [weak self] in
+            for await event in stream {
+                guard !Task.isCancelled, let self else { break }
+                self.isProcessingBrokerEvent = true
+                await self.processBrokerEvent(event)
+                self.isProcessingBrokerEvent = false
+                self.processedBrokerEventCount &+= 1
+            }
+        }
+
+        await subscribeInitialMarketData()
+        await flushBrokerEvents()
+        await refreshNotificationsAndUndoState()
+        bumpVersion()
+    }
+
+    /// Cleanly cancels background event & replay tasks and disconnects the broker so zero tasks outlive tests.
+    public func shutdown() async {
+        replayPlaybackTask?.cancel()
+        replayPlaybackTask = nil
+        _ = replayEngine.pause()
+
+        eventStreamTask?.cancel()
+        eventStreamTask = nil
+        isProcessingBrokerEvent = false
+        isStarted = false
+        await broker.disconnect()
+        bumpVersion()
+    }
+
+    /// Drains all pending `broker.events()` emissions and any in-flight actor persistence triggered by them deterministically.
+    public func flushBrokerEvents(cycles: Int = 12) async {
+        let requiredIdleTurns = max(2, cycles)
+        var idleTurns = 0
+        while idleTurns < requiredIdleTurns {
+            let countBefore = processedBrokerEventCount
+            await Task.yield()
+            if isProcessingBrokerEvent || processedBrokerEventCount != countBefore {
+                idleTurns = 0
+            } else {
+                idleTurns += 1
+            }
+        }
+    }
+
+    @discardableResult
+    public func addObserver(_ observer: @escaping @MainActor () -> Void) -> UUID {
+        let id = UUID()
+        observers[id] = observer
+        return id
+    }
+
+    public func removeObserver(_ id: UUID) {
+        observers.removeValue(forKey: id)
+    }
+
+    // MARK: - Computed Selectors (Appearance, Effective Live vs Replay, Strip, Toolbar, Gate)
+
+    public var isLocked: Bool {
+        lockState?.isLocked ?? false
+    }
+
+    public var isResolvedLightAppearance: Bool {
+        switch settings.theme {
+        case .light: return true
+        case .dark: return false
+        case .auto: return systemIsLightAppearance
+        }
+    }
+
+    public var activePage: WorkspacePageId {
+        navigation.page
+    }
+
+    public var activeSymbol: String {
+        navigation.activeSymbol
+    }
+
+    /// Resolves the symbol targeted by `Trade › Buy` / `Sell` (selected tradable symbol/row first, else `navigation.activeSymbol`, `chrome.js` `tradeSym`).
+    public var effectiveTradeSymbol: String {
+        let candidate: String?
+        switch selection {
+        case .symbol(let sym), .index(let sym):
+            candidate = sym
+        case .position(let id):
+            candidate = effectivePositions.first(where: { $0.id == id })?.contract.symbol
+        case .order(let id):
+            candidate = liveOpenOrders.first(where: { $0.id == id })?.contract.symbol
+        case .fill(let id):
+            candidate = liveExecutions.first(where: { $0.id == id })?.contract.symbol
+        case .cancelledOrder(let id):
+            candidate = liveCompletedOrders.first(where: { $0.order.id == id })?.order.contract.symbol
+        case .alert(let id):
+            candidate = alertEngineState.rules.first(where: { $0.id == id })?.subject.underlyingSymbol
+        case .notification, .tradeDay, .timelineEvent, .none:
+            candidate = nil
+        }
+        if let candidate, let inst = CanonicalMarket.instrument(for: candidate), inst.kind != .index {
+            return inst.symbol
+        }
+        return navigation.activeSymbol
+    }
+
+    /// Active global trade gate (`isAllowed == false` when locked, replaying, disconnected, or Read-Only API).
+    public var tradeGate: TradeActionGate {
+        currentTradeGate(forSymbol: nil)
+    }
+
+    /// Evaluates the trade gate, optionally checking whether `symbol` is a read-only index.
+    public func currentTradeGate(forSymbol rawSymbol: String?) -> TradeActionGate {
+        let assetKind = rawSymbol.flatMap { sym -> AssetKind? in
+            if let inst = CanonicalMarket.instrument(for: sym) {
+                return inst.kind
+            }
+            if let cid = equityAndIndexContractIdsBySymbol[sym.uppercased()],
+               let contract = contractsById[cid] {
+                return contract.kind
+            }
+            return nil
+        }
+        let m = replayEngine.moment
+        let dayLabel = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).label
+        return phraseBook.tradeGate(
+            isLocked: isLocked,
+            isReplaying: replayEngine.isReplaying,
+            replayDayOffset: m.tradeDayOffset,
+            replayDayLabel: dayLabel,
+            replayCalendarMinuteET: m.calendarMinuteET,
+            isConnected: connectionState.isConnected,
+            isReadOnly: isReadOnlyAPI,
+            targetAssetKind: assetKind,
+            targetSymbol: rawSymbol
+        )
+    }
+
+    public var isReadOnlyAPI: Bool {
+        connectionState.isReadOnly || (gatewayInfo?.isReadOnlyAPI == true)
+    }
+
+    /// Persistent connection banner (`nil` when connected & writable with no unacknowledged outage recovery).
+    public var connectionBanner: ConnectionBannerState? {
+        phraseBook.connectionBanner(
+            connectionState: connectionState,
+            lastRecovery: lastOutageRecovery,
+            fallbackLostTime: lastDisconnectedAt ?? clock.now
+        )
+    }
+
+    /// Positions shown in the UI: historical positions while Day Replay is active, otherwise live broker positions.
+    public var effectivePositions: [Position] {
+        if replayEngine.isReplaying {
+            return replayEngine.replayedPositions()
+        }
+        return livePositions
+    }
+
+    /// Open working orders shown in the UI (`empty` on past replay days; filtered by timestamp if replaying today).
+    public var effectiveOpenOrders: [Order] {
+        if replayEngine.isReplaying {
+            if replayEngine.moment.tradeDayOffset < 0 {
+                return []
+            }
+            return liveOpenOrders
+        }
+        return liveOpenOrders
+    }
+
+    /// Completed/cancelled orders shown in the UI.
+    /// Per `ANSWERS.md` & `T23`, replayed past days (`tradeDayOffset < 0`) carry **no** cancelled orders (`"Cancelled orders come from IBKR and cover today only."`).
+    public var effectiveCompletedOrders: [CompletedOrder] {
+        if replayEngine.isReplaying {
+            let m = replayEngine.moment
+            guard m.tradeDayOffset == 0 else { return [] }
+            return liveCompletedOrders.filter { ($0.completedAt ?? .distantPast) <= m.timestamp }
+        }
+        return liveCompletedOrders
+    }
+
+    /// Look up a quote strictly by `Contract.id` (`ANSWERS.md` & `T21`), marking it `.frozen` during an outage or returning the replayed historical quote while replaying.
+    public func quote(for contract: Contract) -> Quote? {
+        if replayEngine.isReplaying {
+            if contract.kind != .option {
+                return replayEngine.replayedQuote(for: contract.symbol)
+            }
+            return nil
+        }
+        guard let q = liveQuotesByContractId[contract.id] else {
+            if contract.kind != .option,
+               let fallback = BarGenerator.quote(symbol: contract.symbol, tick: simulationTickCount) {
+                return connectionState.isConnected ? fallback : Self.frozenCopy(of: fallback)
+            }
+            return nil
+        }
+        return connectionState.isConnected ? q : Self.frozenCopy(of: q)
+    }
+
+    /// Convenience lookup resolving a US stock, ETF, or index symbol to its canonical non-option `Contract.id` first.
+    public func equityOrIndexQuote(forSymbol rawSymbol: String) -> Quote? {
+        let norm = (try? Contract.normalizeUSSymbol(rawSymbol))
+            ?? rawSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if let cid = equityAndIndexContractIdsBySymbol[norm], let contract = contractsById[cid] {
+            return quote(for: contract)
+        }
+        if let contract = CanonicalMarket.contract(for: norm) {
+            return quote(for: contract)
+        }
+        return nil
+    }
+
+    /// Current Market Strip presentation model (`SPX/NDX/RUT/VIX`, night `SPY/QQQ/IWM` ETF stand-ins, `Closed` & inverse `VIX`, optional mini-charts, frozen state).
+    public var marketStrip: MarketStripViewModel {
+        let m = replayEngine.moment
+        let ts = m.isLive ? clock.now : m.timestamp
+        let lostText: String?
+        if case .reconnecting(let lostAt, _) = connectionState {
+            lostText = PhraseBook.easternClockLabel(for: lostAt)
+        } else {
+            lostText = lastDisconnectedAt.map(PhraseBook.easternClockLabel(for:))
+        }
+        let peekIdx: String?
+        if case .index(let sym) = selection {
+            peekIdx = sym
+        } else {
+            peekIdx = nil
+        }
+        return MarketStripViewModel.build(
+            settings: settings,
+            timestamp: ts,
+            replayMoment: m.isLive ? nil : m,
+            simulationTick: simulationTickCount,
+            quotesByContractId: liveQuotesByContractId,
+            isConnected: connectionState.isConnected,
+            lostConnectionTimeText: lostText,
+            isPeekOpen: overlays.isPeekOpen,
+            peekSelectedIndexSymbol: peekIdx,
+            localizer: localizer
+        )
+    }
+
+    /// Bare toolbar status snapshot (`DU0000000`, `PAPER`/`LIVE`, session status, replay indicator, Bell badge; zero green dot or gear button).
+    public var toolbarStatus: ToolbarStatusSnapshot {
+        let acctId = liveAccount?.accountId ?? gatewayInfo?.accountId ?? CanonicalMarket.accountId
+        let acctMode = liveAccount?.mode ?? gatewayInfo?.accountMode ?? AccountMode.inferred(fromAccountId: acctId)
+        let m = replayEngine.moment
+        let refDate = m.isLive ? clock.now : m.timestamp
+        let sessionText = phraseBook.toolbarSessionStatus(schedule: .usEquities, at: refDate)
+        let replayText: String?
+        if replayEngine.isReplaying {
+            let dayLabel = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).label
+            replayText = localizer.format("replay.replayingDate", dayLabel)
+        } else {
+            replayText = nil
+        }
+        let sub: String
+        if let replayText {
+            sub = "\u{00B7} \(replayText) \u{00B7} \(sessionText)"
+        } else {
+            sub = "\u{00B7} \(sessionText)"
+        }
+        return ToolbarStatusSnapshot(
+            pageTitle: phraseBook.pageTitle(navigation.page),
+            accountId: acctId,
+            accountMode: acctMode,
+            accountModeBadgeText: phraseBook.accountModeLabel(acctMode),
+            sessionStatusText: sessionText,
+            replayStatusText: replayText,
+            subtitleText: sub,
+            showBackToTodayButton: replayEngine.isReplaying,
+            backToTodayButtonTitle: localizer.string("toolbar.backToToday"),
+            displayMode: navigation.activeDisplayMode,
+            isQuickLookOpen: overlays.isPeekOpen,
+            notificationBadge: notificationBadge
+        )
+    }
+
+    /// Replay timeline presentation model for the active trade date.
+    public func replayTimelineViewModel(trackWidth: Double = 876.0, trackHeight: Double = 50.0) -> ReplayTimelineViewModel {
+        replayEngine.timelineViewModel(
+            trackWidth: trackWidth,
+            trackHeight: trackHeight,
+            liveDayPnL: liveAccountPnL?.dayPnL ?? liveAccount?.dayPnL,
+            areTradeDetailsVisible: settings.showTradeDetails,
+            localizer: localizer
+        )
+    }
+
+    // MARK: - Menus, Shortcuts, & Escape Routing (`CommandRouter`)
+
+    public func commandMenuState() -> CommandMenuState {
+        let sym = effectiveTradeSymbol
+        let inst = CanonicalMarket.instrument(for: sym)
+        let isTradable = (inst?.kind != .index)
+        let canAlert = isTradable || settings.alertConfiguration.allowIndexAlerts
+        let hasPos = effectivePositions.contains { $0.contract.symbol == sym && $0.quantity != 0 }
+        let hasWorking = liveOpenOrders.contains { ord in
+            ord.status.isWorking
+        }
+        let modalBusy = (overlays.sheet != nil) || (overlays.confirmationAlert != nil) || isOrderReviewOpen
+
+        return CommandMenuState(
+            page: navigation.page,
+            tradeSymbol: sym,
+            isTradeSymbolTradable: isTradable,
+            canTradeSymbolCarryAlert: canAlert,
+            displayMode: navigation.activeDisplayMode,
+            isTradeChartListActive: navigation.page == .trade && navigation.tradeSubView == .chart && navigation.tradeDisplayMode == .list,
+            isQuickLookOpen: overlays.isPeekOpen,
+            isReplaying: replayEngine.isReplaying,
+            isConnected: connectionState.isConnected,
+            isReadOnlyAPI: isReadOnlyAPI,
+            holdPrices: holdPrices,
+            isSidebarVisible: settings.showSidebar,
+            isInspectorVisible: isInspectorVisible,
+            isMarketStripVisible: settings.showMarketStrip,
+            areTradeDetailsVisible: settings.showTradeDetails,
+            isReplayTimelineCollapsed: replayEngine.isCollapsed,
+            isToolbarVisible: isToolbarVisible,
+            isFullScreen: isFullScreen,
+            isPopOutWindow: isPopOutWindow,
+            keepOnTop: keepAuxiliaryOnTop,
+            hasAuxiliaryWindowOpen: overlays.auxiliaryWindow != nil,
+            isModalSheetOrAlertOpen: modalBusy,
+            theme: settings.theme,
+            isResolvedLightAppearance: isResolvedLightAppearance,
+            glassLevel: glassLevel,
+            reduceTransparency: reduceTransparency,
+            increaseContrast: increaseContrast,
+            showBorders: showBorders,
+            reduceMotion: reduceMotion,
+            isWindowInactive: isWindowInactive,
+            riseAndFallSwapped: settings.riseAndFall.isSwapped,
+            hollowRisingCandles: settings.candleStyle == .hollowRising,
+            showVolumeProfile: settings.showVolumeProfile,
+            showMovingAverages: settings.showMovingAverages,
+            undoLabel: undoSnapshot.undoLabel,
+            redoLabel: undoSnapshot.redoLabel,
+            hasPositionForSymbol: hasPos,
+            hasWorkingOrders: hasWorking,
+            isLocked: isLocked,
+            tradeGate: currentTradeGate(forSymbol: sym)
+        )
+    }
+
+    /// Current localized 8-section menu bar model (`Keel`, `File`, `Edit`, `View`, `Trade`, `Window`, `Help`, `Simulate`).
+    public func menus() -> [MenuSection] {
+        CommandRouter.menus(for: commandMenuState(), localizer: localizer)
+    }
+
+    /// Dispatches a menu or toolbar command by `CommandId`, returning `false` when dimmed or blocked.
+    @discardableResult
+    public func dispatchCommand(_ id: CommandId) async -> Bool {
+        let currentMenus = menus()
+        if let item = CommandRouter.find(id, in: currentMenus), !item.isEnabled {
+            return false
+        }
+        if isLocked && id != .lock && !id.isSystemCommand {
+            return false
+        }
+
+        // Close transient menus on command invocation.
+        overlays.openMenuId = nil
+        overlays.contextMenu = nil
+
+        if id.isSystemCommand {
+            bumpVersion()
+            return true
+        }
+
+        switch id {
+        // Keel
+        case .about:
+            openAuxiliaryWindow("settings.about")
+        case .settings:
+            openSettings(pane: .general)
+        case .lock:
+            return await lockWorkspace()
+
+        // File
+        case .search:
+            togglePopover("palette")
+        case .addSymbol:
+            togglePopover("watchlist.add")
+        case .newList:
+            openSheet("watchlist.lists", argument: "new")
+        case .manageLists:
+            openSheet("watchlist.lists")
+        case .popOut:
+            openAuxiliaryWindow("grid.popout")
+        case .export:
+            openSheet("portfolio.export")
+
+        // Edit
+        case .undo:
+            return await performUndo()
+        case .redo:
+            return await performRedo()
+        case .cut, .copy, .paste, .selectAll:
+            break
+        case .find:
+            togglePopover("palette", argument: "find")
+
+        // View
+        case .portfolio:
+            await navigate(to: .portfolio)
+        case .trade:
+            await selectSymbol(navigation.activeSymbol, page: .trade, tradeSubView: .chart)
+        case .charts:
+            await navigate(to: .charts)
+        case .notifications:
+            await navigate(to: .notifications)
+        case .asList:
+            setDisplayMode(.list)
+        case .asGallery:
+            setDisplayMode(.gallery)
+        case .quickLook:
+            toggleQuickLook()
+        case .sidebar:
+            await setSidebarVisible(!settings.showSidebar)
+        case .inspector:
+            if isOrderReviewOpen {
+                return true
+            }
+            if activeOrderDraft != nil {
+                closeOrderWindowParkingDraft()
+            } else {
+                _ = openOrderTicket(symbol: effectiveTradeSymbol, side: .buy)
+            }
+            isInspectorVisible = (activeOrderDraft != nil)
+        case .strip:
+            try? await setShowMarketStrip(!settings.showMarketStrip)
+        case .appearance:
+            break
+        case .themeAuto:
+            try? await setTheme(.auto)
+        case .themeLight:
+            try? await setTheme(.light)
+        case .themeDark:
+            try? await setTheme(.dark)
+        case .switchTheme:
+            try? await setTheme(isResolvedLightAppearance ? .dark : .light)
+        case .vap:
+            await setVolumeProfileVisible(!settings.showVolumeProfile)
+        case .ma:
+            await setMovingAveragesVisible(!settings.showMovingAverages)
+        case .hollow:
+            let nextStyle: CandleStyleChoice = (settings.candleStyle == .hollowRising) ? .allFilled : .hollowRising
+            if let updated = try? await settingsStore.setCandleStyle(nextStyle) {
+                applyLoadedSettings(updated)
+                await refreshUndoSnapshot()
+            }
+        case .details:
+            await setTradeDetailsVisible(!settings.showTradeDetails)
+        case .timeline:
+            await setReplayTimelineCollapsed(!replayEngine.isCollapsed)
+        case .toolbar:
+            isToolbarVisible.toggle()
+        case .customize:
+            openSheet("shell.customize")
+
+        // Trade
+        case .buy:
+            return openOrderTicket(symbol: effectiveTradeSymbol, side: .buy)
+        case .sell:
+            return openOrderTicket(symbol: effectiveTradeSymbol, side: .sell)
+        case .stopTarget:
+            let sym = navigation.activeSymbol
+            guard let pos = effectivePositions.first(where: { $0.contract.symbol == sym && $0.quantity != 0 }) else {
+                return false
+            }
+            let side: OrderSide = pos.quantity > 0 ? .sell : .buy
+            return openOrderTicket(symbol: sym, side: side, menuOrderType: .stop, quantity: abs(pos.quantity))
+        case .closePos:
+            return openClosePositionReview(symbol: navigation.activeSymbol)
+        case .cancelAll:
+            return askCancelAllOrders()
+        case .chain:
+            await selectSymbol(navigation.activeSymbol, page: .trade, tradeSubView: .optionChain)
+        case .book:
+            await selectSymbol(navigation.activeSymbol, page: .trade, tradeSubView: .chart)
+            setDisplayMode(.list, for: .trade)
+            if !settings.showTradeDetails {
+                await setTradeDetailsVisible(true)
+            }
+        case .whatIf:
+            await navigate(to: .portfolio)
+            setDisplayMode(.list, for: .portfolio)
+            isWhatIfOpen.toggle()
+        case .alert:
+            openSheet("alertwin", argument: effectiveTradeSymbol)
+        case .replayDay:
+            togglePopover("timeline.calendar")
+        case .prevDay:
+            stepReplayDay(-1)
+        case .nextDay:
+            stepReplayDay(1)
+        case .today:
+            returnToLive()
+        case .reconnect:
+            await setSimulatedConnection(up: true)
+
+        // Window & Help
+        case .onTop:
+            keepAuxiliaryOnTop.toggle()
+        case .mainWin:
+            overlays.auxiliaryWindow = nil
+            isPopOutWindow = false
+        case .keelWin:
+            overlays.auxiliaryWindow = nil
+        case .shortcuts:
+            openAuxiliaryWindow("settings.shortcuts")
+
+        // Simulate
+        case .gClear:
+            glassLevel = .clear
+        case .gDefault:
+            glassLevel = .default
+        case .gTinted:
+            glassLevel = .tinted
+        case .reduced:
+            reduceTransparency.toggle()
+        case .contrast:
+            increaseContrast.toggle()
+        case .borders:
+            showBorders.toggle()
+        case .motion:
+            reduceMotion.toggle()
+        case .inactive:
+            isWindowInactive.toggle()
+        case .udSwap:
+            let nextPolarity: RiseAndFallColorChoice = settings.riseAndFall.isSwapped ? .greenUp : .redUp
+            if let updated = try? await settingsStore.setRiseAndFall(nextPolarity) {
+                applyLoadedSettings(updated)
+                await refreshUndoSnapshot()
+            }
+        case .connection:
+            await setSimulatedConnection(up: !connectionState.isConnected)
+        case .viewOnly:
+            await setSimulatedReadOnly(!isReadOnlyAPI)
+        case .hold:
+            await setHoldPrices(!holdPrices)
+        case .tick:
+            await stepSimulatedTick()
+        case .reset:
+            await resetSimulationToCanonicalMoment()
+
+        case .hide, .quit, .closeWindow, .fullScreen, .minimize, .zoom, .help:
+            break
+        }
+
+        bumpVersion()
+        return true
+    }
+
+    /// Routes an incoming `KeyInputEvent` across lock screen, open menus/alerts, menu shortcuts, `Escape` ladder, and timeline/Quick Look keys (`chrome.js` `KA.key`).
+    public func handleKeyEvent(_ event: KeyInputEvent) async -> KeyDispatchOutcome {
+        overlays.tooltip = nil
+        let currentMenus = menus()
+
+        // 1. `⌘L` locks immediately from anywhere (`chrome.js` line 73).
+        if let matched = CommandRouter.match(event, in: currentMenus), matched == .lock {
+            let ran = await dispatchCommand(.lock)
+            return ran ? .executedCommand(.lock) : .ignored
+        }
+
+        // 2. Open menu-bar menu or context menu takes `Escape`.
+        if overlays.openMenuId != nil || overlays.contextMenu != nil {
+            if event.key == .escape {
+                let esc = await handleEscape()
+                return .handledEscape(esc)
+            }
+        }
+
+        // 3. Open modal confirmation alert swallows all shortcuts and handles `Escape` / `Return` (only when a safe `.default` button exists).
+        if let alert = overlays.confirmationAlert {
+            if event.key == .escape {
+                let esc = await handleEscape()
+                return .handledEscape(esc)
+            }
+            if event.key == .return {
+                if let defaultIndex = alert.buttons.firstIndex(where: { $0.role == .default }) {
+                    await answerConfirmationAlert(buttonIndex: defaultIndex)
+                }
+                return .handledByAlertDefault
+            }
+            return .ignored
+        }
+
+        // 4. While locked, every key routes exclusively to `LockManager` and nowhere else (`LOCK-SPEC.md` §6, `chrome.js` line 76).
+        if isLocked {
+            let lockKey = Self.mapToLockKey(event.key)
+            let lockEvent = LockKeyEvent(
+                key: lockKey,
+                isShift: event.modifiers.contains(.shift),
+                isCommand: event.modifiers.contains(.command),
+                isControl: event.modifiers.contains(.control),
+                isOption: event.modifiers.contains(.option),
+                isCapsLockOn: event.isCapsLockOn
+            )
+            if let outcome = try? await lockManager.handleKey(lockEvent) {
+                let updatedLock = try? await lockManager.state()
+                let wasLocked = isLocked
+                lockState = updatedLock
+                if wasLocked && !isLocked {
+                    await completeWorkspaceUnlock()
+                }
+                bumpVersion()
+                return .handledByLock(outcome)
+            }
+            return .handledByLock(.swallowed)
+        }
+
+        // 5. Menu shortcuts (`KG.match`), yielding native edit shortcuts (`⌘Z`, `⌘C`, `⌘V`, `⌘X`, `⌘A`) to focused text inputs (`chrome.js` line 77).
+        if let matchedId = CommandRouter.match(event, in: currentMenus) {
+            if event.isEditingText && matchedId.yieldsToFocusedTextInput {
+                return .yieldedToTextInput
+            }
+            let executed = await dispatchCommand(matchedId)
+            return executed ? .executedCommand(matchedId) : .ignored
+        }
+
+        // 6. `Escape` priority ladder.
+        if event.key == .escape {
+            let wasEditing = event.isEditingText || overlays.isTextInputFocused
+            if wasEditing {
+                overlays.isTextInputFocused = true
+            }
+            let esc = await handleEscape()
+            return .handledEscape(esc)
+        }
+
+        // 7. `Return` on an open Order Review attempts confirmation (`chrome.js` line 79).
+        if isOrderReviewOpen && event.key == .return {
+            return .handledByOrderReviewConfirm
+        }
+
+        // 8. Timeline keyboard controls when focused (`Space` plays/pauses, `←/→` step 5m, `⇧←/⇧→` step 60m; `timeline.js` line 169).
+        if event.isTimelineFocused && !event.isEditingText {
+            if event.key == .space && event.modifiers.isEmpty {
+                toggleReplayPlayback()
+                return .handledByTimeline
+            }
+            if (event.key == .arrowLeft || event.key == .arrowRight)
+                && !event.modifiers.contains(.command)
+                && !event.modifiers.contains(.option)
+                && !event.modifiers.contains(.control) {
+                let dir = (event.key == .arrowLeft) ? -1 : 1
+                let step = event.modifiers.contains(.shift) ? 60 : 5
+                stepReplayMinutes(dir * step)
+                return .handledByTimeline
+            }
+        }
+
+        // 9. Space toggles Quick Look (`Peek`) when no modal/popover/text field is active (`Q-Peek.src.html` line 799).
+        if event.key == .space
+            && event.modifiers.isEmpty
+            && !event.isEditingText
+            && overlays.popover == nil
+            && overlays.sheet == nil
+            && overlays.auxiliaryWindow == nil {
+            toggleQuickLook()
+            return .handledByPeek
+        }
+
+        return .ignored
+    }
+
+    /// Backs out exactly one level along the innermost-first `Escape` priority stack (`CommandRouter.evaluateEscape`).
+    @discardableResult
+    public func handleEscape() async -> EscapeOutcome {
+        let stack = EscapeStackSnapshot(
+            hasTooltip: overlays.tooltip != nil,
+            hasOpenMenuOrContextMenu: overlays.openMenuId != nil || overlays.contextMenu != nil,
+            openPopoverId: overlays.popover?.id,
+            hasConfirmationAlert: overlays.confirmationAlert != nil,
+            isLocked: isLocked,
+            hasOpenOrderReview: isOrderReviewOpen,
+            openSheetId: overlays.sheet?.id,
+            openAuxiliaryWindowId: overlays.auxiliaryWindow?.id,
+            isTextInputFocused: overlays.isTextInputFocused,
+            activeTransientToolId: overlays.activeTransientToolId,
+            isReplayPlaying: replayEngine.isPlaying,
+            isPeekMoreMenuOpen: overlays.isPeekMoreMenuOpen,
+            isPeekOpen: overlays.isPeekOpen,
+            hasSelection: selection != nil
+        )
+
+        let outcome = CommandRouter.evaluateEscape(stack)
+        switch outcome {
+        case .dismissedTooltip:
+            overlays.tooltip = nil
+        case .closedMenu:
+            overlays.openMenuId = nil
+            overlays.contextMenu = nil
+        case .closedPopover:
+            overlays.popover = nil
+        case .cancelledAlert:
+            overlays.confirmationAlert = nil
+        case .blockedByLock, .none:
+            break
+        case .cancelledOrderReview:
+            isOrderReviewOpen = false
+            if activeOrderDraft != nil {
+                overlays.sheet = SheetOverlay(id: "orderWindow")
+            } else if overlays.sheet?.id == "review" {
+                overlays.sheet = nil
+            }
+        case .closedSheet(let sheetId):
+            if sheetId == "orderWindow" {
+                closeOrderWindowParkingDraft()
+            } else {
+                overlays.sheet = nil
+            }
+        case .closedAuxiliaryWindow:
+            overlays.auxiliaryWindow = nil
+        case .blurredTextField:
+            overlays.isTextInputFocused = false
+        case .clearedTransientTool:
+            overlays.activeTransientToolId = nil
+        case .stoppedReplayPlayback:
+            pauseReplayPlayback()
+        case .closedPeekMoreMenu:
+            overlays.isPeekMoreMenuOpen = false
+        case .closedPeekPanel:
+            closeQuickLook()
+        case .clearedSelection:
+            selection = nil
+            multiSelectedPositionIds.removeAll()
+        }
+        bumpVersion()
+        return outcome
+    }
+
+    // MARK: - Navigation, Selection, Overlays, & Quick Look Actions
+
+    public func navigate(to page: WorkspacePageId) async {
+        guard navigation.page != page else { return }
+        let entry = NavigationHistoryEntry(
+            page: navigation.page,
+            activeSymbol: navigation.activeSymbol,
+            tradeSubView: navigation.tradeSubView
+        )
+        navigation.backStack.append(entry)
+        if navigation.backStack.count > NavigationState.maxHistoryDepth {
+            navigation.backStack.removeFirst(navigation.backStack.count - NavigationState.maxHistoryDepth)
+        }
+        navigation.forwardStack.removeAll()
+        navigation.page = page
+        try? await settingsStore.recordVisitedPage(page)
+        bumpVersion()
+    }
+
+    public func selectSymbol(
+        _ rawSymbol: String,
+        page: WorkspacePageId? = nil,
+        tradeSubView: TradeSubView? = nil
+    ) async {
+        guard let norm = try? Contract.normalizeUSSymbol(rawSymbol) else { return }
+        let targetPage = page ?? navigation.page
+        let targetView = tradeSubView ?? navigation.tradeSubView
+
+        if let draft = activeOrderDraft, draft.contract.symbol != norm {
+            closeOrderWindowParkingDraft()
+        }
+        if CanonicalMarket.instrument(for: norm)?.kind == .index {
+            selection = .index(norm)
+        } else {
+            selection = .symbol(norm)
+        }
+
+        if navigation.page != targetPage || navigation.activeSymbol != norm || navigation.tradeSubView != targetView {
+            let entry = NavigationHistoryEntry(
+                page: navigation.page,
+                activeSymbol: navigation.activeSymbol,
+                tradeSubView: navigation.tradeSubView
+            )
+            navigation.backStack.append(entry)
+            if navigation.backStack.count > NavigationState.maxHistoryDepth {
+                navigation.backStack.removeFirst(navigation.backStack.count - NavigationState.maxHistoryDepth)
+            }
+            navigation.forwardStack.removeAll()
+            navigation.page = targetPage
+            navigation.activeSymbol = norm
+            navigation.tradeSubView = targetView
+            try? await settingsStore.recordVisitedPage(targetPage)
+        }
+        bumpVersion()
+    }
+
+    @discardableResult
+    public func navigateBack() async -> Bool {
+        guard let previous = navigation.backStack.popLast() else { return false }
+        let current = NavigationHistoryEntry(
+            page: navigation.page,
+            activeSymbol: navigation.activeSymbol,
+            tradeSubView: navigation.tradeSubView
+        )
+        navigation.forwardStack.append(current)
+        navigation.page = previous.page
+        navigation.activeSymbol = previous.activeSymbol
+        navigation.tradeSubView = previous.tradeSubView
+        try? await settingsStore.recordVisitedPage(previous.page)
+        bumpVersion()
+        return true
+    }
+
+    @discardableResult
+    public func navigateForward() async -> Bool {
+        guard let next = navigation.forwardStack.popLast() else { return false }
+        let current = NavigationHistoryEntry(
+            page: navigation.page,
+            activeSymbol: navigation.activeSymbol,
+            tradeSubView: navigation.tradeSubView
+        )
+        navigation.backStack.append(current)
+        navigation.page = next.page
+        navigation.activeSymbol = next.activeSymbol
+        navigation.tradeSubView = next.tradeSubView
+        try? await settingsStore.recordVisitedPage(next.page)
+        bumpVersion()
+        return true
+    }
+
+    public func setDisplayMode(_ mode: WorkspaceDisplayMode, for page: WorkspacePageId? = nil) {
+        let target = page ?? navigation.page
+        switch target {
+        case .portfolio:
+            navigation.portfolioDisplayMode = mode
+        case .trade:
+            navigation.tradeDisplayMode = mode
+        case .charts, .notifications:
+            break
+        }
+        bumpVersion()
+    }
+
+    public func setSelection(_ newSelection: WorkspaceSelection?) {
+        selection = newSelection
+        if newSelection == nil {
+            multiSelectedPositionIds.removeAll()
+        }
+        bumpVersion()
+    }
+
+    public func toggleQuickLook() {
+        if overlays.isPeekOpen {
+            closeQuickLook()
+        } else {
+            overlays.isPeekOpen = true
+            overlays.isPeekFloating = false
+            overlays.isPeekMoreMenuOpen = false
+        }
+        bumpVersion()
+    }
+
+    public func closeQuickLook() {
+        overlays.isPeekOpen = false
+        overlays.isPeekFloating = false
+        overlays.isPeekMoreMenuOpen = false
+        if navigation.page == .trade && navigation.tradeDisplayMode == .list {
+            if case .symbol(let sym) = selection, sym != navigation.activeSymbol {
+                selection = .symbol(navigation.activeSymbol)
+            }
+        }
+        bumpVersion()
+    }
+
+    public func setPeekMoreMenuOpen(_ open: Bool) {
+        guard overlays.isPeekOpen else { return }
+        overlays.isPeekMoreMenuOpen = open
+        bumpVersion()
+    }
+
+    // MARK: - Overlay Presentation Helpers (`menu`, `ctx`, `pop`, `sheet`, `aux`, `tip`, `alert`)
+
+    public func setOpenMenu(_ sectionId: MenuSectionId?) {
+        overlays.openMenuId = sectionId
+        if sectionId != nil {
+            overlays.contextMenu = nil
+            overlays.popover = nil
+            overlays.tooltip = nil
+        }
+        bumpVersion()
+    }
+
+    public func presentContextMenu(_ menu: ContextMenuOverlay?) {
+        guard !isLocked || menu == nil else { return }
+        overlays.openMenuId = nil
+        overlays.tooltip = nil
+        overlays.contextMenu = menu
+        bumpVersion()
+    }
+
+    public func togglePopover(_ id: String, anchor: OverlayAnchorRect? = nil, argument: String? = nil) {
+        guard !isLocked else { return }
+        if overlays.popover?.id == id && overlays.popover?.anchor == anchor {
+            overlays.popover = nil
+        } else {
+            overlays.openMenuId = nil
+            overlays.contextMenu = nil
+            overlays.tooltip = nil
+            overlays.popover = PopoverOverlay(id: id, anchor: anchor, argument: argument)
+        }
+        bumpVersion()
+    }
+
+    public func openSheet(_ id: String, argument: String? = nil) {
+        guard !isLocked else { return }
+        overlays.openMenuId = nil
+        overlays.contextMenu = nil
+        overlays.popover = nil
+        overlays.tooltip = nil
+        overlays.sheet = SheetOverlay(id: id, argument: argument)
+        bumpVersion()
+    }
+
+    public func openAuxiliaryWindow(_ id: String, settingsPane: SettingsPane? = nil, focusTarget: String? = nil) {
+        guard !isLocked else { return }
+        overlays.openMenuId = nil
+        overlays.contextMenu = nil
+        overlays.popover = nil
+        overlays.tooltip = nil
+        overlays.auxiliaryWindow = AuxiliaryWindowOverlay(id: id, settingsPane: settingsPane, focusTarget: focusTarget)
+        if id == "grid.popout" {
+            isPopOutWindow = true
+        }
+        bumpVersion()
+    }
+
+    public func openSettings(pane: SettingsPane = .general, focusTarget: String? = nil) {
+        openAuxiliaryWindow("settings", settingsPane: pane, focusTarget: focusTarget)
+    }
+
+    public func presentTooltip(_ tooltip: TooltipOverlay?) {
+        guard !isLocked || tooltip == nil else { return }
+        overlays.tooltip = tooltip
+        bumpVersion()
+    }
+
+    public func setTextInputFocused(_ focused: Bool) {
+        overlays.isTextInputFocused = focused
+        bumpVersion()
+    }
+
+    public func setActiveTransientTool(_ toolId: String?) {
+        overlays.activeTransientToolId = toolId
+        bumpVersion()
+    }
+
+    public func dismissConnectionBanner() {
+        lastOutageRecovery = nil
+        bumpVersion()
+    }
+
+    // MARK: - Market Strip Interactions (`strip.js`, `Q-Peek.src.html`, `settings.js`)
+
+    /// Handles a click or double-click on a Market Strip cell (`Q-Peek.src.html` line 1143).
+    public func activateMarketStripCell(baseSymbol: String, doubleClick: Bool = false) async {
+        guard let item = marketStrip.items.first(where: { $0.baseSymbol == baseSymbol }) else {
+            return
+        }
+        if !doubleClick && overlays.isPeekOpen && item.isReadOnlyIndex {
+            selection = .index(item.displaySymbol)
+            bumpVersion()
+            return
+        }
+        let targetSymbol: String
+        if doubleClick, item.isReadOnlyIndex, let proxy = CanonicalMarket.instrument(for: item.displaySymbol)?.proxyETFSymbol {
+            targetSymbol = proxy
+        } else {
+            targetSymbol = item.displaySymbol
+        }
+        await selectSymbol(targetSymbol, page: .trade, tradeSubView: .chart)
+    }
+
+    public func openMarketStripSettings() {
+        openSettings(pane: .general, focusTarget: "strip")
+    }
+
+    public func setShowMarketStrip(_ show: Bool) async throws(StorageError) {
+        let updated = try await settingsStore.setShowMarketStrip(show)
+        applyLoadedSettings(updated)
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    public func setShowMarketStripMiniChart(_ show: Bool) async throws(StorageError) {
+        let updated = try await settingsStore.setShowMarketStripMiniChart(show)
+        applyLoadedSettings(updated)
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    public func addMarketStripSymbol(_ symbol: String) async throws(StorageError) {
+        let updated = try await settingsStore.addMarketStripSymbol(symbol)
+        applyLoadedSettings(updated)
+        await subscribeMarketStripContracts()
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    public func removeMarketStripSymbol(_ symbol: String) async throws(StorageError) {
+        let updated = try await settingsStore.removeMarketStripSymbol(symbol)
+        applyLoadedSettings(updated)
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    public func reorderMarketStripSymbol(fromIndex: Int, toIndex: Int) async throws(StorageError) {
+        let updated = try await settingsStore.reorderMarketStripSymbol(fromIndex: fromIndex, toIndex: toIndex)
+        applyLoadedSettings(updated)
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    public func moveMarketStripSymbol(_ symbol: String, by offset: Int) async throws(StorageError) {
+        let updated = try await settingsStore.moveMarketStripSymbol(symbol, by: offset)
+        applyLoadedSettings(updated)
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    // MARK: - Settings, Theme, Language & Undo/Redo
+
+    public func setTheme(_ theme: AppearanceThemeChoice) async throws(StorageError) {
+        let updated = try await settingsStore.setTheme(theme)
+        applyLoadedSettings(updated)
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    public func setLanguage(_ language: AppLanguageChoice) async throws(StorageError) {
+        let updated = try await settingsStore.setLanguage(language)
+        applyLoadedSettings(updated)
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    public func setLaunchPage(_ choice: LaunchPageChoice) async throws(StorageError) {
+        let updated = try await settingsStore.setLaunchPage(choice)
+        applyLoadedSettings(updated)
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    public func setSidebarVisible(_ visible: Bool) async {
+        guard settings.showSidebar != visible else { return }
+        var copy = settings
+        copy.showSidebar = visible
+        try? await diskStore.writeJSON(copy, to: diskStore.settingsFileURL)
+        _ = try? await settingsStore.load()
+        applyLoadedSettings(copy)
+        bumpVersion()
+    }
+
+    public func setTradeDetailsVisible(_ visible: Bool) async {
+        guard settings.showTradeDetails != visible else { return }
+        var copy = settings
+        copy.showTradeDetails = visible
+        try? await diskStore.writeJSON(copy, to: diskStore.settingsFileURL)
+        _ = try? await settingsStore.load()
+        applyLoadedSettings(copy)
+        bumpVersion()
+    }
+
+    public func setReplayTimelineCollapsed(_ collapsed: Bool) async {
+        replayEngine.setCollapsed(collapsed)
+        var copy = settings
+        copy.showReplayBar = !collapsed
+        try? await diskStore.writeJSON(copy, to: diskStore.settingsFileURL)
+        _ = try? await settingsStore.load()
+        applyLoadedSettings(copy)
+        bumpVersion()
+    }
+
+    public func setVolumeProfileVisible(_ visible: Bool) async {
+        guard settings.showVolumeProfile != visible else { return }
+        var copy = settings
+        copy.showVolumeProfile = visible
+        try? await diskStore.writeJSON(copy, to: diskStore.settingsFileURL)
+        _ = try? await settingsStore.load()
+        applyLoadedSettings(copy)
+        bumpVersion()
+    }
+
+    public func setMovingAveragesVisible(_ visible: Bool) async {
+        guard settings.showMovingAverages != visible else { return }
+        var copy = settings
+        copy.showMovingAverages = visible
+        try? await diskStore.writeJSON(copy, to: diskStore.settingsFileURL)
+        _ = try? await settingsStore.load()
+        applyLoadedSettings(copy)
+        bumpVersion()
+    }
+
+    @discardableResult
+    public func performUndo(entryId: Int? = nil) async -> Bool {
+        guard let _ = try? await undoStack.undo(entryId: entryId) else {
+            return false
+        }
+        await reloadStoresAfterUndoRedo()
+        return true
+    }
+
+    @discardableResult
+    public func performRedo() async -> Bool {
+        guard let _ = try? await undoStack.redo() else {
+            return false
+        }
+        await reloadStoresAfterUndoRedo()
+        return true
+    }
+
+    public func dismissInlineNote(in area: UndoArea) async {
+        await undoStack.dismissNote(in: area)
+        await refreshUndoSnapshot()
+        bumpVersion()
+    }
+
+    // MARK: - Day Replay Actions (`1× / 10× / 60×` on `KeelClock`, Gating Orders While Live Alerts Keep Running)
+
+    @discardableResult
+    public func enterReplay(dayOffset: Int? = nil, relativeMinuteET: Int? = nil) -> Bool {
+        pauseReplayPlayback()
+        let changed = replayEngine.enterReplay(dayOffset: dayOffset, relativeMinuteET: relativeMinuteET)
+        if replayEngine.isReplaying && isOrderReviewOpen {
+            isOrderReviewOpen = false
+            if overlays.sheet?.id == "review" {
+                overlays.sheet = nil
+            }
+        }
+        bumpVersion()
+        return changed
+    }
+
+    @discardableResult
+    public func returnToLive() -> Bool {
+        pauseReplayPlayback()
+        replayEngine.updateLiveClock(date: clock.now)
+        let changed = replayEngine.returnToLive()
+        bumpVersion()
+        return changed
+    }
+
+    @discardableResult
+    public func stepReplayDay(_ direction: Int) -> Bool {
+        pauseReplayPlayback()
+        let changed = replayEngine.stepTradingDay(direction)
+        if replayEngine.isReplaying && isOrderReviewOpen {
+            isOrderReviewOpen = false
+        }
+        bumpVersion()
+        return changed
+    }
+
+    @discardableResult
+    public func stepReplayMinutes(_ deltaMinutes: Int) -> Bool {
+        pauseReplayPlayback()
+        let changed = replayEngine.stepMinutes(deltaMinutes)
+        bumpVersion()
+        return changed
+    }
+
+    public func setReplaySpeed(_ speed: ReplaySpeed) {
+        replayEngine.setSpeed(speed)
+        if replayEngine.isPlaying {
+            restartReplayTimerLoop()
+        }
+        bumpVersion()
+    }
+
+    public func toggleReplayPlayback() {
+        if replayEngine.isPlaying {
+            pauseReplayPlayback()
+        } else {
+            startReplayPlayback()
+        }
+    }
+
+    public func startReplayPlayback() {
+        replayEngine.updateLiveClock(date: clock.now)
+        guard replayEngine.startPlaying() else { return }
+        if isOrderReviewOpen {
+            isOrderReviewOpen = false
+            if overlays.sheet?.id == "review" {
+                overlays.sheet = nil
+            }
+        }
+        restartReplayTimerLoop()
+        bumpVersion()
+    }
+
+    public func pauseReplayPlayback() {
+        replayPlaybackTask?.cancel()
+        replayPlaybackTask = nil
+        _ = replayEngine.pause()
+        bumpVersion()
+    }
+
+    private func restartReplayTimerLoop() {
+        replayPlaybackTask?.cancel()
+        replayPlaybackTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.replayEngine.isPlaying else { break }
+                let interval = self.replayEngine.speed.tickInterval
+                do {
+                    try await self.clock.sleep(for: interval)
+                } catch {
+                    break
+                }
+                guard !Task.isCancelled, self.replayEngine.isPlaying else { break }
+                let keepGoing = self.replayEngine.stepPlaybackTick()
+                self.bumpVersion()
+                if !keepGoing {
+                    break
+                }
+            }
+        }
+    }
+
+    // MARK: - Order Draft, Review & Gated Broker Order Actions (`FEATURE-SPEC.md` §3, §4, §8)
+
+    @discardableResult
+    public func openOrderTicket(
+        symbol rawSymbol: String,
+        side: OrderSide,
+        menuOrderType: OrderMenuEntryId = .limit,
+        quantity: Int = 100
+    ) -> Bool {
+        let gate = currentTradeGate(forSymbol: rawSymbol)
+        guard gate.isAllowed else {
+            raiseTradeGateDeniedAlert(reason: gate.reason)
+            return false
+        }
+        guard let contract = CanonicalMarket.contract(for: rawSymbol) ?? (try? Contract.stock(rawSymbol)),
+              contract.kind != .index else {
+            return false
+        }
+        registerContract(contract)
+
+        if let existing = activeOrderDraft, existing.contract.id != contract.id {
+            closeOrderWindowParkingDraft()
+        }
+
+        if let parked = parkedOrderDraftsByKey.removeValue(forKey: contract.id) {
+            var resumed = parked
+            resumed.side = side
+            activeOrderDraft = resumed
+            isActiveOrderDraftTouched = true
+        } else {
+            let q = quote(for: contract)
+            let defaultLimit = (side == .buy) ? (q?.ask ?? q?.last) : (q?.bid ?? q?.last)
+            let resolvedTif: TimeInForce = (menuOrderType == .marketOnOpen || menuOrderType == .limitOnOpen)
+                ? .opg
+                : settings.defaultTimeInForce
+            let resolvedOrderType: String
+            switch menuOrderType {
+            case .marketOnOpen: resolvedOrderType = "MKT"
+            case .limitOnOpen: resolvedOrderType = "LMT"
+            default: resolvedOrderType = menuOrderType.rawValue
+            }
+            let touched = (menuOrderType != .limit || quantity != 100)
+            let draft = OrderDraft(
+                contract: contract,
+                side: side,
+                orderType: resolvedOrderType,
+                sizeMode: settings.defaultQuantityMode,
+                quantity: max(1, quantity),
+                riskDollars: settings.defaultRiskPerTradeUSD,
+                limitPrice: menuOrderType == .limit ? defaultLimit : nil,
+                stopPrice: menuOrderType == .stop ? defaultLimit : nil,
+                tif: resolvedTif,
+                tradingHours: settings.defaultTradingHours,
+                isTouched: touched
+            )
+            activeOrderDraft = draft
+            isActiveOrderDraftTouched = touched
+        }
+
+        isOrderReviewOpen = false
+        overlays.sheet = SheetOverlay(id: "orderWindow")
+        bumpVersion()
+        return true
+    }
+
+    public func closeOrderWindowParkingDraft() {
+        if let draft = activeOrderDraft, isActiveOrderDraftTouched {
+            parkedOrderDraftsByKey[draft.contract.id] = draft
+        }
+        activeOrderDraft = nil
+        isActiveOrderDraftTouched = false
+        isOrderReviewOpen = false
+        if overlays.sheet?.id == "orderWindow" || overlays.sheet?.id == "review" {
+            overlays.sheet = nil
+        }
+        bumpVersion()
+    }
+
+    @discardableResult
+    public func openOrderReview() -> Bool {
+        let sym = activeOrderDraft?.contract.symbol
+        let gate = currentTradeGate(forSymbol: sym)
+        guard gate.isAllowed else {
+            raiseTradeGateDeniedAlert(reason: gate.reason)
+            return false
+        }
+        guard activeOrderDraft != nil else { return false }
+        isOrderReviewOpen = true
+        overlays.sheet = SheetOverlay(id: "orderWindow")
+        bumpVersion()
+        return true
+    }
+
+    @discardableResult
+    public func openClosePositionReview(symbol rawSymbol: String) -> Bool {
+        let gate = currentTradeGate(forSymbol: rawSymbol)
+        guard gate.isAllowed else {
+            raiseTradeGateDeniedAlert(reason: gate.reason)
+            return false
+        }
+        guard effectivePositions.contains(where: { $0.contract.symbol == rawSymbol && $0.quantity != 0 }) else {
+            return false
+        }
+        isOrderReviewOpen = true
+        overlays.sheet = SheetOverlay(id: "review", argument: rawSymbol)
+        bumpVersion()
+        return true
+    }
+
+    @discardableResult
+    public func askCancelOrder(id: String) -> Bool {
+        let gate = tradeGate
+        guard gate.isAllowed else {
+            raiseTradeGateDeniedAlert(reason: gate.reason)
+            return false
+        }
+        guard let order = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }) else {
+            return false
+        }
+        if order.clientId != (gatewayInfo?.clientId ?? 0) {
+            raiseTradeGateDeniedAlert(reason: phraseBook.outsideKeel)
+            return false
+        }
+        if suppressCancelOrderAlertToday {
+            Task { @MainActor [weak self] in
+                _ = try? await self?.cancelOrder(id: id)
+            }
+            return true
+        }
+        overlays.confirmationAlert = ConfirmationAlertOverlay(
+            kind: .cancelSingleOrder(orderId: id),
+            title: "Cancel this order?",
+            message: "\(phraseBook.cancelling)",
+            buttons: [
+                AlertButtonSpec(id: "keep", title: "Keep Order", role: .cancel),
+                AlertButtonSpec(id: "cancel", title: "Cancel Order", role: .destructive)
+            ],
+            suppressionLabel: "Do not ask again today"
+        )
+        bumpVersion()
+        return true
+    }
+
+    @discardableResult
+    public func askCancelAllOrders() -> Bool {
+        let gate = tradeGate
+        guard gate.isAllowed else {
+            raiseTradeGateDeniedAlert(reason: gate.reason)
+            return false
+        }
+        let workingCount = liveOpenOrders.filter { $0.status.isWorking }.count
+        guard workingCount > 0 else { return false }
+        let title = workingCount == 1
+            ? "Cancel the working order?"
+            : "Cancel all \(workingCount) working orders?"
+        let keepLabel = workingCount == 1 ? "Keep Order" : "Keep Orders"
+        overlays.confirmationAlert = ConfirmationAlertOverlay(
+            kind: .cancelAllOrders,
+            title: title,
+            message: "IBKR is asked to cancel every working order in this account, including orders placed in other apps. Each may still fill until IBKR confirms.",
+            buttons: [
+                AlertButtonSpec(id: "keep", title: keepLabel, role: .cancel),
+                AlertButtonSpec(id: "cancelAll", title: "Cancel All Orders", role: .destructive)
+            ]
+        )
+        bumpVersion()
+        return true
+    }
+
+    public func answerConfirmationAlert(buttonIndex: Int) async {
+        guard let alert = overlays.confirmationAlert,
+              alert.buttons.indices.contains(buttonIndex) else {
+            return
+        }
+        let pressed = alert.buttons[buttonIndex]
+        let suppressed = alert.isSuppressionChecked
+        overlays.confirmationAlert = nil
+
+        if pressed.role == .cancel {
+            bumpVersion()
+            return
+        }
+        switch alert.kind {
+        case .cancelSingleOrder(let orderId):
+            if suppressed {
+                suppressCancelOrderAlertToday = true
+            }
+            _ = try? await cancelOrder(id: orderId)
+        case .cancelAllOrders:
+            _ = try? await cancelAllOrders()
+        case .tradeGateDenied, .informational:
+            break
+        }
+        bumpVersion()
+    }
+
+    /// Previews an order through `KeelBroker`, enforcing the active `TradeActionGate` (blocks during Replay, Lock, Outage, Read-Only, or Index).
+    public func previewOrder(_ request: BrokerOrderRequest) async throws -> OrderWhatIfPreview {
+        let gate = currentTradeGate(forSymbol: request.contract.symbol)
+        guard gate.isAllowed else {
+            throw KeelStoreOrderGateError.blocked(gate)
+        }
+        return try await broker.previewOrder(request)
+    }
+
+    /// Submits an order through `KeelBroker`, enforcing the active `TradeActionGate` (never sends while replaying).
+    public func placeOrder(_ request: BrokerOrderRequest) async throws -> Order {
+        let gate = currentTradeGate(forSymbol: request.contract.symbol)
+        guard gate.isAllowed else {
+            throw KeelStoreOrderGateError.blocked(gate)
+        }
+        registerContract(request.contract)
+        let placed = try await broker.placeOrder(request)
+        upsertOpenOrder(placed)
+        bumpVersion()
+        return placed
+    }
+
+    /// Modifies a working order through `KeelBroker`, enforcing the active `TradeActionGate`.
+    public func modifyOrder(id: String, patch: BrokerOrderPatch) async throws -> Order {
+        let gate = tradeGate
+        guard gate.isAllowed else {
+            throw KeelStoreOrderGateError.blocked(gate)
+        }
+        let modified = try await broker.modifyOrder(id: id, patch: patch)
+        upsertOpenOrder(modified)
+        bumpVersion()
+        return modified
+    }
+
+    /// Cancels a single working order through `KeelBroker`, enforcing the active `TradeActionGate`.
+    public func cancelOrder(id: String) async throws {
+        let gate = tradeGate
+        guard gate.isAllowed else {
+            throw KeelStoreOrderGateError.blocked(gate)
+        }
+        try await broker.cancelOrder(id: id)
+        bumpVersion()
+    }
+
+    /// Cancels all working orders through `KeelBroker`, enforcing the active `TradeActionGate`.
+    public func cancelAllOrders() async throws {
+        let gate = tradeGate
+        guard gate.isAllowed else {
+            throw KeelStoreOrderGateError.blocked(gate)
+        }
+        try await broker.cancelAllOrders()
+        bumpVersion()
+    }
+
+    /// Exercises or lets lapse a held long option through `KeelBroker`, enforcing the active `TradeActionGate`.
+    public func exerciseOption(_ request: OptionExerciseRequest) async throws {
+        let gate = currentTradeGate(forSymbol: request.contract.symbol)
+        guard gate.isAllowed else {
+            throw KeelStoreOrderGateError.blocked(gate)
+        }
+        try await broker.exerciseOption(request)
+        bumpVersion()
+    }
+
+    // MARK: - Alert Rules & Live Evaluation (`AlertEvaluator` keeps running during Day Replay)
+
+    public func addOrReplaceAlertRule(_ rule: AlertRule) async throws(StorageError) {
+        if let contract = rule.subject.contract {
+            registerContract(contract)
+            await broker.subscribeQuotes([contract])
+        } else if let sym = rule.subject.underlyingSymbol, let contract = CanonicalMarket.contract(for: sym) {
+            registerContract(contract)
+            await broker.subscribeQuotes([contract])
+        }
+        await flushBrokerEvents()
+
+        if let idx = alertEngineState.rules.firstIndex(where: { $0.id == rule.id }) {
+            alertEngineState.rules[idx] = rule
+        } else {
+            let snapshot = makeCurrentAlertMarketSnapshot()
+            if let updated = try? alertEngineState.addingRule(rule, snapshot: snapshot) {
+                alertEngineState = updated
+            } else {
+                alertEngineState.rules.append(rule)
+            }
+        }
+        await runLiveAlertEvaluation()
+        try await diskStore.saveAlerts(alertEngineState.rules)
+        bumpVersion()
+    }
+
+    // MARK: - Lock & Unlock Lifecycle (`LOCK-SPEC.md` §6, `core.js` `ACT.lock`)
+
+    @discardableResult
+    public func lockWorkspace() async -> Bool {
+        guard !isLocked else { return false }
+        guard let didLock = try? await lockManager.lock(reason: .manual), didLock else {
+            await undoStack.postNote(
+                in: .settings,
+                text: "Set a 6-character PIN in Settings \u{203A} Privacy and Security to lock Keel.",
+                kind: .info
+            )
+            await refreshUndoSnapshot()
+            bumpVersion()
+            return false
+        }
+        heldConfirmationAlertWhileLocked = overlays.confirmationAlert
+        overlays.openMenuId = nil
+        overlays.contextMenu = nil
+        overlays.popover = nil
+        overlays.tooltip = nil
+        overlays.confirmationAlert = nil
+        lockState = try? await lockManager.state()
+        if settings.lockSoundEnabled {
+            await effects.sound.play(.lock)
+        }
+        await refreshNotificationsAndUndoState()
+        bumpVersion()
+        return true
+    }
+
+    public func unlockWithTouchID() async -> Bool {
+        guard isLocked else { return false }
+        let unlocked = (try? await lockManager.requestTouchIDUnlock()) ?? false
+        lockState = try? await lockManager.state()
+        if unlocked {
+            await completeWorkspaceUnlock()
+        }
+        bumpVersion()
+        return unlocked
+    }
+
+    public func enterLockPINText(_ pinText: String, capsLock: Bool? = nil) async -> LockState? {
+        let wasLocked = isLocked
+        let updated = try? await lockManager.enterText(pinText, capsLock: capsLock)
+        lockState = updated
+        if wasLocked && !(updated?.isLocked ?? true) {
+            await completeWorkspaceUnlock()
+        }
+        bumpVersion()
+        return updated
+    }
+
+    private func completeWorkspaceUnlock() async {
+        if let held = heldConfirmationAlertWhileLocked {
+            overlays.confirmationAlert = held
+            heldConfirmationAlertWhileLocked = nil
+        }
+        if settings.lockSoundEnabled {
+            await effects.sound.play(.unlock)
+        }
+        await refreshNotificationsAndUndoState()
+    }
+
+    // MARK: - Simulation Controls (`Simulate` Menu)
+
+    public func setSimulatedConnection(up: Bool) async {
+        await simulationControl?.setConnectionUp(up)
+        await flushBrokerEvents()
+    }
+
+    public func setSimulatedReadOnly(_ readOnly: Bool) async {
+        await simulationControl?.setReadOnly(readOnly)
+        await flushBrokerEvents()
+    }
+
+    public func setHoldPrices(_ hold: Bool) async {
+        holdPrices = hold
+        await simulationControl?.setHoldPrices(hold)
+        bumpVersion()
+    }
+
+    public func stepSimulatedTick(count: Int = 1) async {
+        guard count > 0 else { return }
+        simulationTickCount += count
+        await simulationControl?.stepTicks(count)
+        await flushBrokerEvents()
+    }
+
+    public func resetSimulationToCanonicalMoment() async {
+        pauseReplayPlayback()
+        _ = replayEngine.returnToLive()
+        simulationTickCount = 0
+        holdPrices = false
+        lastOutageRecovery = nil
+        activeOrderDraft = nil
+        isActiveOrderDraftTouched = false
+        parkedOrderDraftsByKey.removeAll()
+        isOrderReviewOpen = false
+        overlays = WorkspaceOverlayState()
+        await simulationControl?.resetToCanonicalMoment()
+        await flushBrokerEvents()
+        bumpVersion()
+    }
+
+    // MARK: - Internal Broker Event Stream Processing
+
+    private func processBrokerEvent(_ event: BrokerEvent) async {
+        replayEngine.updateLiveClock(date: clock.now)
+
+        switch event {
+        case .connectionChanged(let newState):
+            let wasConnected = connectionState.isConnected
+            connectionState = newState
+            _ = try? await lockSymbolList.setGatewayConnected(newState.isConnected)
+            if wasConnected && !newState.isConnected {
+                let lostDate: Date
+                if case .reconnecting(let at, _) = newState {
+                    lostDate = at
+                } else {
+                    lostDate = clock.now
+                }
+                lastDisconnectedAt = lostDate
+                lastOutageRecovery = nil
+                await recordOutageLostNotification(at: lostDate)
+                await runLiveAlertEvaluation()
+            } else if !wasConnected && newState.isConnected {
+                await runLiveAlertEvaluation()
+            }
+            await refreshNotificationsAndUndoState()
+
+        case .outageRecovered(let summary):
+            lastOutageRecovery = summary
+            if let nid = activeOutageNotificationId {
+                let restoredTime = PhraseBook.easternClockLabel(for: summary.restoredAt)
+                let updatedItem = NotificationItem(
+                    id: nid,
+                    timestamp: summary.restoredAt,
+                    kind: .connection,
+                    title: "IB Gateway connection lost for \(summary.formattedDuration)",
+                    body: "Back since \(restoredTime).",
+                    isUnread: true
+                )
+                _ = try? await notificationStore.append(updatedItem, asOf: clock.now)
+                activeOutageNotificationId = nil
+            }
+            await refreshNotificationsAndUndoState()
+
+        case .nightlyRestart(let restartedAt, let reconnectedAt):
+            let downSecs = max(0, Int(reconnectedAt.timeIntervalSince(restartedAt).rounded()))
+            let notice = NotificationItem(
+                id: nextGeneratedNotificationId(prefix: "restart"),
+                timestamp: reconnectedAt,
+                kind: .system,
+                title: "IB Gateway nightly restart completed",
+                body: "Reconnected after \(downSecs)s.",
+                isUnread: false
+            )
+            if settings.channels(for: .systemNotice).inKeel {
+                _ = try? await notificationStore.append(notice, asOf: clock.now)
+                await refreshNotificationsAndUndoState()
+            }
+
+        case .gatewayInfoUpdated(let info):
+            gatewayInfo = info
+            dataBudget = info.budget
+
+        case .accountUpdated(let acct):
+            liveAccount = acct
+            await runLiveAlertEvaluation()
+
+        case .accountPnLUpdated(let pnl):
+            liveAccountPnL = pnl
+            await runLiveAlertEvaluation()
+
+        case .positionsUpdated(let positions):
+            livePositions = positions
+            for pos in positions {
+                registerContract(pos.contract)
+            }
+            await runLiveAlertEvaluation()
+
+        case .positionPnLUpdated(let positionId, let marketPrice, let dayPnL, let unrealizedPnL, let realizedPnL):
+            if let idx = livePositions.firstIndex(where: { $0.id == positionId }) {
+                let old = livePositions[idx]
+                if let updated = try? Position(
+                    id: old.id,
+                    accountId: old.accountId,
+                    contract: old.contract,
+                    quantity: old.quantity,
+                    averagePrice: old.averagePrice,
+                    marketPrice: marketPrice ?? old.marketPrice,
+                    previousClose: old.previousClose,
+                    dayPnL: dayPnL ?? old.dayPnL,
+                    unrealizedPnL: unrealizedPnL ?? old.unrealizedPnL,
+                    realizedPnL: realizedPnL ?? old.realizedPnL,
+                    greeks: old.greeks
+                ) {
+                    livePositions[idx] = updated
+                }
+            }
+            await runLiveAlertEvaluation()
+
+        case .orderUpdated(let order):
+            registerContract(order.contract)
+            upsertOpenOrder(order)
+
+        case .ordersSnapshot(let open, let completed):
+            for ord in open { registerContract(ord.contract) }
+            for comp in completed { registerContract(comp.order.contract) }
+            liveOpenOrders = open
+            liveCompletedOrders = completed
+
+        case .orderRejected(let orderId, _, let reason):
+            let matchedSym = liveOpenOrders.first(where: { $0.id == orderId })?.contract.symbol
+            await deliverCategoryNotification(
+                preferenceKind: .reject,
+                soundCue: .reject,
+                item: NotificationItem(
+                    id: nextGeneratedNotificationId(prefix: "rej"),
+                    timestamp: clock.now,
+                    kind: .reject,
+                    symbol: matchedSym,
+                    title: "Order rejected" + (matchedSym.map { " \u{00B7} \($0)" } ?? ""),
+                    body: "IBKR: \(reason).",
+                    actionGuidance: "Reduce the size or free up margin, then send it again.",
+                    destination: "orders",
+                    actionLabel: "Show in Orders",
+                    needsAction: true,
+                    isUnread: true
+                )
+            )
+
+        case .executionRecorded(let execution):
+            registerContract(execution.contract)
+            if !liveExecutions.contains(where: { $0.execId == execution.execId }) {
+                liveExecutions.insert(execution, at: 0)
+            }
+            _ = try? await orderLedger.recordExecution(execution, confirmedLiveFromIB: true)
+            let verb = (execution.side == .buy) ? "Bought" : "Sold"
+            await deliverCategoryNotification(
+                preferenceKind: .fill,
+                soundCue: .fill,
+                item: NotificationItem(
+                    id: "fill-\(execution.execId)",
+                    timestamp: execution.timestamp,
+                    kind: .fill,
+                    symbol: execution.contract.symbol,
+                    title: "\(verb) \(execution.quantity) \(execution.contract.displayLabel) @ \(KeelFormat.decimal(execution.price, decimals: 2))",
+                    body: "Filled on \(execution.venue).",
+                    destination: "filled",
+                    actionLabel: "Show in Filled",
+                    needsAction: false,
+                    isUnread: true
+                )
+            )
+
+        case .orderCancelled:
+            liveCompletedOrders = await broker.completedOrders()
+            liveOpenOrders = await broker.openOrders()
+
+        case .quoteUpdated(let contractId, let quote):
+            liveQuotesByContractId[contractId] = quote
+            if let draft = activeOrderDraft,
+               !isActiveOrderDraftTouched,
+               !isOrderReviewOpen,
+               draft.contract.id == contractId {
+                activeOrderDraft = draft.followingQuote(quote)
+            }
+            // Live AlertEvaluator keeps running even while Day Replay is active (`PLAN.md` T15, `FEATURE-SPEC.md` §3, §8).
+            await runLiveAlertEvaluation()
+
+        case .depthUpdated(let contractId, let book):
+            liveDepthByContractId[contractId] = book
+
+        case .tradePrint(let contractId, let print):
+            var list = livePrintsByContractId[contractId] ?? []
+            list.insert(print, at: 0)
+            if list.count > 200 {
+                list.removeLast(list.count - 200)
+            }
+            livePrintsByContractId[contractId] = list
+
+        case .liveBarUpdated(let contract, let interval, _, let bar):
+            registerContract(contract)
+            let key = AlertBarSeriesKey(symbol: contract.symbol, interval: interval)
+            var bars = liveBarsBySeries[key] ?? []
+            if let lastIdx = bars.indices.last, bars[lastIdx].timestamp == bar.timestamp {
+                bars[lastIdx] = bar
+            } else {
+                bars.append(bar)
+            }
+            liveBarsBySeries[key] = bars
+            await runLiveAlertEvaluation()
+
+        case .optionGreeksUpdated(let contract, let greeks):
+            registerContract(contract)
+            liveGreeksByContractId[contract.id] = greeks
+            await runLiveAlertEvaluation()
+
+        case .headlineReceived(let headline):
+            liveHeadlines.insert(headline, at: 0)
+            let alertHeadline = AlertHeadlineEvent(
+                id: headline.id,
+                symbol: headline.relatedSymbols.first ?? "",
+                provider: headline.providerCode,
+                headline: headline.headline,
+                timestamp: headline.timestamp
+            )
+            await runLiveAlertEvaluation(incomingHeadlines: [alertHeadline])
+
+        case .bulletinReceived(let bulletin):
+            liveBulletins.insert(bulletin, at: 0)
+            if settings.channels(for: .systemNotice).inKeel {
+                await deliverCategoryNotification(
+                    preferenceKind: .systemNotice,
+                    soundCue: .systemNotice,
+                    item: NotificationItem(
+                        id: "bul-\(bulletin.id)",
+                        timestamp: bulletin.timestamp,
+                        kind: .system,
+                        title: bulletin.title.isEmpty ? (bulletin.originatingExchange ?? "IBKR Bulletin") : bulletin.title,
+                        body: bulletin.text,
+                        isUnread: true
+                    )
+                )
+            }
+
+        case .dataBudgetUpdated(let budget):
+            dataBudget = budget
+            let telemetry = DataBudgetTelemetry(
+                marketDataLinesUsed: budget.marketDataLinesUsed,
+                marketDataLinesLimit: budget.marketDataLinesLimit,
+                depthLinesUsed: budget.depthLinesUsed,
+                depthLinesLimit: budget.depthLinesLimit,
+                tickByTickStreamsUsed: budget.tickByTickStreamsUsed,
+                tickByTickStreamsLimit: budget.tickByTickStreamsLimit,
+                scannersUsed: budget.scannersUsed,
+                scannersLimit: budget.scannersLimit,
+                historyRequestsLast10Min: budget.historyRequestsLast10Min,
+                historyRequestsPer10MinLimit: budget.historyRequestsPer10MinLimit,
+                depthSubscribedSymbols: budget.depthSubscribedSymbols
+            )
+            try? await settingsStore.updateDataBudgetTelemetry(telemetry)
+
+        case .brokerNotice:
+            break
+        }
+
+        bumpVersion()
+    }
+
+    // MARK: - Live Alert Evaluation & Silent Effect Delivery (`Rule 15`)
+
+    private func makeCurrentAlertMarketSnapshot(incomingHeadlines: [AlertHeadlineEvent] = []) -> AlertMarketSnapshot {
+        var quotesBySym: [String: Quote] = [:]
+        for (sym, cid) in equityAndIndexContractIdsBySymbol {
+            if let q = liveQuotesByContractId[cid] {
+                quotesBySym[sym] = q
+            }
+        }
+        var positionsById: [String: Position] = [:]
+        for pos in livePositions {
+            positionsById[pos.id] = pos
+        }
+
+        var effectiveAccountForAlerts = liveAccount
+        if let base = liveAccount, let pnl = liveAccountPnL {
+            effectiveAccountForAlerts = try? AccountFigures(
+                accountId: base.accountId,
+                mode: base.mode,
+                currency: base.currency,
+                netLiquidation: base.netLiquidation,
+                dayPnL: pnl.dayPnL ?? base.dayPnL,
+                unrealizedPnL: pnl.unrealizedPnL ?? base.unrealizedPnL,
+                realizedPnL: pnl.realizedPnL ?? base.realizedPnL,
+                excessLiquidity: base.excessLiquidity,
+                buyingPower: base.buyingPower,
+                initialMargin: base.initialMargin,
+                maintenanceMargin: base.maintenanceMargin,
+                cash: base.cash,
+                stockMarketValue: base.stockMarketValue,
+                optionMarketValue: base.optionMarketValue,
+                equityWithLoan: base.equityWithLoan,
+                availableFunds: base.availableFunds,
+                leverage: base.leverage,
+                accruedDividends: base.accruedDividends,
+                accruedInterest: base.accruedInterest,
+                sma: base.sma,
+                cushion: base.cushion,
+                dayTradesRemaining: base.dayTradesRemaining,
+                dayTradesRemainingWindow: base.dayTradesRemainingWindow,
+                asOfLabel: base.asOfLabel,
+                asOfMinuteET: base.asOfMinuteET,
+                asOfTimestamp: base.asOfTimestamp,
+                lookAhead: base.lookAhead,
+                postExpiration: base.postExpiration
+            )
+        }
+
+        return AlertMarketSnapshot(
+            timestamp: clock.now,
+            isConnected: connectionState.isConnected,
+            isLocked: isLocked,
+            isAppInForeground: isAppInForeground,
+            quotesBySymbol: quotesBySym,
+            quotesByContractId: liveQuotesByContractId,
+            positionsById: positionsById,
+            workingOrders: liveOpenOrders,
+            account: effectiveAccountForAlerts,
+            barsBySeries: liveBarsBySeries,
+            headlines: incomingHeadlines
+        )
+    }
+
+    private func runLiveAlertEvaluation(incomingHeadlines: [AlertHeadlineEvent] = []) async {
+        guard !alertEngineState.rules.isEmpty else { return }
+
+        var engineState = alertEngineState
+        engineState.configuration = settings.alertConfiguration
+        engineState.configuration.redactBalancesInNotifications =
+            settings.alertConfiguration.redactBalancesInNotifications || settings.hideBalancesWhileSharing
+
+        let snapshot = makeCurrentAlertMarketSnapshot(incomingHeadlines: incomingHeadlines)
+
+        let stepResult = AlertEvaluator.evaluate(state: engineState, snapshot: snapshot)
+        let previousRules = alertEngineState.rules
+        alertEngineState = stepResult.state
+        if stepResult.state.rules != previousRules {
+            try? await diskStore.saveAlerts(stepResult.state.rules)
+        }
+
+        guard !stepResult.deliveries.isEmpty else { return }
+        let channels = settings.channels(for: .priceAlert)
+
+        for delivery in stepResult.deliveries {
+            if channels.inKeel {
+                _ = try? await notificationStore.append(delivery.inAppNotification, asOf: clock.now)
+            }
+            if delivery.shouldPlaySound && channels.sound {
+                await effects.sound.play(.priceAlert)
+            }
+            if !isAppInForeground,
+               settings.enableMacOSNotifications,
+               channels.macOS,
+               let sysNotif = delivery.systemNotification {
+                await effects.notifier.post(
+                    SystemNotificationRequest(
+                        id: delivery.replacementKey,
+                        title: sysNotif.title,
+                        body: sysNotif.body,
+                        kind: sysNotif.kind,
+                        isTimeSensitive: delivery.isTimeSensitive,
+                        actions: delivery.actions,
+                        timestamp: sysNotif.timestamp
+                    )
+                )
+            }
+        }
+        await refreshNotificationsAndUndoState()
+    }
+
+    private func recordOutageLostNotification(at lostDate: Date) async {
+        let lostLabel = PhraseBook.easternClockLabel(for: lostDate)
+        let nid = nextGeneratedNotificationId(prefix: "conn")
+        activeOutageNotificationId = nid
+        let item = NotificationItem(
+            id: nid,
+            timestamp: lostDate,
+            kind: .connection,
+            title: "IB Gateway connection lost",
+            body: "Prices are frozen since \(lostLabel). Working orders stay live at IBKR.",
+            actionGuidance: "Keel keeps trying to reconnect.",
+            isUnread: true
+        )
+        await deliverCategoryNotification(
+            preferenceKind: .connection,
+            soundCue: .connectionLost,
+            item: item
+        )
+    }
+
+    private func deliverCategoryNotification(
+        preferenceKind: NotificationPreferenceKind,
+        soundCue: KeelSoundCue,
+        item: NotificationItem
+    ) async {
+        let channels = settings.channels(for: preferenceKind)
+        if channels.inKeel {
+            _ = try? await notificationStore.append(item, asOf: clock.now)
+        }
+        if channels.sound {
+            await effects.sound.play(soundCue)
+        }
+        if !isAppInForeground && settings.enableMacOSNotifications && channels.macOS {
+            let outbound = isLocked ? item.redactedForLockedScreen() : item
+            await effects.notifier.post(
+                SystemNotificationRequest(
+                    id: outbound.id,
+                    title: outbound.title,
+                    body: outbound.body,
+                    kind: outbound.kind,
+                    isTimeSensitive: item.needsAction || item.kind == .connection,
+                    actions: [],
+                    timestamp: outbound.timestamp
+                )
+            )
+        }
+        await refreshNotificationsAndUndoState()
+    }
+
+    // MARK: - Private Helpers
+
+    private func subscribeInitialMarketData() async {
+        var contractsToSubscribe: [String: Contract] = [:]
+        if let activeContract = CanonicalMarket.contract(for: navigation.activeSymbol) {
+            contractsToSubscribe[activeContract.id] = activeContract
+        }
+        for pos in livePositions {
+            contractsToSubscribe[pos.contract.id] = pos.contract
+        }
+        for rule in alertEngineState.rules where rule.isEnabled {
+            if let c = rule.subject.contract {
+                contractsToSubscribe[c.id] = c
+            } else if let sym = rule.subject.underlyingSymbol, let c = CanonicalMarket.contract(for: sym) {
+                contractsToSubscribe[c.id] = c
+            }
+        }
+        for sym in settings.marketStripSymbols {
+            if let c = CanonicalMarket.contract(for: sym) {
+                contractsToSubscribe[c.id] = c
+            }
+            if let proxy = CanonicalMarket.instrument(for: sym)?.proxyETFSymbol,
+               let pc = CanonicalMarket.contract(for: proxy) {
+                contractsToSubscribe[pc.id] = pc
+            }
+        }
+        for (_, c) in contractsToSubscribe {
+            registerContract(c)
+        }
+        if !contractsToSubscribe.isEmpty {
+            await broker.subscribeQuotes(Array(contractsToSubscribe.values))
+        }
+    }
+
+    private func subscribeMarketStripContracts() async {
+        var stripContracts: [Contract] = []
+        for sym in settings.marketStripSymbols {
+            if let c = CanonicalMarket.contract(for: sym) {
+                registerContract(c)
+                stripContracts.append(c)
+            }
+            if let proxy = CanonicalMarket.instrument(for: sym)?.proxyETFSymbol,
+               let pc = CanonicalMarket.contract(for: proxy) {
+                registerContract(pc)
+                stripContracts.append(pc)
+            }
+        }
+        if !stripContracts.isEmpty {
+            await broker.subscribeQuotes(stripContracts)
+        }
+    }
+
+    private func applyLoadedSettings(_ newSettings: KeelSettings) {
+        settings = newSettings
+        localizer = Localizer(choice: newSettings.language)
+        replayEngine.setCollapsed(!newSettings.showReplayBar)
+        alertEngineState.configuration = newSettings.alertConfiguration
+    }
+
+    private func reloadStoresAfterUndoRedo() async {
+        if let updatedSettings = try? await settingsStore.current() {
+            applyLoadedSettings(updatedSettings)
+        }
+        if let wl = try? await watchlistStore.snapshot() {
+            watchlists = wl.lists
+            selectedWatchlistId = wl.selectedListId
+        }
+        await refreshNotificationsAndUndoState()
+        bumpVersion()
+    }
+
+    private func refreshNotificationsAndUndoState() async {
+        if let entries = try? await notificationStore.allEntries(isLocked: isLocked) {
+            notificationEntries = entries
+        }
+        if let badge = try? await notificationStore.badgeSummary(isConnectionUp: connectionState.isConnected) {
+            notificationBadge = badge
+            await effects.notifier.setBadgeCount(badge.unreadCount)
+        }
+        await refreshUndoSnapshot()
+    }
+
+    private func refreshUndoSnapshot() async {
+        undoSnapshot = await undoStack.snapshot()
+    }
+
+    private func registerContract(_ contract: Contract) {
+        contractsById[contract.id] = contract
+        if contract.kind != .option {
+            equityAndIndexContractIdsBySymbol[contract.symbol] = contract.id
+        }
+    }
+
+    private func upsertOpenOrder(_ order: Order) {
+        if let idx = liveOpenOrders.firstIndex(where: { $0.id == order.id }) {
+            if order.status.isTerminal {
+                liveOpenOrders.remove(at: idx)
+            } else {
+                liveOpenOrders[idx] = order
+            }
+        } else if !order.status.isTerminal {
+            liveOpenOrders.append(order)
+        }
+    }
+
+    private func raiseTradeGateDeniedAlert(reason: String) {
+        guard !isLocked else { return }
+        overlays.openMenuId = nil
+        overlays.contextMenu = nil
+        overlays.popover = nil
+        overlays.tooltip = nil
+        overlays.confirmationAlert = ConfirmationAlertOverlay(
+            kind: .tradeGateDenied,
+            title: "Orders cannot be sent right now",
+            message: reason,
+            buttons: [
+                AlertButtonSpec(id: "ok", title: "OK", role: .default)
+            ]
+        )
+        bumpVersion()
+    }
+
+    private func nextGeneratedNotificationId(prefix: String) -> String {
+        let id = "\(prefix)-\(nextNotificationSequence)"
+        nextNotificationSequence += 1
+        return id
+    }
+
+    private func bumpVersion() {
+        stateVersion &+= 1
+        for callback in observers.values {
+            callback()
+        }
+    }
+
+    private static func frozenCopy(of quote: Quote) -> Quote {
+        let frozenFeed: MarketDataFeedKind = quote.feedKind.isDelayed ? .delayedFrozen : .frozen
+        return Quote(
+            symbol: quote.symbol,
+            last: quote.last,
+            lastSize: quote.lastSize,
+            bid: quote.bid,
+            ask: quote.ask,
+            bidSize: quote.bidSize,
+            askSize: quote.askSize,
+            open: quote.open,
+            high: quote.high,
+            low: quote.low,
+            previousClose: quote.previousClose,
+            regularClose: quote.regularClose,
+            markPrice: quote.markPrice,
+            vwap: quote.vwap,
+            volume: quote.volume,
+            averageVolume: quote.averageVolume,
+            openInterest: quote.openInterest,
+            week52High: quote.week52High,
+            week52Low: quote.week52Low,
+            historicalVolatility: quote.historicalVolatility,
+            optionImpliedVolatility: quote.optionImpliedVolatility,
+            shortableShares: quote.shortableShares,
+            shortableLevel: quote.shortableLevel,
+            borrowFeeRate: quote.borrowFeeRate,
+            indicativeNAV: quote.indicativeNAV,
+            greeks: quote.greeks,
+            isHalted: quote.isHalted,
+            tickDirection: 0,
+            feedKind: frozenFeed,
+            lastTradeTimestamp: quote.lastTradeTimestamp
+        )
+    }
+
+    private static func mapToLockKey(_ key: ShortcutKey) -> LockKey {
+        switch key {
+        case .character(let s):
+            if let ch = s.first {
+                return .character(ch)
+            }
+            return .modifiersOnly
+        case .escape:
+            return .escape
+        case .return:
+            return .enter
+        case .space:
+            return .space
+        case .tab:
+            return .tab
+        case .delete:
+            return .backspace
+        case .forwardDelete:
+            return .deleteForward
+        case .arrowUp:
+            return .arrowUp
+        case .arrowDown:
+            return .arrowDown
+        case .arrowLeft, .arrowRight:
+            return .modifiersOnly
+        }
+    }
+}

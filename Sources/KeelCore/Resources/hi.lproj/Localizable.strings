@@ -1,0 +1,279 @@
+/* KeelCore — Hindi (hi) Localizable.strings */
+
+/* App & Pages */
+"app.name" = "Keel";
+"page.portfolio" = "पोर्टफ़ोलियो";
+"page.trade" = "ट्रेड";
+"page.charts" = "चार्ट्स";
+"page.notifications" = "सूचनाएँ";
+
+/* Settings Panes & Portfolio Tabs */
+"settings.pane.general" = "सामान्य";
+"settings.pane.trading" = "ट्रेडिंग";
+"settings.pane.notifications" = "सूचनाएँ";
+"settings.pane.privacy" = "गोपनीयता और सुरक्षा";
+"settings.pane.connection" = "कनेक्शन";
+"settings.pane.budget" = "डेटा बजट";
+"portfolio.tab.positions" = "पोज़िशन";
+"portfolio.tab.orders" = "ऑर्डर";
+"portfolio.tab.filled" = "निष्पादित";
+"portfolio.tab.cancelled" = "रद्द";
+
+/* Menu Bar Titles */
+"menu.keel" = "Keel";
+"menu.file" = "फ़ाइल";
+"menu.edit" = "संपादन";
+"menu.view" = "दृश्य";
+"menu.trade" = "ट्रेड";
+"menu.window" = "विंडो";
+"menu.help" = "सहायता";
+"menu.simulate" = "सिम्युलेट";
+"menu.header.liquidGlass" = "लिक्विड ग्लास";
+
+/* Menu Items — Keel */
+"menu.item.about" = "Keel के बारे में";
+"menu.item.settings" = "सेटिंग्ज़…";
+"menu.item.lock" = "Keel लॉक करें";
+"menu.item.hide" = "Keel छिपाएँ";
+"menu.item.quit" = "Keel बंद करें";
+
+/* Menu Items — File */
+"menu.item.search" = "खोजें या ऑर्डर लिखें…";
+"menu.item.addSymbol" = "सूची में प्रतीक जोड़ें…";
+"menu.item.newList" = "नई सूची…";
+"menu.item.manageLists" = "सूचियाँ प्रबंधित करें…";
+"menu.item.popOut" = "नई विंडो में चार्ट खोलें";
+"menu.item.export" = "निर्यात करें…";
+"menu.item.closeWindow" = "विंडो बंद करें";
+
+/* Menu Items — Edit */
+"menu.item.undo" = "पूर्ववत करें";
+"menu.item.undoNamed" = "%@ पूर्ववत करें";
+"menu.item.redo" = "फिर से करें";
+"menu.item.redoNamed" = "%@ फिर से करें";
+"menu.item.cut" = "काटें";
+"menu.item.copy" = "कॉपी करें";
+"menu.item.paste" = "पेस्ट करें";
+"menu.item.selectAll" = "सभी चुनें";
+"menu.item.find" = "ढूँढें…";
+
+/* Menu Items — View */
+"menu.item.asList" = "सूची के रूप में";
+"menu.item.asGallery" = "गैलरी के रूप में";
+"menu.item.quickLook" = "त्वरित झलक";
+"menu.item.closeQuickLook" = "त्वरित झलक बंद करें";
+"menu.item.showSidebar" = "साइडबार दिखाएँ";
+"menu.item.hideSidebar" = "साइडबार छिपाएँ";
+"menu.item.showInspector" = "इंस्पेक्टर दिखाएँ";
+"menu.item.hideInspector" = "इंस्पेक्टर छिपाएँ";
+"menu.item.showMarketStrip" = "मार्केट पट्टी दिखाएँ";
+"menu.item.hideMarketStrip" = "मार्केट पट्टी छिपाएँ";
+"menu.item.appearance" = "दिखावट";
+"menu.item.themeAuto" = "स्वचालित";
+"menu.item.themeLight" = "हल्का";
+"menu.item.themeDark" = "गहरा";
+"menu.item.switchToLight" = "हल्के मोड पर जाएँ";
+"menu.item.switchToDark" = "गहरे मोड पर जाएँ";
+"menu.item.volumeAtPrice" = "मूल्य अनुसार वॉल्यूम";
+"menu.item.movingAverages" = "मूविंग एवरेज";
+"menu.item.hollowRisingCandles" = "खोखली बढ़ती कैंडल";
+"menu.item.showDetails" = "विवरण दिखाएँ";
+"menu.item.hideDetails" = "विवरण छिपाएँ";
+"menu.item.collapseTimeline" = "रीप्ले टाइमलाइन समेटें";
+"menu.item.expandTimeline" = "रीप्ले टाइमलाइन फैलाएँ";
+"menu.item.showToolbar" = "टूलबार दिखाएँ";
+"menu.item.hideToolbar" = "टूलबार छिपाएँ";
+"menu.item.customizeToolbar" = "टूलबार अनुकूलित करें…";
+"menu.item.enterFullScreen" = "फ़ुल स्क्रीन में जाएँ";
+"menu.item.exitFullScreen" = "फ़ुल स्क्रीन से बाहर आएँ";
+
+/* Menu Items — Trade */
+"menu.item.buySymbol" = "%@ खरीदें…";
+"menu.item.sellSymbol" = "%@ बेचें…";
+"menu.item.attachStopAndTarget" = "स्टॉप और लक्ष्य जोड़ें…";
+"menu.item.closePosition" = "पोज़िशन बंद करें…";
+"menu.item.cancelAllOrders" = "सभी ऑर्डर रद्द करें…";
+"menu.item.optionChain" = "ऑप्शन चेन";
+"menu.item.depthAndTimeAndSales" = "मार्केट डेप्थ और टाइम एंड सेल्स";
+"menu.item.whatIf" = "व्हाट-इफ़ परीक्षण…";
+"menu.item.addAlert" = "अलर्ट जोड़ें…";
+"menu.item.replayDay" = "ट्रेडिंग दिन रीप्ले करें…";
+"menu.item.previousTradingDay" = "पिछला ट्रेडिंग दिन";
+"menu.item.nextTradingDay" = "अगला ट्रेडिंग दिन";
+"menu.item.backToToday" = "आज पर वापस जाएँ";
+"menu.item.reconnect" = "IB Gateway से पुनः जुड़ें";
+
+/* Menu Items — Window & Help */
+"menu.item.minimize" = "छोटा करें";
+"menu.item.zoom" = "ज़ूम";
+"menu.item.keepOnTop" = "सबसे ऊपर रखें";
+"menu.item.backToMainWindow" = "मुख्य विंडो पर लौटें";
+"menu.item.keelWindow" = "Keel";
+"menu.item.keyboardShortcuts" = "कीबोर्ड शॉर्टकट";
+"menu.item.keelHelp" = "Keel सहायता";
+
+/* Menu Items — Simulate */
+"menu.item.glassClear" = "पारदर्शी";
+"menu.item.glassDefault" = "डिफ़ॉल्ट";
+"menu.item.glassTinted" = "टिंटेड";
+"menu.item.reduceTransparency" = "पारदर्शिता कम करें";
+"menu.item.increaseContrast" = "कंट्रास्ट बढ़ाएँ";
+"menu.item.showBorders" = "बॉर्डर दिखाएँ";
+"menu.item.reduceMotion" = "गति कम करें";
+"menu.item.inactiveWindow" = "निष्क्रिय विंडो";
+"menu.item.redUpGreenDown" = "लाल ऊपर, हरा नीचे";
+"menu.item.loseConnection" = "कनेक्शन तोड़ें";
+"menu.item.restoreConnection" = "कनेक्शन बहाल करें";
+"menu.item.readOnlyAPI" = "रीड-ओनली API (केवल दृश्य)";
+"menu.item.holdPrices" = "कीमतें रोकें";
+"menu.item.nextPriceTick" = "अगला मूल्य टिक";
+"menu.item.resetDemo" = "डेमो रीसेट करें";
+
+/* Toolbar & Shell Chrome */
+"toolbar.backToToday" = "आज पर वापस जाएँ";
+"toolbar.searchPlaceholder" = "खोजें या ऑर्डर लिखें";
+"toolbar.orderTicket" = "ऑर्डर टिकट";
+"toolbar.strategyBuilder" = "रणनीति निर्माता";
+"toolbar.paper" = "PAPER";
+"toolbar.live" = "LIVE";
+"toolbar.notConnected" = "कनेक्ट नहीं है";
+"toolbar.workingOrdersOne" = "%d सक्रिय ऑर्डर";
+"toolbar.workingOrdersMany" = "%d सक्रिय ऑर्डर";
+"toolbar.unreadNotificationsOne" = "%d अपठित सूचना";
+"toolbar.unreadNotificationsMany" = "%d अपठित सूचनाएँ";
+
+/* Sessions & Trading Hours */
+"session.early" = "अर्ली";
+"session.overnight" = "ओवरनाइट";
+"session.pre" = "प्री-मार्केट";
+"session.regular" = "नियमित";
+"session.after" = "आफ़्टर-आवर्स";
+"session.closed" = "बंद";
+"session.toolbar.regularCloses" = "नियमित समय, %@ ET पर बंद";
+"session.toolbar.afterUntil" = "आफ़्टर-आवर्स, %@ ET तक";
+"session.toolbar.earlyUntil" = "अर्ली सत्र, %@ ET तक";
+"session.toolbar.overnightUntilPre" = "ओवरनाइट, प्री-मार्केट %@ ET पर";
+"session.toolbar.preOpens" = "प्री-मार्केट, नियमित सत्र %@ ET पर खुलेगा";
+"session.toolbar.closedNext" = "बंद, %@";
+"hours.choice.regular" = "नियमित समय";
+"hours.choice.extended" = "विस्तारित समय";
+"hours.choice.early" = "अर्ली";
+"hours.choice.earlyDay" = "अर्ली + दिन";
+
+/* Phrase Book — Provenance, Connection, & Trading Gates */
+"phrase.ibPreview" = "IB पूर्वावलोकन";
+"phrase.est" = "अनुमान";
+"phrase.estimate" = "Keel अनुमान";
+"phrase.todayFromIBKR" = "आज (IBKR से)";
+"phrase.ibGateway" = "IB Gateway";
+"phrase.recorded" = "Keel द्वारा दर्ज";
+"phrase.ibStatement" = "IB विवरण";
+"phrase.cancelledTodayOnly" = "रद्द किए गए ऑर्डर IBKR से आते हैं और केवल आज के होते हैं।";
+"phrase.delayed" = "विलंबित";
+"phrase.delayed15To20Min" = "15–20 मिनट विलंबित";
+"phrase.frozen" = "स्थिर";
+"phrase.frozenSince" = "%@ से स्थिर";
+"phrase.closed" = "बंद";
+"phrase.asOf" = "%@ तक";
+"phrase.lostConnection" = "%@ से IB Gateway से कनेक्ट नहीं है।";
+"phrase.ordersStayLive" = "कीमतें स्थिर हैं। सक्रिय ऑर्डर IBKR पर चालू रहते हैं।";
+"phrase.tryingToReconnect" = "पुनः जुड़ने का प्रयास: प्रयास %d।";
+"phrase.reconnectedAt" = "%@ पर पुनः कनेक्ट हुआ।";
+"phrase.connectionDownNothingMissed" = "कनेक्शन %@ तक बंद था। कुछ भी छूटा नहीं।";
+"phrase.connectionDownBarsOnlyOne" = "कनेक्शन %@ तक बंद था। अपडेट किया गया: %d एक-मिनट बार, कोई ट्रेड नहीं।";
+"phrase.connectionDownBarsOnlyMany" = "कनेक्शन %@ तक बंद था। अपडेट किया गया: %d एक-मिनट बार, कोई ट्रेड नहीं।";
+"phrase.connectionDownBarsAndFills" = "कनेक्शन %@ तक बंद था। अपडेट किया गया: %d एक-मिनट %@ और %d %@।";
+"phrase.word.bar" = "बार";
+"phrase.word.bars" = "बार";
+"phrase.word.fill" = "निष्पादन";
+"phrase.word.fills" = "निष्पादन";
+"phrase.viewOnlyTitle" = "केवल दृश्य।";
+"phrase.viewOnlyBody" = "IB Gateway में रीड-ओनली API चालू है: ऑर्डर भेजे, बदले या रद्द नहीं किए जा सकते।";
+"phrase.reconnectNow" = "अभी पुनः जुड़ें";
+"phrase.connectionSettings" = "कनेक्शन सेटिंग्ज़…";
+"phrase.dismiss" = "बंद करें";
+"phrase.undo" = "पूर्ववत करें";
+"phrase.cancelling" = "रद्द करने का अनुरोध भेजा गया। IBKR की पुष्टि तक ऑर्डर निष्पादित हो सकता है।";
+"phrase.arming" = "पुष्टि बटन एक क्षण में तैयार होगा…";
+"phrase.watchesWhileOpen" = "Keel खुला रहने के दौरान इसकी निगरानी करता है।";
+"phrase.makeOrderCondition" = "Keel बंद होने पर कार्रवाई के लिए इसे IB पर मूल्य-शर्त वाला ऑर्डर बनाएँ।";
+"phrase.heldAtIB" = "मुख्य ऑर्डर पूरा होने तक IBKR पर रुका हुआ है। इसे रद्द करने के लिए मुख्य ऑर्डर रद्द करें।";
+"phrase.outsideKeel" = "किसी अन्य ऐप में लगाया गया। Keel इसे केवल 'सभी ऑर्डर रद्द करें' से रद्द कर सकता है।";
+"phrase.scanner" = "IB स्कैनर";
+"phrase.level2" = "SMART डेप्थ";
+"phrase.topOnly" = "केवल शीर्ष बोली-माँग";
+"phrase.streaming" = "लाइव स्ट्रीमिंग";
+"phrase.waitingHistory" = "IB ऐतिहासिक डेटा की प्रतीक्षा…";
+"phrase.lockAuth" = "Touch ID या PIN दर्ज करें";
+"phrase.gateLocked" = "Keel लॉक है।";
+"phrase.gateReplayingDay" = "%@ का रीप्ले चल रहा है। ट्रेड करने के लिए आज पर वापस जाएँ।";
+"phrase.gateReplayingTodayAt" = "आज %@ ET का रीप्ले चल रहा है। ट्रेड करने के लिए आज पर वापस जाएँ।";
+"phrase.gateDisconnected" = "IB Gateway से कनेक्ट नहीं है। कनेक्शन वापस आने तक ऑर्डर नहीं भेजे जा सकते।";
+"phrase.gateViewOnly" = "केवल दृश्य: IB Gateway में रीड-ओनली API चालू है। ऑर्डर भेजे, बदले या रद्द नहीं किए जा सकते।";
+"phrase.indexNotTradable" = "सूचकांक में ट्रेड नहीं हो सकता। इसके ETF या ऑप्शन में ट्रेड करें।";
+"phrase.indexNoAlerts" = "Keel में सूचकांक पर अलर्ट नहीं लगते। इसके ETF का उपयोग करें।";
+
+/* Market Strip */
+"strip.etfTag" = "ETF";
+"strip.closedTag" = "बंद";
+"strip.delayedTag" = "विलंबित";
+"strip.edit" = "संपादित करें";
+"strip.color.red" = "लाल";
+"strip.color.green" = "हरे";
+"strip.frozenTooltip" = "%@ से कीमतें स्थिर हैं: IB Gateway से कनेक्ट नहीं है";
+"strip.proxyTooltip" = "%@: नियमित समय के बाहर यह ETF %@ का प्रतिनिधित्व करता है";
+"strip.closedTooltip" = "%@: केवल नियमित समय में गणना; यह इसका अंतिम मान है";
+"strip.vixRisingTooltip" = "%@: बढ़ रहा है, %@ रंग में दिखाया गया क्योंकि बढ़ता VIX बढ़ते जोखिम का संकेत है";
+"strip.vixFallingTooltip" = "%@: घट रहा है";
+"strip.indexReadOnlyTooltip" = "%@: सूचकांक, केवल पढ़ने के लिए";
+
+/* Day Replay Timeline */
+"replay.live" = "लाइव";
+"replay.backToToday" = "आज पर वापस जाएँ";
+"replay.returnToLive" = "लाइव पर लौटें";
+"replay.replayingDate" = "%@ का रीप्ले";
+"replay.eventsOne" = "%d घटना";
+"replay.eventsMany" = "%d घटनाएँ";
+"replay.liveTooltip" = "आज का लाइव बाज़ार दिखाया जा रहा है";
+"replay.backToTodayTooltip" = "आज के लाइव बाज़ार पर लौटें";
+"replay.playTooltip" = "प्लेहेड से दिन चलाएँ (Space)";
+"replay.pauseTooltip" = "रीप्ले रोकें (Space)";
+"replay.speed1xTooltip" = "प्रति सेकंड दिन का 1 मिनट";
+"replay.speedNxTooltip" = "प्रति सेकंड दिन के %d मिनट";
+"replay.showDetailsLabel" = "बुक, समाचार, तथ्य और गतिविधि दिखाएँ";
+"replay.hideDetailsLabel" = "बुक, समाचार, तथ्य और गतिविधि छिपाएँ";
+"replay.noRecord" = "कोई रिकॉर्ड नहीं";
+"replay.halfDayCloses" = "आधा दिन, 1:00 PM ET पर बंद";
+"replay.notTradedYet" = "अभी ट्रेड नहीं हुआ";
+"replay.marketsClosed" = "%@: बाज़ार बंद";
+
+/* Accessibility Labels */
+"a11y.sidebarToggle" = "साइडबार दिखाएँ या छिपाएँ";
+"a11y.sidebarShowHelp" = "साइडबार दिखाएँ";
+"a11y.sidebarHideHelp" = "साइडबार छिपाएँ";
+"a11y.inspectorToggle" = "इंस्पेक्टर दिखाएँ या छिपाएँ";
+"a11y.viewModeList" = "सूची के रूप में दिखाएँ";
+"a11y.viewModeGallery" = "टाइल्स गैलरी के रूप में दिखाएँ";
+"a11y.quickLook" = "त्वरित झलक";
+"a11y.quickLookOpenHelp" = "चयनित पंक्ति का पूर्वावलोकन करें";
+"a11y.quickLookCloseHelp" = "पूर्वावलोकन बंद करें";
+"a11y.backToToday" = "आज पर वापस जाएँ";
+"a11y.notificationsBell" = "सूचनाएँ";
+"a11y.notificationsBellUnread" = "सूचनाएँ, %d अपठित";
+"a11y.notificationsBellUrgent" = "सूचनाएँ, ध्यान आवश्यक";
+"a11y.notificationsBellUnreadUrgent" = "सूचनाएँ, %d अपठित, ध्यान आवश्यक";
+"a11y.lockKeel" = "Keel लॉक करें";
+"a11y.searchField" = "खोजें या ऑर्डर लिखें";
+"a11y.marketStrip" = "मार्केट पट्टी";
+"a11y.marketStripEdit" = "मार्केट पट्टी संपादित करें";
+"a11y.marketStripChip" = "%@, %d में से %d। स्थानांतरित करने के लिए खींचें या Command-बायाँ/दायाँ दबाएँ। हटाने के लिए Delete दबाएँ।";
+"a11y.replayTimelineLive" = "दिन रीप्ले टाइमलाइन, लाइव, %@, %@";
+"a11y.replayTimelineReplaying" = "दिन रीप्ले टाइमलाइन, रीप्ले %@, %@";
+"a11y.replayPlay" = "प्लेहेड से दिन चलाएँ";
+"a11y.replayPause" = "रीप्ले रोकें";
+"a11y.replayPreviousDay" = "पिछला ट्रेडिंग दिन";
+"a11y.replayNextDay" = "अगला ट्रेडिंग दिन";
+"a11y.replayCalendar" = "रीप्ले के लिए दिन चुनें, %@";
+"a11y.dismiss" = "बंद करें";
+"a11y.undo" = "पूर्ववत करें";
+"a11y.undoNamed" = "%@ पूर्ववत करें";

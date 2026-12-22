@@ -1,0 +1,279 @@
+/* KeelCore — English (en, base) Localizable.strings */
+
+/* App & Pages */
+"app.name" = "Keel";
+"page.portfolio" = "Portfolio";
+"page.trade" = "Trade";
+"page.charts" = "Charts";
+"page.notifications" = "Notifications";
+
+/* Settings Panes & Portfolio Tabs */
+"settings.pane.general" = "General";
+"settings.pane.trading" = "Trading";
+"settings.pane.notifications" = "Notifications";
+"settings.pane.privacy" = "Privacy and Security";
+"settings.pane.connection" = "Connection";
+"settings.pane.budget" = "Data Budget";
+"portfolio.tab.positions" = "Positions";
+"portfolio.tab.orders" = "Orders";
+"portfolio.tab.filled" = "Filled";
+"portfolio.tab.cancelled" = "Cancelled";
+
+/* Menu Bar Titles */
+"menu.keel" = "Keel";
+"menu.file" = "File";
+"menu.edit" = "Edit";
+"menu.view" = "View";
+"menu.trade" = "Trade";
+"menu.window" = "Window";
+"menu.help" = "Help";
+"menu.simulate" = "Simulate";
+"menu.header.liquidGlass" = "Liquid Glass";
+
+/* Menu Items — Keel */
+"menu.item.about" = "About Keel";
+"menu.item.settings" = "Settings…";
+"menu.item.lock" = "Lock Keel";
+"menu.item.hide" = "Hide Keel";
+"menu.item.quit" = "Quit Keel";
+
+/* Menu Items — File */
+"menu.item.search" = "Search or Type an Order…";
+"menu.item.addSymbol" = "Add Symbol to List…";
+"menu.item.newList" = "New List…";
+"menu.item.manageLists" = "Manage Lists…";
+"menu.item.popOut" = "Open Chart in New Window";
+"menu.item.export" = "Export…";
+"menu.item.closeWindow" = "Close Window";
+
+/* Menu Items — Edit */
+"menu.item.undo" = "Undo";
+"menu.item.undoNamed" = "Undo %@";
+"menu.item.redo" = "Redo";
+"menu.item.redoNamed" = "Redo %@";
+"menu.item.cut" = "Cut";
+"menu.item.copy" = "Copy";
+"menu.item.paste" = "Paste";
+"menu.item.selectAll" = "Select All";
+"menu.item.find" = "Find…";
+
+/* Menu Items — View */
+"menu.item.asList" = "as List";
+"menu.item.asGallery" = "as Gallery";
+"menu.item.quickLook" = "Quick Look";
+"menu.item.closeQuickLook" = "Close Quick Look";
+"menu.item.showSidebar" = "Show Sidebar";
+"menu.item.hideSidebar" = "Hide Sidebar";
+"menu.item.showInspector" = "Show Inspector";
+"menu.item.hideInspector" = "Hide Inspector";
+"menu.item.showMarketStrip" = "Show Market Strip";
+"menu.item.hideMarketStrip" = "Hide Market Strip";
+"menu.item.appearance" = "Appearance";
+"menu.item.themeAuto" = "Auto";
+"menu.item.themeLight" = "Light";
+"menu.item.themeDark" = "Dark";
+"menu.item.switchToLight" = "Switch to Light";
+"menu.item.switchToDark" = "Switch to Dark";
+"menu.item.volumeAtPrice" = "Volume at Price";
+"menu.item.movingAverages" = "Moving Averages";
+"menu.item.hollowRisingCandles" = "Hollow Rising Candles";
+"menu.item.showDetails" = "Show Details";
+"menu.item.hideDetails" = "Hide Details";
+"menu.item.collapseTimeline" = "Collapse Replay Timeline";
+"menu.item.expandTimeline" = "Expand Replay Timeline";
+"menu.item.showToolbar" = "Show Toolbar";
+"menu.item.hideToolbar" = "Hide Toolbar";
+"menu.item.customizeToolbar" = "Customize Toolbar…";
+"menu.item.enterFullScreen" = "Enter Full Screen";
+"menu.item.exitFullScreen" = "Exit Full Screen";
+
+/* Menu Items — Trade */
+"menu.item.buySymbol" = "Buy %@…";
+"menu.item.sellSymbol" = "Sell %@…";
+"menu.item.attachStopAndTarget" = "Attach Stop and Target…";
+"menu.item.closePosition" = "Close Position…";
+"menu.item.cancelAllOrders" = "Cancel All Orders…";
+"menu.item.optionChain" = "Option Chain";
+"menu.item.depthAndTimeAndSales" = "Depth and Time & Sales";
+"menu.item.whatIf" = "What-If…";
+"menu.item.addAlert" = "Add Alert…";
+"menu.item.replayDay" = "Replay Day…";
+"menu.item.previousTradingDay" = "Previous Trading Day";
+"menu.item.nextTradingDay" = "Next Trading Day";
+"menu.item.backToToday" = "Back to Today";
+"menu.item.reconnect" = "Reconnect to IB Gateway";
+
+/* Menu Items — Window & Help */
+"menu.item.minimize" = "Minimize";
+"menu.item.zoom" = "Zoom";
+"menu.item.keepOnTop" = "Keep on Top";
+"menu.item.backToMainWindow" = "Back to Main Window";
+"menu.item.keelWindow" = "Keel";
+"menu.item.keyboardShortcuts" = "Keyboard Shortcuts";
+"menu.item.keelHelp" = "Keel Help";
+
+/* Menu Items — Simulate */
+"menu.item.glassClear" = "Clear";
+"menu.item.glassDefault" = "Default";
+"menu.item.glassTinted" = "Tinted";
+"menu.item.reduceTransparency" = "Reduce Transparency";
+"menu.item.increaseContrast" = "Increase Contrast";
+"menu.item.showBorders" = "Show Borders";
+"menu.item.reduceMotion" = "Reduce Motion";
+"menu.item.inactiveWindow" = "Inactive Window";
+"menu.item.redUpGreenDown" = "Red Up, Green Down";
+"menu.item.loseConnection" = "Lose Connection";
+"menu.item.restoreConnection" = "Restore Connection";
+"menu.item.readOnlyAPI" = "Read-Only API (View Only)";
+"menu.item.holdPrices" = "Hold Prices";
+"menu.item.nextPriceTick" = "Next Price Tick";
+"menu.item.resetDemo" = "Reset Demo";
+
+/* Toolbar & Shell Chrome */
+"toolbar.backToToday" = "Back to Today";
+"toolbar.searchPlaceholder" = "Search or type an order";
+"toolbar.orderTicket" = "Order Ticket";
+"toolbar.strategyBuilder" = "Strategy Builder";
+"toolbar.paper" = "PAPER";
+"toolbar.live" = "LIVE";
+"toolbar.notConnected" = "Not connected";
+"toolbar.workingOrdersOne" = "%d working order";
+"toolbar.workingOrdersMany" = "%d working orders";
+"toolbar.unreadNotificationsOne" = "%d unread notification";
+"toolbar.unreadNotificationsMany" = "%d unread notifications";
+
+/* Sessions & Trading Hours */
+"session.early" = "Early";
+"session.overnight" = "Overnight";
+"session.pre" = "Pre-market";
+"session.regular" = "Regular";
+"session.after" = "After-hours";
+"session.closed" = "Closed";
+"session.toolbar.regularCloses" = "Regular hours, closes %@ ET";
+"session.toolbar.afterUntil" = "After-hours, until %@ ET";
+"session.toolbar.earlyUntil" = "Early, until %@ ET";
+"session.toolbar.overnightUntilPre" = "Overnight, pre-market at %@ ET";
+"session.toolbar.preOpens" = "Pre-market, regular opens %@ ET";
+"session.toolbar.closedNext" = "Closed, %@";
+"hours.choice.regular" = "Regular hours";
+"hours.choice.extended" = "Extended hours";
+"hours.choice.early" = "Early";
+"hours.choice.earlyDay" = "Early + Day";
+
+/* Phrase Book — Provenance, Connection, & Trading Gates */
+"phrase.ibPreview" = "IB preview";
+"phrase.est" = "Est.";
+"phrase.estimate" = "Keel estimate";
+"phrase.todayFromIBKR" = "Today (from IBKR)";
+"phrase.ibGateway" = "IB Gateway";
+"phrase.recorded" = "Recorded by Keel";
+"phrase.ibStatement" = "IB statement";
+"phrase.cancelledTodayOnly" = "Cancelled orders come from IBKR and cover today only.";
+"phrase.delayed" = "Delayed";
+"phrase.delayed15To20Min" = "Delayed 15–20 min";
+"phrase.frozen" = "Frozen";
+"phrase.frozenSince" = "Frozen since %@";
+"phrase.closed" = "Closed";
+"phrase.asOf" = "As of %@";
+"phrase.lostConnection" = "Not connected to IB Gateway since %@.";
+"phrase.ordersStayLive" = "Prices are frozen. Working orders stay live at IBKR.";
+"phrase.tryingToReconnect" = "Trying to reconnect: attempt %d.";
+"phrase.reconnectedAt" = "Reconnected at %@.";
+"phrase.connectionDownNothingMissed" = "The connection was down for %@. Nothing was missed.";
+"phrase.connectionDownBarsOnlyOne" = "The connection was down for %@. Caught up: %d one-minute bar, no fills while away.";
+"phrase.connectionDownBarsOnlyMany" = "The connection was down for %@. Caught up: %d one-minute bars, no fills while away.";
+"phrase.connectionDownBarsAndFills" = "The connection was down for %@. Caught up: %d one-minute %@ and %d %@.";
+"phrase.word.bar" = "bar";
+"phrase.word.bars" = "bars";
+"phrase.word.fill" = "fill";
+"phrase.word.fills" = "fills";
+"phrase.viewOnlyTitle" = "View only.";
+"phrase.viewOnlyBody" = "The Read-Only API is on in IB Gateway: orders cannot be sent, changed or cancelled.";
+"phrase.reconnectNow" = "Reconnect Now";
+"phrase.connectionSettings" = "Connection Settings…";
+"phrase.dismiss" = "Dismiss";
+"phrase.undo" = "Undo";
+"phrase.cancelling" = "Cancel requested. May still fill until IBKR confirms.";
+"phrase.arming" = "Confirm arms in a moment…";
+"phrase.watchesWhileOpen" = "Keel watches this while it is open.";
+"phrase.makeOrderCondition" = "To act while Keel is closed, make it an order at IB with a price condition.";
+"phrase.heldAtIB" = "Held at IBKR until its entry order fills. Cancel the entry order to cancel it.";
+"phrase.outsideKeel" = "Placed in another app. Keel can only cancel it with Cancel all.";
+"phrase.scanner" = "IB scanner";
+"phrase.level2" = "SMART depth";
+"phrase.topOnly" = "Top of book only";
+"phrase.streaming" = "Streaming";
+"phrase.waitingHistory" = "Waiting for IB history…";
+"phrase.lockAuth" = "Touch ID or enter PIN";
+"phrase.gateLocked" = "Keel is locked.";
+"phrase.gateReplayingDay" = "Replaying %@. Back to Today to trade.";
+"phrase.gateReplayingTodayAt" = "Replaying today at %@ ET. Back to Today to trade.";
+"phrase.gateDisconnected" = "Not connected to IB Gateway. Orders cannot be sent until the connection is back.";
+"phrase.gateViewOnly" = "View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled.";
+"phrase.indexNotTradable" = "An index cannot be traded. Trade its ETF or its options.";
+"phrase.indexNoAlerts" = "An index has no alerts in Keel. Use its ETF.";
+
+/* Market Strip */
+"strip.etfTag" = "ETF";
+"strip.closedTag" = "Closed";
+"strip.delayedTag" = "Delayed";
+"strip.edit" = "Edit";
+"strip.color.red" = "red";
+"strip.color.green" = "green";
+"strip.frozenTooltip" = "Prices are frozen since %@: not connected to IB Gateway";
+"strip.proxyTooltip" = "%@: this ETF stands in for %@ outside regular hours";
+"strip.closedTooltip" = "%@: calculated in regular hours only; this is its last value";
+"strip.vixRisingTooltip" = "%@: rising, shown in %@ because a rising VIX means rising fear";
+"strip.vixFallingTooltip" = "%@: falling";
+"strip.indexReadOnlyTooltip" = "%@: an index, read-only";
+
+/* Day Replay Timeline */
+"replay.live" = "Live";
+"replay.backToToday" = "Back to Today";
+"replay.returnToLive" = "Return to Live";
+"replay.replayingDate" = "Replaying %@";
+"replay.eventsOne" = "%d event";
+"replay.eventsMany" = "%d events";
+"replay.liveTooltip" = "Showing today as it happens";
+"replay.backToTodayTooltip" = "Return to today, live (Back to Today)";
+"replay.playTooltip" = "Play the day from the playhead (Space)";
+"replay.pauseTooltip" = "Pause the replay (Space)";
+"replay.speed1xTooltip" = "One minute of the day per second";
+"replay.speedNxTooltip" = "%d minutes of the day per second";
+"replay.showDetailsLabel" = "Show Book, News, Facts and Activity";
+"replay.hideDetailsLabel" = "Hide Book, News, Facts and Activity";
+"replay.noRecord" = "no record";
+"replay.halfDayCloses" = "Half day, closes 1:00 PM ET";
+"replay.notTradedYet" = "Not traded yet";
+"replay.marketsClosed" = "%@: markets closed";
+
+/* Accessibility Labels */
+"a11y.sidebarToggle" = "Show or hide the sidebar";
+"a11y.sidebarShowHelp" = "Show the sidebar";
+"a11y.sidebarHideHelp" = "Hide the sidebar";
+"a11y.inspectorToggle" = "Show or hide the inspector";
+"a11y.viewModeList" = "Show as a list";
+"a11y.viewModeGallery" = "Show as a gallery of tiles";
+"a11y.quickLook" = "Quick Look";
+"a11y.quickLookOpenHelp" = "Preview the selected row";
+"a11y.quickLookCloseHelp" = "Close the preview";
+"a11y.backToToday" = "Back to Today";
+"a11y.notificationsBell" = "Notifications";
+"a11y.notificationsBellUnread" = "Notifications, %d unread";
+"a11y.notificationsBellUrgent" = "Notifications, needs attention";
+"a11y.notificationsBellUnreadUrgent" = "Notifications, %d unread, needs attention";
+"a11y.lockKeel" = "Lock Keel";
+"a11y.searchField" = "Search or type an order";
+"a11y.marketStrip" = "Market strip";
+"a11y.marketStripEdit" = "Edit market strip";
+"a11y.marketStripChip" = "%@, %d of %d. Drag, or press Command-Left or Command-Right, to move it. Delete removes it.";
+"a11y.replayTimelineLive" = "Day replay timeline, Live, %@, %@";
+"a11y.replayTimelineReplaying" = "Day replay timeline, Replaying %@, %@";
+"a11y.replayPlay" = "Play the day from the playhead";
+"a11y.replayPause" = "Pause the replay";
+"a11y.replayPreviousDay" = "Previous trading day";
+"a11y.replayNextDay" = "Next trading day";
+"a11y.replayCalendar" = "Choose a day to replay, %@";
+"a11y.dismiss" = "Dismiss";
+"a11y.undo" = "Undo";
+"a11y.undoNamed" = "Undo %@";

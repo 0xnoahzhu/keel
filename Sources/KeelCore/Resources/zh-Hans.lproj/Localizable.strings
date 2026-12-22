@@ -1,0 +1,279 @@
+/* KeelCore — Simplified Chinese (zh-Hans) Localizable.strings */
+
+/* App & Pages */
+"app.name" = "Keel";
+"page.portfolio" = "持仓与订单";
+"page.trade" = "交易";
+"page.charts" = "多图";
+"page.notifications" = "通知";
+
+/* Settings Panes & Portfolio Tabs */
+"settings.pane.general" = "通用";
+"settings.pane.trading" = "交易";
+"settings.pane.notifications" = "通知";
+"settings.pane.privacy" = "隐私与安全";
+"settings.pane.connection" = "连接";
+"settings.pane.budget" = "数据额度";
+"portfolio.tab.positions" = "持仓";
+"portfolio.tab.orders" = "挂单";
+"portfolio.tab.filled" = "已成交";
+"portfolio.tab.cancelled" = "已撤单";
+
+/* Menu Bar Titles */
+"menu.keel" = "Keel";
+"menu.file" = "文件";
+"menu.edit" = "编辑";
+"menu.view" = "显示";
+"menu.trade" = "交易";
+"menu.window" = "窗口";
+"menu.help" = "帮助";
+"menu.simulate" = "模拟";
+"menu.header.liquidGlass" = "液态玻璃";
+
+/* Menu Items — Keel */
+"menu.item.about" = "关于 Keel";
+"menu.item.settings" = "设置…";
+"menu.item.lock" = "锁定 Keel";
+"menu.item.hide" = "隐藏 Keel";
+"menu.item.quit" = "退出 Keel";
+
+/* Menu Items — File */
+"menu.item.search" = "搜索或输入订单…";
+"menu.item.addSymbol" = "添加代码到列表…";
+"menu.item.newList" = "新建列表…";
+"menu.item.manageLists" = "管理列表…";
+"menu.item.popOut" = "在新窗口中打开图表";
+"menu.item.export" = "导出…";
+"menu.item.closeWindow" = "关闭窗口";
+
+/* Menu Items — Edit */
+"menu.item.undo" = "撤销";
+"menu.item.undoNamed" = "撤销 %@";
+"menu.item.redo" = "重做";
+"menu.item.redoNamed" = "重做 %@";
+"menu.item.cut" = "剪切";
+"menu.item.copy" = "拷贝";
+"menu.item.paste" = "粘贴";
+"menu.item.selectAll" = "全选";
+"menu.item.find" = "查找…";
+
+/* Menu Items — View */
+"menu.item.asList" = "列表视图";
+"menu.item.asGallery" = "画廊视图";
+"menu.item.quickLook" = "快速预览";
+"menu.item.closeQuickLook" = "关闭快速预览";
+"menu.item.showSidebar" = "显示侧边栏";
+"menu.item.hideSidebar" = "隐藏侧边栏";
+"menu.item.showInspector" = "显示检查器";
+"menu.item.hideInspector" = "隐藏检查器";
+"menu.item.showMarketStrip" = "显示大盘条";
+"menu.item.hideMarketStrip" = "隐藏大盘条";
+"menu.item.appearance" = "外观";
+"menu.item.themeAuto" = "自动";
+"menu.item.themeLight" = "浅色";
+"menu.item.themeDark" = "深色";
+"menu.item.switchToLight" = "切换到浅色";
+"menu.item.switchToDark" = "切换到深色";
+"menu.item.volumeAtPrice" = "筹码分布";
+"menu.item.movingAverages" = "移动平均线";
+"menu.item.hollowRisingCandles" = "阳线空心";
+"menu.item.showDetails" = "显示明细栏";
+"menu.item.hideDetails" = "隐藏明细栏";
+"menu.item.collapseTimeline" = "收起回放时间轴";
+"menu.item.expandTimeline" = "展开回放时间轴";
+"menu.item.showToolbar" = "显示工具栏";
+"menu.item.hideToolbar" = "隐藏工具栏";
+"menu.item.customizeToolbar" = "自定义工具栏…";
+"menu.item.enterFullScreen" = "进入全屏";
+"menu.item.exitFullScreen" = "退出全屏";
+
+/* Menu Items — Trade */
+"menu.item.buySymbol" = "买入 %@…";
+"menu.item.sellSymbol" = "卖出 %@…";
+"menu.item.attachStopAndTarget" = "附加止损与止盈…";
+"menu.item.closePosition" = "平仓…";
+"menu.item.cancelAllOrders" = "全部撤单…";
+"menu.item.optionChain" = "期权链";
+"menu.item.depthAndTimeAndSales" = "盘口与逐笔成交";
+"menu.item.whatIf" = "压力测试…";
+"menu.item.addAlert" = "添加提醒…";
+"menu.item.replayDay" = "回放交易日…";
+"menu.item.previousTradingDay" = "上一交易日";
+"menu.item.nextTradingDay" = "下一交易日";
+"menu.item.backToToday" = "回到今天";
+"menu.item.reconnect" = "重新连接 IB Gateway";
+
+/* Menu Items — Window & Help */
+"menu.item.minimize" = "最小化";
+"menu.item.zoom" = "缩放";
+"menu.item.keepOnTop" = "置顶窗口";
+"menu.item.backToMainWindow" = "返回主窗口";
+"menu.item.keelWindow" = "Keel";
+"menu.item.keyboardShortcuts" = "键盘快捷键";
+"menu.item.keelHelp" = "Keel 帮助";
+
+/* Menu Items — Simulate */
+"menu.item.glassClear" = "通透";
+"menu.item.glassDefault" = "默认";
+"menu.item.glassTinted" = "着色";
+"menu.item.reduceTransparency" = "降低透明度";
+"menu.item.increaseContrast" = "增强对比度";
+"menu.item.showBorders" = "显示边框";
+"menu.item.reduceMotion" = "减弱动态效果";
+"menu.item.inactiveWindow" = "非活动窗口";
+"menu.item.redUpGreenDown" = "红涨绿跌";
+"menu.item.loseConnection" = "模拟断线";
+"menu.item.restoreConnection" = "恢复连接";
+"menu.item.readOnlyAPI" = "只读 API（仅查看）";
+"menu.item.holdPrices" = "暂停行情跳动";
+"menu.item.nextPriceTick" = "下一笔行情跳动";
+"menu.item.resetDemo" = "重置演示";
+
+/* Toolbar & Shell Chrome */
+"toolbar.backToToday" = "回到今天";
+"toolbar.searchPlaceholder" = "搜索或输入订单";
+"toolbar.orderTicket" = "下单面板";
+"toolbar.strategyBuilder" = "策略组合器";
+"toolbar.paper" = "模拟盘";
+"toolbar.live" = "实盘";
+"toolbar.notConnected" = "未连接";
+"toolbar.workingOrdersOne" = "%d 笔挂单";
+"toolbar.workingOrdersMany" = "%d 笔挂单";
+"toolbar.unreadNotificationsOne" = "%d 条未读通知";
+"toolbar.unreadNotificationsMany" = "%d 条未读通知";
+
+/* Sessions & Trading Hours */
+"session.early" = "早夜盘";
+"session.overnight" = "夜盘";
+"session.pre" = "盘前";
+"session.regular" = "常规交易时段";
+"session.after" = "盘后";
+"session.closed" = "休市";
+"session.toolbar.regularCloses" = "常规交易时段，美东 %@ 收盘";
+"session.toolbar.afterUntil" = "盘后时段，至美东 %@";
+"session.toolbar.earlyUntil" = "早夜盘，至美东 %@";
+"session.toolbar.overnightUntilPre" = "夜盘，美东 %@ 进入盘前";
+"session.toolbar.preOpens" = "盘前时段，美东 %@ 开盘";
+"session.toolbar.closedNext" = "休市，%@";
+"hours.choice.regular" = "常规时段";
+"hours.choice.extended" = "含盘前盘后与夜盘";
+"hours.choice.early" = "早夜盘";
+"hours.choice.earlyDay" = "早夜盘 + 全天";
+
+/* Phrase Book — Provenance, Connection, & Trading Gates */
+"phrase.ibPreview" = "IB 预览";
+"phrase.est" = "估算";
+"phrase.estimate" = "Keel 估算";
+"phrase.todayFromIBKR" = "今日（来自 IBKR）";
+"phrase.ibGateway" = "IB Gateway";
+"phrase.recorded" = "由 Keel 记录";
+"phrase.ibStatement" = "IB 结单";
+"phrase.cancelledTodayOnly" = "撤单记录来自 IBKR，仅涵盖当天。";
+"phrase.delayed" = "延时";
+"phrase.delayed15To20Min" = "延时 15–20 分钟";
+"phrase.frozen" = "已冻结";
+"phrase.frozenSince" = "自 %@ 起冻结";
+"phrase.closed" = "已收盘";
+"phrase.asOf" = "截至 %@";
+"phrase.lostConnection" = "自 %@ 起与 IB Gateway 断开连接。";
+"phrase.ordersStayLive" = "价格已冻结。挂单仍在 IBKR 保持有效。";
+"phrase.tryingToReconnect" = "正在尝试重连：第 %d 次。";
+"phrase.reconnectedAt" = "已于 %@ 重新连接。";
+"phrase.connectionDownNothingMissed" = "连接中断了 %@。期间没有遗漏数据。";
+"phrase.connectionDownBarsOnlyOne" = "连接中断了 %@。已补回：%d 根一分钟 K 线，期间无成交。";
+"phrase.connectionDownBarsOnlyMany" = "连接中断了 %@。已补回：%d 根一分钟 K 线，期间无成交。";
+"phrase.connectionDownBarsAndFills" = "连接中断了 %@。已补回：%d 根一分钟%@与 %d 笔%@。";
+"phrase.word.bar" = "K 线";
+"phrase.word.bars" = "K 线";
+"phrase.word.fill" = "成交";
+"phrase.word.fills" = "成交";
+"phrase.viewOnlyTitle" = "仅查看模式。";
+"phrase.viewOnlyBody" = "IB Gateway 已开启只读 API：无法发送、修改或撤销订单。";
+"phrase.reconnectNow" = "立即重连";
+"phrase.connectionSettings" = "连接设置…";
+"phrase.dismiss" = "关闭";
+"phrase.undo" = "撤销";
+"phrase.cancelling" = "已请求撤单。在 IBKR 确认前仍可能成交。";
+"phrase.arming" = "确认按钮即将就绪…";
+"phrase.watchesWhileOpen" = "Keel 仅在打开期间监控此提醒。";
+"phrase.makeOrderCondition" = "若需在关闭 Keel 时执行，请在 IB 提交带价格条件的订单。";
+"phrase.heldAtIB" = "在主单成交前由 IBKR 暂存。撤销主单即可一并撤销。";
+"phrase.outsideKeel" = "由其他程序提交。Keel 仅可通过“全部撤单”将其撤销。";
+"phrase.scanner" = "IB 扫描器";
+"phrase.level2" = "SMART 深度";
+"phrase.topOnly" = "仅最优买卖档";
+"phrase.streaming" = "实时行情";
+"phrase.waitingHistory" = "正在等待 IB 历史数据…";
+"phrase.lockAuth" = "使用触控 ID 或输入 PIN 码";
+"phrase.gateLocked" = "Keel 已锁定。";
+"phrase.gateReplayingDay" = "正在回放 %@。返回今天后方可交易。";
+"phrase.gateReplayingTodayAt" = "正在回放今日美东 %@。返回今天后方可交易。";
+"phrase.gateDisconnected" = "未连接 IB Gateway。恢复连接前无法发送订单。";
+"phrase.gateViewOnly" = "仅查看：IB Gateway 已启用只读 API，无法发送、修改或撤销订单。";
+"phrase.indexNotTradable" = "指数不可交易。请交易其对应的 ETF 或期权。";
+"phrase.indexNoAlerts" = "Keel 不支持为指数设置提醒，请使用对应 ETF。";
+
+/* Market Strip */
+"strip.etfTag" = "ETF";
+"strip.closedTag" = "已收盘";
+"strip.delayedTag" = "延时";
+"strip.edit" = "编辑";
+"strip.color.red" = "红色";
+"strip.color.green" = "绿色";
+"strip.frozenTooltip" = "自 %@ 起价格已冻结：未连接到 IB Gateway";
+"strip.proxyTooltip" = "%@：常规交易时段之外由该 ETF 代表 %@";
+"strip.closedTooltip" = "%@：仅在常规时段计算；此处为最后收盘值";
+"strip.vixRisingTooltip" = "%@：上涨，显示为%@（VIX 上升代表恐慌升温）";
+"strip.vixFallingTooltip" = "%@：下跌";
+"strip.indexReadOnlyTooltip" = "%@：只读指数";
+
+/* Day Replay Timeline */
+"replay.live" = "实时";
+"replay.backToToday" = "回到今天";
+"replay.returnToLive" = "返回实时";
+"replay.replayingDate" = "正在回放 %@";
+"replay.eventsOne" = "%d 个事件";
+"replay.eventsMany" = "%d 个事件";
+"replay.liveTooltip" = "正在显示今日实时行情";
+"replay.backToTodayTooltip" = "返回今日实时行情（回到今天）";
+"replay.playTooltip" = "从播放头位置开始回放（空格键）";
+"replay.pauseTooltip" = "暂停回放（空格键）";
+"replay.speed1xTooltip" = "每秒推进交易日 1 分钟";
+"replay.speedNxTooltip" = "每秒推进交易日 %d 分钟";
+"replay.showDetailsLabel" = "显示盘口、新闻、资料与活动";
+"replay.hideDetailsLabel" = "隐藏盘口、新闻、资料与活动";
+"replay.noRecord" = "无记录";
+"replay.halfDayCloses" = "半天市，美东 1:00 PM 收盘";
+"replay.notTradedYet" = "尚未交易";
+"replay.marketsClosed" = "%@：休市";
+
+/* Accessibility Labels */
+"a11y.sidebarToggle" = "显示或隐藏侧边栏";
+"a11y.sidebarShowHelp" = "显示侧边栏";
+"a11y.sidebarHideHelp" = "隐藏侧边栏";
+"a11y.inspectorToggle" = "显示或隐藏检查器";
+"a11y.viewModeList" = "以列表显示";
+"a11y.viewModeGallery" = "以卡片画廊显示";
+"a11y.quickLook" = "快速预览";
+"a11y.quickLookOpenHelp" = "预览所选行";
+"a11y.quickLookCloseHelp" = "关闭预览";
+"a11y.backToToday" = "回到今天";
+"a11y.notificationsBell" = "通知";
+"a11y.notificationsBellUnread" = "通知，%d 条未读";
+"a11y.notificationsBellUrgent" = "通知，需要处理";
+"a11y.notificationsBellUnreadUrgent" = "通知，%d 条未读，需要处理";
+"a11y.lockKeel" = "锁定 Keel";
+"a11y.searchField" = "搜索或输入订单";
+"a11y.marketStrip" = "大盘行情条";
+"a11y.marketStripEdit" = "编辑大盘行情条";
+"a11y.marketStripChip" = "%@，第 %d / %d 个。拖动或按 Command-左/右方向键移动，按 Delete 移除。";
+"a11y.replayTimelineLive" = "交易日回放时间轴，实时，%@，%@";
+"a11y.replayTimelineReplaying" = "交易日回放时间轴，正在回放 %@，%@";
+"a11y.replayPlay" = "从播放头开始播放";
+"a11y.replayPause" = "暂停回放";
+"a11y.replayPreviousDay" = "上一交易日";
+"a11y.replayNextDay" = "下一交易日";
+"a11y.replayCalendar" = "选择回放日期，%@";
+"a11y.dismiss" = "关闭";
+"a11y.undo" = "撤销";
+"a11y.undoNamed" = "撤销 %@";

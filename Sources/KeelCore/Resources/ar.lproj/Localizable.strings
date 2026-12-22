@@ -1,0 +1,279 @@
+/* KeelCore — Arabic (ar, RTL) Localizable.strings */
+
+/* App & Pages */
+"app.name" = "Keel";
+"page.portfolio" = "المحفظة";
+"page.trade" = "التداول";
+"page.charts" = "الرسوم البيانية";
+"page.notifications" = "الإشعارات";
+
+/* Settings Panes & Portfolio Tabs */
+"settings.pane.general" = "عام";
+"settings.pane.trading" = "التداول";
+"settings.pane.notifications" = "الإشعارات";
+"settings.pane.privacy" = "الخصوصية والأمان";
+"settings.pane.connection" = "الاتصال";
+"settings.pane.budget" = "ميزانية البيانات";
+"portfolio.tab.positions" = "المراكز";
+"portfolio.tab.orders" = "الأوامر";
+"portfolio.tab.filled" = "المنفذة";
+"portfolio.tab.cancelled" = "الملغاة";
+
+/* Menu Bar Titles */
+"menu.keel" = "Keel";
+"menu.file" = "ملف";
+"menu.edit" = "تحرير";
+"menu.view" = "عرض";
+"menu.trade" = "تداول";
+"menu.window" = "نافذة";
+"menu.help" = "مساعدة";
+"menu.simulate" = "محاكاة";
+"menu.header.liquidGlass" = "الزجاج السائل";
+
+/* Menu Items — Keel */
+"menu.item.about" = "حول Keel";
+"menu.item.settings" = "الإعدادات…";
+"menu.item.lock" = "قفل Keel";
+"menu.item.hide" = "إخفاء Keel";
+"menu.item.quit" = "إنهاء Keel";
+
+/* Menu Items — File */
+"menu.item.search" = "ابحث أو اكتب أمرًا…";
+"menu.item.addSymbol" = "إضافة رمز إلى القائمة…";
+"menu.item.newList" = "قائمة جديدة…";
+"menu.item.manageLists" = "إدارة القوائم…";
+"menu.item.popOut" = "فتح الرسم البياني في نافذة جديدة";
+"menu.item.export" = "تصدير…";
+"menu.item.closeWindow" = "إغلاق النافذة";
+
+/* Menu Items — Edit */
+"menu.item.undo" = "تراجع";
+"menu.item.undoNamed" = "تراجع عن %@";
+"menu.item.redo" = "إعادة";
+"menu.item.redoNamed" = "إعادة %@";
+"menu.item.cut" = "قص";
+"menu.item.copy" = "نسخ";
+"menu.item.paste" = "لصق";
+"menu.item.selectAll" = "تحديد الكل";
+"menu.item.find" = "بحث…";
+
+/* Menu Items — View */
+"menu.item.asList" = "كقائمة";
+"menu.item.asGallery" = "كمعرض";
+"menu.item.quickLook" = "معاينة سريعة";
+"menu.item.closeQuickLook" = "إغلاق المعاينة السريعة";
+"menu.item.showSidebar" = "إظهار الشريط الجانبي";
+"menu.item.hideSidebar" = "إخفاء الشريط الجانبي";
+"menu.item.showInspector" = "إظهار الفاحص";
+"menu.item.hideInspector" = "إخفاء الفاحص";
+"menu.item.showMarketStrip" = "إظهار شريط السوق";
+"menu.item.hideMarketStrip" = "إخفاء شريط السوق";
+"menu.item.appearance" = "المظهر";
+"menu.item.themeAuto" = "تلقائي";
+"menu.item.themeLight" = "فاتح";
+"menu.item.themeDark" = "داكن";
+"menu.item.switchToLight" = "التبديل إلى الفاتح";
+"menu.item.switchToDark" = "التبديل إلى الداكن";
+"menu.item.volumeAtPrice" = "حجم التداول حسب السعر";
+"menu.item.movingAverages" = "المتوسطات المتحركة";
+"menu.item.hollowRisingCandles" = "شموع صاعدة مفرغة";
+"menu.item.showDetails" = "إظهار التفاصيل";
+"menu.item.hideDetails" = "إخفاء التفاصيل";
+"menu.item.collapseTimeline" = "طي شريط إعادة اليوم";
+"menu.item.expandTimeline" = "توسيع شريط إعادة اليوم";
+"menu.item.showToolbar" = "إظهار شريط الأدوات";
+"menu.item.hideToolbar" = "إخفاء شريط الأدوات";
+"menu.item.customizeToolbar" = "تخصيص شريط الأدوات…";
+"menu.item.enterFullScreen" = "دخول وضع ملء الشاشة";
+"menu.item.exitFullScreen" = "الخروج من وضع ملء الشاشة";
+
+/* Menu Items — Trade */
+"menu.item.buySymbol" = "شراء %@…";
+"menu.item.sellSymbol" = "بيع %@…";
+"menu.item.attachStopAndTarget" = "إرفاق وقف الخسارة والهدف…";
+"menu.item.closePosition" = "إغلاق المركز…";
+"menu.item.cancelAllOrders" = "إلغاء جميع الأوامر…";
+"menu.item.optionChain" = "سلسلة الخيارات";
+"menu.item.depthAndTimeAndSales" = "عمق السوق والصفقات الفورية";
+"menu.item.whatIf" = "اختبار السيناريو…";
+"menu.item.addAlert" = "إضافة تنبيه…";
+"menu.item.replayDay" = "إعادة يوم تداول…";
+"menu.item.previousTradingDay" = "يوم التداول السابق";
+"menu.item.nextTradingDay" = "يوم التداول التالي";
+"menu.item.backToToday" = "العودة إلى اليوم";
+"menu.item.reconnect" = "إعادة الاتصال بـ IB Gateway";
+
+/* Menu Items — Window & Help */
+"menu.item.minimize" = "تصغير";
+"menu.item.zoom" = "تكبير/تصغير";
+"menu.item.keepOnTop" = "إبقاء في المقدمة";
+"menu.item.backToMainWindow" = "العودة إلى النافذة الرئيسية";
+"menu.item.keelWindow" = "Keel";
+"menu.item.keyboardShortcuts" = "اختصارات لوحة المفاتيح";
+"menu.item.keelHelp" = "مساعدة Keel";
+
+/* Menu Items — Simulate */
+"menu.item.glassClear" = "شفاف";
+"menu.item.glassDefault" = "افتراضي";
+"menu.item.glassTinted" = "ملون";
+"menu.item.reduceTransparency" = "تقليل الشفافية";
+"menu.item.increaseContrast" = "زيادة التباين";
+"menu.item.showBorders" = "إظهار الحدود";
+"menu.item.reduceMotion" = "تقليل الحركة";
+"menu.item.inactiveWindow" = "نافذة غير نشطة";
+"menu.item.redUpGreenDown" = "الأحمر للصعود والأخضر للهبوط";
+"menu.item.loseConnection" = "قطع الاتصال";
+"menu.item.restoreConnection" = "استعادة الاتصال";
+"menu.item.readOnlyAPI" = "واجهة للقراءة فقط (عرض فقط)";
+"menu.item.holdPrices" = "تثبيت الأسعار";
+"menu.item.nextPriceTick" = "حركة السعر التالية";
+"menu.item.resetDemo" = "إعادة ضبط العرض التجريبي";
+
+/* Toolbar & Shell Chrome */
+"toolbar.backToToday" = "العودة إلى اليوم";
+"toolbar.searchPlaceholder" = "ابحث أو اكتب أمرًا";
+"toolbar.orderTicket" = "تذكرة الأمر";
+"toolbar.strategyBuilder" = "منشئ الاستراتيجيات";
+"toolbar.paper" = "PAPER";
+"toolbar.live" = "LIVE";
+"toolbar.notConnected" = "غير متصل";
+"toolbar.workingOrdersOne" = "%d أمر نشط";
+"toolbar.workingOrdersMany" = "%d أوامر نشطة";
+"toolbar.unreadNotificationsOne" = "%d إشعار غير مقروء";
+"toolbar.unreadNotificationsMany" = "%d إشعارات غير مقروءة";
+
+/* Sessions & Trading Hours */
+"session.early" = "مبكرة";
+"session.overnight" = "ليلية";
+"session.pre" = "ما قبل السوق";
+"session.regular" = "الجلسة الرسمية";
+"session.after" = "ما بعد الإغلاق";
+"session.closed" = "مغلق";
+"session.toolbar.regularCloses" = "الجلسة الرسمية، تغلق %@ ET";
+"session.toolbar.afterUntil" = "ما بعد الإغلاق، حتى %@ ET";
+"session.toolbar.earlyUntil" = "الجلسة المبكرة، حتى %@ ET";
+"session.toolbar.overnightUntilPre" = "الجلسة الليلية، ما قبل السوق عند %@ ET";
+"session.toolbar.preOpens" = "ما قبل السوق، تفتح الجلسة الرسمية %@ ET";
+"session.toolbar.closedNext" = "مغلق، %@";
+"hours.choice.regular" = "الساعات الرسمية";
+"hours.choice.extended" = "الساعات الممتدة";
+"hours.choice.early" = "الجلسة المبكرة";
+"hours.choice.earlyDay" = "المبكرة + اليوم";
+
+/* Phrase Book — Provenance, Connection, & Trading Gates */
+"phrase.ibPreview" = "معاينة IB";
+"phrase.est" = "تقديري";
+"phrase.estimate" = "تقدير Keel";
+"phrase.todayFromIBKR" = "اليوم (من IBKR)";
+"phrase.ibGateway" = "IB Gateway";
+"phrase.recorded" = "مسجل بواسطة Keel";
+"phrase.ibStatement" = "كشف حساب IB";
+"phrase.cancelledTodayOnly" = "تأتي الأوامر الملغاة من IBKR وتغطي اليوم فقط.";
+"phrase.delayed" = "متأخر";
+"phrase.delayed15To20Min" = "متأخر 15–20 دقيقة";
+"phrase.frozen" = "مجمد";
+"phrase.frozenSince" = "مجمد منذ %@";
+"phrase.closed" = "مغلق";
+"phrase.asOf" = "حتى %@";
+"phrase.lostConnection" = "غير متصل بـ IB Gateway منذ %@.";
+"phrase.ordersStayLive" = "الأسعار مجمدة. تظل الأوامر العاملة سارية لدى IBKR.";
+"phrase.tryingToReconnect" = "جاري محاولة إعادة الاتصال: المحاولة %d.";
+"phrase.reconnectedAt" = "تمت إعادة الاتصال في %@.";
+"phrase.connectionDownNothingMissed" = "انقطع الاتصال لمدة %@. لم يُفقد أي شيء.";
+"phrase.connectionDownBarsOnlyOne" = "انقطع الاتصال لمدة %@. تم استدراك: %d شمعة دقيقة واحدة، دون صفقات.";
+"phrase.connectionDownBarsOnlyMany" = "انقطع الاتصال لمدة %@. تم استدراك: %d شمعات دقيقة واحدة، دون صفقات.";
+"phrase.connectionDownBarsAndFills" = "انقطع الاتصال لمدة %@. تم استدراك: %d %@ دقيقة واحدة و%d %@.";
+"phrase.word.bar" = "شمعة";
+"phrase.word.bars" = "شمعات";
+"phrase.word.fill" = "صفقة";
+"phrase.word.fills" = "صفقات";
+"phrase.viewOnlyTitle" = "عرض فقط.";
+"phrase.viewOnlyBody" = "واجهة القراءة فقط مفعلة في IB Gateway: لا يمكن إرسال الأوامر أو تعديلها أو إلغاؤها.";
+"phrase.reconnectNow" = "إعادة الاتصال الآن";
+"phrase.connectionSettings" = "إعدادات الاتصال…";
+"phrase.dismiss" = "إغلاق";
+"phrase.undo" = "تراجع";
+"phrase.cancelling" = "طُلب الإلغاء. قد يُنفذ الأمر قبل تأكيد IBKR.";
+"phrase.arming" = "سيتفعل زر التأكيد بعد لحظة…";
+"phrase.watchesWhileOpen" = "يراقب Keel هذا التنبيه طالما كان مفتوحًا.";
+"phrase.makeOrderCondition" = "للتنفيذ أثناء إغلاق Keel، أنشئ أمرًا مشروطًا بالسعر لدى IB.";
+"phrase.heldAtIB" = "معلق لدى IBKR حتى يُنفذ أمر الدخول. ألغِ أمر الدخول لإلغائه.";
+"phrase.outsideKeel" = "أُرسل من تطبيق آخر. لا يمكن لـ Keel إلغاؤه إلا عبر إلغاء جميع الأوامر.";
+"phrase.scanner" = "ماسح IB";
+"phrase.level2" = "عمق SMART";
+"phrase.topOnly" = "أفضل عرض وطلب فقط";
+"phrase.streaming" = "بث مباشر";
+"phrase.waitingHistory" = "بانتظار البيانات التاريخية من IB…";
+"phrase.lockAuth" = "Touch ID أو أدخل رمز PIN";
+"phrase.gateLocked" = "تطبيق Keel مقفل.";
+"phrase.gateReplayingDay" = "تجري إعادة %@. عُد إلى اليوم للتداول.";
+"phrase.gateReplayingTodayAt" = "تجري إعادة اليوم عند %@ ET. عُد إلى اليوم للتداول.";
+"phrase.gateDisconnected" = "غير متصل بـ IB Gateway. لا يمكن إرسال الأوامر حتى يعود الاتصال.";
+"phrase.gateViewOnly" = "عرض فقط: واجهة القراءة فقط مفعلة في IB Gateway. لا يمكن إرسال الأوامر أو تعديلها أو إلغاؤها.";
+"phrase.indexNotTradable" = "لا يمكن تداول المؤشر مباشرة. تداول صندوق ETF المقابل أو خياراته.";
+"phrase.indexNoAlerts" = "لا تدعم المؤشرات التنبيهات في Keel. استخدم صندوق ETF المقابل.";
+
+/* Market Strip */
+"strip.etfTag" = "ETF";
+"strip.closedTag" = "مغلق";
+"strip.delayedTag" = "متأخر";
+"strip.edit" = "تحرير";
+"strip.color.red" = "الأحمر";
+"strip.color.green" = "الأخضر";
+"strip.frozenTooltip" = "الأسعار مجمدة منذ %@: غير متصل بـ IB Gateway";
+"strip.proxyTooltip" = "%@: ينوب صندوق ETF هذا عن %@ خارج الساعات الرسمية";
+"strip.closedTooltip" = "%@: يُحسب خلال الساعات الرسمية فقط؛ هذه آخر قيمة مسجلة";
+"strip.vixRisingTooltip" = "%@: مرتفع، يُعرض باللون %@ لأن ارتفاع VIX يعني تزايد القلق";
+"strip.vixFallingTooltip" = "%@: منخفض";
+"strip.indexReadOnlyTooltip" = "%@: مؤشر للقراءة فقط";
+
+/* Day Replay Timeline */
+"replay.live" = "مباشر";
+"replay.backToToday" = "العودة إلى اليوم";
+"replay.returnToLive" = "العودة إلى المباشر";
+"replay.replayingDate" = "إعادة %@";
+"replay.eventsOne" = "حدث واحد (%d)";
+"replay.eventsMany" = "%d أحداث";
+"replay.liveTooltip" = "عرض تداولات اليوم مباشرة";
+"replay.backToTodayTooltip" = "العودة إلى جلسة اليوم المباشرة";
+"replay.playTooltip" = "تشغيل اليوم من موضع المؤشر (Space)";
+"replay.pauseTooltip" = "إيقاف الإعادة مؤقتًا (Space)";
+"replay.speed1xTooltip" = "دقيقة واحدة من يوم التداول في الثانية";
+"replay.speedNxTooltip" = "%d دقائق من يوم التداول في الثانية";
+"replay.showDetailsLabel" = "إظهار دفتر الأوامر والأخبار والبيانات والنشاط";
+"replay.hideDetailsLabel" = "إخفاء دفتر الأوامر والأخبار والبيانات والنشاط";
+"replay.noRecord" = "لا يوجد سجل";
+"replay.halfDayCloses" = "نصف يوم تداول، يغلق 1:00 PM ET";
+"replay.notTradedYet" = "لم يُتداول بعد";
+"replay.marketsClosed" = "%@: الأسواق مغلقة";
+
+/* Accessibility Labels */
+"a11y.sidebarToggle" = "إظهار أو إخفاء الشريط الجانبي";
+"a11y.sidebarShowHelp" = "إظهار الشريط الجانبي";
+"a11y.sidebarHideHelp" = "إخفاء الشريط الجانبي";
+"a11y.inspectorToggle" = "إظهار أو إخفاء الفاحص";
+"a11y.viewModeList" = "عرض كقائمة";
+"a11y.viewModeGallery" = "عرض كمعرض بطاقات";
+"a11y.quickLook" = "معاينة سريعة";
+"a11y.quickLookOpenHelp" = "معاينة الصف المحدد";
+"a11y.quickLookCloseHelp" = "إغلاق المعاينة";
+"a11y.backToToday" = "العودة إلى اليوم";
+"a11y.notificationsBell" = "الإشعارات";
+"a11y.notificationsBellUnread" = "الإشعارات، %d غير مقروءة";
+"a11y.notificationsBellUrgent" = "الإشعارات، تتطلب الانتباه";
+"a11y.notificationsBellUnreadUrgent" = "الإشعارات، %d غير مقروءة، تتطلب الانتباه";
+"a11y.lockKeel" = "قفل Keel";
+"a11y.searchField" = "ابحث أو اكتب أمرًا";
+"a11y.marketStrip" = "شريط السوق";
+"a11y.marketStripEdit" = "تحرير شريط السوق";
+"a11y.marketStripChip" = "%@، %d من %d. اسحب أو اضغط Command مع سهم اليسار أو اليمين للنقل. اضغط Delete للإزالة.";
+"a11y.replayTimelineLive" = "شريط إعادة اليوم، مباشر، %@، %@";
+"a11y.replayTimelineReplaying" = "شريط إعادة اليوم، إعادة %@، %@";
+"a11y.replayPlay" = "تشغيل اليوم من موضع المؤشر";
+"a11y.replayPause" = "إيقاف الإعادة مؤقتًا";
+"a11y.replayPreviousDay" = "يوم التداول السابق";
+"a11y.replayNextDay" = "يوم التداول التالي";
+"a11y.replayCalendar" = "اختر يومًا لإعادته، %@";
+"a11y.dismiss" = "إغلاق";
+"a11y.undo" = "تراجع";
+"a11y.undoNamed" = "تراجع عن %@";

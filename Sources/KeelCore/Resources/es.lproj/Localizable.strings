@@ -1,0 +1,279 @@
+/* KeelCore — Spanish (es) Localizable.strings */
+
+/* App & Pages */
+"app.name" = "Keel";
+"page.portfolio" = "Cartera";
+"page.trade" = "Operar";
+"page.charts" = "Gráficos";
+"page.notifications" = "Notificaciones";
+
+/* Settings Panes & Portfolio Tabs */
+"settings.pane.general" = "General";
+"settings.pane.trading" = "Operativa";
+"settings.pane.notifications" = "Notificaciones";
+"settings.pane.privacy" = "Privacidad y seguridad";
+"settings.pane.connection" = "Conexión";
+"settings.pane.budget" = "Presupuesto de datos";
+"portfolio.tab.positions" = "Posiciones";
+"portfolio.tab.orders" = "Órdenes";
+"portfolio.tab.filled" = "Ejecutadas";
+"portfolio.tab.cancelled" = "Canceladas";
+
+/* Menu Bar Titles */
+"menu.keel" = "Keel";
+"menu.file" = "Archivo";
+"menu.edit" = "Edición";
+"menu.view" = "Visualización";
+"menu.trade" = "Operar";
+"menu.window" = "Ventana";
+"menu.help" = "Ayuda";
+"menu.simulate" = "Simular";
+"menu.header.liquidGlass" = "Liquid Glass";
+
+/* Menu Items — Keel */
+"menu.item.about" = "Acerca de Keel";
+"menu.item.settings" = "Ajustes…";
+"menu.item.lock" = "Bloquear Keel";
+"menu.item.hide" = "Ocultar Keel";
+"menu.item.quit" = "Salir de Keel";
+
+/* Menu Items — File */
+"menu.item.search" = "Buscar o escribir una orden…";
+"menu.item.addSymbol" = "Añadir símbolo a la lista…";
+"menu.item.newList" = "Nueva lista…";
+"menu.item.manageLists" = "Gestionar listas…";
+"menu.item.popOut" = "Abrir gráfico en ventana nueva";
+"menu.item.export" = "Exportar…";
+"menu.item.closeWindow" = "Cerrar ventana";
+
+/* Menu Items — Edit */
+"menu.item.undo" = "Deshacer";
+"menu.item.undoNamed" = "Deshacer %@";
+"menu.item.redo" = "Rehacer";
+"menu.item.redoNamed" = "Rehacer %@";
+"menu.item.cut" = "Cortar";
+"menu.item.copy" = "Copiar";
+"menu.item.paste" = "Pegar";
+"menu.item.selectAll" = "Seleccionar todo";
+"menu.item.find" = "Buscar…";
+
+/* Menu Items — View */
+"menu.item.asList" = "como lista";
+"menu.item.asGallery" = "como galería";
+"menu.item.quickLook" = "Vista rápida";
+"menu.item.closeQuickLook" = "Cerrar vista rápida";
+"menu.item.showSidebar" = "Mostrar barra lateral";
+"menu.item.hideSidebar" = "Ocultar barra lateral";
+"menu.item.showInspector" = "Mostrar inspector";
+"menu.item.hideInspector" = "Ocultar inspector";
+"menu.item.showMarketStrip" = "Mostrar cinta de mercado";
+"menu.item.hideMarketStrip" = "Ocultar cinta de mercado";
+"menu.item.appearance" = "Apariencia";
+"menu.item.themeAuto" = "Automática";
+"menu.item.themeLight" = "Clara";
+"menu.item.themeDark" = "Oscura";
+"menu.item.switchToLight" = "Cambiar a modo claro";
+"menu.item.switchToDark" = "Cambiar a modo oscuro";
+"menu.item.volumeAtPrice" = "Volumen por precio";
+"menu.item.movingAverages" = "Medias móviles";
+"menu.item.hollowRisingCandles" = "Velas alcistas huecas";
+"menu.item.showDetails" = "Mostrar detalles";
+"menu.item.hideDetails" = "Ocultar detalles";
+"menu.item.collapseTimeline" = "Contraer línea de repetición";
+"menu.item.expandTimeline" = "Expandir línea de repetición";
+"menu.item.showToolbar" = "Mostrar barra de herramientas";
+"menu.item.hideToolbar" = "Ocultar barra de herramientas";
+"menu.item.customizeToolbar" = "Personalizar barra de herramientas…";
+"menu.item.enterFullScreen" = "Usar pantalla completa";
+"menu.item.exitFullScreen" = "Salir de pantalla completa";
+
+/* Menu Items — Trade */
+"menu.item.buySymbol" = "Comprar %@…";
+"menu.item.sellSymbol" = "Vender %@…";
+"menu.item.attachStopAndTarget" = "Adjuntar stop y objetivo…";
+"menu.item.closePosition" = "Cerrar posición…";
+"menu.item.cancelAllOrders" = "Cancelar todas las órdenes…";
+"menu.item.optionChain" = "Cadena de opciones";
+"menu.item.depthAndTimeAndSales" = "Profundidad y ventas";
+"menu.item.whatIf" = "Simulación What-If…";
+"menu.item.addAlert" = "Añadir alerta…";
+"menu.item.replayDay" = "Repetir sesión…";
+"menu.item.previousTradingDay" = "Sesión anterior";
+"menu.item.nextTradingDay" = "Sesión siguiente";
+"menu.item.backToToday" = "Volver a hoy";
+"menu.item.reconnect" = "Reconectar con IB Gateway";
+
+/* Menu Items — Window & Help */
+"menu.item.minimize" = "Minimizar";
+"menu.item.zoom" = "Zoom";
+"menu.item.keepOnTop" = "Mantener siempre visible";
+"menu.item.backToMainWindow" = "Volver a la ventana principal";
+"menu.item.keelWindow" = "Keel";
+"menu.item.keyboardShortcuts" = "Funciones rápidas de teclado";
+"menu.item.keelHelp" = "Ayuda de Keel";
+
+/* Menu Items — Simulate */
+"menu.item.glassClear" = "Transparente";
+"menu.item.glassDefault" = "Predeterminado";
+"menu.item.glassTinted" = "Teñido";
+"menu.item.reduceTransparency" = "Reducir transparencia";
+"menu.item.increaseContrast" = "Aumentar contraste";
+"menu.item.showBorders" = "Mostrar bordes";
+"menu.item.reduceMotion" = "Reducir movimiento";
+"menu.item.inactiveWindow" = "Ventana inactiva";
+"menu.item.redUpGreenDown" = "Rojo sube, verde baja";
+"menu.item.loseConnection" = "Perder conexión";
+"menu.item.restoreConnection" = "Restaurar conexión";
+"menu.item.readOnlyAPI" = "API de solo lectura (solo vista)";
+"menu.item.holdPrices" = "Congelar precios";
+"menu.item.nextPriceTick" = "Siguiente tick de precio";
+"menu.item.resetDemo" = "Restablecer demostración";
+
+/* Toolbar & Shell Chrome */
+"toolbar.backToToday" = "Volver a hoy";
+"toolbar.searchPlaceholder" = "Buscar o escribir una orden";
+"toolbar.orderTicket" = "Boleta de orden";
+"toolbar.strategyBuilder" = "Constructor de estrategias";
+"toolbar.paper" = "PAPER";
+"toolbar.live" = "LIVE";
+"toolbar.notConnected" = "Sin conexión";
+"toolbar.workingOrdersOne" = "%d orden activa";
+"toolbar.workingOrdersMany" = "%d órdenes activas";
+"toolbar.unreadNotificationsOne" = "%d notificación sin leer";
+"toolbar.unreadNotificationsMany" = "%d notificaciones sin leer";
+
+/* Sessions & Trading Hours */
+"session.early" = "Early";
+"session.overnight" = "Nocturna";
+"session.pre" = "Preapertura";
+"session.regular" = "Horario regular";
+"session.after" = "Poscierre";
+"session.closed" = "Cerrado";
+"session.toolbar.regularCloses" = "Horario regular, cierra a las %@ ET";
+"session.toolbar.afterUntil" = "Poscierre, hasta las %@ ET";
+"session.toolbar.earlyUntil" = "Sesión Early, hasta las %@ ET";
+"session.toolbar.overnightUntilPre" = "Nocturna, preapertura a las %@ ET";
+"session.toolbar.preOpens" = "Preapertura, abre a las %@ ET";
+"session.toolbar.closedNext" = "Cerrado, %@";
+"hours.choice.regular" = "Horario regular";
+"hours.choice.extended" = "Horario extendido";
+"hours.choice.early" = "Early";
+"hours.choice.earlyDay" = "Early + Día";
+
+/* Phrase Book — Provenance, Connection, & Trading Gates */
+"phrase.ibPreview" = "Vista previa IB";
+"phrase.est" = "Est.";
+"phrase.estimate" = "Estimación de Keel";
+"phrase.todayFromIBKR" = "Hoy (de IBKR)";
+"phrase.ibGateway" = "IB Gateway";
+"phrase.recorded" = "Registrado por Keel";
+"phrase.ibStatement" = "Extracto de IB";
+"phrase.cancelledTodayOnly" = "Las órdenes canceladas provienen de IBKR y cubren solo el día de hoy.";
+"phrase.delayed" = "Diferido";
+"phrase.delayed15To20Min" = "Diferido 15–20 min";
+"phrase.frozen" = "Congelado";
+"phrase.frozenSince" = "Congelado desde las %@";
+"phrase.closed" = "Cerrado";
+"phrase.asOf" = "A las %@";
+"phrase.lostConnection" = "Sin conexión con IB Gateway desde las %@.";
+"phrase.ordersStayLive" = "Los precios están congelados. Las órdenes activas siguen vigentes en IBKR.";
+"phrase.tryingToReconnect" = "Intentando reconectar: intento %d.";
+"phrase.reconnectedAt" = "Reconectado a las %@.";
+"phrase.connectionDownNothingMissed" = "La conexión estuvo interrumpida %@. No se perdió nada.";
+"phrase.connectionDownBarsOnlyOne" = "La conexión estuvo interrumpida %@. Recuperado: %d vela de un minuto, sin ejecuciones.";
+"phrase.connectionDownBarsOnlyMany" = "La conexión estuvo interrumpida %@. Recuperado: %d velas de un minuto, sin ejecuciones.";
+"phrase.connectionDownBarsAndFills" = "La conexión estuvo interrumpida %@. Recuperado: %d %@ de un minuto y %d %@.";
+"phrase.word.bar" = "vela";
+"phrase.word.bars" = "velas";
+"phrase.word.fill" = "ejecución";
+"phrase.word.fills" = "ejecuciones";
+"phrase.viewOnlyTitle" = "Solo lectura.";
+"phrase.viewOnlyBody" = "La API de solo lectura está activa en IB Gateway: no se pueden enviar, modificar ni cancelar órdenes.";
+"phrase.reconnectNow" = "Reconectar ahora";
+"phrase.connectionSettings" = "Ajustes de conexión…";
+"phrase.dismiss" = "Cerrar";
+"phrase.undo" = "Deshacer";
+"phrase.cancelling" = "Cancelación solicitada. Aún puede ejecutarse hasta que IBKR lo confirme.";
+"phrase.arming" = "La confirmación se activará en un momento…";
+"phrase.watchesWhileOpen" = "Keel vigila esta alerta mientras está abierto.";
+"phrase.makeOrderCondition" = "Para actuar con Keel cerrado, envíe una orden condicionada por precio a IB.";
+"phrase.heldAtIB" = "Retenida en IBKR hasta que se ejecute su orden de entrada. Cancele la orden de entrada para cancelarla.";
+"phrase.outsideKeel" = "Enviada desde otra aplicación. Keel solo puede cancelarla con Cancelar todas.";
+"phrase.scanner" = "Escáner IB";
+"phrase.level2" = "Profundidad SMART";
+"phrase.topOnly" = "Solo mejor oferta y demanda";
+"phrase.streaming" = "Tiempo real";
+"phrase.waitingHistory" = "Esperando datos históricos de IB…";
+"phrase.lockAuth" = "Touch ID o introduzca el PIN";
+"phrase.gateLocked" = "Keel está bloqueado.";
+"phrase.gateReplayingDay" = "Reproduciendo %@. Vuelva a hoy para operar.";
+"phrase.gateReplayingTodayAt" = "Reproduciendo hoy a las %@ ET. Vuelva a hoy para operar.";
+"phrase.gateDisconnected" = "Sin conexión con IB Gateway. No se pueden enviar órdenes hasta recuperar la conexión.";
+"phrase.gateViewOnly" = "Solo vista: la API de solo lectura está activa en IB Gateway. No se pueden enviar, cambiar ni cancelar órdenes.";
+"phrase.indexNotTradable" = "Un índice no se puede operar. Opere su ETF o sus opciones.";
+"phrase.indexNoAlerts" = "Los índices no admiten alertas en Keel. Utilice su ETF.";
+
+/* Market Strip */
+"strip.etfTag" = "ETF";
+"strip.closedTag" = "Cerrado";
+"strip.delayedTag" = "Diferido";
+"strip.edit" = "Editar";
+"strip.color.red" = "rojo";
+"strip.color.green" = "verde";
+"strip.frozenTooltip" = "Precios congelados desde las %@: sin conexión con IB Gateway";
+"strip.proxyTooltip" = "%@: este ETF sustituye a %@ fuera del horario regular";
+"strip.closedTooltip" = "%@: se calcula solo en horario regular; este es su último valor";
+"strip.vixRisingTooltip" = "%@: subiendo, mostrado en %@ porque un VIX al alza indica mayor temor";
+"strip.vixFallingTooltip" = "%@: bajando";
+"strip.indexReadOnlyTooltip" = "%@: índice de solo lectura";
+
+/* Day Replay Timeline */
+"replay.live" = "En vivo";
+"replay.backToToday" = "Volver a hoy";
+"replay.returnToLive" = "Volver a tiempo real";
+"replay.replayingDate" = "Reproduciendo %@";
+"replay.eventsOne" = "%d evento";
+"replay.eventsMany" = "%d eventos";
+"replay.liveTooltip" = "Mostrando la sesión de hoy en tiempo real";
+"replay.backToTodayTooltip" = "Volver a la sesión de hoy en vivo";
+"replay.playTooltip" = "Reproducir la sesión desde el cabezal (Espacio)";
+"replay.pauseTooltip" = "Pausar la repetición (Espacio)";
+"replay.speed1xTooltip" = "Un minuto de sesión por segundo";
+"replay.speedNxTooltip" = "%d minutos de sesión por segundo";
+"replay.showDetailsLabel" = "Mostrar libro, noticias, datos y actividad";
+"replay.hideDetailsLabel" = "Ocultar libro, noticias, datos y actividad";
+"replay.noRecord" = "sin registro";
+"replay.halfDayCloses" = "Media jornada, cierra 1:00 PM ET";
+"replay.notTradedYet" = "Aún sin negociación";
+"replay.marketsClosed" = "%@: mercados cerrados";
+
+/* Accessibility Labels */
+"a11y.sidebarToggle" = "Mostrar u ocultar la barra lateral";
+"a11y.sidebarShowHelp" = "Mostrar la barra lateral";
+"a11y.sidebarHideHelp" = "Ocultar la barra lateral";
+"a11y.inspectorToggle" = "Mostrar u ocultar el inspector";
+"a11y.viewModeList" = "Mostrar como lista";
+"a11y.viewModeGallery" = "Mostrar como galería de tarjetas";
+"a11y.quickLook" = "Vista rápida";
+"a11y.quickLookOpenHelp" = "Previsualizar la fila seleccionada";
+"a11y.quickLookCloseHelp" = "Cerrar la vista previa";
+"a11y.backToToday" = "Volver a hoy";
+"a11y.notificationsBell" = "Notificaciones";
+"a11y.notificationsBellUnread" = "Notificaciones, %d sin leer";
+"a11y.notificationsBellUrgent" = "Notificaciones, requiere atención";
+"a11y.notificationsBellUnreadUrgent" = "Notificaciones, %d sin leer, requiere atención";
+"a11y.lockKeel" = "Bloquear Keel";
+"a11y.searchField" = "Buscar o escribir una orden";
+"a11y.marketStrip" = "Cinta de mercado";
+"a11y.marketStripEdit" = "Editar cinta de mercado";
+"a11y.marketStripChip" = "%@, %d de %d. Arrastre o pulse Comando-Izquierda o Comando-Derecha para moverlo. Suprimir lo elimina.";
+"a11y.replayTimelineLive" = "Línea de tiempo de sesión, En vivo, %@, %@";
+"a11y.replayTimelineReplaying" = "Línea de tiempo de sesión, Reproduciendo %@, %@";
+"a11y.replayPlay" = "Reproducir la sesión desde el cabezal";
+"a11y.replayPause" = "Pausar la repetición";
+"a11y.replayPreviousDay" = "Sesión bursátil anterior";
+"a11y.replayNextDay" = "Sesión bursátil siguiente";
+"a11y.replayCalendar" = "Elegir un día para reproducir, %@";
+"a11y.dismiss" = "Cerrar";
+"a11y.undo" = "Deshacer";
+"a11y.undoNamed" = "Deshacer %@";

@@ -1,0 +1,279 @@
+/* KeelCore — Bengali (bn) Localizable.strings */
+
+/* App & Pages */
+"app.name" = "Keel";
+"page.portfolio" = "পোর্টফোলিও";
+"page.trade" = "ট্রেড";
+"page.charts" = "চার্টসমূহ";
+"page.notifications" = "বিজ্ঞপ্তি";
+
+/* Settings Panes & Portfolio Tabs */
+"settings.pane.general" = "সাধারণ";
+"settings.pane.trading" = "ট্রেডিং";
+"settings.pane.notifications" = "বিজ্ঞপ্তি";
+"settings.pane.privacy" = "গোপনীয়তা ও নিরাপত্তা";
+"settings.pane.connection" = "সংযোগ";
+"settings.pane.budget" = "ডেটা বাজেট";
+"portfolio.tab.positions" = "পজিশন";
+"portfolio.tab.orders" = "অর্ডার";
+"portfolio.tab.filled" = "সম্পন্ন";
+"portfolio.tab.cancelled" = "বাতিল";
+
+/* Menu Bar Titles */
+"menu.keel" = "Keel";
+"menu.file" = "ফাইল";
+"menu.edit" = "সম্পাদনা";
+"menu.view" = "প্রদর্শন";
+"menu.trade" = "ট্রেড";
+"menu.window" = "উইন্ডো";
+"menu.help" = "সহায়তা";
+"menu.simulate" = "সিমুলেট";
+"menu.header.liquidGlass" = "লিকুইড গ্লাস";
+
+/* Menu Items — Keel */
+"menu.item.about" = "Keel সম্পর্কে";
+"menu.item.settings" = "সেটিংস…";
+"menu.item.lock" = "Keel লক করুন";
+"menu.item.hide" = "Keel লুকান";
+"menu.item.quit" = "Keel বন্ধ করুন";
+
+/* Menu Items — File */
+"menu.item.search" = "অনুসন্ধান করুন বা অর্ডার লিখুন…";
+"menu.item.addSymbol" = "তালিকায় প্রতীক যোগ করুন…";
+"menu.item.newList" = "নতুন তালিকা…";
+"menu.item.manageLists" = "তালিকা পরিচালনা করুন…";
+"menu.item.popOut" = "নতুন উইন্ডোতে চার্ট খুলুন";
+"menu.item.export" = "রপ্তানি করুন…";
+"menu.item.closeWindow" = "উইন্ডো বন্ধ করুন";
+
+/* Menu Items — Edit */
+"menu.item.undo" = "পূর্বাবস্থায় ফেরান";
+"menu.item.undoNamed" = "%@ পূর্বাবস্থায় ফেরান";
+"menu.item.redo" = "পুনরায় করুন";
+"menu.item.redoNamed" = "%@ পুনরায় করুন";
+"menu.item.cut" = "কাটুন";
+"menu.item.copy" = "কপি করুন";
+"menu.item.paste" = "পেস্ট করুন";
+"menu.item.selectAll" = "সব নির্বাচন করুন";
+"menu.item.find" = "খুঁজুন…";
+
+/* Menu Items — View */
+"menu.item.asList" = "তালিকা হিসেবে";
+"menu.item.asGallery" = "গ্যালারি হিসেবে";
+"menu.item.quickLook" = "দ্রুত প্রিভিউ";
+"menu.item.closeQuickLook" = "দ্রুত প্রিভিউ বন্ধ করুন";
+"menu.item.showSidebar" = "সাইডবার দেখান";
+"menu.item.hideSidebar" = "সাইডবার লুকান";
+"menu.item.showInspector" = "ইনস্পেক্টর দেখান";
+"menu.item.hideInspector" = "ইনস্পেক্টর লুকান";
+"menu.item.showMarketStrip" = "মার্কেট স্ট্রিপ দেখান";
+"menu.item.hideMarketStrip" = "মার্কেট স্ট্রিপ লুকান";
+"menu.item.appearance" = "চেহারা";
+"menu.item.themeAuto" = "স্বয়ংক্রিয়";
+"menu.item.themeLight" = "হালকা";
+"menu.item.themeDark" = "গাঢ়";
+"menu.item.switchToLight" = "হালকা মোডে যান";
+"menu.item.switchToDark" = "গাঢ় মোডে যান";
+"menu.item.volumeAtPrice" = "মূল্যভিত্তিক ভলিউম";
+"menu.item.movingAverages" = "মুভিং অ্যাভারেজ";
+"menu.item.hollowRisingCandles" = "ফাঁপা ঊর্ধ্বমুখী ক্যান্ডেল";
+"menu.item.showDetails" = "বিস্তারিত দেখান";
+"menu.item.hideDetails" = "বিস্তারিত লুকান";
+"menu.item.collapseTimeline" = "রিপ্লে টাইমলাইন সংকুচিত করুন";
+"menu.item.expandTimeline" = "রিপ্লে টাইমলাইন প্রসারিত করুন";
+"menu.item.showToolbar" = "টুলবার দেখান";
+"menu.item.hideToolbar" = "টুলবার লুকান";
+"menu.item.customizeToolbar" = "টুলবার কাস্টমাইজ করুন…";
+"menu.item.enterFullScreen" = "পূর্ণ স্ক্রিনে যান";
+"menu.item.exitFullScreen" = "পূর্ণ স্ক্রিন থেকে বের হন";
+
+/* Menu Items — Trade */
+"menu.item.buySymbol" = "%@ কিনুন…";
+"menu.item.sellSymbol" = "%@ বিক্রি করুন…";
+"menu.item.attachStopAndTarget" = "স্টপ ও লক্ষ্য যুক্ত করুন…";
+"menu.item.closePosition" = "পজিশন বন্ধ করুন…";
+"menu.item.cancelAllOrders" = "সব অর্ডার বাতিল করুন…";
+"menu.item.optionChain" = "অপশন চেইন";
+"menu.item.depthAndTimeAndSales" = "মার্কেট ডেপথ ও টাইম অ্যান্ড সেলস";
+"menu.item.whatIf" = "হোয়াট-ইফ বিশ্লেষণ…";
+"menu.item.addAlert" = "অ্যালার্ট যোগ করুন…";
+"menu.item.replayDay" = "ট্রেডিং দিন রিপ্লে করুন…";
+"menu.item.previousTradingDay" = "পূর্ববর্তী ট্রেডিং দিন";
+"menu.item.nextTradingDay" = "পরবর্তী ট্রেডিং দিন";
+"menu.item.backToToday" = "আজকে ফিরে যান";
+"menu.item.reconnect" = "IB Gateway-তে পুনরায় যুক্ত হন";
+
+/* Menu Items — Window & Help */
+"menu.item.minimize" = "ছোট করুন";
+"menu.item.zoom" = "জুম";
+"menu.item.keepOnTop" = "সবার উপরে রাখুন";
+"menu.item.backToMainWindow" = "মূল উইন্ডোতে ফিরে যান";
+"menu.item.keelWindow" = "Keel";
+"menu.item.keyboardShortcuts" = "কিবোর্ড শর্টকাট";
+"menu.item.keelHelp" = "Keel সহায়তা";
+
+/* Menu Items — Simulate */
+"menu.item.glassClear" = "স্বচ্ছ";
+"menu.item.glassDefault" = "ডিফল্ট";
+"menu.item.glassTinted" = "রঙিন";
+"menu.item.reduceTransparency" = "স্বচ্ছতা কমান";
+"menu.item.increaseContrast" = "কনট্রাস্ট বাড়ান";
+"menu.item.showBorders" = "বর্ডার দেখান";
+"menu.item.reduceMotion" = "গতি কমান";
+"menu.item.inactiveWindow" = "নিষ্ক্রিয় উইন্ডো";
+"menu.item.redUpGreenDown" = "লাল বৃদ্ধি, সবুজ হ্রাস";
+"menu.item.loseConnection" = "সংযোগ বিচ্ছিন্ন করুন";
+"menu.item.restoreConnection" = "সংযোগ পুনরুদ্ধার করুন";
+"menu.item.readOnlyAPI" = "রিড-অনলি API (শুধু দেখা)";
+"menu.item.holdPrices" = "মূল্য স্থির রাখুন";
+"menu.item.nextPriceTick" = "পরবর্তী মূল্য টিক";
+"menu.item.resetDemo" = "ডেমো রিসেট করুন";
+
+/* Toolbar & Shell Chrome */
+"toolbar.backToToday" = "আজকে ফিরে যান";
+"toolbar.searchPlaceholder" = "অনুসন্ধান করুন বা অর্ডার লিখুন";
+"toolbar.orderTicket" = "অর্ডার টিকেট";
+"toolbar.strategyBuilder" = "কৌশল নির্মাতা";
+"toolbar.paper" = "PAPER";
+"toolbar.live" = "LIVE";
+"toolbar.notConnected" = "সংযুক্ত নয়";
+"toolbar.workingOrdersOne" = "%dটি সক্রিয় অর্ডার";
+"toolbar.workingOrdersMany" = "%dটি সক্রিয় অর্ডার";
+"toolbar.unreadNotificationsOne" = "%dটি অপঠিত বিজ্ঞপ্তি";
+"toolbar.unreadNotificationsMany" = "%dটি অপঠিত বিজ্ঞপ্তি";
+
+/* Sessions & Trading Hours */
+"session.early" = "আর্লি";
+"session.overnight" = "ওভারনাইট";
+"session.pre" = "প্রি-মার্কেট";
+"session.regular" = "নিয়মিত";
+"session.after" = "আফটার-আওয়ার্স";
+"session.closed" = "বন্ধ";
+"session.toolbar.regularCloses" = "নিয়মিত সময়, %@ ET-তে বন্ধ";
+"session.toolbar.afterUntil" = "আফটার-আওয়ার্স, %@ ET পর্যন্ত";
+"session.toolbar.earlyUntil" = "আর্লি সেশন, %@ ET পর্যন্ত";
+"session.toolbar.overnightUntilPre" = "ওভারনাইট, প্রি-মার্কেট %@ ET-তে";
+"session.toolbar.preOpens" = "প্রি-মার্কেট, নিয়মিত সেশন %@ ET-তে খুলবে";
+"session.toolbar.closedNext" = "বন্ধ, %@";
+"hours.choice.regular" = "নিয়মিত সময়";
+"hours.choice.extended" = "বর্ধিত সময়";
+"hours.choice.early" = "আর্লি";
+"hours.choice.earlyDay" = "আর্লি + দিন";
+
+/* Phrase Book — Provenance, Connection, & Trading Gates */
+"phrase.ibPreview" = "IB প্রিভিউ";
+"phrase.est" = "আনুমানিক";
+"phrase.estimate" = "Keel অনুমান";
+"phrase.todayFromIBKR" = "আজ (IBKR থেকে)";
+"phrase.ibGateway" = "IB Gateway";
+"phrase.recorded" = "Keel দ্বারা সংরক্ষিত";
+"phrase.ibStatement" = "IB স্টেটমেন্ট";
+"phrase.cancelledTodayOnly" = "বাতিল অর্ডারগুলো IBKR থেকে আসে এবং কেবল আজকের জন্য প্রযোজ্য।";
+"phrase.delayed" = "বিলম্বিত";
+"phrase.delayed15To20Min" = "15–20 মিনিট বিলম্বিত";
+"phrase.frozen" = "স্থির";
+"phrase.frozenSince" = "%@ থেকে স্থির";
+"phrase.closed" = "বন্ধ";
+"phrase.asOf" = "%@ অনুযায়ী";
+"phrase.lostConnection" = "%@ থেকে IB Gateway-এর সাথে সংযোগ নেই।";
+"phrase.ordersStayLive" = "মূল্য স্থির রয়েছে। সক্রিয় অর্ডারগুলো IBKR-এ চালু থাকে।";
+"phrase.tryingToReconnect" = "পুনরায় সংযোগের চেষ্টা চলছে: প্রচেষ্টা %d।";
+"phrase.reconnectedAt" = "%@-এ পুনরায় সংযুক্ত হয়েছে।";
+"phrase.connectionDownNothingMissed" = "সংযোগ %@ বিচ্ছিন্ন ছিল। কোনো তথ্য বাদ পড়েনি।";
+"phrase.connectionDownBarsOnlyOne" = "সংযোগ %@ বিচ্ছিন্ন ছিল। পুনরুদ্ধার হয়েছে: %dটি এক-মিনিটের বার, কোনো ট্রেড হয়নি।";
+"phrase.connectionDownBarsOnlyMany" = "সংযোগ %@ বিচ্ছিন্ন ছিল। পুনরুদ্ধার হয়েছে: %dটি এক-মিনিটের বার, কোনো ট্রেড হয়নি।";
+"phrase.connectionDownBarsAndFills" = "সংযোগ %@ বিচ্ছিন্ন ছিল। পুনরুদ্ধার হয়েছে: %dটি এক-মিনিটের %@ এবং %dটি %@।";
+"phrase.word.bar" = "বার";
+"phrase.word.bars" = "বার";
+"phrase.word.fill" = "ট্রেড";
+"phrase.word.fills" = "ট্রেড";
+"phrase.viewOnlyTitle" = "শুধুমাত্র দেখা।";
+"phrase.viewOnlyBody" = "IB Gateway-তে রিড-অনলি API চালু আছে: অর্ডার পাঠানো, পরিবর্তন বা বাতিল করা যাবে না।";
+"phrase.reconnectNow" = "এখনই পুনরায় যুক্ত হন";
+"phrase.connectionSettings" = "সংযোগ সেটিংস…";
+"phrase.dismiss" = "বন্ধ করুন";
+"phrase.undo" = "পূর্বাবস্থায় ফেরান";
+"phrase.cancelling" = "বাতিলের অনুরোধ পাঠানো হয়েছে। IBKR নিশ্চিত করার আগে অর্ডার সম্পন্ন হতে পারে।";
+"phrase.arming" = "নিশ্চিতকরণ বোতাম এক মুহূর্তে সক্রিয় হবে…";
+"phrase.watchesWhileOpen" = "Keel খোলা থাকাকালীন এই অ্যালার্টটি পর্যবেক্ষণ করে।";
+"phrase.makeOrderCondition" = "Keel বন্ধ থাকলে কার্যকর করতে IB-তে মূল্য-শর্তযুক্ত অর্ডার দিন।";
+"phrase.heldAtIB" = "এন্ট্রি অর্ডার সম্পন্ন না হওয়া পর্যন্ত IBKR-এ অপেক্ষমাণ। এটি বাতিল করতে এন্ট্রি অর্ডার বাতিল করুন।";
+"phrase.outsideKeel" = "অন্য অ্যাপ থেকে দেওয়া হয়েছে। Keel কেবল 'সব অর্ডার বাতিল করুন' দিয়ে এটি বাতিল করতে পারে।";
+"phrase.scanner" = "IB স্ক্যানার";
+"phrase.level2" = "SMART ডেপথ";
+"phrase.topOnly" = "কেবল শীর্ষ বিড ও আস্ক";
+"phrase.streaming" = "লাইভ স্ট্রিমিং";
+"phrase.waitingHistory" = "IB ঐতিহাসিক ডেটার অপেক্ষায়…";
+"phrase.lockAuth" = "Touch ID বা PIN দিন";
+"phrase.gateLocked" = "Keel লক করা আছে।";
+"phrase.gateReplayingDay" = "%@ রিপ্লে চলছে। ট্রেড করতে আজকে ফিরে যান।";
+"phrase.gateReplayingTodayAt" = "আজ %@ ET রিপ্লে চলছে। ট্রেড করতে আজকে ফিরে যান।";
+"phrase.gateDisconnected" = "IB Gateway-এর সাথে সংযোগ নেই। সংযোগ ফিরে না আসা পর্যন্ত অর্ডার পাঠানো যাবে না।";
+"phrase.gateViewOnly" = "শুধু দেখা: IB Gateway-তে রিড-অনলি API চালু আছে। অর্ডার পাঠানো, পরিবর্তন বা বাতিল করা যাবে না।";
+"phrase.indexNotTradable" = "সূচক সরাসরি ট্রেড করা যায় না। এর ETF বা অপশন ট্রেড করুন।";
+"phrase.indexNoAlerts" = "Keel-এ সূচকের উপর অ্যালার্ট দেওয়া যায় না। এর ETF ব্যবহার করুন।";
+
+/* Market Strip */
+"strip.etfTag" = "ETF";
+"strip.closedTag" = "বন্ধ";
+"strip.delayedTag" = "বিলম্বিত";
+"strip.edit" = "সম্পাদনা";
+"strip.color.red" = "লাল";
+"strip.color.green" = "সবুজ";
+"strip.frozenTooltip" = "%@ থেকে মূল্য স্থির: IB Gateway-তে সংযুক্ত নয়";
+"strip.proxyTooltip" = "%@: নিয়মিত সময়ের বাইরে এই ETF %@-এর প্রতিনিধি";
+"strip.closedTooltip" = "%@: কেবল নিয়মিত সময়ে গণনা করা হয়; এটি সর্বশেষ মান";
+"strip.vixRisingTooltip" = "%@: বাড়ছে, %@ রঙে দেখানো হয়েছে কারণ VIX বৃদ্ধি বাজারে উদ্বেগ বৃদ্ধির লক্ষণ";
+"strip.vixFallingTooltip" = "%@: কমছে";
+"strip.indexReadOnlyTooltip" = "%@: সূচক, শুধুমাত্র পাঠযোগ্য";
+
+/* Day Replay Timeline */
+"replay.live" = "লাইভ";
+"replay.backToToday" = "আজকে ফিরে যান";
+"replay.returnToLive" = "লাইভে ফিরুন";
+"replay.replayingDate" = "%@ রিপ্লে";
+"replay.eventsOne" = "%dটি ঘটনা";
+"replay.eventsMany" = "%dটি ঘটনা";
+"replay.liveTooltip" = "আজকের বাজার সরাসরি দেখানো হচ্ছে";
+"replay.backToTodayTooltip" = "আজকের সরাসরি বাজারে ফিরে যান";
+"replay.playTooltip" = "প্লেহেড থেকে দিনটি চালান (Space)";
+"replay.pauseTooltip" = "রিপ্লে বিরতি দিন (Space)";
+"replay.speed1xTooltip" = "প্রতি সেকেন্ডে দিনের 1 মিনিট";
+"replay.speedNxTooltip" = "প্রতি সেকেন্ডে দিনের %d মিনিট";
+"replay.showDetailsLabel" = "বুক, সংবাদ, তথ্য ও কার্যকলাপ দেখান";
+"replay.hideDetailsLabel" = "বুক, সংবাদ, তথ্য ও কার্যকলাপ লুকান";
+"replay.noRecord" = "কোনো রেকর্ড নেই";
+"replay.halfDayCloses" = "অর্ধদিবস, 1:00 PM ET-তে বন্ধ";
+"replay.notTradedYet" = "এখনও লেনদেন হয়নি";
+"replay.marketsClosed" = "%@: বাজার বন্ধ";
+
+/* Accessibility Labels */
+"a11y.sidebarToggle" = "সাইডবার দেখান বা লুকান";
+"a11y.sidebarShowHelp" = "সাইডবার দেখান";
+"a11y.sidebarHideHelp" = "সাইডবার লুকান";
+"a11y.inspectorToggle" = "ইনস্পেক্টর দেখান বা লুকান";
+"a11y.viewModeList" = "তালিকা হিসেবে দেখান";
+"a11y.viewModeGallery" = "টাইলস গ্যালারি হিসেবে দেখান";
+"a11y.quickLook" = "দ্রুত প্রিভিউ";
+"a11y.quickLookOpenHelp" = "নির্বাচিত সারি প্রিভিউ করুন";
+"a11y.quickLookCloseHelp" = "প্রিভিউ বন্ধ করুন";
+"a11y.backToToday" = "আজকে ফিরে যান";
+"a11y.notificationsBell" = "বিজ্ঞপ্তি";
+"a11y.notificationsBellUnread" = "বিজ্ঞপ্তি, %dটি অপঠিত";
+"a11y.notificationsBellUrgent" = "বিজ্ঞপ্তি, মনোযোগ প্রয়োজন";
+"a11y.notificationsBellUnreadUrgent" = "বিজ্ঞপ্তি, %dটি অপঠিত, মনোযোগ প্রয়োজন";
+"a11y.lockKeel" = "Keel লক করুন";
+"a11y.searchField" = "অনুসন্ধান করুন বা অর্ডার লিখুন";
+"a11y.marketStrip" = "মার্কেট স্ট্রিপ";
+"a11y.marketStripEdit" = "মার্কেট স্ট্রিপ সম্পাদনা করুন";
+"a11y.marketStripChip" = "%@, %d-এর মধ্যে %d। সরাতে টানুন বা Command-বাম/ডান চাপুন। মুছতে Delete চাপুন।";
+"a11y.replayTimelineLive" = "দিন রিপ্লে টাইমলাইন, লাইভ, %@, %@";
+"a11y.replayTimelineReplaying" = "দিন রিপ্লে টাইমলাইন, রিপ্লে %@, %@";
+"a11y.replayPlay" = "প্লেহেড থেকে দিনটি চালান";
+"a11y.replayPause" = "রিপ্লে বিরতি দিন";
+"a11y.replayPreviousDay" = "পূর্ববর্তী ট্রেডিং দিন";
+"a11y.replayNextDay" = "পরবর্তী ট্রেডিং দিন";
+"a11y.replayCalendar" = "রিপ্লের জন্য দিন নির্বাচন করুন, %@";
+"a11y.dismiss" = "বন্ধ করুন";
+"a11y.undo" = "পূর্বাবস্থায় ফেরান";
+"a11y.undoNamed" = "%@ পূর্বাবস্থায় ফেরান";

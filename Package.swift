@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Keel",
+    defaultLocalization: "en",
     platforms: [
         .macOS("27.0")
     ],
@@ -18,6 +19,10 @@ let package = Package(
         .library(
             name: "KeelSimulate",
             targets: ["KeelSimulate"]
+        ),
+        .library(
+            name: "KeelCore",
+            targets: ["KeelCore"]
         )
     ],
     targets: [
@@ -41,6 +46,16 @@ let package = Package(
                 .swiftLanguageMode(.v6)
             ]
         ),
+        .target(
+            name: "KeelCore",
+            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate"],
+            resources: [
+                .process("Resources")
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
         .testTarget(
             name: "KeelDomainTests",
             dependencies: ["KeelDomain"],
@@ -58,6 +73,13 @@ let package = Package(
         .testTarget(
             name: "KeelSimulateTests",
             dependencies: ["KeelDomain", "KeelSimulate"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "KeelCoreTests",
+            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
