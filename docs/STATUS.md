@@ -2,16 +2,21 @@
 
 **As of 2026-12-21, 09:10 Pacific time.** This page is rewritten at each milestone; the date above says how old it is. The past is in [HISTORY.md](HISTORY.md), the standing rules in [DECISIONS.md](DECISIONS.md). The page as it stood before the owner chose a design: [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
-## Newest state (2026-12-22, 07:40 Pacific)
+## Newest state (2026-12-22, 09:45 Pacific)
 
 The pages below this section were written before development started and are out of date where they say "design only".
 
-- **29 of the 38 steps are in `main`** (`docs/dev/milestones.tsv`; the commits named after them show which): the market model with trading hours, orders, charts, option math and alerts; storage and the lock; the simulated broker; the view models; seven languages; IB's wire codec with its mock gateway; and of the interface the window, Portfolio, the upper half of Trade, the order window with its review, the option chain, the settings, the lock screen and the packaging.
-- **Built and waiting for their turn:** the preview panel, the lower half of Trade with Charts, the alert window with the notifications, the session of the IB client, and the repairs from the review of the broker's model. After them come the review of the simulated order matching, the mock gateway's full play, IB's data as Keel's broker, a last pass over all texts, and an audit of what is missing.
+- **35 of the 49 steps are in `main`** (`docs/dev/milestones.tsv`; the commits named after them show which). Every page, window and panel of the interface exists, on simulated data: Portfolio, Trade, Charts, Notifications, the preview panel, the order window with its review, the option chain with the strategies, the New Alert window, Settings and the lock screen; under them the logic, and the wire codec and the session of the IB client.
+- **The app was opened and used for the first time on 2026-12-22** (simulated data, about twenty minutes, by the assistant). Until then it was known from tests and pictures only. The pages, the preview panel with Space, and an order from the ticket to its fill and a cancellation work. What the pictures had not shown:
+  - Many views ask the simulated market directly instead of the broker: with a real account they would show invented numbers. That is why the order book and the trades stand still. The steps `T26`, `T27`, `A17` to `A20` and `A22` give every number one source, the broker, and `accept.sh` now checks it. **No real Gateway before `A22` is done.**
+  - Every price rebuilds every page, also hidden ones: 70 to 85 % of a core with nothing touched, clicks have to wait, and the menu bar cannot be used (`A15`).
+  - Sounds, system notifications, the clipboard, the Keychain and Touch ID are the stand-ins of the tests (`A16`).
+  - Quit, Hide, Minimize and Copy in the menu bar do nothing, and some popovers appear twice (`A21`).
+- **Being built now:** the last pass over languages and accessibility (`A10`), the repairs (`A14`, `A15`, `A16`), the one place for market data (`T27`), the mock gateway (`T12`).
 - **How:** agy writes the code, several steps at the same time, each in its own copy; Claude sessions take over while agy has no quota (`docs/dev/README.md`).
-- **Not checked yet:** nobody has opened the app and worked with it; what is known comes from tests and from pictures drawn without a window. The code has not been read line by line. Nothing was tested against a real Gateway except by the assistant's own reading scripts.
-- **The paper Gateway** was read on 2026-12-21 and 22, what-if previews included; the owner placed the test orders. What it answered: `docs/dev/GATEWAY-FACTS.md`. Still being recorded: how an expired day order is reported, and whether finished orders and fills of earlier days are given.
-- **The repository is on GitHub** since 2026-12-22, public, and holds English only (`docs/DECISIONS.md`, last entries).
+- **Not checked yet:** the code has not been read line by line; the lock screen has not been operated in the opened app; no native speaker has read the translations; nothing was tested against a real Gateway except by the assistant's own reading scripts.
+- **The paper Gateway** was read on 2026-12-21 and 22, what-if previews included; the owner placed the test orders. What it answered: `docs/dev/GATEWAY-FACTS.md`. Finished orders and today's fills are still given after the Gateway's nightly restart. Still being recorded: how an expired day order is reported, and whether finished orders and fills of earlier days are given.
+- **The repository is on GitHub** since 2026-12-22, public, and holds English only (`docs/DECISIONS.md`, last entries). Later commits wait for the owner's word before they are pushed.
 - **Waits for the owner:** nothing blocks the work. Open for later: whether older fills are imported from IB statements.
 
 ## In one paragraph
