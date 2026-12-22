@@ -340,11 +340,22 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         )
     }
 
+    /// Current or highlighted row on any surface: the sidebar, a popover, a settings list (`--sel-row-dim` as the design has it).
+    /// Translucent, so it is lighter than whatever it lies on. `selectedRowUnfocused` is the opaque one, for fills that cover text.
+    public var selectedRowOverlay: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.135),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.095),
+            highContrastDark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.26),
+            highContrastLight: srgb(0x00, 0x00, 0x00, alpha: 0.2)
+        )
+    }
+
     /// Hover overlay (`--hov`).
     public var hoverOverlay: NSColor {
         dynamicColor(
-            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.06),
-            light: srgb(0x00, 0x00, 0x00, alpha: 0.05)
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.08),
+            light: srgb(0x00, 0x00, 0x00, alpha: 0.06)
         )
     }
 

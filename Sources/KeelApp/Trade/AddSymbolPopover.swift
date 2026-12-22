@@ -362,7 +362,7 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
             let rBox = rowRect(at: idx)
             let isHi = (!row.isAlreadyInTargetList && highlightedRowIndex == idx)
             if isHi {
-                KeelDrawing.fillRoundedRect(rBox, radius: 7, color: theme.glassSelectedPill)
+                KeelDrawing.fillRoundedRect(rBox, radius: 7, color: theme.selectedRowOverlay)
             }
 
             let alpha: CGFloat = row.isAlreadyInTargetList ? 0.45 : 1.0

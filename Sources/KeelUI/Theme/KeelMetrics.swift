@@ -167,6 +167,34 @@ public enum KeelDrawing {
         strokeRoundedRect(rect, radius: radius, lineWidth: 2.0, color: color)
     }
 
+    /// Name for `drawSymbol` of the one icon that Apple's symbols do not have: three candles, the icon of the Trade page.
+    public static let candlesSymbolName = "keel.candles"
+
+    /// Three candles on a 20-point grid, scaled so that they look as large as a symbol of `pointSize`.
+    private static func drawCandles(in rect: CGRect, pointSize: CGFloat, color: NSColor) {
+        let scale = pointSize * 1.4 / 20
+        // Each candle: its middle, the ends of its wick, and its body, measured from the top as in the design.
+        let candles: [(x: CGFloat, wick: ClosedRange<CGFloat>, body: ClosedRange<CGFloat>)] = [
+            (5, 7...16.75, 9.25...14.5), (10, 3.25...13, 5.5...10.75), (15, 5.5...15, 8...12),
+        ]
+        let isFlipped = NSGraphicsContext.current?.isFlipped ?? true
+        func y(_ value: CGFloat) -> CGFloat { rect.midY + (value - 10) * scale * (isFlipped ? 1 : -1) }
+        color.setFill()
+        color.setStroke()
+        for candle in candles {
+            let x = rect.midX + (candle.x - 10) * scale
+            let wick = NSBezierPath()
+            wick.lineWidth = 1.5 * scale
+            wick.lineCapStyle = .round
+            wick.move(to: CGPoint(x: x, y: y(candle.wick.lowerBound)))
+            wick.line(to: CGPoint(x: x, y: y(candle.wick.upperBound)))
+            wick.stroke()
+            let ends = [y(candle.body.lowerBound), y(candle.body.upperBound)].sorted()
+            let body = CGRect(x: x - 1.5 * scale, y: ends[0] - 0.5 * scale, width: 3 * scale, height: ends[1] - ends[0] + scale)
+            NSBezierPath(roundedRect: body, xRadius: 0.5 * scale, yRadius: 0.5 * scale).fill()
+        }
+    }
+
     /// Draws an SF Symbol tinted with `color` centered in `rect`, falling back to a crisp vector glyph if unavailable.
     public static func drawSymbol(
         named symbolName: String,
@@ -176,6 +204,10 @@ public enum KeelDrawing {
         color: NSColor
     ) {
         guard rect.width > 0, rect.height > 0 else { return }
+        if symbolName == candlesSymbolName {
+            drawCandles(in: rect, pointSize: pointSize, color: color)
+            return
+        }
         let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
         if let base = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil),
            let configured = base.withSymbolConfiguration(config) {

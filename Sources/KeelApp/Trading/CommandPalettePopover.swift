@@ -804,7 +804,7 @@ private final class PaletteOrderCardRowView: KeelFlippedView, KeelThemeable {
         activeTheme.isWindowInactive = false
 
         if isHighlighted {
-            KeelDrawing.fillRoundedRect(bounds, radius: 7, color: activeTheme.selectedRowUnfocused.withAlphaComponent(0.65))
+            KeelDrawing.fillRoundedRect(bounds, radius: 7, color: activeTheme.selectedRowOverlay)
         }
 
         let isRTL = (activeTheme.layoutDirection == .rightToLeft)

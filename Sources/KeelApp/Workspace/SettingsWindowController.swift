@@ -767,7 +767,7 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
         for (idx, pane) in panes.enumerated() {
             let rRect = rowRect(at: idx)
             if pane.isSelected {
-                KeelDrawing.fillRoundedRect(rRect, radius: 7.5, color: theme.selectedRowUnfocused)
+                KeelDrawing.fillRoundedRect(rRect, radius: 7.5, color: theme.selectedRowOverlay)
             } else if hoveredPane == pane.id {
                 KeelDrawing.fillRoundedRect(rRect, radius: 7.5, color: theme.hoverOverlay)
             }

@@ -596,9 +596,9 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
             let fRect = footerRowRect(at: i)
             let isHi = (hoveredFooterIndex == i) || (i == 1 && isScannerSubmenuOpen)
             if isHi {
-                KeelDrawing.fillRoundedRect(fRect, radius: 8, color: theme.glassSelectedPill)
+                KeelDrawing.fillRoundedRect(fRect, radius: 8, color: theme.selectedRowOverlay)
             }
-            let textRect = CGRect(x: fRect.minX + 20, y: fRect.minY, width: max(0, fRect.width - 42), height: fRect.height)
+            let textRect = CGRect(x: fRect.minX + 24, y: fRect.minY, width: max(0, fRect.width - 46), height: fRect.height)
             KeelTypography.drawSingleLine(titles[i], in: textRect, font: font, color: theme.glassInk, alignment: .left)
 
             if i == 1 {
@@ -690,7 +690,7 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
                     KeelDrawing.fillRoundedRect(
                         rBox,
                         radius: 8,
-                        color: row.isHighlighted ? theme.selectedRowUnfocused : theme.hoverOverlay
+                        color: row.isHighlighted ? theme.selectedRowOverlay : theme.hoverOverlay
                     )
                 }
 

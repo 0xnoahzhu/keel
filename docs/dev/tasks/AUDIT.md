@@ -10,4 +10,5 @@ If nothing is missing, add no milestone and say so in the report. Change nothing
 
 ## Noted by the coordinator while accepting the steps
 Check each; what still holds goes into the gap steps.
-- Sidebar: the icon of Trade is a line chart; the mockup draws two candlesticks (`reference/ui-shots/portfolio-positions-dark.png`).
+- Rows that are current or highlighted: `theme.selectedRowOverlay` on every surface (sidebar, popover, sheet, settings list); `glassSelectedPill` only for the chosen segment of a glass control; `selectedRowUnfocused` only where a fill must cover text. The icon of the Trade page is `KeelDrawing.candlesSymbolName`, also in menus and in the palette.
+- The `IB` tag of the scanner lists in the list popover: the mockup's is lighter than the popover and its text has the ink colour; the app's is darker and grey (`reference/ui-shots/sidebar-list-popover-dark.png`).

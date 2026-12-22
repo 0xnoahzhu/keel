@@ -356,7 +356,7 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
                     secondaryColor = theme.onTint
                 } else {
                     // `LOCK-SYMBOLS.md` §5.5: on unfocused grey selection, name and exchange take primary text ink (>= 8.3:1 contrast)
-                    KeelDrawing.fillRoundedRect(rRect, radius: 6, color: theme.selectedRowUnfocused)
+                    KeelDrawing.fillRoundedRect(rRect, radius: 6, color: theme.selectedRowOverlay)
                     symColor = theme.text
                     secondaryColor = theme.text
                 }

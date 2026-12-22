@@ -84,7 +84,7 @@ public final class SidebarViewController: NSViewController {
                     ? loc.format(workingOrders == 1 ? "toolbar.workingOrdersOne" : "toolbar.workingOrdersMany", workingOrders)
                     : nil
             case .trade:
-                symbolName = "chart.xyaxis.line"
+                symbolName = KeelDrawing.candlesSymbolName
                 badgeCount = 0
                 badgeTip = nil
             case .charts:
@@ -331,7 +331,7 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
         guard rect.width > 0, rect.height > 0 else { return }
 
         if item.isSelected {
-            KeelDrawing.fillRoundedRect(rect, radius: 7.5, color: theme.glassSelectedPill)
+            KeelDrawing.fillRoundedRect(rect, radius: 7.5, color: theme.selectedRowOverlay)
         } else if isHovered {
             KeelDrawing.fillRoundedRect(rect, radius: 7.5, color: theme.hoverOverlay)
         }

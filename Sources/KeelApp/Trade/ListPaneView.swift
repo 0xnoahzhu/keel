@@ -1392,7 +1392,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             let titleFont = KeelTypography.systemFont(ofSize: 14, weight: .bold, tabularDigits: false)
             let titleBtn = titleButtonRect
             if store.overlays.popover?.id == WatchlistPickerPopoverViewModel.popoverId {
-                KeelDrawing.fillRoundedRect(titleBtn, radius: 6, color: theme.selectedRowUnfocused)
+                KeelDrawing.fillRoundedRect(titleBtn, radius: 6, color: theme.selectedRowOverlay)
             }
             let nameWidth = min(max(36, titleBtn.width - 20), KeelTypography.measureSingleLine(list.name, font: titleFont).width + 2)
             let nameRect = CGRect(x: titleBtn.minX + 6, y: titleBtn.minY, width: nameWidth, height: titleBtn.height)

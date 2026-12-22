@@ -628,7 +628,7 @@ private final class ManageListsRowsCanvasView: KeelFlippedView, KeelThemeable {
             KeelDrawing.fillRoundedRect(rowRect, radius: 6, color: theme.liftedSurface)
             KeelDrawing.strokeRoundedRect(rowRect, radius: 6, lineWidth: 1.0, color: theme.line)
         } else if row.isFocused {
-            KeelDrawing.fillRoundedRect(rowRect, radius: 6, color: theme.selectedRowUnfocused)
+            KeelDrawing.fillRoundedRect(rowRect, radius: 6, color: theme.selectedRowOverlay)
         }
 
         // 6-dot drag grip (`2 × 3` dots in `20 × 24` box)
