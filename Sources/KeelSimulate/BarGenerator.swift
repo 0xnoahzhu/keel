@@ -1,0 +1,1785 @@
+import Foundation
+import KeelDomain
+import Synchronization
+
+// MARK: - Day Stats & Volatility Models
+
+/// Regular-session OHLC, volume, VWAP, and daily change for one US trading day (`KD.dayStats`).
+public struct CanonicalDayStats: Sendable, Hashable, Codable {
+    public let dayOffset: Int
+    public let tradeDate: TradeDate
+    public let open: Double
+    public let high: Double
+    public let low: Double
+    public let close: Double
+    public let volume: Int
+    public let vwap: Double
+    public let previousClose: Double
+    public let changePercent: Double
+
+    public init(
+        dayOffset: Int,
+        open: Double,
+        high: Double,
+        low: Double,
+        close: Double,
+        volume: Int,
+        vwap: Double,
+        previousClose: Double,
+        changePercent: Double
+    ) {
+        self.dayOffset = dayOffset
+        self.tradeDate = TradeDate(mockDayOffset: dayOffset)
+        self.open = open
+        self.high = high
+        self.low = low
+        self.close = close
+        self.volume = max(0, volume)
+        self.vwap = vwap
+        self.previousClose = previousClose
+        self.changePercent = changePercent
+    }
+}
+
+/// Daily implied volatility and 30-day annualized historical volatility sample (`KD.volHistory`).
+public struct CanonicalVolatilityPoint: Sendable, Hashable, Codable {
+    public let dayOffset: Int
+    public let tradeDate: TradeDate
+    public let impliedVolatility: Double
+    public let historicalVolatility: Double
+
+    public init(
+        dayOffset: Int,
+        impliedVolatility: Double,
+        historicalVolatility: Double
+    ) {
+        self.dayOffset = dayOffset
+        self.tradeDate = TradeDate(mockDayOffset: dayOffset)
+        self.impliedVolatility = impliedVolatility
+        self.historicalVolatility = historicalVolatility
+    }
+}
+
+// MARK: - Internal Deterministic Math & Calendar Helpers (`keel-data.js`)
+
+internal enum KDMath {
+    private static let pow10: [Double] = [
+        1.0, 10.0, 100.0, 1_000.0, 10_000.0, 100_000.0, 1_000_000.0
+    ]
+
+    /// Exact JavaScript `Math.round(x)` semantics (`+0.5` rounds toward `+Infinity`, e.g. `-1.5 -> -1.0`).
+    @inline(__always)
+    static func jsRound(_ x: Double) -> Double {
+        guard x.isFinite else { return x }
+        let f = floor(x)
+        return (x - f >= 0.5) ? (f + 1.0) : f
+    }
+
+    @inline(__always)
+    static func r2(_ v: Double) -> Double {
+        jsRound(v * 100.0) / 100.0
+    }
+
+    @inline(__always)
+    static func rd(_ v: Double, _ decimals: Int) -> Double {
+        let clamped = max(0, min(6, decimals))
+        let p = pow10[clamped]
+        return jsRound(v * p) / p
+    }
+
+    @inline(__always)
+    static func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double {
+        v < lo ? lo : (v > hi ? hi : v)
+    }
+
+    @inline(__always)
+    static func clampInt(_ v: Int, _ lo: Int, _ hi: Int) -> Int {
+        v < lo ? lo : (v > hi ? hi : v)
+    }
+
+    /// Exact 32-bit FNV-1a seed matching `keel-data.js` `seedOf`.
+    @inline(__always)
+    static func seedOf(_ text: String) -> Int32 {
+        var h: UInt32 = 2_166_136_261
+        for unit in text.utf16 {
+            h = (h ^ UInt32(unit)) &* 16_777_619
+        }
+        return Int32(bitPattern: h)
+    }
+
+    /// Exact 32-bit integer hash in `[0, 1)` matching `keel-data.js` `hs(a, b)`.
+    @inline(__always)
+    static func hs(_ a: Int32, _ b: Int32) -> Double {
+        let ua = UInt32(bitPattern: a)
+        let ub = UInt32(bitPattern: b) &+ 0x632B_E5AB
+        var x = (ua &* 0x9E37_79B1) ^ (ub &* 0x85EB_CA6B)
+        x ^= x >> 15
+        x = x &* 0x2C1B_3C6D
+        x ^= x >> 12
+        x = x &* 0x297A_2D39
+        x ^= x >> 15
+        return Double(x) / 4_294_967_296.0
+    }
+
+    @inline(__always)
+    static func hs(_ a: Int32, _ b: Int) -> Double {
+        hs(a, Int32(truncatingIfNeeded: b))
+    }
+
+    /// Pseudo-Gaussian noise in `[-3, 3)` matching `keel-data.js` `gz(a, b)`.
+    @inline(__always)
+    static func gz(_ a: Int32, _ b: Int) -> Double {
+        let b32 = Int32(truncatingIfNeeded: b)
+        return (hs(a, b32) + hs(a, b32 &+ 7_919) + hs(a, b32 &+ 15_485) - 1.5) * 2.0
+    }
+
+    @inline(__always)
+    static func vnoise(_ seed: Int32, _ t: Double) -> Double {
+        let f = floor(t)
+        let u = t - f
+        let fi = Int32(truncatingIfNeeded: Int(f))
+        let a = hs(seed, fi)
+        let raw = (u != 0.0) ? (a + (hs(seed, fi &+ 1) - a) * u) : a
+        return raw * 2.0 - 1.0
+    }
+}
+
+// MARK: - Deterministic Price & Bar Engine (`keel-data.js` + `KD-FIX.md` + `LOCK-SYMBOLS.md`)
+
+/// Deterministic OHLCV candlestick, quote, sparkline, volume-profile, and volatility generator porting `keel-data.js` (`KD-FIX` + 35 `LOCK-SYMBOLS` stocks/ETFs).
+public enum BarGenerator: Sendable {
+    public static let canonicalNowDayOffset: Int = 0
+    public static let canonicalNowMinuteET: Int = 832
+    public static let maxHistoricalDailyBars: Int = 400
+    internal static let dayMinOffset: Int = -660
+    internal static let dayMaxOffset: Int = 130
+
+    private static let wav: [Double] = [390.0, 140.0, 55.0, 21.0, 8.0].map { 6.283185307179586 / $0 }
+    private static let amp: [Double] = [0.75, 0.6, 0.45, 0.35, 0.25]
+
+    /// The 12 zero-volume overnight 15-minute bucket indices (counted from Thu 9:00 PM ET) for `PLD` (`lock.html`, `LOCK6-IB.md` Q5).
+    public static let pldEmptyOvernight15mIndices: Set<Int> = [
+        1, 2, 7, 9, 11, 12, 14, 17, 22, 23, 24, 25
+    ]
+
+    // MARK: - Calendar & Session Tables
+
+    private struct CalendarTable: Sendable {
+        let tradingFlags: [Bool]
+        let holidays: [Int: String]
+        let halfDays: Set<Int>
+        let tradingDays: [Int] // 404 entries, newest first (TD[0] == 0)
+        let tradingDayIndex: [Int: Int]
+        let sessionClockBase: [Double]
+        let midnightUnixSeconds: [TimeInterval]
+        let isConstantOffsetDay: [Bool]
+    }
+
+    private static let calendar: CalendarTable = {
+        let holidayNames = [
+            "New Year\u{2019}s Day",
+            "Martin Luther King Jr. Day",
+            "Presidents\u{2019} Day",
+            "Good Friday",
+            "Memorial Day",
+            "Juneteenth",
+            "Independence Day",
+            "Labor Day",
+            "Thanksgiving",
+            "Christmas"
+        ]
+        let holidayCodes = [
+            "250526", "250619", "250704", "250901", "251127",
+            "251225", "260101", "260119", "260216", "260403",
+            "260525", "260619", "260703", "260907", "261126",
+            "261225", "270101", "270118", "270215", "270326"
+        ]
+        let halfDayCodes = [
+            "250703", "251128", "251224", "260702", "261127", "261224"
+        ]
+
+        func offsetFromYYMMDD(_ code: String) -> Int {
+            let yy = Int(code.prefix(2)) ?? 26
+            let mm = Int(code.dropFirst(2).prefix(2)) ?? 1
+            let dd = Int(code.suffix(2)) ?? 1
+            return TradeDate(year: 2000 + yy, month: mm, day: dd).mockDayOffset
+        }
+
+        var holidays: [Int: String] = [:]
+        for (idx, code) in holidayCodes.enumerated() {
+            holidays[offsetFromYYMMDD(code)] = holidayNames[(idx + 4) % 10]
+        }
+
+        var halfDays = Set<Int>()
+        for code in halfDayCodes {
+            halfDays.insert(offsetFromYYMMDD(code))
+        }
+
+        let span = dayMaxOffset - dayMinOffset + 2
+        var flags = [Bool](repeating: false, count: span)
+        for d in dayMinOffset...(dayMaxOffset + 1) {
+            let w = (((5 + d) % 7) + 7) % 7
+            flags[d - dayMinOffset] = (w > 0 && w < 6 && holidays[d] == nil)
+        }
+
+        func isTDLocal(_ d: Int) -> Bool {
+            d >= dayMinOffset && d <= dayMaxOffset + 1 && flags[d - dayMinOffset]
+        }
+        func closeLocal(_ d: Int) -> Int {
+            halfDays.contains(d) ? 780 : 960
+        }
+        func eveLocal(_ d: Int) -> Int {
+            let w = (((5 + d) % 7) + 7) % 7
+            return w != 0 ? 1_200 : 1_080
+        }
+        func withinLocal(_ d: Int, _ m: Double) -> Double {
+            var t = 0.0
+            if isTDLocal(d) {
+                let c = Double(closeLocal(d))
+                t = (9.2 * min(m, 240.0)) / 240.0
+                if m > 240.0 {
+                    t += 0.15 * (min(m, 570.0) - 240.0)
+                }
+                if m > 570.0 {
+                    t += min(m, c) - 570.0
+                }
+                if m > c {
+                    t += 0.1 * (min(m, c + 240.0) - c)
+                }
+            }
+            let s = Double(eveLocal(d))
+            if m > s && isTDLocal(d + 1) {
+                let w = 9.6 / ((1_260.0 - s) / 2.0 + 180.0)
+                t += (w * (min(m, 1_260.0) - s)) / 2.0 + w * max(0.0, m - 1_260.0)
+            }
+            return t
+        }
+
+        var td: [Int] = []
+        td.reserveCapacity(404)
+        var cursor = 0
+        while td.count < 404 && cursor >= dayMinOffset {
+            if isTDLocal(cursor) {
+                td.append(cursor)
+            }
+            cursor -= 1
+        }
+        var tdIndex: [Int: Int] = [:]
+        for (i, day) in td.enumerated() {
+            tdIndex[day] = i
+        }
+
+        var t0 = [Double](repeating: 0.0, count: span)
+        for d in dayMinOffset...dayMaxOffset {
+            t0[d - dayMinOffset + 1] = t0[d - dayMinOffset] + withinLocal(d, 1_440.0)
+        }
+
+        var midnights = [TimeInterval](repeating: 0, count: span + 1)
+        for d in dayMinOffset...(dayMaxOffset + 2) {
+            midnights[d - dayMinOffset] = TradeDate(mockDayOffset: d)
+                .easternDate(minuteOfDay: 0, second: 0)
+                .timeIntervalSince1970
+        }
+        var constantOffset = [Bool](repeating: false, count: span)
+        for d in dayMinOffset...(dayMaxOffset + 1) {
+            let idx = d - dayMinOffset
+            constantOffset[idx] = abs((midnights[idx + 1] - midnights[idx]) - 86_400.0) < 0.5
+        }
+
+        return CalendarTable(
+            tradingFlags: flags,
+            holidays: holidays,
+            halfDays: halfDays,
+            tradingDays: td,
+            tradingDayIndex: tdIndex,
+            sessionClockBase: t0,
+            midnightUnixSeconds: midnights,
+            isConstantOffsetDay: constantOffset
+        )
+    }()
+
+    /// The 404 cached NYSE trading-day offsets newest-first (`0, -1, -2, -3, -4, ...`).
+    public static var tradingDayOffsets: [Int] {
+        calendar.tradingDays
+    }
+
+    public static func isTradingDay(dayOffset d: Int) -> Bool {
+        d >= dayMinOffset && d <= dayMaxOffset + 1 && calendar.tradingFlags[d - dayMinOffset]
+    }
+
+    public static func isHalfDay(dayOffset d: Int) -> Bool {
+        calendar.halfDays.contains(d)
+    }
+
+    public static func holidayName(dayOffset d: Int) -> String? {
+        calendar.holidays[d]
+    }
+
+    public static func closeMinuteET(dayOffset d: Int) -> Int {
+        calendar.halfDays.contains(d) ? 780 : 960
+    }
+
+    public static func previousTradingDay(before dayOffset: Int) -> Int {
+        var d = dayOffset
+        repeat {
+            d -= 1
+        } while !isTradingDay(dayOffset: d) && d > dayMinOffset
+        return d
+    }
+
+    public static func nextTradingDay(after dayOffset: Int) -> Int {
+        var d = dayOffset
+        repeat {
+            d += 1
+        } while !isTradingDay(dayOffset: d) && d < dayMaxOffset
+        return d
+    }
+
+    public static func weekdayIndex(dayOffset d: Int) -> Int {
+        (((5 + d) % 7) + 7) % 7
+    }
+
+    public static func eveningStartMinuteET(dayOffset d: Int) -> Int {
+        weekdayIndex(dayOffset: d) != 0 ? 1_200 : 1_080
+    }
+
+    public static func normalizeMoment(dayOffset: Int, minuteET: Int) -> (day: Int, minute: Int) {
+        var d = dayOffset
+        var m = minuteET
+        while m < 0 {
+            m += 1_440
+            d -= 1
+        }
+        while m >= 1_440 {
+            m -= 1_440
+            d += 1
+        }
+        return (d, m)
+    }
+
+    internal static func normalizeFractionalMoment(dayOffset: Int, minuteET: Double) -> (day: Int, minute: Double) {
+        var d = dayOffset
+        var m = minuteET
+        while m < 0.0 {
+            m += 1_440.0
+            d -= 1
+        }
+        while m >= 1_440.0 {
+            m -= 1_440.0
+            d += 1
+        }
+        return (d, m)
+    }
+
+    /// Maps an Eastern `(dayOffset, minuteET, second)` instant to an absolute `Date` in `America/New_York`.
+    public static func easternTimestamp(dayOffset: Int, minuteET: Int, second: Int = 0) -> Date {
+        let totalSeconds = minuteET * 60 + second
+        var d = dayOffset + (totalSeconds / 86_400)
+        var rem = totalSeconds % 86_400
+        if rem < 0 {
+            rem += 86_400
+            d -= 1
+        }
+        let idx = d - dayMinOffset
+        if idx >= 0 && idx < calendar.isConstantOffsetDay.count && calendar.isConstantOffsetDay[idx] {
+            return Date(timeIntervalSince1970: calendar.midnightUnixSeconds[idx] + Double(rem))
+        }
+        return TradeDate(mockDayOffset: d).easternDate(minuteOfDay: rem / 60, second: rem % 60)
+    }
+
+    /// Classifies an Eastern `(dayOffset, minuteET)` moment into its `SessionKind` (`HOURS-SPEC.md` §1).
+    public static func session(dayOffset rawDay: Int, minuteET rawMinute: Int) -> SessionKind {
+        let (d, m) = normalizeMoment(dayOffset: rawDay, minuteET: rawMinute)
+        let eve = eveningStartMinuteET(dayOffset: d)
+        if m >= eve {
+            guard isTradingDay(dayOffset: d + 1) else { return .closed }
+            return m < 1_260 ? .early : .overnight
+        }
+        guard isTradingDay(dayOffset: d) else { return .closed }
+        if m < 240 { return .overnight }
+        if m < 570 { return .pre }
+        let close = closeMinuteET(dayOffset: d)
+        if m < close { return .regular }
+        if m < close + 240 { return .after }
+        return .closed
+    }
+
+    /// Maps any Eastern `(dayOffset, minuteET)` moment to the trade-date offset it belongs to (`8:00 PM` ET roll, `HOURS-SPEC.md` §1).
+    public static func tradeDateOffset(dayOffset: Int = 0, minuteET: Int = canonicalNowMinuteET) -> Int {
+        let (d, m) = normalizeMoment(dayOffset: dayOffset, minuteET: minuteET)
+        return (isTradingDay(dayOffset: d) && m < 1_200) ? d : nextTradingDay(after: d)
+    }
+
+    internal struct SessionSpan: Sendable {
+        let session: SessionKind
+        let startDay: Int
+        let startMinute: Int
+        let endDay: Int
+        let endMinute: Int
+    }
+
+    internal static func tradeDateSessionSpans(forTradeDay T: Int) -> [SessionSpan] {
+        guard isTradingDay(dayOffset: T) else { return [] }
+        let prev = T - 1
+        let close = closeMinuteET(dayOffset: T)
+        var out: [SessionSpan] = [
+            SessionSpan(session: .early, startDay: prev, startMinute: eveningStartMinuteET(dayOffset: prev), endDay: prev, endMinute: 1_260),
+            SessionSpan(session: .overnight, startDay: prev, startMinute: 1_260, endDay: T, endMinute: 240),
+            SessionSpan(session: .pre, startDay: T, startMinute: 240, endDay: T, endMinute: 570),
+            SessionSpan(session: .regular, startDay: T, startMinute: 570, endDay: T, endMinute: close),
+            SessionSpan(session: .after, startDay: T, startMinute: close, endDay: T, endMinute: close + 240)
+        ]
+        if close + 240 < 1_200 {
+            out.append(SessionSpan(session: .closed, startDay: T, startMinute: close + 240, endDay: T, endMinute: 1_200))
+        }
+        return out
+    }
+
+    internal struct CalendarBarSegment: Sendable {
+        let calendarDay: Int
+        let startMinute: Int
+        let endMinute: Int
+        let session: SessionKind
+    }
+
+    internal static func barSegments(forTradeDay T: Int, extendedHours: Bool) -> [CalendarBarSegment] {
+        guard isTradingDay(dayOffset: T) else { return [] }
+        guard extendedHours else {
+            return [CalendarBarSegment(calendarDay: T, startMinute: 570, endMinute: closeMinuteET(dayOffset: T), session: .regular)]
+        }
+        var segments: [CalendarBarSegment] = []
+        for span in tradeDateSessionSpans(forTradeDay: T) where span.session != .closed {
+            if span.startDay == span.endDay {
+                segments.append(
+                    CalendarBarSegment(
+                        calendarDay: span.startDay,
+                        startMinute: span.startMinute,
+                        endMinute: span.endMinute,
+                        session: span.session
+                    )
+                )
+            } else {
+                segments.append(
+                    CalendarBarSegment(
+                        calendarDay: span.startDay,
+                        startMinute: span.startMinute,
+                        endMinute: 1_440,
+                        session: span.session
+                    )
+                )
+                segments.append(
+                    CalendarBarSegment(
+                        calendarDay: span.endDay,
+                        startMinute: 0,
+                        endMinute: span.endMinute,
+                        session: span.session
+                    )
+                )
+            }
+        }
+        return segments
+    }
+
+    internal static func tau(dayOffset d: Int, minuteET m: Double) -> Double {
+        let clampedDay = KDMath.clampInt(d, dayMinOffset, dayMaxOffset)
+        var t = 0.0
+        if isTradingDay(dayOffset: clampedDay) {
+            let c = Double(closeMinuteET(dayOffset: clampedDay))
+            t = (9.2 * min(m, 240.0)) / 240.0
+            if m > 240.0 {
+                t += 0.15 * (min(m, 570.0) - 240.0)
+            }
+            if m > 570.0 {
+                t += min(m, c) - 570.0
+            }
+            if m > c {
+                t += 0.1 * (min(m, c + 240.0) - c)
+            }
+        }
+        let s = Double(eveningStartMinuteET(dayOffset: clampedDay))
+        if m > s && isTradingDay(dayOffset: clampedDay + 1) {
+            let w = 9.6 / ((1_260.0 - s) / 2.0 + 180.0)
+            t += (w * (min(m, 1_260.0) - s)) / 2.0 + w * max(0.0, m - 1_260.0)
+        }
+        return calendar.sessionClockBase[clampedDay - dayMinOffset] + t
+    }
+
+    // MARK: - Story Knots (`ANCH`) & Guard Barriers (`GUARD`)
+
+    private struct GuardBarrier: Sendable {
+        let startLinearMinute: Int
+        let endLinearMinute: Int
+        let level: Double
+        let side: Double // 1 below | -1 above
+    }
+
+    /// Story knots `[day, minute, price]` including `KD-FIX.md` §4 SPY/QQQ/IWM anchors and lock-only 15m bar anchors.
+    private static let anchorsBySymbol: [String: [(day: Int, minute: Int, price: Double)]] = [
+        "NVDA": [(-4, 960, 178.95), (-3, 960, 182.2), (-2, 960, 180.6), (0, 570, 180.4), (0, 581, 181.2), (0, 693, 183.12)],
+        "AAPL": [(-4, 960, 229.4), (-3, 960, 233.0), (-2, 960, 230.15), (0, 570, 219.6), (0, 575, 218.4), (0, 768, 222.8)],
+        "MSFT": [(-4, 960, 443.85), (-3, 960, 451.0), (-2, 960, 451.3), (-1, 912, 448.2)],
+        "META": [(-4, 960, 586.1), (-3, 960, 590.3), (-2, 631, 581.4), (-2, 960, 596.2), (0, 570, 606.2)],
+        "TSLA": [(-4, 960, 355.9), (-3, 570, 353.4), (-3, 641, 349.9), (-3, 960, 348.6), (-2, 845, 346.6), (-2, 960, 345.6), (0, 570, 345.9)],
+        "AMD": [(-4, 958, 131.2), (-4, 960, 131.25), (-3, 960, 135.6), (-2, 960, 138.15), (-1, 80, 136.4), (0, 375, 138.9), (0, 570, 139.3)],
+        "SPY": [(-4, 570, 580.33), (-4, 585, 571.3), (-4, 960, 582.31), (-3, 960, 600.51), (-2, 960, 609.43), (0, 570, 612.81)],
+        "QQQ": [(-4, 960, 500.89), (-3, 662, 498.0), (-3, 960, 515.68), (-2, 960, 530.26), (0, 570, 535.42)],
+        "IWM": [(0, 570, 235.74)],
+        // Lock-only US stocks (`lock.js` `SC` open at 1:45 PM & `lock.html` 9:30 AM open):
+        "BRK B": [(0, 570, 482.15), (0, 825, 482.70)],
+        "LLY": [(0, 570, 927.47), (0, 825, 913.62)],
+        "PLD": [(0, 570, 117.12), (0, 825, 117.43)],
+        "V": [(0, 570, 340.85), (0, 825, 341.77)],
+        "WMT": [(0, 570, 104.60), (0, 825, 104.59)]
+    ]
+
+    private static let guardsBySymbol: [String: [GuardBarrier]] = {
+        let raw: [String: [(Int, Int, Int, Int, Double, Double)]] = [
+            "NVDA": [(-16, 612, 0, 832, 172.9, -1), (-4, 0, 0, 832, 189.4, 1), (-1, 0, 0, 692, 182.8, 1)],
+            "AAPL": [(-3, 0, 0, 832, 215.7, -1), (-3, 880, 0, 832, 237.3, 1)],
+            "TSLA": [(-4, 960, -3, 640, 350.4, -1), (-2, 0, 0, 832, 341.3, -1)],
+            "META": [(0, 0, 0, 621, 591.0, -1), (0, 622, 0, 832, 597.2, -1)],
+            "AMD": [(-1, 570, -1, 960, 132.7, -1), (0, 605, 0, 832, 134.7, -1)],
+            "SPY": [(-4, 0, -3, 571, 561.0, -1)]
+        ]
+        var result: [String: [GuardBarrier]] = [:]
+        for (sym, entries) in raw {
+            result[sym] = entries.map { d0, m0, d1, m1, lv, sd in
+                GuardBarrier(
+                    startLinearMinute: d0 * 1_440 + m0,
+                    endLinearMinute: d1 * 1_440 + m1,
+                    level: lv,
+                    side: sd
+                )
+            }
+        }
+        return result
+    }()
+
+    /// Historical daily account P&L curve matching `keel-data.js` `dayPnl(d)`.
+    public static func historicalDayPnL(dayOffset d: Int) -> Double? {
+        if d == 0 {
+            return CanonicalMarket.canonicalDayPnL
+        }
+        let oldestTD = calendar.tradingDays[maxHistoricalDailyBars]
+        if d > 0 || d < oldestTD || !isTradingDay(dayOffset: d) {
+            return nil
+        }
+        let x = Double(d)
+        return KDMath.r2(1_900.0 * sin(x * 1.9 + 0.7) + 800.0 * sin(x * 0.37 + 2.0))
+    }
+
+    // MARK: - Precomputed Series, Knots, and Thread-Safe Caches
+
+    private struct DayKnots: Sendable {
+        let linearMinutes: [Int]
+        let taus: [Double]
+        let logPrices: [Double]
+        let phases: [[Double]]
+    }
+
+    private struct SymbolSeries: Sendable {
+        let symbol: String
+        let seed: Int32
+        let decimals: Int
+        let minTick: Double
+        let averageVolume: Int
+        let kind: AssetKind
+        let meanReverting: Bool
+        let proxySymbol: String?
+        let last: Double
+        let prevClose: Double
+        let vol: Double
+        let sd: Double
+        let sm: Double
+        let n: Int
+        let closes: [Double] // length n + 2
+        let opens: [Double]  // length n + 1
+        let logReturns: [Double] // length n + 1
+        let knotsByIndex: [DayKnots] // length n + 1
+    }
+
+    private struct GeneratedDayMinutes: Sendable {
+        let prices: [Double] // length 1441 (minutes 0...1440)
+        let volumes: [Float] // length 1441 (Float32 matching `Float32Array` in `keel-data.js`)
+    }
+
+    private static let seriesCache = Mutex<[String: SymbolSeries]>([:])
+    private static let dayMinutesCache = Mutex<(order: [String], map: [String: GeneratedDayMinutes])>(([], [:]))
+    private static let dayStatsCache = Mutex<[String: (bar: RawComputedBar, vwap: Double)]>([:])
+    private static let preOpenVolumeCache = Mutex<[String: Double]>([:])
+    private static let week52Cache = Mutex<[String: (high: Double, low: Double)]>([:])
+    private static let volHistoryCache = Mutex<[String: [CanonicalVolatilityPoint]]>([:])
+
+    internal struct RawComputedBar: Sendable {
+        let day: Int
+        let minute: Int
+        let open: Double
+        let high: Double
+        let low: Double
+        let close: Double
+        let volume: Int
+        let session: SessionKind
+    }
+
+    @inline(__always)
+    private static func isNowOrLater(_ d: Int, _ m: Double) -> Bool {
+        d > 0 || (d == 0 && m >= Double(canonicalNowMinuteET))
+    }
+
+    @inline(__always)
+    private static func endOfDay(_ d: Int) -> Int {
+        d == 0 ? canonicalNowMinuteET : closeMinuteET(dayOffset: d)
+    }
+
+    @inline(__always)
+    private static func roundToTick(minTick: Double, decimals: Int, value: Double) -> Double {
+        KDMath.rd(KDMath.jsRound(value / minTick) * minTick, decimals)
+    }
+
+    private static func series(for symbol: String) -> SymbolSeries? {
+        if let cached = seriesCache.withLock({ $0[symbol] }) {
+            return cached
+        }
+        guard let spec = CanonicalMarket.rawInstrumentSpec(for: symbol) else {
+            return nil
+        }
+        // Build proxy ETF series first outside the lock if this is a scaled index (`SPX`, `NDX`, `RUT`).
+        let proxySeries: SymbolSeries? = spec.proxySymbol.flatMap { series(for: $0) }
+
+        let seed = KDMath.seedOf(spec.symbol)
+        let sd = (spec.iv / (252.0).squareRoot()) * 0.85
+        let td = calendar.tradingDays
+        let n = td.count - 2 // 402
+
+        var anchorMap: [Int: [(minute: Int, price: Double)]] = [:]
+        if let rawAnchors = anchorsBySymbol[spec.symbol] {
+            for entry in rawAnchors {
+                anchorMap[entry.day, default: []].append((entry.minute, entry.price))
+            }
+        }
+        func anchorAt(_ d: Int, _ m: Int) -> Double? {
+            anchorMap[d]?.first(where: { $0.minute == m })?.price
+        }
+
+        let mkt = KDMath.clamp(sd / 0.02, 0.4, 1.3)
+        // Note: `keel-data.js` line 281 uses literal `6.283`.
+        let f1 = 6.283 * KDMath.hs(seed, 1)
+        let f2 = 6.283 * KDMath.hs(seed, 2)
+        let f3 = 6.283 * KDMath.hs(seed, 3)
+        func wob(_ i: Int) -> Double {
+            let di = Double(i)
+            return 0.5 * sin(di / 7.0 + f1)
+                + 0.35 * sin(di / 23.0 + f2)
+                + 0.25 * sin(di / 61.0 + f3)
+                + 0.3 * KDMath.gz(seed, i)
+        }
+
+        var closes = [Double](repeating: 0.0, count: n + 2)
+        closes[0] = spec.last
+        closes[1] = spec.prevClose
+        for i in 1...n {
+            let di = Double(i)
+            let r: Double
+            if spec.meanReverting {
+                r = sd * 3.0 * (wob(i) - wob(i + 1))
+            } else {
+                let pnl = historicalDayPnL(dayOffset: td[i]) ?? 0.0
+                r = mkt * pnl / 98_700.0
+                    + sd * (0.03 + 0.6 * KDMath.gz(seed, i) + 0.2 * sin(di / 9.0 + f1) + 0.12 * sin(di / 31.0 + f2))
+            }
+            let nextTD = td[i + 1]
+            if let pinned = anchorAt(nextTD, closeMinuteET(dayOffset: nextTD)) {
+                closes[i + 1] = pinned
+            } else {
+                closes[i + 1] = KDMath.rd(closes[i] * exp(-r), spec.decimals)
+            }
+        }
+
+        if let proxy = proxySeries {
+            let scale = spec.prevClose / proxy.prevClose
+            for i in 1...(n + 1) {
+                closes[i] = KDMath.rd(proxy.closes[i] * scale, spec.decimals)
+            }
+        }
+
+        var logReturns = [Double](repeating: 0.0, count: n + 1)
+        var opens = [Double](repeating: 0.0, count: n + 1)
+        for i in 0...n {
+            logReturns[i] = log(closes[i] / closes[i + 1])
+            if let pinnedOpen = anchorAt(td[i], 570) {
+                opens[i] = pinnedOpen
+            } else {
+                let weight = (i != 0) ? 0.3 : 0.45
+                opens[i] = KDMath.rd(
+                    closes[i + 1] * exp(weight * logReturns[i] + 0.25 * sd * KDMath.gz(seed &+ 77, i)),
+                    spec.decimals
+                )
+            }
+        }
+
+        var knotsByIndex: [DayKnots] = []
+        knotsByIndex.reserveCapacity(n + 1)
+        for i in 0...n {
+            let d = td[i]
+            let p = td[i + 1]
+            let e = endOfDay(d)
+            let pClose = closeMinuteET(dayOffset: p)
+
+            var pts: [(day: Int, minute: Int, price: Double)] = [(p, pClose, closes[i + 1])]
+            if let pAnchors = anchorMap[p] {
+                for a in pAnchors where a.minute > pClose {
+                    pts.append((p, a.minute, a.price))
+                }
+            }
+            if let dAnchors = anchorMap[d] {
+                for a in dAnchors where a.minute < 570 {
+                    pts.append((d, a.minute, a.price))
+                }
+            }
+            pts.append((d, 570, opens[i]))
+            if let dAnchors = anchorMap[d] {
+                for a in dAnchors where a.minute > 570 && a.minute < e {
+                    pts.append((d, a.minute, a.price))
+                }
+            }
+            pts.append((d, e, closes[i]))
+
+            let linearMinutes = pts.map { $0.day * 1_440 + $0.minute }
+            let taus = pts.map { tau(dayOffset: $0.day, minuteET: Double($0.minute)) }
+            let logPrices = pts.map { log($0.price) }
+            // Note: `keel-data.js` line 300 uses literal `6.283`.
+            let phases: [[Double]] = pts.enumerated().map { j, k in
+                let key = k.day * 1_440 + k.minute + j
+                return (0..<amp.count).map { w in
+                    6.283 * KDMath.hs(seed &+ Int32(w), key)
+                }
+            }
+            knotsByIndex.append(
+                DayKnots(
+                    linearMinutes: linearMinutes,
+                    taus: taus,
+                    logPrices: logPrices,
+                    phases: phases
+                )
+            )
+        }
+
+        let built = SymbolSeries(
+            symbol: spec.symbol,
+            seed: seed,
+            decimals: spec.decimals,
+            minTick: spec.minTick,
+            averageVolume: spec.averageVolume,
+            kind: spec.kind,
+            meanReverting: spec.meanReverting,
+            proxySymbol: spec.proxySymbol,
+            last: spec.last,
+            prevClose: spec.prevClose,
+            vol: spec.iv,
+            sd: sd,
+            sm: sd / (390.0).squareRoot(),
+            n: n,
+            closes: closes,
+            opens: opens,
+            logReturns: logReturns,
+            knotsByIndex: knotsByIndex
+        )
+        seriesCache.withLock { $0[symbol] = built }
+        return built
+    }
+
+    private static func pval(_ S: SymbolSeries, _ d: Int, _ m: Int) -> Double {
+        if isNowOrLater(d, Double(m)) {
+            return S.closes[0]
+        }
+        let targetTD = (isTradingDay(dayOffset: d) && m <= endOfDay(d)) ? d : nextTradingDay(after: d)
+        guard let i = calendar.tradingDayIndex[targetTD], i <= S.n else {
+            return S.closes[S.n + 1]
+        }
+        let c = S.knotsByIndex[i]
+        let a = d * 1_440 + m
+        let last = c.linearMinutes.count - 2
+        var k = 0
+        while k < last && a >= c.linearMinutes[k + 1] {
+            k += 1
+        }
+        let t1 = c.taus[k]
+        let dt = c.taus[k + 1] - t1
+        if dt <= 0.0 {
+            return exp(a < c.linearMinutes[k + 1] ? c.logPrices[k] : c.logPrices[k + 1])
+        }
+        let t = tau(dayOffset: d, minuteET: Double(m))
+        let x = (t - t1) / dt
+        if x <= 0.0 { return exp(c.logPrices[k]) }
+        if x >= 1.0 { return exp(c.logPrices[k + 1]) }
+
+        let ph = c.phases[k]
+        var g = 0.2 * KDMath.vnoise(S.seed &+ 5, t / 5.0) + 0.12 * KDMath.vnoise(S.seed &+ 1, t)
+        for w in 0..<5 {
+            g += amp[w] * sin(t * wav[w] + ph[w])
+        }
+        return exp(c.logPrices[k] + (c.logPrices[k + 1] - c.logPrices[k]) * x + S.sm * (dt * x * (1.0 - x)).squareRoot() * g)
+    }
+
+    private static func pview(_ S: SymbolSeries, _ rawDay: Int, _ rawMinute: Int) -> Double {
+        var d = rawDay
+        var m = rawMinute
+        if S.kind == .index && !isNowOrLater(d, Double(m)) {
+            if !isTradingDay(dayOffset: d) || m < 570 {
+                d = previousTradingDay(before: d)
+                m = closeMinuteET(dayOffset: d)
+            } else {
+                m = min(m, closeMinuteET(dayOffset: d))
+            }
+        }
+        if let proxySym = S.proxySymbol, let proxySeries = series(for: proxySym) {
+            let k = S.prevClose / proxySeries.prevClose
+            let a = tau(dayOffset: -1, minuteET: 960.0)
+            let x: Double
+            if d < 0 {
+                x = 0.0
+            } else {
+                let denom = tau(dayOffset: 0, minuteET: Double(canonicalNowMinuteET)) - a
+                x = denom > 0 ? KDMath.clamp((tau(dayOffset: d, minuteET: Double(m)) - a) / denom, 0.0, 1.0) : 0.0
+            }
+            let drift = pow((S.last / proxySeries.last) / k, x)
+            return KDMath.rd(pview(proxySeries, d, m) * k * drift, S.decimals)
+        }
+
+        var v = pval(S, d, m)
+        let a = d * 1_440 + m
+        if let guards = guardsBySymbol[S.symbol] {
+            for barrier in guards {
+                if a >= barrier.startLinearMinute && a <= barrier.endLinearMinute && (v - barrier.level) * barrier.side > 0.0 {
+                    v = 2.0 * barrier.level - v
+                }
+            }
+        }
+        return KDMath.rd(v, S.decimals)
+    }
+
+    @inline(__always)
+    private static func uShape(_ minute: Int, closeMinute: Int) -> Double {
+        let m = Double(minute)
+        let c = Double(closeMinute)
+        return (0.55 + 2.2 * exp(-(m - 570.0) / 22.0) + 1.6 * exp(-(c - m) / 18.0)) / 0.748
+    }
+
+    private static func dayVolumeFactor(_ S: SymbolSeries, _ d: Int) -> Double {
+        let logRet: Double
+        if let idx = calendar.tradingDayIndex[d], idx <= S.n {
+            logRet = S.logReturns[idx]
+        } else {
+            logRet = 0.0
+        }
+        return 0.75 + 0.5 * KDMath.hs(S.seed &+ 3, d) + min(1.2, 9.0 * abs(logRet))
+    }
+
+    internal static func minuteVolumeWeight(session: SessionKind, minute: Int, closeMinute: Int, dayFactor f: Double) -> Double {
+        switch session {
+        case .regular:
+            return f * uShape(minute, closeMinute: closeMinute)
+        case .pre:
+            return 0.012 * f * (0.3 + (1.7 * Double(minute - 240)) / 330.0)
+        case .after:
+            return f * (0.004 + 0.035 * exp(-Double(minute - closeMinute) / 50.0))
+        case .early:
+            return 0.00012
+        case .overnight:
+            return 0.0012
+        case .closed:
+            return 0.0
+        }
+    }
+
+    private static func isPLDEmptyOvernightMinute(symbol: String, dayOffset d: Int, minute m: Int) -> Bool {
+        guard symbol == "PLD" else { return false }
+        // Overnight 15-minute buckets from Thu 9:00 PM (-1, 1260..1439 -> idx 0..11) and Fri 00:00..03:59 (0, 0..239 -> idx 12..27).
+        if d == -1 && m >= 1_260 && m < 1_440 {
+            let bucket = (m - 1_260) / 15
+            return pldEmptyOvernight15mIndices.contains(bucket)
+        }
+        if d == 0 && m >= 0 && m < 240 {
+            let bucket = 12 + (m / 15)
+            return pldEmptyOvernight15mIndices.contains(bucket)
+        }
+        return false
+    }
+
+    private static func minuteVolume(_ S: SymbolSeries, dayOffset d: Int, minute m: Int, dayFactor f: Double) -> Float {
+        guard S.averageVolume > 0 else { return 0 }
+        let sess = session(dayOffset: d, minuteET: m)
+        guard sess != .closed else { return 0 }
+        if isPLDEmptyOvernightMinute(symbol: S.symbol, dayOffset: d, minute: m) {
+            return 0
+        }
+        let noise = 0.6 + 0.8 * KDMath.hs(S.seed &+ 9, d * 1_440 + m)
+        let weight = minuteVolumeWeight(session: sess, minute: m, closeMinute: closeMinuteET(dayOffset: d), dayFactor: f)
+        let v = KDMath.jsRound((Double(S.averageVolume) / 390.0) * noise * weight)
+        return Float(v)
+    }
+
+    private static func generateMinutes(_ S: SymbolSeries, dayOffset d: Int, from m0: Int, to m1: Int) -> (prices: [Double], volumes: [Float], m0: Int) {
+        let count = m1 - m0
+        var prices = [Double](repeating: 0.0, count: count + 1)
+        var volumes = [Float](repeating: 0.0, count: count + 1)
+        let factorTD = isTradingDay(dayOffset: d) ? d : nextTradingDay(after: d)
+        let f = dayVolumeFactor(S, factorTD)
+        let stop = d > 0 ? -1 : (d == 0 ? canonicalNowMinuteET : 1_000_000_000)
+
+        for j in 0...count {
+            let m = m0 + j
+            prices[j] = pview(S, d, m)
+            volumes[j] = (m < stop) ? minuteVolume(S, dayOffset: d, minute: m, dayFactor: f) : 0
+        }
+
+        // Flatten empty PLD overnight 15m buckets so open == high == low == close with 0 volume (`LOCK6-IB.md` Q5).
+        if S.symbol == "PLD" && m0 == 0 && m1 == 1_440 && (d == -1 || d == 0) {
+            for bucket in pldEmptyOvernight15mIndices.sorted() {
+                let bDay = bucket < 12 ? -1 : 0
+                guard bDay == d else { continue }
+                let startMin = bucket < 12 ? (1_260 + bucket * 15) : ((bucket - 12) * 15)
+                let flatPx = prices[startMin]
+                for m in startMin...(startMin + 15) where m <= 1_440 {
+                    prices[m] = flatPx
+                }
+            }
+        }
+        return (prices, volumes, m0)
+    }
+
+    private static func fullDayMinutes(_ S: SymbolSeries, dayOffset d: Int) -> GeneratedDayMinutes {
+        let key = "\(S.symbol)|\(d)"
+        if let cached = dayMinutesCache.withLock({ $0.map[key] }) {
+            return cached
+        }
+        let generated = generateMinutes(S, dayOffset: d, from: 0, to: 1_440)
+        let entry = GeneratedDayMinutes(prices: generated.prices, volumes: generated.volumes)
+        dayMinutesCache.withLock { state in
+            if state.map[key] == nil {
+                if state.order.count >= 320 {
+                    let evicted = state.order.removeFirst()
+                    state.map.removeValue(forKey: evicted)
+                }
+                state.order.append(key)
+                state.map[key] = entry
+            }
+        }
+        return entry
+    }
+
+    private static func makeRawBar(
+        _ S: SymbolSeries,
+        prices: [Double],
+        volumes: [Float],
+        m0: Int,
+        day d: Int,
+        start s: Int,
+        end e: Int,
+        session: SessionKind
+    ) -> RawComputedBar {
+        let wk = S.sm * (session == .regular ? 0.6 : 0.25)
+        var hi = -1e99
+        var lo = 1e99
+        var volSum = 0.0
+        for j in (s - m0)..<(e - m0) {
+            let a = prices[j]
+            let b = prices[j + 1]
+            let vol = Double(volumes[j])
+            if S.symbol == "PLD" && vol == 0.0 && a == b && isPLDEmptyOvernightMinute(symbol: S.symbol, dayOffset: d, minute: m0 + j) {
+                hi = max(hi, a)
+                lo = min(lo, a)
+                continue
+            }
+            let k = d * 1_440 + m0 + j
+            let u = KDMath.hs(S.seed &+ 21, k)
+            let w = KDMath.hs(S.seed &+ 22, k)
+            let candHi = max(a, b) * (1.0 + wk * u * u)
+            let candLo = min(a, b) * (1.0 - wk * w * w)
+            if candHi > hi { hi = candHi }
+            if candLo < lo { lo = candLo }
+            volSum += vol
+        }
+        return RawComputedBar(
+            day: d,
+            minute: s,
+            open: prices[s - m0],
+            high: roundToTick(minTick: S.minTick, decimals: S.decimals, value: hi),
+            low: roundToTick(minTick: S.minTick, decimals: S.decimals, value: lo),
+            close: prices[e - m0],
+            volume: S.kind == .index ? 0 : Int(volSum.rounded()),
+            session: session
+        )
+    }
+
+    private static func computedRegularStats(_ S: SymbolSeries, dayOffset d: Int, until: Int? = nil) -> (bar: RawComputedBar, vwap: Double) {
+        let e = min(until ?? 1_000_000_000, endOfDay(d))
+        let key = "\(S.symbol)|\(d)|\(e)"
+        if let cached = dayStatsCache.withLock({ $0[key] }) {
+            return cached
+        }
+        let gen = generateMinutes(S, dayOffset: d, from: 570, to: e)
+        let bar = makeRawBar(S, prices: gen.prices, volumes: gen.volumes, m0: 570, day: d, start: 570, end: e, session: .regular)
+        var pv = 0.0
+        for j in 0..<(e - 570) {
+            pv += Double(gen.volumes[j]) * (gen.prices[j] + gen.prices[j + 1]) * 0.5
+        }
+        let vwap = bar.volume > 0 ? KDMath.rd(pv / Double(bar.volume), S.decimals) : bar.close
+        let entry = (bar, vwap)
+        dayStatsCache.withLock { cache in
+            if cache.count >= 16_000 {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[key] = entry
+        }
+        return entry
+    }
+
+    /// Share of a usual trading day's total volume completed by canonical `1:52 PM` ET (`0.6777`, `keel-data.js` `USUAL`).
+    public static let usualVolumeShareByCanonicalNow: Double = {
+        var totalWeight = 0.0
+        for seg in barSegments(forTradeDay: 0, extendedHours: true) {
+            let cap = min(seg.endMinute, seg.calendarDay < 0 ? 1_440 : canonicalNowMinuteET)
+            let close = closeMinuteET(dayOffset: seg.calendarDay)
+            if seg.startMinute < cap {
+                for m in seg.startMinute..<cap {
+                    totalWeight += minuteVolumeWeight(session: seg.session, minute: m, closeMinute: close, dayFactor: 1.0)
+                }
+            }
+        }
+        return totalWeight / 390.0
+    }()
+
+    private static func preOpenTradeDateVolume(_ S: SymbolSeries) -> Double {
+        if let cached = preOpenVolumeCache.withLock({ $0[S.symbol] }) {
+            return cached
+        }
+        var total = 0.0
+        for seg in barSegments(forTradeDay: 0, extendedHours: true) where seg.calendarDay < 0 || seg.startMinute < 570 {
+            let end = seg.calendarDay < 0 ? seg.endMinute : min(seg.endMinute, 570)
+            let D = fullDayMinutes(S, dayOffset: seg.calendarDay)
+            for m in seg.startMinute..<end {
+                total += Double(D.volumes[m])
+            }
+        }
+        preOpenVolumeCache.withLock { $0[S.symbol] = total }
+        return total
+    }
+
+    // MARK: - Public Price, Quote, Bar, Volume Profile, Sparkline, and Volatility APIs
+
+    /// Mid price at any historical or fractional intraday moment (`KD.px`).
+    ///
+    /// At `(0, 832)` returns `last`, and at `(-1, 960)` returns `previousClose` for every symbol.
+    public static func price(
+        symbol rawSymbol: String,
+        dayOffset: Int = 0,
+        minuteET: Double = Double(canonicalNowMinuteET)
+    ) -> Double? {
+        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
+              let S = series(for: normalized) else {
+            return nil
+        }
+        let (d, m) = normalizeFractionalMoment(dayOffset: dayOffset, minuteET: minuteET)
+        if isNowOrLater(d, m) {
+            return S.last
+        }
+        let oldestTD = calendar.tradingDays[maxHistoricalDailyBars]
+        if d < oldestTD {
+            return price(symbol: normalized, dayOffset: oldestTD, minuteET: 960.0)
+        }
+        let f = floor(m)
+        let fi = Int(f)
+        if f == m {
+            return pview(S, d, fi)
+        }
+        let a = pview(S, d, fi)
+        let b = pview(S, d, fi + 1)
+        return KDMath.rd(a + (b - a) * (m - f), S.decimals)
+    }
+
+    /// Integer-minute overload of `price(symbol:dayOffset:minuteET:)`.
+    public static func price(symbol: String, dayOffset: Int, minuteET: Int) -> Double? {
+        price(symbol: symbol, dayOffset: dayOffset, minuteET: Double(minuteET))
+    }
+
+    /// Live price at simulation `tick` (`tick == 0` returns canonical `last`; `tick > 0` oscillates deterministically within `±0.25%`, `KD.lastAt`).
+    public static func lastPrice(symbol rawSymbol: String, tick rawTick: Int = 0) -> Double? {
+        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
+              let S = series(for: normalized) else {
+            return nil
+        }
+        return lastAt(S, tick: max(0, rawTick))
+    }
+
+    private static func lastAt(_ S: SymbolSeries, tick k: Int) -> Double {
+        guard k > 0 else { return S.last }
+        // Note: `keel-data.js` line 346 uses literal `6.283`.
+        let s = 6.283 * KDMath.hs(S.seed, 99)
+        let A = min(0.0025, S.sd * 0.11)
+        let dk = Double(k)
+        let delta = (A * (0.6 * (sin(dk * 1.31 + s) - sin(s)) + 0.4 * (sin(dk * 0.43 + 2.0 * s) - sin(2.0 * s)))) / 2.0
+        return roundToTick(minTick: S.minTick, decimals: S.decimals, value: S.last * (1.0 + delta))
+    }
+
+    private static func topBookQuote(_ S: SymbolSeries, tick k: Int) -> (last: Double, bid: Double, ask: Double, up: Bool) {
+        let last = lastAt(S, tick: k)
+        if S.kind == .index {
+            return (last, last, last, false)
+        }
+        let sp = S.kind == .stock ? Int(KDMath.clamp(KDMath.jsRound(last * 0.004), 1.0, 3.0)) : 1
+        let up = KDMath.hs(S.seed &+ 31, k) < 0.5
+        let t = S.minTick
+        let bid = KDMath.rd(up ? last - Double(sp) * t : last, S.decimals)
+        let ask = KDMath.rd(up ? last : last + Double(sp) * t, S.decimals)
+        return (last, bid, ask, up)
+    }
+
+    internal static func lastTradeSize(seed: Int32, kind: AssetKind, tick k: Int) -> Int {
+        guard kind != .index else { return 0 }
+        return 100 * (1 + Int(floor(KDMath.hs(seed &+ 51, k) * 5.0)))
+    }
+
+    /// 52-week (`252`-trading-day) high and low computed from regular-session daily bars (`KD.w52`).
+    public static func week52Range(symbol rawSymbol: String) -> (high: Double, low: Double)? {
+        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
+              let S = series(for: normalized) else {
+            return nil
+        }
+        if let cached = week52Cache.withLock({ $0[normalized] }) {
+            return cached
+        }
+        var hi = -1.0
+        var lo = 1e99
+        for i in 0..<252 {
+            let st = computedRegularStats(S, dayOffset: calendar.tradingDays[i]).bar
+            if st.high > hi { hi = st.high }
+            if st.low < lo { lo = st.low }
+        }
+        let pair = (hi, lo)
+        week52Cache.withLock { $0[normalized] = pair }
+        return pair
+    }
+
+    /// Daily implied and 30-day annualized historical volatility series, oldest first (`KD.volHistory`).
+    public static func volatilityHistory(symbol rawSymbol: String, days n: Int = 60) -> [CanonicalVolatilityPoint] {
+        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
+              let S = series(for: normalized) else {
+            return []
+        }
+        let clampedCount = max(0, min(n, maxHistoricalDailyBars - 40))
+        guard clampedCount > 0 else { return [] }
+        let cacheKey = "\(normalized)|\(clampedCount)"
+        if let cached = volHistoryCache.withLock({ $0[cacheKey] }) {
+            return cached
+        }
+        let seed = S.seed &+ 61
+        let mod7 = Double(Int(seed) % 7)
+        let mod5 = Double(Int(seed) % 5)
+        func w(_ i: Int) -> Double {
+            let di = Double(i)
+            return 0.5 * sin(di / 13.0 + mod7) + 0.3 * sin(di / 41.0 + mod5) + 0.25 * KDMath.gz(seed, i)
+        }
+        let w0 = w(0)
+        var out: [CanonicalVolatilityPoint] = []
+        out.reserveCapacity(clampedCount)
+        for i in stride(from: clampedCount - 1, through: 0, by: -1) {
+            var q = 0.0
+            for j in i..<(i + 30) {
+                q += S.logReturns[j] * S.logReturns[j]
+            }
+            let iv = KDMath.rd(S.vol * exp(0.16 * (w(i) - w0)), 4)
+            let hv = KDMath.rd(((q / 30.0) * 252.0).squareRoot(), 4)
+            out.append(
+                CanonicalVolatilityPoint(
+                    dayOffset: calendar.tradingDays[i],
+                    impliedVolatility: iv,
+                    historicalVolatility: hv
+                )
+            )
+        }
+        volHistoryCache.withLock { cache in
+            if cache.count >= 128 {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[cacheKey] = out
+        }
+        return out
+    }
+
+    /// Live or delayed `Quote` snapshot at `tick` (`tick == 0` is canonical `1:52 PM` ET), matching `KD.quote` + `KD.SY` extras.
+    public static func quote(symbol rawSymbol: String, tick rawTick: Int = 0) -> Quote? {
+        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
+              let S = series(for: normalized),
+              let spec = CanonicalMarket.rawInstrumentSpec(for: normalized) else {
+            return nil
+        }
+        let k = max(0, rawTick)
+        let reg = computedRegularStats(S, dayOffset: 0)
+        let B = topBookQuote(S, tick: k)
+        let last = B.last
+        let bidSize = ChainAndBookGenerator.topOfBookSize(symbol: normalized, tick: k, isAsk: false)
+        let askSize = ChainAndBookGenerator.topOfBookSize(symbol: normalized, tick: k, isAsk: true)
+        let volume: Int
+        if S.averageVolume > 0 {
+            let dk = Double(k)
+            let tickVol = (Double(S.averageVolume) / 15_600.0) * (dk + 0.5 * (sin(dk * 0.7 + 1.0) - sin(1.0)))
+            volume = Int(KDMath.jsRound(Double(reg.bar.volume) + preOpenTradeDateVolume(S) + tickVol))
+        } else {
+            volume = 0
+        }
+        let dir: Int
+        if k > 0 {
+            let prev = lastAt(S, tick: k - 1)
+            dir = last > prev ? 1 : (last < prev ? -1 : 0)
+        } else {
+            dir = 0
+        }
+        let w52 = week52Range(symbol: normalized)
+        let hv = volatilityHistory(symbol: normalized, days: 1).last?.historicalVolatility
+        let indicativeNAV = (S.kind == .etf) ? KDMath.r2(last / 1.0004) : nil
+        let timestamp = easternTimestamp(
+            dayOffset: 0,
+            minuteET: canonicalNowMinuteET,
+            second: Int(KDMath.jsRound(Double(k) * 1.5))
+        )
+
+        return Quote(
+            symbol: normalized,
+            last: last,
+            lastSize: lastTradeSize(seed: S.seed, kind: S.kind, tick: k),
+            bid: B.bid,
+            ask: B.ask,
+            bidSize: bidSize,
+            askSize: askSize,
+            open: reg.bar.open,
+            high: max(reg.bar.high, last),
+            low: min(reg.bar.low, last),
+            previousClose: S.prevClose,
+            regularClose: S.prevClose,
+            markPrice: last,
+            vwap: reg.vwap,
+            volume: volume,
+            averageVolume: S.averageVolume > 0 ? S.averageVolume : nil,
+            week52High: w52?.high,
+            week52Low: w52?.low,
+            historicalVolatility: hv,
+            optionImpliedVolatility: S.kind == .index ? nil : spec.iv,
+            shortableShares: spec.shortableShares,
+            shortableLevel: spec.shortableLevel,
+            borrowFeeRate: spec.feeRate,
+            indicativeNAV: indicativeNAV,
+            isHalted: false,
+            tickDirection: dir,
+            feedKind: spec.feedKind,
+            lastTradeTimestamp: timestamp
+        )
+    }
+
+    /// Canonical `KD.quote` percentage change (`rd(((last / I.last) * (1 + I.chg / 100) - 1) * 100, 2)`).
+    public static func quoteChangePercent(symbol rawSymbol: String, tick rawTick: Int = 0) -> Double? {
+        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
+              let S = series(for: normalized),
+              let spec = CanonicalMarket.rawInstrumentSpec(for: normalized) else {
+            return nil
+        }
+        let last = lastAt(S, tick: max(0, rawTick))
+        return KDMath.rd(((last / S.last) * (1.0 + spec.chgPercent / 100.0) - 1.0) * 100.0, 2)
+    }
+
+    /// Regular-session daily OHLC, volume, VWAP, and percentage change (`KD.dayStats`, `nil` on weekends/holidays).
+    public static func dayStats(symbol rawSymbol: String, dayOffset: Int = 0) -> CanonicalDayStats? {
+        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
+              let S = series(for: normalized),
+              let spec = CanonicalMarket.rawInstrumentSpec(for: normalized) else {
+            return nil
+        }
+        let oldestTD = calendar.tradingDays[maxHistoricalDailyBars]
+        guard isTradingDay(dayOffset: dayOffset), dayOffset <= 0, dayOffset >= oldestTD else {
+            return nil
+        }
+        let st = computedRegularStats(S, dayOffset: dayOffset)
+        let prevDay = previousTradingDay(before: dayOffset)
+        let prevClose = (dayOffset != 0)
+            ? (price(symbol: normalized, dayOffset: prevDay, minuteET: closeMinuteET(dayOffset: prevDay)) ?? S.prevClose)
+            : S.prevClose
+        let chgPct = (dayOffset != 0)
+            ? KDMath.rd((st.bar.close / prevClose - 1.0) * 100.0, 2)
+            : spec.chgPercent
+        return CanonicalDayStats(
+            dayOffset: dayOffset,
+            open: st.bar.open,
+            high: st.bar.high,
+            low: st.bar.low,
+            close: st.bar.close,
+            volume: st.bar.volume,
+            vwap: st.vwap,
+            previousClose: prevClose,
+            changePercent: chgPct
+        )
+    }
+
+    internal static func regularRange(symbol: String, dayOffset: Int, untilMinuteET: Int) -> (low: Double, high: Double, volume: Int)? {
+        guard let S = series(for: symbol) else { return nil }
+        let st = computedRegularStats(S, dayOffset: dayOffset, until: untilMinuteET)
+        return (st.bar.low, st.bar.high, st.bar.volume)
+    }
+
+    /// Regular-session `n`-point sparkline series (`KD.spark`).
+    public static func sparkline(symbol rawSymbol: String, count n: Int = 40, dayOffset: Int = 0) -> [Double] {
+        guard n > 0,
+              let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
+              series(for: normalized) != nil else {
+            return []
+        }
+        let d = isTradingDay(dayOffset: dayOffset) ? dayOffset : previousTradingDay(before: dayOffset)
+        let e = Double(endOfDay(d))
+        let denom = Double(max(1, n - 1))
+        return (0..<n).compactMap { i in
+            price(symbol: normalized, dayOffset: d, minuteET: 570.0 + ((e - 570.0) * Double(i)) / denom)
+        }
+    }
+
+    /// Volume-at-price histogram across `bins` levels (`KD.volumeProfile`).
+    public static func volumeProfile(
+        symbol rawSymbol: String,
+        dayOffset: Int = 0,
+        bins: Int = 24,
+        regularHoursOnly: Bool = true
+    ) -> [VolumePriceBucket] {
+        guard bins > 0,
+              let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
+              let S = series(for: normalized) else {
+            return []
+        }
+        let d = isTradingDay(dayOffset: dayOffset) ? dayOffset : previousTradingDay(before: dayOffset)
+        if regularHoursOnly || S.kind == .index {
+            let D = fullDayMinutes(S, dayOffset: d)
+            let e = endOfDay(d)
+            let st = computedRegularStats(S, dayOffset: d).bar
+            let span = st.high - st.low
+            let w = span > 0 ? (span / Double(bins)) : 1.0
+            var sizes = [Double](repeating: 0.0, count: bins)
+            for m in 570..<e {
+                let mid = (D.prices[m] + D.prices[m + 1]) / 2.0
+                let idx = KDMath.clampInt(Int(floor((mid - st.low) / w)), 0, bins - 1)
+                sizes[idx] += Double(D.volumes[m])
+            }
+            return (0..<bins).map { i in
+                VolumePriceBucket(
+                    price: KDMath.rd(st.low + w * (Double(i) + 0.5), S.decimals),
+                    size: sizes[i]
+                )
+            }
+        } else {
+            let intraday = bars(symbol: normalized, interval: .minute1, dayOffset: d, extendedHours: true)
+            guard let minLow = intraday.map(\.low).min(),
+                  let maxHigh = intraday.map(\.high).max() else {
+                return []
+            }
+            let span = maxHigh - minLow
+            let w = span > 0 ? (span / Double(bins)) : 1.0
+            var sizes = [Double](repeating: 0.0, count: bins)
+            for bar in intraday {
+                let mid = (bar.open + bar.close) / 2.0
+                let idx = KDMath.clampInt(Int(floor((mid - minLow) / w)), 0, bins - 1)
+                sizes[idx] += Double(bar.volume)
+            }
+            return (0..<bins).map { i in
+                VolumePriceBucket(
+                    price: KDMath.rd(minLow + w * (Double(i) + 0.5), S.decimals),
+                    size: sizes[i]
+                )
+            }
+        }
+    }
+
+    /// Generates non-overlapping 5-session intraday (`1s..4h`) or daily/weekly/monthly (`1D`, `1W`, `1M`) bars matching `KD.bars`.
+    public static func bars(
+        symbol rawSymbol: String,
+        interval: BarInterval = .minute5,
+        dayOffset rawDay: Int? = nil,
+        untilMinuteET rawUntil: Int? = nil,
+        count rawCount: Int? = nil,
+        extendedHours: Bool = true
+    ) -> [Bar] {
+        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
+              let S = series(for: normalized) else {
+            return []
+        }
+        let oldestTD = calendar.tradingDays[maxHistoricalDailyBars]
+        var day = min(0, rawDay ?? 0)
+        var until: Int
+        if let rawUntil {
+            until = KDMath.clampInt(rawUntil, -360, 1_440)
+        } else {
+            until = (day == 0) ? canonicalNowMinuteET : 1_200
+        }
+        if day == 0 {
+            until = min(until, canonicalNowMinuteET)
+        }
+        if day < oldestTD {
+            day = oldestTD
+        }
+        let ext = extendedHours && S.kind != .index
+        let count = rawCount.map { max(1, $0) } ?? 0
+
+        if let stepMinutes = intradayMinutes(for: interval) {
+            var rawBars: [(raw: RawComputedBar, tradeDay: Int)] = []
+            var d = day
+            while d >= oldestTD && d > day - 90 {
+                let dayPart = makeTradeDayIntradayBars(
+                    S,
+                    stepMinutes: stepMinutes,
+                    tradeDay: d,
+                    until: (d == day) ? until : 1_440,
+                    extendedHours: ext
+                )
+                if !dayPart.isEmpty {
+                    rawBars = dayPart + rawBars
+                }
+                if count == 0 || rawBars.count >= count {
+                    break
+                }
+                d -= 1
+            }
+            let sliced = (count > 0 && rawBars.count > count)
+                ? Array(rawBars.suffix(count))
+                : rawBars
+            return sliced.map { item in
+                Bar(
+                    timestamp: easternTimestamp(dayOffset: item.raw.day, minuteET: item.raw.minute),
+                    open: item.raw.open,
+                    high: item.raw.high,
+                    low: item.raw.low,
+                    close: item.raw.close,
+                    volume: item.raw.volume,
+                    interval: interval,
+                    session: item.raw.session.rawValue,
+                    tradeDayOffset: item.tradeDay
+                )
+            }
+        }
+
+        if let stepSeconds = interval.durationSeconds, stepSeconds < 60 {
+            return makeSubMinuteBars(
+                S,
+                interval: interval,
+                stepSeconds: stepSeconds,
+                tradeDay: day,
+                untilMinuteET: until,
+                count: count,
+                extendedHours: ext
+            )
+        }
+
+        // Daily (`1D`), Weekly (`1W`), or Monthly (`1M`) aggregation (`keel-data.js` lines 376–386).
+        let startLookupTD = isTradingDay(dayOffset: day) ? day : previousTradingDay(before: day)
+        guard var idx = calendar.tradingDayIndex[startLookupTD] else {
+            return []
+        }
+        if isTradingDay(dayOffset: day) && until <= 570 {
+            idx += 1
+        }
+        let defaultWant: Int
+        switch interval {
+        case .week1: defaultWant = 104
+        case .month1: defaultWant = 24
+        default: defaultWant = 250
+        }
+        let want = count > 0 ? count : defaultWant
+
+        func bucketKey(_ d: Int) -> Int {
+            switch interval {
+            case .week1:
+                let w = weekdayIndex(dayOffset: d)
+                return d - ((w + 6) % 7)
+            case .month1:
+                let td = TradeDate(mockDayOffset: d)
+                return td.year * 12 + (td.month - 1)
+            default:
+                return d
+            }
+        }
+
+        struct AggregatedDayBar {
+            var day: Int
+            var open: Double
+            var high: Double
+            var low: Double
+            var close: Double
+            var volume: Int
+            var vwap: Double?
+            let groupKey: Int
+        }
+
+        var accumulated: [AggregatedDayBar] = []
+        accumulated.reserveCapacity(want + 1)
+        while idx <= maxHistoricalDailyBars && accumulated.count <= want {
+            let d = calendar.tradingDays[idx]
+            let st = computedRegularStats(S, dayOffset: d, until: (d == day) ? until : nil)
+            let g = bucketKey(d)
+            if !accumulated.isEmpty && accumulated[0].groupKey == g {
+                accumulated[0].day = d
+                accumulated[0].open = st.bar.open
+                accumulated[0].high = max(accumulated[0].high, st.bar.high)
+                accumulated[0].low = min(accumulated[0].low, st.bar.low)
+                accumulated[0].volume += st.bar.volume
+                accumulated[0].vwap = nil
+            } else {
+                accumulated.insert(
+                    AggregatedDayBar(
+                        day: d,
+                        open: st.bar.open,
+                        high: st.bar.high,
+                        low: st.bar.low,
+                        close: st.bar.close,
+                        volume: st.bar.volume,
+                        vwap: (interval == .day1) ? st.vwap : nil,
+                        groupKey: g
+                    ),
+                    at: 0
+                )
+            }
+            idx += 1
+        }
+
+        let sliced = accumulated.count > want ? Array(accumulated.suffix(want)) : accumulated
+        return sliced.map { b in
+            Bar(
+                timestamp: easternTimestamp(dayOffset: b.day, minuteET: 570),
+                open: b.open,
+                high: b.high,
+                low: b.low,
+                close: b.close,
+                volume: b.volume,
+                vwap: b.vwap,
+                interval: interval,
+                session: SessionKind.regular.rawValue,
+                tradeDayOffset: b.day
+            )
+        }
+    }
+
+    /// Contract-aware overload of `bars(...)` matching `KeelBroker.bars(contract:interval:query:extendedHours:keepUpToDate:)`.
+    public static func bars(
+        contract: Contract,
+        interval: BarInterval,
+        query: BarQuery = .latest(),
+        extendedHours: Bool = true
+    ) -> [Bar] {
+        let resolvedDayOffset: Int?
+        let resolvedUntil: Int?
+        if let endTimestamp = query.endTimestamp {
+            let wall = EasternWallTime(date: endTimestamp)
+            let calOffset = wall.calendarDate.mockDayOffset
+            let tdOffset = tradeDateOffset(dayOffset: calOffset, minuteET: wall.minuteOfDay)
+            resolvedDayOffset = tdOffset
+            resolvedUntil = (calOffset < tdOffset) ? (wall.minuteOfDay - 1_440) : wall.minuteOfDay
+        } else {
+            resolvedDayOffset = query.tradeDate?.mockDayOffset
+            resolvedUntil = query.untilMinuteET
+        }
+
+        var resolvedCount = query.maxCount
+        if resolvedCount == nil, let durationDays = query.durationTradingDays {
+            if !interval.isIntraday {
+                resolvedCount = durationDays
+            } else if let mins = intradayMinutes(for: interval) {
+                let perDay = (extendedHours && contract.kind != .index && contract.kind != .option)
+                    ? (1_440 / mins)
+                    : (390 / mins)
+                resolvedCount = max(1, durationDays * max(1, perDay))
+            }
+        }
+
+        if contract.kind == .option, let opt = contract.option {
+            return makeOptionBars(
+                underlying: contract.symbol,
+                option: opt,
+                interval: interval,
+                dayOffset: resolvedDayOffset ?? 0,
+                untilMinuteET: resolvedUntil,
+                count: resolvedCount
+            )
+        }
+
+        return bars(
+            symbol: contract.symbol,
+            interval: interval,
+            dayOffset: resolvedDayOffset,
+            untilMinuteET: resolvedUntil,
+            count: resolvedCount,
+            extendedHours: extendedHours
+        )
+    }
+
+    /// SMART `15m` lock-screen candle series starting at `9:00 PM` ET the evening before (`LOCK6-IB.md` Q5, `68` buckets at canonical `1:52 PM` ET).
+    public static func lockScreenBars(symbol rawSymbol: String, dayOffset: Int = 0) -> [Bar] {
+        bars(symbol: rawSymbol, interval: .minute15, dayOffset: dayOffset, extendedHours: true)
+            .filter { $0.session != SessionKind.early.rawValue }
+    }
+
+    // MARK: - Private Intraday, Sub-Minute, and Option Bar Helpers
+
+    private static func intradayMinutes(for interval: BarInterval) -> Int? {
+        switch interval {
+        case .minute1: return 1
+        case .minute5: return 5
+        case .minute15: return 15
+        case .minute30: return 30
+        case .hour1: return 60
+        case .hour4: return 240
+        default: return nil
+        }
+    }
+
+    private static func makeTradeDayIntradayBars(
+        _ S: SymbolSeries,
+        stepMinutes k: Int,
+        tradeDay T: Int,
+        until: Int,
+        extendedHours: Bool
+    ) -> [(raw: RawComputedBar, tradeDay: Int)] {
+        let segs = barSegments(forTradeDay: T, extendedHours: extendedHours)
+        guard !segs.isEmpty else { return [] }
+        var out: [(raw: RawComputedBar, tradeDay: Int)] = []
+        for seg in segs {
+            let D = fullDayMinutes(S, dayOffset: seg.calendarDay)
+            let u = (seg.calendarDay < T) ? (until < 0 ? until + 1_440 : 1_440) : until
+            var s = seg.startMinute
+            while s < seg.endMinute && s < u {
+                let e = min(s + k, seg.endMinute, u)
+                let bar = makeRawBar(
+                    S,
+                    prices: D.prices,
+                    volumes: D.volumes,
+                    m0: 0,
+                    day: seg.calendarDay,
+                    start: s,
+                    end: e,
+                    session: seg.session
+                )
+                out.append((bar, T))
+                s += k
+            }
+        }
+        return out
+    }
+
+    private static func makeSubMinuteBars(
+        _ S: SymbolSeries,
+        interval: BarInterval,
+        stepSeconds: Int,
+        tradeDay T: Int,
+        untilMinuteET: Int,
+        count: Int,
+        extendedHours: Bool
+    ) -> [Bar] {
+        let minuteBars = bars(
+            symbol: S.symbol,
+            interval: .minute1,
+            dayOffset: T,
+            untilMinuteET: untilMinuteET,
+            count: count > 0 ? max(1, (count * stepSeconds + 59) / 60 + 2) : 60,
+            extendedHours: extendedHours
+        )
+        let bucketsPerMinute = max(1, 60 / max(1, stepSeconds))
+        var out: [Bar] = []
+        out.reserveCapacity(minuteBars.count * bucketsPerMinute)
+        for mBar in minuteBars {
+            let wall = EasternWallTime(date: mBar.timestamp)
+            let d = wall.calendarDate.mockDayOffset
+            let m = wall.minuteOfDay
+            for b in 0..<bucketsPerMinute {
+                let sec0 = b * stepSeconds
+                let sec1 = min(60, sec0 + stepSeconds)
+                let o = price(symbol: S.symbol, dayOffset: d, minuteET: Double(m) + Double(sec0) / 60.0) ?? mBar.open
+                let c = price(symbol: S.symbol, dayOffset: d, minuteET: Double(m) + Double(sec1) / 60.0) ?? mBar.close
+                let key = (d * 1_440 + m) * 60 + sec0
+                let wig = S.sm * 0.18
+                let hi = roundToTick(
+                    minTick: S.minTick,
+                    decimals: S.decimals,
+                    value: max(o, c) * (1.0 + wig * KDMath.hs(S.seed &+ 81, key))
+                )
+                let lo = roundToTick(
+                    minTick: S.minTick,
+                    decimals: S.decimals,
+                    value: min(o, c) * (1.0 - wig * KDMath.hs(S.seed &+ 83, key))
+                )
+                let subVol = mBar.volume / bucketsPerMinute
+                out.append(
+                    Bar(
+                        timestamp: mBar.timestamp.addingTimeInterval(Double(sec0)),
+                        open: o,
+                        high: hi,
+                        low: lo,
+                        close: c,
+                        volume: subVol,
+                        interval: interval,
+                        session: mBar.session,
+                        tradeDayOffset: mBar.tradeDayOffset
+                    )
+                )
+            }
+        }
+        return (count > 0 && out.count > count) ? Array(out.suffix(count)) : out
+    }
+
+    private static func makeOptionBars(
+        underlying: String,
+        option: OptionSpec,
+        interval: BarInterval,
+        dayOffset: Int,
+        untilMinuteET: Int?,
+        count: Int?
+    ) -> [Bar] {
+        // IB Gateway provides intraday option bars during regular hours only (no daily/weekly/monthly EOD option bars, `IB-INTERFACES.md` §3).
+        guard interval.isIntraday else { return [] }
+        let stepMinutes = intradayMinutes(for: interval) ?? 1
+        let stockBars = bars(
+            symbol: underlying,
+            interval: BarInterval(rawValue: "\(stepMinutes)m") ?? .minute5,
+            dayOffset: dayOffset,
+            untilMinuteET: untilMinuteET,
+            count: count,
+            extendedHours: false
+        )
+        guard let expiryDate = TradeDate(yyyymmdd: option.expiry) else { return [] }
+        let baseDte = max(0, expiryDate.calendarDays(from: .canonicalMockToday))
+        let solvedIV = ChainAndBookGenerator.optionImpliedVolatility(
+            underlying: underlying,
+            expiryId: option.expiry,
+            strike: option.strike,
+            right: option.right
+        )
+
+        return stockBars.map { uBar in
+            let wall = EasternWallTime(date: uBar.timestamp)
+            let d = wall.calendarDate.mockDayOffset
+            let m = wall.minuteOfDay
+            let tYears = max(
+                1e-6,
+                BlackScholes.timeToExpiryYears(dte: baseDte) + Double(-d * 1_440 + canonicalNowMinuteET - m) / 525_600.0
+            )
+            let o = KDMath.r2(BlackScholes.evaluate(spot: uBar.open, strike: option.strike, timeToExpiryYears: tYears, volatility: solvedIV, right: option.right).price)
+            let c = KDMath.r2(BlackScholes.evaluate(spot: uBar.close, strike: option.strike, timeToExpiryYears: tYears, volatility: solvedIV, right: option.right).price)
+            let pAtHigh = KDMath.r2(BlackScholes.evaluate(spot: uBar.high, strike: option.strike, timeToExpiryYears: tYears, volatility: solvedIV, right: option.right).price)
+            let pAtLow = KDMath.r2(BlackScholes.evaluate(spot: uBar.low, strike: option.strike, timeToExpiryYears: tYears, volatility: solvedIV, right: option.right).price)
+            let hi = max(o, c, pAtHigh, pAtLow)
+            let lo = max(0.01, min(o, c, pAtHigh, pAtLow))
+            return Bar(
+                timestamp: uBar.timestamp,
+                open: max(0.01, o),
+                high: max(0.01, hi),
+                low: lo,
+                close: max(0.01, c),
+                volume: max(1, uBar.volume / 2_500),
+                interval: interval,
+                session: SessionKind.regular.rawValue,
+                tradeDayOffset: uBar.tradeDayOffset
+            )
+        }
+    }
+}
