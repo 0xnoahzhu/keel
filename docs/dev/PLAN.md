@@ -544,7 +544,12 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
 
 ### T20 — `IBBroker` Adapter Conforming to `KeelBroker` End-to-End Over `MockGateway` (`logic`)
 - **Goal:** Implement `public actor IBBroker: KeelBroker` in `KeelIB` translating every `KeelBroker` stream and command to `IBClient` without `KeelCore` or `KeelApp` ever importing `KeelWire` or `KeelIB` (Rule 12), normalizing IB quirks (`$LEDGER-` currency tags, `Cushion` fraction vs percent, tick `21` volume units, `360` combo preview fallback to `.keelEstimate`, `10378` mapping, `reqPnL` + 3-min `AccountSummary` merge, outage catch-up counts), and passing a shared `KeelBroker` conformance suite against `MockGateway`. The functions that `T26` added to the protocol belong to it (`SCHEDULE`, `OPTION_IMPLIED_VOLATILITY`, `HISTORICAL_VOLATILITY`, the role of a reader of quotes).
-- **Read:** `docs/dev/RULES.md` (Rules 12, 13), `design/docs/IB-INTERFACES.md` (§2–7), `design/docs/FEATURE-SPEC.md` (§1–4, §6, §9.1–9.3), `design/r13/LOCK6-IB.md`.
+- **Repair first** (found while `T12` was built, see its report):
+  1. After 1101 `IBClient` asks for everything again inside the loop that reads. With more than about 45 lines it reads nothing until the pacing lets the last question go. Asking again gets a task of its own; what arrives meanwhile is read at once.
+  2. An order condition of a type the client does not know is read as a price condition. It stays unknown, and the order says that it waits for a condition Keel does not show.
+  3. `settlementMethod` of an option (delivery or cash) is read and kept with the contract.
+  4. Code 420 belongs to a category. `TestClock.waitForSleepers` ends when its task is cancelled.
+- **Read:** `docs/dev/{RULES,ANSWERS,GATEWAY-FACTS}.md` (Rules 12, 13), `docs/dev/reports/{T11,T12}.md`, `Tests/KeelIBTests/MockGatewayRig.swift`, `design/docs/IB-INTERFACES.md` (§2–7), `design/docs/FEATURE-SPEC.md` (§1–4, §6, §9.1–9.3), `design/r13/LOCK6-IB.md`.
 - **Create:** `Sources/KeelIB/{IBBroker,IBContractMapper,IBOrderMapper,IBAccountAggregator}.swift`, `Tests/KeelIBTests/IBBrokerConformanceTests.swift`.
 - **Test:** Shared `KeelBroker` behavior suite run over `IBBroker` ↔ `IBClient` ↔ `MockTransport` ↔ `MockGateway`: connection/outage recovery event counts, 18 account figures + `$LEDGER-`/`Cushion` normalization, positions & greeks, all 18+10 order types + brackets + `BAG` `360` fallback + `10378` preview + `exerciseOption`, quotes/depth/prints/bars/VAP/chains/news/scanners/search/metadata, and budget telemetry (`IB-INTERFACES.md` §7, Rules 12, 13).
 
