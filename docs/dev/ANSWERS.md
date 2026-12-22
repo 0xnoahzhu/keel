@@ -33,3 +33,10 @@
 
 - Realized P&L per position: do not use `PnLSingle.realizedPNL`, IB's own texts disagree about its period. Today's realized P&L of a position is the sum of the realized P&L in the commission reports of today's executions (by Keel's trade date); the account's figure comes from the account-level P&L subscription. `T20` fills the model that way and lists the point as untested against a real Gateway; the simulated broker does the same.
 - Pin risk: keep it, with the thresholds as built. It is an addition to the mockup, so the interface shows it in the same place and style as the assignment warning, never as a second warning for the same contract.
+
+## Added 2026-12-21, after the acceptance of T13
+
+- Section 1.2 of the plan shows the broker protocol as it was first planned. What `T21` changes in it wins, and the code is the reference after that.
+- Identity: quotes, books, prints, bars and greeks are kept by `Contract.id` everywhere above the broker, never by symbol.
+- Ready-made English text in the domain and broker models (`timeLabel`, `label`, `longLabel`, `extraLabel`, `asOfLabel` and the like) is for logs, tests and the simulated data. View models and views build what the user reads from the raw value, through the localizer, in the user's language (rule 16). Text that comes from IB itself (headlines, articles, bulletins, error messages, company names) is shown as it is.
+- T13, the scanners: six presets, as built.
