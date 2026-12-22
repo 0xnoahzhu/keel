@@ -3,7 +3,7 @@
    QK6(id, st, set, ctx) → the panel's model (with start and end, the marks). Question: what was this order, and why did it end? A quiet panel: the order is over.
    ctx (all optional; a board gives none): tick, cancelled (the rows, by default the board's four dates), rows (positions),
      go { again, closePanel, open, drag, home }: what the commands and the title bar do (nothing by default) */
-const QK6days = [0, -1, -2, -3];   // the trade dates the kind board's slice shows (those that have cancelled orders)
+const QK6days = [0];   // IBKR gives the cancelled orders of today only (the owner, 2026-12-22: what the interface does not give is left out)
 const QK6list = () => QK6days.reduce((a, d) => a.concat(KD.CANCELLED[String(d)] || []), []);
 function QK6(id, st, set, ctx) {
   ctx = ctx || {};

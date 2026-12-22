@@ -1,4 +1,7 @@
 # Part watchlist (prefix `wl-`)
+
+> Since 2026-12-22 the prototype has another list part: one list at a time, sorted by its column heads, put in order by dragging. Its source is `kit/app-snap/peek/parts/watchlist.*` (in the repository `design/mockup-src/app/parts/watchlist.*`), its rules are in the repository's `docs/dev/ANSWERS.md`. What follows describes the older part of `kit/app`, kept for the older boards.
+
 The user's lists of symbols (lists and Charts sets are the same objects: core's `st.lists`). Status: stage 2 (both layouts, the Add Symbol and alert popovers, the Manage Lists sheet). Tests: `node kit/app/t_nav.js`. Demo: `src/ZZ-Nav.src.html`.
 
 ## Fragments

@@ -93,12 +93,12 @@ function tileMenu(A, set, sym, i, host, iv, st) {
   m.push({sep: true}, auto ? {label: 'Remove from Set', off: true, why: set ? autoWhy(set) : ''} : {label: 'Remove from ' + set.name, run: () => A.do.listRemove(set.id, sym)});
   return m;
 }
+// one set's own commands; New List and Manage Lists… are at the foot of the sidebar's popover of lists
 function setMenu(A, l) {
   const g = S(A), out = g.outs.some(o => o.id === l.id);
-  if (l.auto) return [{label: 'Rename', off: true, why: autoWhy(l)}, {label: 'Move Left', run: () => A.do.listMove(l.id, -1)}, {label: 'Move Right', run: () => A.do.listMove(l.id, 1)}, {sep: true},
-    {label: out ? 'Bring Window to Front' : 'Pop Out', run: () => popOut(A, l.id)}, {label: 'Hide Set', run: () => A.do.listHide(l.id, true)}, {label: 'Manage Sets…', id: 'manageLists'}];
-  return [{label: 'Rename', run: () => A.put('grid', {ren: l.id, renText: l.name})}, {label: 'Move Left', run: () => A.do.listMove(l.id, -1)}, {label: 'Move Right', run: () => A.do.listMove(l.id, 1)}, {sep: true},
-    {label: out ? 'Bring Window to Front' : 'Pop Out', run: () => popOut(A, l.id)}, {label: 'Manage Sets…', id: 'manageLists'}, {sep: true}, {label: 'Delete Set…', danger: true, run: () => askDelete(A, l)}];
+  if (l.auto) return [{label: out ? 'Bring Window to Front' : 'Pop Out', run: () => popOut(A, l.id)}, {label: 'Hide Set', run: () => A.do.listHide(l.id, true)}];
+  return [{label: 'Rename', run: () => A.put('grid', {ren: l.id, renText: l.name})}, {sep: true},
+    {label: out ? 'Bring Window to Front' : 'Pop Out', run: () => popOut(A, l.id)}, {sep: true}, {label: 'Delete Set…', danger: true, run: () => askDelete(A, l)}];
 }
 function askDelete(A, l) {
   A.do.alert({title: 'Delete the set “' + l.name + '”?', text: 'It is also the watchlist list ' + l.name + ', so it goes there too. Edit › Undo brings it back.',
@@ -122,7 +122,7 @@ function results(A, set) {
 }
 
 KA.part('grid', {
-  init: () => ({set: 'mine', iv: '5m', ivs: {}, syncIv: true, syncCross: true, lens: false, hover: -1, pin: -1, arrange: 'list', q: '', hi: 0, cross: null, outs: [], ren: null, renText: ''}),
+  init: () => ({set: 'mine', iv: '5m', ivs: {}, syncIv: true, syncCross: true, lens: false, hover: -1, pin: -1, arrange: 'list', q: '', hi: 0, cross: null, outs: [], ren: null, renText: '', mv: null}),
   vals: (A, opts) => {
     const st = A.st, g = st.grid, o = opts || {}, B = box0(o.box), bar = o.bar !== false, set = curSet(A);
     const syms = set ? arrange(A, set.syms, g.arrange).slice(0, MAX) : [], n = syms.length;
@@ -133,7 +133,8 @@ KA.part('grid', {
     // the tools row
     const L = sets(A).map(l => ({...l, out: g.outs.some(x => x.id === l.id)}));
     const fit = fitTabs(L, set && set.id, Math.max(60, B.w - 16 - 640 - (A.moment.live ? 0 : 170)));
-    const tab = l => ({k: 'set-' + l.id, name: l.name, out: l.out, ren: g.ren === l.id, cls: 'tab gr-tab' + (set && l.id === set.id ? ' on' : ''),
+    const tab = (l, i) => ({k: 'set-' + l.id, name: l.name, out: l.out, ren: g.ren === l.id, cls: 'tab gr-tab' + (set && l.id === set.id ? ' on' : '') + KA.pressCls(g.mv, i), sty: KA.pressSty(g.mv, i),
+      down: e => {if (g.ren !== l.id) KA.press(A, e, {root: '.gr-tabs', axis: 'x', from: i, set: mv => A.put('grid', {mv}), drop: to => KA.moveList(A, fit.shown.map(x => x.id), i, to)});}, // the tabs are the lists: dragging one puts the list in that place
       tip: l.auto ? autoWhy(l) : 'Double-click to rename', pick: () => {A.put('grid', {set: l.id, pin: -1, hover: -1});},
       dbl: () => {if (!l.auto) A.put('grid', {ren: l.id, renText: l.name});}, menu: e => A.do.ctx(e, setMenu(A, l))});
     const full = !set || set.auto || n >= MAX, addWhy = !set ? 'Choose a set first.' : set.auto ? autoWhy(set) : n >= MAX ? 'A set holds up to 16 symbols. Remove one first.' : 'Add a stock, ETF or index to ' + set.name + ' (A)';
@@ -142,8 +143,8 @@ KA.part('grid', {
       k: 'grid', bar, note, replaying: !A.moment.live, replayText: A.moment.live ? '' : 'Replaying ' + KD.dayInfo(A.moment.day).short + ', ' + KD.fmt.hm(A.moment.minute) + ' ET', noteOn: note.on, tiles, has: n > 0, empty: n === 0,
       emptyText: set ? (set.auto ? set.name + ' has no symbols right now. It fills itself from your account.' : set.name + ' has no symbols yet. Add one to see its chart.') : 'There is no set to show.',
       emptyAdd: !full, area: 'width: ' + area.w + 'px; height: ' + area.h + 'px', leave: () => {A.after('grid.lens', 0, null); if (g.hover !== -1 && g.pin < 0) A.put('grid', {hover: -1});},
-      tabs: fit.shown.map(tab), more: fit.rest.length > 0, moreLabel: '+' + fit.rest.length, moreAll: !fit.rest.length,
-      moreMenu: e => A.do.ctx(e, fit.rest.map(l => ({label: l.name + (l.out ? ' (in its own window)' : ''), run: () => A.put('grid', {set: l.id, pin: -1, hover: -1})})).concat([{sep: true}, {label: 'New Set…', id: 'newList'}, {label: 'Manage Sets…', id: 'manageLists'}])),
+      tabs: fit.shown.map(tab), tabsCls: 'tabs sm gr-tabs' + (g.mv ? ' cr-mv' : ''), more: fit.rest.length > 0, moreLabel: '+' + fit.rest.length,
+      moreMenu: e => A.do.ctx(e, fit.rest.map(l => ({label: l.name + (l.out ? ' (in its own window)' : ''), run: () => A.put('grid', {set: l.id, pin: -1, hover: -1})}))),
       renText: g.renText, renType: e => A.put('grid', {renText: e.target.value}), renKey: e => {if (e.key === 'Enter') {e.preventDefault(); commitRen(A);}}, renBlur: () => commitRen(A),
       ivs: IVS.map(x => ({label: x, k: 'iv-' + x, cls: 'seg-i' + (x === g.iv ? ' on' : ''), tip: 'Show every tile in ' + x + ' bars', pick: () => A.put('grid', {iv: x, ivs: {}})})),
       sync: e => A.do.ctx(e, [{head: 'Link the Tiles'}, {label: 'Interval', chk: g.syncIv, run: () => A.put('grid', gg => ({syncIv: !gg.syncIv, ivs: {}}))}, {label: 'Crosshair', chk: g.syncCross, run: () => A.put('grid', gg => ({syncCross: !gg.syncCross, cross: null}))}]),
@@ -218,4 +219,5 @@ function outVals(A, w, j) {
 KA.parts.grid.layout = (n, box, focus) => (focus >= 0 ? KC.lens(n, box, GAP, focus, 2.2) : KC.grid(n, box, GAP));
 KA.parts.grid.arrange = arrange;
 KA.parts.grid.fitTabs = fitTabs;
+KA.parts.grid.setMenu = setMenu;
 })();

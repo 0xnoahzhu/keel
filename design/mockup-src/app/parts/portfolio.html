@@ -84,14 +84,14 @@
       <div class="tbl-head pf-head"><div class="th">Time (ET)</div><div class="th">Symbol</div><div class="th">Order</div><div class="th num">Qty</div><div class="th">TIF</div><div class="th">Reason</div><div class="th"></div></div>
       <div class="tbl-body pf-body">
         <sc-for list="{{portfolio.can.rows}}" as="r" hint-placeholder-count="5">
-          <sc-if value="{{r.head}}" hint-placeholder-val="{{ false }}"><div class="pf-day" data-k="{{r.k}}"><b>{{r.label}}</b><span class="muted">{{r.count}}</span><span class="grow"></span><span class="tag" data-tip="{{r.srcTip}}">{{r.src}}</span></div></sc-if>
-          <sc-if value="{{r.row}}" hint-placeholder-val="{{ true }}"><div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}">
+          <div class="{{r.cls}}" data-k="{{r.k}}" onClick="{{r.pick}}" onDoubleClick="{{r.dbl}}" onContextMenu="{{r.menu}}">
             <span><span class="link num pf-tl" data-tip="Replay this moment" onClick="{{r.replay}}">{{r.time}}</span></span><span><b>{{r.sym}}</b></span><span>{{r.order}}</span><span class="num">{{r.qty}}</span><span>{{r.tif}}</span><span class="muted">{{r.reason}}</span>
             <span class="pf-acts"><div class="btn sm" onClick="{{r.replay}}">Replay This Moment</div></span>
-          </div></sc-if>
+          </div>
         </sc-for>
       </div>
     </div>
+    <sc-if value="{{portfolio.can.none}}" hint-placeholder-val="{{ false }}"><div class="pf-line t-callout muted" data-k="pf-can-none">No cancelled orders today.</div></sc-if>
   </div></sc-if>
 </div>
 <!-- @@/FRAG -->
@@ -127,7 +127,7 @@
   <div class="pf-prow"><span class="t-head grow">Columns</span><span class="cr-why" data-tip="Restore the default order and widths"><div class="btn sm" data-k="pf-cols-reset" onClick="{{portfolio.cols.reset}}">Reset to Default</div></span><div class="btn sm pri" data-k="pf-cols-done" onClick="{{portfolio.cols.done}}">Done</div></div>
   <div class="pf-chs">
     <div class="pf-chc"><div class="t-sub muted">Shown, in order</div>
-      <sc-for list="{{portfolio.cols.shown}}" as="c" hint-placeholder-count="8"><div class="{{c.cls}}" data-k="{{c.k}}" style="{{c.style}}" onContextMenu="{{c.menu}}"><sc-if value="{{c.free}}" hint-placeholder-val="{{ true }}"><span class="pf-cgrip" data-tip="Drag to reorder" onPointerDown="{{c.grip}}"><svg class="ic s"><use href="#k-grip"/></svg></span></sc-if><sc-if value="{{c.pin}}" hint-placeholder-val="{{ false }}"><span class="pf-cgrip faint"></span></sc-if><span class="grow ell">{{c.label}}</span><sc-if value="{{c.pin}}" hint-placeholder-val="{{ false }}"><span class="t-sub muted">Always first</span></sc-if><sc-if value="{{c.free}}" hint-placeholder-val="{{ true }}"><span class="pf-x" data-k="pf-cc-hide" data-tip="Hide this column" onClick="{{c.hide}}"><svg class="ic s"><use href="#k-xmark"/></svg></span></sc-if></div></sc-for>
+      <sc-for list="{{portfolio.cols.shown}}" as="c" hint-placeholder-count="8"><div class="{{c.cls}}" data-k="{{c.k}}" style="{{c.style}}"><sc-if value="{{c.free}}" hint-placeholder-val="{{ true }}"><span class="pf-cgrip" data-tip="Drag to reorder" onPointerDown="{{c.grip}}"><svg class="ic s"><use href="#k-grip"/></svg></span></sc-if><sc-if value="{{c.pin}}" hint-placeholder-val="{{ false }}"><span class="pf-cgrip faint"></span></sc-if><span class="grow ell">{{c.label}}</span><sc-if value="{{c.pin}}" hint-placeholder-val="{{ false }}"><span class="t-sub muted">Always first</span></sc-if><sc-if value="{{c.free}}" hint-placeholder-val="{{ true }}"><span class="pf-x" data-k="pf-cc-hide" data-tip="Hide this column" onClick="{{c.hide}}"><svg class="ic s"><use href="#k-xmark"/></svg></span></sc-if></div></sc-for>
     </div>
     <div class="pf-chc pf-chr"><sc-for list="{{portfolio.cols.groups}}" as="g" hint-placeholder-count="4"><div class="t-sub muted pf-cgh">{{g.label}}</div><sc-for list="{{g.items}}" as="c" hint-placeholder-count="3"><div class="pf-cc" data-k="{{c.k}}" data-tip="{{c.tip}}"><span class="grow ell">{{c.label}}</span><span class="pf-x" data-k="pf-ca-add" data-tip="Show this column" onClick="{{c.add}}"><svg class="ic s"><use href="#k-plus"/></svg></span></div></sc-for></sc-for><sc-if value="{{portfolio.cols.none}}" hint-placeholder-val="{{ false }}"><div class="t-callout muted">Every column is shown.</div></sc-if></div>
   </div>

@@ -15,6 +15,8 @@ function QK4(id, st, set, ctx) {
   const buy = o.side === 'BUY', side = buy ? 'Buy' : 'Sell', tone = buy ? 'up' : 'down', left = o.qty - (o.filled || 0), tab = st.tab || 'overview';
   // an option or a combination order: its price is the option's (or the net), not a level on the stock's chart
   const opt = !!(o.legs || o.kind === 'opt' || o.opt), mult = opt ? o.mult || 100 : 1;
+  // an option order has the hours of its own contract, not the stock's sessions (KD.optionHours, docs/HOURS-SPEC.md)
+  const ox = opt ? KD.optionHours(sym) : null, oxt = !!ox && ox.ext && o.hours === 'extended', win = ox ? (oxt ? [[450, 565], [570, 975]] : [[570, ox.close]]) : null;
   // the price that decides it: a stop (and a stop limit) is decided by its stop price, a limit by its limit; a market order has none
   const stop = /^(STP|TRAIL)/.test(String(o.type || '')), px = opt ? null : o.px != null ? o.px : null, pw = stop ? 'stop' : 'limit';
   // which way the market must move for it to work: a buy limit or a sell stop waits for a lower price, a sell limit or a buy stop for a higher one
@@ -30,8 +32,9 @@ function QK4(id, st, set, ctx) {
 
   // when can it fill: the order's covered sessions on this trade date (KD.coverage) and the time left in them today
   const cov = KD.coverage(o.hours || 'regular'), nowIn = cov.find((g) => cov.nowAt != null && cov.nowAt >= g.from && cov.nowAt < g.to);
-  const workMin = cov.filter((g) => g.covered).reduce((a, g) => a + g.hoursLong * 60, 0), endMin = th.until - NM;
-  const leftMin = nowIn && nowIn.covered ? Math.max(0, endMin) : 0;
+  const until = win ? win[win.length - 1][1] : th.until;
+  const workMin = win ? win.reduce((a, w) => a + w[1] - w[0], 0) : cov.filter((g) => g.covered).reduce((a, g) => a + g.hoursLong * 60, 0), endMin = until - NM;
+  const leftMin = (win ? win.some((w) => NM >= w[0] && NM < w[1]) : nowIn && nowIn.covered) ? Math.max(0, endMin) : 0;
 
   // if it fills: the position afterwards (Keel computes it); a market order at the last price
   const fpx = o.px != null ? o.px : q.last;
@@ -63,9 +66,9 @@ function QK4(id, st, set, ctx) {
       { tip: mktWord + ' ' + n2(mkt) + ' at ' + T.hm + '; it can ' + (stop ? 'trigger' : 'fill') + ' once the ' + mktWord.toLowerCase() + ' reaches ' + n2(px) })
       : F.text(opt ? 'Price' : 'Price now', opt ? (o.px != null ? n2(o.px) : 'Market') : n2(mkt), { tip: opt ? 'The order’s price for the option' : 'A market order fills at the price there is' }),
     F.text('Placed', o.placed || 'Today', { tip: o.ibId ? 'IB order id ' + o.ibId : 'Sent from Keel in this session' }),
-    F.text('Trading hours', d.hoursText, { mark: d.hoursMark, tip: th.hint }),
+    F.text('Trading hours', d.hoursText, { mark: d.hoursMark, tip: ox ? (oxt ? 'Regular hours, also 7:30 to 9:25 AM and until 4:15 PM ET' : ox.regular) : th.hint }),
     F.meter('Can still fill today', leftMin ? QK4dur(leftMin) : 'Not now', workMin ? leftMin / workMin * 100 : 0,
-      { tip: leftMin ? 'Its hours end at ' + fm.hm(th.until) + ' ET on this trade date' : 'Outside its trading hours now' }),
+      { tip: leftMin ? 'Its hours end at ' + fm.hm(until) + ' ET on this trade date' : 'Outside its trading hours now' }),
     F.text(buy ? (o.px != null ? 'Cost at the ' + pw : 'Cost at the last') : (o.px != null ? 'Proceeds at the ' + pw : 'Proceeds at the last'), n2(cost)),
     opt ? F.text('Filled', fm.n(o.filled || 0, 0) + ' of ' + fm.n(o.qty, 0))
       : F.text('After a fill', fm.n(after, 0) + ' @ ' + n2(avgAfter), { tip: 'The position and its average cost if all ' + fm.n(left, 0) + ' fill at ' + n2(fpx) }),
@@ -76,7 +79,7 @@ function QK4(id, st, set, ctx) {
   const details = [
     QP.group('Order', [F.sentence(d.sentence), F.text('IB order id', o.ibId ? String(o.ibId) : 'Not yet'), F.text('Placed', o.placed || 'Today'),
       F.text('Time in force', tif.label, { tip: tif.note }), F.text('State', d.state, { tip: stt.note })]),
-    QP.group('Trading hours', [F.sentence(KD.hoursStatus(o.hours || 'regular', o.tif)), F.sentence(KD.HOURS.sentences.work, { tone: 'muted' })], th.label, { cov: QP.coverage(o.hours || 'regular') }),
+    QP.group('Trading hours', [F.sentence(ox ? KD.optionStatus(sym, o.hours || 'regular', 0, NM) : KD.hoursStatus(o.hours || 'regular', o.tif)), F.sentence(KD.HOURS.sentences.work, { tone: 'muted' })], th.label, ox ? {} : { cov: QP.coverage(o.hours || 'regular') }),
     QP.group('Against the market', [F.text('Last', n2(q.last)), F.text('Bid × ask', n2(q.bid) + ' × ' + n2(q.ask))].concat(px == null ? [] : [
       F.text('From the last price', n2(Math.abs(px - q.last)), { note: QP.away(px, q.last), wide: true }),
       F.text('Closest since placed', n2(nearPx), { note: n2(gap) + ' ' + (dn ? 'above' : 'below') + ' the ' + pw + ', ' + nearAt, wide: true })]).concat([

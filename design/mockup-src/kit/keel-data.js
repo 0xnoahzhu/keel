@@ -163,10 +163,8 @@ ACCOUNT.dayPnl = r2(sum(POSITIONS, p => p.dayPnl)); // each position rounded to 
 fz(POSITIONS); fz(ACCOUNT);
 const mkC = (id, day, minute, sym, side, type, px, qty, tif, reason) => ({id, day, minute, sym, side, type, px, qty, tif, reason, source: day ? 'keel' : 'ib'});
 const CANCELLED = fz({
-0: [mkC('c1', 0, 665, 'NVDA', 'SELL', 'LMT', 195, 100, 'GTC', 'Cancelled by you in Keel'), mkC('c2', 0, 622, 'META', 'BUY', 'LMT', 590, 20, 'DAY', 'Replaced by you: now 596.00')],
-'-1': [mkC('c3', -1, 960, 'AMD', 'BUY', 'LMT', 132, 200, 'DAY', 'Expired at the close (DAY order)')],
-'-3': [mkC('c4', -3, 571, 'SPY', 'SELL', 'STP', 560, 200, 'GTC', 'Cancelled by you in Keel')]
-});
+0: [mkC('c1', 0, 665, 'NVDA', 'SELL', 'LMT', 195, 100, 'GTC', 'Cancelled by Trader'), mkC('c2', 0, 622, 'META', 'BUY', 'LMT', 590, 20, 'DAY', 'Cancelled by Trader')]
+}); // today only, in IBKR's words: IBKR gives no earlier days and no trace of a changed price (the owner, 2026-12-22)
 // price alerts are Keel's: IB's own alerts cannot be created or read through the API
 const ALERTS = fz([['a1', 'NVDA', 'above', 190, -4], ['a2', 'AAPL', 'below', 215, -3], ['a3', 'TSLA', 'below', 340, -2]].map(([id, sym, op, px, day]) => ({id, sym, op, px, mode: 'keel', on: true, day})));
 const ALERT_NOTE = 'Keel watches this while it is open. To act while Keel is closed, make it an order at IB with a price condition.';
@@ -228,7 +226,7 @@ const BULLETINS = fz([
 const SES = {early: ['Early', 1200, 1260], overnight: ['Overnight', 1260, 240], pre: ['Pre-market', 240, 570], regular: ['Regular', 570, 960], after: ['After-hours', 960, 1200], closed: ['Closed']};
 const SKEYS = Object.keys(SES).slice(0, 5);
 // the owner's sentences for the order's trading hours (docs/HOURS-SPEC.md section 2)
-const HX = {opt: 'Options trade in regular hours only.', lmt: 'The Early sessions take limit orders only.', day: 'The Early sessions take DAY orders only.', brk: 'A stop and target cannot be attached in the Early sessions (the stop is a stop order).',
+const HX = {opt: 'Options trade in regular hours only.', optEarly: 'Options have no Early session.', lmt: 'The Early sessions take limit orders only.', day: 'The Early sessions take DAY orders only.', brk: 'A stop and target cannot be attached in the Early sessions (the stop is a stop order).',
 ice: 'The Early sessions do not take iceberg orders.', cond: 'The Early sessions do not take conditional orders.', gat: 'The Early sessions do not take good-after-time orders.', rth: 'IOC, FOK and OPG orders work in regular trading hours only.',
 gw: 'Early + Day needs a newer IB Gateway (10.53, the Latest release).', work: 'IBKR keeps a working order in its trading hours: cancel it and place a new order to change them.', mkt: 'A market order fills in regular hours only. Use a limit to trade outside them.',
 refused: 'IB did not accept Early + Day for this order (10378). Choose Early or Extended hours.', tried: 'IB refused Early + Day when it was last tried (Dec 8). The preview will check again.', fok: 'FOK is for options only.', opgOpt: 'OPG is not for options.', opgType: 'OPG takes market or limit orders only.',
@@ -241,7 +239,17 @@ const TRADING_HOURS = fz([['regular', 'Regular hours', 'regular', 'Regular hours
 ['early', 'Early', 'early', 'Only IBKR\'s Early session, 8:00 to 9:00 PM ET (Sunday from 6:00 PM), on venues such as IBEOS while the exchanges pause. A DAY limit order, cancelled at 9:00 PM if not filled.', {exchange: 'EARLY'}, 'Early session'],
 ['earlyDay', 'Early + Day', SKEYS.join(' '), 'The Early session, then the whole next trading day outside regular hours too. A DAY limit order.', {exchange: 'SMART', includeEarly: true}, 'Early + Day']]
 .map(([key, label, covers, hint, api, words], i) => ({key, label, hint, covers: covers.split(' '), api, minGateway: i === 3 ? '10.53' : null, note: i === 3 ? HX.tried : null, canDefault: i < 2, mark: ['', 'EXT', 'EARLY', 'EARLY+DAY'][i], words, until: [960, 1200, 1260, 1200][i]})));
-const HT = Object.fromEntries(TRADING_HOURS.map(h => [h.key, h]));const ORDER_TYPES = fz([['LMT', 'Limit', 1, 0, 'Fills at your price or better.'], ['MKT', 'Market', 0, 0, 'Fills at whatever price is there. Regular hours only.'], ['STP', 'Stop', 0, 1, 'Becomes a market order when the stop price trades.'],
+const HT = Object.fromEntries(TRADING_HOURS.map(h => [h.key, h]));
+// options keep the hours of their own contract (read from a paper Gateway on 2026-12-22): OPT_X also trade 7:30 to 9:25 AM and until 4:15 PM ET, OPT_415 have a regular session until 4:15 PM, all others 9:30 AM to 4:00 PM
+const OPT_X = 'NVDA AAPL MSFT AMZN META TSLA AMD AVGO TSM GOOGL NFLX INTC MU MRVL PLTR ORCL BAC F PFE SPY QQQ IWM GLD'.split(' '), OPT_415 = 'SPY QQQ IWM GLD DIA SOXL SMH TLT'.split(' ');
+const optionHours = sym => {const r = String(sym || '').trim().split(/\s/)[0], ext = OPT_X.includes(r), late = OPT_415.includes(r); return {ext, close: late ? 975 : 960, until: ext || late ? 975 : 960, regular: `9:30 AM \u2013 ${late ? '4:15' : '4:00'} PM ET`, extended: ext ? '7:30 AM \u2013 4:15 PM ET' : ''};};
+// optionStatus(sym, hoursKey, day, minute): the status sentence for an option order, from the hours of its contract
+const optionStatus = (sym, key = 'regular', day = 0, minute = NOWM) => {
+const x = optionHours(sym), [d, m] = norm(day, minute), G = key === 'extended' && x.ext ? [[450, 565], [570, 975]] : [[570, x.close]], on = isTD(d) && G.find(g => m >= g[0] && m < g[1]);
+if (on) return `Works now until ${hm(on[1])} ET${on[1] === 565 ? ', then from 9:30 AM' : ''}.`;
+let e = d, n = isTD(d) && G.find(g => g[0] > m); if (!n) {do e++; while (!isTD(e)); n = G[0];}
+return `Starts ${ph(d, e, n[0], 'at ')}.`;};
+const ORDER_TYPES = fz([['LMT', 'Limit', 1, 0, 'Fills at your price or better.'], ['MKT', 'Market', 0, 0, 'Fills at whatever price is there. Regular hours only.'], ['STP', 'Stop', 0, 1, 'Becomes a market order when the stop price trades.'],
 ['STP LMT', 'Stop limit', 1, 1, 'Becomes a limit order when the stop price trades.'], ['TRAIL', 'Trailing stop', 0, 0, 'A stop that follows the price by an amount or a percentage.'], ['MOC', 'Market on close', 0, 0, 'Fills in the closing auction.'],
 ['LOC', 'Limit on close', 1, 0, 'Fills in the closing auction at your price or better.']].map(([id, label, p, s, note]) => ({id, label, word: label.toLowerCase(), needsPx: !!p, needsStop: !!s, note})));
 const TIFS = fz([['DAY', 'Day', 'Cancelled at the end of today’s session.'], ['GTC', 'Good till cancelled', 'Stays until it fills or you cancel it.'], ['IOC', 'Immediate or cancel', 'Fills what it can at once, cancels the rest.'], ['FOK', 'Fill or kill', 'Options only: fills in full at once or is cancelled.'],
@@ -552,16 +560,16 @@ const verLess = (a, b) => {const x = String(a).split('.'), y = String(b).split('
 const TYPEA = {MKT: 'a market order', STP: 'a stop', 'STP LMT': 'a stop limit', TRAIL: 'a trailing stop', MOC: 'a market-on-close order', LOC: 'a limit-on-close order'}, RTH = /^(IOC|FOK|OPG)$/;
 // hoursCheck(order): which trading hours, order types and times in force combine (docs/HOURS-SPEC.md); an inert choice carries the sentence that says why
 const hoursCheck = order => {
-const o = order || {}, hours = HT[o.hours] ? o.hours : 'regular', type = o.type || 'LMT', tif = o.tif || 'DAY', opt = o.kind === 'OPT' || o.option === true || /\s/.test(String(o.sym || '').trim()), early = /^early/.test(hours), lab = HT[hours].label, rth = RTH.test(tif);
+const o = order || {}, hours = HT[o.hours] ? o.hours : 'regular', type = o.type || 'LMT', tif = o.tif || 'DAY', opt = o.kind === 'OPT' || o.option === true || /\s/.test(String(o.sym || '').trim()), early = /^early/.test(hours), lab = HT[hours].label, rth = RTH.test(tif), optR = opt && !optionHours(o.sym).ext;
 const cond = !!(o.condition || (o.conditions && o.conditions.length)), problems = [], alt = ' Choose Regular or Extended hours for ';
-const why = k => (opt ? (k === 'regular' ? null : HX.opt) : o.working ? (k === hours ? null : HX.work) : k === 'regular' ? null : k === 'extended' ? (rth ? HX.rth : null) : type !== 'LMT' ? HX.lmt : tif !== 'DAY' ? HX.day : o.bracket ? HX.brk
+const why = k => (optR ? (k === 'regular' ? null : HX.opt) : opt && /^early/.test(k) ? HX.optEarly : o.working ? (k === hours ? null : HX.work) : k === 'regular' ? null : k === 'extended' ? (rth ? HX.rth : null) : type !== 'LMT' ? HX.lmt : tif !== 'DAY' ? HX.day : o.bracket ? HX.brk
 : o.iceberg || o.displaySize > 0 ? HX.ice : cond ? HX.cond : o.goodAfter ? HX.gat : k === 'earlyDay' && o.gateway != null && verLess(o.gateway, '10.53') ? HX.gw : null);
 const fact = t => (o.working && t !== tif && !/^(DAY|GTC|IOC)$/.test(t) ? HX.wtif : t === 'FOK' && !opt ? HX.fok : o.bracket && RTH.test(t) ? HX.brtif : t === 'OPG' ? (opt ? HX.opgOpt : /^(MKT|LMT)$/.test(type) ? null : HX.opgType) : null);
 const H = Object.fromEntries(TRADING_HOURS.map(h => [h.key, why(h.key)]));
 if (o.hours != null ? !HT[o.hours] : o.session != null) problems.push({field: 'hours', text: `${o.hours != null ? `Unknown trading hours “${o.hours}”` : 'The order has “session”: trading hours now go in “hours”'}. Use regular, extended, early or earlyDay; this order would be Regular hours.`});
 if (H[hours]) problems.push({field: 'hours', text: H[hours]});
 if (fact(tif)) problems.push({field: 'tif', text: fact(tif)});
-return {ok: !problems.length, hours, problems, warnings: type === 'MKT' && hours === 'extended' && !opt ? [HX.mkt] : [], locked: opt ? HX.opt : o.working ? HX.work : null,
+return {ok: !problems.length, hours, problems, warnings: type === 'MKT' && hours === 'extended' && !optR ? [HX.mkt] : [], locked: optR ? HX.opt : o.working ? HX.work : null,
 inert: {hours: H, type: Object.fromEntries(ORDER_TYPES.map(t => [t.id, early && t.id !== 'LMT' ? `${lab} takes limit orders only.${alt}${TYPEA[t.id]}.` : null])),
 tif: Object.fromEntries(TIFS.map(({id: t}) => [t, early && t !== 'DAY' ? `${lab} takes DAY orders only.${alt}${/^[IO]/.test(t) ? 'an' : 'a'} ${t} order.` : hours === 'extended' && RTH.test(t) ? HX.rth : fact(t)])),
 bracket: early ? `${lab} cannot attach a stop and target (the stop is a stop order).${alt}a bracket.` : rth ? HX.brtif : null}};
@@ -947,13 +955,14 @@ const BUDGET = fz({lines: 100, depth: 3, ticks: 3, scanners: 10, scannerRows: 50
 const TIFW = {DAY: 'day order', GTC: 'good till cancelled', IOC: 'immediate or cancel', FOK: 'fill or kill', GTD: 'good till date', OPG: 'at the open'};
 // describeOrder(o, tick): an order in words (trail, GTD date, Adaptive and condition included), its distance from the market, its state and its trading hours; a conditional order without a status is held at IB
 const condWords = c => (c.kind === 'price' ? `${c.sym} is ${c.op} ${fx(c.px)}` : c.text || c.kind);
+const untilOf = (o, h) => {if (o.kind !== 'OPT' && !o.opt && !/\s/.test(String(o.sym || '').trim())) return h.until; const x = optionHours(o.sym); return h.key === 'extended' ? x.until : x.close;};
 const describeOrder = (o, tick = 0) => {
 const p = o.type === 'MKT' ? null : /^(MIT|LIT)$/.test(o.type) ? o.stop : /STP|TRAIL/.test(o.type) && o.type !== 'STP LMT' && o.stop != null ? o.stop : o.px, q = quote(o.sym, tick), dist = p == null || !q ? 0 : rd((p / q.last - 1) * 100, 2), h = HT[o.hours] || HT.regular;
 const tr = o.type === 'TRAIL' && o.trail ? (o.trail.pct != null ? `${+o.trail.pct} %` : fx(o.trail.amt)) : null, cs = (o.conditions || []).map(condWords), status = o.status || (cs.length ? 'PreSubmitted' : 'Submitted'), st = ORDER_STATES[status] || ORDER_STATES.Submitted;
 const mw = menuWhat(o, o.opt && INST[o.sym] ? optionQuote(o.sym, o.opt, tick) || q : q), AE = OMI[entryOf(o.type, o.tif)], auc = AE && AE.auction ? auctionWords(AE) : null, what = mw || (tr ? `trailing stop ${tr}` : `${TYPEW[o.type] || o.type}${p == null ? '' : ' ' + fx(p)}`), gd = o.tif === 'GTD' && o.gtd ? ' ' + o.gtd : '', al = o.algo ? `IB Adaptive (${o.priority || 'Normal'})` : '', iff = cs.length ? `only if ${cs.join(' and ')}` : '';
 return {title: `${sideWord(o.side)} ${what}`, detail: `${fx(o.qty, 0)} ${o.sym} · ${o.tif || 'DAY'}${gd}${h.mark ? ' · ' + h.words : ''}${al ? ' · ' + al : ''}${iff ? ' · ' + iff : ''}`, distancePct: dist, distanceText: abs(dist) < 0.05 ? 'at the market' : `${fx(abs(dist), 1)}% ${dist < 0 ? 'below' : 'above'} the market`,
 state: st.label, stateNote: status === 'PreSubmitted' && cs.length ? `Held at IB until ${cs.join(' and ')}` : status === 'PreSubmitted' && p != null ? `Working · held at IB until ${fx(p)} trades` : status === 'PendingCancel' ? 'Cancelling: may still fill' : st.label, hours: h.key, hoursMark: h.mark, hoursText: h.label,
-sentence: `${sideWord(o.side)} ${fx(o.qty, 0)} ${o.sym}, ${what}, ${auc || `${gd ? 'good till' + gd : TIFW[o.tif || 'DAY'] || o.tif}, ${h.words} (until ${hm(h.until)} ET)`}${al ? ', ' + al : ''}${iff ? ', ' + iff : ''}`};
+sentence: `${sideWord(o.side)} ${fx(o.qty, 0)} ${o.sym}, ${what}, ${auc || `${gd ? 'good till' + gd : TIFW[o.tif || 'DAY'] || o.tif}, ${h.words} (until ${hm(untilOf(o, h))} ET)`}${al ? ', ' + al : ''}${iff ? ', ' + iff : ''}`};
 };// reviewWarnings(order): what the review sheet lists before Confirm
 const reviewWarnings = order => {
 const o = order || {}, out = [], q = quote(o.sym), qty = o.qty || 0, pct = ((qty * (o.px || o.entry || (q ? q.last : 0))) / NL) * 100, held = heldQty(o.sym), add = (id, text, mustTick = true) => out.push({id, text, mustTick});
@@ -1027,7 +1036,7 @@ const why = E => (o.working ? (E.id === entry ? null : OM_WORK) : opt && E.opt !
 const TY = Object.fromEntries(ORDER_MENU.map(E => [E.id, why(E)])), H = {...hc.inert.hours}, TF = {...hc.inert.tif}, problems = hc.problems.map(p => ({...p}));
 let BR = hc.inert.bracket;
 if (M && !o.working) {
-if (M.rthOnly && !opt) ['extended', 'early', 'earlyDay'].forEach(k => {H[k] = `${M.label} works in regular hours only.`;});
+if (M.rthOnly && (!opt || optionHours(o.sym).ext)) ['extended', 'early', 'earlyDay'].forEach(k => {H[k] = `${M.label} works in regular hours only.`;});
 if (/^(MOC|LOC)$/.test(M.id)) ['GTC', 'IOC', 'GTD'].forEach(t => {TF[t] = `${M.label} is a DAY order only.`;});
 if (opt && !/^(LMT|MKT)$/.test(M.id)) TF.FOK = 'Fill or kill takes Limit and Market orders only.';
 if (M.bracket !== true && !(early && BR)) BR = M.bracket;
@@ -1040,7 +1049,7 @@ if (!M) add('type', `Unknown order type ${type}.`);
 else if (!o.working) {
 if (opt && M.opt !== true) add('type', M.optWhy);
 if (Array.isArray(o.offered) && !o.offered.includes(M.api.type)) add('type', 'Not offered by IBKR for this contract.');
-if (M.rthOnly && hours !== 'regular' && !opt) add('hours', `${M.label} works in regular hours only.`);
+if (M.rthOnly && hours !== 'regular' && (!opt || optionHours(o.sym).ext)) add('hours', `${M.label} works in regular hours only.`);
 if (TF[tif] && /^(MOC|LOC)$/.test(M.id) || (opt && tif === 'FOK' && TF.FOK)) add('tif', TF[tif]);
 if (o.bracket && M.bracket !== true) add('bracket', M.bracket);
 const set = {algo: !!o.algo, cond: !!(o.condition || (o.conditions && o.conditions.length)), cancelIf: !!o.cancelIf, iceberg: !!(o.iceberg || o.displaySize > 0), adjust: !!(o.adjust && (o.adjust.at || o.adjust.to))};
@@ -1146,7 +1155,7 @@ excessLiquidityAfter: r2(A.excessLiquidity + total - 0.2 * dStk), buyingPowerAft
 };
 
 return fz({
-VERSION: 1.1, NOW, ACCOUNT, ACCOUNT_HELP, SY, UNIVERSE, STRIP, LISTS, POSITIONS, ORDERS, ORDER_STATES, FILLS, CANCELLED, SOURCES, ALERTS, ALERT_NOTE, NOTIFS, NOTIF_KINDS, NEWS, BULLETINS, get SCANNERS() {return scanners();}, SCANNER_NAMES, BUDGET,
+VERSION: 1.1, optionHours, optionStatus, NOW, ACCOUNT, ACCOUNT_HELP, SY, UNIVERSE, STRIP, LISTS, POSITIONS, ORDERS, ORDER_STATES, FILLS, CANCELLED, SOURCES, ALERTS, ALERT_NOTE, NOTIFS, NOTIF_KINDS, NEWS, BULLETINS, get SCANNERS() {return scanners();}, SCANNER_NAMES, BUDGET,
 HOURS, TRADING_HOURS, ORDER_TYPES, ORDER_GROUPS, ORDER_MENU, ORDER_FIELDS, TIFS, ALGOS, CONDITIONS, EXPIRIES: EXPS, fmt, entryOf, orderCheck, orderLevels, auctionAt, optionQuote,
 px, quote, bars, ma, hiLo, spark, dayStats, volumeProfile, volHistory, depth, prints, strip, sessionAt, sessionInfo, tradeDate, hoursCheck, hoursStatus, coverage, dayInfo, calendar, events, accountAt, positionsAt, search, news, article,
 expiries, chain, payoff, strategyStats, templates, parseOrder, ticket, whatIf, reviewWarnings, describeOrder, positionRows, totals, account, stress

@@ -10,6 +10,7 @@
 .keel .hr-row .radio { flex: none; pointer-events: none; }
 .keel .hr-name { flex: 1; min-width: 0; font-size: 13px; line-height: 16px; white-space: nowrap; color: var(--text); }
 .keel .hr-row.on .hr-name { font-weight: 600; }
+.keel .hr-oh { flex: none; font-size: 12px; line-height: 15px; color: var(--muted); white-space: nowrap; }
 .keel .hr-row.off .hr-name, .keel .hr-mrow.off .hr-name { color: var(--faint); }
 .keel .hr-row.bad .hr-name { color: var(--down); }
 .keel .hr-why { margin: -1px 6px 5px 30px; font-size: 11px; line-height: 14px; color: var(--muted); }

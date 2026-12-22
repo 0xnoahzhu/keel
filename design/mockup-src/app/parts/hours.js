@@ -17,17 +17,20 @@ const KHR = (() => {
     const chk = (KD.orderCheck || KD.hoursCheck)(o), key = chk.hours, tif = o.tif || 'DAY', td = KD.tradeDate(nd, nm);
     const isOption = !!chk.locked && !o.working, isWorking = !!o.working, locked = !!chk.locked, readOnly = locked || !h.set;
     const prob = (chk.problems.find((p) => p.field === 'hours') || {}).text || '';
-    const all = KD.TRADING_HOURS;
+    // options have the hours of their own contract: two choices when it has an extended session, else one read-only line (docs/HOURS-SPEC.md)
+    const oh = o.kind === 'OPT' || o.option === true || /\s/.test(String(o.sym || '').trim()) ? KD.optionHours(o.sym) : null, two = !!oh && oh.ext && !isWorking;
+    const statusOf = (k) => (oh && !/^(IOC|FOK|OPG)$/.test(tif) ? KD.optionStatus(o.sym, k, nd, nm) : KD.hoursStatus(k, tif, nd, nm));
+    const all = two ? KD.TRADING_HOURS.filter((t) => t.key === 'regular' || t.key === 'extended') : KD.TRADING_HOURS;
     const rows = all.map((t, i) => {
       const on = t.key === key, why = locked ? '' : chk.inert.hours[t.key] || '', next = all[i + 1];
       const merged = !!why && !!next && chk.inert.hours[next.key] === why;       // two rows with one reason: say it once, under the second
-      const cov = KD.coverage(t.key, td, nd, nm), status = KD.hoursStatus(t.key, tif, nd, nm);
+      const cov = KD.coverage(t.key, td, nd, nm), status = statusOf(t.key);
       const pick = () => { if (!readOnly && !why && !on) h.set(t.key); };
-      return { key: t.key, label: t.label, hint: t.hint, on, inert: !!why, why, showWhy: !!why && !merged, status, sub: why || status,
+      return { key: t.key, label: t.label, note: two ? oh[t.key] : '', hint: t.hint, on, inert: !!why, why, showWhy: !!why && !merged, status, sub: why || status,
         cls: 'hr-row' + (on ? ' on' : '') + (why ? ' off' : '') + (readOnly ? ' ro' : '') + (on && prob ? ' bad' : ''),
         mcls: 'hr-mrow' + (on ? ' on' : '') + (why ? ' off' : ''),
         radio: 'radio' + (on ? ' on' : '') + (why || readOnly ? ' off' : ''),
-        segs: segs(cov), nowOn: cov.nowAt != null, nowL: pct(cov.nowAt || 0), tip: why || t.hint, dk: 'hours-' + t.key,
+        segs: segs(cov), nowOn: cov.nowAt != null, nowL: pct(cov.nowAt || 0), tip: why || (two ? 'The trading hours of this option contract, from IBKR' + (t.key === 'extended' ? '. They pause from 9:25 to 9:30 AM.' : '') : t.hint), dk: 'hours-' + t.key,
         pick, pickClose: () => { pick(); if (!why && h.closeMenu) h.closeMenu(); } };
     });
     const sel = rows.find((r) => r.on) || rows[0];
@@ -39,9 +42,9 @@ const KHR = (() => {
     chk.warnings.forEach((w) => lines.push({ cls: 'hr-line' + (w.id === 'W10' ? '' : ' warn'), text: w.text || w }));
     if (key === 'earlyDay' && !locked) { const n = (all.find((t) => t.key === 'earlyDay') || {}).note; if (n) lines.push({ cls: 'hr-line', text: n }); }
     if (isWorking) lines.push({ cls: 'hr-line', text: chk.locked });
-    return { label: 'Trading hours', key, ok: chk.ok, cls: 'hr' + (h.wide ? ' wide' : '') + (readOnly ? ' ro' : ''), isOption, isWorking, locked, choose: !isOption,
+    return { label: 'Trading hours', key, ok: chk.ok, cls: 'hr' + (h.wide ? ' wide' : '') + (readOnly ? ' ro' : ''), isOption, isWorking, locked, choose: !isOption && !two, two, bigOn: !oh,
       optionText: isOption ? chk.locked : '', dateText: 'Trade date ' + cov.label, rows, shown: isWorking ? [sel] : rows, sel, big,
-      status: KD.hoursStatus(key, tif, nd, nm), statusCls: 'hr-status', lines, inert: chk.inert, problems: chk.problems, mark: (all.find((t) => t.key === key) || {}).mark || '',
+      status: statusOf(key), statusCls: 'hr-status', lines, inert: chk.inert, problems: chk.problems, mark: (all.find((t) => t.key === key) || {}).mark || '',
       popCls: 'popup hr-popup' + (readOnly ? ' off' : '') + (h.menuOpen ? ' act' : ''), menuOpen: !!h.menuOpen && !readOnly,
       openMenu: (e) => { if (!readOnly && h.openMenu) h.openMenu(e); }, closeMenu: () => { if (h.closeMenu) h.closeMenu(); } };
   }

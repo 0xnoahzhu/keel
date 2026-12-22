@@ -74,10 +74,10 @@ const posMenu = (A, p) => e => {
   const g = gate(A), off = !g.ok, sym = p.sym, a = posActs(A, p), it = (x, label) => (off && x !== a[3] ? {label, off: true, why: g.why} : {label, run: () => x.run()});
   const os = p.orders || [];
   A.do.select('position', p.id);
-  A.do.ctx(e, [it(a[0], 'Add to Position…'), it(a[1], 'Reduce Position…'), it(a[2], 'Close Position…'), {sep: true},
+  A.do.ctx(e, [it(a[0], 'Add to Position…'), it(a[1], 'Reduce Position…'), it(a[2], 'Close Position…')].concat(p.kind !== 'OPT' ? [] : [off ? {label: 'Exercise…', off: true, why: g.why} : p.qty > 0 ? {label: 'Exercise…', run: () => A.cmd('options.exercise', p.id)} : {label: 'Exercise…', off: true, why: 'Only a long option can be exercised: you are short this contract.'}]).concat([{sep: true},
     {label: 'Add Alert\u2026', run: () => A.cmd('alert', p.kind === 'OPT' ? {sym, subj: 'opt', pos: p.id} : {sym, subj: 'pos'})}, {sep: true},
     {label: 'Show ' + sym + ' on Chart', run: () => A.do.symbol(sym, {page: 'trade', view: 'chart'})}, {label: 'Open ' + sym + ' Option Chain', run: () => a[3].run()},
-    os.length ? {label: 'Show Orders for ' + sym, run: () => A.put('portfolio', {tab: 'orders', symFilter: sym})} : {label: 'Show Orders for ' + sym, off: true, why: 'No working orders on ' + sym + '.'}]);
+    os.length ? {label: 'Show Orders for ' + sym, run: () => A.put('portfolio', {tab: 'orders', symFilter: sym})} : {label: 'Show Orders for ' + sym, off: true, why: 'No working orders on ' + sym + '.'}]));
 };
 // the order window's types (r13/ORDER-WINDOW-TYPES.md): the price an order is shown and changed by, and its field in a modify ('px' or 'stop'; a trailing order's trail is changed in the window)
 const MAINK = x => (/^(MIT|LIT)$/.test(x.type) ? 'stop' : 'px');
@@ -280,8 +280,7 @@ const chooser = (A, s) => {
   const shown = cols.map((id, i) => ({k: 'pf-cc-' + id, label: CI[id].label, pin: id === 'sym', free: id !== 'sym', cls: 'pf-cc' + (cd && cd.id === id ? ' pf-cc-drag' : ''), style: cd && cd.id === id ? 'transform: translateY(' + cd.dy + 'px)' : '',
     hide: () => setCols(A, {cols: model.hide(colList(A.st.portfolio), id)}, CI[id].label + ' is hidden.'),
     grip: e => A.drag(e, {threshold: 3, move: q => A.put('portfolio', {cdrag: {id, dy: q.dy}}), end: r => {A.put('portfolio', {cdrag: null}); if (!r.moved || r.cancelled) return; const c = colList(A.st.portfolio), to = Math.max(1, Math.min(c.length - 1, i + Math.round(r.dy / 28))); if (to !== i) setCols(A, {cols: model.move(c, id, to)}, 'Moved ' + CI[id].label + '.');}}),
-    up: () => i > 1 && setCols(A, {cols: model.move(colList(A.st.portfolio), id, i - 1)}, 'Moved ' + CI[id].label + '.'), down: () => i < cols.length - 1 && setCols(A, {cols: model.move(colList(A.st.portfolio), id, i + 1)}, 'Moved ' + CI[id].label + '.'),
-    menu: e => A.do.ctx(e, id === 'sym' ? [{label: 'Symbol Is Always First', off: true, why: 'The symbol column stays first.'}] : [{label: 'Move Up', off: i <= 1, why: 'It is already next to Symbol.', run: () => setCols(A, {cols: model.move(colList(A.st.portfolio), id, i - 1)}, 'Moved ' + CI[id].label + '.')}, {label: 'Move Down', off: i >= cols.length - 1, why: 'It is already last.', run: () => setCols(A, {cols: model.move(colList(A.st.portfolio), id, i + 1)}, 'Moved ' + CI[id].label + '.')}, {sep: true}, {label: 'Hide Column', run: () => setCols(A, {cols: model.hide(colList(A.st.portfolio), id)}, CI[id].label + ' is hidden.')}])}));
+    up: () => i > 1 && setCols(A, {cols: model.move(colList(A.st.portfolio), id, i - 1)}, 'Moved ' + CI[id].label + '.'), down: () => i < cols.length - 1 && setCols(A, {cols: model.move(colList(A.st.portfolio), id, i + 1)}, 'Moved ' + CI[id].label + '.')}));
   const groups = ['Position', 'Price', 'P&L', 'Risk'].map(g => ({k: 'pf-cg-' + g.replace(/\W/g, ''), label: g, items: COLS.filter(c => c.g === g && !cols.includes(c.id)).map(c => ({k: 'pf-ca-' + c.id, label: c.label, tip: c.tip || '', add: () => setCols(A, {cols: model.show(colList(A.st.portfolio), c.id)}, c.label + ' is shown.')}))})).filter(g => g.items.length);
   return {on: true, ...KA.place(A, {w: 520, h: 420}, {side: 'bottom', align: 'end'}), shown, groups, none: !groups.length,
     reset: () => setCols(A, {cols: null, widths: {}}, 'Columns are back to the default order and widths.'), isDefault: !s.cols && !Object.keys(s.widths).some(k => s.widths[k]), done: () => A.do.close('pop'), note: KA.note(A, 'columns')};
@@ -385,14 +384,13 @@ const cancelled = (A, o, s) => {
   return A.memo('pf.can', [C, st.sel], () => {
     const rows = [];
     C.forEach(d => {
-      rows.push({k: 'pf-cd' + d.day, head: true, row: false, label: d.label, count: d.rows.length + (d.rows.length === 1 ? ' order' : ' orders'), src: d.day === 0 && d.source === 'ib' ? SRC.ib : SRC[d.source] || d.sourceLabel, srcTip: d.sourceNote});
       d.rows.forEach(r => {const on = selIs(A, 'cancel', r.id);
-        rows.push({k: 'pf-c-' + r.id, head: false, row: true, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.hm(r.minute), sym: r.sym, order: r.title || (r.side === 'BUY' ? 'Buy ' : 'Sell ') + (r.type === 'LMT' ? 'limit ' : r.type === 'STP' ? 'stop ' : r.type + ' ') + nn(r.px), qty: F.n(r.qty, 0), tif: r.tif, reason: r.reason || '',
+        rows.push({k: 'pf-c-' + r.id, cls: 'tr pf-tr' + (on ? ' on' : ''), time: F.hm(r.minute), sym: r.sym, order: r.title || (r.side === 'BUY' ? 'Buy ' : 'Sell ') + (r.type === 'LMT' ? 'limit ' : r.type === 'STP' ? 'stop ' : r.type + ' ') + nn(r.px), qty: F.n(r.qty, 0), tif: r.tif, reason: r.reason || '',
           replay: e => {e.stopPropagation(); A.do.replay(r.day, r.minute);}, pick: () => A.do.select('cancel', r.id), dbl: () => A.do.symbol(r.sym, {page: 'trade'}),
           menu: e => {A.do.select('cancel', r.id); A.do.ctx(e, [{label: 'Replay This Moment', run: () => A.do.replay(r.day, r.minute)}, {label: 'Show on Chart', run: () => A.do.symbol(r.sym, {page: 'trade', view: 'chart'})}]);}});
       });
     });
-    return {rows, line: 'Today’s cancellations come from IBKR; earlier days were recorded by Keel since Nov 18. Older cancellations exist nowhere, not even in IB statements.'};
+    return {rows, none: !rows.length, line: 'Cancelled orders come from IBKR and cover today only.'};
   });
 };
 // the modify popover

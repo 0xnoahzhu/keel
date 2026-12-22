@@ -1,5 +1,7 @@
 # Part: grid (the Charts page)
 
+> Since 2026-12-22 the set tabs of the prototype are dragged into their order and their menu has no Move Left / Move Right (`kit/app-snap/peek/parts/grid.*`). What follows describes the older part of `kit/app`.
+
 One set drawn as 1 to 16 chart tiles that always fill the box, with a tools row above. A set IS a watchlist list (`st.lists`): renaming, reordering, adding or removing in either place shows in the other. Prefix `gr-`. Slice `st.grid`. Popover id `grid.add`. Tests: `node kit/app/t_grid.js`. Demo: `src/ZZ-Grid.src.html`.
 
 ## Fragments

@@ -2,7 +2,7 @@
    It also holds the half of KA that did not fit core.js: KA.menuState, menus, command, key, esc, place, note, and the overlay actions (A.do.menu, ctx, pop, sheet, alert, aux, close, tip, note).
    Every build loads it right after core.js. Guide: kit/app/APP-KIT.md */
 (() => {
-const {S, tx, U, shut, ask, memo, own, isObj, sane, fin, txt, okKey, gate, rootOf, light, LIVE, ACT, setNote, tell, pushUndo} = KA._;
+const {S, tx, U, shut, ask, memo, own, isObj, sane, fin, txt, okKey, gate, rootOf, light, LIVE, ACT, setNote, pushUndo} = KA._;
 const PARTS = KA.parts, ORDER = KA.order, N = KD.NOW, OFF = {on: false, sub: {on: false}};
 
 // -- routing
@@ -94,9 +94,32 @@ return {...p, style: 'left: ' + p.x + 'px; top: ' + p.y + 'px; width: ' + size.w
 // KA.note(A, where): the inline note of an area, for a part's values
 const note = (A, where) => {
 const m = A.st.ui.note, n = own(m, where) ? m[where] : null;
-return !n ? OFF : memo(A._r, 'note:' + where, [n], () => ({on: true, text: n.text, cls: 'note' + (n.kind ? ' ' + n.kind : ''), err: n.kind === 'err', warn: n.kind === 'warn', canUndo: !!n.undo, undoLabel: n.undo ? 'Undo ' + n.undo.label : '', undo: () => !!n.undo && A.do.undo(n.undo.id), dismiss: () => A.do.note({where})}));
+return !n ? OFF : memo(A._r, 'note:' + where, [n], () => ({on: true, text: n.text, cls: 'note' + (n.kind ? ' ' + n.kind : ''), err: n.kind === 'err', warn: n.kind === 'warn', canUndo: !!n.undo, undoLabel: n.undo ? 'Undo ' + n.undo.label : '', undo: () => !!n.undo && A.do.undo(n.undo.id), canAct: !!n.act, actLabel: n.act ? n.act.label : '', act: () => {A.do.note({where}); if (n.act) n.act.run();}, dismiss: () => A.do.note({where})}));
 };
-Object.assign(KA, {menuState, menus, command, key, esc, place, note});
+// KA.press(A, e, o): press an element of a list and drag it to another place (the owner, 2026-12-22: lists and their symbols are put in order by dragging, not with menu commands).
+// o = {root: selector of the container; its elements carry the class cr-it, from: the place of the pressed one, axis: 'y' or 'x', set(mv): keeps the drag {from, to, d, p} in the part's slice, null at the end, drop(to)}.
+// The pressed element follows the pointer, the others make room, a long list scrolls at its ends, Esc puts everything back. Geometry is measured at the press, in board px
+const press = (A, e, o) => {
+if (e.button > 0 || (e.target.closest && e.target.closest('input, .btn, .sw'))) return;
+const x = o.axis === 'x', root = e.currentTarget.closest(o.root), scr = (!x && root.closest('.scroll-y')) || root, rr = scr.getBoundingClientRect(), k = rr.width / scr.offsetWidth || 1, s0 = scr.scrollTop;
+const b = [...root.querySelectorAll('.cr-it')].map(el => {const r = el.getBoundingClientRect(); return x ? {y: (r.left - rr.left) / k, h: r.width / k} : {y: (r.top - rr.top) / k, h: r.height / k};});
+const from = o.from, a = b[from], z = b[b.length - 1];
+if (!a || b.length < 2) return;
+const p = Math.round(a.h + b[1].y - b[0].y - b[0].h), lo = b[0].y - a.y, hi = z.y + z.h - a.y - a.h;
+let m = null, timer = 0, last = null;
+const upd = () => {const d = Math.max(lo, Math.min(hi, (x ? m.dx : m.dy + scr.scrollTop - s0))); let to = from;
+b.forEach((q, j) => {if (j > from && a.y + a.h + d > q.y + q.h / 2) to = j;}); if (to === from) for (let j = from - 1; j >= 0; j--) if (a.y + d < b[j].y + b[j].h / 2) to = j;
+o.set(last = {from, to, d: Math.round(d), p, x});};
+const edge = () => {const y = (m.e.clientY - rr.top) / k, v = y < 26 ? -1 : y > rr.height / k - 26 ? 1 : 0, t = scr.scrollTop; if (v) {scr.scrollTop = t + v * 7; if (scr.scrollTop !== t) upd();}};
+A.drag(e, {threshold: 4, cursor: 'grabbing', move: q => {m = q; if (!timer && !x) timer = setInterval(edge, 16); upd();},
+end: r => {clearInterval(timer); o.set(null); if (r.moved && !r.cancelled && last && last.to !== from) o.drop(last.to);}});
+};
+const moved = (a, from, to) => {const b = a.slice(); b.splice(to, 0, b.splice(from, 1)[0]); return b;};
+const pressCls = (mv, i) => ' cr-it' + (mv && mv.from === i ? ' cr-lift' : '');
+const pressSty = (mv, i) => {const y = !mv ? 0 : i === mv.from ? mv.d : i > mv.from && i <= mv.to ? -mv.p : i < mv.from && i >= mv.to ? mv.p : 0; return y ? 'transform: translate' + (mv.x ? 'X(' : 'Y(') + y + 'px)' : '';};
+// KA.moveList(A, shown, from, to): of the lists in view (ids) the one at place `from` goes to place `to`; lists that are not in view keep their places. One undo step
+const moveList = (A, shown, from, to) => {const q = moved(shown, from, to), all = KA.lists(A).map(l => l.id).filter(id => id !== q[to]); all.splice(to ? all.indexOf(q[to - 1]) + 1 : all.indexOf(q[1]), 0, q[to]); return A.do.listArrange(all);};
+Object.assign(KA, {menuState, menus, command, key, esc, place, note, press, pressCls, pressSty, moved, moveList});
 
 // -- the overlay actions
 const sameBox = (a, b) => a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
@@ -142,7 +165,8 @@ note: (R, w, n) => {
 const u = isObj(n) && isObj(n.undo) && typeof n.undo.run === 'function' ? n.undo : null, where = isObj(n) && n.where, re = u && typeof u.redo === 'function';
 if (!okKey(where)) return false;
 if (!txt(n.text)) return own(w.ui.note, where) && (setNote(w, where, null), true);
-if (!u) return tell(w, where, n.text, n.kind === 'warn' || n.kind === 'err' ? n.kind : null), true;
+const act = isObj(n.act) && typeof n.act.run === 'function' && txt(n.act.label) ? {label: txt(n.act.label), run: n.act.run} : null; // a note can offer one command
+if (!u) return setNote(w, where, {text: n.text, kind: n.kind === 'warn' || n.kind === 'err' ? n.kind : null, undo: null, act}), true;
 if (R.redoing && re) u.redo();
 return pushUndo(R, w, txt(u.label) || 'Change', () => u.run(), where, n.text, re ? R.call : null);
 },
@@ -162,7 +186,7 @@ TW.set(s, v);
 return v;
 };
 const dimmed = i => !!i.off && !i.sys, hasCk = its => its.some(i => i.chk != null), rowY = (its, n) => its.slice(0, n).reduce((y, i) => y + (i.sep ? 11 : i.head ? 20 : 24), 5);
-const menuW = its => Math.ceil(Math.max(96, ...its.map(i => (i.sep ? 0 : tw(i.label || i.head || '') + (i.key ? 28 + tw(KG.keys(i).join('')) : 0) + (i.sub ? 22 : 0) + 34))) + (hasCk(its) ? 14 : 0));
+const menuW = its => Math.ceil(Math.max(96, ...its.map(i => (i.sep ? 0 : tw(i.label || i.head || '') + (i.key ? 28 + tw(KG.keys(i).join('')) : 0) + (i.sub ? 42 : 0) + 34))) + (hasCk(its) ? 14 : 0));
 const setM = (A, kind, p) => tx(A._r, w => {if (w.ui[kind]) U(w, {[kind]: {...w.ui[kind], ...p}});}, true);
 const runItem = (A, it) => {tx(A._r, w => U(w, {menu: null, ctx: null})); if (it.run) it.run(); else if (it.id) command(A, it.id);};
 const rows = (A, its, at, enter) => its.map((it, i) => (it.sep ? {sep: true} : it.head ? {head: true, label: it.head} : {

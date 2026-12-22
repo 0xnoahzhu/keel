@@ -49,7 +49,7 @@
   <div class="op-tpls"><sc-for list="{{options.b.tpls}}" as="t" hint-placeholder-count="6"><div class="{{t.cls}}" data-k="{{t.k}}" data-tip="{{t.tip}}" onClick="{{t.pick}}">{{t.t}}</div></sc-for></div>
   <sc-if value="{{options.b.empty}}" hint-placeholder-val="{{ false }}"><div class="op-bempty muted" data-k="op-bempty">{{options.b.emptyText}}</div></sc-if>
   <sc-if value="{{options.b.has}}" hint-placeholder-val="{{ true }}">
-    <div class="gbox op-legs"><sc-for list="{{options.b.legs}}" as="l" hint-placeholder-count="2"><div class="op-leg" data-k="{{l.k}}" onContextMenu="{{l.menu}}">
+    <div class="gbox op-legs"><sc-for list="{{options.b.legs}}" as="l" hint-placeholder-count="2"><div class="op-leg" data-k="{{l.k}}">
       <div class="{{l.sideCls}}" data-tip="{{l.sideTip}}" onClick="{{l.flip}}">{{l.side}}</div>
       <div class="op-step"><div class="btn sm icon" data-tip="Take one off" onClick="{{l.minus}}"><svg class="ic s"><use href="#k-minus"/></svg></div><span class="num op-q">{{l.qty}}</span><div class="btn sm icon" data-tip="Add one more" onClick="{{l.plus}}"><svg class="ic s"><use href="#k-plus"/></svg></div></div>
       <span class="grow ell">{{l.words}}</span><span class="num op-lpx">{{l.px}}</span>
@@ -78,7 +78,7 @@
       <div class="op-model muted" data-tip="IB's option model (calculateOptionPrice)">{{options.b.net.model}}</div>
       <sc-if value="{{options.b.net.hasImplied}}" hint-placeholder-val="{{ false }}"><div class="op-model" data-k="op-implied" data-tip="IB's option model (calculateImpliedVolatility)">{{options.b.net.implied}}</div></sc-if>
       <div class="op-nr"><span class="op-nl">Time in force</span><div class="seg sm"><sc-for list="{{options.b.net.tifs}}" as="p" hint-placeholder-count="2"><div class="{{p.cls}}" data-k="{{p.k}}" data-tip="{{p.tip}}" onClick="{{p.pick}}">{{p.t}}</div></sc-for></div></div>
-      <div class="op-ro" data-k="op-hours" data-tip="Trading hours: IB takes option orders in regular hours only">{{options.b.hours}}</div>
+      <div class="op-ro" data-k="op-hours" data-tip="{{options.b.hoursTip}}">{{options.b.hours}}</div>
       <div class="op-ro muted" data-k="op-margin" data-tip="{{options.b.marginTip}}">{{options.b.margin}}</div>
     </div>
     <div class="op-foot">

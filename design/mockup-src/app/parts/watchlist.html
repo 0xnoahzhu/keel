@@ -1,68 +1,51 @@
-<!-- watchlist: the lists of symbols. Fragment main (layout sections: a glass sidebar 200 to 340 wide; layout tabs: a pane 240 to 360 wide; any height from 320). Fragment overlay: the Add Symbol results popover and the Manage Lists sheet -->
+<!-- watchlist: the lists of symbols, one at a time (a glass sidebar or a pane, 212 to 340 wide, any height from 320). Fragment overlay: the popover of all lists, the results for a new symbol, the Manage Lists sheet -->
 <!-- @@FRAG:main -->
 <div class="{{watchlist.cls}}" data-k="wl" data-wl="1" onMouseLeave="{{watchlist.leave}}">
 <div class="wl-top">
-<label class="field search wl-add" data-k="wl-add"><svg class="ic s"><use href="#k-search"/></svg><input aria-label="Add symbol" placeholder="Add symbol" data-k="wl-add-in" value="{{watchlist.q}}" onChange="{{watchlist.onQ}}" onFocus="{{watchlist.onQFocus}}"></label>
-<div class="btn sm plain wl-new" data-k="wl-new" data-tip="Make a new list" onClick="{{watchlist.newList}}"><svg class="ic s"><use href="#k-plus"/></svg>New List</div>
+<sc-if value="{{watchlist.tOn}}" hint-placeholder-val="{{ true }}"><div class="{{watchlist.tCls}}" data-k="wl-ttl" data-tip="{{watchlist.tTip}}" onClick="{{watchlist.tPick}}" onContextMenu="{{watchlist.tMenu}}"><span class="ell">{{watchlist.tName}}</span><svg class="ic s"><use href="#k-chevron-down"/></svg></div>
+<sc-if value="{{watchlist.tIb}}" hint-placeholder-val="{{ false }}"><span class="tag wl-tag" data-k="wl-ib" data-tip="{{watchlist.tIbTip}}">IB</span></sc-if></sc-if>
+<sc-if value="{{watchlist.renaming}}" hint-placeholder-val="{{ false }}"><input class="field sm wl-ren" aria-label="List name" data-k="wl-ren" autofocus value="{{watchlist.renText}}" onChange="{{watchlist.renType}}" onKeyDown="{{watchlist.renKey}}" onBlur="{{watchlist.renBlur}}"></sc-if>
+<sc-if value="{{watchlist.adding}}" hint-placeholder-val="{{ false }}"><label class="field sm wl-add" data-k="wl-add"><input aria-label="{{watchlist.addHint}}" placeholder="{{watchlist.addHint}}" data-k="wl-add-in" autofocus value="{{watchlist.q}}" onChange="{{watchlist.onQ}}" onBlur="{{watchlist.onQBlur}}"></label></sc-if>
+<div class="grow"></div>
+<span class="cr-why" data-tip="{{watchlist.plusWhy}}"><div class="{{watchlist.plusCls}}" data-k="wl-plus" data-tip="{{watchlist.plusTip}}" onMouseDown="{{watchlist.plusDown}}" onClick="{{watchlist.plus}}"><svg class="ic s"><use href="#k-plus"/></svg></div></span>
 </div>
-<sc-if value="{{watchlist.tabsOn}}" hint-placeholder-val="{{ false }}">
-<div class="wl-tabs" data-k="wl-tabs"><sc-for list="{{watchlist.tabs}}" as="t" hint-placeholder-count="3"><div class="{{t.cls}}" data-k="{{t.k}}" onClick="{{t.pick}}" onContextMenu="{{t.menu}}" onDoubleClick="{{t.ren}}">{{t.name}}</div></sc-for><sc-if value="{{watchlist.moreOn}}" hint-placeholder-val="{{ true }}"><div class="{{watchlist.moreCls}}" data-k="wl-tabmore" data-tip="Show the other lists" onClick="{{watchlist.moreMenu}}">{{watchlist.moreLabel}}</div></sc-if></div>
-<div class="wl-head" data-k="wl-head" style="{{watchlist.colStyle}}" onContextMenu="{{watchlist.headMenu}}"><sc-for list="{{watchlist.cols}}" as="c" hint-placeholder-count="4"><div class="{{c.cls}}" data-k="{{c.k}}" onPointerDown="{{c.down}}" data-tip="{{c.tip}}"><span class="ell">{{c.label}}</span><i class="{{c.arrow}}"></i><sc-if value="{{c.grip}}" hint-placeholder-val="{{ true }}"><span class="wl-grip" data-k="{{c.gk}}" onPointerDown="{{c.size}}" onDoubleClick="{{c.reset}}" data-tip="Drag to resize; double-click to reset"></span></sc-if><sc-if value="{{c.showW}}" hint-placeholder-val="{{ false }}"><span class="wl-wtag num">{{c.wText}}</span></sc-if></div></sc-for><sc-if value="{{watchlist.chip.on}}" hint-placeholder-val="{{ false }}"><div class="wl-chip" style="{{watchlist.chip.style}}">{{watchlist.chip.label}}</div></sc-if></div>
-</sc-if>
+<div class="wl-head" data-k="wl-head" style="{{watchlist.colStyle}}" onContextMenu="{{watchlist.headMenu}}"><sc-for list="{{watchlist.cols}}" as="c" hint-placeholder-count="4"><div class="{{c.cls}}" data-k="{{c.k}}" onPointerDown="{{c.down}}" data-tip="{{c.tip}}"><sc-if value="{{c.grip}}" hint-placeholder-val="{{ true }}"><span class="wl-grip" data-k="{{c.gk}}" onPointerDown="{{c.size}}" onDoubleClick="{{c.reset}}" data-tip="Drag to resize; double-click to reset"></span></sc-if><span class="wl-thl">{{c.label}}</span><i class="{{c.arrow}}"></i><sc-if value="{{c.showW}}" hint-placeholder-val="{{ false }}"><span class="wl-wtag num">{{c.wText}}</span></sc-if></div></sc-for><sc-if value="{{watchlist.chip.on}}" hint-placeholder-val="{{ false }}"><div class="wl-chip" style="{{watchlist.chip.style}}">{{watchlist.chip.label}}</div></sc-if></div>
 <div class="wl-note"><!-- @@PART:chrome.note as=watchlist --></div>
 <sc-if value="{{watchlist.frozen}}" hint-placeholder-val="{{ false }}"><div class="wl-line warn" data-k="wl-frozen" data-tip="{{watchlist.frozenTip}}">{{watchlist.frozenText}}</div></sc-if>
 <sc-if value="{{watchlist.replay}}" hint-placeholder-val="{{ false }}"><div class="wl-line" data-k="wl-replay">{{watchlist.replayText}}</div></sc-if>
-<sc-if value="{{watchlist.holding}}" hint-placeholder-val="{{ false }}"><div class="wl-line" data-k="wl-held">Order held while you point here.</div></sc-if>
+<sc-if value="{{watchlist.holding}}" hint-placeholder-val="{{ false }}"><div class="wl-line wl-heldl" data-k="wl-held">Order held while you point</div></sc-if>
 <div class="scroll-y wl-list" tabIndex="-1" data-k="wl-list" onMouseEnter="{{watchlist.enter}}">
-<sc-for list="{{watchlist.secs}}" as="s" hint-placeholder-count="3">
-<sc-if value="{{s.head}}" hint-placeholder-val="{{ true }}"><div class="{{s.hcls}}" data-k="{{s.k}}" onContextMenu="{{s.menu}}">
-<span class="wl-disc" data-k="{{s.dk}}" data-tip="{{s.dtip}}" onClick="{{s.toggle}}"><i class="{{s.dcls}}"></i></span>
-<sc-if value="{{s.showName}}" hint-placeholder-val="{{ true }}"><span class="wl-name ell" data-k="{{s.nk}}" onClick="{{s.toggle}}" onDoubleClick="{{s.ren}}">{{s.name}}</span></sc-if>
-<sc-if value="{{s.renaming}}" hint-placeholder-val="{{ false }}"><input class="field sm wl-ren" aria-label="List name" data-k="wl-ren" autofocus value="{{s.renText}}" onChange="{{s.renType}}" onKeyDown="{{s.renKey}}" onBlur="{{s.renBlur}}"></sc-if>
-<span class="wl-cnt num" data-tip="Rows off screen are paused">{{s.count}}</span>
-<div class="{{s.moreCls}}" data-k="{{s.mk}}" data-tip="Show this list's commands" onClick="{{s.menu}}"><svg class="ic s"><use href="#k-ellipsis"/></svg></div>
-</div></sc-if>
-<sc-if value="{{s.scan}}" hint-placeholder-val="{{ false }}"><div class="wl-cap" data-k="{{s.ck}}" data-tip="Membership comes from IB's scanner and cannot be edited">IB scanner · {{s.scanName}} · Top 50 results (IB's limit)</div></sc-if>
-<sc-if value="{{s.open}}" hint-placeholder-val="{{ true }}">
-<sc-for list="{{s.rows}}" as="r" hint-placeholder-count="6">
-<div class="{{r.cls}}" data-k="{{r.k}}" style="{{r.style}}" onClick="{{r.pick}}" onDoubleClick="{{r.open}}" onContextMenu="{{r.menu}}">
-<span class="wl-symc"><i class="{{r.dot}}" data-tip="{{r.dotTip}}"></i><span class="wl-sym ell">{{r.sym}}</span>
-<sc-if value="{{r.marks}}" hint-placeholder-val="{{ true }}"><span class="wl-marks">
+<sc-for list="{{watchlist.secs}}" as="s" hint-placeholder-count="1"><div class="wl-rows"><sc-for list="{{s.rows}}" as="r" hint-placeholder-count="8">
+<div class="{{r.cls}}" data-k="{{r.k}}" style="{{r.style}}" onPointerDown="{{r.down}}" onClick="{{r.pick}}" onDoubleClick="{{r.open}}" onContextMenu="{{r.menu}}">
+<span class="wl-symc"><i class="{{r.dot}}" data-tip="{{r.dotTip}}"></i><span class="wl-sym ell">{{r.sym}}</span><span class="wl-marks">
 <sc-if value="{{r.alert}}" hint-placeholder-val="{{ false }}"><svg class="ic s wl-bell" data-tip="{{r.alertTip}}"><use href="#k-bell"/></svg></sc-if>
-<sc-if value="{{r.parkedTag}}" hint-placeholder-val="{{ false }}"><span class="tag wl-tag" data-tip="A draft is parked for this symbol">Draft</span></sc-if>
-<sc-if value="{{r.parkedIc}}" hint-placeholder-val="{{ false }}"><svg class="ic s wl-bell" data-tip="Draft: an order draft is parked for this symbol"><use href="#k-pencil"/></svg></sc-if>
-<sc-if value="{{r.delayed}}" hint-placeholder-val="{{ false }}"><span class="tag warn wl-tag" data-tip="Delayed 15–20 min: no live data subscription for this symbol">D</span></sc-if>
-</span></sc-if>
-<sc-if value="{{r.scan}}" hint-placeholder-val="{{ false }}"><span class="wl-x num" data-tip="{{r.extraTip}}">{{r.extra}}</span></sc-if>
-<sc-if value="{{r.more}}" hint-placeholder-val="{{ false }}"><div class="btn mini plain icon wl-rmore" data-k="wl-rmore" data-tip="{{r.moreTip}}" onClick="{{r.menu}}"><svg class="ic s"><use href="#k-ellipsis"/></svg></div></sc-if></span>
-<sc-for list="{{r.cells}}" as="c" hint-placeholder-count="2"><span class="{{c.cls}}">{{c.text}}</span></sc-for>
-</div>
-</sc-for>
-<sc-if value="{{s.empty}}" hint-placeholder-val="{{ false }}"><div class="wl-empty">{{s.emptyText}}</div></sc-if>
-</sc-if>
-</sc-for>
+<sc-if value="{{r.parked}}" hint-placeholder-val="{{ false }}"><svg class="ic s wl-bell" data-tip="Draft: an order draft is parked for this symbol"><use href="#k-pencil"/></svg></sc-if>
+<sc-if value="{{r.delayed}}" hint-placeholder-val="{{ false }}"><span class="tag warn wl-tag" data-tip="Delayed 15–20 min: no live data subscription for this symbol">D</span></sc-if></span></span>
+<sc-for list="{{r.cells}}" as="c" hint-placeholder-count="3"><span class="{{c.cls}}">{{c.text}}</span></sc-for>
+</div></sc-for></div></sc-for>
+<sc-if value="{{watchlist.empty}}" hint-placeholder-val="{{ false }}"><div class="wl-empty" data-k="wl-empty">{{watchlist.emptyText}}</div></sc-if>
 </div>
 </div>
 <!-- @@/FRAG -->
 <!-- @@FRAG:overlay -->
+<sc-if value="{{watchlist.pk.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop wl-pick" data-ov="pop" data-k="wl-pick" style="{{watchlist.pk.style}}">
+<div class="{{watchlist.pk.cls}}" data-k="wl-pl" style="{{watchlist.pk.listStyle}}"><sc-for list="{{watchlist.pk.rows}}" as="p" hint-placeholder-count="7"><div class="{{p.cls}}" style="{{p.sty}}" data-k="{{p.k}}" onPointerDown="{{p.down}}" onClick="{{p.pick}}" onContextMenu="{{p.menu}}"><svg class="ic s wl-chk"><use href="#k-check"/></svg><span class="ell">{{p.name}}</span><sc-if value="{{p.ib}}" hint-placeholder-val="{{ false }}"><span class="tag wl-tag">IB</span></sc-if><span class="grow"></span><span class="num wl-n">{{p.count}}</span></div></sc-for></div>
+<div class="wl-sep"></div>
+<div class="row wl-pkf" data-k="wl-pk-new" onClick="{{watchlist.pk.newList}}">New List</div>
+<div class="row wl-pkf" data-k="wl-pk-scan" onClick="{{watchlist.pk.scan}}"><span class="grow">New Scanner List</span><svg class="ic s"><use href="#k-chevron-right"/></svg></div>
+<div class="row wl-pkf" data-k="wl-pk-manage" onClick="{{watchlist.pk.manage}}">Manage Lists…</div>
+</div></sc-if>
 <sc-if value="{{watchlist.add.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop wl-pop" data-ov="pop" data-k="wl-add-pop" style="{{watchlist.add.style}}">
-<div class="wl-pop-h">{{watchlist.add.head}}</div>
 <sc-for list="{{watchlist.add.rows}}" as="r" hint-placeholder-count="4"><div class="{{r.cls}}" data-k="{{r.k}}" data-tip="{{r.tip}}" onMouseDown="{{r.pick}}"><b class="wl-psym">{{r.sym}}</b><span class="grow ell">{{r.name}}</span><span class="tag">{{r.kind}}</span></div></sc-for>
 <sc-if value="{{watchlist.add.none}}" hint-placeholder-val="{{ false }}"><div class="wl-pop-none">{{watchlist.add.noneText}}</div></sc-if>
-</div></sc-if>
-<sc-if value="{{watchlist.al.on}}" hint-placeholder-val="{{ false }}"><div class="pop a-pop wl-apop" data-ov="pop" data-k="wl-alert-pop" style="{{watchlist.al.style}}">
-<div class="{{watchlist.al.arrowCls}}" style="{{watchlist.al.arrowStyle}}"></div>
-<div class="wl-pop-h">Alert {{watchlist.al.sym}} · last {{watchlist.al.last}}</div>
-<div class="wl-arow"><span class="muted">When the price crosses</span><label class="field sm num wl-apx"><input aria-label="Alert price" data-k="wl-alert-px" value="{{watchlist.al.px}}" onChange="{{watchlist.al.type}}"></label></div>
-<div class="wl-arow"><span class="muted t-callout grow">{{watchlist.al.hint}}</span><span class="cr-why" data-tip="{{watchlist.al.why}}"><div class="{{watchlist.al.okCls}}" data-k="wl-alert-ok" onClick="{{watchlist.al.ok}}">Add Alert</div></span></div>
 </div></sc-if>
 <sc-if value="{{watchlist.mg.on}}" hint-placeholder-val="{{ false }}"><div class="scrim"><div class="sheet a-sheet wl-sheet" data-k="wl-sheet">
 <div class="sheet-title">Manage Lists</div>
 <div class="sheet-body">
 <div class="muted t-callout wl-mg-cap">A list and a Charts set are the same thing: a change here shows in both.</div>
-<div class="wl-mg" data-k="wl-mg">
-<sc-for list="{{watchlist.mg.rows}}" as="m" hint-placeholder-count="6"><div class="{{m.cls}}" data-k="{{m.k}}" tabIndex="0" onFocus="{{m.focus}}">
-<span class="wl-mg-grip" data-k="{{m.gk}}" data-tip="Drag to reorder (Option-Up, Option-Down)" onPointerDown="{{m.drag}}"><svg class="ic s"><use href="#k-grip"/></svg></span>
+<div class="{{watchlist.mg.cls}}" data-k="wl-mg">
+<sc-for list="{{watchlist.mg.rows}}" as="m" hint-placeholder-count="6"><div class="{{m.cls}}" style="{{m.sty}}" data-k="{{m.k}}" tabIndex="0" onFocus="{{m.focus}}" onPointerDown="{{m.drag}}">
+<span class="wl-mg-grip" data-k="{{m.gk}}" data-tip="Drag to reorder (Option-Up, Option-Down)"><svg class="ic s"><use href="#k-grip"/></svg></span>
 <sc-if value="{{m.showName}}" hint-placeholder-val="{{ true }}"><span class="grow ell" onDoubleClick="{{m.ren}}">{{m.name}}</span></sc-if>
 <sc-if value="{{m.renaming}}" hint-placeholder-val="{{ false }}"><input class="field sm grow" aria-label="List name" data-k="wl-mg-ren" autofocus value="{{m.renText}}" onChange="{{m.renType}}" onKeyDown="{{m.renKey}}" onBlur="{{m.renBlur}}"></sc-if>
 <span class="muted num wl-mg-n">{{m.count}}</span>
@@ -72,6 +55,6 @@
 </div>
 <!-- @@PART:chrome.note as=watchlist.mg -->
 </div>
-<div class="sheet-foot"><div class="btn" data-k="wl-mg-new" onClick="{{watchlist.mg.newList}}">+ New List</div><div class="grow"></div><div class="btn pri" data-k="wl-mg-done" onClick="{{watchlist.mg.done}}">Done</div></div>
+<div class="sheet-foot"><div class="grow"></div><div class="btn pri" data-k="wl-mg-done" onClick="{{watchlist.mg.done}}">Done</div></div>
 </div></div></sc-if>
 <!-- @@/FRAG -->

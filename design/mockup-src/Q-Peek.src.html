@@ -9,13 +9,11 @@
 /* @@INC:r13/kinds/notification.css@@ */
 body { margin: 0; }
 /* ── the Peek shell's own classes (prefix pk-) ── */
-.keel .pk-win{--w-side:212px;--w-insp:300px}
+.keel .pk-win{--w-side:264px;--w-insp:300px}
 .keel .pk-win.pk-wide{--w-insp:340px}
 /* sidebar: the four places, then the lists */
 .keel .pk-nav{flex:none;padding:0 0 6px;box-shadow:inset 0 -1px 0 var(--g-div)}
 .keel .pk-side-body{flex:1;min-height:0;display:flex;flex-direction:column}
-/* the owner's decision: watchlist rows carry no button of their own; their commands are in the right-click menu */
-.keel .pk-side-body .wl-rmore,.keel .pk-list .wl-rmore{display:none}
 /* content column */
 .keel .pk-col{position:absolute;left:0;right:0;top:52px;bottom:0;display:flex;flex-direction:column;min-height:0}
 .keel .pk-strip{display:flex;align-items:center;flex:none;height:28px;padding:0 4px 0 6px;box-shadow:inset 0 -1px 0 var(--line)}
@@ -182,6 +180,8 @@ body { margin: 0; }
 .keel .pk-tight .pf-ctbl{--cols:72px 56px minmax(110px,1fr) 48px 0px}
 .keel .pk-tight .pf-ctbl .tbl-head>:nth-child(6),.keel .pk-tight .pf-ctbl .tr>:nth-child(6){display:none}
 .keel .pk-dock .pf-bar{flex-wrap:wrap;row-gap:6px}
+/* beside the docked panel the tab row keeps one line: each tab is as wide as its label */
+.keel .pk-dock .pf-tabs{grid-auto-columns:auto}
 .keel .pk-tight .pf-tabs{grid-auto-columns:auto;gap:2px}
 .keel .pk-tight .pf-tabs .tab{padding:0 7px}
 .keel .pk-tight .pf-tbl .tbl-head>.th:last-child{padding:0;border-left:none}
@@ -304,7 +304,7 @@ body { margin: 0; }
       <!-- TRADE (List): (the list column only while the sidebar is hidden,) then the quote header, the chart, the day timeline and the detail tabs -->
       <sc-if value="{{shell.tradeList}}" hint-placeholder-val="{{ false }}">
       <div class="pk-row" data-k="page-trade">
-        <sc-if value="{{shell.listCol}}" hint-placeholder-val="{{ false }}"><div class="pk-list" data-k="list-col"><!-- @@PART:watchlist.main as=wlTabs --></div></sc-if>
+        <sc-if value="{{shell.listCol}}" hint-placeholder-val="{{ false }}"><div class="pk-list" data-k="list-col"><!-- @@PART:watchlist.main --></div></sc-if>
         <div class="{{shell.mainCls}}">
           <div class="pk-head"><!-- @@PART:chart.head --></div>
           <div class="pk-chart" data-k="chart-box" style="{{shell.chartStyle}}"><!-- @@PART:chart.main --></div>
@@ -498,7 +498,7 @@ body { margin: 0; }
 /* @@INC:r13/kinds/notification.js@@ */
 // ── the Peek shell: where each part sits, the view modes of a list, and the preview panel. Every figure and every order action is the core's or a part's. ──
 const PK = {
-  TWC: 424, TWB: 440, TWCH: 286, TWBH: 226, SW: 212, RW: 300, RWIDE: 340, LW: 300, GUT: 14, PW: 520, PH: 540, QH: 582, TW: 226, TGAP: 14, TOP: 52, WH: 876, GRID1: 34, GRID2: 60,
+  TWC: 424, TWB: 440, TWCH: 286, TWBH: 226, SW: 264, RW: 300, RWIDE: 340, LW: 300, GUT: 14, PW: 520, PH: 540, QH: 582, TW: 226, TGAP: 14, TOP: 52, WH: 876, GRID1: 34, GRID2: 60,
   TITLES: { portfolio: 'Portfolio', trade: 'Trade', charts: 'Charts', notifications: 'Notifications' },
   ICONS: { portfolio: 'k-briefcase', trade: 'k-candles', charts: 'k-grid', notifications: 'k-bell' },
   KINDS: ['symbol', 'position', 'order', 'fill', 'cancel', 'alert', 'index'],
@@ -588,7 +588,7 @@ const PK = {
   },
   // the rows of the Cancelled table (and of Orders' "Done today"), by id, with the day they belong to
   canRows: (A) => A.memo('pk.can', [KA.cancelled(A)], () => { const o = {}; KA.cancelled(A).forEach((g) => g.rows.forEach((r) => { o[r.id] = { ...r, ...PK.srcOf(r, g) }; })); return o; }),
-  // where a cancelled row came from: the row's own record when it names one (c4 of Dec 1 was recorded by Keel), else its day's (fix 1, review G5/P6)
+  // where a cancelled row came from: the row's own record when it names one, else its day's (fix 1, review G5/P6)
   srcOf: (r, g) => { const k = r.source || g.source, s = KD.SOURCES[k] || {}; return { src: k, srcLabel: s.label || g.sourceLabel, srcNote: s.note || g.sourceNote }; },
   // the List's day heads of Cancelled say the same: a day whose rows all name one source other than the day's
   canHeads: (A, rows) => (!Array.isArray(rows) ? rows : A.memo('pk.canhd', [rows], () => rows.map((r) => {
@@ -649,17 +649,14 @@ const PK = {
     return { on: own_on(A), sel, sym, fill, can, multi, qk };
   },
   // R3: the sequence the Up and Down keys (and the pager's chevrons) walk, each step with the data-k of its row or tile
-  wlVals: (A, L) => {
-    const W = KA.parts.watchlist; if (!W || !W.vals) return null;
-    try { return L.side ? W.vals(A, { layout: 'sections', box: { w: PK.SW, h: 686 } }) : L.tradeList && L.listCol ? W.vals(A, { layout: 'tabs', box: { w: PK.LW, h: L.H } }) : null; } catch (e) { return null; }
-  },
+  wlBox: (L) => ({ box: { w: L.side ? PK.SW : PK.LW, h: L.side ? 686 : L.H } }),
+  wlVals: (A, L) => { try { return L.side || (L.tradeList && L.listCol) ? KA.parts.watchlist.vals(A, PK.wlBox(L)) : null; } catch (e) { return null; } },
   seq: (A, L, pk) => {
     const s = pk.sel;
     if (s.kind === 'notif') { const pg = PK.ntPage(A); return pg && pg.groups ? [].concat(...pg.groups.map((g) => g.rows)).map((r) => ({ kind: 'notif', id: r.id, k: r.k })) : []; }
     if (L.gallery) return PK.tileIds(A, L).map((t) => ({ kind: t.kind, id: t.id, k: 'pk-t-' + t.id, has: t.has }));
     if (s.kind === 'symbol') {
-      const v = PK.wlVals(A, L), ss = (v && v.secs) || [], hasS = (x) => x.open && x.rows.some((r) => r.sym === s.id);
-      const sec = ss.find((x) => hasS(x) && x.rows.some((r) => r.sym === s.id && r.more)) || ss.find((x) => hasS(x) && x.id === A.st.lists.sel) || ss.find(hasS);
+      const v = PK.wlVals(A, L), sec = ((v && v.secs) || []).find((x) => x.rows.some((r) => r.sym === s.id));   // the list on screen
       return sec ? sec.rows.map((r) => ({ kind: 'symbol', id: r.sym, k: r.k, list: sec.id })) : [];
     }
     if (!L.pf || L.mode !== 'list' || !KA.parts.portfolio) return [];
@@ -759,7 +756,7 @@ const PK = {
   },
   hooks: {
     keepDraft: () => true,   // the order window keeps its draft on every page
-    menus: (A) => { const L = PK.lay(A), off = !L.mode; return { View: [
+    menus: (A) => { const L = PK.lay(A), off = !L.mode; return { File: [{ id: 'addSymbol', label: 'Add Symbol…', key: 'A' }], View: [   // a list is on screen on every page: so is Add Symbol
       { sep: true, id: 'pkSep', after: 'notifications' },
       { id: 'pkList', label: 'as List', key: '⌥⌘1', chk: L.mode === 'list', off, after: 'pkSep' },
       { id: 'pkGallery', label: 'as Gallery', key: '⌥⌘2', chk: L.mode === 'gallery', off, after: 'pkList' },
@@ -821,8 +818,7 @@ const PK = {
     const st = A.st, pop = st.ui.pop;
     return {
       strip: true,
-      watchlist: L.side && { layout: 'sections', box: { w: PK.SW, h: 686 } },
-      wlTabs: L.tradeList && L.listCol && { part: 'watchlist', layout: 'tabs', box: { w: PK.LW, h: L.H } },
+      watchlist: PK.wlBox(L),   // the sidebar, or the Trade page's own pane while the sidebar is hidden; its sheet and popovers work on every page
       palette: { mode: 'search' },
       account: L.pf && { layout: 'row' },
       // the Gallery draws the part's tab row and filters itself (R7), so the part is computed in both views
@@ -968,7 +964,7 @@ const PK = {
         un: o.state, unCls: 'tag' + (o.cancelling ? ' warn' : ''), unTip: (o.stateNote && o.stateNote !== o.state ? o.stateNote + (note ? '. ' + note : '') : note) + (o.placed ? ' Placed ' + o.placed + (o.ibId ? ', IB order id ' + o.ibId : '') + '.' : ''),
         ol: PK.ordLine(A, o, 202, 60),
         lines: [PK.ln({ k: k + '-px', mkOn: lv.px != null, mkCls: 'pk-mk' + (PK.isStop(o) ? ' stp' : ''), text: lv.word, textCls: 'pk-tn ell grow', r: dist, rCls: 'muted', tip: lv.word + (dist ? ': ' + dist + ' (' + F.n(q.last, dp) + ')' : '') })],
-        footOn: true, footL: tif + ' · ' + th.label, footTip: th.hint, footR: '',
+        footOn: true, footL: tif + ' · ' + th.label, footTip: o.opt ? KD.optionStatus(o.sym, o.hours) : th.hint, footR: '',
         menu: (e) => { pick(); A.do.ctx(e, [look, { sep: true },
           o.can.modify ? { label: 'Modify…', run: () => PK.modify(A, o) } : { label: 'Modify…', off: true, why: o.why },
           o.can.cancel ? { label: 'Cancel Order…', run: () => A.do.askCancel(o.id) } : { label: 'Cancel Order…', off: true, why: o.why }, { sep: true }, { label: 'Add Alert…', run: () => A.cmd('alert', { sym: o.sym }) }, openIt]); } };
@@ -1252,7 +1248,7 @@ const PK = {
     const tw = PK.twVals(A, L, tk, v.review);
     const gal = PK.gallery(A, L, P);
     PK.keepSeen(A, L, pk, gal);
-    return { ...v, inspector: I, portfolio: pf, ticket: tk, tw, rvw: v.review, review: L.tw && v.review && v.review.on ? { ...v.review, on: false } : v.review, watchlist: PK.wl(A, 'side', v.watchlist, trap), wlTabs: PK.wl(A, 'tabs', v.wlTabs, trap), shell, peek, gal, p: qpv, strip: PK.stripVals(A, pk, v.strip) };
+    return { ...v, inspector: I, portfolio: pf, ticket: tk, tw, rvw: v.review, review: L.tw && v.review && v.review.on ? { ...v.review, on: false } : v.review, watchlist: PK.wl(A, 'side', v.watchlist, trap), shell, peek, gal, p: qpv, strip: PK.stripVals(A, pk, v.strip) };
   },
   // ── the order window's own values: its head (what is traded, the account), the impact row and the buttons. The form and the review are the parts' own. ──
   twVals: (A, L, T, R) => {
@@ -1305,10 +1301,6 @@ const PK = {
   },
 };
 const own_on = (A) => A.own.peek === true;   // lock round 6: the preview panel stays open while locked (it is redacted with the window, under the lock page)
-// A part defect worked around here, never in the kit: the watchlist part's esc reads two helpers from outside the closure that defines them (parts/watchlist.js, the esc line) and throws,
-// which stops the Esc ladder before the board's rung and the selection. Until the part is fixed the shell supplies the same rung; a fixed part is left alone.
-(() => { const p = KA.parts && KA.parts.watchlist; if (!p || !p.esc) return;
-  try { p.esc({ st: { watchlist: {} } }); } catch (e) { p.esc = (A) => { const S = A.st.watchlist || {}; if (S.ren || S.mgRen) { A.put('watchlist', { ren: null, mgRen: null }); return true; } return false; }; } })();
 class Component extends DCLogic {
   state = KA.init({ nav: { page: 'portfolio' }, sel: { kind: 'position', id: 'NVDA' }, prefs: { inspector: false },
     lists: { items: KD.LISTS.concat(['TOP_PERC_GAIN', 'MOST_ACTIVE'].map((id, i) => ({ id: 'scan' + (i + 1), name: KD.SCANNER_NAMES[id], auto: false, syms: (KD.SCANNERS[id] || []).slice(0, 8).map((r) => r.sym).filter((s) => KD.SY[s]), scanner: id }))), sel: 'mine', hidden: [] },

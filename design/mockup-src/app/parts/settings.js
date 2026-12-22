@@ -93,9 +93,7 @@ const chipVals = (A, syms, me, put) => {
         tab: s === cf ? '0' : '-1', cls: 'chip sg-chip' + (lift ? ' sg-lift' + (dg.out ? ' sg-back' : '') : ''),
         style: lift ? 'transform: translate(' + dg.dx + 'px, ' + dg.dy + 'px) scale(' + LIFT + ')' : tr(i),
         press: e => chipPress(A, e, i, put), key: e => go(e, i, s), focus: () => {if (A.st.settings.cf !== s) A.put('settings', {cf: s});},
-        rm: () => put(syms.filter(x => x !== s)),
-        menu: e => A.do.ctx(e, [{label: 'Move Left', off: !i, why: 'It is first already.', run: () => put(moved(syms, i, i - 1))},
-          {label: 'Move Right', off: i === n - 1, why: 'It is last already.', run: () => put(moved(syms, i, i + 1))}, {sep: true}, {label: 'Remove ' + s, danger: true, run: () => put(syms.filter(x => x !== s))}])};
+        rm: () => put(syms.filter(x => x !== s))};
     })};
 };
 const general = (A, focus) => {
@@ -116,7 +114,7 @@ const general = (A, focus) => {
     addWhy: syms.length >= 8 ? 'The strip holds up to 8 symbols.' : !me.add ? 'Type a symbol first.' : !KD.SY[me.add.trim()] ? 'Keel does not know ' + me.add + '.' : syms.includes(me.add.trim()) ? 'It is on the strip already.' : ''}];
 };
 const trading = A => [G('New Orders', [
-  R(A, 'hours', 'Default trading hours', 'seg', {options: KD.TRADING_HOURS.filter(t => t.canDefault).map(t => [t.key, t.label]), help: 'The two Early choices are made on each order and are never a default.'}),
+  R(A, 'hours', 'Default trading hours', 'seg', {options: KD.TRADING_HOURS.filter(t => t.canDefault).map(t => [t.key, t.label]), help: 'For stocks and ETFs. The two Early choices are made on each order and are never a default.'}),
   R(A, 'qtyMode', 'Quantity in', 'seg', {options: [['shares', 'Shares'], ['usd', 'Dollars'], ['risk', 'Risk']]}),
   R(A, 'riskAmount', 'Risk per trade (USD)', 'field', {num: true, w: 100, help: 'Used when the quantity is set by risk.'}),
   R(A, 'tif', 'Time in force', 'popup', {options: [['DAY', 'Day'], ['GTC', 'Good till cancelled']]}),

@@ -170,8 +170,7 @@ KA.part('options', {
               A.do.ctx(e, [{label: 'Buy ' + nm + '…', run: () => A.do.ticket({sym, side: 'BUY', opt: oc})}, {label: 'Sell ' + nm + '…', run: () => A.do.ticket({sym, side: 'SELL', opt: oc})}, {sep: true}, {label: 'Buy 1 ' + nm, run: () => setSym(A, sym, {legs: addLeg(slice(A, sym).legs, leg, 1), name: ''})}, {label: 'Sell 1 ' + nm, run: () => setSym(A, sym, {legs: addLeg(slice(A, sym).legs, leg, -1), name: ''})},
                 q0 ? {label: 'Remove From Strategy', run: () => setSym(A, sym, {legs: addLeg(slice(A, sym).legs, leg, -q0), name: ''})} : {label: 'Remove From Strategy', off: true, why: 'This contract is not in the strategy.'},
                 {sep: true}, {label: 'Add Alert\u2026', run: () => A.cmd('alert', pos ? {sym, subj: 'opt', pos: pos.id} : {sym, subj: 'opt', opt: {sym, ...oc, label: sym + ' ' + exp.label + ' ' + r.strike + ' ' + right}})},
-                h > 0 && pos ? {label: 'Exercise…', run: () => A.cmd('options.exercise', pos.id)} : {label: 'Exercise…', off: true, why: h < 0 ? 'Only a long option can be exercised: you are short this contract.' : 'You hold none of this contract.'},
-                {label: 'Columns…', run: () => A.do.pop('options.cols', e)}]);
+                h > 0 && pos ? {label: 'Exercise…', run: () => A.cmd('options.exercise', pos.id)} : {label: 'Exercise…', off: true, why: h < 0 ? 'Only a long option can be exercised: you are short this contract.' : 'You hold none of this contract.'}]);
             }};
         });
         const hk = held[exp.id + 'C' + r.strike], hp = held[exp.id + 'P' + r.strike], wk = work[exp.id + 'C' + r.strike] || work[exp.id + 'P' + r.strike];
@@ -246,7 +245,7 @@ function builder(A, sym, exp, c, gw) {
     return {k: 'op-leg-' + key, side: buy ? 'Buy' : 'Sell', sideCls: 'btn sm op-bs ' + (buy ? 'op-buy' : 'op-sell'), sideTip: buy ? 'Switch this leg to Sell' : 'Switch this leg to Buy',
       flip: () => set(-2 * l.qty), minus: () => set(abs(l.qty) <= d ? 0 : buy ? -d : d), plus: () => set(buy ? d : -d),
       qty: Fm.n(stk ? abs(l.qty) : abs(l.qty), 0), words: stk ? 'shares' + (l.held ? ' (held)' : '') : words(sym, l), px: Fm.n(l.price, 2), held: !!l.held,
-      remove: () => set(-l.qty), menu: e => A.do.ctx(e, [{label: buy ? 'Switch to Sell' : 'Switch to Buy', run: () => set(-2 * l.qty)}, {label: 'Add One More', run: () => set(buy ? d : -d)}, {label: 'Take One Off', run: () => set(abs(l.qty) <= d ? 0 : buy ? -d : d)}, {sep: true}, {label: 'Remove Leg', run: () => set(-l.qty)}])};
+      remove: () => set(-l.qty)};
   });
   const px = has ? comboPx(pl) : {mid: 0, bid: 0, ask: 0}, debit = px.mid >= 0, typed = parseFloat(s.net), bad = s.net !== '' && !(/^\s*\d*\.?\d+\s*$/.test(s.net) && typed > 0), net = s.net !== '' ? s.net : has ? Fm.n(abs(px.mid), 2) : '';
   const ivs = pl.filter(l => l.iv != null), ivAvg = ivs.length ? ivs.reduce((a, l) => a + l.iv * abs(l.qty), 0) / ivs.reduce((a, l) => a + abs(l.qty), 0) : null;
@@ -283,7 +282,7 @@ function builder(A, sym, exp, c, gw) {
       implied: implied != null ? Fm.n(typed, 2) + ' = IV ' + Fm.n(implied, 1) + '% (IB model)' : ''},
     margin: gw >= 10.53 ? 'Margin: IB margin preview (IB Gateway 10.53+)' : 'Margin: Keel estimate. IB preview for combinations needs IB Gateway 10.53. Older versions show Keel\'s estimate.', marginTip: 'IB preview for combinations needs IB Gateway 10.53. Older versions show Keel\'s estimate.',
     gwLine: gw >= 10.53 ? '' : 'IB preview for combinations needs IB Gateway 10.53. Older versions show Keel\'s estimate.',
-    hours: KD.HOURS.sentences.opt, reviewCls: 'btn pri' + (rv ? '' : ' off'), why: !has ? 'Add a leg first.' : !can.ok ? can.why : bad ? 'Type a valid net price first.' : '', whyText: has && !can.ok ? can.why : '',
+    hours: 'Regular hours, until ' + F().hm(KD.optionHours(sym).close) + ' ET', hoursTip: KD.optionHours(sym).ext ? 'To trade one contract in extended hours too, open it in the order window' : KD.HOURS.sentences.opt, reviewCls: 'btn pri' + (rv ? '' : ' off'), why: !has ? 'Add a leg first.' : !can.ok ? can.why : bad ? 'Type a valid net price first.' : '', whyText: has && !can.ok ? can.why : '',
     review: () => review(A, sym), clear: () => clearLegs(A, sym), clearCls: 'btn' + (has ? '' : ' off'), clearWhy: has ? '' : 'There is nothing to clear.'};
 }
 

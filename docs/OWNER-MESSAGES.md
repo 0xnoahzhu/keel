@@ -216,3 +216,43 @@ Short replies such as "Go ahead, add it" or "Change it as planned" answer a ques
 192. **10:35**<br>put everything on main
 193. **10:35**<br>Just keep the single branch main clean
 194. **10:51** · viewing Keel · Peek (in depth) / Q-Peek<br>Organize it yourself and build all the features, except the hookup to IB Gateway
+195. **19:02**<br>Go on
+196. **19:02**<br>use agy
+197. **19:31**<br>Go on with agy
+198. **20:25**<br>Show me the current progress
+199. **22:10**<br>How many milestones are done now
+200. **22:40**<br>How is it going
+201. **23:18** · viewing Keel · Peek (in depth) / Q-Peek<br>IB Gateway paper trading is open now, you can access it directly<br>Have a look
+202. **23:19**<br><removed>
+203. **23:19**<br>4001
+204. **23:19**<br>try it and see whether it is paper
+205. **23:19**<br>Place any orders you like as a test
+206. **23:19**<br>First confirm whether it is the paper account
+207. **23:20**<br>If it is, place any orders you like as a test
+208. **23:59**<br>How is the progress
+
+## 2026-12-22
+
+209. **00:02**<br>I will place a few orders
+210. **00:03**<br>Placed
+211. **00:16**<br>I will change it
+212. **00:17**<br>Done
+213. **00:17**<br>To see fills, do you need orders in more active stocks?
+214. **00:18**<br>for example ANT
+215. **00:19**<br>Placed, see whether it filled
+216. **00:20**<br>You should also test whether cancels can be seen through the interface. If the interface does not give something, then some of our features are not worth building
+217. **00:20**<br>Cancelled the order
+218. **00:25**<br>Placed, have a look
+219. **00:47**<br>If the order of a list has to be changed, do it by holding the mouse button and dragging; the same logic can be used for the symbols in a list
+220. **00:58**<br>I am wondering whether the design of the list can be changed. I need every list to be sortable by symbol, price, percentage change and price change; for that the present design does not fit well
+221. **00:59**<br>And once there are many lists, the design of opening them one by one is not very good
+222. **00:59**<br>I see that you do have sorting; that way of sorting can stay
+223. **00:59**<br>If things can already be sorted by dragging with the mouse, the matching commands in the menu can go
+224. **01:42**<br>If you have added column names and one can sort by clicking them, then the sorting in the menu is not really necessary
+225. **01:46**<br>I see that manage list and so on have several entry points. Check them; the duplicates can go
+226. **02:42**<br>How much is done
+227. **02:43**<br>Can you develop in parallel? One after the other like this is too slow
+228. **02:43**<br>agy can be switched to the Neon model, at the highest setting
+229. **02:43**<br>Develop in parallel wherever that is possible, to go faster
+230. **02:44**<br>Stay with Carbon after all, and develop in parallel
+231. **02:56** · viewing Keel · Peek (in depth)<br>When agy's quota is used up, go on directly with yours; when agy is back, go on with agy's quota

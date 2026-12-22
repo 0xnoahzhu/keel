@@ -111,9 +111,10 @@ const build = (A, opts) => {
     v.exLine = 'Sent to IB as an instruction.';
     v.exWhat = lapse ? 'The option expires worthless: nothing changes in shares or cash.' : (call ? 'You buy ' : 'You sell ') + n0(sh100) + ' ' + o.sym + ' at ' + n2(pos.strike) + ': cash ' + (call ? 'falls' : 'rises') + ' by $' + n2(sh100 * (pos.strike || 0)) + '.';
   }
-  // the coverage bar: stock and ETF orders
-  v.hoursOn = stock && !!o.sym;
-  v.hours = v.hoursOn ? KHR.vals({order: {sym: o.sym, kind: 'STK', type: o.type, tif: o.tif, hours: o.hours, bracket: !!o.bracket, working: kind === 'modify'}, moment: A.moment}) : {};
+  // the coverage bar: stock and ETF orders; a single option shows the sentence for the hours of its own contract
+  const isOpt = o.kind === 'opt' && !!o.opt && (kind === 'new' || kind === 'modify');
+  v.hoursOn = (stock || isOpt) && !!o.sym;
+  v.hours = v.hoursOn ? KHR.vals({order: {sym: o.sym, kind: isOpt ? 'OPT' : 'STK', type: o.type, tif: o.tif, hours: o.hours, bracket: !!o.bracket, working: kind === 'modify'}, moment: A.moment}) : {};
   // IB's preview
   v.pv = preview(A, rv, o);
   v.pvAsk = 'Asking IBKR…';

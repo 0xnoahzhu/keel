@@ -11,3 +11,11 @@
 .keel.cr-locked .win{pointer-events:none}
 /* cr-why: the wrapper of a dimmed control carries its data-tip (a plain inline span would not take the pointer) */
 .keel .cr-why{display:inline-flex}
+/* press and drag (KA.press): the pressed element is lifted and follows the pointer, the others (cr-it) make room */
+.keel .cr-it{touch-action:none}
+.keel .cr-mv .cr-it{transition:transform .16s cubic-bezier(.2,.8,.3,1);pointer-events:none}
+.keel.motion-off .cr-mv .cr-it{transition:none}
+.keel .cr-mv .cr-it.cr-lift{position:relative;z-index:5;transition:none;border-radius:7px;color:var(--text);background-color:#3C3C40;box-shadow:0 0 0 .5px rgba(var(--text-rgb),.18),0 6px 16px rgba(0,0,0,.36)}
+.keel.light .cr-mv .cr-it.cr-lift{background-color:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 6px 16px rgba(0,0,0,.18)}
+/* the arrow of a submenu keeps its size beside a long label */
+.keel .mi.sub::after{flex:none}

@@ -1,6 +1,6 @@
 # What is in this folder
 
-Written by `tools/repo-sync.py` (design working tree) on 2026-12-21 18:31. One line per file: path, size in bytes, and when the file last changed in the working tree.
+Written by `tools/repo-sync.py` (design working tree) on 2026-12-22 03:05. One line per file: path, size in bytes, and when the file last changed in the working tree.
 
 | file | bytes | last changed |
 |---|---:|---|
@@ -9,12 +9,12 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-21 18:31. One l
 | `docs/BASE-DESIGN.md` | 3712 | 2026-12-14 01:51 |
 | `docs/BUILD-RULES.md` | 9285 | 2026-12-14 00:41 |
 | `docs/EXISTING-DESIGNS.md` | 14034 | 2026-12-13 20:47 |
-| `docs/FEATURE-SPEC.md` | 25795 | 2026-12-14 00:39 |
+| `docs/FEATURE-SPEC.md` | 27890 | 2026-12-22 01:53 |
 | `docs/FRIENDLY.md` | 7550 | 2026-12-13 20:52 |
-| `docs/HOURS-SPEC.md` | 13179 | 2026-12-14 00:41 |
+| `docs/HOURS-SPEC.md` | 14508 | 2026-12-22 00:57 |
 | `docs/IB-CAPABILITIES.md` | 132529 | 2026-12-13 22:26 |
 | `docs/IB-FEATURES.md` | 11843 | 2026-12-13 22:26 |
-| `docs/IB-INTERFACES.md` | 58395 | 2026-12-14 00:39 |
+| `docs/IB-INTERFACES.md` | 58737 | 2026-12-21 23:33 |
 | `docs/IB-SESSIONS.md` | 29267 | 2026-12-13 22:26 |
 | `docs/LIQUID-GLASS-RULES.md` | 113188 | 2026-12-13 20:53 |
 | `docs/LOCK-SPEC.md` | 5566 | 2026-12-14 01:21 |
@@ -57,7 +57,7 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-21 18:31. One l
 | `kit/app/guide/account.md` | 4903 | 2026-12-14 01:40 |
 | `kit/app/guide/chart.md` | 6641 | 2026-12-14 01:33 |
 | `kit/app/guide/detail.md` | 7341 | 2026-12-14 01:27 |
-| `kit/app/guide/grid.md` | 7260 | 2026-12-14 01:29 |
+| `kit/app/guide/grid.md` | 7472 | 2026-12-22 01:24 |
 | `kit/app/guide/inspector.md` | 4433 | 2026-12-14 01:33 |
 | `kit/app/guide/notifications.md` | 5901 | 2026-12-14 01:30 |
 | `kit/app/guide/options.md` | 6968 | 2026-12-14 01:31 |
@@ -67,8 +67,8 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-21 18:31. One l
 | `kit/app/guide/settings.md` | 4321 | 2026-12-14 01:30 |
 | `kit/app/guide/ticket.md` | 7789 | 2026-12-14 01:31 |
 | `kit/app/guide/timeline.md` | 3332 | 2026-12-14 01:33 |
-| `kit/app/guide/watchlist.md` | 6030 | 2026-12-14 01:33 |
-| `kit/v11/DATA-KIT.md` | 31126 | 2026-12-21 06:53 |
+| `kit/app/guide/watchlist.md` | 6413 | 2026-12-22 01:24 |
+| `kit/v11/DATA-KIT.md` | 31585 | 2026-12-22 00:43 |
 | `r12/CHART.md` | 5630 | 2026-12-20 23:43 |
 | `r12/CONTENT-2.md` | 2157 | 2026-12-20 23:43 |
 | `r12/CONTENT.md` | 6105 | 2026-12-20 23:00 |

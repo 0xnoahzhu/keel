@@ -73,7 +73,7 @@ Every Keel board shows the same account, prices, positions, orders, history and 
 - `ORDERS`: `[{id, ibId, sym, side, type, px, qty, filled, tif, hours, status, day, minute, placed}]`.
 - `ORDER_STATES`: `{IBstatus: {label, note}}`. The labels are Sending, Held at IB, Working, Cancelling, Cancelled, Filled and Rejected.
 - `FILLS`: `{tradeDay: [{id, day, minute, side, qty, sym, und, px, venue, session, tradeDay, commission, realized, source}]}`. Fills are grouped by trade date.
-- `CANCELLED`: `{day: [{id, day, minute, sym, side, type, px, qty, tif, reason, source}]}`.
+- `CANCELLED`: `{day: [{id, day, minute, sym, side, type, px, qty, tif, reason, source}]}`. Today only, with IBKR's own words as the reason: the API gives no earlier days (2026-12-22).
 - `SOURCES`: `{ib, keel, statement}`, each `{label, note}`.
 - `ALERTS`: `[{id, sym, op, px, mode: 'keel', on, day}]`.
 - `ALERT_NOTE`: the sentence explaining that alerts are Keel's.
@@ -118,6 +118,7 @@ Every Keel board shows the same account, prices, positions, orders, history and 
 - `sessionInfo(minute, day)` → `{key, label, closesAt, closesAtMinute, next, nextLabel, text}`. `text` is the toolbar status, for example 'Regular, closes 4:00 PM'.
 - `tradeDate(day, minute)` → the day offset of the trade date.
 - `hoursCheck(order)`, `hoursStatus(hours, tif, day, minute)`, `coverage(hours, day, nowDay, nowMinute)`: see the next section.
+- `optionHours(sym)` returns the hours of an option contract, `{ext, close, until, regular, extended}`, and `optionStatus(sym, hours, day, minute)` the status sentence of an option order. `hoursCheck` uses them for `kind: 'OPT'`: with an extended session Regular hours and Extended hours can be chosen, else the control is one read-only line (HOURS-SPEC section 2).
 - `dayInfo(d)` describes one trade date: `{offset, label, short, trading, half, holiday, closeMinute, pnl, fills, events, source, startsLabel, sessions: [{key, label, startDay, start, endDay, end, text, hoursLong}]}`.
 - `calendar(year, month)` → weeks of `{date, offset, trading, half, holiday, pnl, inMonth}`.
 - `events(d)` → `[{day, minute, kind, sym, text, ref}]` for trade date d, in order. The evening before the trade date is included.

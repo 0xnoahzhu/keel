@@ -329,7 +329,7 @@ return px ? fillO(w, o, px) : (setO(w, o.id, {status: /^(STP|TRAIL|MIT|LIT)/.tes
 if (o.cancelling) { // it may fill first
 if (tk <= o.cancelTick) return 0;
 const px = hit(o, q), n = px ? fillO(w, o, px) : 0, c = by(o.id);
-if (c.status !== 'Filled') endO(w, c, 'Cancelled by you in Keel');
+if (c.status !== 'Filled') endO(w, c, 'Cancelled by Trader');
 return n;
 }
 const px = tk > (o.fillTick != null ? o.fillTick : o.sentTick != null ? o.sentTick : -1) ? hit(o, q) : 0;
@@ -496,6 +496,7 @@ return true;
 };
 const travel = (R, w, a, b) => {const n = w.nav, t = n[a][n[a].length - 1], here = hist(w); if (!t) return false; move(R, w, t, false); w.nav = {...w.nav, [a]: n[a].slice(0, -1), [b]: n[b].concat([here]).slice(-50)}; return true;};
 const tday = (d, s) => {for (let i = 0; i < 12 && d <= 0 && d >= -400; i++, d += s) if (KD.dayInfo(d).trading) return d; return null;};
+const inOrder = (syms, order) => (order ? order.filter(s => syms.includes(s)).concat(syms.filter(s => !order.includes(s))) : syms);
 const LI = (w, id) => w.lists.items.find(l => l.id === id), setL = (w, p) => {w.lists = {...w.lists, ...p};}, setList = (w, id, p) => setL(w, {items: w.lists.items.map(l => (l.id === id ? {...l, ...p} : l))});
 const LINK = {candles: v => ({hollow: v !== 'filled'}), hollow: v => ({candles: v ? 'hollow' : 'filled'}), upDown: v => ({udSwap: v === 'redUp'}), udSwap: v => ({upDown: v ? 'redUp' : 'greenUp'})};
 const setPref = (w, k, v) => {w.prefs = {...w.prefs, [k]: v, ...(own(LINK, k) ? LINK[k](v) : null)};};
@@ -530,7 +531,7 @@ if (Object.keys(p).some(k => k !== 'side' && k !== 'from')) d.touched = true;
 w.draft = d;
 return true;
 },
-draft: (R, w, patch) => {const p = isObj(patch) ? patch : {}, d = w.draft, c = dpatch(p); if (!d || (p.sym != null && p.sym !== d.sym)) return ACT.ticket(R, w, p) && ((w.draft = {...w.draft, touched: true}), true); delete c.opt; if (d.opt) ['qtyMode', 'bracket', 'hours'].forEach(k => delete c[k]); if (!Object.keys(c).length) return false; unrev(R, w, d); w.draft = nb(w, d, {...d, ...c, touched: true}); return true;},
+draft: (R, w, patch) => {const p = isObj(patch) ? patch : {}, d = w.draft, c = dpatch(p); if (!d || (p.sym != null && p.sym !== d.sym)) return ACT.ticket(R, w, p) && ((w.draft = {...w.draft, touched: true}), true); delete c.opt; if (d.opt) ['qtyMode', 'bracket'].concat(KD.optionHours(d.sym).ext ? [] : ['hours']).forEach(k => delete c[k]); if (!Object.keys(c).length) return false; unrev(R, w, d); w.draft = nb(w, d, {...d, ...c, touched: true}); return true;},
 closeTicket: (R, w) => !!w.draft && (park(w), true),
 resume: (R, w, sym, o) => isSym(sym) && own(w.parked, sym) && ACT.ticket(R, w, {sym, page: isObj(o) ? o.page : undefined}),
 discard: (R, w, sym) => {
@@ -592,6 +593,19 @@ listRename: (R, w, id, name) => {const l = LI(w, id), n = txt(name).trim().slice
 listMove: (R, w, id, dir) => {
 const d = Math.sign(fin(dir, 0)), mv = d => w => {const a = w.lists.items.slice(), i = a.findIndex(l => l.id === id), j = i + d; if (i < 0 || j < 0 || j >= a.length) return false; a.splice(j, 0, a.splice(i, 1)[0]); setL(w, {items: a}); return true;};
 return !!d && mv(d)(w) && pushUndo(R, w, 'Move List', mv(-d), 'lists');
+},
+// listArrange(ids): the order of all lists after a drag. symArrange(id, syms): the user's own order of the symbols of a list; an automatic list keeps it beside its members (new ones join at the end), a scanner list keeps IB's ranks
+listArrange: (R, w, ids) => {
+const old = w.lists.items.map(l => l.id), set = o => w => setL(w, {items: o.map(id => LI(w, id)).filter(Boolean).concat(w.lists.items.filter(l => !o.includes(l.id)))});
+if (!Array.isArray(ids) || ids.length !== old.length || !old.every(x => ids.includes(x)) || old.every((x, i) => x === ids[i])) return false;
+set(ids)(w); return pushUndo(R, w, 'Move List', set(old), 'lists');
+},
+symArrange: (R, w, id, syms) => {
+const l = LI(w, id); if (!l || l.scanner || !Array.isArray(syms) || !syms.every(isSym)) return false;
+const k = l.auto ? 'order' : 'syms', old = l[k];
+if (!l.auto && (syms.length !== old.length || !old.every(s => syms.includes(s)))) return false;
+setList(w, id, {[k]: syms.slice()});
+return pushUndo(R, w, 'Move Symbol', w => {const l = LI(w, id); if (l) setList(w, id, {[k]: l.auto ? old : inOrder(l.syms, old)});}, 'lists');
 },
 listNew: (R, w, name, more) => {
 const names = w.lists.items.map(l => l.name), sel = w.lists.sel, o = isObj(more) ? more : {};
@@ -751,8 +765,8 @@ const cancelled = A => byDay(A, 'canc', KD.CANCELLED, S(A._r).book.cancelled);
 const lists = A => {
 const R = A._r, st = S(R), P = posSt(A);
 return memo(R, 'lists', [st.lists, st.alerts, st.parked, P, qdep(st)], () => {
-const held = P.rows.map(r => r.sym), al = st.alerts.filter(a => a.on).map(a => a.sym), auto = {held, alerts: al};
-return st.lists.items.map(l => {const syms = own(auto, l.id) && l.auto ? auto[l.id].filter((s, i, a) => a.indexOf(s) === i) : l.syms; return {...l, syms, sel: l.id === st.lists.sel, hidden: st.lists.hidden.includes(l.id), rows: syms.map(sym => ({sym, name: KD.SY[sym].name, q: quote(R, sym), held: held.includes(sym), alert: al.includes(sym), parked: own(st.parked, sym)}))};});
+const held = P.rows.map(r => r.sym), al = st.alerts.filter(a => a.on).map(a => a.sym), auto = {held, alerts: al, all: st.lists.items.filter(l => !l.auto && !l.scanner).flatMap(l => l.syms).concat(held)}; // All: every symbol of the user's lists, and what is held
+return st.lists.items.map(l => {const mem = own(auto, l.id) && l.auto ? auto[l.id].filter((s, i, a) => a.indexOf(s) === i) : l.syms, syms = l.auto ? inOrder(mem, l.order || l.syms) : mem; return {...l, syms, sel: l.id === st.lists.sel, hidden: st.lists.hidden.includes(l.id), rows: syms.map(sym => ({sym, name: KD.SY[sym].name, q: quote(R, sym), held: held.includes(sym), alert: al.includes(sym), parked: own(st.parked, sym)}))};});
 });
 };
 // alerts(A): the alerts with their distance
