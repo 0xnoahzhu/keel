@@ -61,3 +61,19 @@ A03	trade-interval-popover
 A03	trade-chart-ruler-overlay
 A03	trade-chart-pattern-overlay
 A03	trade-chart-pinned-bar
+
+A06	ticket-stock
+A06	ticket-stock-limit-bracket
+A06	ticket-order-type-menu
+A06	ticket-trailing-and-more
+A06	ticket-stock-early-day
+A06	ticket-conditions-popover
+A06	ticket-gtd-popover
+A06	ticket-modify-order
+A06	ticket-review-armed
+A06	ticket-review-must-tick
+A06	ticket-review-10378
+A06	ticket-option
+A06	ticket-option-review
+A06	palette-default
+A06	palette-typed-order

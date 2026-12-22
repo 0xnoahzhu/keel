@@ -1,0 +1,1096 @@
+import AppKit
+import KeelCore
+import KeelDomain
+import KeelUI
+
+/// Right-side `600 × 512 pt` In-Window Order Review view (`FEATURE-SPEC.md` §8, `TICKET.md`, `review.html` `rv-win`,
+/// `ticket-review-armed-dark.png`, `ticket-review-10378-dark.png`, `ticket-option-review-dark.png`, `PLAN.md` A06).
+///
+/// Renders all 5 review kinds (`place`, `modify`, `close`, `combo`, `exercise`) from `OrderReviewViewModel`:
+/// - Bold plain-language order sentence, type detail well, modify `Before` / `After` well, attached bracket / close notes,
+///   multi-leg combo summary well, and option exercise well.
+/// - 5-segment trade-date coverage bar + session status sentence.
+/// - `IB preview` margin table (`Before | Change | After`), commission line, `10378` `Early + Day` refusal card with
+///   `Use Early` and `Use Extended hours` fix buttons, and suggested size button.
+/// - `W1`–`W10` warning cards with interactive `mustTick` checkboxes gating `Confirm`.
+@MainActor
+public final class OrderReviewView: KeelFlippedView, KeelThemeable {
+    public var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            documentView.applyKeelTheme(theme)
+            needsDisplay = true
+        }
+    }
+
+    public var onToggleWarning: ((String) -> Void)?
+    public var onSelectHoursFix: ((TradingHoursChoice) -> Void)?
+    public var onUseSuggestedSize: (() -> Void)?
+
+    private let scrollView = ReviewOverlayScrollView()
+    private let documentView = KeelFlippedView()
+    private var warningCardsById: [String: ReviewWarningCardView] = [:]
+    private var hoursFixButtonsByChoice: [TradingHoursChoice: KeelButton] = [:]
+
+    public init(theme: KeelTheme = .default) {
+        self.theme = theme
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.documentView = documentView
+        addSubview(scrollView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    // MARK: - Inspection & Programmatic Test Helpers
+
+    public var renderedWarningIds: [String] {
+        Array(warningCardsById.keys)
+    }
+
+    public var renderedFixChoices: [TradingHoursChoice] {
+        Array(hoursFixButtonsByChoice.keys)
+    }
+
+    @discardableResult
+    public func triggerWarningToggle(_ warningId: String) -> Bool {
+        guard let card = warningCardsById[warningId], card.row.mustTick else { return false }
+        onToggleWarning?(warningId)
+        return true
+    }
+
+    @discardableResult
+    public func triggerHoursFix(_ choice: TradingHoursChoice) -> Bool {
+        guard let btn = hoursFixButtonsByChoice[choice] else { return false }
+        return btn.trigger()
+    }
+
+    // MARK: - Configuration From `OrderReviewViewModel`
+
+    public func configure(review: OrderReviewViewModel, localizer: Localizer) {
+        for sub in documentView.subviews { sub.removeFromSuperview() }
+        warningCardsById.removeAll()
+        hoursFixButtonsByChoice.removeAll()
+
+        let totalW = bounds.width > 40 ? bounds.width : 600
+        let padX: CGFloat = 20
+        let contentW = max(220, totalW - padX * 2)
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        var y: CGFloat = 14
+
+        // 1. Plain-language order sentence (`15 pt` bold)
+        let sentenceView = ReviewWrappedTextView(
+            text: review.sentence,
+            style: .title3,
+            emphasized: true,
+            color: theme.text,
+            theme: theme
+        )
+        let sentH = sentenceView.measuredHeight(forWidth: contentW)
+        sentenceView.frame = CGRect(x: padX, y: y, width: contentW, height: sentH)
+        documentView.addSubview(sentenceView)
+        y += sentH + 10
+
+        // 2. Order type detail rows well (`ORDER-WINDOW-TYPES.md` §4.2)
+        if !review.details.isEmpty {
+            let detailsWell = ReviewTypeDetailsWellView(rows: review.details, theme: theme)
+            let wellH = detailsWell.measuredHeight(forWidth: contentW)
+            detailsWell.frame = CGRect(x: padX, y: y, width: contentW, height: wellH)
+            documentView.addSubview(detailsWell)
+            y += wellH + 10
+        }
+
+        // 3. Modify `Before` / `After` changes well
+        if review.kind == .modify && !review.changes.isEmpty {
+            let changesWell = ReviewChangesWellView(
+                beforeTitle: localizer.string("review.preview.before"),
+                afterTitle: localizer.string("review.preview.after"),
+                rows: review.changes,
+                theme: theme
+            )
+            let wellH = changesWell.preferredHeight
+            changesWell.frame = CGRect(x: padX, y: y, width: contentW, height: wellH)
+            documentView.addSubview(changesWell)
+            y += wellH + 10
+        }
+
+        // 4. Attached bracket / cancelled orders / realized P&L notes
+        for (nIdx, note) in review.notes.enumerated() where !note.isEmpty {
+            let isPrimaryNote = (nIdx == 0 && (review.kind == .place || review.kind == .close))
+            let noteView = ReviewWrappedTextView(
+                text: note,
+                style: .callout,
+                emphasized: false,
+                color: isPrimaryNote ? theme.text : theme.muted,
+                theme: theme
+            )
+            let nh = noteView.measuredHeight(forWidth: contentW)
+            noteView.frame = CGRect(x: padX, y: y, width: contentW, height: nh)
+            documentView.addSubview(noteView)
+            y += nh + 6
+        }
+
+        // 5. Multi-leg combination well (`legs` + `comboFigures`)
+        if review.kind == .combo && !review.legs.isEmpty {
+            let comboWell = ReviewComboLegsWellView(
+                legs: review.legs,
+                figures: review.comboFigures,
+                theme: theme
+            )
+            let ch = comboWell.preferredHeight
+            comboWell.frame = CGRect(x: padX, y: y, width: contentW, height: ch)
+            documentView.addSubview(comboWell)
+            y += ch + 10
+        }
+
+        // 6. Option Exercise / Lapse well
+        if review.kind == .exercise && !review.exerciseRows.isEmpty {
+            let exWell = ReviewExerciseWellView(rows: review.exerciseRows, theme: theme)
+            let eh = exWell.measuredHeight(forWidth: contentW)
+            exWell.frame = CGRect(x: padX, y: y, width: contentW, height: eh)
+            documentView.addSubview(exWell)
+            y += eh + 10
+        }
+
+        // 7. Trading hours coverage bar + status sentence (+ Early + Day Dec 8 history note when applicable)
+        if let hours = review.hours {
+            if let bar = hours.bar {
+                y += 2
+                let barView = ReviewCoverageBarView(bar: bar, theme: theme)
+                barView.frame = CGRect(x: padX, y: y, width: contentW, height: OrderCoverageBarRenderer.largeBarTotalHeight)
+                documentView.addSubview(barView)
+                y += OrderCoverageBarRenderer.largeBarTotalHeight + 5
+            }
+
+            if !hours.status.isEmpty {
+                let stView = ReviewWrappedTextView(
+                    text: hours.status,
+                    style: .callout,
+                    emphasized: false,
+                    color: theme.text,
+                    theme: theme
+                )
+                let sh = stView.measuredHeight(forWidth: contentW)
+                stView.frame = CGRect(x: padX, y: y, width: contentW, height: sh)
+                documentView.addSubview(stView)
+                y += sh + 4
+            }
+
+            if review.ticket?.draft.tradingHours == .earlyDay {
+                let historyText = review.environment.phrases.text(HoursSentences.earlyDayPreviewHistoryNote)
+                let histView = ReviewWrappedTextView(
+                    text: historyText,
+                    style: .subheadline,
+                    emphasized: false,
+                    color: theme.muted,
+                    theme: theme
+                )
+                let hh = histView.measuredHeight(forWidth: contentW)
+                histView.frame = CGRect(x: padX, y: y, width: contentW, height: hh)
+                documentView.addSubview(histView)
+                y += hh + 4
+            }
+            y += 6
+        }
+
+        // 8. `IB preview` Margin Table, Commission, & `10378` Refusal Card
+        let pv = review.preview
+        let tagView = KeelTagView(text: pv.caption, tone: .info, theme: theme)
+        let tagSize = tagView.intrinsicContentSize
+        let tagX = isRTL ? (padX + contentW - tagSize.width) : padX
+        tagView.frame = CGRect(x: tagX, y: y, width: tagSize.width, height: tagSize.height)
+        documentView.addSubview(tagView)
+        y += tagSize.height + 8
+
+        if let asking = pv.askingText, !asking.isEmpty {
+            let askView = ReviewWrappedTextView(
+                text: asking,
+                style: .callout,
+                emphasized: false,
+                color: theme.muted,
+                theme: theme
+            )
+            askView.frame = CGRect(x: padX, y: y, width: contentW, height: 20)
+            documentView.addSubview(askView)
+            y += 24
+        }
+
+        if !pv.marginRows.isEmpty {
+            let marginTbl = ReviewMarginTableView(
+                headers: pv.marginHeads,
+                rows: pv.marginRows,
+                theme: theme
+            )
+            let mh = marginTbl.preferredHeight
+            marginTbl.frame = CGRect(x: padX, y: y, width: contentW, height: mh)
+            documentView.addSubview(marginTbl)
+            y += mh + 4
+        }
+
+        for line in pv.lines {
+            let kvRow = ReviewKeyValueRowView(label: line.label, value: line.value, theme: theme)
+            kvRow.frame = CGRect(x: padX, y: y, width: contentW, height: 22)
+            documentView.addSubview(kvRow)
+            y += 22
+        }
+
+        if let extText = pv.outsideHoursText, !extText.isEmpty {
+            let extView = ReviewWrappedTextView(
+                text: extText,
+                style: .callout,
+                emphasized: false,
+                color: theme.muted,
+                theme: theme
+            )
+            let eh = extView.measuredHeight(forWidth: contentW)
+            extView.frame = CGRect(x: padX, y: y + 2, width: contentW, height: eh)
+            documentView.addSubview(extView)
+            y += eh + 6
+        }
+
+        if let refusal = pv.refusalText, !refusal.isEmpty {
+            let refCard = ReviewRefusalCardView(
+                refusalText: refusal,
+                fixes: pv.fixes,
+                cannotSendText: pv.cannotSendText,
+                theme: theme,
+                onSelectFix: { [weak self] choice in
+                    self?.onSelectHoursFix?(choice)
+                }
+            )
+            let rh = refCard.measuredHeight(forWidth: contentW)
+            refCard.frame = CGRect(x: padX, y: y + 2, width: contentW, height: rh)
+            documentView.addSubview(refCard)
+            for (choice, btn) in refCard.fixButtonsByChoice {
+                hoursFixButtonsByChoice[choice] = btn
+            }
+            y += rh + 10
+        }
+
+        // 9. Suggested size card
+        if let sugText = pv.suggestionText, !sugText.isEmpty {
+            let sugCard = ReviewSuggestedSizeView(
+                text: sugText,
+                buttonTitle: pv.useSuggestionTitle,
+                theme: theme,
+                onUseSize: { [weak self] in
+                    self?.onUseSuggestedSize?()
+                }
+            )
+            sugCard.frame = CGRect(x: padX, y: y + 4, width: contentW, height: 32)
+            documentView.addSubview(sugCard)
+            y += 40
+        }
+
+        // 10. `W1`–`W10` Warning Cards (interactive `mustTick` checkboxes + informational warnings)
+        if !review.warnings.isEmpty {
+            y += 6
+            for warn in review.warnings {
+                let card = ReviewWarningCardView(
+                    row: warn,
+                    theme: theme,
+                    onToggle: { [weak self] wid in
+                        self?.onToggleWarning?(wid)
+                    }
+                )
+                let wh = card.measuredHeight(forWidth: contentW)
+                card.frame = CGRect(x: padX, y: y, width: contentW, height: wh)
+                documentView.addSubview(card)
+                warningCardsById[warn.id] = card
+                y += wh + 5
+            }
+        }
+
+        let minH = max(100, bounds.height)
+        documentView.frame = CGRect(x: 0, y: 0, width: totalW, height: max(minH, y + 12))
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override public func layout() {
+        super.layout()
+        scrollView.frame = bounds
+    }
+}
+
+// MARK: - Internal Review Section Subviews
+
+@MainActor
+private final class ReviewWrappedTextView: KeelFlippedView, KeelThemeable {
+    let text: String
+    let style: KeelTextStyle
+    let emphasized: Bool
+    let color: NSColor
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+
+    init(text: String, style: KeelTextStyle, emphasized: Bool, color: NSColor, theme: KeelTheme) {
+        self.text = text
+        self.style = style
+        self.emphasized = emphasized
+        self.color = color
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func measuredHeight(forWidth width: CGFloat) -> CGFloat {
+        let attrs = KeelTypography.attributes(
+            style: style,
+            color: color,
+            emphasized: emphasized,
+            lineBreakMode: .byWordWrapping
+        )
+        let box = (text as NSString).boundingRect(
+            with: CGSize(width: max(40, width), height: 400),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attrs
+        )
+        return max(style.lineHeight, ceil(box.height))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let align: NSTextAlignment = (theme.layoutDirection == .rightToLeft) ? .right : .left
+        KeelTypography.drawWrapped(
+            text,
+            in: bounds,
+            style: style,
+            color: color,
+            emphasized: emphasized,
+            alignment: align
+        )
+    }
+}
+
+@MainActor
+private final class ReviewCoverageBarView: KeelFlippedView, KeelThemeable {
+    let bar: TicketCoverageBar
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+
+    init(bar: TicketCoverageBar, theme: KeelTheme) {
+        self.bar = bar
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        OrderCoverageBarRenderer.drawLarge(bar, in: bounds, theme: theme)
+    }
+}
+
+@MainActor
+private final class ReviewTypeDetailsWellView: KeelFlippedView, KeelThemeable {
+    let rows: [OrderReviewRow]
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+
+    init(rows: [OrderReviewRow], theme: KeelTheme) {
+        self.rows = rows
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func measuredHeight(forWidth width: CGFloat) -> CGFloat {
+        let valW = max(80, width - 24 - 106)
+        let attrs = KeelTypography.attributes(style: .body, color: theme.text, lineBreakMode: .byWordWrapping)
+        var total: CGFloat = 16
+        for (idx, row) in rows.enumerated() {
+            if idx > 0 { total += 4 }
+            let box = (row.value as NSString).boundingRect(
+                with: CGSize(width: valW, height: 200),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: attrs
+            )
+            total += max(18, ceil(box.height))
+        }
+        return total
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        let align: NSTextAlignment = isRTL ? .right : .left
+        let labelW: CGFloat = 96
+        let valW = max(60, bounds.width - 24 - labelW - 10)
+        var y: CGFloat = 8
+
+        for row in rows {
+            let labelX: CGFloat = isRTL ? (bounds.width - 12 - labelW) : 12
+            let valX: CGFloat = isRTL ? 12 : (12 + labelW + 10)
+            KeelTypography.drawSingleLine(
+                row.label,
+                in: CGRect(x: labelX, y: y, width: labelW, height: 18),
+                font: KeelTypography.font(.callout),
+                color: theme.muted,
+                alignment: align
+            )
+            let usedH = KeelTypography.drawWrapped(
+                row.value,
+                in: CGRect(x: valX, y: y, width: valW, height: 120),
+                style: .body,
+                color: theme.text,
+                alignment: align
+            )
+            y += max(18, usedH) + 4
+        }
+    }
+}
+
+@MainActor
+private final class ReviewChangesWellView: KeelFlippedView, KeelThemeable {
+    let beforeTitle: String
+    let afterTitle: String
+    let rows: [OrderChangeRow]
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+
+    init(beforeTitle: String, afterTitle: String, rows: [OrderChangeRow], theme: KeelTheme) {
+        self.beforeTitle = beforeTitle
+        self.afterTitle = afterTitle
+        self.rows = rows
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    var preferredHeight: CGFloat {
+        10 + 18 + CGFloat(rows.count) * 22
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
+        let inner = bounds.insetBy(dx: 10, dy: 5)
+        let colW: CGFloat = 100
+        let labelW = max(40, inner.width - colW * 2 - 16)
+        let headFont = KeelTypography.font(.subheadline)
+
+        KeelTypography.drawSingleLine(
+            beforeTitle,
+            in: CGRect(x: inner.minX + labelW + 8, y: inner.minY, width: colW, height: 18),
+            font: headFont,
+            color: theme.muted,
+            alignment: .right
+        )
+        KeelTypography.drawSingleLine(
+            afterTitle,
+            in: CGRect(x: inner.maxX - colW, y: inner.minY, width: colW, height: 18),
+            font: headFont,
+            color: theme.muted,
+            alignment: .right
+        )
+
+        var y = inner.minY + 18
+        let labelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
+        let beforeFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let afterFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+
+        for row in rows {
+            KeelTypography.drawSingleLine(
+                row.label,
+                in: CGRect(x: inner.minX, y: y, width: labelW, height: 22),
+                font: labelFont,
+                color: theme.text,
+                alignment: .left
+            )
+            KeelTypography.drawSingleLine(
+                row.before,
+                in: CGRect(x: inner.minX + labelW + 8, y: y, width: colW, height: 22),
+                font: beforeFont,
+                color: theme.muted,
+                alignment: .right
+            )
+            KeelTypography.drawSingleLine(
+                row.after,
+                in: CGRect(x: inner.maxX - colW, y: y, width: colW, height: 22),
+                font: afterFont,
+                color: theme.text,
+                alignment: .right
+            )
+            y += 22
+        }
+    }
+}
+
+@MainActor
+private final class ReviewComboLegsWellView: KeelFlippedView, KeelThemeable {
+    let legs: [OrderReviewLeg]
+    let figures: [OrderReviewRow]
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+
+    init(legs: [OrderReviewLeg], figures: [OrderReviewRow], theme: KeelTheme) {
+        self.legs = legs
+        self.figures = figures
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    var preferredHeight: CGFloat {
+        10 + CGFloat(legs.count) * 24 + (figures.isEmpty ? 0 : 28)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
+        let inner = bounds.insetBy(dx: 10, dy: 5)
+        var y = inner.minY
+        let sideFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
+        let numFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let bodyFont = KeelTypography.font(.body)
+
+        for leg in legs {
+            let sideColor: NSColor
+            if leg.sideText != OrderSide.buy.label && leg.sideText != OrderSide.sell.label && leg.id == 0 {
+                sideColor = theme.muted
+            } else {
+                sideColor = (leg.side == .buy) ? theme.rise : theme.fall
+            }
+            KeelTypography.drawSingleLine(
+                leg.sideText,
+                in: CGRect(x: inner.minX, y: y, width: 42, height: 24),
+                font: sideFont,
+                color: sideColor,
+                alignment: .left
+            )
+            KeelTypography.drawSingleLine(
+                leg.quantityText,
+                in: CGRect(x: inner.minX + 46, y: y, width: 34, height: 24),
+                font: numFont,
+                color: theme.text,
+                alignment: .right
+            )
+            KeelTypography.drawSingleLine(
+                leg.instrumentText,
+                in: CGRect(x: inner.minX + 88, y: y, width: max(40, inner.width - 156), height: 24),
+                font: bodyFont,
+                color: theme.text,
+                alignment: .left
+            )
+            KeelTypography.drawSingleLine(
+                leg.priceText,
+                in: CGRect(x: inner.maxX - 64, y: y, width: 64, height: 24),
+                font: numFont,
+                color: theme.text,
+                alignment: .right
+            )
+            y += 24
+        }
+
+        if !figures.isEmpty {
+            let sep = NSBezierPath()
+            sep.lineWidth = 1.0
+            sep.move(to: CGPoint(x: inner.minX, y: y + 1))
+            sep.line(to: CGPoint(x: inner.maxX, y: y + 1))
+            theme.separator.setStroke()
+            sep.stroke()
+            y += 3
+
+            if let net = figures.first {
+                KeelTypography.drawSingleLine(
+                    "\(net.label) \(net.value)",
+                    in: CGRect(x: inner.minX, y: y, width: 180, height: 24),
+                    font: KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true),
+                    color: theme.text,
+                    alignment: .left
+                )
+            }
+            var trailX = inner.maxX
+            for fig in figures.dropFirst().reversed() {
+                let valFont = KeelTypography.systemFont(ofSize: 12.5, weight: .medium, tabularDigits: true)
+                let lblFont = KeelTypography.font(.callout)
+                let vw = KeelTypography.measureSingleLine(fig.value, font: valFont).width + 2
+                let lw = KeelTypography.measureSingleLine(fig.label, font: lblFont).width + 2
+                let valColor = (fig.id == "loss") ? theme.fall : ((fig.id == "gain") ? theme.rise : theme.text)
+
+                trailX -= vw
+                KeelTypography.drawSingleLine(
+                    fig.value,
+                    in: CGRect(x: trailX, y: y, width: vw, height: 24),
+                    font: valFont,
+                    color: valColor,
+                    alignment: .right
+                )
+                trailX -= (lw + 6)
+                KeelTypography.drawSingleLine(
+                    fig.label,
+                    in: CGRect(x: trailX, y: y, width: lw, height: 24),
+                    font: lblFont,
+                    color: theme.muted,
+                    alignment: .right
+                )
+                trailX -= 12
+            }
+        }
+    }
+}
+
+@MainActor
+private final class ReviewExerciseWellView: KeelFlippedView, KeelThemeable {
+    let rows: [OrderReviewRow]
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+
+    init(rows: [OrderReviewRow], theme: KeelTheme) {
+        self.rows = rows
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func measuredHeight(forWidth width: CGFloat) -> CGFloat {
+        let innerW = max(60, width - 20)
+        let attrs = KeelTypography.attributes(style: .body, color: theme.text, lineBreakMode: .byWordWrapping)
+        var h: CGFloat = 16
+        for row in rows {
+            h += 18
+            let box = (row.value as NSString).boundingRect(
+                with: CGSize(width: innerW, height: 200),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: attrs
+            )
+            h += max(18, ceil(box.height)) + 4
+        }
+        return h
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
+        let inner = bounds.insetBy(dx: 10, dy: 8)
+        let align: NSTextAlignment = (theme.layoutDirection == .rightToLeft) ? .right : .left
+        var y = inner.minY
+        for row in rows {
+            KeelTypography.drawSingleLine(
+                row.label,
+                in: CGRect(x: inner.minX, y: y, width: inner.width, height: 18),
+                font: KeelTypography.font(.body, emphasized: true),
+                color: theme.text,
+                alignment: align
+            )
+            y += 18
+            let used = KeelTypography.drawWrapped(
+                row.value,
+                in: CGRect(x: inner.minX, y: y, width: inner.width, height: 140),
+                style: .body,
+                color: theme.muted,
+                alignment: align
+            )
+            y += max(18, used) + 4
+        }
+    }
+}
+
+@MainActor
+private final class ReviewMarginTableView: KeelFlippedView, KeelThemeable {
+    let headers: [String]
+    let rows: [OrderReviewMarginRow]
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+
+    init(headers: [String], rows: [OrderReviewMarginRow], theme: KeelTheme) {
+        self.headers = headers
+        self.rows = rows
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    var preferredHeight: CGFloat {
+        (headers.isEmpty ? 0 : 19) + CGFloat(rows.count) * 22
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let w = bounds.width
+        let colBefore: CGFloat = 92
+        let colChange: CGFloat = 86
+        let colAfter: CGFloat = 92
+        let gap: CGFloat = 8
+        let afterX = w - colAfter
+        let changeX = afterX - gap - colChange
+        let beforeX = changeX - gap - colBefore
+        let labelW = max(60, beforeX - gap)
+
+        var y: CGFloat = 0
+        if headers.count == 3 {
+            let hFont = KeelTypography.font(.subheadline)
+            KeelTypography.drawSingleLine(headers[0], in: CGRect(x: beforeX, y: y, width: colBefore, height: 18), font: hFont, color: theme.muted, alignment: .right)
+            KeelTypography.drawSingleLine(headers[1], in: CGRect(x: changeX, y: y, width: colChange, height: 18), font: hFont, color: theme.muted, alignment: .right)
+            KeelTypography.drawSingleLine(headers[2], in: CGRect(x: afterX, y: y, width: colAfter, height: 18), font: hFont, color: theme.muted, alignment: .right)
+            y += 19
+        }
+
+        let lblFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
+        let regFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let boldFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+
+        for row in rows {
+            KeelTypography.drawSingleLine(row.label, in: CGRect(x: 0, y: y, width: labelW, height: 22), font: lblFont, color: theme.text, alignment: .left)
+            KeelTypography.drawSingleLine(row.before, in: CGRect(x: beforeX, y: y, width: colBefore, height: 22), font: regFont, color: theme.muted, alignment: .right)
+            KeelTypography.drawSingleLine(row.change, in: CGRect(x: changeX, y: y, width: colChange, height: 22), font: regFont, color: theme.text, alignment: .right)
+            KeelTypography.drawSingleLine(row.after, in: CGRect(x: afterX, y: y, width: colAfter, height: 22), font: boldFont, color: theme.text, alignment: .right)
+            y += 22
+        }
+    }
+}
+
+@MainActor
+private final class ReviewKeyValueRowView: KeelFlippedView, KeelThemeable {
+    let label: String
+    let value: String
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+
+    init(label: String, value: String, theme: KeelTheme) {
+        self.label = label
+        self.value = value
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        KeelTypography.drawSingleLine(
+            label,
+            in: bounds,
+            font: KeelTypography.font(.body, emphasized: false, tabularDigits: false),
+            color: theme.text,
+            alignment: isRTL ? .right : .left
+        )
+        KeelTypography.drawSingleLine(
+            value,
+            in: bounds,
+            font: KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true),
+            color: theme.text,
+            alignment: isRTL ? .left : .right
+        )
+    }
+}
+
+@MainActor
+private final class ReviewRefusalCardView: KeelFlippedView, KeelThemeable {
+    let refusalText: String
+    let fixes: [OrderReviewFix]
+    let cannotSendText: String?
+    var theme: KeelTheme {
+        didSet {
+            for btn in fixButtons { btn.theme = theme }
+            needsDisplay = true
+        }
+    }
+
+    private(set) var fixButtons: [KeelButton] = []
+    private(set) var fixButtonsByChoice: [TradingHoursChoice: KeelButton] = [:]
+
+    init(
+        refusalText: String,
+        fixes: [OrderReviewFix],
+        cannotSendText: String?,
+        theme: KeelTheme,
+        onSelectFix: @escaping (TradingHoursChoice) -> Void
+    ) {
+        self.refusalText = refusalText
+        self.fixes = fixes
+        self.cannotSendText = cannotSendText
+        self.theme = theme
+        super.init(frame: .zero)
+
+        for fix in fixes {
+            let choice = fix.id
+            let btn = KeelButton(
+                title: fix.title,
+                role: .standard,
+                size: .medium,
+                theme: theme,
+                onAction: { onSelectFix(choice) }
+            )
+            addSubview(btn)
+            fixButtons.append(btn)
+            fixButtonsByChoice[choice] = btn
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func measuredHeight(forWidth width: CGFloat) -> CGFloat {
+        let innerW = max(60, width - 24)
+        let attrs = KeelTypography.attributes(style: .body, color: theme.danger, lineBreakMode: .byWordWrapping)
+        let box = (refusalText as NSString).boundingRect(
+            with: CGSize(width: innerW, height: 240),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attrs
+        )
+        var h = 10 + max(18, ceil(box.height)) + 10
+        if !fixButtons.isEmpty {
+            h += 24 + 6
+        }
+        if let cannotSendText, !cannotSendText.isEmpty {
+            h += 18
+        }
+        return h
+    }
+
+    override func layout() {
+        super.layout()
+        guard !fixButtons.isEmpty else { return }
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        let btnY = bounds.height - 10 - 24 - ((cannotSendText?.isEmpty == false) ? 18 : 0)
+        var cursorX: CGFloat = isRTL ? (bounds.width - 12) : 12
+        for btn in fixButtons {
+            let bw = btn.intrinsicContentSize.width
+            if isRTL {
+                cursorX -= bw
+                btn.frame = CGRect(x: cursorX, y: btnY, width: bw, height: 24)
+                cursorX -= 6
+            } else {
+                btn.frame = CGRect(x: cursorX, y: btnY, width: bw, height: 24)
+                cursorX += bw + 6
+            }
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.dangerSoft)
+        let align: NSTextAlignment = (theme.layoutDirection == .rightToLeft) ? .right : .left
+        let innerW = max(40, bounds.width - 24)
+
+        KeelTypography.drawWrapped(
+            refusalText,
+            in: CGRect(x: 12, y: 9, width: innerW, height: max(20, bounds.height - 18)),
+            style: .body,
+            color: theme.danger,
+            alignment: align
+        )
+
+        if let cannotSendText, !cannotSendText.isEmpty {
+            KeelTypography.drawSingleLine(
+                cannotSendText,
+                in: CGRect(x: 12, y: bounds.height - 24, width: innerW, height: 16),
+                font: KeelTypography.font(.callout),
+                color: theme.muted,
+                alignment: align
+            )
+        }
+    }
+}
+
+@MainActor
+private final class ReviewSuggestedSizeView: KeelFlippedView, KeelThemeable {
+    let text: String
+    var theme: KeelTheme {
+        didSet {
+            useButton?.theme = theme
+            needsDisplay = true
+        }
+    }
+
+    private var useButton: KeelButton?
+
+    init(
+        text: String,
+        buttonTitle: String?,
+        theme: KeelTheme,
+        onUseSize: @escaping () -> Void
+    ) {
+        self.text = text
+        self.theme = theme
+        super.init(frame: .zero)
+
+        if let buttonTitle, !buttonTitle.isEmpty {
+            let btn = KeelButton(
+                title: buttonTitle,
+                role: .standard,
+                size: .small,
+                theme: theme,
+                onAction: onUseSize
+            )
+            addSubview(btn)
+            useButton = btn
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func layout() {
+        super.layout()
+        guard let useButton else { return }
+        let bs = useButton.intrinsicContentSize
+        let x = (theme.layoutDirection == .rightToLeft) ? 10 : max(10, bounds.width - 10 - bs.width)
+        useButton.frame = CGRect(x: x, y: (bounds.height - bs.height) * 0.5, width: bs.width, height: bs.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        let btnW = useButton?.frame.width ?? 0
+        let textX: CGFloat = isRTL ? (10 + (btnW > 0 ? btnW + 8 : 0)) : 10
+        let textW = max(0, bounds.width - 20 - (btnW > 0 ? btnW + 8 : 0))
+        KeelTypography.drawSingleLine(
+            text,
+            in: CGRect(x: textX, y: 0, width: textW, height: bounds.height),
+            font: KeelTypography.font(.body),
+            color: theme.text,
+            alignment: isRTL ? .right : .left
+        )
+    }
+}
+
+@MainActor
+private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
+    let row: OrderReviewWarningRow
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+    let onToggle: (String) -> Void
+
+    init(
+        row: OrderReviewWarningRow,
+        theme: KeelTheme,
+        onToggle: @escaping (String) -> Void
+    ) {
+        self.row = row
+        self.theme = theme
+        self.onToggle = onToggle
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(row.mustTick ? .checkBox : .staticText)
+        setAccessibilityLabel(row.text)
+        if row.mustTick {
+            setAccessibilityValue(row.isTicked ? 1 : 0)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var acceptsFirstResponder: Bool { row.mustTick }
+
+    func measuredHeight(forWidth width: CGFloat) -> CGFloat {
+        let textW = max(60, width - 20 - 24)
+        let attrs = KeelTypography.attributes(style: .body, color: theme.text, lineBreakMode: .byWordWrapping)
+        let box = (row.text as NSString).boundingRect(
+            with: CGSize(width: textW, height: 300),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attrs
+        )
+        return max(30, ceil(box.height) + 14)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard row.mustTick else { return }
+        onToggle(row.id)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if row.mustTick && event.keyCode == 49 {
+            onToggle(row.id)
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard row.mustTick else { return false }
+        onToggle(row.id)
+        return true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let isHot = (row.mustTick && !row.isTicked)
+        KeelDrawing.fillRoundedRect(bounds, radius: 6, color: isHot ? theme.warningSoft : theme.sunk)
+        if isHot {
+            KeelDrawing.strokeRoundedRect(bounds, radius: 6, lineWidth: 1.0, color: theme.warning)
+        }
+
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        let leadX: CGFloat = isRTL ? (bounds.width - 10 - 16) : 10
+
+        if row.mustTick {
+            let boxRect = CGRect(x: leadX, y: 7, width: 16, height: 16)
+            if row.isTicked {
+                KeelDrawing.fillRoundedRect(boxRect, radius: 4, color: theme.tint)
+                KeelDrawing.drawCheckmark(in: boxRect, lineWidth: 1.7, color: theme.onTint)
+            } else {
+                KeelDrawing.fillRoundedRect(boxRect, radius: 4, color: theme.controlFill)
+                KeelDrawing.strokeRoundedRect(
+                    boxRect,
+                    radius: 4,
+                    lineWidth: 1.0,
+                    color: isHot ? theme.warning : theme.muted.withAlphaComponent(0.55)
+                )
+            }
+            if window?.firstResponder === self {
+                KeelDrawing.drawFocusRing(boxRect.insetBy(dx: -1, dy: -1), radius: 5, color: theme.focusRing)
+            }
+        } else {
+            let iconRect = CGRect(x: leadX, y: 8, width: 14, height: 14)
+            KeelDrawing.drawSymbol(
+                named: "exclamationmark.triangle",
+                in: iconRect,
+                pointSize: 12,
+                color: theme.muted
+            )
+        }
+
+        let textX: CGFloat = isRTL ? 10 : 34
+        let textW = max(40, bounds.width - 44)
+        KeelTypography.drawWrapped(
+            row.text,
+            in: CGRect(x: textX, y: 7, width: textW, height: max(16, bounds.height - 14)),
+            style: .body,
+            color: theme.text,
+            alignment: isRTL ? .right : .left
+        )
+    }
+}
+
+@MainActor
+private final class ReviewOverlayScrollView: NSScrollView {
+    override func tile() {
+        scrollerStyle = .overlay
+        verticalScroller?.scrollerStyle = .overlay
+        super.tile()
+    }
+}

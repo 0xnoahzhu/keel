@@ -1,8 +1,19 @@
 import AppKit
 import KeelCore
+import KeelDomain
+import KeelSimulate
+import KeelStorage
 import KeelUI
 
-/// Centered `1040 × 680` opaque Order Window & In-Window Review sheet over dimmed scrim (`B` / `S`; `PLAN.md` "Working at the same time", filled by `A06`).
+/// Centered `1040 × 680` opaque Order Window & In-Window Review sheet controller over dimmed scrim
+/// (`FEATURE-SPEC.md` §4 & §8, `TICKET.md`, `ORDER-TYPES.md`, `ORDER-WINDOW-TYPES.md`, `Q-Peek.src.html` `.sheet.tw`, `PLAN.md` A06).
+///
+/// Hosts:
+/// - `56 pt` header (`Buy NVDA` / `Modify: …` / `Review Order`, live quote & `Bid × Ask`, `PAPER` / `LIVE` tag, `Account DU0000000`),
+/// - `512 pt` body (`440 pt` `OrderLeftChartAndBookView` + `600 pt` `OrderFormView` or `OrderReviewView`),
+/// - `112 pt` footer (`56 pt` `If it fills` / `Change` impact strip + `56 pt` action bar with 2-line order sentence, `[Review…]`,
+///   or 0.6 s armed `[Confirm]` / `[Cancel]`),
+/// - Unclipped floating `OrderTypeMenuView`, `OrderConditionsPopover`, and `OrderGoodTillDatePopover` overlays above the sheet card.
 @MainActor
 public final class OrderWindowSheetController: NSViewController {
     public static let preferredSheetSize = KeelMetrics.orderWindowSize
@@ -11,32 +22,57 @@ public final class OrderWindowSheetController: NSViewController {
 
     public var theme: KeelTheme {
         didSet {
-            sheetOverlayView.theme = theme
+            overlayRootView.theme = theme
+            leftColumnView.theme = theme
+            formView.theme = theme
+            reviewView.theme = theme
+            typeMenuView.theme = theme
+            conditionsPopover.theme = theme
+            goodTillDatePopover.theme = theme
         }
     }
 
-    private let bodyView: OrderWindowBodyPlaceholderView
-    private let sheetOverlayView: KeelSheetOverlayView
+    public let leftColumnView: OrderLeftChartAndBookView
+    public let formView: OrderFormView
+    public let reviewView: OrderReviewView
+    public let typeMenuView: OrderTypeMenuView
+    public let conditionsPopover: OrderConditionsPopover
+    public let goodTillDatePopover: OrderGoodTillDatePopover
+
+    public private(set) var isTypeMenuOpen: Bool = false
+    public private(set) var isGoodTillDatePopoverOpen: Bool = false
+
+    private let overlayRootView: OrderWindowRootOverlayView
+    private var activeTicket: OrderTicketViewModel?
+    private weak var observedReviewSession: OrderReviewSession?
+    private var storeObserverToken: UUID?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
         self.theme = theme
-        let body = OrderWindowBodyPlaceholderView(theme: theme)
-        self.bodyView = body
-        self.sheetOverlayView = KeelSheetOverlayView(
-            sheetTitle: nil,
+        self.leftColumnView = OrderLeftChartAndBookView(theme: theme)
+        self.formView = OrderFormView(theme: theme)
+        self.reviewView = OrderReviewView(theme: theme)
+        self.typeMenuView = OrderTypeMenuView(theme: theme)
+        self.conditionsPopover = OrderConditionsPopover(localizer: store.localizer, theme: theme)
+        self.goodTillDatePopover = OrderGoodTillDatePopover(theme: theme)
+        self.overlayRootView = OrderWindowRootOverlayView(
             cardSize: Self.preferredSheetSize,
-            contentView: body,
+            leftColumnView: leftColumnView,
+            formView: formView,
+            reviewView: reviewView,
+            typeMenuView: typeMenuView,
+            conditionsPopover: conditionsPopover,
+            goodTillDatePopover: goodTillDatePopover,
             theme: theme
         )
         super.init(nibName: nil, bundle: nil)
 
-        sheetOverlayView.onCancel = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                _ = await self.store.handleEscape()
-            }
+        wireCallbacks()
+        storeObserverToken = store.addObserver { [weak self] in
+            self?.reloadFromStore()
         }
+        reloadFromStore()
     }
 
     @available(*, unavailable)
@@ -45,26 +81,812 @@ public final class OrderWindowSheetController: NSViewController {
     }
 
     override public func loadView() {
-        view = sheetOverlayView
+        view = overlayRootView
+    }
+
+    // MARK: - Public Inspection & Programmatic Control Entry Points
+
+    public var currentTicketViewModel: OrderTicketViewModel? {
+        activeTicket
+    }
+
+    public var currentReviewSession: OrderReviewSession? {
+        store.openedReview()
+    }
+
+    public var isShowingReview: Bool {
+        store.isOrderReviewOpen && store.openedReview() != nil
+    }
+
+    public var isConfirmButtonEnabled: Bool {
+        overlayRootView.confirmButton.isEnabled && !overlayRootView.confirmButton.isHidden
+    }
+
+    public var isReviewButtonEnabled: Bool {
+        overlayRootView.reviewButton.isEnabled && !overlayRootView.reviewButton.isHidden
+    }
+
+    /// Opens the flat 18-entry `OrderTypeMenuView` overlay anchored to the `Order type` pop-up button.
+    public func openOrderTypeMenu(highlightedType: OrderMenuEntryId? = nil) {
+        guard let ticket = activeTicket, !ticket.isModifying else { return }
+        overlayRootView.layoutSubtreeIfNeeded()
+        isTypeMenuOpen = true
+        isGoodTillDatePopoverOpen = false
+        typeMenuView.resetTypeSelect()
+        typeMenuView.configure(
+            groups: ticket.type.groups,
+            highlightedType: highlightedType ?? ticket.draft.menuEntryId,
+            accessibilityTitle: store.localizer.string("ticket.ui.orderType")
+        )
+        typeMenuView.isHidden = false
+        goodTillDatePopover.isHidden = true
+        let anchor = formView.orderTypeAnchor(in: overlayRootView)
+        typeMenuView.place(anchorRect: anchor, within: overlayRootView.bounds)
+        overlayRootView.window?.makeFirstResponder(typeMenuView)
+    }
+
+    public func closeOrderTypeMenu() {
+        guard isTypeMenuOpen else { return }
+        isTypeMenuOpen = false
+        typeMenuView.isHidden = true
+    }
+
+    /// Opens the `OrderConditionsPopover` on the current ticket.
+    public func openConditionsEditorPopover() {
+        mutateTicket { vm in
+            vm.isMoreFromIBOpen = true
+            vm.openConditionEditor()
+        }
+    }
+
+    /// Switches Time in force to `GTD` and opens the `OrderGoodTillDatePopover` trading-day picker.
+    public func openGoodTillDatePickerPopover() {
+        isGoodTillDatePopoverOpen = true
+        mutateTicket { vm in
+            vm.chooseTimeInForce(.gtd)
+        }
+    }
+
+    /// Applies a programmatic mutation to the active `OrderTicketViewModel` and synchronizes `KeelStore`.
+    public func applyTicketMutation(_ mutation: (inout OrderTicketViewModel) -> Void) {
+        mutateTicket(mutation)
+    }
+
+    /// Programmatically edits a field in the ticket (used by unit tests verifying field -> chart sync).
+    public func editField(_ field: OrderTicketField, text: String, commit: Bool = true) {
+        mutateTicket { vm in
+            vm.focus(field)
+            vm.type(text, in: field)
+            if commit {
+                _ = vm.commit(field)
+            }
+        }
+    }
+
+    /// Programmatically triggers the `[Review…]` button when enabled.
+    @discardableResult
+    public func triggerReviewButton() -> Bool {
+        overlayRootView.reviewButton.trigger()
+    }
+
+    /// Programmatically triggers the `[Confirm]` button in Review when armed.
+    @discardableResult
+    public func triggerConfirmButton() -> Bool {
+        overlayRootView.confirmButton.trigger()
+    }
+
+    /// Programmatically triggers `[Cancel]` in Review (returning to the form with nothing lost).
+    @discardableResult
+    public func triggerCancelReviewButton() -> Bool {
+        overlayRootView.reviewCancelButton.trigger()
+    }
+
+    /// Routes a `KeyInputEvent` through the active overlay (`OrderTypeMenuView`, `OrderReviewSession`, or `OrderTicketViewModel`).
+    @discardableResult
+    public func handleOrderWindowKey(_ event: KeyInputEvent) async -> Bool {
+        if isTypeMenuOpen {
+            switch event.key {
+            case .escape:
+                closeOrderTypeMenu()
+                return true
+            case .arrowDown:
+                typeMenuView.moveHighlight(delta: 1)
+                return true
+            case .arrowUp:
+                typeMenuView.moveHighlight(delta: -1)
+                return true
+            case .return, .space:
+                if let entry = typeMenuView.highlightedEntry, entry.isEnabled {
+                    closeOrderTypeMenu()
+                    mutateTicket { $0.chooseType(entry.id) }
+                }
+                return true
+            case .character(let chars) where event.modifiers.subtracting([.shift]).isEmpty:
+                _ = typeMenuView.handleTypeSelect(characters: chars, at: ProcessInfo.processInfo.systemUptime)
+                return true
+            default:
+                return false
+            }
+        }
+
+        if isGoodTillDatePopoverOpen && event.key == .escape {
+            isGoodTillDatePopoverOpen = false
+            goodTillDatePopover.isHidden = true
+            return true
+        }
+
+        if let session = store.openedReview(), store.isOrderReviewOpen {
+            switch session.review.handleKey(event) {
+            case .confirm:
+                await store.confirmReview()
+                reloadFromStore()
+                return true
+            case .cancel:
+                store.cancelReview()
+                reloadFromStore()
+                return true
+            case .ignored:
+                return false
+            }
+        }
+
+        guard var ticket = activeTicket else { return false }
+        let outcome = ticket.handleKey(event)
+        switch outcome {
+        case .ignored:
+            return false
+        case .handled:
+            commitTicketMutation(ticket)
+            return true
+        case .review:
+            commitTicketMutation(ticket)
+            _ = store.openReview(of: ticket)
+            reloadFromStore()
+            return true
+        case .close:
+            commitTicketMutation(ticket)
+            await store.closeOrderWindow()
+            reloadFromStore()
+            return true
+        }
+    }
+
+    // MARK: - Store Synchronization
+
+    public func reloadFromStore() {
+        let isVisible = !store.isLocked && (
+            store.overlays.sheet?.id == "orderWindow"
+                || store.overlays.sheet?.id == "review"
+                || store.activeOrderDraft != nil
+                || store.isOrderReviewOpen
+        )
+        guard isVisible else {
+            activeTicket = nil
+            closeOrderTypeMenu()
+            isGoodTillDatePopoverOpen = false
+            conditionsPopover.isHidden = true
+            goodTillDatePopover.isHidden = true
+            return
+        }
+
+        syncActiveTicketFromStore()
+        let reviewSession = store.isOrderReviewOpen ? store.openedReview() : nil
+        if let reviewSession, observedReviewSession !== reviewSession {
+            observedReviewSession = reviewSession
+            reviewSession.onChange = { [weak self] in
+                self?.reloadFromStore()
+            }
+        }
+
+        let localizer = store.localizer
+        if let session = reviewSession, store.isOrderReviewOpen {
+            closeOrderTypeMenu()
+            isGoodTillDatePopoverOpen = false
+            conditionsPopover.isHidden = true
+            goodTillDatePopover.isHidden = true
+
+            let review = session.review
+            let contract = review.environment.contract
+            let reviewTicket = review.ticket
+            let standaloneRows = (reviewTicket == nil && contract.kind == .option)
+                ? Self.makeStandaloneOptionRows(
+                    for: contract,
+                    quote: review.environment.quote,
+                    phrases: review.environment.phrases,
+                    localizer: localizer
+                )
+                : nil
+            leftColumnView.configure(
+                store: store,
+                contract: contract,
+                ticketChart: reviewTicket?.chart,
+                fallbackCornerNote: contract.kind == .option ? localizer.string("ticket.chart.optionNote") : nil,
+                optionQuote: reviewTicket?.optionQuote,
+                standaloneOptionRows: standaloneRows,
+                standaloneOptionNote: standaloneRows != nil ? localizer.string("ticket.optionQuote.note") : nil,
+                optionDisplayTitle: contract.displayLabel,
+                excludedOrderId: reviewTicket?.modifiedOrder?.id,
+                allowsInteraction: false
+            )
+            reviewView.configure(review: review, localizer: localizer)
+            overlayRootView.configureForReview(
+                review: review,
+                store: store,
+                localizer: localizer
+            )
+        } else if let ticket = activeTicket {
+            leftColumnView.configure(
+                store: store,
+                contract: ticket.draft.contract,
+                ticketChart: ticket.chart,
+                optionQuote: ticket.optionQuote,
+                optionDisplayTitle: ticket.draft.contract.displayLabel,
+                excludedOrderId: ticket.modifiedOrder?.id,
+                allowsInteraction: true
+            )
+
+            let draftNote = store.undoSnapshot.note(for: KeelStore.draftNotes)
+            let undoLabel = (draftNote?.canUndo == true) ? localizer.string("phrase.undo") : nil
+            formView.configure(
+                ticket: ticket,
+                draftNote: draftNote,
+                undoLabel: undoLabel,
+                localizer: localizer
+            )
+            overlayRootView.configureForTicket(
+                ticket: ticket,
+                localizer: localizer
+            )
+
+            // Sync floating overlays (`OrderTypeMenuView`, `OrderConditionsPopover`, `OrderGoodTillDatePopover`)
+            if isTypeMenuOpen {
+                typeMenuView.configure(
+                    groups: ticket.type.groups,
+                    highlightedType: typeMenuView.highlightedEntry?.id ?? ticket.draft.menuEntryId,
+                    accessibilityTitle: localizer.string("ticket.ui.orderType")
+                )
+                typeMenuView.isHidden = false
+                let anchor = formView.orderTypeAnchor(in: overlayRootView)
+                typeMenuView.place(anchorRect: anchor, within: overlayRootView.bounds)
+            } else {
+                typeMenuView.isHidden = true
+            }
+
+            if let editorSec = ticket.more.editor, let rawEditor = ticket.conditionEditor {
+                let preview = Self.conditionPreviewSentence(editor: rawEditor, ticket: ticket, localizer: localizer)
+                conditionsPopover.configure(section: editorSec, previewText: preview, localizer: localizer)
+                conditionsPopover.isHidden = false
+                overlayRootView.layoutSubtreeIfNeeded()
+                let anchor = formView.conditionEditAnchor(in: overlayRootView)
+                conditionsPopover.place(at: anchor, within: overlayRootView.bounds)
+            } else {
+                conditionsPopover.isHidden = true
+            }
+
+            if isGoodTillDatePopoverOpen && ticket.draft.tif == .gtd && !ticket.timeInForce.dates.isEmpty {
+                goodTillDatePopover.configure(
+                    title: ticket.timeInForce.datesTitle,
+                    dates: ticket.timeInForce.dates,
+                    footnote: localizer.string("ticket.ui.gtdEndNote")
+                )
+                goodTillDatePopover.isHidden = false
+                overlayRootView.layoutSubtreeIfNeeded()
+                let anchor = formView.goodTillDateAnchor(in: overlayRootView)
+                goodTillDatePopover.place(at: anchor, within: overlayRootView.bounds)
+            } else {
+                isGoodTillDatePopoverOpen = false
+                goodTillDatePopover.isHidden = true
+            }
+        }
+    }
+
+    private func syncActiveTicketFromStore() {
+        if let modOrder = store.orderInChange,
+           let env = store.orderTicketEnvironment(for: modOrder.contract) {
+            if var existing = activeTicket, existing.modifiedOrder?.id == modOrder.id {
+                existing.receive(env, isUnderReview: store.isOrderReviewOpen)
+                activeTicket = existing
+            } else {
+                activeTicket = OrderTicketViewModel(modifying: modOrder, environment: env)
+            }
+            return
+        }
+
+        if let draft = store.activeOrderDraft,
+           let env = store.orderTicketEnvironment(for: draft.contract) {
+            if var existing = activeTicket,
+               !existing.isModifying,
+               existing.draft.contract.id == draft.contract.id {
+                existing.receive(env, isUnderReview: store.isOrderReviewOpen)
+                if existing.draft != draft {
+                    existing.receive(draft: draft)
+                }
+                activeTicket = existing
+            } else {
+                activeTicket = OrderTicketViewModel(draft: draft, environment: env)
+            }
+            return
+        }
+
+        activeTicket = nil
+    }
+
+    private func mutateTicket(_ mutation: (inout OrderTicketViewModel) -> Void) {
+        guard var vm = activeTicket else { return }
+        mutation(&vm)
+        commitTicketMutation(vm)
+    }
+
+    private func commitTicketMutation(_ vm: OrderTicketViewModel) {
+        activeTicket = vm
+        if !vm.isModifying && store.activeOrderDraft != vm.draft {
+            store.updateOrderDraft(vm.draft)
+        }
+        reloadFromStore()
+    }
+
+    // MARK: - Child View Callbacks
+
+    private func wireCallbacks() {
+        // Left column: chart line drag & order book row click
+        leftColumnView.onDragDraftLine = { [weak self] lineId, price in
+            self?.mutateTicket { vm in
+                _ = vm.drag(lineId, to: price)
+            }
+        }
+
+        leftColumnView.onPickBookPrice = { [weak self] price, _ in
+            self?.mutateTicket { vm in
+                if vm.draft.menuEntryId != .limit && !vm.isModifying {
+                    vm.chooseType(.limit)
+                }
+                let formatted = vm.environment.phrases.price(price).replacingOccurrences(of: ",", with: "")
+                vm.type(formatted, in: .limitPrice)
+                _ = vm.commit(.limitPrice)
+            }
+        }
+
+        // Order Form controls
+        formView.onChooseSide = { [weak self] side in
+            self?.mutateTicket { $0.chooseSide(side) }
+        }
+        formView.onChooseSizeMode = { [weak self] mode in
+            self?.mutateTicket { $0.chooseSizeMode(mode) }
+        }
+        formView.onAddStop = { [weak self] in
+            self?.mutateTicket { $0.addStop() }
+        }
+        formView.onOpenTypeMenu = { [weak self] _ in
+            guard let self else { return }
+            if self.isTypeMenuOpen {
+                self.closeOrderTypeMenu()
+            } else {
+                self.openOrderTypeMenu()
+            }
+        }
+        formView.onTypeSelectOrderType = { [weak self] chars, ts in
+            guard let self else { return }
+            if let matched = self.typeMenuView.handleTypeSelect(characters: chars, at: ts) {
+                self.mutateTicket { $0.chooseType(matched) }
+            } else if let direct = self.activeTicket?.typeSelect(prefix: chars) {
+                self.mutateTicket { $0.chooseType(direct) }
+            }
+        }
+        formView.onStepOrderType = { [weak self] delta in
+            guard let self, let ticket = self.activeTicket else { return }
+            let enabled = ticket.type.groups.flatMap(\.entries).filter(\.isEnabled)
+            guard !enabled.isEmpty else { return }
+            let curIdx = enabled.firstIndex(where: \.isSelected) ?? 0
+            let nextIdx = (curIdx + (delta > 0 ? 1 : -1) + enabled.count) % enabled.count
+            let nextId = enabled[nextIdx].id
+            self.mutateTicket { $0.chooseType(nextId) }
+        }
+        formView.onFocusField = { [weak self] field in
+            guard let self, var vm = self.activeTicket else { return }
+            let before = vm
+            vm.focus(field)
+            self.activeTicket = vm
+            if vm.draft != before.draft {
+                self.commitTicketMutation(vm)
+            }
+        }
+        formView.onTypeField = { [weak self] text, field in
+            guard let self, var vm = self.activeTicket else { return }
+            let prevDraft = vm.draft
+            vm.type(text, in: field)
+            self.activeTicket = vm
+            if !vm.isModifying && vm.draft != prevDraft {
+                self.store.updateOrderDraft(vm.draft)
+            }
+            // Refresh chart lines & footer sentence live while keeping focus intact
+            self.leftColumnView.configure(
+                store: self.store,
+                contract: vm.draft.contract,
+                ticketChart: vm.chart,
+                optionQuote: vm.optionQuote,
+                optionDisplayTitle: vm.draft.contract.displayLabel,
+                excludedOrderId: vm.modifiedOrder?.id,
+                allowsInteraction: true
+            )
+            self.overlayRootView.configureForTicket(ticket: vm, localizer: self.store.localizer)
+        }
+        formView.onCommitField = { [weak self] field in
+            self?.mutateTicket { vm in
+                _ = vm.commit(field)
+            }
+        }
+        formView.onStepField = { [weak self] field, dir, isLarge in
+            self?.mutateTicket { vm in
+                vm.step(field, direction: dir, isLarge: isLarge)
+            }
+        }
+        formView.onPickQuickOption = { [weak self] pickId, field in
+            self?.mutateTicket { vm in
+                vm.pick(pickId, in: field)
+            }
+        }
+        formView.onChooseTrailingUnit = { [weak self] mode in
+            self?.mutateTicket { $0.chooseTrailingUnit(mode) }
+        }
+        formView.onChooseOffsetUnit = { [weak self] mode in
+            self?.mutateTicket { $0.chooseOffsetUnit(mode) }
+        }
+        formView.onToggleBracket = { [weak self] isOn in
+            self?.mutateTicket { $0.setBracket(isOn) }
+        }
+        formView.onChooseTimeInForce = { [weak self] tif in
+            self?.mutateTicket { $0.chooseTimeInForce(tif) }
+        }
+        formView.onOpenGoodTillDatePopover = { [weak self] _ in
+            guard let self else { return }
+            self.closeOrderTypeMenu()
+            self.isGoodTillDatePopoverOpen.toggle()
+            self.reloadFromStore()
+        }
+        formView.onChooseHours = { [weak self] choice in
+            self?.mutateTicket { $0.chooseHours(choice) }
+        }
+        formView.onToggleMoreFromIB = { [weak self] in
+            self?.mutateTicket { $0.isMoreFromIBOpen.toggle() }
+        }
+        formView.onToggleAdaptive = { [weak self] isOn in
+            self?.mutateTicket { $0.setAdaptive(isOn) }
+        }
+        formView.onChooseAdaptivePriority = { [weak self] prio in
+            self?.mutateTicket { $0.chooseAdaptivePriority(prio) }
+        }
+        formView.onOpenConditionPopover = { [weak self] _ in
+            self?.closeOrderTypeMenu()
+            self?.isGoodTillDatePopoverOpen = false
+            self?.openConditionsEditorPopover()
+        }
+        formView.onRemoveCondition = { [weak self] in
+            self?.mutateTicket { $0.removeCondition() }
+        }
+        formView.onUndoDraftNote = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                _ = try? await self.store.undoStack.undoNote(in: KeelStore.draftNotes)
+                self.reloadFromStore()
+            }
+        }
+        formView.onDismissDraftNote = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.store.undoStack.dismissNote(in: KeelStore.draftNotes)
+                self.reloadFromStore()
+            }
+        }
+
+        // Order Type Menu
+        typeMenuView.onSelectType = { [weak self] entryId in
+            self?.closeOrderTypeMenu()
+            self?.mutateTicket { $0.chooseType(entryId) }
+        }
+        typeMenuView.onPressDisabledType = { [weak self] entryId, _ in
+            guard let self, var vm = self.activeTicket else { return }
+            vm.chooseType(entryId)
+            self.activeTicket = vm
+            self.overlayRootView.configureForTicket(ticket: vm, localizer: self.store.localizer)
+        }
+        typeMenuView.onDismiss = { [weak self] in
+            self?.closeOrderTypeMenu()
+        }
+
+        // Condition Editor Popover
+        conditionsPopover.onSelectKind = { [weak self] kind in
+            self?.mutateTicket { vm in
+                vm.updateConditionEditor { $0.kind = kind }
+            }
+        }
+        conditionsPopover.onSymbolChanged = { [weak self] sym in
+            self?.mutateTicket { vm in
+                vm.updateConditionEditor { $0.symbolText = sym }
+            }
+        }
+        conditionsPopover.onSelectOperator = { [weak self] op in
+            self?.mutateTicket { vm in
+                vm.updateConditionEditor { $0.operator = op }
+            }
+        }
+        conditionsPopover.onPriceChanged = { [weak self] px in
+            self?.mutateTicket { vm in
+                vm.updateConditionEditor { $0.priceText = px }
+            }
+        }
+        conditionsPopover.onCommit = { [weak self] in
+            self?.mutateTicket { vm in
+                _ = vm.commitConditionEditor()
+            }
+        }
+        conditionsPopover.onCancel = { [weak self] in
+            self?.mutateTicket { $0.closeConditionEditor() }
+        }
+
+        // GTD Date Picker Popover
+        goodTillDatePopover.onSelectDate = { [weak self] date in
+            self?.isGoodTillDatePopoverOpen = false
+            self?.mutateTicket { $0.chooseGoodTillDate(date) }
+        }
+        goodTillDatePopover.onCancel = { [weak self] in
+            self?.isGoodTillDatePopoverOpen = false
+            self?.goodTillDatePopover.isHidden = true
+        }
+
+        // In-Window Review actions
+        reviewView.onToggleWarning = { [weak self] warningId in
+            self?.store.openedReview()?.toggleWarning(warningId)
+            self?.reloadFromStore()
+        }
+        reviewView.onSelectHoursFix = { [weak self] choice in
+            self?.store.useHoursInReview(choice)
+            self?.reloadFromStore()
+        }
+        reviewView.onUseSuggestedSize = { [weak self] in
+            self?.store.useSuggestedSizeInReview()
+            self?.reloadFromStore()
+        }
+
+        // Footer buttons & keyboard routing
+        overlayRootView.onClearOrDiscard = { [weak self] in
+            guard let self, let ticket = self.activeTicket else { return }
+            if ticket.isModifying {
+                self.mutateTicket { _ = $0.clear() }
+            } else {
+                Task { @MainActor in
+                    await self.store.clearOrderDraft()
+                    self.activeTicket = self.store.orderTicket()
+                    self.reloadFromStore()
+                }
+            }
+        }
+        overlayRootView.onCloseWindow = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.store.closeOrderWindow()
+                self.reloadFromStore()
+            }
+        }
+        overlayRootView.onOpenReview = { [weak self] in
+            guard let self, var ticket = self.activeTicket else { return }
+            guard ticket.commitAll() else {
+                self.commitTicketMutation(ticket)
+                return
+            }
+            self.commitTicketMutation(ticket)
+            _ = self.store.openReview(of: ticket)
+            self.reloadFromStore()
+        }
+        overlayRootView.onCancelReview = { [weak self] in
+            self?.store.cancelReview()
+            self?.reloadFromStore()
+        }
+        overlayRootView.onConfirmReview = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.store.confirmReview()
+                self.reloadFromStore()
+            }
+        }
+        overlayRootView.onDidLayout = { [weak self] in
+            self?.repositionFloatingOverlaysIfNeeded()
+        }
+        overlayRootView.onKeyEvent = { [weak self] event in
+            guard let self,
+                  let keyInput = MainWindowController.convertKeyEvent(event, in: self.view.window) else {
+                return false
+            }
+            Task { @MainActor in
+                _ = await self.handleOrderWindowKey(keyInput)
+            }
+            return true
+        }
+    }
+
+    private func repositionFloatingOverlaysIfNeeded() {
+        guard overlayRootView.bounds.width > 0, overlayRootView.bounds.height > 0 else { return }
+        if isTypeMenuOpen && !typeMenuView.isHidden {
+            let anchor = formView.orderTypeAnchor(in: overlayRootView)
+            typeMenuView.place(anchorRect: anchor, within: overlayRootView.bounds)
+        }
+        if !conditionsPopover.isHidden {
+            let anchor = formView.conditionEditAnchor(in: overlayRootView)
+            conditionsPopover.place(at: anchor, within: overlayRootView.bounds)
+        }
+        if isGoodTillDatePopoverOpen && !goodTillDatePopover.isHidden {
+            let anchor = formView.goodTillDateAnchor(in: overlayRootView)
+            goodTillDatePopover.place(at: anchor, within: overlayRootView.bounds)
+        }
+    }
+
+    // MARK: - Helpers
+
+    private static func conditionPreviewSentence(
+        editor: TicketConditionEditor,
+        ticket: OrderTicketViewModel,
+        localizer: Localizer
+    ) -> String {
+        let cleaned = editor.priceText.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "$", with: "")
+        guard let threshold = Double(cleaned), threshold > 0,
+              !editor.symbolText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return ""
+        }
+        let spec = OrderConditionSpec(
+            kind: .price,
+            operator: editor.operator,
+            symbol: editor.symbolText.uppercased(),
+            threshold: threshold
+        )
+        let isCancel = (editor.kind == .cancelIf)
+        let condWords = ticket.environment.phrases.condition(spec, isCancel: isCancel)
+        return localizer.format(
+            isCancel ? "ticket.condition.cancelIfText" : "ticket.condition.sendOnlyWhen",
+            condWords
+        )
+    }
+
+    private static func makeStandaloneOptionRows(
+        for contract: Contract,
+        quote: Quote?,
+        phrases: TradingPhrases,
+        localizer: Localizer
+    ) -> [OrderLeftChartAndBookView.OptionQuoteRow]? {
+        guard contract.kind == .option else { return nil }
+        func row(_ id: String, _ value: String?) -> OrderLeftChartAndBookView.OptionQuoteRow {
+            OrderLeftChartAndBookView.OptionQuoteRow(
+                title: localizer.string("ticket.optionQuote.\(id)"),
+                value: value ?? KeelFormat.emDash
+            )
+        }
+        let vol = quote?.greeks?.impliedVolatility ?? quote?.optionImpliedVolatility
+        return [
+            row("bid", quote?.bid.map(phrases.price)),
+            row("ask", quote?.ask.map(phrases.price)),
+            row("mid", quote?.midpoint.map { KeelFormat.decimal($0, decimals: 3) }),
+            row("last", quote?.last.map(phrases.price)),
+            row("volume", quote?.volume.map { KeelFormat.integer($0) }),
+            row("openInterest", quote?.openInterest.map { KeelFormat.integer($0) }),
+            row("volatility", vol.map { KeelFormat.percent($0 * 100, decimals: 1, signed: false) }),
+            row("delta", quote?.greeks?.delta.map { KeelFormat.decimal($0) })
+        ]
     }
 }
 
+// MARK: - Full-Window Scrim + Centered `1040 × 680` Opaque Card (`Q-Peek.src.html` `.sheet.tw`)
+
 @MainActor
-private final class OrderWindowBodyPlaceholderView: KeelFlippedView, KeelThemeable {
+private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
+    let cardSize: CGSize
+    let leftColumnView: OrderLeftChartAndBookView
+    let formView: OrderFormView
+    let reviewView: OrderReviewView
+
+    let clearButton: KeelButton
+    let closeButton: KeelButton
+    let reviewButton: KeelButton
+    let reviewCancelButton: KeelButton
+    let confirmButton: KeelButton
+
     var theme: KeelTheme {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            clearButton.theme = theme
+            closeButton.theme = theme
+            reviewButton.theme = theme
+            reviewCancelButton.theme = theme
+            confirmButton.theme = theme
+            needsLayout = true
             needsDisplay = true
         }
     }
 
-    init(theme: KeelTheme) {
+    var onClearOrDiscard: (() -> Void)?
+    var onCloseWindow: (() -> Void)?
+    var onOpenReview: (() -> Void)?
+    var onCancelReview: (() -> Void)?
+    var onConfirmReview: (() -> Void)?
+    var onDidLayout: (() -> Void)?
+    var onKeyEvent: ((NSEvent) -> Bool)?
+
+    private var isReviewMode: Bool = false
+
+    // Header state
+    private var headerTitle: String = ""
+    private var headerTitleTone: TradingTone = .neutral
+    private var headerSubtitle: String = ""
+    private var lastPriceText: String = ""
+    private var changeOrSpotText: String = ""
+    private var changeTone: TradingTone = .neutral
+    private var bidTimesAskLabel: String = ""
+    private var bidAskValueText: String = ""
+    private var headerMarks: [TicketMark] = []
+    private var modeTagText: String = ""
+    private var isLiveAccount: Bool = false
+    private var accountText: String = ""
+
+    // Footer impact & sentence state
+    private var impactTitle: String = ""
+    private var impactCells: [TicketImpactCell] = []
+    private var impactChanges: [OrderChangeRow] = []
+    private var impactEmptyText: String = ""
+    private var showsImpactRow: Bool = true
+    private var footerSentenceText: String = ""
+    private var footerSentenceIsError: Bool = false
+    private var reviewLeadingHintText: String = ""
+    private var reviewStatusText: String = ""
+    private var showsConfirmArmingBar: Bool = false
+
+    init(
+        cardSize: CGSize,
+        leftColumnView: OrderLeftChartAndBookView,
+        formView: OrderFormView,
+        reviewView: OrderReviewView,
+        typeMenuView: OrderTypeMenuView,
+        conditionsPopover: OrderConditionsPopover,
+        goodTillDatePopover: OrderGoodTillDatePopover,
+        theme: KeelTheme
+    ) {
+        self.cardSize = cardSize
+        self.leftColumnView = leftColumnView
+        self.formView = formView
+        self.reviewView = reviewView
         self.theme = theme
+
+        self.clearButton = KeelButton(title: "", role: .standard, size: .largeCapsule, theme: theme)
+        self.closeButton = KeelButton(title: "", role: .standard, size: .largeCapsule, theme: theme)
+        self.reviewButton = KeelButton(title: "", role: .primary, size: .largeCapsule, theme: theme)
+        self.reviewCancelButton = KeelButton(title: "", role: .standard, size: .largeCapsule, theme: theme)
+        self.confirmButton = KeelButton(title: "", role: .primary, size: .largeCapsule, theme: theme)
+
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
-        setAccessibilityRole(.group)
-        setAccessibilityLabel("OrderWindowSheetController")
+        setAccessibilityRole(.sheet)
+
+        addSubview(leftColumnView)
+        addSubview(formView)
+        addSubview(reviewView)
+        addSubview(clearButton)
+        addSubview(closeButton)
+        addSubview(reviewButton)
+        addSubview(reviewCancelButton)
+        addSubview(confirmButton)
+
+        // Unclipped floating glass menus & popovers sit above every sheet control
+        typeMenuView.isHidden = true
+        conditionsPopover.isHidden = true
+        goodTillDatePopover.isHidden = true
+        addSubview(typeMenuView)
+        addSubview(conditionsPopover)
+        addSubview(goodTillDatePopover)
+
+        clearButton.onAction = { [weak self] in self?.onClearOrDiscard?() }
+        closeButton.onAction = { [weak self] in self?.onCloseWindow?() }
+        reviewButton.onAction = { [weak self] in self?.onOpenReview?() }
+        reviewCancelButton.onAction = { [weak self] in self?.onCancelReview?() }
+        confirmButton.onAction = { [weak self] in self?.onConfirmReview?() }
     }
 
     @available(*, unavailable)
@@ -72,13 +894,577 @@ private final class OrderWindowBodyPlaceholderView: KeelFlippedView, KeelThemeab
         fatalError("Programmatic AppKit only")
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        KeelTypography.drawSingleLine(
-            "OrderWindowSheetController",
-            in: bounds.insetBy(dx: 24, dy: 0),
-            font: KeelTypography.font(.title3, emphasized: true, tabularDigits: false),
-            color: theme.muted,
-            alignment: .center
+    override var acceptsFirstResponder: Bool { true }
+
+    var sheetCardFrame: CGRect {
+        let w = min(cardSize.width, max(640, bounds.width - 24))
+        let h = min(cardSize.height, max(460, bounds.height - 24))
+        return CGRect(
+            x: ((bounds.width - w) * 0.5).rounded(),
+            y: ((bounds.height - h) * 0.5).rounded(),
+            width: w,
+            height: h
         )
+    }
+
+    // MARK: - Form vs Review Configuration
+
+    func configureForTicket(ticket: OrderTicketViewModel, localizer: Localizer) {
+        isReviewMode = false
+        formView.isHidden = false
+        reviewView.isHidden = true
+
+        let head = ticket.header
+        headerTitle = head.title
+        if ticket.isModifying {
+            headerTitleTone = .neutral
+            let stockName = CanonicalMarket.contract(for: ticket.draft.contract.symbol)?.name ?? head.companyName
+            headerSubtitle = stockName.isEmpty
+                ? ticket.draft.contract.symbol
+                : "\(ticket.draft.contract.symbol) \u{00B7} \(stockName)"
+        } else {
+            headerTitleTone = (ticket.draft.side == .buy) ? .up : .down
+            headerSubtitle = ticket.isOption ? (head.optionFigures ?? head.companyName) : head.companyName
+        }
+
+        lastPriceText = head.lastText
+        if ticket.isOption {
+            let sym = ticket.draft.contract.symbol
+            let stockPx = (ticket.environment.conditionQuotes.values.first(where: { $0.symbol == sym })?.last)
+                ?? BarGenerator.lastPrice(symbol: sym, tick: 0)
+            changeOrSpotText = stockPx.map { "\(sym) \(KeelFormat.decimal($0, decimals: 2))" } ?? sym
+            changeTone = .neutral
+        } else {
+            changeOrSpotText = head.changeText
+            changeTone = head.changeTone
+        }
+
+        bidTimesAskLabel = localizer.string("ticket.ui.bidTimesAsk")
+        bidAskValueText = head.bidAskText
+        headerMarks = head.marks
+        modeTagText = head.modeTag
+        isLiveAccount = head.isLive
+        accountText = head.accountText
+        setAccessibilityLabel(headerTitle)
+
+        let foot = ticket.footer
+        showsImpactRow = true
+        impactTitle = foot.title
+        impactCells = foot.cells
+        impactChanges = foot.changes
+        impactEmptyText = foot.emptyText
+
+        if let blocking = foot.reviewDisabledReason, !blocking.isEmpty {
+            footerSentenceText = blocking
+            footerSentenceIsError = true
+        } else {
+            footerSentenceText = foot.sentence
+            footerSentenceIsError = false
+        }
+
+        clearButton.isHidden = false
+        clearButton.title = foot.clearTitle
+        clearButton.isEnabled = foot.isClearEnabled
+
+        closeButton.isHidden = false
+        closeButton.title = foot.closeTitle
+        closeButton.isEnabled = true
+
+        reviewButton.isHidden = false
+        reviewButton.title = foot.reviewTitle
+        reviewButton.isEnabled = (foot.reviewDisabledReason == nil)
+        reviewButton.disabledReason = foot.reviewDisabledReason
+
+        reviewCancelButton.isHidden = true
+        confirmButton.isHidden = true
+        showsConfirmArmingBar = false
+
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    func configureForReview(review: OrderReviewViewModel, store: KeelStore, localizer: Localizer) {
+        isReviewMode = true
+        formView.isHidden = true
+        reviewView.isHidden = false
+
+        let env = review.environment
+        let contract = env.contract
+        let phrases = env.phrases
+        let stockName = CanonicalMarket.contract(for: contract.symbol)?.name ?? contract.name ?? ""
+
+        headerTitle = review.title
+        headerTitleTone = .neutral
+        headerSubtitle = stockName.isEmpty ? contract.symbol : "\(contract.symbol) \u{00B7} \(stockName)"
+
+        let quote = env.quote
+        lastPriceText = quote?.last.map(phrases.price) ?? KeelFormat.emDash
+        if contract.kind == .option {
+            let sym = contract.symbol
+            let stockContract = CanonicalMarket.contract(for: sym)
+            let stockPx = (stockContract.flatMap { store.quote(for: $0)?.last })
+                ?? BarGenerator.lastPrice(symbol: sym, tick: 0)
+            changeOrSpotText = stockPx.map { "\(sym) \(KeelFormat.decimal($0, decimals: 2))" } ?? sym
+            changeTone = .neutral
+        } else {
+            var chgText = ""
+            if let chg = quote?.change {
+                chgText = KeelFormat.signed(chg)
+                if let pct = quote?.changePercent {
+                    chgText += " (\(KeelFormat.percent(pct)))"
+                }
+            }
+            changeOrSpotText = chgText
+            let c = quote?.change ?? 0
+            changeTone = c > 0 ? .up : (c < 0 ? .down : .neutral)
+        }
+
+        bidTimesAskLabel = localizer.string("ticket.ui.bidTimesAsk")
+        bidAskValueText = "\(quote?.bid.map(phrases.price) ?? KeelFormat.emDash) \u{00D7} \(quote?.ask.map(phrases.price) ?? KeelFormat.emDash)"
+        headerMarks = review.ticket?.header.marks ?? []
+        modeTagText = review.modeTag
+        isLiveAccount = review.isLive
+        accountText = review.accountText
+        setAccessibilityLabel(headerTitle)
+
+        if let ticketFoot = review.ticket?.footer,
+           (!ticketFoot.cells.isEmpty || !ticketFoot.changes.isEmpty) {
+            showsImpactRow = true
+            impactTitle = ticketFoot.title
+            impactCells = ticketFoot.cells
+            impactChanges = ticketFoot.changes
+            impactEmptyText = ticketFoot.emptyText
+        } else {
+            showsImpactRow = false
+            impactTitle = ""
+            impactCells = []
+            impactChanges = []
+            impactEmptyText = ""
+        }
+
+        clearButton.isHidden = true
+        closeButton.isHidden = true
+        reviewButton.isHidden = true
+
+        let rFoot = review.footer
+        reviewLeadingHintText = (review.kind == .combo) ? localizer.string("ticket.ui.comboBuiltInBuilder") : ""
+        reviewStatusText = rFoot.statusText
+
+        reviewCancelButton.isHidden = false
+        reviewCancelButton.title = rFoot.cancelTitle
+        reviewCancelButton.isEnabled = rFoot.isCancelEnabled
+
+        confirmButton.isHidden = false
+        confirmButton.title = rFoot.confirmTitle
+        confirmButton.role = rFoot.isLive ? .destructive : .primary
+        confirmButton.isEnabled = rFoot.isConfirmEnabled
+        confirmButton.customToolTip = rFoot.confirmHelp
+        confirmButton.disabledReason = rFoot.statusText.isEmpty ? nil : rFoot.statusText
+
+        showsConfirmArmingBar = (review.arming.elapsedSeconds < ReviewArmingState.requiredArmingDelaySeconds)
+            && review.arming.previewPhase != .refused
+
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    // MARK: - Layout & Event Interception
+
+    override func layout() {
+        super.layout()
+        let card = sheetCardFrame
+        let headerH: CGFloat = 56
+        let footerH: CGFloat = 112
+        let bodyY = card.minY + headerH
+        let bodyH = max(0, card.height - headerH - footerH)
+        let leftW = min(OrderLeftChartAndBookView.columnWidth, floor(card.width * 0.44))
+        let rightW = max(0, card.width - leftW)
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+
+        if isRTL {
+            leftColumnView.frame = CGRect(x: card.maxX - leftW, y: bodyY, width: leftW, height: bodyH)
+            let rightFrame = CGRect(x: card.minX, y: bodyY, width: rightW, height: bodyH)
+            formView.frame = rightFrame
+            reviewView.frame = rightFrame
+        } else {
+            leftColumnView.frame = CGRect(x: card.minX, y: bodyY, width: leftW, height: bodyH)
+            let rightFrame = CGRect(x: card.minX + leftW, y: bodyY, width: rightW, height: bodyH)
+            formView.frame = rightFrame
+            reviewView.frame = rightFrame
+        }
+
+        let actionsCenterY = card.maxY - 28
+        let btnH = KeelControlSize.largeCapsule.height
+
+        if !isReviewMode {
+            let clearW = max(68, clearButton.intrinsicContentSize.width)
+            let closeW = max(68, closeButton.intrinsicContentSize.width)
+            let revW = max(104, reviewButton.intrinsicContentSize.width)
+
+            if isRTL {
+                clearButton.frame = CGRect(x: card.maxX - 20 - clearW, y: actionsCenterY - btnH * 0.5, width: clearW, height: btnH)
+                closeButton.frame = CGRect(x: clearButton.frame.minX - 8 - closeW, y: actionsCenterY - btnH * 0.5, width: closeW, height: btnH)
+                reviewButton.frame = CGRect(x: card.minX + 20, y: actionsCenterY - btnH * 0.5, width: revW, height: btnH)
+            } else {
+                clearButton.frame = CGRect(x: card.minX + 20, y: actionsCenterY - btnH * 0.5, width: clearW, height: btnH)
+                closeButton.frame = CGRect(x: clearButton.frame.maxX + 8, y: actionsCenterY - btnH * 0.5, width: closeW, height: btnH)
+                reviewButton.frame = CGRect(x: card.maxX - 20 - revW, y: actionsCenterY - btnH * 0.5, width: revW, height: btnH)
+            }
+        } else {
+            let confirmW = max(98, confirmButton.intrinsicContentSize.width)
+            let cancelW = max(84, reviewCancelButton.intrinsicContentSize.width)
+
+            if isRTL {
+                confirmButton.frame = CGRect(x: card.minX + 20, y: actionsCenterY - btnH * 0.5, width: confirmW, height: btnH)
+                reviewCancelButton.frame = CGRect(x: confirmButton.frame.maxX + 8, y: actionsCenterY - btnH * 0.5, width: cancelW, height: btnH)
+            } else {
+                confirmButton.frame = CGRect(x: card.maxX - 20 - confirmW, y: actionsCenterY - btnH * 0.5, width: confirmW, height: btnH)
+                reviewCancelButton.frame = CGRect(x: confirmButton.frame.minX - 8 - cancelW, y: actionsCenterY - btnH * 0.5, width: cancelW, height: btnH)
+            }
+        }
+        onDidLayout?()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // Modal scrim swallows stray clicks outside the card (`GLASS-KIT.md` R4: clicking scrim never dismisses the Order Window).
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if onKeyEvent?(event) == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    // MARK: - Core Graphics Card, Header, & Footer Rendering
+
+    override func draw(_ dirtyRect: NSRect) {
+        // 1. Dimmed backdrop scrim
+        theme.scrim.setFill()
+        bounds.fill()
+
+        // 2. Centered `1040 × 680` opaque Graphite sheet card (`theme.panel`, never glass per `LIQUID-GLASS-RULES.md`)
+        let card = sheetCardFrame
+        let r = KeelMetrics.sheetCornerRadius
+        KeelDrawing.fillRoundedRect(card, radius: r, color: theme.panel)
+        KeelDrawing.strokeRoundedRect(card, radius: r, lineWidth: 1.0, color: theme.line)
+
+        drawHeader(in: CGRect(x: card.minX, y: card.minY, width: card.width, height: 56))
+        drawFooter(in: CGRect(x: card.minX, y: card.maxY - 112, width: card.width, height: 112))
+    }
+
+    private func drawHeader(in rect: CGRect) {
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        let padX: CGFloat = 20
+
+        // Bottom hairline
+        let sep = NSBezierPath()
+        sep.lineWidth = 1.0
+        sep.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        sep.line(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        theme.separator.setStroke()
+        sep.stroke()
+
+        // Trailing `PAPER` / `LIVE` tag + `Account DU0000000`
+        let acctFont = KeelTypography.font(.body, emphasized: false, tabularDigits: true)
+        let acctW = KeelTypography.measureSingleLine(accountText, font: acctFont).width
+        let modeModel = KeelTagModel(text: modeTagText, tone: isLiveAccount ? .danger : .warning, isCompact: false)
+        let modeSize = KeelTagView.measuredSize(for: modeModel)
+
+        let trailingTotalW = modeSize.width + 8 + acctW
+        if isRTL {
+            KeelTypography.drawSingleLine(
+                accountText,
+                in: CGRect(x: rect.minX + padX, y: rect.minY, width: acctW + 2, height: rect.height),
+                font: acctFont,
+                color: theme.muted,
+                alignment: .left
+            )
+            KeelTagView.draw(
+                model: modeModel,
+                in: CGRect(x: rect.minX + padX + acctW + 8, y: rect.midY - modeSize.height * 0.5, width: modeSize.width, height: modeSize.height),
+                theme: theme
+            )
+        } else {
+            let acctX = rect.maxX - padX - acctW
+            KeelTypography.drawSingleLine(
+                accountText,
+                in: CGRect(x: acctX, y: rect.minY, width: acctW + 2, height: rect.height),
+                font: acctFont,
+                color: theme.muted,
+                alignment: .right
+            )
+            KeelTagView.draw(
+                model: modeModel,
+                in: CGRect(x: acctX - 8 - modeSize.width, y: rect.midY - modeSize.height * 0.5, width: modeSize.width, height: modeSize.height),
+                theme: theme
+            )
+        }
+
+        // Leading title + subtitle + vertical divider + live quote cluster
+        let maxLeadX = rect.maxX - padX - trailingTotalW - 16
+        let titleFont = KeelTypography.systemFont(ofSize: 17, weight: .bold, tabularDigits: true)
+        let titleColor: NSColor
+        switch headerTitleTone {
+        case .up: titleColor = theme.rise
+        case .down: titleColor = theme.fall
+        case .neutral: titleColor = theme.text
+        }
+
+        var cursorX = rect.minX + padX
+        let titleW = min(380, KeelTypography.measureSingleLine(headerTitle, font: titleFont).width)
+        KeelTypography.drawSingleLine(
+            headerTitle,
+            in: CGRect(x: cursorX, y: rect.minY, width: titleW + 2, height: rect.height),
+            font: titleFont,
+            color: titleColor,
+            alignment: .left
+        )
+        cursorX += titleW + 10
+
+        if !headerSubtitle.isEmpty && cursorX < maxLeadX - 180 {
+            let subFont = KeelTypography.font(.body, emphasized: false, tabularDigits: true)
+            let subW = min(max(40, maxLeadX - cursorX - 240), KeelTypography.measureSingleLine(headerSubtitle, font: subFont).width)
+            KeelTypography.drawSingleLine(
+                headerSubtitle,
+                in: CGRect(x: cursorX, y: rect.minY, width: subW + 2, height: rect.height),
+                font: subFont,
+                color: theme.muted,
+                alignment: .left
+            )
+            cursorX += subW + 12
+        }
+
+        // Vertical hairline before quote cluster
+        let div = NSBezierPath()
+        div.lineWidth = 1.0
+        div.move(to: CGPoint(x: cursorX, y: rect.minY + 18))
+        div.line(to: CGPoint(x: cursorX, y: rect.maxY - 18))
+        theme.separator.setStroke()
+        div.stroke()
+        cursorX += 12
+
+        let lastFont = KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true)
+        let lastW = KeelTypography.measureSingleLine(lastPriceText, font: lastFont).width
+        KeelTypography.drawSingleLine(
+            lastPriceText,
+            in: CGRect(x: cursorX, y: rect.minY, width: lastW + 2, height: rect.height),
+            font: lastFont,
+            color: theme.text,
+            alignment: .left
+        )
+        cursorX += lastW + 8
+
+        if !changeOrSpotText.isEmpty && cursorX < maxLeadX - 40 {
+            let chgFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+            let chgColor: NSColor
+            switch changeTone {
+            case .up: chgColor = theme.rise
+            case .down: chgColor = theme.fall
+            case .neutral: chgColor = theme.muted
+            }
+            let chgW = KeelTypography.measureSingleLine(changeOrSpotText, font: chgFont).width
+            KeelTypography.drawSingleLine(
+                changeOrSpotText,
+                in: CGRect(x: cursorX, y: rect.minY, width: chgW + 2, height: rect.height),
+                font: chgFont,
+                color: chgColor,
+                alignment: .left
+            )
+            cursorX += chgW + 10
+        }
+
+        let baLabelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
+        let baValFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let baLblW = KeelTypography.measureSingleLine(bidTimesAskLabel, font: baLabelFont).width
+        let baValW = KeelTypography.measureSingleLine(bidAskValueText, font: baValFont).width
+        if cursorX + baLblW + 6 + baValW <= maxLeadX {
+            KeelTypography.drawSingleLine(
+                bidTimesAskLabel,
+                in: CGRect(x: cursorX, y: rect.minY, width: baLblW + 2, height: rect.height),
+                font: baLabelFont,
+                color: theme.muted,
+                alignment: .left
+            )
+            cursorX += baLblW + 7
+            KeelTypography.drawSingleLine(
+                bidAskValueText,
+                in: CGRect(x: cursorX, y: rect.minY, width: baValW + 2, height: rect.height),
+                font: baValFont,
+                color: theme.text,
+                alignment: .left
+            )
+            cursorX += baValW + 8
+        }
+
+        for mark in headerMarks {
+            let markModel = KeelTagModel(text: mark.title, tone: .warning, isCompact: true)
+            let ms = KeelTagView.measuredSize(for: markModel)
+            guard cursorX + ms.width <= maxLeadX else { break }
+            KeelTagView.draw(
+                model: markModel,
+                in: CGRect(x: cursorX, y: rect.midY - ms.height * 0.5, width: ms.width, height: ms.height),
+                theme: theme
+            )
+            cursorX += ms.width + 6
+        }
+    }
+
+    private func drawFooter(in rect: CGRect) {
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        let padX: CGFloat = 20
+
+        // Top hairline separating body (`512 pt`) from footer (`112 pt`)
+        let topSep = NSBezierPath()
+        topSep.lineWidth = 1.0
+        topSep.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        topSep.line(to: CGPoint(x: rect.maxX, y: rect.minY))
+        theme.separator.setStroke()
+        topSep.stroke()
+
+        // 1. Upper `56 pt`: `"If it fills"` / `"Change"` impact strip
+        if showsImpactRow {
+            let impY = rect.minY + 10
+            let capW: CGFloat = 62
+            let capX = isRTL ? (rect.maxX - padX - capW) : (rect.minX + padX)
+            KeelTypography.drawSingleLine(
+                impactTitle,
+                in: CGRect(x: capX, y: impY, width: capW, height: 15),
+                font: KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false),
+                color: theme.muted,
+                alignment: isRTL ? .right : .left
+            )
+
+            let cellsStartX = isRTL ? (rect.minX + padX) : (rect.minX + padX + capW)
+            let cellsTotalW = max(0, rect.width - padX * 2 - capW)
+
+            if !impactCells.isEmpty {
+                let colW = floor(cellsTotalW / CGFloat(impactCells.count))
+                let lblFont = KeelTypography.font(.subheadline, emphasized: false, tabularDigits: true)
+                let valFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+
+                for (idx, cell) in impactCells.enumerated() {
+                    let visualIdx = isRTL ? (impactCells.count - 1 - idx) : idx
+                    let cx = cellsStartX + CGFloat(visualIdx) * colW
+                    let div = NSBezierPath()
+                    div.lineWidth = 1.0
+                    div.move(to: CGPoint(x: cx, y: impY))
+                    div.line(to: CGPoint(x: cx, y: impY + 44))
+                    theme.separator.setStroke()
+                    div.stroke()
+
+                    let inner = CGRect(x: cx + 9, y: impY, width: max(0, colW - 14), height: 44)
+                    let valColor: NSColor
+                    switch cell.tone {
+                    case .up: valColor = theme.rise
+                    case .down: valColor = theme.fall
+                    case .neutral: valColor = theme.text
+                    }
+                    let align: NSTextAlignment = isRTL ? .right : .left
+                    KeelTypography.drawSingleLine(cell.title, in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: 14), font: lblFont, color: theme.muted, alignment: align)
+                    KeelTypography.drawSingleLine(cell.value, in: CGRect(x: inner.minX, y: inner.minY + 14, width: inner.width, height: 17), font: valFont, color: valColor, alignment: align)
+                    if !cell.detail.isEmpty {
+                        KeelTypography.drawSingleLine(cell.detail, in: CGRect(x: inner.minX, y: inner.minY + 31, width: inner.width, height: 13), font: lblFont, color: theme.muted, alignment: align)
+                    }
+                }
+            } else if !impactChanges.isEmpty {
+                let colW = floor(cellsTotalW / CGFloat(impactChanges.count))
+                let lblFont = KeelTypography.font(.subheadline)
+                let valFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: true)
+                for (idx, row) in impactChanges.enumerated() {
+                    let cx = cellsStartX + CGFloat(idx) * colW
+                    let div = NSBezierPath()
+                    div.lineWidth = 1.0
+                    div.move(to: CGPoint(x: cx, y: impY))
+                    div.line(to: CGPoint(x: cx, y: impY + 40))
+                    theme.separator.setStroke()
+                    div.stroke()
+
+                    let inner = CGRect(x: cx + 9, y: impY, width: max(0, colW - 14), height: 40)
+                    KeelTypography.drawSingleLine(row.label, in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: 14), font: lblFont, color: theme.muted, alignment: .left)
+                    KeelTypography.drawSingleLine("\(row.before) \u{2192} \(row.after)", in: CGRect(x: inner.minX, y: inner.minY + 15, width: inner.width, height: 18), font: valFont, color: theme.text, alignment: .left)
+                }
+            } else if !impactEmptyText.isEmpty {
+                KeelTypography.drawSingleLine(
+                    impactEmptyText,
+                    in: CGRect(x: cellsStartX + 9, y: impY + 4, width: cellsTotalW - 12, height: 18),
+                    font: KeelTypography.font(.callout),
+                    color: theme.muted,
+                    alignment: isRTL ? .right : .left
+                )
+            }
+        }
+
+        // 2. Lower `56 pt`: sentence / arming status text beside action buttons
+        let actionsY = rect.maxY - 56
+        if !isReviewMode {
+            guard !footerSentenceText.isEmpty else { return }
+            let leftEdge = isRTL ? (reviewButton.frame.maxX + 12) : (closeButton.frame.maxX + 12)
+            let rightEdge = isRTL ? (closeButton.frame.minX - 12) : (reviewButton.frame.minX - 12)
+            let sentW = max(0, rightEdge - leftEdge)
+            guard sentW > 20 else { return }
+
+            let sentColor = footerSentenceIsError ? theme.danger : theme.text
+            let attrs = KeelTypography.attributes(
+                style: .body,
+                color: sentColor,
+                emphasized: !footerSentenceIsError,
+                alignment: isRTL ? .left : .right,
+                lineBreakMode: .byWordWrapping
+            )
+            let measured = (footerSentenceText as NSString).boundingRect(
+                with: CGSize(width: sentW, height: 36),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: attrs
+            )
+            let drawH = min(36, max(16, ceil(measured.height)))
+            let sentRect = CGRect(
+                x: leftEdge,
+                y: actionsY + (56 - drawH) * 0.5,
+                width: sentW,
+                height: drawH
+            )
+            (footerSentenceText as NSString).draw(
+                with: sentRect,
+                options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine],
+                attributes: attrs
+            )
+        } else {
+            if !reviewLeadingHintText.isEmpty {
+                let hintX = isRTL ? (reviewCancelButton.frame.maxX + 12) : (rect.minX + padX)
+                let hintW = max(0, (isRTL ? (rect.maxX - padX - hintX) : (reviewCancelButton.frame.minX - 12 - hintX)))
+                KeelTypography.drawSingleLine(
+                    reviewLeadingHintText,
+                    in: CGRect(x: hintX, y: actionsY, width: hintW, height: 56),
+                    font: KeelTypography.font(.subheadline),
+                    color: theme.muted,
+                    alignment: isRTL ? .right : .left
+                )
+            }
+
+            if !reviewStatusText.isEmpty {
+                let statusMaxX = isRTL ? (rect.maxX - padX) : (reviewCancelButton.frame.minX - 12)
+                let statusMinX = isRTL ? (reviewCancelButton.frame.maxX + 12) : (rect.minX + padX + 200)
+                if statusMaxX > statusMinX {
+                    KeelTypography.drawSingleLine(
+                        reviewStatusText,
+                        in: CGRect(x: statusMinX, y: actionsY, width: statusMaxX - statusMinX, height: 56),
+                        font: KeelTypography.font(.callout),
+                        color: theme.muted,
+                        alignment: isRTL ? .left : .right
+                    )
+                }
+            }
+
+            if showsConfirmArmingBar {
+                let barRect = CGRect(
+                    x: confirmButton.frame.minX + 14,
+                    y: confirmButton.frame.maxY - 5,
+                    width: max(8, confirmButton.frame.width - 28),
+                    height: 2
+                )
+                KeelDrawing.fillRoundedRect(barRect, radius: 1, color: theme.accent.withAlphaComponent(0.75))
+            }
+        }
     }
 }
