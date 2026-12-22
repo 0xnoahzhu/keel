@@ -154,6 +154,7 @@ public enum HoursSentences: Sendable {
         }
 
         let extendedHoursHint: String?
+        let choiceTimeRanges: [TradingHoursChoice: String]
         if optionSupportsExtended {
             let optSchedule: SessionSchedule
             if let explicit = query.schedule, explicit.hasExtendedSessions {
@@ -162,10 +163,19 @@ public enum HoursSentences: Sendable {
                 optSchedule = SessionSchedule(profile: .extendedOptions, hasEarlySession: false)
             }
             extendedHoursHint = optSchedule.hint(for: .extended)
+            var ranges: [TradingHoursChoice: String] = [:]
+            for offered in offeredChoices {
+                if let span = optSchedule.choiceTimeRange(for: offered) {
+                    ranges[offered] = span
+                }
+            }
+            choiceTimeRanges = ranges
         } else if !isOption {
             extendedHoursHint = TradingHoursChoice.extended.hint
+            choiceTimeRanges = [:]
         } else {
             extendedHoursHint = nil
+            choiceTimeRanges = [:]
         }
 
         let rawType = query.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -304,6 +314,8 @@ public enum HoursSentences: Sendable {
             isValid: problems.isEmpty,
             resolvedChoice: resolvedChoice,
             offeredChoices: offeredChoices,
+            choiceTimeRanges: choiceTimeRanges,
+            showsStockSessionBar: !isOption,
             extendedHoursHint: extendedHoursHint,
             lockedReason: lockedReason,
             problems: problems,
@@ -381,6 +393,8 @@ public struct HoursCombinationResult: Sendable, Hashable {
     public let isValid: Bool
     public let resolvedChoice: TradingHoursChoice
     public let offeredChoices: [TradingHoursChoice]
+    public let choiceTimeRanges: [TradingHoursChoice: String]
+    public let showsStockSessionBar: Bool
     public let extendedHoursHint: String?
     public let lockedReason: String?
     public let problems: [HoursCombinationProblem]
@@ -393,6 +407,8 @@ public struct HoursCombinationResult: Sendable, Hashable {
         isValid: Bool,
         resolvedChoice: TradingHoursChoice,
         offeredChoices: [TradingHoursChoice] = TradingHoursChoice.allCases,
+        choiceTimeRanges: [TradingHoursChoice: String] = [:],
+        showsStockSessionBar: Bool = true,
         extendedHoursHint: String? = nil,
         lockedReason: String?,
         problems: [HoursCombinationProblem],
@@ -404,6 +420,8 @@ public struct HoursCombinationResult: Sendable, Hashable {
         self.isValid = isValid
         self.resolvedChoice = resolvedChoice
         self.offeredChoices = offeredChoices
+        self.choiceTimeRanges = choiceTimeRanges
+        self.showsStockSessionBar = showsStockSessionBar
         self.extendedHoursHint = extendedHoursHint
         self.lockedReason = lockedReason
         self.problems = problems

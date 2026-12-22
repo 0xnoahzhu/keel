@@ -114,6 +114,8 @@ public struct OrderCheckResult: Sendable, Hashable, Codable {
     public let menuEntryId: OrderMenuEntryId?
     public let resolvedHours: TradingHoursChoice
     public let offeredHoursChoices: [TradingHoursChoice]
+    public let choiceTimeRanges: [TradingHoursChoice: String]
+    public let showsStockSessionBar: Bool
     public let extendedHoursHint: String?
     public let lockedHoursReason: String?
     public let problems: [OrderFieldProblem]
@@ -128,6 +130,8 @@ public struct OrderCheckResult: Sendable, Hashable, Codable {
         menuEntryId: OrderMenuEntryId?,
         resolvedHours: TradingHoursChoice,
         offeredHoursChoices: [TradingHoursChoice] = TradingHoursChoice.allCases,
+        choiceTimeRanges: [TradingHoursChoice: String] = [:],
+        showsStockSessionBar: Bool = true,
         extendedHoursHint: String? = nil,
         lockedHoursReason: String?,
         problems: [OrderFieldProblem],
@@ -141,6 +145,8 @@ public struct OrderCheckResult: Sendable, Hashable, Codable {
         self.menuEntryId = menuEntryId
         self.resolvedHours = resolvedHours
         self.offeredHoursChoices = offeredHoursChoices
+        self.choiceTimeRanges = choiceTimeRanges
+        self.showsStockSessionBar = showsStockSessionBar
         self.extendedHoursHint = extendedHoursHint
         self.lockedHoursReason = lockedHoursReason
         self.problems = problems
@@ -558,6 +564,8 @@ public enum OrderValidator: Sendable {
             menuEntryId: entryId,
             resolvedHours: hours,
             offeredHoursChoices: hoursResult.offeredChoices,
+            choiceTimeRanges: hoursResult.choiceTimeRanges,
+            showsStockSessionBar: hoursResult.showsStockSessionBar,
             extendedHoursHint: hoursResult.extendedHoursHint,
             lockedHoursReason: hoursResult.lockedReason,
             problems: problems,
@@ -739,6 +747,8 @@ public enum OrderValidator: Sendable {
             menuEntryId: entryId,
             resolvedHours: .regular,
             offeredHoursChoices: [.regular],
+            choiceTimeRanges: [:],
+            showsStockSessionBar: false,
             extendedHoursHint: nil,
             lockedHoursReason: comboRegularOnlyReason,
             problems: problems,

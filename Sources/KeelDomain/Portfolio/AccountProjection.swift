@@ -665,7 +665,7 @@ public enum AccountProjection: Sendable {
             accruedDividends: snapshot.accruedDividends,
             accruedInterest: snapshot.accruedInterest,
             sma: snapshot.sma,
-            cushion: snapshot.cushion,
+            cushion: snapshot.computedCushion,
             dayTradesRemaining: snapshot.dayTradesRemaining,
             dayTradesRemainingWindow: snapshot.dayTradesRemainingWindow,
             asOfLabel: snapshot.asOfLabel,

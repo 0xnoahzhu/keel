@@ -1298,6 +1298,39 @@ struct SimulatedBrokerTests {
         #expect(diaPreQuote.bid == nil && diaPreQuote.ask == nil && diaPreQuote.bidSize == 0)
         #expect(qcomPreQuote.bid == nil && qcomPreQuote.ask == nil && qcomPreQuote.bidSize == 0)
 
+        // At 8:00 AM ET, order book & live bars follow each option's session, and open option quotes move across ticks:
+        #expect(!ChainAndBookGenerator.orderBook(contract: aaplCall, tick: 0, levels: 5, at: clock.now).bids.isEmpty)
+        #expect(ChainAndBookGenerator.orderBook(contract: qcomCall, tick: 0, levels: 5, at: clock.now).bids.isEmpty)
+        #expect(ChainAndBookGenerator.orderBook(contract: qcomCall, tick: 0, levels: 5, at: clock.now).asks.isEmpty)
+        let driftedTicks = (1...12).compactMap { k in
+            ChainAndBookGenerator.optionQuote(underlying: "AAPL", expiryId: "20261218", strike: 220.0, right: .call, tick: k, at: clock.now)?.last
+        }
+        #expect(Set(driftedTicks).count > 1)
+        let frozenQcomTicks = (0...6).compactMap { k in
+            ChainAndBookGenerator.optionQuote(underlying: "QCOM", expiryId: "20261218", strike: 175.0, right: .call, tick: k, at: clock.now)?.last
+        }
+        #expect(Set(frozenQcomTicks).count == 1)
+
+        _ = try await broker.bars(contract: aaplCall, interval: .minute5, query: .latest(count: 5), extendedHours: true, keepUpToDate: true)
+        _ = try await broker.bars(contract: qcomCall, interval: .minute5, query: .latest(count: 5), extendedHours: true, keepUpToDate: true)
+        let preBarStream = broker.events()
+        await broker.stepTick()
+        await broker.setReadOnly(true)
+        var preLiveBarContractIds: Set<String> = []
+        for await ev in preBarStream {
+            if case .liveBarUpdated(let c, .minute5, true, _) = ev {
+                preLiveBarContractIds.insert(c.id)
+            }
+            if case .connectionChanged(let st) = ev, st.isReadOnly {
+                break
+            }
+        }
+        #expect(preLiveBarContractIds.contains(aaplCall.id))
+        #expect(!preLiveBarContractIds.contains(qcomCall.id))
+        await broker.setReadOnly(false)
+        await broker.stopLiveBars(contract: aaplCall, interval: .minute5, extendedHours: true)
+        await broker.stopLiveBars(contract: qcomCall, interval: .minute5, extendedHours: true)
+
         // Group 3 (DIA) and Group 4 (QCOM) options reject Extended hours; Early is rejected on AAPL option:
         await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.optionsRegularOnly)) {
             _ = try await broker.previewOrder(

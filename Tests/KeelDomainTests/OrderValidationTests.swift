@@ -1629,8 +1629,13 @@ struct OrderValidationTests {
         #expect(aaplCheck.isValid)
         #expect(aaplCheck.resolvedHours == .extended)
         #expect(aaplCheck.offeredHoursChoices == [.regular, .extended])
+        #expect(!aaplCheck.showsStockSessionBar)
+        #expect(aaplCheck.choiceTimeRanges == [
+            .regular: "9:30 AM \u{2013} 4:00 PM ET",
+            .extended: "7:30 AM \u{2013} 4:15 PM ET"
+        ])
         #expect(aaplCheck.lockedHoursReason == nil)
-        #expect(aaplCheck.extendedHoursHint == "Also before the open, 7:30 to 9:25 AM, and until 4:15 PM ET.")
+        #expect(aaplCheck.extendedHoursHint == "Also before the open, 7:30 to 9:25 AM (paused from 9:25 to 9:30 AM), and until 4:15 PM ET.")
 
         let tueDec22 = TradeDate(year: 2026, month: 12, day: 22)
         let aaplMetrics = TicketCalculator.evaluate(
@@ -1653,6 +1658,19 @@ struct OrderValidationTests {
             context: OrderDescriptionContext(quote: aaplQuote, now: tueDec22.easternDate(hour: 8, minute: 0))
         )
         #expect(aaplDesc.sentence.contains("extended hours (until 4:15 PM ET)"))
+
+        // PreSubmitted extended-hours option order without `whyHeld` names the next open (7:30 AM before open, 9:30 AM during 9:25–9:30 AM pause):
+        let preSubExtOptionOrder = try aaplExtDraft.toOrder(orderId: 951, quote: aaplQuote, status: .preSubmitted)
+        let at700Desc = OrderDescriber.describe(
+            preSubExtOptionOrder,
+            context: OrderDescriptionContext(quote: aaplQuote, now: tueDec22.easternDate(hour: 7, minute: 0))
+        )
+        #expect(at700Desc.stateNote == "Waits for 7:30 AM ET")
+        let at927Desc = OrderDescriber.describe(
+            preSubExtOptionOrder,
+            context: OrderDescriptionContext(quote: aaplQuote, now: tueDec22.easternDate(hour: 9, minute: 27))
+        )
+        #expect(at927Desc.stateNote == "Waits for 9:30 AM ET")
 
         // Early and Early + Day are never offered and never pass checks on an option (even with an extended session):
         for earlyChoice in [TradingHoursChoice.early, .earlyDay] {

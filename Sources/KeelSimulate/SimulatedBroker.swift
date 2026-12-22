@@ -432,7 +432,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let book = ChainAndBookGenerator.orderBook(
             contract: contract,
             tick: effectiveQuoteTick,
-            levels: levelCount
+            levels: levelCount,
+            at: now
         )
         eventHub.publish(.depthUpdated(contractId: contract.id, book: book))
     }
@@ -502,6 +503,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             extendedHours: extendedHours
         )
         if keepUpToDate,
+           isLiveBarSessionOpen(for: contract, extendedHours: extendedHours, atTick: effectiveQuoteTick),
            query.tradeDate == nil,
            query.untilMinuteET == nil,
            query.endTimestamp == nil,
@@ -1543,15 +1545,21 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     }
                 }
             }
+            let tickNow = currentSimulationTimestamp(forTick: currentTick)
             for depthSub in subscriptions.depthSubscriptions {
                 let book = ChainAndBookGenerator.orderBook(
                     contract: depthSub.contract,
                     tick: currentTick,
-                    levels: depthSub.rows
+                    levels: depthSub.rows,
+                    at: tickNow
                 )
                 tickEvents.append(.depthUpdated(contractId: depthSub.contract.id, book: book))
             }
             for tapeContract in subscriptions.timeAndSalesContracts {
+                if tapeContract.kind == .option,
+                   BarGenerator.sessionSchedule(for: tapeContract).session(at: tickNow) == .closed {
+                    continue
+                }
                 if let latestPrint = ChainAndBookGenerator.timeAndSales(
                     contract: tapeContract,
                     tick: currentTick,
@@ -1689,7 +1697,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                         book: ChainAndBookGenerator.orderBook(
                             contract: depthSub.contract,
                             tick: currentTick,
-                            levels: depthSub.rows
+                            levels: depthSub.rows,
+                            at: restoredAt
                         )
                     )
                 )
@@ -2533,7 +2542,26 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         )
     }
 
+    private func isLiveBarSessionOpen(
+        for contract: Contract,
+        extendedHours: Bool,
+        atTick tick: Int
+    ) -> Bool {
+        guard contract.kind == .option else {
+            return true
+        }
+        let now = currentSimulationTimestamp(forTick: tick)
+        let optSession = BarGenerator.sessionSchedule(for: contract).session(at: now)
+        guard optSession != .closed else {
+            return false
+        }
+        return extendedHours || optSession == .regular
+    }
+
     private func latestLiveBar(for sub: SimulatedLiveBarSubscription, atTick tick: Int) -> Bar? {
+        guard isLiveBarSessionOpen(for: sub.contract, extendedHours: sub.extendedHours, atTick: tick) else {
+            return nil
+        }
         let recent = BarGenerator.bars(
             contract: sub.contract,
             interval: sub.interval,

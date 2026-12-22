@@ -217,7 +217,16 @@ public struct AlertPreviewDataset: Sendable, Hashable {
         let sortedDaily = dailyBars.sorted { $0.timestamp < $1.timestamp }
         self.dailyBars = sortedDaily
 
-        let allowedSessions = Set(hours.coveredSessions)
+        let allowedSessions: Set<SessionKind>
+        switch schedule.profile {
+        case .regularHoursOnly:
+            allowedSessions = [.regular]
+        case .extendedOptions:
+            let filtered = Set(hours.coveredSessions).intersection([.pre, .regular, .after])
+            allowedSessions = filtered.isEmpty ? [.regular] : filtered
+        case .usEquities:
+            allowedSessions = Set(hours.coveredSessions)
+        }
 
         // Filter and index 5-minute bars in chronological order.
         let sorted5m = rawFiveMinuteBars.sorted { $0.timestamp < $1.timestamp }

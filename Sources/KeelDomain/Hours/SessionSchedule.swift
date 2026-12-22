@@ -1156,9 +1156,62 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         coverage(for: choice, tradeDate: tradeDate(at: now), now: now)
     }
 
-    // MARK: - Choice Hint & Status Sentence (`HOURS-SPEC.md` §2)
+    // MARK: - Choice Time Range, Hint & Status Sentence (`HOURS-SPEC.md` §2)
 
-    /// Schedule-aware hint line for `choice` (`HOURS-SPEC.md` §2, including contract-derived extended-hours option hints such as `"Also before the open, 7:30 to 9:25 AM, and until 4:15 PM ET."`).
+    /// Contract-derived time span shown beside `choice.label` on an extended-session option (`HOURS-SPEC.md` §2:
+    /// `"Regular hours 9:30 AM – 4:00 PM ET"`, `"Extended hours 7:30 AM – 4:15 PM ET"`). Returns `nil` when not offered.
+    public func choiceTimeRange(
+        for choice: TradingHoursChoice,
+        on tradeDate: TradeDate? = nil
+    ) -> String? {
+        switch profile {
+        case .usEquities:
+            return nil
+        case .regularHoursOnly:
+            guard choice == .regular else { return nil }
+            let activeDate = tradeDate.flatMap { isTradingDay($0) ? $0 : nil }
+            let regOpen = activeDate.flatMap { regularOpenMinute(on: $0) } ?? defaultRegularOpenMinute
+            let regClose = activeDate.flatMap { regularCloseMinute(on: $0) } ?? defaultRegularCloseMinute
+            return "\(KeelFormat.timeOfDay(minute: regOpen)) \u{2013} \(KeelFormat.timeOfDay(minute: regClose)) ET"
+        case .extendedOptions:
+            guard choice == .regular || choice == .extended else { return nil }
+            let activeDate = tradeDate.flatMap { isTradingDay($0) ? $0 : nil }
+            let regOpen = activeDate.flatMap { regularOpenMinute(on: $0) } ?? defaultRegularOpenMinute
+            let regClose = activeDate.flatMap { regularCloseMinute(on: $0) } ?? defaultRegularCloseMinute
+            if choice == .regular {
+                return "\(KeelFormat.timeOfDay(minute: regOpen)) \u{2013} \(KeelFormat.timeOfDay(minute: regClose)) ET"
+            }
+            let startMinute: Int
+            if let td = activeDate,
+               let pOpen = preMarketOpenMinute(on: td),
+               let pClose = preMarketCloseMinute(on: td),
+               pClose > pOpen {
+                startMinute = pOpen
+            } else if defaultPreMarketOpenMinute < defaultRegularOpenMinute
+                && defaultPreMarketCloseMinute > defaultPreMarketOpenMinute {
+                startMinute = defaultPreMarketOpenMinute
+            } else {
+                startMinute = regOpen
+            }
+            let extClose = activeDate.flatMap { afterHoursCloseMinute(on: $0) } ?? defaultExtendedCloseMinute
+            return "\(KeelFormat.timeOfDay(minute: startMinute)) \u{2013} \(KeelFormat.timeOfDay(minute: extClose)) ET"
+        }
+    }
+
+    /// Choice label including contract-derived times beside its name for an extended-session option (`HOURS-SPEC.md` §2:
+    /// `"Regular hours 9:30 AM – 4:00 PM ET"`, `"Extended hours 7:30 AM – 4:15 PM ET"`).
+    public func choiceLabel(
+        for choice: TradingHoursChoice,
+        on tradeDate: TradeDate? = nil
+    ) -> String {
+        guard profile == .extendedOptions,
+              let span = choiceTimeRange(for: choice, on: tradeDate) else {
+            return choice.label
+        }
+        return "\(choice.label) \(span)"
+    }
+
+    /// Schedule-aware hint line for `choice` (`HOURS-SPEC.md` §2, naming the `9:25 to 9:30 AM` pause on extended-hours options).
     public func hint(
         for choice: TradingHoursChoice,
         on tradeDate: TradeDate? = nil
@@ -1203,6 +1256,10 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
             let extClose = activeDate.flatMap { afterHoursCloseMinute(on: $0) } ?? defaultExtendedCloseMinute
             if let pre = preWindow {
                 let preRange = Self.formatMinuteRange(start: pre.open, end: pre.close)
+                if pre.close < regOpen {
+                    let pauseRange = Self.formatMinuteRange(start: pre.close, end: regOpen)
+                    return "Also before the open, \(preRange) (paused from \(pauseRange)), and until \(KeelFormat.timeOfDay(minute: extClose)) ET."
+                }
                 return "Also before the open, \(preRange), and until \(KeelFormat.timeOfDay(minute: extClose)) ET."
             }
             return "Also after the close, until \(KeelFormat.timeOfDay(minute: extClose)) ET."
@@ -1302,6 +1359,9 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
 
         if tif == .day {
             if isCoveredNow {
+                if profile == .extendedOptions {
+                    return "Works now until \(endPhraseNoAt)."
+                }
                 return "Working now. Ends \(relativeTimePhrase(fromDay: d, to: currentWindowEnd, atPrefix: "at "))."
             }
             return "\(startsSentencePrefix)."

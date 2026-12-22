@@ -1847,5 +1847,32 @@ struct AlertEngineTests {
         let s415 = snapshotAt(hour: 16, minute: 15, aaplMid: 5.20, koMid: 2.20)
         #expect(AlertEvaluator.statusLine(for: aaplRule, snapshot: s415) == "Outside its hours \u{00B7} from Wed 7:30 AM ET")
         #expect(AlertEvaluator.evaluate(state: AlertEngineState(rules: [aaplRule, koRule]), snapshot: s415).deliveries.isEmpty)
+
+        // AlertPreviewDataset clamps covered sessions to the option's schedule profile (regular-only drops pre/after; extended drops overnight):
+        let mixedBars: [Bar] = [
+            Bar(timestamp: tueDec22.easternDate(hour: 2, minute: 0), open: 1.0, high: 1.1, low: 0.9, close: 1.0, volume: 10, interval: .minute5, session: SessionKind.overnight.rawValue),
+            Bar(timestamp: tueDec22.easternDate(hour: 8, minute: 0), open: 2.0, high: 2.1, low: 1.9, close: 2.0, volume: 10, interval: .minute5, session: SessionKind.pre.rawValue),
+            Bar(timestamp: tueDec22.easternDate(hour: 10, minute: 0), open: 3.0, high: 3.1, low: 2.9, close: 3.0, volume: 10, interval: .minute5, session: SessionKind.regular.rawValue),
+            Bar(timestamp: tueDec22.easternDate(hour: 16, minute: 5), open: 4.0, high: 4.1, low: 3.9, close: 4.0, volume: 10, interval: .minute5, session: SessionKind.after.rawValue)
+        ]
+        let koPreviewData = AlertPreviewDataset(
+            symbol: "KO",
+            hours: .allSessions,
+            fiveMinuteBars: mixedBars,
+            currentTradeDate: tueDec22,
+            schedule: koOpt.sessionSchedule(timeZoneId: "US/Eastern")
+        )
+        #expect(koPreviewData.displayedOneHourBars.count == 1)
+        #expect(koPreviewData.displayedOneHourBars.first?.session == SessionKind.regular.rawValue)
+
+        let aaplPreviewData = AlertPreviewDataset(
+            symbol: "AAPL",
+            hours: .allSessions,
+            fiveMinuteBars: mixedBars,
+            currentTradeDate: tueDec22,
+            schedule: aaplOpt.sessionSchedule(timeZoneId: "US/Eastern")
+        )
+        #expect(aaplPreviewData.displayedOneHourBars.count == 3)
+        #expect(!aaplPreviewData.displayedOneHourBars.contains { $0.session == SessionKind.overnight.rawValue })
     }
 }

@@ -1134,9 +1134,15 @@ struct TradingHoursTests {
         #expect(spyExtSchedule.session(at: thuDec24.easternDate(hour: 13, minute: 10)) == .after)
         #expect(koOptSchedule.session(at: thuDec24.easternDate(hour: 13, minute: 0)) == .closed)
 
-        // Next open/close (`sessionInfo`), contract-derived hint, and status/review sentences follow the option's hours:
-        #expect(aaplOptSchedule.hint(for: .extended) == "Also before the open, 7:30 to 9:25 AM, and until 4:15 PM ET.")
-        #expect(aaplOptSchedule.hint(for: .extended, on: thuDec24) == "Also before the open, 7:30 to 9:25 AM, and until 1:15 PM ET.")
+        // Next open/close (`sessionInfo`), contract-derived choice times, pause-naming hint, and status/review sentences follow HOURS-SPEC §2:
+        #expect(aaplOptSchedule.choiceTimeRange(for: .regular) == "9:30 AM \u{2013} 4:00 PM ET")
+        #expect(aaplOptSchedule.choiceTimeRange(for: .extended) == "7:30 AM \u{2013} 4:15 PM ET")
+        #expect(aaplOptSchedule.choiceLabel(for: .regular) == "Regular hours 9:30 AM \u{2013} 4:00 PM ET")
+        #expect(aaplOptSchedule.choiceLabel(for: .extended) == "Extended hours 7:30 AM \u{2013} 4:15 PM ET")
+        #expect(aaplOptSchedule.choiceTimeRange(for: .extended, on: thuDec24) == "7:30 AM \u{2013} 1:15 PM ET")
+        #expect(spyExtSchedule.choiceTimeRange(for: .regular) == "9:30 AM \u{2013} 4:15 PM ET")
+        #expect(aaplOptSchedule.hint(for: .extended) == "Also before the open, 7:30 to 9:25 AM (paused from 9:25 to 9:30 AM), and until 4:15 PM ET.")
+        #expect(aaplOptSchedule.hint(for: .extended, on: thuDec24) == "Also before the open, 7:30 to 9:25 AM (paused from 9:25 to 9:30 AM), and until 1:15 PM ET.")
         #expect(aaplOptSchedule.sessionInfo(at: tueDec22.easternDate(hour: 7, minute: 29)).toolbarText == "Closed, Pre-market opens 7:30 AM")
         #expect(aaplOptSchedule.sessionInfo(at: tueDec22.easternDate(hour: 8, minute: 0)).toolbarText == "Pre-market, until 9:25 AM")
         #expect(aaplOptSchedule.sessionInfo(at: tueDec22.easternDate(hour: 9, minute: 25)).toolbarText == "Closed, Regular opens 9:30 AM")
@@ -1144,7 +1150,11 @@ struct TradingHoursTests {
         #expect(aaplOptSchedule.sessionInfo(at: tueDec22.easternDate(hour: 16, minute: 15)).toolbarText == "Closed, Pre-market opens Wednesday 7:30 AM")
         #expect(
             aaplOptSchedule.statusSentence(choice: .extended, tif: .day, now: tueDec22.easternDate(hour: 8, minute: 0))
-                == "Working now. Ends at 4:15 PM ET."
+                == "Works now until 4:15 PM ET."
+        )
+        #expect(
+            aaplOptSchedule.statusSentence(choice: .regular, tif: .day, now: tueDec22.easternDate(hour: 10, minute: 0))
+                == "Works now until 4:00 PM ET."
         )
         #expect(
             aaplOptSchedule.statusSentence(choice: .extended, tif: .day, now: tueDec22.easternDate(hour: 9, minute: 25))
@@ -1162,5 +1172,57 @@ struct TradingHoursTests {
             HoursSentences.reviewHoursClause(choice: .extended, tif: .gtc, tradeDate: thuDec24, schedule: spyExtSchedule)
                 == "extended hours (until 4:15 PM ET)"
         )
+
+        // 5. Multi-day `EARLY` bridges across explicitly `:CLOSED` weekday holidays (MLK Day Monday & Thanksgiving Thursday)
+        //    keep the holiday closed and retain only the next open day's 20:00–21:00 ET Early session:
+        let mlkMon = TradeDate(year: 2027, month: 1, day: 18)
+        let tueJan19 = TradeDate(year: 2027, month: 1, day: 19)
+        let earlyAcrossMlk = try HoursParser.parse(
+            tradingHours: "20270116:CLOSED;20270118:CLOSED;20270115:2000-20270118:2100",
+            timeZoneId: "US/Eastern"
+        )
+        #expect(earlyAcrossMlk.closedDates.contains(mlkMon))
+        #expect(earlyAcrossMlk.daysByTradeDate[mlkMon]?.isClosed == true)
+        let tueAfterMlk = try #require(earlyAcrossMlk.daysByTradeDate[tueJan19])
+        #expect(!tueAfterMlk.isClosed && tueAfterMlk.includesEarlyInTradingHours)
+        #expect(tueAfterMlk.tradingIntervals == [
+            try HoursInterval(
+                start: EasternWallTime(calendarDate: mlkMon, minuteOfDay: 1_200),
+                end: EasternWallTime(calendarDate: mlkMon, minuteOfDay: 1_260)
+            )
+        ])
+
+        let thanksgivingThu = TradeDate(year: 2026, month: 11, day: 26)
+        let blackFriday = TradeDate(year: 2026, month: 11, day: 27)
+        let earlyAcrossThanksgiving = try HoursParser.parse(
+            tradingHours: "20261126:CLOSED;20261125:2000-20261126:2100",
+            timeZoneId: "US/Eastern"
+        )
+        #expect(earlyAcrossThanksgiving.closedDates == [thanksgivingThu])
+        #expect(earlyAcrossThanksgiving.daysByTradeDate[thanksgivingThu]?.isClosed == true)
+        #expect(earlyAcrossThanksgiving.daysByTradeDate[blackFriday]?.includesEarlyInTradingHours == true)
+
+        // 6. Extended-option last-listed-day full-span `liquidHours` (`0730-0925;0930-1615`) flags `liquidHoursIsFullDaySpan`
+        //    and preserves 4:00 PM regular close for AAPL vs 4:15 PM regular close for SPY:
+        let extWithTrailingFullLiquid = "\(extOptionTrading);20261228:0730-20261228:0925;20261228:0930-20261228:1615"
+        let aaplWithFullLastLiquid = try HoursParser.parse(
+            tradingHours: extWithTrailingFullLiquid,
+            liquidHours: "\(aaplOptionLiquid);20261228:0730-20261228:0925;20261228:0930-20261228:1615",
+            timeZoneId: "US/Eastern"
+        )
+        let aaplDec28 = try #require(aaplWithFullLastLiquid.daysByTradeDate[monDec28])
+        #expect(aaplDec28.liquidHoursIsFullDaySpan)
+        #expect(aaplDec28.regularCloseMinute == 960)
+        #expect(aaplDec28.extendedCloseMinute == 975)
+
+        let spyWithFullLastLiquid = try HoursParser.parse(
+            tradingHours: extWithTrailingFullLiquid,
+            liquidHours: "\(spyOptionLiquid);20261228:0730-20261228:0925;20261228:0930-20261228:1615",
+            timeZoneId: "US/Eastern"
+        )
+        let spyDec28 = try #require(spyWithFullLastLiquid.daysByTradeDate[monDec28])
+        #expect(spyDec28.liquidHoursIsFullDaySpan)
+        #expect(spyDec28.regularCloseMinute == 975)
+        #expect(spyDec28.extendedCloseMinute == 975)
     }
 }

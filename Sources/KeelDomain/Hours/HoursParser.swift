@@ -281,8 +281,20 @@ public enum HoursParser: Sendable {
         let parsedTrading = try parseScheduleList(tradingHours, sourceTimeZone: sourceTimeZone)
         let parsedLiquid = try parseScheduleList(liquidHours, sourceTimeZone: sourceTimeZone)
 
-        let mergedIntervals = mergeAdjacentOrOverlapping(parsedTrading.intervals)
-        let mergedLiquid = mergeAdjacentOrOverlapping(parsedLiquid.intervals)
+        let explicitClosedDates = parsedTrading.closedDates.union(parsedLiquid.closedDates)
+        let rawSplitLiquid = splitAtTradeDateBoundaries(mergeAdjacentOrOverlapping(parsedLiquid.intervals))
+        let liquidDates = Set(rawSplitLiquid.map(\.associatedTradeDate))
+
+        // Discard overhang slices from multi-day `EARLY`/`OVERNIGHT` bridges (such as `20270115:2000-20270118:2100`
+        // across `20270118:CLOSED` MLK Day or `20261125:2000-20261126:2100` across `20261126:CLOSED` Thanksgiving)
+        // that land on a trade date explicitly marked `:CLOSED` with no `liquidHours` of its own.
+        let rawSplitTrading = splitAtTradeDateBoundaries(mergeAdjacentOrOverlapping(parsedTrading.intervals))
+            .filter { slice in
+                !(explicitClosedDates.contains(slice.associatedTradeDate) && !liquidDates.contains(slice.associatedTradeDate))
+            }
+
+        let mergedIntervals = mergeAdjacentOrOverlapping(rawSplitTrading)
+        let mergedLiquid = mergeAdjacentOrOverlapping(rawSplitLiquid)
 
         var gapSet: Set<HoursGap> = []
         if let first = mergedIntervals.first, first.start.minuteOfDay == 1_260 {
@@ -337,13 +349,36 @@ public enum HoursParser: Sendable {
 
         // Note: In post-23x5 schedules, an entry like `20261126:CLOSED;20261126:2100-20261127:1700` marks
         // calendar date 2026-11-26 (Thanksgiving) CLOSED, while the 21:00 range belongs to Friday 2026-11-27.
-        var allClosedDates = parsedTrading.closedDates.union(parsedLiquid.closedDates)
+        var allClosedDates = explicitClosedDates
         for activeTradeDate in tradingByDay.keys {
             allClosedDates.remove(activeTradeDate)
         }
         for activeLiquidDate in liquidByDay.keys {
             allClosedDates.remove(activeLiquidDate)
         }
+
+        // Precompute non-anomalous standard-day regular open & close across `liquidByDay` so a trailing
+        // full-span `liquidHours` entry (`2100-2000` or `0730-0925;0930-1615`) inherits the contract's own
+        // regular close (e.g. `960` for `AAPL`, `975` for `SPY`/`QQQ`).
+        var standardLiquidOpens: Set<Int> = []
+        var standardLiquidCloses: Set<Int> = []
+        for (date, intervals) in liquidByDay where !intervals.isEmpty {
+            let isPureDaytime = intervals.allSatisfy { interval in
+                interval.start.calendarDate == date
+                    && interval.end.calendarDate == date
+                    && interval.start.minuteOfDay >= 480
+                    && interval.end.minuteOfDay <= 1_020
+            }
+            if isPureDaytime,
+               let first = intervals.first,
+               let last = intervals.last,
+               last.end.minuteOfDay > 810 {
+                standardLiquidOpens.insert(first.start.minuteOfDay)
+                standardLiquidCloses.insert(last.end.minuteOfDay)
+            }
+        }
+        let contractStandardRegularOpen: Int? = (standardLiquidOpens.count == 1) ? standardLiquidOpens.first : nil
+        let contractStandardRegularClose: Int? = (standardLiquidCloses.count == 1) ? standardLiquidCloses.first : nil
 
         var allDates = Set(tradingByDay.keys)
             .union(liquidByDay.keys)
@@ -401,15 +436,16 @@ public enum HoursParser: Sendable {
             let extendedClose = sameDayEnds.max()
 
             // Determine regular open & close:
-            // Per HOURS-SPEC §1 & IB-INTERFACES §5, post-23x5 Gateways sometimes return a full 23h `2100-2000`
-            // (or pre-market/after-hours inclusive) span in `liquidHours`. Only treat `liquidHours` that begin
-            // and end within daytime bounds (`08:00`–`17:00` ET) on `date` as true regular hours.
-            let daytimeLiquid = dayLiquid.filter { interval in
+            // Per HOURS-SPEC §1 & GATEWAY-FACTS §Hours, the last listed day of `liquidHours` may repeat the whole
+            // trading span (`2100-2000` for stocks or `0730-0925;0930-1615` for extended options). Treat `dayLiquid`
+            // as regular hours strictly when ALL of its intervals lie within daytime regular bounds (`08:00`–`17:00` ET).
+            let isPureDaytimeLiquid = !dayLiquid.isEmpty && dayLiquid.allSatisfy { interval in
                 interval.start.calendarDate == date
                     && interval.end.calendarDate == date
                     && interval.start.minuteOfDay >= 480
                     && interval.end.minuteOfDay <= 1_020
             }
+            let daytimeLiquid = isPureDaytimeLiquid ? dayLiquid : []
             let liquidAnomaly = !dayLiquid.isEmpty && daytimeLiquid.isEmpty
 
             let regularOpen: Int?
@@ -422,7 +458,7 @@ public enum HoursParser: Sendable {
                 regularOpen = effectiveTrading.first?.start.minuteOfDay
                 regularClose = effectiveTrading.last?.end.minuteOfDay
             } else if let extendedClose {
-                regularOpen = 570
+                regularOpen = contractStandardRegularOpen ?? 570
                 let hasSameDayPreOpen = effectiveTrading.contains {
                     $0.start.calendarDate == date && $0.start.minuteOfDay < 540
                 }
@@ -435,7 +471,7 @@ public enum HoursParser: Sendable {
                     // 5:00 PM ET extended close on a US half day corresponds to 1:00 PM ET (780) regular close.
                     regularClose = 780
                 } else {
-                    regularClose = min(960, extendedClose)
+                    regularClose = min(contractStandardRegularClose ?? 960, extendedClose)
                 }
             } else {
                 regularOpen = nil

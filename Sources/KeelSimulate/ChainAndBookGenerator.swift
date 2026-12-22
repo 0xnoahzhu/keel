@@ -391,9 +391,20 @@ public enum ChainAndBookGenerator: Sendable {
         let sideTemplate = (right == .call) ? row.call : row.put
         let expiryDate = TradeDate(yyyymmdd: cleanedExpiry) ?? .canonicalMockToday
         let baseDte = max(0, expiryDate.calendarDays(from: .canonicalMockToday))
+        let canonicalTickZeroSpot = BarGenerator.lastPrice(symbol: normalized, tick: 0) ?? snapshot.spot
 
-        func evaluateAt(dayOffset evalDay: Int, minuteET evalMin: Int) -> (mid: Double, spot: Double, greeks: OptionGreeks) {
-            let spot = BarGenerator.price(symbol: normalized, dayOffset: evalDay, minuteET: Double(evalMin)) ?? snapshot.spot
+        func evaluateAt(
+            dayOffset evalDay: Int,
+            minuteET evalMin: Int,
+            applyTickDrift: Bool
+        ) -> (mid: Double, spot: Double, greeks: OptionGreeks) {
+            let baseSpot = BarGenerator.price(symbol: normalized, dayOffset: evalDay, minuteET: Double(evalMin)) ?? snapshot.spot
+            let spot: Double
+            if applyTickDrift, tick > 0, canonicalTickZeroSpot > 0 {
+                spot = KDMath.r2(baseSpot * (snapshot.spot / canonicalTickZeroSpot))
+            } else {
+                spot = baseSpot
+            }
             let tYears = max(
                 1e-6,
                 BlackScholes.timeToExpiryYears(dte: baseDte)
@@ -423,7 +434,7 @@ public enum ChainAndBookGenerator: Sendable {
         }
 
         if activeSession != .closed {
-            let priced = evaluateAt(dayOffset: d, minuteET: m)
+            let priced = evaluateAt(dayOffset: d, minuteET: m, applyTickDrift: true)
             let sp = KDMath.clamp(KDMath.r2(priced.mid * 0.02), 0.01, 0.30)
             let bid = max(0.01, KDMath.r2(priced.mid - sp / 2.0))
             let ask = max(KDMath.r2(bid + 0.01), KDMath.r2(priced.mid + sp / 2.0))
@@ -468,7 +479,7 @@ public enum ChainAndBookGenerator: Sendable {
             closeMoment = (prevTD.mockDayOffset, optSchedule.afterHoursCloseMinute(on: prevTD) ?? 960)
         }
 
-        let closedEval = evaluateAt(dayOffset: closeMoment.day, minuteET: closeMoment.minute)
+        let closedEval = evaluateAt(dayOffset: closeMoment.day, minuteET: closeMoment.minute, applyTickDrift: false)
         return Quote(
             symbol: normalized,
             last: closedEval.mid,
@@ -607,11 +618,12 @@ public enum ChainAndBookGenerator: Sendable {
         }
     }
 
-    /// Contract-aware SMART order book snapshot (`T21` §1: distinguishes stock/ETF/index books from listed option books by `Contract`).
+    /// Contract-aware SMART order book snapshot (`T21` §1: distinguishes stock/ETF/index books from listed option books by `Contract`, returning empty bids/asks when the option session is closed).
     public static func orderBook(
         contract: Contract,
         tick rawTick: Int = 0,
-        levels: Int = 10
+        levels: Int = 10,
+        at timestamp: Date? = nil
     ) -> OrderBookSnapshot {
         guard contract.kind == .option, let opt = contract.option else {
             return orderBook(symbol: contract.symbol, tick: rawTick, levels: levels)
@@ -619,7 +631,8 @@ public enum ChainAndBookGenerator: Sendable {
 
         let k = max(0, rawTick)
         let clampedLevels = max(0, levels)
-        guard clampedLevels > 0 else {
+        if clampedLevels == 0
+            || (timestamp.map { BarGenerator.sessionSchedule(for: contract).session(at: $0) == .closed } == true) {
             return OrderBookSnapshot(
                 symbol: contract.symbol,
                 bids: [],
@@ -635,7 +648,8 @@ public enum ChainAndBookGenerator: Sendable {
             expiryId: opt.expiry,
             strike: opt.strike,
             right: opt.right,
-            tick: k
+            tick: k,
+            at: timestamp
         )
         let spot = BarGenerator.lastPrice(symbol: contract.symbol, tick: k) ?? 100.0
         let fallbackPrice = (try? calculateOptionModel(

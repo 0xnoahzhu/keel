@@ -1505,6 +1505,11 @@ struct PortfolioAndAccountTests {
         #expect(rawRoundedSnapshot.mode == .live)
         #expect(rawRoundedSnapshot.computedCushion == 0.754)
         #expect(AccountProjection.project(snapshot: rawRoundedSnapshot).marginOutlook.cushionText == "75.4%")
+        let mergedRounded = AccountProjection.mergingLivePnL(
+            snapshot: rawRoundedSnapshot,
+            livePnL: LiveAccountPnLUpdate(dayPnL: 250.0)
+        )
+        #expect(mergedRounded.cushion == 0.754)
 
         let cushionRule = try AlertRule(
             id: "cush-80",

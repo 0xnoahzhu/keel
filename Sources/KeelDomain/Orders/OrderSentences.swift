@@ -801,9 +801,22 @@ public enum OrderDescriber: Sendable {
             && (input.whyHeld?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().contains("locate") == true)
         let isChildHeld = input.status.isWorking
             && OrderWaitingReason.hasChildHold(input.whyHeld)
-        let isOutsideRegularSessionHold = input.status == .preSubmitted
-            && input.tradingHours == .regular
-            && schedule.session(at: context.now) != .regular
+        let hasExplicitWhyHeld = !(input.whyHeld?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let activeSession = schedule.session(at: context.now)
+        let requiresRegularSession = (input.tradingHours == .regular)
+            || (entryId?.entry.isRegularHoursOnly == true)
+        let waitingSessionChoice: TradingHoursChoice?
+        if input.status == .preSubmitted && !hasExplicitWhyHeld {
+            if requiresRegularSession && activeSession != .regular {
+                waitingSessionChoice = .regular
+            } else if !requiresRegularSession && !input.tradingHours.covers(activeSession) {
+                waitingSessionChoice = input.tradingHours
+            } else {
+                waitingSessionChoice = nil
+            }
+        } else {
+            waitingSessionChoice = nil
+        }
         let stateLabel: String
         if isPartiallyFilled && input.status.isWorking && !isCancelling {
             stateLabel = "Partial \(KeelFormat.integer(input.filledQuantity)) / \(KeelFormat.integer(input.quantity))"
@@ -832,8 +845,8 @@ public enum OrderDescriber: Sendable {
             stateNote = stateLabel
         } else if input.status == .preSubmitted && !conditionDescriptions.isEmpty {
             stateNote = "Held at IB until \(conditionDescriptions.joined(separator: " and "))"
-        } else if isOutsideRegularSessionHold {
-            stateNote = "Waits for \(schedule.nextOpenPhrase(for: .regular, from: context.now))"
+        } else if let waitingSessionChoice {
+            stateNote = "Waits for \(schedule.nextOpenPhrase(for: waitingSessionChoice, from: context.now))"
         } else if input.status == .preSubmitted, let waitPrice {
             stateNote = "Working \u{00B7} held at IB until \(KeelFormat.decimal(waitPrice)) trades"
         } else {
