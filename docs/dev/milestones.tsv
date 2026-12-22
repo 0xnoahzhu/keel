@@ -49,6 +49,11 @@ A29	fix(app): repair the chart, its intervals, the replay and the option chain	u
 A30	fix(app): repair the preview panel, the chart windows and what is kept between starts	ui
 A31	fix(app): make every setting work and give every control a spoken name	ui
 A32	fix(domain): make the sentences, price steps and sums of orders agree	ui
+A33	fix(ib): keep orders, positions and the connection true through refusals and outages	ui
+A34	fix(ib): show a price as live only while it has a market data line	ui
+A35	fix(domain): make a typed order that order or none	ui
+A36	fix(storage): keep what is damaged, and close the ways round the lock	ui
+A37	fix(alerts): sound when the sentence says, and only then	ui
 A22	refactor(core): shut the boundary between the interface and the simulated market	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui

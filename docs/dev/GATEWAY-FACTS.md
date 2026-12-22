@@ -86,3 +86,10 @@ Placed by the owner in Tape (client 7) on the paper account on 2026-12-22 betwee
 ## Still open
 
 The Early hour itself (8:00 to 9:00 PM: quotes, previews), exercise, changing the hours of a working order. Being watched on Dec 22: how an expired day order is reported, and whether finished orders and fills are still given after the trade date changes and after midnight in New York.
+
+Questions of the code review (2026-12-22, `docs/dev/reviews/CODE-1.md`), to be answered when Keel is connected to a real Gateway for the first time:
+- **Orders.** After a change is refused, does the original order go on working in every case, and does the unchanged order always come before the error? Are there codes after which a new order works all the same (10349, a time in force set by a preset)? The sign of the limit offset of `TRAIL LIMIT` and of the offsets of snap orders, for a buy and for a sell. Does IB take a closing order while the stop is still being cancelled?
+- **Connection.** Does a position that ended while Keel was away come as a row with size 0 after the new connection? After the nightly restart, does the Gateway take API connections before it is signed in, and does it close them again? Does error 100 carry the number of the request, and is that request lost?
+- **Lines.** Do one-time quotes, books, tapes and bars that keep updating count as market data lines? How many tick-by-tick streams does the account get? How often do one-time quotes of option strikes come back without a bid or an ask during regular hours when 60 are asked for together?
+- **Messages.** When does the profit of the day start again (8:00 PM, midnight, later), and are its fields unset then? What do the high and low ticks hold between 8:00 PM and 9:30 AM? Does a put deep in the money come with a delta of exactly -1? What does the dividend tick look like when the next date is not known? How late can a commission follow its fill?
+- **Bars.** Do one-hour bars of regular hours begin at 9:30?

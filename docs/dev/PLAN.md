@@ -604,15 +604,89 @@ On 2026-12-22 the opened app was used by six sessions the way a person uses it, 
 - **Yours:** `Sources/KeelApp/{Alerts,Workspace}/` (not the fields: `A26`; not the places of menus: `A27`), `KeelTypography`, `SidebarViewController`.
 
 ### A32 — Sentences, Steps and Sums (`ui`)
-- **Findings:** O9 O10 O13 O20 P12 P15 P16 T17 T23 C19 A20
+- **Findings:** O9 O10 O13 O20 P12 P15 P16 T17 T23 C19 A20, and from `docs/dev/reviews/CODE-1.md` money-1 money-2 money-10
 - **How:** numbers and sentences that disagree with each other, all below the interface.
   1. A price that does not fit the contract's price step is refused with the reason, wherever it was typed; a price that Keel proposes always fits.
   2. The sentence of an order says everything that was set: that it waits until a time, that it shows only a part, and what is already held or sold short. A short form for every order type (`Order wording`), made by the same function in both languages.
   3. The warning about a call that is not covered counts the shares that are held and not yet promised to another call. The curve of a payoff passes through its strikes, so that its lowest point is the largest loss beside it.
   4. The simulated broker sets margin and commission for an order with several legs the way its own preview did, and the footer, the review and the account name one commission.
   5. One number for one thing: the day's profit in the preview and `now` in the alert window are the number of the account header; the small chart of an order draws trades, not the order's price.
+  6. A leg without a quote has no price (`money-1`): the chain shows a dash, the builder proposes no price and says which leg has none, and Review stays dimmed with that reason. A bid of 0.00 that IB sends is a price; a missing one is not.
+  7. A short call is covered by shares or by a long call that lives at least as long, by nothing else (`money-2`); warning, largest loss and buying power use the same function.
+  8. The builder calculates from the store's clock to the closing minute of the day of expiry (`money-10`).
 - **Yours:** `Sources/KeelDomain/{Orders,Options}/`, `SimulatedBroker`, the lines that use them.
 - **Pictures:** only those whose numbers or sentences change; the report names them.
+
+### What the Code Review Showed: `A33` to `A37` (`ui`, beside the other repairs)
+On 2026-12-22 five sessions read the parts of the code line by line that will handle real orders, money, the connection and what Keel keeps; four others tried to refute what they had found. 58 of 59 findings stood (`docs/dev/reviews/CODE-1.md`, each with its scenario, its cause, a repair and a test). All of them passed the tests that existed. Together with `docs/dev/RULES.md` this holds for the steps `A33` to `A37`:
+- **The test comes first.** Every finding names a test that fails today: write it, see it fail, then repair. The connection is tested over the mock gateway (`KeelMock`) with the test clock, not with a stand-in of the broker.
+- **Repair the cause,** and look inside your part for the same mistake elsewhere. The review names one place each; it was not complete.
+- **What is not known is said.** No sentence claims more than Keel knows (an order whose answer is missing, a price without a line, an alert that nobody watches), and nothing that was typed disappears.
+- **The mock answers like the real one:** where a finding rests on the order of IB's messages, `design/docs/IB-INTERFACES.md`, `docs/dev/GATEWAY-FACTS.md` and the official source decide.
+- New sentences come in both languages and in the manner of those beside them. The design does not change. What a person can see is tried with the hidden hand as in the steps before.
+
+### A33 — Orders, Positions and the Connection Stay True (`ui`)
+- **Goal:** whatever a Gateway answers, refuses or leaves unanswered, Keel shows the orders, positions and the connection as they are.
+- **Findings:** orders-1 orders-6 orders-7 orders-11 client-4 client-5 client-6 client-7 messages-3 messages-4 messages-5
+- **How:**
+  1. *An order ends only when IB says so.* A refused change leaves the order working, says that the change was refused and why, and reads the open orders again. The mark that its end was told is taken back with the end itself.
+  2. *Sent, and no answer yet* is a result of its own, different from "not sent": the review says that it is not known whether the order arrived, the draft is not offered again before the open orders, the finished orders and the fills of the next connection have been compared, and then the review or the notifications say what became of it.
+  3. *Closing a position* cancels Keel's own working orders of that contract first and waits until each is confirmed (all at once, a few seconds); a cancellation that fails or stays unanswered stops the close, and the message names it. When the closing order is refused after that, the message says which protection is gone. The simulated broker does it in the same order, so that the app behaves the same on both.
+  4. *The connection has one state.* Loading ends with a question to the client whether it is still the same healthy connection. Every request that waits for an answer has a time limit and fails when its error comes.
+  5. *Positions, orders and account of a new connection replace the old ones;* what is not named any more is gone.
+  6. Orders and cancellations go before everything else in the queue. One burst of "too many messages" halves the speed once, and it recovers.
+  7. A message that Keel does not know or cannot read is counted and skipped; only a broken frame ends the connection. The settings pane of the connection shows the count if there is one.
+  8. A corrected fill and a late commission reach the list, the ledger and the sums as a change of the same fill, without a second note or sound.
+  9. An account that is not kept in dollars is refused with a sentence; no figure of it is shown.
+- **Yours:** `Sources/KeelIB/` (orders, positions, connection), `Sources/KeelWire/`, `Sources/KeelMock/`. `A34` works at the same time on the market data lines in the same files: leave quotes, books, tapes, bars and their budget to it.
+
+### A34 — A Price Without a Line Is Not Live (`ui`)
+- **Goal:** what Keel shows as live is live, and a line that is lost is said, given back and opened again.
+- **Findings:** client-1 client-2 client-3 client-8 client-9 client-10 client-11 client-12 client-13 messages-6 messages-7 messages-8
+- **How:**
+  1. *One owner.* The broker knows for every quote, book, tape and live bar whether it has a line; the hub counts readers, once each, also over an outage; the budget decides who gets a line. When a line is taken away, everyone who shows it learns it: the price stands as frozen, the book says that it waits, and the line comes back by itself when one is free or somebody opens that symbol.
+  2. The symbol of the order window that is open, and the position that is being closed, never lose their line.
+  3. An alert without a line is shown as `docs/dev/PLAN.md` and `design/r13/ALERTS.md` section 5 want it (one entry in the bell, `Not watched` in the list); the engine has the sentence already (`unwatchedAlertIdsNoLine`).
+  4. One number of tapes and books in the whole app, the one IB gives.
+  5. A request that is no longer wanted is not sent; a reader that leaves does not take the line of another one with it.
+  6. The last price comes from the ticks that count as last, a greek of exactly -1 is a value, an article that is a PDF is not shown as letters.
+- **Yours:** the market data part of `Sources/KeelIB/` and `Sources/KeelCore/Market/`. `A33` works at the same time on orders, positions and the connection.
+
+### A35 — A Typed Order Is Never Another Order (`ui`, after `A24`)
+- **Goal:** the line that a person types becomes exactly that order, or none.
+- **Findings:** orders-2 orders-3 orders-4 orders-5 orders-8 orders-9 orders-10
+- **How:**
+  1. *Every word counts.* The parser marks each word it has used. A word that is left, a condition that is not complete, a price or an offset that the order type does not take, a second size: the line cannot be sent, and the message quotes the words and says how it is written. Only words without a meaning of their own ("at", "shares", "for") may be passed over.
+  2. *No guess without a price.* When the kind of an order depends on where the market is and there is no price, the line says so and waits.
+  3. *Options* in the usual short forms are understood or refused, never read as shares.
+  4. *A close never turns a position round:* it is limited to what is held, also after a change in the window, and the review names working orders of the same contract that Keel cannot cancel, with the place where they can be cancelled.
+  5. A test feeds a few thousand made-up lines (all order types, with one word added, left out or exchanged) and checks that every number that was typed is either in the draft or in a message.
+- **Yours:** `Sources/KeelDomain/Orders/OrderCommandParser.swift`, the palette, the closing part of `OrderReviewViewModel`.
+
+### A36 — Nothing Kept Is Lost, and the Lock Holds (`ui`)
+- **Goal:** a damaged file, a refused Keychain or a statement from IB costs nobody their data, and the lock cannot be walked round.
+- **Findings:** money-3 money-5 money-6 money-7 money-8 money-9 money-11 keeping-1 keeping-2 keeping-3 keeping-16
+- **How:**
+  1. *A file that cannot be read is put aside* (a name with the date beside it), never deleted; what can be read of it is kept, line by line; one notification names it. A file of a newer version is left alone.
+  2. *Reset Keel* does what its question promises: the broker is disconnected and everything of the account leaves the screen before the lock screen goes; Keel is then as on its first day, and the connection is made again by the person. On the simulated market that is a fresh start of the example day.
+  3. *A Keychain that gives nothing* leads to the lock screen with the reason and `Try Again`, never to an app without a window. A lock that fails to close counts as closed.
+  4. The wait after wrong PINs also runs on a clock that nobody can set.
+  5. *Statements and fills:* an order row and its parts are one trade; all line ends are read; an expired, assigned or exercised option is left out with a line in the summary; the trade date of a fill comes from its time; a moment of an earlier day opens that day. July 2, 2026 is a full day.
+  6. Hiding the sidebar does not write back an older page (`KeelStore`, last page).
+- **Yours:** `Sources/KeelStorage/`, `Sources/KeelDomain/Hours/TradingCalendar.swift`, the places in `KeelStore` that load and save. `A31` works at the same time on the settings and the lock screen as they look, `A37` on the alerts.
+
+### A37 — An Alert Sounds When Its Sentence Says, and Only Then (`ui`)
+- **Findings:** keeping-4 keeping-5 keeping-6 keeping-7 keeping-8 keeping-9 keeping-10 keeping-11 keeping-12 keeping-13 keeping-14 keeping-15
+- **How:**
+  1. *Nothing sounds without a crossing that Keel has seen.* A rule that is new, turned on, brought back by Undo or cut off by an outage or a new day does not know its side: its first value sets the side, silently. What was crossed meanwhile is told by the search for missed alerts, silently, in one entry.
+  2. *The level belongs to the crossing.* When the level itself moves (previous close, high and low of the day, average price), the side is taken anew.
+  3. *A bar has closed when its time is over,* and only bars of the hours that the alert asked for count.
+  4. *Missed alerts* (`ALERTS.md` section 5): after a start and after an outage the one-minute bars of the gap are asked for the symbols that have alerts, a few at a time, and the summary is written. The setting then does what it says.
+  5. *Positions:* a closed position ends its alerts as `ALERTS.md` says; the loss of the day is the number of the position's row; at 8:00 PM ET nothing sounds because of the old day's number.
+  6. Silence of a live line is an unchanged price. A reminder is for its time, and a missed one is told, not sounded.
+  7. Two small ones seen beside the findings: an implied volatility above 300 percent is not a percent number; "Resumed" needs a halt that was seen.
+  8. A test plays a whole day, from 8:00 PM to 8:00 PM, with an outage, a night, a day roll and a quiet stock, with one alert of every kind, and compares every sound with a list written by hand.
+- **Yours:** `Sources/KeelDomain/Alerts/`, the places in `KeelStore` that run the alerts. `A31` works at the same time on the alert window and its texts, `A34` on the line of an alert.
 
 ### A22 — The Boundary Is Shut (`ui`, after `A17` to `A21`)
 - **Goal:** The compiler and the tests keep the invented market below the broker.
