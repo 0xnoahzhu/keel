@@ -79,3 +79,15 @@
 - Snapshots, for every interface step: until 2026-12-22, 5:35, the pictures of `scripts/snapshot.sh` were stored in the old generic RGB space, so a program that ignores the colour profile showed them darker than the mockup (`#171718` for `#1e1e20`). The colours of `KeelTheme` are right and measured: never change a colour because a picture looks darker or lighter than the one in `reference/ui-shots/`.
 - Current or highlighted rows in a popover, sheet, palette or list: fill with `theme.selectedRowOverlay` (translucent, the design's `--sel-row-dim`), never with `glassSelectedPill` (white in light mode, so nothing would be seen on a light popover). The icon of the Trade page is `KeelDrawing.drawSymbol(named: KeelDrawing.candlesSymbolName, …)`.
 - `T12` and `T20`, finished orders: after the Gateway's daily restart they come without `clientId` and `orderId` (`GATEWAY-FACTS.md`, "Real orders"). `permId` is what identifies an order everywhere: join a finished order to one already known by `permId`, never by `orderId` alone, and do not take a missing `orderId` for 0. `MockGateway` plays this restart: all connections closed, the same finished orders again without the two ids.
+- `A10`, faults the builders of the pages found outside their own files; repair each, with a test where a view model decides:
+  - `KeelGlassCapsuleGroup` leaves 22 pt around a title, a button of the size `.largeCapsule` needs 32: titles are cut off (`Back to Today` in every replay). The group takes the width its buttons ask for.
+  - `confirmPendingWatchlistDeletion()` has no caller: `Delete List` does nothing after its alert is confirmed.
+  - `PortfolioPageViewController.resolveOverlayHostView()` climbs above the content view in a live window. It stops at the content view of its own window.
+  - Space reaches both the store and `PortfolioGalleryView.keyDown`: Quick Look would open and close at once. One place handles a key.
+  - Submenus of `KeelMenuView` do not open: on hover, on a click and with the right arrow key they must.
+  - Popped-out windows are placed as if every screen were 1440 x 900: use the visible frame of the screen the window is on.
+  - The first drawing of the Portfolio page takes about six seconds in a debug build: measure where the time goes and repair the cause, not the symptom.
+  - The set tabs of Charts include the scanner lists; what does not fit goes into the pull-down at the end (`+2`, `reference/ui-shots/`).
+- Countdown of the current candle: it stands in the last-price label of every chart, in the tiles of Charts too, as on Trade (`design/docs/FEATURE-SPEC.md`, section 5, price axis). The pictures of the grid leave it out; the specification decides.
+- Day P&L during a replay: the heading shows the moment that is replayed, the calendar shows whole days. Both are right; the heading's label says the time.
+- `T20`: whether a print was at the bid or at the ask is judged by the quote of the print's own moment, not by the quote at the time it is drawn.
