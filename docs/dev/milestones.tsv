@@ -29,6 +29,7 @@ A06	feat(app): build Large Order Window, in-window Review, and Command Palette	u
 A07	feat(app): build Option Chain view, Strategy Builder, and Exercise flow	ui
 A08	feat(app): build New Alert window, Bell popover, and Notifications reading page	ui
 A09	feat(app): build 6-pane Settings window, Lock Screen, Shortcuts, and About	ui
+A14	fix(app): repair the faults found while building the pages	ui
 A10	feat(app): complete 7-language RTL localization, accessibility, and consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
 T09	feat(wire): add IBTransport, v100 framing, classic and protobuf wire codecs	logic
