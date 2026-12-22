@@ -1586,21 +1586,30 @@ public enum BarGenerator: Sendable {
             if !interval.isIntraday {
                 resolvedCount = durationDays
             } else if let mins = intradayMinutes(for: interval) {
-                let perDay = (extendedHours && contract.kind != .index && contract.kind != .option)
-                    ? (1_440 / mins)
-                    : (390 / mins)
+                let perDayMinutes: Int
+                if contract.kind == .index {
+                    perDayMinutes = 390
+                } else if contract.kind == .option {
+                    let optSchedule = sessionSchedule(for: contract)
+                    perDayMinutes = (extendedHours && optSchedule.hasExtendedSessions) ? 520 : 390
+                } else {
+                    perDayMinutes = extendedHours ? 1_440 : 390
+                }
+                let perDay = perDayMinutes / mins
                 resolvedCount = max(1, durationDays * max(1, perDay))
             }
         }
 
         if contract.kind == .option, let opt = contract.option {
             return makeOptionBars(
+                contract: contract,
                 underlying: contract.symbol,
                 option: opt,
                 interval: interval,
-                dayOffset: resolvedDayOffset ?? 0,
-                untilMinuteET: resolvedUntil,
-                count: resolvedCount
+                rawDay: resolvedDayOffset,
+                rawUntil: resolvedUntil,
+                rawCount: resolvedCount,
+                extendedHours: extendedHours
             )
         }
 
@@ -1728,62 +1737,192 @@ public enum BarGenerator: Sendable {
     }
 
     private static func makeOptionBars(
+        contract: Contract,
         underlying: String,
         option: OptionSpec,
         interval: BarInterval,
-        dayOffset: Int,
-        untilMinuteET: Int?,
-        count: Int?
+        rawDay: Int?,
+        rawUntil: Int?,
+        rawCount: Int?,
+        extendedHours: Bool
     ) -> [Bar] {
-        // IB Gateway provides intraday option bars during regular hours only (no daily/weekly/monthly EOD option bars, `IB-INTERFACES.md` §3).
-        guard interval.isIntraday else { return [] }
-        let stepMinutes = intradayMinutes(for: interval) ?? 1
-        let stockBars = bars(
-            symbol: underlying,
-            interval: BarInterval(rawValue: "\(stepMinutes)m") ?? .minute5,
-            dayOffset: dayOffset,
-            untilMinuteET: untilMinuteET,
-            count: count,
-            extendedHours: false
-        )
-        guard let expiryDate = TradeDate(yyyymmdd: option.expiry) else { return [] }
+        // IB Gateway provides intraday option bars across the option contract's own sessions (no daily/weekly/monthly EOD option bars, `GATEWAY-FACTS.md` §Hours).
+        guard interval.isIntraday,
+              let normalized = try? Contract.normalizeUSSymbol(underlying),
+              let S = series(for: normalized),
+              let expiryDate = TradeDate(yyyymmdd: option.expiry) else {
+            return []
+        }
+
+        let optSchedule = sessionSchedule(for: contract)
+        let oldestTD = calendar.tradingDays[maxHistoricalDailyBars]
+        var day = min(0, rawDay ?? 0)
+        var until = rawUntil.map { KDMath.clampInt($0, 0, 1_440) }
+            ?? ((day == 0) ? canonicalNowMinuteET : 1_200)
+        if day == 0 {
+            until = min(until, canonicalNowMinuteET)
+        }
+        if day < oldestTD {
+            day = oldestTD
+        }
+        let wantCount = rawCount.map { max(1, $0) } ?? 0
+
         let baseDte = max(0, expiryDate.calendarDays(from: .canonicalMockToday))
         let solvedIV = ChainAndBookGenerator.optionImpliedVolatility(
-            underlying: underlying,
+            underlying: normalized,
             expiryId: option.expiry,
             strike: option.strike,
             right: option.right
         )
 
-        return stockBars.map { uBar in
-            let wall = EasternWallTime(date: uBar.timestamp)
-            let d = wall.calendarDate.mockDayOffset
-            let m = wall.minuteOfDay
+        func priceOption(spot: Double, dayOffset d: Int, minuteET m: Double) -> Double {
             let tYears = max(
                 1e-6,
-                BlackScholes.timeToExpiryYears(dte: baseDte) + Double(-d * 1_440 + canonicalNowMinuteET - m) / 525_600.0
+                BlackScholes.timeToExpiryYears(dte: baseDte) + (Double(-d * 1_440 + canonicalNowMinuteET) - m) / 525_600.0
             )
-            let o = KDMath.r2(BlackScholes.evaluate(spot: uBar.open, strike: option.strike, timeToExpiryYears: tYears, volatility: solvedIV, right: option.right).price)
-            let c = KDMath.r2(BlackScholes.evaluate(spot: uBar.close, strike: option.strike, timeToExpiryYears: tYears, volatility: solvedIV, right: option.right).price)
-            let pAtHigh = KDMath.r2(BlackScholes.evaluate(spot: uBar.high, strike: option.strike, timeToExpiryYears: tYears, volatility: solvedIV, right: option.right).price)
-            let pAtLow = KDMath.r2(BlackScholes.evaluate(spot: uBar.low, strike: option.strike, timeToExpiryYears: tYears, volatility: solvedIV, right: option.right).price)
+            return max(
+                0.01,
+                KDMath.r2(
+                    BlackScholes.evaluate(
+                        spot: spot,
+                        strike: option.strike,
+                        timeToExpiryYears: tYears,
+                        volatility: solvedIV,
+                        right: option.right
+                    ).price
+                )
+            )
+        }
+
+        func optionSegments(forTradeDay T: Int) -> [CalendarBarSegment] {
+            let td = TradeDate(mockDayOffset: T)
+            return optSchedule.segments(for: td).compactMap { seg -> CalendarBarSegment? in
+                guard seg.kind != .closed else { return nil }
+                if !extendedHours && seg.kind != .regular {
+                    return nil
+                }
+                return CalendarBarSegment(
+                    calendarDay: T,
+                    startMinute: seg.start.minuteOfDay,
+                    endMinute: seg.end.minuteOfDay,
+                    session: seg.kind
+                )
+            }
+        }
+
+        if let stepSeconds = interval.durationSeconds, stepSeconds < 60 {
+            let minuteCount = wantCount > 0 ? max(1, (wantCount * stepSeconds + 59) / 60 + 2) : 60
+            let oneMinBars = makeOptionBars(
+                contract: contract,
+                underlying: normalized,
+                option: option,
+                interval: .minute1,
+                rawDay: day,
+                rawUntil: until,
+                rawCount: minuteCount,
+                extendedHours: extendedHours
+            )
+            let bucketsPerMinute = max(1, 60 / max(1, stepSeconds))
+            var out: [Bar] = []
+            out.reserveCapacity(oneMinBars.count * bucketsPerMinute)
+            for mBar in oneMinBars {
+                let wall = EasternWallTime(date: mBar.timestamp)
+                let d = wall.calendarDate.mockDayOffset
+                let m = wall.minuteOfDay
+                for b in 0..<bucketsPerMinute {
+                    let sec0 = b * stepSeconds
+                    let sec1 = min(60, sec0 + stepSeconds)
+                    let m0 = Double(m) + Double(sec0) / 60.0
+                    let m1 = Double(m) + Double(sec1) / 60.0
+                    let s0 = price(symbol: normalized, dayOffset: d, minuteET: m0) ?? S.last
+                    let s1 = price(symbol: normalized, dayOffset: d, minuteET: m1) ?? s0
+                    let o = priceOption(spot: s0, dayOffset: d, minuteET: m0)
+                    let c = priceOption(spot: s1, dayOffset: d, minuteET: m0)
+                    let hi = max(o, c)
+                    let lo = max(0.01, min(o, c))
+                    out.append(
+                        Bar(
+                            timestamp: mBar.timestamp.addingTimeInterval(Double(sec0)),
+                            open: o,
+                            high: hi,
+                            low: lo,
+                            close: c,
+                            volume: max(1, mBar.volume / bucketsPerMinute),
+                            interval: interval,
+                            session: mBar.session,
+                            tradeDayOffset: mBar.tradeDayOffset
+                        )
+                    )
+                }
+            }
+            return (wantCount > 0 && out.count > wantCount) ? Array(out.suffix(wantCount)) : out
+        }
+
+        let stepMinutes = intradayMinutes(for: interval) ?? 5
+        var rawUnderlyingBars: [(raw: RawComputedBar, tradeDay: Int)] = []
+        var d = day
+        while d >= oldestTD && d > day - 90 {
+            let segs = optionSegments(forTradeDay: d)
+            if !segs.isEmpty {
+                let D = fullDayMinutes(S, dayOffset: d)
+                let u = (d == day) ? until : 1_440
+                var dayPart: [(raw: RawComputedBar, tradeDay: Int)] = []
+                for seg in segs {
+                    var s = seg.startMinute
+                    while s < seg.endMinute && s < u {
+                        let e = min(s + stepMinutes, seg.endMinute, u)
+                        let rawBar = makeRawBar(
+                            S,
+                            prices: D.prices,
+                            volumes: D.volumes,
+                            m0: 0,
+                            day: d,
+                            start: s,
+                            end: e,
+                            session: seg.session
+                        )
+                        dayPart.append((rawBar, d))
+                        s += stepMinutes
+                    }
+                }
+                if !dayPart.isEmpty {
+                    rawUnderlyingBars = dayPart + rawUnderlyingBars
+                }
+            }
+            if wantCount == 0 || rawUnderlyingBars.count >= wantCount {
+                break
+            }
+            d -= 1
+        }
+
+        let sliced = (wantCount > 0 && rawUnderlyingBars.count > wantCount)
+            ? Array(rawUnderlyingBars.suffix(wantCount))
+            : rawUnderlyingBars
+
+        return sliced.map { item in
+            let uBar = item.raw
+            let m = Double(uBar.minute)
+            let o = priceOption(spot: uBar.open, dayOffset: uBar.day, minuteET: m)
+            let c = priceOption(spot: uBar.close, dayOffset: uBar.day, minuteET: m)
+            let pAtHigh = priceOption(spot: uBar.high, dayOffset: uBar.day, minuteET: m)
+            let pAtLow = priceOption(spot: uBar.low, dayOffset: uBar.day, minuteET: m)
             let hi = max(o, c, pAtHigh, pAtLow)
             let lo = max(0.01, min(o, c, pAtHigh, pAtLow))
             return Bar(
-                timestamp: uBar.timestamp,
-                open: max(0.01, o),
-                high: max(0.01, hi),
+                timestamp: easternTimestamp(dayOffset: uBar.day, minuteET: uBar.minute),
+                open: o,
+                high: hi,
                 low: lo,
-                close: max(0.01, c),
+                close: c,
                 volume: max(1, uBar.volume / 2_500),
                 interval: interval,
-                session: SessionKind.regular.rawValue,
-                tradeDayOffset: uBar.tradeDayOffset
+                session: uBar.session.rawValue,
+                tradeDayOffset: item.tradeDay
             )
         }
     }
 
-    // MARK: - Historical Session Schedules Backed by `BarGenerator` Calendar (`PLAN.md` `T21` §4)
+    // MARK: - Historical Session Schedules Backed by `BarGenerator` Calendar (`PLAN.md` `T21` §4 & `T22` §7)
 
     /// Earliest trading date in `BarGenerator`'s 400+ daily-bar calendar.
     public static var earliestCalendarTradeDate: TradeDate {
@@ -1800,19 +1939,35 @@ public enum BarGenerator: Sendable {
         fullDayRegularCloseMinute: 960
     )
 
-    private static let cachedStockOptionsSchedule: SessionSchedule = buildHistoricalSessionSchedule(
-        base: .usOptions,
+    private static let cachedExtendedStockOptionsSchedule: SessionSchedule = buildHistoricalSessionSchedule(
+        base: SessionSchedule(
+            profile: .extendedOptions,
+            hasEarlySession: false,
+            defaultPreMarketOpenMinute: 450,
+            defaultPreMarketCloseMinute: 565,
+            defaultRegularOpenMinute: 570,
+            defaultRegularCloseMinute: 960,
+            defaultExtendedCloseMinute: 975
+        ),
         fullDayRegularCloseMinute: 960
     )
 
-    private static let cachedETFOptionsSchedule: SessionSchedule = buildHistoricalSessionSchedule(
+    private static let cachedExtendedETFOptionsSchedule: SessionSchedule = buildHistoricalSessionSchedule(
         base: SessionSchedule(
-            profile: .regularHoursOnly,
+            profile: .extendedOptions,
             hasEarlySession: false,
+            defaultPreMarketOpenMinute: 450,
+            defaultPreMarketCloseMinute: 565,
             defaultRegularOpenMinute: 570,
-            defaultRegularCloseMinute: 975
+            defaultRegularCloseMinute: 975,
+            defaultExtendedCloseMinute: 975
         ),
         fullDayRegularCloseMinute: 975
+    )
+
+    private static let cachedRegularOnlyOptionsSchedule: SessionSchedule = buildHistoricalSessionSchedule(
+        base: .usOptions,
+        fullDayRegularCloseMinute: 960
     )
 
     private static let cachedIndicesSchedule: SessionSchedule = buildHistoricalSessionSchedule(
@@ -1864,6 +2019,30 @@ public enum BarGenerator: Sendable {
                         hasEarlyPauseGap: true
                     )
                 )
+            } else if base.profile == .extendedOptions {
+                let preStart = EasternWallTime(calendarDate: td, minuteOfDay: 450)
+                let preEnd = EasternWallTime(calendarDate: td, minuteOfDay: 565)
+                let extCloseMinute = isHalf ? 795 : 975
+                let extEnd = EasternWallTime(calendarDate: td, minuteOfDay: extCloseMinute)
+                var trading: [HoursInterval] = []
+                if let preIv = try? HoursInterval(start: preStart, end: preEnd) {
+                    trading.append(preIv)
+                }
+                if let mainIv = try? HoursInterval(start: regStart, end: extEnd) {
+                    trading.append(mainIv)
+                }
+                activeDays.append(
+                    HistoricalDaySchedule(
+                        tradeDate: td,
+                        tradingIntervals: trading,
+                        liquidIntervals: liquid,
+                        regularOpenMinute: regOpen,
+                        regularCloseMinute: regClose,
+                        extendedCloseMinute: extCloseMinute,
+                        includesEarlyInTradingHours: false,
+                        hasEarlyPauseGap: false
+                    )
+                )
             } else {
                 activeDays.append(
                     HistoricalDaySchedule(
@@ -1898,8 +2077,14 @@ public enum BarGenerator: Sendable {
         case .stock, .etf:
             base = cachedEquitiesSchedule
         case .option:
-            let underlyingKind = CanonicalMarket.rawInstrumentSpec(for: contract.symbol)?.kind
-            base = (underlyingKind == .etf) ? cachedETFOptionsSchedule : cachedStockOptionsSchedule
+            if CanonicalMarket.optionHasExtendedSession(underlying: contract.symbol) {
+                let normalized = (try? Contract.normalizeUSSymbol(contract.symbol)) ?? contract.symbol
+                base = CanonicalMarket.extendedRegular415OptionUnderlyings.contains(normalized)
+                    ? cachedExtendedETFOptionsSchedule
+                    : cachedExtendedStockOptionsSchedule
+            } else {
+                base = cachedRegularOnlyOptionsSchedule
+            }
         case .index:
             base = cachedIndicesSchedule
         }
@@ -1910,7 +2095,10 @@ public enum BarGenerator: Sendable {
                liquidHours: contract.liquidHours,
                timeZoneId: timeZoneId
            ) {
-            return base.applying(parsedHours: parsed)
+            return base.applying(
+                parsedHours: parsed,
+                allowExtendedUpgrade: contract.kind != .index
+            )
         }
         return base
     }

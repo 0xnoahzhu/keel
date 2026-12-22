@@ -1185,8 +1185,8 @@ public enum OrderDescriber: Sendable {
             )
         }
 
-        // Outside regular hours warning (stocks/ETFs).
-        if !isOpt && input.tradingHours != .regular {
+        // Outside regular hours warning (stocks/ETFs, and options with an extended session).
+        if input.tradingHours != .regular && (!isOpt || input.contract.sessionSchedule().hasExtendedSessions) {
             out.append(
                 ReviewWarning(
                     id: "hours",

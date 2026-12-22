@@ -334,25 +334,27 @@ public enum AccountProjection: Sendable {
         return trimmed
     }
 
-    /// Normalizes IB's `Cushion` tag (documented as percentage, observed in examples as fraction `0.0...1.0`, `IB-INTERFACES.md` §4.5 #38 & §7 test 12) into a fraction (`0.49` = `49%`).
+    /// Computes margin cushion strictly from `ExcessLiquidity / NetLiquidation`, never showing IB's rounded `Cushion` field (`GATEWAY-FACTS.md` §Account).
+    public static func computeCushion(
+        excessLiquidity: Double,
+        netLiquidation: Double
+    ) -> Double {
+        guard excessLiquidity.isFinite, netLiquidation.isFinite, netLiquidation > 0 else {
+            return 0.0
+        }
+        return PortfolioCalculator.cleanDecimal(excessLiquidity / netLiquidation, decimals: 6)
+    }
+
+    /// Computes margin cushion strictly from `ExcessLiquidity / NetLiquidation` whenever those figures are known (`GATEWAY-FACTS.md` §Account), falling back to fraction normalization only when called without balances.
     public static func normalizeCushion(
         _ rawValue: Double,
         excessLiquidity: Double? = nil,
         netLiquidation: Double? = nil
     ) -> Double {
-        guard rawValue.isFinite else { return 0.0 }
         if let ex = excessLiquidity, let nl = netLiquidation, ex.isFinite, nl.isFinite, nl > 0 {
-            let expected = ex / nl
-            if abs(rawValue) > 1.0 + 1e-6 {
-                return PortfolioCalculator.cleanDecimal(rawValue / 100.0, decimals: 6)
-            }
-            let diffAsFraction = abs(rawValue - expected)
-            let diffAsPercent = abs((rawValue / 100.0) - expected)
-            if diffAsPercent < diffAsFraction * 0.25 && diffAsFraction > 1e-4 {
-                return PortfolioCalculator.cleanDecimal(rawValue / 100.0, decimals: 6)
-            }
-            return PortfolioCalculator.cleanDecimal(rawValue, decimals: 6)
+            return computeCushion(excessLiquidity: ex, netLiquidation: nl)
         }
+        guard rawValue.isFinite else { return 0.0 }
         if abs(rawValue) > 1.0 + 1e-6 {
             return PortfolioCalculator.cleanDecimal(rawValue / 100.0, decimals: 6)
         }
@@ -506,14 +508,7 @@ public enum AccountProjection: Sendable {
             leverage = 0.0
         }
 
-        let cushion: Double
-        if let rawCushion = doubleValue("Cushion") {
-            cushion = normalizeCushion(rawCushion, excessLiquidity: excessLiq, netLiquidation: netLiq)
-        } else if netLiq > 0 {
-            cushion = PortfolioCalculator.cleanDecimal(excessLiq / netLiq, decimals: 4)
-        } else {
-            cushion = 0.0
-        }
+        let cushion = computeCushion(excessLiquidity: excessLiq, netLiquidation: netLiq)
 
         let dayTrades = intValue("DayTradesRemaining") ?? -1
         var dayTradesWindow: [Int] = []
@@ -860,7 +855,7 @@ public enum AccountProjection: Sendable {
 
         let detailItems = [detailCash, detailStock, detailOption, detailIM, detailMM, detailLev, detailDiv]
 
-        let normalizedCushion = normalizeCushion(active.cushion, excessLiquidity: active.excessLiquidity, netLiquidation: nl)
+        let normalizedCushion = computeCushion(excessLiquidity: active.excessLiquidity, netLiquidation: nl)
         let cushionPctText = isReplay
             ? KeelFormat.emDash
             : KeelFormat.decimal(normalizedCushion * 100.0, decimals: 1) + "%"

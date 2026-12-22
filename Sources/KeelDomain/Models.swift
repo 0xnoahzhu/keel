@@ -50,13 +50,10 @@ public enum AccountMode: String, Sendable, Hashable, Codable, CaseIterable {
     case paper = "PAPER"
     case live = "LIVE"
 
-    /// Infers paper or live mode from an IB account identifier (e.g., `DU0000000` -> `.paper`).
+    /// Infers paper or live mode strictly from an IB account identifier (`GATEWAY-FACTS.md` §Account: paper account numbers start with `D`, never inferred from the port).
     public static func inferred(fromAccountId accountId: String) -> AccountMode {
         let normalized = accountId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if normalized.hasPrefix("DU") || normalized.hasPrefix("DF") || normalized.hasPrefix("DP") {
-            return .paper
-        }
-        return .live
+        return normalized.hasPrefix("D") ? .paper : .live
     }
 
     /// Validates and normalizes an account identifier, rejecting empty, punctuation-only, whitespace-containing, or email/path strings.

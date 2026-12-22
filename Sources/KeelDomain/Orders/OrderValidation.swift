@@ -12,19 +12,27 @@ public struct OrderValidationContext: Sendable, Hashable, Codable {
     public let isWorkingOrder: Bool
     /// Optional `ContractDetails.ineligibilityReasonList` message when the account cannot trade this contract.
     public let ineligibilityReason: String?
+    /// Optional pre-parsed `SessionSchedule` for `contract` (used to detect option extended-hours sessions when contract details came separately).
+    public let schedule: SessionSchedule?
+    /// Optional explicit override indicating whether an option contract has an extended session (`7:30–9:25 AM` and `until 4:15 PM ET`).
+    public let optionHasExtendedHours: Bool?
 
     public init(
         serverVersion: Int? = nil,
         supportedOrderTypes: [String]? = nil,
         symbolSupportsEarly: Bool = true,
         isWorkingOrder: Bool = false,
-        ineligibilityReason: String? = nil
+        ineligibilityReason: String? = nil,
+        schedule: SessionSchedule? = nil,
+        optionHasExtendedHours: Bool? = nil
     ) {
         self.serverVersion = serverVersion
         self.supportedOrderTypes = supportedOrderTypes
         self.symbolSupportsEarly = symbolSupportsEarly
         self.isWorkingOrder = isWorkingOrder
         self.ineligibilityReason = ineligibilityReason
+        self.schedule = schedule
+        self.optionHasExtendedHours = optionHasExtendedHours
     }
 }
 
@@ -105,6 +113,8 @@ public struct OrderCheckResult: Sendable, Hashable, Codable {
     public let isValid: Bool
     public let menuEntryId: OrderMenuEntryId?
     public let resolvedHours: TradingHoursChoice
+    public let offeredHoursChoices: [TradingHoursChoice]
+    public let extendedHoursHint: String?
     public let lockedHoursReason: String?
     public let problems: [OrderFieldProblem]
     public let warnings: [OrderValidationWarning]
@@ -117,6 +127,8 @@ public struct OrderCheckResult: Sendable, Hashable, Codable {
         isValid: Bool,
         menuEntryId: OrderMenuEntryId?,
         resolvedHours: TradingHoursChoice,
+        offeredHoursChoices: [TradingHoursChoice] = TradingHoursChoice.allCases,
+        extendedHoursHint: String? = nil,
         lockedHoursReason: String?,
         problems: [OrderFieldProblem],
         warnings: [OrderValidationWarning],
@@ -128,6 +140,8 @@ public struct OrderCheckResult: Sendable, Hashable, Codable {
         self.isValid = isValid
         self.menuEntryId = menuEntryId
         self.resolvedHours = resolvedHours
+        self.offeredHoursChoices = offeredHoursChoices
+        self.extendedHoursHint = extendedHoursHint
         self.lockedHoursReason = lockedHoursReason
         self.problems = problems
         self.warnings = warnings
@@ -302,6 +316,10 @@ public enum OrderValidator: Sendable {
             return evaluateCombo(input, normalizedType: normalizedType, context: context)
         }
 
+        let resolvedSchedule = context.schedule ?? input.contract.sessionSchedule()
+        let optionHasExtended = isOption
+            && (context.optionHasExtendedHours ?? resolvedSchedule.hasExtendedSessions)
+
         let hoursQuery = HoursCombinationQuery(
             assetKind: input.contract.kind,
             orderType: normalizedType,
@@ -314,7 +332,9 @@ public enum OrderValidator: Sendable {
             hasGoodAfterTime: input.hasGoodAfterTime,
             isWorkingOrder: context.isWorkingOrder,
             serverVersion: context.serverVersion,
-            symbolSupportsEarly: context.symbolSupportsEarly
+            symbolSupportsEarly: context.symbolSupportsEarly,
+            optionHasExtendedHours: optionHasExtended,
+            schedule: resolvedSchedule
         )
         let hoursResult = HoursSentences.checkCombinations(hoursQuery)
         let hours = hoursResult.resolvedChoice
@@ -350,11 +370,13 @@ public enum OrderValidator: Sendable {
 
         if let currentEntry {
             if !context.isWorkingOrder {
-                if currentEntry.isRegularHoursOnly && !isOption {
+                if currentEntry.isRegularHoursOnly && (!isOption || optionHasExtended) {
                     let reason = "\(currentEntry.label) works in regular hours only."
                     inertHours[.extended] = reason
-                    inertHours[.early] = reason
-                    inertHours[.earlyDay] = reason
+                    if !isOption {
+                        inertHours[.early] = reason
+                        inertHours[.earlyDay] = reason
+                    }
                 }
                 if isOption && currentEntry.id != .limit && currentEntry.id != .market {
                     inertTifs[.fok] = OrderMenu.fokLimitAndMarketOnlyMirrorReason
@@ -457,7 +479,7 @@ public enum OrderValidator: Sendable {
             if let offeredTypes, !offeredTypes.contains(currentEntry.apiOrderType) {
                 addProblem(field: "type", text: OrderMenu.notOfferedForContractReason)
             }
-            if currentEntry.isRegularHoursOnly && hours != .regular && !isOption {
+            if currentEntry.isRegularHoursOnly && hours != .regular && (!isOption || (optionHasExtended && hours == .extended)) {
                 // Use the specific order-type mirror sentence (e.g. "Limit on Close works in regular hours only.").
                 let hasUnknownHoursProblem = input.rawTradingHoursKey != nil && TradingHoursChoice(rawValue: input.rawTradingHoursKey ?? "") == nil
                 addProblem(
@@ -535,6 +557,8 @@ public enum OrderValidator: Sendable {
             isValid: problems.isEmpty,
             menuEntryId: entryId,
             resolvedHours: hours,
+            offeredHoursChoices: hoursResult.offeredChoices,
+            extendedHoursHint: hoursResult.extendedHoursHint,
             lockedHoursReason: hoursResult.lockedReason,
             problems: problems,
             warnings: warnings,
@@ -714,6 +738,8 @@ public enum OrderValidator: Sendable {
             isValid: problems.isEmpty,
             menuEntryId: entryId,
             resolvedHours: .regular,
+            offeredHoursChoices: [.regular],
+            extendedHoursHint: nil,
             lockedHoursReason: comboRegularOnlyReason,
             problems: problems,
             warnings: [],

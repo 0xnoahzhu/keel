@@ -582,7 +582,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         self.tif = tif
         self.tifBeforeOpeningAuction = tifBeforeOpeningAuction
         self.goodTillDate = goodTillDate
-        self.tradingHours = isOptionOrCombo ? .regular : tradingHours
+        self.tradingHours = !comboLegs.isEmpty ? .regular : tradingHours
         self.rawTradingHoursKey = rawTradingHoursKey
         self.algoStrategy = algoStrategy
         self.adaptivePriority = adaptivePriority
@@ -704,7 +704,16 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         defaultRiskDollars: Double = 500.0
     ) -> OrderDraft {
         let isOpt = contract.kind == .option
-        let resolvedHours: TradingHoursChoice = isOpt ? .regular : (defaultHours.canBeDefault ? defaultHours : .regular)
+        let resolvedHours: TradingHoursChoice
+        if isOpt {
+            if defaultHours.canBeDefault && contract.sessionSchedule().hasExtendedSessions {
+                resolvedHours = defaultHours
+            } else {
+                resolvedHours = .regular
+            }
+        } else {
+            resolvedHours = defaultHours.canBeDefault ? defaultHours : .regular
+        }
         let resolvedTif: TimeInForce = (defaultTif == .gtc) ? .gtc : .day
         let base = OrderDraft(
             id: id,

@@ -1253,4 +1253,105 @@ struct SimulatedBrokerTests {
 
         await broker.disconnect()
     }
+
+    // MARK: - 10. T22 Extended-Session Option Orders, Pre-Market / After-Hours Matching, and Account Mode Inference
+
+    @Test("T22 SimulatedBroker accepts and matches Extended hours on AAPL options in 7:30-9:25 AM and 4:00-4:15 PM, rejects Extended on NVDA options, and infers paper/live from account ID")
+    func extendedOptionOrdersPreMarketMatchingAndAccountModeFromId() async throws {
+        // 1. Paper vs. live comes strictly from account ID prefix `D`, never from port:
+        let paperOnLivePort = SimulatedBroker(port: 14_001, accountId: "D0000000", accountMode: .live)
+        #expect(await paperOnLivePort.accountMode == .paper)
+        #expect((await paperOnLivePort.gatewayInfo()).accountMode == .paper)
+        #expect((await paperOnLivePort.accountFigures()).mode == .paper)
+        #expect((await paperOnLivePort.accountFigures()).cushion == 0.490511)
+
+        let liveOnPaperPort = SimulatedBroker(port: 14_002, accountId: "U0000000", accountMode: .paper)
+        #expect(await liveOnPaperPort.accountMode == .live)
+        #expect((await liveOnPaperPort.gatewayInfo()).accountMode == .live)
+        #expect((await liveOnPaperPort.accountFigures()).mode == .live)
+
+        // 2. Start clock at 8:00 AM ET (inside AAPL option 7:30–9:25 AM pre-market, outside NVDA option hours):
+        let fri = CanonicalMarket.canonicalTradeDate
+        let clock = TestClock(now: fri.easternDate(hour: 8, minute: 0))
+        let broker = SimulatedBroker(clock: clock)
+        try await broker.connect()
+
+        let aaplCall = try CanonicalMarket.optionContract(underlying: "AAPL", expiry: "20261218", strike: 220.0, right: .call)
+        let nvdaCall = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 185.0, right: .call)
+
+        // At 8:00 AM ET, AAPL option has a live bid/ask quote; NVDA option has no bid/ask (`nil`, size 0):
+        let aaplPreQuote = try #require(await broker.quote(for: aaplCall))
+        let nvdaPreQuote = try #require(await broker.quote(for: nvdaCall))
+        #expect(aaplPreQuote.bid != nil && aaplPreQuote.ask != nil)
+        #expect(nvdaPreQuote.bid == nil && nvdaPreQuote.ask == nil && nvdaPreQuote.bidSize == 0)
+
+        // NVDA option with Extended hours is rejected; Early is rejected on AAPL option:
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.optionsRegularOnly)) {
+            _ = try await broker.previewOrder(
+                BrokerOrderRequest(contract: nvdaCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 10.00, tradingHours: .extended)
+            )
+        }
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNotForOptions)) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 10.00, tradingHours: .early)
+            )
+        }
+
+        // Place two marketable AAPL option limit orders at 8:00 AM ET: one Extended hours (`outsideRth = true`), one Regular hours (`outsideRth = false`):
+        let marketableLimit = (aaplPreQuote.ask ?? 10.00) + 1.00
+        let aaplExtPreview = try await broker.previewOrder(
+            BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: marketableLimit, tradingHours: .extended)
+        )
+        #expect(aaplExtPreview.commissionMin == 0.65)
+
+        let extOrder = try await broker.placeOrder(
+            BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: marketableLimit, tradingHours: .extended)
+        )
+        #expect(extOrder.outsideRth)
+        let regOrder = try await broker.placeOrder(
+            BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: marketableLimit, tradingHours: .regular)
+        )
+        #expect(!regOrder.outsideRth)
+
+        // Step 1 tick at 8:00 AM ET: Extended hours order fills in `.pre`, Regular hours order waits!
+        await broker.stepTick()
+        #expect((await broker.completedOrders()).first(where: { $0.id == extOrder.id })?.status == .filled)
+        #expect((await broker.openOrders()).contains(where: { $0.id == regOrder.id }))
+        let preExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == extOrder.orderId }))
+        #expect(preExec.session == SessionKind.pre.rawValue)
+
+        // Jump to 9:27 AM ET (9:25–9:30 AM pre-open pause): neither regular nor a new extended order fills during the closed pause!
+        clock.setNow(fri.easternDate(hour: 9, minute: 27))
+        let pauseExtOrder = try await broker.placeOrder(
+            BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: marketableLimit + 5.0, tradingHours: .extended)
+        )
+        await broker.stepTick()
+        #expect((await broker.openOrders()).contains(where: { $0.id == regOrder.id }))
+        #expect((await broker.openOrders()).contains(where: { $0.id == pauseExtOrder.id }))
+
+        // Jump to 9:30 AM ET: both waiting orders fill as regular hours open!
+        clock.setNow(fri.easternDate(hour: 9, minute: 30))
+        await broker.stepTick()
+        #expect((await broker.completedOrders()).first(where: { $0.id == regOrder.id })?.status == .filled)
+        #expect((await broker.completedOrders()).first(where: { $0.id == pauseExtOrder.id })?.status == .filled)
+
+        // Jump to 4:05 PM ET (4:00–4:15 PM extended tail): Extended hours AAPL option fills in `.after`, while 4:16 PM ET does not!
+        clock.setNow(fri.easternDate(hour: 16, minute: 5))
+        let afterOrder = try await broker.placeOrder(
+            BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: marketableLimit + 5.0, tradingHours: .extended)
+        )
+        await broker.stepTick()
+        #expect((await broker.completedOrders()).first(where: { $0.id == afterOrder.id })?.status == .filled)
+        let afterExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == afterOrder.orderId }))
+        #expect(afterExec.session == SessionKind.after.rawValue)
+
+        clock.setNow(fri.easternDate(hour: 16, minute: 16))
+        let closedOrder = try await broker.placeOrder(
+            BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: marketableLimit + 5.0, tradingHours: .extended)
+        )
+        await broker.stepTick()
+        #expect((await broker.openOrders()).contains(where: { $0.id == closedOrder.id }))
+
+        await broker.disconnect()
+    }
 }

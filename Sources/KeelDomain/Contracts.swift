@@ -604,7 +604,9 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
         exchange: String = "SMART",
         tradingClass: String? = nil,
         currency: String = "USD",
-        minTick: Double = 0.01
+        minTick: Double = 0.01,
+        tradingHours: String? = nil,
+        liquidHours: String? = nil
     ) throws(DomainScopeError) -> Contract {
         let spec = try OptionSpec(
             expiry: expiry,
@@ -620,7 +622,9 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
             currency: currency,
             exchange: exchange,
             option: spec,
-            minTick: minTick
+            minTick: minTick,
+            tradingHours: tradingHours,
+            liquidHours: liquidHours
         )
     }
 
@@ -773,6 +777,39 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
             throw .invalidSymbol(raw)
         }
         return single
+    }
+
+    /// Normalizes a symbol search query before querying IB `reqMatchingSymbols` or local search (`GATEWAY-FACTS.md` §Search):
+    /// turns `.`, `/` and `-` before a single-letter share class (`BRK.B`, `BRK/B`, `BRK-B`) into a space (`BRK B`),
+    /// while leaving non-share-class punctuation (such as `Amazon.com` or `Coca-Cola`) intact.
+    public static func normalizeSymbolSearchQuery(_ rawQuery: String) -> String {
+        let collapsed = rawQuery
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+        guard !collapsed.isEmpty else { return "" }
+
+        let transformed = collapsed.map { token -> String in
+            let separators = token.filter { $0 == "." || $0 == "/" || $0 == "-" }
+            guard separators.count == 1,
+                  let sep = separators.first,
+                  let sepIdx = token.firstIndex(of: sep) else {
+                return token
+            }
+            let root = String(token[..<sepIdx])
+            let suffix = String(token[token.index(after: sepIdx)...])
+            guard !root.isEmpty,
+                  root.count <= 12,
+                  suffix.count == 1,
+                  let firstScalar = root.unicodeScalars.first,
+                  CharacterSet.letters.contains(firstScalar),
+                  root.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) }),
+                  suffix.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) }) else {
+                return token
+            }
+            return "\(root) \(suffix)"
+        }
+        return transformed.joined(separator: " ")
     }
 
     private static func validateExchange(_ raw: String?, allowEmpty: Bool) throws(DomainScopeError) -> String? {

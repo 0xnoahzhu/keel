@@ -634,7 +634,8 @@ public enum AlertEvaluator: Sendable {
             let inHours = rule.hours.covers(
                 currentSession,
                 subject: rule.subject,
-                conditionKind: rule.condition.kind
+                conditionKind: rule.condition.kind,
+                schedule: ruleSchedule
             )
 
             if probe.isMet && rule.isArmed {
@@ -1018,7 +1019,8 @@ public enum AlertEvaluator: Sendable {
         let inHours = rule.hours.covers(
             currentSession,
             subject: rule.subject,
-            conditionKind: rule.condition.kind
+            conditionKind: rule.condition.kind,
+            schedule: ruleSchedule
         )
         if !inHours {
             let nextOpen = rule.hours.nextOpenFromNowLabel(
@@ -1027,7 +1029,9 @@ public enum AlertEvaluator: Sendable {
                 subject: rule.subject,
                 conditionKind: rule.condition.kind
             )
-            if rule.subject.category == .option && rule.condition.kind.watchesOptionContract {
+            if rule.subject.category == .option
+                && rule.condition.kind.watchesOptionContract
+                && !ruleSchedule.hasExtendedSessions {
                 return "Options trade in regular hours only \u{00B7} from \(nextOpen)"
             }
             return "Outside its hours \u{00B7} from \(nextOpen)"
@@ -1126,7 +1130,7 @@ public enum AlertEvaluator: Sendable {
                 if contract.tradingHours != nil || contract.liquidHours != nil {
                     return SessionSchedule.schedule(for: contract)
                 }
-                return (fallback.profile == .regularHoursOnly) ? fallback : .usOptions
+                return (fallback.profile != .usEquities) ? fallback : .usOptions
             }
             return fallback
         }
@@ -2166,7 +2170,7 @@ public enum AlertEvaluator: Sendable {
         case .marginCushionBelow:
             guard let acct = snapshot.account,
                   let threshold = v.number(for: .value) else { return notReady }
-            let cushionPct = acct.cushionPercent
+            let cushionPct = acct.computedCushionPercent
             let met = cushionPct <= threshold
             let wasMet = rule.lastEvaluatedValue.map { $0 <= threshold } ?? false
             let back = cushionPct >= threshold + 2.0

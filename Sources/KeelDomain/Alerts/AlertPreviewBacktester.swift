@@ -433,6 +433,18 @@ public enum AlertPreviewBacktester: Sendable {
             )
         }
 
+        let resolvedPreviewSchedule: SessionSchedule
+        if context.subject.category == .option && kind.watchesOptionContract {
+            if let contract = context.subject.contract,
+               (contract.tradingHours != nil || contract.liquidHours != nil) {
+                resolvedPreviewSchedule = SessionSchedule.schedule(for: contract)
+            } else {
+                resolvedPreviewSchedule = (context.schedule.profile != .usEquities) ? context.schedule : .usOptions
+            }
+        } else {
+            resolvedPreviewSchedule = context.schedule
+        }
+
         let dataset = existingDataset ?? AlertPreviewDataset(
             symbol: sym,
             hours: hours,
@@ -441,7 +453,7 @@ public enum AlertPreviewBacktester: Sendable {
             dailyBars: context.dailyBars,
             currentQuotePreviousClose: context.quote?.previousClose,
             currentTradeDate: context.currentTradeDate,
-            schedule: context.schedule
+            schedule: resolvedPreviewSchedule
         )
 
         let windowMinutes = params.int(for: .windowMinutes, default: 5) ?? 5

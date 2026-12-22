@@ -211,9 +211,14 @@ public enum TradingHoursChoice: String, CaseIterable, Sendable, Hashable, Codabl
             if let afterClose = schedule.afterHoursCloseMinute(on: tradeDate) {
                 return afterClose
             }
-            return (schedule.profile == .regularHoursOnly)
-                ? schedule.defaultRegularCloseMinute
-                : min(TradeDate.rollMinuteET, schedule.defaultRegularCloseMinute + schedule.afterHoursDurationMinutes)
+            switch schedule.profile {
+            case .regularHoursOnly:
+                return schedule.defaultRegularCloseMinute
+            case .extendedOptions:
+                return schedule.defaultExtendedCloseMinute
+            case .usEquities:
+                return min(TradeDate.rollMinuteET, schedule.defaultRegularCloseMinute + schedule.afterHoursDurationMinutes)
+            }
         case .early:
             return 1_260
         }
@@ -321,18 +326,19 @@ public struct HistoricalDaySchedule: Sendable, Hashable, Codable {
 
 /// Data-driven US trading-hours and trade-date schedule engine (`HOURS-SPEC.md`).
 ///
-/// Supports standard 23h + Early 24h US stocks/ETFs, regular-hours-only US options and indices, NYSE holiday and 1:00 PM half-day calendars, and per-contract overrides parsed from IB `ContractDetails.tradingHours` and `liquidHours`.
+/// Supports standard 23h + Early 24h US stocks/ETFs, extended-session options (`7:30–9:25 AM` and `9:30 AM–4:15 PM` / `1:15 PM` half day), regular-hours-only US options and indices, NYSE holiday and 1:00 PM half-day calendars, and per-contract overrides parsed from IB `ContractDetails.tradingHours` and `liquidHours`.
 public struct SessionSchedule: Sendable, Hashable, Codable {
-    /// Schedule profile distinguishing 24-hour US stocks/ETFs from regular-hours-only options and indices.
+    /// Schedule profile distinguishing 24-hour US stocks/ETFs, extended-session US options, and regular-hours-only options and indices.
     public enum Profile: String, Sendable, Hashable, Codable {
         case usEquities
+        case extendedOptions
         case regularHoursOnly
     }
 
     /// Default US stock & ETF schedule (5 sessions + `closed`, NYSE holidays & half-days, Early session enabled).
     public static let usEquities = SessionSchedule(profile: .usEquities, hasEarlySession: true)
 
-    /// Default US equity/ETF option schedule (regular hours only, `9:30 AM – 4:00 PM` ET unless overridden by parsed contract details such as `4:15 PM` ETF options).
+    /// Default US equity/ETF option schedule when no contract details are known (regular hours only, `9:30 AM – 4:00 PM` ET).
     public static let usOptions = SessionSchedule(profile: .regularHoursOnly, hasEarlySession: false)
 
     /// Default US market index schedule (regular hours only, `9:30 AM – 4:00 PM` ET).
@@ -340,18 +346,29 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
 
     public let profile: Profile
     public let hasEarlySession: Bool
+    public let defaultPreMarketOpenMinute: Int
+    public let defaultPreMarketCloseMinute: Int
     public let defaultRegularOpenMinute: Int
     public let defaultRegularCloseMinute: Int
+    public let defaultExtendedCloseMinute: Int
     public let afterHoursDurationMinutes: Int
     public let customHolidays: [TradeDate: String]
     public let customHalfDays: Set<TradeDate>
     public let parsedOverrides: [TradeDate: ParsedTradeDayHours]
 
+    /// True when this schedule includes sessions outside regular trading hours (`.usEquities` or `.extendedOptions`).
+    public var hasExtendedSessions: Bool {
+        profile != .regularHoursOnly
+    }
+
     public init(
         profile: Profile = .usEquities,
         hasEarlySession: Bool = true,
+        defaultPreMarketOpenMinute: Int? = nil,
+        defaultPreMarketCloseMinute: Int? = nil,
         defaultRegularOpenMinute: Int = 570,
         defaultRegularCloseMinute: Int = 960,
+        defaultExtendedCloseMinute: Int? = nil,
         afterHoursDurationMinutes: Int = 240,
         customHolidays: [TradeDate: String] = [:],
         customHalfDays: Set<TradeDate> = [],
@@ -362,6 +379,21 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         self.defaultRegularOpenMinute = defaultRegularOpenMinute
         self.defaultRegularCloseMinute = defaultRegularCloseMinute
         self.afterHoursDurationMinutes = afterHoursDurationMinutes
+        switch profile {
+        case .usEquities:
+            self.defaultPreMarketOpenMinute = defaultPreMarketOpenMinute ?? 240
+            self.defaultPreMarketCloseMinute = defaultPreMarketCloseMinute ?? defaultRegularOpenMinute
+            self.defaultExtendedCloseMinute = defaultExtendedCloseMinute
+                ?? min(TradeDate.rollMinuteET, defaultRegularCloseMinute + afterHoursDurationMinutes)
+        case .extendedOptions:
+            self.defaultPreMarketOpenMinute = defaultPreMarketOpenMinute ?? 450
+            self.defaultPreMarketCloseMinute = defaultPreMarketCloseMinute ?? 565
+            self.defaultExtendedCloseMinute = defaultExtendedCloseMinute ?? max(defaultRegularCloseMinute, 975)
+        case .regularHoursOnly:
+            self.defaultPreMarketOpenMinute = defaultPreMarketOpenMinute ?? defaultRegularOpenMinute
+            self.defaultPreMarketCloseMinute = defaultPreMarketCloseMinute ?? defaultRegularOpenMinute
+            self.defaultExtendedCloseMinute = defaultExtendedCloseMinute ?? defaultRegularCloseMinute
+        }
         self.customHolidays = customHolidays
         self.customHalfDays = customHalfDays
         self.parsedOverrides = parsedOverrides
@@ -394,22 +426,38 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
               ) else {
             return base
         }
-        return base.applying(parsedHours: parsed, hasEarlySession: hasEarlySession)
+        return base.applying(
+            parsedHours: parsed,
+            hasEarlySession: hasEarlySession,
+            allowExtendedUpgrade: contract.kind != .index
+        )
     }
 
     /// Returns a copy of this schedule overlaid with parsed IB `ContractDetails` schedule data.
     public func applying(
         parsedHours: ParsedContractHours,
-        hasEarlySession overrideEarly: Bool? = nil
+        hasEarlySession overrideEarly: Bool? = nil,
+        allowExtendedUpgrade: Bool = true
     ) -> SessionSchedule {
         var mergedOverrides = parsedOverrides
         for (date, summary) in parsedHours.daysByTradeDate {
             mergedOverrides[date] = summary
         }
 
+        let resolvedProfile: Profile
+        if profile == .regularHoursOnly && allowExtendedUpgrade && parsedHours.hasExtendedHours {
+            resolvedProfile = .extendedOptions
+        } else {
+            resolvedProfile = profile
+        }
+
         let standardSummaries = parsedHours.daysByTradeDate.values.filter {
             !$0.isClosed && !$0.isHalfDay
         }
+        let activeSummaries = standardSummaries.isEmpty
+            ? parsedHours.daysByTradeDate.values.filter { !$0.isClosed }
+            : standardSummaries
+
         let parsedOpens = Set(standardSummaries.compactMap(\.regularOpenMinute))
         let parsedCloses = Set(standardSummaries.compactMap(\.regularCloseMinute))
         let resolvedDefaultOpen = (parsedOpens.count == 1)
@@ -419,11 +467,55 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
             ? (parsedCloses.first ?? defaultRegularCloseMinute)
             : defaultRegularCloseMinute
 
+        let resolvedPreOpen: Int?
+        let resolvedPreClose: Int?
+        let resolvedExtClose: Int?
+        if resolvedProfile == .extendedOptions {
+            var preOpens: Set<Int> = []
+            var preCloses: Set<Int> = []
+            for summary in activeSummaries {
+                let regOpen = summary.regularOpenMinute ?? resolvedDefaultOpen
+                let preIntervals = summary.tradingIntervals.filter {
+                    $0.start.calendarDate == summary.tradeDate
+                        && $0.end.calendarDate == summary.tradeDate
+                        && $0.start.minuteOfDay < regOpen
+                }
+                if let firstPre = preIntervals.first, let lastPre = preIntervals.last {
+                    preOpens.insert(firstPre.start.minuteOfDay)
+                    preCloses.insert(min(lastPre.end.minuteOfDay, regOpen))
+                }
+            }
+            if preOpens.isEmpty {
+                resolvedPreOpen = (profile == .extendedOptions) ? defaultPreMarketOpenMinute : resolvedDefaultOpen
+                resolvedPreClose = (profile == .extendedOptions) ? defaultPreMarketCloseMinute : resolvedDefaultOpen
+            } else {
+                resolvedPreOpen = (preOpens.count == 1) ? preOpens.first : 450
+                resolvedPreClose = (preCloses.count == 1) ? preCloses.first : 565
+            }
+            let extCloses = Set(standardSummaries.compactMap(\.extendedCloseMinute))
+            if extCloses.count == 1, let onlyExt = extCloses.first {
+                resolvedExtClose = onlyExt
+            } else {
+                resolvedExtClose = (profile == .extendedOptions) ? defaultExtendedCloseMinute : max(resolvedDefaultClose, 975)
+            }
+        } else if resolvedProfile == .regularHoursOnly {
+            resolvedPreOpen = resolvedDefaultOpen
+            resolvedPreClose = resolvedDefaultOpen
+            resolvedExtClose = resolvedDefaultClose
+        } else {
+            resolvedPreOpen = defaultPreMarketOpenMinute
+            resolvedPreClose = resolvedDefaultOpen
+            resolvedExtClose = min(TradeDate.rollMinuteET, resolvedDefaultClose + afterHoursDurationMinutes)
+        }
+
         return SessionSchedule(
-            profile: profile,
+            profile: resolvedProfile,
             hasEarlySession: overrideEarly ?? hasEarlySession,
+            defaultPreMarketOpenMinute: resolvedPreOpen,
+            defaultPreMarketCloseMinute: resolvedPreClose,
             defaultRegularOpenMinute: resolvedDefaultOpen,
             defaultRegularCloseMinute: resolvedDefaultClose,
+            defaultExtendedCloseMinute: resolvedExtClose,
             afterHoursDurationMinutes: afterHoursDurationMinutes,
             customHolidays: customHolidays,
             customHalfDays: customHalfDays,
@@ -478,6 +570,8 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
                     extClose = explicitExt
                 } else if profile == .regularHoursOnly {
                     extClose = regClose
+                } else if profile == .extendedOptions {
+                    extClose = isHalf ? min(defaultExtendedCloseMinute, regClose + 15) : max(regClose, defaultExtendedCloseMinute)
                 } else {
                     extClose = min(TradeDate.rollMinuteET, regClose + afterHoursDurationMinutes)
                 }
@@ -525,8 +619,11 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         return SessionSchedule(
             profile: profile,
             hasEarlySession: hasEarlySession,
+            defaultPreMarketOpenMinute: defaultPreMarketOpenMinute,
+            defaultPreMarketCloseMinute: defaultPreMarketCloseMinute,
             defaultRegularOpenMinute: defaultRegularOpenMinute,
             defaultRegularCloseMinute: defaultRegularCloseMinute,
+            defaultExtendedCloseMinute: defaultExtendedCloseMinute,
             afterHoursDurationMinutes: afterHoursDurationMinutes,
             customHolidays: mergedHolidays,
             customHalfDays: mergedHalfDays,
@@ -573,6 +670,39 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         return Self.isStandardNYSEHalfDay(date)
     }
 
+    /// Pre-market opening minute in Eastern time (`240` = `4:00 AM` ET for stocks/ETFs, `450` = `7:30 AM` ET for extended-hours options; `nil` when closed or regular-only).
+    public func preMarketOpenMinute(on date: TradeDate) -> Int? {
+        guard isTradingDay(date), profile != .regularHoursOnly else { return nil }
+        let regOpen = regularOpenMinute(on: date) ?? defaultRegularOpenMinute
+        if profile == .extendedOptions {
+            if let parsed = parsedOverrides[date], !parsed.isClosed, !parsed.tradingIntervals.isEmpty {
+                let preIntervals = parsed.tradingIntervals.filter {
+                    $0.start.calendarDate == date && $0.start.minuteOfDay < regOpen
+                }
+                return preIntervals.first?.start.minuteOfDay
+            }
+            return (defaultPreMarketOpenMinute < regOpen) ? defaultPreMarketOpenMinute : nil
+        }
+        return defaultPreMarketOpenMinute
+    }
+
+    /// Pre-market closing minute in Eastern time (`570` = `9:30 AM` ET for stocks/ETFs, `565` = `9:25 AM` ET for extended-hours options; `nil` when closed or regular-only).
+    public func preMarketCloseMinute(on date: TradeDate) -> Int? {
+        guard isTradingDay(date), profile != .regularHoursOnly else { return nil }
+        let regOpen = regularOpenMinute(on: date) ?? defaultRegularOpenMinute
+        if profile == .extendedOptions {
+            if let parsed = parsedOverrides[date], !parsed.isClosed, !parsed.tradingIntervals.isEmpty {
+                let preIntervals = parsed.tradingIntervals.filter {
+                    $0.start.calendarDate == date && $0.start.minuteOfDay < regOpen
+                }
+                guard let lastPre = preIntervals.last else { return nil }
+                return min(lastPre.end.minuteOfDay, regOpen)
+            }
+            return (defaultPreMarketOpenMinute < regOpen) ? min(defaultPreMarketCloseMinute, regOpen) : nil
+        }
+        return regOpen
+    }
+
     /// Regular-session opening minute in Eastern time (`570` = `9:30 AM` ET on trading days; `nil` on closed days).
     public func regularOpenMinute(on date: TradeDate) -> Int? {
         guard isTradingDay(date) else { return nil }
@@ -591,7 +721,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         return isHalfDay(date) ? 780 : defaultRegularCloseMinute
     }
 
-    /// After-hours closing minute in Eastern time (`1200` = `8:00 PM` ET on normal days, `1020` = `5:00 PM` ET on half days).
+    /// After-hours / extended closing minute in Eastern time (`1200` = `8:00 PM` ET on normal stock days, `1020` = `5:00 PM` ET on stock half days, `975` = `4:15 PM` ET / `795` = `1:15 PM` ET on extended-hours options).
     public func afterHoursCloseMinute(on date: TradeDate) -> Int? {
         guard isTradingDay(date) else { return nil }
         if profile == .regularHoursOnly {
@@ -601,6 +731,11 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
             return parsedExtClose
         }
         guard let regClose = regularCloseMinute(on: date) else { return nil }
+        if profile == .extendedOptions {
+            return isHalfDay(date)
+                ? min(defaultExtendedCloseMinute, regClose + 15)
+                : max(regClose, defaultExtendedCloseMinute)
+        }
         return min(TradeDate.rollMinuteET, regClose + afterHoursDurationMinutes)
     }
 
@@ -663,6 +798,43 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
                 return .closed
             }
             return (m >= open && m < close) ? .regular : .closed
+        }
+
+        if profile == .extendedOptions {
+            guard isTradingDay(d) else {
+                return .closed
+            }
+            let regOpen = regularOpenMinute(on: d) ?? defaultRegularOpenMinute
+            let regClose = regularCloseMinute(on: d) ?? defaultRegularCloseMinute
+            let extClose = afterHoursCloseMinute(on: d) ?? defaultExtendedCloseMinute
+            if let parsed = parsedOverrides[d], !parsed.isClosed, !parsed.tradingIntervals.isEmpty {
+                guard parsed.tradingIntervals.contains(where: { $0.contains(wallTime) }) else {
+                    return .closed
+                }
+            } else {
+                let inPre: Bool
+                if let preOpen = preMarketOpenMinute(on: d),
+                   let preClose = preMarketCloseMinute(on: d),
+                   preClose > preOpen {
+                    inPre = (m >= preOpen && m < preClose)
+                } else {
+                    inPre = false
+                }
+                let inMain = (m >= regOpen && m < extClose)
+                guard inPre || inMain else {
+                    return .closed
+                }
+            }
+            if m < regOpen {
+                return .pre
+            }
+            if m < regClose {
+                return .regular
+            }
+            if m < extClose {
+                return .after
+            }
+            return .closed
         }
 
         let owningDate = tradeDate(wallTime: wallTime)
@@ -735,6 +907,50 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
                     end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: close)
                 )
             ]
+        }
+
+        if profile == .extendedOptions {
+            let regOpen = regularOpenMinute(on: tradeDate) ?? defaultRegularOpenMinute
+            let regClose = regularCloseMinute(on: tradeDate) ?? defaultRegularCloseMinute
+            let extClose = afterHoursCloseMinute(on: tradeDate) ?? defaultExtendedCloseMinute
+            var optSegments: [SessionSegment] = []
+
+            if let preOpen = preMarketOpenMinute(on: tradeDate),
+               let preClose = preMarketCloseMinute(on: tradeDate),
+               preClose > preOpen,
+               preOpen < regOpen {
+                let preStart = EasternWallTime(calendarDate: tradeDate, minuteOfDay: preOpen)
+                let preEnd = EasternWallTime(calendarDate: tradeDate, minuteOfDay: min(preClose, regOpen))
+                optSegments.append(SessionSegment(kind: .pre, tradeDate: tradeDate, start: preStart, end: preEnd))
+                if preEnd.minuteOfDay < regOpen {
+                    let regStart = EasternWallTime(calendarDate: tradeDate, minuteOfDay: regOpen)
+                    optSegments.append(SessionSegment(kind: .closed, tradeDate: tradeDate, start: preEnd, end: regStart))
+                }
+            }
+
+            if regClose > regOpen {
+                optSegments.append(
+                    SessionSegment(
+                        kind: .regular,
+                        tradeDate: tradeDate,
+                        start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regOpen),
+                        end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regClose)
+                    )
+                )
+            }
+
+            if extClose > regClose {
+                optSegments.append(
+                    SessionSegment(
+                        kind: .after,
+                        tradeDate: tradeDate,
+                        start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regClose),
+                        end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: extClose)
+                    )
+                )
+            }
+
+            return optSegments
         }
 
         let prevDay = tradeDate.addingCalendarDays(-1)
@@ -823,7 +1039,9 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         case .overnight:
             toolbarText = "Overnight, pre-market at \(timeStr)"
         case .pre:
-            toolbarText = "Pre-market, opens \(timeStr)"
+            toolbarText = (next == .regular)
+                ? "Pre-market, opens \(timeStr)"
+                : "Pre-market, until \(timeStr)"
         case .closed:
             let dayPrefix = crossesDayWhileClosed ? "\(transition.calendarDate.weekday.fullName) " : ""
             toolbarText = "Closed, \(next.label) opens \(dayPrefix)\(timeStr)"
@@ -938,7 +1156,58 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         coverage(for: choice, tradeDate: tradeDate(at: now), now: now)
     }
 
-    // MARK: - Status Sentence (`HOURS-SPEC.md` §2)
+    // MARK: - Choice Hint & Status Sentence (`HOURS-SPEC.md` §2)
+
+    /// Schedule-aware hint line for `choice` (`HOURS-SPEC.md` §2, including contract-derived extended-hours option hints such as `"Also before the open, 7:30 to 9:25 AM, and until 4:15 PM ET."`).
+    public func hint(
+        for choice: TradingHoursChoice,
+        on tradeDate: TradeDate? = nil
+    ) -> String {
+        switch profile {
+        case .usEquities:
+            return choice.hint
+
+        case .regularHoursOnly:
+            guard choice == .regular else {
+                return HoursSentences.optionsRegularOnly
+            }
+            let regOpen = tradeDate.flatMap { regularOpenMinute(on: $0) } ?? defaultRegularOpenMinute
+            let regClose = tradeDate.flatMap { regularCloseMinute(on: $0) } ?? defaultRegularCloseMinute
+            return "Regular hours only, \(KeelFormat.timeOfDay(minute: regOpen)) to \(KeelFormat.timeOfDay(minute: regClose)) ET."
+
+        case .extendedOptions:
+            if choice.requiresEarlySession {
+                return HoursSentences.earlyNotForOptions
+            }
+            let activeDate = tradeDate.flatMap { isTradingDay($0) ? $0 : nil }
+            let regOpen = activeDate.flatMap { regularOpenMinute(on: $0) } ?? defaultRegularOpenMinute
+            let regClose = activeDate.flatMap { regularCloseMinute(on: $0) } ?? defaultRegularCloseMinute
+            if choice == .regular {
+                return "Regular hours only, \(KeelFormat.timeOfDay(minute: regOpen)) to \(KeelFormat.timeOfDay(minute: regClose)) ET."
+            }
+            let preWindow: (open: Int, close: Int)?
+            if let td = activeDate {
+                if let pOpen = preMarketOpenMinute(on: td),
+                   let pClose = preMarketCloseMinute(on: td),
+                   pClose > pOpen {
+                    preWindow = (pOpen, pClose)
+                } else {
+                    preWindow = nil
+                }
+            } else if defaultPreMarketOpenMinute < defaultRegularOpenMinute
+                && defaultPreMarketCloseMinute > defaultPreMarketOpenMinute {
+                preWindow = (defaultPreMarketOpenMinute, defaultPreMarketCloseMinute)
+            } else {
+                preWindow = nil
+            }
+            let extClose = activeDate.flatMap { afterHoursCloseMinute(on: $0) } ?? defaultExtendedCloseMinute
+            if let pre = preWindow {
+                let preRange = Self.formatMinuteRange(start: pre.open, end: pre.close)
+                return "Also before the open, \(preRange), and until \(KeelFormat.timeOfDay(minute: extClose)) ET."
+            }
+            return "Also after the close, until \(KeelFormat.timeOfDay(minute: extClose)) ET."
+        }
+    }
 
     /// Computes the plain-English status sentence shown underneath the Trading hours control for `(choice, tif, now)`.
     public func statusSentence(
@@ -948,6 +1217,9 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
     ) -> String {
         if profile == .regularHoursOnly && choice != .regular {
             return HoursSentences.optionsRegularOnly
+        }
+        if profile == .extendedOptions && choice.requiresEarlySession {
+            return HoursSentences.earlyNotForOptions
         }
         if choice.requiresEarlySession && tif != .day {
             return HoursSentences.earlyDayOnly
@@ -967,8 +1239,16 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         let nextStart = seekTransition(from: nowWall) { candidate in
             choice.covers(session(wallTime: candidate))
         }
-        let currentWindowEnd = seekTransition(from: nowWall) { candidate in
-            !choice.covers(session(wallTime: candidate)) || tradeDate(wallTime: candidate) != currentTradeDate
+        let currentWindowEnd: EasternWallTime
+        if profile == .extendedOptions && choice == .extended && isCoveredNow {
+            currentWindowEnd = EasternWallTime(
+                calendarDate: currentTradeDate,
+                minuteOfDay: choice.closingMinute(on: currentTradeDate, schedule: self)
+            )
+        } else {
+            currentWindowEnd = seekTransition(from: nowWall) { candidate in
+                !choice.covers(session(wallTime: candidate)) || tradeDate(wallTime: candidate) != currentTradeDate
+            }
         }
 
         let startsSentencePrefix = "Starts \(relativeTimePhrase(fromDay: d, to: nextStart, atPrefix: "at "))"
@@ -1030,9 +1310,31 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         // GTC or GTD
         let regOpenText = KeelFormat.timeOfDay(minute: defaultRegularOpenMinute)
         let regCloseText = KeelFormat.timeOfDay(minute: defaultRegularCloseMinute)
-        let dailyWindowWords = (choice == .regular)
-            ? "from \(regOpenText) to \(regCloseText) ET"
-            : "from 9:00 PM the evening before to 8:00 PM ET"
+        let dailyWindowWords: String
+        if choice == .regular {
+            dailyWindowWords = "from \(regOpenText) to \(regCloseText) ET"
+        } else if profile == .extendedOptions {
+            if defaultPreMarketOpenMinute < defaultRegularOpenMinute
+                && defaultPreMarketCloseMinute > defaultPreMarketOpenMinute {
+                let preSpan = Self.formatMinuteRange(
+                    start: defaultPreMarketOpenMinute,
+                    end: defaultPreMarketCloseMinute
+                )
+                let mainSpan = Self.formatMinuteRange(
+                    start: defaultRegularOpenMinute,
+                    end: defaultExtendedCloseMinute
+                )
+                dailyWindowWords = "from \(preSpan) and \(mainSpan) ET"
+            } else {
+                let mainSpan = Self.formatMinuteRange(
+                    start: defaultRegularOpenMinute,
+                    end: defaultExtendedCloseMinute
+                )
+                dailyWindowWords = "from \(mainSpan) ET"
+            }
+        } else {
+            dailyWindowWords = "from 9:00 PM the evening before to 8:00 PM ET"
+        }
         let gtdSuffix = (tif == .gtd) ? " until its date" : ""
         let recurringSpan = "every trading day \(dailyWindowWords)\(gtdSuffix)."
 
@@ -1063,8 +1365,25 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         return "\(target.calendarDate.weekday.fullName) \(formattedTime) ET"
     }
 
+    private static func formatMinuteRange(start: Int, end: Int) -> String {
+        let startLabel = KeelFormat.timeOfDay(minute: start)
+        let endLabel = KeelFormat.timeOfDay(minute: end)
+        let startMeridiem = (start < 720) ? " AM" : " PM"
+        let endMeridiem = (end < 720) ? " AM" : " PM"
+        if startMeridiem == endMeridiem && startLabel.hasSuffix(startMeridiem) {
+            return "\(startLabel.dropLast(startMeridiem.count)) to \(endLabel)"
+        }
+        return "\(startLabel) to \(endLabel)"
+    }
+
     private func candidateBoundaries(on day: TradeDate) -> [Int] {
-        var set: Set<Int> = [0, 240, 570, 780, 960, 975, 1_020, 1_080, 1_200, 1_260]
+        var set: Set<Int> = [0, 240, 450, 565, 570, 780, 795, 960, 975, 1_020, 1_080, 1_200, 1_260]
+        if let preOpen = preMarketOpenMinute(on: day) {
+            set.insert(preOpen)
+        }
+        if let preClose = preMarketCloseMinute(on: day) {
+            set.insert(preClose)
+        }
         if let open = regularOpenMinute(on: day) {
             set.insert(open)
         }

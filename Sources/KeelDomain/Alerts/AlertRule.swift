@@ -113,14 +113,27 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
         }
     }
 
-    /// Effective covered sessions taking into account option regular-hours-only rules (`ALERTS.md` §2.3, §5, `ALERTS2.md` §Sentences).
-    public func effectiveSessions(for subject: AlertSubject, conditionKind: AlertKindId) -> [SessionKind] {
+    /// Effective covered sessions taking into account contract-driven option session rules (`ALERTS.md` §2.3, §5, `ALERTS2.md` §Sentences, `HOURS-SPEC.md` §1–§2).
+    public func effectiveSessions(
+        for subject: AlertSubject,
+        conditionKind: AlertKindId,
+        schedule: SessionSchedule? = nil
+    ) -> [SessionKind] {
         if subject.category == .account || conditionKind == .newHeadline {
             return SessionKind.orderedTradingSessions
         }
         if subject.category == .option && conditionKind.watchesOptionContract {
-            // Option contract quotes/greeks trade in regular hours only ("Options trade in regular hours only").
-            return [.regular]
+            let optSchedule = Self.resolvedSchedule(
+                schedule ?? .usOptions,
+                subject: subject,
+                conditionKind: conditionKind
+            )
+            guard optSchedule.hasExtendedSessions else {
+                return [.regular]
+            }
+            let optionActiveSessions: Set<SessionKind> = [.pre, .regular, .after]
+            let filtered = coveredSessions.filter { optionActiveSessions.contains($0) }
+            return filtered.isEmpty ? [.regular] : filtered
         }
         return coveredSessions
     }
@@ -135,7 +148,7 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
                (contract.tradingHours != nil || contract.liquidHours != nil) {
                 return SessionSchedule.schedule(for: contract)
             }
-            return (schedule.profile == .regularHoursOnly) ? schedule : .usOptions
+            return (schedule.profile != .usEquities) ? schedule : .usOptions
         }
         if let contract = subject.contract,
            contract.kind != .option,
@@ -149,13 +162,14 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
     public func covers(
         _ session: SessionKind,
         subject: AlertSubject,
-        conditionKind: AlertKindId
+        conditionKind: AlertKindId,
+        schedule: SessionSchedule? = nil
     ) -> Bool {
         if subject.category == .account || conditionKind == .newHeadline || conditionKind == .reminderAtTime {
             return true
         }
         guard session != .closed else { return false }
-        return effectiveSessions(for: subject, conditionKind: conditionKind).contains(session)
+        return effectiveSessions(for: subject, conditionKind: conditionKind, schedule: schedule).contains(session)
     }
 
     /// Formats the first covered opening moment on the next trading day after `currentTradeDate` (`e.g. "Mon 4:00 AM ET"`, `"Sun 6:00 PM ET"`, `"Mon 9:30 AM ET"`, `ALERTS.md` §3.4).
@@ -167,7 +181,7 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
     ) -> String {
         let baseSchedule = Self.resolvedSchedule(schedule, subject: subject, conditionKind: conditionKind)
         let nextTD = baseSchedule.nextTradingDay(after: currentTradeDate)
-        let allowed = Set(effectiveSessions(for: subject, conditionKind: conditionKind))
+        let allowed = Set(effectiveSessions(for: subject, conditionKind: conditionKind, schedule: baseSchedule))
         let segs = baseSchedule.segments(for: nextTD)
         if let firstSeg = segs.first(where: { allowed.contains($0.kind) }) {
             return "\(firstSeg.start.calendarDate.weekday.shortName) \(firstSeg.start.timeLabel) ET"
@@ -186,7 +200,7 @@ public enum AlertHoursChoice: Sendable, Hashable, Codable {
         let baseSchedule = Self.resolvedSchedule(schedule, subject: subject, conditionKind: conditionKind)
         let wallNow = EasternWallTime(date: now)
         let currentTD = baseSchedule.tradeDate(wallTime: wallNow)
-        let allowed = Set(effectiveSessions(for: subject, conditionKind: conditionKind))
+        let allowed = Set(effectiveSessions(for: subject, conditionKind: conditionKind, schedule: baseSchedule))
         for seg in baseSchedule.segments(for: currentTD) where allowed.contains(seg.kind) {
             if seg.start > wallNow {
                 if seg.start.calendarDate == wallNow.calendarDate {

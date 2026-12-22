@@ -137,7 +137,7 @@ public struct AccountFigures: Sendable, Hashable, Codable {
         accruedDividends: Double = 0,
         accruedInterest: Double = 0,
         sma: Double = 0,
-        cushion: Double,
+        cushion: Double? = nil,
         dayTradesRemaining: Int,
         dayTradesRemainingWindow: [Int] = [],
         asOfLabel: String? = nil,
@@ -151,17 +151,19 @@ public struct AccountFigures: Sendable, Hashable, Codable {
         guard normalizedCurrency == "USD" else {
             throw .unsupportedCurrency(normalizedCurrency.isEmpty ? currency : normalizedCurrency)
         }
+        let resolvedCushion = cushion
+            ?? AccountProjection.computeCushion(excessLiquidity: excessLiquidity, netLiquidation: netLiquidation)
         let coreFigures = [
             netLiquidation, dayPnL, unrealizedPnL, realizedPnL,
             excessLiquidity, buyingPower, initialMargin, maintenanceMargin,
             cash, stockMarketValue, optionMarketValue, equityWithLoan,
-            availableFunds, leverage, accruedDividends, accruedInterest, sma, cushion
+            availableFunds, leverage, accruedDividends, accruedInterest, sma, resolvedCushion
         ]
         guard coreFigures.allSatisfy({ $0.isFinite && abs($0) < Double.greatestFiniteMagnitude / 2 }) else {
             throw .invalidPrice("Account monetary figures must be finite.")
         }
         self.accountId = validatedAccountId
-        self.mode = mode ?? AccountMode.inferred(fromAccountId: validatedAccountId)
+        self.mode = AccountMode.inferred(fromAccountId: validatedAccountId)
         self.currency = "USD"
         self.netLiquidation = netLiquidation
         self.dayPnL = dayPnL
@@ -180,7 +182,7 @@ public struct AccountFigures: Sendable, Hashable, Codable {
         self.accruedDividends = accruedDividends
         self.accruedInterest = accruedInterest
         self.sma = sma
-        self.cushion = cushion
+        self.cushion = resolvedCushion
         self.dayTradesRemaining = dayTradesRemaining
         self.dayTradesRemainingWindow = dayTradesRemainingWindow
         self.asOfLabel = asOfLabel
@@ -221,7 +223,7 @@ public struct AccountFigures: Sendable, Hashable, Codable {
             accruedDividends: try container.decodeIfPresent(Double.self, forKey: .accruedDividends) ?? 0,
             accruedInterest: try container.decodeIfPresent(Double.self, forKey: .accruedInterest) ?? 0,
             sma: try container.decodeIfPresent(Double.self, forKey: .sma) ?? 0,
-            cushion: try container.decode(Double.self, forKey: .cushion),
+            cushion: try container.decodeIfPresent(Double.self, forKey: .cushion),
             dayTradesRemaining: try container.decode(Int.self, forKey: .dayTradesRemaining),
             dayTradesRemainingWindow: try container.decodeIfPresent([Int].self, forKey: .dayTradesRemainingWindow) ?? [],
             asOfLabel: try container.decodeIfPresent(String.self, forKey: .asOfLabel),
@@ -240,6 +242,16 @@ public struct AccountFigures: Sendable, Hashable, Codable {
     /// Cushion expressed as a percentage (`0.49` -> `49.0`).
     public var cushionPercent: Double {
         cushion * 100.0
+    }
+
+    /// Margin cushion computed strictly as `excessLiquidity / netLiquidation`, ignoring IB's rounded `Cushion` tag (`GATEWAY-FACTS.md` §Account).
+    public var computedCushion: Double {
+        AccountProjection.computeCushion(excessLiquidity: excessLiquidity, netLiquidation: netLiquidation)
+    }
+
+    /// Margin cushion percentage computed strictly from `excessLiquidity / netLiquidation` (`0.754` -> `75.4`).
+    public var computedCushionPercent: Double {
+        computedCushion * 100.0
     }
 
     /// Redacted representation of `accountId` safe for diagnostic logs.

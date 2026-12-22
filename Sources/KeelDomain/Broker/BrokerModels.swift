@@ -360,7 +360,7 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         port: Int = 4_002,
         clientId: Int = 0,
         accountId: String = AccountFigures.defaultMockAccountId,
-        accountMode: AccountMode = .paper,
+        accountMode: AccountMode? = nil,
         serverVersion: Int = Self.defaultMockServerVersion,
         gatewayVersionLabel: String = Self.defaultGatewayVersionLabel,
         isReadOnlyAPI: Bool = false,
@@ -375,11 +375,12 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         farms: [BrokerDataFarmStatus] = [],
         budget: BrokerDataBudget = BrokerDataBudget()
     ) {
+        _ = accountMode
         self.host = host
         self.port = port
         self.clientId = clientId
         self.accountId = accountId
-        self.accountMode = accountMode
+        self.accountMode = AccountMode.inferred(fromAccountId: accountId)
         self.serverVersion = serverVersion
         self.gatewayVersionLabel = gatewayVersionLabel
         self.isReadOnlyAPI = isReadOnlyAPI
@@ -425,7 +426,7 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
             port: try container.decode(Int.self, forKey: .port),
             clientId: try container.decode(Int.self, forKey: .clientId),
             accountId: try container.decode(String.self, forKey: .accountId),
-            accountMode: try container.decode(AccountMode.self, forKey: .accountMode),
+            accountMode: try container.decodeIfPresent(AccountMode.self, forKey: .accountMode),
             serverVersion: try container.decode(Int.self, forKey: .serverVersion),
             gatewayVersionLabel: try container.decode(String.self, forKey: .gatewayVersionLabel),
             isReadOnlyAPI: try container.decode(Bool.self, forKey: .isReadOnlyAPI),
@@ -1179,6 +1180,11 @@ public struct SymbolSearchMatch: Sendable, Hashable, Codable, Identifiable {
     }
 
     public var id: String { contract.id }
+
+    /// Normalizes a symbol search query before sending to IB `reqMatchingSymbols`, turning `.`, `/` and `-` before a share class into a space (`GATEWAY-FACTS.md` §Search).
+    public static func normalizeQuery(_ rawQuery: String) -> String {
+        Contract.normalizeSymbolSearchQuery(rawQuery)
+    }
 }
 
 /// Full contract details, hours schedule, tick-increment rule, fundamental/quote facts, and trading ineligibility reasons (`reqContractDetails` + `reqMarketRule`, `KD.SY`).

@@ -589,7 +589,7 @@ struct CanonicalMarketTests {
         #expect(acct.leverage == 1.97)
         #expect(acct.accruedDividends == 42.18)
         #expect(acct.sma == 96_410.00)
-        #expect(acct.cushion == 0.49)
+        #expect(acct.cushion == 0.490511)
         #expect(acct.dayTradesRemaining == 3)
         #expect(acct.dayTradesRemainingWindow == [3, 3, 4, 4, 4])
         #expect(acct.asOfLabel == "1:50 PM")
@@ -773,11 +773,16 @@ struct CanonicalMarketTests {
         #expect(volHist.count == 60)
         #expect(volHist.last?.impliedVolatility == 0.46)
 
-        // Option bars: intraday regular-session bars exist; `1D` daily EOD option bars return `[]` per `IB-INTERFACES.md` §3.
-        let opt5m = BarGenerator.bars(contract: CanonicalMarket.heldTSLAPutContract, interval: .minute5, query: .latest())
-        #expect(!opt5m.isEmpty)
-        #expect(opt5m.allSatisfy { $0.session == SessionKind.regular.rawValue })
-        #expect(opt5m.last?.close == 8.95)
+        // Option bars: TSLA has extended option sessions (7:30–9:25 AM pre + regular), while `extendedHours: false` returns regular only; `1D` daily EOD option bars return `[]`.
+        let opt5mExt = BarGenerator.bars(contract: CanonicalMarket.heldTSLAPutContract, interval: .minute5, query: .latest())
+        #expect(!opt5mExt.isEmpty)
+        #expect(opt5mExt.contains { $0.session == SessionKind.pre.rawValue })
+        #expect(opt5mExt.last?.session == SessionKind.regular.rawValue)
+        #expect(opt5mExt.last?.close == 8.95)
+        let opt5mRth = BarGenerator.bars(contract: CanonicalMarket.heldTSLAPutContract, interval: .minute5, query: .latest(), extendedHours: false)
+        #expect(!opt5mRth.isEmpty)
+        #expect(opt5mRth.allSatisfy { $0.session == SessionKind.regular.rawValue })
+        #expect(opt5mRth.last?.close == 8.95)
         let opt1D = BarGenerator.bars(contract: CanonicalMarket.heldTSLAPutContract, interval: .day1, query: .dailyHistory(days: 30))
         #expect(opt1D.isEmpty)
 
@@ -1144,5 +1149,91 @@ struct CanonicalMarketTests {
 
         let todayInfo = CanonicalMarket.dayInfo(tradeDayOffset: 0)
         #expect(todayInfo.startsAt == EasternWallTime(calendarDate: TradeDate(mockDayOffset: -1), minuteOfDay: 1_200))
+    }
+
+    // MARK: - 8. T22 Simulated Extended-Session Options (`AAPL, TSLA, SPY, QQQ, F, PFE`) vs Regular-Only Options & Share-Class Search
+
+    @Test("T22 simulated options give extended sessions only to AAPL, TSLA, SPY, QQQ, F, and PFE across metadata, bars, and quotes, and search normalizes share-class punctuation")
+    func extendedVsRegularOnlySimulatedOptionsAndSearch() throws {
+        let expectedExtended: Set<String> = ["AAPL", "TSLA", "SPY", "QQQ", "F", "PFE"]
+        #expect(CanonicalMarket.extendedSessionOptionUnderlyings == expectedExtended)
+
+        // 1. Metadata & schedules across all 45 tradable stocks/ETFs in CanonicalMarket:
+        for sym in CanonicalMarket.dataKitStockAndETFSymbols + CanonicalMarket.lockExtraStockSymbols {
+            let opt = try Contract.option(underlying: sym, expiry: "20261218", strike: 100.0, right: .call)
+            let meta = try CanonicalMarket.contractMetadata(for: opt)
+            let expectsExtended = expectedExtended.contains(sym)
+            #expect(meta.schedule.hasExtendedSessions == expectsExtended, "Unexpected extended option flag for \(sym)")
+            #expect(meta.contract.sessionSchedule().hasExtendedSessions == expectsExtended)
+        }
+
+        // 2. Completed trading day (`dayOffset == -1`, Thu Dec 3 2026) 5-minute option bars:
+        // AAPL option has 5-minute bars from 7:30 to 9:20 AM (23 pre bars) and 9:30 AM to 4:10 PM (78 regular + 3 after = 81 bars), with NO 9:25 AM bar!
+        let thuDec3 = TradeDate(mockDayOffset: -1)
+        let aaplCall = try CanonicalMarket.optionContract(underlying: "AAPL", expiry: "20261218", strike: 220.0, right: .call)
+        let nvdaCall = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 185.0, right: .call)
+
+        let aapl5m = BarGenerator.bars(
+            contract: aaplCall,
+            interval: .minute5,
+            query: .tradeDay(thuDec3),
+            extendedHours: true
+        )
+        let aaplMinutes = aapl5m.map { EasternWallTime(date: $0.timestamp).minuteOfDay }
+        #expect(aaplMinutes.first == 450) // 7:30 AM
+        #expect(aaplMinutes.contains(560)) // 9:20 AM
+        #expect(!aaplMinutes.contains(565)) // 9:25–9:30 AM closed pause!
+        #expect(aaplMinutes.contains(570)) // 9:30 AM
+        #expect(aaplMinutes.last == 970) // 4:10 PM (covering 4:10–4:15 PM)
+        #expect(aapl5m.count == 23 + 78 + 3)
+        #expect(aapl5m.first?.session == SessionKind.pre.rawValue)
+        #expect(aapl5m.last?.session == SessionKind.after.rawValue)
+
+        // NVDA option has NO extended session: even with `extendedHours: true`, bars run 9:30 AM..3:55 PM (78 regular bars) only!
+        let nvda5m = BarGenerator.bars(
+            contract: nvdaCall,
+            interval: .minute5,
+            query: .tradeDay(thuDec3),
+            extendedHours: true
+        )
+        let nvdaMinutes = nvda5m.map { EasternWallTime(date: $0.timestamp).minuteOfDay }
+        #expect(nvdaMinutes.first == 570)
+        #expect(nvdaMinutes.last == 955)
+        #expect(nvda5m.count == 78)
+        #expect(nvda5m.allSatisfy { $0.session == SessionKind.regular.rawValue })
+
+        // 3. Simulated option quotes across the 7 moments on Fri Dec 4 2026 (`7:29, 7:30, 9:25, 9:30 AM, 4:00, 4:14, 4:15 PM`):
+        let fri = CanonicalMarket.canonicalTradeDate
+        let quoteChecks: [(Int, Int, Bool, Bool)] = [
+            (7, 29, false, false),
+            (7, 30, true, false),
+            (9, 25, false, false),
+            (9, 30, true, true),
+            (16, 0, true, false),
+            (16, 14, true, false),
+            (16, 15, false, false)
+        ]
+        for (h, m, aaplOpen, nvdaOpen) in quoteChecks {
+            let ts = fri.easternDate(hour: h, minute: m)
+            let aq = try #require(ChainAndBookGenerator.optionQuote(underlying: "AAPL", expiryId: "20261218", strike: 220.0, right: .call, at: ts))
+            let nq = try #require(ChainAndBookGenerator.optionQuote(underlying: "NVDA", expiryId: "20261218", strike: 185.0, right: .call, at: ts))
+            if aaplOpen {
+                #expect(aq.bid != nil && aq.ask != nil && (aq.bidSize ?? 0) > 0)
+            } else {
+                #expect(aq.bid == nil && aq.ask == nil && aq.bidSize == 0 && aq.askSize == 0 && aq.last != nil)
+            }
+            if nvdaOpen {
+                #expect(nq.bid != nil && nq.ask != nil && (nq.bidSize ?? 0) > 0)
+            } else {
+                #expect(nq.bid == nil && nq.ask == nil && nq.bidSize == 0 && nq.askSize == 0 && nq.last != nil)
+            }
+        }
+
+        // 4. Share-class vs company-name search normalization:
+        for query in ["BRK.B", "BRK/B", "BRK-B", "BRK B", "brk.b", "berkshire"] {
+            #expect(CanonicalMarket.searchSymbols(query: query).first?.symbol == "BRK B")
+        }
+        #expect(CanonicalMarket.normalizeSearchQuery("Amazon.com") == "AMAZON.COM")
+        #expect(CanonicalMarket.searchSymbols(query: "Amazon.com").first?.symbol == "AMZN")
     }
 }

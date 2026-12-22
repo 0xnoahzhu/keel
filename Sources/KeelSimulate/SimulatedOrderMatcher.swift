@@ -98,6 +98,7 @@ public struct SimulatedTickMatchOutcome: Sendable {
 /// Context passed into `SimulatedOrderMatcher.evaluateTick(...)` for a single simulation tick.
 public struct SimulatedMatchContext: Sendable {
     public let tick: Int
+    public let timestamp: Date?
     public let dayOffset: Int
     public let minuteET: Int
     public let previousMinuteET: Int?
@@ -109,6 +110,7 @@ public struct SimulatedMatchContext: Sendable {
 
     public init(
         tick: Int,
+        timestamp: Date? = nil,
         dayOffset: Int,
         minuteET: Int,
         previousMinuteET: Int? = nil,
@@ -119,6 +121,7 @@ public struct SimulatedMatchContext: Sendable {
         quoteForContract: @escaping @Sendable (Contract) -> Quote?
     ) {
         self.tick = tick
+        self.timestamp = timestamp
         self.dayOffset = dayOffset
         self.minuteET = minuteET
         self.previousMinuteET = previousMinuteET
@@ -639,11 +642,43 @@ public enum SimulatedOrderMatcher: Sendable {
         order: Order,
         context: SimulatedMatchContext
     ) -> Bool {
-        guard context.session != .closed else { return false }
-        if order.contract.kind == .option || order.isCombo {
+        if order.isCombo {
             return context.session == .regular
         }
         let type = order.orderType.uppercased()
+        let hours = TradingHoursChoice(rawValue: order.tradingHours) ?? (order.outsideRth ? .extended : .regular)
+
+        if order.contract.kind == .option {
+            let optSchedule = BarGenerator.sessionSchedule(for: order.contract)
+            let optSession: SessionKind
+            if let ts = context.timestamp {
+                optSession = optSchedule.session(at: ts)
+            } else {
+                let wall = EasternWallTime(
+                    calendarDate: TradeDate(mockDayOffset: context.dayOffset),
+                    minuteOfDay: context.minuteET
+                )
+                optSession = optSchedule.session(wallTime: wall)
+            }
+            guard optSession != .closed else { return false }
+            switch type {
+            case "MKT", "MTL", "MIT":
+                return optSession == .regular
+            default:
+                break
+            }
+            switch hours {
+            case .regular:
+                return optSession == .regular
+            case .extended:
+                return optSchedule.hasExtendedSessions
+                    && (optSession == .pre || optSession == .regular || optSession == .after)
+            case .early, .earlyDay:
+                return false
+            }
+        }
+
+        guard context.session != .closed else { return false }
         if order.tif == .opg {
             return context.isOpeningAuctionMoment
         }
@@ -656,7 +691,6 @@ public enum SimulatedOrderMatcher: Sendable {
         default:
             break
         }
-        let hours = TradingHoursChoice(rawValue: order.tradingHours) ?? (order.outsideRth ? .extended : .regular)
         switch hours {
         case .regular:
             return context.session == .regular

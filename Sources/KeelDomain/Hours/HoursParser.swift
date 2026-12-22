@@ -158,6 +158,20 @@ public struct ParsedTradeDayHours: Sendable, Hashable, Codable {
         self.hasEarlyPauseGap = hasEarlyPauseGap
         self.liquidHoursIsFullDaySpan = liquidHoursIsFullDaySpan
     }
+
+    /// True when `tradingIntervals` extend before `regularOpenMinute` or after `regularCloseMinute` on `tradeDate`.
+    public var hasExtendedHours: Bool {
+        guard !isClosed, !tradingIntervals.isEmpty else { return false }
+        let regOpen = regularOpenMinute ?? 570
+        let regClose = regularCloseMinute ?? 960
+        return tradingIntervals.contains { interval in
+            let startsBeforeRegular = interval.start.calendarDate < tradeDate
+                || (interval.start.calendarDate == tradeDate && interval.start.minuteOfDay < regOpen)
+            let endsAfterRegular = interval.end.calendarDate > tradeDate
+                || (interval.end.calendarDate == tradeDate && interval.end.minuteOfDay > regClose)
+            return startsBeforeRegular || endsAfterRegular
+        }
+    }
 }
 
 /// Complete parsed schedule from IB `ContractDetails.tradingHours` and `liquidHours`, normalized to `America/New_York`.
@@ -193,6 +207,11 @@ public struct ParsedContractHours: Sendable, Hashable, Codable {
     /// All weekday `20:00`–`21:00` ET pause gaps found in `SMART` trading-hours spans.
     public var weekdayEarlyPauseGaps: [HoursGap] {
         gaps.filter(\.isWeekdayEarlyPause)
+    }
+
+    /// True when any non-closed trading day includes intervals outside its regular trading session.
+    public var hasExtendedHours: Bool {
+        daysByTradeDate.values.contains(where: \.hasExtendedHours)
     }
 }
 
@@ -404,8 +423,14 @@ public enum HoursParser: Sendable {
                 regularClose = effectiveTrading.last?.end.minuteOfDay
             } else if let extendedClose {
                 regularOpen = 570
+                let hasSameDayPreOpen = effectiveTrading.contains {
+                    $0.start.calendarDate == date && $0.start.minuteOfDay < 540
+                }
                 if extendedClose <= 780 {
                     regularClose = extendedClose
+                } else if extendedClose == 795 && hasSameDayPreOpen {
+                    // 1:15 PM ET extended option close on a half day corresponds to 1:00 PM ET (780) regular close.
+                    regularClose = 780
                 } else if extendedClose == 1_020 {
                     // 5:00 PM ET extended close on a US half day corresponds to 1:00 PM ET (780) regular close.
                     regularClose = 780
@@ -530,7 +555,15 @@ public enum HoursParser: Sendable {
                     sourceTimeZone: sourceTimeZone
                 )
 
-                intervals.append(try HoursInterval(start: startEastern, end: endEastern))
+                guard endEastern > startEastern else {
+                    throw .endBeforeStart(
+                        start: "\(startEastern.calendarDate.yyyymmdd):\(startEastern.minuteOfDay)",
+                        end: "\(endEastern.calendarDate.yyyymmdd):\(endEastern.minuteOfDay)"
+                    )
+                }
+                if let clamped = try clampWeekendClosedWindow(start: startEastern, end: endEastern) {
+                    intervals.append(clamped)
+                }
             }
         }
 
@@ -604,6 +637,38 @@ public enum HoursParser: Sendable {
             throw .malformedTimestamp(rawToken)
         }
         return EasternWallTime(date: instant)
+    }
+
+    /// Clamps intervals that IB's `EARLY` / `OVERNIGHT` venue reports across the closed weekend window
+    /// (e.g. `20261225:2000-20261227:2100`, Friday 8:00 PM to Sunday 9:00 PM ET) so they begin at
+    /// Sunday `6:00 PM` ET (`18:00`, Monday's Early session per `GATEWAY-FACTS.md` & `HOURS-SPEC.md` §1).
+    private static func clampWeekendClosedWindow(
+        start: EasternWallTime,
+        end: EasternWallTime
+    ) throws(HoursParseError) -> HoursInterval? {
+        let sundayOfWeekend: TradeDate?
+        switch start.calendarDate.weekday {
+        case .friday where start.minuteOfDay >= TradeDate.rollMinuteET:
+            sundayOfWeekend = start.calendarDate.addingCalendarDays(2)
+        case .saturday:
+            sundayOfWeekend = start.calendarDate.addingCalendarDays(1)
+        case .sunday where start.minuteOfDay < TradeDate.sundayEarlyStartMinuteET:
+            sundayOfWeekend = start.calendarDate
+        default:
+            sundayOfWeekend = nil
+        }
+
+        if let sunday = sundayOfWeekend {
+            let sundayEarlyOpen = EasternWallTime(
+                calendarDate: sunday,
+                minuteOfDay: TradeDate.sundayEarlyStartMinuteET
+            )
+            guard end > sundayEarlyOpen else {
+                return nil
+            }
+            return try HoursInterval(start: max(start, sundayEarlyOpen), end: end)
+        }
+        return try HoursInterval(start: start, end: end)
     }
 
     private static func splitAtTradeDateBoundaries(_ intervals: [HoursInterval]) -> [HoursInterval] {

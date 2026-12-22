@@ -275,7 +275,23 @@ public enum TicketCalculator: Sendable {
         let isCombo = draft.isCombo
         let buy = draft.side == .buy
 
-        let validation = OrderValidator.check(draft, context: context)
+        let resolvedSchedule = schedule ?? context.schedule ?? SessionSchedule.schedule(for: draft.contract)
+        let effectiveContext: OrderValidationContext
+        if context.schedule == nil {
+            effectiveContext = OrderValidationContext(
+                serverVersion: context.serverVersion,
+                supportedOrderTypes: context.supportedOrderTypes,
+                symbolSupportsEarly: context.symbolSupportsEarly,
+                isWorkingOrder: context.isWorkingOrder,
+                ineligibilityReason: context.ineligibilityReason,
+                schedule: resolvedSchedule,
+                optionHasExtendedHours: context.optionHasExtendedHours
+            )
+        } else {
+            effectiveContext = context
+        }
+
+        let validation = OrderValidator.check(draft, context: effectiveContext)
         let levels = Self.levels(for: draft, quote: quote, rule: rule)
         let refPrice = levels.referencePrice
 
@@ -465,7 +481,6 @@ public enum TicketCalculator: Sendable {
                     diagnostics.append(TicketDiagnostic(level: .warning, text: text))
                 }
 
-                let resolvedSchedule = schedule ?? SessionSchedule.schedule(for: draft.contract)
                 let activeSession = resolvedSchedule.session(at: now)
                 if levels.menuEntryId == .market {
                     if activeSession == .regular || validation.resolvedHours == .extended {
@@ -530,7 +545,6 @@ public enum TicketCalculator: Sendable {
             diagnostics.append(TicketDiagnostic(level: .warning, text: vw.text))
         }
 
-        let resolvedSchedule = schedule ?? SessionSchedule.schedule(for: draft.contract)
         let summaryLine = makeFieldSummaryLine(
             draft: draft,
             levels: levels,

@@ -702,7 +702,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return [.value: .number(-max(500.0, loss))]
 
         case .marginCushionBelow:
-            let cushionPct = context.account?.cushionPercent ?? 49.0
+            let cushionPct = context.account?.computedCushionPercent ?? 49.0
             let target = max(5.0, ((cushionPct - 20.0) / 5.0).rounded() * 5.0)
             return [.value: .number(target)]
 
@@ -1232,7 +1232,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return "now \(Self.formatUSD(acct.dayPnL, signed: true))"
         case .marginCushionBelow:
             guard let acct = context.account else { return "" }
-            return "now \(KeelFormat.decimal(acct.cushionPercent, decimals: 0))%"
+            return "now \(KeelFormat.decimal(acct.computedCushionPercent, decimals: 0))%"
         case .haltedOrResumed:
             return (context.quote?.isHalted == true) ? "halted now" : "trading now"
         case .newHeadline:

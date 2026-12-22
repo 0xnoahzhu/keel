@@ -592,7 +592,7 @@ struct PortfolioAndAccountTests {
         #expect(byId[.leverage]?.formattedValue == "1.97\u{00D7}")
         #expect(byId[.accruedDividends]?.formattedValue == "42.18")
         #expect(byId[.sma]?.formattedValue == "96,410.00")
-        #expect(byId[.cushion]?.formattedValue == "49.0%")
+        #expect(byId[.cushion]?.formattedValue == "49.1%")
         #expect(byId[.dayTradesLeft]?.formattedValue == "3")
         #expect(view.marginOutlook.lookAheadWhenLabel == "at 4:00 PM ET")
         #expect(view.marginOutlook.lookAheadExcessLiquidityText == "116,900.30")
@@ -662,7 +662,7 @@ struct PortfolioAndAccountTests {
         #expect(normalized.figures.optionMarketValue == -1_790.00)
         #expect(normalized.figures.initialMargin == 153_278.00) // `-C` futures segment ignored
         #expect(normalized.figures.leverage == 1.97)
-        #expect(normalized.figures.cushion == 0.49)
+        #expect(normalized.figures.cushion == 0.490511)
         #expect(normalized.figures.asOfLabel == "1:50 PM")
         #expect(normalized.figures.lookAhead?.atLabel == "4:00 PM")
         #expect(normalized.figures.postExpiration?.excessLiquidity == 131_660.30)
@@ -1454,5 +1454,68 @@ struct PortfolioAndAccountTests {
             return Bar(timestamp: d0.addingCalendarDays(idx).easternDate(hour: 16, minute: 0), open: close, high: close, low: close, close: close, volume: 1_000, interval: .day1)
         }
         #expect(PortfolioCalculator.beta(assetBars: gappedAsset, benchmarkBars: benchSeq) == nil)
+    }
+
+    // MARK: - 10. T22 Cushion Computed from `ExcessLiquidity / NetLiquidation` & Account Mode from Account ID
+
+    @Test("T22 computes cushion strictly as ExcessLiquidity / NetLiquidation (ignoring IB's rounded Cushion = 1) and derives paper/live from account ID")
+    func paperGatewayCushionAndAccountModeRules() throws {
+        // Real paper-Gateway observation from GATEWAY-FACTS.md:
+        // IB returned `Cushion` = `1` while `ExcessLiquidity / NetLiquidation` was `0.754`.
+        let tagsWithRoundedCushion: [RawIBAccountTagValue] = [
+            RawIBAccountTagValue(key: "NetLiquidation", value: "100000.00", currency: "USD"),
+            RawIBAccountTagValue(key: "ExcessLiquidity", value: "75400.00", currency: "USD"),
+            RawIBAccountTagValue(key: "Cushion", value: "1", currency: "")
+        ]
+        let parsedPaper = try AccountProjection.normalizeIBAccountTags(
+            accountId: "D0000000",
+            mode: .live,
+            tags: tagsWithRoundedCushion
+        )
+        #expect(parsedPaper.figures.mode == .paper)
+        #expect(parsedPaper.figures.cushion == 0.754)
+
+        let projected = AccountProjection.project(snapshot: parsedPaper.figures)
+        let byId = Dictionary(uniqueKeysWithValues: projected.allFigures.map { ($0.id, $0) })
+        #expect(byId[.cushion]?.formattedValue == "75.4%")
+        #expect(projected.marginOutlook.cushionText == "75.4%")
+        #expect(projected.cushionBarPercent == 75.4)
+
+        // Even if an AccountFigures snapshot carried a rounded `cushion: 1.0`, `AccountProjection` and `AlertEvaluator` compute `0.754` (`75.4%`):
+        let rawRoundedSnapshot = try AccountFigures(
+            accountId: "U0000000",
+            mode: .paper,
+            netLiquidation: 100_000.0,
+            dayPnL: 0,
+            unrealizedPnL: 0,
+            realizedPnL: 0,
+            excessLiquidity: 75_400.0,
+            buyingPower: 300_000.0,
+            initialMargin: 24_600.0,
+            maintenanceMargin: 24_600.0,
+            cash: 100_000.0,
+            stockMarketValue: 0,
+            optionMarketValue: 0,
+            equityWithLoan: 100_000.0,
+            availableFunds: 75_400.0,
+            leverage: 0,
+            cushion: 1.0,
+            dayTradesRemaining: -1
+        )
+        #expect(rawRoundedSnapshot.mode == .live)
+        #expect(rawRoundedSnapshot.computedCushion == 0.754)
+        #expect(AccountProjection.project(snapshot: rawRoundedSnapshot).marginOutlook.cushionText == "75.4%")
+
+        let cushionRule = try AlertRule(
+            id: "cush-80",
+            subject: .account,
+            condition: AlertCondition(kind: .marginCushionBelow, parameters: [.value: .number(80)]),
+            lastEvaluatedValue: 85.0
+        )
+        let evalRes = AlertEvaluator.evaluate(
+            state: AlertEngineState(rules: [cushionRule]),
+            snapshot: AlertMarketSnapshot(timestamp: TestClock.canonicalNow, account: rawRoundedSnapshot)
+        )
+        #expect(evalRes.deliveries.count == 1)
     }
 }

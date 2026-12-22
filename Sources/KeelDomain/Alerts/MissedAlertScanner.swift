@@ -173,7 +173,7 @@ public enum MissedAlertScanner: Sendable {
                    (contract.tradingHours != nil || contract.liquidHours != nil) {
                     ruleSchedule = SessionSchedule.schedule(for: contract)
                 } else {
-                    ruleSchedule = (schedule.profile == .regularHoursOnly) ? schedule : .usOptions
+                    ruleSchedule = (schedule.profile != .usEquities) ? schedule : .usOptions
                 }
             } else if let contract = rule.subject.contract,
                       contract.kind != .option,
@@ -299,7 +299,12 @@ public enum MissedAlertScanner: Sendable {
                 wasNotMetConfirmed = false
             }
             currentScanTD = td
-            let inHours = rule.hours.covers(session, subject: rule.subject, conditionKind: rule.condition.kind)
+            let inHours = rule.hours.covers(
+                session,
+                subject: rule.subject,
+                conditionKind: rule.condition.kind,
+                schedule: schedule
+            )
             let points = (bar.close >= bar.open)
                 ? [bar.open, bar.low, bar.high, bar.close]
                 : [bar.open, bar.high, bar.low, bar.close]

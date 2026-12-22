@@ -885,4 +885,30 @@ struct DomainModelTests {
         #expect(clock3.pendingSleeperCount == 0)
         #expect(clock3.now == start.addingTimeInterval(0.6))
     }
+
+    @Test("T22 symbol search normalizes share-class separators only, and paper/live mode comes strictly from account ID prefix D")
+    func symbolSearchNormalizationAndAccountModeFromAccountNumber() throws {
+        // 1. Turn `.`, `/` and `-` before a single-letter share class into a space before asking IB, keeping other punctuation intact:
+        #expect(Contract.normalizeSymbolSearchQuery("BRK.B") == "BRK B")
+        #expect(Contract.normalizeSymbolSearchQuery("BRK/B") == "BRK B")
+        #expect(Contract.normalizeSymbolSearchQuery("BRK-B") == "BRK B")
+        #expect(Contract.normalizeSymbolSearchQuery("  bf.a  ") == "bf a")
+        #expect(SymbolSearchMatch.normalizeQuery("HEI/A") == "HEI A")
+        #expect(Contract.normalizeSymbolSearchQuery("BRK B") == "BRK B")
+        #expect(Contract.normalizeSymbolSearchQuery("berkshire") == "berkshire")
+        #expect(Contract.normalizeSymbolSearchQuery("Amazon.com") == "Amazon.com")
+        #expect(Contract.normalizeSymbolSearchQuery("Coca-Cola") == "Coca-Cola")
+
+        // 2. Paper vs. live is inferred strictly from the account number (paper numbers start with `D`), never from the port:
+        for paperId in ["D0000000", "DU0000000", "DF0000000", "DI0000000", "d0000000"] {
+            #expect(AccountMode.inferred(fromAccountId: paperId) == .paper)
+            let snap = GatewayInfoSnapshot(port: 14_001, accountId: paperId, accountMode: .live)
+            #expect(snap.accountMode == .paper)
+        }
+        for liveId in ["U0000000", "F0000000", "I0000000"] {
+            #expect(AccountMode.inferred(fromAccountId: liveId) == .live)
+            let snap = GatewayInfoSnapshot(port: 14_002, accountId: liveId, accountMode: .paper)
+            #expect(snap.accountMode == .live)
+        }
+    }
 }

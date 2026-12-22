@@ -287,48 +287,203 @@ public enum ChainAndBookGenerator: Sendable {
         )
     }
 
-    /// Single option contract quote from the chain (`KD.optionQuote`).
+    /// Single option contract quote from the chain (`KD.optionQuote`), honoring the option contract's active vs closed sessions when `at` is supplied (`GATEWAY-FACTS.md` §Hours & §Quotes).
     public static func optionQuote(
         underlying rawSymbol: String,
         expiryId: String,
         strike: Double,
         right: OptionRight,
-        tick: Int = 0
+        tick: Int = 0,
+        at timestamp: Date? = nil,
+        schedule explicitSchedule: SessionSchedule? = nil
     ) -> Quote? {
+        let cleanedExpiry = expiryId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
-              let snapshot = optionChain(underlying: normalized, expiryId: expiryId, tick: tick),
-              snapshot.expiryId == expiryId.trimmingCharacters(in: .whitespacesAndNewlines),
+              let snapshot = optionChain(underlying: normalized, expiryId: cleanedExpiry, tick: tick),
+              snapshot.expiryId == cleanedExpiry,
               let row = snapshot.rows.first(where: { abs($0.strike - strike) < 1e-9 }) else {
             return nil
         }
-        let side = (right == .call) ? row.call : row.put
-        let greeks = OptionGreeks(
-            impliedVolatility: side.impliedVolatility,
-            delta: side.delta,
-            gamma: side.gamma,
-            theta: side.theta,
-            vega: side.vega,
-            optionPrice: side.mid,
-            underlyingPrice: snapshot.spot
-        )
+
+        let isHeldContract = (normalized == heldOptionUnderlying
+            && cleanedExpiry == heldOptionExpiryId
+            && abs(strike - heldOptionStrike) < 1e-9
+            && right == .put)
+        let prevClose: Double? = isHeldContract ? heldOptionPreviousClose : nil
+
+        guard let timestamp else {
+            let side = (right == .call) ? row.call : row.put
+            let greeks = OptionGreeks(
+                impliedVolatility: side.impliedVolatility,
+                delta: side.delta,
+                gamma: side.gamma,
+                theta: side.theta,
+                vega: side.vega,
+                optionPrice: side.mid,
+                underlyingPrice: snapshot.spot
+            )
+            return Quote(
+                symbol: normalized,
+                last: side.last,
+                bid: side.bid,
+                ask: side.ask,
+                bidSize: 10,
+                askSize: 10,
+                previousClose: prevClose,
+                markPrice: side.mark ?? side.mid,
+                volume: side.volume,
+                openInterest: side.openInterest,
+                optionImpliedVolatility: side.impliedVolatility,
+                greeks: greeks,
+                feedKind: snapshot.feedKind,
+                lastTradeTimestamp: snapshot.asOfTimestamp
+            )
+        }
+
+        let optSchedule: SessionSchedule
+        if let explicitSchedule {
+            optSchedule = explicitSchedule
+        } else if let built = try? CanonicalMarket.optionContract(
+            underlying: normalized,
+            expiry: cleanedExpiry,
+            strike: strike,
+            right: right
+        ) {
+            optSchedule = BarGenerator.sessionSchedule(for: built)
+        } else {
+            optSchedule = .usOptions
+        }
+
+        let wall = EasternWallTime(date: timestamp)
+        let d = wall.calendarDate.mockDayOffset
+        let m = wall.minuteOfDay
+        let activeSession = optSchedule.session(wallTime: wall)
+
+        if activeSession != .closed && d == 0 && m == BarGenerator.canonicalNowMinuteET {
+            let side = (right == .call) ? row.call : row.put
+            let greeks = OptionGreeks(
+                impliedVolatility: side.impliedVolatility,
+                delta: side.delta,
+                gamma: side.gamma,
+                theta: side.theta,
+                vega: side.vega,
+                optionPrice: side.mid,
+                underlyingPrice: snapshot.spot
+            )
+            return Quote(
+                symbol: normalized,
+                last: side.last,
+                bid: side.bid,
+                ask: side.ask,
+                bidSize: 10,
+                askSize: 10,
+                previousClose: prevClose,
+                markPrice: side.mark ?? side.mid,
+                volume: side.volume,
+                openInterest: side.openInterest,
+                optionImpliedVolatility: side.impliedVolatility,
+                greeks: greeks,
+                feedKind: snapshot.feedKind,
+                lastTradeTimestamp: timestamp
+            )
+        }
+
+        let sideTemplate = (right == .call) ? row.call : row.put
+        let expiryDate = TradeDate(yyyymmdd: cleanedExpiry) ?? .canonicalMockToday
+        let baseDte = max(0, expiryDate.calendarDays(from: .canonicalMockToday))
+
+        func evaluateAt(dayOffset evalDay: Int, minuteET evalMin: Int) -> (mid: Double, spot: Double, greeks: OptionGreeks) {
+            let spot = BarGenerator.price(symbol: normalized, dayOffset: evalDay, minuteET: Double(evalMin)) ?? snapshot.spot
+            let tYears = max(
+                1e-6,
+                BlackScholes.timeToExpiryYears(dte: baseDte)
+                    + Double(-evalDay * 1_440 + BarGenerator.canonicalNowMinuteET - evalMin) / 525_600.0
+            )
+            let iv = isHeldContract
+                ? heldOptionSolvedIV
+                : optionImpliedVolatility(underlying: normalized, expiryId: cleanedExpiry, strike: strike, right: right, spot: spot)
+            let bs = BlackScholes.evaluate(
+                spot: spot,
+                strike: strike,
+                timeToExpiryYears: tYears,
+                volatility: iv,
+                right: right
+            )
+            let mid = max(0.01, isHeldContract ? heldOptionLiveMark(spot: spot) : KDMath.r2(bs.price))
+            let greeks = OptionGreeks(
+                impliedVolatility: KDMath.rd(iv, 4),
+                delta: isHeldContract ? heldOptionDelta : KDMath.rd(bs.delta, 3),
+                gamma: isHeldContract ? heldOptionGamma : KDMath.rd(bs.gamma, 4),
+                theta: isHeldContract ? heldOptionTheta : KDMath.rd(bs.theta, 3),
+                vega: isHeldContract ? heldOptionVega : KDMath.rd(bs.vega, 3),
+                optionPrice: mid,
+                underlyingPrice: spot
+            )
+            return (mid, spot, greeks)
+        }
+
+        if activeSession != .closed {
+            let priced = evaluateAt(dayOffset: d, minuteET: m)
+            let sp = KDMath.clamp(KDMath.r2(priced.mid * 0.02), 0.01, 0.30)
+            let bid = max(0.01, KDMath.r2(priced.mid - sp / 2.0))
+            let ask = max(KDMath.r2(bid + 0.01), KDMath.r2(priced.mid + sp / 2.0))
+            return Quote(
+                symbol: normalized,
+                last: priced.mid,
+                bid: bid,
+                ask: ask,
+                bidSize: 10,
+                askSize: 10,
+                previousClose: prevClose,
+                markPrice: priced.mid,
+                volume: sideTemplate.volume,
+                openInterest: sideTemplate.openInterest,
+                optionImpliedVolatility: priced.greeks.impliedVolatility,
+                greeks: priced.greeks,
+                feedKind: snapshot.feedKind,
+                lastTradeTimestamp: timestamp
+            )
+        }
+
+        // Option market is closed (`session == .closed`): no active bid/ask (`bid: nil, ask: nil, sizes: 0`), frozen at last active close.
+        let closeMoment: (day: Int, minute: Int)
+        if optSchedule.isTradingDay(wall.calendarDate) {
+            let regOpen = optSchedule.regularOpenMinute(on: wall.calendarDate) ?? 570
+            let extClose = optSchedule.afterHoursCloseMinute(on: wall.calendarDate)
+                ?? optSchedule.regularCloseMinute(on: wall.calendarDate)
+                ?? 960
+            if m >= extClose {
+                closeMoment = (d, extClose)
+            } else if let preOpen = optSchedule.preMarketOpenMinute(on: wall.calendarDate),
+                      let preClose = optSchedule.preMarketCloseMinute(on: wall.calendarDate),
+                      preClose > preOpen,
+                      m >= preClose && m < regOpen {
+                closeMoment = (d, preClose)
+            } else {
+                let prevTD = optSchedule.previousTradingDay(before: wall.calendarDate)
+                closeMoment = (prevTD.mockDayOffset, optSchedule.afterHoursCloseMinute(on: prevTD) ?? 960)
+            }
+        } else {
+            let prevTD = optSchedule.previousTradingDay(before: wall.calendarDate)
+            closeMoment = (prevTD.mockDayOffset, optSchedule.afterHoursCloseMinute(on: prevTD) ?? 960)
+        }
+
+        let closedEval = evaluateAt(dayOffset: closeMoment.day, minuteET: closeMoment.minute)
         return Quote(
             symbol: normalized,
-            last: side.last,
-            bid: side.bid,
-            ask: side.ask,
-            bidSize: 10,
-            askSize: 10,
-            previousClose: (normalized == heldOptionUnderlying
-                && expiryId == heldOptionExpiryId
-                && abs(strike - heldOptionStrike) < 1e-9
-                && right == .put) ? heldOptionPreviousClose : nil,
-            markPrice: side.mark ?? side.mid,
-            volume: side.volume,
-            openInterest: side.openInterest,
-            optionImpliedVolatility: side.impliedVolatility,
-            greeks: greeks,
+            last: closedEval.mid,
+            bid: nil,
+            ask: nil,
+            bidSize: 0,
+            askSize: 0,
+            previousClose: prevClose,
+            markPrice: closedEval.mid,
+            volume: sideTemplate.volume,
+            openInterest: sideTemplate.openInterest,
+            optionImpliedVolatility: closedEval.greeks.impliedVolatility,
+            greeks: closedEval.greeks,
             feedKind: snapshot.feedKind,
-            lastTradeTimestamp: snapshot.asOfTimestamp
+            lastTradeTimestamp: BarGenerator.easternTimestamp(dayOffset: closeMoment.day, minuteET: closeMoment.minute)
         )
     }
 

@@ -5,6 +5,7 @@ public enum HoursSentences: Sendable {
     // MARK: - Verbatim HOURS-SPEC.md §2 & §3 Sentences
 
     public static let optionsRegularOnly = "Options trade in regular hours only."
+    public static let earlyNotForOptions = "The Early sessions are for stocks and ETFs only."
     public static let earlyLimitOnly = "The Early sessions take limit orders only."
     public static let earlyDayOnly = "The Early sessions take DAY orders only."
     public static let earlyNoBracket = "A stop and target cannot be attached in the Early sessions (the stop is a stop order)."
@@ -85,9 +86,14 @@ public enum HoursSentences: Sendable {
             case .regular:
                 endMinute = schedule.defaultRegularCloseMinute
             case .extended, .earlyDay:
-                endMinute = (schedule.profile == .regularHoursOnly)
-                    ? schedule.defaultRegularCloseMinute
-                    : min(TradeDate.rollMinuteET, schedule.defaultRegularCloseMinute + schedule.afterHoursDurationMinutes)
+                switch schedule.profile {
+                case .regularHoursOnly:
+                    endMinute = schedule.defaultRegularCloseMinute
+                case .extendedOptions:
+                    endMinute = schedule.defaultExtendedCloseMinute
+                case .usEquities:
+                    endMinute = min(TradeDate.rollMinuteET, schedule.defaultRegularCloseMinute + schedule.afterHoursDurationMinutes)
+                }
             case .early:
                 endMinute = 1_260
             }
@@ -138,6 +144,30 @@ public enum HoursSentences: Sendable {
         }
 
         let isOption = query.assetKind == .option
+        let optionSupportsExtended = isOption
+            && (query.optionHasExtendedHours || query.schedule?.hasExtendedSessions == true)
+        let offeredChoices: [TradingHoursChoice]
+        if isOption {
+            offeredChoices = optionSupportsExtended ? [.regular, .extended] : [.regular]
+        } else {
+            offeredChoices = TradingHoursChoice.allCases
+        }
+
+        let extendedHoursHint: String?
+        if optionSupportsExtended {
+            let optSchedule: SessionSchedule
+            if let explicit = query.schedule, explicit.hasExtendedSessions {
+                optSchedule = explicit
+            } else {
+                optSchedule = SessionSchedule(profile: .extendedOptions, hasEarlySession: false)
+            }
+            extendedHoursHint = optSchedule.hint(for: .extended)
+        } else if !isOption {
+            extendedHoursHint = TradingHoursChoice.extended.hint
+        } else {
+            extendedHoursHint = nil
+        }
+
         let rawType = query.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let normalizedType: String
         if rawType == "MKT+OPG" {
@@ -149,8 +179,11 @@ public enum HoursSentences: Sendable {
         }
 
         func inertReason(for candidate: TradingHoursChoice) -> String? {
-            if isOption {
+            if isOption && !optionSupportsExtended {
                 return candidate == .regular ? nil : optionsRegularOnly
+            }
+            if optionSupportsExtended && candidate.requiresEarlySession {
+                return earlyNotForOptions
             }
             if query.isWorkingOrder {
                 return candidate == resolvedChoice ? nil : workingOrderKeepsHours
@@ -254,12 +287,12 @@ public enum HoursSentences: Sendable {
         }
 
         var warnings: [String] = []
-        if normalizedType == "MKT" && resolvedChoice == .extended && !isOption {
+        if normalizedType == "MKT" && resolvedChoice == .extended && (!isOption || optionSupportsExtended) {
             warnings.append(marketInExtendedWarning)
         }
 
         let lockedReason: String?
-        if isOption {
+        if isOption && !optionSupportsExtended {
             lockedReason = optionsRegularOnly
         } else if query.isWorkingOrder {
             lockedReason = workingOrderKeepsHours
@@ -270,6 +303,8 @@ public enum HoursSentences: Sendable {
         return HoursCombinationResult(
             isValid: problems.isEmpty,
             resolvedChoice: resolvedChoice,
+            offeredChoices: offeredChoices,
+            extendedHoursHint: extendedHoursHint,
             lockedReason: lockedReason,
             problems: problems,
             warnings: warnings,
@@ -305,6 +340,8 @@ public struct HoursCombinationQuery: Sendable, Hashable {
     public let isWorkingOrder: Bool
     public let serverVersion: Int?
     public let symbolSupportsEarly: Bool
+    public let optionHasExtendedHours: Bool
+    public let schedule: SessionSchedule?
 
     public init(
         assetKind: AssetKind = .stock,
@@ -318,7 +355,9 @@ public struct HoursCombinationQuery: Sendable, Hashable {
         hasGoodAfterTime: Bool = false,
         isWorkingOrder: Bool = false,
         serverVersion: Int? = nil,
-        symbolSupportsEarly: Bool = true
+        symbolSupportsEarly: Bool = true,
+        optionHasExtendedHours: Bool = false,
+        schedule: SessionSchedule? = nil
     ) {
         self.assetKind = assetKind
         self.orderType = orderType
@@ -332,6 +371,8 @@ public struct HoursCombinationQuery: Sendable, Hashable {
         self.isWorkingOrder = isWorkingOrder
         self.serverVersion = serverVersion
         self.symbolSupportsEarly = symbolSupportsEarly
+        self.optionHasExtendedHours = optionHasExtendedHours
+        self.schedule = schedule
     }
 }
 
@@ -339,6 +380,8 @@ public struct HoursCombinationQuery: Sendable, Hashable {
 public struct HoursCombinationResult: Sendable, Hashable {
     public let isValid: Bool
     public let resolvedChoice: TradingHoursChoice
+    public let offeredChoices: [TradingHoursChoice]
+    public let extendedHoursHint: String?
     public let lockedReason: String?
     public let problems: [HoursCombinationProblem]
     public let warnings: [String]
@@ -349,6 +392,8 @@ public struct HoursCombinationResult: Sendable, Hashable {
     public init(
         isValid: Bool,
         resolvedChoice: TradingHoursChoice,
+        offeredChoices: [TradingHoursChoice] = TradingHoursChoice.allCases,
+        extendedHoursHint: String? = nil,
         lockedReason: String?,
         problems: [HoursCombinationProblem],
         warnings: [String],
@@ -358,6 +403,8 @@ public struct HoursCombinationResult: Sendable, Hashable {
     ) {
         self.isValid = isValid
         self.resolvedChoice = resolvedChoice
+        self.offeredChoices = offeredChoices
+        self.extendedHoursHint = extendedHoursHint
         self.lockedReason = lockedReason
         self.problems = problems
         self.warnings = warnings

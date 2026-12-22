@@ -275,6 +275,98 @@ public enum CanonicalMarket: Sendable {
     /// Complete 49-instrument US symbol list (`44` `KD.UNIVERSE` + `5` extra lock-search stocks).
     public static let allSymbols: [String] = dataKitUniverseSymbols + lockExtraStockSymbols
 
+    /// Underlyings whose listed US options carry the extended option session (`7:30–9:25 AM` and `9:30 AM–4:15 PM` ET; `1:15 PM` on half days, `GATEWAY-FACTS.md` §Hours).
+    public static let extendedSessionOptionUnderlyings: Set<String> = [
+        "AAPL", "TSLA", "SPY", "QQQ", "F", "PFE"
+    ]
+
+    /// Broad-based ETF underlyings among `extendedSessionOptionUnderlyings` whose `liquidHours` regular session runs until `4:15 PM` ET (`1:00 PM` on half days).
+    public static let extendedRegular415OptionUnderlyings: Set<String> = [
+        "SPY", "QQQ"
+    ]
+
+    /// Returns `true` when options on `rawSymbol` have the extended option session (`AAPL`, `TSLA`, `SPY`, `QQQ`, `F`, `PFE`), and `false` for all others.
+    public static func optionHasExtendedSession(underlying rawSymbol: String) -> Bool {
+        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol) else {
+            return false
+        }
+        return extendedSessionOptionUnderlyings.contains(normalized)
+    }
+
+    /// Builds IB-format `tradingHours` and `liquidHours` schedule strings for options on `rawSymbol` starting from `anchorDate` (`GATEWAY-FACTS.md` §Hours).
+    public static func optionScheduleStrings(
+        underlying rawSymbol: String,
+        anchorDate: TradeDate = canonicalTradeDate,
+        tradingDaysCount: Int = 5
+    ) -> (tradingHours: String, liquidHours: String) {
+        let normalized = (try? Contract.normalizeUSSymbol(rawSymbol))
+            ?? rawSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let hasExtended = extendedSessionOptionUnderlyings.contains(normalized)
+        let has415Liquid = extendedRegular415OptionUnderlyings.contains(normalized)
+
+        var tradingEntries: [String] = []
+        var liquidEntries: [String] = []
+        var cursorOffset = anchorDate.mockDayOffset
+        var collected = 0
+        var scanned = 0
+        while collected < max(1, tradingDaysCount) && scanned < 21 {
+            let td = TradeDate(mockDayOffset: cursorOffset)
+            let dStr = td.yyyymmdd
+            if BarGenerator.isTradingDay(dayOffset: cursorOffset) {
+                let isHalf = BarGenerator.isHalfDay(dayOffset: cursorOffset)
+                if hasExtended {
+                    let extCloseHHMM = isHalf ? "1315" : "1615"
+                    let liqCloseHHMM = isHalf ? "1300" : (has415Liquid ? "1615" : "1600")
+                    tradingEntries.append("\(dStr):0730-\(dStr):0925")
+                    tradingEntries.append("\(dStr):0930-\(dStr):\(extCloseHHMM)")
+                    liquidEntries.append("\(dStr):0930-\(dStr):\(liqCloseHHMM)")
+                } else {
+                    let regCloseHHMM = isHalf ? "1300" : "1600"
+                    tradingEntries.append("\(dStr):0930-\(dStr):\(regCloseHHMM)")
+                    liquidEntries.append("\(dStr):0930-\(dStr):\(regCloseHHMM)")
+                }
+                collected += 1
+            } else if td.weekday.isWeekday {
+                tradingEntries.append("\(dStr):CLOSED")
+                liquidEntries.append("\(dStr):CLOSED")
+            }
+            cursorOffset += 1
+            scanned += 1
+        }
+        return (
+            tradingHours: tradingEntries.joined(separator: ";"),
+            liquidHours: liquidEntries.joined(separator: ";")
+        )
+    }
+
+    /// Builds a simulated US option `Contract` populated with its underlying's paper-Gateway `tradingHours` and `liquidHours`.
+    public static func optionContract(
+        underlying: String,
+        expiry: String,
+        strike: Double,
+        right: OptionRight,
+        multiplier: Int = 100,
+        conId: Int? = nil,
+        exchange: String = "SMART",
+        tradingClass: String? = nil,
+        minTick: Double = 0.01
+    ) throws(DomainScopeError) -> Contract {
+        let hours = optionScheduleStrings(underlying: underlying)
+        return try Contract.option(
+            underlying: underlying,
+            expiry: expiry,
+            strike: strike,
+            right: right,
+            multiplier: multiplier,
+            conId: conId,
+            exchange: exchange,
+            tradingClass: tradingClass,
+            minTick: minTick,
+            tradingHours: hours.tradingHours,
+            liquidHours: hours.liquidHours
+        )
+    }
+
     private static let equityTradingHoursText =
         "Mon\u{2013}Fri ET \u{00B7} Early 8:00\u{2013}9:00 PM the evening before (Sunday from 6:00 PM) \u{00B7} overnight 9:00 PM\u{2013}4:00 AM \u{00B7} pre-market 4:00\u{2013}9:30 AM \u{00B7} regular 9:30 AM\u{2013}4:00 PM \u{00B7} after-hours 4:00\u{2013}8:00 PM"
 
@@ -683,11 +775,35 @@ public enum CanonicalMarket: Sendable {
                 }
                 let rule = try PriceIncrementRule(ruleId: 110, bands: bands)
                 let optTypes = ["LMT", "MKT", "MTL", "STP", "STP LMT", "TRAIL", "TRAIL LIMIT", "MIT", "LIT", "REL"]
+                let defaultHours = optionScheduleStrings(underlying: underlyingSpec.symbol)
+                let resolvedTradingHours = inputContract.tradingHours ?? defaultHours.tradingHours
+                let resolvedLiquidHours = inputContract.liquidHours ?? defaultHours.liquidHours
+                let enrichedContract: Contract
+                if inputContract.tradingHours == nil && inputContract.liquidHours == nil {
+                    enrichedContract = try Contract(
+                        conId: inputContract.conId,
+                        symbol: inputContract.symbol,
+                        name: inputContract.name,
+                        kind: .option,
+                        currency: inputContract.currency,
+                        exchange: inputContract.exchange,
+                        primaryExchange: inputContract.primaryExchange,
+                        option: opt,
+                        minTick: inputContract.minTick,
+                        marketRuleIds: inputContract.marketRuleIds.isEmpty ? [110] : inputContract.marketRuleIds,
+                        tradingHours: resolvedTradingHours,
+                        liquidHours: resolvedLiquidHours,
+                        supportedOrderTypes: inputContract.supportedOrderTypes.isEmpty ? optTypes : inputContract.supportedOrderTypes
+                    )
+                } else {
+                    enrichedContract = inputContract
+                }
                 return ContractMetadata(
-                    contract: inputContract,
+                    contract: enrichedContract,
                     timeZoneId: "America/New_York",
-                    tradingHours: "Mon\u{2013}Fri ET \u{00B7} regular 9:30 AM\u{2013}\(underlyingSpec.kind == .etf ? "4:15 PM" : "4:00 PM")",
-                    schedule: BarGenerator.sessionSchedule(for: inputContract, timeZoneId: "America/New_York"),
+                    tradingHours: resolvedTradingHours,
+                    liquidHours: resolvedLiquidHours,
+                    schedule: BarGenerator.sessionSchedule(for: enrichedContract, timeZoneId: "America/New_York"),
                     priceIncrementRule: rule,
                     supportedOrderTypes: optTypes,
                     validExchanges: ["SMART", "CBOE"],
@@ -789,16 +905,9 @@ public enum CanonicalMarket: Sendable {
 
     // MARK: - Symbol Search (`KD.search`, `KLL.search`)
 
-    /// Normalizes a search query (`"brk.b"`, `"brk-b"`, `"brk/b"` -> `"BRK B"`, `locklist.js` `norm`).
+    /// Normalizes a search query (`"brk.b"`, `"brk-b"`, `"brk/b"` -> `"BRK B"`, while preserving non-share-class punctuation such as `"Amazon.com"`, `GATEWAY-FACTS.md` §Search).
     public static func normalizeSearchQuery(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !trimmed.isEmpty else { return "" }
-        let replaced = trimmed.map { ch -> Character in
-            (ch == "." || ch == "/" || ch == "-") ? " " : ch
-        }
-        return String(replaced)
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
+        Contract.normalizeSymbolSearchQuery(raw).uppercased()
     }
 
     /// Searches US stocks, ETFs, and read-only indices (`KeelBroker.searchSymbols`, `KD.search`).
@@ -811,7 +920,6 @@ public enum CanonicalMarket: Sendable {
         includeLockOnlyStocks: Bool = true
     ) -> [SymbolSearchMatch] {
         let u = normalizeSearchQuery(rawQuery)
-        let rawTrimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !u.isEmpty, limit > 0 else { return [] }
 
         let pool = includeLockOnlyStocks ? allSymbols : dataKitUniverseSymbols
@@ -825,9 +933,9 @@ public enum CanonicalMarket: Sendable {
             let n = spec.name.uppercased()
             let words = n.split { !($0.isLetter || $0.isNumber) }.map(String.init)
             let r: Int
-            if sym == u || sym == rawTrimmed {
+            if sym == u {
                 r = 0
-            } else if sym.hasPrefix(u) || (!rawTrimmed.isEmpty && sym.hasPrefix(rawTrimmed)) {
+            } else if sym.hasPrefix(u) {
                 r = 1
             } else if n.hasPrefix(u) {
                 r = 2
@@ -956,7 +1064,7 @@ public enum CanonicalMarket: Sendable {
 
     /// Contract of the canonical held `TSLA Dec 18 340 P` short put position (`conId: 767929910`).
     public static let heldTSLAPutContract: Contract = {
-        if let built = try? Contract.option(
+        if let built = try? optionContract(
             underlying: "TSLA",
             expiry: "20261218",
             strike: 340.0,
@@ -1195,7 +1303,10 @@ public enum CanonicalMarket: Sendable {
             accruedDividends: 42.18,
             accruedInterest: -42.38,
             sma: 96_410.00,
-            cushion: 0.49,
+            cushion: AccountProjection.computeCushion(
+                excessLiquidity: 122_059.00,
+                netLiquidation: canonicalNetLiquidation
+            ),
             dayTradesRemaining: 3,
             dayTradesRemainingWindow: [3, 3, 4, 4, 4],
             asOfLabel: accountAsOfLabel,

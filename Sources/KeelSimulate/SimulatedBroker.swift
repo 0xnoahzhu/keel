@@ -60,6 +60,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var outageLostAt: Date?
     private var outageRetryAttempts: Int = 0
     private var outageFrozenOverrides: [String: Double]?
+    private var clockBaselineTimestamp: Date
     private var lastEvaluatedMinuteET: Int = CanonicalMarket.canonicalMinuteET
 
     private var subscriptions = SimulatedSubscriptionTracker()
@@ -91,11 +92,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         port: Int = 4_002,
         clientId: Int = 0,
         accountId: String = CanonicalMarket.accountId,
-        accountMode: AccountMode = CanonicalMarket.accountMode,
+        accountMode: AccountMode? = nil,
         serverVersion: Int = GatewayInfoSnapshot.defaultMockServerVersion,
         gatewayVersionLabel: String? = nil
     ) {
+        _ = accountMode
         self.clock = clock
+        self.clockBaselineTimestamp = clock.now
+        self.lastEvaluatedMinuteET = EasternWallTime(date: clock.now).minuteOfDay
         self.tickInterval = tickInterval
         let (sec, atto) = tickInterval.components
         let computedSeconds = Double(sec) + Double(atto) * 1e-18
@@ -103,8 +107,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         self.host = host
         self.port = port
         self.clientId = clientId
-        self.accountId = (try? AccountMode.validateAccountId(accountId)) ?? CanonicalMarket.accountId
-        self.accountMode = accountMode
+        let resolvedAccountId = (try? AccountMode.validateAccountId(accountId)) ?? CanonicalMarket.accountId
+        let resolvedAccountMode = AccountMode.inferred(fromAccountId: resolvedAccountId)
+        self.accountId = resolvedAccountId
+        self.accountMode = resolvedAccountMode
         self.serverVersion = serverVersion
         self.gatewayVersionLabel = gatewayVersionLabel
             ?? (serverVersion >= 228 ? GatewayInfoSnapshot.defaultGatewayVersionLabel : "IB Gateway 10.50")
@@ -144,7 +150,6 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let initialCompleted = CanonicalMarket.completedOrdersToday
         self.completedOrderRecords = initialCompleted
 
-        let resolvedAccountId = (try? AccountMode.validateAccountId(accountId)) ?? CanonicalMarket.accountId
         let resolvedGatewayLabel = gatewayVersionLabel
             ?? (serverVersion >= 228 ? GatewayInfoSnapshot.defaultGatewayVersionLabel : "IB Gateway 10.50")
         let initialFarms: [BrokerDataFarmStatus] = [
@@ -155,19 +160,19 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         ]
         let initialConnection: BrokerConnectionState = .connected(
             accountId: resolvedAccountId,
-            mode: accountMode,
+            mode: resolvedAccountMode,
             serverVersion: serverVersion,
             readOnly: false,
             farms: initialFarms
         )
-        let initialNow = max(clock.now, CanonicalMarket.canonicalTimestamp)
+        let initialNow = clock.now
         let initialSubscriptions = SimulatedSubscriptionTracker()
         let initialGateway = GatewayInfoSnapshot(
             host: host,
             port: port,
             clientId: clientId,
             accountId: resolvedAccountId,
-            accountMode: accountMode,
+            accountMode: resolvedAccountMode,
             serverVersion: serverVersion,
             gatewayVersionLabel: resolvedGatewayLabel,
             isReadOnlyAPI: false,
@@ -182,11 +187,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         )
         let seedPositions = CanonicalMarket.positions(tick: 0)
         let seedBaseAcct = CanonicalMarket.accountFigures(tick: 0)
-        let seedAccount = (resolvedAccountId == seedBaseAcct.accountId && accountMode == seedBaseAcct.mode)
+        let seedAccount = (resolvedAccountId == seedBaseAcct.accountId && resolvedAccountMode == seedBaseAcct.mode)
             ? seedBaseAcct
             : ((try? AccountFigures(
                 accountId: resolvedAccountId,
-                mode: accountMode,
+                mode: resolvedAccountMode,
                 currency: "USD",
                 netLiquidation: seedBaseAcct.netLiquidation,
                 dayPnL: seedBaseAcct.dayPnL,
@@ -1365,7 +1370,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         outageLostAt = nil
         outageRetryAttempts = 0
         outageFrozenOverrides = nil
-        lastEvaluatedMinuteET = CanonicalMarket.canonicalMinuteET
+        clockBaselineTimestamp = clock.now
+        lastEvaluatedMinuteET = EasternWallTime(date: clock.now).minuteOfDay
 
         subscriptions.reset()
         priceOverrides.removeAll()
@@ -1725,15 +1731,16 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         let matchContext = SimulatedMatchContext(
             tick: tick,
+            timestamp: timestamp,
             dayOffset: dayOffset,
             minuteET: minuteET,
             previousMinuteET: prevMinute,
             session: session,
             isTradingDay: isTrading,
             regularCloseMinuteET: closeMin,
-            accountCushion: preAcct.cushion,
+            accountCushion: preAcct.computedCushion,
             quoteForContract: { contract in
-                Self.resolveQuoteStatic(for: contract, atTick: tick, overrides: overridesSnapshot)
+                Self.resolveQuoteStatic(for: contract, atTick: tick, overrides: overridesSnapshot, timestamp: timestamp)
             }
         )
 
@@ -1756,10 +1763,16 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         // Record executions & update ledger.
         let tradeDayOffset = BarGenerator.tradeDateOffset(dayOffset: dayOffset, minuteET: minuteET)
         for slice in outcome.fillSlices {
+            let fillSession: SessionKind
+            if slice.contract.kind == .option {
+                fillSession = BarGenerator.sessionSchedule(for: slice.contract).session(at: timestamp)
+            } else {
+                fillSession = session
+            }
             if let exec = applyFillSliceToLedger(
                 slice,
                 timestamp: timestamp,
-                session: session,
+                session: fillSession,
                 tradeDayOffset: tradeDayOffset
             ) {
                 emitted.append(.executionRecorded(exec))
@@ -2145,7 +2158,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let buyingPower = KDMath.r2(max(0.0, base.buyingPower - 4.0 * sessionInitMarginDelta - 4.0 * sessionCommissionTotal))
         let realized = KDMath.r2(base.realizedPnL + sessionRealizedTotal)
         let leverage = netLiq > 0 ? KDMath.r2((abs(stockMV) + abs(optionMV)) / netLiq) : 0.0
-        let cushion = netLiq > 0 ? KDMath.r2(max(0.0, excessLiq / netLiq)) : 0.0
+        let cushion = AccountProjection.computeCushion(excessLiquidity: excessLiq, netLiquidation: netLiq)
 
         if let updated = try? AccountFigures(
             accountId: accountId,
@@ -2184,12 +2197,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     private func computeWhatIfPreview(for request: BrokerOrderRequest) -> OrderWhatIfPreview {
         let tick = effectiveQuoteTick
+        let now = currentSimulationTimestamp(forTick: tick)
         let pos = buildPositions(atTick: tick)
         let acct = buildAccountFigures(atTick: tick, positions: pos)
         let overridesSnapshot = priceOverrides
 
         let px = SimulatedOrderMatcher.previewReferencePrice(for: request) { contract in
-            Self.resolveQuoteStatic(for: contract, atTick: tick, overrides: overridesSnapshot)
+            Self.resolveQuoteStatic(for: contract, atTick: tick, overrides: overridesSnapshot, timestamp: now)
         }
 
         let imBefore = acct.initialMargin
@@ -2299,7 +2313,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     private func resolveQuote(for contract: Contract, atTick tick: Int) -> Quote? {
-        Self.resolveQuoteStatic(for: contract, atTick: tick, overrides: activeClientOverrides)
+        let now = currentSimulationTimestamp(forTick: tick)
+        return Self.resolveQuoteStatic(
+            for: contract,
+            atTick: tick,
+            overrides: activeClientOverrides,
+            timestamp: now
+        )
     }
 
     private func resolveUnderlyingSpot(symbol: String, atTick tick: Int) -> Double {
@@ -2318,19 +2338,28 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private static func resolveQuoteStatic(
         for contract: Contract,
         atTick tick: Int,
-        overrides: [String: Double]
+        overrides: [String: Double],
+        timestamp: Date? = nil
     ) -> Quote? {
         let key = SimulatedSubscriptionTracker.subscriptionKey(for: contract)
 
         if contract.kind == .option, let opt = contract.option {
+            let optSchedule = BarGenerator.sessionSchedule(for: contract)
+            let effectiveTimestamp = timestamp ?? BarGenerator.easternTimestamp(
+                dayOffset: 0,
+                minuteET: BarGenerator.canonicalNowMinuteET,
+                second: Int(KDMath.jsRound(Double(max(0, tick)) * 1.5))
+            )
+            let optSession = optSchedule.session(at: effectiveTimestamp)
+            let isOptionMarketOpen = (optSession != .closed)
             let underlyingKey = CanonicalMarket.contract(for: contract.symbol)
                 .map(SimulatedSubscriptionTracker.subscriptionKey(for:)) ?? "STK:\(contract.symbol)"
             let underlyingOverride = overrides[underlyingKey]
 
             if let directOptPx = overrides[key] {
                 let inc = SimulatedOrderMatcher.priceIncrement(for: contract, at: directOptPx)
-                let bid = max(0.01, KDMath.r2(directOptPx - inc))
-                let ask = KDMath.r2(directOptPx + inc)
+                let bid: Double? = isOptionMarketOpen ? max(0.01, KDMath.r2(directOptPx - inc)) : nil
+                let ask: Double? = isOptionMarketOpen ? KDMath.r2(directOptPx + inc) : nil
                 let spot = underlyingOverride
                     ?? BarGenerator.lastPrice(symbol: contract.symbol, tick: tick)
                     ?? 100.0
@@ -2346,17 +2375,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     last: directOptPx,
                     bid: bid,
                     ask: ask,
-                    bidSize: 10,
-                    askSize: 10,
+                    bidSize: isOptionMarketOpen ? 10 : 0,
+                    askSize: isOptionMarketOpen ? 10 : 0,
                     markPrice: directOptPx,
                     optionImpliedVolatility: model?.impliedVolatility,
                     greeks: model?.greeks,
                     feedKind: feed,
-                    lastTradeTimestamp: BarGenerator.easternTimestamp(
-                        dayOffset: 0,
-                        minuteET: BarGenerator.canonicalNowMinuteET,
-                        second: Int(KDMath.jsRound(Double(tick) * 1.5))
-                    )
+                    lastTradeTimestamp: effectiveTimestamp
                 )
             }
 
@@ -2369,25 +2394,21 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                ) {
                 let mid = max(0.01, KDMath.r2(model.optionPrice ?? 0.05))
                 let sp = KDMath.clamp(KDMath.r2(mid * 0.02), 0.01, 0.30)
-                let bid = max(0.01, KDMath.r2(mid - sp / 2.0))
-                let ask = max(KDMath.r2(bid + 0.01), KDMath.r2(mid + sp / 2.0))
+                let bidVal = max(0.01, KDMath.r2(mid - sp / 2.0))
+                let askVal = max(KDMath.r2(bidVal + 0.01), KDMath.r2(mid + sp / 2.0))
                 let feed = CanonicalMarket.rawInstrumentSpec(for: contract.symbol)?.feedKind ?? .live
                 return Quote(
                     symbol: contract.symbol,
                     last: mid,
-                    bid: bid,
-                    ask: ask,
-                    bidSize: 10,
-                    askSize: 10,
+                    bid: isOptionMarketOpen ? bidVal : nil,
+                    ask: isOptionMarketOpen ? askVal : nil,
+                    bidSize: isOptionMarketOpen ? 10 : 0,
+                    askSize: isOptionMarketOpen ? 10 : 0,
                     markPrice: mid,
                     optionImpliedVolatility: model.impliedVolatility,
                     greeks: model.greeks,
                     feedKind: feed,
-                    lastTradeTimestamp: BarGenerator.easternTimestamp(
-                        dayOffset: 0,
-                        minuteET: BarGenerator.canonicalNowMinuteET,
-                        second: Int(KDMath.jsRound(Double(tick) * 1.5))
-                    )
+                    lastTradeTimestamp: effectiveTimestamp
                 )
             }
 
@@ -2396,7 +2417,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 expiryId: opt.expiry,
                 strike: opt.strike,
                 right: opt.right,
-                tick: tick
+                tick: tick,
+                at: timestamp,
+                schedule: optSchedule
             ) {
                 return chainQuote
             }
@@ -2410,20 +2433,21 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             ) {
                 let mid = max(0.01, KDMath.r2(fallbackModel.optionPrice ?? 0.05))
                 let sp = KDMath.clamp(KDMath.r2(mid * 0.02), 0.01, 0.30)
-                let bid = max(0.01, KDMath.r2(mid - sp / 2.0))
-                let ask = max(KDMath.r2(bid + 0.01), KDMath.r2(mid + sp / 2.0))
+                let bidVal = max(0.01, KDMath.r2(mid - sp / 2.0))
+                let askVal = max(KDMath.r2(bidVal + 0.01), KDMath.r2(mid + sp / 2.0))
                 let feed = CanonicalMarket.rawInstrumentSpec(for: contract.symbol)?.feedKind ?? .live
                 return Quote(
                     symbol: contract.symbol,
                     last: mid,
-                    bid: bid,
-                    ask: ask,
-                    bidSize: 10,
-                    askSize: 10,
+                    bid: isOptionMarketOpen ? bidVal : nil,
+                    ask: isOptionMarketOpen ? askVal : nil,
+                    bidSize: isOptionMarketOpen ? 10 : 0,
+                    askSize: isOptionMarketOpen ? 10 : 0,
                     markPrice: mid,
                     optionImpliedVolatility: fallbackModel.impliedVolatility,
                     greeks: fallbackModel.greeks,
-                    feedKind: feed
+                    feedKind: feed,
+                    lastTradeTimestamp: effectiveTimestamp
                 )
             }
             return nil
@@ -2543,6 +2567,20 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 }
             }
         }
+        if !request.comboLegs.isEmpty && request.tradingHours != .regular {
+            throw .invalidOrderRequest(OrderValidator.comboRegularOnlyReason)
+        }
+        if request.contract.kind == .option && request.comboLegs.isEmpty {
+            if request.tradingHours.requiresEarlySession {
+                throw .invalidOrderRequest(HoursSentences.earlyNotForOptions)
+            }
+            if request.tradingHours == .extended {
+                let optSchedule = BarGenerator.sessionSchedule(for: request.contract)
+                if !optSchedule.hasExtendedSessions {
+                    throw .invalidOrderRequest(HoursSentences.optionsRegularOnly)
+                }
+            }
+        }
         if (request.tradingHours == .early || request.tradingHours == .earlyDay)
             && serverVersion < HoursSentences.earlyMinimumServerVersion {
             throw .invalidOrderRequest(HoursSentences.earlyNeedsGateway1053)
@@ -2635,11 +2673,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     private func currentSimulationTimestamp(forTick tick: Int) -> Date {
         let clockNow = clock.now
-        let tickDate = BarGenerator.easternTimestamp(
-            dayOffset: 0,
-            minuteET: BarGenerator.canonicalNowMinuteET,
-            second: Int(KDMath.jsRound(Double(max(0, tick)) * 1.5))
-        )
+        let tickSeconds = KDMath.jsRound(Double(max(0, tick)) * 1.5)
+        if clockNow < clockBaselineTimestamp {
+            clockBaselineTimestamp = clockNow.addingTimeInterval(-tickSeconds)
+        }
+        let tickDate = clockBaselineTimestamp.addingTimeInterval(tickSeconds)
         return max(clockNow, tickDate)
     }
 

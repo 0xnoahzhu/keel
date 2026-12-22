@@ -1753,4 +1753,99 @@ struct AlertEngineTests {
             Issue.record("Expected FastMoveWindow to preserve continuous 3-minute coverage across 10s sample spacing.")
         }
     }
+
+    // MARK: - 10. T22 Contract-Driven Option Alert Sessions (AAPL Extended vs KO Regular-Only)
+
+    @Test("Option contract alerts follow extended vs regular-only contract hours across Tue Dec 22 2026 moments")
+    func extendedVsRegularOnlyOptionAlertSessions() throws {
+        let tueDec22 = TradeDate(year: 2026, month: 12, day: 22)
+        let extOptionTrading = "20261222:0730-20261222:0925;20261222:0930-20261222:1615;20261223:0730-20261223:0925;20261223:0930-20261223:1615;20261224:0730-20261224:0925;20261224:0930-20261224:1315"
+        let aaplOptionLiquid = "20261222:0930-20261222:1600;20261223:0930-20261223:1600;20261224:0930-20261224:1300"
+        let koOptionHours = "20261222:0930-20261222:1600;20261223:0930-20261223:1600;20261224:0930-20261224:1300"
+
+        let aaplOpt = try Contract.option(
+            underlying: "AAPL",
+            expiry: "20261231",
+            strike: 225,
+            right: .call,
+            tradingHours: extOptionTrading,
+            liquidHours: aaplOptionLiquid
+        )
+        let koOpt = try Contract.option(
+            underlying: "KO",
+            expiry: "20261231",
+            strike: 65,
+            right: .call,
+            tradingHours: koOptionHours,
+            liquidHours: koOptionHours
+        )
+
+        let aaplSubj = try AlertSubject.forContract(aaplOpt)
+        let koSubj = try AlertSubject.forContract(koOpt)
+
+        #expect(AlertHoursChoice.preMarketToAfterHours.effectiveSessions(for: aaplSubj, conditionKind: .optionPriceAbove) == [.pre, .regular, .after])
+        #expect(AlertHoursChoice.allSessions.effectiveSessions(for: aaplSubj, conditionKind: .optionPriceAbove) == [.pre, .regular, .after])
+        #expect(AlertHoursChoice.regularOnly.effectiveSessions(for: aaplSubj, conditionKind: .optionPriceAbove) == [.regular])
+        #expect(AlertHoursChoice.preMarketToAfterHours.effectiveSessions(for: koSubj, conditionKind: .optionPriceAbove) == [.regular])
+
+        let aaplRule = try AlertRule(
+            id: "aapl-opt",
+            subject: aaplSubj,
+            condition: AlertCondition(kind: .optionPriceAbove, parameters: [.value: .number(5.00)]),
+            repeatRule: .everyTime,
+            hours: .preMarketToAfterHours,
+            lastEvaluatedValue: 4.50
+        )
+        let koRule = try AlertRule(
+            id: "ko-opt",
+            subject: koSubj,
+            condition: AlertCondition(kind: .optionPriceAbove, parameters: [.value: .number(2.00)]),
+            repeatRule: .everyTime,
+            hours: .preMarketToAfterHours,
+            lastEvaluatedValue: 1.50
+        )
+
+        func snapshotAt(hour: Int, minute: Int, aaplMid: Double, koMid: Double) -> AlertMarketSnapshot {
+            AlertMarketSnapshot(
+                timestamp: tueDec22.easternDate(hour: hour, minute: minute),
+                quotesByContractId: [
+                    aaplOpt.id: Quote(symbol: "AAPL", last: aaplMid, bid: aaplMid - 0.05, ask: aaplMid + 0.05, feedKind: .live),
+                    koOpt.id: Quote(symbol: "KO", last: koMid, bid: koMid - 0.05, ask: koMid + 0.05, feedKind: .live)
+                ]
+            )
+        }
+
+        // 7:29 AM: both outside hours; AAPL opens 7:30 AM ET, KO opens 9:30 AM ET
+        let s729 = snapshotAt(hour: 7, minute: 29, aaplMid: 5.20, koMid: 2.20)
+        #expect(AlertEvaluator.statusLine(for: aaplRule, snapshot: s729) == "Outside its hours \u{00B7} from 7:30 AM ET")
+        #expect(AlertEvaluator.statusLine(for: koRule, snapshot: s729) == "Options trade in regular hours only \u{00B7} from 9:30 AM ET")
+        #expect(AlertEvaluator.evaluate(state: AlertEngineState(rules: [aaplRule, koRule]), snapshot: s729).deliveries.isEmpty)
+
+        // 7:30 AM: AAPL option sounds in pre-market; KO option stays silent
+        let s730 = snapshotAt(hour: 7, minute: 30, aaplMid: 5.20, koMid: 2.20)
+        let res730 = AlertEvaluator.evaluate(state: AlertEngineState(rules: [aaplRule, koRule]), snapshot: s730)
+        #expect(res730.deliveries.compactMap(\.alertId) == ["aapl-opt"])
+
+        // 9:25 AM: 5-minute pre-open pause — AAPL option is outside hours until 9:30 AM ET
+        let s925 = snapshotAt(hour: 9, minute: 25, aaplMid: 5.20, koMid: 2.20)
+        #expect(AlertEvaluator.statusLine(for: aaplRule, snapshot: s925) == "Outside its hours \u{00B7} from 9:30 AM ET")
+        #expect(AlertEvaluator.evaluate(state: AlertEngineState(rules: [aaplRule, koRule]), snapshot: s925).deliveries.isEmpty)
+
+        // 9:30 AM: both AAPL and KO options sound in regular hours
+        let s930 = snapshotAt(hour: 9, minute: 30, aaplMid: 5.20, koMid: 2.20)
+        let res930 = AlertEvaluator.evaluate(state: AlertEngineState(rules: [aaplRule, koRule]), snapshot: s930)
+        #expect(Set(res930.deliveries.compactMap(\.alertId)) == ["aapl-opt", "ko-opt"])
+
+        // 4:00 PM & 4:14 PM: AAPL option sounds in its 4:00–4:15 PM extended tail; KO option is closed
+        for min in [0, 14] {
+            let sAfter = snapshotAt(hour: 16, minute: min, aaplMid: 5.20, koMid: 2.20)
+            let resAfter = AlertEvaluator.evaluate(state: AlertEngineState(rules: [aaplRule, koRule]), snapshot: sAfter)
+            #expect(resAfter.deliveries.compactMap(\.alertId) == ["aapl-opt"])
+        }
+
+        // 4:15 PM: AAPL option closes until Wed 7:30 AM ET
+        let s415 = snapshotAt(hour: 16, minute: 15, aaplMid: 5.20, koMid: 2.20)
+        #expect(AlertEvaluator.statusLine(for: aaplRule, snapshot: s415) == "Outside its hours \u{00B7} from Wed 7:30 AM ET")
+        #expect(AlertEvaluator.evaluate(state: AlertEngineState(rules: [aaplRule, koRule]), snapshot: s415).deliveries.isEmpty)
+    }
 }

@@ -1532,7 +1532,8 @@ struct OrderValidationTests {
         #expect(decodedOptDraft.orderType == "STP LMT")
         #expect(decodedOptDraft.sizeMode == .shares)
         #expect(!decodedOptDraft.hasBracket)
-        #expect(decodedOptDraft.tradingHours == .regular)
+        #expect(decodedOptDraft.tradingHours == .extended)
+        #expect(!OrderValidator.check(decodedOptDraft).isValid)
 
         // ReviewArmingState guards against NaN/Infinity elapsed time and refused preview without text
         var arm = ReviewArmingState(warnings: [], elapsedSeconds: .infinity)
@@ -1584,5 +1585,105 @@ struct OrderValidationTests {
         let hugeOverflowQty = parse("buy \(huge310) nvda")
         #expect(hugeOverflowQty.isOrderCommand && !hugeOverflowQty.isValid)
         #expect(OrderPriceGrid.parsePriceInput(huge310, quote: quotes["NVDA"], contract: nvda) == .failure(.invalidPrice(OrderPriceGrid.invalidPriceInputMessage)))
+    }
+
+    // MARK: - T22 Extended-Session vs Regular-Only Option Order Rules
+
+    @Test("AAPL extended-session option order with Extended hours passes checks while KO regular-only option cannot choose Extended hours, and Early choices never apply to options")
+    func extendedSessionVsRegularOnlyOptionOrderRules() throws {
+        let account = try Self.makeAccount()
+        let extOptionTrading = "20261222:0730-20261222:0925;20261222:0930-20261222:1615;20261223:0730-20261223:0925;20261223:0930-20261223:1615;20261224:0730-20261224:0925;20261224:0930-20261224:1315"
+        let aaplOptionLiquid = "20261222:0930-20261222:1600;20261223:0930-20261223:1600;20261224:0930-20261224:1300"
+        let koOptionHours = "20261222:0930-20261222:1600;20261223:0930-20261223:1600;20261224:0930-20261224:1300"
+
+        let aaplOpt = try Contract.option(
+            underlying: "AAPL",
+            expiry: "20261231",
+            strike: 225,
+            right: .call,
+            tradingHours: extOptionTrading,
+            liquidHours: aaplOptionLiquid
+        )
+        let koOpt = try Contract.option(
+            underlying: "KO",
+            expiry: "20261231",
+            strike: 65,
+            right: .call,
+            tradingHours: koOptionHours,
+            liquidHours: koOptionHours
+        )
+        let aaplQuote = Quote(symbol: "AAPL", last: 4.50, bid: 4.45, ask: 4.55)
+        let koQuote = Quote(symbol: "KO", last: 1.80, bid: 1.75, ask: 1.85)
+
+        // 1. AAPL option with Extended hours passes OrderValidator & TicketCalculator, offers [.regular, .extended] only, and sets outsideRth = true:
+        let aaplExtDraft = OrderDraft(
+            contract: aaplOpt,
+            side: .buy,
+            orderType: "LMT",
+            quantity: 2,
+            limitPrice: 4.50,
+            tif: .day,
+            tradingHours: .extended
+        )
+        let aaplCheck = OrderValidator.check(aaplExtDraft)
+        #expect(aaplCheck.isValid)
+        #expect(aaplCheck.resolvedHours == .extended)
+        #expect(aaplCheck.offeredHoursChoices == [.regular, .extended])
+        #expect(aaplCheck.lockedHoursReason == nil)
+        #expect(aaplCheck.extendedHoursHint == "Also before the open, 7:30 to 9:25 AM, and until 4:15 PM ET.")
+
+        let tueDec22 = TradeDate(year: 2026, month: 12, day: 22)
+        let aaplMetrics = TicketCalculator.evaluate(
+            aaplExtDraft,
+            quote: aaplQuote,
+            account: account,
+            rule: nil,
+            position: nil,
+            now: tueDec22.easternDate(hour: 8, minute: 0)
+        )
+        #expect(aaplMetrics.isValid)
+        #expect(aaplMetrics.resolvedHours == .extended)
+
+        let aaplWireOrder = try aaplExtDraft.toOrder(orderId: 950, quote: aaplQuote)
+        #expect(aaplWireOrder.outsideRth)
+        #expect(!aaplWireOrder.includeEarly)
+        #expect(aaplWireOrder.contract.exchange == "SMART")
+        let aaplDesc = OrderDescriber.describe(
+            aaplExtDraft,
+            context: OrderDescriptionContext(quote: aaplQuote, now: tueDec22.easternDate(hour: 8, minute: 0))
+        )
+        #expect(aaplDesc.sentence.contains("extended hours (until 4:15 PM ET)"))
+
+        // Early and Early + Day are never offered and never pass checks on an option (even with an extended session):
+        for earlyChoice in [TradingHoursChoice.early, .earlyDay] {
+            let badEarly = OrderDraft(contract: aaplOpt, orderType: "LMT", quantity: 1, limitPrice: 4.50, tradingHours: earlyChoice)
+            let earlyCheck = OrderValidator.check(badEarly)
+            #expect(!earlyCheck.isValid)
+            #expect(earlyCheck.problems.contains(OrderFieldProblem(field: "hours", text: HoursSentences.earlyNotForOptions)))
+        }
+
+        // 2. KO option without extended session keeps read-only "Options trade in regular hours only." and rejects Extended hours:
+        let koRegDraft = OrderDraft.fresh(contract: koOpt, quote: koQuote, defaultHours: .extended)
+        #expect(koRegDraft.tradingHours == .regular)
+        let koRegCheck = OrderValidator.check(koRegDraft)
+        #expect(koRegCheck.isValid)
+        #expect(koRegCheck.offeredHoursChoices == [.regular])
+        #expect(koRegCheck.lockedHoursReason == HoursSentences.optionsRegularOnly)
+
+        let koExtDraft = OrderDraft(
+            contract: koOpt,
+            side: .buy,
+            orderType: "LMT",
+            quantity: 1,
+            limitPrice: 1.80,
+            tif: .day,
+            tradingHours: .extended
+        )
+        let koExtCheck = OrderValidator.check(koExtDraft)
+        #expect(!koExtCheck.isValid)
+        #expect(koExtCheck.problems.contains(OrderFieldProblem(field: "hours", text: HoursSentences.optionsRegularOnly)))
+        let koExtMetrics = TicketCalculator.evaluate(koExtDraft, quote: koQuote, account: account)
+        #expect(!koExtMetrics.isValid)
+        #expect(koExtMetrics.problems.contains(HoursSentences.optionsRegularOnly))
     }
 }

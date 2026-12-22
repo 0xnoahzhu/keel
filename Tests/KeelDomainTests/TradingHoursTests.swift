@@ -965,4 +965,202 @@ struct TradingHoursTests {
             ]
         )
     }
+
+    // MARK: - 9. T22 Paper-Gateway Golden Hour Strings & Contract-Driven Option Sessions
+
+    @Test("T22 golden paper-Gateway strings (SMART stocks + full-day last liquidHours, EARLY weekend trap, AAPL/SPY/KO options, US/Central SPX) parse and classify every session moment")
+    func paperGatewayGoldenHoursAndOptionSessions() throws {
+        let tueDec22 = TradeDate(year: 2026, month: 12, day: 22)
+        let wedDec23 = TradeDate(year: 2026, month: 12, day: 23)
+        let thuDec24 = TradeDate(year: 2026, month: 12, day: 24)
+        let friDec25 = TradeDate(year: 2026, month: 12, day: 25)
+        let satDec26 = TradeDate(year: 2026, month: 12, day: 26)
+        let sunDec27 = TradeDate(year: 2026, month: 12, day: 27)
+        let monDec28 = TradeDate(year: 2026, month: 12, day: 28)
+
+        // 1. Stocks on SMART (`AAPL`, `SPY`, `TSLA`, `BRK B`, zone `US/Eastern`) — word-for-word from GATEWAY-FACTS.md:
+        let smartTrading = "20261221:2100-20261222:2000;20261222:2100-20261223:2000;20261223:2100-20261224:1700;20261225:CLOSED;20261226:CLOSED;20261227:2100-20261228:2000"
+        let smartLiquid = "20261222:0930-20261222:1600;20261223:0930-20261223:1600;20261224:0930-20261224:1300;20261225:CLOSED;20261226:CLOSED;20261227:2100-20261228:2000"
+        let smartParsed = try HoursParser.parse(
+            tradingHours: smartTrading,
+            liquidHours: smartLiquid,
+            timeZoneId: "US/Eastern"
+        )
+        #expect(smartParsed.closedDates == [friDec25, satDec26])
+
+        for fullDay in [tueDec22, wedDec23] {
+            let summary = try #require(smartParsed.daysByTradeDate[fullDay])
+            #expect(!summary.isClosed && !summary.isHalfDay)
+            #expect(summary.regularOpenMinute == 570 && summary.regularCloseMinute == 960)
+            #expect(summary.extendedCloseMinute == 1_200)
+            #expect(summary.hasEarlyPauseGap && !summary.liquidHoursIsFullDaySpan)
+        }
+
+        let dec24Stock = try #require(smartParsed.daysByTradeDate[thuDec24])
+        #expect(!dec24Stock.isClosed && dec24Stock.isHalfDay)
+        #expect(dec24Stock.regularOpenMinute == 570 && dec24Stock.regularCloseMinute == 780)
+        #expect(dec24Stock.extendedCloseMinute == 1_020)
+
+        let dec28Stock = try #require(smartParsed.daysByTradeDate[monDec28])
+        #expect(!dec28Stock.isClosed && !dec28Stock.isHalfDay)
+        #expect(dec28Stock.liquidHoursIsFullDaySpan)
+        #expect(dec28Stock.regularOpenMinute == 570 && dec28Stock.regularCloseMinute == 960)
+        #expect(dec28Stock.extendedCloseMinute == 1_200)
+
+        let smartSchedule = SessionSchedule.usEquities.applying(parsedHours: smartParsed)
+        #expect(smartSchedule.isHalfDay(thuDec24))
+        #expect(!smartSchedule.isTradingDay(friDec25))
+        #expect(smartSchedule.session(at: thuDec24.easternDate(hour: 13, minute: 30)) == .after)
+        #expect(smartSchedule.session(at: thuDec24.easternDate(hour: 17, minute: 0)) == .closed)
+        #expect(smartSchedule.session(at: thuDec24.easternDate(hour: 20, minute: 30)) == .closed) // No Early before Christmas
+        #expect(smartSchedule.session(at: sunDec27.easternDate(hour: 18, minute: 0)) == .early)
+        #expect(smartSchedule.session(at: sunDec27.easternDate(hour: 21, minute: 0)) == .overnight)
+
+        // 2. Exchange `EARLY` / `OVERNIGHT` weekend trap (`20261225:2000-20261227:2100` -> Sunday 6:00 PM ET for Monday Dec 28):
+        let earlyVenueString = "20261221:2000-20261221:2100;20261222:2000-20261222:2100;20261223:2000-20261223:2100;20261225:CLOSED;20261226:CLOSED;20261225:2000-20261227:2100"
+        let earlyParsed = try HoursParser.parse(tradingHours: earlyVenueString, timeZoneId: "US/Eastern")
+        #expect(earlyParsed.closedDates == [friDec25, satDec26])
+        #expect(earlyParsed.daysByTradeDate[friDec25]?.isClosed == true)
+        #expect(earlyParsed.daysByTradeDate[satDec26]?.isClosed == true)
+        #expect(earlyParsed.daysByTradeDate[sunDec27] == nil)
+
+        let monEarly = try #require(earlyParsed.daysByTradeDate[monDec28])
+        #expect(!monEarly.isClosed && !monEarly.isHalfDay)
+        #expect(monEarly.includesEarlyInTradingHours)
+        #expect(monEarly.tradingIntervals.count == 1)
+        #expect(monEarly.tradingIntervals[0].start == EasternWallTime(calendarDate: sunDec27, minuteOfDay: 1_080))
+        #expect(monEarly.tradingIntervals[0].end == EasternWallTime(calendarDate: sunDec27, minuteOfDay: 1_260))
+
+        // Combined SMART + EARLY schedule stays closed Fri evening, all Saturday, and Sunday before 6:00 PM ET:
+        let combinedSmartAndEarly = try HoursParser.parse(
+            tradingHours: "\(smartTrading);\(earlyVenueString)",
+            liquidHours: smartLiquid,
+            timeZoneId: "US/Eastern"
+        )
+        let combinedSchedule = SessionSchedule.usEquities.applying(parsedHours: combinedSmartAndEarly)
+        #expect(combinedSchedule.session(at: friDec25.easternDate(hour: 20, minute: 30)) == .closed)
+        #expect(combinedSchedule.session(at: satDec26.easternDate(hour: 14, minute: 0)) == .closed)
+        #expect(combinedSchedule.session(at: sunDec27.easternDate(hour: 17, minute: 59)) == .closed)
+        #expect(combinedSchedule.session(at: sunDec27.easternDate(hour: 18, minute: 0)) == .early)
+        #expect(combinedSchedule.tradeDate(at: sunDec27.easternDate(hour: 18, minute: 0)) == monDec28)
+
+        // 3. SPX index on CBOE in `US/Central`:
+        let spxCentralString = "20261222:0830-20261222:1500;20261223:0830-20261223:1500;20261224:0830-20261224:1200"
+        let spxContract = try Contract(
+            conId: 416_904,
+            symbol: "SPX",
+            kind: .index,
+            exchange: "CBOE",
+            tradingHours: spxCentralString
+        )
+        let spxSchedule = spxContract.sessionSchedule(timeZoneId: "US/Central")
+        #expect(spxSchedule.profile == .regularHoursOnly)
+        #expect(spxSchedule.regularOpenMinute(on: tueDec22) == 570)
+        #expect(spxSchedule.regularCloseMinute(on: tueDec22) == 960)
+        #expect(spxSchedule.isHalfDay(thuDec24))
+        #expect(spxSchedule.regularCloseMinute(on: thuDec24) == 780)
+
+        // 4. Both kinds of option strings (`AAPL`/`SPY` extended options vs `KO` regular-only option, plus `usOptions` fallback):
+        let extOptionTrading = "20261222:0730-20261222:0925;20261222:0930-20261222:1615;20261223:0730-20261223:0925;20261223:0930-20261223:1615;20261224:0730-20261224:0925;20261224:0930-20261224:1315"
+        let aaplOptionLiquid = "20261222:0930-20261222:1600;20261223:0930-20261223:1600;20261224:0930-20261224:1300"
+        let spyOptionLiquid = "20261222:0930-20261222:1615;20261223:0930-20261223:1615;20261224:0930-20261224:1300"
+        let koOptionHours = "20261222:0930-20261222:1600;20261223:0930-20261223:1600;20261224:0930-20261224:1300"
+
+        let aaplOpt = try Contract.option(
+            underlying: "AAPL",
+            expiry: "20261231",
+            strike: 225,
+            right: .call,
+            tradingHours: extOptionTrading,
+            liquidHours: aaplOptionLiquid
+        )
+        let spyExtOpt = try Contract.option(
+            underlying: "SPY",
+            expiry: "20261231",
+            strike: 615,
+            right: .call,
+            tradingHours: extOptionTrading,
+            liquidHours: spyOptionLiquid
+        )
+        let koOpt = try Contract.option(
+            underlying: "KO",
+            expiry: "20261231",
+            strike: 65,
+            right: .call,
+            tradingHours: koOptionHours,
+            liquidHours: koOptionHours
+        )
+        let unknownOpt = try Contract.option(underlying: "KO", expiry: "20261231", strike: 65, right: .put)
+
+        let aaplOptSchedule = aaplOpt.sessionSchedule(timeZoneId: "US/Eastern")
+        let spyExtSchedule = spyExtOpt.sessionSchedule(timeZoneId: "US/Eastern")
+        let koOptSchedule = koOpt.sessionSchedule(timeZoneId: "US/Eastern")
+        let fallbackOptSchedule = unknownOpt.sessionSchedule()
+
+        #expect(aaplOptSchedule.profile == .extendedOptions && aaplOptSchedule.hasExtendedSessions)
+        #expect(spyExtSchedule.profile == .extendedOptions && spyExtSchedule.hasExtendedSessions)
+        #expect(koOptSchedule.profile == .regularHoursOnly && !koOptSchedule.hasExtendedSessions)
+        #expect(fallbackOptSchedule == .usOptions && !fallbackOptSchedule.hasExtendedSessions)
+
+        // Exact required test moments on Tue Dec 22 2026: 7:29, 7:30, 9:25, 9:30 AM, 4:00, 4:14, 4:15 PM ET
+        let requiredMoments: [(hour: Int, minute: Int, expectedAAPL: SessionKind, expectedKO: SessionKind)] = [
+            (7, 29, .closed, .closed),
+            (7, 30, .pre, .closed),
+            (9, 25, .closed, .closed),
+            (9, 30, .regular, .regular),
+            (16, 0, .after, .closed),
+            (16, 14, .after, .closed),
+            (16, 15, .closed, .closed)
+        ]
+        for moment in requiredMoments {
+            let instant = tueDec22.easternDate(hour: moment.hour, minute: moment.minute)
+            #expect(
+                aaplOptSchedule.session(at: instant) == moment.expectedAAPL,
+                "AAPL option at \(moment.hour):\(String(format: "%02d", moment.minute)) expected \(moment.expectedAAPL)"
+            )
+            #expect(
+                koOptSchedule.session(at: instant) == moment.expectedKO,
+                "KO option at \(moment.hour):\(String(format: "%02d", moment.minute)) expected \(moment.expectedKO)"
+            )
+        }
+
+        // Half-day Thu Dec 24 2026: regular closes 1:00 PM, extended option closes 1:15 PM ET
+        #expect(aaplOptSchedule.isHalfDay(thuDec24))
+        #expect(aaplOptSchedule.session(at: thuDec24.easternDate(hour: 12, minute: 59)) == .regular)
+        #expect(aaplOptSchedule.session(at: thuDec24.easternDate(hour: 13, minute: 0)) == .after)
+        #expect(aaplOptSchedule.session(at: thuDec24.easternDate(hour: 13, minute: 14)) == .after)
+        #expect(aaplOptSchedule.session(at: thuDec24.easternDate(hour: 13, minute: 15)) == .closed)
+        #expect(spyExtSchedule.session(at: tueDec22.easternDate(hour: 16, minute: 10)) == .regular)
+        #expect(spyExtSchedule.session(at: thuDec24.easternDate(hour: 13, minute: 10)) == .after)
+        #expect(koOptSchedule.session(at: thuDec24.easternDate(hour: 13, minute: 0)) == .closed)
+
+        // Next open/close (`sessionInfo`), contract-derived hint, and status/review sentences follow the option's hours:
+        #expect(aaplOptSchedule.hint(for: .extended) == "Also before the open, 7:30 to 9:25 AM, and until 4:15 PM ET.")
+        #expect(aaplOptSchedule.hint(for: .extended, on: thuDec24) == "Also before the open, 7:30 to 9:25 AM, and until 1:15 PM ET.")
+        #expect(aaplOptSchedule.sessionInfo(at: tueDec22.easternDate(hour: 7, minute: 29)).toolbarText == "Closed, Pre-market opens 7:30 AM")
+        #expect(aaplOptSchedule.sessionInfo(at: tueDec22.easternDate(hour: 8, minute: 0)).toolbarText == "Pre-market, until 9:25 AM")
+        #expect(aaplOptSchedule.sessionInfo(at: tueDec22.easternDate(hour: 9, minute: 25)).toolbarText == "Closed, Regular opens 9:30 AM")
+        #expect(aaplOptSchedule.sessionInfo(at: tueDec22.easternDate(hour: 16, minute: 5)).toolbarText == "After-hours, until 4:15 PM")
+        #expect(aaplOptSchedule.sessionInfo(at: tueDec22.easternDate(hour: 16, minute: 15)).toolbarText == "Closed, Pre-market opens Wednesday 7:30 AM")
+        #expect(
+            aaplOptSchedule.statusSentence(choice: .extended, tif: .day, now: tueDec22.easternDate(hour: 8, minute: 0))
+                == "Working now. Ends at 4:15 PM ET."
+        )
+        #expect(
+            aaplOptSchedule.statusSentence(choice: .extended, tif: .day, now: tueDec22.easternDate(hour: 9, minute: 25))
+                == "Starts at 9:30 AM ET."
+        )
+        #expect(
+            aaplOptSchedule.statusSentence(choice: .extended, tif: .gtc, now: tueDec22.easternDate(hour: 10, minute: 0))
+                == "Working now, and every trading day from 7:30 to 9:25 AM and 9:30 AM to 4:15 PM ET."
+        )
+        #expect(
+            HoursSentences.reviewHoursClause(choice: .extended, tif: .day, tradeDate: thuDec24, schedule: aaplOptSchedule)
+                == "extended hours (until 1:15 PM ET)"
+        )
+        #expect(
+            HoursSentences.reviewHoursClause(choice: .extended, tif: .gtc, tradeDate: thuDec24, schedule: spyExtSchedule)
+                == "extended hours (until 4:15 PM ET)"
+        )
+    }
 }
