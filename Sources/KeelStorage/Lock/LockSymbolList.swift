@@ -3,6 +3,11 @@ import KeelDomain
 
 /// One US stock or ETF entry in the Lock Screen stock list (`r13/LOCK-SYMBOLS.md`, `ANSWERS.md` Q3, `locklist.js`).
 public struct LockSymbolEntry: Sendable, Hashable, Codable, Identifiable {
+    private static let knownReadOnlyIndexSymbols: Set<String> = [
+        "SPX", "SPXW", "NDX", "NDXP", "RUT", "RUTW", "VIX", "VIXW",
+        "DJX", "OEX", "XSP", "TICK-NYSE", "TRIN-NYSE", "AD-NYSE", "VOL-NYSE"
+    ]
+
     public let symbol: String
     public let name: String
     public let primaryExchange: String
@@ -26,6 +31,9 @@ public struct LockSymbolEntry: Sendable, Hashable, Codable, Identifiable {
             normalizedSymbol = try Contract.normalizeUSSymbol(rawSymbol)
         } catch {
             throw .validationFailed(error.description)
+        }
+        if Self.knownReadOnlyIndexSymbols.contains(normalizedSymbol) {
+            throw .validationFailed("Lock Screen Stocks accepts US stocks and ETFs only (\(normalizedSymbol) is a read-only index).")
         }
         // Validate US exchange scope via Contract construction.
         do {
@@ -622,6 +630,7 @@ public actor LockSymbolList {
         try await ensureLoaded()
         let query = Self.normalizeSearchQuery(rawQuery)
         guard !query.isEmpty else { return [] }
+        let wordQuery = Self.normalizeCompanyWords(query)
 
         var seenCatalog = Set<String>()
         var uniqueCatalog: [LockSymbolEntry] = []
@@ -631,14 +640,19 @@ public actor LockSymbolList {
 
         var byTicker: [LockSymbolEntry] = []
         var byName: [LockSymbolEntry] = []
-        let needleWithLeadingSpace = " " + query
+        let rawNeedleWithLeadingSpace = " " + query
+        let wordNeedleWithLeadingSpace = " " + wordQuery
 
         for item in uniqueCatalog {
             if item.symbol.hasPrefix(query) {
                 byTicker.append(item)
             } else if query.count >= 2 {
                 let normalizedName = " " + Self.normalizeCompanyWords(item.name)
-                if normalizedName.contains(needleWithLeadingSpace) {
+                let rawCollapsedName = " " + item.name.uppercased()
+                    .split(whereSeparator: \.isWhitespace)
+                    .joined(separator: " ")
+                if (wordQuery.count >= 2 && normalizedName.contains(wordNeedleWithLeadingSpace))
+                    || rawCollapsedName.contains(rawNeedleWithLeadingSpace) {
                     byName.append(item)
                 }
             }
@@ -708,6 +722,7 @@ public actor LockSymbolList {
 
     private func dropAddedSymbolForUndo(_ symbol: String) async throws(StorageError) {
         try await ensureLoaded()
+        try assertUnlockedForSettingsEdit()
         guard let idx = userSymbols.firstIndex(where: { $0.symbol == symbol }) else { return }
         userSymbols.remove(at: idx)
         if selectedSettingsSymbol == symbol {
@@ -721,6 +736,7 @@ public actor LockSymbolList {
 
     private func reappendSymbolForRedo(_ entry: LockSymbolEntry) async throws(StorageError) {
         try await ensureLoaded()
+        try assertUnlockedForSettingsEdit()
         guard !Self.builtInSymbolSet.contains(entry.symbol),
               !userSymbols.contains(where: { $0.symbol == entry.symbol }),
               userSymbols.count < Self.maxUserSymbols else {
@@ -733,6 +749,7 @@ public actor LockSymbolList {
 
     private func putBackRemovedSymbolForUndo(_ entry: LockSymbolEntry, at originalIndex: Int) async throws(StorageError) {
         try await ensureLoaded()
+        try assertUnlockedForSettingsEdit()
         guard !Self.builtInSymbolSet.contains(entry.symbol),
               !userSymbols.contains(where: { $0.symbol == entry.symbol }),
               userSymbols.count < Self.maxUserSymbols else {
@@ -746,6 +763,7 @@ public actor LockSymbolList {
 
     private func removeSymbolDirectForRedo(_ symbol: String) async throws(StorageError) {
         try await ensureLoaded()
+        try assertUnlockedForSettingsEdit()
         guard let idx = userSymbols.firstIndex(where: { $0.symbol == symbol }) else { return }
         userSymbols.remove(at: idx)
         updateSelectionAfterRemoval(at: idx, removedSymbol: symbol)
@@ -780,13 +798,15 @@ public actor LockSymbolList {
         var buffer = ""
         buffer.reserveCapacity(name.count)
         for ch in name.uppercased() {
-            if ch == "." || ch == "," || ch == "&" {
+            if ch == "." || ch == "," || ch == "&" || ch == "/" || ch == "-" || ch.isWhitespace {
                 buffer.append(" ")
             } else {
                 buffer.append(ch)
             }
         }
         return buffer
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
     }
 
     private static func makeStaticEntry(

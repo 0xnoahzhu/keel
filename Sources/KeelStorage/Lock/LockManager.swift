@@ -368,6 +368,7 @@ public actor LockManager {
     private var isShaking: Bool = false
     private var isCapsLockOn: Bool = false
     private var isAuthenticatingBiometrics: Bool = false
+    private var lockSessionGeneration: UInt64 = 0
 
     // Focus, stock picker menu & Reset Keel dialog state
     private var focusedControl: LockControlFocus?
@@ -433,6 +434,9 @@ public actor LockManager {
         typedPin.removeAll(keepingCapacity: true)
         transientIssue = nil
         isShaking = false
+        isCapsLockOn = false
+        isAuthenticatingBiometrics = false
+        lockSessionGeneration &+= 1
         lockoutHadPendingIncorrectPinNotice = false
         focusedControl = nil
         isPickerMenuOpen = false
@@ -526,6 +530,8 @@ public actor LockManager {
         pinRecord = updatedRecord
         failedAttempts = 0
         lockoutUntil = nil
+        lastActivityAt = clock.now
+        lockSessionGeneration &+= 1
         await undoStack?.postNote(in: .settings, text: "PIN changed.", kind: .info)
         return try await buildState()
     }
@@ -536,6 +542,7 @@ public actor LockManager {
     @discardableResult
     public func lock(reason: LockTriggerReason = .manual) async throws(StorageError) -> Bool {
         try await ensureLoaded()
+        try reconcileClockTransitions()
         guard pinRecord != nil, !isLocked else {
             return false
         }
@@ -583,8 +590,20 @@ public actor LockManager {
         guard currentRemainingLockoutSeconds() == 0 else {
             return false
         }
+        let expectedGeneration = lockSessionGeneration
+        isAuthenticatingBiometrics = true
+        defer {
+            if lockSessionGeneration == expectedGeneration {
+                isAuthenticatingBiometrics = false
+            }
+        }
+
         let settings = try await settingsStore.current()
-        guard settings.unlockMethod == .touchIDOrPIN else {
+        guard lockSessionGeneration == expectedGeneration,
+              isLocked,
+              !isResetDialogOpen,
+              currentRemainingLockoutSeconds() == 0,
+              settings.unlockMethod == .touchIDOrPIN else {
             return false
         }
 
@@ -595,15 +614,24 @@ public actor LockManager {
         focusedControl = nil
 
         guard await biometricAuth.isBiometryAvailable() else {
-            transientIssue = .biometricFailed
+            if lockSessionGeneration == expectedGeneration, isLocked {
+                transientIssue = .biometricFailed
+            }
+            return false
+        }
+        guard lockSessionGeneration == expectedGeneration,
+              isLocked,
+              !isResetDialogOpen,
+              currentRemainingLockoutSeconds() == 0 else {
             return false
         }
 
-        isAuthenticatingBiometrics = true
         let outcome = await biometricAuth.authenticate(localizedReason: "Unlock Keel")
-        isAuthenticatingBiometrics = false
 
-        guard isLocked, currentRemainingLockoutSeconds() == 0 else {
+        guard lockSessionGeneration == expectedGeneration,
+              isLocked,
+              !isResetDialogOpen,
+              currentRemainingLockoutSeconds() == 0 else {
             return false
         }
 
@@ -633,6 +661,7 @@ public actor LockManager {
     @discardableResult
     public func clearShakeAnimation() async throws(StorageError) -> LockState {
         try await ensureLoaded()
+        try await reconcileAutoLockAndLockout()
         isShaking = false
         return try await buildState()
     }
@@ -739,6 +768,7 @@ public actor LockManager {
     @discardableResult
     public func closeStockPickerMenu() async throws(StorageError) -> LockState {
         try await ensureLoaded()
+        try await reconcileAutoLockAndLockout()
         isPickerMenuOpen = false
         return try await buildState()
     }
@@ -747,7 +777,8 @@ public actor LockManager {
     @discardableResult
     public func movePickerHighlight(by delta: Int) async throws(StorageError) -> LockState {
         try await ensureLoaded()
-        guard isLocked, isPickerMenuOpen, delta != 0 else {
+        try await reconcileAutoLockAndLockout()
+        guard isLocked, isPickerMenuOpen, !isAuthenticatingBiometrics, !isResetDialogOpen, delta != 0 else {
             return try await buildState()
         }
         let entries = try await lockSymbolList.snapshot().allEntries
@@ -765,7 +796,8 @@ public actor LockManager {
     @discardableResult
     public func hoverPickerIndex(_ index: Int) async throws(StorageError) -> LockState {
         try await ensureLoaded()
-        guard isLocked, isPickerMenuOpen else {
+        try await reconcileAutoLockAndLockout()
+        guard isLocked, isPickerMenuOpen, !isAuthenticatingBiometrics, !isResetDialogOpen else {
             return try await buildState()
         }
         let entries = try await lockSymbolList.snapshot().allEntries
@@ -780,7 +812,8 @@ public actor LockManager {
     @discardableResult
     public func jumpPickerHighlight(startingWith letter: Character) async throws(StorageError) -> LockState {
         try await ensureLoaded()
-        guard isLocked, isPickerMenuOpen else {
+        try await reconcileAutoLockAndLockout()
+        guard isLocked, isPickerMenuOpen, !isAuthenticatingBiometrics, !isResetDialogOpen else {
             return try await buildState()
         }
         try await applyPickerLetterJump(letter)
@@ -791,7 +824,8 @@ public actor LockManager {
     @discardableResult
     public func chooseHighlightedPickerStock() async throws(StorageError) -> LockState {
         try await ensureLoaded()
-        guard isLocked, isPickerMenuOpen, !isAuthenticatingBiometrics else {
+        try await reconcileAutoLockAndLockout()
+        guard isLocked, isPickerMenuOpen, !isAuthenticatingBiometrics, !isResetDialogOpen else {
             return try await buildState()
         }
         let entries = try await lockSymbolList.snapshot().allEntries
@@ -807,7 +841,8 @@ public actor LockManager {
     @discardableResult
     public func choosePickerStock(symbol: String) async throws(StorageError) -> LockState {
         try await ensureLoaded()
-        guard !isAuthenticatingBiometrics else {
+        try await reconcileAutoLockAndLockout()
+        guard !isAuthenticatingBiometrics, !isResetDialogOpen else {
             return try await buildState()
         }
         _ = try await lockSymbolList.chooseLockSymbol(symbol)
@@ -833,9 +868,10 @@ public actor LockManager {
         if let caps = event.isCapsLockOn {
             isCapsLockOn = caps
         }
+        let canonicalKey = Self.canonicalizeKey(event.key)
 
         if isResetDialogOpen {
-            if event.key == .escape {
+            if canonicalKey == .escape && !event.hasCommandControlOrOption {
                 isResetDialogOpen = false
                 resetConfirmationText = ""
             }
@@ -843,7 +879,10 @@ public actor LockManager {
         }
 
         if isPickerMenuOpen {
-            switch event.key {
+            if event.hasCommandControlOrOption {
+                return .swallowed
+            }
+            switch canonicalKey {
             case .escape:
                 isPickerMenuOpen = false
             case .arrowDown:
@@ -852,7 +891,7 @@ public actor LockManager {
                 _ = try await movePickerHighlight(by: -1)
             case .enter, .space:
                 _ = try await chooseHighlightedPickerStock()
-            case .character(let ch) where !event.hasCommandControlOrOption:
+            case .character(let ch):
                 if ch.isASCII && ch.isNumber {
                     isPickerMenuOpen = false
                     _ = try await applyCharacterToPinCells(ch)
@@ -875,13 +914,14 @@ public actor LockManager {
             return .swallowed
         }
 
-        switch event.key {
+        switch canonicalKey {
         case .modifiersOnly:
             return .swallowed
 
         case .tab:
             let ring = try await focusRing()
-            let currentIndex = ring.firstIndex(of: focusedControl) ?? 0
+            let sanitizedCurrent: LockControlFocus? = ring.contains(focusedControl) ? focusedControl : nil
+            let currentIndex = ring.firstIndex(of: sanitizedCurrent) ?? 0
             let nextIndex: Int
             if event.isShift {
                 nextIndex = (currentIndex + ring.count - 1) % ring.count
@@ -892,13 +932,15 @@ public actor LockManager {
             return .swallowed
 
         case .enter:
-            if let focused = focusedControl {
+            let ring = try await focusRing()
+            if let focused = focusedControl, ring.contains(focused) {
                 return try await activateFocusedControl(focused)
             }
             return .swallowed
 
         case .space:
-            if let focused = focusedControl {
+            let ring = try await focusRing()
+            if let focused = focusedControl, ring.contains(focused) {
                 return try await activateFocusedControl(focused)
             }
             _ = try await applyCharacterToPinCells(" ")
@@ -929,6 +971,7 @@ public actor LockManager {
     @discardableResult
     public func openResetDialog() async throws(StorageError) -> LockState {
         try await ensureLoaded()
+        try await reconcileAutoLockAndLockout()
         guard isLocked, !isAuthenticatingBiometrics else {
             return try await buildState()
         }
@@ -942,6 +985,7 @@ public actor LockManager {
     @discardableResult
     public func updateResetConfirmationText(_ text: String) async throws(StorageError) -> LockState {
         try await ensureLoaded()
+        try await reconcileAutoLockAndLockout()
         guard isResetDialogOpen else {
             return try await buildState()
         }
@@ -953,6 +997,7 @@ public actor LockManager {
     @discardableResult
     public func cancelResetDialog() async throws(StorageError) -> LockState {
         try await ensureLoaded()
+        try await reconcileAutoLockAndLockout()
         isResetDialogOpen = false
         resetConfirmationText = ""
         return try await buildState()
@@ -1005,7 +1050,17 @@ public actor LockManager {
     }
 
     private func reconcileClockTransitions() throws(StorageError) {
-        if let until = lockoutUntil, clock.now >= until {
+        if failedAttempts < Self.lockoutThresholdAttempts, lockoutUntil != nil {
+            lockoutUntil = nil
+            lockoutHadPendingIncorrectPinNotice = false
+            try secretStore.writeCodable(
+                PersistedLockoutRecord(failedAttempts: failedAttempts, lockoutUntil: nil),
+                forKey: SecretStoreKeys.lockoutRecord
+            )
+            return
+        }
+        guard let until = lockoutUntil else { return }
+        if clock.now >= until {
             lockoutUntil = nil
             // Once the lockout countdown finishes, clear the pre-lockout "Incorrect PIN" notice while keeping
             // failedAttempts persisted so another immediate wrong PIN doubles the wait (`lock.js` line 40).
@@ -1018,8 +1073,17 @@ public actor LockManager {
                 PersistedLockoutRecord(failedAttempts: failedAttempts, lockoutUntil: nil),
                 forKey: SecretStoreKeys.lockoutRecord
             )
-            if focusedControl == .touchID {
-                // Remains valid once lockout clears.
+        } else {
+            // Bound remaining lockout wait to the step's maximum duration (<= 15 min) so backward NTP/system
+            // clock adjustments never strand a trader in a multi-hour lockout (`LOCK-SPEC.md` §4).
+            let maxStepSeconds = TimeInterval(Self.lockoutDurationSeconds(forFailedAttempts: failedAttempts))
+            if until.timeIntervalSince(clock.now) > maxStepSeconds {
+                let clampedUntil = clock.now.addingTimeInterval(maxStepSeconds)
+                lockoutUntil = clampedUntil
+                try secretStore.writeCodable(
+                    PersistedLockoutRecord(failedAttempts: failedAttempts, lockoutUntil: clampedUntil),
+                    forKey: SecretStoreKeys.lockoutRecord
+                )
             }
         }
     }
@@ -1034,6 +1098,8 @@ public actor LockManager {
     private func enterLockedState(reason: LockTriggerReason) {
         isLocked = true
         lockReason = reason
+        lockSessionGeneration &+= 1
+        isAuthenticatingBiometrics = false
         typedPin.removeAll(keepingCapacity: true)
         transientIssue = nil
         isShaking = false
@@ -1047,12 +1113,15 @@ public actor LockManager {
         try secretStore.removeValue(forKey: SecretStoreKeys.lockoutRecord)
         isLocked = false
         lockReason = nil
+        lockSessionGeneration &+= 1
+        isAuthenticatingBiometrics = false
         failedAttempts = 0
         lockoutUntil = nil
         lockoutHadPendingIncorrectPinNotice = false
         typedPin.removeAll(keepingCapacity: true)
         transientIssue = nil
         isShaking = false
+        isCapsLockOn = false
         focusedControl = nil
         isPickerMenuOpen = false
         isResetDialogOpen = false
@@ -1066,19 +1135,23 @@ public actor LockManager {
         guard currentRemainingLockoutSeconds() == 0 else {
             return false
         }
+        if character.isNewline
+            || character.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
+            return false
+        }
         if character == " " || character.isWhitespace {
-            if character.isNewline {
-                return false
-            }
             transientIssue = .spacesNotAllowed
             isShaking = false
             return false
         }
-        guard PBKDF2PinHasher.isAllowedPinCharacter(character) else {
+        let nfc = String(character).precomposedStringWithCanonicalMapping
+        guard nfc.count == 1,
+              let canonicalChar = nfc.first,
+              PBKDF2PinHasher.isAllowedPinCharacter(canonicalChar) else {
             return false
         }
 
-        typedPin.append(character)
+        typedPin.append(canonicalChar)
         transientIssue = nil
         isShaking = false
         focusedControl = nil
@@ -1178,11 +1251,11 @@ public actor LockManager {
 
     private func performResetKeel() async throws(StorageError) {
         try await diskStore.resetConfigurationAndCaches()
-        try secretStore.removeValue(forKey: SecretStoreKeys.pinRecord)
-        try secretStore.removeValue(forKey: SecretStoreKeys.lockoutRecord)
+        try secretStore.removeAllValues()
         _ = try await settingsStore.load()
         await undoStack?.clearAll()
 
+        lockSessionGeneration &+= 1
         pinRecord = nil
         isLocked = false
         lockReason = nil
@@ -1192,6 +1265,8 @@ public actor LockManager {
         typedPin.removeAll(keepingCapacity: true)
         transientIssue = nil
         isShaking = false
+        isCapsLockOn = false
+        isAuthenticatingBiometrics = false
         focusedControl = nil
         isPickerMenuOpen = false
         isResetDialogOpen = false
@@ -1200,6 +1275,26 @@ public actor LockManager {
 
         await lockSymbolList.setEditingLocked(false)
         _ = try await lockSymbolList.load()
+    }
+
+    private static func canonicalizeKey(_ key: LockKey) -> LockKey {
+        guard case .character(let ch) = key else {
+            return key
+        }
+        switch ch {
+        case " ":
+            return .space
+        case "\t":
+            return .tab
+        case "\r", "\n", "\r\n":
+            return .enter
+        case "\u{1B}":
+            return .escape
+        case "\u{7F}", "\u{08}":
+            return .backspace
+        default:
+            return key
+        }
     }
 
     private func buildState() async throws(StorageError) -> LockState {
@@ -1214,7 +1309,8 @@ public actor LockManager {
         let isWaiting = waitSeconds > 0
         let filledCount = typedPin.count
         let showTouchID = settings.unlockMethod == .touchIDOrPIN
-        let effectiveFocus = isPickerMenuOpen ? nil : focusedControl
+        let sanitizedFocus = (focusedControl == .touchID && (!showTouchID || isWaiting)) ? nil : focusedControl
+        let effectiveFocus = isPickerMenuOpen ? nil : sanitizedFocus
 
         let cells = (0..<Self.pinLength).map { index in
             let isFilled = index < filledCount

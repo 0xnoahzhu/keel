@@ -810,4 +810,419 @@ struct LockAndPinTests {
         #expect(reloaded.userSymbols.map(\.symbol) == twentySymbols)
         #expect(reloaded.activeSymbol == "NVDA")
     }
+
+    // MARK: - 7. Lockout Expiry Across Reset Dialog, Caps Lock Reset After Unlock, & Modal Picker Guards
+
+    @Test("Lockout expiry clears Incorrect PIN across Reset dialog cancel, unlock resets Caps Lock, and modal Reset blocks picker mutations")
+    func lockoutExpiryAcrossResetDialogCapsLockResetAndModalPickerIsolation() async throws {
+        let (diskStore, rootURL) = try makeIsolatedDiskStore()
+        defer { cleanupTempRoot(rootURL) }
+
+        let secretStore = InMemorySecretStore()
+        let biometric = MockBiometricAuth()
+        let clock = TestClock()
+        let settingsStore = SettingsStore(diskStore: diskStore)
+        let lockManager = LockManager(
+            diskStore: diskStore,
+            secretStore: secretStore,
+            biometricAuth: biometric,
+            clock: clock,
+            settingsStore: settingsStore,
+            pinHasher: testHasher
+        )
+
+        _ = try await lockManager.load()
+        _ = try await lockManager.setInitialPIN("123456")
+        _ = try await settingsStore.setAutoLockTimeout(.minutes5)
+
+        // Changing PIN at 290 s of a 300 s idle timeout refreshes user activity so 20 s later Keel stays unlocked.
+        clock.advance(seconds: 290)
+        _ = try await lockManager.changePIN(currentPIN: "123456", newPIN: "654321", confirmNewPIN: "654321")
+        clock.advance(seconds: 20)
+        #expect(try await lockManager.state().isLocked == false)
+
+        // Lock and trigger 5-attempt 30 s lockout.
+        #expect(try await lockManager.lock())
+        for _ in 1...5 {
+            _ = try await lockManager.enterText("000000")
+        }
+        var st = try await lockManager.state()
+        #expect(st.isLockedOut)
+        #expect(st.isShaking)
+        #expect(st.activeSymbol == "NVDA")
+
+        // Open Reset Keel? dialog during lockout: background stock-picker mutations must be blocked while modal is open.
+        st = try await lockManager.openResetDialog()
+        #expect(st.resetDialog.isOpen)
+        _ = try await lockManager.openStockPickerMenu()
+        #expect(try await lockManager.state().isPickerMenuOpen == false)
+        st = try await lockManager.choosePickerStock(symbol: "AAPL")
+        #expect(st.activeSymbol == "NVDA")
+
+        // Escape cancels Reset Keel? dialog without resetting or unlocking.
+        let escReset = try await lockManager.handleKey(LockKeyEvent(key: .escape))
+        #expect(escReset == .swallowed)
+        #expect(try await lockManager.state().resetDialog.isOpen == false)
+        #expect(try await lockManager.state().isLockedOut)
+
+        // Re-open Reset Keel? dialog, let the 30 s lockout expire while reading, then click Cancel:
+        // must reconcile expired lockout and return cleanly to "Enter 6-character PIN" without shaking!
+        _ = try await lockManager.openResetDialog()
+        clock.advance(seconds: 35)
+        st = try await lockManager.cancelResetDialog()
+        #expect(!st.resetDialog.isOpen)
+        #expect(!st.isLockedOut)
+        #expect(!st.isShaking)
+        #expect(st.failedAttempts == 5)
+        #expect(st.message == .prompt)
+        #expect(st.messageText == "Enter 6-character PIN")
+
+        // Turn Caps Lock ON and unlock with valid PIN "654321": unlocking resets tracked Caps Lock (`lock.js` line 48)
+        // so a later idle auto-lock does not display a stale "Caps Lock is on" warning.
+        st = try await lockManager.enterText("654321", capsLock: true)
+        #expect(!st.isLocked)
+        #expect(!st.isCapsLockOn)
+        clock.advance(seconds: 300)
+        let reLockedOnIdle = try await lockManager.state()
+        #expect(reLockedOnIdle.isLocked)
+        #expect(reLockedOnIdle.lockReason == .idleTimeout)
+        #expect(!reLockedOnIdle.isCapsLockOn)
+        #expect(reLockedOnIdle.message == .prompt)
+    }
+
+    // MARK: - 8. Concurrent Touch ID Isolation, DST Transitions, Backward Clock Cap, & Full SecretStore Reset
+
+    private actor SuspendingBiometricAuthSpy: BiometricAuth {
+        private(set) var authenticateCallCount = 0
+        private var isAvailable = true
+        private var continuation: CheckedContinuation<BiometricAuthResult, Never>?
+        private var startedContinuation: CheckedContinuation<Void, Never>?
+
+        func isBiometryAvailable() async -> Bool {
+            isAvailable
+        }
+
+        func waitUntilPromptStarted() async {
+            if authenticateCallCount > 0 {
+                return
+            }
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                startedContinuation = cont
+            }
+        }
+
+        func authenticate(localizedReason: String) async -> BiometricAuthResult {
+            authenticateCallCount += 1
+            let started = startedContinuation
+            startedContinuation = nil
+            started?.resume()
+            return await withCheckedContinuation { (cont: CheckedContinuation<BiometricAuthResult, Never>) in
+                continuation = cont
+            }
+        }
+
+        func resume(with result: BiometricAuthResult) {
+            let cont = continuation
+            continuation = nil
+            cont?.resume(returning: result)
+        }
+    }
+
+    private func easternDate(
+        year: Int,
+        month: Int,
+        day: Int,
+        hour: Int,
+        minute: Int,
+        second: Int = 0
+    ) throws -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TradeDate.easternTimeZone
+        var comps = DateComponents()
+        comps.timeZone = TradeDate.easternTimeZone
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        comps.hour = hour
+        comps.minute = minute
+        comps.second = second
+        return try #require(calendar.date(from: comps))
+    }
+
+    @Test("Concurrent Touch ID requests prompt once, DST & backward clock jumps keep lockouts bounded, and resetKeel wipes all secrets")
+    func concurrentTouchIDIsolationDstTransitionsBackwardClockCapAndResetAllSecrets() async throws {
+        let (diskStore, rootURL) = try makeIsolatedDiskStore()
+        defer { cleanupTempRoot(rootURL) }
+
+        // 1. Two-digit LockClockDisplay across 12:05 AM, 09:04 AM, 12:00 PM, and 01:52 PM ET (`LOCK-SPEC.md` §2).
+        let midnight = LockClockDisplay.format(date: try easternDate(year: 2026, month: 12, day: 4, hour: 0, minute: 5))
+        #expect(midnight.accessibilityLabel == "12:05 AM")
+        let morning = LockClockDisplay.format(date: try easternDate(year: 2026, month: 12, day: 4, hour: 9, minute: 4))
+        #expect(morning.accessibilityLabel == "09:04 AM")
+        let noon = LockClockDisplay.format(date: try easternDate(year: 2026, month: 12, day: 4, hour: 12, minute: 0))
+        #expect(noon.accessibilityLabel == "12:00 PM")
+
+        // 2. Concurrent Touch ID requests invoke BiometricAuth.authenticate strictly once; Reset mid-prompt invalidates stale unlock.
+        let secretStore = InMemorySecretStore()
+        try secretStore.writeData(Data("extra-secret".utf8), forKey: "keel.lock.auxiliary")
+        let spy = SuspendingBiometricAuthSpy()
+        let springClock = TestClock(now: try easternDate(year: 2026, month: 3, day: 8, hour: 1, minute: 55))
+        let lockManager = LockManager(
+            diskStore: diskStore,
+            secretStore: secretStore,
+            biometricAuth: spy,
+            clock: springClock,
+            pinHasher: testHasher
+        )
+        _ = try await lockManager.load()
+        _ = try await lockManager.setInitialPIN("123456", lockImmediately: true)
+
+        let task1 = Task { try await lockManager.requestTouchIDUnlock() }
+        await spy.waitUntilPromptStarted()
+        let task2 = Task { try await lockManager.requestTouchIDUnlock() }
+        #expect(try await task2.value == false)
+        #expect(await spy.authenticateCallCount == 1)
+
+        let midBioState = try await lockManager.state()
+        #expect(midBioState.isAuthenticatingBiometrics)
+        #expect(midBioState.touchIDButtonTitle == "Touch ID\u{2026}")
+        #expect(midBioState.areCellsInert)
+
+        // One-step resetKeel rejects lowercase "reset" and wipes ALL SecretStore keys on "RESET".
+        #expect(try await lockManager.resetKeel(confirmationText: "reset") == false)
+        #expect(try await lockManager.resetKeel(confirmationText: "RESET") == true)
+        #expect(secretStore.allKeys.isEmpty)
+
+        // Set a fresh PIN and lock; when the old suspended Touch ID prompt resolves `.authenticated`, it MUST NOT unlock the new session!
+        _ = try await lockManager.setInitialPIN("999999", lockImmediately: true)
+        await spy.resume(with: .authenticated)
+        #expect(try await task1.value == false)
+        #expect(try await lockManager.state().isLocked == true)
+
+        // 3. Unavailable Touch ID hardware falls back cleanly to `.biometricFailed` without calling `authenticate`.
+        let unavailableBio = MockBiometricAuth(isAvailable: false)
+        let dstManager = LockManager(
+            diskStore: diskStore,
+            secretStore: secretStore,
+            biometricAuth: unavailableBio,
+            clock: springClock,
+            pinHasher: testHasher
+        )
+        _ = try await dstManager.load()
+        #expect(try await dstManager.requestTouchIDUnlock() == false)
+        #expect(unavailableBio.authenticateCallCount == 0)
+        #expect(try await dstManager.state().message == .biometricFailed)
+
+        // 4. US DST spring-forward (2026-03-08 01:55 EST -> +15 min = 03:10 EDT) and backward NTP clock jump cap.
+        for _ in 1...5 {
+            _ = try await dstManager.enterText("000000")
+        }
+        #expect(try await dstManager.state().remainingLockoutSeconds == 30)
+
+        // Simulate NTP stepping the system wall clock BACKWARD by 2 hours mid-lockout: remaining wait must clamp to <= 30 s!
+        springClock.setNow(springClock.now.addingTimeInterval(-7_200))
+        let clampedAfterBackwardJump = try await dstManager.state()
+        #expect(clampedAfterBackwardJump.remainingLockoutSeconds == 30)
+        #expect(clampedAfterBackwardJump.messageText == "Too many attempts. Try again in 0:30")
+
+        // Restore to 01:55 EST on 2026-03-08, push to 15-minute lockout (10 fails), and cross the 2:00 AM -> 3:00 AM DST spring-forward jump.
+        springClock.setNow(try easternDate(year: 2026, month: 3, day: 8, hour: 1, minute: 55))
+        _ = try await dstManager.state()
+        springClock.advance(seconds: 30)
+        for expected in [60, 120, 240, 480, 900] {
+            let st = try await dstManager.enterText("000000")
+            #expect(st.remainingLockoutSeconds == expected)
+            if expected < 900 {
+                springClock.advance(seconds: Double(expected))
+            }
+        }
+        // At 01:55 + 14m30s = 03:09:30 EDT -> advancing 899 s leaves 1 s; +1 s reaches 900 s across DST jump!
+        springClock.advance(seconds: 899)
+        #expect(try await dstManager.state().remainingLockoutSeconds == 1)
+        springClock.advance(seconds: 1)
+        let postSpringLockout = try await dstManager.state()
+        #expect(!postSpringLockout.isLockedOut)
+        #expect(postSpringLockout.clockDisplay.twoDigitHour == "03")
+        #expect(postSpringLockout.clockDisplay.period == "AM")
+
+        // 5. US DST fall-back (2026-11-01 01:55 EDT -> +15 min = 01:10 EST) 15-minute idle auto-lock + corrupted lockout sanitization.
+        springClock.setNow(try easternDate(year: 2026, month: 11, day: 1, hour: 1, minute: 55))
+        _ = try await dstManager.enterText("999999")
+        #expect(try await dstManager.state().isLocked == false)
+        springClock.advance(seconds: 899)
+        #expect(try await dstManager.evaluateIdleAutoLock() == false)
+        springClock.advance(seconds: 1)
+        #expect(try await dstManager.evaluateIdleAutoLock() == true)
+        #expect(try await dstManager.state().lockReason == .idleTimeout)
+
+        // Persisted lockout record with failedAttempts < 5 and stale future lockoutUntil is sanitized to unlocked-out on load.
+        try secretStore.writeCodable(
+            PersistedLockoutRecord(failedAttempts: 2, lockoutUntil: springClock.now.addingTimeInterval(600)),
+            forKey: SecretStoreKeys.lockoutRecord
+        )
+        let sanitizedLoad = try await LockManager(
+            diskStore: diskStore,
+            secretStore: secretStore,
+            biometricAuth: unavailableBio,
+            clock: springClock,
+            pinHasher: testHasher
+        ).load()
+        #expect(sanitizedLoad.failedAttempts == 2)
+        #expect(!sanitizedLoad.isLockedOut)
+        #expect(sanitizedLoad.remainingLockoutSeconds == 0)
+    }
+
+    // MARK: - 9. Character Key Canonicalization, Escape Stack, Pointer Hover, & NFC/NFD Unicode PINs
+
+    @Test("Character key events canonicalize to control keys, Escape unwinds focus/picker, hover shares highlight, and NFC/NFD PINs match")
+    func characterKeyCanonicalizationEscapeStackPointerHoverAndUnicodeNFCPin() async throws {
+        let (diskStore, rootURL) = try makeIsolatedDiskStore()
+        defer { cleanupTempRoot(rootURL) }
+
+        let secretStore = InMemorySecretStore()
+        let biometric = MockBiometricAuth()
+        let clock = TestClock()
+        let settingsStore = SettingsStore(diskStore: diskStore)
+        let lockManager = LockManager(
+            diskStore: diskStore,
+            secretStore: secretStore,
+            biometricAuth: biometric,
+            clock: clock,
+            settingsStore: settingsStore,
+            pinHasher: testHasher
+        )
+
+        _ = try await lockManager.load()
+        // Set 6-character PIN using precomposed NFC "Caf\u{00E9}s!" and verify decomposed NFD "Cafe\u{0301}s!" unlocks cleanly.
+        _ = try await lockManager.setInitialPIN("Caf\u{00E9}s!", lockImmediately: true)
+        let nfdUnlocked = try await lockManager.enterText("Cafe\u{0301}s!")
+        #expect(!nfdUnlocked.isLocked)
+
+        #expect(try await lockManager.lock())
+
+        // Control characters passed to enterCharacter (e.g. "\t", "\n") are ignored without showing "Spaces can’t be used",
+        // whereas non-breaking space "\u{00A0}" shows "Spaces can’t be used".
+        var st = try await lockManager.enterCharacter("\t")
+        #expect(st.typedPinCount == 0)
+        #expect(st.message == .prompt)
+        st = try await lockManager.enterCharacter("\u{00A0}")
+        #expect(st.typedPinCount == 0)
+        #expect(st.message == .spacesNotAllowed)
+
+        // Character("\t") in handleKey cycles Tab focus ring -> .stockPicker; Character(" ") opens picker menu!
+        _ = try await lockManager.handleKey(LockKeyEvent(key: .character("\t")))
+        #expect(try await lockManager.state().focusedControl == .stockPicker)
+        _ = try await lockManager.handleKey(LockKeyEvent(key: .character(" ")))
+        #expect(try await lockManager.state().isPickerMenuOpen)
+
+        // Pointer hover (`LOCK6-REVIEW.md` F1) moves the single shared highlight; modifier combos inside menu are swallowed;
+        // Character("\r") chooses the hovered stock!
+        st = try await lockManager.hoverPickerIndex(2) // AVGO
+        #expect(st.pickerItems.filter(\.isHighlighted).map(\.symbol) == ["AVGO"])
+        _ = try await lockManager.handleKey(LockKeyEvent(key: .arrowDown, isOption: true))
+        #expect(try await lockManager.state().highlightedPickerIndex == 2)
+        _ = try await lockManager.handleKey(LockKeyEvent(key: .character("\r")))
+        st = try await lockManager.state()
+        #expect(!st.isPickerMenuOpen)
+        #expect(st.activeSymbol == "AVGO")
+        #expect(st.focusedControl == .stockPicker)
+
+        // Escape clears focusedControl back to PIN cells cursor (`nil`); switching to `.pinOnly` clears `.touchID` focus ring.
+        _ = try await lockManager.handleKey(LockKeyEvent(key: .character("\u{1B}")))
+        #expect(try await lockManager.state().focusedControl == nil)
+        _ = try await lockManager.handleKey(LockKeyEvent(key: .tab)) // .stockPicker
+        _ = try await lockManager.handleKey(LockKeyEvent(key: .tab)) // .touchID
+        #expect(try await lockManager.state().focusedControl == .touchID)
+        _ = try await settingsStore.setUnlockMethod(.pinOnly)
+        #expect(try await lockManager.state().focusedControl == nil)
+
+        // Character("\u{7F}") acts as Backspace on typed PIN cells.
+        _ = try await lockManager.enterText("Ca")
+        #expect(try await lockManager.state().typedPinCount == 2)
+        _ = try await lockManager.handleKey(LockKeyEvent(key: .character("\u{7F}")))
+        #expect(try await lockManager.state().typedPinCount == 1)
+    }
+
+    // MARK: - 10. Index Rejection Without Kind, Locked Undo Guard, Settings Row Keys, & 16-Row Company Search
+
+    @Test("LockSymbolList rejects index symbols without kind, blocks locked Undo mutations, navigates rows, and matches S&P / hyphenated names up to 16 rows")
+    func indexRejectionLockedUndoProtectionSettingsRowNavigationAndCompanySearch() async throws {
+        let (diskStore, rootURL) = try makeIsolatedDiskStore()
+        defer { cleanupTempRoot(rootURL) }
+
+        let secretStore = InMemorySecretStore()
+        let biometric = MockBiometricAuth()
+        let clock = TestClock()
+        let undoStack = UndoStack()
+        let lockSymbolList = LockSymbolList(diskStore: diskStore, undoStack: undoStack)
+        let lockManager = LockManager(
+            diskStore: diskStore,
+            secretStore: secretStore,
+            biometricAuth: biometric,
+            clock: clock,
+            lockSymbolList: lockSymbolList,
+            undoStack: undoStack,
+            pinHasher: testHasher
+        )
+
+        _ = try await lockManager.load()
+
+        // 1. Read-only US indices are rejected even when `kind` is omitted (`LOCK-SYMBOLS.md` §4, `ANSWERS.md` Q5).
+        for indexSym in ["SPX", "NDX", "RUT", "VIX", "DJX", "XSP"] {
+            await #expect(throws: StorageError.self) {
+                _ = try await lockSymbolList.addSymbol(indexSym)
+            }
+        }
+
+        // 2. Settings keyboard row movement (`moveSettingsSelection`) clamps at top and bottom of Added by You (`["AMD", "SPY"]`).
+        var snap = try await lockSymbolList.moveSettingsSelection(by: 1)
+        #expect(snap.selectedSettingsSymbol == "AMD")
+        snap = try await lockSymbolList.moveSettingsSelection(by: 1)
+        #expect(snap.selectedSettingsSymbol == "SPY")
+        snap = try await lockSymbolList.moveSettingsSelection(by: 1)
+        #expect(snap.selectedSettingsSymbol == "SPY")
+        snap = try await lockSymbolList.moveSettingsSelection(by: -1)
+        #expect(snap.selectedSettingsSymbol == "AMD")
+        snap = try await lockSymbolList.selectSettingsRow(nil)
+        #expect(snap.selectedSettingsSymbol == nil)
+
+        // 3. UndoStack closures must refuse to mutate LockSymbolList while Keel is locked (`ANSWERS.md` Q3).
+        _ = try await lockSymbolList.addSymbol("QQQ")
+        _ = try await lockManager.setInitialPIN("123456", lockImmediately: true)
+        await #expect(throws: StorageError.self) {
+            _ = try await undoStack.undo()
+        }
+        #expect(try await lockSymbolList.snapshot().userSymbols.map(\.symbol) == ["AMD", "SPY", "QQQ"])
+        _ = try await lockManager.enterText("123456")
+
+        // 4. Company-name & ticker search rules (`locklist.js` `search`):
+        // - Single-letter query "c" matches ticker prefixes only (COST, CRM), never company words ("Corp", "Co").
+        let singleC = try await lockSymbolList.search("c")
+        #expect(singleC.map(\.symbol) == ["COST", "CRM"])
+
+        // - Multi-character punctuation queries ("S&P", "Chase & Co", "Alphabet Inc Class", hyphenated "Coca-Cola" / "Cola").
+        let spMatches = try await lockSymbolList.search("S&P")
+        #expect(spMatches.map(\.symbol).contains("SPY"))
+        let chaseMatches = try await lockSymbolList.search("Chase & Co")
+        #expect(chaseMatches.map(\.symbol) == ["JPM"])
+        let classMatches = try await lockSymbolList.search("Inc Class")
+        #expect(classMatches.map(\.symbol).contains("GOOGL"))
+
+        let customCatalog: [LockSymbolEntry] = try [
+            LockSymbolEntry(symbol: "KO", name: "The Coca-Cola Co", primaryExchange: "NYSE", kind: .stock)
+        ] + (1...20).map { i in
+            let suffix = Character(UnicodeScalar(64 + i)!)
+            return try LockSymbolEntry(symbol: "T\(suffix)", name: "TechGroup \(i) Corp", primaryExchange: "NASDAQ", kind: .stock)
+        } + [
+            try LockSymbolEntry(symbol: "T", name: "AT&T Inc", primaryExchange: "NYSE", kind: .stock)
+        ]
+        #expect(try await lockSymbolList.search("Cola", catalog: customCatalog).map(\.symbol) == ["KO"])
+        #expect(try await lockSymbolList.search("Coca-Cola", catalog: customCatalog).map(\.symbol) == ["KO"])
+        #expect(try await lockSymbolList.search("AT&T", catalog: customCatalog).map(\.symbol) == ["T"])
+
+        // - Exact ticker "T" ranks first ahead of "TA".."TO", and results cap strictly at 16 (`LOCK-SYMBOLS.md` §3–4).
+        let tMatches = try await lockSymbolList.search("T", catalog: customCatalog)
+        #expect(tMatches.count == 16)
+        #expect(tMatches.first?.symbol == "T")
+    }
 }

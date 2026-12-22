@@ -138,11 +138,10 @@ public struct KeychainSecretStore: SecretStore, Sendable {
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
-        let attributes: [String: Any] = [
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let updateAttributes: [String: Any] = [
+            kSecValueData as String: data
         ]
-        let updateStatus = SecItemUpdate(lookupQuery as CFDictionary, attributes as CFDictionary)
+        let updateStatus = SecItemUpdate(lookupQuery as CFDictionary, updateAttributes as CFDictionary)
         if updateStatus == errSecSuccess {
             return
         }
@@ -151,9 +150,8 @@ public struct KeychainSecretStore: SecretStore, Sendable {
         }
 
         var addQuery = lookupQuery
-        for (attrKey, attrValue) in attributes {
-            addQuery[attrKey] = attrValue
-        }
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
         guard addStatus == errSecSuccess else {
             throw .ioFailure(path: "keychain:\(service)/\(account)", detail: "OSStatus \(addStatus)")
@@ -178,9 +176,15 @@ public struct KeychainSecretStore: SecretStore, Sendable {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service
         ]
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw .ioFailure(path: "keychain:\(service)", detail: "OSStatus \(status)")
+        // On macOS file-based Keychain, SecItemDelete without looping removes only the first matching entry.
+        for _ in 0..<256 {
+            let status = SecItemDelete(query as CFDictionary)
+            if status == errSecItemNotFound {
+                return
+            }
+            if status != errSecSuccess {
+                throw .ioFailure(path: "keychain:\(service)", detail: "OSStatus \(status)")
+            }
         }
     }
 
@@ -279,10 +283,11 @@ public struct PBKDF2PinHasher: Sendable, Hashable {
 
     /// Validates that `pin` contains no spaces or control characters and consists of exactly 6 characters (`LOCK-SPEC.md` §3).
     public static func validatePin(_ pin: String) throws(PinFormatIssue) {
-        if pin.contains(" ") {
+        let normalized = pin.precomposedStringWithCanonicalMapping
+        if normalized.contains(" ") {
             throw .spacesNotAllowed
         }
-        for ch in pin {
+        for ch in normalized {
             if !isAllowedPinCharacter(ch) {
                 if ch.isNewline || ch.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
                     throw .controlCharactersNotAllowed
@@ -293,7 +298,7 @@ public struct PBKDF2PinHasher: Sendable, Hashable {
                 throw .controlCharactersNotAllowed
             }
         }
-        let characterCount = pin.count
+        let characterCount = normalized.count
         guard characterCount == requiredPinLength else {
             throw .invalidLength(expected: requiredPinLength, actual: characterCount)
         }
@@ -305,8 +310,9 @@ public struct PBKDF2PinHasher: Sendable, Hashable {
         salt explicitSalt: Data? = nil,
         at timestamp: Date = Date()
     ) throws(StorageError) -> SaltedPinRecord {
+        let normalizedPin = pin.precomposedStringWithCanonicalMapping
         do {
-            try Self.validatePin(pin)
+            try Self.validatePin(normalizedPin)
         } catch {
             throw .validationFailed(error.description)
         }
@@ -323,7 +329,7 @@ public struct PBKDF2PinHasher: Sendable, Hashable {
         }
 
         let derived = try Self.derivePBKDF2SHA256(
-            password: Data(pin.utf8),
+            password: Data(normalizedPin.utf8),
             salt: saltData,
             iterations: iterations,
             keyByteCount: Self.derivedKeyByteCount
@@ -345,13 +351,14 @@ public struct PBKDF2PinHasher: Sendable, Hashable {
               !record.derivedKey.isEmpty else {
             return false
         }
+        let normalizedCandidate = candidate.precomposedStringWithCanonicalMapping
         do {
-            try validatePin(candidate)
+            try validatePin(normalizedCandidate)
         } catch {
             return false
         }
         guard let derived = try? derivePBKDF2SHA256(
-            password: Data(candidate.utf8),
+            password: Data(normalizedCandidate.utf8),
             salt: record.salt,
             iterations: record.iterations,
             keyByteCount: record.derivedKey.count
