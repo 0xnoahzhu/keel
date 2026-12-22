@@ -19,8 +19,8 @@ All times New York (ET). The trade date starts at 8:00 PM of the evening before.
 - There is no 3:50 AM break any more. The only gap of the weeknight is the exchanges' 8:00 PM to 9:00 PM pause, which IBKR's Early session fills.
 - "Overnight" survives as the name of a part of the night (the owner's hint text and session code use it). It is no longer an order choice: the old "+ overnight" option, the `OVERNIGHT` destination and `includeOvernight` are gone.
 - Hours are data: they are read from IB contract details (`tradingHours`, `liquidHours`), which is how a holiday, a half day or a symbol without an Early session shows up. Never hard-code them in copy that pretends to be general; a board may print the hours of the mock day.
-- Observed on 2026-12-08 (the owner's app, AAPL on SMART): `tradingHours` reads `20261207:2100-20261208:2000;...` (9:00 PM to 8:00 PM, the Early hour is a gap), and `liquidHours` came back as the same full day, so the regular session's edges can no longer be taken from `liquidHours` alone. Open point for development, not for the mockups.
-- Options on stocks and ETFs trade in regular hours only (from contract details; a few ETF options until 4:15 PM).
+- Observed on 2026-12-08 (the owner's app, AAPL on SMART): `tradingHours` reads `20261207:2100-20261208:2000;...` (9:00 PM to 8:00 PM, the Early hour is a gap), and `liquidHours` came back as the same full day, so the regular session's edges can no longer be taken from `liquidHours` alone. Open point for development, not for the mockups. Observed again on 2026-12-22 (paper Gateway): `liquidHours` gives 9:30 AM to 4:00 PM for the coming days, and only the last listed day repeats the whole span. The schedule of past days shows that the 23-hour day began with the trade date Mon Dec 7 2026; before it the day ran from 4:00 AM to 8:00 PM.
+- Options on stocks and ETFs have the hours of their own contract details, and these differ by underlying. Observed on the owner's paper Gateway on 2026-12-22: options on AAPL, TSLA, SPY, QQQ, F and PFE trade from 7:30 to 9:25 AM and from 9:30 AM to 4:15 PM (until 1:15 PM on a half day); options on KO from 9:30 AM to 4:00 PM only. The first kind has an extended session, the second has none.
 - A fill, a volume figure, a day's P&L and an alert's "once a day" all belong to the trade date: a fill on Thursday at 8:14 PM belongs to Friday.
 
 Mock clock: now is Friday Dec 4 2026, 1:52 PM, Regular, closes 4:00 PM. Tonight has no Early session (Friday); the next one is Sunday 6:00 PM, for Monday Dec 7.
@@ -54,7 +54,8 @@ Other clocks a board may demonstrate: Tuesday 8:20 PM (Early is on: "Early sessi
 ### What does not combine (the choice stays visible, is inert, and says why; these are the owner's rules)
 | When | Inert | The sentence shown |
 |---|---|---|
-| the contract is an option | the whole control: one read-only line | Options trade in regular hours only. |
+| the contract is an option without an extended session | the whole control: one read-only line | Options trade in regular hours only. |
+| the contract is an option with an extended session | Early, Early + Day are not shown; Regular hours and Extended hours stay | The hint of Extended hours, with the times from the contract: Also before the open, 7:30 to 9:25 AM, and until 4:15 PM ET. |
 | order type is not Limit | Early, Early + Day | The Early sessions take limit orders only. |
 | time in force is not DAY | Early, Early + Day | The Early sessions take DAY orders only. |
 | a stop or target is attached | Early, Early + Day | A stop and target cannot be attached in the Early sessions (the stop is a stop order). |

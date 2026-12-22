@@ -277,6 +277,8 @@ Executions beyond today are not in this table: the pages disagree and the test i
 
 Each test runs on a paper Gateway at sv 228 unless it says live. Most important first.
 
+State on 2026-12-22, read from the owner's paper Gateway without placing an order: 3 (reading), 5, 6, 7 (the night, not the Early hour), 12, 13, 14, 16 and 17 are answered; 1, 4, 9 and 10 as far as a what-if preview can answer them. 2, 8, 11, 15 and everything inside the Early hour are open. The answers are in `docs/dev/GATEWAY-FACTS.md`.
+
 1. **Early + Day without outsideRth.** Send placeOrder (what-if, then a real 1-share order) AAPL, SMART, LMT DAY below the bid, `includeEarly=true`, `outsideRth` unset; once inside 20:00-21:00 ET, once outside. Look for 10378 against a margin answer. Conflict: IB's example omits outsideRth [M `…/place-order.md:365-383`]; Tape set it [ARCH:235].
 2. **Executions range.** ExecutionRequest with `lastNDays=7`, then `specificDates=[a past trading day]`, then empty. Compare counts. Conflict: [M `tws-api/protobuf/execution-filter.md:17-18`] vs [M `…/execution-details.md:14,78,131`].
 3. **Config on IB Gateway.** ConfigRequest; check that an answer comes, and that `lockAndExit`, `api.settings.readOnlyApi`, `masterClientId`, `prepareDailyPnL`, `exposeTradingScheduleToApi`, `maintainAndResubmitOrdersOnReconnect` are filled. Then UpdateConfigRequest changing one harmless field with Read-Only on, then off. Conflict: 10.43 [RN26] vs 10.44 [M `tws-api/doc/setting-management.md:10`].
