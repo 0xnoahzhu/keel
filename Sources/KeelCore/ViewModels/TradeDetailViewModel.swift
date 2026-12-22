@@ -575,13 +575,69 @@ extension KeelStore {
 
     // MARK: - Internal Builders (`Book`, `Tape`, `News`, `Facts`, `Activity`)
 
+    private static let emptyBookTab = TradeOrderBookViewModel(
+        isSideBySideWideLayout: true,
+        isFullDepthSubscribed: false,
+        isDelayed: false,
+        isUnavailable: true,
+        unavailableMessage: nil,
+        bannerNotes: [],
+        asksTop: [],
+        bids: [],
+        spreadText: nil,
+        footerLines: []
+    )
+
+    private static let emptyTapeTab = TradeTapeViewModel(
+        isPausedOnHover: false,
+        caption: "",
+        queuedPrintsCount: 0,
+        isHalted: false,
+        isDelayed: false,
+        isUnavailable: true,
+        unavailableMessage: nil,
+        bannerNotes: [],
+        rows: []
+    )
+
+    private static let emptyNewsTab = TradeNewsViewModel(
+        caption: "",
+        providerFilters: [],
+        selectedProviderCode: nil,
+        headlines: [],
+        openArticle: nil,
+        bulletins: [],
+        emptyMessage: nil
+    )
+
+    private static let emptyFactsTab = TradeFactsViewModel(
+        sections: [],
+        tradingHoursCoverageBar: SessionSchedule.usEquities.coverage(
+            for: .regular,
+            tradeDate: .canonicalMockToday,
+            now: TestClock.canonicalNow
+        ),
+        bannerNotes: []
+    )
+
+    private static let emptyActivityTab = TradeActivityViewModel(
+        dayGroups: [],
+        emptyMessage: nil,
+        emptyActionTitle: nil,
+        emptyActionSymbol: nil,
+        isEmptyActionEnabled: false,
+        emptyActionDisabledReason: nil
+    )
+
     private func buildTradeDetailViewModel(
         baseSymbol: String,
         contract: Contract?,
         box: ChartBox,
         fillGroups: [TradeDayFillGroup],
-        currentTradeDate: TradeDate
+        currentTradeDate: TradeDate,
+        onlyActiveTab: Bool = false
     ) -> TradeDetailViewModel {
+        viewModelBuildCount &+= 1
         let isOption = (contract?.kind == .option)
         let instSpec = CanonicalMarket.instrument(for: baseSymbol)
         let isIndex = (instSpec?.kind == .index) || (contract?.kind == .index)
@@ -614,44 +670,71 @@ extension KeelStore {
             )
         }
 
-        let bookVM = buildOrderBook(
-            baseSymbol: baseSymbol,
-            contract: contract,
-            isOption: isOption,
-            isIndex: isIndex,
-            quote: quote,
-            decimals: dp,
-            bookWidth: bookWidth,
-            bookHeight: bookHeight,
-            bannerNotes: bannerNotes
-        )
-        let tapeVM = buildTape(
-            baseSymbol: baseSymbol,
-            contract: contract,
-            isOption: isOption,
-            isIndex: isIndex,
-            quote: quote,
-            decimals: dp,
-            tapeHeight: tapeHeight,
-            bannerNotes: bannerNotes
-        )
-        let newsVM = buildNews(baseSymbol: baseSymbol)
-        let factsVM = buildFacts(
-            baseSymbol: baseSymbol,
-            contract: contract,
-            instrument: instSpec,
-            quote: quote,
-            decimals: dp,
-            isFrozen: isFrozen,
-            frozenNote: frozenText
-        )
-        let activityVM = buildActivity(
-            baseSymbol: baseSymbol,
-            contract: contract,
-            instrument: instSpec,
-            fillGroups: fillGroups,
-            currentTradeDate: currentTradeDate
-        )
+        let activeTab = tradeDetailState.activeTab
+
+        let bookVM: TradeOrderBookViewModel
+        let tapeVM: TradeTapeViewModel
+        if !onlyActiveTab || activeTab == .book {
+            bookVM = buildOrderBook(
+                baseSymbol: baseSymbol,
+                contract: contract,
+                isOption: isOption,
+                isIndex: isIndex,
+                quote: quote,
+                decimals: dp,
+                bookWidth: bookWidth,
+                bookHeight: bookHeight,
+                bannerNotes: bannerNotes
+            )
+            tapeVM = buildTape(
+                baseSymbol: baseSymbol,
+                contract: contract,
+                isOption: isOption,
+                isIndex: isIndex,
+                quote: quote,
+                decimals: dp,
+                tapeHeight: tapeHeight,
+                bannerNotes: bannerNotes
+            )
+        } else {
+            bookVM = Self.emptyBookTab
+            tapeVM = Self.emptyTapeTab
+        }
+
+        let newsVM: TradeNewsViewModel
+        if !onlyActiveTab || activeTab == .news {
+            newsVM = buildNews(baseSymbol: baseSymbol)
+        } else {
+            newsVM = Self.emptyNewsTab
+        }
+
+        let factsVM: TradeFactsViewModel
+        if !onlyActiveTab || activeTab == .facts {
+            factsVM = buildFacts(
+                baseSymbol: baseSymbol,
+                contract: contract,
+                instrument: instSpec,
+                quote: quote,
+                decimals: dp,
+                isFrozen: isFrozen,
+                frozenNote: frozenText
+            )
+        } else {
+            factsVM = Self.emptyFactsTab
+        }
+
+        let activityVM: TradeActivityViewModel
+        if !onlyActiveTab || activeTab == .activity {
+            activityVM = buildActivity(
+                baseSymbol: baseSymbol,
+                contract: contract,
+                instrument: instSpec,
+                fillGroups: fillGroups,
+                currentTradeDate: currentTradeDate
+            )
+        } else {
+            activityVM = Self.emptyActivityTab
+        }
 
         let title: String
         if isOption, let contract {
@@ -1822,7 +1905,8 @@ extension KeelStore {
             contract: CanonicalMarket.contract(for: symbol),
             box: box,
             fillGroups: fillGroups,
-            currentTradeDate: currentReferenceTradeDate()
+            currentTradeDate: currentReferenceTradeDate(),
+            onlyActiveTab: true
         )
     }
 

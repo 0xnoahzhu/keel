@@ -52,8 +52,46 @@ public final class SettingsWindowController: NSWindowController {
         vm.onChange = { [weak self] in
             self?.cardView.reloadFromViewModel()
         }
-        observerToken = store.addObserver { [weak self] in
-            self?.cardView.reloadFromViewModel()
+        struct SettingsStoreKey: Equatable {
+            let aux: AuxiliaryWindowOverlay?
+            let settings: KeelSettings
+            let connection: BrokerConnectionState
+            let gateway: GatewayInfoSnapshot?
+            let budget: BrokerDataBudget?
+            let lockState: LockState?
+            let lockSymbols: LockSymbolListSnapshot?
+            let note: InlineNote?
+            let notificationPermission: NotificationPermissionState
+            let isReadOnlyAPI: Bool
+            let lastDisconnectedAt: Date?
+            let accountId: String?
+            let accountMode: String?
+        }
+        var lastStoreKey: SettingsStoreKey?
+        observerToken = store.addObserver(isVisible: { [weak store] in
+            guard let store else { return false }
+            return !store.isLocked && store.overlays.auxiliaryWindow?.id == "settings"
+        }) { [weak self] in
+            guard let self else { return }
+            let s = self.store
+            let key = SettingsStoreKey(
+                aux: s.overlays.auxiliaryWindow,
+                settings: s.settings,
+                connection: s.connectionState,
+                gateway: s.gatewayInfo,
+                budget: self.viewModel.pane == .dataBudget ? s.dataBudget : nil,
+                lockState: s.lockState,
+                lockSymbols: s.lockSymbols,
+                note: s.undoSnapshot.note(for: .settings),
+                notificationPermission: s.notificationPermissionState,
+                isReadOnlyAPI: s.isReadOnlyAPI,
+                lastDisconnectedAt: s.lastDisconnectedAt,
+                accountId: s.liveAccount?.accountId,
+                accountMode: s.liveAccount?.mode.rawValue
+            )
+            guard key != lastStoreKey else { return }
+            lastStoreKey = key
+            self.reloadFromViewModel()
         }
         card.reloadFromViewModel()
     }
@@ -76,6 +114,7 @@ public final class SettingsWindowController: NSWindowController {
     }
 
     public func reloadFromViewModel() {
+        store.viewModelBuildCount &+= 1
         cardView.reloadFromViewModel()
     }
 

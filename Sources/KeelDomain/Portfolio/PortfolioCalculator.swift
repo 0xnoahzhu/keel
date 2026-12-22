@@ -849,6 +849,9 @@ public enum PortfolioCalculator: Sendable {
     // MARK: - Live Position Row Computation
 
     /// Computes live `PositionRow`s with market values, daily & unrealized P&L, `% Net liq`, beta-weighted `SPY` delta, greeks, maintenance margin estimates, and working orders (`PLAN.md` T05, `keel-data.js` `positionRows`).
+    ///
+    /// With `usesStoredValuation` the price, the value and the P&L that a position carries itself (`reqPnLSingle`) are shown as
+    /// they are; the quotes only fill in what it does not carry (`PLAN.md` A15: one number for one position on every surface).
     public static func positionRows(
         positions: [Position],
         quotesBySymbol: [String: Quote],
@@ -859,7 +862,8 @@ public enum PortfolioCalculator: Sendable {
         todaysFills: [OrderExecution]? = nil,
         betasBySymbol: [String: Double] = [:],
         dailyBarsBySymbol: [String: [Bar]] = [:],
-        referenceTradeDate: TradeDate = .canonicalMockToday
+        referenceTradeDate: TradeDate = .canonicalMockToday,
+        usesStoredValuation: Bool = false
     ) -> [PositionRow] {
         var resolvedBetas: [String: Double] = [:]
         if !dailyBarsBySymbol.isEmpty {
@@ -925,9 +929,15 @@ public enum PortfolioCalculator: Sendable {
                 ?? (isOpt ? nil : position.marketPrice)
 
             let activeGreeks = optionQuote?.greeks ?? position.greeks
+            let hasAuthoritativePositionPnL = usesStoredValuation
+                && position.marketPrice != nil
+                && (position.dayPnL != nil || position.unrealizedPnL != nil)
 
             let lastPrice: Double?
-            if isOpt {
+            if hasAuthoritativePositionPnL, let brokerPrice = position.marketPrice {
+                let priceDecimals = isOpt ? 2 : max(2, OrderPriceGrid.decimalPlaces(of: contract.minTick))
+                lastPrice = cleanDecimal(brokerPrice, decimals: priceDecimals)
+            } else if isOpt {
                 if let directOptPrice = optionQuote?.markPrice ?? optionQuote?.last ?? optionQuote?.midpoint {
                     lastPrice = cleanDecimal(directOptPrice, decimals: 2)
                 } else if let baseMark = position.marketPrice,
@@ -951,10 +961,17 @@ public enum PortfolioCalculator: Sendable {
             let unitCount = Double(position.quantity * position.multiplier)
             let unitDecimal = Decimal(position.quantity * position.multiplier)
             let costBasis = roundDecimalToDouble(exactDecimal(position.averagePrice) * unitDecimal, decimals: 2)
-            let marketValue = lastPrice.map { roundDecimalToDouble(unitDecimal * exactDecimal($0), decimals: 2) }
+            let marketValue: Double?
+            if hasAuthoritativePositionPnL, let explicitMV = position.marketValue {
+                marketValue = cleanDecimal(explicitMV, decimals: 2)
+            } else {
+                marketValue = lastPrice.map { roundDecimalToDouble(unitDecimal * exactDecimal($0), decimals: 2) }
+            }
 
             let unrealizedPnL: Double?
-            if let lastPrice {
+            if hasAuthoritativePositionPnL, let explicitUnrealized = position.unrealizedPnL {
+                unrealizedPnL = cleanDecimal(explicitUnrealized, decimals: 2)
+            } else if let lastPrice {
                 unrealizedPnL = roundDecimalToDouble(
                     (exactDecimal(lastPrice) - exactDecimal(position.averagePrice)) * unitDecimal,
                     decimals: 2
@@ -971,13 +988,16 @@ public enum PortfolioCalculator: Sendable {
             }
 
             // Daily P&L resolution:
-            // 1. If today's fills and previousClose are supplied, use exact IB daily P&L formula (`KD-FIX.md` §2).
-            // 2. Else if `position.dayPnL` is present, tick-adjust from `position.marketPrice` when `lastPrice` moved.
-            // 3. Else if `previousClose` is available, compute `(lastPrice - prevClose) * qty * mult`.
+            // 1. If store-held position carries authoritative reqPnLSingle valuation (`usesStoredValuation`), use `position.dayPnL` directly.
+            // 2. If today's fills and previousClose are supplied, use exact IB daily P&L formula (`KD-FIX.md` §2).
+            // 3. Else if `position.dayPnL` is present, tick-adjust from `position.marketPrice` when `lastPrice` moved.
+            // 4. Else if `previousClose` is available, compute `(lastPrice - prevClose) * qty * mult`.
             let resolvedPrevClose = position.previousClose
                 ?? (isOpt ? optionQuote?.previousClose : underlyingQuote?.previousClose)
             let resolvedDayPnL: Double?
-            if let fillsOnTradeDate, let lastPrice, let prevClose = resolvedPrevClose {
+            if hasAuthoritativePositionPnL, let explicitDay = position.dayPnL {
+                resolvedDayPnL = cleanDecimal(explicitDay, decimals: 2)
+            } else if let fillsOnTradeDate, let lastPrice, let prevClose = resolvedPrevClose {
                 resolvedDayPnL = Self.dayPnL(
                     for: position,
                     currentPrice: lastPrice,

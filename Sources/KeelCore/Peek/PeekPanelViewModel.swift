@@ -359,6 +359,7 @@ internal struct PeekBuildContext: Sendable {
     let clock: PeekClockSnapshot
     let account: AccountFigures
     let positions: [Position]
+    let positionRowsById: [String: PositionRow]
     let openOrders: [Order]
     let completedOrders: [CompletedOrder]
     let executions: [OrderExecution]
@@ -1245,10 +1246,22 @@ extension KeelStore {
         windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth,
         windowHeight: Double = PeekLayoutGeometry.defaultWindowHeight
     ) -> PeekPanelViewModel {
+        let moment = replayEngine.moment
+        let now = clock.now
+        if let cached = cachedPeekPanelEntry,
+           isCurrent(version: cached.version, builtAt: cached.now, now: now),
+           cached.width == windowWidth,
+           cached.height == windowHeight,
+           cached.isReplaying == replayEngine.isReplaying,
+           cached.moment == moment,
+           cached.isOpen == overlays.isPeekOpen,
+           cached.isFloating == overlays.isPeekFloating {
+            return cached.vm
+        }
+        viewModelBuildCount &+= 1
         let activeFloatingOrigin: PeekPanelPoint? = overlays.isPeekFloating ? peekState.floatingOrigin : nil
         let isDockedNow = overlays.isPeekOpen && (activeFloatingOrigin == nil)
 
-        let moment = replayEngine.moment
         let peekClock = PeekClockSnapshot(
             isLive: moment.isLive,
             simulationTick: currentSimulationTick,
@@ -1257,6 +1270,7 @@ extension KeelStore {
         )
 
         let posRows = currentPortfolioPositionRows()
+        let posRowsById = Dictionary(posRows.map { ($0.id, $0) }) { first, _ in first }
         let acct = currentEffectiveAccountFigures(positionRows: posRows)
         let positions = effectivePositions
         let openOrders = effectiveOpenOrders
@@ -1264,9 +1278,10 @@ extension KeelStore {
         let allExecutions = resolvedAllExecutionsForPeek()
 
         var quotesBySym: [String: Quote] = [:]
-        for sym in CanonicalMarket.allSymbols {
-            if let q = equityOrIndexQuote(forSymbol: sym) {
-                quotesBySym[sym] = q
+        if moment.isLive {
+            quotesBySym.reserveCapacity(liveQuotesByContractId.count)
+            for (cid, q) in liveQuotesByContractId where !Contract.isOptionId(cid) {
+                quotesBySym[q.symbol] = q
             }
         }
         var booksBySym: [String: OrderBookSnapshot] = [:]
@@ -1284,6 +1299,7 @@ extension KeelStore {
             clock: peekClock,
             account: acct,
             positions: positions,
+            positionRowsById: posRowsById,
             openOrders: openOrders,
             completedOrders: completedOrders,
             executions: allExecutions,
@@ -1394,7 +1410,7 @@ extension KeelStore {
             ? nil
             : localizer.string("peek.hint.firstUse")
 
-        return PeekPanelViewModel(
+        let builtVM = PeekPanelViewModel(
             isOpen: overlays.isPeekOpen,
             isDocked: layout.isDocked,
             isFloating: layout.isFloating,
@@ -1428,6 +1444,18 @@ extension KeelStore {
             openReturnAction: localized.openReturnAction,
             firstUseHintText: hintText
         )
+        cachedPeekPanelEntry = (
+            stateVersion,
+            now,
+            windowWidth,
+            windowHeight,
+            replayEngine.isReplaying,
+            moment,
+            overlays.isPeekOpen,
+            overlays.isPeekFloating,
+            builtVM
+        )
+        return builtVM
     }
 
     /// Builds the `"This Moment · <Day>, <Time> ET"` replay inspector card (`FEATURE-SPEC.md` §3, `inspector.js` lines 119–127).

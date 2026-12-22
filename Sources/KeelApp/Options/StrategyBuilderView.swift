@@ -715,6 +715,10 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
 
     override func layout() {
         super.layout()
+        guard bounds.width > 12, bounds.height > 6 else {
+            textField.frame = .zero
+            return
+        }
         textField.frame = bounds.insetBy(dx: 6, dy: 3)
     }
 

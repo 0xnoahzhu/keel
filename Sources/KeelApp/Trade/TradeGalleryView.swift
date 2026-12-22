@@ -58,7 +58,13 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         tileMenu.onDismiss = { [weak self] in self?.store.closePopover() }
         tileMenu.onSelect = { [weak self] id in self?.runMenuItem(id) }
 
-        observerToken = store.addObserver { [weak self] in self?.syncFromStore() }
+        observerToken = store.addObserver(isVisible: { [weak self, weak store] in
+            guard let store, !store.isLocked else { return false }
+            let onShow = store.navigation.page == .trade
+                && store.navigation.tradeSubView == .chart
+                && store.navigation.tradeDisplayMode == .gallery
+            return onShow || (self?.tileMenu.superview != nil)
+        }) { [weak self] in self?.syncFromStore() }
         syncFromStore()
     }
 

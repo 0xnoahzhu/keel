@@ -47,7 +47,11 @@ public final class AlertWindowSheetController: NSViewController {
         body.keyboard = self.menus.keyboard
         sheetOverlayView.onCancel = { [weak self] in self?.cancel() }
         connectBody()
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak self, weak store] in
+            guard let store else { return false }
+            let open = !store.isLocked && store.overlays.sheet?.id == AlertWindowSheetController.sheetId
+            return open || (self?.openSheet != nil)
+        }) { [weak self] in
             self?.syncFromStore()
         }
         syncFromStore()

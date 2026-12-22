@@ -46,8 +46,18 @@ public final class AboutWindowController: NSWindowController {
         self.embeddedCardView = card
         super.init(window: nil)
 
-        observerToken = store.addObserver { [weak self] in
-            self?.cardView.reloadFromViewModel()
+        var lastAboutKey: (String?, String?, SupportedLanguage)?
+        observerToken = store.addObserver(isVisible: { [weak store] in
+            guard let store else { return false }
+            return !store.isLocked && store.overlays.auxiliaryWindow?.id == "settings.about"
+        }) { [weak self] in
+            guard let self else { return }
+            let key = (self.store.liveAccount?.accountId, self.store.liveAccount?.mode.rawValue, self.store.localizer.language)
+            if let prev = lastAboutKey, prev.0 == key.0, prev.1 == key.1, prev.2 == key.2 {
+                return
+            }
+            lastAboutKey = key
+            self.reloadFromViewModel()
         }
         card.reloadFromViewModel()
     }
@@ -58,6 +68,7 @@ public final class AboutWindowController: NSWindowController {
     }
 
     public func reloadFromViewModel() {
+        store.viewModelBuildCount &+= 1
         cardView.reloadFromViewModel()
     }
 }

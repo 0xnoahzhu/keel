@@ -49,7 +49,11 @@ public final class BellPopoverController: NSViewController {
         popover.onCancel = close
         hostView.onDismissOutside = close
         shared.listen { [weak self] in self?.refresh() }
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak self, weak store] in
+            guard let store else { return false }
+            let open = !store.isLocked && store.overlays.popover?.id == "notifications.bell"
+            return open || (self?.wasOpen == true)
+        }) { [weak self] in
             self?.refresh()
         }
     }

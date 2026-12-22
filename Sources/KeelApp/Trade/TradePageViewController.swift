@@ -54,6 +54,7 @@ public final class TradePageViewController: NSViewController {
     private var lastProjectedWidth: CGFloat = -1
     private var lastProjectedHeight: CGFloat = -1
     private var pendingInteractionTask: Task<Void, Never>?
+    private var chartProjectionTask: Task<Void, Never>?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -98,7 +99,10 @@ public final class TradePageViewController: NSViewController {
         }
         view = containerView
 
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak store] in
+            guard let store else { return false }
+            return !store.isLocked && store.navigation.page == .trade
+        }) { [weak self] in
             guard let self else { return }
             self.lastProjectedStoreVersion = .max
             self.syncModeAndLayout()
@@ -114,6 +118,8 @@ public final class TradePageViewController: NSViewController {
     public func stop() {
         pendingInteractionTask?.cancel()
         pendingInteractionTask = nil
+        chartProjectionTask?.cancel()
+        chartProjectionTask = nil
         listPaneView.stop()
         optionChainViewController.stop()
         if let token = observerToken {
@@ -480,27 +486,40 @@ public final class TradePageViewController: NSViewController {
 
     private func syncChartProjectionSynchronously(forBox box: ChartBox) {
         lastProjectedStoreVersion = store.stateVersion
-        Task { @MainActor [weak self] in
-            guard let self else { return }
+        chartProjectionTask?.cancel()
+        chartProjectionTask = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled else { return }
             let vm = await self.store.tradeChartViewModel(
                 box: box,
                 viewportHeight: Double(max(240, self.containerView.bounds.height))
             )
+            guard !Task.isCancelled else { return }
             self.applyProjectedViewModel(vm)
         }
-        // Immediate synchronous projection so first-frame offscreen snapshots & layout passes render with zero async lag.
-        let syncProjection = buildImmediateProjection(forBox: box)
-        quoteHeaderView.displayModel = syncProjection.header
-        chartToolbarView.intervalGroupLabel = store.localizer.string("a11y.group.interval")
-        chartToolbarView.displayModel = syncProjection.toolbar
-        chartReadoutView.priceLabels = Self.priceLabels(store.localizer)
-        chartReadoutView.volPrefixLabel = store.localizer.string("trade.volLabel")
-        chartReadoutView.displayModel = syncProjection.readout
-        dragTargetsByLineId = syncProjection.dragTargets
-        if !isUpdatingFromCanvasHover {
-            chartCanvasView.model = syncProjection.canvasModel
+        // Immediate synchronous projection so first-frame offscreen snapshots & symbol/layout switches render with zero async lag.
+        let needsImmediateFallback: Bool
+        if let cached = currentChartViewModel,
+           cached.symbol == store.navigation.activeSymbol,
+           abs(cached.box.width - box.width) < 1.0,
+           abs(cached.box.height - box.height) < 1.0 {
+            needsImmediateFallback = false
         } else {
-            chartReadoutView.needsDisplay = true
+            needsImmediateFallback = true
+        }
+        if needsImmediateFallback {
+            let syncProjection = buildImmediateProjection(forBox: box)
+            quoteHeaderView.displayModel = syncProjection.header
+            chartToolbarView.intervalGroupLabel = store.localizer.string("a11y.group.interval")
+            chartToolbarView.displayModel = syncProjection.toolbar
+            chartReadoutView.priceLabels = Self.priceLabels(store.localizer)
+            chartReadoutView.volPrefixLabel = store.localizer.string("trade.volLabel")
+            chartReadoutView.displayModel = syncProjection.readout
+            dragTargetsByLineId = syncProjection.dragTargets
+            if !isUpdatingFromCanvasHover {
+                chartCanvasView.model = syncProjection.canvasModel
+            } else {
+                chartReadoutView.needsDisplay = true
+            }
         }
         syncAlertsNoteBar(note: store.shownNote(for: .alerts))
     }

@@ -91,7 +91,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 diskStore: disk,
                 effects: effects,
                 seedCanonicalDataOnEmptyDisk: true,
-                useIsolatedSampleDayFolder: isolateSampleDay
+                useIsolatedSampleDayFolder: isolateSampleDay,
+                refreshInterval: .milliseconds(200)
             )
             if !isHeadless {
                 builtStore.isAppInForeground = NSApplication.shared.isActive

@@ -47,9 +47,10 @@ public enum OptionsSnapshots {
             let nvdaPut = try await seedLongNVDAPut170(in: ctx)
             _ = await openOptionsChain(for: "NVDA", in: ctx)
             _ = await ctx.store.openExerciseReview(nvdaPut)
-            await Task.yield()
+            // The arming delay starts in a task of its own: the clock moves only once that task waits for it.
+            for _ in 0..<8 { await Task.yield() }
             ctx.clock.advance(by: .milliseconds(700))
-            await Task.yield()
+            for _ in 0..<8 { await Task.yield() }
         },
         SnapshotCase(name: "options-columns") { ctx in
             let oc = await openOptionsChain(for: "NVDA", in: ctx)

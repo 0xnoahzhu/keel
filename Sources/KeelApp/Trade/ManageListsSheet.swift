@@ -415,7 +415,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         let card = sheetCardFrame
         let box = sunkBoxFrame
 
-        scrollView.frame = box.insetBy(dx: 4, dy: 4)
+        scrollView.frame = (box.width > 8 && box.height > 8) ? box.insetBy(dx: 4, dy: 4) : .zero
         let docW = scrollView.frame.width
         let docH = max(scrollView.frame.height, CGFloat(rows.count) * Self.rowHeight)
         rowsContainerView.frame = CGRect(x: 0, y: 0, width: docW, height: docH)

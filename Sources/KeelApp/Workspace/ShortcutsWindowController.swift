@@ -45,8 +45,15 @@ public final class ShortcutsWindowController: NSWindowController {
         vm.onChange = { [weak self] in
             self?.cardView.reloadFromViewModel()
         }
-        observerToken = store.addObserver { [weak self] in
-            self?.cardView.reloadFromViewModel()
+        var lastLanguage: SupportedLanguage?
+        observerToken = store.addObserver(isVisible: { [weak store] in
+            guard let store else { return false }
+            return !store.isLocked && store.overlays.auxiliaryWindow?.id == "settings.shortcuts"
+        }) { [weak self] in
+            guard let self else { return }
+            guard self.store.localizer.language != lastLanguage else { return }
+            lastLanguage = self.store.localizer.language
+            self.reloadFromViewModel()
         }
         card.reloadFromViewModel()
     }
@@ -61,6 +68,7 @@ public final class ShortcutsWindowController: NSWindowController {
     }
 
     public func reloadFromViewModel() {
+        store.viewModelBuildCount &+= 1
         cardView.reloadFromViewModel()
     }
 

@@ -1700,6 +1700,7 @@ extension KeelStore {
         box: ChartBox,
         watchlistSnapshot: WatchlistWorkspaceSnapshot
     ) -> TradeChartViewModel {
+        viewModelBuildCount &+= 1
         let inst = tradeChartState.instance(for: instanceId)
         let instSpec = CanonicalMarket.instrument(for: symbol)
         let dp = Self.priceDecimals(forSymbol: symbol)
@@ -3027,6 +3028,7 @@ extension KeelStore {
         watchlistSnapshot: WatchlistWorkspaceSnapshot,
         isFrozen: Bool
     ) -> TradeGalleryViewModel {
+        viewModelBuildCount &+= 1
         let isGalleryActive = (navigation.tradeDisplayMode == .gallery)
         let heldStockSymbols = Set(
             effectivePositions

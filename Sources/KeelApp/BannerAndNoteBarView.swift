@@ -29,6 +29,16 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
     public private(set) var noteBarView: KeelNoteBarView?
     private var activeNoteArea: UndoArea?
     private var observerToken: UUID?
+    private var lastBannerKey: BannerRenderKey?
+
+    private struct BannerRenderKey: Equatable {
+        let banner: ConnectionBannerState?
+        let noteArea: UndoArea?
+        let noteText: String?
+        let noteKind: InlineNoteKind?
+        let noteUndoId: Int?
+        let language: SupportedLanguage
+    }
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -36,7 +46,10 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak store] in
+            guard let store else { return false }
+            return !store.isLocked
+        }) { [weak self] in
             self?.reloadFromStore()
         }
         reloadFromStore()
@@ -64,8 +77,21 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
     }
 
     public func reloadFromStore() {
+        let bannerState = store.connectionBanner
+        let currentNote = activePageInlineNote()
+        let key = BannerRenderKey(
+            banner: bannerState,
+            noteArea: currentNote?.area,
+            noteText: currentNote?.text,
+            noteKind: currentNote?.kind,
+            noteUndoId: currentNote?.undoEntryId,
+            language: store.localizer.language
+        )
+        guard key != lastBannerKey else { return }
+        lastBannerKey = key
+
         // 1. Persistent connection / Read-Only banner (`store.connectionBanner`)
-        if let bannerState = store.connectionBanner {
+        if let bannerState {
             if let existing = bannerView {
                 existing.state = bannerState
             } else {

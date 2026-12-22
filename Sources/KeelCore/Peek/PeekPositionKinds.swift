@@ -84,10 +84,11 @@ public enum PeekPositionKinds: Sendable {
         position: Position,
         context: PeekBuildContext
     ) -> PeekKindPayload {
+        let row = context.positionRowsById[position.id]
         let sym = position.contract.symbol
         let dp = PeekStageBuilder.priceDecimals(for: sym, samplePrice: position.averagePrice)
         let q = context.quote(forSymbol: sym)
-        let lastPx = q.last ?? position.marketPrice ?? position.averagePrice
+        let lastPx = row?.lastPrice ?? position.marketPrice ?? q.last ?? position.averagePrice
         let inst = CanonicalMarket.instrument(for: sym)
         let companyName = position.contract.name ?? inst?.name ?? sym
         let isLong = position.quantity >= 0
@@ -95,15 +96,17 @@ public enum PeekPositionKinds: Sendable {
         let absQty = abs(position.quantity)
         let qtyStr = KeelFormat.integer(absQty)
 
-        let mv = position.marketValue ?? (Double(position.quantity) * lastPx * Double(position.multiplier))
+        let mv = row?.marketValue ?? position.marketValue ?? (Double(position.quantity) * lastPx * Double(position.multiplier))
         let netLiq = max(1.0, context.account.netLiquidation)
-        let pctNetLiq = (mv / netLiq) * 100.0
-        let unrealized = position.unrealizedPnL
+        let pctNetLiq = row?.percentOfNetLiquidation ?? ((mv / netLiq) * 100.0)
+        let unrealized = row?.unrealizedPnL
+            ?? position.unrealizedPnL
             ?? position.computedUnrealizedPnL
             ?? ((lastPx - position.averagePrice) * Double(position.quantity * position.multiplier))
-        let unrealizedPct = position.computedUnrealizedPercent
+        let unrealizedPct = row?.unrealizedPercent
+            ?? position.computedUnrealizedPercent
             ?? ((abs(position.costBasis) > 0) ? (unrealized / abs(position.costBasis)) * 100.0 : 0.0)
-        let dayPnL = position.dayPnL ?? 0.0
+        let dayPnL = row?.dayPnL ?? position.dayPnL ?? 0.0
 
         // Working orders attached to this stock/ETF position
         let workingOrders = context.openOrders.filter { ord in
@@ -552,7 +555,8 @@ public enum PeekPositionKinds: Sendable {
         let isShort = position.quantity < 0
         let sideWord = isShort ? "Short" : "Long"
 
-        let mark = position.marketPrice ?? position.averagePrice
+        let row = context.positionRowsById[position.id]
+        let mark = row?.lastPrice ?? position.marketPrice ?? position.averagePrice
         let chain = ChainAndBookGenerator.optionChain(
             underlying: und,
             expiryId: expiryCode,
@@ -580,10 +584,10 @@ public enum PeekPositionKinds: Sendable {
 
         let breakeven = isPut ? (strike - position.averagePrice) : (strike + position.averagePrice)
         let otmDistance = isPut ? (undLast - strike) : (strike - undLast)
-        let unrealized = position.unrealizedPnL ?? position.computedUnrealizedPnL ?? 0.0
-        let unrealizedPct = position.computedUnrealizedPercent ?? 0.0
-        let dayPnL = position.dayPnL ?? 0.0
-        let mv = position.marketValue ?? (Double(position.quantity * mult) * mark)
+        let unrealized = row?.unrealizedPnL ?? position.unrealizedPnL ?? position.computedUnrealizedPnL ?? 0.0
+        let unrealizedPct = row?.unrealizedPercent ?? position.computedUnrealizedPercent ?? 0.0
+        let dayPnL = row?.dayPnL ?? position.dayPnL ?? 0.0
+        let mv = row?.marketValue ?? position.marketValue ?? (Double(position.quantity * mult) * mark)
 
         let strikeDisplay = (abs(strike.rounded() - strike) < 1e-6)
             ? KeelFormat.integer(Int(strike.rounded()))
@@ -1077,14 +1081,15 @@ public enum PeekPositionKinds: Sendable {
         var totalMarketValue = 0.0
 
         let tableRows: [PeekSeveralTableRowViewModel] = selectedPositions.map { pos in
+            let row = context.positionRowsById[pos.id]
             let isOpt = pos.contract.kind == .option
             let sym = pos.contract.symbol
             let q = context.quote(forSymbol: sym)
-            let lastPx = isOpt ? (pos.marketPrice ?? pos.averagePrice) : (q.last ?? pos.marketPrice ?? pos.averagePrice)
-            let mv = pos.marketValue ?? (Double(pos.quantity * pos.multiplier) * lastPx)
-            let dayPnL = pos.dayPnL ?? 0.0
-            let unr = pos.unrealizedPnL ?? pos.computedUnrealizedPnL ?? 0.0
-            let pctShare = (mv / netLiq) * 100.0
+            let lastPx = row?.lastPrice ?? (isOpt ? (pos.marketPrice ?? pos.averagePrice) : (pos.marketPrice ?? q.last ?? pos.averagePrice))
+            let mv = row?.marketValue ?? pos.marketValue ?? (Double(pos.quantity * pos.multiplier) * lastPx)
+            let dayPnL = row?.dayPnL ?? pos.dayPnL ?? 0.0
+            let unr = row?.unrealizedPnL ?? pos.unrealizedPnL ?? pos.computedUnrealizedPnL ?? 0.0
+            let pctShare = row?.percentOfNetLiquidation ?? ((mv / netLiq) * 100.0)
 
             totalDayPnL += dayPnL
             totalUnrealized += unr

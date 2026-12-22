@@ -197,40 +197,30 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             farms: initialFarms,
             budget: initialSubscriptions.budget(asOf: initialNow)
         )
-        let seedPositions = CanonicalMarket.positions(tick: 0)
-        let seedBaseAcct = CanonicalMarket.accountFigures(tick: 0)
-        let seedAccount = (resolvedAccountId == seedBaseAcct.accountId && resolvedAccountMode == seedBaseAcct.mode)
-            ? seedBaseAcct
-            : ((try? AccountFigures(
-                accountId: resolvedAccountId,
-                mode: resolvedAccountMode,
-                currency: "USD",
-                netLiquidation: seedBaseAcct.netLiquidation,
-                dayPnL: seedBaseAcct.dayPnL,
-                unrealizedPnL: seedBaseAcct.unrealizedPnL,
-                realizedPnL: seedBaseAcct.realizedPnL,
-                excessLiquidity: seedBaseAcct.excessLiquidity,
-                buyingPower: seedBaseAcct.buyingPower,
-                initialMargin: seedBaseAcct.initialMargin,
-                maintenanceMargin: seedBaseAcct.maintenanceMargin,
-                cash: seedBaseAcct.cash,
-                stockMarketValue: seedBaseAcct.stockMarketValue,
-                optionMarketValue: seedBaseAcct.optionMarketValue,
-                equityWithLoan: seedBaseAcct.equityWithLoan,
-                availableFunds: seedBaseAcct.availableFunds,
-                leverage: seedBaseAcct.leverage,
-                accruedDividends: seedBaseAcct.accruedDividends,
-                accruedInterest: seedBaseAcct.accruedInterest,
-                sma: seedBaseAcct.sma,
-                cushion: seedBaseAcct.cushion,
-                dayTradesRemaining: seedBaseAcct.dayTradesRemaining,
-                dayTradesRemainingWindow: seedBaseAcct.dayTradesRemainingWindow,
-                asOfLabel: seedBaseAcct.asOfLabel,
-                asOfMinuteET: seedBaseAcct.asOfMinuteET,
-                asOfTimestamp: seedBaseAcct.asOfTimestamp,
-                lookAhead: seedBaseAcct.lookAhead,
-                postExpiration: seedBaseAcct.postExpiration
-            )) ?? seedBaseAcct)
+        let seedPositions = Self.buildPositionsStatic(
+            holdingKeyOrder: initialOrder,
+            holdingsByKey: initialHoldings,
+            accountId: resolvedAccountId,
+            atTick: 0,
+            clientOverrides: [:],
+            timestamp: initialNow
+        )
+        let seedAccount = Self.buildAccountFiguresStatic(
+            accountId: resolvedAccountId,
+            accountMode: resolvedAccountMode,
+            atTick: 0,
+            positions: seedPositions,
+            holdingKeyOrder: initialOrder,
+            holdingsByKey: initialHoldings,
+            clientOverrides: [:],
+            timestamp: initialNow,
+            sessionFillCount: 0,
+            sessionCashDelta: 0.0,
+            sessionCommissionTotal: 0.0,
+            sessionRealizedTotal: 0.0,
+            sessionInitMarginDelta: 0.0,
+            sessionMaintMarginDelta: 0.0
+        )
 
         self.eventHub = BrokerEventHub(
             initialState: BrokerStateSnapshot(
@@ -290,6 +280,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     public nonisolated func events() -> AsyncStream<BrokerEvent> {
         eventHub.subscribe()
+    }
+
+    /// Sends messages as they would come from the market, for tests that need a burst of their own.
+    internal nonisolated func publishForTests(_ events: [BrokerEvent]) {
+        eventHub.publish(events)
     }
 
     internal nonisolated func makeTrackedEventStream() -> (id: UUID, stream: AsyncStream<BrokerEvent>) {
@@ -2596,33 +2591,80 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         isConnectionUp ? priceOverrides : (outageFrozenOverrides ?? priceOverrides)
     }
 
-    private func evaluateHoldingEntry(
+    private static func resolveUnderlyingSpotStatic(
+        symbol: String,
+        atTick tick: Int,
+        clientOverrides: [String: Double],
+        timestamp: Date
+    ) -> Double {
+        if let stockContract = CanonicalMarket.contract(for: symbol) {
+            let key = SimulatedSubscriptionTracker.subscriptionKey(for: stockContract)
+            if let overridePx = clientOverrides[key] {
+                return overridePx
+            }
+            if let q = resolveQuoteStatic(for: stockContract, atTick: tick, overrides: clientOverrides, timestamp: timestamp),
+               let last = q.last {
+                return last
+            }
+        }
+        return BarGenerator.lastPrice(symbol: symbol, tick: tick)
+            ?? CanonicalMarket.rawInstrumentSpec(for: symbol)?.last
+            ?? 100.0
+    }
+
+    private static func evaluateHoldingEntryStatic(
         _ entry: SessionPositionEntry,
         key: String,
         atTick tick: Int,
-        clientOverrides: [String: Double]
+        clientOverrides: [String: Double],
+        timestamp: Date
     ) -> (markPrice: Double, quote: Quote?, greeks: OptionGreeks?, dayPnL: Double) {
         let mult = entry.contract.multiplier
-        let underlyingLast = resolveUnderlyingSpot(symbol: entry.contract.symbol, atTick: tick)
-        let quote = resolveQuote(for: entry.contract, atTick: tick)
+        let underlyingLast = resolveUnderlyingSpotStatic(
+            symbol: entry.contract.symbol,
+            atTick: tick,
+            clientOverrides: clientOverrides,
+            timestamp: timestamp
+        )
+        let quote = resolveQuoteStatic(
+            for: entry.contract,
+            atTick: tick,
+            overrides: clientOverrides,
+            timestamp: timestamp
+        )
 
         let markPrice: Double
         let greeks: OptionGreeks?
         if entry.isCanonicalHeldTSLAPut && clientOverrides[key] == nil {
             let tslaStockKey = CanonicalMarket.contract(for: "TSLA")?.id ?? "stock:TSLA"
             let hasUnderlyingOverride = clientOverrides[tslaStockKey] != nil
-            markPrice = (tick == 0 && !hasUnderlyingOverride)
-                ? (entry.seedCanonicalMark ?? ChainAndBookGenerator.heldOptionCanonicalMark)
-                : ChainAndBookGenerator.heldOptionLiveMark(spot: underlyingLast)
-            greeks = OptionGreeks(
-                impliedVolatility: KDMath.rd(ChainAndBookGenerator.heldOptionSolvedIV, 4),
-                delta: ChainAndBookGenerator.heldOptionDelta,
-                gamma: ChainAndBookGenerator.heldOptionGamma,
-                theta: ChainAndBookGenerator.heldOptionTheta,
-                vega: ChainAndBookGenerator.heldOptionVega,
-                optionPrice: markPrice,
-                underlyingPrice: underlyingLast
-            )
+            let wall = EasternWallTime(date: timestamp)
+            let isCanonicalTradeDay = (wall.calendarDate == .canonicalMockToday)
+            if isCanonicalTradeDay {
+                markPrice = (tick == 0 && !hasUnderlyingOverride && wall.minuteOfDay == BarGenerator.canonicalNowMinuteET)
+                    ? (entry.seedCanonicalMark ?? ChainAndBookGenerator.heldOptionCanonicalMark)
+                    : ChainAndBookGenerator.heldOptionLiveMark(spot: underlyingLast)
+                greeks = OptionGreeks(
+                    impliedVolatility: KDMath.rd(ChainAndBookGenerator.heldOptionSolvedIV, 4),
+                    delta: ChainAndBookGenerator.heldOptionDelta,
+                    gamma: ChainAndBookGenerator.heldOptionGamma,
+                    theta: ChainAndBookGenerator.heldOptionTheta,
+                    vega: ChainAndBookGenerator.heldOptionVega,
+                    optionPrice: markPrice,
+                    underlyingPrice: underlyingLast
+                )
+            } else {
+                markPrice = quote?.markPrice ?? quote?.midpoint ?? quote?.last ?? ChainAndBookGenerator.heldOptionLiveMark(spot: underlyingLast)
+                greeks = quote?.greeks ?? OptionGreeks(
+                    impliedVolatility: KDMath.rd(ChainAndBookGenerator.heldOptionSolvedIV, 4),
+                    delta: ChainAndBookGenerator.heldOptionDelta,
+                    gamma: ChainAndBookGenerator.heldOptionGamma,
+                    theta: ChainAndBookGenerator.heldOptionTheta,
+                    vega: ChainAndBookGenerator.heldOptionVega,
+                    optionPrice: markPrice,
+                    underlyingPrice: underlyingLast
+                )
+            }
         } else if entry.contract.kind == .option {
             markPrice = quote?.markPrice ?? quote?.midpoint ?? quote?.last ?? entry.averagePrice
             greeks = quote?.greeks
@@ -2643,16 +2685,40 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         return (markPrice, quote, greeks, dayPnL)
     }
 
-    private func buildPositions(atTick tick: Int) -> [Position] {
-        let clientOverrides = activeClientOverrides
-        if sessionFillCount == 0 && clientOverrides.isEmpty {
-            return CanonicalMarket.positions(tick: tick)
-        }
+    private func evaluateHoldingEntry(
+        _ entry: SessionPositionEntry,
+        key: String,
+        atTick tick: Int,
+        clientOverrides: [String: Double]
+    ) -> (markPrice: Double, quote: Quote?, greeks: OptionGreeks?, dayPnL: Double) {
+        Self.evaluateHoldingEntryStatic(
+            entry,
+            key: key,
+            atTick: tick,
+            clientOverrides: clientOverrides,
+            timestamp: currentSimulationTimestamp(forTick: tick)
+        )
+    }
 
+    private static func buildPositionsStatic(
+        holdingKeyOrder: [String],
+        holdingsByKey: [String: SessionPositionEntry],
+        accountId: String,
+        atTick tick: Int,
+        clientOverrides: [String: Double],
+        timestamp: Date
+    ) -> [Position] {
         var result: [Position] = []
+        result.reserveCapacity(holdingKeyOrder.count)
         for key in holdingKeyOrder {
             guard let entry = holdingsByKey[key], entry.quantity != 0 else { continue }
-            let evaluated = evaluateHoldingEntry(entry, key: key, atTick: tick, clientOverrides: clientOverrides)
+            let evaluated = evaluateHoldingEntryStatic(
+                entry,
+                key: key,
+                atTick: tick,
+                clientOverrides: clientOverrides,
+                timestamp: timestamp
+            )
             let mult = entry.contract.multiplier
             let unrealized = KDMath.r2((evaluated.markPrice - entry.averagePrice) * Double(entry.quantity * mult))
 
@@ -2682,30 +2748,62 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         return result
     }
 
-    private func buildAccountFigures(atTick tick: Int, positions: [Position]) -> AccountFigures {
+    private func buildPositions(atTick tick: Int) -> [Position] {
+        Self.buildPositionsStatic(
+            holdingKeyOrder: holdingKeyOrder,
+            holdingsByKey: holdingsByKey,
+            accountId: accountId,
+            atTick: tick,
+            clientOverrides: activeClientOverrides,
+            timestamp: currentSimulationTimestamp(forTick: tick)
+        )
+    }
+
+    private static func buildAccountFiguresStatic(
+        accountId: String,
+        accountMode: AccountMode,
+        atTick tick: Int,
+        positions: [Position],
+        holdingKeyOrder: [String],
+        holdingsByKey: [String: SessionPositionEntry],
+        clientOverrides: [String: Double],
+        timestamp: Date,
+        sessionFillCount: Int,
+        sessionCashDelta: Double,
+        sessionCommissionTotal: Double,
+        sessionRealizedTotal: Double,
+        sessionInitMarginDelta: Double,
+        sessionMaintMarginDelta: Double
+    ) -> AccountFigures {
         let base = CanonicalMarket.accountFigures(tick: tick)
-        let clientOverrides = activeClientOverrides
-        if sessionFillCount == 0 && clientOverrides.isEmpty {
-            if accountId == base.accountId && accountMode == base.mode {
-                return base
+
+        // Include open positions plus closed (`quantity == 0`) session/seed entries so closing a winning or losing position never erases its today P&L (`core.js` line 712).
+        let openDaySum = positions.reduce(0.0) { $0 + ($1.dayPnL ?? 0.0) }
+        let closedDaySum: Double
+        if sessionFillCount == 0 {
+            closedDaySum = 0.0
+        } else {
+            closedDaySum = holdingKeyOrder.reduce(0.0) { sum, key in
+                guard let entry = holdingsByKey[key], entry.quantity == 0 else { return sum }
+                return sum + evaluateHoldingEntryStatic(
+                    entry,
+                    key: key,
+                    atTick: tick,
+                    clientOverrides: clientOverrides,
+                    timestamp: timestamp
+                ).dayPnL
             }
         }
-
-        // Include closed (`quantity == 0`) session/seed entries so closing a winning or losing position never erases its today P&L (`core.js` line 712).
-        let liveDayPnL: Double
-        if sessionFillCount == 0 {
-            liveDayPnL = KDMath.r2(positions.reduce(0.0) { $0 + ($1.dayPnL ?? 0.0) })
-        } else {
-            liveDayPnL = KDMath.r2(
-                holdingKeyOrder.reduce(0.0) { sum, key in
-                    guard let entry = holdingsByKey[key] else { return sum }
-                    return sum + evaluateHoldingEntry(entry, key: key, atTick: tick, clientOverrides: clientOverrides).dayPnL
-                }
-            )
-        }
+        let liveDayPnL = KDMath.r2(openDaySum + closedDaySum)
         let liveUnrealized = KDMath.r2(positions.reduce(0.0) { $0 + ($1.unrealizedPnL ?? 0.0) })
 
         if sessionFillCount == 0 {
+            if accountId == base.accountId
+                && accountMode == base.mode
+                && liveDayPnL == base.dayPnL
+                && liveUnrealized == base.unrealizedPnL {
+                return base
+            }
             if let adjusted = try? AccountFigures(
                 accountId: accountId,
                 mode: accountMode,
@@ -2796,6 +2894,25 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             return updated
         }
         return base
+    }
+
+    private func buildAccountFigures(atTick tick: Int, positions: [Position]) -> AccountFigures {
+        Self.buildAccountFiguresStatic(
+            accountId: accountId,
+            accountMode: accountMode,
+            atTick: tick,
+            positions: positions,
+            holdingKeyOrder: holdingKeyOrder,
+            holdingsByKey: holdingsByKey,
+            clientOverrides: activeClientOverrides,
+            timestamp: currentSimulationTimestamp(forTick: tick),
+            sessionFillCount: sessionFillCount,
+            sessionCashDelta: sessionCashDelta,
+            sessionCommissionTotal: sessionCommissionTotal,
+            sessionRealizedTotal: sessionRealizedTotal,
+            sessionInitMarginDelta: sessionInitMarginDelta,
+            sessionMaintMarginDelta: sessionMaintMarginDelta
+        )
     }
 
     private func computeWhatIfPreview(for request: BrokerOrderRequest) -> OrderWhatIfPreview {

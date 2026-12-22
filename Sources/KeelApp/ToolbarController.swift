@@ -39,7 +39,10 @@ public final class ToolbarController: NSObject, NSToolbarDelegate {
         self.toolbarView = ToolbarBarView(store: store, theme: theme)
         super.init()
 
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak store] in
+            guard let store else { return false }
+            return !store.isLocked && store.isToolbarVisible
+        }) { [weak self] in
             self?.reloadFromStore()
         }
         reloadFromStore()
@@ -103,9 +106,18 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
     public let searchField: KeelSearchField
 
     private var currentStatus: ToolbarStatusSnapshot
+    private var lastRenderedToolbarKey: ToolbarRenderKey?
     private var titleTextFrame: CGRect = .zero
     private var accountIdTextFrame: CGRect = .zero
     private var subtitleTextFrame: CGRect = .zero
+
+    private struct ToolbarRenderKey: Equatable {
+        let status: ToolbarStatusSnapshot
+        let showSidebar: Bool
+        let language: SupportedLanguage
+        let bell: NotificationBell?
+        let isBellOpen: Bool
+    }
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -332,6 +344,15 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
 
     public func reloadFromStore() {
         let status = store.toolbarStatus
+        let renderKey = ToolbarRenderKey(
+            status: status,
+            showSidebar: store.settings.showSidebar,
+            language: store.localizer.language,
+            bell: notifications?.bell,
+            isBellOpen: store.overlays.popover?.id == "notifications.bell"
+        )
+        guard renderKey != lastRenderedToolbarKey else { return }
+        lastRenderedToolbarKey = renderKey
         currentStatus = status
         let a11y = store.accessibilityLabels
 

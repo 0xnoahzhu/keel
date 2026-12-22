@@ -1445,6 +1445,7 @@ extension KeelStore {
         snapshot: WatchlistWorkspaceSnapshot,
         containerWidth: Int?
     ) -> WatchlistViewModel {
+        viewModelBuildCount &+= 1
         let width = WatchlistColumnLayout.clampSidebarWidth(containerWidth ?? watchlistUIState.sidebarWidth)
         let heldSymbols = currentHeldUnderlyingSymbols()
         let alertSymbols = currentActiveAlertSymbols()

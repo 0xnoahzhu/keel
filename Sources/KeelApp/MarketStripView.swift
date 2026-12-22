@@ -52,7 +52,10 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         }
         addSubview(editButton)
 
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak store] in
+            guard let store else { return false }
+            return !store.isLocked && store.settings.showMarketStrip
+        }) { [weak self] in
             self?.reloadFromStore()
         }
         reloadFromStore()

@@ -224,6 +224,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     fileprivate var statementHintBarFrame: CGRect = .zero
     fileprivate var cancelledProvenanceFrame: CGRect = .zero
     fileprivate var activeHeaderDragPointerX: CGFloat?
+    fileprivate var isSyncingTableSelection = false
 
     public init(
         portfolioViewModel: PortfolioViewModel,
@@ -758,10 +759,16 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
         cancelledTracks = cTracks
 
-        syncNSTableColumns(positionsTableView, tracks: positionsTracks)
-        syncNSTableColumns(ordersTableView, tracks: ordersTracks)
-        syncNSTableColumns(filledTableView, tracks: filledTracks)
-        syncNSTableColumns(cancelledTableView, tracks: cancelledTracks)
+        switch vm.activeTab {
+        case .positions:
+            syncNSTableColumns(positionsTableView, tracks: positionsTracks)
+        case .orders:
+            syncNSTableColumns(ordersTableView, tracks: ordersTracks)
+        case .filled:
+            syncNSTableColumns(filledTableView, tracks: filledTracks)
+        case .cancelled:
+            syncNSTableColumns(cancelledTableView, tracks: cancelledTracks)
+        }
     }
 
     private func syncNSTableColumns(_ tableView: NSTableView, tracks: [ResolvedTrack]) {
@@ -785,10 +792,24 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     }
 
     private func reloadActiveTableData() {
-        positionsTableView.reloadData()
-        ordersTableView.reloadData()
-        filledTableView.reloadData()
-        cancelledTableView.reloadData()
+        let tv: PortfolioCanvasNSTableView
+        switch portfolioViewModel.activeTab {
+        case .positions: tv = positionsTableView
+        case .orders: tv = ordersTableView
+        case .filled: tv = filledTableView
+        case .cancelled: tv = cancelledTableView
+        }
+        isSyncingTableSelection = true
+        defer { isSyncingTableSelection = false }
+        tv.reloadData()
+        let selected = tv.selectedRowIndicesInViewModel()
+        if selected.isEmpty {
+            if !tv.selectedRowIndexes.isEmpty {
+                tv.deselectAll(nil)
+            }
+        } else if tv.selectedRowIndexes != selected {
+            tv.selectRowIndexes(selected, byExtendingSelection: false)
+        }
     }
 
     private func syncInlineCellEditor() {
@@ -1586,6 +1607,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         fatalError("Programmatic AppKit only")
     }
 
+    @objc(numberOfRowsInTableView:)
     public func numberOfRows(in tableView: NSTableView) -> Int {
         guard let owner else { return 0 }
         switch tabKind {
@@ -1598,6 +1620,166 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         case .cancelled:
             return max(1, owner.portfolioViewModel.cancelledTab.rows.count)
         }
+    }
+
+    @objc(tableView:objectValueForTableColumn:row:)
+    public func tableView(
+        _ tableView: NSTableView,
+        objectValueFor tableColumn: NSTableColumn?,
+        row: Int
+    ) -> Any? {
+        guard let owner else { return nil }
+        let colIndex = tableColumn.flatMap { tableView.tableColumns.firstIndex(of: $0) } ?? 0
+        switch tabKind {
+        case .positions:
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            guard rows.indices.contains(row) else {
+                return colIndex == 0 ? owner.portfolioViewModel.positionsTab.emptyText : ""
+            }
+            let r = rows[row]
+            if colIndex == 0 {
+                return r.symbolTitle
+            }
+            guard owner.positionsFittedColumnIndices.indices.contains(colIndex) else { return "" }
+            let cellIdx = owner.positionsFittedColumnIndices[colIndex] - 1
+            return r.cells.indices.contains(cellIdx) ? r.cells[cellIdx].text : ""
+
+        case .orders:
+            guard owner.ordersFlatEntries.indices.contains(row) else { return nil }
+            switch owner.ordersFlatEntries[row] {
+            case .working(let r):
+                switch colIndex {
+                case 0: return r.instrumentDisplayLabel
+                case 1: return r.titleText
+                case 2: return r.quantityText
+                case 3: return r.priceCellText
+                default: return r.statusLabel
+                }
+            case .done(let d):
+                switch colIndex {
+                case 0: return d.instrumentLabel
+                case 1: return d.titleText
+                case 2: return d.quantityText
+                case 3: return d.priceText
+                default: return d.stateLabel
+                }
+            case .doneCaption(let text), .emptyWorking(let text):
+                return colIndex == 0 ? text : ""
+            }
+
+        case .filled:
+            guard owner.filledFlatEntries.indices.contains(row) else { return nil }
+            switch owner.filledFlatEntries[row] {
+            case .dayHeader(let sec):
+                return colIndex == 0 ? sec.dayLabel : ""
+            case .fill(let r):
+                switch colIndex {
+                case 0: return r.timeLabel
+                case 1: return r.instrumentLabel
+                case 2: return r.sideWord
+                case 3: return r.quantityText
+                case 4: return r.priceText
+                default: return r.realizedPnLText
+                }
+            }
+
+        case .cancelled:
+            let rows = owner.portfolioViewModel.cancelledTab.rows
+            guard rows.indices.contains(row) else { return nil }
+            let r = rows[row]
+            switch colIndex {
+            case 0: return r.timeLabel
+            case 1: return r.instrumentLabel
+            case 2: return r.orderSummaryText
+            case 3: return r.quantityText
+            default: return r.reasonText
+            }
+        }
+    }
+
+    public func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        workspaceSelection(forRow: row) != nil
+    }
+
+    public func tableViewSelectionDidChange(_ notification: Notification) {
+        guard let owner, !owner.isSyncingTableSelection else { return }
+        let rIdx = selectedRow
+        guard rIdx >= 0, let selection = workspaceSelection(forRow: rIdx) else { return }
+        owner.onSelectWorkspaceItem?(selection, [])
+    }
+
+    fileprivate func workspaceSelection(forRow row: Int) -> WorkspaceSelection? {
+        guard let owner else { return nil }
+        switch tabKind {
+        case .positions:
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            guard rows.indices.contains(row) else { return nil }
+            let r = rows[row]
+            switch r.kind {
+            case .position:
+                return r.positionId.map { .position(id: $0) }
+            case .loneWorkingOrder, .orderSentenceSubrow:
+                return r.orderId.map { .order(id: $0) }
+            default:
+                return nil
+            }
+        case .orders:
+            guard owner.ordersFlatEntries.indices.contains(row) else { return nil }
+            switch owner.ordersFlatEntries[row] {
+            case .working(let r):
+                return .order(id: r.orderId)
+            case .done(let d):
+                switch d.kind {
+                case .fill: return .fill(id: d.entityId)
+                case .cancelled: return .cancelledOrder(id: d.entityId)
+                case .rejected: return .order(id: d.entityId)
+                }
+            case .doneCaption, .emptyWorking:
+                return nil
+            }
+        case .filled:
+            guard owner.filledFlatEntries.indices.contains(row),
+                  case .fill(let r) = owner.filledFlatEntries[row] else {
+                return nil
+            }
+            return .fill(id: r.executionId)
+        case .cancelled:
+            let rows = owner.portfolioViewModel.cancelledTab.rows
+            guard rows.indices.contains(row) else { return nil }
+            return .cancelledOrder(id: rows[row].orderId)
+        }
+    }
+
+    fileprivate func selectedRowIndicesInViewModel() -> IndexSet {
+        guard let owner else { return IndexSet() }
+        switch tabKind {
+        case .positions:
+            if let idx = owner.portfolioViewModel.positionsTab.rows.firstIndex(where: \.isSelected) {
+                return IndexSet(integer: idx)
+            }
+        case .orders:
+            if let idx = owner.ordersFlatEntries.firstIndex(where: {
+                switch $0 {
+                case .working(let r): return r.isSelected
+                case .done(let d): return d.isSelected
+                case .doneCaption, .emptyWorking: return false
+                }
+            }) {
+                return IndexSet(integer: idx)
+            }
+        case .filled:
+            if let idx = owner.filledFlatEntries.firstIndex(where: {
+                if case .fill(let r) = $0 { return r.isSelected }
+                return false
+            }) {
+                return IndexSet(integer: idx)
+            }
+        case .cancelled:
+            if let idx = owner.portfolioViewModel.cancelledTab.rows.firstIndex(where: \.isSelected) {
+                return IndexSet(integer: idx)
+            }
+        }
+        return IndexSet()
     }
 
     public func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {

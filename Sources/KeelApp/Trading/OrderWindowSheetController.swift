@@ -69,7 +69,11 @@ public final class OrderWindowSheetController: NSViewController {
         super.init(nibName: nil, bundle: nil)
 
         wireCallbacks()
-        storeObserverToken = store.addObserver { [weak self] in
+        storeObserverToken = store.addObserver(isVisible: { [weak store] in
+            guard let store, !store.isLocked else { return false }
+            let sid = store.overlays.sheet?.id
+            return sid == "orderWindow" || sid == "review" || store.activeOrderDraft != nil || store.isOrderReviewOpen
+        }) { [weak self] in
             self?.reloadFromStore()
         }
         reloadFromStore()

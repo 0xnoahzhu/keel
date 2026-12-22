@@ -114,6 +114,17 @@ public final class ListPaneView: NSView, KeelThemeable {
     private var lastRenderedPricesBySymbol: [String: Double] = [:]
     private var flashStateBySymbol: [String: (isUp: Bool, tick: Int)] = [:]
     private var lastSeenStoreVersion: UInt64 = 0
+    private var lastAsyncStructureKey: AsyncStructureKey?
+
+    private struct AsyncStructureKey: Equatable {
+        let watchlists: [WatchlistSet]
+        let selectedWatchlistId: String
+        let uiState: WatchlistUIState
+        let heldSymbols: [String]
+        let containerWidth: Int
+        let language: SupportedLanguage
+        let undoListNote: InlineNote?
+    }
 
     public var onArrowInAddField: ((Int) -> Bool)?
     public var onCommitInAddField: (() -> Void)?
@@ -202,7 +213,17 @@ public final class ListPaneView: NSView, KeelThemeable {
             self.presentSymbolRowContextMenu(symbol: sym, atPointInSelf: ptInSelf)
         }
 
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak store, isEmbeddedInSidebar] in
+            guard let store, !store.isLocked else { return false }
+            if isEmbeddedInSidebar {
+                return store.settings.showSidebar
+            } else {
+                return !store.settings.showSidebar
+                    && store.navigation.page == .trade
+                    && store.navigation.tradeSubView == .chart
+                    && store.navigation.tradeDisplayMode == .list
+            }
+        }) { [weak self] in
             guard let self else { return }
             self.reloadFromStore()
             self.scheduleAsyncRefreshIfStarted()
@@ -231,6 +252,17 @@ public final class ListPaneView: NSView, KeelThemeable {
 
     private func scheduleAsyncRefreshIfStarted() {
         guard store.isStarted else { return }
+        let key = AsyncStructureKey(
+            watchlists: store.watchlists,
+            selectedWatchlistId: store.selectedWatchlistId,
+            uiState: store.watchlistUIState,
+            heldSymbols: store.livePositions.map(\.contract.symbol),
+            containerWidth: containerWidthInt,
+            language: store.localizer.language,
+            undoListNote: store.undoSnapshot.note(for: .lists)
+        )
+        guard cachedSnapshot == nil || key != lastAsyncStructureKey else { return }
+        lastAsyncStructureKey = key
         asyncRefreshTask?.cancel()
         asyncRefreshTask = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled, self.store.isStarted else { return }
@@ -472,6 +504,7 @@ public final class ListPaneView: NSView, KeelThemeable {
     // MARK: - Store Reload & UI Synchronization
 
     public func reloadFromStore() {
+        store.viewModelBuildCount &+= 1
         if store.overlays.contextMenu == nil && contextMenuHighlightedSymbol != nil {
             contextMenuHighlightedSymbol = nil
         }

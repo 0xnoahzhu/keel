@@ -1,5 +1,6 @@
 import Foundation
 import KeelDomain
+import Synchronization
 
 // MARK: - Canonical Dataset Value Types
 
@@ -319,7 +320,10 @@ public enum CanonicalMarket: Sendable {
 
     /// Classifies `rawSymbol` into one of the four `GATEWAY-FACTS.md` option session groups (defaulting any unlisted symbol to `9:30 AM–4:00 PM` `.regularOnly400`).
     public static func optionSessionGroup(underlying rawSymbol: String) -> CanonicalOptionSessionGroup {
-        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol) else {
+        let normalizedOpt: String? = Contract.isAlreadyNormalizedUSSymbol(rawSymbol)
+            ? rawSymbol
+            : (try? Contract.normalizeUSSymbol(rawSymbol))
+        guard let normalized = normalizedOpt else {
             return .regularOnly400
         }
         if extendedRegular400OptionUnderlyings.contains(normalized) {
@@ -729,6 +733,9 @@ public enum CanonicalMarket: Sendable {
     }()
 
     internal static func rawInstrumentSpec(for rawSymbol: String) -> RawInstrumentSpec? {
+        if let direct = rawSpecsBySymbol[rawSymbol] {
+            return direct
+        }
         guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol) else {
             return nil
         }
@@ -2111,8 +2118,15 @@ public enum CanonicalMarket: Sendable {
         }
     }
 
+    /// The events of a trade date never change: each date is put together once.
+    private static let timelineEventsCache = Mutex<[Int: [CanonicalTimelineEvent]]>([:])
+
     /// Timeline pin events for trade date `tradeDayOffset` (`8:00 PM` evening before to `8:00 PM` ET), oldest first (`KD.events`).
     public static func timelineEvents(tradeDayOffset: Int = 0) -> [CanonicalTimelineEvent] {
+        if let cached = timelineEventsCache.withLock({ $0[tradeDayOffset] }) {
+            return cached
+        }
+
         var events: [CanonicalTimelineEvent] = []
 
         func appendIfMatching(
@@ -2215,7 +2229,9 @@ public enum CanonicalMarket: Sendable {
             if lhs.dayOffset != rhs.dayOffset { return lhs.dayOffset < rhs.dayOffset }
             return lhs.minuteET < rhs.minuteET
         }
-        return events
+        let finalized = events
+        timelineEventsCache.withLock { $0[tradeDayOffset] = finalized }
+        return finalized
     }
 
     /// Trade-date summary info (`KD.dayInfo`).

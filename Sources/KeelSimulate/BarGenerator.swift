@@ -1251,14 +1251,36 @@ public enum BarGenerator: Sendable {
         return out
     }
 
+    /// The quotes of the present moment and of the last steps of the market: every caller of one step gets the same answer.
+    private struct QuoteCacheState: Sendable {
+        var tickZero: [String: Quote] = [:]
+        var recentTicks: [Int: [String: Quote]] = [:]
+        var recentTickOrder: [Int] = []
+    }
+
+    private static let quoteCache = Mutex(QuoteCacheState())
+
     /// Live or delayed `Quote` snapshot at `tick` (`tick == 0` is canonical `1:52 PM` ET), matching `KD.quote` + `KD.SY` extras.
     public static func quote(symbol rawSymbol: String, tick rawTick: Int = 0) -> Quote? {
-        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
-              let S = series(for: normalized),
-              let spec = CanonicalMarket.rawInstrumentSpec(for: normalized) else {
+        let normalizedOpt: String? = Contract.isAlreadyNormalizedUSSymbol(rawSymbol)
+            ? rawSymbol
+            : (try? Contract.normalizeUSSymbol(rawSymbol))
+        guard let normalized = normalizedOpt else {
             return nil
         }
         let k = max(0, rawTick)
+        if let cached = quoteCache.withLock({ state -> Quote? in
+            if k == 0 {
+                return state.tickZero[normalized]
+            }
+            return state.recentTicks[k]?[normalized]
+        }) {
+            return cached
+        }
+        guard let S = series(for: normalized),
+              let spec = CanonicalMarket.rawInstrumentSpec(for: normalized) else {
+            return nil
+        }
         let reg = computedRegularStats(S, dayOffset: 0)
         let B = topBookQuote(S, tick: k)
         let last = B.last
@@ -1288,7 +1310,7 @@ public enum BarGenerator: Sendable {
             second: Int(KDMath.jsRound(Double(k) * 1.5))
         )
 
-        return Quote(
+        let builtQuote = Quote(
             symbol: normalized,
             last: last,
             lastSize: lastTradeSize(seed: S.seed, kind: S.kind, tick: k),
@@ -1318,6 +1340,29 @@ public enum BarGenerator: Sendable {
             feedKind: spec.feedKind,
             lastTradeTimestamp: timestamp
         )
+        return quoteCache.withLock { state in
+            if k == 0 {
+                if let existing = state.tickZero[normalized] {
+                    return existing
+                }
+                state.tickZero[normalized] = builtQuote
+                return builtQuote
+            }
+            if let existing = state.recentTicks[k]?[normalized] {
+                return existing
+            }
+            if state.recentTicks[k] == nil {
+                state.recentTicks[k] = [normalized: builtQuote]
+                state.recentTickOrder.append(k)
+                if state.recentTickOrder.count > 8 {
+                    let evicted = state.recentTickOrder.removeFirst()
+                    state.recentTicks.removeValue(forKey: evicted)
+                }
+            } else {
+                state.recentTicks[k]?[normalized] = builtQuote
+            }
+            return builtQuote
+        }
     }
 
     /// Canonical `KD.quote` percentage change (`rd(((last / I.last) * (1 + I.chg / 100) - 1) * 100, 2)`).

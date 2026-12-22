@@ -1066,6 +1066,7 @@ extension KeelStore {
         explicitTabsWidth: Double?,
         watchlistSnapshot: WatchlistWorkspaceSnapshot
     ) -> ChartsGridViewModel {
+        viewModelBuildCount &+= 1
         let cleanW = max(200.0, floor(box.width))
         let cleanH = max(160.0, floor(box.height))
         let allResolvedSets = resolveResolvedSets(from: watchlistSnapshot)

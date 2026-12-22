@@ -1,5 +1,6 @@
 import Foundation
 import KeelDomain
+import Synchronization
 
 /// Deterministic option expirations, option chains, Black-Scholes model quotes, Level 2 SMART order book ladders, and Time & Sales prints (`keel-data.js`).
 public enum ChainAndBookGenerator: Sendable {
@@ -181,19 +182,108 @@ public enum ChainAndBookGenerator: Sendable {
         return baseVol * (1.0 + 2.2 * L * L - 0.12 * L)
     }
 
+    private static let ivRankCache = Mutex<[String: Int]>([:])
+
     /// 52-week (`252`-day) IV Rank (`0...100`) matching `keel-data.js` `ivRank(sym)`.
     public static func ivRank(underlying rawSymbol: String) -> Int {
-        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol) else { return 50 }
-        let history = BarGenerator.volatilityHistory(symbol: normalized, days: 252).map(\.impliedVolatility)
-        guard let lo = history.min(), let hi = history.max(), hi > lo, let current = history.last else {
-            return 50
+        let normalizedOpt: String? = Contract.isAlreadyNormalizedUSSymbol(rawSymbol)
+            ? rawSymbol
+            : (try? Contract.normalizeUSSymbol(rawSymbol))
+        guard let normalized = normalizedOpt else { return 50 }
+        if let cached = ivRankCache.withLock({ $0[normalized] }) {
+            return cached
         }
-        return Int(KDMath.jsRound(((current - lo) / (hi - lo)) * 100.0))
+        let history = BarGenerator.volatilityHistory(symbol: normalized, days: 252).map(\.impliedVolatility)
+        let computed: Int
+        if let lo = history.min(), let hi = history.max(), hi > lo, let current = history.last {
+            computed = Int(KDMath.jsRound(((current - lo) / (hi - lo)) * 100.0))
+        } else {
+            computed = 50
+        }
+        ivRankCache.withLock { $0[normalized] = computed }
+        return computed
     }
 
     /// `YYYYMMDD` of an expiration, which IB also writes with the time of the last trade (`"20261218 16:00:00 US/Eastern"`).
     private static func normalizedExpiryId(_ raw: String) -> String {
-        (try? OptionSpec.normalizeExpiry(raw)) ?? raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if OptionSpec.isAlreadyNormalizedExpiry(raw) {
+            return raw
+        }
+        return (try? OptionSpec.normalizeExpiry(raw)) ?? raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func makeOptionSideQuote(
+        normalized: String,
+        expiryId: String,
+        dte: Int,
+        kind: OptionExpiryKind,
+        averageVolume: Int,
+        spot S: Double,
+        timeToExpiryYears T: Double,
+        step: Double,
+        nk: Int,
+        seed: Int32,
+        base: Double,
+        strike K: Double,
+        offsetIndex i: Int,
+        isCall: Bool
+    ) -> OptionChainQuote {
+        let isHeldStrike = (normalized == heldOptionUnderlying
+            && expiryId == heldOptionExpiryId
+            && abs(K - heldOptionStrike) < 1e-9)
+        let isHeldContract = isHeldStrike && !isCall
+        let iv = isHeldStrike
+            ? heldOptionSolvedIV
+            : optionImpliedVolatility(underlying: normalized, expiryId: expiryId, strike: K, right: isCall ? .call : .put, spot: S)
+        let g = BlackScholes.evaluate(
+            spot: S,
+            strike: K,
+            timeToExpiryYears: T,
+            volatility: iv,
+            right: isCall ? .call : .put
+        )
+        let midRaw = isHeldContract ? heldOptionLiveMark(spot: S) : g.price
+        let sp = KDMath.clamp(KDMath.r2(midRaw * 0.02), 0.01, 0.3)
+        let j = i * 2 + (isCall ? 1 : 0)
+        let bid = max(0.0, KDMath.r2(midRaw - sp / 2.0))
+        let ask = max(KDMath.r2(midRaw + sp / 2.0), KDMath.r2(bid + 0.01))
+        let mid = KDMath.r2(midRaw)
+        let last = KDMath.clamp(
+            KDMath.r2(midRaw + sp * (KDMath.hs(seed &+ 3, j) - 0.5) * 0.8),
+            bid,
+            ask
+        )
+
+        let ratio = (1.7 * Double(i)) / Double(nk)
+        let doubleStepMultiple = abs(K / (step * 2.0) - KDMath.jsRound(K / (step * 2.0))) < 1e-9
+        let w = exp(-(ratio * ratio)) * (doubleStepMultiple ? 1.5 : 1.0)
+        let otmBias = (isCall == (K >= S)) ? 1.3 : 0.6
+        let oi = Int(KDMath.jsRound(base * w * (0.5 + KDMath.hs(seed &+ (isCall ? 1 : 2), i)) * otmBias))
+        let volFactor = (dte != 0) ? 0.22 : 1.1
+        let volume = Int(KDMath.jsRound(Double(oi) * volFactor * (0.3 + KDMath.hs(seed &+ 4, j))))
+
+        let delta = isHeldContract ? heldOptionDelta : KDMath.rd(g.delta, 3)
+        let gamma = isHeldContract ? heldOptionGamma : KDMath.rd(g.gamma, 4)
+        let theta = isHeldContract ? heldOptionTheta : KDMath.rd(g.theta, 3)
+        let vega = isHeldContract ? heldOptionVega : KDMath.rd(g.vega, 3)
+        _ = kind
+        _ = averageVolume
+
+        return OptionChainQuote(
+            bid: bid,
+            ask: ask,
+            mid: mid,
+            last: last,
+            mark: mid,
+            impliedVolatility: KDMath.rd(iv, 4),
+            delta: delta,
+            gamma: gamma,
+            theta: theta,
+            vega: vega,
+            openInterest: oi,
+            volume: volume,
+            heldQuantity: isHeldContract ? heldOptionQuantity : 0
+        )
     }
 
     /// Deterministic option chain for `(underlying, expiryId, tick)` matching `KD.chain` (`nil` for indices or unknown symbols).
@@ -225,63 +315,6 @@ public enum ChainAndBookGenerator: Sendable {
             * (expiration.kind == .monthly ? 1.6 : 1.0)
             * (expiration.dte > 60 ? 0.5 : 1.0)
 
-        func makeSide(strike K: Double, offsetIndex i: Int, isCall: Bool) -> OptionChainQuote {
-            let isHeldStrike = (normalized == heldOptionUnderlying
-                && expiration.id == heldOptionExpiryId
-                && abs(K - heldOptionStrike) < 1e-9)
-            let isHeldContract = isHeldStrike && !isCall
-            let iv = isHeldStrike
-                ? heldOptionSolvedIV
-                : optionImpliedVolatility(underlying: normalized, expiryId: expiration.id, strike: K, right: isCall ? .call : .put, spot: S)
-            let g = BlackScholes.evaluate(
-                spot: S,
-                strike: K,
-                timeToExpiryYears: T,
-                volatility: iv,
-                right: isCall ? .call : .put
-            )
-            let midRaw = isHeldContract ? heldOptionLiveMark(spot: S) : g.price
-            let sp = KDMath.clamp(KDMath.r2(midRaw * 0.02), 0.01, 0.3)
-            let j = i * 2 + (isCall ? 1 : 0)
-            let bid = max(0.0, KDMath.r2(midRaw - sp / 2.0))
-            let ask = max(KDMath.r2(midRaw + sp / 2.0), KDMath.r2(bid + 0.01))
-            let mid = KDMath.r2(midRaw)
-            let last = KDMath.clamp(
-                KDMath.r2(midRaw + sp * (KDMath.hs(seed &+ 3, j) - 0.5) * 0.8),
-                bid,
-                ask
-            )
-
-            let ratio = (1.7 * Double(i)) / Double(nk)
-            let doubleStepMultiple = abs(K / (step * 2.0) - KDMath.jsRound(K / (step * 2.0))) < 1e-9
-            let w = exp(-(ratio * ratio)) * (doubleStepMultiple ? 1.5 : 1.0)
-            let otmBias = (isCall == (K >= S)) ? 1.3 : 0.6
-            let oi = Int(KDMath.jsRound(base * w * (0.5 + KDMath.hs(seed &+ (isCall ? 1 : 2), i)) * otmBias))
-            let volFactor = (expiration.dte != 0) ? 0.22 : 1.1
-            let volume = Int(KDMath.jsRound(Double(oi) * volFactor * (0.3 + KDMath.hs(seed &+ 4, j))))
-
-            let delta = isHeldContract ? heldOptionDelta : KDMath.rd(g.delta, 3)
-            let gamma = isHeldContract ? heldOptionGamma : KDMath.rd(g.gamma, 4)
-            let theta = isHeldContract ? heldOptionTheta : KDMath.rd(g.theta, 3)
-            let vega = isHeldContract ? heldOptionVega : KDMath.rd(g.vega, 3)
-
-            return OptionChainQuote(
-                bid: bid,
-                ask: ask,
-                mid: mid,
-                last: last,
-                mark: mid,
-                impliedVolatility: KDMath.rd(iv, 4),
-                delta: delta,
-                gamma: gamma,
-                theta: theta,
-                vega: vega,
-                openInterest: oi,
-                volume: volume,
-                heldQuantity: isHeldContract ? heldOptionQuantity : 0
-            )
-        }
-
         var rows: [OptionChainRow] = []
         rows.reserveCapacity(2 * nk + 1)
         for i in -nk...nk {
@@ -290,8 +323,38 @@ public enum ChainAndBookGenerator: Sendable {
             rows.append(
                 OptionChainRow(
                     strike: K,
-                    call: makeSide(strike: K, offsetIndex: i, isCall: true),
-                    put: makeSide(strike: K, offsetIndex: i, isCall: false),
+                    call: makeOptionSideQuote(
+                        normalized: normalized,
+                        expiryId: expiration.id,
+                        dte: expiration.dte,
+                        kind: expiration.kind,
+                        averageVolume: spec.averageVolume,
+                        spot: S,
+                        timeToExpiryYears: T,
+                        step: step,
+                        nk: nk,
+                        seed: seed,
+                        base: base,
+                        strike: K,
+                        offsetIndex: i,
+                        isCall: true
+                    ),
+                    put: makeOptionSideQuote(
+                        normalized: normalized,
+                        expiryId: expiration.id,
+                        dte: expiration.dte,
+                        kind: expiration.kind,
+                        averageVolume: spec.averageVolume,
+                        spot: S,
+                        timeToExpiryYears: T,
+                        step: step,
+                        nk: nk,
+                        seed: seed,
+                        base: base,
+                        strike: K,
+                        offsetIndex: i,
+                        isCall: false
+                    ),
                     spot: S,
                     expectedMove: em
                 )
@@ -334,12 +397,64 @@ public enum ChainAndBookGenerator: Sendable {
         schedule explicitSchedule: SessionSchedule? = nil
     ) -> Quote? {
         let cleanedExpiry = normalizedExpiryId(expiryId)
-        guard let normalized = try? Contract.normalizeUSSymbol(rawSymbol),
-              let snapshot = optionChain(underlying: normalized, expiryId: cleanedExpiry, tick: tick),
-              snapshot.expiryId == cleanedExpiry,
-              let row = snapshot.rows.first(where: { abs($0.strike - strike) < 1e-9 }) else {
+        let normalizedOpt: String? = Contract.isAlreadyNormalizedUSSymbol(rawSymbol)
+            ? rawSymbol
+            : (try? Contract.normalizeUSSymbol(rawSymbol))
+        guard let normalized = normalizedOpt,
+              let spec = CanonicalMarket.rawInstrumentSpec(for: normalized),
+              spec.kind != .index,
+              let matchedDte = canonicalExpirationDTEs.first(where: { TradeDate(mockDayOffset: $0).yyyymmdd == cleanedExpiry }) else {
             return nil
         }
+        let k = max(0, tick)
+        let spotNow = BarGenerator.lastPrice(symbol: normalized, tick: k) ?? spec.last
+        let expiryDateForKind = TradeDate(mockDayOffset: matchedDte)
+        let expiryKind: OptionExpiryKind = (expiryDateForKind.weekday == .friday && expiryDateForKind.day > 14 && expiryDateForKind.day < 22)
+            ? .monthly
+            : .weekly
+        let T = BlackScholes.timeToExpiryYears(dte: matchedDte)
+        let step = OptionChain.defaultStrikeStep(forSpot: spec.last)
+        let rawEM = spotNow * spec.iv * T.squareRoot()
+        let c0 = KDMath.jsRound(spotNow / step) * step
+        let nk = KDMath.clampInt(Int(ceil(rawEM / step)) + 2, 7, 10)
+        var matchedOffset: Int?
+        var matchedStrike: Double = strike
+        for i in -nk...nk {
+            let K = KDMath.rd(c0 + Double(i) * step, 2)
+            if K > 0 && abs(K - strike) < 1e-9 {
+                matchedOffset = i
+                matchedStrike = K
+                break
+            }
+        }
+        guard let offsetIndex = matchedOffset else {
+            return nil
+        }
+        let seed = KDMath.seedOf(normalized) &+ Int32(matchedDte * 13)
+        let base = (Double(spec.averageVolume) / 2_500.0)
+            * (expiryKind == .monthly ? 1.6 : 1.0)
+            * (matchedDte > 60 ? 0.5 : 1.0)
+        let side = makeOptionSideQuote(
+            normalized: normalized,
+            expiryId: cleanedExpiry,
+            dte: matchedDte,
+            kind: expiryKind,
+            averageVolume: spec.averageVolume,
+            spot: spotNow,
+            timeToExpiryYears: T,
+            step: step,
+            nk: nk,
+            seed: seed,
+            base: base,
+            strike: matchedStrike,
+            offsetIndex: offsetIndex,
+            isCall: right == .call
+        )
+        let asOfTimestamp = BarGenerator.easternTimestamp(
+            dayOffset: 0,
+            minuteET: BarGenerator.canonicalNowMinuteET,
+            second: Int(KDMath.jsRound(Double(k) * 1.5))
+        )
 
         let isHeldContract = (normalized == heldOptionUnderlying
             && cleanedExpiry == heldOptionExpiryId
@@ -348,7 +463,6 @@ public enum ChainAndBookGenerator: Sendable {
         let prevClose: Double? = isHeldContract ? heldOptionPreviousClose : nil
 
         guard let timestamp else {
-            let side = (right == .call) ? row.call : row.put
             let greeks = OptionGreeks(
                 impliedVolatility: side.impliedVolatility,
                 delta: side.delta,
@@ -356,7 +470,7 @@ public enum ChainAndBookGenerator: Sendable {
                 theta: side.theta,
                 vega: side.vega,
                 optionPrice: side.mid,
-                underlyingPrice: snapshot.spot
+                underlyingPrice: spotNow
             )
             return Quote(
                 symbol: normalized,
@@ -371,8 +485,8 @@ public enum ChainAndBookGenerator: Sendable {
                 openInterest: side.openInterest,
                 optionImpliedVolatility: side.impliedVolatility,
                 greeks: greeks,
-                feedKind: snapshot.feedKind,
-                lastTradeTimestamp: snapshot.asOfTimestamp
+                feedKind: spec.feedKind,
+                lastTradeTimestamp: asOfTimestamp
             )
         }
 
@@ -396,7 +510,6 @@ public enum ChainAndBookGenerator: Sendable {
         let activeSession = optSchedule.session(wallTime: wall)
 
         if activeSession != .closed && d == 0 && m == BarGenerator.canonicalNowMinuteET {
-            let side = (right == .call) ? row.call : row.put
             let greeks = OptionGreeks(
                 impliedVolatility: side.impliedVolatility,
                 delta: side.delta,
@@ -404,7 +517,7 @@ public enum ChainAndBookGenerator: Sendable {
                 theta: side.theta,
                 vega: side.vega,
                 optionPrice: side.mid,
-                underlyingPrice: snapshot.spot
+                underlyingPrice: spotNow
             )
             return Quote(
                 symbol: normalized,
@@ -419,25 +532,25 @@ public enum ChainAndBookGenerator: Sendable {
                 openInterest: side.openInterest,
                 optionImpliedVolatility: side.impliedVolatility,
                 greeks: greeks,
-                feedKind: snapshot.feedKind,
+                feedKind: spec.feedKind,
                 lastTradeTimestamp: timestamp
             )
         }
 
-        let sideTemplate = (right == .call) ? row.call : row.put
+        let sideTemplate = side
         let expiryDate = TradeDate(yyyymmdd: cleanedExpiry) ?? .canonicalMockToday
         let baseDte = max(0, expiryDate.calendarDays(from: .canonicalMockToday))
-        let canonicalTickZeroSpot = BarGenerator.lastPrice(symbol: normalized, tick: 0) ?? snapshot.spot
+        let canonicalTickZeroSpot = BarGenerator.lastPrice(symbol: normalized, tick: 0) ?? spotNow
 
         func evaluateAt(
             dayOffset evalDay: Int,
             minuteET evalMin: Int,
             applyTickDrift: Bool
         ) -> (mid: Double, hasBid: Bool, greeks: OptionGreeks) {
-            let baseSpot = BarGenerator.price(symbol: normalized, dayOffset: evalDay, minuteET: Double(evalMin)) ?? snapshot.spot
+            let baseSpot = BarGenerator.price(symbol: normalized, dayOffset: evalDay, minuteET: Double(evalMin)) ?? spotNow
             let spot: Double
             if applyTickDrift, tick > 0, canonicalTickZeroSpot > 0 {
-                spot = KDMath.r2(baseSpot * (snapshot.spot / canonicalTickZeroSpot))
+                spot = KDMath.r2(baseSpot * (spotNow / canonicalTickZeroSpot))
             } else {
                 spot = baseSpot
             }
@@ -489,7 +602,7 @@ public enum ChainAndBookGenerator: Sendable {
                 openInterest: sideTemplate.openInterest,
                 optionImpliedVolatility: priced.greeks.impliedVolatility,
                 greeks: priced.greeks,
-                feedKind: snapshot.feedKind,
+                feedKind: spec.feedKind,
                 lastTradeTimestamp: timestamp
             )
         }
@@ -531,7 +644,7 @@ public enum ChainAndBookGenerator: Sendable {
             openInterest: sideTemplate.openInterest,
             optionImpliedVolatility: closedEval.greeks.impliedVolatility,
             greeks: closedEval.greeks,
-            feedKind: snapshot.feedKind,
+            feedKind: spec.feedKind,
             lastTradeTimestamp: BarGenerator.easternTimestamp(dayOffset: closeMoment.day, minuteET: closeMoment.minute)
         )
     }

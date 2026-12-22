@@ -52,7 +52,11 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         addSubview(popoverView)
 
         wireCallbacks()
-        storeObserverToken = store.addObserver { [weak self] in
+        storeObserverToken = store.addObserver(isVisible: { [weak self, weak store] in
+            guard let store else { return false }
+            let open = !store.isLocked && store.overlays.popover?.id == "palette"
+            return open || (self?.wasPopoverOpen == true)
+        }) { [weak self] in
             self?.syncWithStore()
         }
         syncWithStore()

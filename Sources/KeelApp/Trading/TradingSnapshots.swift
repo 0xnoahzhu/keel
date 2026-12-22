@@ -162,6 +162,10 @@ public enum TradingSnapshots {
         for _ in 0..<4 {
             await Task.yield()
         }
+        // The preview is worked out away from the main thread: the picture waits until it is there.
+        for _ in 0..<500 where controller.currentReviewSession?.review.preview.askingText != nil {
+            try? await Task.sleep(for: .milliseconds(1))
+        }
         controller.reloadFromStore()
     }
 }

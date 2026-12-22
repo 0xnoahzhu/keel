@@ -110,7 +110,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         vm.onChange = { [weak self] in
             self?.reloadFromViewModel()
         }
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak store] in store?.isLocked == true }) { [weak self] in
             self?.reloadFromViewModel()
         }
 
@@ -182,6 +182,9 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
     }
 
     public func reloadFromViewModel() {
+        if store.isLocked {
+            store.viewModelBuildCount &+= 1
+        }
         setAccessibilityLabel(viewModel.title)
         chartView.hollowCandles = (store.settings.candleStyle == .hollowRising)
 

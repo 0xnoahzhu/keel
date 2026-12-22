@@ -70,7 +70,14 @@ public final class TradeDetailViewController: NSViewController {
         titleLabel.color = theme.muted
         surfaceView.onLayout = { [weak self] in self?.layoutSurface() }
         wireActions()
-        observerToken = store.addObserver { [weak self] in self?.syncFromStore() }
+        observerToken = store.addObserver(isVisible: { [weak self, weak store] in
+            guard let store, !store.isLocked else { return false }
+            let onShow = store.navigation.page == .trade
+                && store.navigation.tradeSubView == .chart
+                && store.navigation.tradeDisplayMode == .list
+                && store.settings.showTradeDetails
+            return onShow || (self?.holdsReaderMarker == true) || (self?.menuOverlay.superview != nil)
+        }) { [weak self] in self?.syncFromStore() }
         syncFromStore()
     }
 
@@ -329,18 +336,24 @@ public final class TradeDetailViewController: NSViewController {
         titleLabel.text = viewModel.title
         titleLabel.toolTip = viewModel.title
 
-        bookAndTapeView.bookPane.localizer = loc
-        bookAndTapeView.tapePane.localizer = loc
-        bookAndTapeView.isSideBySide = viewModel.isSideBySideLayout
-        bookAndTapeView.bookPane.viewModel = viewModel.book
-        bookAndTapeView.bookPane.asOfText = asOfText(localizer: loc)
-        bookAndTapeView.tapePane.viewModel = viewModel.tape
-        newsView.localizer = loc
-        newsView.viewModel = viewModel.news
-        factsView.localizer = loc
-        factsView.viewModel = viewModel.facts
-        activityView.localizer = loc
-        activityView.viewModel = viewModel.activity
+        switch viewModel.activeTab {
+        case .book:
+            bookAndTapeView.bookPane.localizer = loc
+            bookAndTapeView.tapePane.localizer = loc
+            bookAndTapeView.isSideBySide = viewModel.isSideBySideLayout
+            bookAndTapeView.bookPane.viewModel = viewModel.book
+            bookAndTapeView.bookPane.asOfText = asOfText(localizer: loc)
+            bookAndTapeView.tapePane.viewModel = viewModel.tape
+        case .news:
+            newsView.localizer = loc
+            newsView.viewModel = viewModel.news
+        case .facts:
+            factsView.localizer = loc
+            factsView.viewModel = viewModel.facts
+        case .activity:
+            activityView.localizer = loc
+            activityView.viewModel = viewModel.activity
+        }
 
         bookAndTapeView.isHidden = viewModel.activeTab != .book
         newsView.isHidden = viewModel.activeTab != .news

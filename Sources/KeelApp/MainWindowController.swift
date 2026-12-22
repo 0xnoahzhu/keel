@@ -72,6 +72,30 @@ public final class MainWindowController: NSWindowController {
     private var tooltipOverlayView: KeelTooltipView?
     private var observerToken: UUID?
     private var displayOptionsObserver: (any NSObjectProtocol)?
+    private var lastAppliedTheme: KeelTheme?
+    private var lastAppliedAppearanceChoice: AppearanceThemeChoice?
+    private var lastAppliedLanguage: SupportedLanguage?
+    private var lastChromeLayoutKey: ChromeLayoutKey?
+
+    private struct ChromeLayoutKey: Equatable {
+        let theme: KeelTheme
+        let language: SupportedLanguage
+        let page: WorkspacePageId
+        let showSidebar: Bool
+        let showToolbar: Bool
+        let showMarketStrip: Bool
+        let bannerHeight: CGFloat
+        let isPeekOpen: Bool
+        let isPeekFloating: Bool
+        let isLocked: Bool
+        let sheet: SheetOverlay?
+        let auxiliaryWindow: AuxiliaryWindowOverlay?
+        let popover: PopoverOverlay?
+        let confirmationAlert: ConfirmationAlertOverlay?
+        let openMenuId: MenuSectionId?
+        let contextMenu: ContextMenuOverlay?
+        let tooltip: TooltipOverlay?
+    }
 
     public init(store: KeelStore, createLiveWindow: Bool = false) {
         self.store = store
@@ -344,36 +368,44 @@ public final class MainWindowController: NSWindowController {
         let nextTheme = AppearanceAndAccessibilityApplier.resolveTheme(from: store)
         theme = nextTheme
 
-        // Apply `Auto / Light / Dark` appearance override (`⇧⌘L`)
-        let explicitAppearance = AppearanceAndAccessibilityApplier.resolveAppearance(
-            for: store.settings.theme,
-            increaseContrast: nextTheme.increaseContrast
-        )
-        if !OffscreenRenderer.isRenderingOffscreen {
-            rootView.appearance = explicitAppearance
-            window?.appearance = explicitAppearance
-        }
+        // Prices leave the theme alone; a changed theme, display option of macOS or language draws everything again.
+        let language = store.localizer.language
+        if lastAppliedTheme != nextTheme || lastAppliedAppearanceChoice != store.settings.theme || lastAppliedLanguage != language {
+            lastAppliedTheme = nextTheme
+            lastAppliedAppearanceChoice = store.settings.theme
+            lastAppliedLanguage = language
 
-        rootView.theme = nextTheme
-        sidebarViewController.theme = nextTheme
-        toolbarController.theme = nextTheme
-        bannerAndNoteBarView.theme = nextTheme
-        marketStripView.theme = nextTheme
-        portfolioPageViewController.theme = nextTheme
-        tradePageViewController.theme = nextTheme
-        chartsPageViewController.theme = nextTheme
-        notificationsPageViewController.theme = nextTheme
-        peekContainerController.theme = nextTheme
-        orderWindowSheetController.theme = nextTheme
-        commandPalettePopover.theme = nextTheme
-        alertWindowSheetController.theme = nextTheme
-        bellPopoverController.theme = nextTheme
-        settingsWindowController.theme = nextTheme
-        lockScreenCoverView.theme = nextTheme
-        shortcutsWindowController.theme = nextTheme
-        aboutWindowController.theme = nextTheme
-        offscreenWindowControlsView.theme = nextTheme
-        rootView.applyKeelTheme(nextTheme)
+            // Apply `Auto / Light / Dark` appearance override (`⇧⌘L`)
+            let explicitAppearance = AppearanceAndAccessibilityApplier.resolveAppearance(
+                for: store.settings.theme,
+                increaseContrast: nextTheme.increaseContrast
+            )
+            if !OffscreenRenderer.isRenderingOffscreen {
+                rootView.appearance = explicitAppearance
+                window?.appearance = explicitAppearance
+            }
+
+            rootView.theme = nextTheme
+            sidebarViewController.theme = nextTheme
+            toolbarController.theme = nextTheme
+            bannerAndNoteBarView.theme = nextTheme
+            marketStripView.theme = nextTheme
+            portfolioPageViewController.theme = nextTheme
+            tradePageViewController.theme = nextTheme
+            chartsPageViewController.theme = nextTheme
+            notificationsPageViewController.theme = nextTheme
+            peekContainerController.theme = nextTheme
+            orderWindowSheetController.theme = nextTheme
+            commandPalettePopover.theme = nextTheme
+            alertWindowSheetController.theme = nextTheme
+            bellPopoverController.theme = nextTheme
+            settingsWindowController.theme = nextTheme
+            lockScreenCoverView.theme = nextTheme
+            shortcutsWindowController.theme = nextTheme
+            aboutWindowController.theme = nextTheme
+            offscreenWindowControlsView.theme = nextTheme
+            rootView.applyKeelTheme(nextTheme)
+        }
 
         // Page visibility
         let activePage = store.navigation.page
@@ -458,8 +490,44 @@ public final class MainWindowController: NSWindowController {
         // Open Menu / Context Menu & Tooltip overlays
         syncMenuAndTooltipOverlays()
 
-        rootView.needsLayout = true
-        rootView.needsDisplay = true
+        // Ensure any surface that just became visible refreshes before layout & drawing.
+        store.refreshNewlyVisibleObservers()
+
+        let layoutKey = ChromeLayoutKey(
+            theme: nextTheme,
+            language: language,
+            page: activePage,
+            showSidebar: sideVisible,
+            showToolbar: store.isToolbarVisible,
+            showMarketStrip: store.settings.showMarketStrip,
+            bannerHeight: bannerAndNoteBarView.preferredHeight,
+            isPeekOpen: store.overlays.isPeekOpen,
+            isPeekFloating: store.overlays.isPeekFloating,
+            isLocked: locked,
+            sheet: store.overlays.sheet,
+            auxiliaryWindow: locked ? nil : store.overlays.auxiliaryWindow,
+            popover: pop,
+            confirmationAlert: locked ? nil : store.overlays.confirmationAlert,
+            openMenuId: store.overlays.openMenuId,
+            contextMenu: store.overlays.contextMenu,
+            tooltip: store.overlays.tooltip
+        )
+        if layoutKey != lastChromeLayoutKey {
+            lastChromeLayoutKey = layoutKey
+            rootView.needsLayout = true
+            rootView.needsDisplay = true
+        } else if hasOverlayThatFollowsItsContent {
+            rootView.needsLayout = true
+        }
+    }
+
+    /// Popovers whose size depends on what they list, placeholders that are made anew at every refresh, and the floating
+    /// preview panel: they are placed again although the chrome of the window is the same.
+    private var hasOverlayThatFollowsItsContent: Bool {
+        watchlistPickerPopoverView != nil || addSymbolPopoverView != nil || chartIntervalPopoverView != nil
+            || genericSheetView != nil || genericPopoverHostView != nil
+            || !commandPalettePopover.isHidden || !bellPopoverController.view.isHidden
+            || (store.overlays.isPeekOpen && store.overlays.isPeekFloating)
     }
 
     private func syncManageListsSheetOverlay(isVisible: Bool) {
@@ -737,6 +805,8 @@ public final class MainWindowController: NSWindowController {
 
         // A08: the alert surfaces fill in their own menus (check marks, reasons, what a line does).
         alertsCoordinator.menus.adopt(openMenuOverlayView)
+        // The new view stands where the old one stood before its submenu opens again: a refresh need not lay out the window.
+        placeMenuAndTooltip(in: rootView.bounds)
         resumeMenu(from: previousMenu)
     }
 
@@ -777,7 +847,7 @@ public final class MainWindowController: NSWindowController {
         let bannerH = bannerAndNoteBarView.preferredHeight
         bannerAndNoteBarView.frame = CGRect(x: 0, y: 0, width: contentW, height: bannerH)
 
-        let stripH: CGFloat = store.marketStrip.isVisible ? MarketStripView.barHeight : 0
+        let stripH: CGFloat = store.settings.showMarketStrip ? MarketStripView.barHeight : 0
         marketStripView.frame = CGRect(x: 0, y: bannerH, width: contentW, height: stripH)
 
         let pageY = bannerH + stripH
@@ -869,7 +939,12 @@ public final class MainWindowController: NSWindowController {
             )
         }
 
-        // Open Menu / Context Menu & Tooltip
+        placeMenuAndTooltip(in: bounds)
+    }
+
+    /// Open Menu / Context Menu & Tooltip
+    private func placeMenuAndTooltip(in bounds: CGRect) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
         if let menuView = openMenuOverlayView {
             let size = menuView.intrinsicContentSize
             if let openId = store.overlays.openMenuId {

@@ -137,7 +137,9 @@ public struct Quote: Sendable, Hashable, Codable {
         feedKind: MarketDataFeedKind = .live,
         lastTradeTimestamp: Date? = nil
     ) {
-        self.symbol = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        self.symbol = Contract.isAlreadyNormalizedUSSymbol(symbol)
+            ? symbol
+            : ((try? Contract.normalizeUSSymbol(symbol)) ?? symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
         self.last = Self.finite(last)
         self.lastSize = lastSize
         self.bid = Self.finite(bid)

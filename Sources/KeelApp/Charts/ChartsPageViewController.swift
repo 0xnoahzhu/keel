@@ -64,6 +64,7 @@ public final class ChartsPageViewController: NSViewController {
     private var builtSize: CGSize = .zero
     private var holdsLensMark = false
     private var isSyncing = false
+    private var lastAppliedLanguage: SupportedLanguage?
     private var observerToken: UUID?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
@@ -114,7 +115,13 @@ public final class ChartsPageViewController: NSViewController {
         wireTabs()
         wireGrid()
         wireOverlays()
-        observerToken = store.addObserver { [weak self] in self?.syncFromStore() }
+        observerToken = store.addObserver(isVisible: { [weak self, weak store] in
+            guard let store else { return false }
+            if !store.isLocked && (store.navigation.page == .charts || !store.chartsGridState.poppedOutWindows.isEmpty) {
+                return true
+            }
+            return self?.popOutWindows.isEmpty == false || self?.holdsLensMark == true
+        }) { [weak self] in self?.syncFromStore() }
         syncFromStore()
     }
 
@@ -440,6 +447,8 @@ public final class ChartsPageViewController: NSViewController {
 
     private func applyTexts() {
         let loc = store.localizer
+        guard loc.language != lastAppliedLanguage else { return }
+        lastAppliedLanguage = loc.language
         gridView.localizer = loc
         addPopover.localizer = loc
         setTabs.overflowToolTip = loc.string("chartsPage.moreSets")

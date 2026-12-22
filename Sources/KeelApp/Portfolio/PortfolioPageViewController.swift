@@ -118,7 +118,10 @@ public final class PortfolioPageViewController: NSViewController {
         }
 
         wireCallbacks()
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak store] in
+            guard let store else { return false }
+            return !store.isLocked && store.navigation.page == .portfolio
+        }) { [weak self] in
             self?.syncFromStore()
         }
         syncFromStore()
@@ -152,26 +155,34 @@ public final class PortfolioPageViewController: NSViewController {
         accountSummaryView.isQuickLookHintVisible = isQuickLookHintVisible
         accountSummaryView.viewModel = nextVM.accountHeader
 
-        whatIfStressView.localizer = loc
-        whatIfStressView.viewModel = nextVM.accountHeader.whatIf
         whatIfStressView.isHidden = !nextVM.accountHeader.whatIf.isOpen
+        if nextVM.accountHeader.whatIf.isOpen {
+            whatIfStressView.localizer = loc
+            whatIfStressView.viewModel = nextVM.accountHeader.whatIf
+        }
 
-        tableView.localizer = loc
-        tableView.portfolioViewModel = nextVM
         tableView.isHidden = (nextVM.displayMode == .gallery)
-
-        galleryView.localizer = loc
-        galleryView.portfolioViewModel = nextVM
         galleryView.isHidden = (nextVM.displayMode != .gallery)
+        if nextVM.displayMode == .gallery {
+            galleryView.localizer = loc
+            galleryView.portfolioViewModel = nextVM
+        } else {
+            tableView.localizer = loc
+            tableView.portfolioViewModel = nextVM
+        }
 
-        marginOutlookPopover.localizer = loc
-        marginOutlookPopover.viewModel = nextVM.accountHeader.marginOutlook
-
-        columnChooserPopover.localizer = loc
-        columnChooserPopover.viewModel = nextVM.columnChooser
-
-        modifyOrderPopover.localizer = loc
-        modifyOrderPopover.viewModel = nextVM.modifyPopover
+        if nextVM.accountHeader.marginOutlook.isOpen {
+            marginOutlookPopover.localizer = loc
+            marginOutlookPopover.viewModel = nextVM.accountHeader.marginOutlook
+        }
+        if nextVM.columnChooser.isOpen {
+            columnChooserPopover.localizer = loc
+            columnChooserPopover.viewModel = nextVM.columnChooser
+        }
+        if nextVM.modifyPopover.isOpen {
+            modifyOrderPopover.localizer = loc
+            modifyOrderPopover.viewModel = nextVM.modifyPopover
+        }
 
         syncPopoverAndMenuOverlays()
         surfaceView.needsLayout = true

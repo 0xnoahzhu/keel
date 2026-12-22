@@ -180,19 +180,42 @@ public struct OptionSpec: Sendable, Hashable, Codable {
         return (year, month, day)
     }
 
+    /// Fast check for an already-validated 8-digit `YYYYMMDD` expiration string.
+    package static func isAlreadyNormalizedExpiry(_ raw: String) -> Bool {
+        let utf8 = raw.utf8
+        guard utf8.count == 8 else { return false }
+        var year = 0
+        var month = 0
+        var day = 0
+        var idx = 0
+        for byte in utf8 {
+            guard byte >= 48 && byte <= 57 else { return false }
+            let digit = Int(byte - 48)
+            if idx < 4 {
+                year = year * 10 + digit
+            } else if idx < 6 {
+                month = month * 10 + digit
+            } else {
+                day = day * 10 + digit
+            }
+            idx += 1
+        }
+        return (1990...2100).contains(year)
+            && (1...12).contains(month)
+            && (1...Self.daysInMonth(month: month, year: year)).contains(day)
+    }
+
     /// Normalizes IB expiration strings (`"20261218"` or `"20261218 16:00:00 US/Eastern"`) to validated `"YYYYMMDD"`.
     public static func normalizeExpiry(_ raw: String) throws(DomainScopeError) -> String {
+        if isAlreadyNormalizedExpiry(raw) {
+            return raw
+        }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let dateToken = trimmed.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
-        guard dateToken.count == 8, dateToken.unicodeScalars.allSatisfy({ CharacterSet.decimalDigits.contains($0) }) else {
+        guard dateToken.utf8.count == 8, dateToken.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) else {
             throw .invalidOptionSpecification("Expiry must begin with YYYYMMDD (got '\(raw)').")
         }
-        guard let year = Int(dateToken.prefix(4)),
-              let month = Int(dateToken.dropFirst(4).prefix(2)),
-              let day = Int(dateToken.suffix(2)),
-              (1990...2100).contains(year),
-              (1...12).contains(month),
-              (1...Self.daysInMonth(month: month, year: year)).contains(day) else {
+        guard isAlreadyNormalizedExpiry(dateToken) else {
             throw .invalidOptionSpecification("Expiry '\(dateToken)' is not a valid calendar date.")
         }
         return dateToken
@@ -520,7 +543,7 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
     }
 
     /// Whether this is the `id` of an option: those of stocks, ETFs and indices begin with their kind (`"stock:NVDA"`).
-    internal static func isOptionId(_ id: String) -> Bool {
+    package static func isOptionId(_ id: String) -> Bool {
         !id.contains(":")
     }
 
@@ -752,13 +775,57 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
         )
     }
 
+    private static let uppercaseAlphanumericScalars: CharacterSet = CharacterSet.uppercaseLetters.union(.decimalDigits)
+
+    /// Zero-allocation fast check for an already-normalized US ticker (`"NVDA"`, `"BRK B"`, `"TICK-NYSE"`).
+    package static func isAlreadyNormalizedUSSymbol(_ raw: String) -> Bool {
+        let utf8 = raw.utf8
+        let total = utf8.count
+        guard total >= 1 && total <= 25 else { return false }
+        var tokenIndex = 0
+        var tokenLength = 0
+        var separatorByte: UInt8 = 0
+        for byte in utf8 {
+            if (byte == 32 || byte == 45) && separatorByte == 0 && tokenIndex == 0 && tokenLength >= 1 {
+                separatorByte = byte
+                tokenIndex = 1
+                tokenLength = 0
+                continue
+            }
+            let isUpper = (byte >= 65 && byte <= 90)
+            let isDigit = (byte >= 48 && byte <= 57)
+            if tokenLength == 0 {
+                guard isUpper else { return false }
+            } else {
+                guard isUpper || isDigit else { return false }
+            }
+            tokenLength += 1
+            if tokenLength > 12 {
+                return false
+            }
+        }
+        if tokenIndex == 0 {
+            return tokenLength >= 1
+        }
+        if separatorByte == 45 {
+            return tokenLength >= 2
+        }
+        return tokenLength >= 1
+    }
+
     /// Normalizes a US stock/ETF/index symbol, converting share-class separators (`BRK.B`, `BRK-B`, `BRK/B`) to IB space notation (`BRK B`).
     public static func normalizeUSSymbol(_ raw: String) throws(DomainScopeError) -> String {
+        if isAlreadyNormalizedUSSymbol(raw) {
+            return raw
+        }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !trimmed.isEmpty else {
             throw .emptySymbol
         }
-        let alphanumeric = CharacterSet.uppercaseLetters.union(.decimalDigits)
+        if isAlreadyNormalizedUSSymbol(trimmed) {
+            return trimmed
+        }
+        let alphanumeric = Self.uppercaseAlphanumericScalars
         func isValidTickerToken(_ token: String) -> Bool {
             guard !token.isEmpty,
                   token.count <= 12,
@@ -871,12 +938,22 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
 
 extension Dictionary where Key == String {
     /// What a table keeps for a stock, an ETF or an index, whether it is keyed by symbol or by `Contract.id`, the name every broker event uses.
-    internal func value(forUnderlying symbol: String) -> Value? {
+    package func value(forUnderlying symbol: String) -> Value? {
         if let value = self[symbol] {
             return value
         }
-        let normalized = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
-        let keys = [normalized] + [AssetKind.stock, .etf, .index].map { "\($0.rawValue):\(normalized)" }
-        return keys.lazy.compactMap { self[$0] }.first
+        let normalized = Contract.isAlreadyNormalizedUSSymbol(symbol)
+            ? symbol
+            : ((try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased())
+        if normalized != symbol, let value = self[normalized] {
+            return value
+        }
+        if let value = self["stock:\(normalized)"] {
+            return value
+        }
+        if let value = self["etf:\(normalized)"] {
+            return value
+        }
+        return self["index:\(normalized)"]
     }
 }

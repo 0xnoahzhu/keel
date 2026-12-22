@@ -98,6 +98,7 @@ extension KeelStore {
     /// The open order window: a new order or the change of a working one. Nil while it is closed.
     public func orderTicket() -> OrderTicketViewModel? {
         guard overlays.sheet?.id == Self.orderWindowSheetId else { return nil }
+        viewModelBuildCount &+= 1
         if let order = orderInChange {
             return orderTicketEnvironment(for: order.contract).map { OrderTicketViewModel(modifying: order, environment: $0) }
         }
@@ -371,7 +372,10 @@ extension KeelStore {
 
     private func watchTrading() {
         guard trading.observer == nil else { return }
-        trading.observer = addObserver { [weak self] in
+        trading.observer = addObserver(isVisible: { [weak self] in
+            guard let self else { return false }
+            return self.trading.review != nil || self.orderInChange != nil
+        }) { [weak self] in
             self?.refreshReview()
             self?.closeChangeWithoutOrder()
         }

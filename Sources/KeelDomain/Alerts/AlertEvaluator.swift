@@ -394,15 +394,18 @@ public struct AlertEvaluationStepResult: Sendable, Hashable, Codable {
     public let state: AlertEngineState
     public let outcomes: [AlertStepOutcome]
     public let deliveries: [AlertNotificationDelivery]
+    public let evaluatedRuleCount: Int
 
     public init(
         state: AlertEngineState,
         outcomes: [AlertStepOutcome],
-        deliveries: [AlertNotificationDelivery]
+        deliveries: [AlertNotificationDelivery],
+        evaluatedRuleCount: Int = 0
     ) {
         self.state = state
         self.outcomes = outcomes
         self.deliveries = deliveries
+        self.evaluatedRuleCount = evaluatedRuleCount
     }
 }
 
@@ -430,11 +433,13 @@ public enum AlertEvaluator: Sendable {
         let indicatorRearmedSinceLastTrigger: Bool
     }
 
-    /// Evaluates one market snapshot across all rules in `state`.
+    /// Evaluates one market snapshot across all rules (or only the rules matching `onlySymbol` / `onlyAccount`) in `state`.
     public static func evaluate(
         state initialState: AlertEngineState,
         snapshot: AlertMarketSnapshot,
-        catalog: AlertKindCatalog = .shared
+        catalog: AlertKindCatalog = .shared,
+        onlySymbol: String? = nil,
+        onlyAccount: Bool = false
     ) -> AlertEvaluationStepResult {
         var nextState = initialState
         nextState.doNotDisturb = initialState.doNotDisturb.normalized(at: snapshot.timestamp)
@@ -461,18 +466,22 @@ public enum AlertEvaluator: Sendable {
         nextState.wasConnectedLastStep = true
         nextState.disconnectedAt = nil
 
-        // Record 1-second samples into FastMoveWindows for every live quote.
-        for (sym, quote) in snapshot.quotesBySymbol {
-            var win = nextState.fastMoveWindows[sym] ?? FastMoveWindow()
-            win.record(price: quote.last ?? quote.midpoint, timestamp: snapshot.timestamp, feedKind: quote.feedKind)
-            nextState.fastMoveWindows[sym] = win
-        }
-        for (cid, quote) in snapshot.quotesByContractId {
-            var win = nextState.fastMoveWindows[cid] ?? FastMoveWindow()
-            // The last trade of an option can be hours old, so the middle of its bid and ask counts; elsewhere the last price does.
-            let price = Contract.isOptionId(cid) ? (quote.midpoint ?? quote.last) : (quote.last ?? quote.midpoint)
-            win.record(price: price, timestamp: snapshot.timestamp, feedKind: quote.feedKind)
-            nextState.fastMoveWindows[cid] = win
+        // Record 1-second samples into FastMoveWindows for every relevant live quote.
+        if !onlyAccount {
+            for (sym, quote) in snapshot.quotesBySymbol {
+                if let onlySymbol, sym != onlySymbol { continue }
+                var win = nextState.fastMoveWindows[sym] ?? FastMoveWindow()
+                win.record(price: quote.last ?? quote.midpoint, timestamp: snapshot.timestamp, feedKind: quote.feedKind)
+                nextState.fastMoveWindows[sym] = win
+            }
+            for (cid, quote) in snapshot.quotesByContractId {
+                if let onlySymbol, quote.symbol != onlySymbol { continue }
+                var win = nextState.fastMoveWindows[cid] ?? FastMoveWindow()
+                // The last trade of an option can be hours old, so the middle of its bid and ask counts; elsewhere the last price does.
+                let price = Contract.isOptionId(cid) ? (quote.midpoint ?? quote.last) : (quote.last ?? quote.midpoint)
+                win.record(price: price, timestamp: snapshot.timestamp, feedKind: quote.feedKind)
+                nextState.fastMoveWindows[cid] = win
+            }
         }
 
         var outcomes: [AlertStepOutcome] = []
@@ -516,9 +525,16 @@ public enum AlertEvaluator: Sendable {
         let oneMinuteAgo = snapshot.timestamp.addingTimeInterval(-60.0)
         nextState.recentSoundTimestamps.removeAll { $0 <= oneMinuteAgo }
         var overflowSoundedRules: [AlertRule] = []
+        var evaluatedRuleCount = 0
 
         for idx in nextState.rules.indices {
             var rule = nextState.rules[idx]
+            if onlyAccount, rule.subject.category != .account {
+                continue
+            }
+            if let onlySymbol, rule.subject.underlyingSymbol != onlySymbol {
+                continue
+            }
 
             // Permanent endings: expired option contract or closed position (ALERTS.md §5).
             if rule.offReason?.isPermanentlyEnded != true {
@@ -598,6 +614,7 @@ public enum AlertEvaluator: Sendable {
                 }
             }
 
+            evaluatedRuleCount += 1
             let probe = probeCondition(
                 rule: rule,
                 spec: spec,
@@ -927,7 +944,8 @@ public enum AlertEvaluator: Sendable {
         return AlertEvaluationStepResult(
             state: nextState,
             outcomes: outcomes,
-            deliveries: deliveries
+            deliveries: deliveries,
+            evaluatedRuleCount: evaluatedRuleCount
         )
     }
 

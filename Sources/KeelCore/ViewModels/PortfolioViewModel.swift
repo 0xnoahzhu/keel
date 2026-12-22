@@ -879,7 +879,15 @@ public struct PortfolioViewModel: Sendable, Hashable, Codable {
 extension KeelStore {
     /// Builds the live `AccountHeaderViewModel` (6 hero tiles, 7 detail figures, Margin Outlook popover, What-If stress test).
     public func accountHeaderViewModel(layout: AccountHeaderLayout = .row) -> AccountHeaderViewModel {
-        let rows = currentPortfolioPositionRows()
+        buildAccountHeaderViewModel(layout: layout, precomputedPositionRows: nil)
+    }
+
+    internal func buildAccountHeaderViewModel(
+        layout: AccountHeaderLayout = .row,
+        precomputedPositionRows: [PositionRow]?
+    ) -> AccountHeaderViewModel {
+        viewModelBuildCount &+= 1
+        let rows = precomputedPositionRows ?? currentPortfolioPositionRows()
         let snapshot = currentEffectiveAccountFigures(positionRows: rows)
         let replayLabel = replayEngine.isReplaying
             ? CanonicalMarket.dayInfo(tradeDayOffset: replayEngine.moment.tradeDayOffset).label
@@ -927,7 +935,8 @@ extension KeelStore {
             fillGroupsForRange: fillGroupsForRange,
             todayFillGroups: todayFillGroups,
             showStatementHint: showStmtHint,
-            currentTradeDate: currentTD
+            currentTradeDate: currentTD,
+            onlyVisibleSurfaces: false
         )
     }
 
@@ -1659,28 +1668,43 @@ extension KeelStore {
     // MARK: - Internal Portfolio ViewModel Assembly
 
     internal func currentPortfolioPositionRows() -> [PositionRow] {
+        let m = replayEngine.moment
+        let now = clock.now
+        if let cached = cachedPositionRowsEntry,
+           isCurrent(version: cached.version, builtAt: cached.now, now: now),
+           cached.isReplaying == replayEngine.isReplaying,
+           cached.moment == m {
+            return cached.rows
+        }
+        let positions = effectivePositions
+        var relevantSymbols = Set<String>()
+        relevantSymbols.reserveCapacity(positions.count + 1)
+        relevantSymbols.insert(PortfolioCalculator.benchmarkSymbol)
+        for pos in positions {
+            relevantSymbols.insert(pos.contract.symbol)
+        }
         var quotesBySym: [String: Quote] = [:]
-        for sym in CanonicalMarket.allSymbols {
+        quotesBySym.reserveCapacity(relevantSymbols.count)
+        var betas: [String: Double] = [:]
+        betas.reserveCapacity(relevantSymbols.count)
+        for sym in relevantSymbols {
             if let q = equityOrIndexQuote(forSymbol: sym) {
                 quotesBySym[sym] = q
             }
-        }
-        var optionQuotesByCid: [String: Quote] = [:]
-        for pos in effectivePositions where pos.contract.kind == .option {
-            if let q = quote(for: pos.contract) {
-                optionQuotesByCid[pos.contract.id] = q
-            }
-        }
-        var betas: [String: Double] = [:]
-        for sym in CanonicalMarket.allSymbols {
             if let b = CanonicalMarket.instrument(for: sym)?.beta {
                 betas[sym] = b
             }
         }
+        var optionQuotesByCid: [String: Quote] = [:]
+        for pos in positions where pos.contract.kind == .option {
+            if let q = quote(for: pos.contract) {
+                optionQuotesByCid[pos.contract.id] = q
+            }
+        }
         let refTD = currentReferenceTradeDate()
         let acct = liveAccount ?? CanonicalMarket.accountFigures(tick: currentSimulationTick)
-        return PortfolioCalculator.positionRows(
-            positions: effectivePositions,
+        let rows = PortfolioCalculator.positionRows(
+            positions: positions,
             quotesBySymbol: quotesBySym,
             optionQuotesByContractId: optionQuotesByCid,
             account: replayEngine.isReplaying ? nil : acct,
@@ -1690,8 +1714,11 @@ extension KeelStore {
             workingOrders: effectiveOpenOrders,
             todaysFills: replayEngine.isReplaying ? nil : liveExecutions,
             betasBySymbol: betas,
-            referenceTradeDate: refTD
+            referenceTradeDate: refTD,
+            usesStoredValuation: true
         )
+        cachedPositionRowsEntry = (stateVersion, now, replayEngine.isReplaying, m, rows)
+        return rows
     }
 
     internal func currentEffectiveAccountFigures(positionRows: [PositionRow]) -> AccountFigures {
@@ -1731,8 +1758,13 @@ extension KeelStore {
             ) {
                 return replayed
             }
+            return base
         }
-        return base
+        return AccountProjection.mergingLivePnL(
+            snapshot: base,
+            livePnL: liveAccountPnL,
+            positionRows: positionRows
+        )
     }
 
     internal func currentReferenceTradeDate() -> TradeDate {
@@ -1802,16 +1834,112 @@ extension KeelStore {
         return (true, "")
     }
 
+    private static let emptyTotalFooterRow = PortfolioPositionsTableRowViewModel(
+        id: "total-empty",
+        kind: .totalFooter,
+        positionId: nil,
+        orderId: nil,
+        draftKey: nil,
+        underlyingSymbol: "",
+        symbolTitle: "",
+        subtitleName: "",
+        isChildOfMultiRowGroup: false,
+        isSelected: false,
+        isMultiSelected: false,
+        isDelayed: false,
+        workingOrderChipText: nil,
+        workingOrderMoreBadge: nil,
+        workingOrderChipTooltip: nil,
+        primaryWorkingOrderId: nil,
+        cells: [],
+        hoverActions: [],
+        contextMenuItems: []
+    )
+
+    private static let emptyPositionsTab = PortfolioPositionsTabViewModel(
+        filters: [],
+        headers: [],
+        rows: [],
+        totalFooterRow: emptyTotalFooterRow,
+        selectablePositionIds: [],
+        isEmpty: true,
+        emptyText: "",
+        isSortedByLiveColumn: false,
+        isOrderHeldWhilePointing: false,
+        topHintText: nil,
+        isColumnsButtonEnabled: true,
+        columnsButtonDisabledReason: nil,
+        activeColumnDragLabel: nil,
+        activeColumnDragDropLineX: nil
+    )
+
+    private static let emptyOrdersTab = PortfolioOrdersTabViewModel(
+        workingRows: [],
+        orderGroups: [],
+        doneTodayRows: [],
+        symbolFilter: nil,
+        isEmpty: true,
+        emptyText: "",
+        cancellableOrderCount: 0,
+        canCancelAll: false,
+        cancelAllDisabledReason: nil,
+        isCancelAllArmed: false,
+        cancelAllArmedPromptText: ""
+    )
+
+    private static let emptyFilledTab = PortfolioFilledTabViewModel(
+        rangeSegments: [],
+        activeRange: .today,
+        daySections: [],
+        isEmpty: true,
+        showsStatementSetupHint: false,
+        statementSetupHintText: ""
+    )
+
+    private static let emptyCancelledTab = PortfolioCancelledTabViewModel(
+        rows: [],
+        isEmpty: true,
+        provenanceSentence: ""
+    )
+
+    private static let closedColumnChooser = PortfolioColumnChooserViewModel(
+        isOpen: false,
+        shownColumns: [],
+        addableGroups: [],
+        isDefault: true,
+        resetButtonTitle: "",
+        inlineNote: nil
+    )
+
+    private static let closedModifyPopover = PortfolioModifyPopoverViewModel(
+        isOpen: false,
+        orderId: nil,
+        titleText: "",
+        detailText: "",
+        fieldSpec: nil,
+        showsPriceField: false,
+        priceFieldLabel: "",
+        marketPriceOnlyNote: nil,
+        priceInputText: "",
+        quantityInputText: "",
+        canReviewChange: false,
+        disabledReason: nil,
+        proposedPatch: nil,
+        footerLine: ""
+    )
+
     private func buildPortfolioViewModel(
         fillGroupsForRange: [TradeDayFillGroup],
         todayFillGroups: [TradeDayFillGroup],
         showStatementHint: Bool,
-        currentTradeDate: TradeDate
+        currentTradeDate: TradeDate,
+        onlyVisibleSurfaces: Bool = false
     ) -> PortfolioViewModel {
+        viewModelBuildCount &+= 1
         let posRows = currentPortfolioPositionRows()
         updatePositionFlashTracking(rows: posRows)
 
-        let acctVM = accountHeaderViewModel(layout: .row)
+        let acctVM = buildAccountHeaderViewModel(layout: .row, precomputedPositionRows: posRows)
         let activeScenario = acctVM.whatIf.isOpen ? acctVM.whatIf.scenario : nil
 
         let openOrders = effectiveOpenOrders.filter { !portfolioState.clearedRejectedOrderIds.contains($0.id) }
@@ -1860,34 +1988,86 @@ extension KeelStore {
             replayBanner = nil
         }
 
-        let positionsTab = buildPositionsTab(
-            allRows: posRows,
-            scenario: activeScenario,
-            workingOrders: workingOrders,
-            isFrozen: isFrozen
-        )
-        let ordersTab = buildOrdersTab(
-            workingOrders: workingOrders,
-            rejectedOrders: rejectedOrders,
-            todayFillGroups: todayFillGroups,
-            cancelledCompleted: cancelledCompleted,
-            currentTradeDate: currentTradeDate
-        )
-        let filledTab = buildFilledTab(
-            fillGroups: fillGroupsForRange,
-            showStatementHint: showStatementHint,
-            currentTradeDate: currentTradeDate
-        )
-        let cancelledTab = buildCancelledTab(cancelledCompleted: cancelledCompleted)
-        let gallery = buildPortfolioGallery(
-            posRows: posRows,
-            workingOrders: workingOrders,
-            fillGroups: fillGroupsForRange,
-            cancelledCompleted: cancelledCompleted,
-            isFrozen: isFrozen
-        )
-        let columnChooser = buildColumnChooser()
-        let modifyPopover = buildModifyPopover(workingOrders: workingOrders)
+        let isListMode = (navigation.portfolioDisplayMode == .list)
+        let activeTab = portfolioState.activeTab
+
+        let positionsTab: PortfolioPositionsTabViewModel
+        // The gallery shows the filters and the ranges of its tab too.
+        if !onlyVisibleSurfaces || activeTab == .positions {
+            positionsTab = buildPositionsTab(
+                allRows: posRows,
+                scenario: activeScenario,
+                workingOrders: workingOrders,
+                isFrozen: isFrozen
+            )
+        } else {
+            positionsTab = Self.emptyPositionsTab
+        }
+
+        let ordersTab: PortfolioOrdersTabViewModel
+        if !onlyVisibleSurfaces || activeTab == .orders {
+            ordersTab = buildOrdersTab(
+                workingOrders: workingOrders,
+                rejectedOrders: rejectedOrders,
+                todayFillGroups: todayFillGroups,
+                cancelledCompleted: cancelledCompleted,
+                currentTradeDate: currentTradeDate
+            )
+        } else {
+            ordersTab = Self.emptyOrdersTab
+        }
+
+        let filledTab: PortfolioFilledTabViewModel
+        if !onlyVisibleSurfaces || activeTab == .filled {
+            filledTab = buildFilledTab(
+                fillGroups: fillGroupsForRange,
+                showStatementHint: showStatementHint,
+                currentTradeDate: currentTradeDate
+            )
+        } else {
+            filledTab = Self.emptyFilledTab
+        }
+
+        let cancelledTab: PortfolioCancelledTabViewModel
+        if !onlyVisibleSurfaces || activeTab == .cancelled {
+            cancelledTab = buildCancelledTab(cancelledCompleted: cancelledCompleted)
+        } else {
+            cancelledTab = Self.emptyCancelledTab
+        }
+
+        let gallery: PortfolioGalleryViewModel
+        if !onlyVisibleSurfaces || !isListMode {
+            gallery = buildPortfolioGallery(
+                posRows: posRows,
+                workingOrders: workingOrders,
+                fillGroups: fillGroupsForRange,
+                cancelledCompleted: cancelledCompleted,
+                isFrozen: isFrozen
+            )
+        } else {
+            gallery = PortfolioGalleryViewModel(
+                isActive: false,
+                activeTab: activeTab,
+                tiles: [],
+                isEmpty: true,
+                emptyText: "",
+                footerGuidanceNote: ""
+            )
+        }
+
+        let columnChooser: PortfolioColumnChooserViewModel
+        if !onlyVisibleSurfaces || overlays.popover?.id == PortfolioColumnChooserViewModel.popoverId {
+            columnChooser = buildColumnChooser()
+        } else {
+            columnChooser = Self.closedColumnChooser
+        }
+
+        let modifyPopover: PortfolioModifyPopoverViewModel
+        if !onlyVisibleSurfaces || overlays.popover?.id == PortfolioModifyPopoverViewModel.popoverId {
+            modifyPopover = buildModifyPopover(workingOrders: workingOrders)
+        } else {
+            modifyPopover = Self.closedModifyPopover
+        }
 
         return PortfolioViewModel(
             displayMode: navigation.portfolioDisplayMode,
@@ -3953,7 +4133,8 @@ extension KeelStore {
             fillGroupsForRange: fillGroupsForRange,
             todayFillGroups: todayFillGroups,
             showStatementHint: showStmtHint,
-            currentTradeDate: currentTD
+            currentTradeDate: currentTD,
+            onlyVisibleSurfaces: true
         )
     }
 

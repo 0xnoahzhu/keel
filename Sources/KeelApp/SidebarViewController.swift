@@ -28,6 +28,14 @@ public final class SidebarViewController: NSViewController {
 
     private let sidebarView: SidebarContainerView
     private var observerToken: UUID?
+    private var lastDestinationsKey: DestinationsKey?
+
+    private struct DestinationsKey: Equatable {
+        let page: WorkspacePageId
+        let workingOrders: Int
+        let unreadNotifs: Int
+        let language: SupportedLanguage
+    }
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -50,8 +58,11 @@ public final class SidebarViewController: NSViewController {
             }
         }
 
-        observerToken = store.addObserver { [weak self] in
-            self?.reloadFromStore()
+        observerToken = store.addObserver(isVisible: { [weak store] in
+            guard let store else { return false }
+            return !store.isLocked && store.settings.showSidebar
+        }) { [weak self] in
+            self?.reloadDestinationsFromStore(force: false)
         }
         reloadFromStore()
     }
@@ -66,11 +77,25 @@ public final class SidebarViewController: NSViewController {
     }
 
     public func reloadFromStore() {
-        let pb = store.phraseBook
-        let a11y = store.accessibilityLabels
+        reloadDestinationsFromStore(force: true)
+        listPaneView.reloadFromStore()
+    }
+
+    private func reloadDestinationsFromStore(force: Bool) {
         let loc = store.localizer
         let workingOrders = store.liveOpenOrders.filter { $0.status.isWorking }.count
         let unreadNotifs = store.notificationBadge.unreadCount
+        let key = DestinationsKey(
+            page: store.navigation.page,
+            workingOrders: workingOrders,
+            unreadNotifs: unreadNotifs,
+            language: loc.language
+        )
+        guard force || key != lastDestinationsKey else { return }
+        lastDestinationsKey = key
+
+        let pb = store.phraseBook
+        let a11y = store.accessibilityLabels
 
         let items: [SidebarDestinationItem] = WorkspacePageId.allCases.map { page in
             let symbolName: String
@@ -109,7 +134,6 @@ public final class SidebarViewController: NSViewController {
             )
         }
         sidebarView.destinations = items
-        listPaneView.reloadFromStore()
     }
 }
 

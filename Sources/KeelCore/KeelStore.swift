@@ -424,17 +424,39 @@ public final class KeelStore {
     public private(set) var suppressCancelOrderAlertToday: Bool = false
     public let sampleDayDiskStore: DiskStore?
 
+    /// Minimum interval between observer notifications for number-only broker messages (`.zero` = notify at once).
+    public let refreshInterval: Duration
+
+    /// Diagnostic counters measuring view-model builds and alert-rule evaluations.
+    public package(set) var viewModelBuildCount: Int = 0
+    public private(set) var evaluatedAlertRuleCount: Int = 0
+
     // Internal tasks & observers
+    private struct ObserverEntry {
+        let isVisible: @MainActor () -> Bool
+        let callback: @MainActor () -> Void
+        var lastDeliveredVersion: UInt64
+        /// Whether the surface could be seen when it was last asked.
+        var wasVisible: Bool
+    }
+
     private let seedCanonicalDataOnEmptyDisk: Bool
     private let useIsolatedSampleDayFolder: Bool
     private var eventStreamTask: Task<Void, Never>?
     private var replayPlaybackTask: Task<Void, Never>?
+    private var collectedFlushTask: Task<Void, Never>?
+    private var hasPendingCollectedChanges: Bool = false
     private var isProcessingBrokerEvent: Bool = false
     private var processedBrokerEventCount: UInt64 = 0
     private var simulationTickCount: Int = 0
     private var nextNotificationSequence: Int = 1
     private var heldConfirmationAlertWhileLocked: ConfirmationAlertOverlay?
-    private var observers: [UUID: @MainActor () -> Void] = [:]
+    private var observerOrder: [UUID] = []
+    private var observers: [UUID: ObserverEntry] = [:]
+    internal var cachedPositionRowsEntry: (version: UInt64, now: Date, isReplaying: Bool, moment: ReplayMoment, rows: [PositionRow])?
+    internal var cachedPeekPanelEntry: (version: UInt64, now: Date, width: Double, height: Double, isReplaying: Bool, moment: ReplayMoment, isOpen: Bool, isFloating: Bool, vm: PeekPanelViewModel)?
+    private var cachedMarketStripEntry: (version: UInt64, now: Date, isReplaying: Bool, moment: ReplayMoment, vm: MarketStripViewModel)?
+    private var cachedToolbarStatusEntry: (version: UInt64, now: Date, isReplaying: Bool, moment: ReplayMoment, status: ToolbarStatusSnapshot)?
 
     // MARK: - Initialization & Test Factory
 
@@ -453,7 +475,8 @@ public final class KeelStore {
         effects: SystemEffects = .silent(),
         replayEngine: ReplayEngine? = nil,
         seedCanonicalDataOnEmptyDisk: Bool = true,
-        useIsolatedSampleDayFolder: Bool = false
+        useIsolatedSampleDayFolder: Bool = false,
+        refreshInterval: Duration = .zero
     ) throws(StorageError) {
         self.broker = broker
         self.simulationControl = simulationControl ?? (broker as? any BrokerSimulationControl)
@@ -467,6 +490,7 @@ public final class KeelStore {
             : nil
         self.sampleDayDiskStore = isolatedSampleDisk
         let transientAccountDisk = isolatedSampleDisk ?? diskStore
+        self.refreshInterval = refreshInterval
         let resolvedSettingsStore = settingsStore ?? SettingsStore(diskStore: diskStore, undoStack: undoStack)
         let resolvedWatchlistStore = watchlistStore ?? WatchlistStore(diskStore: diskStore, undoStack: undoStack)
         let resolvedNotificationStore = notificationStore ?? NotificationStore(diskStore: transientAccountDisk, undoStack: undoStack)
@@ -512,6 +536,7 @@ public final class KeelStore {
     deinit {
         eventStreamTask?.cancel()
         replayPlaybackTask?.cancel()
+        collectedFlushTask?.cancel()
     }
 
     /// Creates a fully isolated, temporary-directory, silent-effects `KeelStore` backed by `SimulatedBroker` on `TestClock` (`RULES.md` Rule 15).
@@ -523,7 +548,8 @@ public final class KeelStore {
         initialPIN: String? = "123456",
         lockOnLaunch: Bool = false,
         effects: SystemEffects = .silent(),
-        seedCanonicalData: Bool = true
+        seedCanonicalData: Bool = true,
+        refreshInterval: Duration = .zero
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
         let disk = try DiskStore(rootDirectory: rootURL)
@@ -555,7 +581,8 @@ public final class KeelStore {
             lockSymbolList: lockSymbols,
             undoStack: undo,
             effects: effects,
-            seedCanonicalDataOnEmptyDisk: seedCanonicalData
+            seedCanonicalDataOnEmptyDisk: seedCanonicalData,
+            refreshInterval: refreshInterval
         )
         return (store, rootURL)
     }
@@ -703,6 +730,9 @@ public final class KeelStore {
             await persistWorkspaceLayoutIfModified()
         }
         abortActiveReviewForShutdown()
+        collectedFlushTask?.cancel()
+        collectedFlushTask = nil
+        hasPendingCollectedChanges = false
         replayPlaybackTask?.cancel()
         replayPlaybackTask = nil
         _ = replayEngine.pause()
@@ -731,15 +761,50 @@ public final class KeelStore {
         }
     }
 
+    public func resetPerformanceCounters() {
+        viewModelBuildCount = 0
+        evaluatedAlertRuleCount = 0
+    }
+
+    /// Registers a surface that shows something of this store.
+    ///
+    /// The store asks `isVisible` before every call and leaves out a surface that cannot be seen; one that comes into sight
+    /// is called before it is drawn. A surface that has just gone out of sight is told once, so that it can put away what it
+    /// laid over the window (a popover, a menu), and not again until it is back.
     @discardableResult
-    public func addObserver(_ observer: @escaping @MainActor () -> Void) -> UUID {
+    public func addObserver(
+        isVisible: @escaping @MainActor () -> Bool = { true },
+        _ observer: @escaping @MainActor () -> Void
+    ) -> UUID {
         let id = UUID()
-        observers[id] = observer
+        observerOrder.append(id)
+        observers[id] = ObserverEntry(
+            isVisible: isVisible,
+            callback: observer,
+            lastDeliveredVersion: stateVersion,
+            wasVisible: isVisible()
+        )
         return id
     }
 
     public func removeObserver(_ id: UUID) {
-        observers.removeValue(forKey: id)
+        if observers.removeValue(forKey: id) != nil {
+            observerOrder.removeAll { $0 == id }
+        }
+    }
+
+    /// Immediately refreshes any observer whose surface became visible after missing one or more store updates.
+    public func refreshNewlyVisibleObservers() {
+        let currentVersion = stateVersion
+        let snapshotOrder = observerOrder
+        for id in snapshotOrder {
+            guard let entry = observers[id],
+                  entry.lastDeliveredVersion < currentVersion,
+                  entry.isVisible() else {
+                continue
+            }
+            deliver(currentVersion, to: id, isVisible: true)
+        }
     }
 
     // MARK: - Computed Selectors (Appearance, Effective Live vs Replay, Strip, Toolbar, Gate)
@@ -884,6 +949,9 @@ public final class KeelStore {
 
     /// Convenience lookup resolving a US stock, ETF, or index symbol to its canonical non-option `Contract.id` first.
     public func equityOrIndexQuote(forSymbol rawSymbol: String) -> Quote? {
+        if let cid = equityAndIndexContractIdsBySymbol[rawSymbol], let contract = contractsById[cid] {
+            return quote(for: contract)
+        }
         let norm = (try? Contract.normalizeUSSymbol(rawSymbol))
             ?? rawSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if let cid = equityAndIndexContractIdsBySymbol[norm], let contract = contractsById[cid] {
@@ -898,7 +966,15 @@ public final class KeelStore {
     /// Current Market Strip presentation model (`SPX/NDX/RUT/VIX`, night `SPY/QQQ/IWM` ETF stand-ins, `Closed` & inverse `VIX`, optional mini-charts, frozen state).
     public var marketStrip: MarketStripViewModel {
         let m = replayEngine.moment
-        let ts = m.isLive ? clock.now : m.timestamp
+        let now = clock.now
+        if let cached = cachedMarketStripEntry,
+           isCurrent(version: cached.version, builtAt: cached.now, now: now),
+           cached.isReplaying == replayEngine.isReplaying,
+           cached.moment == m {
+            return cached.vm
+        }
+        viewModelBuildCount &+= 1
+        let ts = m.isLive ? now : m.timestamp
         let lostText: String?
         if case .reconnecting(let lostAt, _) = connectionState {
             lostText = PhraseBook.easternClockLabel(for: lostAt)
@@ -911,7 +987,7 @@ public final class KeelStore {
         } else {
             peekIdx = nil
         }
-        return MarketStripViewModel.build(
+        let built = MarketStripViewModel.build(
             settings: settings,
             timestamp: ts,
             replayMoment: m.isLive ? nil : m,
@@ -923,14 +999,24 @@ public final class KeelStore {
             peekSelectedIndexSymbol: peekIdx,
             localizer: localizer
         )
+        cachedMarketStripEntry = (stateVersion, now, replayEngine.isReplaying, m, built)
+        return built
     }
 
     /// Bare toolbar status snapshot (`DU0000000`, `PAPER`/`LIVE`, session status, replay indicator, Bell badge; zero green dot or gear button).
     public var toolbarStatus: ToolbarStatusSnapshot {
+        let m = replayEngine.moment
+        let now = clock.now
+        if let cached = cachedToolbarStatusEntry,
+           isCurrent(version: cached.version, builtAt: cached.now, now: now),
+           cached.isReplaying == replayEngine.isReplaying,
+           cached.moment == m {
+            return cached.status
+        }
+        viewModelBuildCount &+= 1
         let acctId = liveAccount?.accountId ?? gatewayInfo?.accountId ?? CanonicalMarket.accountId
         let acctMode = liveAccount?.mode ?? gatewayInfo?.accountMode ?? AccountMode.inferred(fromAccountId: acctId)
-        let m = replayEngine.moment
-        let refDate = m.isLive ? clock.now : m.timestamp
+        let refDate = m.isLive ? now : m.timestamp
         let sessionText = phraseBook.toolbarSessionStatus(schedule: .usEquities, at: refDate)
         let replayText: String?
         if replayEngine.isReplaying {
@@ -945,7 +1031,7 @@ public final class KeelStore {
         } else {
             sub = "\u{00B7} \(sessionText)"
         }
-        return ToolbarStatusSnapshot(
+        let built = ToolbarStatusSnapshot(
             pageTitle: phraseBook.pageTitle(navigation.page),
             accountId: acctId,
             accountMode: acctMode,
@@ -959,11 +1045,14 @@ public final class KeelStore {
             isQuickLookOpen: overlays.isPeekOpen,
             notificationBadge: notificationBadge
         )
+        cachedToolbarStatusEntry = (stateVersion, now, replayEngine.isReplaying, m, built)
+        return built
     }
 
     /// Replay timeline presentation model for the active trade date.
     public func replayTimelineViewModel(trackWidth: Double = 876.0, trackHeight: Double = 50.0) -> ReplayTimelineViewModel {
-        replayEngine.timelineViewModel(
+        viewModelBuildCount &+= 1
+        return replayEngine.timelineViewModel(
             trackWidth: trackWidth,
             trackHeight: trackHeight,
             liveDayPnL: liveAccountPnL?.dayPnL ?? liveAccount?.dayPnL,
@@ -2416,27 +2505,72 @@ public final class KeelStore {
             }
 
         case .gatewayInfoUpdated(let info):
+            let previous = gatewayInfo
             gatewayInfo = info
             dataBudget = info.budget
+            let onlyBudgetChanged: Bool
+            if let previous {
+                let normalizedInfo = GatewayInfoSnapshot(
+                    host: info.host,
+                    port: info.port,
+                    clientId: info.clientId,
+                    accountId: info.accountId,
+                    accountMode: info.accountMode,
+                    serverVersion: info.serverVersion,
+                    gatewayVersionLabel: info.gatewayVersionLabel,
+                    isReadOnlyAPI: info.isReadOnlyAPI,
+                    nightlyRestartMinuteET: info.nightlyRestartMinuteET,
+                    nightlyRestartLabel: info.nightlyRestartLabel,
+                    autoReconnect: info.autoReconnect,
+                    usEquitiesPermission: info.usEquitiesPermission,
+                    usEquitiesPermissionLabel: info.usEquitiesPermissionLabel,
+                    usOptionsPermission: info.usOptionsPermission,
+                    usOptionsPermissionLabel: info.usOptionsPermissionLabel,
+                    delayedSymbols: info.delayedSymbols,
+                    farms: info.farms,
+                    budget: previous.budget
+                )
+                onlyBudgetChanged = (normalizedInfo == previous)
+            } else {
+                onlyBudgetChanged = false
+            }
+            if onlyBudgetChanged {
+                recordCollectedNumberChange()
+                return
+            }
 
         case .accountUpdated(let acct):
             liveAccount = acct
-            await runLiveAlertEvaluation()
+            let sounded = await runLiveAlertEvaluation(onlyAccount: true)
+            if !sounded {
+                recordCollectedNumberChange()
+                return
+            }
 
         case .accountPnLUpdated(let pnl):
             liveAccountPnL = pnl
-            await runLiveAlertEvaluation()
+            let sounded = await runLiveAlertEvaluation(onlyAccount: true)
+            if !sounded {
+                recordCollectedNumberChange()
+                return
+            }
 
         case .positionsUpdated(let positions):
             livePositions = positions
             for pos in positions {
                 registerContract(pos.contract)
             }
-            await runLiveAlertEvaluation()
+            let sounded = await runLiveAlertEvaluation()
+            if !sounded {
+                recordCollectedNumberChange()
+                return
+            }
 
         case .positionPnLUpdated(let positionId, let marketPrice, let dayPnL, let unrealizedPnL, let realizedPnL):
+            var targetSymbol: String?
             if let idx = livePositions.firstIndex(where: { $0.id == positionId }) {
                 let old = livePositions[idx]
+                targetSymbol = old.contract.symbol
                 if let updated = try? Position(
                     id: old.id,
                     accountId: old.accountId,
@@ -2453,7 +2587,11 @@ public final class KeelStore {
                     livePositions[idx] = updated
                 }
             }
-            await runLiveAlertEvaluation()
+            let sounded = await runLiveAlertEvaluation(onlySymbol: targetSymbol)
+            if !sounded {
+                recordCollectedNumberChange()
+                return
+            }
 
         case .orderUpdated(let order):
             registerContract(order.contract)
@@ -2522,10 +2660,20 @@ public final class KeelStore {
                 activeOrderDraft = draft.followingQuote(quote)
             }
             // Live AlertEvaluator keeps running even while Day Replay is active (`PLAN.md` T15, `FEATURE-SPEC.md` §3, §8).
-            await runLiveAlertEvaluation()
+            let sounded = await runLiveAlertEvaluation(
+                onlySymbol: quote.symbol,
+                changedContractId: contractId,
+                changedQuote: quote
+            )
+            if !sounded {
+                recordCollectedNumberChange()
+                return
+            }
 
         case .depthUpdated(let contractId, let book):
             liveDepthByContractId[contractId] = book
+            recordCollectedNumberChange()
+            return
 
         case .tradePrint(let contractId, let print):
             var list = livePrintsByContractId[contractId] ?? []
@@ -2534,10 +2682,13 @@ public final class KeelStore {
                 list.removeLast(list.count - 200)
             }
             livePrintsByContractId[contractId] = list
+            recordCollectedNumberChange()
+            return
 
         case .liveBarUpdated(let contract, let interval, _, let bar):
             registerContract(contract)
-            let key = AlertBarSeriesKey(symbol: contract.symbol, interval: interval)
+            let seriesId = contract.kind == .option ? contract.id : contract.symbol
+            let key = AlertBarSeriesKey(symbol: seriesId, interval: interval)
             var bars = liveBarsBySeries[key] ?? []
             if let lastIdx = bars.indices.last, bars[lastIdx].timestamp == bar.timestamp {
                 bars[lastIdx] = bar
@@ -2545,23 +2696,53 @@ public final class KeelStore {
                 bars.append(bar)
             }
             liveBarsBySeries[key] = bars
-            await runLiveAlertEvaluation()
+            let sounded = await runLiveAlertEvaluation(onlySymbol: contract.symbol)
+            if !sounded {
+                recordCollectedNumberChange()
+                return
+            }
 
         case .optionGreeksUpdated(let contract, let greeks):
             registerContract(contract)
             liveGreeksByContractId[contract.id] = greeks
-            await runLiveAlertEvaluation()
+            if let idx = livePositions.firstIndex(where: { $0.contract.id == contract.id }) {
+                let old = livePositions[idx]
+                if let updated = try? Position(
+                    id: old.id,
+                    accountId: old.accountId,
+                    contract: old.contract,
+                    quantity: old.quantity,
+                    averagePrice: old.averagePrice,
+                    marketPrice: old.marketPrice,
+                    previousClose: old.previousClose,
+                    dayPnL: old.dayPnL,
+                    unrealizedPnL: old.unrealizedPnL,
+                    realizedPnL: old.realizedPnL,
+                    greeks: greeks
+                ) {
+                    livePositions[idx] = updated
+                }
+            }
+            let sounded = await runLiveAlertEvaluation(onlySymbol: contract.symbol)
+            if !sounded {
+                recordCollectedNumberChange()
+                return
+            }
 
         case .headlineReceived(let headline):
             liveHeadlines.insert(headline, at: 0)
+            let headlineSym = headline.relatedSymbols.first ?? ""
             let alertHeadline = AlertHeadlineEvent(
                 id: headline.id,
-                symbol: headline.relatedSymbols.first ?? "",
+                symbol: headlineSym,
                 provider: headline.providerCode,
                 headline: headline.headline,
                 timestamp: headline.timestamp
             )
-            await runLiveAlertEvaluation(incomingHeadlines: [alertHeadline])
+            _ = await runLiveAlertEvaluation(
+                onlySymbol: headlineSym.isEmpty ? nil : headlineSym,
+                incomingHeadlines: [alertHeadline]
+            )
 
         case .bulletinReceived(let bulletin):
             liveBulletins.insert(bulletin, at: 0)
@@ -2596,9 +2777,13 @@ public final class KeelStore {
                 depthSubscribedSymbols: budget.depthSubscribedSymbols
             )
             try? await settingsStore.updateDataBudgetTelemetry(telemetry)
+            recordCollectedNumberChange()
+            return
 
         case .brokerNotice:
-            break
+            // `MarketHub` keeps the notices on depth beside the book.
+            recordCollectedNumberChange()
+            return
         }
 
         bumpVersion()
@@ -2606,16 +2791,31 @@ public final class KeelStore {
 
     // MARK: - Live Alert Evaluation & Silent Effect Delivery (`Rule 15`)
 
-    private func makeCurrentAlertMarketSnapshot(incomingHeadlines: [AlertHeadlineEvent] = []) -> AlertMarketSnapshot {
+    private func makeCurrentAlertMarketSnapshot(
+        onlySymbol: String? = nil,
+        onlyAccount: Bool = false,
+        incomingHeadlines: [AlertHeadlineEvent] = []
+    ) -> AlertMarketSnapshot {
         var quotesBySym: [String: Quote] = [:]
-        for (sym, cid) in equityAndIndexContractIdsBySymbol {
-            if let q = liveQuotesByContractId[cid] {
-                quotesBySym[sym] = q
+        if !onlyAccount {
+            if let onlySymbol {
+                if let cid = equityAndIndexContractIdsBySymbol[onlySymbol],
+                   let q = liveQuotesByContractId[cid] {
+                    quotesBySym[onlySymbol] = q
+                }
+            } else {
+                for (sym, cid) in equityAndIndexContractIdsBySymbol {
+                    if let q = liveQuotesByContractId[cid] {
+                        quotesBySym[sym] = q
+                    }
+                }
             }
         }
         var positionsById: [String: Position] = [:]
-        for pos in livePositions {
-            positionsById[pos.id] = pos
+        if !onlyAccount {
+            for pos in livePositions where onlySymbol == nil || pos.contract.symbol == onlySymbol {
+                positionsById[pos.id] = pos
+            }
         }
 
         var effectiveAccountForAlerts = liveAccount
@@ -2658,34 +2858,79 @@ public final class KeelStore {
             isLocked: isLocked,
             isAppInForeground: isAppInForeground,
             quotesBySymbol: quotesBySym,
-            quotesByContractId: liveQuotesByContractId,
+            quotesByContractId: onlyAccount ? [:] : liveQuotesByContractId,
             positionsById: positionsById,
-            workingOrders: liveOpenOrders,
+            workingOrders: onlyAccount ? [] : liveOpenOrders,
             account: effectiveAccountForAlerts,
-            barsBySeries: liveBarsBySeries,
-            usualSlotVolumeBySymbolAndMinute: usualSlotVolumes,
+            barsBySeries: onlyAccount ? [:] : liveBarsBySeries,
+            usualSlotVolumeBySymbolAndMinute: onlyAccount ? [:] : usualSlotVolumes,
             headlines: incomingHeadlines
         )
     }
 
-    private func runLiveAlertEvaluation(incomingHeadlines: [AlertHeadlineEvent] = []) async {
-        guard !alertEngineState.rules.isEmpty else { return }
+    @discardableResult
+    private func runLiveAlertEvaluation(
+        onlySymbol: String? = nil,
+        onlyAccount: Bool = false,
+        changedContractId: String? = nil,
+        changedQuote: Quote? = nil,
+        incomingHeadlines: [AlertHeadlineEvent] = []
+    ) async -> Bool {
+        if connectionState.isConnected,
+           let changedContractId,
+           let changedQuote {
+            if !Contract.isOptionId(changedContractId) {
+                var win = alertEngineState.fastMoveWindows[changedQuote.symbol] ?? FastMoveWindow()
+                win.record(price: changedQuote.last ?? changedQuote.midpoint, timestamp: clock.now, feedKind: changedQuote.feedKind)
+                alertEngineState.fastMoveWindows[changedQuote.symbol] = win
+            }
+            var cidWin = alertEngineState.fastMoveWindows[changedContractId] ?? FastMoveWindow()
+            let price = Contract.isOptionId(changedContractId)
+                ? (changedQuote.midpoint ?? changedQuote.last)
+                : (changedQuote.last ?? changedQuote.midpoint)
+            cidWin.record(price: price, timestamp: clock.now, feedKind: changedQuote.feedKind)
+            alertEngineState.fastMoveWindows[changedContractId] = cidWin
+        }
+
+        guard !alertEngineState.rules.isEmpty else { return false }
+
+        if onlyAccount {
+            let hasAccountRule = alertEngineState.rules.contains {
+                $0.offReason?.isPermanentlyEnded != true && $0.subject.category == .account
+            }
+            guard hasAccountRule else { return false }
+        } else if let onlySymbol {
+            let hasSymbolRule = alertEngineState.rules.contains {
+                $0.offReason?.isPermanentlyEnded != true && $0.subject.underlyingSymbol == onlySymbol
+            }
+            guard hasSymbolRule else { return false }
+        }
 
         var engineState = alertEngineState
         engineState.configuration = settings.alertConfiguration
         engineState.configuration.redactBalancesInNotifications =
             settings.alertConfiguration.redactBalancesInNotifications || settings.hideBalancesWhileSharing
 
-        let snapshot = makeCurrentAlertMarketSnapshot(incomingHeadlines: incomingHeadlines)
+        let snapshot = makeCurrentAlertMarketSnapshot(
+            onlySymbol: onlySymbol,
+            onlyAccount: onlyAccount,
+            incomingHeadlines: incomingHeadlines
+        )
 
-        let stepResult = AlertEvaluator.evaluate(state: engineState, snapshot: snapshot)
+        let stepResult = AlertEvaluator.evaluate(
+            state: engineState,
+            snapshot: snapshot,
+            onlySymbol: onlySymbol,
+            onlyAccount: onlyAccount
+        )
+        evaluatedAlertRuleCount &+= stepResult.evaluatedRuleCount
         let previousRules = alertEngineState.rules
         alertEngineState = stepResult.state
         if stepResult.state.rules != previousRules {
             try? await diskStore.saveAlerts(stepResult.state.rules)
         }
 
-        guard !stepResult.deliveries.isEmpty else { return }
+        guard !stepResult.deliveries.isEmpty else { return false }
         let channels = settings.channels(for: .priceAlert)
 
         for delivery in stepResult.deliveries {
@@ -2715,6 +2960,7 @@ public final class KeelStore {
             }
         }
         await refreshNotificationsAndUndoState()
+        return true
     }
 
     private func recordOutageLostNotification(at lostDate: Date) async {
@@ -2911,10 +3157,67 @@ public final class KeelStore {
     }
 
     private func bumpVersion() {
+        collectedFlushTask?.cancel()
+        collectedFlushTask = nil
+        hasPendingCollectedChanges = false
         stateVersion &+= 1
-        for callback in observers.values {
-            callback()
+        deliverToVisibleObservers()
+    }
+
+    private func recordCollectedNumberChange() {
+        stateVersion &+= 1
+        guard refreshInterval > .zero else {
+            deliverToVisibleObservers()
+            return
         }
+        hasPendingCollectedChanges = true
+        guard collectedFlushTask == nil else { return }
+        let interval = refreshInterval
+        let clock = clock
+        collectedFlushTask = Task { @MainActor [weak self] in
+            do {
+                try await clock.sleep(for: interval)
+            } catch {
+                return
+            }
+            // The messages of one moment come one after the other: positions and account are shown when all have been read.
+            var turns = 0
+            while let self, self.isProcessingBrokerEvent, turns < 64, !Task.isCancelled {
+                turns += 1
+                await Task.yield()
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.collectedFlushTask = nil
+            guard self.hasPendingCollectedChanges else { return }
+            self.hasPendingCollectedChanges = false
+            self.deliverToVisibleObservers()
+        }
+    }
+
+    /// Whether something built at `builtAt` from the state `version` can be shown again: nothing has changed since then,
+    /// and its clock times are not older than one refresh.
+    internal func isCurrent(version: UInt64, builtAt: Date, now: Date) -> Bool {
+        guard version == stateVersion else { return false }
+        return now == builtAt || (now > builtAt && now < builtAt.addingTimeInterval(refreshInterval / .seconds(1)))
+    }
+
+    /// Calls every observer that can be seen and does not know this state yet. One that was called on the way, because an
+    /// observer before it changed the store or made it visible, is not called a second time.
+    private func deliverToVisibleObservers() {
+        let currentVersion = stateVersion
+        let snapshotOrder = observerOrder
+        for id in snapshotOrder {
+            guard let entry = observers[id], entry.lastDeliveredVersion < currentVersion else { continue }
+            let isVisible = entry.isVisible()
+            guard isVisible || entry.wasVisible else { continue }
+            deliver(currentVersion, to: id, isVisible: isVisible)
+        }
+    }
+
+    private func deliver(_ version: UInt64, to id: UUID, isVisible: Bool) {
+        observers[id]?.lastDeliveredVersion = version
+        observers[id]?.wasVisible = isVisible
+        observers[id]?.callback()
     }
 
     private static func frozenCopy(of quote: Quote) -> Quote {
@@ -3137,6 +3440,9 @@ public final class KeelStore {
 
     /// The stock, ETF, or index behind a symbol, from the broker first and from the known instruments otherwise.
     public func equityOrIndexContract(forSymbol rawSymbol: String) -> Contract? {
+        if let id = equityAndIndexContractIdsBySymbol[rawSymbol], let contract = contractsById[id] {
+            return contract
+        }
         let symbol = (try? Contract.normalizeUSSymbol(rawSymbol)) ?? rawSymbol.uppercased()
         if let id = equityAndIndexContractIdsBySymbol[symbol], let contract = contractsById[id] {
             return contract
@@ -3361,7 +3667,12 @@ public final class KeelStore {
 
     /// Whether `feedAlertsWithBars()` has something to do.
     public var needsAlertBarChange: Bool {
-        Set(alertBarFeeds.keys) != (connectionState.isConnected ? wantedAlertBars : [])
+        if !connectionState.isConnected {
+            return !alertBarFeeds.isEmpty
+        }
+        let wanted = wantedAlertBars
+        guard wanted.count == alertBarFeeds.count else { return true }
+        return wanted.contains { alertBarFeeds[$0] == nil }
     }
 
     /// Asks IB for the bars that alerts on averages, indicators, and usual volume are measured on, and gives back the series
@@ -3747,7 +4058,9 @@ public final class KeelStore {
 
     // MARK: - T17 Space Quick Look (Peek) State & Internal Hooks
 
-    public var peekState: PeekWorkspaceState = PeekWorkspaceState()
+    public var peekState: PeekWorkspaceState = PeekWorkspaceState() {
+        didSet { cachedPeekPanelEntry = nil }
+    }
 
     internal func setT17PeekOverlayFlags(
         isOpen: Bool,
@@ -3783,8 +4096,9 @@ public final class KeelStore {
 
     private func configureT27MarketHubCallbacks() {
         market.onChange = { [weak self] in
+            // Market data is collected like the numbers of the messages; a message that is being read is told when it was read.
             guard let self, !self.isProcessingBrokerEvent else { return }
-            self.bumpVersion()
+            self.recordCollectedNumberChange()
         }
         market.eventFlushHook = { [weak self] in
             await self?.flushBrokerEvents()

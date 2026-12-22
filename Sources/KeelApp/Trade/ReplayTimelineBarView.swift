@@ -94,7 +94,12 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         }
         wireActions()
         applyThemeToControls()
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak store] in
+            guard let store, !store.isLocked else { return false }
+            return store.navigation.page == .trade
+                && store.navigation.tradeSubView == .chart
+                && store.navigation.tradeDisplayMode == .list
+        }) { [weak self] in
             self?.syncFromStore()
         }
         syncFromStore()

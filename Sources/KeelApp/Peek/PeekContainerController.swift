@@ -101,10 +101,16 @@ public final class PeekContainerController: NSViewController {
 
         assembleHierarchy()
         wireInteractions()
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak self, weak store] in
+            guard let store else { return false }
+            let open = !store.isLocked && store.overlays.isPeekOpen
+            return open || (self?.floatingPanel?.isVisible == true)
+        }) { [weak self] in
             self?.syncFromStore()
         }
-        syncFromStore()
+        if store.overlays.isPeekOpen {
+            syncFromStore()
+        }
     }
 
     @available(*, unavailable)

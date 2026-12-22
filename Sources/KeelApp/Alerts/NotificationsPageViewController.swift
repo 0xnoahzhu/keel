@@ -29,7 +29,11 @@ public final class NotificationsPageViewController: NSViewController {
         pageView = NotificationsPageView(coordinator: shared, theme: theme)
         super.init(nibName: nil, bundle: nil)
         shared.listen { [weak self] in self?.refresh() }
-        observerToken = store.addObserver { [weak self] in
+        observerToken = store.addObserver(isVisible: { [weak self, weak store] in
+            guard let store else { return false }
+            let onShow = !store.isLocked && store.navigation.page == .notifications
+            return onShow || (self?.isShown == true)
+        }) { [weak self] in
             self?.refresh()
         }
         refresh()
