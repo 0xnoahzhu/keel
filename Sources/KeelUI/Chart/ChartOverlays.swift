@@ -1,0 +1,2528 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import KeelDomain
+
+// MARK: - Public Tag & Overlay Inspection Snapshots
+
+/// Semantic placement bucket of a rendered chart label or pill tag.
+public enum ChartTagCategory: String, Sendable, Hashable, Codable, CaseIterable {
+    case plotLineTag
+    case priceAxisTag
+    case priceAxisTick
+    case timeAxisTag
+    case timeAxisTick
+    case extremeCallout
+    case sessionHeader
+    case railEntry
+    case topReferenceTag
+    case pinnedVolumeTag
+}
+
+/// Exact positioned bounding box of a rendered tag on `ChartCanvasView` (used for hit-testing and non-overlap verification).
+public struct ChartPlacedTag: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let category: ChartTagCategory
+    public let text: String
+    public let frame: CGRect
+    public let lineId: String?
+    public let dropButtonFrame: CGRect?
+    public let isDraggable: Bool
+
+    public init(
+        id: String,
+        category: ChartTagCategory,
+        text: String,
+        frame: CGRect,
+        lineId: String? = nil,
+        dropButtonFrame: CGRect? = nil,
+        isDraggable: Bool = false
+    ) {
+        self.id = id
+        self.category = category
+        self.text = text
+        self.frame = frame
+        self.lineId = lineId
+        self.dropButtonFrame = dropButtonFrame
+        self.isDraggable = isDraggable
+    }
+}
+
+/// Complete de-collided overlay geometry for a single chart render pass.
+public struct ChartOverlayPlan: Sendable, Hashable {
+    public let placedTags: [ChartPlacedTag]
+    public let draggableLineHitYById: [String: CGFloat]
+    public let toolResultCardRect: CGRect?
+    public let toolClearButtonRect: CGRect?
+    public let emptyStateActionRect: CGRect?
+    public let lastPriceLineY: CGFloat?
+    public let lastPriceTagRect: CGRect?
+
+    internal let plotLineEntries: [ResolvedPlotLineOverlay]
+    internal let stageRailLayout: PeekRailLayout?
+    internal let stageSessionSeamXs: [CGFloat]
+    internal let stageVerticalLines: [ResolvedStageVerticalLine]
+    internal let stageEventMarkers: [ResolvedEventMarker]
+    internal let priceAxisPills: [ResolvedAxisPill]
+    internal let priceAxisTicks: [ResolvedAxisTick]
+    internal let timeAxisPills: [ResolvedAxisPill]
+    internal let timeAxisTicks: [ResolvedAxisTick]
+    internal let sessionHeaders: [ResolvedTextCallout]
+    internal let extremeCallouts: [ResolvedExtremeCallout]
+    internal let pinnedColumn: ResolvedPinnedColumn?
+    internal let crosshairGeometry: ResolvedCrosshairOverlay?
+    internal let toolDrawing: ResolvedToolDrawing?
+}
+
+// MARK: - Internal Resolved Overlay Primitives
+
+internal struct ResolvedPlotLineOverlay: Sendable, Hashable {
+    let line: ChartTaggedLine
+    let lineY: CGFloat
+    let offRange: LevelOffRange?
+    let drawHorizontalLine: Bool
+    let pillRect: CGRect?
+    let dropButtonRect: CGRect?
+    let displayText: String
+    let showsGripDots: Bool
+}
+
+internal struct ResolvedAxisPill: Sendable, Hashable {
+    enum Style: Sendable, Hashable {
+        case lastUp
+        case lastDown
+        case lastFrozen
+        case lastNeutral
+        case alertWarning
+        case highContrastPointer
+        case lockClock(timeText: String, periodText: String)
+        case eventMarker(tone: PeekRailTone)
+    }
+
+    let id: String
+    let primaryText: String
+    let secondaryText: String?
+    let showsBellIcon: Bool
+    let rect: CGRect
+    let style: Style
+    let lineId: String?
+    let isDraggable: Bool
+}
+
+internal struct ResolvedAxisTick: Sendable, Hashable {
+    let id: String
+    let text: String
+    let rect: CGRect
+    let isMajor: Bool
+    let alignment: NSTextAlignment
+}
+
+internal struct ResolvedTextCallout: Sendable, Hashable {
+    let id: String
+    let text: String
+    let rect: CGRect
+}
+
+internal struct ResolvedExtremeCallout: Sendable, Hashable {
+    let id: String
+    let anchorX: CGFloat
+    let anchorY: CGFloat
+    let leaderEndX: CGFloat
+    let text: String
+    let textRect: CGRect
+    let alignment: NSTextAlignment
+}
+
+internal struct ResolvedPinnedColumn: Sendable, Hashable {
+    let columnRect: CGRect
+    let badgeText: String?
+    let badgeRect: CGRect?
+}
+
+internal struct ResolvedCrosshairOverlay: Sendable, Hashable {
+    enum Kind: Sendable, Hashable {
+        case full(x: CGFloat, y: CGFloat?, topY: CGFloat, bottomY: CGFloat, minX: CGFloat, maxX: CGFloat)
+        case linked(x: CGFloat, topY: CGFloat, bottomY: CGFloat)
+        case lockNow(x: CGFloat, topY: CGFloat, bottomY: CGFloat)
+    }
+    let kind: Kind
+}
+
+internal struct ResolvedStageVerticalLine: Sendable, Hashable {
+    let spec: ChartVerticalLineSpec
+    let lineX: CGFloat
+    let plotTopY: CGFloat
+    let plotBottomY: CGFloat
+    let tagRect: CGRect?
+    let elbowEndX: CGFloat?
+}
+
+internal struct ResolvedEventMarker: Sendable, Hashable {
+    let id: String
+    let dotX: CGFloat
+    let dotY: CGFloat
+    let tone: PeekRailTone
+    let tagRect: CGRect?
+    let tagText: String?
+    let needsBentStem: Bool
+}
+
+internal struct ResolvedToolDrawing: Sendable, Hashable {
+    struct Segment: Sendable, Hashable {
+        let p0: CGPoint
+        let p1: CGPoint
+        let isDashed: Bool
+    }
+    struct PivotLabel: Sendable, Hashable {
+        let text: String
+        let rect: CGRect
+    }
+    struct RuleRow: Sendable, Hashable {
+        let text: String
+        let isWarning: Bool
+    }
+
+    let shadedBox: CGRect?
+    let segments: [Segment]
+    let anchorDots: [CGPoint]
+    let labels: [PivotLabel]
+    let title: String
+    let clearButtonTitle: String?
+    let rules: [RuleRow]
+    let cardRect: CGRect
+    let clearButtonRect: CGRect?
+}
+
+// MARK: - Overlay Planner & Core Graphics Renderer
+
+internal enum ChartOverlays {
+    // MARK: - De-Collided Layout Planning
+
+    static func plan(
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        activeDragPriceByLineId: [String: Double] = [:],
+        hoverCrosshairOverride: ChartCrosshairState? = nil
+    ) -> ChartOverlayPlan {
+        if layout.style == .stage {
+            return planStageOverlays(
+                model: model,
+                layout: layout,
+                hoverCrosshairOverride: hoverCrosshairOverride
+            )
+        }
+
+        let frame = layout.frame
+        let plotRect = ChartMath.safeRect(
+            x: frame.plot.x,
+            y: frame.plot.y,
+            width: frame.plot.width,
+            height: frame.plot.height
+        )
+
+        var allTags: [ChartPlacedTag] = []
+        var draggableHitY: [String: CGFloat] = [:]
+
+        // Effective lines with live drag overrides applied
+        let effectiveLines: [ChartTaggedLine] = (layout.style == .lock) ? [] : model.lines.map { item in
+            if let overridePx = activeDragPriceByLineId[item.id], overridePx.isFinite {
+                var updated = item
+                updated.price = overridePx
+                return updated
+            }
+            return item
+        }
+
+        // 1. Partition lines by resolved tag placement
+        var plotTrailingLines: [ChartTaggedLine] = []
+        var priceAxisLines: [ChartTaggedLine] = []
+        var untaggedLines: [ChartTaggedLine] = []
+
+        for line in effectiveLines where line.price.isFinite {
+            let resolvedPlacement: ChartTagPlacement
+            if layout.isCompactSparkTile {
+                resolvedPlacement = .none
+            } else {
+                switch line.tagPlacement {
+                case .automatic:
+                    if layout.style == .alert && line.tone == .alert {
+                        resolvedPlacement = .priceAxis
+                    } else {
+                        resolvedPlacement = .plotTrailing
+                    }
+                case .leaderRail:
+                    resolvedPlacement = .plotTrailing
+                default:
+                    resolvedPlacement = line.tagPlacement
+                }
+            }
+            switch resolvedPlacement {
+            case .plotTrailing:
+                plotTrailingLines.append(line)
+            case .priceAxis:
+                priceAxisLines.append(line)
+            case .none, .automatic, .leaderRail:
+                untaggedLines.append(line)
+            }
+        }
+
+        // 2. De-collide plot-trailing line tags (`height = 20 pt`, minimum center pitch `22 pt` => >= 2 pt gap)
+        let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .medium)
+        let tagHeight: CGFloat = 20.0
+        let tagPitch: Double = 22.0
+        var resolvedPlotLines: [ResolvedPlotLineOverlay] = []
+
+        if !plotTrailingLines.isEmpty && plotRect.height >= tagHeight + 2.0 {
+            let maxFittingTags = max(1, Int(floor(Double(plotRect.height - 2.0) / tagPitch)))
+            let prioritizedIndices: [Int]
+            if plotTrailingLines.count > maxFittingTags {
+                prioritizedIndices = Array(
+                    plotTrailingLines.indices.sorted { a, b in
+                        lineTagPriority(plotTrailingLines[a]) > lineTagPriority(plotTrailingLines[b])
+                    }.prefix(maxFittingTags)
+                ).sorted()
+            } else {
+                prioritizedIndices = Array(plotTrailingLines.indices)
+            }
+            let keptSet = Set(prioritizedIndices)
+
+            let levelInputs: [ChartPriceLevel] = prioritizedIndices.map { idx in
+                let l = plotTrailingLines[idx]
+                return ChartPriceLevel(
+                    id: l.id,
+                    price: l.price,
+                    label: l.label,
+                    kind: mapLevelKind(l.tone),
+                    isDraggable: l.isDraggable
+                )
+            }
+            let loBound = frame.plot.minY + Double(tagHeight) * 0.5 + 1.0
+            let hiBound = max(loBound, frame.plot.maxY - Double(tagHeight) * 0.5 - 1.0)
+            let placedLevels = LevelSpreader.spreadChartLevels(
+                in: frame,
+                items: levelInputs,
+                minGap: tagPitch,
+                bounds: loBound...hiBound
+            )
+            var placedByLineId: [String: PlacedChartPriceLevel] = [:]
+            for p in placedLevels {
+                placedByLineId[p.id] = p
+            }
+
+            for (idx, line) in plotTrailingLines.enumerated() {
+                let rawY = frame.y(forPrice: line.price)
+                let clampedY = ChartMath.cg(min(max(rawY, frame.plot.minY), frame.plot.maxY))
+                let off: LevelOffRange? = rawY < frame.plot.minY - 0.05 ? .above : (rawY > frame.plot.maxY + 0.05 ? .below : nil)
+                if line.isDraggable && off == nil {
+                    draggableHitY[line.id] = clampedY
+                }
+
+                guard keptSet.contains(idx), let placed = placedByLineId[line.id] else {
+                    resolvedPlotLines.append(
+                        ResolvedPlotLineOverlay(
+                            line: line,
+                            lineY: clampedY,
+                            offRange: off,
+                            drawHorizontalLine: off == nil,
+                            pillRect: nil,
+                            dropButtonRect: nil,
+                            displayText: line.label,
+                            showsGripDots: false
+                        )
+                    )
+                    continue
+                }
+
+                let isActivelyDragged = activeDragPriceByLineId[line.id] != nil
+                let showGrip = line.isDraggable && isActivelyDragged && layout.style != .tile
+                let prefix = placed.offRange == .above ? "\u{2191} " : (placed.offRange == .below ? "\u{2193} " : "")
+                let display = prefix + line.label
+                let textW = KeelTypography.measureSingleLine(display, font: tagFont).width
+                let iconExtra: CGFloat = (line.showsBellIcon ? 14.0 : 0.0) + (showGrip ? 10.0 : 0.0)
+                let dropExtra: CGFloat = line.showsPendingDropButton ? 23.0 : 0.0
+                let pillW = min(max(36.0, textW + 12.0 + iconExtra), max(36.0, plotRect.width - 12.0 - dropExtra))
+                let pillRight = plotRect.maxX - 4.0 - dropExtra
+                let pillRect = CGRect(
+                    x: max(plotRect.minX + 4.0, pillRight - pillW),
+                    y: ChartMath.cg(placed.labelY) - tagHeight * 0.5,
+                    width: pillW,
+                    height: tagHeight
+                )
+                let dropRect: CGRect? = line.showsPendingDropButton
+                    ? CGRect(x: pillRect.maxX + 3.0, y: pillRect.minY, width: 20.0, height: 20.0)
+                    : nil
+                let unionFrame = dropRect.map { pillRect.union($0) } ?? pillRect
+
+                resolvedPlotLines.append(
+                    ResolvedPlotLineOverlay(
+                        line: line,
+                        lineY: clampedY,
+                        offRange: placed.offRange,
+                        drawHorizontalLine: placed.offRange == nil,
+                        pillRect: pillRect,
+                        dropButtonRect: dropRect,
+                        displayText: display,
+                        showsGripDots: showGrip
+                    )
+                )
+                allTags.append(
+                    ChartPlacedTag(
+                        id: "line-tag-\(line.id)",
+                        category: .plotLineTag,
+                        text: display,
+                        frame: unionFrame,
+                        lineId: line.id,
+                        dropButtonFrame: dropRect,
+                        isDraggable: line.isDraggable
+                    )
+                )
+            }
+        }
+
+        for line in untaggedLines {
+            let rawY = frame.y(forPrice: line.price)
+            let off: LevelOffRange? = rawY < frame.plot.minY - 0.05 ? .above : (rawY > frame.plot.maxY + 0.05 ? .below : nil)
+            let clampedY = ChartMath.cg(min(max(rawY, frame.plot.minY), frame.plot.maxY))
+            if line.isDraggable && off == nil {
+                draggableHitY[line.id] = clampedY
+            }
+            resolvedPlotLines.append(
+                ResolvedPlotLineOverlay(
+                    line: line,
+                    lineY: clampedY,
+                    offRange: off,
+                    drawHorizontalLine: off == nil,
+                    pillRect: nil,
+                    dropButtonRect: nil,
+                    displayText: line.label,
+                    showsGripDots: false
+                )
+            )
+        }
+
+        for line in priceAxisLines {
+            let rawY = frame.y(forPrice: line.price)
+            let off: LevelOffRange? = rawY < frame.plot.minY - 0.05 ? .above : (rawY > frame.plot.maxY + 0.05 ? .below : nil)
+            let clampedY = ChartMath.cg(min(max(rawY, frame.plot.minY), frame.plot.maxY))
+            if line.isDraggable && off == nil {
+                draggableHitY[line.id] = clampedY
+            }
+            resolvedPlotLines.append(
+                ResolvedPlotLineOverlay(
+                    line: line,
+                    lineY: clampedY,
+                    offRange: off,
+                    drawHorizontalLine: off == nil,
+                    pillRect: nil,
+                    dropButtonRect: nil,
+                    displayText: line.label,
+                    showsGripDots: false
+                )
+            )
+        }
+
+        // 3. Session band top labels (`.full`, `.tile`, `.order` when `band.width > 64` and `sessionLabels` provided)
+        var sessionHeaders: [ResolvedTextCallout] = []
+        if model.showsSessionBands,
+           !layout.isCompactSparkTile,
+           (layout.style == .full || layout.style == .tile || layout.style == .order) {
+            let sesFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            for (bIdx, band) in frame.bands.enumerated() where band.width > 64.0 {
+                guard let name = model.sessionLabels[band.session], !name.isEmpty else { continue }
+                let w = KeelTypography.measureSingleLine(name, font: sesFont).width + 4.0
+                guard w + 8.0 <= CGFloat(band.width) else { continue }
+                let candidate = CGRect(
+                    x: ChartMath.cg(band.x) + 4.0,
+                    y: plotRect.minY + 2.0,
+                    width: w,
+                    height: 14.0
+                )
+                if !intersectsAny(candidate.insetBy(dx: -2, dy: -1), in: allTags) {
+                    let id = "session-\(bIdx)-\(band.session.rawValue)"
+                    sessionHeaders.append(ResolvedTextCallout(id: id, text: name, rect: candidate))
+                    allTags.append(ChartPlacedTag(id: id, category: .sessionHeader, text: name, frame: candidate))
+                }
+            }
+        }
+
+        // 4. Visible High & Low extreme callouts (`185.83`, `177.50`), yielding to plot-trailing line tags
+        let showExtremes: Bool
+        if let explicit = model.showsVisibleExtremes {
+            showExtremes = explicit && !layout.isCompactSparkTile
+        } else {
+            showExtremes = !layout.isCompactSparkTile && (layout.style == .full || layout.style == .tile || layout.style == .order)
+        }
+
+        var extremeCallouts: [ResolvedExtremeCallout] = []
+        if showExtremes && frame.visibleCount > 0 {
+            let hlFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            let marks: [(id: String, mark: PriceExtremeMark, isLow: Bool)] = [
+                ("extreme-high", frame.highMark, false),
+                ("extreme-low", frame.lowMark, true)
+            ]
+            for entry in marks where entry.mark.index >= 0 && !entry.mark.label.isEmpty {
+                let textW = KeelTypography.measureSingleLine(entry.mark.label, font: hlFont).width + 4.0
+                let dx: CGFloat = entry.mark.side == .left ? -22.0 : 22.0
+                let anchorX = ChartMath.cg(entry.mark.x)
+                let anchorY = ChartMath.cg(entry.mark.y)
+                let endX = anchorX + dx
+                let textX = dx < 0 ? (endX - 3.0 - textW) : (endX + 3.0)
+                let rawTextY = anchorY + (entry.isLow ? 2.0 : -15.0)
+                let clampedY = ChartMath.clamp(rawTextY, plotRect.minY + 1.0, max(plotRect.minY + 1.0, plotRect.maxY - 15.0))
+                let textRect = CGRect(
+                    x: ChartMath.clamp(textX, plotRect.minX + 2.0, max(plotRect.minX + 2.0, plotRect.maxX - textW - 2.0)),
+                    y: clampedY,
+                    width: textW,
+                    height: 14.0
+                )
+                if !intersectsAny(textRect.insetBy(dx: -3, dy: -2), in: allTags) {
+                    extremeCallouts.append(
+                        ResolvedExtremeCallout(
+                            id: entry.id,
+                            anchorX: anchorX,
+                            anchorY: anchorY,
+                            leaderEndX: endX,
+                            text: entry.mark.label,
+                            textRect: textRect,
+                            alignment: dx < 0 ? .right : .left
+                        )
+                    )
+                    allTags.append(ChartPlacedTag(id: entry.id, category: .extremeCallout, text: entry.mark.label, frame: textRect))
+                }
+            }
+        }
+
+        // 5. Pinned bar volume highlight & `"Vol ..."` pill
+        var resolvedPin: ResolvedPinnedColumn?
+        if !layout.isCompactSparkTile,
+           layout.style != .lock,
+           let pinned = model.pinnedBar,
+           pinned.barIndex >= frame.fromIndex,
+           pinned.barIndex <= frame.toIndex,
+           let volBox = frame.volumeBox {
+            let cx = frame.x(forBarAt: pinned.barIndex)
+            let colW = max(4.0, frame.step)
+            let colRect = ChartMath.safeRect(
+                x: cx - colW * 0.5,
+                y: volBox.minY,
+                width: colW,
+                height: volBox.height
+            )
+            var badgeRect: CGRect?
+            if let badge = pinned.volumeBadgeText, !badge.isEmpty {
+                let bFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+                let bw = KeelTypography.measureSingleLine(badge, font: bFont).width + 10.0
+                let bx = ChartMath.clamp(ChartMath.cg(cx) + 6.0, plotRect.minX + 4.0, max(plotRect.minX + 4.0, plotRect.maxX - bw - 4.0))
+                let candidate = CGRect(x: bx, y: ChartMath.cg(volBox.minY) - 18.0, width: bw, height: 16.0)
+                if !intersectsAny(candidate.insetBy(dx: -2, dy: -2), in: allTags) {
+                    badgeRect = candidate
+                    allTags.append(ChartPlacedTag(id: "pinned-vol-badge", category: .pinnedVolumeTag, text: badge, frame: candidate))
+                }
+            }
+            resolvedPin = ResolvedPinnedColumn(columnRect: colRect, badgeText: pinned.volumeBadgeText, badgeRect: badgeRect)
+        }
+
+        // 6. Active Crosshair / Linked Crosshair / Lock `"now"` line
+        let effectiveCrosshairState = hoverCrosshairOverride ?? model.crosshair
+        var resolvedCrosshair: ResolvedCrosshairOverlay?
+        var crosshairPricePillInput: (y: Double, label: String)?
+        var crosshairTimePill: ResolvedAxisPill?
+
+        let verticalSpanBottom: CGFloat
+        if let sub = layout.subPane, layout.style != .alert {
+            verticalSpanBottom = sub.plotRect.maxY
+        } else if let vol = frame.volumeBox {
+            verticalSpanBottom = ChartMath.cg(vol.maxY)
+        } else {
+            verticalSpanBottom = plotRect.maxY
+        }
+
+        if let crossState = effectiveCrosshairState, frame.visibleCount > 0 {
+            switch crossState {
+            case .pointer(let px, let py, let explicitTime):
+                let c = ChartGeometry.crosshair(in: frame, px: px, py: py)
+                if c.isInsidePlot || c.isInsideVolume {
+                    resolvedCrosshair = ResolvedCrosshairOverlay(
+                        kind: .full(
+                            x: ChartMath.cg(c.x),
+                            y: c.isInsidePlot ? ChartMath.cg(c.y) : nil,
+                            topY: plotRect.minY,
+                            bottomY: verticalSpanBottom,
+                            minX: plotRect.minX,
+                            maxX: plotRect.maxX
+                        )
+                    )
+                    if c.isInsidePlot && !layout.isCompactSparkTile {
+                        crosshairPricePillInput = (y: c.y, label: c.priceLabel)
+                    }
+                    if !layout.isCompactSparkTile, layout.timeAxisRect.height >= 16.0, model.bars.indices.contains(c.barIndex) {
+                        let tText = explicitTime ?? defaultCrosshairTimeLabel(bar: model.bars[c.barIndex], interval: model.interval)
+                        crosshairTimePill = makeTimeAxisCrosshairPill(text: tText, centerX: ChartMath.cg(c.x), timeAxisRect: layout.timeAxisRect)
+                    }
+                }
+
+            case .barAndPrice(let bIdx, let price, let explicitTime):
+                if bIdx >= frame.fromIndex && bIdx <= frame.toIndex {
+                    let cx = frame.x(forBarAt: bIdx)
+                    let cy = min(max(frame.y(forPrice: price), frame.plot.minY), frame.plot.maxY)
+                    resolvedCrosshair = ResolvedCrosshairOverlay(
+                        kind: .full(
+                            x: ChartMath.cg(cx),
+                            y: ChartMath.cg(cy),
+                            topY: plotRect.minY,
+                            bottomY: verticalSpanBottom,
+                            minX: plotRect.minX,
+                            maxX: plotRect.maxX
+                        )
+                    )
+                    if !layout.isCompactSparkTile {
+                        crosshairPricePillInput = (y: cy, label: KeelFormat.decimal(price, decimals: model.decimals))
+                        if layout.timeAxisRect.height >= 16.0, model.bars.indices.contains(bIdx) {
+                            let tText = explicitTime ?? defaultCrosshairTimeLabel(bar: model.bars[bIdx], interval: model.interval)
+                            crosshairTimePill = makeTimeAxisCrosshairPill(text: tText, centerX: ChartMath.cg(cx), timeAxisRect: layout.timeAxisRect)
+                        }
+                    }
+                }
+
+            case .linkedBar(let bIdx):
+                if bIdx >= frame.fromIndex && bIdx <= frame.toIndex {
+                    resolvedCrosshair = ResolvedCrosshairOverlay(
+                        kind: .linked(
+                            x: ChartMath.cg(frame.x(forBarAt: bIdx)),
+                            topY: plotRect.minY,
+                            bottomY: verticalSpanBottom
+                        )
+                    )
+                }
+
+            case .lockNow(let bIdx, let timeText, let periodText):
+                let clampedIdx = min(max(frame.fromIndex, bIdx), frame.toIndex)
+                let cx = ChartMath.cg(frame.x(forBarAt: clampedIdx))
+                resolvedCrosshair = ResolvedCrosshairOverlay(
+                    kind: .lockNow(x: cx, topY: plotRect.minY, bottomY: plotRect.maxY)
+                )
+                let tFont = KeelTypography.systemFont(ofSize: 17, weight: .semibold)
+                let pFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+                let pillW = max(78.0, KeelTypography.measureSingleLine(timeText, font: tFont).width + KeelTypography.measureSingleLine(periodText, font: pFont).width + 24.0)
+                let pillH = min(30.0, max(22.0, layout.timeAxisRect.height - 2.0))
+                let pillX = ChartMath.clamp(cx - pillW * 0.5, 4.0, max(4.0, layout.timeAxisRect.maxX - pillW - 4.0))
+                let pillRect = CGRect(
+                    x: pillX,
+                    y: layout.timeAxisRect.minY + 2.0,
+                    width: pillW,
+                    height: pillH
+                )
+                crosshairTimePill = ResolvedAxisPill(
+                    id: "lock-now-clock",
+                    primaryText: timeText,
+                    secondaryText: periodText,
+                    showsBellIcon: false,
+                    rect: pillRect,
+                    style: .lockClock(timeText: timeText, periodText: periodText),
+                    lineId: nil,
+                    isDraggable: false
+                )
+            }
+        }
+
+        // 7. Right Y-axis pills (`crosshairPrice`, `lastPrice` + countdown, `.priceAxis` alert pills) & de-collided Y tick labels
+        var rawAxisPillSpecs: [(id: String, wantY: Double, height: CGFloat, primary: String, secondary: String?, bell: Bool, style: ResolvedAxisPill.Style, lineId: String?, draggable: Bool)] = []
+
+        var resolvedLastPriceY: CGFloat?
+        let effectiveLastPrice = model.lastPrice ?? (model.bars.last?.close)
+        if !layout.isCompactSparkTile,
+           !model.isPastSeries,
+           frame.visibleCount > 0,
+           let lastPx = effectiveLastPrice,
+           lastPx.isFinite {
+            let ly = frame.y(forPrice: lastPx)
+            if ly >= frame.plot.minY && ly <= frame.plot.maxY {
+                resolvedLastPriceY = ChartMath.cg(ly)
+                if layout.priceAxisRect.width >= 28.0 {
+                    let showCountdown = (layout.style == .full) && (model.countdownText?.isEmpty == false)
+                    let pillH: CGFloat = layout.style == .lock ? 20.0 : (showCountdown ? 30.0 : 18.0)
+                    let isUp = model.lastPriceIsUp ?? frame.lastMark.isUp
+                    let pillStyle: ResolvedAxisPill.Style
+                    if layout.style == .lock {
+                        pillStyle = .lastNeutral
+                    } else if model.isFrozen {
+                        pillStyle = .lastFrozen
+                    } else {
+                        pillStyle = isUp ? .lastUp : .lastDown
+                    }
+                    rawAxisPillSpecs.append((
+                        id: "axis-last-price",
+                        wantY: ly,
+                        height: pillH,
+                        primary: KeelFormat.decimal(lastPx, decimals: model.decimals),
+                        secondary: showCountdown ? model.countdownText : nil,
+                        bell: false,
+                        style: pillStyle,
+                        lineId: nil,
+                        draggable: false
+                    ))
+                }
+            }
+        }
+
+        if layout.priceAxisRect.width >= 28.0 {
+            for line in priceAxisLines {
+                let ly = min(max(frame.y(forPrice: line.price), frame.plot.minY), frame.plot.maxY)
+                let pText = line.priceText ?? KeelFormat.decimal(line.price, decimals: model.decimals)
+                rawAxisPillSpecs.append((
+                    id: "axis-line-\(line.id)",
+                    wantY: ly,
+                    height: 18.0,
+                    primary: pText,
+                    secondary: nil,
+                    bell: line.showsBellIcon || line.tone == .alert,
+                    style: .alertWarning,
+                    lineId: line.id,
+                    draggable: line.isDraggable
+                ))
+            }
+
+            if let cp = crosshairPricePillInput {
+                rawAxisPillSpecs.append((
+                    id: "axis-crosshair-price",
+                    wantY: cp.y,
+                    height: 18.0,
+                    primary: cp.label,
+                    secondary: nil,
+                    bell: false,
+                    style: .highContrastPointer,
+                    lineId: nil,
+                    draggable: false
+                ))
+            }
+        }
+
+        let priceAxisPills = layoutVerticalAxisPills(
+            specs: rawAxisPillSpecs,
+            axisRect: layout.priceAxisRect
+        )
+        var resolvedLastTagRect: CGRect?
+        for pill in priceAxisPills {
+            if pill.id == "axis-last-price" {
+                resolvedLastTagRect = pill.rect
+            }
+            allTags.append(
+                ChartPlacedTag(
+                    id: pill.id,
+                    category: .priceAxisTag,
+                    text: pill.secondaryText.map { "\(pill.primaryText) \($0)" } ?? pill.primaryText,
+                    frame: pill.rect,
+                    lineId: pill.lineId,
+                    isDraggable: pill.isDraggable
+                )
+            )
+        }
+
+        var priceAxisTicks: [ResolvedAxisTick] = []
+        if !layout.isCompactSparkTile && layout.priceAxisRect.width >= 24.0 {
+            let yFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            for (idx, tick) in frame.yTicks.enumerated() where tick.y.isFinite {
+                let tw = min(layout.priceAxisRect.width - 6.0, KeelTypography.measureSingleLine(tick.label, font: yFont).width + 4.0)
+                let rect = CGRect(
+                    x: layout.priceAxisRect.minX + 6.0,
+                    y: ChartMath.cg(tick.y) - 7.0,
+                    width: max(0, tw),
+                    height: 14.0
+                )
+                guard rect.minY >= 0, rect.maxY <= layout.priceAxisRect.maxY else { continue }
+                if !intersectsAny(rect.insetBy(dx: -1, dy: -2), in: allTags) {
+                    let id = "ytick-\(idx)"
+                    priceAxisTicks.append(ResolvedAxisTick(id: id, text: tick.label, rect: rect, isMajor: false, alignment: .left))
+                    allTags.append(ChartPlacedTag(id: id, category: .priceAxisTick, text: tick.label, frame: rect))
+                }
+            }
+        }
+
+        // 8. Bottom X-axis pills & de-collided X tick labels
+        var timeAxisPills: [ResolvedAxisPill] = []
+        if let cPill = crosshairTimePill {
+            timeAxisPills.append(cPill)
+            allTags.append(
+                ChartPlacedTag(
+                    id: cPill.id,
+                    category: .timeAxisTag,
+                    text: cPill.secondaryText.map { "\(cPill.primaryText) \($0)" } ?? cPill.primaryText,
+                    frame: cPill.rect
+                )
+            )
+        }
+
+        var timeAxisTicks: [ResolvedAxisTick] = []
+        if !layout.isCompactSparkTile && layout.timeAxisRect.height >= 14.0 {
+            let combinedXTicks = frame.xTicks + layout.projectedLockTicks
+            for (idx, tick) in combinedXTicks.enumerated() where tick.x.isFinite && !tick.label.isEmpty {
+                let xFont = KeelTypography.systemFont(ofSize: 11, weight: tick.isMajor ? .semibold : .regular)
+                let tw = KeelTypography.measureSingleLine(tick.label, font: xFont).width + 6.0
+                let left = ChartMath.clamp(
+                    ChartMath.cg(tick.x) - tw * 0.5,
+                    layout.timeAxisRect.minX + 2.0,
+                    max(layout.timeAxisRect.minX + 2.0, layout.timeAxisRect.maxX - tw - 2.0)
+                )
+                let topOffset: CGFloat = layout.style == .lock ? 8.0 : 2.0
+                let rect = CGRect(
+                    x: left,
+                    y: layout.timeAxisRect.minY + topOffset,
+                    width: tw,
+                    height: 14.0
+                )
+                if !intersectsAny(rect.insetBy(dx: -4, dy: -1), in: allTags) {
+                    let id = "xtick-\(idx)"
+                    timeAxisTicks.append(ResolvedAxisTick(id: id, text: tick.label, rect: rect, isMajor: tick.isMajor, alignment: .center))
+                    allTags.append(ChartPlacedTag(id: id, category: .timeAxisTick, text: tick.label, frame: rect))
+                }
+            }
+        }
+
+        // 9. Measure ruler / Pattern overlay & result card
+        let resolvedTool: ResolvedToolDrawing?
+        if !layout.isCompactSparkTile, layout.style != .lock, let overlay = model.toolOverlay, !model.bars.isEmpty {
+            resolvedTool = buildToolDrawing(model: model, overlay: overlay, frame: frame, plotRect: plotRect)
+        } else {
+            resolvedTool = nil
+        }
+
+        // 10. Empty state action button hit rect
+        let emptyActionRect: CGRect?
+        if model.bars.isEmpty, let empty = model.emptyState, let actionTitle = empty.actionTitle, !actionTitle.isEmpty {
+            let btnFont = KeelTypography.systemFont(ofSize: 12, weight: .medium)
+            let bw = max(84.0, KeelTypography.measureSingleLine(actionTitle, font: btnFont).width + 24.0)
+            emptyActionRect = CGRect(
+                x: plotRect.midX - bw * 0.5,
+                y: plotRect.midY + 6.0,
+                width: bw,
+                height: 24.0
+            )
+        } else {
+            emptyActionRect = nil
+        }
+
+        return ChartOverlayPlan(
+            placedTags: allTags,
+            draggableLineHitYById: draggableHitY,
+            toolResultCardRect: resolvedTool?.cardRect,
+            toolClearButtonRect: resolvedTool?.clearButtonRect,
+            emptyStateActionRect: emptyActionRect,
+            lastPriceLineY: resolvedLastPriceY,
+            lastPriceTagRect: resolvedLastTagRect,
+            plotLineEntries: resolvedPlotLines,
+            stageRailLayout: nil,
+            stageSessionSeamXs: [],
+            stageVerticalLines: [],
+            stageEventMarkers: [],
+            priceAxisPills: priceAxisPills,
+            priceAxisTicks: priceAxisTicks,
+            timeAxisPills: timeAxisPills,
+            timeAxisTicks: timeAxisTicks,
+            sessionHeaders: sessionHeaders,
+            extremeCallouts: extremeCallouts,
+            pinnedColumn: resolvedPin,
+            crosshairGeometry: resolvedCrosshair,
+            toolDrawing: resolvedTool
+        )
+    }
+
+    // MARK: - Stage Overlay Planner (`PANEL.md` §2 region 4a & §W.4)
+
+    private static func planStageOverlays(
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        hoverCrosshairOverride: ChartCrosshairState?
+    ) -> ChartOverlayPlan {
+        let frame = layout.frame
+        let stageGeom = layout.stageGeometry ?? .standard
+        let plotRect = ChartMath.safeRect(
+            x: stageGeom.plot.x,
+            y: stageGeom.plot.y,
+            width: stageGeom.plot.width,
+            height: stageGeom.plot.height
+        )
+
+        var allTags: [ChartPlacedTag] = []
+
+        // 1. Right-hand 24 pt Bézier leader rail (`LevelSpreader.layoutPeekRail`)
+        var railInputs: [PeekRailLevel] = []
+        let effectiveLast = model.lastPrice ?? model.bars.last?.close
+        let hasExplicitLast = model.lines.contains(where: { $0.tone == .lastPrice })
+        if !hasExplicitLast, model.seriesMode != .custom, let lastPx = effectiveLast, lastPx.isFinite {
+            railInputs.append(
+                PeekRailLevel(
+                    id: "stage-auto-last",
+                    price: lastPx,
+                    priceText: KeelFormat.decimal(lastPx, decimals: model.decimals),
+                    tone: .last,
+                    label: model.lastRailBadgeText ?? "",
+                    line2: model.countdownText ?? ""
+                )
+            )
+        }
+        for line in model.lines where line.price.isFinite && line.tagPlacement != .none {
+            railInputs.append(
+                PeekRailLevel(
+                    id: line.id,
+                    price: line.price,
+                    priceText: line.priceText ?? KeelFormat.decimal(line.price, decimals: model.decimals),
+                    tone: mapPeekRailTone(line.tone),
+                    label: line.label,
+                    line2: line.detailLine ?? "",
+                    line3: line.consequenceLine,
+                    line3Tone: line.consequenceTone,
+                    iconName: line.showsBellIcon ? "bell.fill" : nil,
+                    isLegendFromEnd: line.isLegendFromSeriesEnd
+                )
+            )
+        }
+
+        let railLayout = LevelSpreader.layoutPeekRail(entries: railInputs, in: frame, geometry: stageGeom)
+        for entry in railLayout.entries {
+            let rect = CGRect(
+                x: ChartMath.cg(stageGeom.railTextMinX),
+                y: ChartMath.cg(entry.top),
+                width: ChartMath.cg(stageGeom.railWidth),
+                height: ChartMath.cg(entry.height)
+            )
+            allTags.append(
+                ChartPlacedTag(
+                    id: "rail-\(entry.id)",
+                    category: .railEntry,
+                    text: "\(entry.level.label) \(entry.level.priceText)",
+                    frame: rect,
+                    lineId: entry.id
+                )
+            )
+        }
+
+        // 2. Top vertical reference line tags (`PANEL.md` §W.4 `vlines`)
+        var stageVLines: [ResolvedStageVerticalLine] = []
+        if !model.verticalLines.isEmpty {
+            let rawTopTags: [HorizontalAxisTag] = model.verticalLines.compactMap { v in
+                guard let label = v.label, !label.isEmpty else { return nil }
+                return HorizontalAxisTag(id: v.id, label: label, anchorX: v.plotX)
+            }
+            let spreadTop = LevelSpreader.spreadHorizontalTags(
+                rawTopTags,
+                minGap: 6.0,
+                minX: stageGeom.plot.minX,
+                maxX: stageGeom.plot.maxX
+            )
+            var topById: [String: PlacedHorizontalAxisTag] = [:]
+            for t in spreadTop { topById[t.id] = t }
+
+            for v in model.verticalLines where v.plotX.isFinite {
+                let vx = ChartMath.clamp(ChartMath.cg(v.plotX), plotRect.minX, plotRect.maxX)
+                if let placed = topById[v.id] {
+                    let tagRect = CGRect(
+                        x: ChartMath.cg(placed.leftX),
+                        y: 7.0,
+                        width: ChartMath.cg(placed.width),
+                        height: 16.0
+                    )
+                    let elbowEnd: CGFloat?
+                    if abs(ChartMath.cg(placed.centerX) - vx) > ChartMath.cg(placed.width) * 0.5 - 6.0 {
+                        let dir: CGFloat = vx > ChartMath.cg(placed.centerX) ? 1.0 : -1.0
+                        elbowEnd = ChartMath.cg(placed.centerX) + dir * (ChartMath.cg(placed.width) * 0.5 - 3.0)
+                    } else {
+                        elbowEnd = nil
+                    }
+                    stageVLines.append(
+                        ResolvedStageVerticalLine(
+                            spec: v,
+                            lineX: vx,
+                            plotTopY: plotRect.minY,
+                            plotBottomY: plotRect.maxY,
+                            tagRect: tagRect,
+                            elbowEndX: elbowEnd
+                        )
+                    )
+                    allTags.append(ChartPlacedTag(id: "vline-\(v.id)", category: .topReferenceTag, text: placed.label, frame: tagRect))
+                } else {
+                    stageVLines.append(
+                        ResolvedStageVerticalLine(
+                            spec: v,
+                            lineX: vx,
+                            plotTopY: plotRect.minY,
+                            plotBottomY: plotRect.maxY,
+                            tagRect: nil,
+                            elbowEndX: nil
+                        )
+                    )
+                }
+            }
+        }
+
+        // 3. Top session band headers (`y = 7`) across ALL contiguous sessions (incl. `Regular`) + dotted session seams (`panel.js` lines 155–166)
+        var sessionHeaders: [ResolvedTextCallout] = []
+        var sessionSeamXs: [CGFloat] = []
+        if model.showsSessionBands, model.seriesMode != .custom, frame.visibleCount > 0 {
+            let sFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            let halfStep = frame.step * 0.5
+            var runs: [(session: SessionKind, fromIdx: Int, toIdx: Int)] = []
+            for idx in frame.fromIndex...frame.toIndex where model.bars.indices.contains(idx) {
+                let rawSession = model.bars[idx].session ?? "regular"
+                let kind = SessionKind(rawValue: rawSession) ?? (rawSession == "pre" ? .preMarket : (rawSession == "after" ? .afterHours : .regular))
+                if let lastRun = runs.last, lastRun.session == kind, lastRun.toIdx == idx - 1 {
+                    runs[runs.count - 1].toIdx = idx
+                } else {
+                    runs.append((session: kind, fromIdx: idx, toIdx: idx))
+                }
+            }
+            for (rIdx, run) in runs.enumerated() {
+                let x0 = max(stageGeom.plot.minX, min(stageGeom.plot.maxX, frame.x(forBarAt: run.fromIdx) - halfStep))
+                let x1 = max(stageGeom.plot.minX, min(stageGeom.plot.maxX, frame.x(forBarAt: run.toIdx) + halfStep))
+                let runW = x1 - x0
+                if rIdx > 0 {
+                    sessionSeamXs.append(ChartMath.cg(x0))
+                }
+                if runW >= 44.0, let name = model.sessionLabels[run.session], !name.isEmpty {
+                    let w = KeelTypography.measureSingleLine(name, font: sFont).width + 4.0
+                    if w + 10.0 <= CGFloat(runW) {
+                        let rect = CGRect(x: ChartMath.cg(x0) + 6.0, y: 7.0, width: w, height: 14.0)
+                        if !intersectsAny(rect.insetBy(dx: -3, dy: -1), in: allTags) {
+                            let id = "stage-session-\(rIdx)"
+                            sessionHeaders.append(ResolvedTextCallout(id: id, text: name, rect: rect))
+                            allTags.append(ChartPlacedTag(id: id, category: .sessionHeader, text: name, frame: rect))
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Event markers & spread X-axis tags (`PANEL.md` §W.4 `markers`)
+        var rawEventMarkers: [(mark: ChartMark, x: Double, y: Double, tone: PeekRailTone, label: String?)] = []
+        for mark in model.marks {
+            guard case .event(let tone, let axisLabel) = mark.kind else { continue }
+            let mx: Double
+            if let cx = mark.customPlotX, cx.isFinite {
+                mx = cx
+            } else if mark.barIndex >= frame.fromIndex && mark.barIndex <= frame.toIndex {
+                mx = frame.x(forBarAt: mark.barIndex)
+            } else {
+                continue
+            }
+            let rawPx = mark.price ?? (model.bars.indices.contains(mark.barIndex) ? model.bars[mark.barIndex].close : frame.minPrice)
+            let my: Double
+            if let payoff = layout.customPayoff {
+                my = payoff.y(forValue: rawPx)
+            } else {
+                my = frame.y(forPrice: rawPx)
+            }
+            rawEventMarkers.append((mark, mx, min(max(my, stageGeom.plot.minY), stageGeom.plot.maxY), tone, axisLabel))
+        }
+
+        let markerTagInputs: [HorizontalAxisTag] = rawEventMarkers.compactMap { item in
+            guard let label = item.label, !label.isEmpty else { return nil }
+            return HorizontalAxisTag(
+                id: item.mark.id,
+                label: label,
+                anchorX: item.x,
+                width: HorizontalAxisTag.estimatedWidth(for: label, horizontalPadding: 14.0)
+            )
+        }
+        let spreadMarkerTags = LevelSpreader.spreadHorizontalTags(
+            markerTagInputs,
+            minGap: 4.0,
+            minX: stageGeom.plot.minX + 4.0,
+            maxX: stageGeom.plot.maxX - 4.0
+        )
+        var markerTagById: [String: PlacedHorizontalAxisTag] = [:]
+        for t in spreadMarkerTags { markerTagById[t.id] = t }
+
+        var stageMarkers: [ResolvedEventMarker] = []
+        for item in rawEventMarkers {
+            if let placed = markerTagById[item.mark.id] {
+                let tagRect = CGRect(
+                    x: ChartMath.cg(placed.leftX),
+                    y: plotRect.maxY + 4.0,
+                    width: ChartMath.cg(placed.width),
+                    height: 18.0
+                )
+                stageMarkers.append(
+                    ResolvedEventMarker(
+                        id: item.mark.id,
+                        dotX: ChartMath.cg(item.x),
+                        dotY: ChartMath.cg(item.y),
+                        tone: item.tone,
+                        tagRect: tagRect,
+                        tagText: placed.label,
+                        needsBentStem: placed.needsBentStem
+                    )
+                )
+                allTags.append(ChartPlacedTag(id: "marker-tag-\(item.mark.id)", category: .timeAxisTag, text: placed.label, frame: tagRect))
+            } else {
+                stageMarkers.append(
+                    ResolvedEventMarker(
+                        id: item.mark.id,
+                        dotX: ChartMath.cg(item.x),
+                        dotY: ChartMath.cg(item.y),
+                        tone: item.tone,
+                        tagRect: nil,
+                        tagText: nil,
+                        needsBentStem: false
+                    )
+                )
+            }
+        }
+
+        // 5. X-axis time labels (`y = 210`), omitting any label that touches a marker tag
+        var timeAxisTicks: [ResolvedAxisTick] = []
+        let xFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        let sourceXTicks: [(x: Double, label: String)]
+        if let customSpec = model.customPayoff, !customSpec.xLabels.isEmpty {
+            sourceXTicks = customSpec.xLabels
+        } else if let payoff = layout.customPayoff {
+            sourceXTicks = payoff.xTicks.map { ($0.x, $0.label) }
+        } else {
+            sourceXTicks = frame.xTicks.map { ($0.x, $0.label) }
+        }
+
+        for (idx, tick) in sourceXTicks.enumerated() where tick.x.isFinite && !tick.label.isEmpty {
+            let tw = KeelTypography.measureSingleLine(tick.label, font: xFont).width + 4.0
+            let cx = ChartMath.clamp(ChartMath.cg(tick.x), plotRect.minX + 18.0, plotRect.maxX - 18.0)
+            let rect = CGRect(x: cx - tw * 0.5, y: plotRect.maxY + 6.0, width: tw, height: 14.0)
+            if !intersectsAny(rect.insetBy(dx: -4, dy: -1), in: allTags) {
+                let id = "stage-xtick-\(idx)"
+                timeAxisTicks.append(ResolvedAxisTick(id: id, text: tick.label, rect: rect, isMajor: false, alignment: .center))
+                allTags.append(ChartPlacedTag(id: id, category: .timeAxisTick, text: tick.label, frame: rect))
+            }
+        }
+
+        // Optional hover crosshair inside `.stage` plot
+        var resolvedCrosshair: ResolvedCrosshairOverlay?
+        if let cross = hoverCrosshairOverride ?? model.crosshair {
+            switch cross {
+            case .pointer(let px, let py, _):
+                let c = ChartGeometry.crosshair(in: frame, px: px, py: py)
+                if c.isInsidePlot {
+                    resolvedCrosshair = ResolvedCrosshairOverlay(
+                        kind: .full(
+                            x: ChartMath.cg(c.x),
+                            y: ChartMath.cg(c.y),
+                            topY: plotRect.minY,
+                            bottomY: plotRect.maxY,
+                            minX: plotRect.minX,
+                            maxX: plotRect.maxX
+                        )
+                    )
+                }
+            case .linkedBar(let bIdx):
+                if bIdx >= frame.fromIndex && bIdx <= frame.toIndex {
+                    resolvedCrosshair = ResolvedCrosshairOverlay(
+                        kind: .linked(
+                            x: ChartMath.cg(frame.x(forBarAt: bIdx)),
+                            topY: plotRect.minY,
+                            bottomY: plotRect.maxY
+                        )
+                    )
+                }
+            default:
+                break
+            }
+        }
+
+        let lastEntry = railLayout.entries.first(where: { $0.level.tone == .last })
+        let lastTagRect = lastEntry.map {
+            CGRect(
+                x: ChartMath.cg(stageGeom.railTextMinX),
+                y: ChartMath.cg($0.top),
+                width: ChartMath.cg(stageGeom.railWidth),
+                height: ChartMath.cg($0.height)
+            )
+        }
+
+        return ChartOverlayPlan(
+            placedTags: allTags,
+            draggableLineHitYById: [:],
+            toolResultCardRect: nil,
+            toolClearButtonRect: nil,
+            emptyStateActionRect: nil,
+            lastPriceLineY: lastEntry.map { ChartMath.cg($0.lineY) },
+            lastPriceTagRect: lastTagRect,
+            plotLineEntries: [],
+            stageRailLayout: railLayout,
+            stageSessionSeamXs: sessionSeamXs,
+            stageVerticalLines: stageVLines,
+            stageEventMarkers: stageMarkers,
+            priceAxisPills: [],
+            priceAxisTicks: [],
+            timeAxisPills: [],
+            timeAxisTicks: timeAxisTicks,
+            sessionHeaders: sessionHeaders,
+            extremeCallouts: [],
+            pinnedColumn: nil,
+            crosshairGeometry: resolvedCrosshair,
+            toolDrawing: nil
+        )
+    }
+
+    // MARK: - Core Graphics Overlay Rendering
+
+    static func draw(
+        in ctx: CGContext,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        plan: ChartOverlayPlan,
+        theme: KeelTheme
+    ) {
+        if layout.style == .stage {
+            drawStageOverlays(in: ctx, model: model, layout: layout, plan: plan, theme: theme)
+            return
+        }
+
+        let frame = layout.frame
+        let plotRect = ChartMath.safeRect(
+            x: frame.plot.x,
+            y: frame.plot.y,
+            width: frame.plot.width,
+            height: frame.plot.height
+        )
+
+        // 1. Pinned bar volume highlight column & badge
+        if let pin = plan.pinnedColumn {
+            theme.accent.withAlphaComponent(0.30).setFill()
+            ctx.fill(pin.columnRect)
+            if let badgeText = pin.badgeText, let badgeRect = pin.badgeRect {
+                KeelDrawing.fillRoundedRect(badgeRect, radius: 4.0, color: theme.panel)
+                KeelDrawing.strokeRoundedRect(badgeRect, radius: 4.0, lineWidth: 1.0, color: theme.line)
+                let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+                KeelTypography.drawSingleLine(
+                    badgeText,
+                    in: badgeRect.insetBy(dx: 4, dy: 0),
+                    font: font,
+                    color: theme.text,
+                    alignment: .center
+                )
+            }
+        }
+
+        // 2. Horizontal price lines (`Avg`, `Order`, `Alert`, `Draft`)
+        for item in plan.plotLineEntries where item.drawHorizontalLine {
+            drawHorizontalPriceLine(
+                in: ctx,
+                tone: item.line.tone,
+                style: layout.style,
+                y: item.lineY,
+                minX: plotRect.minX,
+                maxX: plotRect.maxX,
+                theme: theme
+            )
+        }
+
+        // 3. Last-price dotted horizontal hairline across plot
+        if let ly = plan.lastPriceLineY, !layout.isCompactSparkTile {
+            ctx.saveGState()
+            ctx.setStrokeColor(theme.muted.cgColor)
+            ctx.setLineWidth(1.0)
+            ctx.setLineDash(phase: 0, lengths: [1.5, 3.0])
+            let py = ChartMath.pixelAligned(Double(ly))
+            ctx.move(to: CGPoint(x: plotRect.minX, y: py))
+            ctx.addLine(to: CGPoint(x: plotRect.maxX, y: py))
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+
+        // 4. Visible High & Low leader callouts (`185.83`, `177.50`)
+        if !plan.extremeCallouts.isEmpty {
+            let hlFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            ctx.saveGState()
+            ctx.setStrokeColor(theme.muted.cgColor)
+            ctx.setLineWidth(1.0)
+            for callout in plan.extremeCallouts {
+                let py = ChartMath.pixelAligned(Double(callout.anchorY))
+                ctx.move(to: CGPoint(x: callout.anchorX, y: py))
+                ctx.addLine(to: CGPoint(x: callout.leaderEndX, y: py))
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
+
+            for callout in plan.extremeCallouts {
+                KeelTypography.drawSingleLine(
+                    callout.text,
+                    in: callout.textRect,
+                    font: hlFont,
+                    color: theme.muted,
+                    alignment: callout.alignment
+                )
+            }
+        }
+
+        // 5. Session band top labels (`Overnight`, `Pre-market`, ...)
+        if !plan.sessionHeaders.isEmpty {
+            let sesFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            for header in plan.sessionHeaders {
+                KeelTypography.drawSingleLine(header.text, in: header.rect, font: sesFont, color: theme.muted)
+            }
+        }
+
+        // 6. Alert preview dots & rings (`ChartMark`) on plot and mirrored onto `subPane`
+        if !model.marks.isEmpty, !layout.isCompactSparkTile, layout.style != .lock {
+            drawMarks(in: ctx, marks: model.marks, bars: model.bars, layout: layout, theme: theme)
+        }
+
+        // 7. Measure ruler / range & Pattern trendlines + result card
+        if let tool = plan.toolDrawing {
+            drawToolOverlay(in: ctx, tool: tool, plotRect: plotRect, theme: theme)
+        }
+
+        // 8. Crosshair / linked crosshair / Lock `"now"` vertical dashed line
+        if let cross = plan.crosshairGeometry {
+            drawCrosshairLines(in: ctx, crosshair: cross, theme: theme)
+        }
+
+        // 9. Plot-trailing line tags (`Alert 190.00`, `↓ Avg 176.20 · 600`, `↓ Sell stop 172.00 × 600`, draft pills)
+        for item in plan.plotLineEntries {
+            if let pillRect = item.pillRect {
+                drawPlotLineTag(
+                    in: ctx,
+                    item: item,
+                    pillRect: pillRect,
+                    style: layout.style,
+                    theme: theme
+                )
+            }
+        }
+
+        // 10. Right Y-axis tick labels & pills
+        let yTickFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        for tick in plan.priceAxisTicks {
+            KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: yTickFont, color: theme.muted, alignment: .left)
+        }
+        for pill in plan.priceAxisPills {
+            drawAxisPill(in: ctx, pill: pill, theme: theme)
+        }
+
+        // 11. Bottom X-axis tick labels & pills
+        for tick in plan.timeAxisTicks {
+            let xFont = KeelTypography.systemFont(ofSize: 11, weight: tick.isMajor ? .semibold : .regular)
+            let color = tick.isMajor ? theme.text : theme.muted
+            KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: xFont, color: color, alignment: tick.alignment)
+        }
+        for pill in plan.timeAxisPills {
+            drawAxisPill(in: ctx, pill: pill, theme: theme)
+        }
+
+        // 12. Bottom-left corner note (e.g. option/auction note in `.order`)
+        if let note = model.cornerNote, !note.isEmpty, !layout.isCompactSparkTile {
+            let nFont = KeelTypography.systemFont(ofSize: 11, weight: .medium)
+            let rect = CGRect(
+                x: plotRect.minX + 8.0,
+                y: max(plotRect.minY + 4.0, ChartMath.cg(layout.mainBox.maxY) - 22.0),
+                width: max(0, plotRect.width - 16.0),
+                height: 16.0
+            )
+            KeelTypography.drawSingleLine(note, in: rect, font: nFont, color: theme.muted)
+        }
+
+        // 13. Empty state overlay when `bars.isEmpty`
+        if model.bars.isEmpty, let empty = model.emptyState {
+            drawEmptyState(in: ctx, spec: empty, actionRect: plan.emptyStateActionRect, plotRect: plotRect, theme: theme)
+        }
+    }
+
+    // MARK: - Stage Overlay Renderer (`PANEL.md` §2 region 4a & §W.4)
+
+    private static func drawStageOverlays(
+        in ctx: CGContext,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        plan: ChartOverlayPlan,
+        theme: KeelTheme
+    ) {
+        let frame = layout.frame
+        let stageGeom = layout.stageGeometry ?? .standard
+        let plotRect = ChartMath.safeRect(
+            x: stageGeom.plot.x,
+            y: stageGeom.plot.y,
+            width: stageGeom.plot.width,
+            height: stageGeom.plot.height
+        )
+
+        // 1. Vertical reference lines (`strike`, `breakeven`, `today`) + top pill tags
+        for v in plan.stageVerticalLines {
+            let stroke = colorForPeekTone(v.spec.tone, theme: theme)
+            ctx.saveGState()
+            ctx.setStrokeColor(stroke.cgColor)
+            ctx.setLineWidth(1.0)
+            ctx.setLineDash(phase: 0, lengths: [3, 3])
+            let lx = ChartMath.pixelAligned(Double(v.lineX))
+            ctx.move(to: CGPoint(x: lx, y: v.plotBottomY))
+            if let elbowX = v.elbowEndX {
+                ctx.addLine(to: CGPoint(x: lx, y: 15.0))
+                ctx.addLine(to: CGPoint(x: elbowX, y: 15.0))
+            } else {
+                ctx.addLine(to: CGPoint(x: lx, y: v.plotTopY))
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
+
+            if let tagRect = v.tagRect, let label = v.spec.label {
+                KeelDrawing.fillRoundedRect(tagRect, radius: 8.0, color: theme.panel)
+                KeelDrawing.strokeRoundedRect(tagRect, radius: 8.0, lineWidth: 1.0, color: theme.text.withAlphaComponent(0.17))
+                let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+                KeelTypography.drawSingleLine(label, in: tagRect.insetBy(dx: 4, dy: 0), font: font, color: theme.text, alignment: .center)
+            }
+        }
+
+        // 2. Top session names, dotted session boundary seams, & narrow session ticks
+        if !plan.stageSessionSeamXs.isEmpty {
+            ctx.saveGState()
+            ctx.setStrokeColor(theme.text.withAlphaComponent(0.17).cgColor)
+            ctx.setLineWidth(1.0)
+            ctx.setLineDash(phase: 0, lengths: [2, 3])
+            for sx in plan.stageSessionSeamXs {
+                let px = ChartMath.pixelAligned(Double(sx))
+                ctx.move(to: CGPoint(x: px, y: 0.0))
+                ctx.addLine(to: CGPoint(x: px, y: plotRect.maxY))
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+        let sFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        for header in plan.sessionHeaders {
+            KeelTypography.drawSingleLine(header.text, in: header.rect, font: sFont, color: theme.muted)
+        }
+        if model.showsSessionBands, model.seriesMode != .custom {
+            for band in frame.bands where band.width < 44.0 && band.width > 2.0 {
+                let tickRect = CGRect(x: ChartMath.cg(band.x + band.width * 0.5) - 0.75, y: 7.0, width: 1.5, height: 8.0)
+                KeelDrawing.fillRoundedRect(tickRect, radius: 0.75, color: theme.muted)
+            }
+        }
+
+        // 3. Live `"now"` dot + soft halo at last bar
+        let hasNow = (model.seriesMode != .custom) && (frame.visibleCount > 0) && !model.isPastSeries
+        let nowX = ChartMath.cg(frame.lastMark.x)
+        let nowY = ChartMath.cg(frame.lastMark.y)
+
+        // 4. Horizontal level lines, 24 pt cubic Bézier leaders, knots, and de-collided rail entries
+        if let rail = plan.stageRailLayout {
+            let lineSpecsById = Dictionary(uniqueKeysWithValues: model.lines.map { ($0.id, $0) })
+
+            for entry in rail.entries {
+                let toneColor = colorForPeekTone(entry.level.tone, theme: theme)
+                let lineSpec = lineSpecsById[entry.id]
+                let lineY = ChartMath.cg(entry.lineY)
+                let knotX = ChartMath.cg(entry.knotX)
+                let knotY = ChartMath.cg(entry.knotY)
+                let plotMaxX = plotRect.maxX
+
+                // Horizontal line across plot (or active span + ghost, or legend short connector)
+                ctx.saveGState()
+                ctx.setStrokeColor(toneColor.cgColor)
+                ctx.setLineWidth(1.2)
+                if entry.level.tone == .last {
+                    ctx.setLineDash(phase: 0, lengths: [1.5, 3.0])
+                    let startX = model.isPastSeries ? plotRect.minX : (hasNow ? nowX : plotRect.minX)
+                    if startX < plotMaxX - 1.0 {
+                        ctx.move(to: CGPoint(x: startX, y: lineY))
+                        ctx.addLine(to: CGPoint(x: plotMaxX, y: lineY))
+                        ctx.strokePath()
+                    }
+                } else if entry.level.isLegendFromEnd {
+                    let fx = hasNow ? nowX : plotMaxX - 16.0
+                    if fx < plotMaxX - 1.0 {
+                        ctx.move(to: CGPoint(x: fx, y: lineY))
+                        ctx.addLine(to: CGPoint(x: plotMaxX, y: lineY))
+                        ctx.strokePath()
+                    }
+                } else if let span = lineSpec?.activeBarSpan, frame.visibleCount > 0 {
+                    let a = max(frame.fromIndex, min(frame.toIndex, span.lowerBound))
+                    let b = max(a, min(frame.toIndex, span.upperBound))
+                    let xa = ChartMath.cg(frame.x(forBarAt: a))
+                    let xb = ChartMath.cg(frame.x(forBarAt: b))
+                    ctx.setLineDash(phase: 0, lengths: [5, 4])
+                    if xb > xa {
+                        ctx.move(to: CGPoint(x: xa, y: lineY))
+                        ctx.addLine(to: CGPoint(x: xb, y: lineY))
+                        ctx.strokePath()
+                    }
+                    if xb < plotMaxX {
+                        ctx.setStrokeColor(toneColor.withAlphaComponent(0.55).cgColor)
+                        ctx.setLineDash(phase: 0, lengths: [1.5, 4.0])
+                        ctx.move(to: CGPoint(x: xb, y: lineY))
+                        ctx.addLine(to: CGPoint(x: plotMaxX, y: lineY))
+                        ctx.strokePath()
+                    }
+                } else {
+                    ctx.setLineDash(phase: 0, lengths: [5, 4])
+                    ctx.move(to: CGPoint(x: plotRect.minX, y: lineY))
+                    ctx.addLine(to: CGPoint(x: plotMaxX, y: lineY))
+                    ctx.strokePath()
+                }
+                ctx.restoreGState()
+
+                // 24 pt cubic Bézier leader from `plotMaxX` to `(knotX, knotY)`
+                let dx = knotX - plotMaxX
+                ctx.saveGState()
+                ctx.setStrokeColor(toneColor.withAlphaComponent(0.85).cgColor)
+                ctx.setLineWidth(1.2)
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: plotMaxX, y: lineY))
+                if abs(knotY - lineY) < 0.6 {
+                    ctx.addLine(to: CGPoint(x: knotX, y: knotY))
+                } else {
+                    ctx.addCurve(
+                        to: CGPoint(x: knotX, y: knotY),
+                        control1: CGPoint(x: plotMaxX + dx * 0.55, y: lineY),
+                        control2: CGPoint(x: knotX - dx * 0.55, y: knotY)
+                    )
+                }
+                ctx.strokePath()
+                ctx.restoreGState()
+
+                // Knot circle (`radius 3 pt` filled with toneColor, `2 pt` well-background stroke)
+                let knotRect = CGRect(x: knotX - 3.0, y: knotY - 3.0, width: 6.0, height: 6.0)
+                ctx.saveGState()
+                ctx.setFillColor(toneColor.cgColor)
+                ctx.setStrokeColor(theme.background.cgColor)
+                ctx.setLineWidth(2.0)
+                ctx.fillEllipse(in: knotRect)
+                ctx.strokeEllipse(in: knotRect)
+                ctx.restoreGState()
+
+                // Rail entry text block (`x: railTextMinX .. railTextMaxX`)
+                drawStageRailEntry(
+                    in: ctx,
+                    entry: entry,
+                    swatch: lineSpec?.legendSwatch,
+                    minX: ChartMath.cg(stageGeom.railTextMinX),
+                    width: ChartMath.cg(stageGeom.railWidth),
+                    theme: theme
+                )
+            }
+        }
+
+        // 5. Event markers (dot + outer ring + dotted vertical/bent stem + X-axis pill)
+        for marker in plan.stageEventMarkers {
+            let mColor = colorForPeekTone(marker.tone, theme: theme)
+            if let tagRect = marker.tagRect {
+                ctx.saveGState()
+                ctx.setStrokeColor(mColor.withAlphaComponent(0.7).cgColor)
+                ctx.setLineWidth(1.0)
+                ctx.setLineDash(phase: 0, lengths: [1.5, 2.5])
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: marker.dotX, y: marker.dotY + 7.0))
+                if marker.needsBentStem {
+                    let kneeY = tagRect.minY - 10.0
+                    ctx.addLine(to: CGPoint(x: marker.dotX, y: kneeY))
+                    ctx.addLine(to: CGPoint(x: tagRect.midX, y: tagRect.minY))
+                } else {
+                    ctx.addLine(to: CGPoint(x: marker.dotX, y: tagRect.minY))
+                }
+                ctx.strokePath()
+                ctx.restoreGState()
+
+                if let text = marker.tagText {
+                    KeelDrawing.fillRoundedRect(tagRect, radius: 9.0, color: theme.panel)
+                    KeelDrawing.strokeRoundedRect(tagRect, radius: 9.0, lineWidth: 1.0, color: theme.text.withAlphaComponent(0.17))
+                    let mFont = KeelTypography.systemFont(ofSize: 11, weight: .medium)
+                    KeelTypography.drawSingleLine(text, in: tagRect.insetBy(dx: 5, dy: 0), font: mFont, color: theme.text, alignment: .center)
+                }
+            }
+
+            // Outer ring + inner dot
+            let ringRect = CGRect(x: marker.dotX - 6.0, y: marker.dotY - 6.0, width: 12.0, height: 12.0)
+            let dotRect = CGRect(x: marker.dotX - 3.5, y: marker.dotY - 3.5, width: 7.0, height: 7.0)
+            ctx.saveGState()
+            ctx.setStrokeColor(mColor.withAlphaComponent(0.6).cgColor)
+            ctx.setLineWidth(1.2)
+            ctx.strokeEllipse(in: ringRect)
+            ctx.setFillColor(mColor.cgColor)
+            ctx.setStrokeColor(theme.background.cgColor)
+            ctx.setLineWidth(2.0)
+            ctx.fillEllipse(in: dotRect)
+            ctx.strokeEllipse(in: dotRect)
+            ctx.restoreGState()
+        }
+
+        // 6. Live `"now"` dot + halo on top of series
+        if hasNow {
+            let haloRect = CGRect(x: nowX - 7.5, y: nowY - 7.5, width: 15.0, height: 15.0)
+            let dotRect = CGRect(x: nowX - 3.5, y: nowY - 3.5, width: 7.0, height: 7.0)
+            ctx.saveGState()
+            ctx.setFillColor(theme.accent.withAlphaComponent(0.20).cgColor)
+            ctx.fillEllipse(in: haloRect)
+            ctx.setFillColor(theme.accent.cgColor)
+            ctx.setStrokeColor(theme.background.cgColor)
+            ctx.setLineWidth(2.0)
+            ctx.fillEllipse(in: dotRect)
+            ctx.strokeEllipse(in: dotRect)
+            ctx.restoreGState()
+        }
+
+        // 7. Crosshair if hovered
+        if let cross = plan.crosshairGeometry {
+            drawCrosshairLines(in: ctx, crosshair: cross, theme: theme)
+        }
+
+        // 8. Stage X-axis time labels
+        let xFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        for tick in plan.timeAxisTicks {
+            KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: xFont, color: theme.muted, alignment: .center)
+        }
+    }
+
+    // MARK: - Private Drawing Helpers
+
+    private static func drawStageRailEntry(
+        in ctx: CGContext,
+        entry: PlacedPeekRailEntry,
+        swatch: ChartComparisonLineStyle?,
+        minX: CGFloat,
+        width: CGFloat,
+        theme: KeelTheme
+    ) {
+        let top = ChartMath.cg(entry.top)
+        let priceFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold)
+        let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular)
+        let detailFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+
+        let priceText = entry.level.priceText
+        let priceW = KeelTypography.measureSingleLine(priceText, font: priceFont).width + 2.0
+        let priceColor = entry.level.tone == .last ? theme.accent : theme.text
+        let priceRect = CGRect(x: minX + max(0, width - priceW), y: top, width: priceW, height: 17.0)
+        KeelTypography.drawSingleLine(priceText, in: priceRect, font: priceFont, color: priceColor, alignment: .right)
+
+        var leadX = minX
+        let maxLabelRight = max(leadX, priceRect.minX - 5.0)
+
+        if entry.level.tone == .last && !entry.level.label.isEmpty {
+            let badgeFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+            let bw = min(maxLabelRight - leadX, KeelTypography.measureSingleLine(entry.level.label, font: badgeFont).width + 12.0)
+            if bw > 14.0 {
+                let badgeRect = CGRect(x: leadX, y: top, width: bw, height: 17.0)
+                KeelDrawing.fillRoundedRect(badgeRect, radius: 8.5, color: theme.accent)
+                KeelTypography.drawSingleLine(entry.level.label, in: badgeRect, font: badgeFont, color: theme.onTint, alignment: .center)
+            }
+        } else {
+            if let swatch {
+                let swMidY = top + 8.5
+                ctx.saveGState()
+                switch swatch {
+                case .solidAccent:
+                    ctx.setStrokeColor(theme.accent.cgColor)
+                    ctx.setLineWidth(1.6)
+                case .dashedPrimary:
+                    ctx.setStrokeColor(theme.text.cgColor)
+                    ctx.setLineWidth(1.6)
+                    ctx.setLineDash(phase: 0, lengths: [4, 2])
+                case .dottedMuted:
+                    ctx.setStrokeColor(theme.muted.cgColor)
+                    ctx.setLineWidth(2.0)
+                    ctx.setLineDash(phase: 0, lengths: [1.5, 2.5])
+                }
+                ctx.move(to: CGPoint(x: leadX, y: swMidY))
+                ctx.addLine(to: CGPoint(x: leadX + 16.0, y: swMidY))
+                ctx.strokePath()
+                ctx.restoreGState()
+                leadX += 21.0
+            } else if entry.level.iconName != nil || entry.level.tone == .warn {
+                drawBellGlyph(in: CGRect(x: leadX, y: top + 2.5, width: 11.0, height: 11.0), color: colorForPeekTone(entry.level.tone, theme: theme))
+                leadX += 14.0
+            }
+            if maxLabelRight > leadX {
+                let lRect = CGRect(x: leadX, y: top, width: maxLabelRight - leadX, height: 17.0)
+                KeelTypography.drawSingleLine(entry.level.label, in: lRect, font: labelFont, color: theme.muted)
+            }
+        }
+
+        if !entry.level.line2.isEmpty {
+            let l2Rect = CGRect(x: minX, y: top + 17.0, width: width, height: 14.0)
+            KeelTypography.drawSingleLine(entry.level.line2, in: l2Rect, font: detailFont, color: theme.muted)
+        }
+
+        if let l3 = entry.level.line3, !l3.isEmpty {
+            let l3Color: NSColor
+            switch entry.level.line3Tone {
+            case .up: l3Color = theme.rise
+            case .down: l3Color = theme.fall
+            case .warn: l3Color = theme.warning
+            case .last: l3Color = theme.accent
+            default: l3Color = theme.text
+            }
+            let l3Rect = CGRect(x: minX, y: top + 31.0, width: width, height: 15.0)
+            KeelTypography.drawSingleLine(l3, in: l3Rect, font: detailFont, color: l3Color)
+        }
+    }
+
+    private static func drawHorizontalPriceLine(
+        in ctx: CGContext,
+        tone: ChartLineTone,
+        style: ChartStyle,
+        y: CGFloat,
+        minX: CGFloat,
+        maxX: CGFloat,
+        theme: KeelTheme
+    ) {
+        let color: NSColor
+        let dashes: [CGFloat]
+        var width: CGFloat = 1.0
+
+        switch tone {
+        case .averageCost:
+            color = theme.accent
+            dashes = []
+        case .buyOrder:
+            color = theme.rise
+            dashes = [5, 4]
+        case .sellOrder:
+            color = theme.fall
+            dashes = [5, 4]
+        case .alert:
+            color = theme.warning
+            if style == .alert {
+                dashes = [5, 3]
+                width = 1.2
+            } else {
+                dashes = [2, 3]
+            }
+        case .draftEntry:
+            color = theme.text
+            dashes = [6, 3]
+        case .draftStop:
+            color = theme.fall
+            dashes = []
+        case .draftTarget:
+            color = theme.rise
+            dashes = []
+        case .draftPegged:
+            color = theme.text.withAlphaComponent(0.8)
+            dashes = [1.5, 3.0]
+        case .lastPrice:
+            color = theme.muted
+            dashes = [1.5, 3.0]
+        case .neutral:
+            color = theme.muted
+            dashes = [4, 3]
+        }
+
+        ctx.saveGState()
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setLineWidth(width)
+        if !dashes.isEmpty {
+            ctx.setLineDash(phase: 0, lengths: dashes)
+        }
+        let py = ChartMath.pixelAligned(Double(y))
+        ctx.move(to: CGPoint(x: minX, y: py))
+        ctx.addLine(to: CGPoint(x: maxX, y: py))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private static func drawPlotLineTag(
+        in ctx: CGContext,
+        item: ResolvedPlotLineOverlay,
+        pillRect: CGRect,
+        style: ChartStyle,
+        theme: KeelTheme
+    ) {
+        let fill: NSColor
+        let border: NSColor?
+        let ink: NSColor
+
+        switch item.line.tone {
+        case .averageCost:
+            fill = theme.panel
+            border = theme.accent
+            ink = theme.accent
+        case .buyOrder:
+            fill = theme.panel
+            border = theme.rise
+            ink = theme.rise
+        case .sellOrder:
+            fill = theme.panel
+            border = theme.fall
+            ink = theme.fall
+        case .alert:
+            fill = theme.panel
+            border = theme.warning
+            ink = theme.warning
+        case .draftEntry:
+            fill = theme.text
+            border = nil
+            ink = theme.background
+        case .draftStop:
+            fill = theme.fall
+            border = nil
+            ink = KeelTheme.srgb(0xFF, 0xFF, 0xFF)
+        case .draftTarget:
+            fill = theme.rise
+            border = nil
+            ink = KeelTheme.srgb(0xFF, 0xFF, 0xFF)
+        case .draftPegged, .neutral, .lastPrice:
+            fill = theme.panel
+            border = theme.line
+            ink = theme.text
+        }
+
+        KeelDrawing.fillRoundedRect(pillRect, radius: 5.0, color: fill)
+        if let border {
+            KeelDrawing.strokeRoundedRect(pillRect, radius: 5.0, lineWidth: 1.0, color: border)
+        }
+        if item.line.isSelected {
+            KeelDrawing.drawFocusRing(pillRect.insetBy(dx: -1.5, dy: -1.5), radius: 6.5, color: theme.focusRing)
+        }
+
+        var contentX = pillRect.minX + 6.0
+        if item.showsGripDots {
+            drawGripDots(in: CGRect(x: contentX, y: pillRect.minY + 5.0, width: 6.0, height: 10.0), color: ink.withAlphaComponent(0.7))
+            contentX += 9.0
+        }
+        if item.line.showsBellIcon {
+            drawBellGlyph(in: CGRect(x: contentX, y: pillRect.minY + 4.5, width: 11.0, height: 11.0), color: ink)
+            contentX += 13.0
+        }
+
+        let textRect = CGRect(
+            x: contentX,
+            y: pillRect.minY,
+            width: max(0, pillRect.maxX - 5.0 - contentX),
+            height: pillRect.height
+        )
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .medium)
+        KeelTypography.drawSingleLine(item.displayText, in: textRect, font: font, color: ink)
+
+        if let dropRect = item.dropButtonRect {
+            KeelDrawing.fillRoundedRect(dropRect, radius: 4.0, color: theme.panel)
+            KeelDrawing.strokeRoundedRect(dropRect, radius: 4.0, lineWidth: 1.0, color: theme.line)
+            KeelDrawing.drawCross(in: dropRect, radius: 3.0, lineWidth: 1.3, color: theme.muted)
+        }
+    }
+
+    private static func drawAxisPill(
+        in ctx: CGContext,
+        pill: ResolvedAxisPill,
+        theme: KeelTheme
+    ) {
+        switch pill.style {
+        case .lockClock(let timeText, let periodText):
+            KeelDrawing.fillRoundedRect(pill.rect, radius: 7.0, color: theme.text)
+            let tFont = KeelTypography.systemFont(ofSize: 17, weight: .semibold)
+            let pFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+            let tSize = KeelTypography.measureSingleLine(timeText, font: tFont)
+            let pSize = KeelTypography.measureSingleLine(periodText, font: pFont)
+            let totalW = tSize.width + (periodText.isEmpty ? 0 : 4.0 + pSize.width)
+            let startX = pill.rect.midX - totalW * 0.5
+            KeelTypography.drawSingleLine(
+                timeText,
+                in: CGRect(x: startX, y: pill.rect.minY, width: tSize.width + 2, height: pill.rect.height),
+                font: tFont,
+                color: theme.background
+            )
+            if !periodText.isEmpty {
+                KeelTypography.drawSingleLine(
+                    periodText,
+                    in: CGRect(x: startX + tSize.width + 4.0, y: pill.rect.minY + 2.0, width: pSize.width + 2, height: pill.rect.height - 2.0),
+                    font: pFont,
+                    color: theme.background.withAlphaComponent(0.68)
+                )
+            }
+            return
+
+        case .lastUp, .lastDown, .lastFrozen, .lastNeutral, .alertWarning, .highContrastPointer, .eventMarker:
+            break
+        }
+
+        let fill: NSColor
+        let border: NSColor?
+        let ink: NSColor
+        let radius: CGFloat = pill.style == .lastNeutral ? 5.0 : 4.0
+
+        switch pill.style {
+        case .lastUp:
+            fill = theme.rise
+            border = nil
+            ink = KeelTheme.srgb(0xFF, 0xFF, 0xFF)
+        case .lastDown:
+            fill = theme.fall
+            border = nil
+            ink = KeelTheme.srgb(0xFF, 0xFF, 0xFF)
+        case .lastFrozen:
+            fill = theme.faint
+            border = nil
+            ink = theme.background
+        case .lastNeutral, .highContrastPointer:
+            fill = theme.text
+            border = nil
+            ink = theme.background
+        case .alertWarning:
+            fill = theme.panel
+            border = theme.warning
+            ink = theme.warning
+        case .eventMarker:
+            fill = theme.panel
+            border = theme.line
+            ink = theme.text
+        case .lockClock:
+            return
+        }
+
+        KeelDrawing.fillRoundedRect(pill.rect, radius: radius, color: fill)
+        if let border {
+            KeelDrawing.strokeRoundedRect(pill.rect, radius: radius, lineWidth: 1.0, color: border)
+        }
+
+        let fontSize: CGFloat = pill.style == .lastNeutral ? 12.0 : 11.0
+        let fontWeight: NSFont.Weight = (pill.style == .lastNeutral || pill.style == .highContrastPointer) ? .semibold : .medium
+        let font = KeelTypography.systemFont(ofSize: fontSize, weight: fontWeight)
+
+        if let secondary = pill.secondaryText, !secondary.isEmpty {
+            let topRect = CGRect(x: pill.rect.minX + 4.0, y: pill.rect.minY + 1.0, width: max(0, pill.rect.width - 8.0), height: 15.0)
+            let botRect = CGRect(x: pill.rect.minX + 4.0, y: pill.rect.minY + 15.0, width: max(0, pill.rect.width - 8.0), height: 13.0)
+            KeelTypography.drawSingleLine(pill.primaryText, in: topRect, font: font, color: ink)
+            let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            KeelTypography.drawSingleLine(secondary, in: botRect, font: subFont, color: ink.withAlphaComponent(0.92))
+        } else {
+            var leadX = pill.rect.minX + 3.0
+            if pill.showsBellIcon {
+                drawBellGlyph(in: CGRect(x: leadX, y: pill.rect.midY - 4.5, width: 9.5, height: 9.5), color: ink)
+                leadX += 10.5
+            }
+            let align: NSTextAlignment = (pill.style == .highContrastPointer && pill.rect.width >= 72.0) ? .center : .left
+            let textRect = CGRect(x: leadX, y: pill.rect.minY, width: max(0, pill.rect.maxX - 2.5 - leadX), height: pill.rect.height)
+            KeelTypography.drawSingleLine(pill.primaryText, in: textRect, font: font, color: ink, alignment: align)
+        }
+    }
+
+    private static func drawMarks(
+        in ctx: CGContext,
+        marks: [ChartMark],
+        bars: [Bar],
+        layout: ChartResolvedLayout,
+        theme: KeelTheme
+    ) {
+        let frame = layout.frame
+        guard frame.visibleCount > 0 else { return }
+
+        for mark in marks {
+            guard mark.barIndex >= frame.fromIndex && mark.barIndex <= frame.toIndex else { continue }
+            let cx = ChartMath.cg(frame.x(forBarAt: mark.barIndex))
+            let cy: CGFloat
+            if let px = mark.price, px.isFinite {
+                let rawY = frame.y(forPrice: px)
+                cy = ChartMath.clamp(ChartMath.cg(rawY), ChartMath.cg(frame.plot.minY) + 5.0, ChartMath.cg(frame.plot.maxY) - 5.0)
+            } else if bars.indices.contains(mark.barIndex) {
+                let rawY = frame.y(forPrice: bars[mark.barIndex].high) - 8.0
+                cy = ChartMath.clamp(ChartMath.cg(rawY), ChartMath.cg(frame.plot.minY) + 5.0, ChartMath.cg(frame.plot.maxY) - 5.0)
+            } else {
+                continue
+            }
+
+            switch mark.kind {
+            case .alertPreview(let willSound):
+                drawAlertPreviewCircle(in: ctx, center: CGPoint(x: cx, y: cy), willSound: willSound, theme: theme)
+                if let sub = layout.subPane {
+                    let subY: CGFloat
+                    if let primary = sub.lines.first,
+                       primary.values.indices.contains(mark.barIndex),
+                       let v = primary.values[mark.barIndex],
+                       v.isFinite {
+                        subY = ChartMath.cg(sub.y(forValue: v))
+                    } else {
+                        subY = sub.plotRect.midY
+                    }
+                    drawAlertPreviewCircle(in: ctx, center: CGPoint(x: cx, y: subY), willSound: willSound, theme: theme)
+                }
+
+            case .event(let tone, _):
+                let color = colorForPeekTone(tone, theme: theme)
+                let dotRect = CGRect(x: cx - 3.5, y: cy - 3.5, width: 7.0, height: 7.0)
+                let ringRect = CGRect(x: cx - 6.0, y: cy - 6.0, width: 12.0, height: 12.0)
+                ctx.saveGState()
+                ctx.setStrokeColor(color.withAlphaComponent(0.6).cgColor)
+                ctx.setLineWidth(1.2)
+                ctx.strokeEllipse(in: ringRect)
+                ctx.setFillColor(color.cgColor)
+                ctx.setStrokeColor(theme.background.cgColor)
+                ctx.setLineWidth(1.8)
+                ctx.fillEllipse(in: dotRect)
+                ctx.strokeEllipse(in: dotRect)
+                ctx.restoreGState()
+            }
+        }
+    }
+
+    private static func drawAlertPreviewCircle(
+        in ctx: CGContext,
+        center: CGPoint,
+        willSound: Bool,
+        theme: KeelTheme
+    ) {
+        let r: CGFloat = 3.8
+        let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2.0, height: r * 2.0)
+        ctx.saveGState()
+        if willSound {
+            ctx.setFillColor(theme.warning.cgColor)
+            ctx.setStrokeColor(theme.background.cgColor)
+            ctx.setLineWidth(1.2)
+            ctx.fillEllipse(in: rect)
+            ctx.strokeEllipse(in: rect)
+        } else {
+            ctx.setFillColor(theme.panel.cgColor)
+            ctx.setStrokeColor(theme.warning.cgColor)
+            ctx.setLineWidth(1.6)
+            ctx.fillEllipse(in: rect)
+            ctx.strokeEllipse(in: rect)
+        }
+        ctx.restoreGState()
+    }
+
+    private static func drawCrosshairLines(
+        in ctx: CGContext,
+        crosshair: ResolvedCrosshairOverlay,
+        theme: KeelTheme
+    ) {
+        ctx.saveGState()
+        ctx.setLineWidth(1.0)
+        ctx.setLineDash(phase: 0, lengths: [3, 3])
+
+        switch crosshair.kind {
+        case .full(let x, let y, let topY, let bottomY, let minX, let maxX):
+            ctx.setStrokeColor(theme.muted.cgColor)
+            let px = ChartMath.pixelAligned(Double(x))
+            ctx.move(to: CGPoint(x: px, y: topY))
+            ctx.addLine(to: CGPoint(x: px, y: bottomY))
+            if let y {
+                let py = ChartMath.pixelAligned(Double(y))
+                ctx.move(to: CGPoint(x: minX, y: py))
+                ctx.addLine(to: CGPoint(x: maxX, y: py))
+            }
+        case .linked(let x, let topY, let bottomY):
+            ctx.setStrokeColor(theme.accent.cgColor)
+            let px = ChartMath.pixelAligned(Double(x))
+            ctx.move(to: CGPoint(x: px, y: topY))
+            ctx.addLine(to: CGPoint(x: px, y: bottomY))
+        case .lockNow(let x, let topY, let bottomY):
+            ctx.setStrokeColor(theme.muted.withAlphaComponent(0.75).cgColor)
+            let px = ChartMath.pixelAligned(Double(x))
+            ctx.move(to: CGPoint(x: px, y: topY))
+            ctx.addLine(to: CGPoint(x: px, y: bottomY))
+        }
+
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private static func drawToolOverlay(
+        in ctx: CGContext,
+        tool: ResolvedToolDrawing,
+        plotRect: CGRect,
+        theme: KeelTheme
+    ) {
+        ctx.saveGState()
+        ctx.clip(to: plotRect)
+
+        if let box = tool.shadedBox, box.width > 0, box.height > 0 {
+            theme.accent.withAlphaComponent(0.14).setFill()
+            ctx.fill(box)
+            ctx.saveGState()
+            ctx.setStrokeColor(theme.accent.cgColor)
+            ctx.setLineWidth(1.2)
+            ctx.setLineDash(phase: 0, lengths: [3, 3])
+            ctx.stroke(box.insetBy(dx: 0.5, dy: 0.5))
+            ctx.restoreGState()
+        }
+
+        for seg in tool.segments {
+            ctx.saveGState()
+            ctx.setStrokeColor(theme.accent.cgColor)
+            ctx.setLineWidth(1.5)
+            if seg.isDashed {
+                ctx.setLineDash(phase: 0, lengths: [4, 3])
+            }
+            ctx.move(to: seg.p0)
+            ctx.addLine(to: seg.p1)
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+
+        for pt in tool.anchorDots {
+            let dotRect = CGRect(x: pt.x - 3.0, y: pt.y - 3.0, width: 6.0, height: 6.0)
+            ctx.setFillColor(theme.accent.cgColor)
+            ctx.fillEllipse(in: dotRect)
+        }
+
+        let pFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+        for label in tool.labels {
+            KeelTypography.drawSingleLine(label.text, in: label.rect, font: pFont, color: theme.accent, alignment: .center)
+        }
+
+        ctx.restoreGState()
+
+        // Floating result card (`ch-res`)
+        guard tool.cardRect.width > 0, tool.cardRect.height > 0 else { return }
+        KeelDrawing.fillRoundedRect(tool.cardRect, radius: 8.0, color: theme.panel)
+        KeelDrawing.strokeRoundedRect(tool.cardRect, radius: 8.0, lineWidth: 1.0, color: theme.line)
+
+        let titleFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold)
+        let ruleFont = KeelTypography.systemFont(ofSize: 12, weight: .regular)
+        let maxTitleRight = tool.clearButtonRect?.minX ?? (tool.cardRect.maxX - 10.0)
+        let titleRect = CGRect(
+            x: tool.cardRect.minX + 10.0,
+            y: tool.cardRect.minY + 6.0,
+            width: max(0, maxTitleRight - tool.cardRect.minX - 14.0),
+            height: 18.0
+        )
+        KeelTypography.drawSingleLine(tool.title, in: titleRect, font: titleFont, color: theme.text)
+
+        if let clearRect = tool.clearButtonRect {
+            if let clearTitle = tool.clearButtonTitle, !clearTitle.isEmpty {
+                let cFont = KeelTypography.systemFont(ofSize: 11, weight: .medium)
+                KeelTypography.drawSingleLine(clearTitle, in: clearRect, font: cFont, color: theme.muted, alignment: .right)
+            } else {
+                KeelDrawing.drawCross(in: clearRect, radius: 3.2, lineWidth: 1.3, color: theme.muted)
+            }
+        }
+
+        var rowY = tool.cardRect.minY + 26.0
+        for row in tool.rules {
+            let rowRect = CGRect(x: tool.cardRect.minX + 10.0, y: rowY, width: max(0, tool.cardRect.width - 20.0), height: 17.0)
+            KeelTypography.drawSingleLine(
+                row.text,
+                in: rowRect,
+                font: ruleFont,
+                color: row.isWarning ? theme.warning : theme.text
+            )
+            rowY += 17.0
+        }
+    }
+
+    private static func drawEmptyState(
+        in ctx: CGContext,
+        spec: ChartEmptyStateSpec,
+        actionRect: CGRect?,
+        plotRect: CGRect,
+        theme: KeelTheme
+    ) {
+        let msgFont = KeelTypography.systemFont(ofSize: 13, weight: .regular)
+        let msgY = actionRect != nil ? (plotRect.midY - 20.0) : (plotRect.midY - 9.0)
+        let msgRect = CGRect(x: plotRect.minX + 16.0, y: msgY, width: max(0, plotRect.width - 32.0), height: 18.0)
+        KeelTypography.drawSingleLine(spec.message, in: msgRect, font: msgFont, color: theme.muted, alignment: .center)
+
+        if let actionRect, let actionTitle = spec.actionTitle, !actionTitle.isEmpty {
+            KeelDrawing.fillRoundedRect(actionRect, radius: 6.0, color: theme.controlFill)
+            KeelDrawing.strokeRoundedRect(actionRect, radius: 6.0, lineWidth: 1.0, color: theme.line)
+            let btnFont = KeelTypography.systemFont(ofSize: 12, weight: .medium)
+            KeelTypography.drawSingleLine(actionTitle, in: actionRect.insetBy(dx: 8, dy: 0), font: btnFont, color: theme.text, alignment: .center)
+        }
+    }
+
+    // MARK: - Vector Micro-Glyphs (Zero External Image Assets)
+
+    private static func drawBellGlyph(in rect: CGRect, color: NSColor) {
+        let path = NSBezierPath()
+        let cx = rect.midX
+        let top = rect.minY + 1.0
+        let bot = rect.maxY - 2.2
+        let halfW = rect.width * 0.36
+
+        path.move(to: CGPoint(x: cx - halfW, y: bot))
+        path.line(to: CGPoint(x: cx + halfW, y: bot))
+        path.line(to: CGPoint(x: cx + halfW * 0.78, y: top + 3.2))
+        path.curve(
+            to: CGPoint(x: cx - halfW * 0.78, y: top + 3.2),
+            controlPoint1: CGPoint(x: cx + halfW * 0.78, y: top),
+            controlPoint2: CGPoint(x: cx - halfW * 0.78, y: top)
+        )
+        path.close()
+        path.lineWidth = 1.1
+        color.setStroke()
+        path.stroke()
+
+        let clapper = CGRect(x: cx - 1.1, y: bot + 0.6, width: 2.2, height: 1.6)
+        KeelDrawing.fillRoundedRect(clapper, radius: 0.8, color: color)
+    }
+
+    private static func drawGripDots(in rect: CGRect, color: NSColor) {
+        color.setFill()
+        for row in 0..<3 {
+            for col in 0..<2 {
+                let dx = rect.minX + CGFloat(col) * 3.2
+                let dy = rect.minY + CGFloat(row) * 3.4
+                NSBezierPath(ovalIn: CGRect(x: dx, y: dy, width: 1.6, height: 1.6)).fill()
+            }
+        }
+    }
+
+    // MARK: - Tool Geometry Builder (`PatternDetector.measure` / `PatternDetector.analyze`)
+
+    private static func buildToolDrawing(
+        model: ChartCanvasModel,
+        overlay: ChartToolOverlay,
+        frame: ChartFrame,
+        plotRect: CGRect
+    ) -> ResolvedToolDrawing {
+        let pFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+
+        switch overlay.tool {
+        case .measure(let kind):
+            let m = PatternDetector.measure(
+                kind: kind,
+                bars: model.bars,
+                from: overlay.start.barIndex,
+                startPrice: overlay.start.price,
+                to: overlay.end.barIndex,
+                endPrice: overlay.end.price,
+                interval: model.interval,
+                decimals: model.decimals
+            )
+            let x0 = ChartMath.cg(frame.x(forBarAt: m.startBarIndex))
+            let x1 = ChartMath.cg(frame.x(forBarAt: m.endBarIndex))
+            let y0 = ChartMath.cg(frame.y(forPrice: m.startPrice))
+            let y1 = ChartMath.cg(frame.y(forPrice: m.endPrice))
+
+            var box: CGRect?
+            var segs: [ResolvedToolDrawing.Segment] = []
+            var dots: [CGPoint] = []
+
+            switch kind {
+            case .ruler:
+                let a = CGPoint(x: x0, y: y0)
+                let b = CGPoint(x: x1, y: y1)
+                segs = [ResolvedToolDrawing.Segment(p0: a, p1: b, isDashed: false)]
+                dots = [a, b]
+            case .priceRange:
+                box = CGRect(x: plotRect.minX, y: min(y0, y1), width: plotRect.width, height: max(1.0, abs(y1 - y0)))
+            case .timeRange:
+                box = CGRect(x: min(x0, x1), y: plotRect.minY, width: max(1.0, abs(x1 - x0)), height: plotRect.height)
+            }
+
+            let rules = m.summaryLines.map { ResolvedToolDrawing.RuleRow(text: $0, isWarning: false) }
+            let title = overlay.titleOverride ?? kind.title
+            let cardLayout = layoutToolResultCard(
+                title: title,
+                clearTitle: overlay.clearActionTitle,
+                rules: rules,
+                plotRect: plotRect
+            )
+
+            return ResolvedToolDrawing(
+                shadedBox: box,
+                segments: segs,
+                anchorDots: dots,
+                labels: [],
+                title: title,
+                clearButtonTitle: overlay.clearActionTitle,
+                rules: rules,
+                cardRect: cardLayout.card,
+                clearButtonRect: cardLayout.clear
+            )
+
+        case .pattern(let kind):
+            let analysis = PatternDetector.analyze(
+                kind: kind,
+                bars: model.bars,
+                from: overlay.start.barIndex,
+                to: overlay.end.barIndex,
+                startPrice: overlay.start.price,
+                endPrice: overlay.end.price
+            )
+
+            var segs: [ResolvedToolDrawing.Segment] = []
+            for seg in analysis.lines {
+                let sx = ChartMath.cg(frame.x(forBarAt: seg.startBarIndex))
+                let sy = ChartMath.cg(frame.y(forPrice: seg.startPrice))
+                var ex = ChartMath.cg(frame.x(forBarAt: seg.endBarIndex))
+                let ey = ChartMath.cg(frame.y(forPrice: seg.endPrice))
+                if seg.isDashed && seg.startBarIndex == seg.endBarIndex {
+                    ex = min(plotRect.maxX, sx + 80.0)
+                }
+                segs.append(ResolvedToolDrawing.Segment(p0: CGPoint(x: sx, y: sy), p1: CGPoint(x: ex, y: ey), isDashed: seg.isDashed))
+            }
+
+            var labels: [ResolvedToolDrawing.PivotLabel] = []
+            for pivot in analysis.pivots where !pivot.label.isEmpty && pivot.label != "H1" && pivot.label != "H2" && pivot.label != "L1" && pivot.label != "L2" {
+                let px = ChartMath.cg(frame.x(forBarAt: pivot.barIndex))
+                let py = ChartMath.cg(frame.y(forPrice: pivot.price))
+                let w = max(24.0, KeelTypography.measureSingleLine(pivot.label, font: pFont).width + 6.0)
+                let ly = pivot.isHigh ? (py - 17.0) : (py + 3.0)
+                labels.append(
+                    ResolvedToolDrawing.PivotLabel(
+                        text: pivot.label,
+                        rect: CGRect(x: px - w * 0.5, y: ly, width: w, height: 14.0)
+                    )
+                )
+            }
+
+            if let nk = analysis.necklinePrice, let firstPivot = analysis.pivots.dropFirst().first {
+                let text = [overlay.necklinePrefix, KeelFormat.decimal(nk, decimals: model.decimals)]
+                    .compactMap { $0 }
+                    .joined(separator: " ")
+                let tw = KeelTypography.measureSingleLine(text, font: pFont).width + 6.0
+                let px = ChartMath.cg(frame.x(forBarAt: firstPivot.barIndex))
+                let py = ChartMath.cg(frame.y(forPrice: nk))
+                labels.append(ResolvedToolDrawing.PivotLabel(text: text, rect: CGRect(x: px, y: py + 3.0, width: tw, height: 14.0)))
+            }
+            if let target = analysis.targetPrice, let lastPivot = analysis.pivots.last {
+                let text = [overlay.targetPrefix, KeelFormat.decimal(target, decimals: model.decimals)]
+                    .compactMap { $0 }
+                    .joined(separator: " ")
+                let tw = KeelTypography.measureSingleLine(text, font: pFont).width + 6.0
+                let px = min(plotRect.maxX - tw - 4.0, ChartMath.cg(frame.x(forBarAt: lastPivot.barIndex)))
+                let py = ChartMath.cg(frame.y(forPrice: target))
+                labels.append(ResolvedToolDrawing.PivotLabel(text: text, rect: CGRect(x: max(plotRect.minX, px), y: py + 3.0, width: tw, height: 14.0)))
+            }
+
+            let rules: [ResolvedToolDrawing.RuleRow]
+            if let msg = analysis.guidanceMessage {
+                rules = [ResolvedToolDrawing.RuleRow(text: msg, isWarning: true)]
+            } else {
+                rules = analysis.ruleChecks.map {
+                    ResolvedToolDrawing.RuleRow(text: $0.formatted, isWarning: !$0.passed)
+                }
+            }
+            let title = overlay.titleOverride ?? analysis.title
+            let cardLayout = layoutToolResultCard(
+                title: title,
+                clearTitle: overlay.clearActionTitle,
+                rules: rules,
+                plotRect: plotRect
+            )
+
+            return ResolvedToolDrawing(
+                shadedBox: nil,
+                segments: segs,
+                anchorDots: [],
+                labels: labels,
+                title: title,
+                clearButtonTitle: overlay.clearActionTitle,
+                rules: rules,
+                cardRect: cardLayout.card,
+                clearButtonRect: cardLayout.clear
+            )
+        }
+    }
+
+    private static func layoutToolResultCard(
+        title: String,
+        clearTitle: String?,
+        rules: [ResolvedToolDrawing.RuleRow],
+        plotRect: CGRect
+    ) -> (card: CGRect, clear: CGRect?) {
+        let titleFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold)
+        let ruleFont = KeelTypography.systemFont(ofSize: 12, weight: .regular)
+        let clearW: CGFloat
+        if let clearTitle, !clearTitle.isEmpty {
+            clearW = KeelTypography.measureSingleLine(clearTitle, font: KeelTypography.systemFont(ofSize: 11, weight: .medium)).width + 12.0
+        } else {
+            clearW = 20.0
+        }
+
+        var maxW = max(220.0, KeelTypography.measureSingleLine(title, font: titleFont).width + clearW + 28.0)
+        for r in rules {
+            maxW = max(maxW, KeelTypography.measureSingleLine(r.text, font: ruleFont).width + 24.0)
+        }
+        let cardW = min(maxW, max(120.0, plotRect.width * 0.65))
+        let cardH = CGFloat(28 + rules.count * 17 + 6)
+        let cardRect = CGRect(
+            x: plotRect.minX + 10.0,
+            y: max(plotRect.minY + 6.0, plotRect.maxY - cardH - 8.0),
+            width: cardW,
+            height: cardH
+        )
+        let clearRect = CGRect(
+            x: cardRect.maxX - clearW - 8.0,
+            y: cardRect.minY + 5.0,
+            width: clearW,
+            height: 20.0
+        )
+        return (cardRect, clearRect)
+    }
+
+    // MARK: - Axis De-Collision & Utility Helpers
+
+    private static func layoutVerticalAxisPills(
+        specs: [(id: String, wantY: Double, height: CGFloat, primary: String, secondary: String?, bell: Bool, style: ResolvedAxisPill.Style, lineId: String?, draggable: Bool)],
+        axisRect: CGRect
+    ) -> [ResolvedAxisPill] {
+        guard !specs.isEmpty, axisRect.width > 8.0, axisRect.height > 18.0 else { return [] }
+
+        let ordered = specs.indices.sorted { a, b in
+            if specs[a].wantY != specs[b].wantY {
+                return specs[a].wantY < specs[b].wantY
+            }
+            return a < b
+        }
+
+        let sortedSpecs = ordered.map { specs[$0] }
+        let targets = sortedSpecs.map { $0.wantY - Double($0.height) * 0.5 }
+        let pitches: [Double] = (0..<(sortedSpecs.count - 1)).map { idx in
+            Double(sortedSpecs[idx].height) + 2.0
+        }
+        let lastH = Double(sortedSpecs[sortedSpecs.count - 1].height)
+        let solvedTops = solveVariablePitch(
+            sortedTargets: targets,
+            pitches: pitches,
+            minFirst: Double(axisRect.minY),
+            maxLast: max(Double(axisRect.minY), Double(axisRect.maxY) - lastH)
+        )
+
+        return sortedSpecs.enumerated().map { rank, item in
+            let pillRect = CGRect(
+                x: axisRect.minX + 2.0,
+                y: ChartMath.cg(solvedTops[rank]),
+                width: max(0, axisRect.width - 4.0),
+                height: item.height
+            )
+            return ResolvedAxisPill(
+                id: item.id,
+                primaryText: item.primary,
+                secondaryText: item.secondary,
+                showsBellIcon: item.bell,
+                rect: pillRect,
+                style: item.style,
+                lineId: item.lineId,
+                isDraggable: item.draggable
+            )
+        }
+    }
+
+    private static func makeTimeAxisCrosshairPill(
+        text: String,
+        centerX: CGFloat,
+        timeAxisRect: CGRect
+    ) -> ResolvedAxisPill {
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+        let pillW = max(72.0, min(timeAxisRect.width - 4.0, KeelTypography.measureSingleLine(text, font: font).width + 16.0))
+        let left = ChartMath.clamp(centerX - pillW * 0.5, timeAxisRect.minX + 2.0, max(timeAxisRect.minX + 2.0, timeAxisRect.maxX - pillW - 2.0))
+        let rect = CGRect(x: left, y: timeAxisRect.minY + 1.0, width: pillW, height: min(17.0, timeAxisRect.height))
+        return ResolvedAxisPill(
+            id: "time-crosshair-pill",
+            primaryText: text,
+            secondaryText: nil,
+            showsBellIcon: false,
+            rect: rect,
+            style: .highContrastPointer,
+            lineId: nil,
+            isDraggable: false
+        )
+    }
+
+    private static func defaultCrosshairTimeLabel(bar: Bar, interval: BarInterval) -> String {
+        let wall = EasternWallTime(date: bar.timestamp)
+        switch interval {
+        case .day1, .week1, .month1:
+            return wall.calendarDate.shortLabel
+        default:
+            return "\(wall.calendarDate.shortLabel) \u{00B7} \(wall.timeLabel)"
+        }
+    }
+
+    private static func intersectsAny(_ candidate: CGRect, in placed: [ChartPlacedTag]) -> Bool {
+        for existing in placed where existing.frame.intersects(candidate) {
+            return true
+        }
+        return false
+    }
+
+    private static func lineTagPriority(_ line: ChartTaggedLine) -> Int {
+        switch line.tone {
+        case .draftEntry, .draftStop, .draftTarget, .draftPegged:
+            return 50
+        case .buyOrder, .sellOrder:
+            return 40
+        case .alert:
+            return 30
+        case .averageCost:
+            return 20
+        case .lastPrice, .neutral:
+            return 10
+        }
+    }
+
+    private static func mapLevelKind(_ tone: ChartLineTone) -> ChartPriceLevelKind {
+        switch tone {
+        case .averageCost:
+            return .averageCost
+        case .buyOrder, .sellOrder:
+            return .order
+        case .alert:
+            return .alert
+        case .draftEntry, .draftStop, .draftTarget, .draftPegged:
+            return .draft
+        case .lastPrice:
+            return .last
+        case .neutral:
+            return .mark
+        }
+    }
+
+    private static func mapPeekRailTone(_ tone: ChartLineTone) -> PeekRailTone {
+        switch tone {
+        case .lastPrice:
+            return .last
+        case .buyOrder, .draftTarget:
+            return .up
+        case .sellOrder, .draftStop:
+            return .down
+        case .alert:
+            return .warn
+        case .averageCost:
+            return .avg
+        case .draftEntry, .draftPegged, .neutral:
+            return .plain
+        }
+    }
+
+    private static func solveVariablePitch(
+        sortedTargets: [Double],
+        pitches: [Double],
+        minFirst: Double,
+        maxLast: Double
+    ) -> [Double] {
+        let n = sortedTargets.count
+        guard n > 0 else { return [] }
+        var offsets = Array(repeating: 0.0, count: n)
+        for i in 1..<n {
+            offsets[i] = offsets[i - 1] + pitches[i - 1]
+        }
+        let zLower = minFirst
+        let zUpper = max(zLower, maxLast - offsets[n - 1])
+
+        var sums: [Double] = []
+        var counts: [Int] = []
+        for k in 0..<n {
+            sums.append(sortedTargets[k] - offsets[k])
+            counts.append(1)
+            while sums.count >= 2 {
+                let last = sums.count - 1
+                if sums[last - 1] / Double(counts[last - 1]) > sums[last] / Double(counts[last]) {
+                    let s = sums.removeLast()
+                    let c = counts.removeLast()
+                    sums[last - 1] += s
+                    counts[last - 1] += c
+                } else {
+                    break
+                }
+            }
+        }
+
+        var result = Array(repeating: 0.0, count: n)
+        var cursor = 0
+        for b in 0..<sums.count {
+            let zMean = min(max(sums[b] / Double(counts[b]), zLower), zUpper)
+            for _ in 0..<counts[b] {
+                result[cursor] = zMean + offsets[cursor]
+                cursor += 1
+            }
+        }
+        return result
+    }
+
+    private static func colorForPeekTone(_ tone: PeekRailTone, theme: KeelTheme) -> NSColor {
+        switch tone {
+        case .last:
+            return theme.accent
+        case .up:
+            return theme.rise
+        case .down:
+            return theme.fall
+        case .warn:
+            return theme.warning
+        case .avg, .plain:
+            return theme.muted
+        }
+    }
+}

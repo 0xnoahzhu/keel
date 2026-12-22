@@ -1,0 +1,872 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import KeelDomain
+import QuartzCore
+
+// MARK: - Incremental Update Telemetry
+
+/// Describes how `ChartCanvasView` scheduled its most recent display pass (`PLAN.md` A12: "a tick redraws the last bar and the labels, not the whole chart").
+public enum ChartUpdateMode: Sendable, Hashable {
+    /// Full layout and static historical base layer redraw.
+    case full
+    /// Incremental live-tick update preserving the cached historical layer and invalidating only `dirtyRects`.
+    case incrementalTick(dirtyRects: [CGRect])
+}
+
+// MARK: - Static Layer Cache Key
+
+private struct StaticHistoricalCacheKey: Equatable {
+    let style: ChartStyle
+    let width: Int
+    let height: Int
+    let scaleTimes100: Int
+    let appearanceName: String
+    let theme: KeelTheme
+    let seriesMode: ChartSeriesMode
+    let candleFillStyle: ChartCandleFillStyle
+    let isFrozen: Bool
+    let isCompactTile: Bool
+    let showsSessionBands: Bool
+    let previousClose: Double?
+    let fromIndex: Int
+    let toIndex: Int
+    let minPriceBits: UInt64
+    let maxPriceBits: UInt64
+    let historicalBars: ArraySlice<Bar>
+    let averages: [ChartAverageSpec]
+    let bollinger: ChartBollingerSpec?
+    let shadedZones: [ChartShadedZone]
+    let volumeProfile: ChartVolumeProfileSpec?
+    let subPaneTitle: String?
+    let subPaneIndicator: ChartSubPaneIndicator?
+    let comparisonSeries: [ChartComparisonSeries]
+    let customPayoff: ChartCustomPayoffSpec?
+}
+
+// MARK: - ChartCanvasView
+
+/// Single programmatic Core Graphics + `CALayer`-backed chart view used across Trade, Charts grid, Space Quick Look (`Peek`),
+/// Order Window, New Alert Window, and Lock Screen (`Q-L6-Stock`) (`PLAN.md` A12, Rules 2, 14, 15, 16).
+@MainActor
+public final class ChartCanvasView: NSView, KeelThemeable {
+    // MARK: - Public Configuration Properties
+
+    public var model: ChartCanvasModel {
+        didSet {
+            handleModelTransition(from: oldValue, to: model)
+        }
+    }
+
+    public var style: ChartStyle {
+        didSet {
+            guard style != oldValue else { return }
+            invalidateFullChart()
+        }
+    }
+
+    public var theme: KeelTheme {
+        didSet {
+            guard theme != oldValue else { return }
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            invalidateFullChart()
+        }
+    }
+
+    // MARK: - Interaction Closures (Zero App State Inside KeelUI)
+
+    public var onHover: ((ChartHoverEvent?) -> Void)?
+    public var onPinBar: ((ChartPinEvent?) -> Void)?
+    public var onLineDragChanged: ((ChartLineDragEvent) -> Void)?
+    public var onLineDragEnded: ((ChartLineDragEvent) -> Void)?
+    public var onLineSelected: ((String) -> Void)?
+    public var onLinePendingDrop: ((String) -> Void)?
+    public var onRightClick: ((ChartContextPriceEvent) -> Void)?
+    public var onOptionClick: ((ChartContextPriceEvent) -> Void)?
+    public var onToolUpdate: ((ChartToolUpdateEvent?) -> Void)?
+    public var onViewportChange: ((ChartViewportEvent) -> Void)?
+    public var onEmptyStateAction: (() -> Void)?
+
+    // MARK: - Inspection & Performance Telemetry
+
+    public private(set) var lastUpdateMode: ChartUpdateMode = .full
+    public private(set) var staticLayerRebuildCount: Int = 0
+
+    // MARK: - Private State & Caches
+
+    private let interaction = ChartInteractionController()
+    private var trackingAreaRef: NSTrackingArea?
+
+    private var cachedLayout: ChartResolvedLayout?
+    private var cachedLayoutSize: CGSize = .zero
+    private var cachedEffectiveModel: ChartCanvasModel?
+    private var cachedOverlayPlan: ChartOverlayPlan?
+
+    private var staticCacheKey: StaticHistoricalCacheKey?
+    private var staticCacheImage: CGImage?
+
+    // MARK: - Initialization
+
+    public init(
+        frame frameRect: NSRect = .zero,
+        model: ChartCanvasModel = ChartCanvasModel(),
+        style: ChartStyle = .full,
+        theme: KeelTheme = .default
+    ) {
+        self.model = model
+        self.style = style
+        self.theme = theme
+        super.init(frame: frameRect)
+
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+
+        interaction.syncWithModel(model)
+        configureAccessibility()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only (Rule 14)")
+    }
+
+    override public var isFlipped: Bool { true }
+    override public var isOpaque: Bool { true }
+    override public var acceptsFirstResponder: Bool { style != .lock }
+
+    override public func setFrameSize(_ newSize: NSSize) {
+        let oldSize = frame.size
+        super.setFrameSize(newSize)
+        if oldSize != newSize {
+            invalidateFullChart()
+        }
+    }
+
+    // MARK: - Public Incremental Tick Entry Point
+
+    /// Updates the forming last bar and price/countdown readout incrementally, redrawing only the last-bar column and label regions.
+    public func applyLiveTick(
+        price: Double,
+        volume: Int? = nil,
+        countdownText: String? = nil
+    ) {
+        self.model = model.applyingLiveTick(
+            price: price,
+            volume: volume,
+            countdownText: countdownText
+        )
+    }
+
+    // MARK: - Public Layout & Tag Inspection
+
+    /// Current resolved geometry for `bounds.size`.
+    public var currentLayout: ChartResolvedLayout {
+        ensureLayoutAndPlan().layout
+    }
+
+    /// Current de-collided overlay plan for `bounds.size`.
+    public var currentOverlayPlan: ChartOverlayPlan {
+        ensureLayoutAndPlan().plan
+    }
+
+    /// All currently placed non-overlapping tags and labels on the canvas.
+    public var placedTags: [ChartPlacedTag] {
+        currentOverlayPlan.placedTags
+    }
+
+    // MARK: - Programmatic Interaction Entry Points (Headless Testing & Accessibility)
+
+    public func simulateHover(at point: CGPoint) {
+        let current = ensureLayoutAndPlan()
+        interaction.handleHover(
+            at: point,
+            model: current.effectiveModel,
+            layout: current.layout,
+            onHover: onHover,
+            requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+        )
+    }
+
+    public func simulateHoverExit() {
+        interaction.handleHoverExit(
+            onHover: onHover,
+            requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+        )
+    }
+
+    public func simulateClick(at point: CGPoint, modifiers: NSEvent.ModifierFlags = []) {
+        let current = ensureLayoutAndPlan()
+        interaction.handlePrimaryDown(
+            at: point,
+            modifiers: modifiers,
+            model: current.effectiveModel,
+            layout: current.layout,
+            plan: current.plan,
+            onOptionClick: onOptionClick,
+            onLineSelected: onLineSelected,
+            onLinePendingDrop: onLinePendingDrop,
+            onToolUpdate: onToolUpdate,
+            onEmptyStateAction: onEmptyStateAction,
+            requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+        )
+        let afterDown = ensureLayoutAndPlan()
+        interaction.handlePrimaryUp(
+            at: point,
+            model: afterDown.effectiveModel,
+            layout: afterDown.layout,
+            onPinBar: onPinBar,
+            onLineDragEnded: onLineDragEnded,
+            onLineSelected: onLineSelected,
+            onToolUpdate: onToolUpdate,
+            requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+        )
+    }
+
+    public func simulateDrag(
+        from startPoint: CGPoint,
+        to endPoint: CGPoint,
+        steps: Int = 4,
+        modifiers: NSEvent.ModifierFlags = [],
+        releaseOnEnd: Bool = true
+    ) {
+        let initial = ensureLayoutAndPlan()
+        interaction.handlePrimaryDown(
+            at: startPoint,
+            modifiers: modifiers,
+            model: initial.effectiveModel,
+            layout: initial.layout,
+            plan: initial.plan,
+            onOptionClick: onOptionClick,
+            onLineSelected: onLineSelected,
+            onLinePendingDrop: onLinePendingDrop,
+            onToolUpdate: onToolUpdate,
+            onEmptyStateAction: onEmptyStateAction,
+            requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+        )
+
+        let totalSteps = max(1, steps)
+        for step in 1...totalSteps {
+            let t = CGFloat(step) / CGFloat(totalSteps)
+            let intermediate = CGPoint(
+                x: startPoint.x + (endPoint.x - startPoint.x) * t,
+                y: startPoint.y + (endPoint.y - startPoint.y) * t
+            )
+            let latest = ensureLayoutAndPlan()
+            interaction.handlePrimaryDrag(
+                to: intermediate,
+                model: latest.effectiveModel,
+                layout: latest.layout,
+                onLineDragChanged: onLineDragChanged,
+                onToolUpdate: onToolUpdate,
+                onViewportChange: onViewportChange,
+                requestRedraw: { [weak self] in self?.invalidateViewportOrOverlays() }
+            )
+        }
+
+        if releaseOnEnd {
+            let finalState = ensureLayoutAndPlan()
+            interaction.handlePrimaryUp(
+                at: endPoint,
+                model: finalState.effectiveModel,
+                layout: finalState.layout,
+                onPinBar: onPinBar,
+                onLineDragEnded: onLineDragEnded,
+                onLineSelected: onLineSelected,
+                onToolUpdate: onToolUpdate,
+                requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+            )
+        }
+    }
+
+    public func simulateRightClick(at point: CGPoint) {
+        let current = ensureLayoutAndPlan()
+        interaction.handleRightClick(
+            at: point,
+            model: current.effectiveModel,
+            layout: current.layout,
+            onRightClick: onRightClick
+        )
+    }
+
+    public func simulateScroll(deltaX: Double, deltaY: Double, at point: CGPoint) {
+        let current = ensureLayoutAndPlan()
+        interaction.handleScroll(
+            deltaX: deltaX,
+            deltaY: deltaY,
+            at: point,
+            model: current.effectiveModel,
+            layout: current.layout,
+            onViewportChange: onViewportChange,
+            requestRedraw: { [weak self] in self?.invalidateFullChart() }
+        )
+    }
+
+    public func simulateMagnify(_ magnification: Double, at point: CGPoint) {
+        let current = ensureLayoutAndPlan()
+        interaction.handleMagnify(
+            magnification: magnification,
+            at: point,
+            model: current.effectiveModel,
+            layout: current.layout,
+            onViewportChange: onViewportChange,
+            requestRedraw: { [weak self] in self?.invalidateFullChart() }
+        )
+    }
+
+    @discardableResult
+    public func simulateEscape() -> Bool {
+        let current = ensureLayoutAndPlan()
+        return interaction.handleEscape(
+            model: current.effectiveModel,
+            onPinBar: onPinBar,
+            onLineDragEnded: onLineDragEnded,
+            onToolUpdate: onToolUpdate,
+            onHover: onHover,
+            requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+        )
+    }
+
+    // MARK: - AppKit Event Responders
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef {
+            removeTrackingArea(trackingAreaRef)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override public func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        simulateHover(at: pt)
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        simulateHoverExit()
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        let pt = convert(event.locationInWindow, from: nil)
+        if event.modifierFlags.contains(.control) {
+            simulateRightClick(at: pt)
+            return
+        }
+        let current = ensureLayoutAndPlan()
+        interaction.handlePrimaryDown(
+            at: pt,
+            modifiers: event.modifierFlags,
+            model: current.effectiveModel,
+            layout: current.layout,
+            plan: current.plan,
+            onOptionClick: onOptionClick,
+            onLineSelected: onLineSelected,
+            onLinePendingDrop: onLinePendingDrop,
+            onToolUpdate: onToolUpdate,
+            onEmptyStateAction: onEmptyStateAction,
+            requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+        )
+    }
+
+    override public func mouseDragged(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let current = ensureLayoutAndPlan()
+        interaction.handlePrimaryDrag(
+            to: pt,
+            model: current.effectiveModel,
+            layout: current.layout,
+            onLineDragChanged: onLineDragChanged,
+            onToolUpdate: onToolUpdate,
+            onViewportChange: onViewportChange,
+            requestRedraw: { [weak self] in self?.invalidateViewportOrOverlays() }
+        )
+    }
+
+    override public func mouseUp(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let current = ensureLayoutAndPlan()
+        interaction.handlePrimaryUp(
+            at: pt,
+            model: current.effectiveModel,
+            layout: current.layout,
+            onPinBar: onPinBar,
+            onLineDragEnded: onLineDragEnded,
+            onLineSelected: onLineSelected,
+            onToolUpdate: onToolUpdate,
+            requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
+        )
+    }
+
+    override public func rightMouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        simulateRightClick(at: pt)
+    }
+
+    override public func scrollWheel(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        simulateScroll(
+            deltaX: Double(event.scrollingDeltaX),
+            deltaY: Double(event.scrollingDeltaY),
+            at: pt
+        )
+    }
+
+    override public func magnify(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        simulateMagnify(Double(event.magnification), at: pt)
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        // KeyCode 53 = Escape
+        if event.keyCode == 53 {
+            if simulateEscape() { return }
+        }
+        let mid = CGPoint(x: bounds.midX, y: bounds.midY)
+        switch event.charactersIgnoringModifiers {
+        case "+", "=":
+            simulateMagnify(0.25, at: mid)
+        case "-":
+            simulateMagnify(-0.25, at: mid)
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    override public func cancelOperation(_ sender: Any?) {
+        _ = simulateEscape()
+    }
+
+    // MARK: - Core Graphics Drawing (`draw(_:)`)
+
+    override public func draw(_ dirtyRect: NSRect) {
+        guard let cgCtx = NSGraphicsContext.current?.cgContext else { return }
+        let targetRect = dirtyRect.intersection(bounds)
+        guard targetRect.width > 0, targetRect.height > 0 else { return }
+
+        let state = ensureLayoutAndPlan()
+        let scale = resolvedBackingScale()
+        let appearanceSig = currentAppearanceSignature()
+
+        // 1. Obtain or render the 2x static historical bitmap (`bars[fromIndex ..< toIndex]`, grid, bands, VAP, MAs)
+        let staticImage = resolveStaticHistoricalImage(
+            effectiveModel: state.effectiveModel,
+            layout: state.layout,
+            scale: scale,
+            appearanceSignature: appearanceSig
+        )
+
+        cgCtx.saveGState()
+        cgCtx.clip(to: targetRect)
+
+        if let staticImage {
+            // Blit cached static image right-side-up inside flipped `NSView` coordinates
+            cgCtx.saveGState()
+            cgCtx.translateBy(x: 0.0, y: state.layout.viewSize.height)
+            cgCtx.scaleBy(x: 1.0, y: -1.0)
+            cgCtx.draw(staticImage, in: CGRect(origin: .zero, size: state.layout.viewSize))
+            cgCtx.restoreGState()
+        } else {
+            ChartDrawing.drawStaticHistoricalLayer(
+                in: cgCtx,
+                model: state.effectiveModel,
+                layout: state.layout,
+                theme: theme
+            )
+        }
+
+        // 2. Draw forming last bar (`toIndex`) and its final indicator segment (`toIndex - 1 ... toIndex`)
+        ChartDrawing.drawLiveLastBarLayer(
+            in: cgCtx,
+            model: state.effectiveModel,
+            layout: state.layout,
+            theme: theme
+        )
+
+        // 3. Draw de-collided overlays, lines, tags, leader rail, callouts, ruler/patterns, marks, and crosshair
+        ChartOverlays.draw(
+            in: cgCtx,
+            model: state.effectiveModel,
+            layout: state.layout,
+            plan: state.plan,
+            theme: theme
+        )
+
+        cgCtx.restoreGState()
+    }
+
+    // MARK: - Incremental Tick Diffing & Cache Management
+
+    private func handleModelTransition(from oldModel: ChartCanvasModel, to newModel: ChartCanvasModel) {
+        if !interaction.isDraggingLine {
+            interaction.syncWithModel(newModel)
+        }
+        configureAccessibility()
+
+        let currentSize = resolvedCanvasSize()
+        guard currentSize.width >= 2,
+              currentSize.height >= 2,
+              let prevLayout = cachedLayout,
+              let prevPlan = cachedOverlayPlan,
+              cachedLayoutSize == currentSize else {
+            invalidateFullChart()
+            return
+        }
+
+        let nextEffective = buildEffectiveModel(base: newModel)
+        let nextLayout = ChartResolvedLayout.build(model: nextEffective, style: style, size: currentSize)
+        let nextPlan = ChartOverlays.plan(
+            model: nextEffective,
+            layout: nextLayout,
+            activeDragPriceByLineId: interaction.activeDragPrices,
+            hoverCrosshairOverride: liveHoverCrosshairState()
+        )
+
+        if let dirtyRects = computeIncrementalTickDirtyRects(
+            oldModel: cachedEffectiveModel ?? oldModel,
+            oldLayout: prevLayout,
+            oldPlan: prevPlan,
+            newModel: nextEffective,
+            newLayout: nextLayout,
+            newPlan: nextPlan
+        ) {
+            cachedEffectiveModel = nextEffective
+            cachedLayout = nextLayout
+            cachedOverlayPlan = nextPlan
+            lastUpdateMode = .incrementalTick(dirtyRects: dirtyRects)
+            for rect in dirtyRects where rect.width > 0 && rect.height > 0 {
+                setNeedsDisplay(rect)
+            }
+        } else {
+            cachedEffectiveModel = nextEffective
+            cachedLayout = nextLayout
+            cachedOverlayPlan = nextPlan
+            cachedLayoutSize = currentSize
+            lastUpdateMode = .full
+            needsDisplay = true
+        }
+    }
+
+    private func computeIncrementalTickDirtyRects(
+        oldModel: ChartCanvasModel,
+        oldLayout: ChartResolvedLayout,
+        oldPlan: ChartOverlayPlan,
+        newModel: ChartCanvasModel,
+        newLayout: ChartResolvedLayout,
+        newPlan: ChartOverlayPlan
+    ) -> [CGRect]? {
+        guard !newModel.bars.isEmpty,
+              oldModel.bars.count == newModel.bars.count,
+              oldLayout.style == newLayout.style,
+              oldLayout.isCompactSparkTile == newLayout.isCompactSparkTile,
+              oldLayout.frame.fromIndex == newLayout.frame.fromIndex,
+              oldLayout.frame.toIndex == newLayout.frame.toIndex,
+              abs(oldLayout.frame.minPrice - newLayout.frame.minPrice) < 1e-9,
+              abs(oldLayout.frame.maxPrice - newLayout.frame.maxPrice) < 1e-9,
+              oldModel.seriesMode == newModel.seriesMode,
+              oldModel.candleFillStyle == newModel.candleFillStyle,
+              oldModel.isFrozen == newModel.isFrozen,
+              oldModel.showsSessionBands == newModel.showsSessionBands,
+              oldModel.previousClose == newModel.previousClose,
+              oldModel.averages == newModel.averages,
+              oldModel.bollinger == newModel.bollinger,
+              oldModel.shadedZones == newModel.shadedZones,
+              oldModel.volumeProfile == newModel.volumeProfile,
+              oldModel.subPane == newModel.subPane,
+              oldModel.lines == newModel.lines,
+              oldModel.marks == newModel.marks,
+              oldModel.pinnedBar == newModel.pinnedBar,
+              oldModel.toolOverlay == newModel.toolOverlay,
+              oldModel.comparisonSeries == newModel.comparisonSeries,
+              oldModel.customPayoff == newModel.customPayoff,
+              oldModel.bars.dropLast() == newModel.bars.dropLast() else {
+            return nil
+        }
+
+        let frame = newLayout.frame
+        let toIdx = frame.toIndex
+        let prevIdx = max(frame.fromIndex, toIdx - 1)
+
+        var rects: [CGRect] = []
+
+        // 1. Forming bar column (`prevIdx...toIdx` covering candle body/wick, volume bar, last MA/BOLL/subPane segment, and `.stage` 7.5 pt now-dot halo)
+        let haloPad: CGFloat = newLayout.style == .stage ? 9.0 : 2.0
+        let colMinX = max(
+            CGFloat(frame.plot.minX),
+            min(
+                ChartMath.cg(frame.x(forBarAt: prevIdx)) - max(2.0, ChartMath.cg(frame.barWidth) * 0.5 + 2.0),
+                ChartMath.cg(frame.x(forBarAt: toIdx)) - haloPad
+            )
+        )
+        let colMaxX = min(
+            CGFloat(frame.plot.maxX),
+            ChartMath.cg(frame.x(forBarAt: toIdx)) + max(ChartMath.cg(frame.step), ChartMath.cg(frame.barWidth)) + 3.0
+        )
+        let colMaxY: CGFloat
+        if let sub = newLayout.subPane {
+            colMaxY = sub.plotRect.maxY
+        } else if let vol = frame.volumeBox {
+            colMaxY = ChartMath.cg(vol.maxY)
+        } else {
+            colMaxY = ChartMath.cg(frame.plot.maxY)
+        }
+        let barColumnRect = CGRect(
+            x: colMinX,
+            y: ChartMath.cg(frame.plot.minY),
+            width: max(4.0, colMaxX - colMinX),
+            height: max(4.0, colMaxY - ChartMath.cg(frame.plot.minY))
+        )
+        rects.append(barColumnRect)
+
+        // 2. Last-price label pill in right gutter / Peek rail
+        if oldPlan.lastPriceTagRect != newPlan.lastPriceTagRect
+            || oldModel.lastPrice != newModel.lastPrice
+            || oldModel.countdownText != newModel.countdownText
+            || oldModel.bars[toIdx].close != newModel.bars[toIdx].close {
+            if let rOld = oldPlan.lastPriceTagRect, let rNew = newPlan.lastPriceTagRect {
+                rects.append(rOld.union(rNew).insetBy(dx: -2.0, dy: -16.0).intersection(bounds))
+            } else if let rOnly = newPlan.lastPriceTagRect ?? oldPlan.lastPriceTagRect {
+                rects.append(rOnly.insetBy(dx: -2.0, dy: -16.0).intersection(bounds))
+            }
+        }
+
+        // 3. Thin 3 pt horizontal hairlines at old/new last-price dotted line Y when close moved vertically
+        if oldPlan.lastPriceLineY != newPlan.lastPriceLineY {
+            let lineStartX: CGFloat = (newLayout.style == .stage)
+                ? ChartMath.cg(frame.x(forBarAt: toIdx))
+                : ChartMath.cg(frame.plot.minX)
+            let lineEndX: CGFloat = (newLayout.style == .stage)
+                ? ChartMath.cg(newLayout.stageGeometry?.knotX ?? frame.plot.maxX)
+                : ChartMath.cg(frame.plot.maxX)
+            let lineW = max(0, lineEndX - lineStartX)
+            if lineW > 0 {
+                if let yOld = oldPlan.lastPriceLineY {
+                    rects.append(CGRect(x: lineStartX, y: yOld - 1.5, width: lineW, height: 3.0))
+                }
+                if let yNew = newPlan.lastPriceLineY, yNew != oldPlan.lastPriceLineY {
+                    rects.append(CGRect(x: lineStartX, y: yNew - 1.5, width: lineW, height: 3.0))
+                }
+            }
+        }
+
+        // 4. Visible high/low callout boxes if the forming bar touched a new extreme text position
+        if oldPlan.extremeCallouts != newPlan.extremeCallouts {
+            for c in oldPlan.extremeCallouts {
+                rects.append(c.textRect.insetBy(dx: -26.0, dy: -4.0).intersection(bounds))
+            }
+            for c in newPlan.extremeCallouts {
+                rects.append(c.textRect.insetBy(dx: -26.0, dy: -4.0).intersection(bounds))
+            }
+        }
+
+        return rects
+    }
+
+    private func resolveStaticHistoricalImage(
+        effectiveModel: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        scale: CGFloat,
+        appearanceSignature: String
+    ) -> CGImage? {
+        let w = max(1, Int(layout.viewSize.width.rounded()))
+        let h = max(1, Int(layout.viewSize.height.rounded()))
+        let pixelW = max(1, Int((layout.viewSize.width * scale).rounded()))
+        let pixelH = max(1, Int((layout.viewSize.height * scale).rounded()))
+
+        let histSlice: ArraySlice<Bar> = effectiveModel.bars.count > 1
+            ? effectiveModel.bars.dropLast()
+            : effectiveModel.bars[...]
+
+        let key = StaticHistoricalCacheKey(
+            style: layout.style,
+            width: w,
+            height: h,
+            scaleTimes100: Int((scale * 100.0).rounded()),
+            appearanceName: appearanceSignature,
+            theme: theme,
+            seriesMode: effectiveModel.seriesMode,
+            candleFillStyle: effectiveModel.candleFillStyle,
+            isFrozen: effectiveModel.isFrozen,
+            isCompactTile: layout.isCompactSparkTile,
+            showsSessionBands: effectiveModel.showsSessionBands,
+            previousClose: effectiveModel.previousClose,
+            fromIndex: layout.frame.fromIndex,
+            toIndex: layout.frame.toIndex,
+            minPriceBits: layout.frame.minPrice.bitPattern,
+            maxPriceBits: layout.frame.maxPrice.bitPattern,
+            historicalBars: histSlice,
+            averages: effectiveModel.averages,
+            bollinger: effectiveModel.bollinger,
+            shadedZones: effectiveModel.shadedZones,
+            volumeProfile: effectiveModel.volumeProfile,
+            subPaneTitle: effectiveModel.subPane?.title,
+            subPaneIndicator: effectiveModel.subPane?.indicator,
+            comparisonSeries: effectiveModel.comparisonSeries,
+            customPayoff: effectiveModel.customPayoff
+        )
+
+        if key == staticCacheKey, let cached = staticCacheImage {
+            return cached
+        }
+
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let bitmapCtx = CGContext(
+                  data: nil,
+                  width: pixelW,
+                  height: pixelH,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: colorSpace,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+              ) else {
+            return nil
+        }
+
+        // Flip offscreen bitmap context to top-left origin matching `isFlipped == true`
+        bitmapCtx.translateBy(x: 0.0, y: CGFloat(pixelH))
+        bitmapCtx.scaleBy(x: scale, y: -scale)
+
+        let activeAppearance = NSAppearance.currentDrawing()
+        activeAppearance.performAsCurrentDrawingAppearance {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmapCtx, flipped: true)
+            ChartDrawing.drawStaticHistoricalLayer(
+                in: bitmapCtx,
+                model: effectiveModel,
+                layout: layout,
+                theme: theme
+            )
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
+        guard let builtImage = bitmapCtx.makeImage() else {
+            return nil
+        }
+
+        staticCacheKey = key
+        staticCacheImage = builtImage
+        staticLayerRebuildCount += 1
+        return builtImage
+    }
+
+    // MARK: - Layout & Invalidation Helpers
+
+    private func ensureLayoutAndPlan() -> (
+        effectiveModel: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        plan: ChartOverlayPlan
+    ) {
+        let size = resolvedCanvasSize()
+        let effective = buildEffectiveModel(base: model)
+
+        let resolvedLayout: ChartResolvedLayout
+        if let existing = cachedLayout,
+           cachedLayoutSize == size,
+           cachedEffectiveModel == effective {
+            resolvedLayout = existing
+        } else {
+            resolvedLayout = ChartResolvedLayout.build(model: effective, style: style, size: size)
+            cachedLayout = resolvedLayout
+            cachedLayoutSize = size
+            cachedEffectiveModel = effective
+        }
+
+        let plan = ChartOverlays.plan(
+            model: effective,
+            layout: resolvedLayout,
+            activeDragPriceByLineId: interaction.activeDragPrices,
+            hoverCrosshairOverride: liveHoverCrosshairState()
+        )
+        cachedOverlayPlan = plan
+        return (effective, resolvedLayout, plan)
+    }
+
+    private func buildEffectiveModel(base: ChartCanvasModel) -> ChartCanvasModel {
+        var copy = base
+        if let liveRange = interaction.liveVisibleRange {
+            copy.visibleRange = liveRange
+        }
+        if let liveTool = interaction.liveToolOverlay {
+            copy.toolOverlay = liveTool
+        }
+        if let livePin = interaction.livePinnedBarIndex {
+            if copy.pinnedBar?.barIndex != livePin {
+                copy.pinnedBar = ChartPinnedBar(
+                    barIndex: livePin,
+                    volumeBadgeText: copy.pinnedBar?.volumeBadgeText
+                )
+            }
+        }
+        return copy
+    }
+
+    private func liveHoverCrosshairState() -> ChartCrosshairState? {
+        guard let pt = interaction.liveHoverPoint else { return nil }
+        return .pointer(x: Double(pt.x), y: Double(pt.y), timeText: nil)
+    }
+
+    private func invalidateFullChart() {
+        cachedLayout = nil
+        cachedOverlayPlan = nil
+        cachedEffectiveModel = nil
+        lastUpdateMode = .full
+        needsDisplay = true
+    }
+
+    private func invalidateViewportOrOverlays() {
+        cachedLayout = nil
+        cachedOverlayPlan = nil
+        cachedEffectiveModel = nil
+        needsDisplay = true
+    }
+
+    private func invalidateOverlaysOnly() {
+        cachedOverlayPlan = nil
+        needsDisplay = true
+    }
+
+    private func resolvedCanvasSize() -> CGSize {
+        let w = bounds.width > 0 ? bounds.width : 640.0
+        let h = bounds.height > 0 ? bounds.height : 360.0
+        return CGSize(width: w, height: h)
+    }
+
+    private func resolvedBackingScale() -> CGFloat {
+        if let winScale = window?.backingScaleFactor, winScale >= 1.0 {
+            return winScale
+        }
+        return 2.0
+    }
+
+    private func currentAppearanceSignature() -> String {
+        let active = NSAppearance.currentDrawing()
+        let matched = active.bestMatch(from: [
+            .accessibilityHighContrastDarkAqua,
+            .darkAqua,
+            .accessibilityHighContrastAqua,
+            .aqua
+        ])
+        return matched?.rawValue ?? active.name.rawValue
+    }
+
+    private func configureAccessibility() {
+        if style == .lock {
+            setAccessibilityElement(false)
+            setAccessibilityHidden(true)
+            return
+        }
+        setAccessibilityHidden(false)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        if let summary = model.accessibilitySummary, !summary.isEmpty {
+            setAccessibilityLabel(summary)
+        }
+    }
+}

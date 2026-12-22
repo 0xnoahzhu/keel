@@ -1,0 +1,705 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import KeelDomain
+
+// MARK: - Interaction Event Payloads (100% Closure-Driven, Zero App State)
+
+/// Pointer hover readout over a bar and price coordinate (`PLAN.md` A12).
+public struct ChartHoverEvent: Sendable, Hashable {
+    public let barIndex: Int
+    public let bar: Bar
+    public let price: Double
+    public let snappedPrice: Double
+    public let locationInView: CGPoint
+    public let isInsidePlot: Bool
+    public let isInsideVolume: Bool
+
+    public init(
+        barIndex: Int,
+        bar: Bar,
+        price: Double,
+        snappedPrice: Double,
+        locationInView: CGPoint,
+        isInsidePlot: Bool,
+        isInsideVolume: Bool
+    ) {
+        self.barIndex = barIndex
+        self.bar = bar
+        self.price = price
+        self.snappedPrice = snappedPrice
+        self.locationInView = locationInView
+        self.isInsidePlot = isInsidePlot
+        self.isInsideVolume = isInsideVolume
+    }
+}
+
+/// Bar pin event emitted on click (`nil` when unpinned via second click or `Esc`).
+public struct ChartPinEvent: Sendable, Hashable {
+    public let barIndex: Int
+    public let bar: Bar
+    public let price: Double
+
+    public init(barIndex: Int, bar: Bar, price: Double) {
+        self.barIndex = barIndex
+        self.bar = bar
+        self.price = price
+    }
+}
+
+/// Price-line drag event with automatic snapping to `ChartCanvasModel.priceStep`.
+public struct ChartLineDragEvent: Sendable, Hashable {
+    public let lineId: String
+    public let originalPrice: Double
+    public let price: Double
+    public let isCancelled: Bool
+
+    public init(
+        lineId: String,
+        originalPrice: Double,
+        price: Double,
+        isCancelled: Bool
+    ) {
+        self.lineId = lineId
+        self.originalPrice = originalPrice
+        self.price = price
+        self.isCancelled = isCancelled
+    }
+}
+
+/// Right-click or `⌥`-click event carrying exact, tick-snapped, and `0.05`-alert-snapped prices (`ALERTS2.md` §Choices).
+public struct ChartContextPriceEvent: Sendable, Hashable {
+    public let barIndex: Int?
+    public let bar: Bar?
+    public let rawPrice: Double
+    public let snappedPrice: Double
+    public let alertSnappedPrice: Double
+    public let locationInView: CGPoint
+
+    public init(
+        barIndex: Int?,
+        bar: Bar?,
+        rawPrice: Double,
+        snappedPrice: Double,
+        alertSnappedPrice: Double,
+        locationInView: CGPoint
+    ) {
+        self.barIndex = barIndex
+        self.bar = bar
+        self.rawPrice = rawPrice
+        self.snappedPrice = snappedPrice
+        self.alertSnappedPrice = alertSnappedPrice
+        self.locationInView = locationInView
+    }
+}
+
+/// Live or completed Measure / Pattern drawing event.
+public struct ChartToolUpdateEvent: Sendable, Hashable {
+    public let overlay: ChartToolOverlay
+    public let measurement: ChartMeasurement?
+    public let pattern: PatternAnalysis?
+    public let isCompleted: Bool
+
+    public init(
+        overlay: ChartToolOverlay,
+        measurement: ChartMeasurement?,
+        pattern: PatternAnalysis?,
+        isCompleted: Bool
+    ) {
+        self.overlay = overlay
+        self.measurement = measurement
+        self.pattern = pattern
+        self.isCompleted = isCompleted
+    }
+}
+
+/// Visible bar range emitted when scrolling, pinching to zoom, or dragging to pan.
+public struct ChartViewportEvent: Sendable, Hashable {
+    public let visibleRange: ClosedRange<Int>
+    public var visibleCount: Int { visibleRange.count }
+
+    public init(visibleRange: ClosedRange<Int>) {
+        self.visibleRange = visibleRange
+    }
+}
+
+// MARK: - ChartInteractionController
+
+/// Pure `@MainActor` state machine translating pointer, wheel, magnify, and keyboard inputs into typed chart events.
+@MainActor
+internal final class ChartInteractionController {
+    private enum ActiveDrag {
+        case line(id: String, originalPrice: Double, startPoint: CGPoint, startLineY: Double, didMove: Bool)
+        case tool(selection: ChartToolSelection, startAnchor: ChartToolAnchor, startPoint: CGPoint, didMove: Bool)
+        case panOrClick(startPoint: CGPoint, initialRange: ClosedRange<Int>, stepWidth: Double, didPan: Bool)
+    }
+
+    private(set) var activeDragPrices: [String: Double] = [:]
+    private(set) var liveHoverPoint: CGPoint?
+    private(set) var liveToolOverlay: ChartToolOverlay?
+    private(set) var livePinnedBarIndex: Int?
+    private(set) var liveVisibleRange: ClosedRange<Int>?
+
+    private var activeDrag: ActiveDrag?
+
+    func syncWithModel(_ model: ChartCanvasModel) {
+        if let modelPin = model.pinnedBar {
+            livePinnedBarIndex = modelPin.barIndex
+        }
+        if let modelRange = model.visibleRange {
+            liveVisibleRange = modelRange
+        } else if let liveRange = liveVisibleRange, !model.bars.isEmpty {
+            let maxIdx = model.bars.count - 1
+            if liveRange.upperBound > maxIdx {
+                liveVisibleRange = nil
+            }
+        } else if model.bars.isEmpty {
+            liveVisibleRange = nil
+        }
+        if model.toolOverlay != nil {
+            liveToolOverlay = nil
+        }
+    }
+
+    var isDraggingLine: Bool {
+        if case .line = activeDrag { return true }
+        return false
+    }
+
+    // MARK: - Hover
+
+    func handleHover(
+        at point: CGPoint,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        onHover: ((ChartHoverEvent?) -> Void)?,
+        requestRedraw: () -> Void
+    ) {
+        guard layout.style != .lock, !model.bars.isEmpty, layout.frame.visibleCount > 0 else { return }
+        let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y))
+        if (cross.isInsidePlot || cross.isInsideVolume), model.bars.indices.contains(cross.barIndex) {
+            liveHoverPoint = point
+            requestRedraw()
+            let snapped = ChartGeometry.snap(cross.price, to: model.priceStep)
+            onHover?(
+                ChartHoverEvent(
+                    barIndex: cross.barIndex,
+                    bar: model.bars[cross.barIndex],
+                    price: cross.price,
+                    snappedPrice: snapped,
+                    locationInView: point,
+                    isInsidePlot: cross.isInsidePlot,
+                    isInsideVolume: cross.isInsideVolume
+                )
+            )
+        } else if liveHoverPoint != nil {
+            liveHoverPoint = nil
+            requestRedraw()
+            onHover?(nil)
+        }
+    }
+
+    func handleHoverExit(
+        onHover: ((ChartHoverEvent?) -> Void)?,
+        requestRedraw: () -> Void
+    ) {
+        guard liveHoverPoint != nil else { return }
+        liveHoverPoint = nil
+        requestRedraw()
+        onHover?(nil)
+    }
+
+    // MARK: - Primary Mouse Down / Drag / Up
+
+    func handlePrimaryDown(
+        at point: CGPoint,
+        modifiers: NSEvent.ModifierFlags,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        plan: ChartOverlayPlan,
+        onOptionClick: ((ChartContextPriceEvent) -> Void)?,
+        onLineSelected: ((String) -> Void)?,
+        onLinePendingDrop: ((String) -> Void)?,
+        onToolUpdate: ((ChartToolUpdateEvent?) -> Void)?,
+        onEmptyStateAction: (() -> Void)?,
+        requestRedraw: () -> Void
+    ) {
+        guard layout.style != .lock else { return }
+
+        // 1. Empty-state button
+        if let emptyRect = plan.emptyStateActionRect, emptyRect.contains(point) {
+            onEmptyStateAction?()
+            return
+        }
+
+        // 2. Measure/Pattern result card Clear button
+        if let clearRect = plan.toolClearButtonRect, clearRect.contains(point) {
+            liveToolOverlay = nil
+            requestRedraw()
+            onToolUpdate?(nil)
+            return
+        }
+
+        // 3. Pending order modification `×` drop button
+        for tag in plan.placedTags {
+            if let dropRect = tag.dropButtonFrame, dropRect.contains(point), let lineId = tag.lineId {
+                onLinePendingDrop?(lineId)
+                return
+            }
+        }
+
+        // 4. `⌥`-click with price (`ALERTS2.md` quick alert / option-click price handler)
+        if modifiers.contains(.option) {
+            if let ev = makeContextPriceEvent(at: point, model: model, layout: layout) {
+                onOptionClick?(ev)
+            }
+            return
+        }
+
+        // 5. Line tag pill or draggable horizontal price line hit
+        if let hitLine = hitTestLine(at: point, model: model, plan: plan) {
+            if hitLine.isDraggable {
+                let lineY = layout.frame.y(forPrice: hitLine.price)
+                activeDrag = .line(
+                    id: hitLine.id,
+                    originalPrice: hitLine.price,
+                    startPoint: point,
+                    startLineY: lineY,
+                    didMove: false
+                )
+            } else {
+                onLineSelected?(hitLine.id)
+            }
+            return
+        }
+
+        // 6. Active Measure or Pattern drawing tool
+        if let toolSelection = model.activeTool, layout.frame.visibleCount > 0 {
+            let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y))
+            guard cross.isInsidePlot, cross.barIndex >= 0 else { return }
+            let anchor = ChartToolAnchor(barIndex: cross.barIndex, price: cross.price)
+            activeDrag = .tool(selection: toolSelection, startAnchor: anchor, startPoint: point, didMove: false)
+            return
+        }
+
+        // 7. Click-to-pin or drag-to-pan inside plot / volume strip
+        guard layout.frame.visibleCount > 0, !model.bars.isEmpty else { return }
+        let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y))
+        guard cross.isInsidePlot || cross.isInsideVolume else { return }
+        let currentRange = layout.frame.fromIndex...layout.frame.toIndex
+        activeDrag = .panOrClick(
+            startPoint: point,
+            initialRange: currentRange,
+            stepWidth: max(1.0, layout.frame.step),
+            didPan: false
+        )
+    }
+
+    func handlePrimaryDrag(
+        to point: CGPoint,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        onLineDragChanged: ((ChartLineDragEvent) -> Void)?,
+        onToolUpdate: ((ChartToolUpdateEvent?) -> Void)?,
+        onViewportChange: ((ChartViewportEvent) -> Void)?,
+        requestRedraw: () -> Void
+    ) {
+        guard let currentDrag = activeDrag else { return }
+
+        switch currentDrag {
+        case .line(let id, let originalPrice, let startPoint, let startLineY, var didMove):
+            let dy = Double(point.y - startPoint.y)
+            if !didMove && abs(dy) < 2.0 { return }
+            didMove = true
+            activeDrag = .line(id: id, originalPrice: originalPrice, startPoint: startPoint, startLineY: startLineY, didMove: true)
+
+            let rawPrice = layout.frame.price(atY: startLineY + dy)
+            let snapped = max(model.priceStep, ChartGeometry.snap(rawPrice, to: model.priceStep))
+            if activeDragPrices[id] != snapped {
+                activeDragPrices[id] = snapped
+                requestRedraw()
+                onLineDragChanged?(
+                    ChartLineDragEvent(
+                        lineId: id,
+                        originalPrice: originalPrice,
+                        price: snapped,
+                        isCancelled: false
+                    )
+                )
+            }
+
+        case .tool(let selection, let startAnchor, let startPoint, var didMove):
+            let dist = hypot(point.x - startPoint.x, point.y - startPoint.y)
+            if !didMove && dist < 2.0 { return }
+            didMove = true
+            activeDrag = .tool(selection: selection, startAnchor: startAnchor, startPoint: startPoint, didMove: true)
+
+            let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y))
+            guard cross.barIndex >= 0 else { return }
+            let endAnchor = ChartToolAnchor(barIndex: cross.barIndex, price: cross.price)
+            let overlay = ChartToolOverlay(tool: selection, start: startAnchor, end: endAnchor)
+            liveToolOverlay = overlay
+            requestRedraw()
+            onToolUpdate?(evaluateToolEvent(overlay: overlay, model: model, isCompleted: false))
+
+        case .panOrClick(let startPoint, let initialRange, let stepWidth, var didPan):
+            let dx = Double(point.x - startPoint.x)
+            let dy = Double(point.y - startPoint.y)
+            if !didPan && hypot(dx, dy) < Double(KeelMetrics.dragActivationThreshold) {
+                return
+            }
+            didPan = true
+            activeDrag = .panOrClick(startPoint: startPoint, initialRange: initialRange, stepWidth: stepWidth, didPan: true)
+
+            guard !model.bars.isEmpty else { return }
+            let deltaBars = Int((-dx / stepWidth).rounded())
+            let newRange = shiftedRange(initialRange, by: deltaBars, totalBars: model.bars.count)
+            if liveVisibleRange != newRange {
+                liveVisibleRange = newRange
+                requestRedraw()
+                onViewportChange?(ChartViewportEvent(visibleRange: newRange))
+            }
+        }
+    }
+
+    func handlePrimaryUp(
+        at point: CGPoint,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        onPinBar: ((ChartPinEvent?) -> Void)?,
+        onLineDragEnded: ((ChartLineDragEvent) -> Void)?,
+        onLineSelected: ((String) -> Void)?,
+        onToolUpdate: ((ChartToolUpdateEvent?) -> Void)?,
+        requestRedraw: () -> Void
+    ) {
+        guard let finishedDrag = activeDrag else { return }
+        activeDrag = nil
+
+        switch finishedDrag {
+        case .line(let id, let originalPrice, _, _, let didMove):
+            let finalPrice = activeDragPrices.removeValue(forKey: id) ?? originalPrice
+            requestRedraw()
+            if didMove {
+                onLineDragEnded?(
+                    ChartLineDragEvent(
+                        lineId: id,
+                        originalPrice: originalPrice,
+                        price: finalPrice,
+                        isCancelled: false
+                    )
+                )
+            } else {
+                onLineSelected?(id)
+            }
+
+        case .tool(_, _, _, let didMove):
+            if didMove, let overlay = liveToolOverlay {
+                requestRedraw()
+                onToolUpdate?(evaluateToolEvent(overlay: overlay, model: model, isCompleted: true))
+            } else {
+                liveToolOverlay = nil
+                requestRedraw()
+            }
+
+        case .panOrClick(_, _, _, let didPan):
+            guard !didPan else { return }
+            let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y))
+            guard (cross.isInsidePlot || cross.isInsideVolume),
+                  model.bars.indices.contains(cross.barIndex) else {
+                return
+            }
+            let currentPin = livePinnedBarIndex ?? model.pinnedBar?.barIndex
+            if currentPin == cross.barIndex {
+                livePinnedBarIndex = nil
+                requestRedraw()
+                onPinBar?(nil)
+            } else {
+                livePinnedBarIndex = cross.barIndex
+                requestRedraw()
+                onPinBar?(
+                    ChartPinEvent(
+                        barIndex: cross.barIndex,
+                        bar: model.bars[cross.barIndex],
+                        price: cross.price
+                    )
+                )
+            }
+        }
+    }
+
+    // MARK: - Right-Click Context Price
+
+    func handleRightClick(
+        at point: CGPoint,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        onRightClick: ((ChartContextPriceEvent) -> Void)?
+    ) {
+        guard layout.style != .lock else { return }
+        if let event = makeContextPriceEvent(at: point, model: model, layout: layout) {
+            onRightClick?(event)
+        }
+    }
+
+    // MARK: - Scroll & Pinch Zoom / Pan
+
+    func handleScroll(
+        deltaX: Double,
+        deltaY: Double,
+        at point: CGPoint,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        onViewportChange: ((ChartViewportEvent) -> Void)?,
+        requestRedraw: () -> Void
+    ) {
+        guard layout.style != .lock, !model.bars.isEmpty, layout.frame.visibleCount > 0 else { return }
+        let current = liveVisibleRange ?? (layout.frame.fromIndex...layout.frame.toIndex)
+
+        if abs(deltaX) > abs(deltaY), abs(deltaX) > 0.1 {
+            let stepBars = Int((-deltaX / max(2.0, layout.frame.step)).rounded())
+            guard stepBars != 0 else { return }
+            let updated = shiftedRange(current, by: stepBars, totalBars: model.bars.count)
+            if updated != current {
+                liveVisibleRange = updated
+                requestRedraw()
+                onViewportChange?(ChartViewportEvent(visibleRange: updated))
+            }
+        } else if abs(deltaY) > 0.1 {
+            // Positive deltaY (scroll up) zooms in; negative zooms out.
+            let factor = pow(1.04, -deltaY)
+            applyZoomFactor(
+                factor,
+                anchorPoint: point,
+                currentRange: current,
+                model: model,
+                layout: layout,
+                onViewportChange: onViewportChange,
+                requestRedraw: requestRedraw
+            )
+        }
+    }
+
+    func handleMagnify(
+        magnification: Double,
+        at point: CGPoint,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        onViewportChange: ((ChartViewportEvent) -> Void)?,
+        requestRedraw: () -> Void
+    ) {
+        guard layout.style != .lock, !model.bars.isEmpty, layout.frame.visibleCount > 0, abs(magnification) > 1e-4 else { return }
+        let current = liveVisibleRange ?? (layout.frame.fromIndex...layout.frame.toIndex)
+        let factor = 1.0 / max(0.25, 1.0 + magnification)
+        applyZoomFactor(
+            factor,
+            anchorPoint: point,
+            currentRange: current,
+            model: model,
+            layout: layout,
+            onViewportChange: onViewportChange,
+            requestRedraw: requestRedraw
+        )
+    }
+
+    // MARK: - Escape Stack (`KU.esc`: Active Drag -> Tool -> Pinned Bar -> Hover)
+
+    @discardableResult
+    func handleEscape(
+        model: ChartCanvasModel,
+        onPinBar: ((ChartPinEvent?) -> Void)?,
+        onLineDragEnded: ((ChartLineDragEvent) -> Void)?,
+        onToolUpdate: ((ChartToolUpdateEvent?) -> Void)?,
+        onHover: ((ChartHoverEvent?) -> Void)?,
+        requestRedraw: () -> Void
+    ) -> Bool {
+        if case .line(let id, let originalPrice, _, _, _) = activeDrag {
+            activeDrag = nil
+            activeDragPrices.removeValue(forKey: id)
+            requestRedraw()
+            onLineDragEnded?(
+                ChartLineDragEvent(
+                    lineId: id,
+                    originalPrice: originalPrice,
+                    price: originalPrice,
+                    isCancelled: true
+                )
+            )
+            return true
+        }
+
+        if case .tool = activeDrag {
+            activeDrag = nil
+            liveToolOverlay = nil
+            requestRedraw()
+            onToolUpdate?(nil)
+            return true
+        }
+
+        if liveToolOverlay != nil || model.toolOverlay != nil || model.activeTool != nil {
+            liveToolOverlay = nil
+            requestRedraw()
+            onToolUpdate?(nil)
+            return true
+        }
+
+        if livePinnedBarIndex != nil || model.pinnedBar != nil {
+            livePinnedBarIndex = nil
+            requestRedraw()
+            onPinBar?(nil)
+            return true
+        }
+
+        if liveHoverPoint != nil {
+            liveHoverPoint = nil
+            requestRedraw()
+            onHover?(nil)
+            return true
+        }
+
+        return false
+    }
+
+    // MARK: - Private Helpers
+
+    private func hitTestLine(
+        at point: CGPoint,
+        model: ChartCanvasModel,
+        plan: ChartOverlayPlan
+    ) -> ChartTaggedLine? {
+        let linesById = Dictionary(uniqueKeysWithValues: model.lines.map { ($0.id, $0) })
+
+        // First check explicit tag pill bounds (in reverse draw order so topmost tag wins)
+        for tag in plan.placedTags.reversed() where tag.category == .plotLineTag || tag.category == .priceAxisTag {
+            if tag.frame.insetBy(dx: -2, dy: -2).contains(point),
+               let lineId = tag.lineId,
+               let line = linesById[lineId] {
+                return line
+            }
+        }
+
+        // Next check +/- 5 pt tolerance along draggable horizontal price lines inside the plot
+        var bestId: String?
+        var bestDistance: CGFloat = 5.5
+        for (lineId, lineY) in plan.draggableLineHitYById {
+            let dist = abs(point.y - lineY)
+            if dist < bestDistance {
+                bestDistance = dist
+                bestId = lineId
+            }
+        }
+        if let bestId, let line = linesById[bestId] {
+            return line
+        }
+        return nil
+    }
+
+    private func makeContextPriceEvent(
+        at point: CGPoint,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout
+    ) -> ChartContextPriceEvent? {
+        let frame = layout.frame
+        let clampedY = min(max(Double(point.y), frame.plot.minY), frame.plot.maxY)
+        let rawPrice = frame.price(atY: clampedY)
+        guard rawPrice.isFinite else { return nil }
+
+        let snapped = max(model.priceStep, ChartGeometry.snap(rawPrice, to: model.priceStep))
+        let alertTick = max(0.05, model.priceStep)
+        let alertSnapped = max(alertTick, ChartGeometry.snap(rawPrice, to: alertTick))
+
+        let barIdx = frame.barIndex(atX: Double(point.x))
+        let validBarIdx = model.bars.indices.contains(barIdx) ? barIdx : nil
+        let bar = validBarIdx.map { model.bars[$0] }
+
+        return ChartContextPriceEvent(
+            barIndex: validBarIdx,
+            bar: bar,
+            rawPrice: rawPrice,
+            snappedPrice: snapped,
+            alertSnappedPrice: alertSnapped,
+            locationInView: point
+        )
+    }
+
+    private func evaluateToolEvent(
+        overlay: ChartToolOverlay,
+        model: ChartCanvasModel,
+        isCompleted: Bool
+    ) -> ChartToolUpdateEvent {
+        switch overlay.tool {
+        case .measure(let kind):
+            let m = PatternDetector.measure(
+                kind: kind,
+                bars: model.bars,
+                from: overlay.start.barIndex,
+                startPrice: overlay.start.price,
+                to: overlay.end.barIndex,
+                endPrice: overlay.end.price,
+                interval: model.interval,
+                decimals: model.decimals
+            )
+            return ChartToolUpdateEvent(overlay: overlay, measurement: m, pattern: nil, isCompleted: isCompleted)
+
+        case .pattern(let kind):
+            let p = PatternDetector.analyze(
+                kind: kind,
+                bars: model.bars,
+                from: overlay.start.barIndex,
+                to: overlay.end.barIndex,
+                startPrice: overlay.start.price,
+                endPrice: overlay.end.price
+            )
+            return ChartToolUpdateEvent(overlay: overlay, measurement: nil, pattern: p, isCompleted: isCompleted)
+        }
+    }
+
+    private func shiftedRange(_ range: ClosedRange<Int>, by delta: Int, totalBars: Int) -> ClosedRange<Int> {
+        guard totalBars > 0 else { return 0...0 }
+        let span = max(1, min(totalBars, range.count))
+        let maxStart = max(0, totalBars - span)
+        let newStart = min(max(0, range.lowerBound + delta), maxStart)
+        let newEnd = min(totalBars - 1, newStart + span - 1)
+        return newStart...newEnd
+    }
+
+    private func applyZoomFactor(
+        _ factor: Double,
+        anchorPoint: CGPoint,
+        currentRange: ClosedRange<Int>,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        onViewportChange: ((ChartViewportEvent) -> Void)?,
+        requestRedraw: () -> Void
+    ) {
+        let total = model.bars.count
+        guard total > 1 else { return }
+        let minBars = min(total, 8)
+        let currentCount = currentRange.count
+        var desiredCount = Int((Double(currentCount) * factor).rounded())
+        if desiredCount == currentCount {
+            desiredCount = factor < 1.0 ? (currentCount - 1) : (currentCount + 1)
+        }
+        let clampedCount = min(max(minBars, desiredCount), total)
+        guard clampedCount != currentCount else { return }
+
+        let anchorBar = layout.frame.barIndex(atX: Double(anchorPoint.x))
+        let validAnchor = (anchorBar >= currentRange.lowerBound && anchorBar <= currentRange.upperBound)
+            ? anchorBar
+            : currentRange.upperBound
+        let anchorRatio = currentCount > 1
+            ? Double(validAnchor - currentRange.lowerBound) / Double(currentCount - 1)
+            : 1.0
+
+        let rawStart = Int((Double(validAnchor) - anchorRatio * Double(clampedCount - 1)).rounded())
+        let maxStart = max(0, total - clampedCount)
+        let start = min(max(0, rawStart), maxStart)
+        let end = min(total - 1, start + clampedCount - 1)
+        let updated = start...end
+
+        if updated != currentRange {
+            liveVisibleRange = updated
+            requestRedraw()
+            onViewportChange?(ChartViewportEvent(visibleRange: updated))
+        }
+    }
+}
