@@ -73,9 +73,25 @@ public struct CachedLockBarsRecord: Sendable, Hashable, Codable, Identifiable {
     public let cachedAt: Date
 
     public init(symbol: String, bars: [Bar], cachedAt: Date) throws(DomainScopeError) {
-        self.symbol = try Contract.normalizeUSSymbol(symbol)
-        self.bars = bars.sorted { $0.timestamp < $1.timestamp }
+        let normalized = try Contract.normalizeUSSymbol(symbol)
+        // Lock Screen Stocks hold tradable US stocks and ETFs only, never read-only indices (`LOCK-SYMBOLS.md` §4).
+        _ = try Contract.option(underlying: normalized, expiry: "20261218", strike: 100, right: .call)
+        var byTimestamp: [Date: Bar] = [:]
+        for bar in bars {
+            byTimestamp[bar.timestamp] = bar
+        }
+        self.symbol = normalized
+        self.bars = byTimestamp.values.sorted { $0.timestamp < $1.timestamp }
         self.cachedAt = cachedAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            symbol: try container.decode(String.self, forKey: .symbol),
+            bars: try container.decode([Bar].self, forKey: .bars),
+            cachedAt: try container.decode(Date.self, forKey: .cachedAt)
+        )
     }
 
     public var id: String { symbol }
@@ -121,7 +137,20 @@ public struct HeldOptionBarSeries: Sendable, Hashable, Codable, Identifiable {
     }
 
     public var id: String {
-        "\(contract.id)__\(interval.rawValue)"
+        Self.storageKey(for: contract, interval: interval)
+    }
+
+    internal static func storageKey(for contract: Contract, interval: BarInterval) -> String {
+        var base = contract.id
+        if let opt = contract.option {
+            if let tc = opt.tradingClass, !tc.isEmpty, tc != contract.symbol {
+                base += "-tc-\(tc)"
+            }
+            if opt.multiplier != 100 {
+                base += "-m\(opt.multiplier)"
+            }
+        }
+        return "\(base)__\(interval.rawValue)"
     }
 }
 
@@ -423,13 +452,13 @@ public actor DiskStore {
         try cacheContracts([CachedContractRecord(contract: contract, timeZoneId: timeZoneId, cachedAt: now)])
     }
 
-    /// Caches or updates a batch of contract records under `caches/contracts.json`, deduplicating by canonical `Contract.id` and `conId`.
+    /// Caches or updates a batch of contract records under `caches/contracts.json`, deduplicating by exact contract identity and `conId`.
     public func cacheContracts(_ incoming: [CachedContractRecord]) throws(StorageError) {
         guard !incoming.isEmpty else { return }
         var existing = try allCachedContracts()
         for record in incoming {
             existing.removeAll { candidate in
-                if candidate.contract.id == record.contract.id {
+                if Self.sameContractCacheIdentity(candidate.contract, record.contract) {
                     return true
                 }
                 if let lhsConId = candidate.contract.conId, let rhsConId = record.contract.conId, lhsConId == rhsConId {
@@ -443,6 +472,15 @@ public actor DiskStore {
         try writeJSON(ContractCacheEnvelope(records: existing), to: contractsCacheFileURL)
     }
 
+    private static func sameContractCacheIdentity(_ lhs: Contract, _ rhs: Contract) -> Bool {
+        guard lhs.id == rhs.id else { return false }
+        if lhs.kind == .option || rhs.kind == .option {
+            return lhs.multiplier == rhs.multiplier
+                && (lhs.option?.tradingClass ?? lhs.symbol) == (rhs.option?.tradingClass ?? rhs.symbol)
+        }
+        return true
+    }
+
     /// Looks up a cached contract by canonical `Contract.id` (e.g. `"stock:NVDA"` or `"TSLA-20261218-340-P"`).
     public func cachedContract(id: String) throws(StorageError) -> CachedContractRecord? {
         try allCachedContracts().first { $0.contract.id == id }
@@ -454,11 +492,16 @@ public actor DiskStore {
     }
 
     /// Looks up a cached stock/ETF/index contract by symbol (normalizing `BRK.B` -> `BRK B`).
+    /// When `kind` is `nil`, option contracts sharing the underlying `symbol` are excluded so `"TSLA-..."` options never shadow `"stock:TSLA"`.
     public func cachedContract(symbol: String, kind: AssetKind? = nil) throws(StorageError) -> CachedContractRecord? {
         let normalized = (try? Contract.normalizeUSSymbol(symbol))
             ?? symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         return try allCachedContracts().first { record in
-            record.contract.symbol == normalized && (kind == nil || record.contract.kind == kind)
+            guard record.contract.symbol == normalized else { return false }
+            if let kind {
+                return record.contract.kind == kind
+            }
+            return record.contract.kind != .option
         }
     }
 
@@ -648,7 +691,7 @@ public actor DiskStore {
         contract: Contract,
         interval: BarInterval
     ) throws(StorageError) -> URL {
-        let rawName = "\(contract.id)__\(interval.rawValue)"
+        let rawName = HeldOptionBarSeries.storageKey(for: contract, interval: interval)
         let sanitized = try Self.sanitizeFilenameComponent(rawName)
         return heldOptionBarsDirectory.appendingPathComponent("\(sanitized).json", isDirectory: false)
     }
@@ -681,6 +724,63 @@ public actor DiskStore {
         guard candidatePath == rootPath || candidatePath.hasPrefix(rootPrefix) else {
             throw .pathOutsideRoot(candidatePath)
         }
+
+        let resolvedRootPath = try Self.canonicalResolvedPath(rootDirectory, reportedPath: rootPath)
+        let resolvedRootPrefix = resolvedRootPath.hasSuffix("/") ? resolvedRootPath : (resolvedRootPath + "/")
+        let resolvedCandidatePath = try Self.canonicalResolvedPath(url, reportedPath: candidatePath)
+        guard resolvedCandidatePath == resolvedRootPath || resolvedCandidatePath.hasPrefix(resolvedRootPrefix) else {
+            throw .pathOutsideRoot(candidatePath)
+        }
+    }
+
+    private static func canonicalResolvedPath(
+        _ url: URL,
+        reportedPath: String,
+        depth: Int = 0
+    ) throws(StorageError) -> String {
+        guard depth <= 16 else {
+            throw .pathOutsideRoot(reportedPath)
+        }
+        let standardized = url.standardizedFileURL
+        let fm = FileManager.default
+        var current = standardized
+        var trailingComponents: [String] = []
+
+        while true {
+            let path = current.path(percentEncoded: false)
+            if path == "/" || path.isEmpty {
+                break
+            }
+            if let attrs = try? fm.attributesOfItem(atPath: path) {
+                if (attrs[.type] as? FileAttributeType) == .typeSymbolicLink,
+                   let destination = try? fm.destinationOfSymbolicLink(atPath: path) {
+                    let linkTarget: URL
+                    if destination.hasPrefix("/") {
+                        linkTarget = URL(fileURLWithPath: destination)
+                    } else {
+                        linkTarget = current.deletingLastPathComponent().appendingPathComponent(destination)
+                    }
+                    var combined = linkTarget.standardizedFileURL
+                    for component in trailingComponents.reversed() {
+                        combined.appendPathComponent(component, isDirectory: false)
+                    }
+                    return try canonicalResolvedPath(combined, reportedPath: reportedPath, depth: depth + 1)
+                }
+                break
+            }
+            trailingComponents.append(current.lastPathComponent)
+            let parent = current.deletingLastPathComponent()
+            if parent.path(percentEncoded: false) == path {
+                break
+            }
+            current = parent
+        }
+
+        var resolved = current.resolvingSymlinksInPath().standardizedFileURL
+        for component in trailingComponents.reversed() {
+            resolved.appendPathComponent(component, isDirectory: false)
+        }
+        return resolved.standardizedFileURL.path(percentEncoded: false)
     }
 
     private func writeDataAtomically(_ data: Data, to destinationURL: URL) throws(StorageError) {

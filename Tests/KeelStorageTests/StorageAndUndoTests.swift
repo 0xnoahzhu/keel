@@ -965,4 +965,538 @@ struct StorageAndUndoTests {
         #expect(afterOneUndo.undoMenuTitle == "Undo Step 54")
         #expect(afterOneUndo.redoMenuTitle == "Redo Step 55")
     }
+
+    // MARK: - 8. Statement Import Multi-Account Isolation, BRK B OCC Options, Decimal Money, & BOM/Date Formats
+
+    @Test("StatementImporter isolates multi-account XML/CSV blocks, parses BRK B OCC & 3-token options, skips CLOSED_LOT/busts, and sums sub-cent Decimal fees")
+    func statementImportMultiAccountOptionsMoneyAndDateFormats() async throws {
+        let (diskStore, rootURL) = try makeIsolatedDiskStore()
+        defer { cleanupTempRoot(rootURL) }
+
+        let wednesday = TradeDate(year: 2026, month: 12, day: 2)
+        let ledger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
+
+        // 1. UTF-8 BOM-prefixed multi-account Flex XML:
+        //    - First `<FlexStatement accountId="DU0000001">` contains a child `<Trade>` WITHOUT `accountId` -> must stay scoped to `DU0000001` and be skipped!
+        //    - Second `<FlexStatement accountId="DU0000000">` contains:
+        //      * `CLOSED_LOT` and `WASH_SALE` detail rows -> skipped in `skippedSummaryRowCount`
+        //      * `BUY (Ca.)` busted trade reversal & `ibCommissionCurrency="CAD"` row -> skipped in `skippedRows`
+        //      * `BRK B 261218C00450000` 21-char OCC option -> underlying `"BRK B"` (not `"BRKB"`!)
+        //      * 10 partial stock fills each paying `-0.354` sub-cent TAF/SEC fee -> `totalCommission == 3.54` (no premature 2-dp truncation)
+        //      * Two closing fills with `184.005` and `1.005` realized P&L -> half-up `184.01 + 1.01 = 185.02`
+        var partialRowsXML = ""
+        for idx in 1...10 {
+            let pnl = (idx == 1) ? "184.005" : (idx == 2) ? "1.005" : "0"
+            let oc = (idx <= 2) ? "C" : "O"
+            partialRowsXML += """
+            <Trade assetCategory="STK" currency="USD" ibCommissionCurrency="USD" symbol="NVDA" exchange="NASDAQ" levelOfDetail="EXECUTION" ibExecID="exec-subcent-\(idx)" ibOrderID="910" buySell="SELL" quantity="-10" tradePrice="185.00" ibCommission="-0.354" fifoPnlRealized="\(pnl)" openCloseIndicator="\(oc)" dateTime="12/02/2026;10:15:0\(idx % 10)" />
+            """
+        }
+
+        let bomMultiAccountXML = "\u{FEFF}" + """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <FlexQueryResponse queryName="MultiAcct" type="AF">
+          <FlexStatements count="2">
+            <FlexStatement accountId="DU0000001" fromDate="20261202" toDate="20261202">
+              <Trades>
+                <Trade assetCategory="STK" currency="USD" symbol="AAPL" exchange="NASDAQ" levelOfDetail="EXECUTION" ibExecID="foreign-acct-1" buySell="BUY" quantity="99" tradePrice="220.00" ibCommission="-1.00" dateTime="20261202;100000" />
+              </Trades>
+            </FlexStatement>
+            <FlexStatement accountId="DU0000000" fromDate="20261202" toDate="20261202">
+              <Trades>
+                <Trade assetCategory="STK" currency="USD" symbol="NVDA" levelOfDetail="CLOSED_LOT" buySell="SELL" quantity="-10" tradePrice="185.00" dateTime="20261202;101501" />
+                <Trade assetCategory="STK" currency="USD" symbol="NVDA" levelOfDetail="WASH_SALE" buySell="SELL" quantity="-10" tradePrice="185.00" dateTime="20261202;101501" />
+                <Trade assetCategory="STK" currency="USD" symbol="MSFT" levelOfDetail="EXECUTION" ibExecID="bust-1" buySell="BUY (Ca.)" quantity="-25" tradePrice="450.00" dateTime="20261202;102000" />
+                <Trade assetCategory="STK" currency="USD" ibCommissionCurrency="CAD" symbol="MSFT" levelOfDetail="EXECUTION" ibExecID="cad-comm-1" buySell="BUY" quantity="25" tradePrice="450.00" ibCommission="-1.25" dateTime="20261202;102100" />
+                <Trade assetCategory="OPT" currency="USD" symbol="BRK B 261218C00450000" exchange="CBOE" levelOfDetail="EXECUTION" ibExecID="brkb-opt-1" buySell="BUY" quantity="1" tradePrice="12.40" ibCommission="0" openCloseIndicator="O" dateTime="02-Dec-26;11:05:00" />
+                \(partialRowsXML)
+              </Trades>
+            </FlexStatement>
+          </FlexStatements>
+        </FlexQueryResponse>
+        """
+
+        let xmlRes = try await StatementImporter.importStatement(bomMultiAccountXML, into: ledger)
+        #expect(xmlRes.parseResult.format == .flexXML)
+        #expect(xmlRes.parseResult.skippedSummaryRowCount == 2) // CLOSED_LOT + WASH_SALE
+        #expect(xmlRes.parseResult.skippedRows.count == 3) // DU0000001 + BUY (Ca.) + CAD commission
+        #expect(xmlRes.importedCount == 11) // 1 BRK B option + 10 NVDA partial fills
+
+        // 2. BOM-prefixed multi-account `BOA`/`EOA` CSV + 3-token Activity option description (`"TSLA Dec 18 2026 340 Put"`):
+        let bomMultiAccountCSV = "\u{FEFF}" + """
+        "BOF","DU0000001","20261202","20261202"
+        "BOA","DU0000001"
+        "Symbol","AssetClass","CurrencyPrimary","DateTime","Quantity","TradePrice","IBCommission","Buy/Sell","IBExecID"
+        "AMZN","STK","USD","20261202;120000","40","215.00","-1.00","BUY","foreign-csv-1"
+        "EOA"
+        "BOA","DU0000000"
+        "Symbol","AssetClass","CurrencyPrimary","DateTime","Quantity","TradePrice","IBCommission","Buy/Sell","IBExecID"
+        "TSLA Dec 18 2026 340 Put","OPT","USD","12/02/2026;14:05:00","-2","9.80","0","SELL","tsla-3tok-1"
+        "EOA"
+        "EOF"
+        """
+        let csvRes = try await StatementImporter.importStatement(bomMultiAccountCSV, into: ledger)
+        #expect(csvRes.parseResult.format == .csv)
+        #expect(csvRes.parseResult.skippedRows.count == 1) // DU0000001 AMZN skipped
+        #expect(csvRes.importedCount == 1)
+
+        let wedGroups = try await ledger.fillGroups(range: .today, currentTradeDate: wednesday)
+        let wedGroup = try #require(wedGroups.first)
+        #expect(wedGroup.rows.count == 12)
+        #expect(wedGroup.totalCommission == 3.54)
+        #expect(wedGroup.totalRealizedPnL == 185.02)
+
+        let brkOpt = try #require(wedGroup.fills.first { $0.execId == "brkb-opt-1" })
+        #expect(brkOpt.contract.symbol == "BRK B")
+        #expect(brkOpt.contract.displayLabel == "BRK B Dec 18 450 C")
+
+        let tslaOpt = try #require(wedGroup.fills.first { $0.execId == "tsla-3tok-1" })
+        #expect(tslaOpt.contract.displayLabel == "TSLA Dec 18 340 P")
+
+        // 3. Overflow quantity (`1e30`) and contradictory `BUY` negative quantity fail cleanly without trapping.
+        let overflowCSV = """
+        Symbol,Quantity,TradePrice,Buy/Sell,DateTime
+        NVDA,1e30,185.00,BUY,20261202;100000
+        """
+        #expect(throws: StorageError.self) {
+            _ = try StatementImporter.parse(overflowCSV)
+        }
+        let negativeBuyCSV = """
+        Symbol,Quantity,TradePrice,Buy/Sell,DateTime
+        NVDA,-50,185.00,BUY,20261202;100000
+        """
+        #expect(throws: StorageError.self) {
+            _ = try StatementImporter.parse(negativeBuyCSV)
+        }
+    }
+
+    // MARK: - 9. Price Revisions (`.02`), DST Fall-Back/Spring-Forward, Half-Days, Replay Bounds, & Cancel Deduplication
+
+    @Test("OrderLedger updates .02 price revisions in place, handles DST/half-day/4:15 PM ETF option sessions, gates future days, and deduplicates cancellations by permId")
+    func ledgerPriceRevisionsTradingHoursEdgeCasesAndCancellations() async throws {
+        let (diskStore, rootURL) = try makeIsolatedDiskStore()
+        defer { cleanupTempRoot(rootURL) }
+
+        let ledger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
+        let nvda = try Contract.stock("NVDA", primaryExchange: "NASDAQ")
+        let aapl = try Contract.stock("AAPL", primaryExchange: "NASDAQ")
+        let thursday = TradeDate(year: 2026, month: 12, day: 3)
+        let friday = TradeDate(year: 2026, month: 12, day: 4)
+
+        // 1. `.01.01` pending price revision updated in place by `.01.02` correction (never duplicated).
+        let thuMorning = try easternDate(year: 2026, month: 12, day: 3, hour: 10, minute: 15)
+        let initialExec = try OrderExecution(
+            execId: "0000e1a7.67509999.01.01",
+            orderId: 701,
+            accountId: "DU0000000",
+            contract: nvda,
+            side: .buy,
+            quantity: 100,
+            price: 184.10,
+            venue: "NASDAQ",
+            timestamp: thuMorning,
+            commission: 0.50,
+            pendingPriceRevision: true,
+            source: .ibGateway
+        )
+        let revisedExec = try OrderExecution(
+            execId: "0000e1a7.67509999.01.02",
+            orderId: 701,
+            accountId: "DU0000000",
+            contract: nvda,
+            side: .buy,
+            quantity: 100,
+            price: 183.95,
+            venue: "NASDAQ",
+            timestamp: thuMorning,
+            commission: 0.50,
+            pendingPriceRevision: false,
+            source: .ibGateway
+        )
+        _ = try await ledger.recordExecutions([initialExec, revisedExec], confirmedLiveFromIB: true)
+        let thuGroupsAfterRevision = try await ledger.fillGroups(range: .today, currentTradeDate: thursday)
+        #expect(thuGroupsAfterRevision.count == 1)
+        #expect(thuGroupsAfterRevision[0].rows.count == 1)
+        #expect(thuGroupsAfterRevision[0].rows[0].execution.price == 183.95)
+        #expect(thuGroupsAfterRevision[0].rows[0].execution.execId == "0000e1a7.67509999.01.02")
+        #expect(!thuGroupsAfterRevision[0].rows[0].execution.pendingPriceRevision)
+
+        // 2. Mixed provenance honesty & future trade-date exclusion (`daysBack < 0` on Replay).
+        let unconfirmedThuExec = try OrderExecution(
+            execId: "exec-thu-local-only",
+            orderId: 702,
+            accountId: "DU0000000",
+            contract: aapl,
+            side: .buy,
+            quantity: 20,
+            price: 221.00,
+            venue: "ARCA",
+            timestamp: thuMorning.addingTimeInterval(60),
+            source: .recordedByKeel
+        )
+        let friAfternoon = try easternDate(year: 2026, month: 12, day: 4, hour: 13, minute: 30)
+        let friExec = try OrderExecution(
+            execId: "exec-fri-future",
+            orderId: 703,
+            accountId: "DU0000000",
+            contract: nvda,
+            side: .sell,
+            quantity: 50,
+            price: 185.00,
+            venue: "NASDAQ",
+            timestamp: friAfternoon,
+            source: .ibGateway
+        )
+        _ = try await ledger.recordExecutions([unconfirmedThuExec, friExec], confirmedLiveFromIB: true)
+
+        // Viewing Thursday (`currentTradeDate: thursday`) excludes Friday (`daysBack < 0`) and marks mixed Thursday `"Recorded by Keel"`.
+        let replayThuFills = try await ledger.fillGroups(range: .today, currentTradeDate: thursday)
+        #expect(replayThuFills.map(\.tradeDate) == [thursday])
+        #expect(replayThuFills[0].pillLabel == "Recorded by Keel")
+        #expect(try await ledger.fillGroups(range: .twoDays, currentTradeDate: friday).map(\.tradeDate) == [friday, thursday])
+
+        // 3. DST fall-back (`2026-11-01 01:30 EDT` vs `01:30 EST` + `18:15 EST` Early roll) & spring-forward (`2026-03-08 18:15 EDT`).
+        let dstCSV = """
+        Symbol,Quantity,TradePrice,Buy/Sell,DateTime
+        NVDA,10,175.00,BUY,2026-11-01 01:30:00 EDT
+        NVDA,10,175.00,BUY,2026-11-01 01:30:00 EST
+        NVDA,25,176.00,BUY,2026-11-01 18:15:00 EST
+        AAPL,15,210.00,BUY,2026-03-08 18:15:00 EDT
+        """
+        let parsedDST = try StatementImporter.parse(dstCSV)
+        #expect(parsedDST.executions.count == 4)
+        let edtTs = parsedDST.executions[0].timestamp
+        let estTs = parsedDST.executions[1].timestamp
+        #expect(estTs.timeIntervalSince(edtTs) == 3_600.0)
+        #expect(parsedDST.executions[0].execId != parsedDST.executions[1].execId)
+        #expect(OrderLedger.tradeDate(for: nvda, at: parsedDST.executions[2].timestamp) == TradeDate(year: 2026, month: 11, day: 2))
+        #expect(OrderLedger.tradeDate(for: aapl, at: parsedDST.executions[3].timestamp) == TradeDate(year: 2026, month: 3, day: 9))
+
+        // 4. Christmas Eve half-day (`2026-12-24`: 1:00 PM regular close, 5:00 PM after-hours close, 8:00 PM roll to Monday Dec 28)
+        //    and `4:15 PM` ETF option regular-session fill (`HOURS-SPEC.md` §1).
+        let dec24 = TradeDate(year: 2026, month: 12, day: 24)
+        let dec28 = TradeDate(year: 2026, month: 12, day: 28)
+        let halfDay1255 = try easternDate(year: 2026, month: 12, day: 24, hour: 12, minute: 55)
+        let halfDay1630 = try easternDate(year: 2026, month: 12, day: 24, hour: 16, minute: 30)
+        let halfDay1715 = try easternDate(year: 2026, month: 12, day: 24, hour: 17, minute: 15)
+        let halfDay2015 = try easternDate(year: 2026, month: 12, day: 24, hour: 20, minute: 15)
+        #expect(OrderLedger.session(for: nvda, at: halfDay1255) == .regular)
+        #expect(OrderLedger.session(for: nvda, at: halfDay1630) == .after)
+        #expect(OrderLedger.session(for: nvda, at: halfDay1715) == .closed)
+        #expect(OrderLedger.tradeDate(for: nvda, at: halfDay1630) == dec24)
+        #expect(OrderLedger.tradeDate(for: nvda, at: halfDay2015) == dec28)
+
+        let spyOptSpec = try OptionSpec(expiry: "20261218", strike: 610, right: .call)
+        let spyOption415 = try Contract(
+            symbol: "SPY",
+            kind: .option,
+            option: spyOptSpec,
+            tradingHours: "20261204:0930-20261204:1615",
+            liquidHours: "20261204:0930-20261204:1615"
+        )
+        let fri1608 = try easternDate(year: 2026, month: 12, day: 4, hour: 16, minute: 8)
+        #expect(OrderLedger.session(for: spyOption415, at: fri1608) == .regular)
+
+        // 5. Foreign `orderId == 0` same-instant `Cancel All` preservation + `permId` deduplication across `> 1 s` skew + replay filter.
+        let c1 = try CancelledOrderRecord(
+            orderId: 0,
+            permId: 9001,
+            accountId: "DU0000000",
+            contract: nvda,
+            side: .sell,
+            orderType: "LMT",
+            limitPrice: 195.00,
+            quantity: 100,
+            cancelledAt: thuMorning,
+            reason: "Cancelled all"
+        )
+        let c2 = try CancelledOrderRecord(
+            orderId: 0,
+            permId: 9002,
+            accountId: "DU0000000",
+            contract: aapl,
+            side: .sell,
+            orderType: "LMT",
+            limitPrice: 235.00,
+            quantity: 50,
+            cancelledAt: thuMorning,
+            reason: "Cancelled all"
+        )
+        let c1CompletedOrdersEcho = try CancelledOrderRecord(
+            orderId: 0,
+            permId: 9001,
+            accountId: "DU0000000",
+            contract: nvda,
+            side: .sell,
+            orderType: "LMT",
+            limitPrice: 195.00,
+            quantity: 100,
+            cancelledAt: thuMorning.addingTimeInterval(5.0),
+            reason: "Cancelled by user"
+        )
+        let cFriFuture = try CancelledOrderRecord(
+            orderId: 88,
+            permId: 9003,
+            accountId: "DU0000000",
+            contract: nvda,
+            side: .buy,
+            orderType: "LMT",
+            limitPrice: 175.00,
+            quantity: 25,
+            cancelledAt: friAfternoon,
+            reason: "Cancelled on Friday"
+        )
+        _ = try await ledger.recordCancellation(c1)
+        _ = try await ledger.recordCancellation(c2)
+        _ = try await ledger.recordCancellation(c1CompletedOrdersEcho)
+        _ = try await ledger.recordCancellation(cFriFuture)
+
+        let thuCancels = try await ledger.cancelGroups(currentTradeDate: thursday)
+        #expect(thuCancels.map(\.tradeDate) == [thursday])
+        #expect(thuCancels[0].records.count == 2)
+    }
+
+    // MARK: - 10. DiskStore Contract Symbol Lookup, Symlink Containment, Adjusted Option Bars, & Lock Bars Scope
+
+    @Test("DiskStore cachedContract(symbol:) excludes option collisions, blocks symlinks outside root, separates adjusted option bars, and rejects index lock bars")
+    func diskStoreContractSymbolLookupSymlinksAdjustedOptionsAndLockBars() async throws {
+        let outerRoot = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-t07-containment")
+        defer { cleanupTempRoot(outerRoot) }
+
+        let storeRoot = outerRoot.appendingPathComponent("store", isDirectory: true)
+        let outsideSibling = outerRoot.appendingPathComponent("sibling", isDirectory: true)
+        try FileManager.default.createDirectory(at: storeRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outsideSibling, withIntermediateDirectories: true)
+
+        let diskStore = try DiskStore(rootDirectory: storeRoot)
+        let refNow = try easternDate(year: 2026, month: 12, day: 4, hour: 13, minute: 52)
+
+        // 1. `cachedContract(symbol:)` must return the stock/ETF, never an option on that underlying whose uppercase ID sorts first.
+        let tslaStock = try Contract.stock("TSLA", conId: 76_792_991, name: "Tesla Inc", primaryExchange: "NASDAQ")
+        let tslaPut = try Contract.option(underlying: "TSLA", expiry: "20261218", strike: 340, right: .put, conId: 912_345)
+        let spyETF = try Contract.etf("SPY", conId: 756_733, name: "SPDR S&P 500 ETF Trust", primaryExchange: "ARCA")
+        let spyCall = try Contract.option(underlying: "SPY", expiry: "20261218", strike: 610, right: .call, conId: 912_346)
+        try await diskStore.cacheContracts([
+            CachedContractRecord(contract: tslaPut, cachedAt: refNow),
+            CachedContractRecord(contract: tslaStock, cachedAt: refNow),
+            CachedContractRecord(contract: spyCall, cachedAt: refNow),
+            CachedContractRecord(contract: spyETF, cachedAt: refNow)
+        ])
+
+        #expect(try await diskStore.cachedContract(symbol: "TSLA")?.contract.kind == .stock)
+        #expect(try await diskStore.cachedContract(symbol: "SPY")?.contract.kind == .etf)
+        #expect(try await diskStore.cachedContract(symbol: "TSLA", kind: .option)?.contract.kind == .option)
+
+        // 2. Symlink inside `storeRoot/data/escape` pointing to `outsideSibling` must be blocked before reading or writing.
+        try FileManager.default.createDirectory(at: diskStore.dataDirectory, withIntermediateDirectories: true)
+        let symlinkDir = diskStore.dataDirectory.appendingPathComponent("escape", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: symlinkDir, withDestinationURL: outsideSibling)
+        let escapedFileURL = symlinkDir.appendingPathComponent("leaked.json")
+        await #expect(throws: StorageError.self) {
+            try await diskStore.writeJSON(["leak": true], to: escapedFileURL)
+        }
+        #expect(!FileManager.default.fileExists(atPath: outsideSibling.appendingPathComponent("leaked.json").path(percentEncoded: false)))
+
+        // 3. Standard (`100` sh, `AAPL`) vs adjusted (`150` sh, `AAPL1`) held-option bars and contract cache do not collide.
+        let stdOpt = try Contract.option(
+            underlying: "AAPL",
+            expiry: "20261218",
+            strike: 220,
+            right: .call,
+            multiplier: 100,
+            conId: 500_001,
+            tradingClass: "AAPL"
+        )
+        let adjOpt = try Contract.option(
+            underlying: "AAPL",
+            expiry: "20261218",
+            strike: 220,
+            right: .call,
+            multiplier: 150,
+            conId: 500_002,
+            tradingClass: "AAPL1"
+        )
+        let stdBar = Bar(timestamp: refNow, open: 5.0, high: 5.2, low: 4.9, close: 5.1, volume: 10, interval: .minute5)
+        let adjBar = Bar(timestamp: refNow, open: 8.0, high: 8.4, low: 7.9, close: 8.3, volume: 4, interval: .minute5)
+        _ = try await diskStore.recordHeldOptionBars(contract: stdOpt, interval: .minute5, bars: [stdBar], at: refNow)
+        _ = try await diskStore.recordHeldOptionBars(contract: adjOpt, interval: .minute5, bars: [adjBar], at: refNow)
+        #expect(try await diskStore.heldOptionBars(contract: stdOpt, interval: .minute5)?.bars.first?.close == 5.1)
+        #expect(try await diskStore.heldOptionBars(contract: adjOpt, interval: .minute5)?.bars.first?.close == 8.3)
+        #expect(try await diskStore.allHeldOptionBarSeries().count == 2)
+
+        // 4. `cacheLockBars` / `CachedLockBarsRecord` rejects read-only indices (`SPX`, `VIX`) and validates/sorts on JSON decode.
+        await #expect(throws: StorageError.self) {
+            try await diskStore.cacheLockBars(symbol: "SPX", bars: [stdBar], at: refNow)
+        }
+        #expect(throws: DomainScopeError.self) {
+            _ = try CachedLockBarsRecord(symbol: "VIX", bars: [stdBar], cachedAt: refNow)
+        }
+        let earlierBar = Bar(timestamp: refNow.addingTimeInterval(-900), open: 4.8, high: 5.0, low: 4.7, close: 4.9, volume: 7, interval: .minute15)
+        let rawLockRecord = try CachedLockBarsRecord(symbol: "brk.b", bars: [stdBar, earlierBar, stdBar], cachedAt: refNow)
+        let encodedLock = try DiskStore.makeJSONEncoder(prettyPrinted: false).encode(rawLockRecord)
+        let decodedLock = try DiskStore.makeJSONDecoder().decode(CachedLockBarsRecord.self, from: encodedLock)
+        #expect(decodedLock.symbol == "BRK B")
+        #expect(decodedLock.bars.count == 2)
+        #expect(decodedLock.bars[0].timestamp < decodedLock.bars[1].timestamp)
+    }
+
+    // MARK: - 11. JSON Decode Invariants, Legacy Notification Array, Retention Reload, & Undo Exception Safety
+
+    @Test("Watchlist/Settings/Notification JSON decode invariants, 40-char list naming, legacy notification arrays, and throwing Undo/Redo rollback hold")
+    func decodeInvariantsLegacyNotificationsAndUndoExceptionSafety() async throws {
+        let (diskStore, rootURL) = try makeIsolatedDiskStore()
+        defer { cleanupTempRoot(rootURL) }
+
+        let refNow = try easternDate(year: 2026, month: 12, day: 4, hour: 13, minute: 52)
+
+        // 1. Write a plain `[NotificationItem]` array directly to `data/notifications.json`; `NotificationStore.load` must accept it.
+        let plainItem = NotificationItem(
+            id: "legacy-1",
+            timestamp: refNow,
+            kind: .fill,
+            symbol: "NVDA",
+            title: "Bought 100 NVDA @ 181.20",
+            body: "Filled on NASDAQ."
+        )
+        try await diskStore.writeJSON([plainItem], to: diskStore.notificationsFileURL)
+
+        let notifStore1 = NotificationStore(diskStore: diskStore)
+        let loadedLegacy = try await notifStore1.load(asOf: refNow)
+        #expect(loadedLegacy.map(\.id) == ["legacy-1"])
+
+        // Non-actionable notification cannot be marked `isHandled = true`.
+        #expect(try await notifStore1.setHandled(id: "legacy-1", isHandled: true) == nil)
+
+        // Custom `retentionDays` persists across `NotificationStore` reloads.
+        _ = try await notifStore1.setRetentionDays(30, asOf: refNow)
+        let day45Old = NotificationItem(
+            id: "n-45d",
+            timestamp: refNow.addingTimeInterval(-45.0 * 86_400.0),
+            kind: .system,
+            title: "Old notice",
+            body: "45 days old"
+        )
+        let notifStore2 = NotificationStore(diskStore: diskStore)
+        _ = try await notifStore2.load()
+        _ = try await notifStore2.append(day45Old, asOf: refNow)
+        #expect(try await notifStore2.allItems().map(\.id) == ["legacy-1"])
+
+        // Inconsistent `StoredNotificationEntry` JSON (`isHandled: true` + `needsAction: true`) normalizes `item.needsAction` to `false`.
+        let rawEntryJSON = Data("""
+        {"isHandled":true,"originallyNeededAction":true,"item":{"id":"n-inc","timestamp":"2026-12-04T18:52:00.000Z","kind":"reject","title":"Rejected","body":"Body","needsAction":true,"isUnread":false}}
+        """.utf8)
+        let decodedEntry = try DiskStore.makeJSONDecoder().decode(StoredNotificationEntry.self, from: rawEntryJSON)
+        #expect(!decodedEntry.activeNeedsAction)
+        #expect(!decodedEntry.item.needsAction)
+
+        // 2. Malformed `WatchlistWorkspaceSnapshot` and `DataBudgetTelemetry` JSON enforce invariants on decode.
+        let malformedWatchlistsJSON = Data("""
+        {
+          "schemaVersion": 1,
+          "lists": [
+            {"id": "custom", "name": "Custom", "symbols": ["brk.b", "SHOP.TO", "NVDA"], "isAutomatic": false, "isHidden": true}
+          ],
+          "selectedListId": "nonexistent",
+          "columnLayout": {"columns": ["last"], "customWidths": {"last": 999, "chg": 5}},
+          "sortByListId": {"custom": {"field": "my", "ascending": false}},
+          "nextListSequence": -10
+        }
+        """.utf8)
+        try malformedWatchlistsJSON.write(to: diskStore.watchlistsFileURL)
+        let wlStore = WatchlistStore(diskStore: diskStore)
+        let repairedSnap = try await wlStore.load()
+        #expect(repairedSnap.lists.first?.symbols == ["BRK B", "NVDA"])
+        #expect(repairedSnap.selectedListId == "custom")
+        #expect(repairedSnap.columnLayout.columns == [.symbol, .last, .change, .changePercent])
+        #expect(repairedSnap.columnLayout.width(for: .last) == 132)
+        #expect(repairedSnap.columnLayout.width(for: .change) == 44)
+        #expect(repairedSnap.sortByListId["custom"] == WatchlistSortState(field: .myOrder, ascending: true))
+        #expect(repairedSnap.nextListSequence == 1)
+
+        let malformedBudgetJSON = Data("""
+        {"marketDataLinesUsed":-5,"marketDataLinesLimit":0,"depthLinesLimit":-2,"depthSubscribedSymbols":["brk.b","SHOP.TO","NVDA"]}
+        """.utf8)
+        let decodedBudget = try JSONDecoder().decode(DataBudgetTelemetry.self, from: malformedBudgetJSON)
+        #expect(decodedBudget.marketDataLinesUsed == 0)
+        #expect(decodedBudget.marketDataLinesLimit == 1)
+        #expect(decodedBudget.depthLinesLimit == 1)
+        #expect(decodedBudget.depthSubscribedSymbols == ["BRK B", "NVDA"])
+
+        // 3. 40-char list name auto-numbering, `moveSymbol` missing-source guard, `setListHidden` `"mine"` fallback, & `deleteList` sort/collapse cleanup + Undo.
+        let undo = UndoStack()
+        let freshRoot = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-t07-wl")
+        defer { cleanupTempRoot(freshRoot) }
+        let freshDisk = try DiskStore(rootDirectory: freshRoot)
+        let freshWL = WatchlistStore(diskStore: freshDisk, undoStack: undo)
+        _ = try await freshWL.load()
+
+        let fortyA = String(repeating: "A", count: 40)
+        let long1 = try await freshWL.createList(name: fortyA)
+        let long2 = try await freshWL.createList(name: fortyA)
+        let long3 = try await freshWL.createList(name: fortyA)
+        #expect(long1.name.count == 40)
+        #expect(long2.name.count <= 40)
+        #expect(long3.name.count <= 40)
+        #expect(Set([long1.name, long2.name, long3.name]).count == 3)
+
+        await #expect(throws: StorageError.self) {
+            try await freshWL.moveSymbol("NVDA", fromListId: "missing-source", toListId: "macro")
+        }
+
+        _ = try await freshWL.selectList(id: "semis")
+        _ = try await freshWL.setListHidden(id: "semis", isHidden: true)
+        #expect(try await freshWL.snapshot().selectedListId == "mine")
+
+        try await freshWL.setListCollapsed(id: long3.id, isCollapsed: true)
+        try await freshWL.setSort(WatchlistSortState(field: .last, ascending: false), forListId: long3.id)
+        _ = try await freshWL.deleteList(id: long3.id)
+        #expect(try await freshWL.snapshot().collapsedListIds.contains(long3.id) == false)
+        #expect(try await freshWL.snapshot().sortByListId[long3.id] == nil)
+        _ = try await undo.undo()
+        #expect(try await freshWL.snapshot().collapsedListIds.contains(long3.id))
+        #expect(try await freshWL.snapshot().sortByListId[long3.id] == WatchlistSortState(field: .last, ascending: false))
+
+        // 4. `UndoStack` preserves stack & inline note when `undoAction` or `redoAction` throws.
+        actor FailureToggle {
+            var shouldFail = true
+            func set(_ v: Bool) { shouldFail = v }
+        }
+        let toggle = FailureToggle()
+        let resilientUndo = UndoStack()
+        _ = await resilientUndo.record(
+            label: "Risky Edit",
+            area: .settings,
+            noteText: "Changed risky preference.",
+            undo: {
+                if await toggle.shouldFail {
+                    throw StorageError.ioFailure(path: "test", detail: "Simulated write error")
+                }
+            },
+            redo: {
+                if await toggle.shouldFail {
+                    throw StorageError.ioFailure(path: "test", detail: "Simulated redo error")
+                }
+            }
+        )
+        await #expect(throws: StorageError.self) {
+            _ = try await resilientUndo.undo()
+        }
+        #expect(await resilientUndo.canUndo)
+        #expect(!(await resilientUndo.canRedo))
+        #expect(await resilientUndo.note(for: .settings)?.text == "Changed risky preference.")
+
+        await toggle.set(false)
+        _ = try await resilientUndo.undo()
+        #expect(!(await resilientUndo.canUndo))
+        #expect(await resilientUndo.canRedo)
+        #expect(await resilientUndo.note(for: .settings) == nil)
+
+        await toggle.set(true)
+        await #expect(throws: StorageError.self) {
+            _ = try await resilientUndo.redo()
+        }
+        #expect(!(await resilientUndo.canUndo))
+        #expect(await resilientUndo.canRedo)
+        #expect(await resilientUndo.note(for: .settings) == nil)
+    }
 }

@@ -353,7 +353,30 @@ public struct DataBudgetTelemetry: Sendable, Hashable, Codable {
         self.scannersLimit = max(1, scannersLimit)
         self.historyRequestsLast10Min = max(0, historyRequestsLast10Min)
         self.historyRequestsPer10MinLimit = max(1, historyRequestsPer10MinLimit)
-        self.depthSubscribedSymbols = depthSubscribedSymbols
+        var seenDepth = Set<String>()
+        self.depthSubscribedSymbols = depthSubscribedSymbols.compactMap { raw in
+            guard let sym = try? Contract.normalizeUSSymbol(raw), seenDepth.insert(sym).inserted else {
+                return nil
+            }
+            return sym
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            marketDataLinesUsed: try container.decodeIfPresent(Int.self, forKey: .marketDataLinesUsed) ?? 0,
+            marketDataLinesLimit: try container.decodeIfPresent(Int.self, forKey: .marketDataLinesLimit) ?? Self.defaultMarketDataLinesLimit,
+            depthLinesUsed: try container.decodeIfPresent(Int.self, forKey: .depthLinesUsed) ?? 0,
+            depthLinesLimit: try container.decodeIfPresent(Int.self, forKey: .depthLinesLimit) ?? Self.defaultDepthLinesLimit,
+            tickByTickStreamsUsed: try container.decodeIfPresent(Int.self, forKey: .tickByTickStreamsUsed) ?? 0,
+            tickByTickStreamsLimit: try container.decodeIfPresent(Int.self, forKey: .tickByTickStreamsLimit) ?? Self.defaultTickByTickStreamsLimit,
+            scannersUsed: try container.decodeIfPresent(Int.self, forKey: .scannersUsed) ?? 0,
+            scannersLimit: try container.decodeIfPresent(Int.self, forKey: .scannersLimit) ?? Self.defaultScannersLimit,
+            historyRequestsLast10Min: try container.decodeIfPresent(Int.self, forKey: .historyRequestsLast10Min) ?? 0,
+            historyRequestsPer10MinLimit: try container.decodeIfPresent(Int.self, forKey: .historyRequestsPer10MinLimit) ?? Self.defaultHistoryPer10MinLimit,
+            depthSubscribedSymbols: try container.decodeIfPresent([String].self, forKey: .depthSubscribedSymbols) ?? []
+        )
     }
 
     public static func band(used: Int, limit: Int) -> DataBudgetLevelBand {

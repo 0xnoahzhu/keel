@@ -278,18 +278,22 @@ public actor UndoStack {
     /// Executes `Edit › Undo` (`⌘Z`) on the most recent undoable operation, or on a specific `entryId` when triggered from an inline note's `Undo` button.
     @discardableResult
     public func undo(entryId: Int? = nil) async throws -> UndoEntryDescriptor? {
-        let targetIndex: Int
+        let entry: Entry
         if let entryId {
-            guard let found = undoEntries.lastIndex(where: { $0.descriptor.id == entryId }) else {
+            guard let found = undoEntries.last(where: { $0.descriptor.id == entryId }) else {
                 return nil
             }
-            targetIndex = found
+            entry = found
         } else {
-            guard !undoEntries.isEmpty else { return nil }
-            targetIndex = undoEntries.count - 1
+            guard let last = undoEntries.last else { return nil }
+            entry = last
         }
 
-        let entry = undoEntries.remove(at: targetIndex)
+        try await entry.undoAction()
+
+        if let postAwaitIndex = undoEntries.lastIndex(where: { $0.descriptor.id == entry.descriptor.id }) {
+            undoEntries.remove(at: postAwaitIndex)
+        }
         clearNotesMatching(entryIds: [entry.descriptor.id])
         if entry.redoAction != nil {
             redoEntries.append(entry)
@@ -297,7 +301,6 @@ public actor UndoStack {
                 redoEntries.removeFirst(redoEntries.count - maxDepth)
             }
         }
-        try await entry.undoAction()
         return entry.descriptor
     }
 
@@ -313,8 +316,14 @@ public actor UndoStack {
     /// Executes `Edit › Redo` (`⇧⌘Z`) on the most recently undone operation, pushing it back onto the undo stack and restoring its inline note.
     @discardableResult
     public func redo() async throws -> UndoEntryDescriptor? {
-        guard let entry = redoEntries.popLast(), let redoAction = entry.redoAction else {
+        guard let entry = redoEntries.last, let redoAction = entry.redoAction else {
             return nil
+        }
+
+        try await redoAction()
+
+        if let postAwaitIndex = redoEntries.lastIndex(where: { $0.descriptor.id == entry.descriptor.id }) {
+            redoEntries.remove(at: postAwaitIndex)
         }
         undoEntries.append(entry)
         if undoEntries.count > maxDepth {
@@ -336,7 +345,6 @@ public actor UndoStack {
                 notesByArea.removeValue(forKey: area)
             }
         }
-        try await redoAction()
         return entry.descriptor
     }
 

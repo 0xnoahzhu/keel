@@ -118,7 +118,7 @@ public enum StatementImporter {
         filterAccountId: String? = nil,
         outOfScopePolicy: OutOfScopeImportPolicy = .skipAndRecord
     ) throws(StorageError) -> StatementParseResult {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = stripBOM(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw .statementParseFailed("Statement content is empty.")
         }
@@ -146,7 +146,8 @@ public enum StatementImporter {
         filterAccountId: String? = nil,
         outOfScopePolicy: OutOfScopeImportPolicy = .skipAndRecord
     ) throws(StorageError) -> StatementParseResult {
-        guard let xmlData = xmlText.data(using: .utf8) else {
+        let cleanedXML = stripBOM(xmlText).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let xmlData = cleanedXML.data(using: .utf8) else {
             throw .statementParseFailed("Invalid UTF-8 in Flex XML.")
         }
         let collector = FlexXMLCollector()
@@ -183,7 +184,7 @@ public enum StatementImporter {
         filterAccountId: String? = nil,
         outOfScopePolicy: OutOfScopeImportPolicy = .skipAndRecord
     ) throws(StorageError) -> StatementParseResult {
-        let rows = parseRFC4180Rows(csvText)
+        let rows = parseRFC4180Rows(stripBOM(csvText))
         let nonEmptyRows = rows.filter { row in
             row.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         }
@@ -192,21 +193,36 @@ public enum StatementImporter {
         }
 
         var detectedAccountId: String?
+        var currentSectionAccountId: String?
         var extractedRawRows: [(rowNumber: Int, fields: [String: String])] = []
         var activeFlatHeader: [String]?
         var activeTradesSectionHeader: [String]?
         var sawRecognizedHeader = false
 
+        func stampScopedAccount(_ dict: inout [String: String]) {
+            if dict["accountid"] == nil,
+               dict["clientaccountid"] == nil,
+               dict["account"] == nil,
+               let scoped = currentSectionAccountId {
+                dict["accountid"] = scoped
+            }
+        }
+
         for (idx, rawCells) in nonEmptyRows.enumerated() {
             let rowNumber = idx + 1
-            let cells = rawCells.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            let cells = rawCells.map { Self.stripBOM($0).trimmingCharacters(in: .whitespacesAndNewlines) }
             guard let first = cells.first else { continue }
             let firstLower = first.lowercased()
 
             // IB Multi-section Flex CSV envelope markers (`BOF`, `EOF`, `BOA`, `EOA`, `BOS`, `EOS`).
             if ["bof", "eof", "boa", "eoa", "bos", "eos"].contains(firstLower) {
                 if firstLower == "boa", cells.count >= 2, !cells[1].isEmpty {
-                    detectedAccountId = cells[1]
+                    currentSectionAccountId = cells[1]
+                    if detectedAccountId == nil {
+                        detectedAccountId = cells[1]
+                    }
+                } else if firstLower == "eoa" {
+                    currentSectionAccountId = nil
                 }
                 activeFlatHeader = nil
                 continue
@@ -218,7 +234,10 @@ public enum StatementImporter {
                cells[1].lowercased() == "data",
                cells[2].lowercased() == "account",
                !cells[3].isEmpty {
-                detectedAccountId = cells[3]
+                currentSectionAccountId = cells[3]
+                if detectedAccountId == nil {
+                    detectedAccountId = cells[3]
+                }
                 continue
             }
 
@@ -235,9 +254,10 @@ public enum StatementImporter {
                     for (colIndex, key) in header.enumerated() where colIndex < payload.count && !key.isEmpty {
                         dict[key] = payload[colIndex]
                     }
-                    // In IB Activity CSV, `DataDiscriminator` is `"Order"` / `"Trade"` vs `"SubTotal"` / `"Total"`.
-                    if let disc = dict["datadiscriminator"]?.lowercased(),
-                       disc == "subtotal" || disc == "total" || disc == "closedlot" {
+                    stampScopedAccount(&dict)
+                    // In IB Activity CSV, `DataDiscriminator` is `"Order"` / `"Trade"` vs `"SubTotal"` / `"Total"` / `"ClosedLot"`.
+                    if let disc = dict["datadiscriminator"]?.lowercased().replacingOccurrences(of: "_", with: "").replacingOccurrences(of: " ", with: ""),
+                       ["subtotal", "total", "closedlot", "washsale"].contains(disc) {
                         dict["levelofdetail"] = "SUMMARY"
                     }
                     extractedRawRows.append((rowNumber: rowNumber, fields: dict))
@@ -266,6 +286,7 @@ public enum StatementImporter {
                 for (colIndex, key) in header.enumerated() where colIndex < cells.count && !key.isEmpty {
                     dict[key] = cells[colIndex]
                 }
+                stampScopedAccount(&dict)
                 extractedRawRows.append((rowNumber: rowNumber, fields: dict))
             }
         }
@@ -312,15 +333,18 @@ public enum StatementImporter {
 
         for entry in rawRows {
             let f = entry.fields
-            // 1. Skip summary / subtotal / order-aggregate rows in multi-level Flex exports.
+            // 1. Skip summary / subtotal / closed-lot / wash-sale / order-aggregate rows in multi-level Flex exports.
             if let lod = Self.firstValue(in: f, keys: ["levelofdetail", "datadiscriminator"])?.lowercased() {
-                if ["summary", "symbol_summary", "asset_summary", "subtotal", "total", "closedlot"].contains(lod) {
+                let compactLod = lod
+                    .replacingOccurrences(of: "_", with: "")
+                    .replacingOccurrences(of: " ", with: "")
+                if ["summary", "symbolsummary", "assetsummary", "subtotal", "total", "closedlot", "washsale"].contains(compactLod) {
                     skippedSummaryCount += 1
                     continue
                 }
                 // Note: In IB Activity Statement CSV, `DataDiscriminator` is `"Order"` or `"Execution"` or `"Trade"` for actual trade rows;
                 // in Flex XML/CSV, `levelOfDetail="ORDER"` is an order rollup when `levelOfDetail="EXECUTION"` rows also exist.
-                if format == .flexXML && lod == "order" {
+                if format == .flexXML && compactLod == "order" {
                     skippedSummaryCount += 1
                     continue
                 }
@@ -353,6 +377,34 @@ public enum StatementImporter {
 
             // 3. Asset scope & contract construction (US stocks, ETFs, and listed options in USD only).
             let rawSymbol = Self.firstValue(in: f, keys: ["symbol", "tickersymbol"]) ?? ""
+            if let commCurrency = Self.firstValue(in: f, keys: ["ibcommissioncurrency", "commissioncurrency"])?.uppercased(),
+               commCurrency != "USD" {
+                let err = DomainScopeError.unsupportedCurrency(commCurrency)
+                if outOfScopePolicy == .rejectStrict {
+                    throw .validationFailed("Row \(entry.rowNumber) (\(rawSymbol)): \(err.description)")
+                }
+                skippedRows.append(StatementSkippedRow(rowNumber: entry.rowNumber, symbol: rawSymbol, reason: err.description))
+                continue
+            }
+
+            let rawCodes = Self.firstValue(in: f, keys: ["notes", "code", "codes", "open/closeindicator", "opencloseindicator"]) ?? ""
+            let codeTokens = Set(
+                rawCodes
+                    .uppercased()
+                    .split { $0 == ";" || $0 == "," || $0.isWhitespace }
+                    .map(String.init)
+            )
+            let rawSideField = Self.firstValue(in: f, keys: ["buysell", "buy/sell", "side"])
+            let upperSideField = rawSideField?.uppercased() ?? ""
+            if codeTokens.contains("CA") || upperSideField.contains("(CA.)") || upperSideField.contains("(CA)") {
+                let reason = "Cancelled/busted execution reversal ('\(rawSideField ?? rawCodes)') is excluded from live fill history."
+                if outOfScopePolicy == .rejectStrict {
+                    throw .validationFailed("Row \(entry.rowNumber) (\(rawSymbol)): \(reason)")
+                }
+                skippedRows.append(StatementSkippedRow(rowNumber: entry.rowNumber, symbol: rawSymbol, reason: reason))
+                continue
+            }
+
             let contractResult = parseContract(from: f)
             let contract: Contract
             switch contractResult {
@@ -377,10 +429,12 @@ public enum StatementImporter {
                   let parsedQtyDouble = Self.parseNumber(rawQtyText) else {
                 throw .statementParseFailed("Row \(entry.rowNumber) (\(contract.displayLabel)): missing or invalid quantity.")
             }
-            let roundedSignedQty = Int(parsedQtyDouble.rounded())
-            guard abs(roundedSignedQty - Int(parsedQtyDouble)) == 0,
-                  abs(parsedQtyDouble - Double(roundedSignedQty)) < 1e-6,
-                  roundedSignedQty != 0 else {
+            guard abs(parsedQtyDouble) < Double(Int.max / 2) else {
+                throw .statementParseFailed("Row \(entry.rowNumber) (\(contract.displayLabel)): quantity '\(rawQtyText)' is out of range.")
+            }
+            let roundedQtyDouble = parsedQtyDouble.rounded()
+            guard abs(parsedQtyDouble - roundedQtyDouble) < 1e-6,
+                  Int(roundedQtyDouble) != 0 else {
                 // Fractional shares are out of scope (`RULES.md` Rule 4, `IB-INTERFACES.md` §6).
                 let reason = "Fractional or zero quantity '\(rawQtyText)' is outside Keel's whole-unit US scope."
                 if outOfScopePolicy == .rejectStrict {
@@ -389,11 +443,15 @@ public enum StatementImporter {
                 skippedRows.append(StatementSkippedRow(rowNumber: entry.rowNumber, symbol: contract.symbol, reason: reason))
                 continue
             }
+            let roundedSignedQty = Int(roundedQtyDouble)
 
             let side: OrderSide
-            if let rawSide = Self.firstValue(in: f, keys: ["buysell", "buy/sell", "side"]) {
+            if let rawSide = rawSideField {
                 guard let parsedSide = OrderSide(executionCode: rawSide) else {
                     throw .statementParseFailed("Row \(entry.rowNumber): unrecognized side '\(rawSide)'.")
+                }
+                if parsedSide == .buy && roundedSignedQty < 0 {
+                    throw .statementParseFailed("Row \(entry.rowNumber): BUY row carries contradictory negative quantity '\(rawQtyText)'.")
                 }
                 side = parsedSide
             } else {
@@ -411,24 +469,18 @@ public enum StatementImporter {
             // 6. Eastern timestamp (`America/New_York`).
             let timestamp = try parseStatementTimestamp(from: f, rowNumber: entry.rowNumber)
 
-            // 7. Commission (IB Flex reports fee expenses as negative numbers such as `-2.40`; normalize magnitude to positive `2.40`).
+            // 7. Commission (IB Flex reports fee expenses as negative numbers such as `-2.40`; preserve sub-cent Decimal fees up to 6 places so partial fills sum accurately without binary64 drift).
             let commission: Double? = {
                 guard let rawComm = Self.firstValue(in: f, keys: ["ibcommission", "comm/fee", "commfee", "commission", "commissionandtax"]),
                       !rawComm.isEmpty,
-                      let parsed = Self.parseNumber(rawComm) else {
+                      let parsedDec = Self.parseDecimal(rawComm) else {
                     return nil
                 }
-                return (abs(parsed) * 100.0).rounded() / 100.0
+                let absDec = parsedDec < .zero ? -parsedDec : parsedDec
+                return OrderLedger.roundDecimal(absDec, scale: 6)
             }()
 
             // 8. Realized P&L & Codes (`O` = opening, `C` = closing, `L`/`LIQ` = IB liquidation).
-            let rawCodes = Self.firstValue(in: f, keys: ["notes", "code", "codes", "open/closeindicator", "opencloseindicator"]) ?? ""
-            let codeTokens = Set(
-                rawCodes
-                    .uppercased()
-                    .split { $0 == ";" || $0 == "," || $0.isWhitespace }
-                    .map(String.init)
-            )
             let isOpeningOnly = codeTokens.contains("O") && !codeTokens.contains("C")
             let isLiquidation = codeTokens.contains("L") || codeTokens.contains("LIQ")
 
@@ -438,13 +490,14 @@ public enum StatementImporter {
                     keys: ["fifopnlrealized", "realizedp/l", "realizedpl", "realizedpnl"]
                 ),
                 !rawRealized.isEmpty,
-                let parsed = Self.parseNumber(rawRealized) else {
+                let parsedDec = Self.parseDecimal(rawRealized),
+                let parsedDouble = Self.parseNumber(rawRealized) else {
                     return nil
                 }
-                if isOpeningOnly && abs(parsed) < 1e-9 {
+                if isOpeningOnly && abs(parsedDouble) < 1e-9 {
                     return nil
                 }
-                return (parsed * 100.0).rounded() / 100.0
+                return OrderLedger.roundCentsToDouble(parsedDec)
             }()
 
             // 9. Venue, Order ID, and Execution ID (with deterministic 1-based occurrence key when Activity CSV omits `IBExecID`).
@@ -646,26 +699,28 @@ public enum StatementImporter {
         let strike: Double
     }
 
-    /// Parses OCC (`"TSLA  261218P00340000"`) and IB Activity Statement (`"TSLA 18DEC26 340 P"` / `"TSLA Dec 18 2026 340 P"`) option descriptions.
+    /// Parses OCC (`"TSLA  261218P00340000"`, `"BRK B 261218C00450000"`) and IB Activity Statement (`"TSLA 18DEC26 340 P"`, `"TSLA Dec 18 2026 340 P"`) option descriptions.
     private static func parseOptionSymbolText(_ raw: String) -> ParsedOptionSymbol? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !trimmed.isEmpty else { return nil }
 
-        // Pattern 1: OCC compact tail `<ROOT><spaces?><YYMMDD><C|P><8-digit strike * 1000>`.
-        let compact = trimmed.replacingOccurrences(of: " ", with: "")
-        if compact.count >= 16 {
-            let tail = String(compact.suffix(15))
-            let root = String(compact.dropLast(15))
+        // Pattern 1: OCC 21-char / compact tail `<ROOT><spaces?><YYMMDD><C|P><8-digit strike * 1000>`.
+        // Slice the 15-character tail BEFORE collapsing spaces so share-class roots like `"BRK B 261218C00450000"` keep `"BRK B"`.
+        if trimmed.count >= 16 {
+            let tail = String(trimmed.suffix(15))
+            let rawRoot = String(trimmed.dropLast(15)).trimmingCharacters(in: .whitespaces)
             let yyMMdd = String(tail.prefix(6))
             let rightChar = String(tail.dropFirst(6).prefix(1))
             let strikeDigits = String(tail.suffix(8))
-            if !root.isEmpty,
+            if !tail.contains(" "),
+               !rawRoot.isEmpty,
                yyMMdd.allSatisfy(\.isNumber),
                (rightChar == "C" || rightChar == "P"),
                strikeDigits.allSatisfy(\.isNumber),
-               let strikeMillis = Int(strikeDigits) {
+               let strikeMillis = Int(strikeDigits),
+               strikeMillis > 0 {
                 return ParsedOptionSymbol(
-                    underlying: root,
+                    underlying: rawRoot,
                     expiryYYYYMMDD: "20" + yyMMdd,
                     right: rightChar,
                     strike: Double(strikeMillis) / 1_000.0
@@ -673,7 +728,7 @@ public enum StatementImporter {
             }
         }
 
-        // Pattern 2: IB Activity CSV human format (`"TSLA 18DEC26 340 P"` or `"BRK B 18DEC26 450 C"`).
+        // Pattern 2: IB Activity CSV single-token date format (`"TSLA 18DEC26 340 P"` or `"BRK B 18DEC26 450 C"`).
         let tokens = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
         if tokens.count >= 4 {
             let rightToken = tokens[tokens.count - 1]
@@ -691,6 +746,29 @@ public enum StatementImporter {
                 )
             }
         }
+
+        // Pattern 3: IB Activity CSV 3-token date format (`"TSLA Dec 18 2026 340 P"`, `"TSLA Dec 18 2026 340 Put"`, `"BRK B 18 Dec 2026 450 Call"`).
+        if tokens.count >= 6 {
+            let rightToken = tokens[tokens.count - 1]
+            let strikeToken = tokens[tokens.count - 2]
+            let d1 = tokens[tokens.count - 5].replacingOccurrences(of: ",", with: "")
+            let d2 = tokens[tokens.count - 4].replacingOccurrences(of: ",", with: "")
+            let d3 = tokens[tokens.count - 3].replacingOccurrences(of: ",", with: "")
+            let rootTokens = tokens.dropLast(5)
+            if !rootTokens.isEmpty,
+               (rightToken == "C" || rightToken == "P" || rightToken == "CALL" || rightToken == "PUT"),
+               let strike = Double(strikeToken) {
+                let expiry = parseThreeTokenDate(d1, d2, d3)
+                if let expiry {
+                    return ParsedOptionSymbol(
+                        underlying: rootTokens.joined(separator: " "),
+                        expiryYYYYMMDD: expiry,
+                        right: String(rightToken.prefix(1)),
+                        strike: strike
+                    )
+                }
+            }
+        }
         return nil
     }
 
@@ -699,17 +777,34 @@ public enum StatementImporter {
         "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12
     ]
 
+    private static func parseThreeTokenDate(_ t1: String, _ t2: String, _ t3: String) -> String? {
+        let cleanedYear = t3.replacingOccurrences(of: "'", with: "")
+        guard let rawYear = Int(cleanedYear) else { return nil }
+        let year = (rawYear < 100) ? (2_000 + rawYear) : rawYear
+        if let month = monthMap[t1], let day = Int(t2),
+           TradeDate(validatingYear: year, month: month, day: day) != nil {
+            return String(format: "%04d%02d%02d", year, month, day)
+        }
+        if let day = Int(t1), let month = monthMap[t2],
+           TradeDate(validatingYear: year, month: month, day: day) != nil {
+            return String(format: "%04d%02d%02d", year, month, day)
+        }
+        return nil
+    }
+
     private static func parseDDMMMYY(_ token: String) -> String? {
-        guard (7...9).contains(token.count) else { return nil }
-        let dayPart = String(token.prefix(2))
-        let monPart = String(token.dropFirst(2).prefix(3))
-        let yearPart = String(token.dropFirst(5))
+        let compact = token.replacingOccurrences(of: "-", with: "")
+        guard (7...9).contains(compact.count) else { return nil }
+        let dayPart = String(compact.prefix(2))
+        let monPart = String(compact.dropFirst(2).prefix(3))
+        let yearPart = String(compact.dropFirst(5))
         guard let day = Int(dayPart),
               let month = monthMap[monPart],
               let rawYear = Int(yearPart) else {
             return nil
         }
         let year = (rawYear < 100) ? (2_000 + rawYear) : rawYear
+        guard TradeDate(validatingYear: year, month: month, day: day) != nil else { return nil }
         return String(format: "%04d%02d%02d", year, month, day)
     }
 
@@ -748,10 +843,16 @@ public enum StatementImporter {
             if let parsed = try? isoWhole.parse(trimmed) { return parsed }
         }
 
-        // 2. Strip optional trailing timezone token (`EST`, `EDT`, `ET`, `America/New_York`, `US/Eastern`).
+        // 2. Strip optional trailing timezone token (`EST`, `EDT`, `ET`, `America/New_York`, `US/Eastern`), retaining explicit `EDT`/`EST` offset to disambiguate DST fall-back hours.
         var cleaned = trimmed
-        for suffix in [" AMERICA/NEW_YORK", " US/EASTERN", " EST", " EDT", " ET"] {
+        var explicitEasternOffsetSeconds: Int?
+        for suffix in [" AMERICA/NEW_YORK", " US/EASTERN", " EDT", " EST", " ET"] {
             if cleaned.uppercased().hasSuffix(suffix) {
+                if suffix == " EDT" {
+                    explicitEasternOffsetSeconds = -4 * 3_600
+                } else if suffix == " EST" {
+                    explicitEasternOffsetSeconds = -5 * 3_600
+                }
                 cleaned = String(cleaned.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
                 break
             }
@@ -773,6 +874,28 @@ public enum StatementImporter {
             hms = (16, 0, 0)
         }
 
+        if let fixedSeconds = explicitEasternOffsetSeconds,
+           let fixedTZ = TimeZone(secondsFromGMT: fixedSeconds) {
+            var fixedCal = Calendar(identifier: .gregorian)
+            fixedCal.timeZone = fixedTZ
+            var fixedComps = DateComponents()
+            fixedComps.timeZone = fixedTZ
+            fixedComps.year = ymd.year
+            fixedComps.month = ymd.month
+            fixedComps.day = ymd.day
+            fixedComps.hour = hms.hour
+            fixedComps.minute = hms.minute
+            fixedComps.second = hms.second
+            if let candidate = fixedCal.date(from: fixedComps) {
+                let wall = EasternWallTime(date: candidate)
+                if wall.calendarDate == TradeDate(year: ymd.year, month: ymd.month, day: ymd.day),
+                   wall.minuteOfDay == hms.hour * 60 + hms.minute,
+                   wall.second == hms.second {
+                    return candidate
+                }
+            }
+        }
+
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TradeDate.easternTimeZone
         var comps = DateComponents()
@@ -787,16 +910,51 @@ public enum StatementImporter {
     }
 
     private static func parseYMD(_ token: String) -> (year: Int, month: Int, day: Int)? {
-        let digitsOnly = token.replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "/", with: "")
-        guard digitsOnly.count == 8,
-              digitsOnly.allSatisfy(\.isNumber),
-              let year = Int(digitsOnly.prefix(4)),
-              let month = Int(digitsOnly.dropFirst(4).prefix(2)),
-              let day = Int(digitsOnly.suffix(2)),
-              TradeDate(validatingYear: year, month: month, day: day) != nil else {
-            return nil
+        let upper = token.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !upper.isEmpty else { return nil }
+
+        if upper.contains("-") || upper.contains("/") {
+            let separator: Character = upper.contains("-") ? "-" : "/"
+            let segs = upper.split(separator: separator, omittingEmptySubsequences: false).map(String.init)
+            guard segs.count == 3 else { return nil }
+            let year: Int
+            let month: Int
+            let day: Int
+            if segs[0].count == 4, segs[0].allSatisfy(\.isNumber) {
+                guard let y = Int(segs[0]), let m = Int(segs[1]), let d = Int(segs[2]) else { return nil }
+                year = y; month = m; day = d
+            } else if segs[1].count == 3, let m = monthMap[segs[1]] {
+                guard let d = Int(segs[0]), let rawY = Int(segs[2]) else { return nil }
+                year = (rawY < 100) ? (2_000 + rawY) : rawY
+                month = m; day = d
+            } else if segs[2].count == 4, segs[2].allSatisfy(\.isNumber) {
+                guard let m = Int(segs[0]), let d = Int(segs[1]), let y = Int(segs[2]) else { return nil }
+                year = y; month = m; day = d
+            } else {
+                return nil
+            }
+            guard (1990...2100).contains(year),
+                  TradeDate(validatingYear: year, month: month, day: day) != nil else {
+                return nil
+            }
+            return (year, month, day)
         }
-        return (year, month, day)
+
+        if upper.count == 8, upper.allSatisfy(\.isNumber) {
+            guard let year = Int(upper.prefix(4)),
+                  let month = Int(upper.dropFirst(4).prefix(2)),
+                  let day = Int(upper.suffix(2)),
+                  (1990...2100).contains(year),
+                  TradeDate(validatingYear: year, month: month, day: day) != nil else {
+                return nil
+            }
+            return (year, month, day)
+        }
+
+        if let ddmmmyy = parseDDMMMYY(upper), ddmmmyy.count == 8 {
+            return parseYMD(ddmmmyy)
+        }
+        return nil
     }
 
     private static func parseHMS(_ token: String) -> (hour: Int, minute: Int, second: Int)? {
@@ -892,8 +1050,16 @@ public enum StatementImporter {
         return rows
     }
 
+    fileprivate static func stripBOM(_ raw: String) -> String {
+        if raw.hasPrefix("\u{FEFF}") {
+            return String(raw.dropFirst())
+        }
+        return raw
+    }
+
     fileprivate static func normalizeFieldKey(_ raw: String) -> String {
-        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        stripBOM(raw)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "_", with: "")
@@ -924,6 +1090,15 @@ public enum StatementImporter {
         guard let value = Double(cleaned), value.isFinite else { return nil }
         return value
     }
+
+    private static func parseDecimal(_ raw: String) -> Decimal? {
+        let cleaned = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "\u{2212}", with: "-")
+        guard let value = Double(cleaned), value.isFinite else { return nil }
+        return Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")) ?? Decimal(value)
+    }
 }
 
 // MARK: - SAX XML Delegate Supporting Attribute-Based & Child-Element IB Flex XML
@@ -934,6 +1109,7 @@ private final class FlexXMLCollector: NSObject, XMLParserDelegate {
     var rawTradeRows: [(rowNumber: Int, fields: [String: String])] = []
     var parseErrorMessage: String?
 
+    private var currentStatementAccountId: String?
     private var activeTradeFields: [String: String]?
     private var activeTradeLineNumber: Int = 0
     private var activeChildKey: String?
@@ -951,10 +1127,14 @@ private final class FlexXMLCollector: NSObject, XMLParserDelegate {
             sawFlexOrTradeRoot = true
         }
         if lower == "flexstatement" {
+            currentStatementAccountId = nil
             for (k, v) in attributeDict where StatementImporter.normalizeFieldKey(k) == "accountid" {
                 let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
-                    statementAccountId = trimmed
+                    currentStatementAccountId = trimmed
+                    if statementAccountId == nil {
+                        statementAccountId = trimmed
+                    }
                 }
             }
         }
@@ -988,8 +1168,18 @@ private final class FlexXMLCollector: NSObject, XMLParserDelegate {
         qualifiedName qName: String?
     ) {
         let lower = elementName.lowercased()
+        if lower == "flexstatement" {
+            currentStatementAccountId = nil
+            return
+        }
         if lower == "trade" || lower == "tradeconfirm" {
-            if let fields = activeTradeFields {
+            if var fields = activeTradeFields {
+                if fields["accountid"] == nil,
+                   fields["clientaccountid"] == nil,
+                   fields["account"] == nil,
+                   let scoped = currentStatementAccountId {
+                    fields["accountid"] = scoped
+                }
                 rawTradeRows.append((rowNumber: activeTradeLineNumber, fields: fields))
             }
             activeTradeFields = nil

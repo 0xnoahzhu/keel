@@ -93,7 +93,9 @@ public struct CancelledOrderRecord: Sendable, Hashable, Codable, Identifiable {
                 throw .invalidPrice("Cancelled order auxPrice must be finite and positive.")
             }
         }
-        self.id = id ?? "cancel-\(orderId)-\(Int(cancelledAt.timeIntervalSince1970 * 1_000))"
+        let idAnchor = (permId != nil && permId != 0) ? "p\(permId ?? 0)" : "o\(orderId)"
+        let millis = Int64((cancelledAt.timeIntervalSince1970 * 1_000.0).rounded())
+        self.id = id ?? "cancel-\(idAnchor)-\(contract.id)-\(millis)"
         self.orderId = orderId
         self.permId = permId
         self.accountId = validatedAccount
@@ -210,20 +212,20 @@ public struct TradeDayFillGroup: Sendable, Hashable, Codable, Identifiable {
         self.pillLabel = Self.pillLabel(for: resolvedSource, tradeDate: tradeDate, currentTradeDate: currentTradeDate)
         self.sourceNote = resolvedSource.note
 
-        var commissionSum = 0.0
-        var realizedSum = 0.0
+        var commissionSum = Decimal.zero
+        var realizedSum = Decimal.zero
         var sawRealized = false
         for row in rows {
             if let comm = row.execution.commission {
-                commissionSum += comm
+                commissionSum += OrderLedger.exactDecimal(from: comm)
             }
             if let realized = row.execution.realizedPnL {
-                realizedSum += realized
+                realizedSum += OrderLedger.exactDecimal(from: realized)
                 sawRealized = true
             }
         }
-        self.totalCommission = (commissionSum * 100.0).rounded() / 100.0
-        self.totalRealizedPnL = (realizedSum * 100.0).rounded() / 100.0
+        self.totalCommission = OrderLedger.roundCentsToDouble(commissionSum)
+        self.totalRealizedPnL = OrderLedger.roundCentsToDouble(realizedSum)
         self.hasRealizedPnL = sawRealized
     }
 
@@ -269,11 +271,11 @@ public struct TradeDayFillGroup: Sendable, Hashable, Codable, Identifiable {
         if rows.allSatisfy({ $0.source == .ibGateway }) {
             return .ibGateway
         }
-        if tradeDate == currentTradeDate && rows.contains(where: { $0.source == .ibGateway }) {
-            return .ibGateway
-        }
         if rows.contains(where: { $0.source == .recordedByKeel }) {
             return .recordedByKeel
+        }
+        if tradeDate == currentTradeDate && rows.contains(where: { $0.source == .ibGateway }) {
+            return .ibGateway
         }
         return rows[0].source
     }
@@ -294,7 +296,7 @@ public struct TradeDayCancelGroup: Sendable, Hashable, Codable, Identifiable {
     ) {
         self.tradeDate = tradeDate
         self.records = records
-        let resolvedSource: DataSourceTag = (tradeDate == currentTradeDate && records.contains(where: { $0.source == .ibGateway }))
+        let resolvedSource: DataSourceTag = (tradeDate == currentTradeDate && !records.isEmpty && records.allSatisfy({ $0.source == .ibGateway }))
             ? .ibGateway
             : .recordedByKeel
         self.source = resolvedSource
@@ -365,13 +367,9 @@ public actor OrderLedger {
 
     // MARK: - Trade-Date Math (`HOURS-SPEC.md` §1)
 
-    /// Computes the rolled US market `TradeDate` for an execution or cancellation timestamp (`8:00 PM` ET / Sunday `6:00 PM` ET roll for US equities; regular schedule for options).
+    /// Computes the rolled US market `TradeDate` for an execution or cancellation timestamp (`8:00 PM` ET / Sunday `6:00 PM` ET roll, respecting parsed `ContractDetails` schedule overrides).
     public static func tradeDate(for contract: Contract, at timestamp: Date) -> TradeDate {
-        if contract.kind == .option {
-            // Options trade in regular hours only, though any evening settlement/assignment timestamp >= 8:00 PM ET still belongs to the next trading day.
-            return SessionSchedule.usEquities.tradeDate(at: timestamp)
-        }
-        return contract.sessionSchedule().tradeDate(at: timestamp)
+        contract.sessionSchedule().tradeDate(at: timestamp)
     }
 
     /// Computes the active `SessionKind` for `contract` at `timestamp`.
@@ -514,15 +512,27 @@ public actor OrderLedger {
 
     // MARK: - Recording Cancelled Orders
 
-    /// Records a cancelled order (today from IB Gateway or recorded locally by Keel), deduplicating by `id` / `(orderId, cancelledAt)` and persisting to `cancelled.jsonl`.
+    /// Records a cancelled order (today from IB Gateway or recorded locally by Keel), deduplicating by `id`, `permId`, or `(orderId, contract, cancelledAt)` and persisting to `cancelled.jsonl`.
     @discardableResult
     public func recordCancellation(_ record: CancelledOrderRecord) async throws(StorageError) -> CancelledOrderRecord {
         try await ensureLoaded()
         guard record.accountId == accountId else {
             throw .invalidAccountId(record.accountId)
         }
-        if let existingIndex = cancelled.firstIndex(where: {
-            $0.id == record.id || ($0.orderId != 0 && $0.orderId == record.orderId && abs($0.cancelledAt.timeIntervalSince(record.cancelledAt)) < 1.0)
+        if let existingIndex = cancelled.firstIndex(where: { existing in
+            if existing.id == record.id {
+                return true
+            }
+            if let lhsPerm = existing.permId, let rhsPerm = record.permId, lhsPerm != 0, lhsPerm == rhsPerm {
+                return true
+            }
+            if existing.orderId != 0,
+               existing.orderId == record.orderId,
+               existing.contract.id == record.contract.id,
+               abs(existing.cancelledAt.timeIntervalSince(record.cancelledAt)) < 60.0 {
+                return true
+            }
+            return false
         }) {
             cancelled[existingIndex] = record
         } else {
@@ -558,8 +568,8 @@ public actor OrderLedger {
             let td = Self.tradeDate(for: exec.contract, at: exec.timestamp)
             if let maxDays = range.maxCalendarDaysBack {
                 let daysBack = currentTradeDate.calendarDays(from: td)
-                // Keep future-rolled evening fills (`daysBack <= 0`) and up to `maxDays - 1` prior days (`daysBack < maxDays`, matching `portfolio.js` `d.day > -n`).
-                if daysBack >= maxDays {
+                // Include `currentTradeDate` (`daysBack == 0`) and up to `maxDays - 1` prior days (`daysBack < maxDays`, matching `portfolio.js` `d.day > -n` + `asOf`), excluding future trade dates (`daysBack < 0`).
+                if daysBack < 0 || daysBack >= maxDays {
                     continue
                 }
             }
@@ -593,6 +603,9 @@ public actor OrderLedger {
         var byDate: [TradeDate: [CancelledOrderRecord]] = [:]
         for raw in cancelled {
             let td = Self.tradeDate(for: raw.contract, at: raw.cancelledAt)
+            if td > currentTradeDate {
+                continue
+            }
             let effective: CancelledOrderRecord
             if td < currentTradeDate && raw.source == .ibGateway {
                 do {
@@ -676,14 +689,41 @@ public actor OrderLedger {
         return exec
     }
 
+    internal static func exactDecimal(from value: Double) -> Decimal {
+        guard value.isFinite else { return .zero }
+        if let parsed = Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX")) {
+            return parsed
+        }
+        return Decimal(value)
+    }
+
+    internal static func roundDecimal(_ value: Decimal, scale: Int) -> Double {
+        var input = value
+        var rounded = Decimal.zero
+        NSDecimalRound(&rounded, &input, scale, .plain)
+        return NSDecimalNumber(decimal: rounded).doubleValue
+    }
+
+    internal static func roundCentsToDouble(_ value: Decimal) -> Double {
+        roundDecimal(value, scale: 2)
+    }
+
     internal static func normalizeExecId(_ raw: String) -> String {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        // IB execution price/split revisions append `.01` segments (`0000e1a7.67501234.01.01`); keep core execution prefix when 4 dot-parts end in `.01`.
+        // IB execution price/split revisions append 2-digit `.01`, `.02`, ... segments (`0000e1a7.67501234.01.02`); strip the 4th numeric revision segment so corrections update in place.
         let parts = trimmed.split(separator: ".", omittingEmptySubsequences: false)
-        if parts.count == 4, parts[3] == "01" {
+        if parts.count == 4, parts[3].count == 2, parts[3].allSatisfy(\.isNumber) {
             trimmed = parts.prefix(3).joined(separator: ".")
         }
         return trimmed
+    }
+
+    private static func execRevisionNumber(_ raw: String) -> Int? {
+        let parts = raw.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts[3].count == 2, parts[3].allSatisfy(\.isNumber) else {
+            return nil
+        }
+        return Int(parts[3])
     }
 
     internal static func isSyntheticStatementExecId(_ execId: String) -> Bool {
@@ -693,6 +733,8 @@ public actor OrderLedger {
     private static func matchesCompositeSignature(_ lhs: OrderExecution, _ rhs: OrderExecution) -> Bool {
         guard lhs.accountId == rhs.accountId,
               lhs.contract.id == rhs.contract.id,
+              lhs.contract.multiplier == rhs.contract.multiplier,
+              (lhs.contract.option?.tradingClass ?? lhs.contract.symbol) == (rhs.contract.option?.tradingClass ?? rhs.contract.symbol),
               lhs.side == rhs.side,
               lhs.quantity == rhs.quantity else {
             return false
@@ -748,14 +790,36 @@ public actor OrderLedger {
             resolvedSource = existing.source
         }
 
-        // Prefer real wire/Flex `ibExecID` over a synthetic CSV statement fingerprint ID.
-        let resolvedExecId = isSyntheticStatementExecId(existing.execId) && !isSyntheticStatementExecId(incoming.execId)
-            ? incoming.execId
-            : existing.execId
-        let resolvedId = isSyntheticStatementExecId(existing.id) && !isSyntheticStatementExecId(incoming.id)
-            ? incoming.id
-            : existing.id
+        let isNewerRevision: Bool = {
+            if let oldRev = execRevisionNumber(existing.execId),
+               let newRev = execRevisionNumber(incoming.execId),
+               newRev > oldRev {
+                return true
+            }
+            return false
+        }()
+
+        // Prefer real wire/Flex `ibExecID` over a synthetic CSV statement fingerprint ID, and advance on `.02+` wire price revisions.
+        let resolvedExecId: String
+        if isNewerRevision {
+            resolvedExecId = incoming.execId
+        } else if isSyntheticStatementExecId(existing.execId) && !isSyntheticStatementExecId(incoming.execId) {
+            resolvedExecId = incoming.execId
+        } else {
+            resolvedExecId = existing.execId
+        }
+        let resolvedId: String
+        if isNewerRevision && existing.id == existing.execId {
+            resolvedId = incoming.id
+        } else if isSyntheticStatementExecId(existing.id) && !isSyntheticStatementExecId(incoming.id) {
+            resolvedId = incoming.id
+        } else {
+            resolvedId = existing.id
+        }
         let resolvedOrderId = (existing.orderId != 0) ? existing.orderId : incoming.orderId
+        let resolvedContract = (existing.contract.conId == nil && incoming.contract.conId != nil)
+            ? incoming.contract
+            : existing.contract
         let resolvedVenue: String = {
             if !incoming.venue.isEmpty && (existing.venue.isEmpty || existing.venue == "SMART") {
                 return incoming.venue
@@ -770,7 +834,7 @@ public actor OrderLedger {
                 orderId: resolvedOrderId,
                 clientId: existing.clientId != 0 ? existing.clientId : incoming.clientId,
                 accountId: existing.accountId,
-                contract: existing.contract,
+                contract: resolvedContract,
                 side: existing.side,
                 quantity: incoming.quantity,
                 price: incoming.price,

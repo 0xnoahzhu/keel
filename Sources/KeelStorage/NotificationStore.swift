@@ -165,6 +165,18 @@ public struct StoredNotificationEntry: Sendable, Hashable, Codable, Identifiable
         )
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedItem = try container.decode(NotificationItem.self, forKey: .item)
+        let decodedHandled = try container.decodeIfPresent(Bool.self, forKey: .isHandled) ?? false
+        let decodedOrig = try container.decodeIfPresent(Bool.self, forKey: .originallyNeededAction)
+        self.init(
+            item: decodedItem,
+            isHandled: decodedHandled,
+            originallyNeededAction: decodedOrig
+        )
+    }
+
     public var id: String { item.id }
     public var activeNeedsAction: Bool { originallyNeededAction && !isHandled }
 
@@ -211,12 +223,20 @@ public actor NotificationStore {
     @discardableResult
     public func load(asOf now: Date? = nil) async throws(StorageError) -> [StoredNotificationEntry] {
         let url = diskStore.notificationsFileURL
-        if let envelope = try await diskStore.readJSON(NotificationPersistenceEnvelope.self, at: url) {
-            entries = Self.sortedDescending(envelope.entries)
-        } else if let legacyItems = try await diskStore.readJSON([NotificationItem].self, at: url) {
-            entries = Self.sortedDescending(legacyItems.map { StoredNotificationEntry(item: $0) })
-        } else {
-            entries = []
+        do {
+            if let envelope = try await diskStore.readJSON(NotificationPersistenceEnvelope.self, at: url) {
+                retentionDays = max(1, envelope.retentionDays)
+                entries = Self.sortedDescending(envelope.entries)
+            } else {
+                entries = []
+            }
+        } catch {
+            if case .corruptedData = error,
+               let legacyItems = try? await diskStore.readJSON([NotificationItem].self, at: url) {
+                entries = Self.sortedDescending(legacyItems.map { StoredNotificationEntry(item: $0) })
+            } else {
+                throw error
+            }
         }
         hasLoadedFromDisk = true
         if let now {
@@ -231,7 +251,11 @@ public actor NotificationStore {
         try await ensureLoaded(asOf: nil)
         retentionDays = max(1, days)
         if let now {
-            return try await pruneExpired(asOf: now)
+            let removed = try await pruneExpired(asOf: now)
+            if removed == 0 {
+                try await persist()
+            }
+            return removed
         }
         try await persist()
         return 0
@@ -342,6 +366,9 @@ public actor NotificationStore {
             return nil
         }
         let previous = entries[index]
+        guard previous.originallyNeededAction || previous.isHandled else {
+            return nil
+        }
         guard previous.isHandled != isHandled else {
             return previous
         }

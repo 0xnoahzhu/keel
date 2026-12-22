@@ -58,10 +58,11 @@ public struct WatchlistSet: Sendable, Hashable, Codable, Identifiable {
         isHidden: Bool = false,
         scannerCode: String? = nil
     ) {
+        let validSymbols = symbols.compactMap { try? Contract.normalizeUSSymbol($0) }
         let base = Watchlist(
             id: id,
             name: String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxListNameLength)),
-            symbols: symbols,
+            symbols: validSymbols,
             isAutomatic: isAutomatic,
             isHidden: isHidden
         )
@@ -234,6 +235,23 @@ public struct WatchlistColumnLayout: Sendable, Hashable, Codable {
         self.customWidths = clamped
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedCols = try container.decodeIfPresent([WatchlistColumnId].self, forKey: .columns)
+            ?? WatchlistColumnId.defaultOrder
+        var decodedWidths: [WatchlistColumnId: Int] = [:]
+        if let stringKeyed = try? container.decodeIfPresent([String: Int].self, forKey: .customWidths) {
+            for (rawKey, value) in stringKeyed {
+                if let col = WatchlistColumnId(rawValue: rawKey) {
+                    decodedWidths[col] = value
+                }
+            }
+        } else if let enumKeyed = try? container.decodeIfPresent([WatchlistColumnId: Int].self, forKey: .customWidths) {
+            decodedWidths = enumKeyed
+        }
+        self.init(columns: decodedCols, customWidths: decodedWidths)
+    }
+
     public var isDefault: Bool {
         columns == WatchlistColumnId.defaultOrder && customWidths.isEmpty
     }
@@ -282,6 +300,14 @@ public struct WatchlistSortState: Sendable, Hashable, Codable {
     public init(field: WatchlistSortField = .myOrder, ascending: Bool = true) {
         self.field = field
         self.ascending = (field == .myOrder) ? true : ascending
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            field: try container.decodeIfPresent(WatchlistSortField.self, forKey: .field) ?? .myOrder,
+            ascending: try container.decodeIfPresent(Bool.self, forKey: .ascending) ?? true
+        )
     }
 
     /// Three-click header cycle: ascending -> descending -> `myOrder` (`watchlist.js` `nextSort`).
@@ -341,6 +367,20 @@ public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
         self.sortByListId = sortByListId
         self.columnLayout = columnLayout
         self.nextListSequence = max(1, nextListSequence)
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            schemaVersion: try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1,
+            lists: try container.decodeIfPresent([WatchlistSet].self, forKey: .lists) ?? WatchlistSet.canonicalDefaults,
+            selectedListId: try container.decodeIfPresent(String.self, forKey: .selectedListId) ?? WatchlistSet.defaultSelectedId,
+            collapsedListIds: try container.decodeIfPresent(Set<String>.self, forKey: .collapsedListIds)
+                ?? [WatchlistSet.automaticAllId, WatchlistSet.automaticHeldId],
+            sortByListId: try container.decodeIfPresent([String: WatchlistSortState].self, forKey: .sortByListId) ?? [:],
+            columnLayout: try container.decodeIfPresent(WatchlistColumnLayout.self, forKey: .columnLayout) ?? WatchlistColumnLayout(),
+            nextListSequence: try container.decodeIfPresent(Int.self, forKey: .nextListSequence) ?? 1
+        )
     }
 
     public var visibleLists: [WatchlistSet] {
@@ -467,10 +507,17 @@ public actor WatchlistStore {
         var uniqueName = seedName
         if existingNames.contains(uniqueName) {
             var suffix = 2
-            while existingNames.contains("\(seedName) \(suffix)") {
+            while true {
+                let suffixText = " \(suffix)"
+                let maxBaseChars = max(1, WatchlistSet.maxListNameLength - suffixText.count)
+                let candidateBase = String(seedName.prefix(maxBaseChars)).trimmingCharacters(in: .whitespaces)
+                let candidate = "\(candidateBase)\(suffixText)"
+                if !existingNames.contains(candidate) {
+                    uniqueName = candidate
+                    break
+                }
                 suffix += 1
             }
-            uniqueName = String("\(seedName) \(suffix)".prefix(WatchlistSet.maxListNameLength))
         }
 
         var seq = state.nextListSequence
@@ -625,6 +672,8 @@ public actor WatchlistStore {
         }
 
         let previousSelectedId = state.selectedListId
+        let wasCollapsed = state.collapsedListIds.remove(id) != nil
+        let previousSort = state.sortByListId.removeValue(forKey: id)
         state.lists.remove(at: index)
         if state.selectedListId == id {
             if let mine = state.lists.first(where: { $0.id == WatchlistSet.defaultSelectedId && !$0.isHidden }) {
@@ -642,7 +691,13 @@ public actor WatchlistStore {
             area: .lists,
             noteText: "List \u{201C}\(target.name)\u{201D} deleted.",
             undo: { [weak self] in
-                try await self?.applyRestoreDeletedList(target, at: index, restoreSelectedId: previousSelectedId)
+                try await self?.applyRestoreDeletedList(
+                    target,
+                    at: index,
+                    restoreSelectedId: previousSelectedId,
+                    wasCollapsed: wasCollapsed,
+                    previousSort: previousSort
+                )
             },
             redo: { [weak self] in
                 try await self?.applyUndoRemoveCreatedList(id: id, restoreSelectedId: nil)
@@ -673,7 +728,9 @@ public actor WatchlistStore {
         )
         state.lists[index] = updated
         if isHidden && state.selectedListId == id {
-            if let fallback = state.visibleLists.first {
+            if let mine = state.lists.first(where: { $0.id == WatchlistSet.defaultSelectedId && !$0.isHidden }) {
+                state.selectedListId = mine.id
+            } else if let fallback = state.visibleLists.first {
                 state.selectedListId = fallback.id
             }
         }
@@ -846,6 +903,9 @@ public actor WatchlistStore {
     ) async throws(StorageError) {
         try await ensureLoaded()
         guard sourceListId != destinationListId else { return }
+        guard let srcIndex = state.lists.firstIndex(where: { $0.id == sourceListId }) else {
+            throw .validationFailed("Source watchlist '\(sourceListId)' does not exist.")
+        }
         guard let destIndex = state.lists.firstIndex(where: { $0.id == destinationListId }) else {
             throw .validationFailed("Destination watchlist '\(destinationListId)' does not exist.")
         }
@@ -864,21 +924,19 @@ public actor WatchlistStore {
         }
 
         var removedFromSourceIndex: Int?
-        if let srcIndex = state.lists.firstIndex(where: { $0.id == sourceListId }) {
-            let src = state.lists[srcIndex]
-            if src.canEditSymbols, let symIdx = src.symbols.firstIndex(of: symbol) {
-                var trimmed = src.symbols
-                trimmed.remove(at: symIdx)
-                state.lists[srcIndex] = WatchlistSet(
-                    id: src.id,
-                    name: src.name,
-                    symbols: trimmed,
-                    isAutomatic: false,
-                    isHidden: src.isHidden,
-                    scannerCode: nil
-                )
-                removedFromSourceIndex = symIdx
-            }
+        let src = state.lists[srcIndex]
+        if src.canEditSymbols, let symIdx = src.symbols.firstIndex(of: symbol) {
+            var trimmed = src.symbols
+            trimmed.remove(at: symIdx)
+            state.lists[srcIndex] = WatchlistSet(
+                id: src.id,
+                name: src.name,
+                symbols: trimmed,
+                isAutomatic: false,
+                isHidden: src.isHidden,
+                scannerCode: nil
+            )
+            removedFromSourceIndex = symIdx
         }
 
         let refreshedDestIndex = state.lists.firstIndex(where: { $0.id == destinationListId }) ?? destIndex
@@ -1037,6 +1095,8 @@ public actor WatchlistStore {
     private func applyUndoRemoveCreatedList(id: String, restoreSelectedId: String?) async throws(StorageError) {
         try await ensureLoaded()
         state.lists.removeAll { $0.id == id }
+        state.collapsedListIds.remove(id)
+        state.sortByListId.removeValue(forKey: id)
         if let restoreSelectedId, state.lists.contains(where: { $0.id == restoreSelectedId }) {
             state.selectedListId = restoreSelectedId
         } else if state.selectedListId == id {
@@ -1064,12 +1124,20 @@ public actor WatchlistStore {
     private func applyRestoreDeletedList(
         _ list: WatchlistSet,
         at index: Int,
-        restoreSelectedId: String
+        restoreSelectedId: String,
+        wasCollapsed: Bool,
+        previousSort: WatchlistSortState?
     ) async throws(StorageError) {
         try await ensureLoaded()
         guard !state.lists.contains(where: { $0.id == list.id }) else { return }
         let clamped = min(state.lists.count, max(0, index))
         state.lists.insert(list, at: clamped)
+        if wasCollapsed {
+            state.collapsedListIds.insert(list.id)
+        }
+        if let previousSort {
+            state.sortByListId[list.id] = previousSort
+        }
         if state.lists.contains(where: { $0.id == restoreSelectedId }) {
             state.selectedListId = restoreSelectedId
         }
