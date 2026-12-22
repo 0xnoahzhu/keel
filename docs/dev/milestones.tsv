@@ -31,8 +31,8 @@ A08	feat(app): build New Alert window, Bell popover, and Notifications reading p
 A09	feat(app): build 6-pane Settings window, Lock Screen, Shortcuts, and About	ui
 A10	feat(app): complete 7-language RTL localization, accessibility, and consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
-T09	feat(wire): add IBTransport, v100 framing, classic and protobuf wire codecs	ib
-T10	feat(wire): add typed classic and protobuf IB request and event schemas	ib
-T11	feat(ib): add IBClient session actor, pacing queues, line budget, and recovery	ib
-T12	feat(mock): add wire-level MockGateway actor for testing KeelIB	ib
-T20	feat(ib): add IBBroker adapter conforming to KeelBroker over IBClient	ib
+T09	feat(wire): add IBTransport, v100 framing, classic and protobuf wire codecs	logic
+T10	feat(wire): add typed classic and protobuf IB request and event schemas	logic
+T11	feat(ib): add IBClient session actor, pacing queues, line budget, and recovery	logic
+T12	feat(mock): add wire-level MockGateway actor for testing KeelIB	logic
+T20	feat(ib): add IBBroker adapter conforming to KeelBroker over IBClient	logic

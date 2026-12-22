@@ -17,9 +17,9 @@ Native macOS 27 trading client for US stocks, ETFs, and their listed options (pl
 | `KeelCore` | Library | `KeelDomain`, `KeelStorage`, `KeelSimulate` | `Foundation` (+ bundled `.lproj` resources) | Testable without AppKit and with zero `KeelWire`/`KeelIB` imports (Rule 12): `@MainActor KeelStore`, `ReplayEngine`, `CommandRouter` (menus & shortcuts), 7-language `Localizer` (incl. Arabic RTL, Rule 16), `AccessibilityLabels`, silent-in-test `SystemEffects` protocols (Rule 15), and view models for every page, panel, sheet, popover, and window. |
 | `KeelUI` | Library | `KeelDomain`, `KeelCore` | `AppKit`, `QuartzCore` | Written once for every interface step (`A13`, `A12`): theme tokens, controls, the table, dragging into order, menus, popovers and sheets, the chart canvas, drawing without a window. No state of the app, no wording of its own. |
 | `KeelApp` | Executable | `KeelDomain`, `KeelStorage`, `KeelSimulate`, `KeelCore`, `KeelUI` | `AppKit`, `QuartzCore`, `UserNotifications` | Thin programmatic AppKit layer (zero `KeelWire`/`KeelIB` imports, Rule 12; zero `.xib`/`.storyboard`, Rule 14): macOS 27 Liquid Glass window/toolbar/sidebar/menus over opaque Graphite tables, Core Graphics charts, Peek panel, Order Window, New Alert Window, Option Chain, Settings, Lock cover, and headless `--snapshot <folder>` renderer. |
-| `KeelWire` | Library | `KeelDomain` | `Foundation` | Built in the final IB block (`T09`–`T10`): `IBTransport` byte-stream protocol, `v100+` length-prefix framing, classic NUL codec, zero-dependency binary Protobuf codec, `IBServerVersion`, and typed `IBRequest`/`IBEvent` schemas. Zero `Network`/socket code (Rule 13). |
-| `KeelIB` | Library | `KeelDomain`, `KeelWire` | `Foundation` | Built in the final IB block (`T11`, `T20`): `IBClient` actor (handshake, 30 s heartbeat, pacing queues, 95/100 shared line budget, error classifier, reconnect replay) and `IBBroker` conforming to `KeelBroker`. Zero `Network`/socket code (Rule 13). |
-| `KeelMock` | Library | `KeelDomain`, `KeelWire` | `Foundation` | Built in the final IB block (`T09`, `T12`): paired in-memory `MockTransport` pipes and wire-level `MockGateway` actor speaking real `KeelWire` frames solely to test `KeelWire`, `KeelIB`, and `IBBroker`. |
+| `KeelWire` | Library | `KeelDomain` | `Foundation` | Built in the IB block (`T09`–`T10`): `IBTransport` byte-stream protocol, `v100+` length-prefix framing, classic NUL codec, zero-dependency binary Protobuf codec, `IBServerVersion`, and typed `IBRequest`/`IBEvent` schemas. Zero `Network`/socket code (Rule 13). |
+| `KeelIB` | Library | `KeelDomain`, `KeelWire` | `Foundation` | Built in the IB block (`T11`, `T20`): `IBClient` actor (handshake, 30 s heartbeat, pacing queues, 95/100 shared line budget, error classifier, reconnect replay) and `IBBroker` conforming to `KeelBroker`. Zero `Network`/socket code (Rule 13). |
+| `KeelMock` | Library | `KeelDomain`, `KeelWire` | `Foundation` | Built in the IB block (`T09`, `T12`): paired in-memory `MockTransport` pipes and wire-level `MockGateway` actor speaking real `KeelWire` frames solely to test `KeelWire`, `KeelIB`, and `IBBroker`. |
 | `*Tests` | Tests | Respective target | `Foundation`, `Testing` | `KeelDomainTests`, `KeelStorageTests`, `KeelSimulateTests`, `KeelCoreTests`, and (in the IB block) `KeelWireTests`, `KeelIBTests`. Never open windows, play sounds, or touch `~/Library`, Keychain, Touch ID, Notification Center, or sockets (Rules 4, 13, 15). |
 
 ### 1.2 The Single Broker Protocol (`KeelBroker`) and `SimulatedBroker`
@@ -70,7 +70,7 @@ public protocol KeelBroker: Sendable {
 }
 ```
 - **`SimulatedBroker` (`KeelSimulate`):** Implements `KeelBroker` (and `BrokerSimulationControl` for the `Simulate` menu: `stepTick()`, `setHoldPrices(_:)`, `setConnectionUp(_:)`, `setReadOnly(_:)`, `resetToCanonicalMoment()`) in memory over `KeelClock`. Starts at `Fri Dec 4 2026, 1:52 PM ET` (`minute = 832`, account `DU0000000`), ticks quotes/depth/prints/greeks, fills/partially-fills/ratchets/rejects/cancels orders, enforces `10378` (`Early + Day`) and `321` (Read-Only), and replays missed bars/fills when reconnecting after a simulated outage.
-- **`IBBroker` (`KeelIB`, built last in `T20`):** Implements `KeelBroker` on top of `IBClient`. `MockGateway` in `KeelMock` exists strictly to test `KeelWire`, `KeelIB`, and `IBBroker` over `MockTransport`.
+- **`IBBroker` (`KeelIB`, built in `T20`):** Implements `KeelBroker` on top of `IBClient`. `MockGateway` in `KeelMock` exists strictly to test `KeelWire`, `KeelIB`, and `IBBroker` over `MockTransport`.
 
 ### 1.3 Testable View Models in `KeelCore`, Localization, and Side-Effect Isolation
 - **View models before views:** Every screen, panel, popover, and sheet has a deterministic state & presentation struct in `KeelCore` (formatted strings, tone semantic tags, disabled reasons, command closures/IDs, keyboard shortcut routing, and `Escape` stack) tested in `KeelCoreTests` without `AppKit`.
@@ -253,7 +253,8 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
 3. **Surfaces.** `A01` makes one file for every surface in the table below, with its final type name, wired to everything that opens it (page switch, menu, shortcut, toolbar, palette, overlay state of `KeelStore`), showing only its name on the right ground and in the right size. The step in the second column fills it and touches no other step's surface.
 4. **Pictures.** `SnapshotHarness.swift` joins one list per area, `Sources/KeelApp/<Area>/<Area>Snapshots.swift` (`static let cases`). `A01` creates all of them, empty except its own. A step adds cases to its own list only, and its lines at the end of `docs/dev/snapshots.tsv`.
 5. **Shared pieces.** Colours, controls, tables, menus, popovers and sheets come from `KeelUI` (`A13`), every chart from `ChartCanvasView` (`A12`). A piece that is missing there goes into the step's own folder, and the report says so.
-6. **The computer is shared.** Always pass `--jobs 4` to `swift build` and `swift test`.
+6. **The IB client** (`T09` to `T12`, `T20`) has targets of its own and needs nothing of the interface. Its steps are built in between, whenever a place is free and no other step is ready. The app does not depend on them.
+7. **The computer is shared.** Always pass `--jobs 4` to `swift build` and `swift test`.
 
 | Surface, a file in `Sources/KeelApp/` that `A01` creates | Filled by |
 |---|---|
@@ -364,31 +365,31 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
 - **Test:** `zsh scripts/make-app.sh` builds `build/Keel.app`, `codesign --verify --deep --strict build/Keel.app` passes, all 7 `.lproj` bundles and icon resources exist inside `Contents/Resources/`, and `Keel.app/Contents/MacOS/KeelApp --snapshot <tmp>` renders every `A01`–`A10` screen cleanly with exit code `0` (Rules 14–16).
 - **Snapshots:** `-` (verifies the complete `A01`–`A10` snapshot suite via `build/Keel.app` / `scripts/snapshot.sh`).
 
-### T09 — IB Client Layer 1: `IBTransport`, `v100+` Framing, Classic and Protobuf Wire Codecs (`ib`)
+### T09 — IB Client Layer 1: `IBTransport`, `v100+` Framing, Classic and Protobuf Wire Codecs (`logic`)
 - **Goal:** Build `KeelWire` core framing (`"API\0"`, 4-byte BE frame length, handshake banner reply, 4-byte binary `rawMsgId` with `+ 200` Protobuf offset), `MockTransport` in-memory byte-pipe pair in `KeelMock`, `ClassicFieldCodec`, zero-dependency `ProtoReader`/`ProtoWriter` (omitting unset fields), and `IBServerVersion` (`176..228`) with zero socket/network imports (Rule 13).
 - **Read:** `docs/dev/RULES.md` (Rules 3, 12, 13), `design/docs/IB-INTERFACES.md` (§1, §8), read-only `reference/` wire framing constants (if present).
 - **Create:** `Package.swift` (add `KeelWire`, `KeelMock`, `KeelWireTests`), `Sources/KeelWire/{IBTransport,IBFrameCodec,ProtoCodec,ClassicFieldCodec,IBServerVersion}.swift`, `Sources/KeelMock/MockTransport.swift`, `Tests/KeelWireTests/WireCodecTests.swift`.
 - **Test:** Fragmented/coalesced stream reassembly over `MockTransport`, varint/zigzag/fixed64/double/string/sub-message Protobuf round-trips, zero bytes emitted for `nil` fields, classic NUL & sentinel decoding, and `accept.sh` zero-network check (`IB-INTERFACES.md` §1, §8; Rules 3, 13).
 
-### T10 — IB Client Layer 2: Typed Classic and Protobuf Request and Event Message Schemas (`ib`)
+### T10 — IB Client Layer 2: Typed Classic and Protobuf Request and Event Message Schemas (`logic`)
 - **Goal:** Encode and decode all bidirectional US stock/ETF/option/index IB messages in `KeelWire` (Protobuf for `sv >= 213`, plus handshake/classic fallback codecs), confirming numeric message IDs, `MIN_SERVER_VER_*` gates, and `.proto` field tags against read-only `reference/` (Rule 3), with zero `Network` or socket code (Rule 13).
 - **Read:** `docs/dev/RULES.md` (Rules 1–3, 12, 13), `design/docs/IB-INTERFACES.md` (§2–8), `design/r13/ORDER-TYPES.md`, read-only `reference/` `.proto` and message-ID definitions.
 - **Create:** `Sources/KeelWire/Messages/{SessionMessages,ContractMessages,MarketDataMessages,HistoryScannerNewsMessages,OrderMessages,AccountPositionMessages,IBMessageCodec}.swift`, `Tests/KeelWireTests/MessageSchemaTests.swift`.
 - **Test:** Golden byte-level round-trips for every `IBRequest` and `IBEvent` (handshake/`StartApi`, `ConfigRequest`/`UpdateConfig`, all 18+10 order types, `BAG` legs, conditions, `OrderState` OutsideRTH margins, `TickSize` decimal strings, `-1`/`-2` uncomputed greeks, `sv 228` `includeEarly` gate; `IB-INTERFACES.md` §2–8, Rules 3, 13).
 
-### T11 — IB Client Layer 3: `IBClient` Session Actor, Pacing, Line Budget, and Recovery (`ib`)
+### T11 — IB Client Layer 3: `IBClient` Session Actor, Pacing, Line Budget, and Recovery (`logic`)
 - **Goal:** Implement `IBClient` actor in `KeelIB`: handshake (`NextValidId` gate + 2 s `ManagedAccounts` fallback, `reqIds` starting at `1_000_000_000`), 30 s `reqCurrentTime` heartbeat, `PacingScheduler` (45 msg/s with error-`100` halving, `< 60`/10m history queue with `BID_ASK` 2× & 15 s/2 s rules, 1 s symbol-search spacing), `MarketDataBudget` (95/100 ref-counted lines, shedding alert lines first on `101`, 3 depth, 3 tick-by-tick, 10 scanners), error classifier (`321`, `354/10167`, `10197`, `1100/1101/1102/2110`, `10378`, `360`, farm codes), and reconnect subscription replay.
 - **Read:** `docs/dev/RULES.md` (Rules 3, 4, 12, 13), `design/docs/IB-INTERFACES.md` (§1, §6–8), `design/docs/FEATURE-SPEC.md` (§1, §9.6).
 - **Create:** `Package.swift` (add `KeelIB`, `KeelIBTests`), `Sources/KeelIB/{IBClient,PacingScheduler,MarketDataBudget,IBErrorClassifier}.swift`, `Tests/KeelIBTests/IBClientSessionTests.swift`.
 - **Test:** Out-of-order `ManagedAccounts` after `NextValidId`, hung-transport timeout after 2 missed heartbeats on `TestClock`, 61st history request queued without error `162`, error `100` rate halving, 96th quote line shedding alert-only stream first, and full restore on `1101` vs kept subscriptions on `1102` (`IB-INTERFACES.md` §6–8, Rules 4, 13).
 
-### T12 — Wire-Level `MockGateway` Actor for Testing `KeelIB` (`ib`)
+### T12 — Wire-Level `MockGateway` Actor for Testing `KeelIB` (`logic`)
 - **Goal:** Build `MockGateway` actor in `KeelMock` speaking real `KeelWire` frames over `MockTransport` pipes solely to test `KeelIB`: serves account `DU0000000`, US stock/ETF/option/index contracts, quotes, depth, prints, 5-session bars, option chains, news, scanners, order previews/fills/cancellations, `10378` `Early + Day` refusal, `360` combo what-if error, `321` Read-Only mode, delayed quotes, and scripted outages (`1100` → `1101`/`1102`).
 - **Read:** `docs/dev/RULES.md` (Rules 4, 11–13), `design/docs/IB-INTERFACES.md`, `design/kit/v11/DATA-KIT.md`.
 - **Create:** `Sources/KeelMock/{MockGateway,WireScenarioBuilder,WireOrderBookEngine}.swift`, `Tests/KeelIBTests/MockGatewaySessionTests.swift`.
 - **Test:** `IBClient` ↔ `MockTransport` ↔ `MockGateway` full-day wire session: Protobuf handshake at `sv 221` & `sv 228`, quote/depth/tape/bar/chain/scanner/news streams, order placement/partial fill/bracket OCA/cancel, `10378` & `321` error frames, and `1100`→`1101` recovery (`IB-INTERFACES.md` §2–8, Rules 4, 11–13).
 
-### T20 — `IBBroker` Adapter Conforming to `KeelBroker` End-to-End Over `MockGateway` (`ib`)
+### T20 — `IBBroker` Adapter Conforming to `KeelBroker` End-to-End Over `MockGateway` (`logic`)
 - **Goal:** Implement `public actor IBBroker: KeelBroker` in `KeelIB` translating every `KeelBroker` stream and command to `IBClient` without `KeelCore` or `KeelApp` ever importing `KeelWire` or `KeelIB` (Rule 12), normalizing IB quirks (`$LEDGER-` currency tags, `Cushion` fraction vs percent, tick `21` volume units, `360` combo preview fallback to `.keelEstimate`, `10378` mapping, `reqPnL` + 3-min `AccountSummary` merge, outage catch-up counts), and passing a shared `KeelBroker` conformance suite against `MockGateway`.
 - **Read:** `docs/dev/RULES.md` (Rules 12, 13), `design/docs/IB-INTERFACES.md` (§2–7), `design/docs/FEATURE-SPEC.md` (§1–4, §6, §9.1–9.3), `design/r13/LOCK6-IB.md`.
 - **Create:** `Sources/KeelIB/{IBBroker,IBContractMapper,IBOrderMapper,IBAccountAggregator}.swift`, `Tests/KeelIBTests/IBBrokerConformanceTests.swift`.

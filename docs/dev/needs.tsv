@@ -1,6 +1,6 @@
 # What each step waits for. The driver starts a step as soon as everything in its second column is in main and a place is free.
 # The order of the lines is the order of preference. A step of milestones.tsv without a line here waits for every step above it there.
-# The ib steps wait for all other steps as well.
+# The steps of the IB client stand at the end: they depend on nothing of the interface and fill places that would otherwise be idle.
 A13	T15
 T16	T15
 T18	T15
@@ -24,4 +24,4 @@ T09
 T10	T09
 T11	T10
 T12	T11
-T20	T11,T12
+T20	T11,T12,T24,T25
