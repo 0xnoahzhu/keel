@@ -1,7 +1,6 @@
 import AppKit
 import KeelCore
 import KeelDomain
-import KeelSimulate
 import KeelStorage
 import KeelUI
 
@@ -258,6 +257,7 @@ public final class OrderWindowSheetController: NSViewController {
     // MARK: - Store Synchronization
 
     public func reloadFromStore() {
+        store.syncOrderWindowNeeds()
         let isVisible = !store.isLocked && (
             store.overlays.sheet?.id == "orderWindow"
                 || store.overlays.sheet?.id == "review"
@@ -926,7 +926,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         headerTitle = head.title
         if ticket.isModifying {
             headerTitleTone = .neutral
-            let stockName = CanonicalMarket.contract(for: ticket.draft.contract.symbol)?.name ?? head.companyName
+            let stockName = ticket.environment.conditionContracts.first { $0.symbol == ticket.draft.contract.symbol }?.name ?? head.companyName
             headerSubtitle = stockName.isEmpty
                 ? ticket.draft.contract.symbol
                 : "\(ticket.draft.contract.symbol) \u{00B7} \(stockName)"
@@ -938,9 +938,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         lastPriceText = head.lastText
         if ticket.isOption {
             let sym = ticket.draft.contract.symbol
-            let stockPx = (ticket.environment.conditionQuotes.values.first(where: { $0.symbol == sym })?.last)
-                ?? BarGenerator.lastPrice(symbol: sym, tick: 0)
-            changeOrSpotText = stockPx.map { "\(sym) \(KeelFormat.decimal($0, decimals: 2))" } ?? sym
+            let stockPrice = ticket.environment.conditionQuotes.values.first { $0.symbol == sym }?.last
+            changeOrSpotText = "\(sym) \(KeelFormat.decimal(stockPrice, decimals: 2))"
             changeTone = .neutral
         } else {
             changeOrSpotText = head.changeText
@@ -999,7 +998,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         let env = review.environment
         let contract = env.contract
         let phrases = env.phrases
-        let stockName = CanonicalMarket.contract(for: contract.symbol)?.name ?? contract.name ?? ""
+        let stockName = store.equityOrIndexContract(forSymbol: contract.symbol)?.name ?? contract.name ?? ""
 
         headerTitle = review.title
         headerTitleTone = .neutral
@@ -1009,10 +1008,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         lastPriceText = quote?.last.map(phrases.price) ?? KeelFormat.emDash
         if contract.kind == .option {
             let sym = contract.symbol
-            let stockContract = CanonicalMarket.contract(for: sym)
-            let stockPx = (stockContract.flatMap { store.quote(for: $0)?.last })
-                ?? BarGenerator.lastPrice(symbol: sym, tick: 0)
-            changeOrSpotText = stockPx.map { "\(sym) \(KeelFormat.decimal($0, decimals: 2))" } ?? sym
+            let stockPrice = store.equityOrIndexContract(forSymbol: sym).flatMap { store.quote(for: $0)?.last }
+            changeOrSpotText = "\(sym) \(KeelFormat.decimal(stockPrice, decimals: 2))"
             changeTone = .neutral
         } else {
             var chgText = ""

@@ -16,7 +16,8 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     public var chains: [String: OptionChainSnapshot]
     public var positions: [Position]
     public var workingOrders: [Order]
-    public var account: AccountFigures
+    /// Nil until IB has sent the account.
+    public var account: AccountFigures?
     public var gate: TradeActionGate
     public var isReplaying: Bool
     /// The connection is lost: quotes and the chain stand still since then.
@@ -24,6 +25,13 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     /// Options traded today and on an average day (generic ticks 100 and 105).
     public var optionVolumeToday: Int?
     public var optionVolumeAverage: Int?
+    /// IB has not listed the expiries yet: nothing says that there are none.
+    public var isWaitingForExpirations = false
+    /// Why IB gives no expiries, or no chain for an expiry, in the user's language.
+    public var expirationsRefusal: String?
+    public var chainRefusals: [String: String] = [:]
+    /// The history that ranks the volatility is there. Without it there is no rank.
+    public var isVolatilityRanked = true
     public var serverVersion: Int?
     public var schedule: SessionSchedule
     public var now: Date
@@ -37,7 +45,7 @@ public struct OptionChainEnvironment: Sendable, Hashable {
         chains: [String: OptionChainSnapshot] = [:],
         positions: [Position] = [],
         workingOrders: [Order] = [],
-        account: AccountFigures,
+        account: AccountFigures?,
         gate: TradeActionGate = .allowed,
         isReplaying: Bool = false,
         frozenSince: Date? = nil,
@@ -307,7 +315,10 @@ public struct OptionChainViewModel: Sendable, Hashable {
             )
         }
         if chain != nil { return .chain }
-        guard !environment.expirations.isEmpty || expiryId != nil else {
+        if let refusal = environment.expirationsRefusal ?? expiryId.flatMap({ environment.chainRefusals[$0] }) {
+            return .unavailable(text: refusal)
+        }
+        guard !environment.expirations.isEmpty || expiryId != nil || environment.isWaitingForExpirations else {
             return .unavailable(text: t("palette.symbol.noOptions", environment.underlying.symbol))
         }
         return .loading(text: t("options.loading"))
@@ -483,6 +494,7 @@ extension OptionChainViewModel {
         }
         if environment.isReplaying { notices.append(TicketNotice(t("options.replay"), isRefusal: false)) }
         let isTradable = underlying.isTradable
+        let ranked = environment.isVolatilityRanked ? chain : nil
         return OptionChainHeader(
             symbol: underlying.symbol,
             name: underlying.name ?? underlying.symbol,
@@ -495,8 +507,8 @@ extension OptionChainViewModel {
             historicalVolatilityText: snapshot?.historicalVolatility.map {
                 t("options.hv", "\(KeelFormat.decimal($0 * 100, decimals: 1))%")
             },
-            impliedVolatilityRank: chain?.ivRank,
-            rankText: chain.map { t("options.rank.\($0.ivRankBand.rawValue)", String($0.ivRank)) },
+            impliedVolatilityRank: ranked?.ivRank,
+            rankText: ranked.map { t("options.rank.\($0.ivRankBand.rawValue)", String($0.ivRank)) },
             expectedMoveText: expiry.map {
                 t("options.expectedMove", "\u{00B1}$\(KeelFormat.decimal($0.expectedMove))", phrases.shortDay($0.tradeDate))
             },

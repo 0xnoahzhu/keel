@@ -44,6 +44,9 @@ struct OrderWindowAndPaletteTests {
         sheet.applyTicketMutation { vm in
             vm.setBracket(true)
         }
+        // The window has asked for its bars and its book; the broker answers.
+        await store.market.settled()
+        winCtrl.syncFromStore()
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
 
         #expect(!sheet.view.isHidden)

@@ -48,6 +48,7 @@ public enum ChartsSnapshots {
         },
         SnapshotCase(name: "trade-tape-paused") { ctx in
             await openTrade(ctx, tab: .book)
+            await ctx.store.market.settled()
             ctx.windowController.tradePageViewController.detailViewController.bookAndTapeView.tapePane.onHoverChanged?(true)
             await ctx.store.stepSimulatedTick(count: 4)
         },

@@ -107,6 +107,21 @@ public struct StrategyDraft: Sendable, Hashable, Codable {
     }
 }
 
+/// A question for IB's option model: the price at a volatility, or the volatility at a price.
+public struct OptionModelQuestion: Sendable, Hashable {
+    public let contract: Contract
+    public let optionPrice: Double?
+    public let impliedVolatility: Double?
+
+    static func price(of contract: Contract, atVolatility volatility: Double) -> OptionModelQuestion {
+        OptionModelQuestion(contract: contract, optionPrice: nil, impliedVolatility: (volatility * 1_000).rounded() / 1_000)
+    }
+
+    static func volatility(of contract: Contract, atPrice price: Double) -> OptionModelQuestion {
+        OptionModelQuestion(contract: contract, optionPrice: price, impliedVolatility: nil)
+    }
+}
+
 /// A template or Clear replaced the legs: a note with undo.
 public struct StrategyNote: Sendable, Hashable {
     public let text: String
@@ -126,6 +141,8 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     public private(set) var pointerPrice: Double?
     /// IBKR's margin preview of these legs.
     public private(set) var preview: OrderWhatIfPreview?
+    /// What IB's option model answered to `modelQuestions`.
+    private var models: [OptionModelQuestion: MarketReading<OptionModelQuote>] = [:]
 
     public init(environment: OptionChainEnvironment, expiryId: String?, draft: StrategyDraft? = nil) {
         self.environment = environment
@@ -405,6 +422,9 @@ extension StrategyBuilderViewModel {
         )
     }
 
+    /// The options of the strategy, for the page to ask their quotes for.
+    public var legContracts: [Contract] { draft.legs.filter { $0.kind == .option }.compactMap(contract(of:)) }
+
     /// The market for one combination, per share, without a sign.
     private var market: (bid: Double, mid: Double, ask: Double)? {
         guard let quote = summary?.comboQuote, !tradedLegs.isEmpty else { return nil }
@@ -491,13 +511,6 @@ extension StrategyBuilderViewModel {
     public var net: StrategyNetSection {
         let typed = draft.netText.isEmpty ? nil : netPrice
         let shown = draft.netText.isEmpty ? market.map { phrases.price($0.mid) } ?? "" : draft.netText
-        let implied = typed.flatMap {
-            summary?.comboQuote.impliedVolatilityPercent(
-                forLimitPrice: $0 * Double(units),
-                averageLegIV: averageVolatility,
-                totalStrategyVega: summary?.vega ?? 0
-            )
-        }
         return StrategyNetSection(
             label: t(isCredit ? "review.combo.netCredit" : "review.combo.netDebit"),
             fieldText: shown,
@@ -515,13 +528,81 @@ extension StrategyBuilderViewModel {
             timesInForce: [TimeInForce.day, .gtc].map {
                 TicketOption(id: $0.rawValue, title: $0.rawValue, isSelected: draft.tif == $0)
             },
-            modelText: averageVolatility.flatMap { volatility in
-                market.map { t("options.net.model", "\(KeelFormat.decimal(volatility * 100, decimals: 0))%", phrases.price($0.mid)) }
-            } ?? t("options.net.noModel"),
-            impliedText: implied.map {
-                t("options.net.implied", phrases.price(typed ?? 0), "\(KeelFormat.decimal($0, decimals: 1))%")
-            }
+            modelText: modelText,
+            impliedText: typed.flatMap(impliedText(atPrice:))
         )
+    }
+
+    // MARK: IB's Option Model
+
+    /// The option a typed price stands for on its own. IB's model knows single options only.
+    private var singleOption: Contract? {
+        guard tradedLegs.count == 1, let leg = tradedLegs.first, leg.kind == .option else { return nil }
+        return contract(of: leg)
+    }
+
+    /// What the price section wants to know: every option at the volatility of the strategy, and the volatility of a typed price.
+    public var modelQuestions: [OptionModelQuestion] {
+        guard let volatility = averageVolatility else { return [] }
+        var questions = tradedLegs.filter { $0.kind == .option }.compactMap(contract(of:)).map {
+            OptionModelQuestion.price(of: $0, atVolatility: volatility)
+        }
+        if !draft.netText.isEmpty, let option = singleOption, let price = netPrice {
+            questions.append(.volatility(of: option, atPrice: price))
+        }
+        return questions
+    }
+
+    public mutating func receive(models: [OptionModelQuestion: MarketReading<OptionModelQuote>]) {
+        self.models = models
+    }
+
+    /// The price of one combination in IB's model, per share and without a sign. Nil until every leg is answered.
+    private func modelPrice(atVolatility volatility: Double) -> Double? {
+        var total = 0.0
+        for leg in tradedLegs {
+            guard leg.kind == .option else {
+                guard let price = leg.price else { return nil }
+                total += Double(leg.quantity) / Double(Self.sharesPerStep) * price
+                continue
+            }
+            guard let contract = contract(of: leg),
+                  let price = models[.price(of: contract, atVolatility: volatility)]?.value?.optionPrice else { return nil }
+            total += Double(leg.quantity) * price
+        }
+        return OrderPriceGrid.snap(abs(total) / Double(units), contract: pricedContract)
+    }
+
+    private var modelText: String {
+        guard let volatility = averageVolatility, market != nil else { return t("options.net.noModel") }
+        let isRefused = modelQuestions.contains { $0.impliedVolatility != nil && models[$0]?.isRefused == true }
+        guard !isRefused else { return t("options.net.noModel") }
+        return t(
+            "options.net.model",
+            "\(KeelFormat.decimal(volatility * 100, decimals: 0))%",
+            modelPrice(atVolatility: volatility).map(phrases.price) ?? KeelFormat.emDash
+        )
+    }
+
+    /// The volatility a price stands for: from IB's model for one option, from the vegas IB sends for a combination.
+    private func impliedText(atPrice price: Double) -> String? {
+        let percent: Double?
+        if let option = singleOption {
+            switch models[.volatility(of: option, atPrice: price)] {
+            case .ready(let answer, _): percent = answer.impliedVolatility.map { $0 * 100 }
+            case .refused(let error): return phrases.text(error.description)
+            case .waiting, nil: percent = nil
+            }
+        } else {
+            percent = summary?.comboQuote.impliedVolatilityPercent(
+                forLimitPrice: price * Double(units),
+                averageLegIV: averageVolatility,
+                totalStrategyVega: summary?.vega ?? 0
+            )
+        }
+        return percent.map {
+            t("options.net.implied", phrases.price(price), "\(KeelFormat.decimal($0, decimals: 1))%")
+        }
     }
 }
 
@@ -561,7 +642,9 @@ extension StrategyBuilderViewModel {
                 quantityText: KeelFormat.integer(abs(leg.quantity)),
                 increaseDisabledReason: atLimit ? t("options.leg.noMoreShares") : nil,
                 nameText: legWords(leg),
-                priceText: leg.price.map(phrases.price) ?? KeelFormat.emDash
+                priceText: leg.price.map { price in
+                    phrases.price(OrderPriceGrid.snap(price, contract: contract(of: leg) ?? environment.underlying))
+                } ?? KeelFormat.emDash
             )
         }
     }

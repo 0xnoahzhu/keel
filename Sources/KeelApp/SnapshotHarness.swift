@@ -185,6 +185,9 @@ public enum SnapshotHarness {
             }
             await store.flushBrokerEvents()
             windowController.syncFromStore()
+            // The page has said what it needs; the picture is taken once the broker has answered.
+            await store.market.settled()
+            windowController.syncFromStore()
 
             DrawnTextRecorder.start()
             defer { _ = DrawnTextRecorder.stop() }

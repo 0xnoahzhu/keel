@@ -51,6 +51,9 @@ private final class PageFixture {
         _ = await store.dispatchCommand(.trade)
         store.selectTradeDetailTab(tab)
         refresh()
+        // The pane has asked for what it shows; the broker answers.
+        await store.market.settled()
+        refresh()
     }
 
     func openCharts(_ setId: String) async {

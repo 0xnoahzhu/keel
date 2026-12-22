@@ -123,6 +123,28 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
     public var onAddStockLeg: ((OrderSide) -> Void)?
     public var onFocusChanged: ((Bool) -> Void)?
     public var onKeyInput: ((KeyInputEvent) -> Bool)?
+    /// The chain was scrolled, or its height changed: other strikes are in view.
+    public var onVisibleRowsChanged: (() -> Void)?
+    private var reportedStrikes: [Double] = []
+
+    /// The strikes whose rows can be seen, whole or in part.
+    public var visibleStrikes: [Double] {
+        let shown = scrollView.contentView.bounds
+        guard shown.height > 0 else { return [] }
+        let first = max(0, Int(((shown.minY - 2) / Self.rowHeight).rounded(.down)))
+        let last = min(rows.count, Int(((shown.maxY - 2) / Self.rowHeight).rounded(.up)))
+        guard first < last else { return [] }
+        return rows[first..<last].compactMap { item in
+            if case .strike(let row) = item { row.id } else { nil }
+        }
+    }
+
+    @objc private func visibleAreaDidChange() {
+        let strikes = visibleStrikes
+        guard strikes != reportedStrikes else { return }
+        reportedStrikes = strikes
+        onVisibleRowsChanged?()
+    }
 
     private let headerView: OptionChainHeaderRowView
     private let scrollView = NSScrollView()
@@ -151,6 +173,13 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
 
         addSubview(headerView)
         addSubview(scrollView)
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.contentView.postsFrameChangedNotifications = true
+        for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(visibleAreaDidChange), name: name, object: scrollView.contentView
+            )
+        }
 
         headerView.onRightClick = { [weak self] ptInHeader in
             guard let self else { return }

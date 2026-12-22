@@ -1,7 +1,6 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 // MARK: - Trade Detail Tabs & Workspace State
 
@@ -35,10 +34,7 @@ public struct TradeDetailWorkspaceState: Sendable, Hashable, Codable {
     public var flashedBookLevelKey: String?
     public var isTapeHovered: Bool
     public var pausedTapeSymbol: String?
-    public var pausedTapeTick: Int?
     public var pausedTapePrints: [TradePrint]?
-    public var pausedTapeQuote: Quote?
-    public var pausedLivePrintBaselineCount: Int
 
     public init(
         activeTab: TradeDetailTabId = .book,
@@ -50,10 +46,7 @@ public struct TradeDetailWorkspaceState: Sendable, Hashable, Codable {
         flashedBookLevelKey: String? = nil,
         isTapeHovered: Bool = false,
         pausedTapeSymbol: String? = nil,
-        pausedTapeTick: Int? = nil,
-        pausedTapePrints: [TradePrint]? = nil,
-        pausedTapeQuote: Quote? = nil,
-        pausedLivePrintBaselineCount: Int = 0
+        pausedTapePrints: [TradePrint]? = nil
     ) {
         self.activeTab = activeTab
         self.openArticleId = openArticleId
@@ -64,10 +57,7 @@ public struct TradeDetailWorkspaceState: Sendable, Hashable, Codable {
         self.flashedBookLevelKey = flashedBookLevelKey
         self.isTapeHovered = isTapeHovered
         self.pausedTapeSymbol = pausedTapeSymbol
-        self.pausedTapeTick = pausedTapeTick
         self.pausedTapePrints = pausedTapePrints
-        self.pausedTapeQuote = pausedTapeQuote
-        self.pausedLivePrintBaselineCount = pausedLivePrintBaselineCount
     }
 }
 
@@ -189,7 +179,7 @@ public struct TradeNewsArticleReaderViewModel: Sendable, Hashable, Codable {
     public let minuteET: Int
 }
 
-/// IB system or exchange bulletin surfaced in the `News` tab (`NewsAndScannerDataset.bulletins` / `liveBulletins`).
+/// IB system or exchange bulletin surfaced in the `News` tab (`liveBulletins`).
 public struct TradeBulletinViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let kind: ExchangeBulletinKind
@@ -355,12 +345,12 @@ extension KeelStore {
             } else {
                 let norm = (try? Contract.normalizeUSSymbol(explicitSymbol))
                     ?? explicitSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                resolvedContract = CanonicalMarket.contract(for: norm)
+                resolvedContract = brokerContract(forSymbol: norm)
                 baseSymbol = norm
             }
         } else {
             baseSymbol = navigation.activeSymbol
-            resolvedContract = CanonicalMarket.contract(for: baseSymbol)
+            resolvedContract = brokerContract(forSymbol: baseSymbol)
         }
 
         let currentTD = currentReferenceTradeDate()
@@ -399,7 +389,7 @@ extension KeelStore {
             return false
         }
         guard price.isFinite, price > 0.0,
-              let contract = CanonicalMarket.contract(for: sym) ?? (try? Contract.stock(sym)),
+              let contract = brokerContract(forSymbol: sym) ?? (try? Contract.stock(sym)),
               contract.isTradable else {
             return false
         }
@@ -451,27 +441,14 @@ extension KeelStore {
         let sym = explicitSymbol.flatMap { try? Contract.normalizeUSSymbol($0) } ?? navigation.activeSymbol
         if hovered {
             if !tradeDetailState.isTapeHovered || tradeDetailState.pausedTapeSymbol != sym {
-                let cid = equityAndIndexContractIdsBySymbol[sym] ?? CanonicalMarket.contract(for: sym)?.id ?? sym
-                let livePrints = livePrintsByContractId[cid] ?? []
-                let currentPrints = !livePrints.isEmpty
-                    ? livePrints
-                    : ChainAndBookGenerator.timeAndSales(symbol: sym, tick: currentSimulationTick, count: 30)
-                let currentQuote = equityOrIndexQuote(forSymbol: sym)
-                    ?? BarGenerator.quote(symbol: sym, tick: currentSimulationTick)
                 tradeDetailState.isTapeHovered = true
                 tradeDetailState.pausedTapeSymbol = sym
-                tradeDetailState.pausedTapeTick = currentSimulationTick
-                tradeDetailState.pausedTapePrints = currentPrints
-                tradeDetailState.pausedTapeQuote = currentQuote
-                tradeDetailState.pausedLivePrintBaselineCount = livePrints.count
+                tradeDetailState.pausedTapePrints = brokerContract(forSymbol: sym).flatMap { market.trades($0).value } ?? []
             }
         } else {
             tradeDetailState.isTapeHovered = false
             tradeDetailState.pausedTapeSymbol = nil
-            tradeDetailState.pausedTapeTick = nil
             tradeDetailState.pausedTapePrints = nil
-            tradeDetailState.pausedTapeQuote = nil
-            tradeDetailState.pausedLivePrintBaselineCount = 0
         }
         notifyT16StateChanged()
     }
@@ -495,13 +472,14 @@ extension KeelStore {
         let resolvedArticleId = matchedHeadline?.articleId ?? trimmed
         let providerCode = matchedHeadline?.providerCode ?? ""
 
-        let loaded: NewsArticleBody?
-        if let fromBroker = try? await broker.newsArticle(providerCode: providerCode, articleId: resolvedArticleId) {
-            loaded = fromBroker
-        } else {
-            loaded = NewsAndScannerDataset.article(id: resolvedArticleId)
+        let loaded: NewsArticleBody
+        do {
+            loaded = try await broker.newsArticle(providerCode: providerCode, articleId: resolvedArticleId)
+        } catch {
+            // The reader opens all the same and says in one sentence why IB gives no text.
+            guard let matchedHeadline else { return false }
+            loaded = Self.articleWithoutText(of: matchedHeadline, sentence: refusalText(for: error))
         }
-        guard let loaded else { return false }
 
         tradeDetailState.activeTab = .news
         tradeDetailState.openArticleId = loaded.id
@@ -544,14 +522,10 @@ extension KeelStore {
     @discardableResult
     public func replayNewsArticleMoment(id articleId: String) -> Bool {
         if let open = tradeDetailState.loadedArticle, open.id == articleId || open.articleId == articleId {
-            let td = BarGenerator.tradeDateOffset(dayOffset: open.dayOffset, minuteET: open.minuteET)
-            let relMin = (open.dayOffset < td) ? (open.minuteET - 1_440) : open.minuteET
-            return enterReplay(dayOffset: td, relativeMinuteET: relMin)
+            return enterReplay(at: open.timestamp)
         }
         if let h = mergedHeadlines(forSymbol: navigation.activeSymbol).first(where: { $0.id == articleId || $0.articleId == articleId }) {
-            let td = BarGenerator.tradeDateOffset(dayOffset: h.dayOffset, minuteET: h.minuteET)
-            let relMin = (h.dayOffset < td) ? (h.minuteET - 1_440) : h.minuteET
-            return enterReplay(dayOffset: td, relativeMinuteET: relMin)
+            return enterReplay(at: h.timestamp)
         }
         return false
     }
@@ -568,9 +542,7 @@ extension KeelStore {
 
     @discardableResult
     public func replayActivityMoment(dayOffset: Int, minuteET: Int) -> Bool {
-        let td = BarGenerator.tradeDateOffset(dayOffset: dayOffset, minuteET: minuteET)
-        let relMin = (dayOffset < td) ? (minuteET - 1_440) : minuteET
-        return enterReplay(dayOffset: td, relativeMinuteET: relMin)
+        return enterReplay(on: calendarDate(atReplayDayIndex: dayOffset), minuteET: minuteET)
     }
 
     // MARK: - Internal Builders (`Book`, `Tape`, `News`, `Facts`, `Activity`)
@@ -610,15 +582,17 @@ extension KeelStore {
         emptyMessage: nil
     )
 
-    private static let emptyFactsTab = TradeFactsViewModel(
-        sections: [],
-        tradingHoursCoverageBar: SessionSchedule.usEquities.coverage(
-            for: .regular,
-            tradeDate: .canonicalMockToday,
-            now: TestClock.canonicalNow
-        ),
-        bannerNotes: []
-    )
+    private var emptyFactsTab: TradeFactsViewModel {
+        TradeFactsViewModel(
+            sections: [],
+            tradingHoursCoverageBar: SessionSchedule.usEquities.coverage(
+                for: .regular,
+                tradeDate: liveTradeDate,
+                now: clock.now
+            ),
+            bannerNotes: []
+        )
+    }
 
     private static let emptyActivityTab = TradeActivityViewModel(
         dayGroups: [],
@@ -639,11 +613,11 @@ extension KeelStore {
     ) -> TradeDetailViewModel {
         viewModelBuildCount &+= 1
         let isOption = (contract?.kind == .option)
-        let instSpec = CanonicalMarket.instrument(for: baseSymbol)
-        let isIndex = (instSpec?.kind == .index) || (contract?.kind == .index)
+        let underlying = isOption ? brokerContract(forSymbol: baseSymbol) : contract
+        let facts = underlying.map(market.facts) ?? market.facts(baseSymbol)
+        let isIndex = (underlying?.kind == .index)
         let dp = (contract?.minTick ?? 0.01) < 0.009 ? 4 : 2
-        let quote = equityOrIndexQuote(forSymbol: baseSymbol)
-            ?? BarGenerator.quote(symbol: baseSymbol, tick: currentSimulationTick)
+        let quote = underlying.flatMap { self.quote(for: $0) }
 
         let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
         let frozenText = isFrozen ? phraseBook.frozenSince(currentLostConnectionClockLabel() ?? "now") : nil
@@ -680,6 +654,7 @@ extension KeelStore {
                 contract: contract,
                 isOption: isOption,
                 isIndex: isIndex,
+                facts: facts,
                 quote: quote,
                 decimals: dp,
                 bookWidth: bookWidth,
@@ -691,6 +666,7 @@ extension KeelStore {
                 contract: contract,
                 isOption: isOption,
                 isIndex: isIndex,
+                facts: facts,
                 quote: quote,
                 decimals: dp,
                 tapeHeight: tapeHeight,
@@ -713,14 +689,14 @@ extension KeelStore {
             factsVM = buildFacts(
                 baseSymbol: baseSymbol,
                 contract: contract,
-                instrument: instSpec,
+                facts: facts,
                 quote: quote,
                 decimals: dp,
                 isFrozen: isFrozen,
                 frozenNote: frozenText
             )
         } else {
-            factsVM = Self.emptyFactsTab
+            factsVM = emptyFactsTab
         }
 
         let activityVM: TradeActivityViewModel
@@ -728,7 +704,7 @@ extension KeelStore {
             activityVM = buildActivity(
                 baseSymbol: baseSymbol,
                 contract: contract,
-                instrument: instSpec,
+                facts: facts,
                 fillGroups: fillGroups,
                 currentTradeDate: currentTradeDate
             )
@@ -739,7 +715,7 @@ extension KeelStore {
         let title: String
         if isOption, let contract {
             title = EngineText(localizer: localizer).contractLabel(contract)
-        } else if let name = instSpec?.name {
+        } else if let name = facts.value?.contract.name ?? contract?.name {
             title = "\(baseSymbol) \u{00B7} \(name)"
         } else {
             title = baseSymbol
@@ -767,6 +743,7 @@ extension KeelStore {
         contract: Contract?,
         isOption: Bool,
         isIndex: Bool,
+        facts: MarketReading<ContractMetadata>,
         quote: Quote?,
         decimals dp: Int,
         bookWidth: Double,
@@ -791,17 +768,24 @@ extension KeelStore {
             )
         }
 
-        let cid = contract?.id ?? equityAndIndexContractIdsBySymbol[baseSymbol] ?? baseSymbol
-        let rawBook = liveDepthByContractId[cid]
-            ?? ChainAndBookGenerator.orderBook(symbol: baseSymbol, tick: currentSimulationTick, levels: 10)
-
-        if rawBook.bids.isEmpty && rawBook.asks.isEmpty {
+        let reading: MarketReading<OrderBookSnapshot> = isIndex ? .waiting : (contract.map(market.book) ?? .waiting)
+        guard let rawBook = reading.value, !(rawBook.bids.isEmpty && rawBook.asks.isEmpty) else {
+            let sentence: String
+            if isIndex {
+                sentence = localizer.string("tradeDetail.noIndexBook")
+            } else if let error = reading.error ?? facts.error {
+                sentence = refusalText(for: error)
+            } else if let empty = reading.value {
+                sentence = empty.note.map(explained) ?? localizer.string("tradeDetail.noBook")
+            } else {
+                sentence = KeelFormat.emDash
+            }
             return TradeOrderBookViewModel(
                 isSideBySideWideLayout: wideLadder,
                 isFullDepthSubscribed: false,
                 isDelayed: isDelayed,
                 isUnavailable: true,
-                unavailableMessage: rawBook.note.map(explained) ?? localizer.string(isIndex ? "tradeDetail.noIndexBook" : "tradeDetail.noBook"),
+                unavailableMessage: sentence,
                 bannerNotes: bannerNotes,
                 asksTop: [],
                 bids: [],
@@ -887,8 +871,7 @@ extension KeelStore {
                 if !atAskVenues.contains(v) { atAskVenues.append(v) }
             }
         }
-        let latestPrint = (livePrintsByContractId[cid]?.first)
-            ?? ChainAndBookGenerator.timeAndSales(symbol: baseSymbol, tick: currentSimulationTick, count: 1).first
+        let latestPrint = contract.flatMap { market.trades($0).value?.first }
         let lastVenueClause = latestPrint.map {
             localizer.format("tradeDetail.venuesLastSuffix", TradeDetailViewModel.venueDisplayName($0.venue))
         } ?? ""
@@ -904,9 +887,11 @@ extension KeelStore {
             let v = TradeDetailViewModel.venueDisplayName(lvl.marketMaker)
             if !allBookVenues.contains(v) { allBookVenues.append(v) }
         }
-        let sourceLine = rawBook.isFullDepthSubscribed
-            ? localizer.format("tradeDetail.smartBookFrom", allBookVenues.joined(separator: ", "))
-            : (rawBook.note.map(explained) ?? localizer.string("tradeDetail.topOfBookOnly"))
+        // Which exchanges give no depth is IB's own sentence (2152).
+        let sourceLine = rawBook.note.map(explained)
+            ?? (rawBook.isFullDepthSubscribed
+                ? localizer.format("tradeDetail.smartBookFrom", allBookVenues.joined(separator: ", "))
+                : localizer.string("tradeDetail.topOfBookOnly"))
 
         let usedDepth = max(1, dataBudget.depthLinesUsed)
         let limitDepth = max(1, dataBudget.depthLinesLimit)
@@ -921,9 +906,9 @@ extension KeelStore {
             TradeOrderBookFooterLineViewModel(
                 id: "source",
                 text: sourceLine,
-                tooltip: rawBook.isFullDepthSubscribed
-                    ? localizer.string("tradeDetail.tip.depthSmart")
-                    : localizer.string("tradeDetail.tip.depthSubscription")
+                tooltip: rawBook.note != nil || !rawBook.isFullDepthSubscribed
+                    ? localizer.string("tradeDetail.tip.depthSubscription")
+                    : localizer.string("tradeDetail.tip.depthSmart")
             ),
             TradeOrderBookFooterLineViewModel(
                 id: "budget",
@@ -951,6 +936,7 @@ extension KeelStore {
         contract: Contract?,
         isOption: Bool,
         isIndex: Bool,
+        facts: MarketReading<ContractMetadata>,
         quote: Quote?,
         decimals dp: Int,
         tapeHeight: Double,
@@ -990,21 +976,29 @@ extension KeelStore {
             )
         }
 
-        let cid = contract?.id ?? equityAndIndexContractIdsBySymbol[baseSymbol] ?? baseSymbol
-        let liveStreamPrints = livePrintsByContractId[cid] ?? []
-
+        let reading = contract.map(market.trades) ?? .waiting
+        let arrived = reading.value ?? []
         let sourcePrints: [TradePrint]
         let queuedCount: Int
         if paused, let frozenPrints = tradeDetailState.pausedTapePrints {
             sourcePrints = frozenPrints
-            let liveArrived = max(0, liveStreamPrints.count - tradeDetailState.pausedLivePrintBaselineCount)
-            let tickArrived = max(0, currentSimulationTick - (tradeDetailState.pausedTapeTick ?? currentSimulationTick))
-            queuedCount = max(liveArrived, tickArrived)
+            queuedCount = Self.printsArrived(in: arrived, since: frozenPrints)
         } else {
-            sourcePrints = !liveStreamPrints.isEmpty
-                ? liveStreamPrints
-                : ChainAndBookGenerator.timeAndSales(symbol: baseSymbol, tick: currentSimulationTick, count: 30)
+            sourcePrints = arrived
             queuedCount = 0
+        }
+        guard !sourcePrints.isEmpty else {
+            return TradeTapeViewModel(
+                isPausedOnHover: paused,
+                caption: caption,
+                queuedPrintsCount: queuedCount,
+                isHalted: isHalted,
+                isDelayed: isDelayed,
+                isUnavailable: true,
+                unavailableMessage: (reading.error ?? facts.error).map { refusalText(for: $0) } ?? KeelFormat.emDash,
+                bannerNotes: bannerNotes,
+                rows: []
+            )
         }
 
         let avail = tapeHeight - 52.0 - Double(bannerNotes.count) * 18.0 - 20.0
@@ -1062,7 +1056,7 @@ extension KeelStore {
 
         var notes = bannerNotes
         let refTimestamp = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
-        let sched = contract.map { BarGenerator.sessionSchedule(for: $0) } ?? .usEquities
+        let sched = facts.value?.schedule ?? .usEquities
         if sched.session(at: refTimestamp) == .closed, let latest = sourcePrints.first {
             let wall = EasternWallTime(date: latest.timestamp)
             notes.append(localizer.format("trade.lastTradeAtET", wall.timeLabel))
@@ -1090,15 +1084,10 @@ extension KeelStore {
         for item in matchingLive where seen.insert(item.id).inserted {
             combined.append(item)
         }
-        for item in NewsAndScannerDataset.headlines(symbol: baseSymbol, limit: 12) where seen.insert(item.id).inserted {
+        for item in market.headlines(baseSymbol).value ?? [] where seen.insert(item.id).inserted {
             combined.append(item)
         }
-        combined.sort { lhs, rhs in
-            if lhs.dayOffset != rhs.dayOffset {
-                return lhs.dayOffset > rhs.dayOffset
-            }
-            return lhs.minuteET > rhs.minuteET
-        }
+        combined.sort { $0.timestamp > $1.timestamp }
         return Array(combined.prefix(16))
     }
 
@@ -1113,7 +1102,7 @@ extension KeelStore {
                 isSelected: selectedProvider == nil
             )
         ]
-        for prov in NewsAndScannerDataset.providers {
+        for prov in market.newsProviders().value ?? [] {
             filters.append(
                 TradeNewsProviderFilterViewModel(
                     id: prov.code,
@@ -1134,11 +1123,11 @@ extension KeelStore {
         let isAbout = { (n: NewsHeadline) in n.directlyMentionsQuerySymbol || n.relatedSymbols.contains(baseSymbol) }
         let ordered = filtered.filter(isAbout) + filtered.filter { !isAbout($0) }
 
+        let today = EasternWallTime(date: clock.now).calendarDate
         let headlineRows: [TradeNewsHeadlineRowViewModel] = ordered.map { n in
             let cleanTitle = TradeDetailViewModel.stripIBHeadlineMetadata(n.headline)
-            let dayPrefix = (n.dayOffset == 0)
-                ? ""
-                : "\(dayNames.translated(CanonicalMarket.dayInfo(tradeDayOffset: n.dayOffset).shortLabel)), "
+            let wall = EasternWallTime(date: n.timestamp)
+            let dayPrefix = wall.calendarDate == today ? "" : "\(dayNames.translated(wall.calendarDate.shortLabel)), "
             let meta = "\(dayPrefix)\(explained("\(n.timeLabel) ET")) \u{00B7} \(n.providerName)"
             let isRead = tradeDetailState.readArticleIds.contains(n.id)
                 || tradeDetailState.readArticleIds.contains(n.articleId)
@@ -1149,8 +1138,8 @@ extension KeelStore {
                 providerName: n.providerName,
                 cleanHeadline: cleanTitle,
                 metadataLine: meta,
-                dayOffset: n.dayOffset,
-                minuteET: n.minuteET,
+                dayOffset: replayDayIndex(of: wall.calendarDate),
+                minuteET: wall.minuteOfDay,
                 isRead: isRead,
                 isSelected: tradeDetailState.selectedHeadlineId == n.id,
                 directlyMentionsSymbol: isAbout(n)
@@ -1159,12 +1148,10 @@ extension KeelStore {
 
         let readerVM: TradeNewsArticleReaderViewModel?
         if let openId = tradeDetailState.openArticleId,
-           let body = (tradeDetailState.loadedArticle?.id == openId ? tradeDetailState.loadedArticle : nil)
-               ?? NewsAndScannerDataset.article(id: openId) {
+           let body = tradeDetailState.loadedArticle, body.id == openId {
             let cleanHead = TradeDetailViewModel.stripIBHeadlineMetadata(body.headline)
-            let dayPrefix = (body.dayOffset == 0)
-                ? ""
-                : "\(dayNames.translated(CanonicalMarket.dayInfo(tradeDayOffset: body.dayOffset).shortLabel)), "
+            let wall = EasternWallTime(date: body.timestamp)
+            let dayPrefix = wall.calendarDate == today ? "" : "\(dayNames.translated(wall.calendarDate.shortLabel)), "
             let meta = "\(body.providerName) \u{00B7} \(dayPrefix)\(explained("\(body.timeLabel) ET"))"
             readerVM = TradeNewsArticleReaderViewModel(
                 id: body.id,
@@ -1174,30 +1161,37 @@ extension KeelStore {
                 metadataLine: meta,
                 relatedSymbolsLine: body.relatedSymbols.joined(separator: " \u{00B7} "),
                 paragraphs: body.paragraphs.map(TradeDetailViewModel.stripIBHeadlineMetadata),
-                dayOffset: body.dayOffset,
-                minuteET: body.minuteET
+                dayOffset: replayDayIndex(of: wall.calendarDate),
+                minuteET: wall.minuteOfDay
             )
         } else {
             readerVM = nil
         }
 
-        let rawBulletins = liveBulletins.isEmpty ? NewsAndScannerDataset.bulletins : liveBulletins
-        let bulletinVMs: [TradeBulletinViewModel] = rawBulletins.map { b in
-            let dayPrefix = (b.dayOffset == 0)
+        let bulletinVMs: [TradeBulletinViewModel] = liveBulletins.map { b in
+            let wall = EasternWallTime(date: b.timestamp)
+            let dayPrefix = wall.calendarDate == today
                 ? localizer.string("portfolio.range.today")
-                : dayNames.translated(CanonicalMarket.dayInfo(tradeDayOffset: b.dayOffset).shortLabel)
+                : dayNames.translated(wall.calendarDate.shortLabel)
             return TradeBulletinViewModel(
                 id: b.id,
                 kind: b.kind,
                 title: TradeDetailViewModel.stripIBHeadlineMetadata(b.title),
                 body: TradeDetailViewModel.stripIBHeadlineMetadata(b.text),
-                timestampLabel: "\(dayPrefix), \(KeelFormat.timeOfDay(minute: b.minuteET)) ET"
+                timestampLabel: "\(dayPrefix), \(KeelFormat.timeOfDay(minute: wall.minuteOfDay)) ET"
             )
         }
 
-        let emptyMsg: String? = headlineRows.isEmpty
-            ? localizer.format("tradeDetail.newsEmpty", baseSymbol)
-            : nil
+        let emptyMsg: String?
+        if !headlineRows.isEmpty {
+            emptyMsg = nil
+        } else {
+            switch market.headlines(baseSymbol) {
+            case .ready: emptyMsg = localizer.format("tradeDetail.newsEmpty", baseSymbol)
+            case .waiting: emptyMsg = KeelFormat.emDash
+            case .refused(let error): emptyMsg = refusalText(for: error)
+            }
+        }
 
         return TradeNewsViewModel(
             caption: localizer.string("tradeDetail.newsCaption"),
@@ -1213,7 +1207,7 @@ extension KeelStore {
     private func buildFacts(
         baseSymbol: String,
         contract: Contract?,
-        instrument: CanonicalInstrument?,
+        facts: MarketReading<ContractMetadata>,
         quote: Quote?,
         decimals dp: Int,
         isFrozen: Bool,
@@ -1221,9 +1215,13 @@ extension KeelStore {
     ) -> TradeFactsViewModel {
         var sections: [TradeFactSectionViewModel] = []
         let isOption = (contract?.kind == .option)
-        let isIndex = (instrument?.kind == .index) || (contract?.kind == .index)
-        let isETF = (instrument?.kind == .etf) || (contract?.kind == .etf)
-        let lastPx = quote?.last ?? instrument?.last ?? 0.0
+        let meta = facts.value
+        // An option's own hours and price step are facts of the option, not of its underlying.
+        let ownMeta = isOption ? contract.flatMap { market.facts($0).value } : meta
+        let underlying = meta?.contract ?? (isOption ? brokerContract(forSymbol: baseSymbol) : contract)
+        let isIndex = !isOption && underlying?.kind == .index
+        let isETF = !isOption && underlying?.kind == .etf
+        let lastPx = quote?.last
 
         func makeRow(
             id: String,
@@ -1260,7 +1258,7 @@ extension KeelStore {
         let phrases = TradingPhrases(localizer: localizer, now: refNow)
 
         // 1. Account trading eligibility (`SOXL` complex products permission, `detail.js` `CANNOT`)
-        if !isOption, let reasons = instrument?.ineligibilityReasons, !reasons.isEmpty {
+        if !isOption, let reasons = meta?.ineligibilityReasons, !reasons.isEmpty {
             let joined = reasons.joined(separator: " ")
             sections.append(
                 TradeFactSectionViewModel(
@@ -1318,42 +1316,55 @@ extension KeelStore {
                     ]
                 )
             )
-        } else if let instrument {
-            let w52 = BarGenerator.week52Range(symbol: baseSymbol)
-            let lo = quote?.week52Low ?? w52?.low ?? instrument.previousClose
-            let hi = quote?.week52High ?? w52?.high ?? instrument.last
-            let pctPos = ChartGeometry.rangePosition(low: lo, high: hi, value: lastPx) * 100.0
-            let roundedPos = (pctPos * 100.0).rounded() / 100.0
+        } else {
+            let lo = quote?.week52Low ?? meta?.week52Low
+            let hi = quote?.week52High ?? meta?.week52High
+            var markPosition: Double?
+            if let lo, let hi, let lastPx {
+                let pctPos = ChartGeometry.rangePosition(low: lo, high: hi, value: lastPx) * 100.0
+                markPosition = (pctPos * 100.0).rounded() / 100.0
+            }
+            let hasRange = lo != nil && hi != nil
             var priceRows: [TradeFactRowViewModel] = [
                 makeRow(
                     id: "price:52w",
                     label: localizer.string("tradeDetail.fact.52wkRange"),
-                    value: "\(KeelFormat.decimal(lo, decimals: dp)) \u{2013} \(KeelFormat.decimal(hi, decimals: dp))",
+                    value: hasRange
+                        ? "\(KeelFormat.decimal(lo, decimals: dp)) \u{2013} \(KeelFormat.decimal(hi, decimals: dp))"
+                        : KeelFormat.emDash,
                     tooltip: localizer.string("tradeDetail.tip.52wkRange"),
-                    isRange: true,
-                    lo: KeelFormat.decimal(lo, decimals: dp),
-                    hi: KeelFormat.decimal(hi, decimals: dp),
-                    markPct: roundedPos
+                    isRange: hasRange,
+                    lo: hasRange ? KeelFormat.decimal(lo, decimals: dp) : nil,
+                    hi: hasRange ? KeelFormat.decimal(hi, decimals: dp) : nil,
+                    markPct: markPosition
                 )
             ]
-            if isETF && !isIndex && lastPx > 0.0 {
-                let nav = quote?.indicativeNAV ?? ((lastPx / 1.0004 * 100.0).rounded() / 100.0)
-                let prem = nav > 0.0 ? ((lastPx / nav) - 1.0) * 100.0 : 0.0
+            if isETF {
+                var navText = KeelFormat.emDash
+                if let nav = quote?.indicativeNAV, nav > 0.0, let lastPx, lastPx > 0.0 {
+                    let premium = ((lastPx / nav) - 1.0) * 100.0
+                    navText = localizer.format(
+                        "tradeDetail.fact.navPremium",
+                        KeelFormat.decimal(nav, decimals: 2),
+                        KeelFormat.percent(premium, decimals: 2, signed: true)
+                    )
+                }
                 priceRows.append(
                     makeRow(
                         id: "price:nav",
                         label: localizer.string("tradeDetail.fact.indicativeNAV"),
-                        value: localizer.format("tradeDetail.fact.navPremium", KeelFormat.decimal(nav, decimals: 2), KeelFormat.percent(prem, decimals: 2, signed: true)),
+                        value: navText,
                         tooltip: localizer.string("tradeDetail.tip.nav")
                     )
                 )
             }
             sections.append(TradeFactSectionViewModel(id: "price", title: localizer.string("tradeDetail.factSection.price"), rows: priceRows))
 
-            if !isIndex, let vol = quote?.volume {
-                let avgVol = quote?.averageVolume ?? instrument.averageVolume
+            if !isIndex {
+                let vol = quote?.volume
+                let avgVol = quote?.averageVolume ?? meta?.averageVolume
                 let pctClause: String
-                if avgVol > 0 {
+                if let vol, let avgVol, avgVol > 0 {
                     let pct = Int(((Double(vol) / Double(avgVol)) * 100.0).rounded())
                     pctClause = localizer.format("tradeDetail.fact.pctOfUsual", pct)
                 } else {
@@ -1367,13 +1378,13 @@ extension KeelStore {
                             makeRow(
                                 id: "vol:today",
                                 label: localizer.string("tradeDetail.fact.today"),
-                                value: "\(KeelFormat.volume(vol))\(pctClause)",
+                                value: "\(vol.map { KeelFormat.volume($0) } ?? KeelFormat.emDash)\(pctClause)",
                                 tooltip: localizer.string("tradeDetail.tip.volume")
                             ),
                             makeRow(
                                 id: "vol:avg",
                                 label: localizer.string("tradeDetail.fact.avgVol90d"),
-                                value: KeelFormat.volume(avgVol),
+                                value: avgVol.map { KeelFormat.volume($0) } ?? KeelFormat.emDash,
                                 tooltip: localizer.string("tradeDetail.tip.fromIBKR")
                             )
                         ]
@@ -1381,14 +1392,19 @@ extension KeelStore {
                 )
             }
 
-            if let volPt = BarGenerator.volatilityHistory(symbol: baseSymbol, days: 1).last {
+            do {
+                let implied = underlying.flatMap { newestVolatility(of: $0, kind: .implied) }
+                let realized = underlying.flatMap { newestVolatility(of: $0, kind: .realized) }
+                let percentText = { (value: Double?) in
+                    value.map { "\(KeelFormat.decimal($0 * 100.0, decimals: 1))%" } ?? KeelFormat.emDash
+                }
                 var volRows: [TradeFactRowViewModel] = []
                 if !isIndex {
                     volRows.append(
                         makeRow(
                             id: "vlt:iv",
                             label: localizer.string("tradeDetail.fact.impliedIV"),
-                            value: "\(KeelFormat.decimal(volPt.impliedVolatility * 100.0, decimals: 1))%",
+                            value: percentText(implied),
                             tooltip: localizer.string("tradeDetail.tip.impliedIV")
                         )
                     )
@@ -1397,22 +1413,28 @@ extension KeelStore {
                     makeRow(
                         id: "vlt:hv",
                         label: localizer.string("tradeDetail.fact.historicalHV"),
-                        value: "\(KeelFormat.decimal(volPt.historicalVolatility * 100.0, decimals: 1))%",
+                        value: percentText(realized),
                         tooltip: localizer.string("tradeDetail.tip.historicalHV")
                     )
                 )
                 if !isIndex {
-                    let spreadPts = (volPt.impliedVolatility - volPt.historicalVolatility) * 100.0
+                    var spreadText = KeelFormat.emDash
+                    var spreadTip = ""
+                    if let implied, let realized {
+                        spreadText = localizer.format(
+                            "tradeDetail.fact.pointsSpread",
+                            KeelFormat.signed((implied - realized) * 100.0, decimals: 1)
+                        )
+                        spreadTip = localizer.string(
+                            implied > realized ? "tradeDetail.tip.pricesMoreMovement" : "tradeDetail.tip.pricesLessMovement"
+                        )
+                    }
                     volRows.append(
                         makeRow(
                             id: "vlt:diff",
                             label: localizer.string("tradeDetail.fact.ivAgainstHV"),
-                            value: localizer.format("tradeDetail.fact.pointsSpread", KeelFormat.signed(spreadPts, decimals: 1)),
-                            tooltip: localizer.string(
-                                volPt.impliedVolatility > volPt.historicalVolatility
-                                    ? "tradeDetail.tip.pricesMoreMovement"
-                                    : "tradeDetail.tip.pricesLessMovement"
-                            )
+                            value: spreadText,
+                            tooltip: spreadTip
                         )
                     )
                 }
@@ -1421,7 +1443,7 @@ extension KeelStore {
 
             if !isIndex {
                 var eventRows: [TradeFactRowViewModel] = []
-                if let div = instrument.dividend {
+                if let div = meta?.dividend {
                     eventRows.append(
                         makeRow(
                             id: "evt:div",
@@ -1430,7 +1452,7 @@ extension KeelStore {
                             tooltip: localizer.string("tradeDetail.tip.nextDividend")
                         )
                     )
-                    if lastPx > 0.0 {
+                    if let lastPx, lastPx > 0.0 {
                         let yld = (div.nextTwelveMonths / lastPx) * 100.0
                         eventRows.append(
                             makeRow(
@@ -1443,10 +1465,10 @@ extension KeelStore {
                     }
                 } else {
                     eventRows.append(
-                        makeRow(id: "evt:divNone", label: localizer.string("tradeDetail.fact.dividend"), value: localizer.string("tradeDetail.fact.dividendNone"))
+                        makeRow(id: "evt:divNone", label: localizer.string("tradeDetail.fact.dividend"), value: meta == nil ? KeelFormat.emDash : localizer.string("tradeDetail.fact.dividendNone"))
                     )
                 }
-                if !isETF, let earn = instrument.earnings {
+                if !isETF, let earn = meta?.earnings {
                     eventRows.append(
                         makeRow(
                             id: "evt:earn",
@@ -1458,8 +1480,8 @@ extension KeelStore {
                 }
                 sections.append(TradeFactSectionViewModel(id: "events", title: localizer.string("tradeDetail.factSection.events"), rows: eventRows))
 
-                let shLvl = quote?.shortableLevel ?? instrument.shortableLevel
-                let shShares = quote?.shortableShares ?? instrument.shortableShares
+                let shLvl = quote?.shortableLevel ?? meta?.shortableLevel
+                let shShares = quote?.shortableShares ?? meta?.shortableShares
                 let shWord: String
                 if let shLvl {
                     if shLvl > 2.5 {
@@ -1470,7 +1492,7 @@ extension KeelStore {
                         shWord = localizer.string("tradeDetail.fact.notShortable")
                     }
                 } else {
-                    shWord = localizer.string("tradeDetail.fact.unknown")
+                    shWord = meta == nil ? KeelFormat.emDash : localizer.string("tradeDetail.fact.unknown")
                 }
                 let fullShortValue = shWord + (shShares.map {
                     " \u{00B7} " + localizer.format("tradeDetail.fact.shares", KeelFormat.volume($0))
@@ -1483,7 +1505,7 @@ extension KeelStore {
                         tooltip: localizer.string("tradeDetail.tip.shortable")
                     )
                 ]
-                if let fee = quote?.borrowFeeRate ?? instrument.borrowFeeRate {
+                if let fee = quote?.borrowFeeRate ?? meta?.borrowFeeRate {
                     shortRows.append(
                         makeRow(
                             id: "short:fee",
@@ -1498,36 +1520,33 @@ extension KeelStore {
         }
 
         // 3. Auction & Trading Hours (`SessionSchedule` + `CoverageBar`)
-        let resolvedContract = contract ?? CanonicalMarket.contract(for: baseSymbol)
-        let schedule = resolvedContract.map { BarGenerator.sessionSchedule(for: $0) } ?? .usEquities
+        let resolvedContract = ownMeta?.contract ?? contract
+        let schedule = ownMeta?.schedule ?? .usEquities
         let refTimestamp = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let wallNow = EasternWallTime(date: refTimestamp)
         let owningTD = schedule.tradeDate(wallTime: wallNow)
-        let tdOffset = owningTD.mockDayOffset
-        let dayInfo = CanonicalMarket.dayInfo(tradeDayOffset: tdOffset)
 
         if !isIndex && !isOption,
-           let regSeg = dayInfo.sessions.first(where: { $0.session == .regular }),
-           wallNow.calendarDate.mockDayOffset == regSeg.startDayOffset {
+           let open = schedule.regularOpenMinute(on: owningTD),
+           let close = schedule.regularCloseMinute(on: owningTD),
+           wallNow.calendarDate == owningTD {
             let m = wallNow.minuteOfDay
-            let nearOpen = (m >= regSeg.startMinuteET - 10 && m < regSeg.startMinuteET)
-            let nearClose = (m >= regSeg.endMinuteET - 10 && m < regSeg.endMinuteET)
+            let nearOpen = (m >= open - 10 && m < open)
+            let nearClose = (m >= close - 10 && m < close)
             let auctionRow: TradeFactRowViewModel
             if nearOpen || nearClose {
-                let avgVol = instrument?.averageVolume ?? 0
-                let indVol = Int((Double(avgVol) * 0.012).rounded())
-                let imbVol = Int((Double(indVol) * 0.15).rounded())
+                // The connection passes no auction figures on, and none are made up.
                 auctionRow = makeRow(
                     id: "auction:ind",
                     label: localizer.string(nearClose ? "tradeDetail.fact.closingAuction" : "tradeDetail.fact.openingAuction"),
-                    value: localizer.format("tradeDetail.fact.auctionValue", KeelFormat.volume(indVol), KeelFormat.decimal(lastPx, decimals: dp), KeelFormat.volume(imbVol)),
+                    value: KeelFormat.emDash,
                     tooltip: localizer.string("tradeDetail.tip.auction")
                 )
             } else {
                 auctionRow = makeRow(
                     id: "auction:when",
                     label: localizer.string("tradeDetail.fact.indicativeFigures"),
-                    value: localizer.format("tradeDetail.fact.auctionFrom", KeelFormat.timeOfDay(minute: regSeg.startMinuteET - 10), KeelFormat.timeOfDay(minute: regSeg.endMinuteET - 10)),
+                    value: localizer.format("tradeDetail.fact.auctionFrom", KeelFormat.timeOfDay(minute: open - 10), KeelFormat.timeOfDay(minute: close - 10)),
                     tooltip: localizer.string("tradeDetail.tip.auctionFrom")
                 )
             }
@@ -1546,7 +1565,7 @@ extension KeelStore {
                 badgeTag: isNow ? localizer.string("tradeDetail.now") : nil
             )
         }
-        if BarGenerator.isHalfDay(dayOffset: tdOffset) {
+        if schedule.isHalfDay(owningTD) {
             hourRows.append(
                 makeRow(
                     id: "hrs:half",
@@ -1557,15 +1576,15 @@ extension KeelStore {
                 )
             )
         }
-        let hoursTitle = (tdOffset == 0)
+        let hoursTitle = (owningTD == liveTradeDate)
             ? localizer.string("tradeDetail.factSection.hoursToday")
-            : localizer.format("tradeDetail.factSection.hoursDate", dayNames.translated(dayInfo.label))
+            : localizer.format("tradeDetail.factSection.hoursDate", dayNames.translated(owningTD.label))
         sections.append(TradeFactSectionViewModel(id: "hours", title: hoursTitle, rows: hourRows))
 
         // 4. Listing & Data Feed
         var listingRows: [TradeFactRowViewModel] = []
         if isIndex {
-            let proxy = instrument?.proxyETFSymbol ?? "SPY"
+            let proxy = underlying?.proxyETFSymbol ?? "SPY"
             listingRows.append(
                 makeRow(
                     id: "list:idx",
@@ -1576,26 +1595,27 @@ extension KeelStore {
             )
         }
         if !isOption {
-            let minTick = resolvedContract?.minTick ?? 0.01
             listingRows.append(
                 makeRow(
                     id: "list:step",
                     label: localizer.string("tradeDetail.fact.priceStep"),
-                    value: localizer.format("tradeDetail.fact.fromIBKR", KeelFormat.decimal(minTick, decimals: 2))
+                    value: resolvedContract.map {
+                        localizer.format("tradeDetail.fact.fromIBKR", KeelFormat.decimal($0.minTick, decimals: 2))
+                    } ?? KeelFormat.emDash
                 )
             )
         }
-        let primaryExch = instrument?.primaryExchange ?? resolvedContract?.primaryExchange ?? "NASDAQ"
+        let primaryExch = resolvedContract?.primaryExchange ?? underlying?.primaryExchange
         listingRows.append(
             makeRow(
                 id: "list:exch",
                 label: localizer.string("tradeDetail.fact.listingExchange"),
-                value: isIndex ? primaryExch : localizer.format("tradeDetail.fact.routedSmart", primaryExch)
+                value: primaryExch.map { isIndex ? $0 : localizer.format("tradeDetail.fact.routedSmart", $0) } ?? KeelFormat.emDash
             )
         )
         let dataValue: String
         let dataTip: String
-        if quote?.feedKind.isDelayed == true || instrument?.feedKind.isDelayed == true {
+        if quote?.feedKind.isDelayed == true || meta?.feedKind.isDelayed == true {
             dataValue = phraseBook.delayed15To20Min
             dataTip = localizer.string("tradeDetail.tip.delayed")
         } else if replayEngine.isReplaying {
@@ -1616,14 +1636,14 @@ extension KeelStore {
         return TradeFactsViewModel(
             sections: sections,
             tradingHoursCoverageBar: coverageBar,
-            bannerNotes: isFrozen ? [frozenNote].compactMap { $0 } : []
+            bannerNotes: [isFrozen ? frozenNote : nil, facts.error.map { refusalText(for: $0) }].compactMap { $0 }
         )
     }
 
     private func buildActivity(
         baseSymbol: String,
         contract: Contract?,
-        instrument: CanonicalInstrument?,
+        facts: MarketReading<ContractMetadata>,
         fillGroups: [TradeDayFillGroup],
         currentTradeDate: TradeDate
     ) -> TradeActivityViewModel {
@@ -1634,8 +1654,8 @@ extension KeelStore {
             let id: String
             let referenceId: String
             let kind: TradeActivityRowViewModel.Kind
-            let tradeDayOffset: Int
-            let dayOffset: Int
+            let tradeDate: TradeDate
+            let day: TradeDate
             let minuteET: Int?
             let kindWord: String
             let summaryText: String
@@ -1645,7 +1665,7 @@ extension KeelStore {
         }
 
         var entries: [RawActivityEntry] = []
-        let todayOffset = currentTradeDate.mockDayOffset
+        let schedule = facts.value?.schedule ?? .usEquities
         let dayNames = WorkspaceDayNames(language: localizer.language)
         let engineText = EngineText(localizer: localizer)
         let refNow = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
@@ -1673,8 +1693,8 @@ extension KeelStore {
                     id: "act:order:\(ord.id)",
                     referenceId: ord.id,
                     kind: .order,
-                    tradeDayOffset: todayOffset,
-                    dayOffset: todayOffset,
+                    tradeDate: currentTradeDate,
+                    day: currentTradeDate,
                     minuteET: replayEngine.isReplaying ? replayEngine.moment.calendarMinuteET : EasternWallTime(date: clock.now).minuteOfDay,
                     kindWord: word,
                     summaryText: "\(ordTitle) \u{00B7} \(ordDetail) \u{00B7} \(ordState)",
@@ -1687,7 +1707,6 @@ extension KeelStore {
 
         // 2. Execution fills across trade dates (`IB Gateway` / `Recorded by Keel` / `IB statement`)
         for grp in fillGroups {
-            let grpOffset = grp.tradeDate.mockDayOffset
             let srcLbl: String
             switch grp.source {
             case .ibGateway: srcLbl = phraseBook.ibGateway
@@ -1704,8 +1723,8 @@ extension KeelStore {
                         id: "act:fill:\(fill.id)",
                         referenceId: fill.id,
                         kind: .fill,
-                        tradeDayOffset: grpOffset,
-                        dayOffset: wall.calendarDate.mockDayOffset,
+                        tradeDate: grp.tradeDate,
+                        day: wall.calendarDate,
                         minuteET: wall.minuteOfDay,
                         kindWord: localizer.string("tradeDetail.activity.fill"),
                         summaryText: "\(verb) \(KeelFormat.integer(exec.quantity)) @ \(KeelFormat.decimal(exec.price, decimals: 2)) \u{00B7} \(vName)",
@@ -1721,9 +1740,6 @@ extension KeelStore {
         for comp in effectiveCompletedOrders where matchesContract(comp.order.contract) {
             guard comp.outcome == .cancelled || comp.outcome == .expired else { continue }
             let wall = comp.completedAt.map { EasternWallTime(date: $0) }
-            let dayOff = wall?.calendarDate.mockDayOffset ?? todayOffset
-            let minOff = wall?.minuteOfDay ?? 570
-            let tdOff = BarGenerator.tradeDateOffset(dayOffset: dayOff, minuteET: minOff)
             let ord = comp.order
             let px = ord.relevantStopPrice ?? ord.relevantLimitPrice
             let pxClause = px.map { " \(KeelFormat.decimal($0, decimals: 2))" } ?? ""
@@ -1736,9 +1752,9 @@ extension KeelStore {
                     id: "act:cancel:\(ord.id)",
                     referenceId: ord.id,
                     kind: .cancelled,
-                    tradeDayOffset: tdOff,
-                    dayOffset: dayOff,
-                    minuteET: minOff,
+                    tradeDate: wall.map { schedule.tradeDate(wallTime: $0) } ?? currentTradeDate,
+                    day: wall?.calendarDate ?? currentTradeDate,
+                    minuteET: wall?.minuteOfDay,
                     kindWord: localizer.string("tradeDetail.activity.cancelled"),
                     summaryText: "\(sideWord) \(KeelFormat.integer(ord.totalQuantity)) \(ord.orderType)\(pxClause) \u{00B7} \(explained(reason))",
                     sourceLabel: phraseBook.ibGateway,
@@ -1756,18 +1772,14 @@ extension KeelStore {
             let summary = engineText.alertSentence(rule)
             let stateSuffix = rule.isEnabled ? "" : localizer.string("tradeDetail.activity.alertOffSuffix")
             // An alert stands on the trade date it was set on.
-            let setAt = EasternWallTime(date: rule.createdAt)
-            let setOn = BarGenerator.tradeDateOffset(
-                dayOffset: setAt.calendarDate.mockDayOffset,
-                minuteET: setAt.minuteOfDay
-            )
+            let setOn = schedule.tradeDate(at: rule.createdAt)
             entries.append(
                 RawActivityEntry(
                     id: "act:alert:\(rule.id)",
                     referenceId: rule.id,
                     kind: .alert,
-                    tradeDayOffset: setOn,
-                    dayOffset: setOn,
+                    tradeDate: setOn,
+                    day: setOn,
                     minuteET: nil,
                     kindWord: localizer.string("tradeDetail.activity.alert"),
                     summaryText: "\(summary)\(stateSuffix)",
@@ -1783,17 +1795,14 @@ extension KeelStore {
             let item = entry.item
             guard item.symbol == baseSymbol, item.kind != .connection else { continue }
             let wall = EasternWallTime(date: item.timestamp)
-            let dayOff = wall.calendarDate.mockDayOffset
-            let minOff = wall.minuteOfDay
-            let tdOff = BarGenerator.tradeDateOffset(dayOffset: dayOff, minuteET: minOff)
             entries.append(
                 RawActivityEntry(
                     id: "act:notif:\(item.id)",
                     referenceId: item.id,
                     kind: .notification,
-                    tradeDayOffset: tdOff,
-                    dayOffset: dayOff,
-                    minuteET: minOff,
+                    tradeDate: schedule.tradeDate(wallTime: wall),
+                    day: wall.calendarDate,
+                    minuteET: wall.minuteOfDay,
                     kindWord: localizer.string("tradeDetail.activity.notice"),
                     summaryText: engineText.title(of: item),
                     sourceLabel: "Keel",
@@ -1804,19 +1813,19 @@ extension KeelStore {
         }
 
         entries.sort { lhs, rhs in
-            let lLinear = lhs.dayOffset * 1_440 + (lhs.minuteET ?? 0)
-            let rLinear = rhs.dayOffset * 1_440 + (rhs.minuteET ?? 0)
-            if lLinear != rLinear {
-                return lLinear > rLinear
-            }
+            if lhs.day != rhs.day { return lhs.day > rhs.day }
+            let lMinute = lhs.minuteET ?? 0
+            let rMinute = rhs.minuteET ?? 0
+            if lMinute != rMinute { return lMinute > rMinute }
             return lhs.id < rhs.id
         }
 
         var groups: [TradeActivityDayGroupViewModel] = []
         for entry in entries {
+            let tradeDay = replayDayIndex(of: entry.tradeDate)
             let canReplay = (entry.minuteET != nil && entry.kind != .order && entry.kind != .alert)
             let timeStr = entry.minuteET.map { KeelFormat.timeOfDay(minute: $0) }
-                ?? dayNames.translated(CanonicalMarket.dayInfo(tradeDayOffset: entry.dayOffset).shortLabel)
+                ?? dayNames.translated(entry.day.shortLabel)
             let rowVM = TradeActivityRowViewModel(
                 id: entry.id,
                 referenceId: entry.referenceId,
@@ -1826,13 +1835,13 @@ extension KeelStore {
                 summaryText: entry.summaryText,
                 sourceLabel: entry.sourceLabel,
                 tooltip: entry.tooltip,
-                dayOffset: entry.dayOffset,
+                dayOffset: replayDayIndex(of: entry.day),
                 minuteET: entry.minuteET,
                 canReplayMoment: canReplay,
                 selectionTarget: entry.selectionTarget,
                 isSelected: selection == entry.selectionTarget
             )
-            if let lastIdx = groups.indices.last, groups[lastIdx].tradeDayOffset == entry.tradeDayOffset {
+            if let lastIdx = groups.indices.last, groups[lastIdx].tradeDayOffset == tradeDay {
                 let old = groups[lastIdx]
                 groups[lastIdx] = TradeActivityDayGroupViewModel(
                     id: old.id,
@@ -1841,15 +1850,15 @@ extension KeelStore {
                     rows: old.rows + [rowVM]
                 )
             } else {
-                let di = dayNames.translated(CanonicalMarket.dayInfo(tradeDayOffset: entry.tradeDayOffset).label)
-                let todaySuffix = entry.tradeDayOffset == 0
+                let di = dayNames.translated(entry.tradeDate.label)
+                let todaySuffix = entry.tradeDate == liveTradeDate
                     ? " \u{00B7} \(localizer.string("portfolio.range.today").lowercased())"
                     : ""
                 let head = di + todaySuffix
                 groups.append(
                     TradeActivityDayGroupViewModel(
-                        id: "td:\(entry.tradeDayOffset)",
-                        tradeDayOffset: entry.tradeDayOffset,
+                        id: "td:\(tradeDay)",
+                        tradeDayOffset: tradeDay,
                         title: head,
                         rows: [rowVM]
                     )
@@ -1857,7 +1866,7 @@ extension KeelStore {
             }
         }
 
-        let isTradable = (instrument?.kind != .index) && (contract?.isTradable ?? true)
+        let isTradable = (contract?.kind != .index) && (contract?.isTradable ?? true)
         let gate = currentTradeGate(forSymbol: baseSymbol)
         let emptyMsg: String? = groups.isEmpty
             ? localizer.format("tradeDetail.activity.empty", "\(baseSymbol)")
@@ -1869,7 +1878,7 @@ extension KeelStore {
                 emptyActionTitle = localizer.string("command.newOrder")
                 emptyActionSym = baseSymbol
             } else {
-                let proxy = instrument?.proxyETFSymbol ?? "SPY"
+                let proxy = contract?.proxyETFSymbol ?? "SPY"
                 emptyActionTitle = localizer.format("trade.showProxy", proxy)
                 emptyActionSym = proxy
             }
@@ -1902,7 +1911,7 @@ extension KeelStore {
         let symbol = navigation.activeSymbol
         return buildTradeDetailViewModel(
             baseSymbol: symbol,
-            contract: CanonicalMarket.contract(for: symbol),
+            contract: brokerContract(forSymbol: symbol),
             box: box,
             fillGroups: fillGroups,
             currentTradeDate: currentReferenceTradeDate(),

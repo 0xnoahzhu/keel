@@ -1,16 +1,11 @@
 # Files of KeelCore and KeelApp that still name the invented market, and the step that ends it (PLAN.md, "One Source for Every Number").
 # A file is excused until the report of its step exists. No line is added; A22 empties the list.
-Sources/KeelApp/Options/OptionChainViewController.swift	A19
 Sources/KeelApp/Trade/ReplayCalendarPopover.swift	A17
 Sources/KeelApp/Trade/ReplayTimelineBarView.swift	A17
 Sources/KeelApp/Trade/TradePageViewController.swift	A17
-Sources/KeelApp/Trading/OrderLeftChartAndBookView.swift	A19
-Sources/KeelApp/Trading/OrderWindowSheetController.swift	A19
 Sources/KeelCore/ReplayEngine.swift	A17
-Sources/KeelCore/Trading/KeelStoreTrading.swift	A19
 Sources/KeelCore/ViewModels/ChartsGridViewModel.swift	A17
 Sources/KeelCore/ViewModels/TradeChartViewModel.swift	A17
-Sources/KeelCore/ViewModels/TradeDetailViewModel.swift	A19
 Sources/KeelCore/Workspace/AlertWindowViewModel.swift	A17
 Sources/KeelCore/Workspace/NotificationsViewModel.swift	A17
 Sources/KeelCore/KeelStore+Simulated.swift	A22

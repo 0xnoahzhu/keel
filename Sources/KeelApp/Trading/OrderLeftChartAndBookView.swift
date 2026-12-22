@@ -1,7 +1,6 @@
 import AppKit
 import KeelCore
 import KeelDomain
-import KeelSimulate
 import KeelUI
 
 /// Left `440 × 512 pt` context column of the `1040 × 680` Order Window (`Q-Peek.src.html` `.tw-ctx`, `TICKET.md`, `PLAN.md` A06):
@@ -156,36 +155,26 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         self.currentInterval = spec.barInterval
         intervalButton.title = spec.localizedShortLabel(using: store.localizer)
 
-        let stockContract = CanonicalMarket.contract(for: underlyingSymbol) ?? contract
+        let stockContract = store.market.facts(underlyingSymbol).value?.contract
+            ?? store.equityOrIndexContract(forSymbol: underlyingSymbol)
+            ?? contract
         let tick = stockContract.minTick
         let dp: Int = (tick > 0 && tick < 0.009) ? 4 : 2
         self.currentDecimals = dp
 
-        let stockQuote = store.quote(for: stockContract) ?? BarGenerator.quote(symbol: underlyingSymbol, tick: 0)
+        let stockQuote = store.quote(for: stockContract)
         self.currentPreviousClose = stockQuote?.previousClose
 
-        // 1. Load underlying candlestick bars synchronously for instant deterministic layout & snapshots
+        // 1. The bars that IB has sent so far; the frame stands and says so while there are none.
         let isReplaying = store.replayEngine.isReplaying
         let moment = store.replayEngine.moment
-        var bars: [Bar]
-        if spec.barInterval.isIntraday || (spec.barInterval.durationSeconds ?? 60) < 60 {
-            bars = BarGenerator.bars(
-                symbol: underlyingSymbol,
-                interval: spec.barInterval,
-                dayOffset: isReplaying ? moment.tradeDayOffset : nil,
-                untilMinuteET: isReplaying ? moment.relativeMinuteET : nil,
-                count: spec.defaultIntradayBarCount,
-                extendedHours: true
-            )
-        } else {
-            bars = BarGenerator.bars(
-                symbol: underlyingSymbol,
-                interval: spec.barInterval,
-                extendedHours: false
-            )
-            if isReplaying {
-                bars = bars.filter { ($0.tradeDayOffset ?? 0) <= moment.tradeDayOffset }
-            }
+        let series = store.orderChartBars(of: stockContract)
+        var bars = series.value ?? []
+        let seriesNote: String?
+        switch series {
+        case .ready: seriesNote = nil
+        case .waiting: seriesNote = localizer.string("phrase.waitingHistory")
+        case .refused(let error): seriesNote = store.refusalText(for: error)
         }
 
         if !isReplaying, let liveLast = stockQuote?.last, liveLast.isFinite, !bars.isEmpty {
@@ -342,7 +331,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             )
         }
 
-        let schedule = stockContract.sessionSchedule()
+        let schedule = store.market.facts(stockContract).value?.schedule ?? stockContract.sessionSchedule()
         let isFrozen = (stockQuote?.feedKind.isFrozen == true) || (!store.connectionState.isConnected && !isReplaying)
         let sessionLabels: [SessionKind: String] = [
             .early: localizer.string("session.early"),
@@ -376,7 +365,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             shadedZones: shadedZones,
             pinnedBar: pinnedBarIndex.map { ChartPinnedBar(barIndex: $0) },
             includePrices: includePrices,
-            cornerNote: ticketChart?.cornerNote ?? fallbackCornerNote
+            cornerNote: seriesNote ?? ticketChart?.cornerNote ?? fallbackCornerNote
         ).withDates(inLocale: localizer.language.localeIdentifier)
 
         // 3. Configure chart header & OHLC readout
@@ -407,13 +396,20 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             optionQuoteView.isHidden = true
             orderBookView.isHidden = false
 
-            let contractId = stockContract.id
-            let book = store.liveDepthByContractId[contractId]
-                ?? ChainAndBookGenerator.orderBook(symbol: underlyingSymbol, tick: 0, levels: 10)
-            let lastPrint = store.livePrintsByContractId[contractId]?.first
-                ?? ChainAndBookGenerator.timeAndSales(symbol: underlyingSymbol, tick: 0, count: 1).first
+            let reading = store.market.book(stockContract)
+            let book = reading.value ?? OrderBookSnapshot(
+                symbol: underlyingSymbol,
+                bids: [],
+                asks: [],
+                isFullDepthSubscribed: false,
+                limitation: nil,
+                note: nil
+            )
+            let lastPrint = store.market.trades(stockContract).value?.first
             orderBookView.configure(
                 book: book,
+                sourceNote: book.note.map(store.explained),
+                missingBookText: reading.error.map { store.refusalText(for: $0) } ?? (reading.isWaiting ? KeelFormat.emDash : nil),
                 lastVenue: lastPrint?.venue,
                 decimals: dp,
                 isDelayed: stockQuote?.feedKind.isDelayed == true,
@@ -427,7 +423,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                 replayAsOfText: isReplaying
                     ? localizer.format(
                         "phrase.asOf",
-                        "\(CanonicalMarket.dayInfo(tradeDayOffset: moment.tradeDayOffset).label), \(KeelFormat.timeOfDay(minute: moment.calendarMinuteET)) ET"
+                        "\(moment.tradeDate.label), \(KeelFormat.timeOfDay(minute: moment.calendarMinuteET)) ET"
                     )
                     : nil,
                 depthUsed: max(1, store.dataBudget.depthLinesUsed),
@@ -452,6 +448,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
 
     private func cycleChartInterval() {
         selectedIntervalId = ChartIntervalCatalog.nextTileIntervalId(after: selectedIntervalId)
+        lastStoreRef?.setOrderChartInterval(selectedIntervalId)
         if let store = lastStoreRef, let contract = lastContract {
             configure(
                 store: store,
@@ -808,6 +805,8 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
 
     func configure(
         book: OrderBookSnapshot,
+        sourceNote: String?,
+        missingBookText: String?,
         lastVenue: String?,
         decimals dp: Int,
         isDelayed: Bool,
@@ -839,7 +838,9 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         }
 
         guard !book.bids.isEmpty || !book.asks.isEmpty else {
-            if book.limitation == .indexHasNoOrderBook {
+            if let missingBookText {
+                self.emptyBookText = missingBookText
+            } else if book.limitation == .indexHasNoOrderBook {
                 self.emptyBookText = localizer.string("ticket.ui.indexNoBook")
             } else {
                 self.emptyBookText = localizer.string("ticket.ui.noOrderBook")
@@ -928,7 +929,10 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         }
 
         let line2: String
-        if book.isFullDepthSubscribed {
+        if let sourceNote {
+            // Which exchanges give no depth is IB's own sentence (2152).
+            line2 = sourceNote
+        } else if book.isFullDepthSubscribed {
             var allVenues: [String] = []
             for row in (book.bids + book.asks) {
                 let v = Self.displayVenueName(row.marketMaker)

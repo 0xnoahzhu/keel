@@ -72,11 +72,7 @@ public final class TradeDetailViewController: NSViewController {
         wireActions()
         observerToken = store.addObserver(isVisible: { [weak self, weak store] in
             guard let store, !store.isLocked else { return false }
-            let onShow = store.navigation.page == .trade
-                && store.navigation.tradeSubView == .chart
-                && store.navigation.tradeDisplayMode == .list
-                && store.settings.showTradeDetails
-            return onShow || (self?.holdsReaderMarker == true) || (self?.menuOverlay.superview != nil)
+            return Self.canBeSeen(in: store) || (self?.holdsReaderMarker == true) || (self?.menuOverlay.superview != nil)
         }) { [weak self] in self?.syncFromStore() }
         syncFromStore()
     }
@@ -277,6 +273,15 @@ public final class TradeDetailViewController: NSViewController {
 
     // MARK: - Store
 
+    /// The pane stands under the chart of the Trade page: not in the gallery, not beside the chain, not behind the lock.
+    private static func canBeSeen(in store: KeelStore) -> Bool {
+        !store.isLocked
+            && store.navigation.page == .trade
+            && store.navigation.tradeSubView == .chart
+            && store.navigation.tradeDisplayMode == .list
+            && store.settings.showTradeDetails
+    }
+
     private var isOnShow: Bool {
         store.navigation.page == .trade && store.settings.showTradeDetails
     }
@@ -286,6 +291,8 @@ public final class TradeDetailViewController: NSViewController {
         isSyncing = true
         defer { isSyncing = false }
 
+        // Only the open tab of a pane that can be seen asks IB for anything; every other state gives the lines back.
+        store.syncTradeDetailNeeds(isVisible: Self.canBeSeen(in: store))
         syncReaderMarker()
         guard isOnShow || menuOverlay.superview != nil else { return }
         rebuildViewModel()

@@ -1,7 +1,6 @@
 import AppKit
 import KeelCore
 import KeelDomain
-import KeelSimulate
 import KeelStorage
 import KeelUI
 
@@ -50,9 +49,7 @@ public final class OptionChainViewController: NSViewController {
 
     private var observerToken: UUID?
     private var isSyncingStore = false
-    private var activeLoadKey: String?
     private var activePreviewKey: String?
-    private var chainLoadTask: Task<Void, Never>?
     private var comboPreviewTask: Task<Void, Never>?
     private var activeContractMenuState: (strike: Double, right: OptionRight, items: [OptionContractMenuItem])?
 
@@ -151,11 +148,9 @@ public final class OptionChainViewController: NSViewController {
 
     /// Cancels in-flight option chain and combo preview tasks and unregisters the store observer on teardown.
     public func stop() {
-        chainLoadTask?.cancel()
-        chainLoadTask = nil
+        store.market.release(.optionChain)
         comboPreviewTask?.cancel()
         comboPreviewTask = nil
-        activeLoadKey = nil
         activePreviewKey = nil
         if let token = observerToken {
             store.removeObserver(token)
@@ -166,30 +161,39 @@ public final class OptionChainViewController: NSViewController {
     // MARK: - Store & Broker Chain Synchronization
 
     private static func makeEnvironment(from store: KeelStore) -> OptionChainEnvironment {
-        let sym = store.navigation.activeSymbol
-        let contract = store.equityOrIndexContract(forSymbol: sym)
-            ?? CanonicalMarket.contract(for: "NVDA")
-            ?? (try? Contract.stock("NVDA", name: "NVIDIA Corporation"))
-        if let contract, let env = store.optionChainEnvironment(for: contract) {
-            return env
+        store.chainEnvironment(for: shownContract(in: store))
+    }
+
+    /// The contract of the symbol on show. One that IB has not answered for yet is a stock without a name.
+    private static func shownContract(in store: KeelStore) -> Contract {
+        let symbol = store.navigation.activeSymbol
+        return store.market.facts(symbol).value?.contract
+            ?? store.equityOrIndexContract(forSymbol: symbol)
+            ?? (try? Contract.stock(symbol))
+            // The store takes no name that is not a US symbol, so this is never reached; an index has no chain.
+            ?? Contract.builtInIndices[0]
+    }
+
+    private static func canBeSeen(in store: KeelStore) -> Bool {
+        !store.isLocked && store.navigation.page == .trade && store.navigation.tradeSubView == .optionChain
+    }
+
+    /// Declares what the page reads now: the chosen expiry, those of the legs, and quotes only for the rows in view.
+    private func syncNeeds() {
+        guard Self.canBeSeen(in: store) else {
+            store.syncOptionChainNeeds(symbol: nil)
+            return
         }
-        let fallbackContract = contract ?? Contract.fallbackNVDA
-        let fallbackAccount = store.liveAccount ?? CanonicalMarket.accountFigures()
-        return OptionChainEnvironment(
-            underlying: fallbackContract,
-            quote: store.quote(for: fallbackContract),
-            expirations: store.trading.expirations[fallbackContract.symbol] ?? [],
-            chains: store.trading.chains[fallbackContract.symbol] ?? [:],
-            positions: store.effectivePositions,
-            workingOrders: store.effectiveOpenOrders,
-            account: fallbackAccount,
-            gate: store.currentTradeGate(forSymbol: fallbackContract.symbol),
-            isReplaying: store.replayEngine.isReplaying,
-            frozenSince: store.connectionState.isConnected ? nil : store.lastDisconnectedAt,
-            serverVersion: store.gatewayInfo?.serverVersion,
-            now: store.clock.now,
-            settings: store.settings,
-            localizer: store.localizer
+        let legs = viewModel.builder.legs
+        let strikes = viewModel.phase == .chain ? chainTableView.visibleStrikes : []
+        var visible = strikes.flatMap { strike in
+            [OptionRight.call, .put].compactMap { viewModel.contract(strike: strike, right: $0) }
+        }
+        visible += viewModel.builder.legContracts
+        store.syncOptionChainNeeds(
+            symbol: store.navigation.activeSymbol,
+            expiryIds: Set(legs.compactMap(\.expiryId) + [viewModel.expiryId].compactMap { $0 }),
+            visibleContracts: visible
         )
     }
 
@@ -202,89 +206,28 @@ public final class OptionChainViewController: NSViewController {
         viewModel.receive(env)
         syncViews()
 
-        if store.isStarted,
-           store.navigation.page == .trade,
-           store.navigation.tradeSubView == .optionChain {
-            scheduleChainLoadIfNeeded()
+        syncNeeds()
+        if store.isStarted, Self.canBeSeen(in: store) {
             scheduleComboPreviewIfNeeded()
         }
     }
 
-    /// Loads option expirations and the selected (plus any leg-referenced) expiration chain from `KeelStore`'s broker.
+    /// Waits until the expiries and the chains of the chosen expiry and of the legs have arrived, or were refused.
     public func ensureChainLoaded() async {
-        guard !Task.isCancelled, store.isStarted else { return }
-        guard let contract = store.equityOrIndexContract(forSymbol: store.navigation.activeSymbol) else {
-            syncFromStore()
-            return
-        }
-        guard contract.isTradable else {
-            syncFromStore()
-            return
-        }
-
-        if store.trading.expirations[contract.symbol] == nil {
-            await store.loadFacts(for: contract)
+        for _ in 0..<4 {
             guard !Task.isCancelled, store.isStarted else { return }
-            _ = await store.loadOptionExpirations(for: contract)
+            syncNeeds()
+            let asked = store.market.needs(for: .optionChain)
+            await store.market.settled()
             guard !Task.isCancelled, store.isStarted else { return }
+            viewModel.receive(Self.makeEnvironment(from: store))
+            syncViews()
+            syncNeeds()
+            if store.market.needs(for: .optionChain) == asked { break }
         }
-
-        if let env = store.optionChainEnvironment(for: contract) {
-            viewModel.receive(env)
-        }
-
-        var guardCount = 0
-        while let missingId = viewModel.missingExpiryId, guardCount < 4 {
-            guard !Task.isCancelled, store.isStarted else { return }
-            guardCount += 1
-            let ok = await store.loadOptionChain(for: contract, expiryId: missingId)
-            guard !Task.isCancelled, store.isStarted else { return }
-            if let env = store.optionChainEnvironment(for: contract) {
-                viewModel.receive(env)
-            }
-            if !ok || viewModel.missingExpiryId == missingId {
-                break
-            }
-        }
-
-        let legExpiryIds = Set(viewModel.builder.legs.compactMap(\.expiryId))
-        for legExp in legExpiryIds where store.trading.chains[contract.symbol]?[legExp] == nil {
-            guard !Task.isCancelled, store.isStarted else { return }
-            if await store.loadOptionChain(for: contract, expiryId: legExp),
-               !Task.isCancelled,
-               store.isStarted,
-               let env = store.optionChainEnvironment(for: contract) {
-                viewModel.receive(env)
-            }
-        }
-
-        guard !Task.isCancelled, store.isStarted else { return }
         await refreshComboPreviewIfNeeded()
         guard !Task.isCancelled, store.isStarted else { return }
         syncViews()
-    }
-
-    private func scheduleChainLoadIfNeeded() {
-        guard store.isStarted else { return }
-        let env = viewModel.environment
-        guard env.underlying.isTradable else { return }
-        let needsExpiries = env.expirations.isEmpty
-        let missingExp = viewModel.missingExpiryId
-        guard needsExpiries || missingExp != nil else { return }
-
-        let loadKey = "\(env.underlying.symbol):\(missingExp ?? "expiries")"
-        guard activeLoadKey != loadKey else { return }
-        chainLoadTask?.cancel()
-        activeLoadKey = loadKey
-        chainLoadTask = Task { @MainActor [weak self] in
-            guard let self, !Task.isCancelled, self.store.isStarted else { return }
-            defer {
-                if self.activeLoadKey == loadKey {
-                    self.activeLoadKey = nil
-                }
-            }
-            await self.ensureChainLoaded()
-        }
     }
 
     private func scheduleComboPreviewIfNeeded() {
@@ -574,6 +517,7 @@ public final class OptionChainViewController: NSViewController {
         chainTableView.onRightClickHeader = { [weak self] _ in
             self?.toggleColumnChooserPopover()
         }
+        chainTableView.onVisibleRowsChanged = { [weak self] in self?.syncNeeds() }
         chainTableView.onAddStockLeg = { [weak self] side in
             self?.addStockLeg(side)
         }
@@ -743,7 +687,16 @@ public final class OptionChainViewController: NSViewController {
         return isSplitVisible ? max(360, totalW - StrategyBuilderView.paneWidth) : max(360, totalW)
     }
 
+    private var showsStripWithoutChain: Bool {
+        if case .unavailable = viewModel.phase { return !viewModel.environment.expirations.isEmpty }
+        return false
+    }
+
     private func syncViews() {
+        viewModel.builder.receive(models: store.optionModels(
+            for: Self.canBeSeen(in: store) ? viewModel.builder.modelQuestions : [],
+            spot: store.liveQuote(for: viewModel.environment.underlying)?.last
+        ))
         let loc = store.localizer
         let sym = viewModel.environment.underlying.symbol
         let chainW = Double(currentChainColumnWidth)
@@ -807,7 +760,9 @@ public final class OptionChainViewController: NSViewController {
             }
 
         case .loading(let text), .unavailable(let text):
-            expiryStripView.isHidden = true
+            // An expiry whose chain IB refuses leaves the way to the others open.
+            expiryStripView.isHidden = !showsStripWithoutChain
+            if showsStripWithoutChain { expiryStripView.strip = viewModel.expiryStrip(width: chainW) }
             groupBarView.isHidden = true
             chainTableView.isHidden = true
             indexEmptyStateView.isHidden = true
@@ -883,6 +838,10 @@ public final class OptionChainViewController: NSViewController {
             indexEmptyStateView.layoutSubtreeIfNeeded()
 
         case .loading, .unavailable:
+            if showsStripWithoutChain {
+                expiryStripView.frame = CGRect(x: mainX, y: y, width: mainW, height: OptionExpiryStripView.stripHeight)
+                y += OptionExpiryStripView.stripHeight
+            }
             statusMessageView.frame = CGRect(x: mainX, y: y, width: mainW, height: max(120, bounds.height - y))
         }
 
@@ -952,15 +911,6 @@ public final class OptionChainViewController: NSViewController {
 }
 
 // MARK: - Internal Supporting Views
-
-private extension Contract {
-    static var fallbackNVDA: Contract {
-        if let c = CanonicalMarket.contract(for: "NVDA") {
-            return c
-        }
-        return CanonicalMarket.heldTSLAPutContract
-    }
-}
 
 @MainActor
 private final class OptionChainSurfaceView: KeelFlippedView, KeelThemeable {

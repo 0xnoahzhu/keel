@@ -3614,3 +3614,6 @@
 "account.stampWaiting" = "正在等待 IB 发送账户数据";
 "account.marginPostExpiryTitleNoDate" = "到期后";
 "portfolio.fact.postExpirationHelpNoDate" = "若最近到期的期权按现状到期，届时的保证金与超额流动性（IB：Post-Expiration 数值）。";
+/* A19 */
+"tradeDetail.refused.threeBooks" = "IB 同时只提供三个订单盘口。";
+"tradeDetail.refused.fiveTradeStreams" = "IB 同时只提供五路逐笔成交。";

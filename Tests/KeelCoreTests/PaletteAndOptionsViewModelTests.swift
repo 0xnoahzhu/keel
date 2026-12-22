@@ -1051,6 +1051,23 @@ struct StrategyBuilderTests {
     @Test("A typed price is translated into the volatility it stands for")
     func impliedVolatility() throws {
         var builder = try builder(.bullCallSpread)
+        // Nothing is said until IB's model has answered for every leg.
+        #expect(builder.net.modelText == "IB model price at 49% IV: \u{2014}")
+        let legs = builder.legContracts
+        #expect(legs.count == 2)
+        let bought = builder.draft.legs.first { $0.side == .buy }?.strike
+        builder.receive(models: Dictionary(uniqueKeysWithValues: builder.modelQuestions.map { question in
+            let isBought = question.contract.option?.strike == bought
+            let price = isBought ? 5.40 : 1.90
+            let answer = OptionModelQuote(
+                contract: question.contract, spot: 184.32, optionPrice: price, impliedVolatility: 0.49,
+                greeks: OptionGreeks(
+                    impliedVolatility: 0.49, delta: 0.5, gamma: 0.02, theta: -0.1, vega: 0.1,
+                    optionPrice: price, underlyingPrice: 184.32
+                )
+            )
+            return (question, .ready(answer, asOf: Date(timeIntervalSince1970: 0)))
+        }))
         #expect(builder.net.modelText == "IB model price at 49% IV: 3.50")
         #expect(builder.net.impliedText == nil)
         builder.typeNet("3.60")

@@ -20,6 +20,9 @@ public enum ShellSnapshots {
         },
         SnapshotCase(name: "trade-offline") { ctx in
             _ = await ctx.store.dispatchCommand(.trade)
+            // The page was in use before the connection went: its last numbers stand frozen.
+            ctx.windowController.syncFromStore()
+            await ctx.store.market.settled()
             await ctx.store.setSimulatedConnection(up: false)
         },
         SnapshotCase(name: "menu-keel") { ctx in

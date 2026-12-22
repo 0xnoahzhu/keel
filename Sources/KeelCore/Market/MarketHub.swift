@@ -135,7 +135,7 @@ public final class MarketHub {
     private var scannerDescriptorsReading: MarketReading<[ScannerDescriptor]> = .waiting
     private var newsProvidersReading: MarketReading<[NewsProvider]> = .waiting
     private var articleReadings: [MarketArticleKey: MarketReading<NewsArticleBody>] = [:]
-    private var optionModelReadings: [MarketOptionModelKey: MarketReading<OptionModelQuote>] = [:]
+    var optionModelReadings: [MarketOptionModelKey: MarketReading<OptionModelQuote>] = [:]
 
     // MARK: - Search Throttling State (`1 question / second`, newest text wins)
 
@@ -1876,16 +1876,8 @@ public final class MarketHub {
                             lastDays: targetDays
                         )
                     } else {
-                        let meta = try await broker.contractMetadata(for: targetContract)
                         guard let self else { return }
-                        let now = self.clock.now
-                        let td = meta.schedule.tradeDate(at: now)
-                        let scalar = (key.kind == .implied) ? meta.optionImpliedVolatility : meta.historicalVolatility
-                        if let scalar, scalar.isFinite, scalar > 0 {
-                            samples = [MarketVolatilitySample(tradeDate: td, timestamp: now, value: scalar)]
-                        } else {
-                            samples = []
-                        }
+                        samples = try await self.volatilitySamples(for: targetContract, kind: key.kind, lastDays: targetDays)
                     }
                     guard let self, isCurrent() else { return }
                     self.volatilityReadings[key] = .ready(samples, asOf: self.clock.now)

@@ -1,6 +1,5 @@
 import Foundation
 import KeelDomain
-import KeelSimulate
 import KeelStorage
 
 // How the order window, the review, the command palette and the option chain reach the store. Orders go out through the
@@ -24,6 +23,10 @@ public struct TradingWorkspace: Sendable {
     var observer: UUID?
     /// The trade date on which the user asked for no more alerts before a cancel.
     var cancelAlertRestsOn: TradeDate?
+    /// The interval of the small chart in the order window.
+    public internal(set) var orderChartIntervalId = "5m"
+    /// The questions IB's option model was asked last, each with the price of the underlying it was asked at.
+    var modelAsks: [OptionModelQuestion: OptionModelAsk] = [:]
 }
 
 // MARK: - Order Window
@@ -49,7 +52,7 @@ extension KeelStore {
     private var knownContracts: [Contract] {
         var known = contractsById.filter { $0.value.kind != .option }
         for symbol in Set(watchlists.flatMap(\.symbols)) where equityAndIndexContractIdsBySymbol[symbol] == nil {
-            if let contract = CanonicalMarket.contract(for: symbol) { known[contract.id] = contract }
+            if let contract = brokerContract(forSymbol: symbol) { known[contract.id] = contract }
         }
         return known.values.sorted { $0.symbol < $1.symbol }
     }
@@ -63,7 +66,7 @@ extension KeelStore {
     /// What an order window for `contract` is worked out from. Nil until the account is known.
     public func orderTicketEnvironment(for contract: Contract) -> OrderTicketEnvironment? {
         guard let account = liveAccount else { return nil }
-        let facts = trading.facts[contract.id]
+        let facts = trading.facts[contract.id] ?? market.facts(contract).value
         let known = knownContracts
         return OrderTicketEnvironment(
             contract: contract,
@@ -113,10 +116,11 @@ extension KeelStore {
         return gate.isAllowed
     }
 
-    /// Asks IBKR for the quotes of a contract and, once a trade date, for its price steps, order types and hours.
+    /// Asks IBKR, once a trade date, for the price steps, order types and hours of a contract. Its quotes come while the
+    /// surface that shows it can be seen.
     public func loadFacts(for contract: Contract) async {
         addKnownContract(contract)
-        await broker.subscribeQuotes([contract])
+        syncOrderWindowNeeds()
         let today = currentTradeDate
         if trading.factDates[contract.id] != today, let facts = try? await broker.contractMetadata(for: contract) {
             trading.facts[contract.id] = facts
@@ -311,7 +315,10 @@ extension KeelStore {
         guard let position = effectivePositions.first(where: { $0.contract.id == contractId && $0.quantity != 0 }),
               passesGate(for: position.contract) else { return false }
         // The price comes from the quote; the rest may arrive while the sheet is open.
-        if quote(for: position.contract) == nil { await loadFacts(for: position.contract) }
+        if quote(for: position.contract) == nil {
+            market.setNeeds([.quote(position.contract)], for: .orderWindow)
+            await loadFacts(for: position.contract)
+        }
         showReview(argument: contractId)
         await loadFacts(for: position.contract)
         return true
@@ -522,7 +529,7 @@ extension KeelStore {
             await loadFacts(for: contract)
             return true
         case .replay(let date, let minute):
-            return enterReplay(dayOffset: date.mockDayOffset, relativeMinuteET: minute)
+            return enterReplay(dayOffset: replayDayIndex(of: date), relativeMinuteET: minute)
         case .backToToday:
             return returnToLive()
         case .command(let id):
@@ -552,22 +559,45 @@ extension KeelStore {
 extension KeelStore {
     /// What the option chain of a stock, an ETF or an index is worked out from. Nil until the account is known.
     public func optionChainEnvironment(for contract: Contract) -> OptionChainEnvironment? {
-        guard let account = liveAccount else { return nil }
-        let expirations = trading.expirations[contract.symbol] ?? []
+        liveAccount == nil ? nil : chainEnvironment(for: contract)
+    }
+
+    /// The same before the account is known: the chain waits, and nothing is made up for it.
+    public func chainEnvironment(for contract: Contract) -> OptionChainEnvironment {
+        let today = currentTradeDate
+        let listed = market.expirations(contract.symbol)
+        let expirations = (listed.value?.sorted { $0.tradeDate < $1.tradeDate } ?? trading.expirations[contract.symbol] ?? [])
+            .map { $0.counted(from: today) }
         let sample = expirations.first.flatMap { expiry in
             try? Contract.option(
                 underlying: contract.symbol, expiry: expiry.id, strike: expiry.strikes.first ?? 100, right: .call,
                 multiplier: expiry.multiplier, tradingClass: expiry.tradingClass
             )
         }
-        return OptionChainEnvironment(
+        var chains = trading.chains[contract.symbol] ?? [:]
+        var refusals: [String: String] = [:]
+        for expiry in expirations {
+            let reading = market.chain(contract.symbol, expiry: expiry.id)
+            if let snapshot = reading.value { chains[expiry.id] = snapshot }
+            if let error = reading.error, chains[expiry.id] == nil { refusals[expiry.id] = refusalText(for: error) }
+        }
+        let spot = liveQuote(for: contract)?.last
+        let history = market.volatility(contract, kind: .implied).value?.map(\.value) ?? []
+        chains = chains.mapValues { snapshot in
+            snapshot.atThisMoment(
+                spot: spot,
+                today: today,
+                rank: BarStatistics.ivRank(values: history)
+            )
+        }
+        var environment = OptionChainEnvironment(
             underlying: contract,
             quote: quote(for: contract),
             expirations: expirations,
-            chains: trading.chains[contract.symbol] ?? [:],
+            chains: chains,
             positions: effectivePositions,
             workingOrders: effectiveOpenOrders,
-            account: account,
+            account: liveAccount,
             gate: currentTradeGate(forSymbol: contract.symbol),
             isReplaying: replayEngine.isReplaying,
             frozenSince: frozenMoment,
@@ -577,6 +607,11 @@ extension KeelStore {
             settings: settings,
             localizer: localizer
         )
+        environment.isWaitingForExpirations = expirations.isEmpty && listed.isWaiting
+        environment.expirationsRefusal = expirations.isEmpty ? listed.error.map { refusalText(for: $0) } : nil
+        environment.chainRefusals = refusals
+        environment.isVolatilityRanked = BarStatistics.ivRank(values: history) != nil
+        return environment
     }
 
     /// Asks IBKR for the expiries of a symbol. False when it did not answer.

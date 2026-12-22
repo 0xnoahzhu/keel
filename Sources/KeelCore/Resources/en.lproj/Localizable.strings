@@ -3614,3 +3614,6 @@
 "account.stampWaiting" = "Waiting for the account from IB";
 "account.marginPostExpiryTitleNoDate" = "After expiration";
 "portfolio.fact.postExpirationHelpNoDate" = "What the margin and the excess would be if the next options expire as they stand (IB: Post-Expiration values).";
+/* A19 */
+"tradeDetail.refused.threeBooks" = "IB gives three order books at a time.";
+"tradeDetail.refused.fiveTradeStreams" = "IB gives five streams of trades at a time.";

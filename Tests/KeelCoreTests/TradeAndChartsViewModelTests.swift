@@ -343,6 +343,12 @@ struct TradeAndChartsViewModelTests {
         try await store.start()
 
         await store.selectSymbol("NVDA", page: .trade, tradeSubView: .chart)
+        /// What the pane does when it can be seen: it says what it needs, and the broker answers.
+        func show(_ symbol: String) async {
+            store.syncTradeDetailNeeds(isVisible: true, symbol: symbol)
+            await store.market.settled()
+        }
+        await show("NVDA")
         let detail = await store.tradeDetailViewModel()
         #expect(detail.isVisible == true)
         #expect(detail.book.isUnavailable == false)
@@ -381,6 +387,7 @@ struct TradeAndChartsViewModelTests {
         let frozenFirstPrint = pausedVM1.rows.first
 
         await store.stepSimulatedTick(count: 4)
+        await store.market.settled()
         let pausedVM2 = (await store.tradeDetailViewModel(symbol: "NVDA")).tape
         #expect(pausedVM2.rows.first == frozenFirstPrint)
         #expect(pausedVM2.queuedPrintsCount >= 4)
@@ -395,8 +402,10 @@ struct TradeAndChartsViewModelTests {
         #expect(TradeDetailViewModel.stripIBHeadlineMetadata(rawWired) == "Semiconductors lead the Nasdaq higher at midday")
 
         store.selectTradeDetailTab(.news)
+        await show("NVDA")
         store.setTradeNewsProviderFilter("DJNL")
         let djNews = (await store.tradeDetailViewModel(symbol: "NVDA")).news
+        #expect(!djNews.headlines.isEmpty)
         #expect(djNews.headlines.allSatisfy { $0.providerCode == "DJNL" })
         store.setTradeNewsProviderFilter(nil)
 
@@ -413,16 +422,21 @@ struct TradeAndChartsViewModelTests {
         #expect((await store.tradeDetailViewModel(symbol: "NVDA")).news.openArticle == nil)
 
         // Facts: SOXL complex-product ineligibility, SPY ETF Indicative NAV, & Today's trading hours CoverageBar.
+        store.selectTradeDetailTab(.facts)
+        await show("SOXL")
         let soxlFacts = (await store.tradeDetailViewModel(symbol: "SOXL")).facts
         let acctSec = try #require(soxlFacts.sections.first(where: { $0.title == "Your account" }))
         #expect(acctSec.rows.first?.value.contains("Leveraged ETFs need the complex products permission") == true)
         #expect(!soxlFacts.tradingHoursCoverageBar.segments.isEmpty)
 
+        await show("SPY")
         let spyFacts = (await store.tradeDetailViewModel(symbol: "SPY")).facts
         let spyPriceSec = try #require(spyFacts.sections.first(where: { $0.title == "Price" }))
         #expect(spyPriceSec.rows.contains(where: { $0.label == "Indicative NAV" }))
 
         // Activity: trade-date grouped orders, fills, cancelled orders, & alerts for NVDA.
+        store.selectTradeDetailTab(.activity)
+        await show("NVDA")
         let nvdaActivity = (await store.tradeDetailViewModel(symbol: "NVDA")).activity
         #expect(!nvdaActivity.dayGroups.isEmpty)
 

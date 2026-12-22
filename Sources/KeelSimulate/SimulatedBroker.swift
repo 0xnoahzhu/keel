@@ -70,6 +70,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var lastEvaluatedMinuteET: Int = CanonicalMarket.canonicalMinuteET
 
     private var subscriptions = SimulatedSubscriptionTracker()
+    /// Contracts whose last prints were already sent once: a stream that is asked for again goes on where it is.
+    private var contractsWithPrintHistory: Set<String> = []
     private var priceOverrides: [String: Double] = [:]
 
     private var workingEntries: [SimulatedWorkingOrderEntry] = []
@@ -484,6 +486,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             atTick: effectiveQuoteTick,
             timestamp: now
         ) {
+            // IB sends the last prints with the first answer (`numberOfTicks` of `reqTickByTickData`), the oldest first.
+            if contract.kind != .option, contractsWithPrintHistory.insert(contract.id).inserted {
+                let past = ChainAndBookGenerator.timeAndSales(contract: contract, tick: effectiveQuoteTick, count: 30, at: now)
+                for print in past.dropFirst().reversed() {
+                    eventHub.publish(.tradePrint(contractId: contract.id, print: print))
+                }
+            }
             eventHub.publish(.tradePrint(contractId: contract.id, print: latest))
         }
     }

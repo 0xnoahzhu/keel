@@ -1,0 +1,418 @@
+import Foundation
+import KeelDomain
+
+// MARK: - A19: Volatility History
+
+extension MarketHub {
+    /// Daily volatility for `needs`: IB's own history where it gives one, else the single figure of the contract's facts.
+    func volatilitySamples(
+        for contract: Contract,
+        kind: MarketVolatilityKind,
+        lastDays: Int
+    ) async throws -> [MarketVolatilitySample] {
+        do {
+            let points = try await broker.volatilityHistory(
+                for: contract,
+                kind: kind == .implied ? .implied : .realized,
+                lastDays: lastDays
+            )
+            if !points.isEmpty {
+                return points
+                    .sorted { $0.tradeDate < $1.tradeDate }
+                    .map { MarketVolatilitySample(tradeDate: $0.tradeDate, value: $0.value) }
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Without a history the figure of this moment still stands in the facts; a refusal of both is passed on.
+        }
+        let facts = try await broker.contractMetadata(for: contract)
+        let figure = kind == .implied ? facts.optionImpliedVolatility : facts.historicalVolatility
+        guard let figure, figure.isFinite, figure > 0 else { return [] }
+        return [MarketVolatilitySample(tradeDate: facts.schedule.tradeDate(at: clock.now), timestamp: clock.now, value: figure)]
+    }
+}
+
+// MARK: - A19: What the Trade Page, the Option Chain and the Order Window Read
+
+extension KeelStore {
+    /// The contract of a stock, an ETF or an index: IB's own once it has answered, else the one the store knows.
+    func brokerContract(forSymbol rawSymbol: String) -> Contract? {
+        let symbol = (try? Contract.normalizeUSSymbol(rawSymbol)) ?? rawSymbol.uppercased()
+        if let contract = market.facts(symbol).value?.contract, contract.kind != .option { return contract }
+        return equityOrIndexContract(forSymbol: symbol)
+    }
+
+    /// The newest daily volatility IB gave, else the figure in the contract's facts.
+    func newestVolatility(of contract: Contract, kind: MarketVolatilityKind) -> Double? {
+        if let newest = market.volatility(contract, kind: kind).value?.last?.value { return newest }
+        let facts = market.facts(contract).value
+        return kind == .implied ? facts?.optionImpliedVolatility : facts?.historicalVolatility
+    }
+
+    /// Why there is nothing to show, in one sentence and in the user's language.
+    public func refusalText(for error: any Error) -> String {
+        guard let refusal = error as? BrokerError else { return explained(error.localizedDescription) }
+        switch refusal {
+        case .gatewayError(let code, _) where code == MarketHub.bookLimitErrorCode:
+            return localizer.string("tradeDetail.refused.threeBooks")
+        case .gatewayError(let code, _) where code == MarketHub.tradesLimitErrorCode:
+            return localizer.string("tradeDetail.refused.fiveTradeStreams")
+        default:
+            return explained(refusal.description)
+        }
+    }
+
+    // MARK: Days
+
+    /// The trade date of this moment, also while a past day is replayed.
+    var liveTradeDate: TradeDate { SessionSchedule.usEquities.tradeDate(at: clock.now) }
+
+    /// The place of a calendar day on the axis on which `ReplayEngine` counts days.
+    func replayDayIndex(of day: TradeDate) -> Int {
+        let moment = replayEngine.moment
+        return moment.tradeDayOffset + day.calendarDays(from: moment.tradeDate)
+    }
+
+    func calendarDate(atReplayDayIndex index: Int) -> TradeDate {
+        let moment = replayEngine.moment
+        return moment.tradeDate.addingCalendarDays(index - moment.tradeDayOffset)
+    }
+
+    /// Replays the moment at which something happened.
+    @discardableResult
+    func enterReplay(at timestamp: Date) -> Bool {
+        let wall = EasternWallTime(date: timestamp)
+        return enterReplay(on: wall.calendarDate, minuteET: wall.minuteOfDay)
+    }
+
+    /// Replays a minute of a calendar day; an evening belongs to the next trade date and stands before its midnight.
+    @discardableResult
+    func enterReplay(on day: TradeDate, minuteET: Int) -> Bool {
+        let owning = SessionSchedule.usEquities.tradeDate(wallTime: EasternWallTime(calendarDate: day, minuteOfDay: minuteET))
+        return enterReplay(
+            dayOffset: replayDayIndex(of: owning),
+            relativeMinuteET: day < owning ? minuteET - 1_440 : minuteET
+        )
+    }
+
+    // MARK: Time and Sales
+
+    /// How many prints came after the list was frozen. Both lists have the newest print first; the older ones may have fallen off the end.
+    static func printsArrived(in current: [TradePrint], since frozen: [TradePrint]) -> Int {
+        guard !frozen.isEmpty else { return current.count }
+        for start in current.indices where current[start] == frozen[0] {
+            let overlap = min(frozen.count, current.count - start)
+            if current[start..<(start + overlap)].elementsEqual(frozen[..<overlap]) { return start }
+        }
+        return current.count
+    }
+
+    // MARK: News
+
+    /// A headline whose text IB did not give: the reader keeps its frame and says why.
+    static func articleWithoutText(of headline: NewsHeadline, sentence: String) -> NewsArticleBody {
+        NewsArticleBody(
+            id: headline.articleId,
+            articleId: headline.articleId,
+            providerCode: headline.providerCode,
+            providerName: headline.providerName,
+            timestamp: headline.timestamp,
+            tradeDate: headline.tradeDate,
+            dayOffset: headline.dayOffset,
+            minuteET: headline.minuteET,
+            timeLabel: headline.timeLabel,
+            headline: headline.headline,
+            relatedSymbols: headline.relatedSymbols,
+            paragraphs: [sentence]
+        )
+    }
+}
+
+// MARK: - A19: Needs of the Details Pane
+
+extension KeelStore {
+    /// Declares what the open tab of the details pane reads, or gives everything back when the pane cannot be seen.
+    public func syncTradeDetailNeeds(isVisible: Bool, symbol explicitSymbol: String? = nil) {
+        guard isVisible, isStarted else {
+            market.release(.tradeDetail)
+            return
+        }
+        let symbol = explicitSymbol ?? navigation.activeSymbol
+        var needs: Set<MarketNeed> = [.facts(symbol)]
+        switch tradeDetailState.activeTab {
+        case .book:
+            if let contract = brokerContract(forSymbol: symbol) {
+                needs.insert(.quote(contract))
+                if contract.kind.hasOrderBook {
+                    needs.insert(.book(contract, rows: 10))
+                    needs.insert(.trades(contract))
+                }
+            }
+        case .news:
+            needs.insert(.headlines(symbol, limit: 12))
+            needs.insert(.newsProviders)
+        case .facts:
+            if let contract = brokerContract(forSymbol: symbol) {
+                needs.insert(.quote(contract))
+                needs.insert(.volatility(contract, kind: .realized, lastDays: 252))
+                if contract.kind != .index {
+                    needs.insert(.volatility(contract, kind: .implied, lastDays: 252))
+                }
+            }
+        case .activity:
+            break
+        }
+        market.setNeeds(needs, for: .tradeDetail)
+    }
+}
+
+// MARK: - A19: IB's Option Model
+
+/// The last question to IB's option model: at which price of the underlying it was asked, and what came back.
+struct OptionModelAsk: Sendable {
+    var spot: Double
+    var answer: MarketReading<OptionModelQuote> = .waiting
+}
+
+extension MarketHub {
+    private func modelKey(_ question: OptionModelQuestion, spot: Double) -> MarketOptionModelKey {
+        MarketOptionModelKey(
+            contract: question.contract,
+            optionPrice: question.optionPrice,
+            impliedVol: question.impliedVolatility,
+            spot: spot
+        )
+    }
+
+    /// The answer so far. Reading asks nothing.
+    func modelReading(_ question: OptionModelQuestion, spot: Double) -> MarketReading<OptionModelQuote> {
+        optionModelReadings[modelKey(question, spot: spot)] ?? .waiting
+    }
+
+    /// An answer that a newer one replaced is not kept: the price of the underlying never stops moving.
+    func forgetModel(_ question: OptionModelQuestion, spot: Double) {
+        optionModelReadings.removeValue(forKey: modelKey(question, spot: spot))
+    }
+}
+
+extension KeelStore {
+    /// A move of the underlying below two hundredths of a percent asks IB nothing new.
+    private static let modelSpotTolerance = 0.000_2
+
+    /// What IB's option model says to `questions`. A question is asked again when the underlying has moved, never while the
+    /// last one is still open, and the old answer stands until the new one is there.
+    public func optionModels(
+        for questions: [OptionModelQuestion],
+        spot: Double?
+    ) -> [OptionModelQuestion: MarketReading<OptionModelQuote>] {
+        let wanted = Set(questions)
+        for (question, ask) in trading.modelAsks where !wanted.contains(question) {
+            market.forgetModel(question, spot: ask.spot)
+            trading.modelAsks[question] = nil
+        }
+        guard isStarted, connectionState.isConnected, let spot, spot > 0 else {
+            return trading.modelAsks.mapValues(\.answer)
+        }
+        func send(_ question: OptionModelQuestion) {
+            _ = market.optionModel(
+                contract: question.contract,
+                optionPrice: question.optionPrice,
+                impliedVol: question.impliedVolatility,
+                spot: spot
+            )
+        }
+        for question in wanted {
+            guard var ask = trading.modelAsks[question] else {
+                trading.modelAsks[question] = OptionModelAsk(spot: spot)
+                send(question)
+                continue
+            }
+            let reading = market.modelReading(question, spot: ask.spot)
+            guard !reading.isWaiting else { continue }
+            ask.answer = reading
+            if abs(spot - ask.spot) > ask.spot * Self.modelSpotTolerance {
+                market.forgetModel(question, spot: ask.spot)
+                ask.spot = spot
+                send(question)
+            }
+            trading.modelAsks[question] = ask
+        }
+        return trading.modelAsks.mapValues(\.answer)
+    }
+}
+
+// MARK: - A19: Figures That Move While a Chain Is on Screen
+
+extension OptionExpirationSpec {
+    /// The same expiry with its days counted from `today`.
+    func counted(from today: TradeDate) -> OptionExpirationSpec {
+        let days = max(0, tradeDate.calendarDays(from: today))
+        guard days != dte else { return self }
+        return OptionExpirationSpec(
+            id: id,
+            tradeDate: tradeDate,
+            dte: days,
+            kind: kind,
+            expectedMove: expectedMove,
+            expectedMovePercent: expectedMovePercent,
+            spansEarnings: spansEarnings,
+            strikes: strikes,
+            multiplier: multiplier,
+            tradingClass: tradingClass,
+            lastTradeMinuteET: lastTradeMinuteET,
+            lastTradeTimeLabel: lastTradeTimeLabel
+        )
+    }
+}
+
+extension OptionChainSnapshot {
+    /// The chain at the price of now, with the days left from `today` and the rank from IB's history of the volatility.
+    func atThisMoment(spot: Double?, today: TradeDate, rank: Int?) -> OptionChainSnapshot {
+        let old = chain
+        let price = spot.flatMap { $0 > 0 ? $0 : nil } ?? old.spot
+        let days = old.expiryDate.map { max(0, $0.calendarDays(from: today)) } ?? old.dte
+        let ranked = rank ?? old.ivRank
+        guard price != old.spot || days != old.dte || ranked != old.ivRank else { return self }
+        let rows = price == old.spot ? old.rows : old.rows.map { row in
+            OptionChainRow(
+                strike: row.strike,
+                call: row.call,
+                put: row.put,
+                spot: price,
+                expectedMove: old.expectedMove,
+                isAdjustedNonStandard: row.isAdjustedNonStandard
+            )
+        }
+        return OptionChainSnapshot(
+            chain: OptionChain(
+                symbol: old.symbol,
+                expiryId: old.expiryId,
+                expiryDate: old.expiryDate,
+                expiryLabel: old.expiryLabel,
+                dte: days,
+                spot: price,
+                impliedVolatility: old.impliedVolatility,
+                ivRank: ranked,
+                expectedMove: old.expectedMove,
+                strikeStep: old.strikeStep,
+                rows: rows,
+                atmIndex: price == old.spot ? old.atmIndex : nil
+            ),
+            historicalVolatility: historicalVolatility,
+            feedKind: feedKind,
+            asOfTimestamp: asOfTimestamp
+        )
+    }
+}
+
+// MARK: - A19: Needs of the Option Chain
+
+extension KeelStore {
+    /// Declares what the option chain on screen reads: quotes only for the options in `visibleContracts`. A nil symbol says
+    /// that the chain cannot be seen, and gives everything back.
+    public func syncOptionChainNeeds(
+        symbol: String?,
+        expiryIds: Set<String> = [],
+        visibleContracts: [Contract] = []
+    ) {
+        guard let symbol, isStarted else {
+            market.release(.optionChain)
+            return
+        }
+        var needs: Set<MarketNeed> = [.facts(symbol)]
+        if let contract = brokerContract(forSymbol: symbol) {
+            needs.insert(.quote(contract))
+            if contract.isTradable {
+                needs.insert(.expirations(contract.symbol))
+                needs.insert(.volatility(contract, kind: .implied, lastDays: 252))
+                for id in expiryIds { needs.insert(.chain(contract.symbol, expiry: id)) }
+                for option in visibleContracts { needs.insert(.quote(option)) }
+            }
+        }
+        market.setNeeds(needs, for: .optionChain)
+    }
+}
+
+// MARK: - A19: Needs and Bars of the Order Window
+
+extension KeelStore {
+    /// The contract on the left side of the open order window or review. Nil while neither can be seen.
+    private var contractInOrderWindow: Contract? {
+        guard !isLocked, let sheet = overlays.sheet?.id,
+              sheet == Self.orderWindowSheetId || sheet == Self.reviewSheetId else { return nil }
+        if let order = orderInChange { return order.contract }
+        if sheet == Self.orderWindowSheetId, let draft = activeOrderDraft { return draft.contract }
+        if let review = trading.review { return review.review.environment.contract }
+        guard let wanted = overlays.sheet?.argument else { return nil }
+        return effectivePositions.first { $0.contract.id == wanted || $0.contract.symbol == wanted }?.contract
+    }
+
+    /// Declares what the open order window reads, or gives everything back once it is closed.
+    public func syncOrderWindowNeeds() {
+        guard isStarted, let contract = contractInOrderWindow else {
+            market.release(.orderWindow)
+            return
+        }
+        let underlying = brokerContract(forSymbol: contract.symbol) ?? contract
+        var needs: Set<MarketNeed> = [.facts(underlying.symbol), .quote(contract), .quote(underlying)]
+        if contract.kind == .option {
+            needs.insert(.contractFacts(contract))
+        } else if underlying.kind.hasOrderBook {
+            needs.insert(.book(underlying, rows: 10))
+            needs.insert(.trades(underlying))
+        }
+        if let draft = activeOrderDraft {
+            for symbol in (draft.conditions + [draft.cancelCondition].compactMap { $0 }).compactMap(\.symbol) {
+                if let watched = brokerContract(forSymbol: symbol) { needs.insert(.quote(watched)) }
+            }
+            for leg in draft.comboLegs { if let option = leg.contract { needs.insert(.quote(option)) } }
+        }
+        let bars = orderChartSeries(of: underlying)
+        needs.insert(.bars(bars.key, count: bars.count))
+        market.setNeeds(needs, for: .orderWindow)
+    }
+
+    private func orderChartSeries(of underlying: Contract) -> (key: MarketBarSeriesKey, count: Int, isOneDay: Bool) {
+        let spec = ChartIntervalCatalog.spec(for: trading.orderChartIntervalId)
+        let isIntraday = spec.barInterval.isIntraday
+        let moment = replayEngine.moment
+        let isReplaying = replayEngine.isReplaying
+        // Without a number of its own the chart shows one trade date.
+        let isOneDay = isIntraday && spec.defaultIntradayBarCount == nil
+        let day = 86_400 / max(60, spec.barInterval.durationSeconds ?? 300)
+        return (
+            MarketBarSeriesKey(
+                contract: underlying,
+                interval: spec.barInterval,
+                extendedHours: isIntraday,
+                isLive: !isReplaying,
+                tradeDate: isReplaying ? moment.tradeDate : nil
+            ),
+            isOneDay ? day : (spec.defaultIntradayBarCount ?? 252),
+            isOneDay
+        )
+    }
+
+    public func setOrderChartInterval(_ id: String) {
+        guard trading.orderChartIntervalId != id else { return }
+        trading.orderChartIntervalId = id
+        syncOrderWindowNeeds()
+    }
+
+    /// The bars of the small chart: those of one trade date, up to the moment that is replayed.
+    public func orderChartBars(of underlying: Contract) -> MarketReading<[Bar]> {
+        let series = orderChartSeries(of: underlying)
+        guard case .ready(var bars, let asOf) = market.bars(series.key) else { return market.bars(series.key) }
+        if replayEngine.isReplaying {
+            let moment = replayEngine.moment.timestamp
+            bars = bars.filter { $0.timestamp <= moment }
+        }
+        if series.isOneDay, let newest = bars.last {
+            let schedule = market.facts(underlying).value?.schedule ?? .usEquities
+            let day = schedule.tradeDate(at: newest.timestamp)
+            bars = Array(bars.drop { schedule.tradeDate(at: $0.timestamp) != day })
+        }
+        return .ready(Array(bars.suffix(series.count)), asOf: asOf)
+    }
+}

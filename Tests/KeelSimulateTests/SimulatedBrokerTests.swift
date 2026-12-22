@@ -2573,4 +2573,27 @@ struct SimulatedBrokerTests {
 
         await broker.disconnect()
     }
+
+    @Test("The first answer to time and sales brings the last 30 prints, the oldest first; asking again repeats none")
+    func timeAndSalesStartsWithTheLastPrints() async throws {
+        let broker = SimulatedBroker(clock: TestClock())
+        let tap = BrokerEventTap(broker: broker)
+        try await broker.connect()
+        let nvda = try Contract.stock("NVDA")
+        await tap.clear()
+
+        await broker.subscribeTimeAndSales(nvda)
+        func prints() async -> [TradePrint] {
+            await tap.snapshot().compactMap { if case .tradePrint(let id, let print) = $0, id == nvda.id { print } else { nil } }
+        }
+        let first = await prints()
+        #expect(first.count == 30)
+        #expect(first.map(\.timestamp) == first.map(\.timestamp).sorted())
+
+        await tap.clear()
+        await broker.unsubscribeTimeAndSales(nvda)
+        await broker.subscribeTimeAndSales(nvda)
+        #expect(await prints().count == 1)
+        await broker.disconnect()
+    }
 }
