@@ -45,7 +45,7 @@ As after signing in at IBKR, you first see all positions and working orders; Set
 Try it: click the working-order tag beside NVDA → cancel the order → go back to Positions → hover over MSFT and click Close
 
 • Filled is grouped by day, with one subtotal row per day (number of fills, commission, realized P&L) and a choice of Today / 2 days / 7 days: the last one or two days come from IB Gateway; older days come only from IB statements (Flex Query or an imported statement file) and are marked "IB statement". When this is not set up, a banner is shown; Keel's own records are never passed off as the complete history
-• Cancelled: only the current day's orders come from IB Gateway, and the statements have no canceled orders either; Keel saves them itself every day from the day of the first connection; there are none from before that, and the page says so
+• Cancelled shows only the current day's canceled orders that IB Gateway gives, with the time and the reason in IB's own words; Keel does not save older ones itself, and the page says so (since 2026-12-22: what the interface does not give is left out)
 
 ## 3. Trade: watchlist, chart, day replay (Cmd-2)
 Trade · watch the market, rewind, place orders (⌘2)
@@ -65,7 +65,7 @@ Trade · watch the market, rewind, place orders (⌘2)
 • The timeline can be collapsed: ⌄ at the top left or ⌘⇧R; collapsed, only one row is left (date, that day's P&L, number of events, Live / Back to today) and the chart gets taller; another click expands it
 • The "This moment" card at the bottom of the right column appears only during a replay (a past day, or today dragged back away from Live) and shows what happened near the playhead; it does not show while live, and the right column is all for the positions
 • While a past day is replayed: the title shows Replaying, and Buy / Sell are grayed out; the candles, the account, the positions and the events are all that day's; Back to today returns to today
-• Past days: the candles come from IB's historical data; fills and daily P&L come from IB Gateway for the last one or two days, and from IB statements (Flex Query) for older days; canceled orders exist only from the time Keel began to save them
+• Past days: the candles come from IB's historical data; fills and daily P&L come from IB Gateway for the last one or two days, and from IB statements (Flex Query) for older days; canceled orders exist only for the current day, so none are shown while a past day is replayed
 • Trading hours are data, not hard-coded: they are read from the contract trading hours that IB returns, so a later change to 23-hour trading needs no change in the code
 
 Try it: Play → change the interval a few times, drag a wave, click the calendar to go back to a day last month
