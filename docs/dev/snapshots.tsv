@@ -25,3 +25,17 @@ A02	portfolio-cancel-order
 A02	portfolio-position-menu
 A02	portfolio-with-option
 A02	portfolio-option-menu
+A09	settings-general-strip
+A09	settings-trading
+A09	settings-notifications
+A09	settings-privacy-lockstocks
+A09	settings-lockstocks-add
+A09	settings-change-pin
+A09	settings-connection
+A09	settings-connection-budget
+A09	lock-screen-stock
+A09	lock-screen-picker
+A09	lock-screen-picker-lockout
+A09	lock-screen-reset
+A09	shortcuts-sheet
+A09	about

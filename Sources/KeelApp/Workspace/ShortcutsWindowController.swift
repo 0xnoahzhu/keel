@@ -2,76 +2,398 @@ import AppKit
 import KeelCore
 import KeelUI
 
-/// `Help › Keyboard Shortcuts` (`?`) 4-column auxiliary window (`1080 × 620`; `PLAN.md` "Working at the same time", filled by `A09`).
+/// `Help › Keyboard Shortcuts` (`?`) searchable 4-column auxiliary window (`800 × 600`;
+/// `PLAN.md` A09, `GLASS-KIT.md` §6, `settings.html` / `settings.css` `.sg-keys`, `ShortcutsViewModel`).
 @MainActor
 public final class ShortcutsWindowController: NSWindowController {
-    public static let preferredWindowSize = CGSize(width: 1080, height: 620)
+    public static let preferredWindowSize = CGSize(
+        width: ShortcutsViewModel.width,
+        height: ShortcutsViewModel.height
+    )
 
     public let store: KeelStore
+    public let viewModel: ShortcutsViewModel
     public let embeddedCardView: NSView
 
     public var theme: KeelTheme {
         didSet {
             var activeWindowTheme = theme
             activeWindowTheme.isWindowInactive = false
-            cardSurface.theme = activeWindowTheme
+            cardView.theme = activeWindowTheme
         }
     }
 
-    private let cardSurface: ShortcutsPlaceholderCardView
+    public var onUserActivity: (() -> Void)? {
+        didSet { cardView.onUserActivity = onUserActivity }
+    }
+
+    private let cardView: ShortcutsWindowCardView
+    private var observerToken: UUID?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
+        self.theme = theme
+        let vm = ShortcutsViewModel(store: store)
+        self.viewModel = vm
         var activeTheme = theme
         activeTheme.isWindowInactive = false
-        self.theme = theme
-        let surface = ShortcutsPlaceholderCardView(theme: activeTheme)
-        self.cardSurface = surface
-        self.embeddedCardView = surface
+        let card = ShortcutsWindowCardView(viewModel: vm, theme: activeTheme)
+        self.cardView = card
+        self.embeddedCardView = card
         super.init(window: nil)
+
+        vm.onChange = { [weak self] in
+            self?.cardView.reloadFromViewModel()
+        }
+        observerToken = store.addObserver { [weak self] in
+            self?.cardView.reloadFromViewModel()
+        }
+        card.reloadFromViewModel()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    public var searchField: KeelSearchField {
+        cardView.searchField
+    }
+
+    public func reloadFromViewModel() {
+        cardView.reloadFromViewModel()
+    }
+
+    /// Clears the live filter when non-empty, or closes the Shortcuts window when already empty (`GLASS-KIT.md` §6).
+    public func handleEscapeKey() async {
+        onUserActivity?()
+        if !viewModel.searchText.isEmpty {
+            viewModel.type("")
+            reloadFromViewModel()
+        } else {
+            _ = await store.dispatchCommand(.mainWin)
+        }
     }
 }
 
 @MainActor
-private final class ShortcutsPlaceholderCardView: KeelFlippedView, KeelThemeable {
+private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable {
+    let viewModel: ShortcutsViewModel
+
     var theme: KeelTheme {
         didSet {
+            if theme.isWindowInactive {
+                var active = theme
+                active.isWindowInactive = false
+                theme = active
+                return
+            }
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            searchField.theme = theme
+            columnsDocumentView.theme = theme
+            needsLayout = true
             needsDisplay = true
         }
     }
 
-    init(theme: KeelTheme) {
+    var onUserActivity: (() -> Void)?
+
+    let searchField: KeelSearchField
+    private let scrollView = NSScrollView()
+    private let columnsDocumentView: ShortcutsColumnsDocumentView
+
+    init(viewModel: ShortcutsViewModel, theme: KeelTheme) {
+        self.viewModel = viewModel
         self.theme = theme
+        self.searchField = KeelSearchField(
+            text: viewModel.searchText,
+            placeholder: viewModel.searchPlaceholder,
+            accessibilityLabel: viewModel.searchPlaceholder,
+            surfaceStyle: .content,
+            theme: theme
+        )
+        self.columnsDocumentView = ShortcutsColumnsDocumentView(theme: theme)
         super.init(frame: CGRect(origin: .zero, size: ShortcutsWindowController.preferredWindowSize))
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("ShortcutsWindowController")
+
+        searchField.onTextChanged = { [weak self] typed in
+            guard let self else { return }
+            self.onUserActivity?()
+            self.viewModel.type(typed)
+        }
+        searchField.onCancel = { [weak self] in
+            guard let self else { return }
+            self.onUserActivity?()
+            Task { @MainActor in
+                _ = await self.viewModel.store.dispatchCommand(.mainWin)
+            }
+        }
+
+        scrollView.drawsBackground = false
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.borderType = .noBorder
+        scrollView.documentView = columnsDocumentView
+
+        addSubview(searchField)
+        addSubview(scrollView)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    func reloadFromViewModel() {
+        setAccessibilityLabel(viewModel.title)
+        if searchField.text != viewModel.searchText {
+            searchField.text = viewModel.searchText
+        }
+        searchField.placeholder = viewModel.searchPlaceholder
+        columnsDocumentView.columns = viewModel.columns(ShortcutsViewModel.columnCount)
+        columnsDocumentView.emptyText = viewModel.emptyText
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private var closeControlsRect: CGRect {
+        CGRect(x: 16, y: 16, width: 66, height: 20)
+    }
+
+    override func layout() {
+        super.layout()
+        let rect = bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        let searchW: CGFloat = 220
+        searchField.frame = isRTL
+            ? CGRect(x: 14, y: 12, width: searchW, height: 28)
+            : CGRect(x: max(220, rect.width - 14 - searchW), y: 12, width: searchW, height: 28)
+
+        let bodyY: CGFloat = 52
+        let bodyH = max(0, rect.height - bodyY - 2)
+        scrollView.frame = CGRect(x: 1, y: bodyY, width: max(0, rect.width - 2), height: bodyH)
+
+        let docW = scrollView.bounds.width
+        let docH = max(bodyH, columnsDocumentView.preferredHeight(forWidth: docW))
+        columnsDocumentView.frame = CGRect(x: 0, y: 0, width: docW, height: docH)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onUserActivity?()
+        let pt = convert(event.locationInWindow, from: nil)
+        if closeControlsRect.contains(pt) {
+            Task { @MainActor in
+                _ = await self.viewModel.store.dispatchCommand(.mainWin)
+            }
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        onUserActivity?()
+        super.scrollWheel(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onUserActivity?()
+        if !viewModel.searchText.isEmpty {
+            viewModel.type("")
+        } else {
+            Task { @MainActor in
+                _ = await viewModel.store.dispatchCommand(.mainWin)
+            }
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
-        KeelDrawing.fillRoundedRect(rect, radius: KeelMetrics.windowCornerRadius, color: theme.panel)
-        KeelDrawing.strokeRoundedRect(rect, radius: KeelMetrics.windowCornerRadius, lineWidth: 1.0, color: theme.line)
 
+        let r = KeelMetrics.windowCornerRadius
+        KeelDrawing.fillRoundedRect(rect, radius: r, color: theme.background)
+        KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
+
+        // Active window traffic lights (`19, 19`)
+        let trafficColors = [
+            KeelTheme.srgb(0xF2, 0x5C, 0x54),
+            KeelTheme.srgb(0xFC, 0xBE, 0x1D),
+            KeelTheme.srgb(0x28, 0xC1, 0x3C)
+        ]
+        for (idx, dx) in ([19, 42, 65] as [CGFloat]).enumerated() {
+            KeelDrawing.fillRoundedRect(
+                CGRect(x: dx, y: 19, width: 14, height: 14),
+                radius: 7,
+                color: trafficColors[idx]
+            )
+        }
+
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        let titleRect = isRTL
+            ? CGRect(x: searchField.frame.maxX + 14, y: 15, width: max(0, rect.width - 96 - (searchField.frame.maxX + 14)), height: 22)
+            : CGRect(x: 92, y: 15, width: max(0, searchField.frame.minX - 14 - 92), height: 22)
         KeelTypography.drawSingleLine(
-            "ShortcutsWindowController",
-            in: rect.insetBy(dx: 24, dy: 0),
+            viewModel.title,
+            in: titleRect,
             font: KeelTypography.font(.title3, emphasized: true, tabularDigits: false),
-            color: theme.muted,
-            alignment: .center
+            color: theme.text,
+            alignment: isRTL ? .right : .left
         )
+    }
+}
+
+@MainActor
+private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable {
+    var columns: [[ShortcutCheatSheetGroup]] = [] {
+        didSet { needsDisplay = true }
+    }
+
+    var emptyText: String = "" {
+        didSet { needsDisplay = true }
+    }
+
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    private let horizontalPadding: CGFloat = 19
+    private let columnGap: CGFloat = 18
+
+    private func columnWidth(forTotalWidth totalWidth: CGFloat, colCount: Int) -> CGFloat {
+        let count = max(1, colCount)
+        let usable = max(120, totalWidth - horizontalPadding * 2 - columnGap * CGFloat(count - 1))
+        return floor(usable / CGFloat(count))
+    }
+
+    private func keycapWidth(for keys: String) -> CGFloat {
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: true)
+        let w = KeelTypography.measureSingleLine(keys, font: font).width
+        return max(22, ceil(w + 10))
+    }
+
+    private func rowHeight(row: ShortcutCheatSheetRow, colWidth: CGFloat) -> CGFloat {
+        let capW = keycapWidth(for: row.keys)
+        let descW = max(56, colWidth - capW - 8)
+        let attrs = KeelTypography.attributes(style: .callout, color: theme.text, tabularDigits: false, lineBreakMode: .byWordWrapping)
+        let textH = ceil((row.actionDescription as NSString).boundingRect(
+            with: CGSize(width: descW, height: 80),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attrs
+        ).height)
+        return max(22, textH + 6)
+    }
+
+    func preferredHeight(forWidth totalWidth: CGFloat) -> CGFloat {
+        let nonEmptyCols = columns.filter { !$0.isEmpty }
+        guard !nonEmptyCols.isEmpty else { return 200 }
+        let colCount = ShortcutsViewModel.columnCount
+        let colW = columnWidth(forTotalWidth: totalWidth, colCount: colCount)
+        var maxH: CGFloat = 0
+        for col in nonEmptyCols {
+            var y: CGFloat = 4
+            for group in col {
+                y += 24
+                for row in group.rows {
+                    y += rowHeight(row: row, colWidth: colW)
+                }
+                y += 12
+            }
+            maxH = max(maxH, y + 16)
+        }
+        return maxH
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+
+        let nonEmptyCols = columns.filter { !$0.isEmpty }
+        if nonEmptyCols.isEmpty {
+            KeelTypography.drawSingleLine(
+                emptyText,
+                in: CGRect(x: 24, y: rect.height * 0.42, width: max(0, rect.width - 48), height: 24),
+                font: KeelTypography.font(.body, tabularDigits: false),
+                color: theme.muted,
+                alignment: .center
+            )
+            return
+        }
+
+        let colCount = ShortcutsViewModel.columnCount
+        let colW = columnWidth(forTotalWidth: rect.width, colCount: colCount)
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        let headerFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
+        let capFont = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: true)
+
+        for (colIdx, groups) in columns.enumerated() where colIdx < colCount {
+            let colX: CGFloat = isRTL
+                ? (rect.width - horizontalPadding - colW - CGFloat(colIdx) * (colW + columnGap))
+                : (horizontalPadding + CGFloat(colIdx) * (colW + columnGap))
+            var y: CGFloat = 4
+
+            for group in groups {
+                KeelTypography.drawSingleLine(
+                    group.title,
+                    in: CGRect(x: colX, y: y + 4, width: colW, height: 15),
+                    font: headerFont,
+                    color: theme.glassSecondaryInk,
+                    alignment: isRTL ? .right : .left
+                )
+                y += 23
+
+                for row in group.rows {
+                    let rH = rowHeight(row: row, colWidth: colW)
+                    let capW = keycapWidth(for: row.keys)
+                    let capH: CGFloat = 18
+                    let capRect: CGRect
+                    let descRect: CGRect
+
+                    if isRTL {
+                        capRect = CGRect(x: colX, y: y + (rH - capH) * 0.5, width: capW, height: capH)
+                        descRect = CGRect(x: capRect.maxX + 8, y: y + 3, width: max(0, colW - capW - 8), height: rH - 4)
+                    } else {
+                        capRect = CGRect(x: colX + colW - capW, y: y + (rH - capH) * 0.5, width: capW, height: capH)
+                        descRect = CGRect(x: colX, y: y + 3, width: max(0, colW - capW - 8), height: rH - 4)
+                    }
+
+                    KeelDrawing.fillRoundedRect(capRect, radius: 4, color: theme.sunk)
+                    KeelDrawing.strokeRoundedRect(capRect, radius: 4, lineWidth: 0.75, color: theme.line)
+                    KeelTypography.drawSingleLine(row.keys, in: capRect, font: capFont, color: theme.muted, alignment: .center)
+
+                    if rH <= 24 {
+                        KeelTypography.drawSingleLine(
+                            row.actionDescription,
+                            in: CGRect(x: descRect.minX, y: y, width: descRect.width, height: rH),
+                            font: KeelTypography.font(.callout, tabularDigits: false),
+                            color: theme.text,
+                            alignment: isRTL ? .right : .left
+                        )
+                    } else {
+                        KeelTypography.drawWrapped(
+                            row.actionDescription,
+                            in: descRect,
+                            style: .callout,
+                            color: theme.text,
+                            alignment: isRTL ? .right : .left
+                        )
+                    }
+                    y += rH
+                }
+                y += 12
+            }
+        }
     }
 }

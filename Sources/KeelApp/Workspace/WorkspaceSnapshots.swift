@@ -1,4 +1,112 @@
-/// `A09` Settings, Lock Screen, Shortcuts, & About snapshot registry (`PLAN.md` "Working at the same time" item 4, filled by `A09`).
+import AppKit
+import Foundation
+import KeelCore
+import KeelDomain
+import KeelUI
+
+/// `A09` Settings (6 panes, Market Strip reorder, Lock Screen Stocks `+` search, Change PIN),
+/// Lock Screen (`Q-L6-Stock`, picker, 5-attempt lockout, `Reset Keel?`), Keyboard Shortcuts,
+/// and About snapshot registry (`PLAN.md` A09, `reference/ui-shots/README.md`).
 public enum WorkspaceSnapshots {
-    public static let cases: [SnapshotCase] = []
+    public static let cases: [SnapshotCase] = [
+        SnapshotCase(name: "settings-general-strip") { ctx in
+            ctx.windowController.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
+            ctx.store.openSettings(pane: .general)
+            ctx.windowController.syncFromStore()
+            ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
+            ctx.windowController.settingsWindowController.scrollToBottom()
+        },
+        SnapshotCase(name: "settings-trading") { ctx in
+            ctx.store.openSettings(pane: .trading)
+        },
+        SnapshotCase(name: "settings-notifications") { ctx in
+            ctx.store.openSettings(pane: .notifications)
+        },
+        SnapshotCase(name: "settings-privacy-lockstocks") { ctx in
+            ctx.store.openSettings(pane: .privacyAndSecurity)
+            await ctx.windowController.settingsWindowController.viewModel.lockStocks.refresh()
+            ctx.windowController.settingsWindowController.reloadFromViewModel()
+        },
+        SnapshotCase(name: "settings-lockstocks-add") { ctx in
+            ctx.windowController.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
+            ctx.store.openSettings(pane: .privacyAndSecurity)
+            let stocks = ctx.windowController.settingsWindowController.viewModel.lockStocks
+            await stocks.refresh()
+            ctx.windowController.syncFromStore()
+            ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
+            stocks.openSearch()
+            let sleepers = ctx.clock.pendingSleeperCount
+            stocks.type("mi")
+            await ctx.clock.waitForSleepers(atLeast: sleepers + 1)
+            ctx.clock.advance(by: .milliseconds(400))
+            for _ in 0..<500 {
+                if case .results = stocks.searchState { break }
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+            ctx.windowController.settingsWindowController.reloadFromViewModel()
+        },
+        SnapshotCase(name: "settings-change-pin") { ctx in
+            ctx.store.openSettings(pane: .privacyAndSecurity)
+            await ctx.windowController.settingsWindowController.viewModel.lockStocks.refresh()
+            ctx.windowController.settingsWindowController.viewModel.beginPINChange()
+            ctx.windowController.settingsWindowController.reloadFromViewModel()
+        },
+        SnapshotCase(name: "settings-connection") { ctx in
+            ctx.store.openSettings(pane: .connection)
+        },
+        SnapshotCase(name: "settings-connection-budget") { ctx in
+            if let nvda = ctx.store.equityOrIndexContract(forSymbol: "NVDA") {
+                await ctx.store.broker.subscribeDepth(nvda, rows: 10)
+                await ctx.store.broker.subscribeTimeAndSales(nvda)
+                for _ in 0..<7 {
+                    _ = try? await ctx.store.broker.bars(
+                        contract: nvda,
+                        interval: .day1,
+                        query: .latest(count: 5),
+                        extendedHours: false,
+                        keepUpToDate: false
+                    )
+                }
+            }
+            let scanners = await ctx.store.broker.scannerDescriptors()
+            for desc in scanners.prefix(3) {
+                _ = try? await ctx.store.broker.runScanner(code: desc.code, limit: 10)
+            }
+            await ctx.store.flushBrokerEvents()
+            ctx.store.openSettings(pane: .dataBudget)
+        },
+        SnapshotCase(name: "lock-screen-stock") { ctx in
+            _ = await ctx.store.lockWorkspace()
+            await ctx.windowController.lockScreenCoverView.refreshLockStateAndCandles()
+        },
+        SnapshotCase(name: "lock-screen-picker") { ctx in
+            _ = await ctx.store.lockWorkspace()
+            await ctx.windowController.lockScreenCoverView.refreshLockStateAndCandles()
+            await ctx.windowController.lockScreenCoverView.viewModel.togglePicker()
+            ctx.windowController.lockScreenCoverView.reloadFromViewModel()
+        },
+        SnapshotCase(name: "lock-screen-picker-lockout") { ctx in
+            _ = await ctx.store.lockWorkspace()
+            let lockVM = ctx.windowController.lockScreenCoverView.viewModel
+            for _ in 0..<5 {
+                for _ in 0..<6 {
+                    await lockVM.handleKey(KeyInputEvent(key: .character("0")))
+                }
+            }
+            await lockVM.endShake()
+            await ctx.windowController.lockScreenCoverView.refreshLockStateAndCandles()
+        },
+        SnapshotCase(name: "lock-screen-reset") { ctx in
+            _ = await ctx.store.lockWorkspace()
+            await ctx.windowController.lockScreenCoverView.refreshLockStateAndCandles()
+            await ctx.windowController.lockScreenCoverView.viewModel.openReset()
+            ctx.windowController.lockScreenCoverView.reloadFromViewModel()
+        },
+        SnapshotCase(name: "shortcuts-sheet") { ctx in
+            _ = await ctx.store.dispatchCommand(.shortcuts)
+        },
+        SnapshotCase(name: "about") { ctx in
+            _ = await ctx.store.dispatchCommand(.about)
+        }
+    ]
 }

@@ -118,6 +118,9 @@ public final class MainWindowController: NSWindowController {
         super.init(window: liveWin)
 
         if let keyWin = liveWin as? KeyRoutingWindow {
+            keyWin.onUserActivity = { [weak self] in
+                self?.noteWorkspaceUserActivity()
+            }
             keyWin.onRouteKeyEvent = { [weak self] event in
                 guard let self else { return false }
                 Task { @MainActor in
@@ -126,6 +129,10 @@ public final class MainWindowController: NSWindowController {
                 return false
             }
         }
+
+        settingsWindowController.onUserActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
+        shortcutsWindowController.onUserActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
+        aboutWindowController.onUserActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
 
         assembleHierarchy()
         observerToken = store.addObserver { [weak self] in
@@ -166,11 +173,20 @@ public final class MainWindowController: NSWindowController {
         sidebarViewController.listPaneView.reloadFromStore()
     }
 
+    /// Records user activity (key press, click, or scroll in any window) so the idle auto-lock timer resets (`ANSWERS.md`).
+    public func noteWorkspaceUserActivity() {
+        lockScreenCoverView.noteUserActivity()
+    }
+
     /// Converts an AppKit `NSEvent` into `KeyInputEvent` and dispatches it through `KeelStore.handleKeyEvent(_:)`.
     @discardableResult
     public func handleAppKitKeyEvent(_ event: NSEvent) async -> KeyDispatchOutcome {
+        lockScreenCoverView.noteUserActivity()
         guard let keyInput = Self.convertKeyEvent(event, in: window) else {
             return .ignored
+        }
+        if store.isLocked {
+            return await lockScreenCoverView.handleKeyInput(keyInput)
         }
         return await store.handleKeyEvent(keyInput)
     }
@@ -219,6 +235,9 @@ public final class MainWindowController: NSWindowController {
     // MARK: - View Hierarchy Assembly
 
     private func assembleHierarchy() {
+        rootView.onUserActivity = { [weak self] in
+            self?.noteWorkspaceUserActivity()
+        }
         rootView.onKeyDown = { [weak self] event in
             guard let self else { return }
             Task { @MainActor in
@@ -670,9 +689,16 @@ public final class MainWindowController: NSWindowController {
 
 @MainActor
 private final class KeyRoutingWindow: NSWindow {
+    var onUserActivity: (() -> Void)?
     var onRouteKeyEvent: ((NSEvent) -> Bool)?
 
     override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+            onUserActivity?()
+        default:
+            break
+        }
         if event.type == .keyDown, let onRouteKeyEvent, onRouteKeyEvent(event) {
             return
         }
@@ -691,6 +717,7 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable {
 
     var onLayout: (() -> Void)?
     var onKeyDown: ((NSEvent) -> Void)?
+    var onUserActivity: (() -> Void)?
 
     init(frame: CGRect, theme: KeelTheme) {
         self.theme = theme
@@ -710,6 +737,26 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable {
     override func layout() {
         super.layout()
         onLayout?()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onUserActivity?()
+        super.mouseDown(with: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onUserActivity?()
+        super.rightMouseDown(with: event)
+    }
+
+    override func otherMouseDown(with event: NSEvent) {
+        onUserActivity?()
+        super.otherMouseDown(with: event)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        onUserActivity?()
+        super.scrollWheel(with: event)
     }
 
     override func keyDown(with event: NSEvent) {

@@ -83,8 +83,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        let winCtrl = mainWindowController
         if let activeStore = store {
             Task { @MainActor in
+                await winCtrl?.lockScreenCoverView.stop()
                 await activeStore.shutdown()
             }
         }

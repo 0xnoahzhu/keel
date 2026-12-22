@@ -1,27 +1,121 @@
 import AppKit
 import KeelCore
+import KeelStorage
 import KeelUI
 
-/// Opaque `Q-L6-Stock` Lock Screen cover (`⌘L`, toolbar Lock button; `PLAN.md` "Working at the same time", filled by `A09`).
+/// Opaque `Q-L6-Stock` Lock Screen cover (`⌘L`, toolbar Lock button, idle auto-lock, launch PIN lock;
+/// `PLAN.md` A09, `ANSWERS.md` Q3, `LOCK-SPEC.md` §1–7, `r13/LOCK-SYMBOLS.md`, `lock.css` / `lock.html` / `lock.js`).
+///
+/// Guarantees:
+/// - Completely opaque `theme.background` cover revealing zero status, account, balance, P&L, or blurred workspace data.
+/// - Starts `LockScreenViewModel.start()` at initialization (launch) so idle-timeout auto-lock and live 15m candle bar
+///   streaming run continuously (`ANSWERS.md`, `T19.md`).
+/// - Keeps the stock picker usable even during a 5-attempt PIN lockout (`LOCK-SYMBOLS.md` §2).
+/// - Exposes only safe lock elements to VoiceOver while `MainWindowController` hides the underlying workspace accessibility tree.
 @MainActor
 public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
     public let store: KeelStore
+    public let viewModel: LockScreenViewModel
+    public let chartView: LockCandleChartView
 
     public var theme: KeelTheme {
         didSet {
+            if theme.isWindowInactive {
+                var active = theme
+                active.isWindowInactive = false
+                theme = active
+                return
+            }
+            resolvedTheme = theme
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            chartView.theme = theme
+            pickerButton.theme = theme
+            touchIDButton.theme = theme
+            forgotPinButton.theme = theme
+            pickerDropdownView?.theme = theme
+            resetDialog?.theme = theme
+            needsLayout = true
             needsDisplay = true
         }
     }
 
+    public private(set) var resetDialog: ResetKeelDialog?
+
+    /// Counts how many times `noteUserActivity()` was forwarded by workspace events (used by A09 tests per `ANSWERS.md`).
+    public private(set) var recordedActivityCount: Int = 0
+    /// True once `viewModel.start()` was invoked at launch (`ANSWERS.md`).
+    public private(set) var isStarted: Bool = false
+
+    private var resolvedTheme: KeelTheme
+    public let pickerButton: LockStockPickerButton
+    public let touchIDButton: LockTouchIDButton
+    public let forgotPinButton: LockForgotPinButton
+
+    private var pickerDismissBackdrop: PickerDismissBackdropView?
+    private var pickerDropdownView: LockPickerDropdownView?
+    private var observerToken: UUID?
+
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
         self.theme = theme
+        var activeTheme = theme
+        activeTheme.isWindowInactive = false
+        self.resolvedTheme = activeTheme
+
+        let vm = LockScreenViewModel(store: store)
+        self.viewModel = vm
+        self.chartView = LockCandleChartView(theme: activeTheme)
+        self.pickerButton = LockStockPickerButton(theme: activeTheme)
+        self.touchIDButton = LockTouchIDButton(theme: activeTheme)
+        self.forgotPinButton = LockForgotPinButton(theme: activeTheme)
+
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        userInterfaceLayoutDirection = activeTheme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("LockScreenCoverView")
+
+        chartView.chartModelProvider = { [weak vm] w, h in
+            vm?.chart(width: w, height: h) ?? LockChart(bars: [], lastPrice: nil, now: Date(), width: w, height: h)
+        }
+        chartView.currentDateProvider = { [weak store] in
+            store?.clock.now ?? Date()
+        }
+
+        pickerButton.onPress = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.viewModel.togglePicker()
+            }
+        }
+        touchIDButton.onPress = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.viewModel.unlockWithTouchID()
+            }
+        }
+        forgotPinButton.onPress = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.viewModel.openReset()
+            }
+        }
+
+        addSubview(chartView)
+        addSubview(pickerButton)
+        addSubview(touchIDButton)
+        addSubview(forgotPinButton)
+
+        vm.onChange = { [weak self] in
+            self?.reloadFromViewModel()
+        }
+        observerToken = store.addObserver { [weak self] in
+            self?.reloadFromViewModel()
+        }
+
+        // Start `LockScreenViewModel` at launch, not when a page opens (`ANSWERS.md`, `T19.md`).
+        vm.start()
+        isStarted = true
+        reloadFromViewModel()
     }
 
     @available(*, unavailable)
@@ -31,20 +125,940 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
 
     override public var acceptsFirstResponder: Bool { true }
 
+    /// Stops the lock screen's background 1-second clock & live-bar subscription task on shutdown.
+    public func stop() async {
+        await viewModel.stop()
+        isStarted = false
+    }
+
+    /// Resets the idle auto-lock timer whenever any key press, click, or scroll occurs in any Keel window (`ANSWERS.md`).
+    public func noteUserActivity() {
+        guard !store.isLocked else { return }
+        recordedActivityCount += 1
+        Task { @MainActor in
+            await viewModel.noteActivity()
+        }
+    }
+
+    /// Synchronous async variant for deterministic unit testing on `TestClock`.
+    public func noteUserActivityNow() async {
+        guard !store.isLocked else { return }
+        recordedActivityCount += 1
+        await viewModel.noteActivity()
+    }
+
+    /// Ensures the lock screen's 15-minute bar series is loaded immediately (e.g. after locking in a snapshot case).
+    public func refreshLockStateAndCandles() async {
+        await viewModel.tick()
+        if store.isLocked, store.connectionState.isConnected {
+            for _ in 0..<500 {
+                if !viewModel.chart(width: 400, height: 240).candles.isEmpty {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+        }
+        reloadFromViewModel()
+    }
+
+    /// Forwards a `KeyInputEvent` through `LockScreenViewModel` / `KeelStore` and returns the dispatch outcome.
+    @discardableResult
+    public func handleKeyInput(_ event: KeyInputEvent) async -> KeyDispatchOutcome {
+        let presses = (event.key == .return || event.key == .space)
+        if presses,
+           viewModel.isFocused(.touchID),
+           viewModel.resetForm == nil,
+           event.modifiers.isDisjoint(with: [.command, .control, .option]) {
+            await viewModel.unlockWithTouchID()
+            reloadFromViewModel()
+            return .handledByLock(store.isLocked ? .swallowed : .unlocked)
+        }
+        let outcome = await store.handleKeyEvent(event)
+        await viewModel.tick()
+        reloadFromViewModel()
+        return outcome
+    }
+
+    public func reloadFromViewModel() {
+        setAccessibilityLabel(viewModel.title)
+        chartView.hollowCandles = (store.settings.candleStyle == .hollowRising)
+
+        pickerButton.symbol = viewModel.symbol
+        pickerButton.companyName = viewModel.symbolName
+        pickerButton.accessibilityTitle = viewModel.pickerLabel
+        pickerButton.isMenuOpen = viewModel.isPickerOpen
+        pickerButton.showsFocusRing = viewModel.isFocused(.stockPicker)
+
+        touchIDButton.isHidden = !viewModel.showsTouchID
+        touchIDButton.title = viewModel.touchIDTitle
+        touchIDButton.isEnabled = viewModel.isTouchIDEnabled
+        touchIDButton.showsFocusRing = viewModel.isFocused(.touchID)
+
+        forgotPinButton.title = viewModel.forgotTitle
+        forgotPinButton.showsFocusRing = viewModel.isFocused(.forgotPIN)
+
+        syncPickerDropdown()
+        syncResetDialog()
+
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private func syncPickerDropdown() {
+        guard viewModel.isPickerOpen, !viewModel.pickerItems.isEmpty else {
+            pickerDropdownView?.removeFromSuperview()
+            pickerDismissBackdrop?.removeFromSuperview()
+            pickerDropdownView = nil
+            pickerDismissBackdrop = nil
+            return
+        }
+
+        if let dropdown = pickerDropdownView, let backdrop = pickerDismissBackdrop {
+            dropdown.items = viewModel.pickerItems
+            backdrop.frame = bounds
+            layoutPickerDropdown(dropdown)
+            return
+        }
+
+        let backdrop = PickerDismissBackdropView { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.viewModel.closePicker()
+            }
+        }
+        backdrop.frame = bounds
+        addSubview(backdrop)
+        pickerDismissBackdrop = backdrop
+
+        let dropdown = LockPickerDropdownView(
+            items: viewModel.pickerItems,
+            theme: resolvedTheme,
+            onHoverIndex: { [weak self] idx in
+                guard let self else { return }
+                Task { @MainActor in
+                    await self.viewModel.pointAtPickerItem(idx)
+                }
+            },
+            onSelectSymbol: { [weak self] sym in
+                guard let self else { return }
+                Task { @MainActor in
+                    await self.viewModel.chooseStock(sym)
+                }
+            }
+        )
+        addSubview(dropdown)
+        pickerDropdownView = dropdown
+        layoutPickerDropdown(dropdown)
+    }
+
+    private func layoutPickerDropdown(_ dropdown: LockPickerDropdownView) {
+        let size = dropdown.preferredSize(maxHeight: min(576, max(160, bounds.height - 96)))
+        let isRTL = (resolvedTheme.layoutDirection == .rightToLeft)
+        let x: CGFloat = isRTL ? 14 : max(8, bounds.width - 14 - size.width)
+        dropdown.frame = CGRect(x: x, y: 46, width: size.width, height: size.height)
+    }
+
+    private func syncResetDialog() {
+        guard let form = viewModel.resetForm else {
+            resetDialog?.removeFromSuperview()
+            resetDialog = nil
+            return
+        }
+        if let existing = resetDialog {
+            existing.form = form
+            existing.theme = resolvedTheme
+            existing.frame = bounds
+        } else {
+            let dialog = ResetKeelDialog(viewModel: viewModel, form: form, theme: resolvedTheme)
+            dialog.frame = bounds
+            addSubview(dialog)
+            resetDialog = dialog
+        }
+    }
+
+    private let bottomStripHeight: CGFloat = 180
+
+    override public func layout() {
+        super.layout()
+        let rect = bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+
+        let isRTL = (resolvedTheme.layoutDirection == .rightToLeft)
+        let pickerW: CGFloat = 236
+        let pickerH: CGFloat = 28
+        pickerButton.frame = isRTL
+            ? CGRect(x: 14, y: 12, width: pickerW, height: pickerH)
+            : CGRect(x: max(180, rect.width - 14 - pickerW), y: 12, width: pickerW, height: pickerH)
+
+        let chartTop: CGFloat = 68
+        let stripTop = max(chartTop + 180, rect.height - bottomStripHeight)
+        chartView.frame = CGRect(
+            x: 14,
+            y: chartTop,
+            width: max(120, rect.width - 28),
+            height: max(120, stripTop - chartTop - 10)
+        )
+
+        let cellsY = stripTop + 26
+        let msgY = cellsY + 36 + 8
+        var nextControlY = msgY + 16 + 12
+
+        if !touchIDButton.isHidden {
+            let tSize = touchIDButton.intrinsicContentSize
+            touchIDButton.frame = CGRect(
+                x: ((rect.width - tSize.width) * 0.5).rounded(),
+                y: nextControlY,
+                width: tSize.width,
+                height: tSize.height
+            )
+            nextControlY += tSize.height + 6
+        }
+
+        let fSize = forgotPinButton.intrinsicContentSize
+        forgotPinButton.frame = CGRect(
+            x: ((rect.width - fSize.width) * 0.5).rounded(),
+            y: nextControlY,
+            width: fSize.width,
+            height: fSize.height
+        )
+
+        pickerDismissBackdrop?.frame = rect
+        if let dropdown = pickerDropdownView {
+            layoutPickerDropdown(dropdown)
+        }
+        resetDialog?.frame = rect
+    }
+
+    // MARK: - Event Isolation (`LOCK-SPEC.md` §6)
+
     override public func mouseDown(with event: NSEvent) {
-        // Opaque lock barrier swallows pointer events from reaching underlying workspace views (`LOCK-SPEC.md`).
+        window?.makeFirstResponder(self)
+    }
+
+    override public func rightMouseDown(with event: NSEvent) {
+        // Swallows context clicks while locked.
+    }
+
+    override public func otherMouseDown(with event: NSEvent) {
+        // Swallows auxiliary mouse buttons while locked.
+    }
+
+    override public func scrollWheel(with event: NSEvent) {
+        // Swallows scroll events from reaching the underlying workspace while locked.
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        guard let keyInput = MainWindowController.convertKeyEvent(event, in: window) else { return }
+        Task { @MainActor in
+            await self.handleKeyInput(keyInput)
+        }
+    }
+
+    // MARK: - Drawing
+
+    override public func draw(_ dirtyRect: NSRect) {
+        let rect = bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+
+        // 1. Complete opaque Graphite cover (`--bg`)
+        resolvedTheme.background.setFill()
+        rect.fill()
+
+        // 2. Top-left offscreen window controls (`19, 19`) when rendering headlessly
+        if window == nil || OffscreenRenderer.isRenderingOffscreen {
+            let trafficColors = [
+                KeelTheme.srgb(0xF2, 0x5C, 0x54),
+                KeelTheme.srgb(0xFC, 0xBE, 0x1D),
+                KeelTheme.srgb(0x28, 0xC1, 0x3C)
+            ]
+            for (idx, dx) in ([19, 42, 65] as [CGFloat]).enumerated() {
+                KeelDrawing.fillRoundedRect(
+                    CGRect(x: dx, y: 19, width: 14, height: 14),
+                    radius: 7,
+                    color: trafficColors[idx]
+                )
+            }
+        }
+
+        // 3. Top header Keel candlestick mark (`26 × 26`) + `Keel` title & weekday date
+        let isRTL = (resolvedTheme.layoutDirection == .rightToLeft)
+        let markBox = isRTL
+            ? CGRect(x: rect.width - 96 - 26, y: 13, width: 26, height: 26)
+            : CGRect(x: 96, y: 13, width: 26, height: 26)
+        drawKeelCandlestickMark(in: markBox)
+
+        let titleX: CGFloat = isRTL ? max(260, pickerButton.frame.maxX + 16) : (markBox.maxX + 10)
+        let titleW: CGFloat = isRTL
+            ? max(0, markBox.minX - 10 - titleX)
+            : max(0, pickerButton.frame.minX - 16 - titleX)
+        let titleAlign: NSTextAlignment = isRTL ? .right : .left
+
+        KeelTypography.drawSingleLine(
+            viewModel.title,
+            in: CGRect(x: titleX, y: 11, width: titleW, height: 16),
+            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
+            color: resolvedTheme.text,
+            alignment: titleAlign
+        )
+        KeelTypography.drawSingleLine(
+            viewModel.dateText,
+            in: CGRect(x: titleX, y: 27, width: titleW, height: 14),
+            font: KeelTypography.font(.subheadline, tabularDigits: false),
+            color: resolvedTheme.muted,
+            alignment: titleAlign
+        )
+
+        // 4. Bottom unlock strip separator, 6 PIN cells, and priority message line
+        let chartTop: CGFloat = 68
+        let stripTop = max(chartTop + 180, rect.height - bottomStripHeight)
+        let sep = NSBezierPath()
+        sep.lineWidth = 1.0
+        sep.move(to: CGPoint(x: 14, y: stripTop + 0.5))
+        sep.line(to: CGPoint(x: rect.width - 14, y: stripTop + 0.5))
+        resolvedTheme.line.setStroke()
+        sep.stroke()
+
+        drawPinCells(topY: stripTop + 26, centerX: rect.midX)
+        drawMessageLine(topY: stripTop + 26 + 36 + 8, width: rect.width)
+    }
+
+    /// Draws the 4-candlestick Keel mark (`lock.html` `.lk-mk` on `26 × 26` grid).
+    private func drawKeelCandlestickMark(in box: CGRect) {
+        KeelDrawing.fillRoundedRect(box, radius: 6, color: resolvedTheme.sunk)
+        KeelDrawing.strokeRoundedRect(box, radius: 6, lineWidth: 0.75, color: resolvedTheme.line)
+
+        let ox = box.minX
+        let oy = box.minY
+        let neutralColor = resolvedTheme.glassSecondaryInk
+        let accentColor = resolvedTheme.accent
+
+        let neutralRects: [CGRect] = [
+            CGRect(x: ox + 4, y: oy + 14, width: 3, height: 5),
+            CGRect(x: ox + 5, y: oy + 12, width: 1, height: 2),
+            CGRect(x: ox + 5, y: oy + 19, width: 1, height: 2),
+            CGRect(x: ox + 9, y: oy + 10, width: 3, height: 7),
+            CGRect(x: ox + 10, y: oy + 8, width: 1, height: 2),
+            CGRect(x: ox + 10, y: oy + 17, width: 1, height: 2),
+            CGRect(x: ox + 14, y: oy + 11, width: 3, height: 5),
+            CGRect(x: ox + 15, y: oy + 9, width: 1, height: 2),
+            CGRect(x: ox + 15, y: oy + 16, width: 1, height: 2)
+        ]
+        neutralColor.setFill()
+        for r in neutralRects { r.fill() }
+
+        let accentRects: [CGRect] = [
+            CGRect(x: ox + 19, y: oy + 7, width: 3, height: 8),
+            CGRect(x: ox + 20, y: oy + 5, width: 1, height: 2),
+            CGRect(x: ox + 20, y: oy + 15, width: 1, height: 2)
+        ]
+        accentColor.setFill()
+        for r in accentRects { r.fill() }
+    }
+
+    private func drawPinCells(topY: CGFloat, centerX: CGFloat) {
+        let cellW: CGFloat = 32
+        let cellH: CGFloat = 36
+        let gap: CGFloat = 8
+        let count = 6
+        let totalW = CGFloat(count) * cellW + CGFloat(count - 1) * gap
+        let shakeOffset: CGFloat = (viewModel.isShaking && !resolvedTheme.reduceMotion) ? -6 : 0
+        let startX = (centerX - totalW * 0.5 + shakeOffset).rounded()
+        let cells = viewModel.cells
+        let alpha: CGFloat = viewModel.areCellsInert ? 0.45 : 1.0
+
+        for idx in 0..<count {
+            let cellState: LockPinCellState = idx < cells.count
+                ? cells[idx]
+                : LockPinCellState(index: idx, isFilled: false, hasCursor: false)
+            let cellRect = CGRect(
+                x: startX + CGFloat(idx) * (cellW + gap),
+                y: topY,
+                width: cellW,
+                height: cellH
+            )
+            KeelDrawing.fillRoundedRect(
+                cellRect,
+                radius: 6,
+                color: resolvedTheme.controlSubtleFill.withAlphaComponent(alpha)
+            )
+            KeelDrawing.strokeRoundedRect(
+                cellRect,
+                radius: 6,
+                lineWidth: 1.0,
+                color: resolvedTheme.line.withAlphaComponent(alpha)
+            )
+
+            if cellState.hasCursor && !viewModel.areCellsInert && !viewModel.isPickerOpen {
+                KeelDrawing.strokeRoundedRect(
+                    cellRect.insetBy(dx: -1.5, dy: -1.5),
+                    radius: 7.5,
+                    lineWidth: 2.5,
+                    color: resolvedTheme.focusRing
+                )
+            } else if cellState.isFilled {
+                let dotRect = CGRect(x: cellRect.midX - 4, y: cellRect.midY - 4, width: 8, height: 8)
+                KeelDrawing.fillRoundedRect(dotRect, radius: 4, color: resolvedTheme.text.withAlphaComponent(alpha))
+            }
+        }
+    }
+
+    private func drawMessageLine(topY: CGFloat, width: CGFloat) {
+        let msg = viewModel.message
+        let color: NSColor
+        switch msg.tone {
+        case .error: color = resolvedTheme.danger
+        case .warning: color = resolvedTheme.warning
+        case .note: color = resolvedTheme.text
+        case .neutral: color = resolvedTheme.muted
+        }
+        KeelTypography.drawSingleLine(
+            msg.text,
+            in: CGRect(x: 24, y: topY, width: max(0, width - 48), height: 16),
+            font: KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true),
+            color: color,
+            alignment: .center
+        )
+    }
+}
+
+// MARK: - Lock Screen Controls (`Stock Picker`, `Touch ID`, `Forgot PIN?`, `Picker Menu`)
+
+/// `236 × 28 pt` top-right stock picker capsule button (`NVDA  NVIDIA Corp  ⇅`, `lock.css` `.lk-pick`).
+@MainActor
+public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
+    public var symbol: String = "NVDA" {
+        didSet { needsDisplay = true }
+    }
+
+    public var companyName: String = "" {
+        didSet { needsDisplay = true }
+    }
+
+    public var accessibilityTitle: String = "" {
+        didSet { setAccessibilityLabel(accessibilityTitle) }
+    }
+
+    public var isMenuOpen: Bool = false {
+        didSet { needsDisplay = true }
+    }
+
+    public var showsFocusRing: Bool = false {
+        didSet { needsDisplay = true }
+    }
+
+    public var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    public var onPress: (() -> Void)?
+
+    private var isHovered = false
+    private var trackingAreaRef: NSTrackingArea?
+
+    public init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.popUpButton)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override public func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        onPress?()
+    }
+
+    override public func accessibilityPerformPress() -> Bool {
+        onPress?()
+        return true
     }
 
     override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
+        let rect = bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
 
+        KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill)
+        if isHovered || isMenuOpen {
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.hoverOverlay)
+        }
+        KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.line)
+
+        if showsFocusRing {
+            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
+        }
+
+        let symFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        let nameFont = KeelTypography.font(.body, tabularDigits: false)
+        let symW = ceil(KeelTypography.measureSingleLine(symbol, font: symFont).width)
+
+        let isRTL = (theme.layoutDirection == .rightToLeft)
+        if isRTL {
+            let symRect = CGRect(x: rect.maxX - 13 - symW, y: 0, width: symW, height: rect.height)
+            KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.text, alignment: .right)
+            let chevRect = CGRect(x: 9, y: rect.midY - 6, width: 10, height: 12)
+            KeelDrawing.drawChevron(direction: .upDown, in: chevRect, lineWidth: 1.35, color: theme.glassSecondaryInk)
+            let nameRect = CGRect(x: chevRect.maxX + 6, y: 0, width: max(0, symRect.minX - 7 - (chevRect.maxX + 6)), height: rect.height)
+            KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .right)
+        } else {
+            let symRect = CGRect(x: 13, y: 0, width: symW, height: rect.height)
+            KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.text, alignment: .left)
+            let chevRect = CGRect(x: rect.maxX - 19, y: rect.midY - 6, width: 10, height: 12)
+            KeelDrawing.drawChevron(direction: .upDown, in: chevRect, lineWidth: 1.35, color: theme.glassSecondaryInk)
+            let nameRect = CGRect(x: symRect.maxX + 7, y: 0, width: max(0, chevRect.minX - 6 - (symRect.maxX + 7)), height: rect.height)
+            KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .left)
+        }
+    }
+}
+
+/// `Unlock with Touch ID` capsule button with custom vector fingerprint glyph (`lock.html` `.lk-touch` / `.lk-tid`).
+@MainActor
+public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
+    public var title: String = "" {
+        didSet {
+            setAccessibilityLabel(title)
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    public var isEnabled: Bool = true {
+        didSet { needsDisplay = true }
+    }
+
+    public var showsFocusRing: Bool = false {
+        didSet { needsDisplay = true }
+    }
+
+    public var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    public var onPress: (() -> Void)?
+
+    private var isHovered = false
+    private var trackingAreaRef: NSTrackingArea?
+
+    public init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public var intrinsicContentSize: NSSize {
+        let font = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
+        let textW = KeelTypography.measureSingleLine(title, font: font).width
+        return NSSize(width: ceil(textW + 17 + 6 + 32), height: 30)
+    }
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override public func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        onPress?()
+    }
+
+    override public func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        onPress?()
+        return true
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        let rect = bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        let alpha: CGFloat = isEnabled ? 1.0 : 0.42
+
+        KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill.withAlphaComponent(alpha))
+        if isHovered && isEnabled {
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.hoverOverlay)
+        }
+        KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.line.withAlphaComponent(alpha))
+
+        if showsFocusRing && isEnabled {
+            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
+        }
+
+        let fg = (isEnabled ? theme.text : theme.muted).withAlphaComponent(alpha)
+        let iconRect = CGRect(x: 15, y: rect.midY - 8, width: 16, height: 16)
+        drawFingerprintGlyph(in: iconRect, color: fg)
+
+        let font = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
+        let textRect = CGRect(x: iconRect.maxX + 6, y: 0, width: max(0, rect.width - (iconRect.maxX + 6) - 14), height: rect.height)
+        KeelTypography.drawSingleLine(title, in: textRect, font: font, color: fg, alignment: .left)
+    }
+
+    private func drawFingerprintGlyph(in box: CGRect, color: NSColor) {
+        let cx = box.midX
+        let cy = box.midY
+        let path = NSBezierPath()
+        path.lineWidth = 1.3
+        path.lineCapStyle = .round
+
+        path.appendArc(withCenter: CGPoint(x: cx, y: cy + 1), radius: 6.2, startAngle: 205, endAngle: 335)
+        path.move(to: CGPoint(x: cx - 4.2, y: cy + 5.2))
+        path.curve(
+            to: CGPoint(x: cx + 4.2, y: cy + 5.2),
+            controlPoint1: CGPoint(x: cx - 4.6, y: cy - 4.2),
+            controlPoint2: CGPoint(x: cx + 4.6, y: cy - 4.2)
+        )
+        path.move(to: CGPoint(x: cx - 1.8, y: cy + 6.0))
+        path.curve(
+            to: CGPoint(x: cx + 1.8, y: cy + 4.8),
+            controlPoint1: CGPoint(x: cx - 2.0, y: cy - 1.4),
+            controlPoint2: CGPoint(x: cx + 2.0, y: cy - 1.4)
+        )
+        path.move(to: CGPoint(x: cx, y: cy + 0.5))
+        path.line(to: CGPoint(x: cx - 0.5, y: cy + 6.2))
+
+        color.setStroke()
+        path.stroke()
+    }
+}
+
+/// Quiet `Forgot PIN?` accent text button (`LOCK-SPEC.md` §5, `lock.css` `.lk-forgot`).
+@MainActor
+public final class LockForgotPinButton: KeelFlippedView, KeelThemeable {
+    public var title: String = "" {
+        didSet {
+            setAccessibilityLabel(title)
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    public var showsFocusRing: Bool = false {
+        didSet { needsDisplay = true }
+    }
+
+    public var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    public var onPress: (() -> Void)?
+
+    public init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public var intrinsicContentSize: NSSize {
+        let font = KeelTypography.font(.callout, tabularDigits: false)
+        let w = KeelTypography.measureSingleLine(title, font: font).width
+        return NSSize(width: ceil(w + 16), height: 22)
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        onPress?()
+    }
+
+    override public func accessibilityPerformPress() -> Bool {
+        onPress?()
+        return true
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        if showsFocusRing {
+            KeelDrawing.drawFocusRing(bounds, radius: 5, color: theme.focusRing)
+        }
         KeelTypography.drawSingleLine(
-            "LockScreenCoverView",
-            in: bounds.insetBy(dx: 24, dy: 0),
-            font: KeelTypography.font(.title2, emphasized: true, tabularDigits: false),
-            color: theme.muted,
+            title,
+            in: bounds,
+            font: KeelTypography.font(.callout, tabularDigits: false),
+            color: theme.accent,
             alignment: .center
         )
+    }
+}
+
+/// Stock picker dropdown menu displaying the 9 built-in stocks, a thin separator, and up to 20 user-added stocks (`lock.css` `.lk-menu`).
+@MainActor
+private final class LockPickerDropdownView: KeelFlippedView, KeelThemeable {
+    var items: [LockPickerItem] {
+        didSet {
+            rowsView.items = items
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    var theme: KeelTheme {
+        didSet {
+            rowsView.theme = theme
+            needsDisplay = true
+        }
+    }
+
+    private let scrollView = NSScrollView()
+    private let rowsView: LockPickerMenuRowsView
+
+    init(
+        items: [LockPickerItem],
+        theme: KeelTheme,
+        onHoverIndex: @escaping (Int) -> Void,
+        onSelectSymbol: @escaping (String) -> Void
+    ) {
+        self.items = items
+        self.theme = theme
+        self.rowsView = LockPickerMenuRowsView(
+            items: items,
+            theme: theme,
+            onHoverIndex: onHoverIndex,
+            onSelectSymbol: onSelectSymbol
+        )
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.menu)
+
+        scrollView.drawsBackground = false
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.borderType = .noBorder
+        scrollView.documentView = rowsView
+        addSubview(scrollView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    func preferredSize(maxHeight: CGFloat) -> CGSize {
+        let docH = rowsView.preferredHeight
+        let nameFont = KeelTypography.font(.body, tabularDigits: false)
+        var widestName: CGFloat = 140
+        for item in items {
+            widestName = max(widestName, KeelTypography.measureSingleLine(item.name, font: nameFont).width)
+        }
+        let w = max(254, min(330, ceil(30 + 54 + 10 + widestName + 18)))
+        return CGSize(width: w, height: min(maxHeight, docH + 10))
+    }
+
+    override func layout() {
+        super.layout()
+        let inner = bounds.insetBy(dx: 0, dy: 5)
+        scrollView.frame = inner
+        rowsView.frame = CGRect(x: 0, y: 0, width: inner.width, height: rowsView.preferredHeight)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = KeelMetrics.menuCornerRadius
+        let fill = theme.glassFill(
+            for: .menu,
+            isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
+        )
+        KeelDrawing.fillRoundedRect(bounds, radius: r, color: fill)
+        KeelDrawing.strokeRoundedRect(bounds, radius: r, lineWidth: 1.0, color: theme.glassBorderRing)
+    }
+}
+
+@MainActor
+private final class LockPickerMenuRowsView: KeelFlippedView, KeelThemeable {
+    var items: [LockPickerItem] {
+        didSet { needsDisplay = true }
+    }
+
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    let onHoverIndex: (Int) -> Void
+    let onSelectSymbol: (String) -> Void
+
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(
+        items: [LockPickerItem],
+        theme: KeelTheme,
+        onHoverIndex: @escaping (Int) -> Void,
+        onSelectSymbol: @escaping (String) -> Void
+    ) {
+        self.items = items
+        self.theme = theme
+        self.onHoverIndex = onHoverIndex
+        self.onSelectSymbol = onSelectSymbol
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    private var firstUserIndex: Int? {
+        items.firstIndex(where: \.hasSeparatorBefore)
+    }
+
+    var preferredHeight: CGFloat {
+        let sepH: CGFloat = (firstUserIndex != nil && firstUserIndex != 0) ? KeelMetrics.menuSeparatorHeight : 0
+        return CGFloat(items.count) * KeelMetrics.menuItemHeight + sepH
+    }
+
+    private func itemFrame(at index: Int) -> CGRect {
+        var y = CGFloat(index) * KeelMetrics.menuItemHeight
+        if let firstUser = firstUserIndex, firstUser > 0, index >= firstUser {
+            y += KeelMetrics.menuSeparatorHeight
+        }
+        return CGRect(x: 5, y: y, width: max(0, bounds.width - 10), height: KeelMetrics.menuItemHeight)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if let idx = items.indices.first(where: { itemFrame(at: $0).contains(pt) }) {
+            onHoverIndex(idx)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if let idx = items.indices.first(where: { itemFrame(at: $0).contains(pt) }) {
+            onSelectSymbol(items[idx].symbol)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let w = bounds.width
+        guard w > 0 else { return }
+
+        if let firstUser = firstUserIndex, firstUser > 0 {
+            let sepY = CGFloat(firstUser) * KeelMetrics.menuItemHeight + floor(KeelMetrics.menuSeparatorHeight * 0.5) + 0.5
+            let sep = NSBezierPath()
+            sep.lineWidth = 1.0
+            sep.move(to: CGPoint(x: 28, y: sepY))
+            sep.line(to: CGPoint(x: w - 16, y: sepY))
+            theme.separator.setStroke()
+            sep.stroke()
+        }
+
+        let symFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        let nameFont = KeelTypography.font(.body, tabularDigits: false)
+
+        for (idx, item) in items.enumerated() {
+            let rRect = itemFrame(at: idx)
+            let symColor: NSColor
+            let nameColor: NSColor
+            let checkColor: NSColor
+
+            if item.isHighlighted {
+                KeelDrawing.fillRoundedRect(rRect, radius: KeelMetrics.menuHighlightRadius, color: theme.tint)
+                symColor = theme.onTint
+                nameColor = theme.onTint
+                checkColor = theme.onTint
+            } else {
+                symColor = theme.glassInk
+                nameColor = theme.glassSecondaryInk
+                checkColor = theme.glassInk
+            }
+
+            if item.isChecked {
+                let checkRect = CGRect(x: rRect.minX + 8, y: rRect.midY - 5, width: 10, height: 10)
+                KeelDrawing.drawCheckmark(in: checkRect, lineWidth: 1.6, color: checkColor)
+            }
+
+            let symRect = CGRect(x: rRect.minX + 24, y: rRect.minY, width: 54, height: rRect.height)
+            KeelTypography.drawSingleLine(item.symbol, in: symRect, font: symFont, color: symColor, alignment: .left)
+
+            let nameRect = CGRect(
+                x: symRect.maxX + 8,
+                y: rRect.minY,
+                width: max(0, rRect.maxX - 8 - (symRect.maxX + 8)),
+                height: rRect.height
+            )
+            KeelTypography.drawSingleLine(item.name, in: nameRect, font: nameFont, color: nameColor, alignment: .left)
+        }
+    }
+}
+
+@MainActor
+private final class PickerDismissBackdropView: KeelFlippedView {
+    let onDismiss: () -> Void
+
+    init(onDismiss: @escaping () -> Void) {
+        self.onDismiss = onDismiss
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onDismiss()
     }
 }
