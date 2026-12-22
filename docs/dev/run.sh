@@ -1,9 +1,12 @@
 #!/bin/zsh
 # The coordinator's unattended driver; docs/dev/README.md says what it does.
-# usage: KEEL_DEV_LOGS=<folder outside the repository> [KEEL_REVIEW_DIR=<folder for the review worktree>] zsh docs/dev/run.sh
+# usage: KEEL_DEV_LOGS=<folder outside the repository> [KEEL_REVIEW_DIR=<folder for the review copy>] zsh docs/dev/run.sh [lane]
+#   without an argument: builds the milestones one after another and starts the review lane beside itself
+#   lane: only the review lane, in which a second agy session reviews each committed milestone in its own copy
 SELF="$0"
+MODE="${1:-main}"
 main() {
-  local m rc=0 audits before lane="" hook waited=0
+  local m rc=0 audits before hook waited=0
   REPO="${KEEL_REPO:-$(cd "$(dirname "$SELF")/../.." && pwd)}"
   L="${KEEL_DEV_LOGS:?set KEEL_DEV_LOGS to a folder outside the repository}"
   R="${KEEL_REVIEW_DIR:-}"
@@ -13,12 +16,10 @@ main() {
   POLL="${KEEL_POLL:-10}"
   IDLE="${KEEL_IDLE_WAIT:-600}"
   TSV="$REPO/docs/dev/milestones.tsv"
-  QUOTA=""
+  QUOTA=""; WEEK=""
   mkdir -p "$L" || return 2
   cd "$REPO" || return 2
-  touch "$L/done.txt" "$L/review-queue.txt" "$L/review-finished.txt" "$L/review-ready.txt" "$L/review-in.txt"
-  cp "$L/review-finished.txt" "$L/review-seen.txt"
-  rm -f "$L/main-finished"
+  touch "$L/done.txt" "$L/review-queue.txt" "$L/review-finished.txt" "$L/review-ready.txt" "$L/review-in.txt" "$L/review-seen.txt"
 
   say() { print -r -- "$(date '+%m-%d %H:%M:%S') $*" | tee -a "$L/run.log" }
   subject_of() { awk -F'\t' -v m="$1" '$1==m{print $2; exit}' "$TSV" }
@@ -52,7 +53,7 @@ main() {
     five=$(print -r -- "$out" | grep 'Gemini' | grep -i 'five hour' | grep -oE '[0-9]+%' | head -1 | tr -d '%')
     week=$(print -r -- "$out" | grep 'Gemini' | grep -i 'weekly' | grep -oE '[0-9]+%' | head -1 | tr -d '%')
     reset=$(print -r -- "$out" | grep 'Gemini' | grep -i 'five hour' | grep -oE '20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z' | head -1)
-    QUOTA="agy quota left: five hours ${five:-?}%, week ${week:-?}%"
+    QUOTA="agy quota left: five hours ${five:-?}%, week ${week:-?}%"; WEEK=$week
     if [[ -n $week ]] && (( week <= 1 )); then say "STOP: the week's agy quota is used up"; return 1; fi
     if [[ -n $five ]] && (( five <= 3 )); then
       now=$(date +%s); secs=1800
@@ -124,6 +125,7 @@ main() {
       say "$mm try $try FAILED the check: $(head -1 "$L/$mm-try$try-gate.txt")"
       if [[ -z "$(git status --porcelain)" ]]; then say "$mm: agy changed nothing; waiting $((IDLE/60)) minutes"; sleep $IDLE; fi
       cp "$L/$mm-try$try-gate.txt" "docs/dev/reports/$mm-gate.log"
+      grep -q 'auto-denied' "$L/$mm-agy-$try.log" 2>/dev/null && print "NOTE: your last session was ended at once because one of your tools asked for a path outside this folder. Stay inside this folder." >> "docs/dev/reports/$mm-gate.log"
     done
     if (( ok == 0 )); then
       git stash push -u -q -m "$mm failed four tries $(date '+%m-%d %H:%M')"
@@ -137,21 +139,54 @@ main() {
     return 0
   }
 
-  review_lane() {  # runs beside the main loop: reviews each committed milestone in the worktree $R
-    local n mm kind sha sc files msg fails=0
+  alive() { [[ -f "$L/$1.pid" ]] && kill -0 "$(cat "$L/$1.pid" 2>/dev/null)" 2>/dev/null }
+
+  review_copy() {  # a full copy with its own .git and its own reference folder: in unattended mode agy ends a session whose tool follows a link out of its folder, and a git worktree and a linked folder are such links
+    local k v
+    [[ $R == /* && ${R:t} == *review* && $R != $REPO ]] || { say "REVIEW LANE OFF: KEEL_REVIEW_DIR must be an absolute path whose last part contains the word review"; return 1 }
+    if [[ ! -d "$R/.git" ]]; then
+      [[ -e "$R/.git" ]] && git -C "$REPO" worktree remove --force "$R" >> "$L/review.log" 2>&1
+      rm -rf "$R"; mkdir -p "${R:h}"
+      git clone -q --no-hardlinks "$REPO" "$R" >> "$L/review.log" 2>&1 || { say "REVIEW LANE OFF: the repository cannot be copied"; return 1 }
+    fi
+    for k in user.name user.email; do v=$(git -C "$REPO" config "$k"); [[ -n $v ]] && git -C "$R" config "$k" "$v"; done
+    return 0
+  }
+
+  sync_reference() {  # the reference folder is not in git: the copy gets its own, the repository's is only read
+    [[ -d "$REPO/reference" ]] || return 0
+    [[ -L "$R/reference" ]] && rm -f "$R/reference"
+    mkdir -p "$R/reference" && rsync -a --delete "$REPO/reference/" "$R/reference/" >> "$L/review.log" 2>&1
+    return 0
+  }
+
+  review_lane() {  # reviews each committed milestone in the copy $R; ends when the main run has ended and nothing is queued
+    local n mm kind sha sc files msg ref fails=0
+    [[ -n $R ]] || { say "review lane: KEEL_REVIEW_DIR is not set"; return 2 }
+    alive lane && { say "review lane: one is running already"; return 0 }
+    print -r -- $$ > "$L/lane.pid"; rm -f "$L/STOP-LANE"
+    cp "$L/review-finished.txt" "$L/review-seen.txt"
+    review_copy || { rm -f "$L/lane.pid"; return 1 }
+    say "review lane starts"
     while :; do
-      [[ -f "$L/STOP" ]] && break
+      [[ -f "$L/STOP" || -f "$L/STOP-LANE" ]] && break
+      if [[ -n $WEEK ]] && (( WEEK <= 10 )); then say "REVIEW LANE OFF: a tenth of the week's agy quota is left, it is kept for the milestones"; break; fi
       n=$(grep -vxF -f "$L/review-seen.txt" "$L/review-queue.txt" | head -1)
-      if [[ -z $n ]]; then [[ -f "$L/main-finished" ]] && break; sleep 20; continue; fi
+      if [[ -z $n ]]; then
+        [[ -f "$L/main-finished" ]] && break
+        alive main || alive runner || break
+        sleep 20; continue
+      fi
       print -r -- "$n" >> "$L/review-seen.txt"
       mm=${n%%#*}; kind=$(kind_of "$mm")
-      if ! { git -C "$R" checkout -q --detach main && git -C "$R" reset -q --hard main && git -C "$R" clean -fdq } >> "$L/review.log" 2>&1; then
-        say "REVIEW LANE OFF: its worktree cannot be updated"; break
+      if ! { git -C "$R" reset -q --hard && git -C "$R" clean -fdq && git -C "$R" fetch -q "$REPO" main && git -C "$R" checkout -q --detach FETCH_HEAD } >> "$L/review.log" 2>&1; then
+        say "REVIEW LANE OFF: its copy cannot be updated"; break
       fi
+      sync_reference
       run_agy "$R" "$L/$mm-review-agy.log" 45 "$MODEL" "Read docs/dev/tasks/REVIEW.md in this repository and do exactly what it says for milestone $mm."
       (( $? == 99 )) && break
       if [[ ! -s "$R/docs/dev/reviews/$mm.md" ]]; then
-        fails=$((fails+1)); say "review $n: no review was written"
+        fails=$((fails+1)); say "review $n: no review was written ($(head -c 150 "$L/$mm-review-agy.log" | tr '\n' ' '))"
         print -r -- "$n" >> "$L/review-finished.txt"
         (( fails >= 3 )) && { say "REVIEW LANE OFF: three reviews in a row wrote nothing"; break }
         continue
@@ -175,12 +210,20 @@ main() {
         if print -r -- "$files" | grep -qvE '^(docs/|Tests/)'; then msg="fix$sc: address review findings for $mm"
         elif print -r -- "$files" | grep -q '^Tests/'; then msg="test$sc: add tests from the review of $mm"
         else msg="docs(dev): add the review of $mm"; fi
-        git commit -q -m "$msg"; sha=$(git rev-parse HEAD)
-        print -r -- "$n $sha" >> "$L/review-ready.txt"; say "review $n: ready ($msg)"
+        git commit -q -m "$msg"; sha=$(git rev-parse HEAD); ref="refs/keel-review/${n//\#/-}"
+        git update-ref "$ref" "$sha"
+        # hand the commit to the repository: objects only, no branch, no file of its working tree
+        if git -C "$REPO" -c gc.auto=0 -c maintenance.auto=false fetch -q "$R" "$ref" >> "$L/review.log" 2>&1 && git -C "$REPO" cat-file -e "$sha^{commit}" 2>/dev/null; then
+          print -r -- "$n $sha" >> "$L/review-ready.txt"; say "review $n: ready ($msg)"
+        else
+          say "review $n: lost, its commit could not be handed to the repository"
+        fi
       fi
       cd "$REPO"
       print -r -- "$n" >> "$L/review-finished.txt"
     done
+    rm -f "$L/lane.pid"
+    say "review lane ends"
   }
 
   integrate_reviews() {  # at a safe point (clean tree): take the finished reviews into main, one commit each
@@ -190,8 +233,9 @@ main() {
       [[ -n $sha ]] || continue
       print -r -- "$n $sha" >> "$L/review-in.txt"
       mm=${n%%#*}; kind=$(kind_of "$mm")
+      git cat-file -e "$sha^{commit}" 2>/dev/null || git -c gc.auto=0 -c maintenance.auto=false fetch -q "$R" "refs/keel-review/${n//\#/-}" >> "$L/review.log" 2>&1
       if git cherry-pick "$sha" >> "$L/review.log" 2>&1; then
-        if gate "$REPO" "$mm" "$kind" merge; then
+        if [[ -z "$(git diff --name-only HEAD~1 HEAD | grep -vE '^docs/dev/reviews/')" ]] || gate "$REPO" "$mm" "$kind" merge; then
           say "review $n: merged, $(git log --oneline -1)"
         else
           git reset -q --hard HEAD~1
@@ -219,18 +263,20 @@ main() {
     return 0
   }
 
+  if [[ $MODE == lane ]]; then review_lane; return $?; fi
+  for m in main runner; do
+    hook=$(cat "$L/$m.pid" 2>/dev/null)
+    if [[ -n $hook && $hook != $$ ]] && kill -0 "$hook" 2>/dev/null; then say "a main run is going already (process $hook)"; return 8; fi
+  done
+  m=""; hook=""
+  print -r -- $$ > "$L/main.pid"; rm -f "$L/main-finished"
   while pgrep -f "${KEEL_WAIT_FOR:-docs/dev/run-batch.sh}" > /dev/null 2>&1; do sleep 20; done
   if [[ -n "$(git status --porcelain)" ]]; then
     git stash push -u -q -m "found at the start of run.sh $(date '+%m-%d %H:%M')"
     say "the working tree was not clean at the start: put into git stash"
   fi
-  if [[ -n $R ]]; then
-    git worktree prune
-    if [[ ! -e "$R/.git" ]]; then
-      mkdir -p "${R:h}"
-      git worktree add -q --detach "$R" main >> "$L/review.log" 2>&1 || { say "no review worktree: reviews are off"; R="" }
-    fi
-    if [[ -n $R ]]; then ln -sfn "$REPO/reference" "$R/reference"; review_lane & lane=$!; fi
+  if [[ -n $R ]] && ! alive lane; then
+    KEEL_REPO="$REPO" KEEL_DEV_LOGS="$L" KEEL_REVIEW_DIR="$R" KEEL_AGY="$AGY" KEEL_MODEL="$MODEL" KEEL_POLL="$POLL" zsh "$SELF" lane >> "$L/lane.out" 2>&1 &
   fi
   audits=$(cat "$L/audits.txt" 2>/dev/null); audits=${audits:-0}
   say "run starts at $(git log --oneline -1)"
@@ -259,21 +305,19 @@ main() {
 
   if (( rc == 0 )); then
     : > "$L/main-finished"
-    if [[ -n $lane ]]; then
-      while kill -0 $lane 2>/dev/null && (( waited < 7200 )); do
-        sleep 30; waited=$((waited+30))
-        [[ -z "$(git status --porcelain)" ]] && integrate_reviews
-      done
-      if kill -0 $lane 2>/dev/null; then pkill -TERM -P $lane 2>/dev/null; kill -TERM $lane 2>/dev/null; fi
+    while alive lane && (( waited < 7200 )); do
+      sleep 30; waited=$((waited+30))
       [[ -z "$(git status --porcelain)" ]] && integrate_reviews
-    fi
+    done
+    alive lane && { : > "$L/STOP-LANE"; say "the review lane is still at work after two hours: told to stop" }
+    [[ -z "$(git status --porcelain)" ]] && integrate_reviews
     if [[ -f scripts/make-app.sh ]]; then tmo 1200 zsh scripts/make-app.sh > "$L/make-app.log" 2>&1; say "scripts/make-app.sh ended with $?"; fi
     say "ALL DONE"
   else
-    if [[ -n $lane ]]; then pkill -TERM -P $lane 2>/dev/null; kill -TERM $lane 2>/dev/null; fi
     say "ENDED EARLY with code $rc"
   fi
   say "$(git log --oneline | wc -l | tr -d ' ') commits; the last is $(git log --oneline -1); next milestone: $(next_id)"
+  rm -f "$L/main.pid"
   return $rc
 }
 main "$@"
