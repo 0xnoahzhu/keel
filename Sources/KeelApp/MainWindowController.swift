@@ -145,7 +145,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 contentRect: CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 backing: .buffered,
-                defer: true
+                defer: false  // Events name their window by its number, which a deferred window gets only when it is shown.
             )
             win.title = ""
             win.titleVisibility = .hidden

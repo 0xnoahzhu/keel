@@ -446,7 +446,7 @@ struct PortfolioPageTests {
             #expect(!rec.lightMetrics.isBlank)
             #expect(!rec.darkMetrics.isBlank)
         }
-        #expect(NSApplication.shared.windows.isEmpty)
+        #expect(AppUserStage.screenIsEmpty)
     }
 
     @Test("A14: the menus of the page stay in the content view of its window, and Space opens Quick Look once")

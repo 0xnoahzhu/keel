@@ -347,7 +347,7 @@ struct MacCommandsTests {
         menu.otherWindows = { [window = f.window] in window.otherOpenWindows }
         // Other tests check that the process has no window: this part runs in one piece and lets go of its windows.
         try autoreleasepool { try checkAuxiliaryWindows(f, menu) }
-        #expect(NSApplication.shared.windows.isEmpty)
+        #expect(AppUserStage.screenIsEmpty)
         await f.close()
     }
 

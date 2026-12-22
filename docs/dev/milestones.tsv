@@ -39,6 +39,7 @@ A18	refactor(app): take the store, lists, strip and portfolio from the broker	ui
 A19	refactor(app): take the book, trades, options and the order window from the broker	ui
 A20	refactor(app): take the preview panel from the broker	ui
 A21	fix(app): repair the commands of macOS and what the walk through the app showed	ui
+T28	test(app): use the real window like a person	logic
 A24	fix(app): make orders typable, reviewable, changeable and closable	ui
 A25	fix(app): give every key one owner	ui
 A26	fix(app): give the keyboard to what opens, and back when it closes	ui

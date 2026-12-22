@@ -502,6 +502,10 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
   3. Text still cut off: the title of a rejected order in the narrow list (in both languages), a long company name in Add Symbol, the header behind the small alert window; in English also `5 streams max (shared with TWS)` beside the preview panel and long titles in the list of notifications.
   4. In Chinese, the row for the regular session in the preview of an index has no progress bar; in English it has one.
 
+### T28 — A Person in Front of the Real Window (`logic`, brought in by the coordinator)
+- **What it is:** `Tests/KeelAppTests/Support/AppUser.swift` opens the whole app on the simulated market in a window that is never shown, and uses it with real events: `click`, `press`, `type`, `drag`, `chooses("View", "Trade")`; it says what can be seen (`nowSees`, `nowMisses`) and who has the keyboard. While a button is down the market moves, as in life. `Tests/KeelAppTests/Using/` holds the tests that use it, one file per area. Rule 19 says when to use it.
+- **State on 2026-12-22:** the worst findings of the first walk are written down as tests inside `withKnownIssue`; the step that repairs one takes the wrapper away.
+
 ### What the First Walk Showed: `A24` to `A32` (`ui`, side by side, after `A17` to `A21`)
 On 2026-12-22 the opened app was used by six sessions the way a person uses it, for the first time. 750 tests and 326 pictures were green, and yet nobody could type a quantity into the order window. `docs/dev/reviews/WALK-1.md` lists the 164 findings (`S` window, `P` Portfolio, `T` Trade, `O` orders, `C` Charts and preview, `A` alerts and settings). Each belongs to exactly one of the steps below. For all of them:
 - **Repeat first.** Open your copy with the hidden hand (`docs/dev/hand/README.md`) and do the steps of your findings before you change anything. What the newest `main` has repaired already is only noted. What cannot be repeated is said, with what you tried.

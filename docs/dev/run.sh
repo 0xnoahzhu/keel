@@ -123,13 +123,14 @@ main() {
     if (( b == 0 && t == 0 )); then  # the parts of the tests and the pictures at the same time
       part() { local n=$1; shift; tmo 1200 nice -n 5 swift test --skip-build --ignore-lock --disable-sandbox "$@" > "$pre-part-$n.log" 2>&1; print $? > "$pre-part-$n.rc" }
       part 1 --filter KeelCoreTests --skip BundlePackaging &
-      part 2 --filter KeelAppTests &
+      part 2 --filter KeelAppTests --skip KeelAppTests.Using &
+      part 5 --filter KeelAppTests.Using &  # one person at a time in front of the window: these tests wait for each other
       part 3 --skip KeelCoreTests --skip KeelAppTests &
       part 4 --filter BundlePackaging &
       [[ $kind == ui && -f scripts/snapshot.sh ]] && { rm -rf "$L/snap/$mm"; mkdir -p "$L/snap/$mm"; ( tmo 900 zsh scripts/snapshot.sh "$L/snap/$mm" > "$pre-snap.log" 2>&1; print $? > "$pre-part-snap.rc" ) & }
       wait
-      cat "$pre"-part-[1-4].log >> "$pre-test.log"
-      for n in 1 2 3 4; do [[ "$(cat "$pre-part-$n.rc" 2>/dev/null)" == 0 ]] || t=$(cat "$pre-part-$n.rc" 2>/dev/null || print 1); done
+      cat "$pre"-part-[1-5].log >> "$pre-test.log"
+      for n in 1 2 3 4 5; do [[ "$(cat "$pre-part-$n.rc" 2>/dev/null)" == 0 ]] || t=$(cat "$pre-part-$n.rc" 2>/dev/null || print 1); done
     fi
     zsh docs/dev/accept.sh > "$pre-accept.log" 2>&1; a=$?
     if [[ $tag == try* || $tag == merge* ]]; then [[ -s "docs/dev/reports/$mm.md" ]] || r=1; fi

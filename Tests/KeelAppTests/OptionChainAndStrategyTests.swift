@@ -449,7 +449,7 @@ struct OptionChainAndStrategyTests {
             #expect(rec.darkMetrics.distinctQuantizedColors >= 24)
             #expect(rec.brightnessDelta >= 20.0, "Expected Light/Dark delta >= 20 for \(rec.name), got \(rec.brightnessDelta)")
         }
-        #expect(NSApplication.shared.windows.isEmpty)
+        #expect(AppUserStage.screenIsEmpty)
         #expect(NSApplication.shared.activationPolicy() == .prohibited)
     }
 }
