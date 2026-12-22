@@ -40,6 +40,11 @@ let package = Package(
         .library(
             name: "KeelMock",
             targets: ["KeelMock"]
+        ),
+        // T11 — IB Session Client
+        .library(
+            name: "KeelIB",
+            targets: ["KeelIB"]
         )
     ],
     targets: [
@@ -150,6 +155,21 @@ let package = Package(
         .testTarget(
             name: "KeelWireTests",
             dependencies: ["KeelDomain", "KeelWire", "KeelMock"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        // T11 — IB Session Client
+        .target(
+            name: "KeelIB",
+            dependencies: ["KeelDomain", "KeelWire"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "KeelIBTests",
+            dependencies: ["KeelDomain", "KeelWire", "KeelIB", "KeelMock"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

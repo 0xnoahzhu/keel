@@ -1,0 +1,1153 @@
+import Foundation
+import KeelDomain
+import KeelWire
+
+/// Consumer priority role attached to a reference-counted market-data quote lease (`PLAN.md` `T11`, Risk #5).
+public enum IBQuoteConsumerRole: String, Sendable, Hashable, Codable, CaseIterable {
+    /// Active UI consumer (Portfolio, Watchlist, Trade chart, Multi-chart grid, Option Chain, Order Window, Peek, Market Strip).
+    case foreground
+    /// Background price/indicator alert watcher — shed first at the 95-line soft ceiling or upon IB error `101`.
+    case alert
+}
+
+/// Canonical identity of a subscribed market-data contract stream (`ANSWERS.md` T13, `PLAN.md` `T21` §1 & `T11`).
+public struct IBSubscriptionTarget: Sendable, Equatable, Hashable {
+    /// Canonical key combining `Contract.id` / `conId` with routing venue (`SMART` vs `EARLY`).
+    public let key: String
+    /// Domain `Contract.id` if supplied by a domain caller.
+    public let contractId: String?
+    /// Ticker symbol for human-readable budget meters (`depthSubscribedSymbols`).
+    public let symbol: String
+    /// Wire contract sent to IB Gateway.
+    public let wireContract: IBWireContract
+
+    public init(
+        wireContract: IBWireContract,
+        contractId: String? = nil
+    ) {
+        self.wireContract = wireContract
+        self.contractId = contractId
+        let cleanSymbol = wireContract.symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        self.symbol = cleanSymbol
+        self.key = Self.makeKey(wireContract: wireContract, contractId: contractId)
+    }
+
+    public init(contract: Contract) {
+        let wire = IBWireContract(domainContract: contract)
+        self.init(wireContract: wire, contractId: contract.id)
+    }
+
+    public var isIndex: Bool {
+        wireContract.secType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "IND"
+    }
+
+    public var isOption: Bool {
+        wireContract.secType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "OPT"
+    }
+
+    public var isStockOrETF: Bool {
+        wireContract.secType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "STK"
+    }
+
+    private static func makeKey(wireContract: IBWireContract, contractId: String?) -> String {
+        let rawExchange = wireContract.exchange.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let venueScope = (rawExchange == "EARLY" || rawExchange == "OVERNIGHT") ? "EARLY" : "DEFAULT"
+        if let conId = wireContract.conId, conId > 0 {
+            return "\(venueScope)|conId:\(conId)"
+        }
+        if let contractId, !contractId.isEmpty {
+            return "\(venueScope)|\(contractId)"
+        }
+        let secType = wireContract.secType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let sym = wireContract.symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let expiry = wireContract.lastTradeDateOrContractMonth ?? wireContract.lastTradeDate ?? ""
+        let strike = wireContract.strike.map { String(format: "%.4f", $0) } ?? ""
+        let right = (wireContract.right ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let mult = wireContract.classicMultiplierString
+        let tClass = (wireContract.tradingClass ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return "\(venueScope)|\(secType):\(sym):\(expiry):\(strike):\(right):\(mult):\(tClass)"
+    }
+}
+
+/// Reason why a quote line was shed or deferred by `MarketDataBudget`.
+public enum IBLineShedReason: String, Sendable, Hashable, Codable {
+    /// Shed proactively when opening a line beyond `softLineLimit` (`95`).
+    case softCeilingReached
+    /// Shed reactively after IB Gateway returned error `101` (`Max number of tickers has been reached`).
+    case gatewayMaxTickersError101
+}
+
+/// Active or deferred quote subscription entry managed by `MarketDataBudget`.
+public struct IBQuoteLineEntry: Sendable, Equatable, Hashable {
+    public let target: IBSubscriptionTarget
+    /// Assigned wire `reqId` while active on IB Gateway (`nil` when deferred/shed off wire).
+    public var reqId: Int32?
+    public var genericTickList: String
+    public var marketDataOptions: [String: String]
+    public var foregroundReaderCount: Int
+    public var alertReaderCount: Int
+
+    public init(
+        target: IBSubscriptionTarget,
+        reqId: Int32?,
+        genericTickList: String = "",
+        marketDataOptions: [String: String] = [:],
+        foregroundReaderCount: Int = 0,
+        alertReaderCount: Int = 0
+    ) {
+        self.target = target
+        self.reqId = reqId
+        self.genericTickList = genericTickList
+        self.marketDataOptions = marketDataOptions
+        self.foregroundReaderCount = max(0, foregroundReaderCount)
+        self.alertReaderCount = max(0, alertReaderCount)
+    }
+
+    public var totalReaderCount: Int {
+        foregroundReaderCount + alertReaderCount
+    }
+
+    /// True when only `.alert` readers hold this line (`foregroundReaderCount == 0 && alertReaderCount > 0`).
+    public var isAlertOnly: Bool {
+        foregroundReaderCount == 0 && alertReaderCount > 0
+    }
+
+    public var isActiveOnWire: Bool {
+        reqId != nil
+    }
+}
+
+/// Active Level 2 market-depth subscription entry (`<= 3` lines).
+public struct IBDepthLineEntry: Sendable, Equatable, Hashable {
+    public let target: IBSubscriptionTarget
+    public var reqId: Int32
+    public var numRows: Int32
+    public var isSmartDepth: Bool
+    public var marketDepthOptions: [String: String]
+    public var readerCount: Int
+
+    public init(
+        target: IBSubscriptionTarget,
+        reqId: Int32,
+        numRows: Int32,
+        isSmartDepth: Bool = true,
+        marketDepthOptions: [String: String] = [:],
+        readerCount: Int = 1
+    ) {
+        self.target = target
+        self.reqId = reqId
+        self.numRows = max(1, numRows)
+        self.isSmartDepth = isSmartDepth
+        self.marketDepthOptions = marketDepthOptions
+        self.readerCount = max(1, readerCount)
+    }
+}
+
+/// Active tick-by-tick Time & Sales stream entry (`<= 3` streams).
+public struct IBTickByTickLineEntry: Sendable, Equatable, Hashable {
+    public let target: IBSubscriptionTarget
+    public var reqId: Int32
+    public var tickType: String
+    public var numberOfTicks: Int32
+    public var ignoreSize: Bool
+    public var readerCount: Int
+
+    public init(
+        target: IBSubscriptionTarget,
+        reqId: Int32,
+        tickType: String = "AllLast",
+        numberOfTicks: Int32 = 0,
+        ignoreSize: Bool = false,
+        readerCount: Int = 1
+    ) {
+        self.target = target
+        self.reqId = reqId
+        self.tickType = tickType
+        self.numberOfTicks = numberOfTicks
+        self.ignoreSize = ignoreSize
+        self.readerCount = max(1, readerCount)
+    }
+}
+
+/// Canonical identity of a `keepUpToDate` live historical bar stream.
+public struct IBLiveBarStreamKey: Sendable, Equatable, Hashable {
+    public let target: IBSubscriptionTarget
+    public let barSizeSetting: String
+    public let duration: String
+    public let useRTH: Bool
+    public let whatToShow: String
+
+    public init(
+        target: IBSubscriptionTarget,
+        barSizeSetting: String,
+        duration: String = "1 D",
+        useRTH: Bool = false,
+        whatToShow: String = "TRADES"
+    ) {
+        self.target = target
+        self.barSizeSetting = barSizeSetting.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.duration = duration.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.useRTH = useRTH
+        self.whatToShow = whatToShow.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+}
+
+/// Active `keepUpToDate` live candlestick subscription entry.
+public struct IBLiveBarLineEntry: Sendable, Equatable, Hashable {
+    public let streamKey: IBLiveBarStreamKey
+    public var reqId: Int32
+    public var formatDate: Int32
+    public var chartOptions: [String: String]
+    public var readerCount: Int
+
+    public init(
+        streamKey: IBLiveBarStreamKey,
+        reqId: Int32,
+        formatDate: Int32 = 1,
+        chartOptions: [String: String] = [:],
+        readerCount: Int = 1
+    ) {
+        self.streamKey = streamKey
+        self.reqId = reqId
+        self.formatDate = formatDate
+        self.chartOptions = chartOptions
+        self.readerCount = max(1, readerCount)
+    }
+}
+
+/// Active market scanner subscription entry (`<= 10` active scanners, `<= 50` rows).
+public struct IBScannerLineEntry: Sendable, Equatable, Hashable {
+    public let key: String
+    public var reqId: Int32
+    public var subscription: IBScannerSubscription
+    public var readerCount: Int
+
+    public init(
+        key: String,
+        reqId: Int32,
+        subscription: IBScannerSubscription,
+        readerCount: Int = 1
+    ) {
+        self.key = key
+        self.reqId = reqId
+        self.subscription = subscription
+        self.readerCount = max(1, readerCount)
+    }
+}
+
+/// Record of an evicted or shed quote line emitted by `MarketDataBudget`.
+public struct IBShedQuoteRecord: Sendable, Equatable, Hashable {
+    public let target: IBSubscriptionTarget
+    public let cancelledReqId: Int32
+    public let wasAlertOnly: Bool
+    public let reason: IBLineShedReason
+
+    public init(
+        target: IBSubscriptionTarget,
+        cancelledReqId: Int32,
+        wasAlertOnly: Bool,
+        reason: IBLineShedReason
+    ) {
+        self.target = target
+        self.cancelledReqId = cancelledReqId
+        self.wasAlertOnly = wasAlertOnly
+        self.reason = reason
+    }
+}
+
+/// Result of acquiring or sharing a quote subscription in `MarketDataBudget`.
+public struct IBQuoteAcquireOutcome: Sendable, Equatable {
+    public let entry: IBQuoteLineEntry
+    public let wasSharedExistingWireLine: Bool
+    /// Wire requests that `IBClient` must send in order (`cancelMktData` for any shed line first, then `reqMktData` if newly opened).
+    public let wireRequests: [IBRequest]
+    /// Any lines shed to make room for this acquisition.
+    public let shedLines: [IBShedQuoteRecord]
+
+    public init(
+        entry: IBQuoteLineEntry,
+        wasSharedExistingWireLine: Bool,
+        wireRequests: [IBRequest],
+        shedLines: [IBShedQuoteRecord]
+    ) {
+        self.entry = entry
+        self.wasSharedExistingWireLine = wasSharedExistingWireLine
+        self.wireRequests = wireRequests
+        self.shedLines = shedLines
+    }
+}
+
+/// Result of handling IB error `101` (`Max number of tickers has been reached`) in `MarketDataBudget`.
+public struct IBError101Resolution: Sendable, Equatable {
+    public let wireRequests: [IBRequest]
+    public let shedLines: [IBShedQuoteRecord]
+    public let retriedEntry: IBQuoteLineEntry?
+
+    public init(
+        wireRequests: [IBRequest],
+        shedLines: [IBShedQuoteRecord],
+        retriedEntry: IBQuoteLineEntry?
+    ) {
+        self.wireRequests = wireRequests
+        self.shedLines = shedLines
+        self.retriedEntry = retriedEntry
+    }
+}
+
+/// Configuration for `MarketDataBudget` (`PLAN.md` `T11`, `BrokerDataBudget`).
+public struct IBMarketDataBudgetConfiguration: Sendable, Equatable {
+    /// Soft ceiling on concurrent shared market-data lines opened by Keel (`95`, leaving headroom for TWS under IB's shared `100` limit).
+    public var softMarketDataLinesLimit: Int
+    /// Account's nominal hard market-data line limit (`100`) reported in `BrokerDataBudget`.
+    public var hardMarketDataLinesLimit: Int
+    /// Maximum concurrent Level 2 market-depth books (`3`).
+    public var depthLinesLimit: Int
+    /// Maximum concurrent tick-by-tick Time & Sales streams (`3`).
+    public var tickByTickStreamsLimit: Int
+    /// Maximum concurrent market scanner subscriptions (`10`).
+    public var scannersLimit: Int
+    /// Maximum rows per scanner subscription (`50`).
+    public var scannerRowsLimit: Int
+    /// Account summary refresh interval in minutes (`3`).
+    public var accountRefreshMinutes: Int
+
+    public init(
+        softMarketDataLinesLimit: Int = BrokerDataBudget.defaultSoftMarketDataLinesCeiling,
+        hardMarketDataLinesLimit: Int = BrokerDataBudget.defaultMarketDataLinesLimit,
+        depthLinesLimit: Int = BrokerDataBudget.defaultDepthLinesLimit,
+        tickByTickStreamsLimit: Int = BrokerDataBudget.defaultTickByTickStreamsLimit,
+        scannersLimit: Int = BrokerDataBudget.defaultScannersLimit,
+        scannerRowsLimit: Int = BrokerDataBudget.defaultScannerRowsLimit,
+        accountRefreshMinutes: Int = BrokerDataBudget.defaultAccountRefreshMinutes
+    ) {
+        let clampedHard = max(1, hardMarketDataLinesLimit)
+        self.hardMarketDataLinesLimit = clampedHard
+        self.softMarketDataLinesLimit = max(1, min(softMarketDataLinesLimit, clampedHard))
+        self.depthLinesLimit = max(1, depthLinesLimit)
+        self.tickByTickStreamsLimit = max(1, tickByTickStreamsLimit)
+        self.scannersLimit = max(1, scannersLimit)
+        self.scannerRowsLimit = max(1, scannerRowsLimit)
+        self.accountRefreshMinutes = max(1, accountRefreshMinutes)
+    }
+}
+
+/// Reference-counted market-data line, depth, tick-by-tick, live-bar, and scanner budget manager (`PLAN.md` `T11`).
+///
+/// - Enforces the `95/100` shared line ceiling across quotes and `keepUpToDate` live bars.
+/// - Shares one wire `reqId` across multiple readers of the same `IBSubscriptionTarget` (`conId` / `Contract.id`).
+/// - Sheds `.alert`-only quote streams first when opening a `96th` line (or when IB Gateway sends error `101`),
+///   deferring shed alert lines so they can be restored automatically once foreground lines close.
+/// - Enforces `<= 3` depth lines, `<= 3` tick-by-tick streams, and `<= 10` scanners (`<= 50` rows).
+public struct MarketDataBudget: Sendable {
+    public let configuration: IBMarketDataBudgetConfiguration
+
+    /// Active wire quote subscriptions in least-recently-used (`oldest -> newest`) order.
+    public private(set) var activeQuoteLines: [IBQuoteLineEntry] = []
+    /// Alert-only quote subscriptions currently deferred/shed off wire due to line-ceiling pressure, in FIFO order.
+    public private(set) var deferredAlertLines: [IBQuoteLineEntry] = []
+    /// Active Level 2 market-depth subscriptions in LRU (`oldest -> newest`) order (`<= 3`).
+    public private(set) var activeDepthLines: [IBDepthLineEntry] = []
+    /// Active tick-by-tick Time & Sales subscriptions in LRU (`oldest -> newest`) order (`<= 3`).
+    public private(set) var activeTickByTickLines: [IBTickByTickLineEntry] = []
+    /// Active `keepUpToDate` live candlestick subscriptions in LRU (`oldest -> newest`) order.
+    public private(set) var activeLiveBarLines: [IBLiveBarLineEntry] = []
+    /// Active market scanner subscriptions in LRU (`oldest -> newest`) order (`<= 10`).
+    public private(set) var activeScannerLines: [IBScannerLineEntry] = []
+
+    /// Dynamic ceiling learned if IB Gateway reports error `101` below `softMarketDataLinesLimit` (because TWS is sharing lines).
+    public private(set) var dynamicError101Ceiling: Int?
+
+    public init(configuration: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration()) {
+        self.configuration = configuration
+    }
+
+    /// Current effective ceiling on shared market-data lines (`95` unless lowered by an observed error `101`).
+    public var effectiveSharedLineCeiling: Int {
+        if let dynamicError101Ceiling {
+            return max(1, min(configuration.softMarketDataLinesLimit, dynamicError101Ceiling))
+        }
+        return configuration.softMarketDataLinesLimit
+    }
+
+    /// Total active shared lines (`activeQuoteLines.count + activeLiveBarLines.count`).
+    public var activeSharedLineCount: Int {
+        activeQuoteLines.count + activeLiveBarLines.count
+    }
+
+    // MARK: - Quotes (`95 / 100` Shared Lines, Ref-Counted, Alert-First Shedding)
+
+    /// Acquires or increments a reference-counted quote subscription for `target` under `role`.
+    public mutating func acquireQuote(
+        target: IBSubscriptionTarget,
+        role: IBQuoteConsumerRole = .foreground,
+        genericTickList: String = "",
+        marketDataOptions: [String: String] = [:],
+        allocateReqId: () -> Int32
+    ) -> IBQuoteAcquireOutcome {
+        // 1. Check if already active on the wire.
+        if let existingIdx = activeQuoteLines.firstIndex(where: { $0.target.key == target.key }) {
+            var entry = activeQuoteLines.remove(at: existingIdx)
+            incrementCount(on: &entry, role: role)
+            let mergedTicks = Self.mergeGenericTickLists(entry.genericTickList, genericTickList)
+            let mergedOptions = entry.marketDataOptions.merging(marketDataOptions) { _, new in new }
+            let needsResubscribe = (mergedTicks != entry.genericTickList)
+            entry.genericTickList = mergedTicks
+            entry.marketDataOptions = mergedOptions
+
+            var wireRequests: [IBRequest] = []
+            if needsResubscribe, let oldReqId = entry.reqId {
+                let newReqId = allocateReqId()
+                entry.reqId = newReqId
+                wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldReqId)))
+                wireRequests.append(Self.makeQuoteRequest(for: entry, reqId: newReqId))
+            }
+            activeQuoteLines.append(entry)
+            return IBQuoteAcquireOutcome(
+                entry: entry,
+                wasSharedExistingWireLine: !needsResubscribe,
+                wireRequests: wireRequests,
+                shedLines: []
+            )
+        }
+
+        // 2. Check if currently parked in `deferredAlertLines`.
+        var baseEntry: IBQuoteLineEntry
+        if let deferredIdx = deferredAlertLines.firstIndex(where: { $0.target.key == target.key }) {
+            baseEntry = deferredAlertLines.remove(at: deferredIdx)
+            incrementCount(on: &baseEntry, role: role)
+            baseEntry.genericTickList = Self.mergeGenericTickLists(baseEntry.genericTickList, genericTickList)
+            baseEntry.marketDataOptions.merge(marketDataOptions) { _, new in new }
+        } else {
+            baseEntry = IBQuoteLineEntry(
+                target: target,
+                reqId: nil,
+                genericTickList: Self.mergeGenericTickLists("", genericTickList),
+                marketDataOptions: marketDataOptions,
+                foregroundReaderCount: (role == .foreground) ? 1 : 0,
+                alertReaderCount: (role == .alert) ? 1 : 0
+            )
+        }
+
+        // 3. Enforce `effectiveSharedLineCeiling` (`95` soft ceiling) before opening a new wire line.
+        var wireRequests: [IBRequest] = []
+        var shedRecords: [IBShedQuoteRecord] = []
+
+        if activeSharedLineCount >= effectiveSharedLineCeiling {
+            // Always shed oldest `.alert`-only quote line FIRST.
+            if let alertIdx = activeQuoteLines.firstIndex(where: \.isAlertOnly) {
+                var evictedAlert = activeQuoteLines.remove(at: alertIdx)
+                if let oldReqId = evictedAlert.reqId {
+                    wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldReqId)))
+                    shedRecords.append(
+                        IBShedQuoteRecord(
+                            target: evictedAlert.target,
+                            cancelledReqId: oldReqId,
+                            wasAlertOnly: true,
+                            reason: .softCeilingReached
+                        )
+                    )
+                }
+                evictedAlert.reqId = nil
+                deferredAlertLines.append(evictedAlert)
+            } else if baseEntry.isAlertOnly {
+                // All 95 active lines are foreground UI streams — defer this alert-only stream without evicting UI data.
+                deferredAlertLines.append(baseEntry)
+                return IBQuoteAcquireOutcome(
+                    entry: baseEntry,
+                    wasSharedExistingWireLine: false,
+                    wireRequests: [],
+                    shedLines: []
+                )
+            } else if !activeQuoteLines.isEmpty {
+                // All 95 active lines are foreground quotes and a 96th foreground quote is requested: evict LRU quote (never self).
+                let evicted = activeQuoteLines.removeFirst()
+                if let oldReqId = evicted.reqId {
+                    wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldReqId)))
+                    shedRecords.append(
+                        IBShedQuoteRecord(
+                            target: evicted.target,
+                            cancelledReqId: oldReqId,
+                            wasAlertOnly: false,
+                            reason: .softCeilingReached
+                        )
+                    )
+                }
+            } else if !activeLiveBarLines.isEmpty {
+                let evictedLiveBar = activeLiveBarLines.removeFirst()
+                wireRequests.append(.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: evictedLiveBar.reqId)))
+            }
+        }
+
+        let newReqId = allocateReqId()
+        baseEntry.reqId = newReqId
+        activeQuoteLines.append(baseEntry)
+        wireRequests.append(Self.makeQuoteRequest(for: baseEntry, reqId: newReqId))
+
+        return IBQuoteAcquireOutcome(
+            entry: baseEntry,
+            wasSharedExistingWireLine: false,
+            wireRequests: wireRequests,
+            shedLines: shedRecords
+        )
+    }
+
+    /// Releases one reader lease for `target` under `role`, closing the wire line only when the last reader leaves
+    /// and restoring a deferred alert-only line if capacity becomes available.
+    public mutating func releaseQuote(
+        target: IBSubscriptionTarget,
+        role: IBQuoteConsumerRole = .foreground,
+        allocateReqId: () -> Int32
+    ) -> [IBRequest] {
+        if let deferredIdx = deferredAlertLines.firstIndex(where: { $0.target.key == target.key }) {
+            var entry = deferredAlertLines[deferredIdx]
+            decrementCount(on: &entry, role: role)
+            if entry.totalReaderCount == 0 {
+                deferredAlertLines.remove(at: deferredIdx)
+            } else {
+                deferredAlertLines[deferredIdx] = entry
+            }
+            return []
+        }
+
+        guard let activeIdx = activeQuoteLines.firstIndex(where: { $0.target.key == target.key }) else {
+            return []
+        }
+
+        var entry = activeQuoteLines[activeIdx]
+        decrementCount(on: &entry, role: role)
+        if entry.totalReaderCount > 0 {
+            activeQuoteLines[activeIdx] = entry
+            return []
+        }
+
+        activeQuoteLines.remove(at: activeIdx)
+        var requests: [IBRequest] = []
+        if let reqId = entry.reqId {
+            requests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: reqId)))
+        }
+        requests.append(contentsOf: promoteDeferredAlertsIfPossible(allocateReqId: allocateReqId))
+        return requests
+    }
+
+    /// Handles IB error `101` (`Max number of tickers has been reached`) on `failedReqId`:
+    /// lowers the dynamic line ceiling, sheds an `.alert`-only stream first, and retries `failedReqId` if it was a foreground stream.
+    public mutating func handleMaxTickersError101(
+        failedReqId: Int32,
+        allocateReqId: () -> Int32
+    ) -> IBError101Resolution {
+        guard let failedIdx = activeQuoteLines.firstIndex(where: { $0.reqId == failedReqId }) else {
+            // Even if `failedReqId` wasn't a tracked quote line, shed one alert-only line if we exceed capacity.
+            dynamicError101Ceiling = max(1, activeSharedLineCount - 1)
+            var requests: [IBRequest] = []
+            var shed: [IBShedQuoteRecord] = []
+            if activeSharedLineCount > effectiveSharedLineCeiling,
+               let alertIdx = activeQuoteLines.firstIndex(where: \.isAlertOnly)
+            {
+                var evicted = activeQuoteLines.remove(at: alertIdx)
+                if let oldId = evicted.reqId {
+                    requests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldId)))
+                    shed.append(
+                        IBShedQuoteRecord(
+                            target: evicted.target,
+                            cancelledReqId: oldId,
+                            wasAlertOnly: true,
+                            reason: .gatewayMaxTickersError101
+                        )
+                    )
+                }
+                evicted.reqId = nil
+                deferredAlertLines.append(evicted)
+            }
+            return IBError101Resolution(wireRequests: requests, shedLines: shed, retriedEntry: nil)
+        }
+
+        // `failedReqId` was rejected by Gateway and is not actually open on the server.
+        var failedEntry = activeQuoteLines.remove(at: failedIdx)
+        failedEntry.reqId = nil
+
+        // The server was full at the count *before* `failedEntry` was attempted.
+        let availableServerSlots = max(1, activeSharedLineCount)
+        dynamicError101Ceiling = availableServerSlots
+
+        var wireRequests: [IBRequest] = []
+        var shedRecords: [IBShedQuoteRecord] = []
+
+        if failedEntry.isAlertOnly {
+            deferredAlertLines.append(failedEntry)
+            return IBError101Resolution(
+                wireRequests: [],
+                shedLines: [],
+                retriedEntry: nil
+            )
+        }
+
+        // Foreground stream hit `101`: shed the oldest alert-only line FIRST so the foreground stream can take its slot!
+        if let alertIdx = activeQuoteLines.firstIndex(where: \.isAlertOnly) {
+            var evictedAlert = activeQuoteLines.remove(at: alertIdx)
+            if let shedReqId = evictedAlert.reqId {
+                wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: shedReqId)))
+                shedRecords.append(
+                    IBShedQuoteRecord(
+                        target: evictedAlert.target,
+                        cancelledReqId: shedReqId,
+                        wasAlertOnly: true,
+                        reason: .gatewayMaxTickersError101
+                    )
+                )
+            }
+            evictedAlert.reqId = nil
+            deferredAlertLines.append(evictedAlert)
+
+            let retryReqId = allocateReqId()
+            failedEntry.reqId = retryReqId
+            activeQuoteLines.append(failedEntry)
+            wireRequests.append(Self.makeQuoteRequest(for: failedEntry, reqId: retryReqId))
+            return IBError101Resolution(
+                wireRequests: wireRequests,
+                shedLines: shedRecords,
+                retriedEntry: failedEntry
+            )
+        }
+
+        // No alert-only line available: evict oldest foreground quote line to make room for the newer foreground request.
+        if !activeQuoteLines.isEmpty {
+            let evicted = activeQuoteLines.removeFirst()
+            if let shedReqId = evicted.reqId {
+                wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: shedReqId)))
+                shedRecords.append(
+                    IBShedQuoteRecord(
+                        target: evicted.target,
+                        cancelledReqId: shedReqId,
+                        wasAlertOnly: false,
+                        reason: .gatewayMaxTickersError101
+                    )
+                )
+            }
+            let retryReqId = allocateReqId()
+            failedEntry.reqId = retryReqId
+            activeQuoteLines.append(failedEntry)
+            wireRequests.append(Self.makeQuoteRequest(for: failedEntry, reqId: retryReqId))
+            return IBError101Resolution(
+                wireRequests: wireRequests,
+                shedLines: shedRecords,
+                retriedEntry: failedEntry
+            )
+        }
+
+        return IBError101Resolution(wireRequests: [], shedLines: [], retriedEntry: nil)
+    }
+
+    public func quoteEntry(for target: IBSubscriptionTarget) -> IBQuoteLineEntry? {
+        if let active = activeQuoteLines.first(where: { $0.target.key == target.key }) {
+            return active
+        }
+        return deferredAlertLines.first(where: { $0.target.key == target.key })
+    }
+
+    public func quoteEntry(forReqId reqId: Int32) -> IBQuoteLineEntry? {
+        activeQuoteLines.first(where: { $0.reqId == reqId })
+    }
+
+    // MARK: - Level 2 Market Depth (`<= 3` Lines, Ref-Counted + LRU Eviction)
+
+    public mutating func acquireDepth(
+        target: IBSubscriptionTarget,
+        numRows: Int32 = 10,
+        isSmartDepth: Bool = true,
+        marketDepthOptions: [String: String] = [:],
+        allocateReqId: () -> Int32
+    ) -> (entry: IBDepthLineEntry?, wireRequests: [IBRequest]) {
+        guard !target.isIndex else {
+            return (nil, [])
+        }
+        let clampedRows = max(1, numRows)
+
+        if let existingIdx = activeDepthLines.firstIndex(where: { $0.target.key == target.key }) {
+            var existing = activeDepthLines.remove(at: existingIdx)
+            existing.readerCount += 1
+            if clampedRows > existing.numRows {
+                let oldReqId = existing.reqId
+                let oldSmart = existing.isSmartDepth
+                let newReqId = allocateReqId()
+                existing.reqId = newReqId
+                existing.numRows = clampedRows
+                existing.isSmartDepth = isSmartDepth
+                existing.marketDepthOptions.merge(marketDepthOptions) { _, new in new }
+                activeDepthLines.append(existing)
+                return (
+                    existing,
+                    [
+                        .cancelMktDepth(IBCancelMarketDepthRequest(reqId: oldReqId, isSmartDepth: oldSmart)),
+                        Self.makeDepthRequest(for: existing)
+                    ]
+                )
+            }
+            activeDepthLines.append(existing)
+            return (existing, [])
+        }
+
+        var wireRequests: [IBRequest] = []
+        while activeDepthLines.count >= configuration.depthLinesLimit {
+            let evicted = activeDepthLines.removeFirst()
+            wireRequests.append(
+                .cancelMktDepth(IBCancelMarketDepthRequest(reqId: evicted.reqId, isSmartDepth: evicted.isSmartDepth))
+            )
+        }
+
+        let newReqId = allocateReqId()
+        let entry = IBDepthLineEntry(
+            target: target,
+            reqId: newReqId,
+            numRows: clampedRows,
+            isSmartDepth: isSmartDepth,
+            marketDepthOptions: marketDepthOptions,
+            readerCount: 1
+        )
+        activeDepthLines.append(entry)
+        wireRequests.append(Self.makeDepthRequest(for: entry))
+        return (entry, wireRequests)
+    }
+
+    public mutating func releaseDepth(target: IBSubscriptionTarget) -> [IBRequest] {
+        guard let idx = activeDepthLines.firstIndex(where: { $0.target.key == target.key }) else {
+            return []
+        }
+        if activeDepthLines[idx].readerCount > 1 {
+            activeDepthLines[idx].readerCount -= 1
+            return []
+        }
+        let removed = activeDepthLines.remove(at: idx)
+        return [.cancelMktDepth(IBCancelMarketDepthRequest(reqId: removed.reqId, isSmartDepth: removed.isSmartDepth))]
+    }
+
+    public func depthEntry(forReqId reqId: Int32) -> IBDepthLineEntry? {
+        activeDepthLines.first(where: { $0.reqId == reqId })
+    }
+
+    // MARK: - Tick-by-Tick Time & Sales (`<= 3` Streams, Ref-Counted + LRU Eviction)
+
+    public mutating func acquireTickByTick(
+        target: IBSubscriptionTarget,
+        tickType: String = "AllLast",
+        numberOfTicks: Int32 = 0,
+        ignoreSize: Bool = false,
+        allocateReqId: () -> Int32
+    ) -> (entry: IBTickByTickLineEntry?, wireRequests: [IBRequest]) {
+        // IB Gateway supports tick-by-tick Time & Sales on US stocks/ETFs (`STK`), not options or indices (`IB-INTERFACES.md` §2.4, §6).
+        guard target.isStockOrETF else {
+            return (nil, [])
+        }
+
+        if let existingIdx = activeTickByTickLines.firstIndex(where: {
+            $0.target.key == target.key && $0.tickType == tickType
+        }) {
+            var existing = activeTickByTickLines.remove(at: existingIdx)
+            existing.readerCount += 1
+            activeTickByTickLines.append(existing)
+            return (existing, [])
+        }
+
+        var wireRequests: [IBRequest] = []
+        while activeTickByTickLines.count >= configuration.tickByTickStreamsLimit {
+            let evicted = activeTickByTickLines.removeFirst()
+            wireRequests.append(.cancelTickByTickData(IBCancelTickByTickRequest(reqId: evicted.reqId)))
+        }
+
+        let newReqId = allocateReqId()
+        let entry = IBTickByTickLineEntry(
+            target: target,
+            reqId: newReqId,
+            tickType: tickType,
+            numberOfTicks: numberOfTicks,
+            ignoreSize: ignoreSize,
+            readerCount: 1
+        )
+        activeTickByTickLines.append(entry)
+        wireRequests.append(Self.makeTickByTickRequest(for: entry))
+        return (entry, wireRequests)
+    }
+
+    public mutating func releaseTickByTick(
+        target: IBSubscriptionTarget,
+        tickType: String = "AllLast"
+    ) -> [IBRequest] {
+        guard let idx = activeTickByTickLines.firstIndex(where: {
+            $0.target.key == target.key && $0.tickType == tickType
+        }) else {
+            return []
+        }
+        if activeTickByTickLines[idx].readerCount > 1 {
+            activeTickByTickLines[idx].readerCount -= 1
+            return []
+        }
+        let removed = activeTickByTickLines.remove(at: idx)
+        return [.cancelTickByTickData(IBCancelTickByTickRequest(reqId: removed.reqId))]
+    }
+
+    public func tickByTickEntry(forReqId reqId: Int32) -> IBTickByTickLineEntry? {
+        activeTickByTickLines.first(where: { $0.reqId == reqId })
+    }
+
+    // MARK: - Keep-Up-To-Date Live Bars (Shared Market-Data Line Pool, Ref-Counted)
+
+    public mutating func acquireLiveBars(
+        streamKey: IBLiveBarStreamKey,
+        formatDate: Int32 = 1,
+        chartOptions: [String: String] = [:],
+        allocateReqId: () -> Int32
+    ) -> (entry: IBLiveBarLineEntry, wasSharedExisting: Bool, wireRequests: [IBRequest], shedLines: [IBShedQuoteRecord]) {
+        if let existingIdx = activeLiveBarLines.firstIndex(where: { $0.streamKey == streamKey }) {
+            var existing = activeLiveBarLines.remove(at: existingIdx)
+            existing.readerCount += 1
+            activeLiveBarLines.append(existing)
+            return (existing, true, [], [])
+        }
+
+        var wireRequests: [IBRequest] = []
+        var shedRecords: [IBShedQuoteRecord] = []
+
+        if activeSharedLineCount >= effectiveSharedLineCeiling {
+            if let alertIdx = activeQuoteLines.firstIndex(where: \.isAlertOnly) {
+                var evictedAlert = activeQuoteLines.remove(at: alertIdx)
+                if let oldReqId = evictedAlert.reqId {
+                    wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldReqId)))
+                    shedRecords.append(
+                        IBShedQuoteRecord(
+                            target: evictedAlert.target,
+                            cancelledReqId: oldReqId,
+                            wasAlertOnly: true,
+                            reason: .softCeilingReached
+                        )
+                    )
+                }
+                evictedAlert.reqId = nil
+                deferredAlertLines.append(evictedAlert)
+            } else if !activeQuoteLines.isEmpty {
+                let evicted = activeQuoteLines.removeFirst()
+                if let oldReqId = evicted.reqId {
+                    wireRequests.append(.cancelMktData(IBCancelMarketDataRequest(reqId: oldReqId)))
+                    shedRecords.append(
+                        IBShedQuoteRecord(
+                            target: evicted.target,
+                            cancelledReqId: oldReqId,
+                            wasAlertOnly: false,
+                            reason: .softCeilingReached
+                        )
+                    )
+                }
+            } else if !activeLiveBarLines.isEmpty {
+                let evictedBar = activeLiveBarLines.removeFirst()
+                wireRequests.append(.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: evictedBar.reqId)))
+            }
+        }
+
+        let newReqId = allocateReqId()
+        let entry = IBLiveBarLineEntry(
+            streamKey: streamKey,
+            reqId: newReqId,
+            formatDate: formatDate,
+            chartOptions: chartOptions,
+            readerCount: 1
+        )
+        activeLiveBarLines.append(entry)
+        wireRequests.append(Self.makeLiveBarsRequest(for: entry))
+        return (entry, false, wireRequests, shedRecords)
+    }
+
+    public mutating func releaseLiveBars(
+        streamKey: IBLiveBarStreamKey,
+        allocateReqId: () -> Int32
+    ) -> [IBRequest] {
+        guard let idx = activeLiveBarLines.firstIndex(where: { $0.streamKey == streamKey }) else {
+            return []
+        }
+        if activeLiveBarLines[idx].readerCount > 1 {
+            activeLiveBarLines[idx].readerCount -= 1
+            return []
+        }
+        let removed = activeLiveBarLines.remove(at: idx)
+        var requests: [IBRequest] = [
+            .cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: removed.reqId))
+        ]
+        requests.append(contentsOf: promoteDeferredAlertsIfPossible(allocateReqId: allocateReqId))
+        return requests
+    }
+
+    public func liveBarEntry(forReqId reqId: Int32) -> IBLiveBarLineEntry? {
+        activeLiveBarLines.first(where: { $0.reqId == reqId })
+    }
+
+    // MARK: - Market Scanners (`<= 10` Active Scanners, `<= 50` Rows)
+
+    public mutating func acquireScanner(
+        subscription rawSubscription: IBScannerSubscription,
+        allocateReqId: () -> Int32
+    ) -> (entry: IBScannerLineEntry, wasSharedExisting: Bool, wireRequests: [IBRequest]) {
+        var clamped = rawSubscription
+        let requestedRows = Int(clamped.numberOfRows ?? Int32(configuration.scannerRowsLimit))
+        clamped.numberOfRows = Int32(max(1, min(requestedRows, configuration.scannerRowsLimit)))
+        let key = Self.scannerKey(for: clamped)
+
+        if let existingIdx = activeScannerLines.firstIndex(where: { $0.key == key }) {
+            var existing = activeScannerLines.remove(at: existingIdx)
+            existing.readerCount += 1
+            activeScannerLines.append(existing)
+            return (existing, true, [])
+        }
+
+        var wireRequests: [IBRequest] = []
+        while activeScannerLines.count >= configuration.scannersLimit {
+            let evicted = activeScannerLines.removeFirst()
+            wireRequests.append(.cancelScannerSubscription(IBCancelScannerSubscriptionRequest(reqId: evicted.reqId)))
+        }
+
+        let newReqId = allocateReqId()
+        let entry = IBScannerLineEntry(
+            key: key,
+            reqId: newReqId,
+            subscription: clamped,
+            readerCount: 1
+        )
+        activeScannerLines.append(entry)
+        wireRequests.append(Self.makeScannerRequest(for: entry))
+        return (entry, false, wireRequests)
+    }
+
+    public mutating func releaseScanner(subscription: IBScannerSubscription) -> [IBRequest] {
+        let key = Self.scannerKey(for: subscription)
+        return releaseScanner(key: key)
+    }
+
+    public mutating func releaseScanner(reqId: Int32) -> [IBRequest] {
+        guard let entry = activeScannerLines.first(where: { $0.reqId == reqId }) else {
+            return []
+        }
+        return releaseScanner(key: entry.key)
+    }
+
+    public mutating func releaseScanner(key: String) -> [IBRequest] {
+        guard let idx = activeScannerLines.firstIndex(where: { $0.key == key }) else {
+            return []
+        }
+        if activeScannerLines[idx].readerCount > 1 {
+            activeScannerLines[idx].readerCount -= 1
+            return []
+        }
+        let removed = activeScannerLines.remove(at: idx)
+        return [.cancelScannerSubscription(IBCancelScannerSubscriptionRequest(reqId: removed.reqId))]
+    }
+
+    public func scannerEntry(forReqId reqId: Int32) -> IBScannerLineEntry? {
+        activeScannerLines.first(where: { $0.reqId == reqId })
+    }
+
+    // MARK: - Reconnect Replay (`1101` Data Lost & Socket Reconnect vs `1102` Data Maintained)
+
+    /// Reassigns fresh `reqId`s to all active subscriptions (and promotes any deferred alerts that now fit)
+    /// and returns the ordered wire requests needed to restore every active stream after `1101` or a new socket handshake.
+    ///
+    /// Note: on `1102` (`Connectivity restored — data maintained`), callers MUST NOT call this method because
+    /// IB Gateway kept all active subscriptions alive under their existing `reqId`s.
+    public mutating func buildFullRestoreReplayRequests(
+        resetDynamicError101Ceiling: Bool = true,
+        allocateReqId: () -> Int32
+    ) -> [IBRequest] {
+        if resetDynamicError101Ceiling {
+            dynamicError101Ceiling = nil
+        }
+
+        var requests: [IBRequest] = []
+
+        for idx in activeQuoteLines.indices {
+            let newReqId = allocateReqId()
+            activeQuoteLines[idx].reqId = newReqId
+            requests.append(Self.makeQuoteRequest(for: activeQuoteLines[idx], reqId: newReqId))
+        }
+
+        for idx in activeDepthLines.indices {
+            let newReqId = allocateReqId()
+            activeDepthLines[idx].reqId = newReqId
+            requests.append(Self.makeDepthRequest(for: activeDepthLines[idx]))
+        }
+
+        for idx in activeTickByTickLines.indices {
+            let newReqId = allocateReqId()
+            activeTickByTickLines[idx].reqId = newReqId
+            requests.append(Self.makeTickByTickRequest(for: activeTickByTickLines[idx]))
+        }
+
+        for idx in activeLiveBarLines.indices {
+            let newReqId = allocateReqId()
+            activeLiveBarLines[idx].reqId = newReqId
+            requests.append(Self.makeLiveBarsRequest(for: activeLiveBarLines[idx]))
+        }
+
+        for idx in activeScannerLines.indices {
+            let newReqId = allocateReqId()
+            activeScannerLines[idx].reqId = newReqId
+            requests.append(Self.makeScannerRequest(for: activeScannerLines[idx]))
+        }
+
+        requests.append(contentsOf: promoteDeferredAlertsIfPossible(allocateReqId: allocateReqId))
+        return requests
+    }
+
+    /// Snapshot of current telemetry in `KeelDomain.BrokerDataBudget` form (`Settings › Data Budget`).
+    public func brokerDataBudget(
+        historyRequestsLast10Min: Int = 0,
+        historyRequestsPer10MinLimit: Int = BrokerDataBudget.defaultHistoryPer10MinLimit,
+        isPausedByCompetingSession: Bool = false
+    ) -> BrokerDataBudget {
+        BrokerDataBudget(
+            marketDataLinesUsed: min(configuration.hardMarketDataLinesLimit, activeSharedLineCount),
+            marketDataLinesLimit: configuration.hardMarketDataLinesLimit,
+            depthLinesUsed: activeDepthLines.count,
+            depthLinesLimit: configuration.depthLinesLimit,
+            tickByTickStreamsUsed: activeTickByTickLines.count,
+            tickByTickStreamsLimit: configuration.tickByTickStreamsLimit,
+            scannersUsed: activeScannerLines.count,
+            scannersLimit: configuration.scannersLimit,
+            scannerRowsLimit: configuration.scannerRowsLimit,
+            historyRequestsLast10Min: historyRequestsLast10Min,
+            historyRequestsPer10MinLimit: historyRequestsPer10MinLimit,
+            accountRefreshMinutes: configuration.accountRefreshMinutes,
+            liveBarStreamsUsed: activeLiveBarLines.count,
+            depthSubscribedSymbols: activeDepthLines.map(\.target.symbol),
+            depthSubscribedContractIds: activeDepthLines.map { $0.target.contractId ?? $0.target.key },
+            isPausedByCompetingSession: isPausedByCompetingSession
+        )
+    }
+
+    /// Clears all tracked subscriptions and resets dynamic error-101 ceiling.
+    public mutating func removeAll() {
+        activeQuoteLines.removeAll()
+        deferredAlertLines.removeAll()
+        activeDepthLines.removeAll()
+        activeTickByTickLines.removeAll()
+        activeLiveBarLines.removeAll()
+        activeScannerLines.removeAll()
+        dynamicError101Ceiling = nil
+    }
+
+    // MARK: - Private Helpers
+
+    private mutating func promoteDeferredAlertsIfPossible(allocateReqId: () -> Int32) -> [IBRequest] {
+        var promotedRequests: [IBRequest] = []
+        while activeSharedLineCount < effectiveSharedLineCeiling, !deferredAlertLines.isEmpty {
+            var restored = deferredAlertLines.removeFirst()
+            let newReqId = allocateReqId()
+            restored.reqId = newReqId
+            activeQuoteLines.append(restored)
+            promotedRequests.append(Self.makeQuoteRequest(for: restored, reqId: newReqId))
+        }
+        return promotedRequests
+    }
+
+    private func incrementCount(on entry: inout IBQuoteLineEntry, role: IBQuoteConsumerRole) {
+        switch role {
+        case .foreground:
+            entry.foregroundReaderCount += 1
+        case .alert:
+            entry.alertReaderCount += 1
+        }
+    }
+
+    private func decrementCount(on entry: inout IBQuoteLineEntry, role: IBQuoteConsumerRole) {
+        switch role {
+        case .foreground:
+            entry.foregroundReaderCount = max(0, entry.foregroundReaderCount - 1)
+        case .alert:
+            entry.alertReaderCount = max(0, entry.alertReaderCount - 1)
+        }
+    }
+
+    private static func mergeGenericTickLists(_ lhs: String, _ rhs: String) -> String {
+        var seen = Set<String>()
+        var ordered: [String] = []
+        for source in [lhs, rhs] {
+            for raw in source.split(separator: ",") {
+                let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !token.isEmpty else { continue }
+                if seen.insert(token).inserted {
+                    ordered.append(token)
+                }
+            }
+        }
+        return ordered.joined(separator: ",")
+    }
+
+    private static func makeQuoteRequest(for entry: IBQuoteLineEntry, reqId: Int32) -> IBRequest {
+        .reqMktData(
+            IBMarketDataRequest(
+                reqId: reqId,
+                contract: entry.target.wireContract,
+                genericTickList: entry.genericTickList,
+                snapshot: false,
+                regulatorySnapshot: false,
+                marketDataOptions: entry.marketDataOptions
+            )
+        )
+    }
+
+    private static func makeDepthRequest(for entry: IBDepthLineEntry) -> IBRequest {
+        .reqMktDepth(
+            IBMarketDepthRequest(
+                reqId: entry.reqId,
+                contract: entry.target.wireContract,
+                numRows: entry.numRows,
+                isSmartDepth: entry.isSmartDepth,
+                marketDepthOptions: entry.marketDepthOptions
+            )
+        )
+    }
+
+    private static func makeTickByTickRequest(for entry: IBTickByTickLineEntry) -> IBRequest {
+        .reqTickByTickData(
+            IBTickByTickRequest(
+                reqId: entry.reqId,
+                contract: entry.target.wireContract,
+                tickType: entry.tickType,
+                numberOfTicks: entry.numberOfTicks,
+                ignoreSize: entry.ignoreSize
+            )
+        )
+    }
+
+    private static func makeLiveBarsRequest(for entry: IBLiveBarLineEntry) -> IBRequest {
+        .reqHistoricalData(
+            IBHistoricalDataRequest(
+                reqId: entry.reqId,
+                contract: entry.streamKey.target.wireContract,
+                endDateTime: "",
+                barSizeSetting: entry.streamKey.barSizeSetting,
+                duration: entry.streamKey.duration,
+                useRTH: entry.streamKey.useRTH,
+                whatToShow: entry.streamKey.whatToShow,
+                formatDate: entry.formatDate,
+                keepUpToDate: true,
+                chartOptions: entry.chartOptions
+            )
+        )
+    }
+
+    private static func makeScannerRequest(for entry: IBScannerLineEntry) -> IBRequest {
+        .reqScannerSubscription(
+            IBScannerSubscriptionRequest(
+                reqId: entry.reqId,
+                subscription: entry.subscription
+            )
+        )
+    }
+
+    public static func scannerKey(for sub: IBScannerSubscription) -> String {
+        let inst = (sub.instrument ?? "STK").uppercased()
+        let loc = (sub.locationCode ?? "STK.US.MAJOR").uppercased()
+        let code = (sub.scanCode ?? "").uppercased()
+        let rows = sub.numberOfRows ?? 50
+        let abovePx = sub.abovePrice.map { String($0) } ?? ""
+        let belowPx = sub.belowPrice.map { String($0) } ?? ""
+        let aboveVol = sub.aboveVolume.map { String($0) } ?? ""
+        let stockFilter = (sub.stockTypeFilter ?? "").uppercased()
+        return "\(inst)|\(loc)|\(code)|\(rows)|\(abovePx)|\(belowPx)|\(aboveVol)|\(stockFilter)"
+    }
+}

@@ -1,0 +1,2797 @@
+import Foundation
+import KeelDomain
+import KeelWire
+
+// MARK: - Configuration, Session State & Errors
+
+/// Configuration for `IBClient` (`PLAN.md` §1.6, `T11`, `IB-INTERFACES.md`, `GATEWAY-FACTS.md`).
+public struct IBClientConfiguration: Sendable, Equatable {
+    public var clientId: Int32
+    public var optionalCapabilities: String?
+    public var connectOptions: String?
+    public var minServerVersion: IBServerVersion
+    public var maxServerVersion: IBServerVersion
+    public var handshakeTimeoutSeconds: TimeInterval
+    /// Maximum wait after `NextValidId` for an out-of-order `ManagedAccounts` frame before sending `reqManagedAccts` and falling back (`2.0 s`).
+    public var managedAccountsFallbackDelaySeconds: TimeInterval
+    /// Periodic `reqCurrentTime` liveness probe interval (`30.0 s`).
+    public var heartbeatIntervalSeconds: TimeInterval
+    /// Number of consecutive unanswered `reqCurrentTime` heartbeats that declare a hung transport (`2`).
+    public var maxMissedHeartbeats: Int
+    /// Maximum wait for the second `openOrder` carrying margin figures during a two-step what-if preview (`3.0 s`; `GATEWAY-FACTS.md` §Previews).
+    public var previewMarginWaitTimeoutSeconds: TimeInterval
+    /// Grace window to join a trailing `201` rejection after a margin-deficient / `suggestedSize` preview (`0.25 s`; `GATEWAY-FACTS.md` §Previews).
+    public var previewTrailingRejectGraceSeconds: TimeInterval
+    /// Starting `reqId` for non-order requests (`1_000_000_000`), keeping request IDs disjoint from `orderId`s in `ERR_MSG`.
+    public var initialRequestId: Int32
+    public var pacing: IBPacingConfiguration
+    public var budget: IBMarketDataBudgetConfiguration
+    /// When `true`, `1101` / socket reconnect also re-requests `reqAllOpenOrders` and `reqExecutions`.
+    public var refreshOrdersAndExecutionsOnRestore: Bool
+
+    public init(
+        clientId: Int32 = 0,
+        optionalCapabilities: String? = nil,
+        connectOptions: String? = nil,
+        minServerVersion: IBServerVersion = .keelMinimum,
+        maxServerVersion: IBServerVersion = .keelMaximum,
+        handshakeTimeoutSeconds: TimeInterval = 10.0,
+        managedAccountsFallbackDelaySeconds: TimeInterval = 2.0,
+        heartbeatIntervalSeconds: TimeInterval = 30.0,
+        maxMissedHeartbeats: Int = 2,
+        previewMarginWaitTimeoutSeconds: TimeInterval = 3.0,
+        previewTrailingRejectGraceSeconds: TimeInterval = 0.25,
+        initialRequestId: Int32 = IBClient.defaultInitialRequestId,
+        pacing: IBPacingConfiguration = IBPacingConfiguration(),
+        budget: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration(),
+        refreshOrdersAndExecutionsOnRestore: Bool = false
+    ) {
+        self.clientId = clientId
+        self.optionalCapabilities = optionalCapabilities
+        self.connectOptions = connectOptions
+        self.minServerVersion = minServerVersion
+        self.maxServerVersion = max(minServerVersion, maxServerVersion)
+        self.handshakeTimeoutSeconds = max(0.1, handshakeTimeoutSeconds)
+        self.managedAccountsFallbackDelaySeconds = max(0.01, managedAccountsFallbackDelaySeconds)
+        self.heartbeatIntervalSeconds = max(0.1, heartbeatIntervalSeconds)
+        self.maxMissedHeartbeats = max(1, maxMissedHeartbeats)
+        self.previewMarginWaitTimeoutSeconds = max(0.05, previewMarginWaitTimeoutSeconds)
+        self.previewTrailingRejectGraceSeconds = max(0.01, previewTrailingRejectGraceSeconds)
+        self.initialRequestId = max(1, initialRequestId)
+        self.pacing = pacing
+        self.budget = budget
+        self.refreshOrdersAndExecutionsOnRestore = refreshOrdersAndExecutionsOnRestore
+    }
+}
+
+/// Reason why an `IBClient` session ended.
+public enum IBSessionDisconnectReason: Sendable, Equatable {
+    case clientRequested
+    case transportClosed
+    case transportFailed(String)
+    case heartbeatTimedOut(missedCount: Int)
+    case fatalGatewayError(code: Int, message: String)
+}
+
+/// Established IB Gateway session metadata.
+public struct IBSessionSnapshot: Sendable, Equatable {
+    public let serverVersion: IBServerVersion
+    public let connectionTime: String
+    public let clientId: Int32
+    public var nextValidOrderId: Int32
+    public var managedAccounts: [String]
+    public var usedManagedAccountsFallback: Bool
+    public var isReadOnlyAPI: Bool
+    public var isPausedByCompetingSession: Bool
+    public var farms: [BrokerDataFarmStatus]
+
+    public init(
+        serverVersion: IBServerVersion,
+        connectionTime: String,
+        clientId: Int32,
+        nextValidOrderId: Int32,
+        managedAccounts: [String],
+        usedManagedAccountsFallback: Bool = false,
+        isReadOnlyAPI: Bool = false,
+        isPausedByCompetingSession: Bool = false,
+        farms: [BrokerDataFarmStatus] = []
+    ) {
+        self.serverVersion = serverVersion
+        self.connectionTime = connectionTime
+        self.clientId = clientId
+        self.nextValidOrderId = nextValidOrderId
+        self.managedAccounts = managedAccounts
+        self.usedManagedAccountsFallback = usedManagedAccountsFallback
+        self.isReadOnlyAPI = isReadOnlyAPI
+        self.isPausedByCompetingSession = isPausedByCompetingSession
+        self.farms = farms
+    }
+
+    /// Primary managed account ID (e.g. `"DU0000000"`).
+    public var primaryAccountId: String? {
+        managedAccounts.first
+    }
+
+    /// Account mode inferred strictly from `primaryAccountId` (`'D'` prefix -> `.paper`, never from port; `GATEWAY-FACTS.md` §Account).
+    public var accountMode: AccountMode? {
+        primaryAccountId.map(AccountMode.inferred(fromAccountId:))
+    }
+}
+
+/// High-level lifecycle state of `IBClient`.
+public enum IBClientSessionState: Sendable, Equatable {
+    case disconnected(reason: IBSessionDisconnectReason?)
+    case connecting
+    case connected(IBSessionSnapshot)
+    case upstreamOutage(session: IBSessionSnapshot, lostAt: Date, code: Int)
+
+    public var isConnectedToGateway: Bool {
+        switch self {
+        case .connected, .upstreamOutage:
+            return true
+        case .disconnected, .connecting:
+            return false
+        }
+    }
+
+    public var isUpstreamHealthy: Bool {
+        if case .connected = self {
+            return true
+        }
+        return false
+    }
+
+    public var session: IBSessionSnapshot? {
+        switch self {
+        case .connected(let snap), .upstreamOutage(let snap, _, _):
+            return snap
+        case .disconnected, .connecting:
+            return nil
+        }
+    }
+}
+
+/// Typed errors thrown by `IBClient` operations.
+public enum IBClientError: Error, Sendable, Equatable {
+    case notConnected
+    case alreadyConnected
+    case missingTransportFactory
+    case unsupportedServerVersion(actual: IBServerVersion, supportedRange: ClosedRange<IBServerVersion>)
+    case handshakeTimedOut
+    case heartbeatTimedOut(missedCount: Int)
+    case sessionClosed(IBSessionDisconnectReason)
+    case classifiedGatewayError(IBClassifiedError)
+    case wireError(IBWireError)
+    case schemaError(IBMessageSchemaError)
+    case transportError(IBTransportError)
+}
+
+// MARK: - Live Quote Accumulator & Two-Step Order Preview Models
+
+/// Decimal-accurate live/delayed quote snapshot maintained per subscribed `IBSubscriptionTarget` (`ANSWERS.md`, `GATEWAY-FACTS.md` §Quotes).
+///
+/// Normalizes IB's `-1` price with `size == 0` as `"no quote"` (`nil` price and `nil`/`0` size, clearing any stale quote)
+/// and preserves fractional share sizes and volumes as `Decimal`.
+public struct IBLiveQuoteSnapshot: Sendable, Equatable, Hashable {
+    public var bid: Double?
+    public var ask: Double?
+    public var last: Double?
+    public var bidSize: Decimal?
+    public var askSize: Decimal?
+    public var lastSize: Decimal?
+    public var volume: Decimal?
+    public var averageVolume: Decimal?
+    public var open: Double?
+    public var high: Double?
+    public var low: Double?
+    public var close: Double?
+    public var regularSessionClose: Double?
+    public var markPrice: Double?
+    public var bidExchange: String?
+    public var askExchange: String?
+    public var lastExchange: String?
+    public var lastTradeTimestamp: Int64?
+    public var marketDataType: IBMarketDataType
+    public var isDelayed: Bool
+    public var isHalted: Bool
+    public var bidIsNoQuote: Bool
+    public var askIsNoQuote: Bool
+
+    public init(
+        bid: Double? = nil,
+        ask: Double? = nil,
+        last: Double? = nil,
+        bidSize: Decimal? = nil,
+        askSize: Decimal? = nil,
+        lastSize: Decimal? = nil,
+        volume: Decimal? = nil,
+        averageVolume: Decimal? = nil,
+        open: Double? = nil,
+        high: Double? = nil,
+        low: Double? = nil,
+        close: Double? = nil,
+        regularSessionClose: Double? = nil,
+        markPrice: Double? = nil,
+        bidExchange: String? = nil,
+        askExchange: String? = nil,
+        lastExchange: String? = nil,
+        lastTradeTimestamp: Int64? = nil,
+        marketDataType: IBMarketDataType = .realTime,
+        isDelayed: Bool = false,
+        isHalted: Bool = false,
+        bidIsNoQuote: Bool = false,
+        askIsNoQuote: Bool = false
+    ) {
+        self.bid = bid
+        self.ask = ask
+        self.last = last
+        self.bidSize = bidSize
+        self.askSize = askSize
+        self.lastSize = lastSize
+        self.volume = volume
+        self.averageVolume = averageVolume
+        self.open = open
+        self.high = high
+        self.low = low
+        self.close = close
+        self.regularSessionClose = regularSessionClose
+        self.markPrice = markPrice
+        self.bidExchange = bidExchange
+        self.askExchange = askExchange
+        self.lastExchange = lastExchange
+        self.lastTradeTimestamp = lastTradeTimestamp
+        self.marketDataType = marketDataType
+        self.isDelayed = isDelayed
+        self.isHalted = isHalted
+        self.bidIsNoQuote = bidIsNoQuote
+        self.askIsNoQuote = askIsNoQuote
+    }
+
+    public mutating func applyTickPrice(_ event: IBTickPriceEvent) {
+        guard let kind = event.tickKind else { return }
+        if kind.isDelayed {
+            isDelayed = true
+        }
+        switch kind {
+        case .bid, .delayedBid:
+            if event.isNoQuote || event.price == nil {
+                bid = nil
+                bidSize = nil
+                bidIsNoQuote = event.isNoQuote
+            } else {
+                bid = event.price
+                bidIsNoQuote = false
+                if let sz = event.size {
+                    bidSize = sz
+                }
+            }
+        case .ask, .delayedAsk:
+            if event.isNoQuote || event.price == nil {
+                ask = nil
+                askSize = nil
+                askIsNoQuote = event.isNoQuote
+            } else {
+                ask = event.price
+                askIsNoQuote = false
+                if let sz = event.size {
+                    askSize = sz
+                }
+            }
+        case .last, .delayedLast:
+            if !event.isNoQuote, let px = event.price {
+                last = px
+                if let sz = event.size {
+                    lastSize = sz
+                }
+            }
+        case .open, .delayedOpen:
+            if !event.isNoQuote, let px = event.price { open = px }
+        case .high, .delayedHigh:
+            if !event.isNoQuote, let px = event.price { high = px }
+        case .low, .delayedLow:
+            if !event.isNoQuote, let px = event.price { low = px }
+        case .close, .delayedClose:
+            if !event.isNoQuote, let px = event.price { close = px }
+        case .lastRthTrade:
+            if !event.isNoQuote, let px = event.price { regularSessionClose = px }
+        case .markPrice:
+            if !event.isNoQuote, let px = event.price { markPrice = px }
+        default:
+            break
+        }
+    }
+
+    public mutating func applyTickSize(_ event: IBTickSizeEvent) {
+        guard let kind = event.tickKind else { return }
+        if kind.isDelayed {
+            isDelayed = true
+        }
+        switch kind {
+        case .bidSize, .delayedBidSize:
+            bidSize = bidIsNoQuote ? nil : event.size
+        case .askSize, .delayedAskSize:
+            askSize = askIsNoQuote ? nil : event.size
+        case .lastSize, .delayedLastSize:
+            lastSize = event.size
+        case .volume, .delayedVolume:
+            volume = event.size
+        case .avgVolume:
+            // `GATEWAY-FACTS.md` §Quotes: tick 21 average volume is directly in shares, not hundreds.
+            averageVolume = event.size
+        default:
+            break
+        }
+    }
+
+    public mutating func applyTickGeneric(_ event: IBTickGenericEvent) {
+        guard let kind = event.tickKind, let value = event.value else { return }
+        if kind.isDelayed {
+            isDelayed = true
+        }
+        if kind == .halted || kind == .delayedHalted {
+            // IB halted values: 1 or 2 = halted; 0 = not halted (`-1` = unknown).
+            if value >= 1.0 {
+                isHalted = true
+            } else if value == 0.0 {
+                isHalted = false
+            }
+        }
+    }
+
+    public mutating func applyTickString(_ event: IBTickStringEvent) {
+        guard let kind = event.tickKind else { return }
+        if kind.isDelayed {
+            isDelayed = true
+        }
+        switch kind {
+        case .bidExch:
+            bidExchange = event.value.isEmpty ? nil : event.value
+        case .askExch:
+            askExchange = event.value.isEmpty ? nil : event.value
+        case .lastExch:
+            lastExchange = event.value.isEmpty ? nil : event.value
+        case .lastTimestamp, .delayedLastTimestamp:
+            if let parsed = Int64(event.value.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                lastTradeTimestamp = parsed
+            }
+        case .rtVolume, .rtTrdVolume:
+            // Format: `"price;size;msEpoch;totalVolume;vwap;singleTradeFlag"` with fractional decimals (`GATEWAY-FACTS.md` §Quotes).
+            let parts = event.value.split(separator: ";", omittingEmptySubsequences: false)
+            if parts.count >= 1, let px = IBWireSentinels.parseOptionalDecimalDouble(String(parts[0])), px > 0 {
+                last = px
+            }
+            if parts.count >= 2, let sz = IBWireSentinels.parseOptionalDecimal(String(parts[1])) {
+                lastSize = sz
+            }
+            if parts.count >= 3, let epochMs = Int64(parts[2]) {
+                lastTradeTimestamp = epochMs / 1_000
+            }
+            if parts.count >= 4, let totalVol = IBWireSentinels.parseOptionalDecimal(String(parts[3])) {
+                volume = totalVol
+            }
+        default:
+            break
+        }
+    }
+
+    public mutating func applyMarketDataType(_ type: IBMarketDataType) {
+        marketDataType = type
+        if type == .delayed || type == .delayedFrozen {
+            isDelayed = true
+        } else if type == .realTime {
+            isDelayed = false
+        }
+    }
+}
+
+/// Assembled two-step IB what-if order preview (`ANSWERS.md`, `GATEWAY-FACTS.md` §Previews).
+///
+/// Joins:
+/// 1. The initial warning-only `openOrder` (`warningText` with placeholder `0` commission),
+/// 2. The follow-up `openOrder` carrying margin figures, commission/range, and optional `suggestedSize`, and
+/// 3. Any trailing `201` margin-rejection message when the order exceeds account equity/margin.
+public struct IBOrderPreviewResult: Sendable, Equatable, Hashable {
+    public let orderId: Int32
+    public let contract: IBWireContract
+    public let order: IBWireOrder
+    public let orderState: IBWireOrderState
+    public let warnings: [String]
+    public let suggestedSize: Decimal?
+    public let trailingRejection201: IBClassifiedError?
+    public let receivedTwoStepMarginUpdate: Bool
+
+    public init(
+        orderId: Int32,
+        contract: IBWireContract,
+        order: IBWireOrder,
+        orderState: IBWireOrderState,
+        warnings: [String],
+        suggestedSize: Decimal?,
+        trailingRejection201: IBClassifiedError?,
+        receivedTwoStepMarginUpdate: Bool
+    ) {
+        self.orderId = orderId
+        self.contract = contract
+        self.order = order
+        self.orderState = orderState
+        self.warnings = warnings
+        self.suggestedSize = suggestedSize
+        self.trailingRejection201 = trailingRejection201
+        self.receivedTwoStepMarginUpdate = receivedTwoStepMarginUpdate
+    }
+}
+
+/// High-level and raw wire events emitted by `IBClient.events()`.
+public enum IBClientEvent: Sendable, Equatable {
+    case wireEvent(IBEvent)
+    case sessionStateChanged(IBClientSessionState)
+    case managedAccountsUpdated([String])
+    case classifiedError(IBClassifiedError)
+    case farmStatusUpdated(BrokerDataFarmStatus)
+    case readOnlyDetected(code: Int, message: String)
+    case competingSessionPaused(message: String)
+    case messageRateHalved(newMaxPerSecond: Int)
+    case quoteLineShed(IBShedQuoteRecord)
+    case quoteSnapshotUpdated(target: IBSubscriptionTarget, reqId: Int32, quote: IBLiveQuoteSnapshot)
+    case depthUnsubscribedExchangesNoted(reqId: Int32, target: IBSubscriptionTarget?, exchanges: [String], message: String)
+    case connectivityLost(code: Int, lostAt: Date, message: String)
+    case connectivityRestored(summary: BrokerOutageRecoverySummary, replayedRequests: [IBRequest])
+    case heartbeatTimedOut(missedCount: Int, at: Date)
+    case budgetUpdated(BrokerDataBudget)
+}
+
+// MARK: - Historical `SCHEDULE` Parser (`ANSWERS.md` T02, `PLAN.md` T21 §4, `GATEWAY-FACTS.md` §Hours)
+
+/// Converts IB `HISTORICAL_SCHEDULE` (`IN 106`, `whatToShow == "SCHEDULE"`) sessions into `KeelDomain` schedule types.
+public enum IBHistoricalScheduleConverter: Sendable {
+    /// Parses an `IBHistoricalScheduleEvent` into Eastern-time `[HistoricalDaySchedule]` entries and their covered `TradeDate` span.
+    public static func parse(
+        _ event: IBHistoricalScheduleEvent
+    ) -> (days: [HistoricalDaySchedule], coveredRange: ClosedRange<TradeDate>?) {
+        let sourceTZ = (try? HoursParser.resolveTimeZone(event.timeZone)) ?? TradeDate.easternTimeZone
+
+        var groupedIntervals: [TradeDate: [HoursInterval]] = [:]
+        for session in event.sessions {
+            guard let startWT = parseScheduleDateTime(session.startDateTime, sourceTimeZone: sourceTZ),
+                  let endWT = parseScheduleDateTime(session.endDateTime, sourceTimeZone: sourceTZ),
+                  endWT > startWT,
+                  let interval = try? HoursInterval(start: startWT, end: endWT)
+            else {
+                continue
+            }
+            let tradeDate = parseTradeDateToken(session.refDate) ?? interval.associatedTradeDate
+            groupedIntervals[tradeDate, default: []].append(interval)
+        }
+
+        var daySchedules: [HistoricalDaySchedule] = []
+        for (tradeDate, rawIntervals) in groupedIntervals {
+            let sorted = rawIntervals.sorted { $0.start < $1.start }
+            guard let first = sorted.first, let last = sorted.last else { continue }
+
+            let totalSpanMinutes = sorted.reduce(0) { $0 + $1.durationMinutes }
+            let isRegularOnlyQuery = totalSpanMinutes <= 450 && first.start.calendarDate == tradeDate
+
+            let regOpen: Int
+            let regClose: Int
+            let extClose: Int?
+            let includesEarly: Bool
+            let hasEarlyGap: Bool
+
+            if isRegularOnlyQuery {
+                regOpen = first.start.minuteOfDay
+                regClose = last.end.minuteOfDay
+                extClose = nil
+                includesEarly = false
+                hasEarlyGap = false
+            } else {
+                regOpen = 570
+                let rawEndMinute = (last.end.calendarDate == tradeDate) ? last.end.minuteOfDay : TradeDate.rollMinuteET
+                extClose = rawEndMinute
+                // On a half day (such as Fri Nov 27 ending at 17:00 = 1020), regular close is 13:00 (780); otherwise 16:00 (960).
+                regClose = (rawEndMinute <= 1_020) ? min(780, rawEndMinute) : 960
+                let prevDay = tradeDate.addingCalendarDays(-1)
+                includesEarly = first.start.calendarDate == prevDay && first.start.minuteOfDay < 1_260 && first.start.minuteOfDay >= 1_080
+                hasEarlyGap = first.start.calendarDate == prevDay && first.start.minuteOfDay == 1_260
+            }
+
+            daySchedules.append(
+                HistoricalDaySchedule(
+                    tradeDate: tradeDate,
+                    tradingIntervals: sorted,
+                    liquidIntervals: isRegularOnlyQuery ? sorted : [],
+                    regularOpenMinute: regOpen,
+                    regularCloseMinute: regClose,
+                    extendedCloseMinute: extClose,
+                    includesEarlyInTradingHours: includesEarly,
+                    hasEarlyPauseGap: hasEarlyGap
+                )
+            )
+        }
+        daySchedules.sort { $0.tradeDate < $1.tradeDate }
+
+        let startDate = parseScheduleDateTime(event.startDateTime, sourceTimeZone: sourceTZ)?.calendarDate
+            ?? parseTradeDateToken(event.startDateTime)
+            ?? daySchedules.first?.tradeDate
+        let endDate = parseScheduleDateTime(event.endDateTime, sourceTimeZone: sourceTZ)?.calendarDate
+            ?? parseTradeDateToken(event.endDateTime)
+            ?? daySchedules.last?.tradeDate
+
+        let range: ClosedRange<TradeDate>?
+        if let s = startDate, let e = endDate, s <= e {
+            range = s...e
+        } else if let first = daySchedules.first?.tradeDate, let last = daySchedules.last?.tradeDate, first <= last {
+            range = first...last
+        } else {
+            range = nil
+        }
+
+        return (daySchedules, range)
+    }
+
+    private static func parseTradeDateToken(_ raw: String) -> TradeDate? {
+        let digits = raw.prefix { $0.isNumber }
+        guard digits.count == 8,
+              let y = Int(digits.prefix(4)),
+              let m = Int(digits.dropFirst(4).prefix(2)),
+              let d = Int(digits.dropFirst(6).prefix(2)),
+              (1...12).contains(m),
+              (1...31).contains(d)
+        else {
+            return nil
+        }
+        return TradeDate(year: y, month: m, day: d)
+    }
+
+    private static func parseScheduleDateTime(_ raw: String, sourceTimeZone: TimeZone) -> EasternWallTime? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 8 else { return nil }
+
+        // Extract leading `YYYYMMDD`
+        let dateDigits = trimmed.prefix(8)
+        guard dateDigits.allSatisfy(\.isNumber),
+              let year = Int(dateDigits.prefix(4)),
+              let month = Int(dateDigits.dropFirst(4).prefix(2)),
+              let day = Int(dateDigits.dropFirst(6).prefix(2))
+        else {
+            return nil
+        }
+
+        var remainder = trimmed.dropFirst(8)
+        while let first = remainder.first, first == "-" || first == " " || first == ":" || first == "T" {
+            remainder = remainder.dropFirst()
+        }
+
+        var hour = 0
+        var minute = 0
+        var second = 0
+        var explicitTZ: TimeZone?
+
+        if !remainder.isEmpty {
+            let tokens = remainder.split(whereSeparator: \.isWhitespace)
+            if let timeToken = tokens.first {
+                let parts = timeToken.split(separator: ":")
+                if parts.count >= 2,
+                   let h = Int(parts[0]),
+                   let m = Int(parts[1])
+                {
+                    hour = h
+                    minute = m
+                    if parts.count >= 3, let s = Int(parts[2].prefix(while: \.isNumber)) {
+                        second = s
+                    }
+                } else if timeToken.count == 4,
+                          let h = Int(timeToken.prefix(2)),
+                          let m = Int(timeToken.suffix(2))
+                {
+                    hour = h
+                    minute = m
+                }
+            }
+            if tokens.count >= 2 {
+                let tzToken = tokens.dropFirst().joined(separator: " ")
+                explicitTZ = try? HoursParser.resolveTimeZone(tzToken)
+            }
+        }
+
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = explicitTZ ?? sourceTimeZone
+        let comps = DateComponents(
+            timeZone: cal.timeZone,
+            year: year,
+            month: month,
+            day: day,
+            hour: hour,
+            minute: minute,
+            second: second
+        )
+        guard let instant = cal.date(from: comps) else { return nil }
+        return EasternWallTime(date: instant)
+    }
+}
+
+// MARK: - `IBClient` Session Actor
+
+/// Clean-room IB Gateway session actor (`PLAN.md` `T11`; Rules 1, 3, 12, 13: zero socket/network imports).
+///
+/// Coordinates:
+/// - `v100+` handshake (`"API\0"` + `"v221..228"`, `StartApi`, `NextValidId` gate + `2 s` `ManagedAccounts` fallback, `reqIds` starting at `1_000_000_000`)
+/// - `30 s` `reqCurrentTime` heartbeat and hung-transport detection after `2` missed heartbeats on `KeelClock`
+/// - Outbound message, historical (`60 / 10m`, `BID_ASK` 2×, `15 s` identical, `2 s` burst), and `1 s` symbol-search pacing via `PacingScheduler`
+/// - `95/100` reference-counted market-data line budget (shedding `.alert`-only streams first at ceiling `95` or error `101`, `<= 3` depth, `<= 3` tick-by-tick, `<= 10` scanners)
+/// - Error classification (`321`, `354/10167/10168`, `10197`, `1100/1101/1102/2110`, `10378`, `360`, `165`, `2152`, farm codes)
+/// - Full subscription replay on `1101` (and socket reconnect) vs kept subscriptions on `1102`
+/// - Two-step what-if order previews (waiting for margins, joining `warningText`, `suggestedSize`, and trailing `201`) and `SCHEDULE` fallback resolution
+public actor IBClient {
+    public static let defaultInitialRequestId: Int32 = 1_000_000_000
+
+    // MARK: - Internal Continuation Waiter Types
+
+    private struct HandshakeAttempt {
+        var receivedNextValidId: Int32?
+        var receivedManagedAccounts: [String]?
+        var usedManagedAccountsFallback: Bool = false
+        var completed: Bool = false
+        var failure: IBClientError?
+        var continuation: CheckedContinuation<Void, any Error>?
+        var fallbackTask: Task<Void, Never>?
+    }
+
+    private struct ContractDetailsWaiter {
+        var events: [IBContractDataEvent] = []
+        let continuation: CheckedContinuation<[IBContractDataEvent], any Error>
+    }
+
+    private struct OrderPreviewAccumulator {
+        let orderId: Int32
+        let contract: IBWireContract
+        let order: IBWireOrder
+        var warnings: [String] = []
+        var latestOrder: IBWireOrder?
+        var latestContract: IBWireContract?
+        var firstWarningOnlyState: IBWireOrderState?
+        var marginState: IBWireOrderState?
+        var receivedTwoStepUpdate: Bool = false
+        var awaitingTrailing201: Bool = false
+        var completed: Bool = false
+        var marginTimeoutTask: Task<Void, Never>?
+        var trailing201Task: Task<Void, Never>?
+        let continuation: CheckedContinuation<IBOrderPreviewResult, any Error>
+    }
+
+    private struct StandingAccountSummarySub: Sendable {
+        var reqId: Int32
+        let group: String
+        let tags: String
+    }
+
+    private struct StandingPnLSub: Sendable {
+        var reqId: Int32
+        let account: String
+        let modelCode: String
+    }
+
+    private struct StandingPnLSingleSub: Sendable {
+        var reqId: Int32
+        let account: String
+        let modelCode: String
+        let conId: Int32
+    }
+
+    // MARK: - Stored Properties
+
+    public let configuration: IBClientConfiguration
+    public let pacing: PacingScheduler
+    private let clock: any KeelClock
+
+    private var currentTransport: (any IBTransport)?
+    private let transportFactory: (@Sendable () async throws -> any IBTransport)?
+    private var frameConnection: IBFrameConnection?
+    private var connectionGeneration: UInt64 = 0
+
+    public private(set) var state: IBClientSessionState = .disconnected(reason: nil)
+    public private(set) var marketDataBudget: MarketDataBudget
+
+    private var nextRequestIdCounter: Int32
+    private var nextOrderIdCounter: Int32?
+
+    // Heartbeat state
+    private var inboundTask: Task<Void, Never>?
+    private var heartbeatTask: Task<Void, Never>?
+    private var awaitingHeartbeatReply: Bool = false
+    public private(set) var missedHeartbeatCount: Int = 0
+    public private(set) var heartbeatsSentCount: Int = 0
+    public private(set) var lastServerTimeEpochSeconds: Int64?
+    public private(set) var lastHeartbeatAckAt: Date?
+
+    // Handshake state
+    private var activeHandshake: HandshakeAttempt?
+
+    // Farm & Outage state
+    private var farmStatusesByName: [String: BrokerDataFarmStatus] = [:]
+    private var farmOrder: [String] = []
+    private var outageLostAt: Date?
+    private var outageRetryAttempts: Int = 0
+    public private(set) var lastReplayRequestCount: Int = 0
+
+    // Live quote snapshots & depth notes
+    private var quoteSnapshotsByTargetKey: [String: IBLiveQuoteSnapshot] = [:]
+    private var depthUnsubscribedExchangesByTargetKey: [String: [String]] = [:]
+
+    // Standing non-market-data subscriptions replayed on `1101` / socket reconnect
+    private var desiredMarketDataType: IBMarketDataType?
+    private var isPositionsSubscribed: Bool = false
+    private var subscribedAccountUpdatesCode: String?
+    private var standingAccountSummaries: [String: StandingAccountSummarySub] = [:]
+    private var standingPnLSubscriptions: [String: StandingPnLSub] = [:]
+    private var standingPnLSingleSubscriptions: [String: StandingPnLSingleSub] = [:]
+    private var standingNewsBulletinsAllMessages: Bool?
+
+    // Pending one-shot RPC waiters
+    private var configWaiters: [Int32: CheckedContinuation<IBConfigResponseEvent, any Error>] = [:]
+    private var contractDetailsWaiters: [Int32: ContractDetailsWaiter] = [:]
+    private var historicalScheduleWaiters: [Int32: CheckedContinuation<IBHistoricalScheduleEvent, any Error>] = [:]
+    private var symbolSearchWaiters: [Int32: CheckedContinuation<[IBWireContractDescription], any Error>] = [:]
+    private var scannerSnapshotWaiters: [Int32: CheckedContinuation<[IBScannerDataElement], any Error>] = [:]
+    private var orderPreviewWaiters: [Int32: OrderPreviewAccumulator] = [:]
+
+    // Multi-subscriber event broadcast
+    private var nextSubscriberId: UInt64 = 1
+    private var eventSubscribers: [UInt64: AsyncStream<IBClientEvent>.Continuation] = [:]
+
+    // MARK: - Initialization
+
+    public init(
+        transport: any IBTransport,
+        configuration: IBClientConfiguration = IBClientConfiguration(),
+        clock: any KeelClock = SystemClock()
+    ) {
+        self.configuration = configuration
+        self.clock = clock
+        self.currentTransport = transport
+        self.transportFactory = nil
+        self.pacing = PacingScheduler(configuration: configuration.pacing, clock: clock)
+        self.marketDataBudget = MarketDataBudget(configuration: configuration.budget)
+        self.nextRequestIdCounter = configuration.initialRequestId
+    }
+
+    public init(
+        transportFactory: @escaping @Sendable () async throws -> any IBTransport,
+        configuration: IBClientConfiguration = IBClientConfiguration(),
+        clock: any KeelClock = SystemClock()
+    ) {
+        self.configuration = configuration
+        self.clock = clock
+        self.currentTransport = nil
+        self.transportFactory = transportFactory
+        self.pacing = PacingScheduler(configuration: configuration.pacing, clock: clock)
+        self.marketDataBudget = MarketDataBudget(configuration: configuration.budget)
+        self.nextRequestIdCounter = configuration.initialRequestId
+    }
+
+    deinit {
+        inboundTask?.cancel()
+        heartbeatTask?.cancel()
+        activeHandshake?.fallbackTask?.cancel()
+        for (_, preview) in orderPreviewWaiters {
+            preview.marginTimeoutTask?.cancel()
+            preview.trailing201Task?.cancel()
+        }
+        for (_, continuation) in eventSubscribers {
+            continuation.finish()
+        }
+    }
+
+    // MARK: - Event Stream
+
+    /// Creates a new stream receiving all `IBClientEvent`s emitted by this client.
+    public func events() -> AsyncStream<IBClientEvent> {
+        let id = nextSubscriberId
+        nextSubscriberId += 1
+        return AsyncStream { continuation in
+            eventSubscribers[id] = continuation
+            continuation.onTermination = { _ in
+                Task { await self.removeEventSubscriber(id: id) }
+            }
+        }
+    }
+
+    private func removeEventSubscriber(id: UInt64) {
+        eventSubscribers.removeValue(forKey: id)
+    }
+
+    private func emit(_ event: IBClientEvent) {
+        for continuation in eventSubscribers.values {
+            continuation.yield(event)
+        }
+    }
+
+    // MARK: - ID Allocation (`reqIds` >= `1_000_000_000` vs `orderId` from `NextValidId`)
+
+    /// Allocates a unique request/ticker ID (`1_000_000_000`, `1_000_000_001`, ...), disjoint from order IDs.
+    public func allocateRequestId() -> Int32 {
+        let allocated = nextRequestIdCounter
+        if nextRequestIdCounter == Int32.max {
+            nextRequestIdCounter = configuration.initialRequestId
+        } else {
+            nextRequestIdCounter += 1
+        }
+        return allocated
+    }
+
+    /// Current next valid order ID supplied by `NextValidId` (or `nil` prior to handshake).
+    public var nextValidOrderId: Int32? {
+        nextOrderIdCounter
+    }
+
+    /// Allocates the next valid `orderId` and increments the local order sequence.
+    public func allocateOrderId() throws -> Int32 {
+        guard let current = nextOrderIdCounter else {
+            throw IBClientError.notConnected
+        }
+        nextOrderIdCounter = current + 1
+        syncSessionSnapshotOrderId(current + 1)
+        return current
+    }
+
+    /// Allocates `count` contiguous `orderId`s (e.g. parent + bracket profit-taker & stop-loss children).
+    public func allocateOrderIds(count: Int) throws -> [Int32] {
+        guard count > 0 else { return [] }
+        guard let start = nextOrderIdCounter else {
+            throw IBClientError.notConnected
+        }
+        let ids = (0..<count).map { start + Int32($0) }
+        let updated = start + Int32(count)
+        nextOrderIdCounter = updated
+        syncSessionSnapshotOrderId(updated)
+        return ids
+    }
+
+    /// Requests fresh `NextValidId` sequence reservation from IB Gateway (`OUT 8` `REQ_IDS`).
+    public func requestIds(count: Int32 = 1) async throws {
+        try await send(.reqIds(IBIdsRequest(numIds: max(1, count))))
+    }
+
+    // MARK: - Connection, Handshake & Socket Reconnect
+
+    /// Establishes the `v100+` wire handshake, awaits `NextValidId` (plus `ManagedAccounts` with a `2 s` fallback), and starts the `30 s` heartbeat.
+    @discardableResult
+    public func connect() async throws -> IBSessionSnapshot {
+        switch state {
+        case .connected, .upstreamOutage, .connecting:
+            throw IBClientError.alreadyConnected
+        case .disconnected:
+            break
+        }
+
+        let transportToUse: any IBTransport
+        if let existing = currentTransport {
+            transportToUse = existing
+        } else if let factory = transportFactory {
+            let created = try await wrapTransportCall { try await factory() }
+            self.currentTransport = created
+            transportToUse = created
+        } else {
+            throw IBClientError.missingTransportFactory
+        }
+
+        return try await establishSession(on: transportToUse, replaySubscriptions: false)
+    }
+
+    /// Reconnects over `newTransport` (or `transportFactory`) after a transport loss/timeout and replays all active subscriptions.
+    @discardableResult
+    public func reconnect(using newTransport: (any IBTransport)? = nil) async throws -> IBSessionSnapshot {
+        if state.isConnectedToGateway {
+            await tearDownSession(reason: .clientRequested, clearSubscriptions: false)
+        }
+
+        let transportToUse: any IBTransport
+        if let explicit = newTransport {
+            self.currentTransport = explicit
+            transportToUse = explicit
+        } else if let factory = transportFactory {
+            let created = try await wrapTransportCall { try await factory() }
+            self.currentTransport = created
+            transportToUse = created
+        } else if let existing = currentTransport {
+            transportToUse = existing
+        } else {
+            throw IBClientError.missingTransportFactory
+        }
+
+        outageRetryAttempts += 1
+        return try await establishSession(on: transportToUse, replaySubscriptions: true)
+    }
+
+    /// Cleanly closes the active transport, cancels the heartbeat and paced queues, and ends the session.
+    public func disconnect() async {
+        await tearDownSession(reason: .clientRequested, clearSubscriptions: true)
+    }
+
+    private func establishSession(
+        on transport: any IBTransport,
+        replaySubscriptions: Bool
+    ) async throws -> IBSessionSnapshot {
+        connectionGeneration += 1
+        let generation = connectionGeneration
+
+        state = .connecting
+        emit(.sessionStateChanged(state))
+
+        await pacing.resetMessageRate()
+        await pacing.resetSessionDuplicateCooldowns()
+        awaitingHeartbeatReply = false
+        missedHeartbeatCount = 0
+        heartbeatsSentCount = 0
+
+        do {
+            if !(await transport.isConnected) {
+                try await wrapTransportCall { try await transport.connect() }
+            }
+
+            let connection = IBFrameConnection(transport: transport)
+            self.frameConnection = connection
+
+            try await wrapSendHandshake(on: connection)
+            let banner = try await readBannerWithTimeout(on: connection)
+
+            let supportedRange = configuration.minServerVersion ... configuration.maxServerVersion
+            guard supportedRange.contains(banner.serverVersion) else {
+                await transport.close()
+                self.frameConnection = nil
+                let err = IBClientError.unsupportedServerVersion(
+                    actual: banner.serverVersion,
+                    supportedRange: supportedRange
+                )
+                state = .disconnected(reason: .transportFailed("Unsupported server version \(banner.serverVersion.rawValue)"))
+                emit(.sessionStateChanged(state))
+                throw err
+            }
+
+            activeHandshake = HandshakeAttempt()
+            let serverVersion = banner.serverVersion
+
+            // Start inbound frame reader before sending `StartApi` so immediate replies are processed without delay.
+            inboundTask = Task {
+                await self.runInboundLoop(
+                    connection: connection,
+                    serverVersion: serverVersion,
+                    generation: generation
+                )
+            }
+
+            // Send `START_API` (`OUT 71`).
+            try await sendRawWithoutSessionGate(
+                .startApi(
+                    IBStartApiRequest(
+                        clientId: configuration.clientId,
+                        optionalCapabilities: configuration.optionalCapabilities
+                    )
+                ),
+                on: connection,
+                serverVersion: serverVersion
+            )
+
+            // Wait for `NextValidId` + `ManagedAccounts` (or 2 s `ManagedAccounts` fallback), bounded by `handshakeTimeoutSeconds`.
+            try await awaitHandshakeCompletion(generation: generation)
+
+            guard let completedHandshake = activeHandshake,
+                  let resolvedNextOrderId = completedHandshake.receivedNextValidId
+            else {
+                throw IBClientError.handshakeTimedOut
+            }
+            let accounts = completedHandshake.receivedManagedAccounts ?? []
+            let usedFallback = completedHandshake.usedManagedAccountsFallback
+            activeHandshake?.fallbackTask?.cancel()
+            activeHandshake = nil
+
+            if let current = nextOrderIdCounter {
+                nextOrderIdCounter = max(current, resolvedNextOrderId)
+            } else {
+                nextOrderIdCounter = resolvedNextOrderId
+            }
+
+            let snapshot = IBSessionSnapshot(
+                serverVersion: serverVersion,
+                connectionTime: banner.connectionTime,
+                clientId: configuration.clientId,
+                nextValidOrderId: nextOrderIdCounter ?? resolvedNextOrderId,
+                managedAccounts: accounts,
+                usedManagedAccountsFallback: usedFallback,
+                isReadOnlyAPI: state.session?.isReadOnlyAPI ?? false,
+                isPausedByCompetingSession: false,
+                farms: orderedFarms()
+            )
+
+            if let previousOutageStart = outageLostAt, replaySubscriptions {
+                state = .connected(snapshot)
+                emit(.sessionStateChanged(state))
+                startHeartbeatLoop(generation: generation)
+
+                let replayed = try await replayAllActiveSubscriptions()
+                let restoredAt = clock.now
+                let summary = BrokerOutageRecoverySummary(
+                    lostAt: previousOutageStart,
+                    restoredAt: restoredAt,
+                    retryAttempts: max(1, outageRetryAttempts),
+                    subscriptionsPreservedByGateway: false
+                )
+                outageLostAt = nil
+                outageRetryAttempts = 0
+                emit(.connectivityRestored(summary: summary, replayedRequests: replayed))
+                await emitBudgetSnapshot()
+                return snapshot
+            } else {
+                state = .connected(snapshot)
+                emit(.sessionStateChanged(state))
+                startHeartbeatLoop(generation: generation)
+
+                if replaySubscriptions {
+                    _ = try await replayAllActiveSubscriptions()
+                    await emitBudgetSnapshot()
+                }
+                return snapshot
+            }
+        } catch {
+            if generation == connectionGeneration {
+                await tearDownSession(
+                    reason: .transportFailed(String(describing: error)),
+                    clearSubscriptions: false
+                )
+            }
+            throw mapToClientError(error)
+        }
+    }
+
+    private func wrapSendHandshake(on connection: IBFrameConnection) async throws {
+        do {
+            try await connection.sendClientHandshake(
+                minVersion: configuration.minServerVersion,
+                maxVersion: configuration.maxServerVersion,
+                connectOptions: configuration.connectOptions
+            )
+        } catch {
+            throw mapToClientError(error)
+        }
+    }
+
+    private func readBannerWithTimeout(on connection: IBFrameConnection) async throws -> IBServerHandshakeBanner {
+        let timeoutSeconds = configuration.handshakeTimeoutSeconds
+        let clock = self.clock
+        return try await withThrowingTaskGroup(of: IBServerHandshakeBanner.self) { group in
+            group.addTask {
+                try await connection.readServerHandshakeBanner()
+            }
+            group.addTask {
+                try await clock.sleep(seconds: timeoutSeconds)
+                throw IBClientError.handshakeTimedOut
+            }
+            guard let first = try await group.next() else {
+                throw IBClientError.handshakeTimedOut
+            }
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private func awaitHandshakeCompletion(generation: UInt64) async throws {
+        let timeoutSeconds = configuration.handshakeTimeoutSeconds
+        let clock = self.clock
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                try await withTaskCancellationHandler {
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                        Task {
+                            await self.installHandshakeContinuation(continuation, generation: generation)
+                        }
+                    }
+                } onCancel: {
+                    Task {
+                        await self.failHandshakeIfPending(
+                            generation: generation,
+                            error: .sessionClosed(.clientRequested)
+                        )
+                    }
+                }
+            }
+            group.addTask {
+                try await clock.sleep(seconds: timeoutSeconds)
+                await self.failHandshakeIfPending(generation: generation, error: .handshakeTimedOut)
+                throw IBClientError.handshakeTimedOut
+            }
+            _ = try await group.next()
+            group.cancelAll()
+        }
+    }
+
+    private func installHandshakeContinuation(
+        _ continuation: CheckedContinuation<Void, any Error>,
+        generation: UInt64
+    ) {
+        guard generation == connectionGeneration, var handshake = activeHandshake else {
+            continuation.resume(throwing: IBClientError.sessionClosed(.clientRequested))
+            return
+        }
+        if let failure = handshake.failure {
+            continuation.resume(throwing: failure)
+            return
+        }
+        if handshake.completed {
+            continuation.resume()
+            return
+        }
+        handshake.continuation = continuation
+        activeHandshake = handshake
+    }
+
+    private func onManagedAccountsFallbackTimerFired(generation: UInt64) async {
+        guard generation == connectionGeneration,
+              var handshake = activeHandshake,
+              !handshake.completed,
+              handshake.receivedNextValidId != nil,
+              handshake.receivedManagedAccounts == nil
+        else {
+            return
+        }
+
+        handshake.usedManagedAccountsFallback = true
+        handshake.completed = true
+        let waiter = handshake.continuation
+        handshake.continuation = nil
+        activeHandshake = handshake
+
+        // Request `REQ_MANAGED_ACCTS` (`OUT 17`) so Gateway delivers the account list if it omitted the initial push.
+        if let connection = frameConnection {
+            let sv = state.session?.serverVersion ?? configuration.minServerVersion
+            try? await sendRawWithoutSessionGate(.reqManagedAccts, on: connection, serverVersion: sv)
+        }
+
+        waiter?.resume()
+    }
+
+    private func failHandshakeIfPending(generation: UInt64, error: IBClientError) {
+        guard generation == connectionGeneration,
+              var handshake = activeHandshake,
+              !handshake.completed
+        else {
+            return
+        }
+        handshake.fallbackTask?.cancel()
+        handshake.fallbackTask = nil
+        handshake.failure = error
+        let waiter = handshake.continuation
+        handshake.continuation = nil
+        activeHandshake = handshake
+        waiter?.resume(throwing: error)
+    }
+
+    // MARK: - 30 s `reqCurrentTime` Heartbeat Loop
+
+    private func startHeartbeatLoop(generation: UInt64) {
+        heartbeatTask?.cancel()
+        let interval = configuration.heartbeatIntervalSeconds
+        let clock = self.clock
+        heartbeatTask = Task {
+            while !Task.isCancelled {
+                do {
+                    try await clock.sleep(seconds: interval)
+                } catch {
+                    return
+                }
+                let keepRunning = await self.handleHeartbeatTick(generation: generation)
+                if !keepRunning {
+                    return
+                }
+            }
+        }
+    }
+
+    private func handleHeartbeatTick(generation: UInt64) async -> Bool {
+        guard generation == connectionGeneration, state.isConnectedToGateway else {
+            return false
+        }
+
+        if awaitingHeartbeatReply {
+            missedHeartbeatCount += 1
+            if missedHeartbeatCount >= configuration.maxMissedHeartbeats {
+                let missed = missedHeartbeatCount
+                let timeoutInstant = clock.now
+                outageLostAt = outageLostAt ?? timeoutInstant
+                emit(.heartbeatTimedOut(missedCount: missed, at: timeoutInstant))
+                await tearDownSession(
+                    reason: .heartbeatTimedOut(missedCount: missed),
+                    clearSubscriptions: false
+                )
+                return false
+            }
+        }
+
+        awaitingHeartbeatReply = true
+        heartbeatsSentCount += 1
+        do {
+            try await send(.reqCurrentTime)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    // MARK: - Outbound Request Sending
+
+    /// Paces `request` through `PacingScheduler` and writes its encoded wire frame onto the active connection.
+    public func send(_ request: IBRequest) async throws {
+        guard let connection = frameConnection,
+              let serverVersion = activeServerVersion()
+        else {
+            throw IBClientError.notConnected
+        }
+        let generation = connectionGeneration
+        try await pacing.acquire(for: request)
+        guard generation == connectionGeneration,
+              let liveConnection = frameConnection
+        else {
+            throw IBClientError.notConnected
+        }
+        _ = connection
+        do {
+            try await liveConnection.sendRequest(request, serverVersion: serverVersion)
+        } catch {
+            throw mapToClientError(error)
+        }
+    }
+
+    private func sendSequence(_ requests: [IBRequest]) async throws {
+        for request in requests {
+            try await send(request)
+        }
+    }
+
+    private func sendRawWithoutSessionGate(
+        _ request: IBRequest,
+        on connection: IBFrameConnection,
+        serverVersion: IBServerVersion
+    ) async throws {
+        try await pacing.acquire(for: request)
+        do {
+            try await connection.sendRequest(request, serverVersion: serverVersion)
+        } catch {
+            throw mapToClientError(error)
+        }
+    }
+
+    private func activeServerVersion() -> IBServerVersion? {
+        if let sv = state.session?.serverVersion {
+            return sv
+        }
+        return nil
+    }
+
+    // MARK: - Reference-Counted Subscriptions (`MarketDataBudget` + Standing Replay)
+
+    /// Sets and remembers `IBMarketDataType` (`1..4`), replaying it automatically after `1101` or socket reconnect.
+    public func setMarketDataType(_ type: IBMarketDataType) async throws {
+        desiredMarketDataType = type
+        try await send(.reqMarketDataType(IBMarketDataTypeRequest(type: type)))
+    }
+
+    /// Acquires or shares a reference-counted market-data quote line (`95/100` budget; `.alert` lines shed first at `96th` line or error `101`).
+    @discardableResult
+    public func subscribeMarketData(
+        target: IBSubscriptionTarget,
+        role: IBQuoteConsumerRole = .foreground,
+        genericTickList: String = "",
+        marketDataOptions: [String: String] = [:]
+    ) async throws -> IBQuoteLineEntry {
+        guard state.isConnectedToGateway else {
+            throw IBClientError.notConnected
+        }
+        let outcome = marketDataBudget.acquireQuote(
+            target: target,
+            role: role,
+            genericTickList: genericTickList,
+            marketDataOptions: marketDataOptions,
+            allocateReqId: { self.allocateRequestId() }
+        )
+        for shed in outcome.shedLines {
+            emit(.quoteLineShed(shed))
+        }
+        try await sendSequence(outcome.wireRequests)
+        await emitBudgetSnapshot()
+        return outcome.entry
+    }
+
+    /// Releases one reader lease on `target`'s quote subscription, sending `cancelMktData` only when the last reader leaves.
+    public func unsubscribeMarketData(
+        target: IBSubscriptionTarget,
+        role: IBQuoteConsumerRole = .foreground
+    ) async throws {
+        let requests = marketDataBudget.releaseQuote(
+            target: target,
+            role: role,
+            allocateReqId: { self.allocateRequestId() }
+        )
+        if marketDataBudget.quoteEntry(for: target) == nil {
+            quoteSnapshotsByTargetKey.removeValue(forKey: target.key)
+        }
+        if state.isConnectedToGateway, !requests.isEmpty {
+            try await sendSequence(requests)
+        }
+        await emitBudgetSnapshot()
+    }
+
+    /// Latest accumulated decimal-accurate quote snapshot for `target`, if subscribed.
+    public func quoteSnapshot(for target: IBSubscriptionTarget) -> IBLiveQuoteSnapshot? {
+        quoteSnapshotsByTargetKey[target.key]
+    }
+
+    /// Unsubscribed Level 2 depth exchanges noted via `2152` for `target`.
+    public func depthUnsubscribedExchanges(for target: IBSubscriptionTarget) -> [String] {
+        depthUnsubscribedExchangesByTargetKey[target.key] ?? []
+    }
+
+    /// Acquires or shares a reference-counted Level 2 market-depth line (`<= 3` lines, LRU eviction).
+    @discardableResult
+    public func subscribeMarketDepth(
+        target: IBSubscriptionTarget,
+        numRows: Int32 = 10,
+        isSmartDepth: Bool = true,
+        marketDepthOptions: [String: String] = [:]
+    ) async throws -> IBDepthLineEntry? {
+        guard state.isConnectedToGateway else {
+            throw IBClientError.notConnected
+        }
+        let (entry, requests) = marketDataBudget.acquireDepth(
+            target: target,
+            numRows: numRows,
+            isSmartDepth: isSmartDepth,
+            marketDepthOptions: marketDepthOptions,
+            allocateReqId: { self.allocateRequestId() }
+        )
+        try await sendSequence(requests)
+        await emitBudgetSnapshot()
+        return entry
+    }
+
+    /// Releases one reader lease on `target`'s Level 2 market-depth subscription.
+    public func unsubscribeMarketDepth(target: IBSubscriptionTarget) async throws {
+        let requests = marketDataBudget.releaseDepth(target: target)
+        if marketDataBudget.activeDepthLines.first(where: { $0.target.key == target.key }) == nil {
+            depthUnsubscribedExchangesByTargetKey.removeValue(forKey: target.key)
+        }
+        if state.isConnectedToGateway, !requests.isEmpty {
+            try await sendSequence(requests)
+        }
+        await emitBudgetSnapshot()
+    }
+
+    /// Acquires or shares a reference-counted tick-by-tick Time & Sales stream (`<= 3` streams, `STK` only).
+    @discardableResult
+    public func subscribeTickByTick(
+        target: IBSubscriptionTarget,
+        tickType: String = "AllLast",
+        numberOfTicks: Int32 = 0,
+        ignoreSize: Bool = false
+    ) async throws -> IBTickByTickLineEntry? {
+        guard state.isConnectedToGateway else {
+            throw IBClientError.notConnected
+        }
+        let (entry, requests) = marketDataBudget.acquireTickByTick(
+            target: target,
+            tickType: tickType,
+            numberOfTicks: numberOfTicks,
+            ignoreSize: ignoreSize,
+            allocateReqId: { self.allocateRequestId() }
+        )
+        try await sendSequence(requests)
+        await emitBudgetSnapshot()
+        return entry
+    }
+
+    /// Releases one reader lease on `target`'s tick-by-tick Time & Sales stream.
+    public func unsubscribeTickByTick(
+        target: IBSubscriptionTarget,
+        tickType: String = "AllLast"
+    ) async throws {
+        let requests = marketDataBudget.releaseTickByTick(target: target, tickType: tickType)
+        if state.isConnectedToGateway, !requests.isEmpty {
+            try await sendSequence(requests)
+        }
+        await emitBudgetSnapshot()
+    }
+
+    /// Acquires or shares a `keepUpToDate` live candlestick subscription (`PacingScheduler` + `MarketDataBudget` shared 95/100 pool).
+    @discardableResult
+    public func subscribeLiveBars(
+        streamKey: IBLiveBarStreamKey,
+        formatDate: Int32 = 1,
+        chartOptions: [String: String] = [:]
+    ) async throws -> IBLiveBarLineEntry {
+        guard state.isConnectedToGateway else {
+            throw IBClientError.notConnected
+        }
+        let outcome = marketDataBudget.acquireLiveBars(
+            streamKey: streamKey,
+            formatDate: formatDate,
+            chartOptions: chartOptions,
+            allocateReqId: { self.allocateRequestId() }
+        )
+        for shed in outcome.shedLines {
+            emit(.quoteLineShed(shed))
+        }
+        try await sendSequence(outcome.wireRequests)
+        await emitBudgetSnapshot()
+        return outcome.entry
+    }
+
+    /// Releases one reader lease on `streamKey`'s `keepUpToDate` live candlestick subscription.
+    public func unsubscribeLiveBars(streamKey: IBLiveBarStreamKey) async throws {
+        let requests = marketDataBudget.releaseLiveBars(
+            streamKey: streamKey,
+            allocateReqId: { self.allocateRequestId() }
+        )
+        if state.isConnectedToGateway, !requests.isEmpty {
+            try await sendSequence(requests)
+        }
+        await emitBudgetSnapshot()
+    }
+
+    /// Acquires or shares a market scanner subscription (`<= 10` active scanners, clamped to `<= 50` rows).
+    @discardableResult
+    public func subscribeScanner(
+        _ subscription: IBScannerSubscription
+    ) async throws -> IBScannerLineEntry {
+        guard state.isConnectedToGateway else {
+            throw IBClientError.notConnected
+        }
+        let (entry, _, requests) = marketDataBudget.acquireScanner(
+            subscription: subscription,
+            allocateReqId: { self.allocateRequestId() }
+        )
+        try await sendSequence(requests)
+        await emitBudgetSnapshot()
+        return entry
+    }
+
+    /// Releases one reader lease on a market scanner subscription.
+    public func unsubscribeScanner(_ subscription: IBScannerSubscription) async throws {
+        let requests = marketDataBudget.releaseScanner(subscription: subscription)
+        if state.isConnectedToGateway, !requests.isEmpty {
+            try await sendSequence(requests)
+        }
+        await emitBudgetSnapshot()
+    }
+
+    /// Subscribes standing account positions (`REQ_POSITIONS`, replayed on `1101` / reconnect).
+    public func subscribePositions() async throws {
+        isPositionsSubscribed = true
+        try await send(.reqPositions)
+    }
+
+    public func unsubscribePositions() async throws {
+        isPositionsSubscribed = false
+        if state.isConnectedToGateway {
+            try await send(.cancelPositions)
+        }
+    }
+
+    /// Subscribes standing `REQ_ACCT_DATA` account values/portfolio updates for `account`.
+    public func subscribeAccountUpdates(account: String) async throws {
+        subscribedAccountUpdatesCode = account
+        try await send(.reqAcctData(IBAccountDataRequest(subscribe: true, acctCode: account)))
+    }
+
+    public func unsubscribeAccountUpdates(account: String) async throws {
+        if subscribedAccountUpdatesCode == account {
+            subscribedAccountUpdatesCode = nil
+        }
+        if state.isConnectedToGateway {
+            try await send(.reqAcctData(IBAccountDataRequest(subscribe: false, acctCode: account)))
+        }
+    }
+
+    /// Subscribes standing 3-minute `REQ_ACCOUNT_SUMMARY` updates (`group`, `tags`), replayed on `1101` / reconnect.
+    @discardableResult
+    public func subscribeAccountSummary(group: String = "All", tags: String) async throws -> Int32 {
+        let key = "\(group)|\(tags)"
+        if let existing = standingAccountSummaries[key] {
+            return existing.reqId
+        }
+        let reqId = allocateRequestId()
+        standingAccountSummaries[key] = StandingAccountSummarySub(reqId: reqId, group: group, tags: tags)
+        try await send(.reqAccountSummary(IBAccountSummaryRequest(reqId: reqId, group: group, tags: tags)))
+        return reqId
+    }
+
+    public func unsubscribeAccountSummary(reqId: Int32) async throws {
+        if let match = standingAccountSummaries.first(where: { $0.value.reqId == reqId }) {
+            standingAccountSummaries.removeValue(forKey: match.key)
+        }
+        if state.isConnectedToGateway {
+            try await send(.cancelAccountSummary(IBCancelAccountSummaryRequest(reqId: reqId)))
+        }
+    }
+
+    /// Subscribes standing account-level `REQ_PNL` updates, replayed on `1101` / reconnect.
+    @discardableResult
+    public func subscribePnL(account: String, modelCode: String = "") async throws -> Int32 {
+        let key = "\(account)|\(modelCode)"
+        if let existing = standingPnLSubscriptions[key] {
+            return existing.reqId
+        }
+        let reqId = allocateRequestId()
+        standingPnLSubscriptions[key] = StandingPnLSub(reqId: reqId, account: account, modelCode: modelCode)
+        try await send(.reqPnL(IBPnLRequest(reqId: reqId, account: account, modelCode: modelCode)))
+        return reqId
+    }
+
+    public func unsubscribePnL(reqId: Int32) async throws {
+        if let match = standingPnLSubscriptions.first(where: { $0.value.reqId == reqId }) {
+            standingPnLSubscriptions.removeValue(forKey: match.key)
+        }
+        if state.isConnectedToGateway {
+            try await send(.cancelPnL(IBCancelPnLRequest(reqId: reqId)))
+        }
+    }
+
+    /// Subscribes standing per-position `REQ_PNL_SINGLE` updates, replayed on `1101` / reconnect.
+    @discardableResult
+    public func subscribePnLSingle(account: String, modelCode: String = "", conId: Int32) async throws -> Int32 {
+        let key = "\(account)|\(modelCode)|\(conId)"
+        if let existing = standingPnLSingleSubscriptions[key] {
+            return existing.reqId
+        }
+        let reqId = allocateRequestId()
+        standingPnLSingleSubscriptions[key] = StandingPnLSingleSub(
+            reqId: reqId,
+            account: account,
+            modelCode: modelCode,
+            conId: conId
+        )
+        try await send(.reqPnLSingle(IBPnLSingleRequest(reqId: reqId, account: account, modelCode: modelCode, conId: conId)))
+        return reqId
+    }
+
+    public func unsubscribePnLSingle(reqId: Int32) async throws {
+        if let match = standingPnLSingleSubscriptions.first(where: { $0.value.reqId == reqId }) {
+            standingPnLSingleSubscriptions.removeValue(forKey: match.key)
+        }
+        if state.isConnectedToGateway {
+            try await send(.cancelPnLSingle(IBCancelPnLSingleRequest(reqId: reqId)))
+        }
+    }
+
+    /// Subscribes exchange news bulletins (`REQ_NEWS_BULLETINS`), replayed on `1101` / reconnect.
+    public func subscribeNewsBulletins(allMessages: Bool = true) async throws {
+        standingNewsBulletinsAllMessages = allMessages
+        try await send(.reqNewsBulletins(IBNewsBulletinsRequest(allMessages: allMessages)))
+    }
+
+    public func unsubscribeNewsBulletins() async throws {
+        standingNewsBulletinsAllMessages = nil
+        if state.isConnectedToGateway {
+            try await send(.cancelNewsBulletins)
+        }
+    }
+
+    /// Current `BrokerDataBudget` snapshot combining `MarketDataBudget` and `PacingScheduler`'s 10-minute history counter.
+    public func currentDataBudget() async -> BrokerDataBudget {
+        let histWeight = await pacing.historyWeightUsedInWindow()
+        let paused = state.session?.isPausedByCompetingSession ?? false
+        return marketDataBudget.brokerDataBudget(
+            historyRequestsLast10Min: histWeight,
+            historyRequestsPer10MinLimit: configuration.pacing.maxHistoryWeightPer10Min,
+            isPausedByCompetingSession: paused
+        )
+    }
+
+    // MARK: - High-Level One-Shot Queries (Config, Contracts, `SCHEDULE`, Search, Scanner, Two-Step What-If Preview)
+
+    /// Reads Gateway configuration (`REQ_CONFIG`, `sv >= 219`), updating session `isReadOnlyAPI` from `api.settings.readOnlyApi`.
+    public func fetchConfig() async throws -> IBConfigResponseEvent {
+        let reqId = allocateRequestId()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                configWaiters[reqId] = continuation
+                Task {
+                    do {
+                        try await self.send(.reqConfig(IBConfigRequest(reqId: reqId)))
+                    } catch {
+                        self.failConfigWaiter(reqId: reqId, error: error)
+                    }
+                }
+            }
+        } onCancel: {
+            Task { await self.failConfigWaiter(reqId: reqId, error: CancellationError()) }
+        }
+    }
+
+    /// Fetches all `IBContractDataEvent` rows for `contract` until `CONTRACT_DATA_END` (`IN 52`).
+    public func fetchContractDetails(_ contract: IBWireContract) async throws -> [IBContractDataEvent] {
+        let reqId = allocateRequestId()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                contractDetailsWaiters[reqId] = ContractDetailsWaiter(continuation: continuation)
+                Task {
+                    do {
+                        try await self.send(.reqContractData(IBContractDataRequest(reqId: reqId, contract: contract)))
+                    } catch {
+                        self.failContractDetailsWaiter(reqId: reqId, error: error)
+                    }
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelContractDetailsWaiter(reqId: reqId) }
+        }
+    }
+
+    /// Queries IB historical `SCHEDULE` (`whatToShow: "SCHEDULE"`, `barSizeSetting: "1 day"`, paced via `PacingScheduler`).
+    public func fetchHistoricalSchedule(
+        contract: IBWireContract,
+        duration: String = "35 D",
+        useRTH: Bool = true,
+        endDateTime: String = ""
+    ) async throws -> IBHistoricalScheduleEvent {
+        let reqId = allocateRequestId()
+        let request = IBHistoricalDataRequest(
+            reqId: reqId,
+            contract: contract,
+            endDateTime: endDateTime,
+            barSizeSetting: "1 day",
+            duration: duration,
+            useRTH: useRTH,
+            whatToShow: "SCHEDULE",
+            formatDate: 1,
+            keepUpToDate: false
+        )
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                historicalScheduleWaiters[reqId] = continuation
+                Task {
+                    do {
+                        try await self.send(.reqHistoricalData(request))
+                    } catch {
+                        self.failHistoricalScheduleWaiter(reqId: reqId, error: error)
+                    }
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelHistoricalScheduleWaiter(reqId: reqId) }
+        }
+    }
+
+    /// Builds a contract's `SessionSchedule` from `IBWireContractDetails`, automatically querying `whatToShow: "SCHEDULE"`
+    /// when `liquidHours` is missing or contains a post-23x5 full-day span (`liquidHoursIsFullDaySpan == true`) so regular-session edges
+    /// from `SCHEDULE` are preferred while keeping `HoursParser`'s inference as the fallback (`ANSWERS.md` T02, `PLAN.md` T21 §4).
+    public func resolveContractSchedule(
+        for domainContract: Contract,
+        details: IBWireContractDetails,
+        wireContract: IBWireContract? = nil,
+        underlyingForOptionSchedule: IBWireContract? = nil,
+        historicalDuration: String = "35 D",
+        alwaysFetchHistoricalCalendar: Bool = false
+    ) async -> (schedule: SessionSchedule, queriedHistoricalSchedule: Bool) {
+        let sv = activeServerVersion() ?? configuration.maxServerVersion
+        let supportsEarly = sv.supportsEarlySession
+
+        let base: SessionSchedule
+        switch domainContract.kind {
+        case .stock, .etf:
+            base = SessionSchedule(profile: .usEquities, hasEarlySession: supportsEarly)
+        case .option:
+            base = .usOptions
+        case .index:
+            base = .usIndices
+        }
+
+        let parsed = try? HoursParser.parse(
+            tradingHours: details.tradingHours ?? domainContract.tradingHours,
+            liquidHours: details.liquidHours ?? domainContract.liquidHours,
+            timeZoneId: details.timeZoneId
+        )
+
+        var workingSchedule: SessionSchedule
+        if let parsed {
+            workingSchedule = base.applying(
+                parsedHours: parsed,
+                hasEarlySession: (domainContract.kind == .stock || domainContract.kind == .etf) ? supportsEarly : false,
+                allowExtendedUpgrade: domainContract.kind != .index
+            )
+        } else {
+            workingSchedule = base
+        }
+
+        let hasAmbiguousRegularEdges: Bool = {
+            guard let parsed else {
+                return details.liquidHours == nil && domainContract.liquidHours == nil
+            }
+            if details.liquidHours == nil && domainContract.liquidHours == nil {
+                return true
+            }
+            return parsed.daysByTradeDate.values.contains(where: \.liquidHoursIsFullDaySpan)
+        }()
+
+        guard hasAmbiguousRegularEdges || alwaysFetchHistoricalCalendar else {
+            return (workingSchedule, false)
+        }
+
+        // `GATEWAY-FACTS.md` §Hours: options refuse `SCHEDULE` with `162 ("No data of type EODChart")`; use underlying if provided.
+        let scheduleTargetContract: IBWireContract?
+        if domainContract.kind == .option {
+            scheduleTargetContract = underlyingForOptionSchedule
+        } else {
+            scheduleTargetContract = wireContract ?? IBWireContract(domainContract: domainContract)
+        }
+
+        guard let queryContract = scheduleTargetContract else {
+            return (workingSchedule, false)
+        }
+
+        do {
+            let scheduleEvent = try await fetchHistoricalSchedule(
+                contract: queryContract,
+                duration: historicalDuration,
+                useRTH: true
+            )
+            let converted = IBHistoricalScheduleConverter.parse(scheduleEvent)
+            let scheduleByDate = Dictionary(uniqueKeysWithValues: converted.days.map { ($0.tradeDate, $0) })
+
+            // Prefer `SCHEDULE` regular-session edges over `HoursParser`'s full-day `liquidHours` inference (`ANSWERS.md` T02).
+            if let parsed {
+                var upgradedDays = parsed.daysByTradeDate
+                for (date, daySummary) in upgradedDays where daySummary.liquidHoursIsFullDaySpan {
+                    if let histDay = scheduleByDate[date],
+                       let regOpen = histDay.regularOpenMinute,
+                       let regClose = histDay.regularCloseMinute
+                    {
+                        let isHalf = regClose <= 810
+                        let extClose: Int?
+                        if let existingExt = daySummary.extendedCloseMinute {
+                            extClose = existingExt
+                        } else {
+                            extClose = isHalf ? 1_020 : TradeDate.rollMinuteET
+                        }
+                        upgradedDays[date] = ParsedTradeDayHours(
+                            tradeDate: date,
+                            isClosed: false,
+                            isHalfDay: isHalf,
+                            tradingIntervals: daySummary.tradingIntervals,
+                            liquidIntervals: histDay.liquidIntervals.isEmpty ? daySummary.liquidIntervals : histDay.liquidIntervals,
+                            regularOpenMinute: regOpen,
+                            regularCloseMinute: regClose,
+                            extendedCloseMinute: extClose,
+                            includesEarlyInTradingHours: daySummary.includesEarlyInTradingHours,
+                            hasEarlyPauseGap: daySummary.hasEarlyPauseGap,
+                            liquidHoursIsFullDaySpan: false
+                        )
+                    }
+                }
+                let upgradedParsed = ParsedContractHours(
+                    sourceTimeZoneIdentifier: parsed.sourceTimeZoneIdentifier,
+                    tradingIntervals: parsed.tradingIntervals,
+                    liquidIntervals: parsed.liquidIntervals,
+                    closedDates: parsed.closedDates,
+                    gaps: parsed.gaps,
+                    daysByTradeDate: upgradedDays
+                )
+                workingSchedule = base.applying(
+                    parsedHours: upgradedParsed,
+                    hasEarlySession: (domainContract.kind == .stock || domainContract.kind == .etf) ? supportsEarly : false,
+                    allowExtendedUpgrade: domainContract.kind != .index
+                )
+            }
+
+            if let range = converted.coveredRange {
+                // Only apply historical holiday fill across dates up to the latest date returned by `SCHEDULE`
+                // so future open days from `ContractDetails` are never marked as missing holidays.
+                let knownOpenDates = workingSchedule.parsedOverrides.filter { !$0.value.isClosed }.map(\.key)
+                var mergedDays = converted.days
+                for openDate in knownOpenDates where range.contains(openDate) && scheduleByDate[openDate] == nil {
+                    if let existing = workingSchedule.parsedOverrides[openDate] {
+                        mergedDays.append(
+                            HistoricalDaySchedule(
+                                tradeDate: openDate,
+                                tradingIntervals: existing.tradingIntervals,
+                                liquidIntervals: existing.liquidIntervals,
+                                regularOpenMinute: existing.regularOpenMinute,
+                                regularCloseMinute: existing.regularCloseMinute,
+                                extendedCloseMinute: existing.extendedCloseMinute,
+                                includesEarlyInTradingHours: existing.includesEarlyInTradingHours,
+                                hasEarlyPauseGap: existing.hasEarlyPauseGap
+                            )
+                        )
+                    }
+                }
+                workingSchedule = workingSchedule.applyingHistoricalSchedule(
+                    days: mergedDays,
+                    coveredRange: range
+                )
+            }
+
+            return (workingSchedule, true)
+        } catch {
+            // Keep `HoursParser` inference as fallback when `SCHEDULE` is refused or unavailable (`ANSWERS.md` T02).
+            return (workingSchedule, true)
+        }
+    }
+
+    /// Searches matching symbols via `REQ_MATCHING_SYMBOLS` (`OUT 81`), normalizing share-class punctuation (`BRK.B` -> `BRK B`)
+    /// and enforcing `1 s` spacing through `PacingScheduler` (`GATEWAY-FACTS.md` §Search).
+    public func searchSymbols(pattern: String) async throws -> [IBWireContractDescription] {
+        let normalizedPattern = Contract.normalizeSymbolSearchQuery(pattern)
+        guard !normalizedPattern.isEmpty else { return [] }
+        let reqId = allocateRequestId()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                symbolSearchWaiters[reqId] = continuation
+                Task {
+                    do {
+                        try await self.send(
+                            .reqMatchingSymbols(IBMatchingSymbolsRequest(reqId: reqId, pattern: normalizedPattern))
+                        )
+                    } catch {
+                        self.failSymbolSearchWaiter(reqId: reqId, error: error)
+                    }
+                }
+            }
+        } onCancel: {
+            Task { await self.failSymbolSearchWaiter(reqId: reqId, error: CancellationError()) }
+        }
+    }
+
+    /// Executes a one-shot market scanner query, returning `[]` cleanly when IB Gateway answers with error `165` (`"no items retrieved"`; `ANSWERS.md`).
+    public func runScannerSnapshot(_ subscription: IBScannerSubscription) async throws -> [IBScannerDataElement] {
+        var clamped = subscription
+        let maxRows = configuration.budget.scannerRowsLimit
+        let requestedRows = Int(clamped.numberOfRows ?? Int32(maxRows))
+        clamped.numberOfRows = Int32(max(1, min(requestedRows, maxRows)))
+
+        let reqId = allocateRequestId()
+        let rows: [IBScannerDataElement] = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                scannerSnapshotWaiters[reqId] = continuation
+                Task {
+                    do {
+                        try await self.send(
+                            .reqScannerSubscription(
+                                IBScannerSubscriptionRequest(reqId: reqId, subscription: clamped)
+                            )
+                        )
+                    } catch {
+                        self.failScannerSnapshotWaiter(reqId: reqId, error: error)
+                    }
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelScannerSnapshotWaiter(reqId: reqId) }
+        }
+
+        if state.isConnectedToGateway {
+            try? await send(.cancelScannerSubscription(IBCancelScannerSubscriptionRequest(reqId: reqId)))
+        }
+        return rows
+    }
+
+    /// Executes a what-if order preview (`whatIf = true`), waiting up to `3 s` for the margin-bearing `openOrder` frame in IB's two-step
+    /// preview sequence and joining `warningText`, `suggestedSize`, and any trailing `201` rejection (`ANSWERS.md`, `GATEWAY-FACTS.md` §Previews).
+    public func previewOrder(
+        contract: IBWireContract,
+        order rawOrder: IBWireOrder,
+        attachedOrders: IBWireAttachedOrders? = nil
+    ) async throws -> IBOrderPreviewResult {
+        let orderId = try allocateOrderId()
+        var whatIfOrder = rawOrder
+        whatIfOrder.orderId = orderId
+        whatIfOrder.whatIf = true
+        if whatIfOrder.transmit == nil {
+            whatIfOrder.transmit = true
+        }
+
+        let request = IBPlaceOrderRequest(
+            orderId: orderId,
+            contract: contract,
+            order: whatIfOrder,
+            attachedOrders: attachedOrders
+        )
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                orderPreviewWaiters[orderId] = OrderPreviewAccumulator(
+                    orderId: orderId,
+                    contract: contract,
+                    order: whatIfOrder,
+                    continuation: continuation
+                )
+                Task {
+                    do {
+                        try await self.send(.placeOrder(request))
+                    } catch {
+                        self.failOrderPreviewWaiter(orderId: orderId, error: error)
+                    }
+                }
+            }
+        } onCancel: {
+            Task { await self.failOrderPreviewWaiter(orderId: orderId, error: CancellationError()) }
+        }
+    }
+
+    // MARK: - Inbound Frame Loop & Event Dispatch
+
+    private func runInboundLoop(
+        connection: IBFrameConnection,
+        serverVersion: IBServerVersion,
+        generation: UInt64
+    ) async {
+        do {
+            while !Task.isCancelled && generation == connectionGeneration {
+                guard let event = try await connection.readEvent(serverVersion: serverVersion) else {
+                    // Clean EOF from transport.
+                    if generation == connectionGeneration {
+                        await handleUnexpectedTransportEnd(reason: .transportClosed)
+                    }
+                    return
+                }
+                if generation != connectionGeneration {
+                    return
+                }
+                await handleInboundWireEvent(event, generation: generation)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            if generation == connectionGeneration {
+                await handleUnexpectedTransportEnd(
+                    reason: .transportFailed(String(describing: error))
+                )
+            }
+        }
+    }
+
+    private func handleInboundWireEvent(_ event: IBEvent, generation: UInt64) async {
+        emit(.wireEvent(event))
+
+        switch event {
+        case .nextValidId(let nextValid):
+            handleNextValidId(nextValid, generation: generation)
+
+        case .managedAccounts(let managed):
+            handleManagedAccounts(managed)
+
+        case .currentTime(let timeEvent):
+            awaitingHeartbeatReply = false
+            missedHeartbeatCount = 0
+            lastServerTimeEpochSeconds = timeEvent.currentTime
+            lastHeartbeatAckAt = clock.now
+
+        case .currentTimeInMillis(let millisEvent):
+            awaitingHeartbeatReply = false
+            missedHeartbeatCount = 0
+            lastServerTimeEpochSeconds = millisEvent.currentTimeInMillis / 1_000
+            lastHeartbeatAckAt = clock.now
+
+        case .configResponse(let configEvent):
+            if let readOnly = configEvent.api?.settings?.readOnlyApi {
+                updateSessionReadOnly(readOnly)
+            }
+            if let waiter = configWaiters.removeValue(forKey: configEvent.reqId) {
+                waiter.resume(returning: configEvent)
+            }
+
+        case .contractData(let cd):
+            if var waiter = contractDetailsWaiters[cd.reqId] {
+                waiter.events.append(cd)
+                contractDetailsWaiters[cd.reqId] = waiter
+            }
+
+        case .contractDataEnd(let cdEnd):
+            if let waiter = contractDetailsWaiters.removeValue(forKey: cdEnd.reqId) {
+                waiter.continuation.resume(returning: waiter.events)
+            }
+
+        case .historicalSchedule(let scheduleEvent):
+            if let waiter = historicalScheduleWaiters.removeValue(forKey: scheduleEvent.reqId) {
+                waiter.resume(returning: scheduleEvent)
+            }
+
+        case .symbolSamples(let samplesEvent):
+            if let waiter = symbolSearchWaiters.removeValue(forKey: samplesEvent.reqId) {
+                waiter.resume(returning: samplesEvent.contractDescriptions)
+            }
+
+        case .scannerData(let scannerEvent):
+            if let waiter = scannerSnapshotWaiters.removeValue(forKey: scannerEvent.reqId) {
+                waiter.resume(returning: scannerEvent.elements)
+            }
+
+        case .openOrder(let openOrderEvent):
+            handleOpenOrder(openOrderEvent)
+
+        case .tickPrice(let tickPrice):
+            handleQuoteTick(reqId: tickPrice.reqId) { $0.applyTickPrice(tickPrice) }
+
+        case .tickSize(let tickSize):
+            handleQuoteTick(reqId: tickSize.reqId) { $0.applyTickSize(tickSize) }
+
+        case .tickGeneric(let tickGeneric):
+            handleQuoteTick(reqId: tickGeneric.reqId) { $0.applyTickGeneric(tickGeneric) }
+
+        case .tickString(let tickString):
+            handleQuoteTick(reqId: tickString.reqId) { $0.applyTickString(tickString) }
+
+        case .marketDataType(let mdTypeEvent):
+            if let kind = mdTypeEvent.kind {
+                handleQuoteTick(reqId: mdTypeEvent.reqId) { $0.applyMarketDataType(kind) }
+            }
+
+        case .errorMessage(let errorEvent):
+            await handleErrorMessage(errorEvent, generation: generation)
+
+        default:
+            break
+        }
+    }
+
+    private func handleNextValidId(_ event: IBNextValidIdEvent, generation: UInt64) {
+        if let current = nextOrderIdCounter {
+            nextOrderIdCounter = max(current, event.orderId)
+        } else {
+            nextOrderIdCounter = event.orderId
+        }
+        syncSessionSnapshotOrderId(nextOrderIdCounter ?? event.orderId)
+
+        guard var handshake = activeHandshake, !handshake.completed else {
+            return
+        }
+        handshake.receivedNextValidId = event.orderId
+
+        if handshake.receivedManagedAccounts != nil {
+            handshake.fallbackTask?.cancel()
+            handshake.fallbackTask = nil
+            handshake.completed = true
+            let waiter = handshake.continuation
+            handshake.continuation = nil
+            activeHandshake = handshake
+            waiter?.resume()
+        } else {
+            // Gate passed, wait up to `managedAccountsFallbackDelaySeconds` (`2.0 s`) for out-of-order `ManagedAccounts`.
+            handshake.fallbackTask?.cancel()
+            let delay = configuration.managedAccountsFallbackDelaySeconds
+            let clock = self.clock
+            handshake.fallbackTask = Task {
+                do {
+                    try await clock.sleep(seconds: delay)
+                    await self.onManagedAccountsFallbackTimerFired(generation: generation)
+                } catch {
+                    // Cancelled when `ManagedAccounts` arrives before the 2 s fallback deadline.
+                }
+            }
+            activeHandshake = handshake
+        }
+    }
+
+    private func handleManagedAccounts(_ event: IBManagedAccountsEvent) {
+        let accounts = event.accounts
+
+        if var handshake = activeHandshake, !handshake.completed {
+            handshake.receivedManagedAccounts = accounts
+            handshake.fallbackTask?.cancel()
+            handshake.fallbackTask = nil
+            if handshake.receivedNextValidId != nil {
+                handshake.completed = true
+                let waiter = handshake.continuation
+                handshake.continuation = nil
+                activeHandshake = handshake
+                waiter?.resume()
+            } else {
+                activeHandshake = handshake
+            }
+        }
+
+        updateSessionManagedAccounts(accounts)
+        emit(.managedAccountsUpdated(accounts))
+    }
+
+    private func handleQuoteTick(reqId: Int32, mutate: (inout IBLiveQuoteSnapshot) -> Void) {
+        guard let entry = marketDataBudget.quoteEntry(forReqId: reqId) else { return }
+        var snapshot = quoteSnapshotsByTargetKey[entry.target.key] ?? IBLiveQuoteSnapshot()
+        mutate(&snapshot)
+        quoteSnapshotsByTargetKey[entry.target.key] = snapshot
+        emit(.quoteSnapshotUpdated(target: entry.target, reqId: reqId, quote: snapshot))
+    }
+
+    // MARK: - Two-Step What-If Preview Coordinator (`ANSWERS.md`, `GATEWAY-FACTS.md` §Previews)
+
+    private func handleOpenOrder(_ event: IBOpenOrderEvent) {
+        guard var acc = orderPreviewWaiters[event.orderId], !acc.completed else {
+            return
+        }
+
+        acc.latestContract = event.contract
+        acc.latestOrder = event.order
+        if let warn = event.orderState.warningText?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !warn.isEmpty,
+           !acc.warnings.contains(warn)
+        {
+            acc.warnings.append(warn)
+        }
+
+        let stateHasMargins = event.orderState.hasMarginFigures
+            || event.orderState.hasOutsideRTHMarginFigures
+            || event.orderState.suggestedSize != nil
+            || event.orderState.rejectReason != nil
+
+        if !stateHasMargins {
+            // Step 1 of IB's two-step preview: warning-only `openOrder` with placeholder `0` commission.
+            // Keep the warning and wait up to `3.0 s` (`previewMarginWaitTimeoutSeconds`) for the margin-bearing `openOrder`.
+            acc.firstWarningOnlyState = event.orderState
+            if acc.marginTimeoutTask == nil {
+                let orderId = event.orderId
+                let timeout = configuration.previewMarginWaitTimeoutSeconds
+                let clock = self.clock
+                acc.marginTimeoutTask = Task {
+                    do {
+                        try await clock.sleep(seconds: timeout)
+                        self.completeOrderPreviewOnMarginTimeout(orderId: orderId)
+                    } catch {
+                        // Cancelled once margins arrive.
+                    }
+                }
+            }
+            orderPreviewWaiters[event.orderId] = acc
+            return
+        }
+
+        // Margin-bearing `openOrder` arrived!
+        acc.marginTimeoutTask?.cancel()
+        acc.marginTimeoutTask = nil
+        if acc.firstWarningOnlyState != nil {
+            acc.receivedTwoStepUpdate = true
+        }
+        acc.marginState = mergePreviewOrderStates(
+            earlier: acc.firstWarningOnlyState,
+            later: event.orderState,
+            joinedWarnings: acc.warnings
+        )
+
+        let likelyFollowedBy201: Bool = {
+            if event.orderState.suggestedSize != nil || event.orderState.rejectReason != nil {
+                return true
+            }
+            if let eqAfter = event.orderState.equityWithLoanAfter,
+               let initAfter = event.orderState.initMarginAfter,
+               eqAfter < initAfter
+            {
+                return true
+            }
+            return false
+        }()
+
+        if likelyFollowedBy201 {
+            // Wait briefly for the trailing `201` rejection that IB sends right after `openOrder` with `suggestedSize` (`GATEWAY-FACTS.md` §Previews).
+            acc.awaitingTrailing201 = true
+            let orderId = event.orderId
+            let grace = configuration.previewTrailingRejectGraceSeconds
+            let clock = self.clock
+            acc.trailing201Task?.cancel()
+            acc.trailing201Task = Task {
+                do {
+                    try await clock.sleep(seconds: grace)
+                    self.completeOrderPreviewAfter201Grace(orderId: orderId, trailing201: nil)
+                } catch {
+                    // Cancelled as soon as `201` arrives.
+                }
+            }
+            orderPreviewWaiters[event.orderId] = acc
+        } else {
+            orderPreviewWaiters.removeValue(forKey: event.orderId)
+            acc.completed = true
+            let finalResult = buildPreviewResult(from: acc, trailing201: nil)
+            acc.continuation.resume(returning: finalResult)
+        }
+    }
+
+    private func completeOrderPreviewOnMarginTimeout(orderId: Int32) {
+        guard var acc = orderPreviewWaiters.removeValue(forKey: orderId), !acc.completed else {
+            return
+        }
+        acc.completed = true
+        acc.trailing201Task?.cancel()
+        let result = buildPreviewResult(from: acc, trailing201: nil)
+        acc.continuation.resume(returning: result)
+    }
+
+    private func completeOrderPreviewAfter201Grace(orderId: Int32, trailing201: IBClassifiedError?) {
+        guard var acc = orderPreviewWaiters.removeValue(forKey: orderId), !acc.completed else {
+            return
+        }
+        acc.completed = true
+        acc.marginTimeoutTask?.cancel()
+        acc.trailing201Task?.cancel()
+        let result = buildPreviewResult(from: acc, trailing201: trailing201)
+        acc.continuation.resume(returning: result)
+    }
+
+    private func mergePreviewOrderStates(
+        earlier: IBWireOrderState?,
+        later: IBWireOrderState,
+        joinedWarnings: [String]
+    ) -> IBWireOrderState {
+        var merged = later
+        if !joinedWarnings.isEmpty {
+            merged.warningText = joinedWarnings.joined(separator: "\n")
+        } else if merged.warningText == nil {
+            merged.warningText = earlier?.warningText
+        }
+        if merged.suggestedSize == nil {
+            merged.suggestedSize = earlier?.suggestedSize
+        }
+        if merged.rejectReason == nil {
+            merged.rejectReason = earlier?.rejectReason
+        }
+        return merged
+    }
+
+    private func buildPreviewResult(
+        from acc: OrderPreviewAccumulator,
+        trailing201: IBClassifiedError?
+    ) -> IBOrderPreviewResult {
+        var state = acc.marginState ?? acc.firstWarningOnlyState ?? IBWireOrderState()
+        var allWarnings = acc.warnings
+        if let trailing201 {
+            if state.rejectReason == nil {
+                state.rejectReason = trailing201.message
+            }
+            if !allWarnings.contains(trailing201.message) {
+                allWarnings.append(trailing201.message)
+            }
+        }
+        if !allWarnings.isEmpty {
+            state.warningText = allWarnings.joined(separator: "\n")
+        }
+        return IBOrderPreviewResult(
+            orderId: acc.orderId,
+            contract: acc.latestContract ?? acc.contract,
+            order: acc.latestOrder ?? acc.order,
+            orderState: state,
+            warnings: allWarnings,
+            suggestedSize: state.suggestedSize,
+            trailingRejection201: trailing201,
+            receivedTwoStepMarginUpdate: acc.receivedTwoStepUpdate
+        )
+    }
+
+    // MARK: - Error Classification, Pacing Feedback, Line Shedding & `1100`/`1101`/`1102` Recovery
+
+    private func handleErrorMessage(_ event: IBErrorMessageEvent, generation: UInt64) async {
+        let classified = IBErrorClassifier.classify(event)
+        emit(.classifiedError(classified))
+
+        switch classified.category {
+        case .maxMessageRateExceeded:
+            // Error `100`: halve outbound general message rate (`45 -> 22 -> 11 ...`).
+            let newRate = await pacing.noteMaxRateExceeded()
+            emit(.messageRateHalved(newMaxPerSecond: newRate))
+
+        case .maxMarketDataLinesReached:
+            // Error `101`: shed oldest `.alert`-only stream first and retry if foreground.
+            let resolution = marketDataBudget.handleMaxTickersError101(
+                failedReqId: event.id,
+                allocateReqId: { self.allocateRequestId() }
+            )
+            for shed in resolution.shedLines {
+                emit(.quoteLineShed(shed))
+            }
+            if !resolution.wireRequests.isEmpty {
+                try? await sendSequence(resolution.wireRequests)
+            }
+            await emitBudgetSnapshot()
+
+        case .historicalPacingViolation:
+            await pacing.noteHistoricalPacingViolation()
+            failPendingRequestWaiters(forReqId: event.id, classified: classified)
+
+        case .readOnlyAPI:
+            updateSessionReadOnly(true)
+            emit(.readOnlyDetected(code: classified.code, message: classified.message))
+            failPendingRequestWaiters(forReqId: event.id, classified: classified)
+
+        case .competingLiveSession:
+            updateSessionCompetingPause(true)
+            emit(.competingSessionPaused(message: classified.message))
+            await emitBudgetSnapshot()
+
+        case .dataFarmStatus:
+            if let farm = classified.farmStatus {
+                recordFarmStatus(farm)
+                emit(.farmStatusUpdated(farm))
+            }
+
+        case .depthUnsubscribedExchangesNote(let exchanges):
+            // Notice `2152`: a note naming unsubscribed depth venues, NOT an error (`ANSWERS.md`, `GATEWAY-FACTS.md`).
+            let depthEntry = marketDataBudget.depthEntry(forReqId: event.id)
+            if let target = depthEntry?.target, !exchanges.isEmpty {
+                depthUnsubscribedExchangesByTargetKey[target.key] = exchanges
+            }
+            emit(
+                .depthUnsubscribedExchangesNoted(
+                    reqId: event.id,
+                    target: depthEntry?.target,
+                    exchanges: exchanges,
+                    message: classified.message
+                )
+            )
+
+        case .emptyScannerResult:
+            // Error `165` `"no items retrieved"`: resolve one-shot scanner query as `[]`, NOT an error (`ANSWERS.md`).
+            if let waiter = scannerSnapshotWaiters.removeValue(forKey: event.id) {
+                waiter.resume(returning: [])
+            }
+
+        case .connectivityLost, .connectivityBrokenOnConnect:
+            // `1100` or `2110` (`IB-INTERFACES.md` §3): upstream IBKR link lost.
+            let lostInstant = outageLostAt ?? clock.now
+            outageLostAt = lostInstant
+            if let snap = state.session {
+                state = .upstreamOutage(session: snap, lostAt: lostInstant, code: classified.code)
+                emit(.sessionStateChanged(state))
+            }
+            emit(.connectivityLost(code: classified.code, lostAt: lostInstant, message: classified.message))
+
+        case .connectivityRestoredDataLost:
+            // `1101`: upstream IBKR link restored, subscriptions were wiped -> full restore replay!
+            await handleUpstreamRestored(subscriptionsPreservedByGateway: false)
+
+        case .connectivityRestoredDataMaintained:
+            // `1102`: upstream IBKR link restored, subscriptions were kept by IB Gateway -> do NOT re-subscribe lines!
+            await handleUpstreamRestored(subscriptionsPreservedByGateway: true)
+
+        case .clientIdInUse, .socketPortReset, .transportDisconnected:
+            let reason = IBSessionDisconnectReason.fatalGatewayError(
+                code: classified.code,
+                message: classified.message
+            )
+            failHandshakeIfPending(generation: generation, error: .classifiedGatewayError(classified))
+            await tearDownSession(reason: reason, clearSubscriptions: false)
+
+        default:
+            failPendingRequestWaiters(forReqId: event.id, classified: classified)
+        }
+    }
+
+    private func failPendingRequestWaiters(forReqId reqId: Int32, classified: IBClassifiedError) {
+        guard reqId != IBWireSentinels.noValidId else { return }
+
+        // Check active what-if preview waiters first:
+        // If `201` arrives after `openOrder` with margins/`suggestedSize`, join `201` to the preview instead of throwing!
+        if let previewAcc = orderPreviewWaiters[reqId], !previewAcc.completed {
+            if classified.code == 201 && (previewAcc.marginState != nil || previewAcc.awaitingTrailing201) {
+                completeOrderPreviewAfter201Grace(orderId: reqId, trailing201: classified)
+                return
+            }
+            if classified.isNonFailingNotice {
+                var updated = previewAcc
+                if !updated.warnings.contains(classified.message) {
+                    updated.warnings.append(classified.message)
+                }
+                orderPreviewWaiters[reqId] = updated
+                return
+            }
+            failOrderPreviewWaiter(orderId: reqId, error: IBClientError.classifiedGatewayError(classified))
+            return
+        }
+
+        guard !classified.isNonFailingNotice else { return }
+        let clientErr = IBClientError.classifiedGatewayError(classified)
+
+        if let waiter = configWaiters.removeValue(forKey: reqId) {
+            waiter.resume(throwing: clientErr)
+        }
+        if let waiter = contractDetailsWaiters.removeValue(forKey: reqId) {
+            waiter.continuation.resume(throwing: clientErr)
+        }
+        if let waiter = historicalScheduleWaiters.removeValue(forKey: reqId) {
+            waiter.resume(throwing: clientErr)
+        }
+        if let waiter = symbolSearchWaiters.removeValue(forKey: reqId) {
+            waiter.resume(throwing: clientErr)
+        }
+        if let waiter = scannerSnapshotWaiters.removeValue(forKey: reqId) {
+            waiter.resume(throwing: clientErr)
+        }
+    }
+
+    private func handleUpstreamRestored(subscriptionsPreservedByGateway: Bool) async {
+        let restoredAt = clock.now
+        let lostAt = outageLostAt ?? restoredAt
+        let attempts = max(1, outageRetryAttempts == 0 ? 1 : outageRetryAttempts)
+        outageLostAt = nil
+        outageRetryAttempts = 0
+
+        if var snap = state.session {
+            snap.isPausedByCompetingSession = false
+            snap.farms = orderedFarms()
+            state = .connected(snap)
+            emit(.sessionStateChanged(state))
+        }
+
+        let replayedRequests: [IBRequest]
+        if subscriptionsPreservedByGateway {
+            // `1102`: Gateway maintained all market-data, depth, tick-by-tick, live-bar, and scanner subscriptions!
+            lastReplayRequestCount = 0
+            replayedRequests = []
+        } else {
+            // `1101`: Gateway lost market-data and streaming subscriptions -> clear duplicate cooldowns and replay everything with fresh `reqId`s!
+            await pacing.resetSessionDuplicateCooldowns()
+            replayedRequests = (try? await replayAllActiveSubscriptions()) ?? []
+        }
+
+        let summary = BrokerOutageRecoverySummary(
+            lostAt: lostAt,
+            restoredAt: restoredAt,
+            retryAttempts: attempts,
+            subscriptionsPreservedByGateway: subscriptionsPreservedByGateway
+        )
+        emit(.connectivityRestored(summary: summary, replayedRequests: replayedRequests))
+        await emitBudgetSnapshot()
+    }
+
+    /// Re-sends all active market-data, depth, tick-by-tick, live-bar, scanner, and standing account subscriptions (`1101` & socket reconnect).
+    private func replayAllActiveSubscriptions() async throws -> [IBRequest] {
+        var requests: [IBRequest] = []
+
+        if let mdType = desiredMarketDataType {
+            requests.append(.reqMarketDataType(IBMarketDataTypeRequest(type: mdType)))
+        }
+
+        if isPositionsSubscribed {
+            requests.append(.reqPositions)
+        }
+
+        if let acctCode = subscribedAccountUpdatesCode {
+            requests.append(.reqAcctData(IBAccountDataRequest(subscribe: true, acctCode: acctCode)))
+        }
+
+        for key in standingAccountSummaries.keys.sorted() {
+            if var sub = standingAccountSummaries[key] {
+                let newId = allocateRequestId()
+                sub.reqId = newId
+                standingAccountSummaries[key] = sub
+                requests.append(.reqAccountSummary(IBAccountSummaryRequest(reqId: newId, group: sub.group, tags: sub.tags)))
+            }
+        }
+
+        for key in standingPnLSubscriptions.keys.sorted() {
+            if var sub = standingPnLSubscriptions[key] {
+                let newId = allocateRequestId()
+                sub.reqId = newId
+                standingPnLSubscriptions[key] = sub
+                requests.append(.reqPnL(IBPnLRequest(reqId: newId, account: sub.account, modelCode: sub.modelCode)))
+            }
+        }
+
+        for key in standingPnLSingleSubscriptions.keys.sorted() {
+            if var sub = standingPnLSingleSubscriptions[key] {
+                let newId = allocateRequestId()
+                sub.reqId = newId
+                standingPnLSingleSubscriptions[key] = sub
+                requests.append(
+                    .reqPnLSingle(
+                        IBPnLSingleRequest(reqId: newId, account: sub.account, modelCode: sub.modelCode, conId: sub.conId)
+                    )
+                )
+            }
+        }
+
+        if let allBulletins = standingNewsBulletinsAllMessages {
+            requests.append(.reqNewsBulletins(IBNewsBulletinsRequest(allMessages: allBulletins)))
+        }
+
+        let marketDataReplays = marketDataBudget.buildFullRestoreReplayRequests(
+            resetDynamicError101Ceiling: true,
+            allocateReqId: { self.allocateRequestId() }
+        )
+        requests.append(contentsOf: marketDataReplays)
+
+        if configuration.refreshOrdersAndExecutionsOnRestore {
+            requests.append(.reqAllOpenOrders)
+            requests.append(
+                .reqExecutions(
+                    IBExecutionRequest(
+                        reqId: allocateRequestId(),
+                        filter: IBWireExecutionFilter()
+                    )
+                )
+            )
+        }
+
+        lastReplayRequestCount = requests.count
+        try await sendSequence(requests)
+        return requests
+    }
+
+    // MARK: - Session Metadata & Teardown Helpers
+
+    private func recordFarmStatus(_ status: BrokerDataFarmStatus) {
+        if farmStatusesByName[status.name] == nil {
+            farmOrder.append(status.name)
+        }
+        farmStatusesByName[status.name] = status
+        updateSessionFarms()
+    }
+
+    private func orderedFarms() -> [BrokerDataFarmStatus] {
+        farmOrder.compactMap { farmStatusesByName[$0] }
+    }
+
+    private func updateSessionFarms() {
+        let farms = orderedFarms()
+        switch state {
+        case .connected(var snap):
+            snap.farms = farms
+            state = .connected(snap)
+        case .upstreamOutage(var snap, let lostAt, let code):
+            snap.farms = farms
+            state = .upstreamOutage(session: snap, lostAt: lostAt, code: code)
+        case .disconnected, .connecting:
+            break
+        }
+    }
+
+    private func updateSessionReadOnly(_ readOnly: Bool) {
+        switch state {
+        case .connected(var snap):
+            guard snap.isReadOnlyAPI != readOnly else { return }
+            snap.isReadOnlyAPI = readOnly
+            state = .connected(snap)
+            emit(.sessionStateChanged(state))
+        case .upstreamOutage(var snap, let lostAt, let code):
+            guard snap.isReadOnlyAPI != readOnly else { return }
+            snap.isReadOnlyAPI = readOnly
+            state = .upstreamOutage(session: snap, lostAt: lostAt, code: code)
+            emit(.sessionStateChanged(state))
+        case .disconnected, .connecting:
+            break
+        }
+    }
+
+    private func updateSessionCompetingPause(_ paused: Bool) {
+        switch state {
+        case .connected(var snap):
+            guard snap.isPausedByCompetingSession != paused else { return }
+            snap.isPausedByCompetingSession = paused
+            state = .connected(snap)
+            emit(.sessionStateChanged(state))
+        case .upstreamOutage(var snap, let lostAt, let code):
+            guard snap.isPausedByCompetingSession != paused else { return }
+            snap.isPausedByCompetingSession = paused
+            state = .upstreamOutage(session: snap, lostAt: lostAt, code: code)
+            emit(.sessionStateChanged(state))
+        case .disconnected, .connecting:
+            break
+        }
+    }
+
+    private func updateSessionManagedAccounts(_ accounts: [String]) {
+        switch state {
+        case .connected(var snap):
+            guard snap.managedAccounts != accounts else { return }
+            snap.managedAccounts = accounts
+            state = .connected(snap)
+            emit(.sessionStateChanged(state))
+        case .upstreamOutage(var snap, let lostAt, let code):
+            guard snap.managedAccounts != accounts else { return }
+            snap.managedAccounts = accounts
+            state = .upstreamOutage(session: snap, lostAt: lostAt, code: code)
+            emit(.sessionStateChanged(state))
+        case .disconnected, .connecting:
+            break
+        }
+    }
+
+    private func syncSessionSnapshotOrderId(_ orderId: Int32) {
+        switch state {
+        case .connected(var snap):
+            snap.nextValidOrderId = orderId
+            state = .connected(snap)
+        case .upstreamOutage(var snap, let lostAt, let code):
+            snap.nextValidOrderId = orderId
+            state = .upstreamOutage(session: snap, lostAt: lostAt, code: code)
+        case .disconnected, .connecting:
+            break
+        }
+    }
+
+    private func emitBudgetSnapshot() async {
+        let snapshot = await currentDataBudget()
+        emit(.budgetUpdated(snapshot))
+    }
+
+    private func handleUnexpectedTransportEnd(reason: IBSessionDisconnectReason) async {
+        if outageLostAt == nil {
+            outageLostAt = clock.now
+        }
+        await tearDownSession(reason: reason, clearSubscriptions: false)
+    }
+
+    private func tearDownSession(
+        reason: IBSessionDisconnectReason,
+        clearSubscriptions: Bool
+    ) async {
+        connectionGeneration += 1
+
+        inboundTask?.cancel()
+        inboundTask = nil
+
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        awaitingHeartbeatReply = false
+
+        if var handshake = activeHandshake {
+            handshake.fallbackTask?.cancel()
+            handshake.fallbackTask = nil
+            let waiter = handshake.continuation
+            handshake.continuation = nil
+            activeHandshake = nil
+            waiter?.resume(throwing: IBClientError.sessionClosed(reason))
+        }
+
+        await pacing.cancelAll()
+
+        if let transport = currentTransport {
+            await transport.close()
+        }
+        frameConnection = nil
+
+        let closeErr = IBClientError.sessionClosed(reason)
+        failAllOneShotWaiters(with: closeErr)
+
+        if clearSubscriptions {
+            marketDataBudget.removeAll()
+            quoteSnapshotsByTargetKey.removeAll()
+            depthUnsubscribedExchangesByTargetKey.removeAll()
+            desiredMarketDataType = nil
+            isPositionsSubscribed = false
+            subscribedAccountUpdatesCode = nil
+            standingAccountSummaries.removeAll()
+            standingPnLSubscriptions.removeAll()
+            standingPnLSingleSubscriptions.removeAll()
+            standingNewsBulletinsAllMessages = nil
+            outageLostAt = nil
+            outageRetryAttempts = 0
+        }
+
+        let nextState = IBClientSessionState.disconnected(reason: reason)
+        if state != nextState {
+            state = nextState
+            emit(.sessionStateChanged(state))
+        }
+    }
+
+    private func failAllOneShotWaiters(with error: any Error) {
+        let configs = configWaiters
+        configWaiters.removeAll()
+        for (_, cont) in configs {
+            cont.resume(throwing: error)
+        }
+
+        let contracts = contractDetailsWaiters
+        contractDetailsWaiters.removeAll()
+        for (_, waiter) in contracts {
+            waiter.continuation.resume(throwing: error)
+        }
+
+        let schedules = historicalScheduleWaiters
+        historicalScheduleWaiters.removeAll()
+        for (_, cont) in schedules {
+            cont.resume(throwing: error)
+        }
+
+        let searches = symbolSearchWaiters
+        symbolSearchWaiters.removeAll()
+        for (_, cont) in searches {
+            cont.resume(throwing: error)
+        }
+
+        let scanners = scannerSnapshotWaiters
+        scannerSnapshotWaiters.removeAll()
+        for (_, cont) in scanners {
+            cont.resume(throwing: error)
+        }
+
+        let previews = orderPreviewWaiters
+        orderPreviewWaiters.removeAll()
+        for (_, acc) in previews {
+            acc.marginTimeoutTask?.cancel()
+            acc.trailing201Task?.cancel()
+            acc.continuation.resume(throwing: error)
+        }
+    }
+
+    private func failConfigWaiter(reqId: Int32, error: any Error) {
+        if let waiter = configWaiters.removeValue(forKey: reqId) {
+            waiter.resume(throwing: error)
+        }
+    }
+
+    private func failContractDetailsWaiter(reqId: Int32, error: any Error) {
+        if let waiter = contractDetailsWaiters.removeValue(forKey: reqId) {
+            waiter.continuation.resume(throwing: error)
+        }
+    }
+
+    private func cancelContractDetailsWaiter(reqId: Int32) async {
+        guard let waiter = contractDetailsWaiters.removeValue(forKey: reqId) else { return }
+        waiter.continuation.resume(throwing: CancellationError())
+        if let sv = activeServerVersion(), sv.supportsCancelContractData {
+            try? await send(.cancelContractData(IBCancelContractDataRequest(reqId: reqId)))
+        }
+    }
+
+    private func failHistoricalScheduleWaiter(reqId: Int32, error: any Error) {
+        if let waiter = historicalScheduleWaiters.removeValue(forKey: reqId) {
+            waiter.resume(throwing: error)
+        }
+    }
+
+    private func cancelHistoricalScheduleWaiter(reqId: Int32) async {
+        guard let waiter = historicalScheduleWaiters.removeValue(forKey: reqId) else { return }
+        waiter.resume(throwing: CancellationError())
+        if state.isConnectedToGateway {
+            try? await send(.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: reqId)))
+        }
+    }
+
+    private func failSymbolSearchWaiter(reqId: Int32, error: any Error) {
+        if let waiter = symbolSearchWaiters.removeValue(forKey: reqId) {
+            waiter.resume(throwing: error)
+        }
+    }
+
+    private func failScannerSnapshotWaiter(reqId: Int32, error: any Error) {
+        if let waiter = scannerSnapshotWaiters.removeValue(forKey: reqId) {
+            waiter.resume(throwing: error)
+        }
+    }
+
+    private func cancelScannerSnapshotWaiter(reqId: Int32) async {
+        guard let waiter = scannerSnapshotWaiters.removeValue(forKey: reqId) else { return }
+        waiter.resume(throwing: CancellationError())
+        if state.isConnectedToGateway {
+            try? await send(.cancelScannerSubscription(IBCancelScannerSubscriptionRequest(reqId: reqId)))
+        }
+    }
+
+    private func failOrderPreviewWaiter(orderId: Int32, error: any Error) {
+        guard let acc = orderPreviewWaiters.removeValue(forKey: orderId), !acc.completed else {
+            return
+        }
+        acc.marginTimeoutTask?.cancel()
+        acc.trailing201Task?.cancel()
+        acc.continuation.resume(throwing: error)
+    }
+
+    private func wrapTransportCall<T: Sendable>(_ body: () async throws -> T) async throws -> T {
+        do {
+            return try await body()
+        } catch {
+            throw mapToClientError(error)
+        }
+    }
+
+    private func mapToClientError(_ error: any Error) -> IBClientError {
+        if let clientErr = error as? IBClientError {
+            return clientErr
+        }
+        if let classified = error as? IBClassifiedError {
+            return .classifiedGatewayError(classified)
+        }
+        if let wireErr = error as? IBWireError {
+            return .wireError(wireErr)
+        }
+        if let schemaErr = error as? IBMessageSchemaError {
+            return .schemaError(schemaErr)
+        }
+        if let transportErr = error as? IBTransportError {
+            return .transportError(transportErr)
+        }
+        return .sessionClosed(.transportFailed(String(describing: error)))
+    }
+}
