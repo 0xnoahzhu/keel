@@ -248,7 +248,7 @@ public final class ChartsPageViewController: NSViewController {
             ]
         case Self.arrangeMenuId:
             return [.header(loc.string("chartsPage.arrangeTiles"))] + viewModel.availableArrangeModes.map {
-                .item(.init(id: $0.rawValue, title: $0.label, isChecked: $0 == viewModel.arrangeMode))
+                .item(.init(id: $0.rawValue, title: $0.localizedLabel(using: loc), isChecked: $0 == viewModel.arrangeMode))
             }
         case Self.moreSetsMenuId:
             return viewModel.overflowSets.map { .item(.init(id: $0.setId, title: $0.displayLabel)) }
@@ -425,10 +425,11 @@ public final class ChartsPageViewController: NSViewController {
                 sets: sets,
                 activeSetId: store.chartsGridState.activeSetId,
                 poppedOutSetIds: popped,
-                availableWidth: Double(width)
+                availableWidth: Double(width),
+                localizer: store.localizer
             )
             let needed = ChartsSetTabsView.width(
-                of: fitted.shown.map { ($0.name, popped.contains($0.id)) },
+                of: fitted.shown.map { ($0.localizedDisplayName(using: store.localizer), popped.contains($0.id)) },
                 overflowLabel: fitted.overflowing.isEmpty ? nil : "+\(fitted.overflowing.count)"
             )
             if needed <= room { break }
@@ -672,7 +673,7 @@ public final class ChartsPageViewController: NSViewController {
         let active = sets.first { $0.id == store.chartsGridState.activeSetId } ?? sets.first
         let isPoppedOut = store.chartsGridState.poppedOutWindows.contains { $0.setId == active?.id }
         let smallestTabs = ChartsSetTabsView.width(
-            of: active.map { [($0.name, isPoppedOut)] } ?? [],
+            of: active.map { [($0.localizedDisplayName(using: store.localizer), isPoppedOut)] } ?? [],
             overflowLabel: sets.count > 1 ? "+\(sets.count - 1)" : nil
         )
         let room = pageWidth - 3 * Self.margin - smallestTabs

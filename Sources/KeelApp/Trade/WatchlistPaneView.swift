@@ -251,7 +251,7 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
                 ]
             return WatchlistPickerRowDisplayItem(
                 id: list.id,
-                name: list.name,
+                name: list.localizedDisplayName(using: loc),
                 symbolCountText: "\(syms.count)",
                 isCurrent: isCur,
                 showsCheckmark: isCur,
@@ -357,10 +357,11 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
         isScannerSubmenuOpen = true
         let rowInCard = explicitRowRect ?? cardView.newScannerRowFrame
         let rowInRoot = cardView.convert(rowInCard, to: self)
+        let loc = store.localizer
         let items: [ContextMenuItemSpec] = WatchlistScannerPreset.allCases.map { preset in
             ContextMenuItemSpec(
                 id: "wl-scan:\(preset.rawValue)",
-                title: preset.displayName,
+                title: preset.localizedDisplayName(using: loc),
                 isEnabled: true
             )
         }
@@ -401,7 +402,7 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
     private(set) var listViewportHeightPoints: CGFloat = 252
     private(set) var scrollsVertically: Bool = false
     private(set) var initialScrollTargetId: String?
-    private(set) var footerTitles: [String] = ["New List", "New Scanner List", "Manage Lists…"]
+    private(set) var footerTitles: [String] = []
 
     var isScannerSubmenuOpen: Bool = false {
         didSet { needsDisplay = true }

@@ -556,7 +556,7 @@ internal enum ChartOverlays {
                         crosshairPricePillInput = (y: c.y, label: c.priceLabel)
                     }
                     if !layout.isCompactSparkTile, layout.timeAxisRect.height >= 16.0, model.bars.indices.contains(c.barIndex) {
-                        let tText = explicitTime ?? defaultCrosshairTimeLabel(bar: model.bars[c.barIndex], interval: model.interval)
+                        let tText = explicitTime ?? defaultCrosshairTimeLabel(bar: model.bars[c.barIndex], model: model)
                         crosshairTimePill = makeTimeAxisCrosshairPill(text: tText, centerX: ChartMath.cg(c.x), timeAxisRect: layout.timeAxisRect)
                     }
                 }
@@ -578,7 +578,7 @@ internal enum ChartOverlays {
                     if !layout.isCompactSparkTile {
                         crosshairPricePillInput = (y: cy, label: KeelFormat.decimal(price, decimals: model.decimals))
                         if layout.timeAxisRect.height >= 16.0, model.bars.indices.contains(bIdx) {
-                            let tText = explicitTime ?? defaultCrosshairTimeLabel(bar: model.bars[bIdx], interval: model.interval)
+                            let tText = explicitTime ?? defaultCrosshairTimeLabel(bar: model.bars[bIdx], model: model)
                             crosshairTimePill = makeTimeAxisCrosshairPill(text: tText, centerX: ChartMath.cg(cx), timeAxisRect: layout.timeAxisRect)
                         }
                     }
@@ -755,9 +755,11 @@ internal enum ChartOverlays {
         var timeAxisTicks: [ResolvedAxisTick] = []
         if !layout.isCompactSparkTile && layout.timeAxisRect.height >= 14.0 {
             let combinedXTicks = frame.xTicks + layout.projectedLockTicks
+            let dates = ChartDateWords(localeIdentifier: model.dateLocaleIdentifier)
             for (idx, tick) in combinedXTicks.enumerated() where tick.x.isFinite && !tick.label.isEmpty {
+                let text = dates.shown(tick.label)
                 let xFont = KeelTypography.systemFont(ofSize: 11, weight: tick.isMajor ? .semibold : .regular)
-                let tw = KeelTypography.measureSingleLine(tick.label, font: xFont).width + 6.0
+                let tw = KeelTypography.measureSingleLine(text, font: xFont).width + 6.0
                 let left = ChartMath.clamp(
                     ChartMath.cg(tick.x) - tw * 0.5,
                     layout.timeAxisRect.minX + 2.0,
@@ -772,8 +774,8 @@ internal enum ChartOverlays {
                 )
                 if !intersectsAny(rect.insetBy(dx: -4, dy: -1), in: allTags) {
                     let id = "xtick-\(idx)"
-                    timeAxisTicks.append(ResolvedAxisTick(id: id, text: tick.label, rect: rect, isMajor: tick.isMajor, alignment: .center))
-                    allTags.append(ChartPlacedTag(id: id, category: .timeAxisTick, text: tick.label, frame: rect))
+                    timeAxisTicks.append(ResolvedAxisTick(id: id, text: text, rect: rect, isMajor: tick.isMajor, alignment: .center))
+                    allTags.append(ChartPlacedTag(id: id, category: .timeAxisTick, text: text, frame: rect))
                 }
             }
         }
@@ -1076,7 +1078,8 @@ internal enum ChartOverlays {
         } else if let payoff = layout.customPayoff {
             sourceXTicks = payoff.xTicks.map { ($0.x, $0.label) }
         } else {
-            sourceXTicks = frame.xTicks.map { ($0.x, $0.label) }
+            let dates = ChartDateWords(localeIdentifier: model.dateLocaleIdentifier)
+            sourceXTicks = frame.xTicks.map { ($0.x, dates.shown($0.label)) }
         }
 
         for (idx, tick) in sourceXTicks.enumerated() where tick.x.isFinite && !tick.label.isEmpty {
@@ -2141,6 +2144,14 @@ internal enum ChartOverlays {
 
     // MARK: - Tool Geometry Builder (`PatternDetector.measure` / `PatternDetector.analyze`)
 
+    private static func shownRules(
+        _ rules: [ResolvedToolDrawing.RuleRow],
+        of overlay: ChartToolOverlay
+    ) -> [ResolvedToolDrawing.RuleRow] {
+        guard let texts = overlay.ruleTexts, texts.count == rules.count else { return rules }
+        return zip(texts, rules).map { ResolvedToolDrawing.RuleRow(text: $0, isWarning: $1.isWarning) }
+    }
+
     private static func buildToolDrawing(
         model: ChartCanvasModel,
         overlay: ChartToolOverlay,
@@ -2182,7 +2193,7 @@ internal enum ChartOverlays {
                 box = CGRect(x: min(x0, x1), y: plotRect.minY, width: max(1.0, abs(x1 - x0)), height: plotRect.height)
             }
 
-            let rules = m.summaryLines.map { ResolvedToolDrawing.RuleRow(text: $0, isWarning: false) }
+            let rules = shownRules(m.summaryLines.map { ResolvedToolDrawing.RuleRow(text: $0, isWarning: false) }, of: overlay)
             let title = overlay.titleOverride ?? kind.title
             let cardLayout = layoutToolResultCard(
                 title: title,
@@ -2258,7 +2269,7 @@ internal enum ChartOverlays {
                 labels.append(ResolvedToolDrawing.PivotLabel(text: text, rect: CGRect(x: max(plotRect.minX, px), y: py + 3.0, width: tw, height: 14.0)))
             }
 
-            let rules: [ResolvedToolDrawing.RuleRow]
+            var rules: [ResolvedToolDrawing.RuleRow]
             if let msg = analysis.guidanceMessage {
                 rules = [ResolvedToolDrawing.RuleRow(text: msg, isWarning: true)]
             } else {
@@ -2266,6 +2277,7 @@ internal enum ChartOverlays {
                     ResolvedToolDrawing.RuleRow(text: $0.formatted, isWarning: !$0.passed)
                 }
             }
+            rules = shownRules(rules, of: overlay)
             let title = overlay.titleOverride ?? analysis.title
             let cardLayout = layoutToolResultCard(
                 title: title,
@@ -2417,13 +2429,14 @@ internal enum ChartOverlays {
         )
     }
 
-    private static func defaultCrosshairTimeLabel(bar: Bar, interval: BarInterval) -> String {
+    private static func defaultCrosshairTimeLabel(bar: Bar, model: ChartCanvasModel) -> String {
         let wall = EasternWallTime(date: bar.timestamp)
-        switch interval {
+        let day = ChartDateWords(localeIdentifier: model.dateLocaleIdentifier).shown(wall.calendarDate.shortLabel)
+        switch model.interval {
         case .day1, .week1, .month1:
-            return wall.calendarDate.shortLabel
+            return day
         default:
-            return "\(wall.calendarDate.shortLabel) \u{00B7} \(wall.timeLabel)"
+            return "\(day) \u{00B7} \(wall.timeLabel)"
         }
     }
 

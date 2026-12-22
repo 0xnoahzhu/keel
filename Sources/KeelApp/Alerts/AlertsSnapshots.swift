@@ -87,7 +87,7 @@ public enum AlertsSnapshots {
 
     /// Opens the popover under the bell, as a click on it does.
     @MainActor
-    private static func openBell(_ ctx: SnapshotContext, tab: NotificationPopoverTab = .notifications) {
+    static func openBell(_ ctx: SnapshotContext, tab: NotificationPopoverTab = .notifications) {
         let window = ctx.windowController
         window.workspaceRootView.layoutSubtreeIfNeeded()
         let bell = window.toolbarController.bellButtonAnchor(in: window.workspaceRootView)

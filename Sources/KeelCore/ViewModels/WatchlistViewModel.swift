@@ -382,6 +382,109 @@ public struct WatchlistViewModel: Sendable, Hashable, Codable {
     public let manageListsSheet: WatchlistManageSheetViewModel
 }
 
+extension WatchlistScannerPreset {
+    public func localizedDisplayName(using localizer: Localizer) -> String {
+        localizer.string("watchlist.scanner.\(rawValue)")
+    }
+
+    public func localizedFigureHeader(using localizer: Localizer) -> String? {
+        guard localizer.language != .english else { return customFigureHeader }
+        switch self {
+        case .topPercentGainers, .topPercentLosers:
+            return nil
+        case .mostActive:
+            return localizer.string("shell.col.volume")
+        case .hotByVolume:
+            return "\u{00D7} \(localizer.string("shell.col.volume"))"
+        case .gapUpAtOpen:
+            return localizer.string("shell.col.openGapPercent")
+        case .highestOptionIV:
+            return localizer.string("shell.col.impliedVol")
+        }
+    }
+
+    public func localizedFigureSortName(using localizer: Localizer) -> String? {
+        guard localizer.language != .english else { return customFigureSortName }
+        switch self {
+        case .topPercentGainers, .topPercentLosers:
+            return nil
+        case .mostActive:
+            return localizer.string("watchlist.spoken.volume")
+        case .hotByVolume:
+            return localizer.string("watchlist.spoken.relativeVolume")
+        case .gapUpAtOpen:
+            return localizer.string("watchlist.spoken.openGap")
+        case .highestOptionIV:
+            return localizer.string("watchlist.spoken.impliedVol")
+        }
+    }
+}
+
+extension WatchlistColumnId {
+    public func localizedLabel(using localizer: Localizer) -> String {
+        switch self {
+        case .symbol: return localizer.string("shell.col.symbol")
+        case .last: return localizer.string("shell.col.last")
+        case .change: return localizer.string("shell.col.change")
+        case .changePercent: return localizer.string("shell.col.changePercent")
+        }
+    }
+}
+
+extension WatchlistSortField {
+    public func localizedDisplayName(
+        scannerPreset: WatchlistScannerPreset?,
+        isScannerList: Bool,
+        using localizer: Localizer
+    ) -> String {
+        guard localizer.language != .english else {
+            return displayName(scannerPreset: scannerPreset, isScannerList: isScannerList)
+        }
+        switch self {
+        case .myOrder:
+            return isScannerList ? localizer.string("watchlist.ibRank") : localizer.string("watchlist.myOrder")
+        case .symbol:
+            return localizer.string("shell.col.symbol")
+        case .last:
+            return localizer.string("shell.col.last")
+        case .change:
+            return localizer.string("watchlist.spoken.change")
+        case .changePercent:
+            return localizer.string("watchlist.spoken.changePercent")
+        case .scannerFigure:
+            return scannerPreset?.localizedFigureSortName(using: localizer) ?? localizer.string("watchlist.spoken.change")
+        }
+    }
+}
+
+extension WatchlistSet {
+    public func localizedDisplayName(using localizer: Localizer) -> String {
+        if isAutomatic {
+            switch id {
+            case Self.automaticAllId: return localizer.string("watchlist.auto.all")
+            case Self.automaticHeldId: return localizer.string("watchlist.auto.held")
+            case Self.automaticWithAlertsId: return localizer.string("watchlist.auto.alerts")
+            default: return name
+            }
+        }
+        if isScanner, let preset = scannerPreset, name == preset.displayName {
+            return preset.localizedDisplayName(using: localizer)
+        }
+        // The four lists of a new Keel carry their language until the user renames them.
+        let defaultKey = "watchlist.default.\(id)"
+        if Localizer.english.hasKey(defaultKey), Localizer.english.string(defaultKey) == name {
+            return localizer.string(defaultKey)
+        }
+        return name
+    }
+
+    public func localizedManageListsTitle(using localizer: Localizer) -> String {
+        let base = localizedDisplayName(using: localizer)
+        guard isScanner else { return base }
+        return "\(base) (\(PhraseBook(localizer: localizer).scanner))"
+    }
+}
+
 // MARK: - KeelStore Watchlist Extensions
 
 extension KeelStore {
@@ -461,12 +564,12 @@ extension KeelStore {
 
     /// Creates a new list, reveals the sidebar if hidden, puts an inline rename field in the title's place, and advances to `"Add to <list>"` on `Return` (`ANSWERS.md`, `watchlist.js` `newList`).
     @discardableResult
-    public func startNewWatchlistFlow(initialName: String = "New List") async -> WatchlistSet? {
+    public func startNewWatchlistFlow(initialName: String? = nil) async -> WatchlistSet? {
         closeT16PopoverIfMatching(WatchlistPickerPopoverViewModel.popoverId)
         if !settings.showSidebar {
             await setSidebarVisible(true)
         }
-        guard let created = try? await watchlistStore.createList(name: initialName) else {
+        guard let created = try? await watchlistStore.createList(name: initialName ?? localizer.string("watchlist.newListName")) else {
             return nil
         }
         if navigation.page == .charts {
@@ -477,7 +580,7 @@ extension KeelStore {
         watchlistUIState.isAddFieldActive = false
         watchlistUIState.addQuery = ""
         watchlistUIState.renamingTitleListId = created.id
-        watchlistUIState.titleRenameText = created.name
+        watchlistUIState.titleRenameText = created.localizedDisplayName(using: localizer)
         watchlistUIState.openAddAfterTitleRename = true
         setTextInputFocused(true)
         await refreshT16UndoAndWatchlists()
@@ -527,7 +630,7 @@ extension KeelStore {
         }
         watchlistUIState.isAddFieldActive = false
         watchlistUIState.renamingTitleListId = target.id
-        watchlistUIState.titleRenameText = target.name
+        watchlistUIState.titleRenameText = target.localizedDisplayName(using: localizer)
         watchlistUIState.openAddAfterTitleRename = false
         setTextInputFocused(true)
     }
@@ -565,7 +668,7 @@ extension KeelStore {
         }
         watchlistUIState.manageFocusedListId = listId
         watchlistUIState.manageRenamingListId = listId
-        watchlistUIState.manageRenameText = target.name
+        watchlistUIState.manageRenameText = target.localizedDisplayName(using: localizer)
         setTextInputFocused(true)
     }
 
@@ -627,11 +730,11 @@ extension KeelStore {
         presentT16ConfirmationAlert(
             ConfirmationAlertOverlay(
                 kind: .informational,
-                title: prompt.title,
-                message: prompt.message,
+                title: explained(prompt.title),
+                message: explained(prompt.message),
                 buttons: [
-                    AlertButtonSpec(id: "cancel", title: "Cancel", role: .cancel),
-                    AlertButtonSpec(id: "deleteList", title: "Delete List", role: .destructive)
+                    AlertButtonSpec(id: "cancel", title: localizer.string("portfolio.modify.cancel"), role: .cancel),
+                    AlertButtonSpec(id: "deleteList", title: localizer.string("watchlist.deleteListButton"), role: .destructive)
                 ]
             )
         )
@@ -892,7 +995,7 @@ extension KeelStore {
         if rawProposed < session.column.minWidth {
             badge = "min"
         } else if rawProposed > session.maxAllowedWidth {
-            badge = (session.maxAllowedWidth < session.column.maxWidth) ? "no room" : "max"
+            badge = (session.maxAllowedWidth < session.column.maxWidth) ? localizer.string("watchlist.noRoom") : "max"
         } else {
             badge = "\(clamped) px"
         }
@@ -1002,9 +1105,10 @@ extension KeelStore {
             let sort = snap.sortState(forListId: list.id)
             if sort.isSorted {
                 watchlistUIState.reorderDrag = nil
-                let fieldName = sort.field.displayName(
+                let fieldName = sort.field.localizedDisplayName(
                     scannerPreset: list.scannerPreset,
-                    isScannerList: list.isScanner
+                    isScannerList: list.isScanner,
+                    using: localizer
                 )
                 let noteText = localizer.format("watchlist.sortedByNote", fieldName)
                 watchlistUIState.sortedDragRefusal = WatchlistSortedRefusalNote(
@@ -1207,9 +1311,10 @@ extension KeelStore {
             if vm.activeSort.isSorted {
                 let snap = try? await watchlistStore.snapshot()
                 let list = snap?.lists.first(where: { $0.id == listId })
-                let fieldName = vm.activeSort.field.displayName(
+                let fieldName = vm.activeSort.field.localizedDisplayName(
                     scannerPreset: list?.scannerPreset,
-                    isScannerList: vm.isScannerList
+                    isScannerList: vm.isScannerList,
+                    using: localizer
                 )
                 let noteText = localizer.format("watchlist.sortedByNote", fieldName)
                 watchlistUIState.sortedDragRefusal = WatchlistSortedRefusalNote(
@@ -1361,8 +1466,10 @@ extension KeelStore {
         let replayText: String?
         if replayEngine.isReplaying {
             let m = replayEngine.moment
-            let dayShort = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
-            replayText = "As of \(dayShort), \(KeelFormat.timeOfDay(minute: m.calendarMinuteET)) ET"
+            let dayShort = WorkspaceDayNames(language: localizer.language).translated(
+                CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
+            )
+            replayText = localizer.format("watchlist.replayAsOf", dayShort, KeelFormat.timeOfDay(minute: m.calendarMinuteET))
         } else {
             replayText = nil
         }
@@ -1389,18 +1496,18 @@ extension KeelStore {
             return WatchlistViewModel(
                 containerWidth: width,
                 listId: nil,
-                listName: "No Lists",
+                listName: localizer.string("watchlist.noLists"),
                 isAutomaticList: false,
                 isScannerList: false,
                 showsIBScannerTag: false,
                 ibScannerTagTooltip: nil,
                 showsTitlePullDown: true,
                 isPickerPopoverOpen: pickerOpen,
-                titlePullDownTooltip: "Show another list (Left, Right)",
+                titlePullDownTooltip: localizer.string("watchlist.showAnotherListTip"),
                 titleContextMenuItems: [],
                 isPlusButtonEnabled: false,
                 plusButtonTooltip: "",
-                plusButtonDisabledReason: "Make a list first.",
+                plusButtonDisabledReason: localizer.string("watchlist.makeListFirst"),
                 isRenamingInTitle: false,
                 titleRenameText: "",
                 isAddingInTitle: false,
@@ -1412,7 +1519,7 @@ extension KeelStore {
                 activeSort: WatchlistSortState(),
                 rows: [],
                 isEmpty: true,
-                emptyText: "Nothing here yet.",
+                emptyText: localizer.string("watchlist.emptyAuto"),
                 isFrozen: isFrozen,
                 frozenText: frozenText,
                 isReplaying: replayEngine.isReplaying,
@@ -1421,7 +1528,7 @@ extension KeelStore {
                 orderHeldOverlayText: localizer.string("watchlist.orderHeldOverlay"),
                 makeRoomAnimationDurationSeconds: animDuration,
                 sortedDragRefusalNote: nil,
-                inlineNote: undoSnapshot.note(for: .lists),
+                inlineNote: shownNote(for: .lists),
                 pickerPopover: pickerVM,
                 addResultsPopover: buildAddPopover(snapshot: snapshot, isOpen: false),
                 manageListsSheet: manageVM
@@ -1558,9 +1665,9 @@ extension KeelStore {
                 index: idx,
                 isSelected: selectedSym == sym,
                 isHeld: isHeld,
-                heldDotTooltip: isHeld ? "You hold \(sym)" : nil,
+                heldDotTooltip: isHeld ? localizer.format("watchlist.youHoldTip", sym) : nil,
                 hasActiveAlert: hasAlert,
-                alertBellTooltip: hasAlert ? "An alert is set on \(sym)" : nil,
+                alertBellTooltip: hasAlert ? localizer.format("watchlist.alertSetTip", sym) : nil,
                 hasParkedDraft: hasParked,
                 isDelayed: q?.feedKind.isDelayed == true,
                 isFrozen: isFrozen || (q?.feedKind == .frozen || q?.feedKind == .delayedFrozen),
@@ -1588,7 +1695,7 @@ extension KeelStore {
                 id: "resetColumns",
                 title: localizer.string("watchlist.resetColumns"),
                 isEnabled: isCustomCols,
-                disabledReason: isCustomCols ? nil : "The columns are as Keel sets them."
+                disabledReason: isCustomCols ? nil : localizer.string("watchlist.columnsDefaultReason")
             )
         ]
 
@@ -1602,10 +1709,12 @@ extension KeelStore {
             ? watchlistUIState.sortedDragRefusal
             : nil
 
+        let displayListName = list.localizedDisplayName(using: localizer)
         let ibTip: String?
         if let code = list.scannerCode {
-            let sName = WatchlistScannerPreset.displayName(forScannerCode: code)
-            ibTip = "IB scanner \u{00B7} \(sName) \u{00B7} top 50 results (IB\u{2019}s limit)"
+            let sName = list.scannerPreset?.localizedDisplayName(using: localizer)
+                ?? WatchlistScannerPreset.displayName(forScannerCode: code)
+            ibTip = localizer.format("watchlist.scannerTopTip", "\(phraseBook.scanner)", "\(sName)")
         } else {
             ibTip = nil
         }
@@ -1613,22 +1722,22 @@ extension KeelStore {
         return WatchlistViewModel(
             containerWidth: width,
             listId: list.id,
-            listName: list.name,
+            listName: displayListName,
             isAutomaticList: list.isAutomatic,
             isScannerList: list.isScanner,
             showsIBScannerTag: list.isScanner,
             ibScannerTagTooltip: ibTip,
             showsTitlePullDown: !isRenaming && !isAdding,
             isPickerPopoverOpen: pickerOpen,
-            titlePullDownTooltip: pickerOpen ? "" : "Show another list (Left, Right)",
+            titlePullDownTooltip: pickerOpen ? "" : localizer.string("watchlist.showAnotherListTip"),
             titleContextMenuItems: buildSingleListContextMenu(list),
             isPlusButtonEnabled: !isFixed,
-            plusButtonTooltip: isFixed ? "" : "Add a symbol to \(list.name) (A)",
-            plusButtonDisabledReason: list.fillReason,
+            plusButtonTooltip: isFixed ? "" : localizer.format("watchlist.addSymbolToTip", displayListName),
+            plusButtonDisabledReason: list.fillReason.map(explained),
             isRenamingInTitle: isRenaming,
             titleRenameText: watchlistUIState.titleRenameText,
             isAddingInTitle: isAdding,
-            addPlaceholderText: localizer.format("watchlist.addHint", list.name),
+            addPlaceholderText: localizer.format("watchlist.addHint", displayListName),
             addQueryText: watchlistUIState.addQuery,
             resolvedColumnLayout: resolvedCols,
             columnHeaders: headers,
@@ -1636,7 +1745,7 @@ extension KeelStore {
             activeSort: sortState,
             rows: rowVMs,
             isEmpty: rowVMs.isEmpty,
-            emptyText: isFixed ? "Nothing here yet." : "This list is empty. Add a symbol with +.",
+            emptyText: isFixed ? localizer.string("watchlist.emptyAuto") : localizer.string("watchlist.emptyUser"),
             isFrozen: isFrozen,
             frozenText: frozenText,
             isReplaying: replayEngine.isReplaying,
@@ -1645,7 +1754,7 @@ extension KeelStore {
             orderHeldOverlayText: localizer.string("watchlist.orderHeldOverlay"),
             makeRoomAnimationDurationSeconds: animDuration,
             sortedDragRefusalNote: refusal,
-            inlineNote: undoSnapshot.note(for: .lists),
+            inlineNote: shownNote(for: .lists),
             pickerPopover: pickerVM,
             addResultsPopover: buildAddPopover(snapshot: snapshot, isOpen: addPopOpen),
             manageListsSheet: manageVM
@@ -1722,11 +1831,11 @@ extension KeelStore {
             let usesFig = (col == .change) && (preset?.usesScannerFigureColumn == true)
             let effectiveField: WatchlistSortField
             let label: String
-            if usesFig, let customHead = preset?.customFigureHeader {
+            if usesFig, let customHead = preset?.localizedFigureHeader(using: localizer) {
                 effectiveField = .scannerFigure
                 label = customHead
             } else {
-                label = col.label
+                label = col.localizedLabel(using: localizer)
                 switch col {
                 case .symbol: effectiveField = .symbol
                 case .last: effectiveField = .last
@@ -1737,13 +1846,15 @@ extension KeelStore {
 
             let isSorting = (sortState.field == effectiveField)
             let arrowDir: SortDirection? = isSorting ? (sortState.ascending ? .ascending : .descending) : nil
-            let fieldSpokenName = effectiveField.displayName(
+            let fieldSpokenName = effectiveField.localizedDisplayName(
                 scannerPreset: preset,
-                isScannerList: list.isScanner
+                isScannerList: list.isScanner,
+                using: localizer
             )
-            let resetOrderName = WatchlistSortField.myOrder.displayName(
+            let resetOrderName = WatchlistSortField.myOrder.localizedDisplayName(
                 scannerPreset: preset,
-                isScannerList: list.isScanner
+                isScannerList: list.isScanner,
+                using: localizer
             )
 
             let tooltip: String
@@ -1751,12 +1862,12 @@ extension KeelStore {
                 tooltip = ""
             } else if isSorting {
                 if sortState.ascending == effectiveField.firstClickAscending {
-                    tooltip = "Turn the order round"
+                    tooltip = localizer.string("watchlist.turnOrderRoundTip")
                 } else {
-                    tooltip = "Back to \(resetOrderName)"
+                    tooltip = localizer.format("watchlist.backToOrderTip", resetOrderName)
                 }
             } else {
-                tooltip = "Sort by \(fieldSpokenName)"
+                tooltip = localizer.format("watchlist.sortByFieldTip", fieldSpokenName)
             }
 
             let a11yLabel: String
@@ -1829,31 +1940,31 @@ extension KeelStore {
         let proxyNote = instrument?.proxyETFSymbol.map { " \($0) has a chain." } ?? ""
         let gate = currentTradeGate(forSymbol: symbol)
         let isFixed = !list.canEditSymbols
-        let moveLabel = isFixed ? "Add to List" : "Move to List"
+        let moveLabel = isFixed ? localizer.string("watchlist.addToList") : localizer.string("watchlist.moveToList")
 
         return [
-            ContextMenuItemSpec(id: "openCharts-\(symbol)", title: "Open in Charts"),
+            ContextMenuItemSpec(id: "openCharts-\(symbol)", title: localizer.string("watchlist.openInCharts")),
             ContextMenuItemSpec(
                 id: "optionChain-\(symbol)",
-                title: "Option Chain",
+                title: localizer.string("watchlist.optionChain"),
                 isEnabled: !isIndex,
                 disabledReason: isIndex ? "\(idxWhy)\(proxyNote)" : nil
             ),
             ContextMenuItemSpec(
                 id: "buy-\(symbol)",
-                title: "Buy\u{2026}",
+                title: localizer.string("watchlist.buyEllipsis"),
                 isEnabled: !isIndex && gate.isAllowed,
                 disabledReason: isIndex ? idxWhy : (gate.isAllowed ? nil : gate.reason)
             ),
             ContextMenuItemSpec(
                 id: "sell-\(symbol)",
-                title: "Sell\u{2026}",
+                title: localizer.string("watchlist.sellEllipsis"),
                 isEnabled: !isIndex && gate.isAllowed,
                 disabledReason: isIndex ? idxWhy : (gate.isAllowed ? nil : gate.reason)
             ),
             ContextMenuItemSpec(
                 id: "alert-\(symbol)",
-                title: "Add Alert\u{2026}",
+                title: localizer.string("watchlist.addAlertEllipsis"),
                 isEnabled: !isIndex || settings.alertConfiguration.allowIndexAlerts,
                 disabledReason: isIndex ? phraseBook.indexNoAlerts : nil
             ),
@@ -1861,13 +1972,13 @@ extension KeelStore {
                 id: "moveToList-\(symbol)",
                 title: moveLabel,
                 isEnabled: !otherUserLists.isEmpty,
-                disabledReason: otherUserLists.isEmpty ? "Make a list of your own first." : nil
+                disabledReason: otherUserLists.isEmpty ? localizer.string("watchlist.makeOwnListFirst") : nil
             ),
             ContextMenuItemSpec(
                 id: "removeFromList-\(symbol)",
-                title: "Remove from List",
+                title: localizer.string("watchlist.removeFromList"),
                 isEnabled: !isFixed,
-                disabledReason: isFixed ? list.fillReason : nil
+                disabledReason: isFixed ? list.fillReason.map(explained) : nil
             )
         ]
     }
@@ -1891,7 +2002,7 @@ extension KeelStore {
             let isCur = (l.id == activeListId)
             return WatchlistPickerRowViewModel(
                 id: l.id,
-                name: l.name,
+                name: l.localizedDisplayName(using: localizer),
                 symbolCount: l.symbols.count,
                 symbolCountText: String(l.symbols.count),
                 isCurrent: isCur,
@@ -1905,7 +2016,7 @@ extension KeelStore {
         }
 
         let scannerPresets = WatchlistScannerPreset.allCases.map { preset in
-            WatchlistScannerMenuOption(preset: preset, title: preset.displayName)
+            WatchlistScannerMenuOption(preset: preset, title: preset.localizedDisplayName(using: localizer))
         }
 
         return WatchlistPickerPopoverViewModel(
@@ -1932,17 +2043,18 @@ extension KeelStore {
         let current = snapshot.lists.first(where: { $0.id == snapshot.selectedListId })
         let target = (current?.canEditSymbols == true ? current : nil)
             ?? snapshot.lists.first(where: { $0.canEditSymbols && !$0.isHidden })
+        let targetName = target?.localizedDisplayName(using: localizer)
         let q = watchlistUIState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard isOpen else {
             return WatchlistAddResultsPopoverViewModel(
                 isOpen: false,
                 targetListId: target?.id,
-                targetListName: target?.name,
+                targetListName: targetName,
                 query: q,
                 rows: [],
                 isEmpty: true,
-                emptyText: "Type a symbol or a company name."
+                emptyText: localizer.string("watchlist.typeSymbolPrompt")
             )
         }
 
@@ -1954,30 +2066,30 @@ extension KeelStore {
             let already = (target?.symbols.contains(m.symbol) == true)
             let kindLabel: String
             switch m.kind {
-            case .stock: kindLabel = "Stock"
+            case .stock: kindLabel = localizer.string("watchlist.kind.stock")
             case .etf: kindLabel = "ETF"
-            case .index: kindLabel = "Index"
-            case .option: kindLabel = "Option"
+            case .index: kindLabel = localizer.string("watchlist.kind.index")
+            case .option: kindLabel = localizer.string("watchlist.kind.option")
             }
             return WatchlistAddCandidateRowViewModel(
                 id: "wl-a-\(m.symbol)",
                 symbol: m.symbol,
-                displayName: already ? "Already in \(target?.name ?? "")" : m.name,
+                displayName: already ? localizer.format("watchlist.alreadyInList", targetName ?? "") : m.name,
                 assetKindLabel: kindLabel,
                 isAlreadyInTargetList: already,
                 isHighlighted: !already && idx == firstFreeIdx,
-                tooltip: already ? nil : "Add \(m.symbol) to \(target?.name ?? "")"
+                tooltip: already ? nil : localizer.format("watchlist.addMatchToTip", m.symbol, targetName ?? "")
             )
         }
 
         let emptyText = q.isEmpty
-            ? "Type a symbol or a company name."
-            : "No stock, ETF or index matches \u{201C}\(q)\u{201D}."
+            ? localizer.string("watchlist.typeSymbolPrompt")
+            : localizer.format("watchlist.noMatchQuery", q)
 
         return WatchlistAddResultsPopoverViewModel(
             isOpen: true,
             targetListId: target?.id,
-            targetListName: target?.name,
+            targetListName: targetName,
             query: q,
             rows: rows,
             isEmpty: rows.isEmpty,
@@ -1993,21 +2105,22 @@ extension KeelStore {
         let mgDrag = (watchlistUIState.reorderDrag?.kind == .manageSheetRow) ? watchlistUIState.reorderDrag : nil
         let rows: [WatchlistManageRowViewModel] = allLists.enumerated().map { idx, l in
             let isRenaming = (watchlistUIState.manageRenamingListId == l.id)
+            let display = l.localizedDisplayName(using: localizer)
             return WatchlistManageRowViewModel(
                 id: l.id,
-                displayName: l.manageListsTitle,
-                rawName: l.name,
+                displayName: l.localizedManageListsTitle(using: localizer),
+                rawName: display,
                 symbolCountText: String(l.symbols.count),
                 isAutomatic: l.isAutomatic,
                 isScanner: l.isScanner,
                 isHidden: l.isHidden,
-                visibilityStatusText: l.isHidden ? "Hidden" : "Shown",
-                visibilitySwitchTooltip: "\(l.isHidden ? "Show" : "Hide") \(l.name)",
+                visibilityStatusText: l.isHidden ? localizer.string("watchlist.hidden") : localizer.string("watchlist.shown"),
+                visibilitySwitchTooltip: explained("\(l.isHidden ? "Show" : "Hide") \(display)"),
                 canRename: l.canRename,
                 canDelete: l.canDelete,
                 isFocused: watchlistUIState.manageFocusedListId == l.id,
                 isRenaming: isRenaming,
-                renameText: isRenaming ? watchlistUIState.manageRenameText : l.name,
+                renameText: isRenaming ? watchlistUIState.manageRenameText : l.localizedDisplayName(using: localizer),
                 isLiftedForDrag: mgDrag?.hasExceededThreshold == true && mgDrag?.fromIndex == idx,
                 dragTranslationY: mgDrag?.translationY(forRowAt: idx) ?? 0.0
             )
@@ -2015,7 +2128,7 @@ extension KeelStore {
         return WatchlistManageSheetViewModel(
             isOpen: isOpen,
             rows: rows,
-            inlineNote: undoSnapshot.note(for: .lists),
+            inlineNote: shownNote(for: .lists),
             makeRoomAnimationDurationSeconds: animDuration
         )
     }

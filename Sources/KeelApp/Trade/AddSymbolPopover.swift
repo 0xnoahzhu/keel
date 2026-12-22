@@ -138,9 +138,11 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         let current = lists.first(where: { $0.id == store.selectedWatchlistId })
         let target = (current?.canEditSymbols == true ? current : nil)
             ?? lists.first(where: { $0.canEditSymbols && !$0.isHidden })
+        let loc = store.localizer
+        let targetName = target?.localizedDisplayName(using: loc) ?? ""
         let q = store.watchlistUIState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else {
-            return ([], "Type a symbol or a company name.")
+            return ([], loc.string("watchlist.typeSymbolPrompt"))
         }
         let normQ = SymbolSearchMatch.normalizeQuery(q).lowercased()
         var matches: [(symbol: String, name: String, kind: AssetKind)] = []
@@ -159,26 +161,25 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         }
         let top = Array(matches.prefix(8))
         let firstFree = top.firstIndex { target?.symbols.contains($0.symbol) != true }
-        let loc = store.localizer
         let items: [AddSymbolCandidateDisplayItem] = top.enumerated().map { idx, m in
             let already = (target?.symbols.contains(m.symbol) == true)
             let kindLabel: String
             switch m.kind {
-            case .stock: kindLabel = "Stock"
+            case .stock: kindLabel = loc.string("watchlist.kind.stock")
             case .etf: kindLabel = "ETF"
-            case .index: kindLabel = "Index"
-            case .option: kindLabel = "Option"
+            case .index: kindLabel = loc.string("watchlist.kind.index")
+            case .option: kindLabel = loc.string("watchlist.kind.option")
             }
             return AddSymbolCandidateDisplayItem(
                 symbol: m.symbol,
-                displayName: already ? loc.format("watchlist.alreadyInList", target?.name ?? "") : m.name,
+                displayName: already ? loc.format("watchlist.alreadyInList", targetName) : m.name,
                 assetKindLabel: kindLabel,
                 isAlreadyInTargetList: already,
                 isHighlighted: !already && idx == firstFree,
-                tooltip: already ? nil : "Add \(m.symbol) to \(target?.name ?? "")"
+                tooltip: already ? nil : loc.format("watchlist.addMatchToTip", m.symbol, targetName)
             )
         }
-        let empty = "No stock, ETF or index matches \u{201C}\(q)\u{201D}."
+        let empty = loc.format("watchlist.noMatchQuery", q)
         return (items, empty)
     }
 

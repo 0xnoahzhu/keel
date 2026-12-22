@@ -199,7 +199,7 @@ struct StorageAndUndoTests {
         // 7. Multi-step `⌘Z` (`undo()`) and `⇧⌘Z` (`redo()`) with disk verification!
         // Step back 1: undo column change.
         let u1 = try await undoStack.undo()
-        #expect(u1?.label == "Undo Column Change")
+        #expect(u1?.label == "Column Change")
         #expect(await undoStack.note(for: .columns) == nil)
         #expect(try await watchlistStore.snapshot().columnLayout.isDefault)
         // `.lists` note is STILL alive because only `.columns` was undone!
@@ -224,7 +224,7 @@ struct StorageAndUndoTests {
         #expect(await undoStack.note(for: .lists)?.text == "List \u{201C}Breakouts\u{201D} deleted.")
 
         let r1 = try await undoStack.redo()
-        #expect(r1?.label == "Undo Column Change")
+        #expect(r1?.label == "Column Change")
         #expect(try await watchlistStore.snapshot().columnLayout.columns == [.symbol, .changePercent, .last, .change])
 
         // Reload fresh WatchlistStore from DiskStore to verify atomic persistence.

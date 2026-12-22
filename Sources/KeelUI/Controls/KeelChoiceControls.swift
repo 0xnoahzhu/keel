@@ -237,6 +237,22 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         }
     }
 
+    override public func accessibilityChildren() -> [Any]? {
+        let spans = segmentSpans(from: 0, width: bounds.width)
+        return segments.enumerated().map { index, segment in
+            KeelChoiceElement.make(
+                label: segment.accessibilityLabel ?? (segment.title.isEmpty ? segment.toolTip ?? "" : segment.title),
+                help: (segment.isEnabled ? nil : segment.disabledReason) ?? segment.toolTip,
+                rect: CGRect(x: spans[index].x, y: 0, width: spans[index].width, height: bounds.height),
+                in: self,
+                isSelected: segment.id == selectedId,
+                isEnabled: isEnabled && segment.isEnabled
+            ) { [weak self] in
+                _ = self?.selectSegment(id: segment.id)
+            }
+        }
+    }
+
     func indexAtPoint(_ point: CGPoint) -> Int? {
         guard bounds.contains(point), !segments.isEmpty else { return nil }
         guard bounds.width > 0 else { return nil }
@@ -313,7 +329,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
                     color: fg
                 )
             } else {
-                KeelTypography.drawSingleLine(seg.title, in: segRect.insetBy(dx: 4, dy: 0), font: font, color: fg, alignment: .center)
+                KeelTypography.drawSingleLine(seg.title, in: segRect.insetBy(dx: 2, dy: 0), font: font, color: fg, alignment: .center)
             }
         }
 
@@ -480,6 +496,20 @@ public final class KeelTabBar: NSView, KeelThemeable {
         selectedTabId = id
         onSelectTab?(id)
         return true
+    }
+
+    override public func accessibilityChildren() -> [Any]? {
+        zip(tabs, tabFrames()).map { tab, frame in
+            KeelChoiceElement.make(
+                label: tab.accessibilityLabel ?? [tab.title, tab.countText ?? ""].filter { !$0.isEmpty }.joined(separator: " "),
+                rect: frame,
+                in: self,
+                isSelected: tab.id == selectedTabId,
+                isEnabled: tab.isEnabled
+            ) { [weak self] in
+                _ = self?.selectTab(id: tab.id)
+            }
+        }
     }
 
     private func wireReorderController() {
@@ -792,8 +822,22 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
         needsDisplay = true
     }
 
+    override public func accessibilityValue() -> Any? {
+        selectedOption?.title
+    }
+
+    override public func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        openMenu()
+        return true
+    }
+
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
+        openMenu()
+    }
+
+    private func openMenu() {
         if let onOpenCustomMenu {
             onOpenCustomMenu(bounds)
             return

@@ -9,18 +9,18 @@ import Testing
 @Suite("KeelCore T15 — 7-Language Bundle.module Localization, RTL, PhraseBook, and AccessibilityLabels")
 struct LocalizationTests {
 
+    /// The type of every value in the order of the arguments. `%2$@` names its argument itself: a language may say the
+    /// second value first. A lone percent sign is allowed only in a text without values, which is shown as it stands.
     private func extractFormatSpecifiers(_ template: String) -> [String] {
-        var specs: [String] = []
-        var iterator = template.makeIterator()
-        while let ch = iterator.next() {
-            guard ch == "%" else { continue }
-            guard let next = iterator.next() else { break }
-            if next == "%" {
-                continue
-            }
-            specs.append("%\(next)")
+        var specs: [Int: String] = [:]
+        var next = 1
+        for match in template.matches(of: #/%(?:%|(?:(\d+)\$)?([@a-z]|.(?=.*%@)))/#) {
+            guard let type = match.2 else { continue }
+            let position = match.1.flatMap { Int($0) } ?? next
+            specs[position] = "%\(type)"
+            next += 1
         }
-        return specs
+        return specs.keys.sorted().compactMap { specs[$0] }
     }
 
     @Test("English and Simplified Chinese, and no other language, load via swift build Bundle.module with complete non-empty key parity")

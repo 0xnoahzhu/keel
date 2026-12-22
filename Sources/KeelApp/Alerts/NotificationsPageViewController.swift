@@ -254,7 +254,7 @@ final class NotificationsPageView: AlertsSurfaceView {
         countLabel.isHidden = isNarrow
 
         place(categoriesScroll, x: 0, y: 0, width: categoriesColumnWidth, height: height)
-        categoriesScroll.fit(categories.height)
+        categoriesScroll.fit { _ in categories.height }
 
         let listLeft = categoriesColumnWidth
         let middle = Self.headHeight * 0.5
@@ -281,13 +281,13 @@ final class NotificationsPageView: AlertsSurfaceView {
         top += note.height
         // The line between the columns stays free.
         place(listScroll, x: listLeft, y: top, width: listColumnWidth - 1, height: height - top)
-        listScroll.fit(list.height(forWidth: listScroll.contentSize.width))
+        listScroll.fit { list.height(forWidth: $0) }
 
         place(readerScroll, x: listLeft + listColumnWidth, y: 0, width: readerColumnWidth, height: height)
         if readerWidth != NotificationReaderView.contentWidth(forWidth: readerColumnWidth) {
             refreshReader()
         }
-        readerScroll.fit(reader.height(forWidth: readerScroll.contentSize.width))
+        readerScroll.fit { reader.height(forWidth: $0) }
         if readerId != reader.reader?.id {
             readerId = reader.reader?.id
             reader.scroll(.zero)

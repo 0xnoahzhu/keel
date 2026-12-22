@@ -136,6 +136,17 @@ public struct WorkspaceDayNames: Sendable, Hashable {
         day.easternDate(hour: 12, minute: 0).formatted(baseStyle.weekday(.wide).month(.wide).day())
     }
 
+    /// `"December 2026"`.
+    public func monthAndYear(year: Int, month: Int) -> String {
+        let clampedMonth = min(12, max(1, month))
+        guard language != .english else {
+            return "\(Self.englishWideMonths[clampedMonth - 1]) \(year)"
+        }
+        return TradeDate(year: year, month: clampedMonth, day: 15)
+            .easternDate(hour: 12, minute: 0)
+            .formatted(baseStyle.year().month(.wide))
+    }
+
     /// Reads the English day names of the engine (`"Mon"`, `"Dec 18"`, `"Fri, Dec 4"`, `"Dec 18 2026"`) and writes them in
     /// the chosen language.
     public func translated(_ english: String) -> String {
@@ -181,6 +192,11 @@ public struct WorkspaceDayNames: Sendable, Hashable {
 
     private static let englishMonths = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    ]
+
+    private static let englishWideMonths = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
     ]
 
     private static func dayOfReferenceWeek(named name: String) -> TradeDate? {
@@ -247,6 +263,15 @@ public struct EngineText: Sendable, Hashable {
 
     /// The title of a notification that Keel wrote itself. IB's bulletins and their titles stay as they are.
     public func title(of item: NotificationItem) -> String {
+        let known = knownTitle(of: item)
+        // The note of an alert is the person's own text and is never rewritten.
+        let hasNote = item.kind == .priceAlert && !item.lead.isEmpty && item.title.hasSuffix(item.lead)
+        guard localizer.language != .english, !hasNote else { return known }
+        let phrases = TradingPhrases(localizer: localizer, now: item.timestamp)
+        return known == item.title ? phrases.line(known) : phrases.line(phrases.withDays(ofContractsIn: known))
+    }
+
+    private func knownTitle(of item: NotificationItem) -> String {
         switch item.kind {
         case .priceAlert:
             return alertTitle(item)
@@ -264,6 +289,18 @@ public struct EngineText: Sendable, Hashable {
 
     /// The second line of a notification. The reason IB gives for a rejection stays in IB's words.
     public func body(of item: NotificationItem) -> String {
+        let known = knownBody(of: item)
+        // An alert starts with the person's own note.
+        let hasNote = item.kind == .priceAlert && !item.lead.isEmpty && item.body.hasPrefix(item.lead)
+        return known == item.body && !hasNote ? explained(known, in: item) : known
+    }
+
+    /// What Keel itself explains around IB's words. A bulletin of IB stays as IB wrote it.
+    private func explained(_ english: String, in item: NotificationItem) -> String {
+        TradingPhrases(localizer: localizer, now: item.timestamp).line(english)
+    }
+
+    private func knownBody(of item: NotificationItem) -> String {
         if let locked = translated(item.body, from: ["notifications.text.lockedBody"]) {
             return locked
         }
@@ -282,11 +319,13 @@ public struct EngineText: Sendable, Hashable {
 
     /// The text above the quoted line: the note of an alert as it was typed, or the whole report of missed alerts.
     public func lead(of item: NotificationItem) -> String {
-        item.lead == item.body ? body(of: item) : item.lead
+        guard item.lead != item.body else { return body(of: item) }
+        // A sentence of Keel ends with a full stop; anything else is the person's own note.
+        return item.lead.hasSuffix(".") ? explained(item.lead, in: item) : item.lead
     }
 
     public func guidance(of item: NotificationItem) -> String {
-        translated(item.actionGuidance, from: ["notifications.text.retrying", "notifications.text.resend"]) ?? item.actionGuidance
+        translated(item.actionGuidance, from: ["notifications.text.retrying", "notifications.text.resend"]) ?? explained(item.actionGuidance, in: item)
     }
 
     /// One line of `Details`.
@@ -296,11 +335,13 @@ public struct EngineText: Sendable, Hashable {
         let value: String
         switch fact.label {
         case "Alert":
-            value = alertSentence(fact.value)
+            let sentence = alertSentence(fact.value)
+            value = sentence == fact.value ? explained(sentence) : sentence
         case "Gap":
             value = translated(fact.value, from: ["notifications.window"]) ?? fact.value
         default:
-            value = translated(fact.value, from: Self.factValueKeys + Self.missedClauseKeys) ?? fact.value
+            value = translated(fact.value, from: Self.factValueKeys + Self.missedClauseKeys)
+                ?? TradingPhrases(localizer: localizer, now: Date()).line(fact.value)
         }
         return NotificationFact(label: label, value: value)
     }
@@ -338,13 +379,24 @@ public struct EngineText: Sendable, Hashable {
         return "\(localizer.string("app.name")) \u{00B7} \(localizer.string("notifications.category.\(item.kind.rawValue)"))"
     }
 
+    /// An explanation of the domain that stands outside a notification.
+    public func explained(_ english: String) -> String {
+        TradingPhrases(localizer: localizer, now: Date()).line(english)
+    }
+
+    /// `"TSLA Dec 18 340 P"` with the day in the user's language.
+    public func contractLabel(_ contract: Contract) -> String {
+        TradingPhrases(localizer: localizer, now: Date()).contractLabel(contract)
+    }
+
     // MARK: Position Risks
 
     /// Title and text of a warning that `OptionRiskEvaluator` made from a position.
     public func risk(_ alert: RiskAlert) -> (title: String, text: String) {
-        (
-            translated(alert.title, from: Self.riskTitleKeys) ?? alert.title,
-            translated(alert.text, from: Self.riskTextKeys) ?? alert.text
+        let phrases = TradingPhrases(localizer: localizer, now: Date())
+        return (
+            phrases.withDays(ofContractsIn: translated(alert.title, from: Self.riskTitleKeys) ?? alert.title),
+            phrases.withDays(ofContractsIn: translated(alert.text, from: Self.riskTextKeys) ?? alert.text)
         )
     }
 
@@ -357,10 +409,11 @@ public struct EngineText: Sendable, Hashable {
             return known
         }
         // "<label>: <value>." of a setting. The label is a text of the settings catalog; a value may be a number or a symbol.
-        guard english.hasSuffix("."), let colon = english.range(of: ": ") else { return english }
+        let phrases = TradingPhrases(localizer: localizer, now: Date())
+        guard english.hasSuffix("."), let colon = english.range(of: ": ") else { return phrases.text(english) }
         let label = String(english[..<colon.lowerBound])
         let value = String(english[colon.upperBound...].dropLast())
-        guard let shownLabel = settingText(label) ?? channelText(label) else { return english }
+        guard let shownLabel = settingText(label) ?? channelText(label) else { return phrases.text(english) }
         return localizer.slotted("settings.note.changed", ["label": shownLabel, "value": settingText(value) ?? value])
     }
 
@@ -570,4 +623,34 @@ public struct EngineText: Sendable, Hashable {
         }
         return keys
     }()
+}
+
+// MARK: - The Same for What the Store Shows
+
+extension KeelStore {
+    /// An explanation that the domain or a store gives in English (`TradingPhrases.text`), in the user's language.
+    public func explained(_ english: String) -> String {
+        guard localizer.language != .english else { return english }
+        return TradingPhrases(localizer: localizer, now: clock.now).line(english)
+    }
+
+    /// The note with Undo of one area, in the user's language.
+    public func shownNote(for area: UndoArea) -> InlineNote? {
+        guard let note = undoSnapshot.note(for: area), localizer.language != .english else {
+            return undoSnapshot.note(for: area)
+        }
+        return InlineNote(
+            area: note.area,
+            text: EngineText(localizer: localizer).note(note.text),
+            kind: note.kind,
+            undoEntryId: note.undoEntryId,
+            undoLabel: note.undoLabel.map(explained)
+        )
+    }
+}
+
+extension EarningsTiming {
+    public func localizedLabel(using localizer: Localizer) -> String {
+        localizer.string(self == .beforeOpen ? "tradeDetail.earn.beforeOpen" : "tradeDetail.earn.afterClose")
+    }
 }

@@ -47,6 +47,13 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
     public let prevButton: KeelIconButton
     public let nextButton: KeelIconButton
 
+    private struct ChipForm {
+        let padding: CGFloat
+        let gap: CGFloat
+        let showsDays: Bool
+    }
+
+    private var chipForm = ChipForm(padding: 8, gap: 5, showsDays: true)
     private var chipFrames: [(id: String, frame: CGRect, chip: OptionExpiryChip)] = []
     private var hoveredChipId: String?
     private var trackingAreaRef: NSTrackingArea?
@@ -180,21 +187,33 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         let subFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
         let badgeFont = KeelTypography.systemFont(ofSize: 10.5, weight: .semibold, tabularDigits: false)
 
-        var desiredWidths: [CGFloat] = strip.chips.map { chip in
+        /// The words of a chip without its padding and gaps, with or without the days that are left.
+        func wordsWidth(_ chip: OptionExpiryChip, withDays: Bool) -> CGFloat {
             let titleW = KeelTypography.measureSingleLine(chip.title, font: titleFont).width
-            let daysW = KeelTypography.measureSingleLine(chip.daysText, font: subFont).width
+            let daysW = withDays ? KeelTypography.measureSingleLine(chip.daysText, font: subFont).width : 0
             let moveW = KeelTypography.measureSingleLine(chip.moveText, font: subFont).width
             let earnW: CGFloat = chip.hasEarnings
-                ? (max(14, KeelTypography.measureSingleLine(earningsBadgeText, font: badgeFont).width + 8) + 5)
+                ? (max(15, KeelTypography.measureSingleLine(earningsBadgeText, font: badgeFont).width + 8) + 5)
                 : 0
-            return max(Self.minimumChipWidth, ceil(16 + titleW + 5 + daysW + 8 + moveW + earnW))
+            return titleW + daysW + moveW + earnW
         }
 
-        let totalSpacing = Self.chipSpacing * CGFloat(max(0, count - 1))
-        let totalDesired = desiredWidths.reduce(0, +) + totalSpacing
-        if totalDesired > availableW && totalDesired > totalSpacing {
-            let scale = max(0.55, (availableW - totalSpacing) / max(1, totalDesired - totalSpacing))
-            desiredWidths = desiredWidths.map { floor($0 * scale) }
+        // Names in other languages are longer: first the gaps get smaller, then the days go to the help text.
+        let room = availableW - Self.chipSpacing * CGFloat(max(0, count - 1))
+        let forms = [ChipForm(padding: 8, gap: 5, showsDays: true), ChipForm(padding: 5, gap: 4, showsDays: true)]
+        chipForm = forms.first { form in
+            strip.chips.map { wordsWidth($0, withDays: true) + 2 * form.padding + 2 * form.gap }.reduce(0, +) <= room
+        } ?? ChipForm(padding: 8, gap: 5, showsDays: false)
+        let neededWidths = strip.chips.map {
+            ceil(wordsWidth($0, withDays: chipForm.showsDays) + 2 * chipForm.padding + (chipForm.showsDays ? 2 : 1) * chipForm.gap)
+        }
+        var desiredWidths = neededWidths.map { max(Self.minimumChipWidth, $0) }
+        let excess = desiredWidths.reduce(0, +) - room
+        if excess > 0 {
+            // The smallest width is only for the look: it gives way before a word is cut off.
+            let slack = zip(desiredWidths, neededWidths).map { $0 - $1 }
+            let share = min(1, excess / max(1, slack.reduce(0, +)))
+            desiredWidths = zip(desiredWidths, slack).map { $0 - ceil($1 * share) }
         }
 
         let chipY = (rect.height - Self.chipHeight) * 0.5
@@ -295,8 +314,8 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
             KeelDrawing.fillRoundedRect(r, radius: radius, color: fill)
             KeelDrawing.strokeRoundedRect(r, radius: radius, lineWidth: 1.0, color: border)
 
-            var leftX = r.minX + 8
-            var rightX = r.maxX - 8
+            var leftX = r.minX + chipForm.padding
+            var rightX = r.maxX - chipForm.padding
 
             if chip.hasEarnings {
                 let bw = max(15, KeelTypography.measureSingleLine(earningsBadgeText, font: badgeFont).width + 8)
@@ -322,7 +341,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
                 color: theme.text,
                 alignment: .right
             )
-            rightX = moveRect.minX - 5
+            rightX = moveRect.minX - chipForm.gap
 
             let titleW = min(max(0, rightX - leftX), KeelTypography.measureSingleLine(chip.title, font: titleFont).width)
             let titleRect = CGRect(x: leftX, y: r.minY, width: titleW, height: r.height)
@@ -333,9 +352,9 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
                 color: theme.text,
                 alignment: .left
             )
-            leftX += titleW + 5
+            leftX += titleW + chipForm.gap
 
-            if rightX > leftX + 6 {
+            if chipForm.showsDays, rightX > leftX + 6 {
                 let daysRect = CGRect(x: leftX, y: r.minY, width: rightX - leftX, height: r.height)
                 KeelTypography.drawSingleLine(
                     chip.daysText,

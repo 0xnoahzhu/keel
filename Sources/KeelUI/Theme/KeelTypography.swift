@@ -155,6 +155,9 @@ public enum KeelTypography {
             .paragraphStyle: paragraph
         ]
         let measured = (text as NSString).size(withAttributes: attrs)
+        DrawnTextRecorder.note(
+            DrawnText(text: text, availableSize: rect.size, neededSize: measured, isWrapped: false)
+        )
         let drawY = rect.minY + (rect.height - measured.height) * 0.5
         let drawRect = CGRect(
             x: rect.minX,
@@ -191,6 +194,18 @@ public enum KeelTypography {
             with: CGSize(width: rect.width, height: rect.height),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs
+        )
+        DrawnTextRecorder.note(
+            DrawnText(
+                text: text,
+                availableSize: rect.size,
+                neededSize: (text as NSString).boundingRect(
+                    with: CGSize(width: rect.width, height: .greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                    attributes: attrs
+                ).size,
+                isWrapped: true
+            )
         )
         (text as NSString).draw(
             with: rect,

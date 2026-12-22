@@ -71,6 +71,7 @@ public final class MainWindowController: NSWindowController {
     private weak var responderBehindMenu: NSResponder?
     private var tooltipOverlayView: KeelTooltipView?
     private var observerToken: UUID?
+    private var displayOptionsObserver: (any NSObjectProtocol)?
 
     public init(store: KeelStore, createLiveWindow: Bool = false) {
         self.store = store
@@ -162,6 +163,9 @@ public final class MainWindowController: NSWindowController {
         observerToken = store.addObserver { [weak self] in
             self?.syncFromStore()
         }
+        if createLiveWindow {
+            displayOptionsObserver = AppearanceAndAccessibilityApplier.followSystemSettings(for: store)
+        }
         syncFromStore()
     }
 
@@ -173,17 +177,7 @@ public final class MainWindowController: NSWindowController {
     // MARK: - Theme Resolution & Public Helpers
 
     public static func makeTheme(from store: KeelStore) -> KeelTheme {
-        let auxOpen = (store.overlays.auxiliaryWindow != nil && store.overlays.auxiliaryWindow?.id != "grid.popout")
-        return KeelTheme(
-            riseAndFallSwapped: store.settings.riseAndFall.isSwapped,
-            glassLevel: store.glassLevel,
-            reduceTransparency: store.reduceTransparency,
-            increaseContrast: store.increaseContrast,
-            showBorders: store.showBorders,
-            reduceMotion: store.reduceMotion,
-            isWindowInactive: store.isWindowInactive || auxOpen,
-            layoutDirection: store.localizer.layoutDirection
-        )
+        AppearanceAndAccessibilityApplier.resolveTheme(from: store)
     }
 
     /// Sets the sidebar width, clamping strictly to `212...340 pt` (`ANSWERS.md`).
@@ -208,6 +202,10 @@ public final class MainWindowController: NSWindowController {
         if let token = observerToken {
             store.removeObserver(token)
             observerToken = nil
+        }
+        if let displayOptionsObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(displayOptionsObserver)
+            self.displayOptionsObserver = nil
         }
         alertsCoordinator.stop()
         bellPopoverController.stop()
@@ -343,19 +341,14 @@ public final class MainWindowController: NSWindowController {
     // MARK: - Store Synchronization & Layout
 
     public func syncFromStore() {
-        let nextTheme = Self.makeTheme(from: store)
+        let nextTheme = AppearanceAndAccessibilityApplier.resolveTheme(from: store)
         theme = nextTheme
 
         // Apply `Auto / Light / Dark` appearance override (`⇧⌘L`)
-        let explicitAppearance: NSAppearance?
-        switch store.settings.theme {
-        case .auto:
-            explicitAppearance = nil
-        case .light:
-            explicitAppearance = NSAppearance(named: .aqua)
-        case .dark:
-            explicitAppearance = NSAppearance(named: .darkAqua)
-        }
+        let explicitAppearance = AppearanceAndAccessibilityApplier.resolveAppearance(
+            for: store.settings.theme,
+            increaseContrast: nextTheme.increaseContrast
+        )
         if !OffscreenRenderer.isRenderingOffscreen {
             rootView.appearance = explicitAppearance
             window?.appearance = explicitAppearance

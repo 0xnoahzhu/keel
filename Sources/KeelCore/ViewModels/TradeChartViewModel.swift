@@ -15,18 +15,50 @@ public enum ChartIntervalGroupId: String, Sendable, Hashable, Codable, CaseItera
 
     public var title: String { rawValue }
 
-    public var footnote: String? {
+    public func localizedTitle(using localizer: Localizer) -> String {
+        switch self {
+        case .seconds: return localizer.string("trade.ivGroup.seconds")
+        case .minutes: return localizer.string("trade.ivGroup.minutes")
+        case .hours: return localizer.string("trade.ivGroup.hours")
+        case .daysAndLonger: return localizer.string("trade.ivGroup.days")
+        case .ranges: return localizer.string("trade.ivGroup.ranges")
+        }
+    }
+
+    public func footnote(using localizer: Localizer) -> String? {
         switch self {
         case .seconds:
-            return "1\u{2013}30 s bars: last 6 months only"
+            return localizer.string("trade.ivGroup.secondsNote")
         case .minutes, .hours, .daysAndLonger, .ranges:
             return nil
         }
     }
 }
 
+extension MeasureKind {
+    public func localizedTitle(using localizer: Localizer) -> String {
+        localizer.string("trade.tool.\(rawValue)")
+    }
+}
+
+extension PatternKind {
+    public func localizedTitle(using localizer: Localizer) -> String {
+        localizer.string("trade.pattern.\(rawValue)")
+    }
+}
+
 /// Descriptor for one of the 28 chart interval or range presets (`chart.js` `IVG`, `DATA`, `RANGE`, `COUNT`).
 public struct ChartIntervalSpec: Sendable, Hashable, Codable, Identifiable {
+    /// `5 minutes`, `Year to date, daily bars`.
+    public func localizedLongLabel(using localizer: Localizer) -> String {
+        localizer.string("trade.interval.\(id)", default: longLabel)
+    }
+
+    /// `5m`, `1D`, `Max`: what the chip shows. Minutes and hours are written the same way in both languages.
+    public func localizedShortLabel(using localizer: Localizer) -> String {
+        localizer.string("trade.intervalShort.\(id)", default: shortLabel)
+    }
+
     public let id: String
     public let shortLabel: String
     public let longLabel: String
@@ -177,6 +209,13 @@ public enum ActiveChartTool: Sendable, Hashable, Codable {
         }
     }
 
+    public func localizedTitle(using localizer: Localizer) -> String {
+        switch self {
+        case .measure(let m): return m.localizedTitle(using: localizer)
+        case .pattern(let p): return p.localizedTitle(using: localizer)
+        }
+    }
+
     public var isMeasure: Bool {
         if case .measure = self { return true }
         return false
@@ -187,12 +226,12 @@ public enum ActiveChartTool: Sendable, Hashable, Codable {
         return false
     }
 
-    public var bannerGuidanceText: String {
+    public func guidanceText(using localizer: Localizer) -> String {
         switch self {
         case .measure:
-            return "Drag on the chart to measure. Esc leaves the tool."
+            return localizer.string("trade.toolGuide.measure")
         case .pattern:
-            return "Drag across the bars of the pattern. Esc leaves the tool."
+            return localizer.string("trade.toolGuide.pattern")
         }
     }
 }
@@ -1063,7 +1102,7 @@ extension KeelStore {
                 case .trailingPercent:
                     patch.trailing = .percent(newPrice)
                 }
-                if let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: patch) {
+                if let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: patch, localizer: localizer) {
                     portfolioState.pendingModificationsByOrderId[orderId] = pending
                 }
             }
@@ -1230,7 +1269,7 @@ extension KeelStore {
             items.append(
                 ContextMenuItemSpec(
                     id: "buy:\(sym)",
-                    title: "Buy \(sym)\u{2026}",
+                    title: localizer.format("trade.buySymbolEllipsis", sym),
                     commandId: .buy,
                     isEnabled: gate.isAllowed,
                     disabledReason: gate.isAllowed ? nil : gate.reason
@@ -1239,7 +1278,7 @@ extension KeelStore {
             items.append(
                 ContextMenuItemSpec(
                     id: "sell:\(sym)",
-                    title: "Sell \(sym)\u{2026}",
+                    title: localizer.format("trade.sellSymbolEllipsis", sym),
                     commandId: .sell,
                     isEnabled: gate.isAllowed,
                     disabledReason: gate.isAllowed ? nil : gate.reason
@@ -1260,23 +1299,23 @@ extension KeelStore {
         items.append(
             ContextMenuItemSpec(
                 id: "addAlert",
-                title: "Add Alert\u{2026}",
+                title: localizer.string("portfolio.menu.addAlert"),
                 commandId: .alert,
                 isEnabled: canCarryAlert,
-                disabledReason: canCarryAlert ? nil : "An index has no alerts in Keel. Use its ETF."
+                disabledReason: canCarryAlert ? nil : localizer.string("trade.indexNoAlerts")
             )
         )
         items.append(
             ContextMenuItemSpec(
                 id: "optionChain",
-                title: "Show Option Chain",
+                title: localizer.string("trade.showOptionChain"),
                 commandId: .chain,
                 isEnabled: !isIndex,
-                disabledReason: isIndex ? "An index has no options in Keel. Trade its ETF or its options." : nil
+                disabledReason: isIndex ? localizer.string("trade.indexNoOptions") : nil
             )
         )
-        items.append(ContextMenuItemSpec(id: "zoomIn", title: "Zoom In"))
-        items.append(ContextMenuItemSpec(id: "zoomOut", title: "Zoom Out"))
+        items.append(ContextMenuItemSpec(id: "zoomIn", title: localizer.string("trade.zoomIn")))
+        items.append(ContextMenuItemSpec(id: "zoomOut", title: localizer.string("trade.zoomOut")))
         items.append(
             ContextMenuItemSpec(
                 id: "extendedHours",
@@ -1286,7 +1325,7 @@ extension KeelStore {
         items.append(
             ContextMenuItemSpec(
                 id: "unpinBar",
-                title: "Unpin Bar",
+                title: localizer.string("trade.unpinBar"),
                 isEnabled: chartInst.pinnedBar != nil
             )
         )
@@ -1793,7 +1832,7 @@ extension KeelStore {
                 y: volBox.y,
                 width: colW,
                 height: volBox.height,
-                calloutLabel: "Vol \(pinnedBarReadout.volume)"
+                calloutLabel: localizer.format("trade.pinnedVolBadge", pinnedBarReadout.volume)
             )
         } else {
             pinnedVolumeVM = nil
@@ -1825,11 +1864,11 @@ extension KeelStore {
                 let tip: String
                 if isFrozen {
                     let lost = currentLostConnectionClockLabel() ?? "now"
-                    tip = "Frozen since \(lost): the last price IB sent"
+                    tip = localizer.format("trade.tag.frozenSince", "\(lost)")
                 } else if computed.spec.barInterval.isIntraday {
-                    tip = "Last price; time left in this bar"
+                    tip = localizer.string("trade.tag.timeLeftBar")
                 } else {
-                    tip = "Last price; time left until the session closes"
+                    tip = localizer.string("trade.tag.timeLeftSession")
                 }
                 lastPriceTagVM = TradeChartLastPriceTagViewModel(
                     price: lastPrice,
@@ -1861,8 +1900,8 @@ extension KeelStore {
                 maxWidth: (computed.plotWidth * 0.18).rounded()
             )
             let caption = (replayEngine.isReplaying && dayOff != 0)
-                ? "Volume profile: computed by Keel"
-                : "Volume profile: last 5 days (IB)"
+                ? localizer.string("trade.vapComputedByKeel")
+                : localizer.string("trade.vapLastFiveDaysIB")
             volumeProfileVM = TradeChartVolumeProfileViewModel(
                 geometry: vpGeom,
                 pointOfControl: vpGeom.pointOfControl,
@@ -1945,19 +1984,19 @@ extension KeelStore {
             if !tradeChartState.showExtendedHours && computed.spec.barInterval.isIntraday {
                 let rpClause: String
                 if replayEngine.isReplaying {
-                    rpClause = " at \(KeelFormat.timeOfDay(minute: replayEngine.moment.calendarMinuteET)) ET"
+                    rpClause = localizer.format("trade.empty.atTime", KeelFormat.timeOfDay(minute: replayEngine.moment.calendarMinuteET))
                 } else {
                     rpClause = ""
                 }
                 emptyState = TradeChartEmptyStateViewModel(
-                    message: "No regular-hours bars yet for \(symbol)\(rpClause).",
-                    actionTitle: "Show Extended Hours",
+                    message: localizer.format("trade.empty.noRegularBars", symbol, rpClause),
+                    actionTitle: localizer.string("trade.empty.showExtended"),
                     action: .showExtendedHours
                 )
             } else {
                 emptyState = TradeChartEmptyStateViewModel(
-                    message: "No \(computed.spec.longLabel.lowercased()) bars for \(symbol) here.",
-                    actionTitle: "Show Daily Bars",
+                    message: localizer.format("trade.empty.noBars", computed.spec.localizedLongLabel(using: localizer).lowercased(), symbol),
+                    actionTitle: localizer.string("trade.empty.showDaily"),
                     action: .showDailyBars
                 )
             }
@@ -1989,7 +2028,7 @@ extension KeelStore {
             zones: zones,
             toolOverlay: toolOverlay,
             emptyState: emptyState,
-            alertsUndoBanner: undoSnapshot.note(for: .alerts),
+            alertsUndoBanner: shownNote(for: .alerts),
             gallery: gallery
         )
     }
@@ -2038,19 +2077,19 @@ extension KeelStore {
             }
             if let closePx, closePx > 0.0 {
                 let extPct = ((lastPx - closePx) / closePx) * 100.0
-                extendedCloseLine = "Close 4:00 PM \(KeelFormat.decimal(closePx, decimals: dp)) \u{00B7} \(activeSession.label) \(KeelFormat.decimal(lastPx, decimals: dp)) \(KeelFormat.percent(extPct, decimals: 2, signed: true))"
+                extendedCloseLine = localizer.format("trade.extendedCloseLine", KeelFormat.decimal(closePx, decimals: dp), phraseBook.sessionName(activeSession), KeelFormat.decimal(lastPx, decimals: dp), KeelFormat.percent(extPct, decimals: 2, signed: true))
             }
         }
         let sessionTag: String? = (activeSession != .regular && extendedCloseLine == nil)
-            ? activeSession.label
+            ? phraseBook.sessionName(activeSession)
             : nil
 
         let lastTimeText: String
         if !replayEngine.isReplaying && boxWidth >= 1320.0 {
             let wallNow = EasternWallTime(date: clock.now)
             lastTimeText = (activeSession == .closed)
-                ? "Market closed \u{00B7} last quote from 4:00 PM"
-                : "Last trade \(wallNow.timeLabel) ET"
+                ? localizer.string("trade.marketClosedLine")
+                : localizer.format("trade.lastTradeAtET", wallNow.timeLabel)
         } else {
             lastTimeText = ""
         }
@@ -2058,9 +2097,9 @@ extension KeelStore {
         let lastTradeTip: String
         if replayEngine.isReplaying {
             let dayLbl = CanonicalMarket.dayInfo(tradeDayOffset: refMoment.tradeDayOffset).label
-            lastTradeTip = "Last trade as replayed: \(dayLbl), \(KeelFormat.timeOfDay(minute: refMoment.calendarMinuteET)) ET"
+            lastTradeTip = localizer.format("trade.lastTradeReplayedTip", dayLbl, KeelFormat.timeOfDay(minute: refMoment.calendarMinuteET))
         } else {
-            lastTradeTip = "Last trade at \(EasternWallTime(date: clock.now).timeLabel) ET"
+            lastTradeTip = localizer.format("trade.lastTradeTip", "\(EasternWallTime(date: clock.now).timeLabel)")
         }
 
         let bidAsk: String?
@@ -2093,7 +2132,7 @@ extension KeelStore {
         let isFrozen = (quote?.feedKind.isFrozen == true) || (!connectionState.isConnected && !replayEngine.isReplaying)
         let lostLabel = currentLostConnectionClockLabel()
         let frozenText = isFrozen ? phraseBook.frozenSince(lostLabel ?? "now") : nil
-        let frozenTip = isFrozen ? "Prices stopped when the connection to IB Gateway was lost" : nil
+        let frozenTip = isFrozen ? localizer.string("trade.frozenTip") : nil
 
         let gate = currentTradeGate(forSymbol: symbol)
         let buyBtn: TradeHeaderActionButtonViewModel?
@@ -2106,16 +2145,16 @@ extension KeelStore {
         } else {
             buyBtn = TradeHeaderActionButtonViewModel(
                 id: "buy",
-                title: "Buy",
+                title: localizer.string("trade.buy"),
                 isEnabled: gate.isAllowed,
-                disabledReason: gate.isAllowed ? "Buy \(symbol): opens the ticket, nothing is sent" : gate.reason,
+                disabledReason: gate.isAllowed ? localizer.format("trade.buyTip", symbol) : gate.reason,
                 tone: .positive
             )
             sellBtn = TradeHeaderActionButtonViewModel(
                 id: "sell",
-                title: "Sell",
+                title: localizer.string("trade.sell"),
                 isEnabled: gate.isAllowed,
-                disabledReason: gate.isAllowed ? "Sell \(symbol): opens the ticket, nothing is sent" : gate.reason,
+                disabledReason: gate.isAllowed ? localizer.format("trade.sellTip", symbol) : gate.reason,
                 tone: .negative
             )
             indexExplanation = nil
@@ -2123,16 +2162,16 @@ extension KeelStore {
 
         let optionsBtn = TradeHeaderActionButtonViewModel(
             id: "options",
-            title: "Options",
+            title: localizer.string("trade.options"),
             isEnabled: !isIndex,
-            disabledReason: isIndex ? "An index has no options in Keel. Trade its ETF or its options." : nil
+            disabledReason: isIndex ? localizer.string("trade.indexNoOptions") : nil
         )
         let canAlert = !isIndex || settings.alertConfiguration.allowIndexAlerts
         let alertBtn = TradeHeaderActionButtonViewModel(
             id: "alert",
-            title: "New Alert",
+            title: localizer.string("alertwin.title.new"),
             isEnabled: canAlert,
-            disabledReason: canAlert ? nil : "An index has no alerts in Keel. Use its ETF."
+            disabledReason: canAlert ? nil : localizer.string("trade.indexNoAlerts")
         )
 
         let activeAlertsOnSymbol = alertEngineState.rules.filter {
@@ -2173,7 +2212,11 @@ extension KeelStore {
             activeAlertCount: activeAlertsOnSymbol,
             activeAlertBadgeText: activeAlertsOnSymbol > 0 ? String(activeAlertsOnSymbol) : nil,
             activeAlertBadgeTooltip: activeAlertsOnSymbol > 0
-                ? "\(activeAlertsOnSymbol) \(activeAlertsOnSymbol == 1 ? "alert" : "alerts") on \(symbol): show them"
+                ? localizer.format(
+                    activeAlertsOnSymbol == 1 ? "trade.alertsOnOne" : "trade.alertsOnMany",
+                    KeelFormat.integer(activeAlertsOnSymbol),
+                    symbol
+                )
                 : nil
         )
     }
@@ -2190,13 +2233,13 @@ extension KeelStore {
             let pinSpec = ChartIntervalCatalog.spec(for: pinId)
             return ChartPinnedIntervalChipViewModel(
                 id: pinSpec.id,
-                shortLabel: pinSpec.shortLabel,
-                tooltip: pinSpec.longLabel,
+                shortLabel: pinSpec.localizedShortLabel(using: localizer),
+                tooltip: pinSpec.localizedLongLabel(using: localizer),
                 isSelected: pinSpec.id == spec.id
             )
         }
         let isCurrentPinned = pinnedIds.contains(spec.id)
-        let moreLabel = isCurrentPinned ? localizer.string("trade.more") : spec.shortLabel
+        let moreLabel = isCurrentPinned ? localizer.string("trade.more") : spec.localizedShortLabel(using: localizer)
         let isIvPopOpen = overlays.popover?.id == TradeChartToolbarViewModel.intervalPopoverId
             && (overlays.popover?.argument == nil || overlays.popover?.argument == instanceId)
 
@@ -2205,12 +2248,12 @@ extension KeelStore {
             let items: [ChartIntervalMenuItemViewModel] = groupSpecs.map { item in
                 let pinned = pinnedIds.contains(item.id)
                 let tip = pinned
-                    ? "Unpin \(item.longLabel) from the chart bar"
-                    : "Pin \(item.longLabel) to the chart bar"
+                    ? localizer.format("trade.unpinIntervalTip", item.localizedLongLabel(using: localizer))
+                    : localizer.format("trade.pinIntervalTip", item.localizedLongLabel(using: localizer))
                 return ChartIntervalMenuItemViewModel(
                     id: item.id,
-                    shortLabel: item.shortLabel,
-                    longLabel: item.longLabel,
+                    shortLabel: item.localizedShortLabel(using: localizer),
+                    longLabel: item.localizedLongLabel(using: localizer),
                     isSelected: item.id == spec.id,
                     isPinned: pinned,
                     pinStarTooltip: tip
@@ -2218,8 +2261,8 @@ extension KeelStore {
             }
             return ChartIntervalMenuGroupViewModel(
                 group: grp,
-                title: grp.title,
-                footnote: grp.footnote,
+                title: grp.localizedTitle(using: localizer),
+                footnote: grp.footnote(using: localizer),
                 items: items
             )
         }
@@ -2235,7 +2278,7 @@ extension KeelStore {
         indicatorOptions.append(
             ChartIndicatorOptionViewModel(
                 id: "volume",
-                label: "Volume",
+                label: localizer.string("trade.volumeItem"),
                 movingAveragePeriod: nil,
                 isChecked: tradeChartState.showVolume
             )
@@ -2243,24 +2286,26 @@ extension KeelStore {
         indicatorOptions.append(
             ChartIndicatorOptionViewModel(
                 id: "volumeProfile",
-                label: "Volume Profile",
+                label: localizer.string("trade.volumeProfileItem"),
                 movingAveragePeriod: nil,
                 isChecked: settings.showVolumeProfile
             )
         )
 
         let ext = tradeChartState.showExtendedHours
-        let extTip = "Extended hours: 9:00 PM (prior day) \u{2013} 8:00 PM ET. \(ext ? "Hide" : "Show") the Early, Overnight, Pre-market and After-hours bars"
+        let extTip = localizer.string(ext ? "trade.hideExtendedTip" : "trade.showExtendedTip")
         let replayText: String? = replayEngine.isReplaying
             ? localizer.format(
                 "replay.replayingDate",
-                CanonicalMarket.dayInfo(tradeDayOffset: replayEngine.moment.tradeDayOffset).label
+                WorkspaceDayNames(language: localizer.language).translated(
+                    CanonicalMarket.dayInfo(tradeDayOffset: replayEngine.moment.tradeDayOffset).label
+                )
             )
             : nil
 
         return TradeChartToolbarViewModel(
             activeIntervalId: spec.id,
-            activeIntervalShortLabel: spec.shortLabel,
+            activeIntervalShortLabel: spec.localizedShortLabel(using: localizer),
             pinnedChips: pinnedChips,
             moreButtonLabel: moreLabel,
             isMoreIntervalActive: !isCurrentPinned,
@@ -2270,7 +2315,7 @@ extension KeelStore {
             measureTools: MeasureKind.allCases,
             patternTools: PatternKind.allCases,
             activeTool: instance.activeTool,
-            toolBannerText: instance.activeTool?.bannerGuidanceText,
+            toolBannerText: instance.activeTool?.guidanceText(using: localizer),
             isExtendedHoursEnabled: ext,
             extendedHoursLabel: localizer.string("trade.extendedHours"),
             extendedHoursTooltip: extTip,
@@ -2319,7 +2364,11 @@ extension KeelStore {
                     kind: .averageCost,
                     price: stockPos.averagePrice,
                     basePrice: stockPos.averagePrice,
-                    label: "Avg \(KeelFormat.decimal(stockPos.averagePrice, decimals: dp)) \u{00B7} \(KeelFormat.integer(stockPos.quantity))",
+                    label: localizer.format(
+                        "trade.chartAvgQty",
+                        KeelFormat.decimal(stockPos.averagePrice, decimals: dp),
+                        KeelFormat.integer(stockPos.quantity)
+                    ),
                     pendingChipText: nil,
                     isDraggable: false,
                     isFixedQuoteMark: false,
@@ -2329,7 +2378,7 @@ extension KeelStore {
                     orderId: nil,
                     alertId: nil,
                     side: nil,
-                    tooltip: "Your average cost"
+                    tooltip: localizer.string("trade.avgCostTip")
                 )
             )
         }
@@ -2407,9 +2456,28 @@ extension KeelStore {
             case "LMT": typeWords = (order.tif == .opg) ? "limit on open" : "limit"
             default: typeWords = upper.lowercased()
             }
-            var lineLabel = "\(sideWord) \(typeWords) \(KeelFormat.decimal(mainPrice, decimals: dp)) \u{00D7} \(KeelFormat.integer(remainingQty))"
+            var lineLabel: String
+            if localizer.language == .english {
+                lineLabel = "\(sideWord) \(typeWords) \(KeelFormat.decimal(mainPrice, decimals: dp)) \u{00D7} \(KeelFormat.integer(remainingQty))"
+            } else {
+                let pxFmt = KeelFormat.decimal(mainPrice, decimals: dp)
+                let qtyFmt = KeelFormat.integer(remainingQty)
+                switch (order.side, upper) {
+                case (.buy, "STP"):
+                    lineLabel = localizer.format("trade.chartBuyStopQty", pxFmt, qtyFmt)
+                case (.sell, "STP"):
+                    lineLabel = localizer.format("trade.chartSellStopQty", pxFmt, qtyFmt)
+                case (.buy, "LMT") where order.tif != .opg:
+                    lineLabel = localizer.format("trade.chartBuyLimitQty", pxFmt, qtyFmt)
+                case (.sell, "LMT") where order.tif != .opg:
+                    lineLabel = localizer.format("trade.chartSellLimitQty", pxFmt, qtyFmt)
+                default:
+                    let phrases = TradingPhrases(localizer: localizer, now: replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now)
+                    lineLabel = "\(phrases.title(of: OrderTicketViewModel.draft(for: order), quote: quote)) \u{00D7} \(qtyFmt)"
+                }
+            }
             if order.outsideRth {
-                lineLabel += " \u{00B7} Ext"
+                lineLabel += localizer.string("trade.extSuffix")
             }
 
             let canModifyOrder = gate.isAllowed
@@ -2421,7 +2489,7 @@ extension KeelStore {
 
             let pendingChip: String?
             if isDragged {
-                pendingChip = "\u{2192} \(KeelFormat.decimal(shownPrice, decimals: dp)) \u{00B7} Modify\u{2026}"
+                pendingChip = localizer.format("portfolio.pendingModifyChip", KeelFormat.decimal(shownPrice, decimals: dp))
             } else {
                 pendingChip = pendingMod?.summaryChipText
             }
@@ -2429,12 +2497,12 @@ extension KeelStore {
             let tip: String
             if pendingChip != nil {
                 tip = gate.isAllowed
-                    ? "Click to review the change; drag to adjust it. Nothing is sent before Confirm."
+                    ? localizer.string("trade.tag.reviewTip")
                     : gate.reason
             } else if canModifyOrder {
-                tip = "Drag to change the price; nothing is sent until you review it"
+                tip = localizer.string("trade.tag.dragTip")
             } else {
-                tip = gate.isAllowed ? "This order cannot be changed" : gate.reason
+                tip = gate.isAllowed ? localizer.string("trade.tag.fixedTip") : gate.reason
             }
 
             items.append(
@@ -2479,8 +2547,8 @@ extension KeelStore {
                 movable = false
             }
             let notePart = rule.note.isEmpty ? "" : " \u{00B7} \(rule.note)"
-            let baseSummary = "\(rule.summaryText)\(notePart)"
-            let tip = "\(baseSummary). \(movable ? "Drag to move the alert." : "Its level follows the alert.") Keel watches it while it is open."
+            let baseSummary = "\(EngineText(localizer: localizer).alertSentence(rule))\(notePart)"
+            let tip = localizer.format(movable ? "trade.tag.alertMovableTip" : "trade.tag.alertFixedTip", baseSummary)
 
             items.append(
                 RawChartLineDescriptor(
@@ -2488,7 +2556,7 @@ extension KeelStore {
                     kind: .alert,
                     price: shownPx,
                     basePrice: baseLevel,
-                    label: "Alert \(KeelFormat.decimal(shownPx, decimals: dp))",
+                    label: localizer.format("trade.chartAlertPrice", KeelFormat.decimal(shownPx, decimals: dp)),
                     pendingChipText: nil,
                     isDraggable: movable,
                     isFixedQuoteMark: !movable,
@@ -2538,16 +2606,18 @@ extension KeelStore {
                       px > 0.0 else {
                     return
                 }
-                let tip = (target == .draftTrailing)
-                    ? "Drag to change the trail: its distance to the last price"
-                    : "Drag to change the \(tipFieldWord) price of the ticket"
+                let tip = explained(
+                    (target == .draftTrailing)
+                        ? "Drag to change the trail: its distance to the last price"
+                        : "Drag to change the \(tipFieldWord) price of the ticket"
+                )
                 items.append(
                     RawChartLineDescriptor(
                         id: target.tagId,
                         kind: .draft,
                         price: px,
                         basePrice: px,
-                        label: labelBuilder(px),
+                        label: explained(labelBuilder(px)),
                         pendingChipText: nil,
                         isDraggable: true,
                         isFixedQuoteMark: false,
@@ -2570,7 +2640,7 @@ extension KeelStore {
                         kind: .mark,
                         price: price,
                         basePrice: price,
-                        label: label,
+                        label: explained(label),
                         pendingChipText: nil,
                         isDraggable: false,
                         isFixedQuoteMark: true,
@@ -2580,7 +2650,7 @@ extension KeelStore {
                         orderId: nil,
                         alertId: nil,
                         side: draft.side,
-                        tooltip: "It moves with the quote: set the offset or the cap in the ticket"
+                        tooltip: localizer.string("trade.tag.movesWithQuote")
                     )
                 )
             }
@@ -2719,7 +2789,7 @@ extension KeelStore {
                     y: max(6.0, frame.box.height - 24.0),
                     height: 0.0,
                     width: 0.0,
-                    labelText: "Option prices are not drawn on the stock chart."
+                    labelText: localizer.string("trade.optionNotDrawn")
                 )
             )
             return zones
@@ -2788,12 +2858,36 @@ extension KeelStore {
                     y: max(6.0, frame.box.height - 24.0),
                     height: 0.0,
                     width: 0.0,
-                    labelText: "No price line: it takes the auction price."
+                    labelText: localizer.string("trade.auctionNoLine")
                 )
             )
         }
 
         return zones
+    }
+
+    /// The title and the lines on the result card of a drawn tool, in the user's language.
+    public func toolCardTexts(
+        of drawing: ChartToolDragState,
+        bars: [Bar],
+        interval: BarInterval,
+        decimals: Int
+    ) -> (title: String, rules: [String])? {
+        guard let end = drawing.end else { return nil }
+        let start = drawing.start
+        switch drawing.tool {
+        case .measure(let kind):
+            let measurement = PatternDetector.measure(
+                kind: kind, bars: bars, from: start.barIndex, startPrice: start.price,
+                to: end.barIndex, endPrice: end.price, interval: interval, decimals: decimals
+            )
+            return (kind.localizedTitle(using: localizer), measurement.summaryLines.map(explained))
+        case .pattern(let kind):
+            let analysis = PatternDetector.analyze(
+                kind: kind, bars: bars, from: start.barIndex, to: end.barIndex, startPrice: start.price, endPrice: end.price
+            )
+            return (kind.localizedTitle(using: localizer), analysis.displayRules.map(explained))
+        }
     }
 
     private func buildToolOverlay(
@@ -2837,11 +2931,11 @@ extension KeelStore {
                 box = ChartBox(x: xMin, y: 0.0, width: max(0.0, xMax - xMin), height: frame.plot.height)
             }
             let rules = m.summaryLines.enumerated().map { idx, line in
-                TradeChartToolRuleLineViewModel(id: "m:\(idx)", text: line, isFailedRule: false)
+                TradeChartToolRuleLineViewModel(id: "m:\(idx)", text: explained(line), isFailedRule: false)
             }
             return TradeChartToolOverlayViewModel(
                 tool: drawing.tool,
-                title: kind.title,
+                title: kind.localizedTitle(using: localizer),
                 solidSVGPaths: solidPaths,
                 dashedSVGPaths: [],
                 shadedBox: box,
@@ -2892,7 +2986,7 @@ extension KeelStore {
                 marks.append(
                     TradeChartToolMarkViewModel(
                         id: "neckline",
-                        label: "Neckline \(KeelFormat.decimal(neck, decimals: dp))",
+                        label: "\(localizer.string("trade.necklinePrefix")) \(KeelFormat.decimal(neck, decimals: dp))",
                         x: ChartGeometry.snap(frame.x(forBarAt: analysis.pivots[1].barIndex)),
                         y: ChartGeometry.snap(frame.y(forPrice: neck))
                     )
@@ -2902,7 +2996,7 @@ extension KeelStore {
                 marks.append(
                     TradeChartToolMarkViewModel(
                         id: "target",
-                        label: "Target \(KeelFormat.decimal(target, decimals: dp))",
+                        label: "\(localizer.string("trade.targetPrefix")) \(KeelFormat.decimal(target, decimals: dp))",
                         x: ChartGeometry.snap(frame.x(forBarAt: lastPivot.barIndex)),
                         y: ChartGeometry.snap(frame.y(forPrice: target))
                     )
@@ -2911,13 +3005,13 @@ extension KeelStore {
             let ruleLines: [TradeChartToolRuleLineViewModel] = analysis.displayRules.enumerated().map { idx, text in
                 TradeChartToolRuleLineViewModel(
                     id: "r:\(idx)",
-                    text: text,
+                    text: explained(text),
                     isFailedRule: text.hasSuffix(": no")
                 )
             }
             return TradeChartToolOverlayViewModel(
                 tool: drawing.tool,
-                title: analysis.title,
+                title: kind.localizedTitle(using: localizer),
                 solidSVGPaths: solidPaths,
                 dashedSVGPaths: dashedPaths,
                 shadedBox: nil,
@@ -2955,7 +3049,7 @@ extension KeelStore {
                 ?? list.symbols
             return WatchlistSet(
                 id: list.id,
-                name: list.name,
+                name: list.localizedDisplayName(using: localizer),
                 symbols: scanned,
                 isAutomatic: false,
                 isHidden: list.isHidden,
@@ -2992,7 +3086,7 @@ extension KeelStore {
             let pos = effectivePositions.first(where: {
                 $0.contract.symbol == sym && $0.contract.kind != .option && $0.quantity != 0
             })
-            let posBadge = pos.map { "\($0.quantity > 0 ? "+" : "")\(KeelFormat.integer($0.quantity)) sh" }
+            let posBadge = pos.map { localizer.format("trade.sharesBadge", "\($0.quantity > 0 ? "+" : "")\(KeelFormat.integer($0.quantity))") }
             let alertCount = alertEngineState.rules.filter {
                 $0.isEnabled && $0.subject.underlyingSymbol == sym
             }.count
@@ -3018,15 +3112,14 @@ extension KeelStore {
             )
         }
 
-        let countWord = tiles.count == 1 ? "symbol" : "symbols"
         return TradeGalleryViewModel(
             isActive: isGalleryActive,
             listId: activeList.id,
-            listTitle: activeList.name,
-            symbolCountText: "\(tiles.count) \(countWord)",
-            footerNote: "Space previews the selected tile. Return opens it on Trade.",
+            listTitle: activeList.localizedDisplayName(using: localizer),
+            symbolCountText: explained("\(tiles.count) \(tiles.count == 1 ? "symbol" : "symbols")"),
+            footerNote: localizer.string("portfolio.galleryHintPositions"),
             tiles: tiles,
-            emptyMessage: tiles.isEmpty ? "This list is empty." : nil
+            emptyMessage: tiles.isEmpty ? localizer.string("watchlist.emptyAuto") : nil
         )
     }
 
@@ -3138,9 +3231,11 @@ extension KeelStore {
     private func formatChartBarTimestamp(_ bar: Bar, interval: BarInterval) -> String {
         let wall = EasternWallTime(date: bar.timestamp)
         let dayOff = wall.calendarDate.mockDayOffset
-        let dayLabel = CanonicalMarket.dayInfo(tradeDayOffset: dayOff).label
+        let dayLabel = WorkspaceDayNames(language: localizer.language).translated(
+            CanonicalMarket.dayInfo(tradeDayOffset: dayOff).label
+        )
         if interval.isIntraday || (interval.durationSeconds ?? 60) < 60 {
-            return "\(dayLabel) \u{00B7} \(wall.timeLabel) ET"
+            return "\(dayLabel) \u{00B7} \(explained("\(wall.timeLabel) ET"))"
         }
         return dayLabel
     }

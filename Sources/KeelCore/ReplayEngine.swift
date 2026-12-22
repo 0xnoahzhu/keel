@@ -272,11 +272,6 @@ public struct ReplayState: Sendable, Hashable, Codable {
 /// - Enforces `T23` / `ANSWERS.md`: replayed past days (`tradeDayOffset < 0`) never carry cancelled-order records or pins.
 @MainActor
 public final class ReplayEngine {
-    private static let monthNames = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
-    ]
-
     public private(set) var state: ReplayState
     private var liveNowRelativeMinuteET: Int
 
@@ -657,6 +652,7 @@ public final class ReplayEngine {
         let playheadX = axis.xPosition(forRelativeMinute: m.relativeMinuteET, trackWidth: safeW)
         let futureStart = (day == 0) ? axis.xPosition(forRelativeMinute: liveNowRelativeMinuteET, trackWidth: safeW) : nil
 
+        let dayNames = WorkspaceDayNames(language: localizer.language)
         var recentDays: [ReplayRecentDayItem] = []
         var probeDay = 0
         while recentDays.count < 7 && probeDay > -30 {
@@ -670,13 +666,13 @@ public final class ReplayEngine {
                 switch srcTag {
                 case .ibGateway: srcShort = "IB"
                 case .recordedByKeel: srcShort = "Keel"
-                case .ibStatement: srcShort = "Stmt"
+                case .ibStatement: srcShort = localizer.string("replay.sourceStmtShort")
                 }
                 recentDays.append(
                     ReplayRecentDayItem(
                         tradeDayOffset: probeDay,
-                        label: probeDay == 0 ? localizer.string("replay.live") : inf.label,
-                        subtitle: probeDay == 0 ? "Today, \(inf.shortLabel)" : nil,
+                        label: probeDay == 0 ? localizer.string("replay.live") : dayNames.translated(inf.label),
+                        subtitle: probeDay == 0 ? localizer.format("replay.todayDate", dayNames.translated(inf.shortLabel)) : nil,
                         formattedPnL: KeelFormat.signed(p, decimals: 0),
                         isPositivePnL: p >= 0,
                         sourceShortMark: srcShort,
@@ -690,7 +686,7 @@ public final class ReplayEngine {
         return ReplayTimelineViewModel(
             moment: m,
             axis: axis,
-            dateLabel: axis.dayInfo.label,
+            dateLabel: dayNames.translated(axis.dayInfo.label),
             formattedDayPnL: KeelFormat.signed(dayPnL, decimals: 2),
             isPositiveDayPnL: dayPnL >= 0,
             eventsCountText: evText,
@@ -718,6 +714,7 @@ public final class ReplayEngine {
     /// Builds the monthly P&L calendar popover view model (`timeline.js` `calVals`).
     public func calendarViewModel(localizer: Localizer = .english) -> ReplayCalendarMonthViewModel {
         let phraseBook = PhraseBook(localizer: localizer)
+        let dayNames = WorkspaceDayNames(language: localizer.language)
         let rawWeeks = CanonicalMarket.replayCalendar(year: state.calendarYear, month: state.calendarMonth)
         let maxAbs = max(
             1.0,
@@ -766,10 +763,11 @@ public final class ReplayEngine {
                 } else {
                     var parts: [String] = []
                     if let info {
+                        let dayLabel = dayNames.translated(info.label)
                         if hasRecord {
-                            parts.append("\(info.label): day P&L \(KeelFormat.signed(pnlValue, decimals: 2))")
+                            parts.append("\(dayLabel): \(localizer.string("peek.word.dayPnL")) \(KeelFormat.signed(pnlValue, decimals: 2))")
                         } else {
-                            parts.append("\(info.label): \(localizer.string("replay.noRecord"))")
+                            parts.append("\(dayLabel): \(localizer.string("replay.noRecord"))")
                         }
                     }
                     if cell.isHalfDay {
@@ -797,13 +795,13 @@ public final class ReplayEngine {
 
         let canonicalToday = CanonicalMarket.canonicalTradeDate
         let atEnd = (state.calendarYear == canonicalToday.year && state.calendarMonth == canonicalToday.month)
-        let title = "\(Self.monthNames[state.calendarMonth - 1]) \(state.calendarYear)"
+        let title = dayNames.monthAndYear(year: state.calendarYear, month: state.calendarMonth)
         return ReplayCalendarMonthViewModel(
             year: state.calendarYear,
             month: state.calendarMonth,
             title: title,
             canAdvanceToNextMonth: !atEnd,
-            weekdayHeaders: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+            weekdayHeaders: ["Mon", "Tue", "Wed", "Thu", "Fri"].map(dayNames.translated),
             weeks: weekdayRows
         )
     }

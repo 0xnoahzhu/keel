@@ -486,13 +486,14 @@ public final class ListPaneView: NSView, KeelThemeable {
         let isRenaming = (ui.renamingTitleListId == list.id)
         let isAdding = (!isRenaming && ui.isAddFieldActive && list.canEditSymbols)
 
+        let listDisplayName = list.localizedDisplayName(using: loc)
         plusButton.accessibilityTitle = loc.string("menu.item.addSymbol")
         plusButton.isEnabled = list.canEditSymbols
         plusButton.toolTip = list.canEditSymbols
-            ? "Add a symbol to \(list.name) (A)"
-            : (list.fillReason ?? list.symbolEditDisabledReason ?? loc.string("menu.item.addSymbol"))
+            ? loc.format("watchlist.addSymbolToTip", listDisplayName)
+            : (list.fillReason.map(store.explained) ?? loc.string("menu.item.addSymbol"))
 
-        syncTitleFields(list: list, isRenaming: isRenaming, isAdding: isAdding)
+        syncTitleFields(list: list, listDisplayName: listDisplayName, isRenaming: isRenaming, isAdding: isAdding)
         syncInlineNote(for: list)
 
         let headers = buildEffectiveHeaderModels(for: list)
@@ -511,7 +512,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             ? loc.string("watchlist.emptyUser")
             : loc.string("watchlist.emptyAuto")
 
-        setAccessibilityLabel(list.name)
+        setAccessibilityLabel(listDisplayName)
         needsLayout = true
         needsDisplay = true
     }
@@ -530,7 +531,7 @@ public final class ListPaneView: NSView, KeelThemeable {
         }
     }
 
-    private func syncTitleFields(list: WatchlistSet, isRenaming: Bool, isAdding: Bool) {
+    private func syncTitleFields(list: WatchlistSet, listDisplayName: String, isRenaming: Bool, isAdding: Bool) {
         let loc = store.localizer
         if isRenaming {
             addSymbolField?.removeFromSuperview()
@@ -569,7 +570,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             activeRenameListId = nil
 
             if isAdding {
-                let placeholder = loc.format("watchlist.addHint", list.name)
+                let placeholder = loc.format("watchlist.addHint", listDisplayName)
                 if let existing = addSymbolField {
                     existing.placeholder = placeholder
                     if existing.text != store.watchlistUIState.addQuery {
@@ -658,7 +659,7 @@ public final class ListPaneView: NSView, KeelThemeable {
             return
         }
 
-        if let note = store.undoSnapshot.notesByArea[.lists] {
+        if let note = store.shownNote(for: .lists) {
             let tone: KeelNoteTone
             switch note.kind {
             case .info: tone = .neutral
@@ -731,16 +732,18 @@ public final class ListPaneView: NSView, KeelThemeable {
             case .changePercent: effectiveField = .changePercent
             }
 
-            let spokenName = effectiveField.displayName(scannerPreset: list.scannerPreset, isScannerList: list.isScanner)
-            let resetName = WatchlistSortField.myOrder.displayName(scannerPreset: list.scannerPreset, isScannerList: list.isScanner)
+            let spokenName = effectiveField.localizedDisplayName(scannerPreset: list.scannerPreset, isScannerList: list.isScanner, using: loc)
+            let resetName = WatchlistSortField.myOrder.localizedDisplayName(scannerPreset: list.scannerPreset, isScannerList: list.isScanner, using: loc)
             let tip: String
             if resize != nil || moveDrag?.hasExceededThreshold == true {
                 tip = ""
             } else if isSorted {
                 let firstOrder: SortOrder = (sortCol == .symbol) ? .ascending : .descending
-                tip = (activeSort?.order == firstOrder) ? "Turn the order round" : "Back to \(resetName)"
+                tip = (activeSort?.order == firstOrder)
+                    ? loc.string("watchlist.turnOrderRoundTip")
+                    : loc.format("watchlist.backToOrderTip", resetName)
             } else {
-                tip = "Sort by \(spokenName)"
+                tip = loc.format("watchlist.sortByFieldTip", spokenName)
             }
 
             let a11y: String
@@ -877,12 +880,13 @@ public final class ListPaneView: NSView, KeelThemeable {
     }
 
     public func presentColumnHeaderContextMenu(atPointInSelf localPt: CGPoint) {
+        let loc = store.localizer
         let isCustomized = !columnLayout.isDefault
         let item = ContextMenuItemSpec(
             id: "wl-resetCols",
-            title: store.localizer.string("watchlist.resetColumns"),
+            title: loc.string("watchlist.resetColumns"),
             isEnabled: isCustomized,
-            disabledReason: isCustomized ? nil : "The columns are as Keel sets them."
+            disabledReason: isCustomized ? nil : loc.string("watchlist.columnsDefaultReason")
         )
         let rootPt = enclosingWorkspaceRootView.map { convert(localPt, to: $0) } ?? localPt
         store.presentContextMenu(ContextMenuOverlay(x: Double(rootPt.x), y: Double(rootPt.y), items: [item]))
@@ -944,13 +948,13 @@ public final class ListPaneView: NSView, KeelThemeable {
                 actionId: "wl-moveMenu:\(list.id):\(symbol)",
                 title: moveLabel,
                 isEnabled: !otherUserLists.isEmpty,
-                disabledReason: otherUserLists.isEmpty ? "Make a list of your own first." : nil
+                disabledReason: otherUserLists.isEmpty ? loc.string("watchlist.makeOwnListFirst") : nil
             ),
             ContextMenuItemSpec(
                 id: "wl-remove:\(list.id):\(symbol)",
                 title: loc.string("watchlist.removeFromList"),
                 isEnabled: !isFixed,
-                disabledReason: isFixed ? list.fillReason : nil
+                disabledReason: isFixed ? list.fillReason.map(store.explained) : nil
             )
         ]
 
@@ -1138,13 +1142,7 @@ public final class ListPaneView: NSView, KeelThemeable {
         guard let code = scannerCode, let preset = WatchlistScannerPreset(rawValue: code) else {
             return loc.string("shell.col.change")
         }
-        switch preset {
-        case .mostActive: return loc.string("shell.col.volume")
-        case .hotByVolume: return "\u{00D7} Vol"
-        case .gapUpAtOpen: return loc.string("shell.col.openGapPercent")
-        case .highestOptionIV: return loc.string("shell.col.impliedVol")
-        case .topPercentGainers, .topPercentLosers: return loc.string("shell.col.change")
-        }
+        return preset.localizedFigureHeader(using: loc) ?? loc.string("shell.col.change")
     }
 
     private func formatThirdColumn(
@@ -1220,10 +1218,12 @@ public final class ListPaneView: NSView, KeelThemeable {
 
     public var titleButtonRect: CGRect {
         let font = KeelTypography.systemFont(ofSize: 14, weight: .bold, tabularDigits: false)
-        let nameW = KeelTypography.measureSingleLine(activeList.name, font: font).width
+        let listName = activeList.localizedDisplayName(using: store.localizer)
+        let nameW = KeelTypography.measureSingleLine(listName, font: font).width
         let ibExtra: CGFloat = activeList.isScanner ? 28 : 0
         let maxW = max(64, bounds.width - 54 - ibExtra)
-        return CGRect(x: 8, y: 5, width: min(maxW, ceil(nameW + 26)), height: 26)
+        let w = min(maxW, ceil(nameW + 26))
+        return CGRect(x: 8, y: 5, width: w, height: 26)
     }
 
     private var headerRowRect: CGRect {
@@ -1410,16 +1410,16 @@ public final class ListPaneView: NSView, KeelThemeable {
         let loc = store.localizer
 
         // 1. Title pull-down (`Mine ⌄` + optional `IB` tag) when neither renaming nor adding
+        let listDisplayName = list.localizedDisplayName(using: loc)
         if titleRenameField == nil && addSymbolField == nil {
             let titleFont = KeelTypography.systemFont(ofSize: 14, weight: .bold, tabularDigits: false)
             let titleBtn = titleButtonRect
             if store.overlays.popover?.id == WatchlistPickerPopoverViewModel.popoverId {
                 KeelDrawing.fillRoundedRect(titleBtn, radius: 6, color: theme.selectedRowOverlay)
             }
-            let nameWidth = min(max(36, titleBtn.width - 20), KeelTypography.measureSingleLine(list.name, font: titleFont).width + 2)
+            let nameWidth = min(max(36, titleBtn.width - 20), KeelTypography.measureSingleLine(listDisplayName, font: titleFont).width + 2)
             let nameRect = CGRect(x: titleBtn.minX + 6, y: titleBtn.minY, width: nameWidth, height: titleBtn.height)
-            KeelTypography.drawSingleLine(list.name, in: nameRect, font: titleFont, color: primaryInk, alignment: .left)
-
+            KeelTypography.drawSingleLine(listDisplayName, in: nameRect, font: titleFont, color: primaryInk, alignment: .left)
             let chevRect = CGRect(x: nameRect.maxX + 3, y: titleBtn.midY - 4.5, width: 9, height: 9)
             KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1.4, color: secondaryInk)
 
@@ -1448,7 +1448,7 @@ public final class ListPaneView: NSView, KeelThemeable {
                 let barX = (moveDrag.destinationVisibleIndex < srcIdx) ? targetFrame.minX : (targetFrame.maxX - 2)
                 KeelDrawing.fillRoundedRect(CGRect(x: barX, y: targetFrame.minY + 1, width: 2, height: 20), radius: 1, color: theme.accent)
             }
-            let chipText = moveDrag.column.label
+            let chipText = moveDrag.column.localizedLabel(using: loc)
             let chipFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
             let chipW = ceil(KeelTypography.measureSingleLine(chipText, font: chipFont).width) + 20
             let chipX = min(max(headBox.minX, headBox.minX + CGFloat(moveDrag.currentX) - chipW * 0.5), max(headBox.minX, headBox.maxX - chipW))
@@ -1496,7 +1496,9 @@ public final class ListPaneView: NSView, KeelThemeable {
             let pillRect = CGRect(x: 10, y: statusY, width: max(0, bounds.width - 20), height: 22)
             KeelDrawing.fillRoundedRect(pillRect, radius: 6, color: theme.sunk)
             let m = store.replayEngine.moment
-            let dayText = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
+            let dayText = WorkspaceDayNames(language: loc.language).translated(
+                CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
+            )
             let timeText = KeelFormat.timeOfDay(minute: m.calendarMinuteET)
             let replayText = loc.format("watchlist.replayAsOf", dayText, timeText)
             KeelTypography.drawSingleLine(
@@ -1731,7 +1733,8 @@ private final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemea
             KeelTypography.drawSingleLine(model.label, in: textRect, font: font, color: fg, alignment: .left)
             if let dir = model.sortArrowDirection {
                 let labelW = KeelTypography.measureSingleLine(model.label, font: font).width
-                let arrRect = CGRect(x: min(rect.maxX - 10, textRect.minX + labelW + 3), y: rect.midY - 3.5, width: 7, height: 7)
+                let arrX = min(rect.maxX - 10, textRect.minX + labelW + 3)
+                let arrRect = CGRect(x: arrX, y: rect.midY - 3.5, width: 7, height: 7)
                 KeelDrawing.drawChevron(direction: dir == .ascending ? .up : .down, in: arrRect, lineWidth: 1.3, color: fg)
             }
         } else {

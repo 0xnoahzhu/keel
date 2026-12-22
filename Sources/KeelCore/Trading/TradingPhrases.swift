@@ -64,7 +64,10 @@ public struct TradingPhrases: Sendable, Hashable {
     /// A day the domain wrote in English, in the user's words.
     public func dayText(_ label: String) -> String {
         guard !isEnglish, let date = parsedDay(label) else { return label }
-        return label.contains(",") ? day(date) : shortDay(date)
+        let hasWeekday = label.contains(",")
+        // The English label left the year out because it is clear; so does the translation.
+        if label.firstMatch(of: #/\d{4}/#) == nil { return formatted(date, hasWeekday ? "EEEMMMd" : "MMMd") }
+        return hasWeekday ? day(date) : shortDay(date)
     }
 
     /// Reads `Fri, Dec 4`, `Dec 4`, `Dec 4 2027` or `20261204`. A label without a year means the next such day.
@@ -77,6 +80,7 @@ public struct TradingPhrases: Sendable, Hashable {
             return TradeDate(validatingYear: year, month: month + 1, day: dayNumber)
         }
         guard let sameYear = TradeDate(validatingYear: today.year, month: month + 1, day: dayNumber) else { return nil }
+        if label.contains(","), label.hasPrefix(sameYear.weekday.shortName) { return sameYear }
         return sameYear.calendarDays(from: today) < -180
             ? TradeDate(validatingYear: today.year + 1, month: month + 1, day: dayNumber)
             : sameYear
@@ -110,6 +114,13 @@ public struct TradingPhrases: Sendable, Hashable {
             return english
         }
         return formatted(today.addingCalendarDays(offset), "EEEE")
+    }
+
+    private func shortWeekdayName(_ english: String) -> String {
+        guard let offset = (0..<7).first(where: { today.addingCalendarDays($0).weekday.shortName == english }) else {
+            return english
+        }
+        return formatted(today.addingCalendarDays(offset), "EEE")
     }
 
     // MARK: - Names
@@ -385,11 +396,53 @@ public struct TradingPhrases: Sendable, Hashable {
     /// An explanation of the domain in the user's language. Sentence by sentence: what has no key stays as it is.
     public func text(_ english: String) -> String {
         guard !isEnglish, !english.isEmpty else { return english }
+        let cacheKey = "\(localizer.language.rawValue)|\(today.yyyymmdd)|\(english)"
+        if let cached = Self.textCache.withLock({ $0[cacheKey] }) { return cached }
+        let translated = translatedText(english)
+        Self.textCache.withLock { cache in
+            if cache.count >= Self.textCacheLimit { cache.removeAll(keepingCapacity: true) }
+            cache[cacheKey] = translated
+        }
+        return translated
+    }
+
+    /// The panels ask for the same explanations at every change of a price; each is looked up once.
+    private static let textCache = Mutex<[String: String]>([:])
+    private static let textCacheLimit = 4_000
+
+    private func translatedText(_ english: String) -> String {
+        // A sentence that is bound against line breaks has spaces of another kind; the catalog has plain ones.
+        if english.contains("\u{00A0}") {
+            let plain = english.replacing("\u{00A0}", with: " ")
+            let shown = translatedText(plain)
+            guard shown != plain else { return english }
+            return shown.replacing(#/(\d) (AM|PM)/#) { "\($0.1)\u{00A0}\($0.2)" }
+        }
         if let whole = translation(of: english) { return whole }
         let sentences = Self.sentences(of: english)
         guard sentences.count > 1 else { return english }
         let isFullWidth = localizer.language == .simplifiedChinese
         return sentences.map { translation(of: $0) ?? $0 }.joined(separator: isFullWidth ? "" : " ")
+    }
+
+    /// A line that joins short parts with middle dots, each part explained on its own: `"9:35 AM · Rejected"`.
+    public func line(_ english: String) -> String {
+        guard !isEnglish, english.contains(where: \.isLetter) else { return english }
+        let separator = " \u{00B7} "
+        let parts = english.components(separatedBy: separator)
+        let shown = parts.map { part in
+            let explained = text(part)
+            return explained == part ? term(part) : explained
+        }
+        return parts.count > 1 && shown == parts ? text(english) : shown.joined(separator: separator)
+    }
+
+    /// Writes the day of every contract in `text` in the user's language: `"TSLA Dec 18 340 P"`.
+    public func withDays(ofContractsIn text: String) -> String {
+        guard !isEnglish else { return text }
+        return text.replacing(#/([A-Z][A-Z0-9.]*) ([A-Z][a-z]{2} \d{1,2}) ([\d.]+) ([CP])\b/#) { match in
+            "\(match.1) \(dayText(String(match.2))) \(match.3) \(match.4)"
+        }
     }
 
     /// A single word or name of the domain, such as a market holiday.
@@ -406,10 +459,15 @@ public struct TradingPhrases: Sendable, Hashable {
 
     private func translation(of english: String, depth: Int = 0) -> String? {
         if let key = Self.book.exact[english] { return localizer.string(key) }
-        guard depth < 3 else { return nil }
+        guard depth < 5 else { return nil }
         for template in Self.book.templates {
             guard let captures = template.captures(in: english) else { continue }
-            return localizer.format(template.key, arguments: captures.map { word(String($0), depth: depth + 1) })
+            // Inside a value a list is read item by item: `"Dec 3, trading day"` is no number of days.
+            if depth > 0, template.pieces[0].isEmpty, captures[0].contains(", ") { continue }
+            let values = captures.map { word(String($0), depth: depth + 1) }
+            // A short template around words nobody translated is an accident: IB's own sentences stay as IB wrote them.
+            if template.literalLength < 12, zip(captures, values).contains(where: { $0 == $1 && Self.isProse($0) }) { continue }
+            return localizer.format(template.key, arguments: values)
         }
         return nil
     }
@@ -422,6 +480,9 @@ public struct TradingPhrases: Sendable, Hashable {
         if let choice = TradingHoursChoice.allCases.first(where: { $0.label == english }) { return hoursLabel(choice) }
         if parsedDay(english) != nil { return dayText(english) }
         if english.wholeMatch(of: #/[A-Z][a-z]+day/#) != nil { return weekdayName(english) }
+        if let match = english.wholeMatch(of: #/(Sun|Mon|Tue|Wed|Thu|Fri|Sat)( \d{1,2}:\d{2} [AP]M)?/#) {
+            return "\(shortWeekdayName(String(match.1)))\(match.2 ?? "")"
+        }
         if let clock = clock(english) { return clock }
         if let match = english.wholeMatch(of: #/([A-Z][A-Z0-9. ]*) ([A-Z][a-z]{2} \d{1,2}) ([\d.]+) (Call|Put|C|P)s?/#) {
             let day = dayText(String(match.2))
@@ -465,6 +526,11 @@ public struct TradingPhrases: Sendable, Hashable {
     // MARK: - Finding the Key of a Text
 
     /// An English text with gaps, cut at its gaps.
+    /// Several words in small letters, not a name such as `Advanced Micro Devices`.
+    private static func isProse(_ text: Substring) -> Bool {
+        text.split(separator: " ").count { $0.allSatisfy(\.isLowercase) && $0.count > 1 } > 1
+    }
+
     private struct Template: Sendable {
         let key: String
         let pieces: [String]
@@ -482,10 +548,12 @@ public struct TradingPhrases: Sendable, Hashable {
             if next.isEmpty {
                 return remaining.count == 1 && isValue(rest) ? [rest] : nil
             }
+            // `5m`: letters that touch the gap belong to a number, not to the end of a word.
+            let isUnit = next.first?.isLetter == true
             var from = rest.startIndex
             while let range = rest.range(of: next, range: from..<rest.endIndex) {
                 let value = rest[..<range.lowerBound]
-                if isValue(value), let others = captures(remaining, in: rest[range.lowerBound...]) {
+                if isValue(value), !isUnit || value.last?.isNumber == true, let others = captures(remaining, in: rest[range.lowerBound...]) {
                     return [value] + others
                 }
                 from = rest.index(after: range.lowerBound)
@@ -525,9 +593,7 @@ public struct TradingPhrases: Sendable, Hashable {
             if parts[1] == "term" {
                 book.terms[text] = key
             } else if parts[1] == "fact" {
-                let pieces = text.replacingOccurrences(of: "%%", with: "%\u{0}")
-                    .components(separatedBy: "%@")
-                    .map { $0.replacingOccurrences(of: "%\u{0}", with: "%") }
+                let pieces = text.components(separatedBy: "%@").map { $0.replacing("%%", with: "%") }
                 if pieces.count == 1 {
                     book.exact[pieces[0]] = key
                 } else {

@@ -580,15 +580,15 @@ public struct PeekStageBandViewModel: Sendable, Hashable, Codable {
 /// Session name or narrow-band tick at the top of a `1D` stage (`qp-bn` / `qp-tick`, `y = 7`).
 public struct PeekStageSessionHeaderMark: Sendable, Hashable, Codable {
     public let x: Double
-    public let label: String
-    public let tooltip: String
+    public internal(set) var label: String
+    public internal(set) var tooltip: String
     public let isFullNameVisible: Bool
 }
 
 /// X-axis label under the stage plot (`qp-xl`, `y = 210`).
 public struct PeekStageXAxisLabel: Sendable, Hashable, Codable {
     public let x: Double
-    public let label: String
+    public internal(set) var label: String
 }
 
 /// Placed horizontal level line, optional ghost continuation, 24 pt Bezier leader, and knot (`qp-lv`, `qp-lead`, `qp-knot`).
@@ -621,10 +621,10 @@ public struct PeekRailEntryViewModel: Sendable, Hashable, Codable, Identifiable 
     public let knotY: Double
     public let leaderWidth: Double
     public let leaderPath: String
-    public let label: String
-    public let priceText: String
-    public let line2: String
-    public let line3: String?
+    public internal(set) var label: String
+    public internal(set) var priceText: String
+    public internal(set) var line2: String
+    public internal(set) var line3: String?
     public let line3Tone: PeekRailTone?
     public let iconName: String?
     public let swatchStyle: PeekPlotLineStyle?
@@ -637,7 +637,7 @@ public struct PeekStagePlacedMarker: Sendable, Hashable, Codable, Identifiable {
     public let x: Double
     public let y: Double
     public let tone: PeekSemanticTone
-    public let label: String
+    public internal(set) var label: String
     public let tagCenterX: Double
     public let tagY: Double
     public let tagWidth: Double
@@ -652,7 +652,7 @@ public struct PeekStagePlacedVerticalLine: Sendable, Hashable, Codable, Identifi
     public let labelCenterX: Double
     public let labelWidth: Double
     public let tone: PeekRailTone
-    public let label: String
+    public internal(set) var label: String
     public let hasElbow: Bool
     public let path: String
 }
@@ -663,7 +663,7 @@ public struct PeekCancelledSpanMarks: Sendable, Hashable, Codable {
     public let startPanelX: Double
     public let lineY: Double
     public let fadeWidth: Double
-    public let startTooltip: String
+    public internal(set) var startTooltip: String
     public let showEndCap: Bool
     public let endStageX: Double
     public let dropPath: String
@@ -686,21 +686,21 @@ public struct PeekStageViewModel: Sendable, Hashable, Codable {
     public let upWickPath: String
     public let downWickPath: String
     public let bands: [PeekStageBandViewModel]
-    public let sessionHeaders: [PeekStageSessionHeaderMark]
+    public internal(set) var sessionHeaders: [PeekStageSessionHeaderMark]
     public let separatorPaths: [String]
     public let gridPaths: [String]
-    public let xLabels: [PeekStageXAxisLabel]
+    public internal(set) var xLabels: [PeekStageXAxisLabel]
     public let levels: [PeekStagePlacedLevel]
-    public let rail: [PeekRailEntryViewModel]
+    public internal(set) var rail: [PeekRailEntryViewModel]
     public let isRailCapacityExceeded: Bool
-    public let markers: [PeekStagePlacedMarker]
-    public let verticalLines: [PeekStagePlacedVerticalLine]
+    public internal(set) var markers: [PeekStagePlacedMarker]
+    public internal(set) var verticalLines: [PeekStagePlacedVerticalLine]
     public let customPaths: [PeekStageCustomPath]
     public let hasNowDot: Bool
     public let nowX: Double
     public let nowY: Double
     public let frame: ChartFrame?
-    public let cancelledSpanMarks: PeekCancelledSpanMarks?
+    public internal(set) var cancelledSpanMarks: PeekCancelledSpanMarks?
 
     /// Verifies the `PANEL.md` W.4 / R11 minimum `36 pt` (`51 pt` after 3-line entries) top-to-top pitch across all rail entries.
     public var minimumObservedRailPitch: Double? {
@@ -728,12 +728,12 @@ public enum PeekFactRowKind: Sendable, Hashable, Codable {
 /// One fact cell in Overview's 2-column fact grid or a Details group (`QP.F` + `QP.place`).
 public struct PeekFactRowViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
-    public let label: String
+    public internal(set) var label: String
     public let hasLabel: Bool
-    public let kind: PeekFactRowKind
+    public internal(set) var kind: PeekFactRowKind
     public let isWide: Bool
     public let isTall: Bool
-    public let tooltip: String?
+    public internal(set) var tooltip: String?
     public let tooltipAlignment: PeekTooltipAlignment
 
     public init(
@@ -764,7 +764,7 @@ public struct PeekCoverageSegmentViewModel: Sendable, Hashable, Codable, Identif
     public let leftPercent: Double
     public let widthPercent: Double
     public let isCovered: Bool
-    public let tooltip: String
+    public internal(set) var tooltip: String
     public let tooltipAlignment: PeekTooltipAlignment
 }
 
@@ -780,19 +780,19 @@ public struct PeekCoverageTickViewModel: Sendable, Hashable, Codable, Identifiab
 /// Read-only order trading-hours coverage bar in `Details` (`QP.coverage`, `PANEL.md` §W.8).
 public struct PeekCoverageBarViewModel: Sendable, Hashable, Codable {
     public let choice: TradingHoursChoice
-    public let segments: [PeekCoverageSegmentViewModel]
+    public internal(set) var segments: [PeekCoverageSegmentViewModel]
     public let ticks: [PeekCoverageTickViewModel]
     public let nowPercent: Double?
-    public let nowTooltip: String?
+    public internal(set) var nowTooltip: String?
 }
 
 /// Group inside the `Details` tab (`QP.group(title, rows, note, { cov })`, `panel-details.html`).
 public struct PeekDetailGroupViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
-    public let title: String
-    public let trailingNote: String?
-    public let coverageBar: PeekCoverageBarViewModel?
-    public let rows: [PeekFactRowViewModel]
+    public internal(set) var title: String
+    public internal(set) var trailingNote: String?
+    public internal(set) var coverageBar: PeekCoverageBarViewModel?
+    public internal(set) var rows: [PeekFactRowViewModel]
 
     public init(
         id: String,
@@ -826,27 +826,27 @@ public struct PeekBookPrintRowViewModel: Sendable, Hashable, Codable, Identifiab
     public let priceText: String
     public let sizeText: String
     public let venue: String
-    public let sideAtText: String
+    public internal(set) var sideAtText: String
 }
 
 /// Presentation model for the `Book` tab of Kinds 1 and 3 (`QP.book`, `booknews.html`).
 public struct PeekBookTabViewModel: Sendable, Hashable, Codable {
-    public let sourceCaption: String
-    public let note: String?
+    public internal(set) var sourceCaption: String
+    public internal(set) var note: String?
     public let isLiveOnlyReplayPlaceholder: Bool
-    public let spreadSummary: String
+    public internal(set) var spreadSummary: String
     public let asks: [PeekBookLevelRowViewModel]
     public let bids: [PeekBookLevelRowViewModel]
-    public let prints: [PeekBookPrintRowViewModel]
+    public internal(set) var prints: [PeekBookPrintRowViewModel]
 }
 
 /// Single headline row in the `News` tab of Kinds 1 and 3 (`QP.news`, `booknews.html`).
 public struct PeekNewsItemViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let headline: String
-    public let tagText: String
+    public internal(set) var tagText: String
     public let mentionsSymbol: Bool
-    public let metaText: String
+    public internal(set) var metaText: String
 }
 
 // MARK: - PeekStageBuilder (`QP` Pure Geometry, Stage, Coverage, Facts, Book & News Engine)

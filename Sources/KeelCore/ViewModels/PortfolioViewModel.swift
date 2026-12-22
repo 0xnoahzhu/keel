@@ -24,6 +24,47 @@ public enum PortfolioTabId: String, Sendable, Hashable, Codable, CaseIterable, I
     }
 }
 
+extension PortfolioColumnId {
+    public func localizedLabel(using localizer: Localizer) -> String {
+        switch self {
+        case .symbol: return localizer.string("portfolio.col.symbol")
+        case .quantity: return localizer.string("portfolio.col.qty")
+        case .averageCost: return localizer.string("portfolio.col.avgCost")
+        case .last: return localizer.string("portfolio.col.last")
+        case .dayPnL: return localizer.string("portfolio.col.dayPnL")
+        case .unrealized: return localizer.string("portfolio.col.unrealized")
+        case .marketValue: return localizer.string("portfolio.col.marketValue")
+        case .percentOfNetLiq: return localizer.string("portfolio.col.percentNetLiq")
+        case .costBasis: return localizer.string("portfolio.col.costBasis")
+        case .bid: return localizer.string("portfolio.col.bid")
+        case .ask: return localizer.string("portfolio.col.ask")
+        case .dayRange: return localizer.string("portfolio.col.dayRange")
+        case .volume: return localizer.string("portfolio.col.volume")
+        case .realizedToday: return localizer.string("portfolio.col.realizedToday")
+        case .betaWeightedDelta: return localizer.string("portfolio.col.betaWeightedDelta")
+        case .beta: return localizer.string("portfolio.col.beta")
+        case .delta: return localizer.string("portfolio.col.delta")
+        case .gamma: return localizer.string("portfolio.col.gamma")
+        case .theta: return localizer.string("portfolio.col.theta")
+        case .vega: return localizer.string("portfolio.col.vega")
+        case .maintenanceMargin: return localizer.string("portfolio.col.maintMargin")
+        case .daysToExpiry: return localizer.string("portfolio.col.daysToExpiry")
+        case .impliedVolatility: return localizer.string("portfolio.col.impliedVol")
+        }
+    }
+}
+
+extension PortfolioColumnGroup {
+    public func localizedTitle(using localizer: Localizer) -> String {
+        switch self {
+        case .position: return localizer.string("portfolio.colGroup.position")
+        case .price: return localizer.string("portfolio.colGroup.price")
+        case .pnl: return localizer.string("portfolio.colGroup.pnl")
+        case .risk: return localizer.string("portfolio.colGroup.risk")
+        }
+    }
+}
+
 /// Inline pencil-editable columns on a `Positions` row (`portfolio.js` `EDIT` + `qty`).
 public enum PortfolioEditableCellColumn: String, Sendable, Hashable, Codable, CaseIterable {
     case quantity = "qty"
@@ -78,7 +119,8 @@ public struct PortfolioPendingOrderModification: Sendable, Hashable, Codable {
     public static func make(
         orderId: String,
         patch: BrokerOrderPatch,
-        decimals: Int = 2
+        decimals: Int = 2,
+        localizer: Localizer = .english
     ) -> PortfolioPendingOrderModification? {
         guard !patch.isEmpty else { return nil }
         let trailingAmt = (patch.trailing?.mode == .amount) ? patch.trailing?.value : nil
@@ -97,7 +139,7 @@ public struct PortfolioPendingOrderModification: Sendable, Hashable, Codable {
             orderId: orderId,
             patch: patch,
             displayPrice: shownPrice,
-            summaryChipText: "\u{2192} \(token) \u{00B7} Modify\u{2026}"
+            summaryChipText: localizer.format("portfolio.pendingModifyChip", token)
         )
     }
 }
@@ -161,6 +203,17 @@ public enum PortfolioModifyFieldKey: String, Sendable, Hashable, Codable, CaseIt
     case priceCap
     case trailingAmount
     case trailingPercent
+
+    public func localizedLabel(using localizer: Localizer) -> String {
+        switch self {
+        case .limitPrice: return localizer.string("portfolio.modifyField.limitPrice")
+        case .stopPrice: return localizer.string("portfolio.modifyField.stopPrice")
+        case .triggerPrice: return localizer.string("portfolio.modifyField.triggerPrice")
+        case .priceCap: return localizer.string("portfolio.modifyField.priceCap")
+        case .trailingAmount: return localizer.string("portfolio.modifyField.trailingAmount")
+        case .trailingPercent: return localizer.string("portfolio.modifyField.trailingPercent")
+        }
+    }
 }
 
 /// Exact `MODK` descriptor mapping a working `Order` to the single price/trail field editable in the `Modify…` popover (`nil` when market-priced: quantity-only).
@@ -187,7 +240,7 @@ public struct PortfolioModifyFieldSpec: Sendable, Hashable, Codable {
     }
 
     /// Evaluates `MODK` across all 18 stock/ETF and 10 option order types (`portfolio.js` line 82).
-    public static func spec(for order: Order) -> PortfolioModifyFieldSpec {
+    public static func spec(for order: Order, localizer: Localizer = .english) -> PortfolioModifyFieldSpec {
         let upper = order.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         switch upper {
         case "MKT", "MKT+OPG", "MTL", "MOC", "SNAP MID", "SNAP MKT":
@@ -195,7 +248,7 @@ public struct PortfolioModifyFieldSpec: Sendable, Hashable, Codable {
         case "MIT", "LIT":
             return PortfolioModifyFieldSpec(
                 field: .triggerPrice,
-                label: "Trigger price",
+                label: PortfolioModifyFieldKey.triggerPrice.localizedLabel(using: localizer),
                 currentValue: order.relevantTriggerPrice,
                 isPercentage: false
             )
@@ -204,35 +257,35 @@ public struct PortfolioModifyFieldSpec: Sendable, Hashable, Codable {
             if usesPercent {
                 return PortfolioModifyFieldSpec(
                     field: .trailingPercent,
-                    label: "Trailing %",
+                    label: PortfolioModifyFieldKey.trailingPercent.localizedLabel(using: localizer),
                     currentValue: order.trailingPercent,
                     isPercentage: true
                 )
             }
             return PortfolioModifyFieldSpec(
                 field: .trailingAmount,
-                label: "Trailing amount",
+                label: PortfolioModifyFieldKey.trailingAmount.localizedLabel(using: localizer),
                 currentValue: order.auxPrice,
                 isPercentage: false
             )
         case "MIDPRICE", "REL":
             return PortfolioModifyFieldSpec(
                 field: .priceCap,
-                label: "Price cap",
+                label: PortfolioModifyFieldKey.priceCap.localizedLabel(using: localizer),
                 currentValue: order.relevantPriceCap,
                 isPercentage: false
             )
         case "STP":
             return PortfolioModifyFieldSpec(
                 field: .stopPrice,
-                label: "Stop price",
+                label: PortfolioModifyFieldKey.stopPrice.localizedLabel(using: localizer),
                 currentValue: order.relevantStopPrice,
                 isPercentage: false
             )
         default:
             return PortfolioModifyFieldSpec(
                 field: .limitPrice,
-                label: "Limit price",
+                label: PortfolioModifyFieldKey.limitPrice.localizedLabel(using: localizer),
                 currentValue: order.relevantLimitPrice,
                 isPercentage: false
             )
@@ -1324,9 +1377,9 @@ extension KeelStore {
         }
 
         if let existingOrder {
-            let spec = PortfolioModifyFieldSpec.spec(for: existingOrder)
+            let spec = PortfolioModifyFieldSpec.spec(for: existingOrder, localizer: localizer)
             let patch = spec.buildPatch(for: existingOrder, parsedPrice: typedPrice, parsedQuantity: nil)
-            guard let pending = PortfolioPendingOrderModification.make(orderId: existingOrder.id, patch: patch) else {
+            guard let pending = PortfolioPendingOrderModification.make(orderId: existingOrder.id, patch: patch, localizer: localizer) else {
                 notifyT16StateChanged()
                 return false
             }
@@ -1502,7 +1555,7 @@ extension KeelStore {
         }
         guard canOrderBeModified(order).allowed else { return false }
 
-        let spec = PortfolioModifyFieldSpec.spec(for: order)
+        let spec = PortfolioModifyFieldSpec.spec(for: order, localizer: localizer)
         let parsedPx = Double(
             KeelFormat.normalizeMinus(portfolioState.modifyPriceText)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1514,7 +1567,7 @@ extension KeelStore {
                 .replacingOccurrences(of: ",", with: "")
         )
         let patch = spec.buildPatch(for: order, parsedPrice: parsedPx, parsedQuantity: parsedQty)
-        guard let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: patch) else {
+        guard let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: patch, localizer: localizer) else {
             return false
         }
         portfolioState.pendingModificationsByOrderId[orderId] = pending
@@ -1711,7 +1764,7 @@ extension KeelStore {
             return (false, tradeGate.reason)
         }
         if !order.status.isWorking {
-            return (false, "This order is no longer working.")
+            return (false, localizer.string("portfolio.orderNotWorking"))
         }
         if order.status == .pendingCancel || order.status == .preCancelled {
             return (false, phraseBook.cancelling)
@@ -1724,7 +1777,7 @@ extension KeelStore {
             return (false, phraseBook.heldAtIB)
         }
         if order.isCombo {
-            return (false, "Cancel it and place a new one to change it.")
+            return (false, localizer.string("portfolio.comboNotModifiable"))
         }
         return (true, "")
     }
@@ -1734,7 +1787,7 @@ extension KeelStore {
             return (false, tradeGate.reason)
         }
         if !order.status.isWorking {
-            return (false, "This order is no longer working.")
+            return (false, localizer.string("portfolio.orderNotWorking"))
         }
         if order.status == .pendingCancel || order.status == .preCancelled {
             return (false, phraseBook.cancelling)
@@ -1793,7 +1846,16 @@ extension KeelStore {
         if replayEngine.isReplaying {
             let m = replayEngine.moment
             let dayLbl = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).label
-            replayBanner = "Positions as of \(dayLbl), \(KeelFormat.timeOfDay(minute: m.calendarMinuteET)) ET"
+            if localizer.language == .english {
+                replayBanner = localizer.format("portfolio.replayBanner", dayLbl, KeelFormat.timeOfDay(minute: m.calendarMinuteET))
+            } else {
+                let dayNames = WorkspaceDayNames(language: localizer.language)
+                replayBanner = localizer.format(
+                    "charts.replayingBanner",
+                    dayNames.translated(dayLbl),
+                    KeelFormat.timeOfDay(minute: m.calendarMinuteET)
+                )
+            }
         } else {
             replayBanner = nil
         }
@@ -1843,8 +1905,8 @@ extension KeelStore {
             gallery: gallery,
             columnChooser: columnChooser,
             modifyPopover: modifyPopover,
-            ordersInlineNote: undoSnapshot.note(for: .orders),
-            columnsInlineNote: undoSnapshot.note(for: .columns)
+            ordersInlineNote: shownNote(for: .orders),
+            columnsInlineNote: shownNote(for: .columns)
         )
     }
 
@@ -1900,16 +1962,19 @@ extension KeelStore {
         let activeDrag = portfolioState.columnDrag
         let dragSourceCol = (activeDrag?.hasExceededThreshold == true) ? activeDrag?.column : nil
 
+        // A contract reads longer in Chinese: `TSLA`, the month and the day in characters, the strike, the right.
+        let contractNameRoom: Double = localizer.language == .english ? 0 : 18
+
         // Build Headers
         var headers: [PortfolioPositionsHeaderCellViewModel] = []
         if scenario != nil {
             let scenDefs: [(String, PortfolioColumnId?, String, Double, Bool)] = [
-                ("sym", .symbol, PortfolioColumnId.symbol.label, 150, false),
-                ("qty", .quantity, PortfolioColumnId.quantity.label, 56, true),
-                ("last", .last, PortfolioColumnId.last.label, 58, true),
-                ("spx", nil, "Scenario price", 100, true),
-                ("spnl", nil, "Scenario P&L", 100, true),
-                ("share", nil, "Share of the move", 116, true)
+                ("sym", .symbol, PortfolioColumnId.symbol.localizedLabel(using: localizer), 150 + contractNameRoom, false),
+                ("qty", .quantity, PortfolioColumnId.quantity.localizedLabel(using: localizer), 56, true),
+                ("last", .last, PortfolioColumnId.last.localizedLabel(using: localizer), 58, true),
+                ("spx", nil, localizer.string("portfolio.col.scenarioPrice"), 100, true),
+                ("spnl", nil, localizer.string("portfolio.col.scenarioPnL"), 100, true),
+                ("share", nil, localizer.string("portfolio.col.shareOfMove"), 116, true)
             ]
             for (idx, item) in scenDefs.enumerated() {
                 headers.append(
@@ -1933,14 +1998,15 @@ extension KeelStore {
             let visibleCols = portfolioState.columnLayout.visibleColumns
             for (idx, col) in visibleCols.enumerated() {
                 let dir = (portfolioState.sort?.column == col) ? portfolioState.sort?.direction : nil
-                let tip = col.provenanceHelpText ?? "Sort by \(col.label). Drag to move the column"
+                let colLabel = col.localizedLabel(using: localizer)
+                let tip = col.provenanceHelpText ?? localizer.format("portfolio.sortDragColTip", colLabel)
                 headers.append(
                     PortfolioPositionsHeaderCellViewModel(
                         id: "pf-th-\(col.rawValue)",
                         columnId: col,
                         editableColumn: col == .quantity && editMode ? .quantity : nil,
-                        label: col.label,
-                        width: portfolioState.columnLayout.width(for: col),
+                        label: colLabel,
+                        width: portfolioState.columnLayout.width(for: col) + (col == .symbol ? contractNameRoom : 0),
                         isNumeric: col.isNumeric,
                         isPinnedFirst: idx == 0,
                         isMovable: !col.isPinnedFirst,
@@ -1951,7 +2017,12 @@ extension KeelStore {
                     )
                 )
                 if editMode && idx == 1 {
-                    for (eCol, eLabel) in [(PortfolioEditableCellColumn.entry, "Entry"), (.stop, "Stop"), (.target, "Target")] {
+                    let editCols: [(PortfolioEditableCellColumn, String)] = [
+                        (.entry, localizer.string("portfolio.col.entry")),
+                        (.stop, localizer.string("portfolio.col.stop")),
+                        (.target, localizer.string("portfolio.col.target"))
+                    ]
+                    for (eCol, eLabel) in editCols {
                         headers.append(
                             PortfolioPositionsHeaderCellViewModel(
                                 id: "pf-th-\(eCol.rawValue)",
@@ -2002,7 +2073,7 @@ extension KeelStore {
                         orderId: nil,
                         draftKey: nil,
                         underlyingSymbol: "",
-                        symbolTitle: "Pending: drafts not yet sent",
+                        symbolTitle: localizer.string("portfolio.pendingDrafts"),
                         subtitleName: "",
                         isChildOfMultiRowGroup: false,
                         isSelected: false,
@@ -2068,8 +2139,8 @@ extension KeelStore {
                             orderId: nil,
                             draftKey: item.key,
                             underlyingSymbol: d.contract.symbol,
-                            symbolTitle: d.contract.displayLabel,
-                            subtitleName: item.isOpen ? "The open draft" : "A parked draft",
+                            symbolTitle: EngineText(localizer: localizer).contractLabel(d.contract),
+                            subtitleName: item.isOpen ? localizer.string("portfolio.draft.open") : localizer.string("portfolio.draft.parked"),
                             isChildOfMultiRowGroup: false,
                             isSelected: false,
                             isMultiSelected: false,
@@ -2082,24 +2153,24 @@ extension KeelStore {
                             hoverActions: [
                                 PortfolioActionButtonViewModel(
                                     id: "pf-res-\(item.key)",
-                                    title: "Resume",
+                                    title: localizer.string("portfolio.draft.resume"),
                                     isEnabled: !item.isOpen,
-                                    disabledReason: item.isOpen ? "This draft is already open." : nil
+                                    disabledReason: item.isOpen ? localizer.string("portfolio.draft.alreadyOpen") : nil
                                 ),
                                 PortfolioActionButtonViewModel(
                                     id: "pf-dis-\(item.key)",
-                                    title: "Discard",
+                                    title: localizer.string("portfolio.draft.discard"),
                                     isEnabled: true
                                 )
                             ],
                             contextMenuItems: [
                                 ContextMenuItemSpec(
                                     id: "resume-\(item.key)",
-                                    title: "Resume Draft",
+                                    title: localizer.string("portfolio.draft.resumeDraft"),
                                     isEnabled: !item.isOpen,
-                                    disabledReason: item.isOpen ? "This draft is already open." : nil
+                                    disabledReason: item.isOpen ? localizer.string("portfolio.draft.alreadyOpen") : nil
                                 ),
-                                ContextMenuItemSpec(id: "discard-\(item.key)", title: "Discard Draft")
+                                ContextMenuItemSpec(id: "discard-\(item.key)", title: localizer.string("portfolio.draft.discardDraft"))
                             ]
                         )
                     )
@@ -2110,6 +2181,7 @@ extension KeelStore {
         // Grouped Position Rows & Subtotals
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let tickNow = currentSimulationTick
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
 
         for group in projection.groups {
             let isMultiGroup = group.rows.count > 1
@@ -2133,13 +2205,22 @@ extension KeelStore {
                 let chipTooltip: String?
                 if showChip, let firstWorking {
                     let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
-                    let desc = OrderDescriber.describe(firstWorking, context: OrderDescriptionContext(quote: q, now: nowRef))
-                    chipTitle = desc.title
-                    let listWords = row.workingOrders.map { ord in
-                        let d = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
-                        return "\(d.title) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))"
-                    }.joined(separator: ", ")
-                    chipTooltip = "Show the working orders on \(row.underlyingSymbol): \(listWords)"
+                    if localizer.language == .english {
+                        let desc = OrderDescriber.describe(firstWorking, context: OrderDescriptionContext(quote: q, now: nowRef))
+                        chipTitle = desc.title
+                        let listWords = row.workingOrders.map { ord in
+                            let d = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                            return "\(d.title) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))"
+                        }.joined(separator: ", ")
+                        chipTooltip = localizer.format("portfolio.showWorkingOrdersTip", row.underlyingSymbol, listWords)
+                    } else {
+                        chipTitle = phrases.title(of: OrderTicketViewModel.draft(for: firstWorking), quote: q)
+                        let listWords = row.workingOrders.map { ord in
+                            let t = phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
+                            return "\(t) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))"
+                        }.joined(separator: ", ")
+                        chipTooltip = localizer.format("portfolio.showWorkingOrdersTip", row.underlyingSymbol, listWords)
+                    }
                 } else {
                     chipTitle = nil
                     chipTooltip = nil
@@ -2178,6 +2259,15 @@ extension KeelStore {
                 }
 
                 let ctxMenu = buildPositionContextMenu(row: row, gate: gate)
+                let displaySymbolTitle: String
+                if localizer.language == .english || !row.isOption {
+                    displaySymbolTitle = row.tableSymbolTitle
+                } else {
+                    let fullOpt = phrases.contractName(row.contract)
+                    displaySymbolTitle = isMultiGroup
+                        ? fullOpt.replacingOccurrences(of: "\(row.underlyingSymbol) ", with: "")
+                        : fullOpt
+                }
 
                 tableRows.append(
                     PortfolioPositionsTableRowViewModel(
@@ -2187,7 +2277,7 @@ extension KeelStore {
                         orderId: nil,
                         draftKey: nil,
                         underlyingSymbol: row.underlyingSymbol,
-                        symbolTitle: row.tableSymbolTitle,
+                        symbolTitle: displaySymbolTitle,
                         subtitleName: row.name,
                         isChildOfMultiRowGroup: isMultiGroup,
                         isSelected: isSelected,
@@ -2243,7 +2333,7 @@ extension KeelStore {
                         id: "pf-sub-\(group.underlyingSymbol)",
                         kind: .groupSubtotal,
                         underlyingSymbol: group.underlyingSymbol,
-                        title: "\(group.underlyingSymbol) subtotal",
+                        title: localizer.format("portfolio.symbolSubtotal", group.underlyingSymbol),
                         totals: group.subtotal,
                         scenarioPnL: groupScenPnL,
                         headers: Array(headers.dropFirst()),
@@ -2266,7 +2356,7 @@ extension KeelStore {
                         orderId: nil,
                         draftKey: nil,
                         underlyingSymbol: "",
-                        symbolTitle: "Working, no position",
+                        symbolTitle: localizer.string("portfolio.workingNoPosition"),
                         subtitleName: "",
                         isChildOfMultiRowGroup: false,
                         isSelected: false,
@@ -2362,12 +2452,14 @@ extension KeelStore {
         let totalScenPnL: Double? = scenario.map { _ in
             projection.rows.reduce(0.0) { $0 + (scenarioRowMap[$1.id]?.scenarioPnL ?? 0.0) }
         }
-        let posWord = projection.rows.count == 1 ? "position" : "positions"
+        let totalTitle = projection.rows.count == 1
+            ? localizer.string("portfolio.totalPositionsOne")
+            : localizer.format("portfolio.totalPositionsMany", projection.rows.count)
         let totalRow = buildTotalsRow(
             id: "pf-total",
             kind: .totalFooter,
             underlyingSymbol: "",
-            title: "Total \u{00B7} \(projection.rows.count) \(posWord)",
+            title: totalTitle,
             totals: projection.totals,
             scenarioPnL: totalScenPnL,
             headers: Array(headers.dropFirst()),
@@ -2376,10 +2468,11 @@ extension KeelStore {
 
         let emptyText: String
         if allRows.isEmpty {
-            emptyText = "No positions yet. Positions appear here when an order fills."
+            emptyText = localizer.string("portfolio.emptyPositionsNone")
+        } else if portfolioState.assetFilter == .options {
+            emptyText = localizer.string("portfolio.emptyPositionsOptions")
         } else {
-            let kindWord = portfolioState.assetFilter == .options ? "option" : "stock"
-            emptyText = "No \(kindWord) positions. Choose All to see the others."
+            emptyText = localizer.string("portfolio.emptyPositionsStocks")
         }
 
         // Top Hint: Cell Pencil-Edit hint wins over pointer-hover freeze hint (`portfolio.js` lines 473-474).
@@ -2387,10 +2480,12 @@ extension KeelStore {
         if let activeEdit = portfolioState.activeCellEdit,
            let editedRow = allRows.first(where: { $0.id == activeEdit.positionId }) {
             if activeEdit.column == .quantity {
-                topHint = PortfolioViewModel.describeQuantityEdit(
-                    currentSignedQuantity: editedRow.quantity,
-                    typedText: activeEdit.text
-                ).hintText
+                topHint = explained(
+                    PortfolioViewModel.describeQuantityEdit(
+                        currentSignedQuantity: editedRow.quantity,
+                        typedText: activeEdit.text
+                    ).hintText
+                )
             } else {
                 topHint = localizer.string("portfolio.cellEditPriceHint")
             }
@@ -2413,7 +2508,7 @@ extension KeelStore {
             topHintText: topHint,
             isColumnsButtonEnabled: scenario == nil,
             columnsButtonDisabledReason: scenario != nil ? localizer.string("portfolio.columnsWhatIfBlocked") : nil,
-            activeColumnDragLabel: dragSourceCol?.label,
+            activeColumnDragLabel: dragSourceCol?.localizedLabel(using: localizer),
             activeColumnDragDropLineX: dragSourceCol != nil ? activeDrag?.dropLineX : nil
         )
     }
@@ -2488,11 +2583,10 @@ extension KeelStore {
                 if let firstOrd {
                     let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
                     let d = OrderDescriber.describe(firstOrd, context: OrderDescriptionContext(quote: q, now: nowRef))
-                    let more = legOrders.count > 1 ? " and \(legOrders.count - 1) more" : ""
+                    let more = legOrders.count > 1 ? localizer.format("portfolio.andMore", KeelFormat.integer(legOrders.count - 1)) : ""
                     tip = "\(d.title) \u{00D7} \(KeelFormat.integer(firstOrd.remainingQuantity))\(more)"
                 } else {
-                    let article = editCol == .entry ? "an" : "a"
-                    tip = "Double-click to add \(article) \(editCol.rawValue) order (parked as a draft)"
+                    tip = localizer.string("portfolio.addOrderTip.\(editCol.rawValue)")
                 }
                 return PortfolioPositionCellViewModel(
                     id: "c-\(row.id)-\(idx)",
@@ -2542,15 +2636,21 @@ extension KeelStore {
                 pendingFromText: nil,
                 pendingToText: nil,
                 extraLegCountBadge: nil,
-                tooltip: isQtyEditable ? "Double-click to change the quantity (parked as a draft)" : nil
+                tooltip: isQtyEditable ? localizer.string("portfolio.changeQuantityTip") : nil
             )
         }
     }
 
     private func formatPositionQuantity(_ row: PositionRow) -> String {
         if row.isOption {
-            let prefix = row.quantity < 0 ? "Short " : "Long "
-            return prefix + KeelFormat.integer(abs(row.quantity))
+            let qtyText = KeelFormat.integer(abs(row.quantity))
+            if localizer.language == .english {
+                let prefix = row.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")
+                return prefix + qtyText
+            }
+            return row.quantity < 0
+                ? localizer.format("portfolio.shortQty", qtyText)
+                : "\(localizer.string("peek.word.held")) \(qtyText)"
         }
         return KeelFormat.integer(row.quantity)
     }
@@ -2701,19 +2801,19 @@ extension KeelStore {
         var items: [ContextMenuItemSpec] = [
             ContextMenuItemSpec(
                 id: "add-\(row.id)",
-                title: "Add to Position\u{2026}",
+                title: localizer.string("portfolio.menu.addToPosition"),
                 isEnabled: gate.isAllowed,
                 disabledReason: gate.isAllowed ? nil : gate.reason
             ),
             ContextMenuItemSpec(
                 id: "reduce-\(row.id)",
-                title: "Reduce Position\u{2026}",
+                title: localizer.string("portfolio.menu.reducePosition"),
                 isEnabled: gate.isAllowed,
                 disabledReason: gate.isAllowed ? nil : gate.reason
             ),
             ContextMenuItemSpec(
                 id: "close-\(row.id)",
-                title: "Close Position\u{2026}",
+                title: localizer.string("portfolio.menu.closePosition"),
                 isEnabled: gate.isAllowed,
                 disabledReason: gate.isAllowed ? nil : gate.reason
             )
@@ -2731,21 +2831,21 @@ extension KeelStore {
             items.append(
                 ContextMenuItemSpec(
                     id: "exercise-\(row.id)",
-                    title: "Exercise\u{2026}",
+                    title: localizer.string("portfolio.menu.exercise"),
                     isEnabled: canEx,
                     disabledReason: exWhy
                 )
             )
         }
         items.append(contentsOf: [
-            ContextMenuItemSpec(id: "alert-\(row.id)", title: "Add Alert\u{2026}"),
-            ContextMenuItemSpec(id: "chart-\(row.id)", title: "Show \(row.underlyingSymbol) on Chart"),
-            ContextMenuItemSpec(id: "chain-\(row.id)", title: "Open \(row.underlyingSymbol) Option Chain"),
+            ContextMenuItemSpec(id: "alert-\(row.id)", title: localizer.string("portfolio.menu.addAlert")),
+            ContextMenuItemSpec(id: "chart-\(row.id)", title: localizer.format("portfolio.menu.showSymbolOnChart", row.underlyingSymbol)),
+            ContextMenuItemSpec(id: "chain-\(row.id)", title: localizer.format("portfolio.menu.openSymbolOptionChain", row.underlyingSymbol)),
             ContextMenuItemSpec(
                 id: "orders-\(row.id)",
-                title: "Show Orders for \(row.underlyingSymbol)",
+                title: localizer.format("portfolio.menu.showOrdersForSymbol", row.underlyingSymbol),
                 isEnabled: !row.workingOrders.isEmpty,
-                disabledReason: row.workingOrders.isEmpty ? "No working orders on \(row.underlyingSymbol)." : nil
+                disabledReason: row.workingOrders.isEmpty ? localizer.format("portfolio.emptyOrdersSymbol", row.underlyingSymbol) : nil
             )
         ])
         return items
@@ -2758,20 +2858,20 @@ extension KeelStore {
         return [
             ContextMenuItemSpec(
                 id: "mod-\(order.id)",
-                title: "Modify\u{2026}",
+                title: localizer.string("portfolio.action.modify"),
                 isEnabled: mod.allowed,
                 disabledReason: mod.allowed ? nil : mod.reason
             ),
             ContextMenuItemSpec(
                 id: "cancel-\(order.id)",
-                title: "Cancel Order\u{2026}",
+                title: localizer.string("tradeDetail.cancelOrder"),
                 isEnabled: can.allowed,
                 isDestructive: true,
                 disabledReason: can.allowed ? nil : can.reason
             ),
-            ContextMenuItemSpec(id: "alert-\(order.id)", title: "Add Alert\u{2026}"),
-            ContextMenuItemSpec(id: "chart-\(order.id)", title: "Show on Chart"),
-            ContextMenuItemSpec(id: "filter-\(order.id)", title: "Show Only \(sym)")
+            ContextMenuItemSpec(id: "alert-\(order.id)", title: localizer.string("portfolio.menu.addAlert")),
+            ContextMenuItemSpec(id: "chart-\(order.id)", title: localizer.string("portfolio.action.showOnChart")),
+            ContextMenuItemSpec(id: "filter-\(order.id)", title: localizer.format("portfolio.menu.showOnlySymbol", sym))
         ]
     }
 
@@ -2804,6 +2904,7 @@ extension KeelStore {
     ) -> PortfolioOrdersTabViewModel {
         let filterSym = portfolioState.orderSymbolFilter
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
         let sentenceMode = portfolioState.usesSentenceSubrows
         let ownClientId = gatewayInfo?.clientId ?? 0
 
@@ -2831,39 +2932,52 @@ extension KeelStore {
                 : KeelFormat.integer(ord.totalQuantity)
 
             let titleText: String
-            if sentenceMode {
-                titleText = formatShortOrderSentence(ord, description: desc)
+            if localizer.language == .english {
+                if sentenceMode {
+                    titleText = formatShortOrderSentence(ord, description: desc)
+                } else {
+                    titleText = formatOrderTableTitle(ord, description: desc)
+                }
             } else {
-                titleText = formatOrderTableTitle(ord, description: desc)
+                titleText = phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
             }
 
-            let statusDetail: String
+            let rawStatusDetail: String
             if let stopGap = grpInfo?.stopGap {
-                statusDetail = stopGap.text
+                rawStatusDetail = stopGap.text
             } else if let waiting {
-                statusDetail = waiting.text
+                rawStatusDetail = waiting.text
             } else {
-                statusDetail = desc.stateNote
+                rawStatusDetail = desc.stateNote
+            }
+            let statusDetail = localizer.language == .english ? rawStatusDetail : phrases.text(rawStatusDetail)
+            let detailLine: String
+            if localizer.language == .english {
+                detailLine = sentenceMode ? desc.sentence : desc.detail
+            } else {
+                detailLine = sentenceMode
+                    ? phrases.sentence(for: ord, quote: q, schedule: .usEquities, now: nowRef)
+                    : phrases.contractName(ord.contract)
             }
 
             return PortfolioWorkingOrderRowViewModel(
                 id: "pf-o-\(ord.id)",
                 orderId: ord.id,
                 underlyingSymbol: ord.contract.symbol,
-                instrumentDisplayLabel: ord.contract.displayLabel,
+                instrumentDisplayLabel: localizer.language == .english ? ord.contract.displayLabel : phrases.contractLabel(ord.contract),
                 titleText: titleText,
-                detailText: sentenceMode ? desc.sentence : desc.detail,
+                detailText: detailLine,
                 quantityText: qtyText,
                 isPartiallyFilled: isPartial,
                 fillProgressPercent: progressPct,
-                partialFillTooltip: isPartial ? "Partial: \(KeelFormat.integer(ord.filledQuantity)) of \(KeelFormat.integer(ord.totalQuantity)) filled" : nil,
+                partialFillTooltip: isPartial ? localizer.format("portfolio.partialFillTip", KeelFormat.integer(ord.filledQuantity), KeelFormat.integer(ord.totalQuantity)) : nil,
                 priceCellText: formatOrderPriceCell(ord, quote: q),
                 distanceText: formatOrderDistanceCell(ord, quote: q),
-                distanceTooltip: desc.distanceText.isEmpty ? nil : desc.distanceText,
+                distanceTooltip: desc.distanceText.isEmpty ? nil : phrases.text(desc.distanceText),
                 tifText: ord.tif.rawValue,
                 hoursBadgeText: desc.hoursMark.isEmpty ? nil : desc.hoursMark,
-                hoursTooltip: desc.hoursText,
-                statusLabel: desc.state,
+                hoursTooltip: phrases.text(desc.hoursText),
+                statusLabel: phrases.text(desc.state),
                 statusDetailText: statusDetail,
                 isStatusWarning: ord.status == .pendingCancel || ord.status == .preCancelled || grpInfo?.stopGap != nil,
                 isPlacedInAnotherApp: isOther,
@@ -2905,10 +3019,11 @@ extension KeelStore {
                 let ex = fillRow.execution
                 guard filterSym == nil || ex.contract.symbol == filterSym else { continue }
                 let wall = EasternWallTime(date: ex.timestamp)
-                let verb = ex.side == .buy ? "Bought" : "Sold"
+                let verb = localizer.string(ex.side == .buy ? "portfolio.bought" : "portfolio.sold")
                 let pxStr = KeelFormat.decimal(ex.price, decimals: 2)
                 let qtyStr = KeelFormat.integer(ex.quantity)
-                let inst = ex.contract.displayLabel
+                let inst = localizer.language == .english ? ex.contract.displayLabel : phrases.contractLabel(ex.contract)
+                let filledWord = localizer.string("portfolio.filledState")
                 doneItems.append(
                     SortableDoneItem(
                         sortKey: ex.timestamp.timeIntervalSince1970,
@@ -2921,16 +3036,18 @@ extension KeelStore {
                             titleText: verb,
                             quantityText: qtyStr,
                             priceText: pxStr,
-                            summaryLine: "\(verb) \(qtyStr) \(inst) at \(pxStr)",
-                            stateLabel: "Filled",
-                            stateDetail: "Filled \u{00B7} \(ex.venue)",
+                            summaryLine: localizer.language == .english
+                                ? "\(verb) \(qtyStr) \(inst) at \(pxStr)"
+                                : "\(verb) \(qtyStr) \(inst) \u{00B7} \(pxStr)",
+                            stateLabel: filledWord,
+                            stateDetail: "\(filledWord) \u{00B7} \(ex.venue)",
                             timeLabel: wall.timeLabel,
                             replayMinuteET: wall.minuteOfDay,
                             isRejected: false,
                             isSelected: selection == .fill(id: ex.id),
                             contextMenuItems: [
-                                ContextMenuItemSpec(id: "replay-\(ex.id)", title: "Replay This Moment"),
-                                ContextMenuItemSpec(id: "chart-\(ex.id)", title: "Show on Chart")
+                                ContextMenuItemSpec(id: "replay-\(ex.id)", title: localizer.string("portfolio.action.replayThisMoment")),
+                                ContextMenuItemSpec(id: "chart-\(ex.id)", title: localizer.string("portfolio.action.showOnChart"))
                             ]
                         )
                     )
@@ -2947,7 +3064,14 @@ extension KeelStore {
             let px = ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice
             let pxStr = px.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
             let qtyStr = KeelFormat.integer(ord.remainingQuantity > 0 ? ord.remainingQuantity : ord.totalQuantity)
-            let atSuffix = (px != nil) ? " at \(pxStr)" : ""
+            let atSuffix = (px == nil) ? "" : localizer.format("portfolio.atPrice", pxStr)
+            let compTitle = localizer.language == .english
+                ? desc.title
+                : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
+            let compInst = localizer.language == .english ? ord.contract.displayLabel : phrases.contractLabel(ord.contract)
+            let compState = localizer.language == .english
+                ? comp.outcome.label
+                : (comp.outcome == .expired ? localizer.string("tradeDetail.activity.expired") : localizer.string("tradeDetail.activity.cancelled"))
             doneItems.append(
                 SortableDoneItem(
                     sortKey: (comp.completedAt ?? nowRef).timeIntervalSince1970,
@@ -2956,20 +3080,20 @@ extension KeelStore {
                         entityId: ord.id,
                         kind: .cancelled,
                         underlyingSymbol: ord.contract.symbol,
-                        instrumentLabel: ord.contract.displayLabel,
-                        titleText: desc.title,
+                        instrumentLabel: compInst,
+                        titleText: compTitle,
                         quantityText: qtyStr,
                         priceText: pxStr,
-                        summaryLine: "\(desc.title) \(qtyStr) \(ord.contract.displayLabel)\(atSuffix)",
-                        stateLabel: comp.outcome.label,
-                        stateDetail: comp.statusText.isEmpty ? comp.outcome.label : comp.statusText,
+                        summaryLine: "\(compTitle) \(qtyStr) \(compInst)\(atSuffix)",
+                        stateLabel: compState,
+                        stateDetail: comp.statusText.isEmpty ? compState : explained(comp.statusText),
                         timeLabel: wall?.timeLabel,
                         replayMinuteET: wall?.minuteOfDay,
                         isRejected: false,
                         isSelected: selection == .cancelledOrder(id: ord.id),
                         contextMenuItems: [
-                            ContextMenuItemSpec(id: "replay-\(ord.id)", title: "Replay This Moment"),
-                            ContextMenuItemSpec(id: "chart-\(ord.id)", title: "Show on Chart")
+                            ContextMenuItemSpec(id: "replay-\(ord.id)", title: localizer.string("portfolio.action.replayThisMoment")),
+                            ContextMenuItemSpec(id: "chart-\(ord.id)", title: localizer.string("portfolio.action.showOnChart"))
                         ]
                     )
                 )
@@ -2982,7 +3106,11 @@ extension KeelStore {
             let px = rej.relevantStopPrice ?? rej.relevantTriggerPrice ?? rej.relevantLimitPrice
             let pxStr = px.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
             let qtyStr = KeelFormat.integer(rej.totalQuantity)
-            let reason = rej.rejectReason.map { "Rejected by IBKR: \($0)." } ?? "Rejected by IBKR."
+            let reason = rej.rejectReason.map { localizer.format("portfolio.rejectedByIBKRFor", "\($0)") } ?? localizer.string("portfolio.rejectedByIBKR")
+            let rejTitle = localizer.language == .english
+                ? desc.title
+                : phrases.title(of: OrderTicketViewModel.draft(for: rej), quote: q)
+            let rejInst = localizer.language == .english ? rej.contract.displayLabel : phrases.contractLabel(rej.contract)
             doneItems.append(
                 SortableDoneItem(
                     sortKey: Double.greatestFiniteMagnitude / 4.0,
@@ -2991,12 +3119,12 @@ extension KeelStore {
                         entityId: rej.id,
                         kind: .rejected,
                         underlyingSymbol: rej.contract.symbol,
-                        instrumentLabel: rej.contract.displayLabel,
-                        titleText: desc.title,
+                        instrumentLabel: rejInst,
+                        titleText: rejTitle,
                         quantityText: qtyStr,
                         priceText: pxStr,
-                        summaryLine: "\(desc.title) \(qtyStr) \(rej.contract.displayLabel)" + (px != nil ? " at \(pxStr)" : ""),
-                        stateLabel: "Rejected",
+                        summaryLine: "\(rejTitle) \(qtyStr) \(rejInst)" + (px == nil ? "" : localizer.format("portfolio.atPrice", pxStr)),
+                        stateLabel: localizer.string("portfolio.rejectedState"),
                         stateDetail: reason,
                         timeLabel: nil,
                         replayMinuteET: nil,
@@ -3005,12 +3133,12 @@ extension KeelStore {
                         contextMenuItems: [
                             ContextMenuItemSpec(
                                 id: "replay-\(rej.id)",
-                                title: "Replay This Moment",
+                                title: localizer.string("portfolio.action.replayThisMoment"),
                                 isEnabled: false,
-                                disabledReason: "IBKR rejected it before it worked."
+                                disabledReason: localizer.string("portfolio.rejectedBeforeWorked")
                             ),
-                            ContextMenuItemSpec(id: "chart-\(rej.id)", title: "Show on Chart"),
-                            ContextMenuItemSpec(id: "clear-\(rej.id)", title: "Clear Rejected Order")
+                            ContextMenuItemSpec(id: "chart-\(rej.id)", title: localizer.string("portfolio.action.showOnChart")),
+                            ContextMenuItemSpec(id: "clear-\(rej.id)", title: localizer.string("portfolio.menu.clearRejectedOrder"))
                         ]
                     )
                 )
@@ -3034,9 +3162,9 @@ extension KeelStore {
 
         let emptyOrdersText: String
         if let filterSym {
-            emptyOrdersText = "No working orders on \(filterSym)."
+            emptyOrdersText = localizer.format("portfolio.emptyOrdersSymbol", filterSym)
         } else {
-            emptyOrdersText = "No working orders. Orders you place appear here until they fill or are cancelled."
+            emptyOrdersText = localizer.string("portfolio.emptyOrdersAll")
         }
 
         return PortfolioOrdersTabViewModel(
@@ -3101,28 +3229,28 @@ extension KeelStore {
                     return KeelFormat.decimal(computed, decimals: 2)
                 }
             }
-            return "Trailing"
+            return localizer.string("portfolio.priceCell.trailing")
         case "SNAP MID", "SNAP MKT":
-            return "Snap"
+            return localizer.string("portfolio.priceCell.snap")
         case "MIDPRICE":
             if let cap = order.relevantPriceCap {
-                return "Mid \u{2264} \(KeelFormat.decimal(cap, decimals: 2))"
+                return "\(localizer.string("portfolio.priceCell.mid")) \u{2264} \(KeelFormat.decimal(cap, decimals: 2))"
             }
-            return "Mid"
+            return localizer.string("portfolio.priceCell.mid")
         case "REL":
             if let cap = order.relevantPriceCap {
                 return "Rel \u{2264} \(KeelFormat.decimal(cap, decimals: 2))"
             }
-            return "Relative"
+            return localizer.string("portfolio.priceCell.relative")
         case "MOC":
-            return "At close"
+            return localizer.string("portfolio.priceCell.atClose")
         case "MKT", "MTL":
-            return order.tif == .opg ? "At open" : "Market"
+            return order.tif == .opg ? localizer.string("portfolio.priceCell.atOpen") : localizer.string("portfolio.priceCell.market")
         default:
             if let lmt = order.relevantLimitPrice {
                 return KeelFormat.decimal(lmt, decimals: 2)
             }
-            return order.tif == .opg ? "At open" : "Market"
+            return order.tif == .opg ? localizer.string("portfolio.priceCell.atOpen") : localizer.string("portfolio.priceCell.market")
         }
     }
 
@@ -3135,17 +3263,20 @@ extension KeelStore {
         }
         if upper.hasPrefix("TRAIL") {
             if let pct = order.trailingPercent, !((order.auxPrice ?? 0) > 0) {
-                return "trails \(KeelFormat.decimal(pct, decimals: pct.rounded() == pct ? 0 : 2)) %"
+                return localizer.format("portfolio.distTrails", "\(KeelFormat.decimal(pct, decimals: pct.rounded() == pct ? 0 : 2)) %")
             }
             if let amt = order.auxPrice, amt > 0 {
-                return "trails \(KeelFormat.decimal(amt, decimals: 2))"
+                return localizer.format("portfolio.distTrails", KeelFormat.decimal(amt, decimals: 2))
             }
             return dash
         }
         let level = order.primaryTriggerLevel ?? order.relevantLimitPrice
         guard let level, let last = quote?.last, last > 0 else { return dash }
         let pct = ((level / last) - 1.0) * 100.0
-        return "\(KeelFormat.decimal(abs(pct), decimals: 1))% \(pct < 0 ? "below" : "above") last"
+        return localizer.format(
+            pct < 0 ? "portfolio.distBelowLast" : "portfolio.distAboveLast",
+            KeelFormat.decimal(abs(pct), decimals: 1)
+        )
     }
 
     private func buildFilledTab(
@@ -3166,12 +3297,14 @@ extension KeelStore {
             )
         }
 
+        let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
         let sections: [PortfolioFilledDaySectionViewModel] = fillGroups.map { group in
             let rows: [PortfolioFilledRowViewModel] = group.rows.map { row in
                 let ex = row.execution
                 let wall = EasternWallTime(date: ex.timestamp)
                 let dayOffset = ex.tradeDayOffset ?? wall.calendarDate.calendarDays(from: currentTradeDate)
-                let sideWord = ex.side == .buy ? "Bought" : "Sold"
+                let sideWord = localizer.string(ex.side == .buy ? "portfolio.bought" : "portfolio.sold")
                 let sideTone: SemanticValueTone = ex.side == .buy ? .positive : .negative
                 let sessWord = phraseBook.sessionName(row.session)
                 let waitingComm = (ex.commission == nil)
@@ -3181,11 +3314,11 @@ extension KeelStore {
                 let mark: String?
                 let markTip: String?
                 if ex.isLiquidation {
-                    mark = "Liquidated by IBKR"
-                    markTip = "IB closed this position itself (IB-initiated liquidation)"
+                    mark = localizer.string("portfolio.liquidated")
+                    markTip = localizer.string("portfolio.liquidatedTip")
                 } else if ex.pendingPriceRevision {
-                    mark = "Price may be revised by IBKR"
-                    markTip = "IBKR flagged this price as pending a revision; a corrected fill may follow"
+                    mark = localizer.string("portfolio.priceRevision")
+                    markTip = localizer.string("portfolio.priceRevisionTip")
                 } else {
                     mark = nil
                     markTip = nil
@@ -3197,9 +3330,9 @@ extension KeelStore {
                     id: "pf-f-\(ex.id)",
                     executionId: ex.id,
                     underlyingSymbol: ex.contract.symbol,
-                    instrumentLabel: ex.contract.displayLabel,
-                    timeLabel: row.displayTimeLabel,
-                    timeTooltip: row.priorEveningExplanation ?? "Replay this moment",
+                    instrumentLabel: localizer.language == .english ? ex.contract.displayLabel : phrases.contractLabel(ex.contract),
+                    timeLabel: explained(row.displayTimeLabel),
+                    timeTooltip: row.priorEveningExplanation.map(explained) ?? localizer.string("portfolio.action.replayThisMoment"),
                     isPriorEveningFill: row.isPriorEveningFill,
                     sideWord: sideWord,
                     sideTone: sideTone,
@@ -3216,20 +3349,36 @@ extension KeelStore {
                     replayMinuteET: wall.minuteOfDay,
                     isSelected: selection == .fill(id: ex.id),
                     contextMenuItems: [
-                        ContextMenuItemSpec(id: "replay-\(ex.id)", title: "Replay This Moment"),
-                        ContextMenuItemSpec(id: "chart-\(ex.id)", title: "Show on Chart")
+                        ContextMenuItemSpec(id: "replay-\(ex.id)", title: localizer.string("portfolio.action.replayThisMoment")),
+                        ContextMenuItemSpec(id: "chart-\(ex.id)", title: localizer.string("portfolio.action.showOnChart"))
                     ]
                 )
+            }
+            let dayLbl = localizer.language == .english
+                ? group.tradeDate.label(relativeToYear: currentTradeDate.year)
+                : phrases.day(group.tradeDate)
+            let countLbl = group.rows.count == 1
+                ? localizer.string("portfolio.fillsCountOne")
+                : localizer.format("portfolio.fillsCountMany", group.rows.count)
+            let pillText: String
+            if group.tradeDate == currentTradeDate {
+                pillText = phraseBook.todayFromIBKR
+            } else {
+                switch group.source {
+                case .ibGateway: pillText = phraseBook.ibGateway
+                case .recordedByKeel: pillText = phraseBook.recorded
+                case .ibStatement: pillText = phraseBook.statement
+                }
             }
             return PortfolioFilledDaySectionViewModel(
                 id: group.id,
                 tradeDate: group.tradeDate,
-                dayLabel: group.tradeDate.label(relativeToYear: currentTradeDate.year),
-                fillCountLabel: group.fillCountLabel,
-                commissionSubtotalText: "Commission \(KeelFormat.decimal(group.totalCommission, decimals: 2))",
-                realizedSubtotalText: "Realized \(KeelFormat.signed(group.totalRealizedPnL, decimals: 2))",
+                dayLabel: dayLbl,
+                fillCountLabel: countLbl,
+                commissionSubtotalText: localizer.format("portfolio.commissionSum", KeelFormat.decimal(group.totalCommission, decimals: 2)),
+                realizedSubtotalText: localizer.format("portfolio.realizedSum", KeelFormat.signed(group.totalRealizedPnL, decimals: 2)),
                 realizedTone: SemanticValueTone.forSignedNumber(group.totalRealizedPnL),
-                provenancePillText: group.pillLabel,
+                provenancePillText: pillText,
                 provenanceTooltip: group.sourceNote,
                 rows: rows
             )
@@ -3241,40 +3390,44 @@ extension KeelStore {
             daySections: sections,
             isEmpty: sections.isEmpty || sections.allSatisfy({ $0.rows.isEmpty }),
             showsStatementSetupHint: showStatementHint,
-            statementSetupHintText: OrderLedger.olderFillsStatementHint
+            statementSetupHintText: localizer.string("portfolio.olderFillsHint")
         )
     }
 
     private func buildCancelledTab(cancelledCompleted: [CompletedOrder]) -> PortfolioCancelledTabViewModel {
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
         let rows: [PortfolioCancelledRowViewModel] = cancelledCompleted.map { comp in
             let ord = comp.order
             let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
             let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: comp.completedAt ?? nowRef))
             let wall = comp.completedAt.map(EasternWallTime.init(date:))
             let qty = ord.remainingQuantity > 0 ? ord.remainingQuantity : ord.totalQuantity
+            let summary = localizer.language == .english
+                ? desc.title
+                : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
             return PortfolioCancelledRowViewModel(
                 id: "pf-c-\(ord.id)",
                 orderId: ord.id,
                 underlyingSymbol: ord.contract.symbol,
-                instrumentLabel: ord.contract.displayLabel,
+                instrumentLabel: localizer.language == .english ? ord.contract.displayLabel : phrases.contractLabel(ord.contract),
                 timeLabel: wall?.timeLabel ?? "",
-                orderSummaryText: desc.title,
+                orderSummaryText: summary,
                 quantityText: KeelFormat.integer(qty),
                 tifText: ord.tif.rawValue,
-                reasonText: comp.statusText,
+                reasonText: explained(comp.statusText),
                 replayMinuteET: wall?.minuteOfDay,
                 isSelected: selection == .cancelledOrder(id: ord.id),
                 contextMenuItems: [
-                    ContextMenuItemSpec(id: "replay-\(ord.id)", title: "Replay This Moment"),
-                    ContextMenuItemSpec(id: "chart-\(ord.id)", title: "Show on Chart")
+                    ContextMenuItemSpec(id: "replay-\(ord.id)", title: localizer.string("portfolio.action.replayThisMoment")),
+                    ContextMenuItemSpec(id: "chart-\(ord.id)", title: localizer.string("portfolio.action.showOnChart"))
                 ]
             )
         }
         return PortfolioCancelledTabViewModel(
             rows: rows,
             isEmpty: rows.isEmpty,
-            provenanceSentence: CompletedOrder.cancelledTodayOnlySentence
+            provenanceSentence: phraseBook.cancelledTodayOnly
         )
     }
 
@@ -3284,7 +3437,7 @@ extension KeelStore {
         let shown: [PortfolioColumnChooserRowViewModel] = visible.map { col in
             PortfolioColumnChooserRowViewModel(
                 id: col,
-                label: col.label,
+                label: col.localizedLabel(using: localizer),
                 isPinnedFirst: col.isPinnedFirst,
                 canHideAndMove: !col.isPinnedFirst
             )
@@ -3292,9 +3445,9 @@ extension KeelStore {
         let groups: [PortfolioColumnChooserGroupViewModel] = PortfolioColumnGroup.allCases.compactMap { group in
             let items = PortfolioColumnId.allCases
                 .filter { $0.group == group && !visible.contains($0) }
-                .map { PortfolioColumnChooserAddItemViewModel(id: $0, label: $0.label, tooltip: $0.provenanceHelpText) }
+                .map { PortfolioColumnChooserAddItemViewModel(id: $0, label: $0.localizedLabel(using: localizer), tooltip: $0.provenanceHelpText) }
             guard !items.isEmpty else { return nil }
-            return PortfolioColumnChooserGroupViewModel(id: group, title: group.rawValue, items: items)
+            return PortfolioColumnChooserGroupViewModel(id: group, title: group.localizedTitle(using: localizer), items: items)
         }
         return PortfolioColumnChooserViewModel(
             isOpen: isOpen,
@@ -3302,7 +3455,7 @@ extension KeelStore {
             addableGroups: groups,
             isDefault: portfolioState.columnLayout.isDefault,
             resetButtonTitle: localizer.string("portfolio.resetColumns"),
-            inlineNote: undoSnapshot.note(for: .columns)
+            inlineNote: shownNote(for: .columns)
         )
     }
 
@@ -3332,8 +3485,9 @@ extension KeelStore {
 
         let q = equityOrIndexQuote(forSymbol: order.contract.symbol)
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
         let desc = OrderDescriber.describe(order, context: OrderDescriptionContext(quote: q, now: nowRef))
-        let spec = PortfolioModifyFieldSpec.spec(for: order)
+        let spec = PortfolioModifyFieldSpec.spec(for: order, localizer: localizer)
         let parsedPx = Double(
             KeelFormat.normalizeMinus(portfolioState.modifyPriceText)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3354,19 +3508,29 @@ extension KeelStore {
             why = modCheck.reason
         } else if patch.isEmpty {
             if spec.field != nil {
-                why = "Change the \(spec.label.lowercased()) or the quantity first."
+                why = localizer.format(
+                    "portfolio.changePriceOrQuantity",
+                    localizer.language == .english ? spec.label.lowercased() : spec.label
+                )
             } else {
-                why = "Change the quantity first: the market sets this order\u{2019}s price."
+                why = localizer.string("portfolio.changeQuantityFirst")
             }
         } else {
             why = nil
         }
 
+        let modTitle = localizer.language == .english
+            ? desc.title
+            : phrases.title(of: OrderTicketViewModel.draft(for: order), quote: q)
+        let modDetail = localizer.language == .english
+            ? desc.detail
+            : phrases.contractName(order.contract)
+
         return PortfolioModifyPopoverViewModel(
             isOpen: true,
             orderId: order.id,
-            titleText: localizer.format("portfolio.modifyTitle", desc.title),
-            detailText: desc.detail,
+            titleText: localizer.format("portfolio.modifyTitle", modTitle),
+            detailText: modDetail,
             fieldSpec: spec,
             showsPriceField: spec.field != nil,
             priceFieldLabel: spec.label,
@@ -3390,6 +3554,7 @@ extension KeelStore {
         let isGallery = (navigation.portfolioDisplayMode == .gallery)
         let tab = portfolioState.activeTab
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
+        let phrases = TradingPhrases(localizer: localizer, now: nowRef)
         var tiles: [PortfolioGalleryTileViewModel] = []
 
         switch tab {
@@ -3413,29 +3578,53 @@ extension KeelStore {
                 let isSelected = group.rows.contains { selection == .position(id: $0.id) }
                 let sub: String
                 if !main.isOption {
-                    sub = "\(KeelFormat.integer(abs(main.quantity))) \(main.quantity < 0 ? "short" : "shares")"
+                    if localizer.language == .english {
+                        sub = "\(KeelFormat.integer(abs(main.quantity))) \(main.quantity < 0 ? "short" : "shares")"
+                    } else {
+                        sub = main.quantity < 0
+                            ? localizer.format("portfolio.shortQty", KeelFormat.integer(abs(main.quantity)))
+                            : "\(KeelFormat.integer(abs(main.quantity))) \(localizer.string("peek.word.held").lowercased())"
+                    }
                 } else {
-                    sub = "\(main.quantity < 0 ? "Short " : "Long ")\(KeelFormat.integer(abs(main.quantity))) \(main.label.replacingOccurrences(of: "\(group.underlyingSymbol) ", with: ""))"
+                    let optPart = localizer.language == .english
+                        ? main.label.replacingOccurrences(of: "\(group.underlyingSymbol) ", with: "")
+                        : phrases.contractLabel(main.contract).replacingOccurrences(of: "\(group.underlyingSymbol) ", with: "")
+                    let sidePrefix = localizer.language == .english
+                        ? (main.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.integer(abs(main.quantity))
+                        : formatPositionQuantity(main)
+                    sub = "\(sidePrefix) \(optPart)"
                 }
 
                 var lines: [PortfolioGalleryTileLineViewModel] = []
                 for ord in groupOrders {
                     let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
+                    let ordTitle = localizer.language == .english
+                        ? desc.title
+                        : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
+                    let ordSent = localizer.language == .english
+                        ? desc.sentence
+                        : phrases.sentence(for: ord, quote: q, schedule: .usEquities, now: nowRef)
                     lines.append(
                         PortfolioGalleryTileLineViewModel(
                             id: "pk-to-\(ord.id)",
                             timePrefix: nil,
-                            text: "\(desc.title) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))",
+                            text: "\(ordTitle) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))",
                             rightValueText: nil,
                             tone: .neutral,
                             hasOrderMarker: true,
                             isStopMarker: ord.isProtectiveStopOrder,
-                            tooltip: desc.sentence
+                            tooltip: ordSent
                         )
                     )
                 }
                 for extra in group.rows where extra.id != main.id {
-                    let legName = "\(extra.quantity < 0 ? "Short " : "Long ")\(KeelFormat.integer(abs(extra.quantity))) \(extra.label.replacingOccurrences(of: "\(group.underlyingSymbol) ", with: ""))"
+                    let optPart = localizer.language == .english
+                        ? extra.label.replacingOccurrences(of: "\(group.underlyingSymbol) ", with: "")
+                        : phrases.contractName(extra.contract).replacingOccurrences(of: "\(group.underlyingSymbol) ", with: "")
+                    let sidePrefix = localizer.language == .english
+                        ? (extra.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.integer(abs(extra.quantity))
+                        : formatPositionQuantity(extra)
+                    let legName = "\(sidePrefix) \(optPart)"
                     let unr = extra.unrealizedPnL ?? 0.0
                     lines.append(
                         PortfolioGalleryTileLineViewModel(
@@ -3495,7 +3684,15 @@ extension KeelStore {
                 }
                 let spark = ChartGeometry.spark(values: sparkPts, width: 202, height: 60, baseline: q?.previousClose)
                 let dist = formatOrderDistanceCell(ord, quote: q)
-                let levelWord = desc.tileFootLabel.isEmpty ? formatOrderPriceCell(ord, quote: q) : desc.tileFootLabel
+                let sideBadge = localizer.string(ord.side == .buy ? "trade.buy" : "trade.sell")
+                let subDetail = localizer.language == .english ? desc.detail : phrases.contractName(ord.contract)
+                let stateTxt = phrases.text(desc.state)
+                let sentTip = localizer.language == .english
+                    ? desc.sentence
+                    : phrases.sentence(for: ord, quote: q, schedule: .usEquities, now: nowRef)
+                let levelWord = (localizer.language == .english && !desc.tileFootLabel.isEmpty)
+                    ? desc.tileFootLabel
+                    : formatOrderPriceCell(ord, quote: q)
 
                 tiles.append(
                     PortfolioGalleryTileViewModel(
@@ -3507,10 +3704,10 @@ extension KeelStore {
                         headerRightText: q?.last.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash,
                         changeText: "\(up ? "\u{25B2} " : "\u{25BC} ")\(KeelFormat.percent(chgPct, decimals: 2))",
                         changeTone: up ? .positive : .negative,
-                        sideBadgeText: ord.side.label,
+                        sideBadgeText: sideBadge,
                         sideTone: ord.side == .buy ? .positive : .negative,
-                        subtitleText: desc.detail,
-                        statusOrPnLText: desc.state,
+                        subtitleText: subDetail,
+                        statusOrPnLText: stateTxt,
                         statusOrPnLTone: (ord.status == .pendingCancel || ord.status == .preCancelled) ? .warning : .neutral,
                         sentenceText: nil,
                         sparkline: spark,
@@ -3526,10 +3723,10 @@ extension KeelStore {
                                 tone: .neutral,
                                 hasOrderMarker: lvlPx != nil,
                                 isStopMarker: ord.isProtectiveStopOrder,
-                                tooltip: desc.sentence
+                                tooltip: sentTip
                             )
                         ],
-                        footerLeftText: "\(ord.tif.label) \u{00B7} \(desc.hoursText)",
+                        footerLeftText: "\(phrases.text(ord.tif.label)) \u{00B7} \(phrases.text(desc.hoursText))",
                         footerRightText: nil,
                         isFrozen: isFrozen,
                         isSelected: selection == .order(id: ord.id),
@@ -3554,7 +3751,7 @@ extension KeelStore {
                     let sign = ex.side == .buy ? "+" : KeelFormat.minusSign
                     return PortfolioGalleryTileLineViewModel(
                         id: "pk-tf-\(ex.id)",
-                        timePrefix: r.displayTimeLabel,
+                        timePrefix: explained(r.displayTimeLabel),
                         text: "\(sign)\(KeelFormat.integer(ex.quantity)) \(ex.contract.symbol)",
                         rightValueText: KeelFormat.decimal(ex.price, decimals: 2),
                         tone: ex.side == .buy ? .positive : .negative,
@@ -3569,7 +3766,7 @@ extension KeelStore {
                         PortfolioGalleryTileLineViewModel(
                             id: "\(dayId)-more",
                             timePrefix: nil,
-                            text: "+\(rem) more \(rem == 1 ? "fill" : "fills")",
+                            text: localizer.format(rem == 1 ? "portfolio.moreFillsOne" : "portfolio.moreFillsMany", KeelFormat.integer(rem)),
                             rightValueText: nil,
                             tone: .neutral,
                             hasOrderMarker: false,
@@ -3578,20 +3775,37 @@ extension KeelStore {
                         )
                     )
                 }
+                let dayLbl = localizer.language == .english
+                    ? group.tradeDate.label(relativeToYear: refYear)
+                    : phrases.day(group.tradeDate)
+                let countLbl = group.rows.count == 1
+                    ? localizer.string("portfolio.fillsCountOne")
+                    : localizer.format("portfolio.fillsCountMany", group.rows.count)
+                let currentTD = currentReferenceTradeDate()
+                let pillText: String
+                if group.tradeDate == currentTD {
+                    pillText = phraseBook.todayFromIBKR
+                } else {
+                    switch group.source {
+                    case .ibGateway: pillText = phraseBook.ibGateway
+                    case .recordedByKeel: pillText = phraseBook.recorded
+                    case .ibStatement: pillText = phraseBook.statement
+                    }
+                }
                 tiles.append(
                     PortfolioGalleryTileViewModel(
                         id: "pk-t-\(dayId)",
                         kind: .fillTradeDay,
                         selectionTarget: .tradeDay(id: dayId),
                         underlyingSymbol: group.rows[0].execution.contract.symbol,
-                        titleText: group.tradeDate.label(relativeToYear: refYear),
-                        headerRightText: group.fillCountLabel,
+                        titleText: dayLbl,
+                        headerRightText: countLbl,
                         changeText: nil,
                         changeTone: .neutral,
-                        sideBadgeText: group.hasRealizedPnL ? "Realized" : nil,
+                        sideBadgeText: group.hasRealizedPnL ? localizer.string("portfolio.realizedWord") : nil,
                         sideTone: .neutral,
-                        subtitleText: group.hasRealizedPnL ? KeelFormat.signed(group.totalRealizedPnL, decimals: 2) : "No realized P&L",
-                        statusOrPnLText: "times in ET",
+                        subtitleText: group.hasRealizedPnL ? KeelFormat.signed(group.totalRealizedPnL, decimals: 2) : localizer.string("portfolio.noRealizedPnL"),
+                        statusOrPnLText: localizer.string("portfolio.timesInET"),
                         statusOrPnLTone: .neutral,
                         sentenceText: nil,
                         sparkline: nil,
@@ -3599,13 +3813,13 @@ extension KeelStore {
                         hasNoProtectiveStopWarning: false,
                         averageCostLabel: nil,
                         lines: lines,
-                        footerLeftText: group.pillLabel,
-                        footerRightText: "Commission \(KeelFormat.decimal(group.totalCommission, decimals: 2))",
+                        footerLeftText: pillText,
+                        footerRightText: localizer.format("portfolio.commissionSum", KeelFormat.decimal(group.totalCommission, decimals: 2)),
                         isFrozen: false,
                         isSelected: isSelected,
                         contextMenuItems: [
-                            ContextMenuItemSpec(id: "ql-\(dayId)", title: "Quick Look"),
-                            ContextMenuItemSpec(id: "replay-\(dayId)", title: "Replay This Moment")
+                            ContextMenuItemSpec(id: "ql-\(dayId)", title: localizer.string("portfolio.menu.quickLook")),
+                            ContextMenuItemSpec(id: "replay-\(dayId)", title: localizer.string("portfolio.action.replayThisMoment"))
                         ]
                     )
                 )
@@ -3617,7 +3831,10 @@ extension KeelStore {
                 let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
                 let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: comp.completedAt ?? nowRef))
                 let wall = comp.completedAt.map(EasternWallTime.init(date:))
-                let whenText = wall.map { "\($0.calendarDate.shortLabel), \($0.timeLabel) ET" } ?? ""
+                let whenText = wall.map { localizer.format("portfolio.dayAndTimeET", "\(phrases.shortDay($0.calendarDate))", "\($0.timeLabel)") } ?? ""
+                let sent = localizer.language == .english
+                    ? desc.sentence
+                    : phrases.sentence(for: ord, quote: q, schedule: .usEquities, now: comp.completedAt ?? nowRef)
                 tiles.append(
                     PortfolioGalleryTileViewModel(
                         id: "pk-t-\(ord.id)",
@@ -3633,7 +3850,7 @@ extension KeelStore {
                         subtitleText: "",
                         statusOrPnLText: "",
                         statusOrPnLTone: .neutral,
-                        sentenceText: desc.sentence,
+                        sentenceText: sent,
                         sparkline: nil,
                         dashedOrderLevelY: nil,
                         hasNoProtectiveStopWarning: false,
@@ -3642,7 +3859,7 @@ extension KeelStore {
                             PortfolioGalleryTileLineViewModel(
                                 id: "pk-t-\(ord.id)-why",
                                 timePrefix: nil,
-                                text: comp.statusText.isEmpty ? "IBKR gave no reason" : comp.statusText,
+                                text: comp.statusText.isEmpty ? localizer.string("portfolio.noReasonFromIBKR") : explained(comp.statusText),
                                 rightValueText: nil,
                                 tone: .neutral,
                                 hasOrderMarker: false,
@@ -3655,11 +3872,11 @@ extension KeelStore {
                         isFrozen: false,
                         isSelected: selection == .cancelledOrder(id: ord.id),
                         contextMenuItems: [
-                            ContextMenuItemSpec(id: "ql-\(ord.id)", title: "Quick Look"),
-                            ContextMenuItemSpec(id: "replay-\(ord.id)", title: "Replay This Moment"),
+                            ContextMenuItemSpec(id: "ql-\(ord.id)", title: localizer.string("portfolio.menu.quickLook")),
+                            ContextMenuItemSpec(id: "replay-\(ord.id)", title: localizer.string("portfolio.action.replayThisMoment")),
                             ContextMenuItemSpec(
                                 id: "again-\(ord.id)",
-                                title: "Place Again\u{2026}",
+                                title: localizer.string("portfolio.menu.placeAgain"),
                                 isEnabled: tradeGate.isAllowed,
                                 disabledReason: tradeGate.isAllowed ? nil : tradeGate.reason
                             )
@@ -3671,23 +3888,27 @@ extension KeelStore {
 
         let note: String
         switch tab {
-        case .positions: note = "Space previews the selected tile. Return opens it on Trade."
-        case .orders, .cancelled: note = "Space previews the selected order. Return opens it on Trade."
-        case .filled: note = "Click a fill, then Space to preview it (a selected day: its newest fill)."
+        case .positions: note = localizer.string("portfolio.galleryHintPositions")
+        case .orders, .cancelled: note = localizer.string("portfolio.galleryHintOrders")
+        case .filled: note = localizer.string("portfolio.galleryHintFilled")
         }
 
         let emptyText: String
         switch tab {
         case .positions:
-            emptyText = posRows.isEmpty
-                ? "No positions yet. Positions appear here when an order fills."
-                : "No \(portfolioState.assetFilter == .options ? "option" : "stock") positions. Choose All to see the others."
+            if posRows.isEmpty {
+                emptyText = localizer.string("portfolio.emptyPositionsNone")
+            } else if portfolioState.assetFilter == .options {
+                emptyText = localizer.string("portfolio.emptyPositionsOptions")
+            } else {
+                emptyText = localizer.string("portfolio.emptyPositionsStocks")
+            }
         case .orders:
-            emptyText = "No working orders."
+            emptyText = localizer.string("portfolio.emptyOrdersShort")
         case .filled:
-            emptyText = "No fills in this range. Choose 7 days to see older trade dates."
+            emptyText = localizer.string("portfolio.emptyFillsGallery")
         case .cancelled:
-            emptyText = "No cancelled orders."
+            emptyText = localizer.string("portfolio.emptyCancelled")
         }
 
         return PortfolioGalleryViewModel(

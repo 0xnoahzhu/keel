@@ -1300,7 +1300,10 @@ public enum CommandRouter: Sendable {
     }
 
     /// Generates the grouped `Help › Keyboard Shortcuts` (`?`) cheat-sheet sections from `menus` plus pointer/preview interactions (`KG.SHORTCUTS`).
-    public static func shortcutCheatSheet(from menus: [MenuSection]) -> [ShortcutCheatSheetGroup] {
+    public static func shortcutCheatSheet(
+        from menus: [MenuSection],
+        localizer: Localizer = .english
+    ) -> [ShortcutCheatSheetGroup] {
         var groups: [ShortcutCheatSheetGroup] = []
         for section in menus where section.id != .simulate {
             var rows: [ShortcutCheatSheetRow] = []
@@ -1329,14 +1332,14 @@ public enum CommandRouter: Sendable {
 
         groups.append(
             ShortcutCheatSheetGroup(
-                title: "Navigation & Preview",
+                title: localizer.string("shortcuts.group.preview"),
                 rows: [
-                    ShortcutCheatSheetRow(keys: "Space", actionDescription: "Quick Look selected row or tile"),
-                    ShortcutCheatSheetRow(keys: "\u{2191} / \u{2193}", actionDescription: "Walk rows in list or Quick Look"),
-                    ShortcutCheatSheetRow(keys: "\u{2190} / \u{2192}", actionDescription: "Step replay 5 min or walk gallery tiles"),
-                    ShortcutCheatSheetRow(keys: "\u{21E7}\u{2190} / \u{21E7}\u{2192}", actionDescription: "Step replay 1 hour"),
-                    ShortcutCheatSheetRow(keys: "\u{21A9}", actionDescription: "Open selected item or confirm armed review"),
-                    ShortcutCheatSheetRow(keys: "Esc", actionDescription: "Close innermost menu, popover, sheet, or clear selection")
+                    ShortcutCheatSheetRow(keys: "Space", actionDescription: localizer.string("shortcuts.preview.quickLook")),
+                    ShortcutCheatSheetRow(keys: "\u{2191} / \u{2193}", actionDescription: localizer.string("shortcuts.preview.walkRows")),
+                    ShortcutCheatSheetRow(keys: "\u{2190} / \u{2192}", actionDescription: localizer.string("shortcuts.preview.stepReplay")),
+                    ShortcutCheatSheetRow(keys: "\u{21E7}\u{2190} / \u{21E7}\u{2192}", actionDescription: localizer.string("shortcuts.preview.stepReplayHour")),
+                    ShortcutCheatSheetRow(keys: "\u{21A9}", actionDescription: localizer.string("shortcuts.preview.open")),
+                    ShortcutCheatSheetRow(keys: "Esc", actionDescription: localizer.string("shortcuts.preview.close"))
                 ]
             )
         )

@@ -935,7 +935,7 @@ public final class KeelStore {
         let replayText: String?
         if replayEngine.isReplaying {
             let dayLabel = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).label
-            replayText = localizer.format("replay.replayingDate", dayLabel)
+            replayText = localizer.format("replay.replayingDate", explained(dayLabel))
         } else {
             replayText = nil
         }
@@ -1020,8 +1020,8 @@ public final class KeelStore {
             hollowRisingCandles: settings.candleStyle == .hollowRising,
             showVolumeProfile: settings.showVolumeProfile,
             showMovingAverages: settings.showMovingAverages,
-            undoLabel: undoSnapshot.undoLabel,
-            redoLabel: undoSnapshot.redoLabel,
+            undoLabel: undoSnapshot.undoLabel.map(explained),
+            redoLabel: undoSnapshot.redoLabel.map(explained),
             hasPositionForSymbol: hasPos,
             hasWorkingOrders: hasWorking,
             isLocked: isLocked,
@@ -2260,7 +2260,7 @@ public final class KeelStore {
         guard let didLock = try? await lockManager.lock(reason: .manual), didLock else {
             await undoStack.postNote(
                 in: .settings,
-                text: "Set a 6-character PIN in Settings \u{203A} Privacy and Security to lock Keel.",
+                text: localizer.string("settings.pin.needed"),
                 kind: .info
             )
             await refreshUndoSnapshot()
@@ -2284,7 +2284,7 @@ public final class KeelStore {
 
     public func unlockWithTouchID() async -> Bool {
         guard isLocked else { return false }
-        let unlocked = (try? await lockManager.requestTouchIDUnlock()) ?? false
+        let unlocked = (try? await lockManager.requestTouchIDUnlock(localizedReason: localizer.string("lock.touchID.reason"))) ?? false
         lockState = try? await lockManager.state()
         if unlocked {
             await completeWorkspaceUnlock()
@@ -2896,6 +2896,18 @@ public final class KeelStore {
         let id = "\(prefix)-\(Int(clock.now.timeIntervalSince1970))-\(nextNotificationSequence)"
         nextNotificationSequence += 1
         return id
+    }
+
+    /// Takes over the display options of macOS (System Settings › Accessibility › Display).
+    public func setDisplayOptions(reduceTransparency: Bool, increaseContrast: Bool, showBorders: Bool, reduceMotion: Bool) {
+        let isSame = self.reduceTransparency == reduceTransparency && self.increaseContrast == increaseContrast
+            && self.showBorders == showBorders && self.reduceMotion == reduceMotion
+        guard !isSame else { return }
+        self.reduceTransparency = reduceTransparency
+        self.increaseContrast = increaseContrast
+        self.showBorders = showBorders
+        self.reduceMotion = reduceMotion
+        bumpVersion()
     }
 
     private func bumpVersion() {
@@ -3903,13 +3915,19 @@ public final class KeelStore {
         bumpVersion()
     }
 
+    /// The side of a copied order or fill: IB's short form in English, the word of the tables in Chinese.
+    private func copiedSide(_ side: OrderSide, english buy: String, _ sell: String) -> String {
+        guard localizer.language == .english else { return localizer.string(side == .buy ? "trade.buy" : "trade.sell") }
+        return side == .buy ? buy : sell
+    }
+
     /// Plain-text clipboard representation of the active workspace selection for `Edit › Copy` (`⌘C`) when no text input is selected.
     public func copyableSelectionText() -> String? {
         guard !isLocked else { return nil }
         if multiSelectedPositionIds.count > 1 {
             let lines = multiSelectedPositionIds.compactMap { pid -> String? in
                 guard let pos = effectivePositions.first(where: { $0.id == pid }) else { return nil }
-                return "\(pos.contract.displayLabel) \(KeelFormat.signed(Double(pos.quantity), decimals: 0)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
+                return "\(explained(pos.contract.displayLabel)) \(KeelFormat.signed(Double(pos.quantity), decimals: 0)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
             }
             if !lines.isEmpty {
                 return lines.joined(separator: "\n")
@@ -3918,28 +3936,28 @@ public final class KeelStore {
         switch selection {
         case .position(let id):
             if let pos = effectivePositions.first(where: { $0.id == id }) {
-                return "\(pos.contract.displayLabel) \(KeelFormat.signed(Double(pos.quantity), decimals: 0)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
+                return "\(explained(pos.contract.displayLabel)) \(KeelFormat.signed(Double(pos.quantity), decimals: 0)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
             }
             return id
         case .order(let id):
             if let ord = effectiveOpenOrders.first(where: { $0.id == id }) {
-                let sideText = ord.side == .buy ? "BUY" : "SELL"
+                let sideText = copiedSide(ord.side, english: "BUY", "SELL")
                 if let px = ord.limitPrice ?? ord.auxPrice {
-                    return "\(sideText) \(KeelFormat.integer(ord.totalQuantity)) \(ord.contract.displayLabel) \(ord.orderType) \(KeelFormat.decimal(px, decimals: 2))"
+                    return "\(sideText) \(KeelFormat.integer(ord.totalQuantity)) \(explained(ord.contract.displayLabel)) \(ord.orderType) \(KeelFormat.decimal(px, decimals: 2))"
                 }
-                return "\(sideText) \(KeelFormat.integer(ord.totalQuantity)) \(ord.contract.displayLabel) \(ord.orderType)"
+                return "\(sideText) \(KeelFormat.integer(ord.totalQuantity)) \(explained(ord.contract.displayLabel)) \(ord.orderType)"
             }
             return id
         case .fill(let id):
             if let fill = liveExecutions.first(where: { $0.id == id }) {
-                let verb = fill.side == .buy ? "BOT" : "SLD"
-                return "\(verb) \(KeelFormat.integer(fill.quantity)) \(fill.contract.displayLabel) @ \(KeelFormat.decimal(fill.price, decimals: 2))"
+                let verb = copiedSide(fill.side, english: "BOT", "SLD")
+                return "\(verb) \(KeelFormat.integer(fill.quantity)) \(explained(fill.contract.displayLabel)) @ \(KeelFormat.decimal(fill.price, decimals: 2))"
             }
             return id
         case .cancelledOrder(let id):
             if let comp = effectiveCompletedOrders.first(where: { $0.order.id == id }) {
-                let sideText = comp.order.side == .buy ? "BUY" : "SELL"
-                return "\(sideText) \(KeelFormat.integer(comp.order.totalQuantity)) \(comp.order.contract.displayLabel) \(comp.order.orderType)"
+                let sideText = copiedSide(comp.order.side, english: "BUY", "SELL")
+                return "\(sideText) \(KeelFormat.integer(comp.order.totalQuantity)) \(explained(comp.order.contract.displayLabel)) \(comp.order.orderType)"
             }
             return id
         case .alert(let id):

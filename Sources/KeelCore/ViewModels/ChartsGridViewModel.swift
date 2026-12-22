@@ -392,11 +392,14 @@ public struct ChartsGridViewModel: Sendable, Hashable, Codable {
         sets: [WatchlistSet],
         activeSetId: String?,
         poppedOutSetIds: Set<String> = [],
-        availableWidth: Double
+        availableWidth: Double,
+        localizer: Localizer = .english
     ) -> FittedChartsSetTabs {
         func estimatedTabWidth(_ set: WatchlistSet) -> Double {
             let badgeWidth = poppedOutSetIds.contains(set.id) ? 18.0 : 0.0
-            return 22.0 + Double(set.name.count) * 7.0 + badgeWidth + 3.0
+            // A Chinese character is as wide as the text is high.
+            let textWidth = set.localizedDisplayName(using: localizer).reduce(0.0) { $0 + ($1.isASCII ? 7.0 : 12.0) }
+            return 22.0 + textWidth + badgeWidth + 3.0
         }
 
         var used = 0.0
@@ -424,6 +427,19 @@ public struct ChartsGridViewModel: Sendable, Hashable, Codable {
         }
 
         return FittedChartsSetTabs(shown: shown, overflowing: rest)
+    }
+}
+
+extension ChartsGridInterval {
+    /// `5m`, `1D`: the same words as the chart of the Trade page.
+    public func localizedLabel(using localizer: Localizer) -> String {
+        self == .day1 ? localizer.string("trade.intervalShort.D") : label
+    }
+}
+
+extension GridArrangeMode {
+    public func localizedLabel(using localizer: Localizer) -> String {
+        localizer.string("charts.arrange.\(rawValue)")
     }
 }
 
@@ -462,7 +478,7 @@ extension KeelStore {
             return
         }
         chartsGridState.renamingSetId = id
-        chartsGridState.setRenameText = target.name
+        chartsGridState.setRenameText = target.localizedDisplayName(using: localizer)
         setTextInputFocused(true)
     }
 
@@ -603,15 +619,16 @@ extension KeelStore {
               target.canDelete else {
             return false
         }
+        let targetName = target.localizedDisplayName(using: localizer)
         chartsGridState.pendingDeleteSetId = id
         presentT16ConfirmationAlert(
             ConfirmationAlertOverlay(
                 kind: .informational,
-                title: "Delete the set \u{201C}\(target.name)\u{201D}?",
-                message: "It is also the watchlist list \(target.name), so it goes there too. Edit \u{203A} Undo brings it back.",
+                title: localizer.format("charts.deleteSetTitle", targetName),
+                message: localizer.format("charts.deleteSetMessage", targetName),
                 buttons: [
-                    AlertButtonSpec(id: "cancel", title: "Cancel", role: .cancel),
-                    AlertButtonSpec(id: "deleteSet", title: "Delete Set", role: .destructive)
+                    AlertButtonSpec(id: "cancel", title: localizer.string("portfolio.modify.cancel"), role: .cancel),
+                    AlertButtonSpec(id: "deleteSet", title: localizer.string("charts.deleteSetButton"), role: .destructive)
                 ]
             )
         )
@@ -1024,7 +1041,7 @@ extension KeelStore {
                 ?? list.symbols
             return WatchlistSet(
                 id: list.id,
-                name: list.name,
+                name: list.localizedDisplayName(using: localizer),
                 symbols: scanned,
                 isAutomatic: false,
                 isHidden: list.isHidden,
@@ -1066,7 +1083,8 @@ extension KeelStore {
             sets: visibleSets,
             activeSetId: activeSet?.id,
             poppedOutSetIds: poppedIds,
-            availableWidth: explicitTabsWidth ?? defaultTabsAvail
+            availableWidth: explicitTabsWidth ?? defaultTabsAvail,
+            localizer: localizer
         )
 
         let drag = chartsGridState.setTabDrag
@@ -1085,14 +1103,14 @@ extension KeelStore {
                 }
             }
             let tip: String
-            if let fillWhy = set.fillReason {
+            if let fillWhy = set.fillReason.map(explained) {
                 tip = fillWhy
             } else {
-                tip = "Double-click to rename"
+                tip = localizer.string("charts.renameTip")
             }
             return ChartsSetTabViewModel(
                 setId: set.id,
-                name: set.name,
+                name: set.localizedDisplayName(using: localizer),
                 kind: ChartsSetKind(set: set),
                 isSelected: set.id == activeSet?.id,
                 isPoppedOut: isPopped,
@@ -1108,10 +1126,11 @@ extension KeelStore {
 
         let overflowVMs: [ChartsOverflowSetItemViewModel] = fitted.overflowing.map { set in
             let isOut = poppedIds.contains(set.id)
+            let displayName = set.localizedDisplayName(using: localizer)
             return ChartsOverflowSetItemViewModel(
                 setId: set.id,
-                name: set.name,
-                displayLabel: set.name + (isOut ? " (in its own window)" : ""),
+                name: displayName,
+                displayLabel: displayName + (isOut ? localizer.string("charts.inOwnWindowSuffix") : ""),
                 isPoppedOut: isOut
             )
         }
@@ -1122,7 +1141,7 @@ extension KeelStore {
         let count = cappedSymbols.count
 
         // The sidebar shows this note too: one Undo at a time, the page has it while the sidebar is hidden.
-        let undoNote = settings.showSidebar ? nil : undoSnapshot.note(for: .lists)
+        let undoNote = settings.showSidebar ? nil : shownNote(for: .lists)
         let areaW = max(80.0, cleanW - 2.0 * GridLayout.defaultGap)
         let areaH = max(
             80.0,
@@ -1168,26 +1187,27 @@ extension KeelStore {
 
         // Toolbar interval segments
         let intervalSegments: [ChartsIntervalSegmentViewModel] = ChartsGridInterval.allCases.map { iv in
-            ChartsIntervalSegmentViewModel(
+            let label = iv.localizedLabel(using: localizer)
+            return ChartsIntervalSegmentViewModel(
                 interval: iv,
-                label: iv.label,
+                label: label,
                 isSelected: chartsGridState.toolbarInterval == iv,
-                tooltip: "Show every tile in \(iv.label) bars"
+                tooltip: localizer.format("charts.intervalTip", label)
             )
         }
 
         let canAdd = (activeSet?.canEditSymbols == true) && (count < ChartsGridViewModel.maxTiles)
         let addWhy: String
         if let activeSet {
-            if let fillWhy = activeSet.fillReason {
+            if let fillWhy = activeSet.fillReason.map(explained) {
                 addWhy = fillWhy
             } else if count >= ChartsGridViewModel.maxTiles {
-                addWhy = "A set holds up to 16 symbols. Remove one first."
+                addWhy = localizer.string("charts.setFull")
             } else {
-                addWhy = "Add a stock, ETF or index to \(activeSet.name) (A)"
+                addWhy = localizer.format("charts.addToSetTip", activeSet.localizedDisplayName(using: localizer))
             }
         } else {
-            addWhy = "Choose a set first."
+            addWhy = localizer.string("charts.chooseSetFirst")
         }
 
         let addPopover = buildAddSymbolPopover(activeSet: activeSet, currentTileCount: count)
@@ -1196,8 +1216,8 @@ extension KeelStore {
         let lensTip: String
         if lensAvailable {
             lensTip = chartsGridState.isLensEnabled
-                ? "Turn the lens off"
-                : "Turn the lens on: the tile under the pointer grows"
+                ? localizer.string("charts.lensOffTip")
+                : localizer.string("charts.lensOnTip")
         } else {
             lensTip = localizer.string("charts.lensNeedsTwo")
         }
@@ -1205,13 +1225,14 @@ extension KeelStore {
         let emptyMsg: String?
         if count == 0 {
             if let activeSet {
+                let activeName = activeSet.localizedDisplayName(using: localizer)
                 if !activeSet.canEditSymbols {
-                    emptyMsg = "\(activeSet.name) has no symbols right now. It fills itself from your account."
+                    emptyMsg = localizer.format("charts.emptyAutoSet", activeName)
                 } else {
-                    emptyMsg = "\(activeSet.name) has no symbols yet. Add one to see its chart."
+                    emptyMsg = localizer.format("charts.emptyUserSet", activeName)
                 }
             } else {
-                emptyMsg = "There is no set to show."
+                emptyMsg = localizer.string("charts.emptyNoSet")
             }
         } else {
             emptyMsg = nil
@@ -1220,8 +1241,14 @@ extension KeelStore {
         let replayBanner: String?
         if replayEngine.isReplaying {
             let m = replayEngine.moment
-            let dayShort = CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
-            replayBanner = "Replaying \(dayShort), \(KeelFormat.timeOfDay(minute: m.calendarMinuteET)) ET"
+            let dayShort = WorkspaceDayNames(language: localizer.language).translated(
+                CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
+            )
+            replayBanner = localizer.format(
+                "charts.replayingBanner",
+                dayShort,
+                KeelFormat.timeOfDay(minute: m.calendarMinuteET)
+            )
         } else {
             replayBanner = nil
         }
@@ -1250,12 +1277,12 @@ extension KeelStore {
                     isFrozen: isFrozen
                 )
             }
-            let setName = set?.name ?? "Set"
+            let setName = set?.localizedDisplayName(using: localizer) ?? localizer.string("charts.setWord")
             let isTopmost = (idx == chartsGridState.poppedOutWindows.count - 1)
             return ChartsPopOutWindowViewModel(
                 setId: win.setId,
                 setName: setName,
-                windowTitle: "\(setName) \u{00B7} Charts",
+                windowTitle: localizer.format("charts.windowTitle", setName),
                 frame: win.frameRect,
                 isFrontmostPopOut: isTopmost,
                 keepOnTop: win.keepOnTop,
@@ -1271,7 +1298,7 @@ extension KeelStore {
 
         return ChartsGridViewModel(
             activeSetId: activeSet?.id,
-            activeSetName: activeSet?.name ?? "Set",
+            activeSetName: activeSet?.localizedDisplayName(using: localizer) ?? localizer.string("charts.setWord"),
             activeSetKind: activeSet.map(ChartsSetKind.init(set:)) ?? .user,
             visibleTabSets: tabVMs,
             overflowSets: overflowVMs,
@@ -1286,7 +1313,7 @@ extension KeelStore {
             isLensPinned: chartsGridState.isLensEnabled && activeLensFocus != nil && chartsGridState.pinnedLensIndex == activeLensFocus,
             lensTooltip: lensTip,
             arrangeMode: chartsGridState.arrangeMode,
-            arrangeButtonLabel: chartsGridState.arrangeMode.label,
+            arrangeButtonLabel: chartsGridState.arrangeMode.localizedLabel(using: localizer),
             availableArrangeModes: GridArrangeMode.allCases,
             tileCount: count,
             tileCounterText: "\(count)/\(ChartsGridViewModel.maxTiles)",
@@ -1295,7 +1322,7 @@ extension KeelStore {
             addPopover: addPopover,
             canPopOutActiveSet: activeSet != nil,
             isActiveSetPoppedOut: isActivePopped,
-            popOutButtonTooltip: activeSet.map { "Open \($0.name) in its own window" } ?? "",
+            popOutButtonTooltip: activeSet.map { localizer.format("charts.popOutTip", $0.localizedDisplayName(using: localizer)) } ?? "",
             gridAreaBox: areaBox,
             tiles: tiles,
             isEmpty: count == 0,
@@ -1465,18 +1492,19 @@ extension KeelStore {
                     ChartPriceLevel(
                         id: "avg",
                         price: pos.averagePrice,
-                        label: "Avg \(KeelFormat.decimal(pos.averagePrice, decimals: dp))",
+                        label: localizer.format("trade.chartAvgOnly", KeelFormat.decimal(pos.averagePrice, decimals: dp)),
                         kind: .averageCost
                     )
                 )
             }
             for ord in effectiveOpenOrders where ord.contract.symbol == symbol && ord.contract.kind != .option && ord.status.isWorking {
                 if let px = ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice, px > 0.0 {
+                    let sideWord = localizer.string(ord.side == .buy ? "trade.buy" : "trade.sell")
                     rawItems.append(
                         ChartPriceLevel(
                             id: "o:\(ord.id)",
                             price: px,
-                            label: "\(ord.side.label) \(KeelFormat.decimal(px, decimals: dp))",
+                            label: "\(sideWord) \(KeelFormat.decimal(px, decimals: dp))",
                             kind: .order
                         )
                     )
@@ -1488,7 +1516,7 @@ extension KeelStore {
                         ChartPriceLevel(
                             id: "a:\(rule.id)",
                             price: lvl,
-                            label: "Alert \(KeelFormat.decimal(lvl, decimals: dp))",
+                            label: localizer.format("trade.chartAlertPrice", KeelFormat.decimal(lvl, decimals: dp)),
                             kind: .alert
                         )
                     )
@@ -1555,10 +1583,10 @@ extension KeelStore {
         let canRemove = (set?.canEditSymbols == true)
         let removeTip: String
         if let set {
-            if let fillWhy = set.fillReason {
+            if let fillWhy = set.fillReason.map(explained) {
                 removeTip = fillWhy
             } else {
-                removeTip = "Remove \(symbol) from \(set.name)"
+                removeTip = localizer.format("charts.removeFromSetTip", symbol, set.localizedDisplayName(using: localizer))
             }
         } else {
             removeTip = ""
@@ -1581,8 +1609,8 @@ extension KeelStore {
             interval: effectiveIv,
             isIntervalFixedBySync: chartsGridState.isIntervalSynced,
             intervalTooltip: chartsGridState.isIntervalSynced
-                ? "Interval follows the tools row (Sync \u{203A} Interval is on)"
-                : "Step to the next interval",
+                ? localizer.string("charts.intervalSyncedTip")
+                : localizer.string("charts.nextIntervalTip"),
             lastText: KeelFormat.decimal(quote?.last ?? instSpec?.last, decimals: dp),
             changePercentText: KeelFormat.percent(chgPct, decimals: 2, signed: true),
             tone: tone,
@@ -1643,15 +1671,15 @@ extension KeelStore {
         }
 
         let hi = min(chartsGridState.addHighlightedIndex, max(0, matches.count - 1))
-        let setName = activeSet?.name ?? "the set"
+        let setName = activeSet?.localizedDisplayName(using: localizer) ?? localizer.string("charts.theSet")
         let rows: [ChartsAddSymbolCandidateViewModel] = matches.enumerated().map { idx, inst in
             let inSet = existingSymbols.contains(inst.symbol)
             let kindLabel: String
             switch inst.kind {
-            case .stock: kindLabel = "Stock"
+            case .stock: kindLabel = localizer.string("watchlist.kind.stock")
             case .etf: kindLabel = "ETF"
-            case .index: kindLabel = "Index, read only"
-            case .option: kindLabel = "Option"
+            case .index: kindLabel = localizer.string("watchlist.kind.indexReadOnly")
+            case .option: kindLabel = localizer.string("watchlist.kind.option")
             }
             return ChartsAddSymbolCandidateViewModel(
                 symbol: inst.symbol,
@@ -1660,12 +1688,17 @@ extension KeelStore {
                 isAlreadyInSet: inSet,
                 isHighlighted: idx == hi,
                 tooltip: inSet
-                    ? "\(inst.symbol) is already in \(setName)"
-                    : "Add \(inst.symbol) to \(setName)"
+                    ? localizer.format("watchlist.alreadyInList", setName)
+                    : localizer.format("watchlist.addMatchToTip", inst.symbol, setName)
             )
         }
 
-        let footer = "\(activeSet?.name ?? "Set"): \(currentTileCount) of \(ChartsGridViewModel.maxTiles). Return adds; the field stays open."
+        let footer = localizer.format(
+            "charts.addFooter",
+            activeSet?.localizedDisplayName(using: localizer) ?? localizer.string("charts.setWord"),
+            KeelFormat.integer(currentTileCount),
+            KeelFormat.integer(ChartsGridViewModel.maxTiles)
+        )
         return ChartsAddSymbolPopoverViewModel(
             isOpen: isOpen,
             query: chartsGridState.addQuery,

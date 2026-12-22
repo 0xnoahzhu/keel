@@ -230,6 +230,7 @@ final class BellPopoverBodyView: AlertsSurfaceView {
 
     func refresh() {
         let model = model
+        tabs.setAccessibilityLabel(model.store.localizer.string("a11y.notificationsBell"))
         tabs.tabs = NotificationPopoverTab.allCases.map { KeelTabItem(id: $0.rawValue, title: model.tabTitle($0)) }
         tabs.selectedTabId = model.tab.rawValue
         settingsButton.toolTip = model.settingsTooltip
@@ -300,7 +301,7 @@ final class BellPopoverBodyView: AlertsSurfaceView {
         var top = Self.topPadding + 28 + 8
         let bottom = bounds.height - Self.bottomPadding
         place(alertsScroll, x: 0, y: top, width: width, height: bottom - top)
-        alertsScroll.fit(alertsTab.height(forWidth: alertsScroll.contentSize.width))
+        alertsScroll.fit { alertsTab.height(forWidth: $0) }
 
         x = 12
         var chipsEnd = x
@@ -318,7 +319,7 @@ final class BellPopoverBodyView: AlertsSurfaceView {
         place(note, x: 0, y: top, width: width, height: note.height)
         top += note.height
         place(listScroll, x: 0, y: top, width: width, height: bottom - top)
-        listScroll.fit(list.height(forWidth: listScroll.contentSize.width))
+        listScroll.fit { list.height(forWidth: $0) }
         // The arrow keys may lead below the end of the visible list.
         if selectedId != model.selectedId {
             selectedId = model.selectedId

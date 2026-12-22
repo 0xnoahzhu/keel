@@ -304,7 +304,7 @@ public final class OrderWindowSheetController: NSViewController {
                 optionQuote: reviewTicket?.optionQuote,
                 standaloneOptionRows: standaloneRows,
                 standaloneOptionNote: standaloneRows != nil ? localizer.string("ticket.optionQuote.note") : nil,
-                optionDisplayTitle: contract.displayLabel,
+                optionDisplayTitle: contractLabel(contract),
                 excludedOrderId: reviewTicket?.modifiedOrder?.id,
                 allowsInteraction: false
             )
@@ -320,7 +320,7 @@ public final class OrderWindowSheetController: NSViewController {
                 contract: ticket.draft.contract,
                 ticketChart: ticket.chart,
                 optionQuote: ticket.optionQuote,
-                optionDisplayTitle: ticket.draft.contract.displayLabel,
+                optionDisplayTitle: contractLabel(ticket.draft.contract),
                 excludedOrderId: ticket.modifiedOrder?.id,
                 allowsInteraction: true
             )
@@ -378,6 +378,10 @@ public final class OrderWindowSheetController: NSViewController {
                 goodTillDatePopover.isHidden = true
             }
         }
+    }
+
+    private func contractLabel(_ contract: Contract) -> String {
+        EngineText(localizer: store.localizer).contractLabel(contract)
     }
 
     private func syncActiveTicketFromStore() {
@@ -504,7 +508,7 @@ public final class OrderWindowSheetController: NSViewController {
                 contract: vm.draft.contract,
                 ticketChart: vm.chart,
                 optionQuote: vm.optionQuote,
-                optionDisplayTitle: vm.draft.contract.displayLabel,
+                optionDisplayTitle: self.contractLabel(vm.draft.contract),
                 excludedOrderId: vm.modifiedOrder?.id,
                 allowsInteraction: true
             )

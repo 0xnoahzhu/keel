@@ -581,7 +581,7 @@ public actor LockManager {
     ///
     /// Never runs automatically without user interaction (`LOCK-SPEC.md` §3), refuses when `Unlock with` is `PIN only` or during an active PIN lockout (`lock.js` line 56), and sets `"Touch ID did not unlock Keel. Enter your PIN."` on failure/cancellation.
     @discardableResult
-    public func requestTouchIDUnlock() async throws(StorageError) -> Bool {
+    public func requestTouchIDUnlock(localizedReason: String = "Unlock Keel") async throws(StorageError) -> Bool {
         try await ensureLoaded()
         try await reconcileAutoLockAndLockout()
         guard isLocked, !isAuthenticatingBiometrics, !isResetDialogOpen else {
@@ -626,7 +626,7 @@ public actor LockManager {
             return false
         }
 
-        let outcome = await biometricAuth.authenticate(localizedReason: "Unlock Keel")
+        let outcome = await biometricAuth.authenticate(localizedReason: localizedReason)
 
         guard lockSessionGeneration == expectedGeneration,
               isLocked,

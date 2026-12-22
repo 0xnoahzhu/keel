@@ -169,7 +169,7 @@ public enum PortfolioSnapshots {
             let pxLabel = KeelFormat.decimal(fillPx, decimals: 2)
             ctx.windowController.portfolioPageViewController.tableView.localFeedbackNote = InlineNote(
                 area: .orders,
-                text: "Filled: Bought 1 NVDA Dec 11 170 Put @ \(pxLabel).",
+                text: ctx.store.explained("Filled: Bought 1 NVDA Dec 11 170 Put @ \(pxLabel)."),
                 kind: .info
             )
         }

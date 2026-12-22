@@ -369,7 +369,7 @@ public final class TradePageViewController: NSViewController {
             items.append(
                 ContextMenuItemSpec(
                     id: "ch-buy:\(sym)",
-                    title: "Buy \(sym)\u{2026}",
+                    title: loc.format("trade.buySymbolEllipsis", sym),
                     commandId: .buy,
                     isEnabled: gate.isAllowed,
                     disabledReason: gate.isAllowed ? nil : gate.reason
@@ -378,7 +378,7 @@ public final class TradePageViewController: NSViewController {
             items.append(
                 ContextMenuItemSpec(
                     id: "ch-sell:\(sym)",
-                    title: "Sell \(sym)\u{2026}",
+                    title: loc.format("trade.sellSymbolEllipsis", sym),
                     commandId: .sell,
                     isEnabled: gate.isAllowed,
                     disabledReason: gate.isAllowed ? nil : gate.reason
@@ -473,6 +473,11 @@ public final class TradePageViewController: NSViewController {
 
     // MARK: - Synchronous & Async Chart Projection Into Views
 
+    /// `O H L C`, in the words of the language.
+    static func priceLabels(_ localizer: Localizer) -> [String] {
+        ["open", "high", "low", "close"].map { localizer.string("chart.letter.\($0)") }
+    }
+
     private func syncChartProjectionSynchronously(forBox box: ChartBox) {
         lastProjectedStoreVersion = store.stateVersion
         Task { @MainActor [weak self] in
@@ -486,7 +491,9 @@ public final class TradePageViewController: NSViewController {
         // Immediate synchronous projection so first-frame offscreen snapshots & layout passes render with zero async lag.
         let syncProjection = buildImmediateProjection(forBox: box)
         quoteHeaderView.displayModel = syncProjection.header
+        chartToolbarView.intervalGroupLabel = store.localizer.string("a11y.group.interval")
         chartToolbarView.displayModel = syncProjection.toolbar
+        chartReadoutView.priceLabels = Self.priceLabels(store.localizer)
         chartReadoutView.volPrefixLabel = store.localizer.string("trade.volLabel")
         chartReadoutView.displayModel = syncProjection.readout
         dragTargetsByLineId = syncProjection.dragTargets
@@ -495,13 +502,15 @@ public final class TradePageViewController: NSViewController {
         } else {
             chartReadoutView.needsDisplay = true
         }
-        syncAlertsNoteBar(note: store.undoSnapshot.notesByArea[.alerts])
+        syncAlertsNoteBar(note: store.shownNote(for: .alerts))
     }
 
     private func applyProjectedViewModel(_ vm: TradeChartViewModel) {
         currentChartViewModel = vm
         quoteHeaderView.displayModel = TradeQuoteHeaderDisplayModel(vm.quoteHeader)
+        chartToolbarView.intervalGroupLabel = store.localizer.string("a11y.group.interval")
         chartToolbarView.displayModel = ChartToolbarDisplayModel(vm.toolbar)
+        chartReadoutView.priceLabels = Self.priceLabels(store.localizer)
         chartReadoutView.volPrefixLabel = store.localizer.string("trade.volLabel")
         chartReadoutView.displayModel = ChartReadoutDisplayModel(vm.readout)
 
@@ -666,9 +675,11 @@ public final class TradePageViewController: NSViewController {
                 tool: sel,
                 start: KeelUI.ChartToolAnchor(barIndex: drawing.start.barIndex, price: drawing.start.price),
                 end: KeelUI.ChartToolAnchor(barIndex: end.barIndex, price: end.price),
+                titleOverride: vm.toolOverlay?.title,
                 clearActionTitle: loc.string("trade.clear"),
                 necklinePrefix: loc.string("trade.necklinePrefix"),
-                targetPrefix: loc.string("trade.targetPrefix")
+                targetPrefix: loc.string("trade.targetPrefix"),
+                ruleTexts: vm.toolOverlay?.ruleLines.map(\.text)
             )
         } else {
             toolOverlay = nil
@@ -721,7 +732,7 @@ public final class TradePageViewController: NSViewController {
             cornerNote: cornerNote,
             emptyState: emptySpec,
             accessibilitySummary: "\(vm.symbol) \(vm.toolbar.activeIntervalShortLabel)"
-        )
+        ).withDates(inLocale: loc.language.localeIdentifier)
     }
 
     private static func mapLineTone(level: TradeChartHorizontalLineViewModel) -> ChartLineTone {
@@ -844,7 +855,11 @@ public final class TradePageViewController: NSViewController {
         var nearInclude: [Double] = []
 
         if let pos = store.effectivePositions.first(where: { $0.contract.symbol == sym && $0.contract.kind != .option && $0.quantity != 0 }) {
-            let avgLabel = "Avg \(KeelFormat.decimal(pos.averagePrice, decimals: dp)) \u{00B7} \(KeelFormat.integer(pos.quantity))"
+            let avgLabel = loc.format(
+                "trade.chartAvgQty",
+                KeelFormat.decimal(pos.averagePrice, decimals: dp),
+                KeelFormat.integer(pos.quantity)
+            )
             taggedLines.append(ChartTaggedLine(id: "avg", price: pos.averagePrice, label: avgLabel, tone: .averageCost, tagPlacement: .plotTrailing))
             if lastVal > 0 && abs(pos.averagePrice - lastVal) / lastVal < 0.035 {
                 nearInclude.append(pos.averagePrice)
@@ -863,12 +878,23 @@ public final class TradePageViewController: NSViewController {
             let pending = store.portfolioState.pendingModificationsByOrderId[ord.id]
             let pendPx = pending?.displayPrice
             let effectivePx = pendPx ?? base
-            let sideWord = ord.side == .buy ? "Buy" : "Sell"
-            let typeWord = (upper == "STP") ? "stop" : "limit"
             let remQty = max(0, ord.totalQuantity - ord.filledQuantity)
+            let baseFmt = KeelFormat.decimal(base, decimals: dp)
+            let qtyFmt = KeelFormat.integer(remQty)
+            let activeLineLabel: String
+            switch (ord.side, upper) {
+            case (.buy, "STP"):
+                activeLineLabel = loc.format("trade.chartBuyStopQty", baseFmt, qtyFmt)
+            case (.sell, "STP"):
+                activeLineLabel = loc.format("trade.chartSellStopQty", baseFmt, qtyFmt)
+            case (.buy, _):
+                activeLineLabel = loc.format("trade.chartBuyLimitQty", baseFmt, qtyFmt)
+            case (.sell, _):
+                activeLineLabel = loc.format("trade.chartSellLimitQty", baseFmt, qtyFmt)
+            }
             let label = pendPx != nil
-                ? "\u{2192} \(KeelFormat.decimal(effectivePx, decimals: dp)) \u{00B7} Modify\u{2026}"
-                : "\(sideWord) \(typeWord) \(KeelFormat.decimal(base, decimals: dp)) \u{00D7} \(KeelFormat.integer(remQty))"
+                ? loc.format("portfolio.pendingModifyChip", KeelFormat.decimal(effectivePx, decimals: dp))
+                : activeLineLabel
             let fieldKey: PortfolioModifyFieldKey = (upper == "STP") ? .stopPrice : (upper == "MIT" ? .triggerPrice : .limitPrice)
             let lineId = "o:\(ord.id)"
             let canDrag = gate.isAllowed
@@ -910,7 +936,7 @@ public final class TradePageViewController: NSViewController {
                 ChartTaggedLine(
                     id: lineId,
                     price: px,
-                    label: "Alert \(KeelFormat.decimal(px, decimals: dp))",
+                    label: loc.format("trade.chartAlertPrice", KeelFormat.decimal(px, decimals: dp)),
                     tone: .alert,
                     tagPlacement: .plotTrailing,
                     isDraggable: canDrag,
@@ -981,7 +1007,7 @@ public final class TradePageViewController: NSViewController {
             let cross = ChartGeometry.crosshair(in: frame, px: hov.x, py: hov.y)
             if bars.indices.contains(cross.barIndex) {
                 hoveredIdx = cross.barIndex
-                let tText = Self.formatBarTime(bars[cross.barIndex], interval: spec.barInterval)
+                let tText = Self.formatBarTime(bars[cross.barIndex], interval: spec.barInterval, language: loc.language)
                 crosshairState = .pointer(x: cross.x, y: cross.y, timeText: tText)
             }
         }
@@ -1002,7 +1028,7 @@ public final class TradePageViewController: NSViewController {
         let readoutVM = ChartReadoutDisplayModel(
             isPinned: rIsPinned,
             tagText: rTag,
-            timeLabel: bars.indices.contains(rIdx) ? Self.formatBarTime(bars[rIdx], interval: spec.barInterval) : "",
+            timeLabel: bars.indices.contains(rIdx) ? Self.formatBarTime(bars[rIdx], interval: spec.barInterval, language: loc.language) : "",
             openText: barRO.open,
             highText: barRO.high,
             lowText: barRO.low,
@@ -1035,7 +1061,7 @@ public final class TradePageViewController: NSViewController {
             tone: hTone,
             sessionTag: nil,
             extendedCloseComparisonLine: nil,
-            lastTradeTimestampText: (!isReplaying && box.width >= 1320) ? "Last trade 1:52 PM ET" : "",
+            lastTradeTimestampText: (!isReplaying && box.width >= 1320) ? loc.format("trade.lastTradeAtET", "1:52 PM") : "",
             hasOrderBookQuote: !isIdx && bidAsk != nil,
             bidAskText: bidAsk,
             bidAskSizesText: bidAskSz,
@@ -1065,8 +1091,8 @@ public final class TradePageViewController: NSViewController {
             let pSpec = ChartIntervalCatalog.spec(for: pid)
             return ChartPinnedChipDisplayItem(
                 id: pSpec.id,
-                shortLabel: pSpec.shortLabel,
-                tooltip: pSpec.longLabel,
+                shortLabel: pSpec.localizedShortLabel(using: loc),
+                tooltip: pSpec.localizedLongLabel(using: loc),
                 isSelected: pSpec.id == spec.id
             )
         }
@@ -1074,16 +1100,23 @@ public final class TradePageViewController: NSViewController {
 
         let toolbarVM = ChartToolbarDisplayModel(
             activeIntervalId: spec.id,
-            activeIntervalShortLabel: spec.shortLabel,
+            activeIntervalShortLabel: spec.localizedShortLabel(using: loc),
             pinnedChips: chips,
-            moreButtonLabel: isPinnedActive ? loc.string("trade.more") : spec.shortLabel,
+            moreButtonLabel: isPinnedActive ? loc.string("trade.more") : spec.localizedShortLabel(using: loc),
             isMoreIntervalActive: !isPinnedActive,
             activeTool: inst.activeTool,
-            toolBannerText: inst.activeTool?.bannerGuidanceText,
+            toolBannerText: inst.activeTool?.guidanceText(using: loc),
             isExtendedHoursEnabled: ext,
             extendedHoursTooltip: "",
             isReplaying: isReplaying,
-            replayBadgeText: isReplaying ? "Replaying \(CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel)" : nil
+            replayBadgeText: isReplaying
+                ? loc.format(
+                    "replay.replayingDate",
+                    WorkspaceDayNames(language: loc.language).translated(
+                        CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
+                    )
+                )
+                : nil
         )
 
         let wallNow = EasternWallTime(date: store.clock.now)
@@ -1108,7 +1141,7 @@ public final class TradePageViewController: NSViewController {
             let bins = BarGenerator.volumeProfile(symbol: sym, dayOffset: dayOff).map {
                 VolumeProfileBin(price: $0.price, size: $0.size)
             }
-            let cap = (isReplaying && dayOff != 0) ? "Volume profile: computed by Keel" : "Volume profile: last 5 days (IB)"
+            let cap = loc.string((isReplaying && dayOff != 0) ? "trade.vapComputedByKeel" : "trade.vapLastFiveDaysIB")
             vpSpec = ChartVolumeProfileSpec(bins: bins, maxWidthFraction: 0.18, caption: cap)
         } else {
             vpSpec = nil
@@ -1117,7 +1150,7 @@ public final class TradePageViewController: NSViewController {
         let pinnedBarSpec: ChartPinnedBar?
         if let pIdx = pinnedIdx, pIdx >= fromIdx, pIdx <= toIdx {
             let pRO = ChartGeometry.readout(bars: bars, at: pIdx, previousClose: quote?.previousClose, decimals: dp)
-            pinnedBarSpec = ChartPinnedBar(barIndex: pIdx, volumeBadgeText: "Vol \(pRO.volume)")
+            pinnedBarSpec = ChartPinnedBar(barIndex: pIdx, volumeBadgeText: loc.format("trade.pinnedVolBadge", pRO.volume))
         } else {
             pinnedBarSpec = nil
         }
@@ -1130,13 +1163,16 @@ public final class TradePageViewController: NSViewController {
                 case .pattern(let pk): return .pattern(pk)
                 }
             }()
+            let card = store.toolCardTexts(of: drawing, bars: bars, interval: spec.barInterval, decimals: dp)
             toolOverlay = ChartToolOverlay(
                 tool: sel,
                 start: KeelUI.ChartToolAnchor(barIndex: drawing.start.barIndex, price: drawing.start.price),
                 end: KeelUI.ChartToolAnchor(barIndex: end.barIndex, price: end.price),
+                titleOverride: card?.title,
                 clearActionTitle: loc.string("trade.clear"),
                 necklinePrefix: loc.string("trade.necklinePrefix"),
-                targetPrefix: loc.string("trade.targetPrefix")
+                targetPrefix: loc.string("trade.targetPrefix"),
+                ruleTexts: card?.rules
             )
         } else {
             toolOverlay = nil
@@ -1183,8 +1219,8 @@ public final class TradePageViewController: NSViewController {
             visibleRange: bars.isEmpty ? nil : (fromIdx...toIdx),
             gapRightBars: 3.0,
             includePrices: nearInclude,
-            accessibilitySummary: "\(sym) \(spec.shortLabel)"
-        )
+            accessibilitySummary: "\(sym) \(spec.localizedShortLabel(using: loc))"
+        ).withDates(inLocale: loc.language.localeIdentifier)
 
         return ImmediateChartProjection(
             header: headerVM,
@@ -1195,9 +1231,11 @@ public final class TradePageViewController: NSViewController {
         )
     }
 
-    private static func formatBarTime(_ bar: Bar, interval: BarInterval) -> String {
+    private static func formatBarTime(_ bar: Bar, interval: BarInterval, language: SupportedLanguage = .english) -> String {
         let wall = EasternWallTime(date: bar.timestamp)
-        let dayStr = CanonicalMarket.dayInfo(tradeDayOffset: wall.calendarDate.mockDayOffset).label
+        let dayStr = WorkspaceDayNames(language: language).translated(
+            CanonicalMarket.dayInfo(tradeDayOffset: wall.calendarDate.mockDayOffset).label
+        )
         if interval.isIntraday || (interval.durationSeconds ?? 60) < 60 {
             return "\(dayStr) \u{00B7} \(KeelFormat.timeOfDay(minute: wall.minuteOfDay)) ET"
         }

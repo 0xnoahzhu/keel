@@ -51,6 +51,11 @@ public struct SnapshotRunRecord: Sendable, Hashable {
     public let darkURL: URL
     public let lightMetrics: RenderedImageMetrics
     public let darkMetrics: RenderedImageMetrics
+    /// Every text the picture shows, for checks of the languages (`RULES.md` Rule 16).
+    public let drawnTexts: Set<DrawnText>
+    /// Labels, titles, help texts and placeholders of the views in the picture.
+    public let spokenTexts: Set<String>
+    public let accessibility: WorkspaceAccessibilityAuditReport
 
     public var brightnessDelta: Double {
         lightMetrics.meanBrightness - darkMetrics.meanBrightness
@@ -83,6 +88,7 @@ public enum SnapshotHarness {
     public static func runAll(
         outputDirectory: URL,
         filterNames: Set<String>? = nil,
+        language: AppLanguageChoice = .english,
         scale: CGFloat = 2.0
     ) async throws -> [SnapshotRunRecord] {
         OffscreenRenderer.prepareHeadlessApplication()
@@ -99,15 +105,43 @@ public enum SnapshotHarness {
         records.reserveCapacity(selectedCases.count)
 
         for item in selectedCases {
-            let record = try await renderSingleCase(item, outputDirectory: outputDirectory, scale: scale)
+            let record = try await renderSingleCase(
+                item,
+                outputDirectory: outputDirectory,
+                language: language,
+                scale: scale
+            )
             records.append(record)
         }
+        try writeTextList(of: records, to: outputDirectory.appendingPathComponent("texts.tsv"))
         return records
+    }
+
+    /// Writes what every picture says (`picture, where, whole or cut, text`), so that wording can be searched.
+    private static func writeTextList(of records: [SnapshotRunRecord], to url: URL) throws {
+        var lines: [String] = []
+        for record in records {
+            func add(_ place: String, _ state: String, _ text: String) {
+                let oneLine = text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")
+                lines.append([record.name, place, state, oneLine].joined(separator: "\t"))
+            }
+            for drawn in record.drawnTexts.sorted(by: { $0.text < $1.text }) {
+                add("drawn", drawn.isCutOff ? "cut" : "whole", drawn.text)
+            }
+            for spoken in record.spokenTexts.sorted() {
+                add("spoken", "whole", spoken)
+            }
+            for issue in record.accessibility.issues {
+                add("issue", issue.kind.rawValue, "\(issue.viewClassName) \(issue.frameDescription) \(issue.detail)")
+            }
+        }
+        try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
     }
 
     public static func renderSingleCase(
         _ snapshotCase: SnapshotCase,
         outputDirectory: URL,
+        language: AppLanguageChoice = .english,
         scale: CGFloat = 2.0
     ) async throws -> SnapshotRunRecord {
         OffscreenRenderer.prepareHeadlessApplication()
@@ -115,6 +149,7 @@ public enum SnapshotHarness {
         let clock = TestClock()
         let (store, tempDir) = try await KeelStore.makeInMemoryTestStore(
             clock: clock,
+            initialSettings: KeelSettings(language: language),
             effects: .silent(),
             seedCanonicalData: true
         )
@@ -136,12 +171,21 @@ public enum SnapshotHarness {
             await store.flushBrokerEvents()
             windowController.syncFromStore()
 
+            DrawnTextRecorder.start()
+            defer { _ = DrawnTextRecorder.stop() }
             let rendered = try OffscreenRenderer.renderLightAndDark(
                 view: windowController.workspaceRootView,
                 size: snapshotCase.size,
                 scale: scale,
                 to: outputDirectory,
                 name: snapshotCase.name
+            )
+            let drawnTexts = DrawnTextRecorder.stop()
+            let rootView = windowController.workspaceRootView
+            let spokenTexts = AppearanceAndAccessibilityApplier.spokenTexts(in: rootView)
+            let accessibility = AppearanceAndAccessibilityApplier.auditWorkspaceAccessibilityAndGeometry(
+                in: rootView,
+                isLocked: store.isLocked
             )
             await windowController.shutdown()
             await store.shutdown()
@@ -151,7 +195,10 @@ public enum SnapshotHarness {
                 lightURL: rendered.lightURL,
                 darkURL: rendered.darkURL,
                 lightMetrics: rendered.lightMetrics,
-                darkMetrics: rendered.darkMetrics
+                darkMetrics: rendered.darkMetrics,
+                drawnTexts: drawnTexts,
+                spokenTexts: spokenTexts,
+                accessibility: accessibility
             )
         } catch {
             await windowController.shutdown()

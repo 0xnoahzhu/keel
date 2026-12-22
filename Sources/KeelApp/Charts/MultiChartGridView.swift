@@ -351,7 +351,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             sizeStyle: .compact20,
             theme: theme
         )
-        self.intervalButton = KeelButton(title: content.tile.interval.label, size: .mini, theme: theme)
+        self.intervalButton = KeelButton(title: content.tile.interval.localizedLabel(using: localizer), size: .mini, theme: theme)
         self.outlineView = ChartTileOutlineView(theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
@@ -406,7 +406,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             canvas = nil
         }
         outlineView.isSelected = tile.isSelected
-        intervalButton.title = tile.interval.label
+        intervalButton.title = tile.interval.localizedLabel(using: localizer)
         intervalButton.customToolTip = tile.intervalTooltip
         removeButton.isEnabled = tile.canRemoveFromSet
         applyTexts()
@@ -422,7 +422,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         removeButton.toolTip = tile.removeTooltip
         setAccessibilitySelected(tile.isSelected)
         setAccessibilityLabel(
-            ([tile.symbol, tile.name, tile.lastText, tile.changePercentText, tile.interval.label] + marks.map(\.model.text))
+            ([tile.symbol, tile.name, tile.lastText, tile.changePercentText, tile.interval.localizedLabel(using: localizer)] + marks.map(\.model.text))
                 .joined(separator: ", ")
         )
     }
@@ -435,6 +435,12 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         removeButton.isHidden = !isActive || (showsCandles && !tile.canRemoveFromSet)
         // A small tile whose interval follows the tools row shows it as plain text (`grid.css` `gr-iv.fixed`).
         intervalButton.isHidden = !showsCandles && (tile.isIntervalFixedBySync || !isOnPage)
+    }
+
+    /// The time of the bar under the pointer; a daily bar shows its day in the user's language.
+    private func shownTime(_ readout: BarReadout) -> String {
+        guard localizer.language != .english else { return readout.time }
+        return ChartDateWords(localeIdentifier: localizer.language.localeIdentifier).shown(readout.time)
     }
 
     private func applyCrosshair() {
@@ -462,8 +468,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             lines: content.context.lines.map(taggedLine),
             crosshair: hoveredBar == nil ? linkedBar.map { .linkedBar(barIndex: $0) } : nil,
             visibleRange: tile.bars.isEmpty ? nil : range,
-            accessibilitySummary: "\(tile.symbol) \(tile.interval.label)"
-        )
+            accessibilitySummary: "\(tile.symbol) \(tile.interval.localizedLabel(using: localizer))"
+        ).withDates(inLocale: localizer.language.localeIdentifier)
     }
 
     private func taggedLine(_ line: ChartTilePriceLine) -> ChartTaggedLine {
@@ -688,7 +694,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         if !intervalButton.isHidden {
             row.skipTrailing(intervalButton.frame.width + 6)
         } else if tile.cell.width >= 260 {
-            row.trailing(tile.interval.label, font: KeelTypography.systemFont(ofSize: 11), color: theme.muted, inset: 5)
+            row.trailing(tile.interval.localizedLabel(using: localizer), font: KeelTypography.systemFont(ofSize: 11), color: theme.muted, inset: 5)
         }
         row.leading(tile.symbol, font: Self.symbolFont, color: theme.text)
         row.leading(
@@ -726,7 +732,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             row.skipTrailing(20 + 6)
             row.trailing(readout.close, font: Self.changeFont, color: theme.text)
             if row.room > 24 {
-                row.trailing(readout.time, font: Self.changeFont, color: theme.muted)
+                row.trailing(shownTime(readout), font: Self.changeFont, color: theme.muted)
             }
         }
     }
@@ -740,13 +746,13 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         let isUp = readout.direction > 0
         let toneColor = readout.direction == 0 ? theme.muted : (isUp ? theme.rise : theme.fall)
         let parts: [[(String, NSColor)]] = [
-            [(readout.time, theme.muted)],
-            [("O", theme.muted), (readout.open, theme.text)],
-            [("H", theme.muted), (readout.high, theme.text)],
-            [("L", theme.muted), (readout.low, theme.text)],
-            [("C", theme.muted), (readout.close, theme.text)],
+            [(shownTime(readout), theme.muted)],
+            [(localizer.string("chart.letter.open"), theme.muted), (readout.open, theme.text)],
+            [(localizer.string("chart.letter.high"), theme.muted), (readout.high, theme.text)],
+            [(localizer.string("chart.letter.low"), theme.muted), (readout.low, theme.text)],
+            [(localizer.string("chart.letter.close"), theme.muted), (readout.close, theme.text)],
             [("\(readout.change) (\(readout.changePercent))", toneColor)],
-            [("Vol", theme.muted), (readout.volume, theme.text)]
+            [(localizer.string("trade.volLabel"), theme.muted), (readout.volume, theme.text)]
         ]
         for part in parts {
             let width = part.reduce(0) { $0 + ceil(KeelTypography.measureSingleLine($1.0, font: font).width) + 3 }

@@ -231,6 +231,7 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         self.note = section.note
         self.previewText = previewText
 
+        kindSegmented.setAccessibilityLabel(localizer.string("ticket.ui.condition"))
         kindSegmented.segments = section.kinds.map { opt in
             KeelSegmentItem(
                 id: opt.id,
@@ -246,6 +247,9 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         }
         symbolField.placeholder = "SPY"
 
+        symbolField.setAccessibilityLabel(localizer.string("portfolio.col.symbol"))
+        operatorSegmented.setAccessibilityLabel(localizer.string("a11y.group.priceSide"))
+        priceField.setAccessibilityLabel(localizer.string("portfolio.col.price"))
         operatorSegmented.segments = section.operators.map { opt in
             KeelSegmentItem(
                 id: opt.id,
@@ -364,6 +368,8 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
 @MainActor
 public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
     public static let preferredBodySize = CGSize(width: 276, height: 138)
+    /// The body, wider when the days of a language need more room than `Dec 11`.
+    private var bodySize = OrderGoodTillDatePopover.preferredBodySize
 
     public let popoverView: KeelPopoverView
 
@@ -408,13 +414,14 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
 
     public func configure(title: String, dates: [TicketDateOption], footnote: String) {
         bodyView.configure(title: title, dates: dates, footnote: footnote)
+        bodySize.width = max(Self.preferredBodySize.width, bodyView.neededWidth + 20)
     }
 
     public func place(at anchorRect: CGRect, within windowBounds: CGRect) {
         frame = windowBounds
         _ = popoverView.place(
             at: anchorRect,
-            bodySize: Self.preferredBodySize,
+            bodySize: bodySize,
             preferredSide: .bottom,
             alignment: .end,
             bounds: windowBounds.insetBy(dx: 8, dy: 8)
@@ -460,6 +467,22 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
         self.dates = dates
         self.footnoteText = footnote
         needsDisplay = true
+    }
+
+    /// The weekday above, the date below: `Fri, Dec 11` in English, the date first and a space in Chinese.
+    private static func lines(of title: String) -> (weekday: String, date: String)? {
+        let isDateFirst = !title.contains(",")
+        let parts = title.split(separator: isDateFirst ? " " : ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count == 2 else { return nil }
+        return isDateFirst ? (parts[1], parts[0]) : (parts[0], parts[1])
+    }
+
+    /// Room for five days in a row with nothing cut off.
+    var neededWidth: CGFloat {
+        let font = KeelTypography.font(.callout, emphasized: true, tabularDigits: true)
+        let widest = dates.compactMap { Self.lines(of: $0.title)?.date }
+            .map { KeelTypography.measureSingleLine($0, font: font).width }.max() ?? 0
+        return 5 * (widest + 4) + 4 * 4
     }
 
     private func dayCellRects() -> [CGRect] {
@@ -515,17 +538,16 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
                 KeelDrawing.strokeRoundedRect(r, radius: 6, lineWidth: 0.75, color: theme.line)
             }
 
-            let parts = item.title.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            if parts.count == 2 {
+            if let lines = Self.lines(of: item.title) {
                 KeelTypography.drawSingleLine(
-                    parts[0],
+                    lines.weekday,
                     in: CGRect(x: r.minX + 2, y: r.minY + 3, width: r.width - 4, height: 13),
                     font: KeelTypography.font(.footnote, emphasized: false, tabularDigits: false),
                     color: subFg,
                     alignment: .center
                 )
                 KeelTypography.drawSingleLine(
-                    parts[1],
+                    lines.date,
                     in: CGRect(x: r.minX + 2, y: r.minY + 16, width: r.width - 4, height: 15),
                     font: KeelTypography.font(.callout, emphasized: item.isSelected, tabularDigits: true),
                     color: fg,

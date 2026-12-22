@@ -22,6 +22,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
+            setAccessibilityLabel(localizer.string("portfolio.a11yGallery"))
             gridDocumentView.localizer = localizer
             syncHeaderAndTiles()
         }
@@ -99,7 +100,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable {
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Portfolio gallery")
+        setAccessibilityLabel(localizer.string("portfolio.a11yGallery"))
 
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
@@ -166,6 +167,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable {
     }
 
     private func syncHeaderAndTiles() {
+        tabBar.setAccessibilityLabel(localizer.string("page.portfolio"))
         tabBar.tabs = portfolioViewModel.tabs.map {
             KeelTabItem(id: $0.id.rawValue, title: $0.title, countText: $0.countText)
         }
@@ -174,6 +176,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable {
         let tab = portfolioViewModel.activeTab
         assetFilterSegment.isHidden = (tab != .positions)
         if tab == .positions {
+            assetFilterSegment.setAccessibilityLabel(localizer.string("a11y.group.assetFilter"))
             assetFilterSegment.segments = portfolioViewModel.positionsTab.filters.map {
                 KeelSegmentItem(id: $0.id, title: $0.title)
             }
@@ -182,6 +185,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable {
 
         fillRangeSegment.isHidden = (tab != .filled)
         if tab == .filled {
+            fillRangeSegment.setAccessibilityLabel(localizer.string("a11y.group.fillRange"))
             fillRangeSegment.segments = portfolioViewModel.filledTab.rangeSegments.map {
                 KeelSegmentItem(id: $0.id, title: $0.title)
             }

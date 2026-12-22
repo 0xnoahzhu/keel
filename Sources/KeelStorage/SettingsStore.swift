@@ -1074,7 +1074,7 @@ public actor SettingsStore {
         try await persist()
 
         await undoStack?.record(
-            label: "Undo Column Change",
+            label: "Column Change",
             area: .columns,
             noteText: noteText,
             undo: { [weak self] in

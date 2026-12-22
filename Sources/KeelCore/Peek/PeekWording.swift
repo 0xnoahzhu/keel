@@ -1,0 +1,186 @@
+import Foundation
+
+// MARK: - The Preview Panel in the User's Language
+
+/// Writes the texts of the preview panel anew in the user's language.
+///
+/// The builders of the eleven kinds write English. Every text they make goes through here once, so a kind that says
+/// something new needs only its key in the two catalogs (`peek.fact.*`), as the domain's explanations do.
+struct PeekWording: Sendable {
+    let phrases: TradingPhrases
+
+    init(localizer: Localizer, now: Date) {
+        phrases = TradingPhrases(localizer: localizer, now: now)
+    }
+
+    func text(_ english: String) -> String {
+        phrases.line(english)
+    }
+
+    // MARK: Parts of the Panel
+
+    func payload(_ english: PeekKindPayload) -> PeekKindPayload {
+        var panel = english
+        panel.accessibilityLabel = text(panel.accessibilityLabel)
+        panel.titleBar.title = text(panel.titleBar.title)
+        panel.titleBar.openTooltip = text(panel.titleBar.openTooltip)
+        panel.head = head(panel.head)
+        panel.stage = stage(panel.stage)
+        panel.optionTimeLeftStrip = panel.optionTimeLeftStrip.map { strip in
+            var strip = strip
+            strip.label = text(strip.label)
+            strip.valueText = text(strip.valueText)
+            strip.noteText = text(strip.noteText)
+            strip.accessibilityLabel = text(strip.accessibilityLabel)
+            strip.tooltip = text(strip.tooltip)
+            return strip
+        }
+        panel.overviewFacts = panel.overviewFacts.map(fact)
+        panel.severalTable = panel.severalTable.map { table in
+            var table = table
+            table.symbolHeaderTitle = text(table.symbolHeaderTitle)
+            table.rows = table.rows.map { row in
+                var row = row
+                row.symbolText = text(row.symbolText)
+                return row
+            }
+            return table
+        }
+        panel.bookTab = panel.bookTab.map(book)
+        panel.newsItems = panel.newsItems.map { item in
+            var item = item
+            item.tagText = item.mentionsSymbol ? item.tagText : text(item.tagText)
+            item.metaText = text(item.metaText)
+            return item
+        }
+        panel.newsSourceCaption = panel.newsSourceCaption.map(text)
+        panel.detailGroups = panel.detailGroups.map(detailGroup)
+        panel.commandBar = commandBar(panel.commandBar)
+        panel.footer.text = text(panel.footer.text)
+        return panel
+    }
+
+    private func head(_ english: PeekHeadViewModel) -> PeekHeadViewModel {
+        var head = english
+        head.eyebrowBold = text(head.eyebrowBold)
+        head.eyebrowMuted = text(head.eyebrowMuted)
+        head.answerValue = text(head.answerValue)
+        head.sentence = text(head.sentence)
+        head.quoteColumn = head.quoteColumn.map { column in
+            var column = column
+            column.sessionTooltip = text(column.sessionTooltip)
+            return column
+        }
+        return head
+    }
+
+    private func stage(_ english: PeekStageViewModel) -> PeekStageViewModel {
+        var stage = english
+        stage.sessionHeaders = stage.sessionHeaders.map { mark in
+            var mark = mark
+            mark.label = text(mark.label)
+            mark.tooltip = text(mark.tooltip)
+            return mark
+        }
+        stage.xLabels = stage.xLabels.map { mark in
+            var mark = mark
+            mark.label = text(mark.label)
+            return mark
+        }
+        stage.rail = stage.rail.map { entry in
+            var entry = entry
+            entry.label = text(entry.label)
+            entry.priceText = text(entry.priceText)
+            entry.line2 = text(entry.line2)
+            entry.line3 = entry.line3.map(text)
+            return entry
+        }
+        stage.markers = stage.markers.map { marker in
+            var marker = marker
+            marker.label = text(marker.label)
+            return marker
+        }
+        stage.verticalLines = stage.verticalLines.map { line in
+            var line = line
+            line.label = text(line.label)
+            return line
+        }
+        stage.cancelledSpanMarks = stage.cancelledSpanMarks.map { marks in
+            var marks = marks
+            marks.startTooltip = text(marks.startTooltip)
+            return marks
+        }
+        return stage
+    }
+
+    private func fact(_ english: PeekFactRowViewModel) -> PeekFactRowViewModel {
+        var fact = english
+        fact.label = text(fact.label)
+        fact.tooltip = fact.tooltip.map(text)
+        switch fact.kind {
+        case .text(let value, let tone, let colorRole, let note, let mark):
+            fact.kind = .text(
+                value: text(value), tone: tone, colorRole: colorRole, note: note.map(text), mark: mark.map(text)
+            )
+        case .range(let low, let high, let dot, let tick):
+            fact.kind = .range(lowText: text(low), highText: text(high), dotPercent: dot, tickPercent: tick)
+        case .meter(let value, let fill):
+            fact.kind = .meter(valueText: text(value), fillPercent: fill)
+        case .chip(let label, let tone, let iconName):
+            fact.kind = .chip(text: text(label), tone: tone, iconName: iconName)
+        case .twoLine(let value, let subtitle, let tone, let colorRole):
+            fact.kind = .twoLine(value: text(value), subtitle: text(subtitle), tone: tone, colorRole: colorRole)
+        case .sentence(let words, let tone):
+            fact.kind = .sentence(text: text(words), tone: tone)
+        }
+        return fact
+    }
+
+    private func detailGroup(_ english: PeekDetailGroupViewModel) -> PeekDetailGroupViewModel {
+        var group = english
+        group.title = text(group.title)
+        group.trailingNote = group.trailingNote.map(text)
+        group.rows = group.rows.map(fact)
+        group.coverageBar = group.coverageBar.map { bar in
+            var bar = bar
+            bar.nowTooltip = bar.nowTooltip.map(text)
+            bar.segments = bar.segments.map { segment in
+                var segment = segment
+                segment.tooltip = text(segment.tooltip)
+                return segment
+            }
+            return bar
+        }
+        return group
+    }
+
+    private func book(_ english: PeekBookTabViewModel) -> PeekBookTabViewModel {
+        var book = english
+        book.sourceCaption = text(book.sourceCaption)
+        book.note = book.note.map(text)
+        book.spreadSummary = text(book.spreadSummary)
+        book.prints = book.prints.map { print in
+            var print = print
+            print.sideAtText = text(print.sideAtText)
+            return print
+        }
+        return book
+    }
+
+    /// The titles are already in the user's language: the panel names each command by what it does.
+    private func commandBar(_ english: PeekCommandBarViewModel) -> PeekCommandBarViewModel {
+        var bar = english
+        bar.buttons = bar.buttons.map { button in
+            var button = button
+            button.tooltip = text(button.tooltip)
+            button.disabledReason = button.disabledReason.map(text)
+            return button
+        }
+        bar.moreItems = bar.moreItems.map { item in
+            var item = item
+            item.disabledReason = item.disabledReason.map(text)
+            return item
+        }
+        return bar
+    }
+}

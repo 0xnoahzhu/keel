@@ -128,6 +128,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
     }
 
     public func reloadFromStore() {
+        let loc = store.localizer
         let held = store.effectivePositions.filter { $0.quantity != 0 }.map { $0.contract.symbol }
         let alerts = store.alertEngineState.rules.filter { $0.isEnabled }.compactMap { $0.subject.underlyingSymbol }
         let snap = WatchlistWorkspaceSnapshot(lists: store.watchlists, selectedListId: store.selectedWatchlistId)
@@ -136,25 +137,26 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         self.rows = resolvedAll.enumerated().map { idx, list in
             let syms = list.symbols
             let isRen = (store.watchlistUIState.manageRenamingListId == list.id)
+            let display = list.localizedDisplayName(using: loc)
             return ManageListsRowDisplayItem(
                 id: list.id,
-                displayName: list.manageListsTitle,
-                rawName: list.name,
+                displayName: list.localizedManageListsTitle(using: loc),
+                rawName: display,
                 symbolCountText: "\(syms.count)",
                 isAutomatic: list.isAutomatic,
                 isScanner: list.isScanner,
                 isHidden: list.isHidden,
-                visibilitySwitchTooltip: "\(list.isHidden ? "Show" : "Hide") \(list.name)",
+                visibilitySwitchTooltip: store.explained("\(list.isHidden ? "Show" : "Hide") \(display)"),
                 canRename: list.canRename,
                 canDelete: list.canDelete,
                 isFocused: store.watchlistUIState.manageFocusedListId == list.id,
                 isRenaming: isRen,
-                renameText: isRen ? store.watchlistUIState.manageRenameText : list.name,
+                renameText: isRen ? store.watchlistUIState.manageRenameText : list.localizedDisplayName(using: store.localizer),
                 isLiftedForDrag: mgDrag?.hasExceededThreshold == true && mgDrag?.fromIndex == idx,
                 dragTranslationY: mgDrag?.translationY(forRowAt: idx) ?? 0.0
             )
         }
-        rebuildFromRows(inlineNote: store.undoSnapshot.notesByArea[.lists])
+        rebuildFromRows(inlineNote: store.shownNote(for: .lists))
     }
 
     public func apply(_ vm: WatchlistManageSheetViewModel) {
@@ -558,8 +560,8 @@ private final class ManageListsRowsCanvasView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
-    var shownLabel: String = "Shown"
-    var hiddenLabel: String = "Hidden"
+    var shownLabel: String = ""
+    var hiddenLabel: String = ""
 
     var theme: KeelTheme {
         didSet { needsDisplay = true }

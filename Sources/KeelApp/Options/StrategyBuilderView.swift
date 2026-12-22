@@ -87,8 +87,8 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     public init(
         builder: StrategyBuilderViewModel,
         localizer: Localizer = .english,
-        undoButtonTitle: String = "Undo",
-        dismissAccessibilityLabel: String = "Dismiss",
+        undoButtonTitle: String = Localizer.english.string("phrase.undo"),
+        dismissAccessibilityLabel: String = Localizer.english.string("a11y.dismiss"),
         theme: KeelTheme = .default
     ) {
         self.builder = builder
@@ -302,6 +302,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
                 netInputField.stringValue = netSec.fieldText
             }
 
+            pricePickControl.setAccessibilityLabel(localizer.string("a11y.group.pricePick"))
             pricePickControl.segments = netSec.buttons.map { btn in
                 KeelSegmentItem(
                     id: btn.id.rawValue,
@@ -311,6 +312,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             }
             pricePickControl.selectedId = netSec.buttons.first(where: \.isSelected)?.id.rawValue
 
+            tifControl.setAccessibilityLabel(localizer.string("options.ui.timeInForce"))
             tifControl.segments = netSec.timesInForce.map { opt in
                 KeelSegmentItem(
                     id: opt.id,
@@ -412,7 +414,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             let qtyR = CGRect(x: minusR.maxX + 2, y: rowR.minY, width: qtyW, height: rowR.height)
             let plusR = CGRect(x: qtyR.maxX + 2, y: rowR.midY - 10, width: 20, height: 20)
             let removeR = CGRect(x: rowR.maxX - 24, y: rowR.midY - 10, width: 20, height: 20)
-            let priceW = max(38, ceil(KeelTypography.measureSingleLine(leg.priceText, font: qtyFont).width + 4))
+            let priceW = max(30, ceil(KeelTypography.measureSingleLine(leg.priceText, font: qtyFont).width + 4))
             let priceR = CGRect(x: removeR.minX - 4 - priceW, y: rowR.minY, width: priceW, height: rowR.height)
             let nameX = plusR.maxX + 6
             let nameR = CGRect(x: nameX, y: rowR.minY, width: max(20, priceR.minX - 4 - nameX), height: rowR.height)

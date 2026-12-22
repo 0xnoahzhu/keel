@@ -390,6 +390,8 @@ public struct ChartToolOverlay: Sendable, Hashable, Codable {
     public var clearActionTitle: String?
     public var necklinePrefix: String?
     public var targetPrefix: String?
+    /// The lines of the result card in the user's language, in the order the detector gives them.
+    public var ruleTexts: [String]?
 
     public init(
         tool: ChartToolSelection,
@@ -398,7 +400,8 @@ public struct ChartToolOverlay: Sendable, Hashable, Codable {
         titleOverride: String? = nil,
         clearActionTitle: String? = nil,
         necklinePrefix: String? = nil,
-        targetPrefix: String? = nil
+        targetPrefix: String? = nil,
+        ruleTexts: [String]? = nil
     ) {
         self.tool = tool
         self.start = start
@@ -407,6 +410,7 @@ public struct ChartToolOverlay: Sendable, Hashable, Codable {
         self.clearActionTitle = clearActionTitle
         self.necklinePrefix = necklinePrefix
         self.targetPrefix = targetPrefix
+        self.ruleTexts = ruleTexts
     }
 }
 
@@ -555,6 +559,8 @@ public struct ChartCanvasModel: Sendable, Hashable, Codable {
     public var cornerNote: String?
     public var emptyState: ChartEmptyStateSpec?
     public var accessibilitySummary: String?
+    /// The language of the dates on the time axis and beside the crosshair; `nil` is English.
+    public var dateLocaleIdentifier: String?
 
     public init(
         bars: [Bar] = [],

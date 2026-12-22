@@ -130,7 +130,7 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
     private var lastAutoScrolledKey: String = ""
 
     public init(
-        columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) = ([], "Strike", []),
+        columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) = ([], Localizer.english.string("options.column.strike"), []),
         rows: [OptionChainRowItem] = [],
         theme: KeelTheme = .default
     ) {

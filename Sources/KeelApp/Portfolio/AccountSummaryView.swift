@@ -32,6 +32,12 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    public var summaryAccessibilityLabel: String {
+        didSet {
+            setAccessibilityLabel(summaryAccessibilityLabel)
+        }
+    }
+
     public var hideHintAccessibilityLabel: String {
         didSet {
             syncHintModel()
@@ -68,12 +74,14 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         isQuickLookHintVisible: Bool = true,
         quickLookHintText: String,
         hideHintAccessibilityLabel: String,
+        summaryAccessibilityLabel: String = Localizer.english.string("account.a11ySummary"),
         theme: KeelTheme = .default
     ) {
         self.viewModel = viewModel
         self.isQuickLookHintVisible = isQuickLookHintVisible
         self.quickLookHintText = quickLookHintText
         self.hideHintAccessibilityLabel = hideHintAccessibilityLabel
+        self.summaryAccessibilityLabel = summaryAccessibilityLabel
         self.theme = theme
         self.cushionMeterView = KeelMeterView(
             value: 0,
@@ -95,7 +103,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Account summary")
+        setAccessibilityLabel(summaryAccessibilityLabel)
 
         addSubview(cushionMeterView)
         addSubview(hintNoteView)
@@ -378,9 +386,9 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
                 sep.stroke()
             }
 
-            let leftPad: CGFloat = isLeadingColumn ? 4 : 12
-            let innerX = rect.minX + leftPad
-            let innerW = max(0, rect.width - leftPad - 8)
+            let leadPad: CGFloat = isLeadingColumn ? 4 : 12
+            let innerX = rect.minX + leadPad
+            let innerW = max(0, rect.width - leadPad - 8)
 
             let hasMeter = (tile.id == .excessLiquidity && !cushionMeterView.isHidden)
             let hasScen = (tile.scenarioProjectionText != nil)
@@ -414,9 +422,9 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             )
 
             if let sub = tile.subtitle, !sub.isEmpty {
+                let subColor = resolvedValueColor(for: tile.subtitleTone, isDimmed: tile.isDimmedWhenFrozen)
                 let subX = innerX + figW + 6
                 if subX < innerX + innerW - 16 {
-                    let subColor = resolvedValueColor(for: tile.subtitleTone, isDimmed: tile.isDimmedWhenFrozen)
                     KeelTypography.drawSingleLine(
                         sub,
                         in: CGRect(x: subX, y: y + (tile.isHero ? 5 : 3), width: max(0, innerX + innerW - subX), height: 16),

@@ -534,7 +534,7 @@ public final class AlertWindowViewModel {
         switch subject {
         case .symbol(let contract): return contract.symbol
         case .stockPosition(let position): return localizer.slotted("alertwin.subject.position", ["sym": position.contract.symbol])
-        case .option(let contract, _): return contract.displayLabel
+        case .option(let contract, _): return EngineText(localizer: localizer).contractLabel(contract)
         case .account: return localizer.string("alertwin.subject.account")
         }
     }
@@ -591,7 +591,7 @@ public final class AlertWindowViewModel {
             for position in options {
                 choice(
                     .option(contractId: position.contract.id),
-                    position.contract.displayLabel,
+                    EngineText(localizer: localizer).contractLabel(position.contract),
                     subject.category == .option && subject.contract?.id == position.contract.id
                 )
             }

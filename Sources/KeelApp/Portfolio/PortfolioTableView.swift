@@ -279,7 +279,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Portfolio tables")
+        setAccessibilityLabel(localizer.string("portfolio.a11yTables"))
 
         setupScrollAndTableViews()
         setupControls()
@@ -428,6 +428,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     }
 
     private func syncLocalizedControls() {
+        setAccessibilityLabel(localizer.string("portfolio.a11yTables"))
         columnsButton.title = localizer.string("portfolio.columnsEllipsis")
         cancelAllButton.title = localizer.string("portfolio.cancelAllEllipsis")
         keepOrdersButton.title = localizer.string("portfolio.keep")
@@ -438,6 +439,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         let vm = portfolioViewModel
         let tab = vm.activeTab
 
+        tabBar.setAccessibilityLabel(localizer.string("page.portfolio"))
         tabBar.tabs = vm.tabs.map {
             KeelTabItem(id: $0.id.rawValue, title: $0.title, countText: $0.countText)
         }
@@ -445,6 +447,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
         assetFilterSegment.isHidden = (tab != .positions)
         if tab == .positions {
+            assetFilterSegment.setAccessibilityLabel(localizer.string("a11y.group.assetFilter"))
             assetFilterSegment.segments = vm.positionsTab.filters.map {
                 KeelSegmentItem(id: $0.id, title: $0.title)
             }
@@ -453,6 +456,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
         fillRangeSegment.isHidden = (tab != .filled)
         if tab == .filled {
+            fillRangeSegment.setAccessibilityLabel(localizer.string("a11y.group.fillRange"))
             fillRangeSegment.segments = vm.filledTab.rangeSegments.map {
                 KeelSegmentItem(id: $0.id, title: $0.title)
             }
@@ -582,6 +586,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         let padX: CGFloat = 14
         let availW = max(320, bounds.width - padX * 2)
         let isDockedCompact = isDockedCompact
+        // The name of an option contract is longer in Chinese.
+        let contractNameRoom: CGFloat = localizer.language == .english ? 0 : 14
         let vm = portfolioViewModel
 
         // 1. Positions column tracks (`Q-Peek.src.html` `fitPos` when docked beside 520 pt Peek, else full user widths + trailing actions space)
@@ -597,7 +603,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             let tableW = availW - 8
             let actionReserve: CGFloat = (isTight || isWhatIf) ? 0 : Self.dockedActionsWidth
             func width(_ h: PortfolioPositionsHeaderCellViewModel) -> CGFloat {
-                h.id == "pf-th-sym" ? 150 : dockedWidths[h.columnId] ?? CGFloat(h.width)
+                h.id == "pf-th-sym" ? 150 + contractNameRoom : dockedWidths[h.columnId] ?? CGFloat(h.width)
             }
             dockedWidths = [
                 .quantity: 54, .last: 54, .dayPnL: 76, .averageCost: 60, .marketValue: 86, .percentOfNetLiq: 58, .unrealized: 126
@@ -630,7 +636,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var pTracks: [ResolvedTrack] = []
         for idx in chosenIndices {
             let h = allHeaders[idx]
-            let w = !isDockedCompact ? CGFloat(h.width) : (h.id == "pf-th-sym" ? 150 : dockedWidths[h.columnId] ?? CGFloat(h.width))
+            let w = !isDockedCompact ? CGFloat(h.width) : (h.id == "pf-th-sym" ? 150 + contractNameRoom : dockedWidths[h.columnId] ?? CGFloat(h.width))
             pTracks.append(
                 ResolvedTrack(
                     id: h.id,
@@ -687,14 +693,15 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             addSimpleTrack(to: &oTracks, x: &ox, id: "px", title: localizer.string("portfolio.col.price"), width: 64, numeric: true)
             addSimpleTrack(to: &oTracks, x: &ox, id: "state", title: localizer.string("portfolio.col.state"), width: stateW)
         } else {
-            let fixedSum: CGFloat = 136 + 62 + 74 + 66 + 104 + 44 + 52 + 96 + 156
+            let tifW: CGFloat = localizer.language == .english ? 44 : 48
+            let fixedSum: CGFloat = 136 + 62 + 74 + 66 + 104 + tifW + 52 + 96 + 156
             let stateW = max(130, availW - 16 - fixedSum)
             addSimpleTrack(to: &oTracks, x: &ox, id: "ord", title: localizer.string("portfolio.col.order"), width: 136)
             addSimpleTrack(to: &oTracks, x: &ox, id: "sym", title: localizer.string("portfolio.col.symbol"), width: 62)
             addSimpleTrack(to: &oTracks, x: &ox, id: "qty", title: localizer.string("portfolio.col.qty"), width: 74, numeric: true)
             addSimpleTrack(to: &oTracks, x: &ox, id: "px", title: localizer.string("portfolio.col.price"), width: 66, numeric: true)
             addSimpleTrack(to: &oTracks, x: &ox, id: "dist", title: localizer.string("portfolio.col.distance"), width: 104)
-            addSimpleTrack(to: &oTracks, x: &ox, id: "tif", title: localizer.string("portfolio.col.tif"), width: 44)
+            addSimpleTrack(to: &oTracks, x: &ox, id: "tif", title: localizer.string("portfolio.col.tif"), width: tifW)
             addSimpleTrack(to: &oTracks, x: &ox, id: "hrs", title: localizer.string("portfolio.col.hours"), width: 52)
             addSimpleTrack(to: &oTracks, x: &ox, id: "state", title: localizer.string("portfolio.col.state"), width: stateW)
             // T23: working orders have no placedAt; Done today rows display their finished time here.
@@ -706,19 +713,19 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var fTracks: [ResolvedTrack] = []
         var fx: CGFloat = 8
         if isDockedCompact {
-            let fixedSum: CGFloat = 92 + 128 + 58 + 50 + 68 + 136
+            let fixedSum: CGFloat = 92 + 128 + contractNameRoom + 58 + 50 + 68 + 136
             let realW = max(84, availW - 16 - fixedSum)
             addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: 92)
-            addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: 128)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: 128 + contractNameRoom)
             addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: 58)
             addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: 50, numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: 68, numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "real", title: localizer.string("portfolio.col.realizedPnL"), width: realW, numeric: true)
         } else {
-            let fixedSum: CGFloat = 96 + 138 + 64 + 52 + 70 + 104 + 92 + 148
+            let fixedSum: CGFloat = 96 + 138 + contractNameRoom + 64 + 52 + 70 + 104 + 92 + 148
             let venueW = max(110, availW - 16 - fixedSum)
             addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: 96)
-            addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: 138)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: 138 + contractNameRoom)
             addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: 64)
             addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: 52, numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: 70, numeric: true)
@@ -1264,7 +1271,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         let pt = convert(event.locationInWindow, from: nil)
         if gripTrack(at: pt) != nil {
             NSCursor.resizeLeftRight.set()
-            toolTip = "Drag to resize. Double-click for the default width"
+            toolTip = owner?.localizer.string("portfolio.resizeColTip")
         } else if let tr = track(at: pt) {
             NSCursor.arrow.set()
             toolTip = tr.tooltip.isEmpty ? nil : tr.tooltip
@@ -1552,7 +1559,7 @@ final class PortfolioStickyFooterView: KeelFlippedView {
             }
             KeelTypography.drawSingleLine(
                 totalRow.symbolTitle,
-                in: CGRect(x: symTrack.x + 5, y: 0, width: symTrack.width - 8, height: bounds.height),
+                in: CGRect(x: symTrack.x + 5, y: 0, width: symTrack.width - 10, height: bounds.height),
                 font: titleFont,
                 color: theme.text,
                 alignment: .left
@@ -1697,7 +1704,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                             id: "replay-\(d.entityId)",
                             title: owner.localizer.string("portfolio.action.replayThisMoment"),
                             isEnabled: d.replayMinuteET != nil,
-                            disabledReason: d.replayMinuteET == nil ? "IBKR rejected it before it worked." : nil
+                            disabledReason: d.replayMinuteET == nil ? owner.localizer.string("portfolio.rejectedBeforeWorked") : nil
                         ),
                         handler: { [weak owner] in
                             if let min = d.replayMinuteET {
@@ -2171,9 +2178,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 symColor = isFocusedSel ? theme.onTint : theme.text
             }
 
+            let measuredSymW = KeelTypography.measureSingleLine(r.symbolTitle, font: symFont).width
             var cursorX = symX + 5
             let maxSymX = symX + symTrack.width - 4
-            let measuredSymW = KeelTypography.measureSingleLine(r.symbolTitle, font: symFont).width
             let availForSym: CGFloat
             if r.workingOrderChipText != nil {
                 availForSym = min(measuredSymW + 2, max(40, symTrack.width * 0.45))
@@ -2242,7 +2249,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         owner: PortfolioTableView
     ) -> String {
         // `Q-Peek.src.html` line 1291 (`actSel`): stock/ETF rows show `Add…` and `Reduce…`; option rows show `Add` and `Reduce`.
-        let isOptionRow = row.symbolTitle.hasSuffix(" Put") || row.symbolTitle.hasSuffix(" Call")
+        let isOptionRow = row.symbolTitle.hasSuffix(" Put")
+            || row.symbolTitle.hasSuffix(" Call")
+            || row.contextMenuItems.contains(where: { $0.id.hasPrefix("exercise-") })
         if !isOptionRow && row.kind == .position {
             if action.id.hasPrefix("pf-add-") {
                 return owner.localizer.string("portfolio.action.addEllipsis")
@@ -2316,8 +2325,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     ) -> (mod: CGRect, cancel: CGRect, chart: CGRect) {
         let font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
         let chartRect = CGRect(x: rowRect.maxX - 30, y: rowRect.midY - 10.5, width: 22, height: 21)
-        let canTitle = actions.count >= 2 ? actions[1].title : "Cancel…"
-        let modTitle = actions.first?.title ?? "Modify…"
+        let canTitle = actions.count >= 2 ? actions[1].title : (owner?.localizer.string("portfolio.action.cancel") ?? "")
+        let modTitle = actions.first?.title ?? (owner?.localizer.string("portfolio.action.modify") ?? "")
         let canW = ceil(KeelTypography.measureSingleLine(canTitle, font: font).width + 12)
         let modW = ceil(KeelTypography.measureSingleLine(modTitle, font: font).width + 12)
         let canRect = CGRect(x: chartRect.minX - 3 - canW, y: rowRect.midY - 10.5, width: canW, height: 21)
@@ -2492,7 +2501,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         if owner.filledFlatEntries.isEmpty {
             if index == 0 {
                 KeelTypography.drawSingleLine(
-                    "No fills in this range.",
+                    owner.localizer.string("portfolio.emptyFillsRange"),
                     in: CGRect(x: 16, y: rowRect.minY + 3, width: max(120, bounds.width - 32), height: 22),
                     font: KeelTypography.font(.body, tabularDigits: false),
                     color: theme.muted,

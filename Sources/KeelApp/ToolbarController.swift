@@ -149,6 +149,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             selectedId: status.displayMode?.rawValue ?? WorkspaceDisplayMode.list.rawValue,
             visualStyle: .toolbarGlass,
             size: .medium,
+            accessibilityLabel: "\(a11y.displayModeLabel(.list)), \(a11y.displayModeLabel(.gallery))",
             theme: theme
         )
         self.quickLookGroup = KeelGlassCapsuleGroup(
@@ -352,6 +353,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         if let mode = status.displayMode {
             displayModeControl.isHidden = false
             displayModeControl.selectedId = mode.rawValue
+            displayModeControl.setAccessibilityLabel("\(a11y.displayModeLabel(.list)), \(a11y.displayModeLabel(.gallery))")
             displayModeControl.segments = [
                 KeelSegmentItem(
                     id: WorkspaceDisplayMode.list.rawValue,
@@ -480,7 +482,6 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let inactiveAlpha: CGFloat = theme.isWindowInactive ? 0.50 : 1.0
         let titleColor = theme.text.withAlphaComponent(theme.text.alphaComponent * inactiveAlpha)
         let subColor = theme.muted.withAlphaComponent(theme.muted.alphaComponent * inactiveAlpha)
-
         KeelTypography.drawSingleLine(
             currentStatus.pageTitle,
             in: titleTextFrame,

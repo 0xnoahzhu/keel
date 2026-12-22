@@ -173,10 +173,11 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
     /// One trade date from `8:00 PM` to `8:00 PM`: each session in proportion, open ones filled, closed time hatched.
     private func hoursBarItem(_ bar: CoverageBar) -> PageRowList.Item {
         let nowText = localizer.string("tradeDetail.now")
+        let names = PhraseBook(localizer: localizer)
         let spoken = bar.segments.filter { $0.kind != .closed }
-            .map { "\($0.label) \($0.startLabel) – \($0.endLabel)" }
+            .map { "\(names.sessionName($0.kind)) \($0.startLabel) – \($0.endLabel)" }
             .joined(separator: ", ")
-        return PageRowList.Item(id: Self.hoursBarId, height: 50, label: "\(bar.label): \(spoken)") { row in
+        return PageRowList.Item(id: Self.hoursBarId, height: 50, label: "\(EngineText(localizer: localizer).explained(bar.label)): \(spoken)") { row in
             let theme = row.theme
             let area = row.box(x: 10, y: 20, width: row.frame.width - 20, height: 10)
             for segment in bar.segments {

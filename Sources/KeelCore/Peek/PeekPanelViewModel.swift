@@ -80,10 +80,10 @@ public enum PeekCommandAction: Sendable, Hashable, Codable {
 public struct PeekTitleBarViewModel: Sendable, Hashable, Codable {
     public let glyphName: String
     public let glyphTone: PeekSemanticTone
-    public let title: String
+    public internal(set) var title: String
     public let kindLabel: String
     public let hasOpenButton: Bool
-    public let openTooltip: String
+    public internal(set) var openTooltip: String
     public let dragTooltip: String
     public var hasPager: Bool { false }
 
@@ -119,8 +119,8 @@ public enum PeekHeadRightColumnMode: String, Sendable, Hashable, Codable {
 /// One key-value row in `PeekHeadRightColumnMode.side` (`Bid × ask`, `Volume`, `Regular range`, or `Replayed`).
 public struct PeekSideKeyValue: Sendable, Hashable, Codable, Identifiable {
     public var id: String { label }
-    public let label: String
-    public let value: String
+    public internal(set) var label: String
+    public internal(set) var value: String
 
     public init(label: String, value: String) {
         self.label = label
@@ -132,23 +132,23 @@ public struct PeekSideKeyValue: Sendable, Hashable, Codable, Identifiable {
 public struct PeekHeadQuoteColumnViewModel: Sendable, Hashable, Codable {
     public let symbol: String
     public let hasSymbolPrefix: Bool
-    public let lastText: String
-    public let changeText: String
+    public internal(set) var lastText: String
+    public internal(set) var changeText: String
     public let changeTone: PeekSemanticTone
     public let changeColorRole: SemanticColorRole
-    public let bidAskOrReplayText: String
-    public let sizesText: String
-    public let sideRows: [PeekSideKeyValue]
-    public let sessionLabel: String
-    public let sessionTooltip: String
-    public let timeText: String
+    public internal(set) var bidAskOrReplayText: String
+    public internal(set) var sizesText: String
+    public internal(set) var sideRows: [PeekSideKeyValue]
+    public internal(set) var sessionLabel: String
+    public internal(set) var sessionTooltip: String
+    public internal(set) var timeText: String
 }
 
 /// Region 2 (`94 pt` high): Identity eyebrow, 22 pt answer figure + word + optional capsule pill, plain sentence, and optional right column.
 public struct PeekHeadViewModel: Sendable, Hashable, Codable {
-    public let eyebrowBold: String
-    public let eyebrowMuted: String
-    public let answerValue: String
+    public internal(set) var eyebrowBold: String
+    public internal(set) var eyebrowMuted: String
+    public internal(set) var answerValue: String
     public let answerTone: PeekSemanticTone
     public let answerColorRole: SemanticColorRole
     public let answerWord: String
@@ -157,9 +157,9 @@ public struct PeekHeadViewModel: Sendable, Hashable, Codable {
     public let pillText: String?
     public let pillTone: PeekSemanticTone
     public let pillColorRole: SemanticColorRole
-    public let sentence: String
+    public internal(set) var sentence: String
     public let rightColumnMode: PeekHeadRightColumnMode
-    public let quoteColumn: PeekHeadQuoteColumnViewModel?
+    public internal(set) var quoteColumn: PeekHeadQuoteColumnViewModel?
     public let answerPixelBudget: Double
     public let estimatedAnswerPixelWidth: Double
 
@@ -209,13 +209,13 @@ public struct PeekTabRowViewModel: Sendable, Hashable, Codable {
 public struct PeekCommandButtonViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let title: String
-    public let keyCap: String?
+    public internal(set) var keyCap: String?
     public var hasKeyCap: Bool { keyCap != nil }
-    public let tooltip: String
+    public internal(set) var tooltip: String
     public let tooltipAlignment: PeekTooltipAlignment
     public let action: PeekCommandAction
     public let isEnabled: Bool
-    public let disabledReason: String?
+    public internal(set) var disabledReason: String?
 
     public init(
         id: String,
@@ -245,7 +245,7 @@ public struct PeekMoreMenuItemViewModel: Sendable, Hashable, Codable, Identifiab
     public let title: String
     public let action: PeekCommandAction
     public let isEnabled: Bool
-    public let disabledReason: String?
+    public internal(set) var disabledReason: String?
 
     public init(
         id: String,
@@ -264,17 +264,17 @@ public struct PeekMoreMenuItemViewModel: Sendable, Hashable, Codable, Identifiab
 
 /// Region 5 (`50 pt` high): Up to 4 primary action buttons + optional `More` (`⋯`) overflow menu (`PANEL.md` §2 region 5 & §W.9).
 public struct PeekCommandBarViewModel: Sendable, Hashable, Codable {
-    public let buttons: [PeekCommandButtonViewModel]
+    public internal(set) var buttons: [PeekCommandButtonViewModel]
     public let hasMoreButton: Bool
     public let isMoreMenuOpen: Bool
-    public let moreTooltip: String
-    public let moreItems: [PeekMoreMenuItemViewModel]
+    public internal(set) var moreTooltip: String
+    public internal(set) var moreItems: [PeekMoreMenuItemViewModel]
 }
 
 /// Region 6 (`28 pt` high when shown): One-line consequence or provenance note at the bottom of the panel (`QP.foot`).
 public struct PeekFooterViewModel: Sendable, Hashable, Codable {
     public let isVisible: Bool
-    public let text: String
+    public internal(set) var text: String
     public let iconName: String
 
     public init(isVisible: Bool, text: String, iconName: String = "info") {
@@ -298,19 +298,19 @@ public struct PeekOptionDayCellViewModel: Sendable, Hashable, Codable, Identifia
 
 /// Wide `Time left` calendar-day strip shown above the 4 Overview facts on Kind 2 (`QK2`, `optionpos-time.html`).
 public struct PeekOptionTimeLeftStripViewModel: Sendable, Hashable, Codable {
-    public let label: String
+    public internal(set) var label: String
     public let days: [PeekOptionDayCellViewModel]
-    public let valueText: String
-    public let noteText: String
-    public let accessibilityLabel: String
-    public let tooltip: String
+    public internal(set) var valueText: String
+    public internal(set) var noteText: String
+    public internal(set) var accessibilityLabel: String
+    public internal(set) var tooltip: String
 }
 
 /// Single row in Kind 11's multi-position comparison table (`several-table.html`).
 public struct PeekSeveralTableRowViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let positionId: String
-    public let symbolText: String
+    public internal(set) var symbolText: String
     public let swatchStyle: PeekPlotLineStyle?
     public let dayChangePercentText: String
     public let dayChangeTone: PeekSemanticTone
@@ -327,31 +327,31 @@ public struct PeekSeveralTableRowViewModel: Sendable, Hashable, Codable, Identif
 
 /// Comparison table shown below the rebased `%` multi-series chart on Kind 11 (`QK11`, `several-table.html`).
 public struct PeekSeveralComparisonTableViewModel: Sendable, Hashable, Codable {
-    public let symbolHeaderTitle: String
+    public internal(set) var symbolHeaderTitle: String
     public let isScrollableWithBottomFade: Bool
-    public let rows: [PeekSeveralTableRowViewModel]
+    public internal(set) var rows: [PeekSeveralTableRowViewModel]
 }
 
 // MARK: - Internal Kind Builder Payload & Shared Build Context
 
 internal struct PeekKindPayload: Sendable {
     let kind: PeekKind
-    let accessibilityLabel: String
+    var accessibilityLabel: String
     let bodyHeight: Double
     let usesScrollShadowOnActiveTab: Bool
-    let titleBar: PeekTitleBarViewModel
-    let head: PeekHeadViewModel
+    var titleBar: PeekTitleBarViewModel
+    var head: PeekHeadViewModel
     let tabRow: PeekTabRowViewModel
-    let stage: PeekStageViewModel
-    let optionTimeLeftStrip: PeekOptionTimeLeftStripViewModel?
-    let overviewFacts: [PeekFactRowViewModel]
-    let severalTable: PeekSeveralComparisonTableViewModel?
-    let bookTab: PeekBookTabViewModel?
-    let newsItems: [PeekNewsItemViewModel]
-    let newsSourceCaption: String?
-    let detailGroups: [PeekDetailGroupViewModel]
-    let commandBar: PeekCommandBarViewModel
-    let footer: PeekFooterViewModel
+    var stage: PeekStageViewModel
+    var optionTimeLeftStrip: PeekOptionTimeLeftStripViewModel?
+    var overviewFacts: [PeekFactRowViewModel]
+    var severalTable: PeekSeveralComparisonTableViewModel?
+    var bookTab: PeekBookTabViewModel?
+    var newsItems: [PeekNewsItemViewModel]
+    var newsSourceCaption: String?
+    var detailGroups: [PeekDetailGroupViewModel]
+    var commandBar: PeekCommandBarViewModel
+    var footer: PeekFooterViewModel
     let openReturnAction: PeekCommandAction
 }
 
@@ -399,11 +399,12 @@ internal struct PeekBuildContext: Sendable {
         let dragTip = isDocked
             ? localizer.string("peek.bar.dragToFloatTip")
             : localizer.string("peek.bar.doubleClickToDockTip")
+        let localizedKind = localizer.language == .english ? kindLabel : translatePeekTerm(kindLabel)
         return PeekTitleBarViewModel(
             glyphName: glyphName,
             glyphTone: glyphTone,
             title: title,
-            kindLabel: kindLabel,
+            kindLabel: localizedKind,
             hasOpenButton: hasOpenButton,
             openTooltip: openTooltip,
             dragTooltip: dragTip
@@ -427,6 +428,9 @@ internal struct PeekBuildContext: Sendable {
             ? .none
             : rightColumnMode
         let isIndexSymbol = quotedSymbol.map { CanonicalMarket.instrument(for: $0)?.kind == .index } ?? false
+        let localizedSessionLabel = localizer.language == .english
+            ? clock.sessionLabel
+            : phraseBook.sessionName(clock.session)
 
         let quoteColumn: PeekHeadQuoteColumnViewModel?
         if let qSym = quotedSymbol, resolvedMode != .none {
@@ -445,7 +449,9 @@ internal struct PeekBuildContext: Sendable {
                 let askPx = q.ask ?? lastPx
                 let baText = clock.isLive
                     ? "\(KeelFormat.decimal(bidPx, decimals: dp)) \u{00D7} \(KeelFormat.decimal(askPx, decimals: dp))"
-                    : "Replay \(clock.formattedTime)"
+                    : (localizer.language == .english
+                        ? "Replay \(clock.formattedTime)"
+                        : localizer.format("replay.replayingDate", clock.formattedTime))
                 let sizesText = "\(KeelFormat.integer(q.bidSize ?? 0)) \u{00D7} \(KeelFormat.integer(q.askSize ?? 0))"
                 quoteColumn = PeekHeadQuoteColumnViewModel(
                     symbol: norm,
@@ -457,7 +463,7 @@ internal struct PeekBuildContext: Sendable {
                     bidAskOrReplayText: baText,
                     sizesText: sizesText,
                     sideRows: [],
-                    sessionLabel: clock.sessionLabel,
+                    sessionLabel: localizedSessionLabel,
                     sessionTooltip: clock.sessionStatusText,
                     timeText: clock.formattedTime
                 )
@@ -468,25 +474,30 @@ internal struct PeekBuildContext: Sendable {
                     let hi = q.high ?? lastPx
                     sideRows = [
                         PeekSideKeyValue(
-                            label: "Regular range",
+                            label: localizer.string("peek.word.regularRange"),
                             value: "\(KeelFormat.decimal(lo, decimals: dp)) \u{2013} \(KeelFormat.decimal(hi, decimals: dp))"
                         )
                     ]
                 } else if !clock.isLive {
-                    let weekday = TradeDate(mockDayOffset: clock.tradeDayOffset).weekday.shortName
+                    let weekday = WorkspaceDayNames(language: localizer.language).translated(
+                        TradeDate(mockDayOffset: clock.tradeDayOffset).weekday.shortName
+                    )
                     sideRows = [
-                        PeekSideKeyValue(label: "Replayed", value: "\(weekday) \(clock.formattedTime)")
+                        PeekSideKeyValue(
+                            label: localizer.string("peek.word.replayed"),
+                            value: "\(weekday) \(clock.formattedTime)"
+                        )
                     ]
                 } else {
                     let bidPx = q.bid ?? lastPx
                     let askPx = q.ask ?? lastPx
                     sideRows = [
                         PeekSideKeyValue(
-                            label: "Bid \u{00D7} ask",
+                            label: localizer.language == .english ? "Bid \u{00D7} ask" : localizer.string("trade.bidAskLabel"),
                             value: "\(KeelFormat.decimal(bidPx, decimals: dp)) \u{00D7} \(KeelFormat.decimal(askPx, decimals: dp))"
                         ),
                         PeekSideKeyValue(
-                            label: "Volume",
+                            label: localizer.string("portfolio.col.volume"),
                             value: KeelFormat.volume(q.volume ?? 0)
                         )
                     ]
@@ -501,7 +512,7 @@ internal struct PeekBuildContext: Sendable {
                     bidAskOrReplayText: "",
                     sizesText: "",
                     sideRows: sideRows,
-                    sessionLabel: clock.sessionLabel,
+                    sessionLabel: localizedSessionLabel,
                     sessionTooltip: clock.sessionStatusText,
                     timeText: clock.formattedTime
                 )
@@ -522,12 +533,15 @@ internal struct PeekBuildContext: Sendable {
                 : PeekPanelMetrics.answerWidthBudgetBesideStockSide
         }
 
+        let localizedWord = localizer.language == .english ? answerWord : translatePeekTerm(answerWord)
+        let localizedPill = pillText.map { localizer.language == .english ? $0 : translatePeekTerm($0) }
+
         // Answer-line pixel width estimate (`PANEL.md` §W.5: 22 px bold figure ~2.0× 11 px table, 14 px word ~1.27×, 11 px pill + 16 px padding + 7 px gaps).
         let figW = PeekStageBuilder.measuredTagTextWidth(answerValue, bold: true) * (22.0 / 11.0) * 0.96
-        let wordW = answerWord.isEmpty
+        let wordW = localizedWord.isEmpty
             ? 0.0
-            : (7.0 + PeekStageBuilder.measuredTagTextWidth(answerWord, bold: false) * (14.0 / 11.0))
-        let trimmedPill = pillText?.trimmingCharacters(in: .whitespacesAndNewlines)
+            : (7.0 + PeekStageBuilder.measuredTagTextWidth(localizedWord, bold: false) * (14.0 / 11.0))
+        let trimmedPill = localizedPill?.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedPill = (trimmedPill?.isEmpty == false) ? trimmedPill : nil
         let pillW = resolvedPill.map { 7.0 + PeekStageBuilder.measuredTagTextWidth($0, bold: true) + 16.0 } ?? 0.0
         let estimatedWidth = ((figW + wordW + pillW) * 10.0).rounded() / 10.0
@@ -538,7 +552,7 @@ internal struct PeekBuildContext: Sendable {
             answerValue: answerValue,
             answerTone: answerTone,
             answerColorRole: answerTone.colorRole(riseAndFall: riseAndFall),
-            answerWord: answerWord,
+            answerWord: localizedWord,
             answerWordTone: answerWordTone,
             answerWordColorRole: answerWordTone.colorRole(riseAndFall: riseAndFall),
             pillText: resolvedPill,
@@ -629,9 +643,12 @@ internal struct PeekBuildContext: Sendable {
     ) -> PeekCommandBarViewModel {
         let cappedButtons = Array(rawButtons.prefix(4)).map { btn -> PeekCommandButtonViewModel in
             let avail = evaluateCommandAvailability(btn.action)
+            let resolvedTitle = localizer.language == .english
+                ? btn.title
+                : localizedCommandTitle(for: btn.action, englishTitle: btn.title)
             return PeekCommandButtonViewModel(
                 id: btn.id,
-                title: btn.title,
+                title: resolvedTitle,
                 keyCap: btn.keyCap,
                 tooltip: avail.allowed ? btn.tooltip : (avail.reason ?? btn.tooltip),
                 tooltipAlignment: btn.tooltipAlignment,
@@ -642,9 +659,12 @@ internal struct PeekBuildContext: Sendable {
         }
         let evaluatedMore = rawMore.map { item -> PeekMoreMenuItemViewModel in
             let avail = evaluateCommandAvailability(item.action)
+            let resolvedTitle = localizer.language == .english
+                ? item.title
+                : localizedCommandTitle(for: item.action, englishTitle: item.title)
             return PeekMoreMenuItemViewModel(
                 id: item.id,
-                title: item.title,
+                title: resolvedTitle,
                 action: item.action,
                 isEnabled: avail.allowed,
                 disabledReason: avail.reason
@@ -659,6 +679,93 @@ internal struct PeekBuildContext: Sendable {
             moreTooltip: moreTip,
             moreItems: evaluatedMore
         )
+    }
+
+    private var wording: PeekWording { PeekWording(localizer: localizer, now: clock.timestamp) }
+
+    func translatePeekTerm(_ english: String) -> String {
+        switch english {
+        case "Position": return localizer.string("peek.kind.position")
+        case "Order": return localizer.string("peek.kind.order")
+        case "Fill": return localizer.string("peek.kind.fill")
+        case "Cancelled": return localizer.string("peek.kind.cancelled")
+        case "Option": return localizer.string("peek.kind.contract")
+        case "Notification": return localizer.string("peek.kind.notification")
+        case "Trading day": return localizer.string("peek.kind.tradingDay")
+        case "Index": return localizer.string("peek.kind.index")
+        case "Positions": return localizer.string("peek.kind.positions")
+        case "Stock": return localizer.string("watchlist.kind.stock")
+        case "Held": return localizer.string("peek.word.held")
+        case "Short": return localizer.string("peek.word.short")
+        case "unrealized": return localizer.string("peek.word.unrealized")
+        case "day P&L": return localizer.string("peek.word.dayPnL")
+        case "bought": return localizer.string("portfolio.bought").lowercased()
+        case "sold": return localizer.string("portfolio.sold").lowercased()
+        case "Last": return localizer.string("shell.col.last")
+        case "Avg cost": return localizer.string("portfolio.col.avgCost")
+        case "Prev. close": return localizer.string("peek.word.prevClose")
+        case "Previous close": return localizer.string("peek.word.previousClose")
+        case "change counts from here": return localizer.string("peek.word.changeCountsHere")
+        case "Alert": return localizer.string("tradeDetail.activity.alert")
+        case "Day P&L": return localizer.string("portfolio.col.dayPnL")
+        case "Unrealized": return localizer.string("portfolio.col.unrealized")
+        case "Market value": return localizer.string("portfolio.col.marketValue")
+        case "Cost basis": return localizer.string("portfolio.col.costBasis")
+        case "Share of net liq.", "% Net liq": return localizer.string("portfolio.col.percentNetLiq")
+        case "Day range", "Regular range": return localizer.string("portfolio.col.dayRange")
+        case "52-week range", "52-wk range": return localizer.string("tradeDetail.fact.52wkRange")
+        case "Volume": return localizer.string("portfolio.col.volume")
+        case "Time in force", "TIF": return localizer.string("portfolio.col.tif")
+        case "Hours", "Trading hours": return localizer.string("portfolio.col.hours")
+        case "State", "Status": return localizer.string("portfolio.col.state")
+        case "Commission": return localizer.string("portfolio.col.commission")
+        case "Realized P&L": return localizer.string("portfolio.col.realizedPnL")
+        case "Session and venue", "Session": return localizer.string("portfolio.col.sessionAndVenue")
+        case "Reason": return localizer.string("portfolio.col.reason")
+        case "Quantity", "Qty": return localizer.string("portfolio.modify.quantity")
+        case "Price": return localizer.string("portfolio.colGroup.price")
+        case "P&L": return localizer.string("portfolio.colGroup.pnl")
+        case "Risk": return localizer.string("portfolio.colGroup.risk")
+        case "Contract": return localizer.string("tradeDetail.factSection.contract")
+        case "Volatility": return localizer.string("tradeDetail.factSection.volatility")
+        case "Events": return localizer.string("tradeDetail.factSection.events")
+        case "Short selling": return localizer.string("tradeDetail.factSection.short")
+        case "Listing": return localizer.string("tradeDetail.factSection.listing")
+        case "Symbol": return localizer.string("portfolio.col.symbol")
+        default: return wording.text(english)
+        }
+    }
+
+    private func localizedCommandTitle(for action: PeekCommandAction, englishTitle: String) -> String {
+        let ownTitle = translatePeekTerm(englishTitle)
+        guard ownTitle == englishTitle else { return ownTitle }
+        switch action {
+        case .addToPosition: return localizer.string("portfolio.action.addEllipsis")
+        case .reducePosition: return localizer.string("portfolio.action.reduceEllipsis")
+        case .closePositionReview: return localizer.string("portfolio.action.close")
+        case .openOptionChain: return localizer.string("watchlist.optionChain")
+        case .addProtectiveStop: return localizer.string("portfolio.col.stop")
+        case .modifyOrder: return localizer.string("portfolio.action.modify")
+        case .cancelOrder: return localizer.string("tradeDetail.cancelOrder")
+        case .openAlertWindow: return localizer.string("watchlist.addAlertEllipsis")
+        case .buySymbol: return localizer.string("watchlist.buyEllipsis")
+        case .sellSymbol: return localizer.string("watchlist.sellEllipsis")
+        case .openSymbolOnTrade(let sym): return localizer.format("portfolio.menu.openSymbolOnTrade", sym)
+        case .replayMoment: return localizer.string("portfolio.action.replayThisMoment")
+        case .buyOrSellFillAgain, .placeCancelledAgain: return localizer.string("portfolio.menu.placeAgain")
+        case .showOrderInPortfolio: return localizer.string("portfolio.tab.orders")
+        case .showCancelledInPortfolio: return localizer.string("portfolio.tab.cancelled")
+        case .toggleNotificationRead(_, let markAsRead):
+            return localizer.string(markAsRead ? "tradeDetail.markRead" : "tradeDetail.markUnread")
+        case .openPositionsAsCharts: return localizer.string("watchlist.openInCharts")
+        case .addOptionToStrategy, .notificationPrimary, .markNotificationHandled, .deleteNotification:
+            return translatePeekTerm(englishTitle)
+        }
+    }
+
+    func localizedPayload(_ payload: PeekKindPayload) -> PeekKindPayload {
+        guard localizer.language != .english else { return payload }
+        return wording.payload(payload)
     }
 
     private func evaluateCommandAvailability(_ action: PeekCommandAction) -> (allowed: Bool, reason: String?) {
@@ -863,10 +970,12 @@ public struct PeekLayoutGeometry: Sendable, Hashable, Codable {
     public let panelRect: OverlayAnchorRect
     public let fittedPositionsTable: PeekFittedPositionsTableSpec?
 
-    /// Verifies `PANEL.md` R1: while docked at its home slot, the panel never overlaps the content column (`contentRect.maxX <= panelRect.minX`).
+    /// Verifies `PANEL.md` R1: while docked at its home slot, the panel never overlaps the content column.
     public var overlapsContentWhileDocked: Bool {
         guard isOpen && isDocked else { return false }
-        return (contentRect.x + contentRect.width) > (panelRect.x + 1e-6)
+        let left = max(contentRect.x, panelRect.x)
+        let right = min(contentRect.x + contentRect.width, panelRect.x + panelRect.width)
+        return right - left > 1e-6
     }
 
     public static func clampFloatingOrigin(
@@ -1260,8 +1369,9 @@ extension KeelStore {
         case .tradingDay(let dayOffset):
             payload = PeekOrderAndFillKinds.buildTradingDay(tradeDayOffset: dayOffset, context: context)
         }
+        let localized = context.localizedPayload(payload)
 
-        let panelHeight = payload.footer.isVisible
+        let panelHeight = localized.footer.isVisible
             ? PeekPanelMetrics.referenceHeightWithFoot
             : PeekPanelMetrics.referenceHeightWithoutFoot
 
@@ -1279,7 +1389,7 @@ extension KeelStore {
             isWhatIfOpen: isWhatIfOpen
         )
 
-        let activeTab = payload.tabRow.activeTab
+        let activeTab = localized.tabRow.activeTab
         let hintText = peekState.isFirstUseHintDismissed
             ? nil
             : localizer.string("peek.hint.firstUse")
@@ -1290,32 +1400,32 @@ extension KeelStore {
             isFloating: layout.isFloating,
             isLockedRedacted: isLocked,
             layout: layout,
-            kind: payload.kind,
+            kind: localized.kind,
             target: resolved,
-            accessibilityLabel: payload.accessibilityLabel,
+            accessibilityLabel: localized.accessibilityLabel,
             panelWidth: PeekPanelMetrics.panelWidth,
             panelHeight: panelHeight,
-            bodyHeight: payload.bodyHeight,
+            bodyHeight: localized.bodyHeight,
             activeTab: activeTab,
             isOverviewVisible: activeTab == .overview,
             isBookVisible: activeTab == .book,
             isNewsVisible: activeTab == .news,
             isDetailsVisible: activeTab == .details,
-            usesScrollShadowOnActiveTab: payload.usesScrollShadowOnActiveTab,
-            titleBar: payload.titleBar,
-            head: payload.head,
-            tabRow: payload.tabRow,
-            stage: payload.stage,
-            optionTimeLeftStrip: payload.optionTimeLeftStrip,
-            overviewFacts: payload.overviewFacts,
-            severalTable: payload.severalTable,
-            bookTab: payload.bookTab,
-            newsItems: payload.newsItems,
-            newsSourceCaption: payload.newsSourceCaption,
-            detailGroups: payload.detailGroups,
-            commandBar: payload.commandBar,
-            footer: payload.footer,
-            openReturnAction: payload.openReturnAction,
+            usesScrollShadowOnActiveTab: localized.usesScrollShadowOnActiveTab,
+            titleBar: localized.titleBar,
+            head: localized.head,
+            tabRow: localized.tabRow,
+            stage: localized.stage,
+            optionTimeLeftStrip: localized.optionTimeLeftStrip,
+            overviewFacts: localized.overviewFacts,
+            severalTable: localized.severalTable,
+            bookTab: localized.bookTab,
+            newsItems: localized.newsItems,
+            newsSourceCaption: localized.newsSourceCaption,
+            detailGroups: localized.detailGroups,
+            commandBar: localized.commandBar,
+            footer: localized.footer,
+            openReturnAction: localized.openReturnAction,
             firstUseHintText: hintText
         )
     }

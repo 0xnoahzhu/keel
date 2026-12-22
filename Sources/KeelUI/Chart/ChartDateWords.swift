@@ -1,0 +1,57 @@
+import Foundation
+import KeelDomain
+import Synchronization
+
+/// Writes the dates that the chart geometry labels in English (`"Dec 4"`, `"Dec 2026"`, `"Dec 4 · 3:25 AM"`) in the
+/// user's language. Times stay as they are: every clock in Keel shows `3:25 AM`.
+public struct ChartDateWords: Sendable, Hashable {
+    /// `nil` keeps the labels of the geometry.
+    public let localeIdentifier: String?
+
+    private static let cache = Mutex<[String: String]>([:])
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    public init(localeIdentifier: String?) {
+        self.localeIdentifier = localeIdentifier
+    }
+
+    public func shown(_ label: String) -> String {
+        guard let localeIdentifier, let first = label.first, first.isUppercase else { return label }
+        let key = "\(localeIdentifier)|\(label)"
+        if let known = Self.cache.withLock({ $0[key] }) { return known }
+        let text = written(label, locale: Locale(identifier: localeIdentifier))
+        Self.cache.withLock { cache in
+            if cache.count > 2_000 { cache.removeAll(keepingCapacity: true) }
+            cache[key] = text
+        }
+        return text
+    }
+
+    private func written(_ label: String, locale: Locale) -> String {
+        guard let match = label.wholeMatch(of: #/([A-Z][a-z]{2}) (\d{1,2}|\d{4})( \x{00B7} .+)?/#),
+              let month = Self.months.firstIndex(of: String(match.1)),
+              let number = Int(match.2) else {
+            return label
+        }
+        let isYear = number > 31
+        let day = TradeDate(
+            year: isYear ? number : TradeDate.canonicalMockToday.year,
+            month: month + 1,
+            day: isYear ? 15 : max(1, number)
+        )
+        var style = Date.FormatStyle(locale: locale)
+        style.timeZone = TradeDate.easternTimeZone
+        style = isYear ? style.year().month(.abbreviated) : style.month(.abbreviated).day()
+        return day.easternDate(hour: 12, minute: 0).formatted(style) + (match.3.map(String.init) ?? "")
+    }
+}
+
+extension ChartCanvasModel {
+    /// The same chart with its dates in the language of `localeIdentifier`; English is what the geometry writes.
+    public func withDates(inLocale localeIdentifier: String) -> ChartCanvasModel {
+        guard localeIdentifier != "en" else { return self }
+        var copy = self
+        copy.dateLocaleIdentifier = localeIdentifier
+        return copy
+    }
+}

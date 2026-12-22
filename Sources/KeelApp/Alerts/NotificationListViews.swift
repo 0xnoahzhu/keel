@@ -551,8 +551,14 @@ final class AlertsScrollColumn: NSScrollView {
         fatalError("Programmatic AppKit only")
     }
 
-    /// Gives the contents the height they need, at least that of the column.
-    func fit(_ contentHeight: CGFloat) {
-        documentView?.frame = CGRect(x: 0, y: 0, width: contentSize.width, height: max(contentHeight, contentSize.height))
+    /// Gives the contents the height they need, at least that of the column. A scroll bar that takes room of its own
+    /// (a Mac with a mouse) makes the column narrower as soon as it shows, so the contents are measured again.
+    func fit(_ contentHeight: (CGFloat) -> CGFloat) {
+        for _ in 0..<2 {
+            let width = contentSize.width
+            documentView?.frame = CGRect(x: 0, y: 0, width: width, height: max(contentHeight(width), contentSize.height))
+            tile()
+            if contentSize.width == width { return }
+        }
     }
 }

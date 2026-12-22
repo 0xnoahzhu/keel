@@ -87,6 +87,11 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// The names of open, high, low and close: `O H L C`.
+    public var priceLabels = ["O", "H", "L", "C"] {
+        didSet { needsDisplay = true }
+    }
+
     public var volPrefixLabel: String = "Vol" {
         didSet { needsDisplay = true }
     }
@@ -121,7 +126,9 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
             setAccessibilityLabel("")
             return
         }
-        let summary = "\(vm.timeLabel) O \(vm.openText) H \(vm.highText) L \(vm.lowText) C \(vm.closeText) \(vm.changeSummaryText) \(volPrefixLabel) \(vm.volumeText)"
+        let prices = zip(priceLabels, [vm.openText, vm.highText, vm.lowText, vm.closeText])
+            .map { "\($0) \($1)" }.joined(separator: " ")
+        let summary = "\(vm.timeLabel) \(prices) \(vm.changeSummaryText) \(volPrefixLabel) \(vm.volumeText)"
         setAccessibilityLabel(summary)
     }
 
@@ -137,7 +144,12 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
     }
 
     /// What gives way when the width is short, so that the moving averages stay: the date first, then the volume.
-    static func shownParts(of vm: ChartReadoutDisplayModel, volumeLabel: String, width: CGFloat) -> (time: Bool, volume: Bool) {
+    static func shownParts(
+        of vm: ChartReadoutDisplayModel,
+        priceLabels: [String] = ["O", "H", "L", "C"],
+        volumeLabel: String,
+        width: CGFloat
+    ) -> (time: Bool, volume: Bool) {
         let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
         let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
         let maFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
@@ -145,7 +157,8 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
             ceil(KeelTypography.measureSingleLine(text, font: font).width)
         }
         func pair(_ key: String, _ value: String) -> CGFloat { measure(key, labelFont) + measure(value, numFont) + 13 }
-        var needed = 10 + pair("O", vm.openText) + pair("H", vm.highText) + pair("L", vm.lowText) + pair("C", vm.closeText)
+        let prices = zip(priceLabels, [vm.openText, vm.highText, vm.lowText, vm.closeText])
+        var needed = 10 + prices.reduce(0) { $0 + pair($1.0, $1.1) }
             + measure(vm.changeSummaryText, numFont) + 10 + 6
         if let tag = vm.tagText, !tag.isEmpty {
             needed += KeelTagView.measuredSize(for: KeelTagModel(text: tag, tone: .neutral, isCompact: true)).width + 12
@@ -172,7 +185,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         var x: CGFloat = 10
         let h = bounds.height
 
-        let shown = Self.shownParts(of: vm, volumeLabel: volPrefixLabel, width: bounds.width)
+        let shown = Self.shownParts(of: vm, priceLabels: priceLabels, volumeLabel: volPrefixLabel, width: bounds.width)
         if shown.time {
             let measuredTimeW = ceil(KeelTypography.measureSingleLine(vm.timeLabel, font: numFont).width) + 2
             let timeColW = bounds.width >= 680 ? max(150, measuredTimeW) : measuredTimeW
@@ -196,10 +209,9 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
             x += vw + 10
         }
 
-        drawKeyValue("O", vm.openText)
-        drawKeyValue("H", vm.highText)
-        drawKeyValue("L", vm.lowText)
-        drawKeyValue("C", vm.closeText)
+        for (name, price) in zip(priceLabels, [vm.openText, vm.highText, vm.lowText, vm.closeText]) {
+            drawKeyValue(name, price)
+        }
 
         if x + 36 < bounds.width - 10 {
             let chgColor: NSColor = vm.direction > 0 ? theme.rise : (vm.direction < 0 ? theme.fall : theme.muted)

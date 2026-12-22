@@ -410,10 +410,11 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         )
 
         let phraseBook = PhraseBook(localizer: localizer)
-        let asOf = projected.figures.asOfLabel ?? "now"
+        let dayNames = WorkspaceDayNames(language: localizer.language)
+        let asOf = projected.figures.asOfLabel ?? localizer.string("tradeDetail.now").lowercased()
         let localizedStamp: String
         if let replayDayLabel {
-            localizedStamp = localizer.format("account.stampReplay", asOf, replayDayLabel)
+            localizedStamp = localizer.format("account.stampReplay", asOf, dayNames.translated(replayDayLabel))
         } else if isFrozen {
             localizedStamp = phraseBook.frozenSince(lostConnectionAtLabel ?? asOf)
         } else {
@@ -503,7 +504,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
                 band: (isReplay || layout == .line) ? nil : projected.cushionBand,
                 word: (isReplay || layout == .line) ? nil : bandWord,
                 barPct: (isReplay || layout == .line) ? nil : projected.cushionBarPercent,
-                extraTipSuffix: (layout == .line && !isReplay) ? "Now: \(bandWord)." : nil
+                extraTipSuffix: (layout == .line && !isReplay) ? localizer.format("account.bandNow", bandWord) : nil
             ),
             makeTile(
                 .buyingPower,
@@ -543,8 +544,8 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
 
         // Margin Outlook Popover (`account.margin`)
         let rawOutlook = projected.marginOutlook
-        let dayNames = ["Mon", "Tue", "Wed", "Thu"]
-        let upcomingTrades: [MarginDayTradeForecastItem] = dayNames.enumerated().map { idx, day in
+        let dayTokens = ["Mon", "Tue", "Wed", "Thu"]
+        let upcomingTrades: [MarginDayTradeForecastItem] = dayTokens.enumerated().map { idx, day in
             let countString: String
             if rawOutlook.upcomingDayTrades.indices.contains(idx) {
                 countString = String(rawOutlook.upcomingDayTrades[idx])
@@ -553,24 +554,25 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             }
             return MarginDayTradeForecastItem(
                 id: "ac-dt\(idx)",
-                dayLabel: day,
+                dayLabel: dayNames.translated(day),
                 countText: countString
             )
         }
-        let peLabel = projected.figures.postExpiration?.expiryLabel ?? "Dec 18"
+        let engineText = EngineText(localizer: localizer)
+        let peLabel = dayNames.translated(projected.figures.postExpiration?.expiryLabel ?? "Dec 18")
         let marginOutlookVM = MarginOutlookPopoverViewModel(
             isOpen: isMarginPopoverOpen,
             lookAheadTitle: localizer.string("account.marginLookAheadTitle"),
-            lookAheadWhenText: rawOutlook.lookAheadWhenLabel,
+            lookAheadWhenText: engineText.explained(rawOutlook.lookAheadWhenLabel),
             lookAheadExcessLiquidityText: rawOutlook.lookAheadExcessLiquidityText,
             lookAheadInitialMarginText: rawOutlook.lookAheadInitialMarginText,
             lookAheadMaintenanceMarginText: rawOutlook.lookAheadMaintenanceMarginText,
             lookAheadAvailableFundsText: rawOutlook.lookAheadAvailableFundsText,
-            lookAheadHelpText: rawOutlook.lookAheadHelpText,
+            lookAheadHelpText: engineText.explained(rawOutlook.lookAheadHelpText),
             postExpirationTitle: localizer.format("account.marginPostExpiryTitle", peLabel),
             postExpirationExcessLiquidityText: rawOutlook.postExpirationExcessLiquidityText,
             postExpirationMarginText: rawOutlook.postExpirationMarginText,
-            postExpirationHelpText: rawOutlook.postExpirationHelpText,
+            postExpirationHelpText: engineText.explained(rawOutlook.postExpirationHelpText),
             cushionText: rawOutlook.cushionText,
             cushionBand: rawOutlook.cushionBand,
             cushionTone: SemanticValueTone.forCushionBand(rawOutlook.cushionBand),
@@ -698,7 +700,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             return WhatIfContributorRowViewModel(
                 id: row.id,
                 underlyingSymbol: row.underlyingSymbol,
-                label: row.label,
+                label: EngineText(localizer: localizer).explained(row.label),
                 formattedPnL: KeelFormat.signed(row.scenarioPnL, decimals: 2),
                 tone: tone,
                 colorRole: tone.colorRole(riseAndFall: riseAndFall),

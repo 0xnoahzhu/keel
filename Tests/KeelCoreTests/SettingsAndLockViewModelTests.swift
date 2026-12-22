@@ -685,7 +685,7 @@ struct SettingsAndLockViewModelTests {
 
     @Test("Touch ID asks only after a press of its button, and is not offered with PIN only")
     func touchID() async throws {
-        let finger = MockBiometricAuth(queuedResults: [.failed(reason: "no match"), .authenticated])
+        let finger = MockBiometricAuth(queuedResults: [.failed(reason: "no match"), .authenticated, .authenticated])
         try await Support.withStore(effects: .silent(biometricAuth: finger)) { store in
             let lock = LockScreenViewModel(store: store)
             #expect(await store.lockWorkspace())
@@ -701,13 +701,22 @@ struct SettingsAndLockViewModelTests {
             await lock.handleKey(key(.return))
             #expect(!store.isLocked)
             #expect(finger.authenticateCallCount == 2)
+            #expect(finger.lastLocalizedReason == "Unlock Keel")
+
+            // The sheet of macOS says why in the user's language.
+            try await store.changeSetting(.language(.simplifiedChinese))
+            #expect(await store.lockWorkspace())
+            await lock.unlockWithTouchID()
+            #expect(!store.isLocked)
+            #expect(finger.lastLocalizedReason == "\u{89E3}\u{9501} Keel")
+            try await store.changeSetting(.language(.english))
 
             try await store.changeSetting(.unlockMethod(.pinOnly))
             #expect(await store.lockWorkspace())
             #expect(!lock.showsTouchID)
             await lock.unlockWithTouchID()
             #expect(store.isLocked)
-            #expect(finger.authenticateCallCount == 2)
+            #expect(finger.authenticateCallCount == 3)
         }
     }
 

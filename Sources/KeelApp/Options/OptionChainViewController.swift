@@ -65,7 +65,7 @@ public final class OptionChainViewController: NSViewController {
         self.viewModel = initialVM
         let loc = store.localizer
 
-        self.surfaceView = OptionChainSurfaceView(theme: theme)
+        self.surfaceView = OptionChainSurfaceView(accessibilityTitle: loc.string("trade.options"), theme: theme)
         self.headerView = OptionUnderlyingHeaderView(
             header: initialVM.header,
             isTradable: initialEnv.underlying.isTradable,
@@ -970,13 +970,13 @@ private final class OptionChainSurfaceView: KeelFlippedView, KeelThemeable {
 
     var onLayout: (() -> Void)?
 
-    init(theme: KeelTheme) {
+    init(accessibilityTitle: String, theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Options")
+        setAccessibilityLabel(accessibilityTitle)
     }
 
     @available(*, unavailable)

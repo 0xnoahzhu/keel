@@ -207,14 +207,14 @@ public struct ChartIntervalGroupDisplayModel: Sendable, Hashable, Identifiable {
                 let pinned = pinnedIds.contains(s.id)
                 return Item(
                     id: s.id,
-                    shortLabel: s.shortLabel,
-                    longLabel: s.longLabel,
+                    shortLabel: s.localizedShortLabel(using: loc),
+                    longLabel: s.localizedLongLabel(using: loc),
                     isSelected: s.id == activeSpec.id,
                     isPinned: pinned,
-                    pinStarTooltip: loc.format(pinned ? "trade.unpinIntervalTip" : "trade.pinIntervalTip", s.longLabel)
+                    pinStarTooltip: loc.format(pinned ? "trade.unpinIntervalTip" : "trade.pinIntervalTip", s.localizedLongLabel(using: loc))
                 )
             }
-            return ChartIntervalGroupDisplayModel(title: g.title, footnote: g.footnote, items: items)
+            return ChartIntervalGroupDisplayModel(title: g.localizedTitle(using: loc), footnote: g.footnote(using: loc), items: items)
         }
     }
 }
@@ -870,6 +870,14 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
 
     public let store: KeelStore
 
+    /// What VoiceOver calls the strip of pinned intervals.
+    public var intervalGroupLabel = "" {
+        didSet {
+            guard oldValue != intervalGroupLabel else { return }
+            pinnedStripView.setAccessibilityLabel(intervalGroupLabel)
+        }
+    }
+
     public var displayModel: ChartToolbarDisplayModel? {
         didSet {
             syncControls()
@@ -1017,11 +1025,12 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     }
 
     public func presentMeasureMenu() {
+        let loc = store.localizer
         let active = displayModel?.activeTool
         let items: [ContextMenuItemSpec] = MeasureKind.allCases.map { kind in
             TradeMenuSpecCodec.checkable(
                 actionId: "ch-meas:\(kind.rawValue)",
-                title: kind.title,
+                title: kind.localizedTitle(using: loc),
                 isChecked: active == .measure(kind)
             )
         }
@@ -1029,11 +1038,12 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     }
 
     public func presentPatternsMenu() {
+        let loc = store.localizer
         let active = displayModel?.activeTool
         func patItem(_ kind: PatternKind) -> ContextMenuItemSpec {
             TradeMenuSpecCodec.checkable(
                 actionId: "ch-pat:\(kind.rawValue)",
-                title: kind.title,
+                title: kind.localizedTitle(using: loc),
                 isChecked: active == .pattern(kind)
             )
         }
@@ -1214,6 +1224,14 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
             x += w
         }
         return out
+    }
+
+    override public func accessibilityChildren() -> [Any]? {
+        zip(chips, chipRects()).map { chip, rect in
+            KeelChoiceElement.make(label: chip.tooltip, rect: rect, in: self, isSelected: chip.isSelected) { [weak self] in
+                self?.onSelectInterval?(chip.id)
+            }
+        }
     }
 
     override public var intrinsicContentSize: NSSize {

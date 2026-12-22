@@ -154,7 +154,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let underlyingSymbol = contract.symbol
         let spec = ChartIntervalCatalog.spec(for: selectedIntervalId)
         self.currentInterval = spec.barInterval
-        intervalButton.title = spec.shortLabel
+        intervalButton.title = spec.localizedShortLabel(using: store.localizer)
 
         let stockContract = CanonicalMarket.contract(for: underlyingSymbol) ?? contract
         let tick = stockContract.minTick
@@ -377,7 +377,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             pinnedBar: pinnedBarIndex.map { ChartPinnedBar(barIndex: $0) },
             includePrices: includePrices,
             cornerNote: ticketChart?.cornerNote ?? fallbackCornerNote
-        )
+        ).withDates(inLocale: localizer.language.localeIdentifier)
 
         // 3. Configure chart header & OHLC readout
         let lastStr = lastPrice > 0 ? KeelFormat.decimal(lastPrice, decimals: dp) : KeelFormat.emDash

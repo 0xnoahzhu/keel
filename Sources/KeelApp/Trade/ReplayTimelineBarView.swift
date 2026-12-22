@@ -265,7 +265,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         let starts = vm.axis.dayInfo.startsLabel ?? vm.dateLabel
         dateButton.customToolTip = loc.format(
             vm.axis.dayInfo.isHalfDay ? "replayBar.chooseHalfDay" : "replayBar.chooseDay",
-            starts
+            store.explained(starts)
         )
 
         previousDayButton.accessibilityTitle = labels.replayPreviousDayLabel()

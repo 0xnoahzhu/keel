@@ -71,7 +71,8 @@ public final class PortfolioPageViewController: NSViewController {
             viewModel: initialVM.accountHeader,
             isQuickLookHintVisible: true,
             quickLookHintText: loc.string("portfolio.quickLookHint"),
-            hideHintAccessibilityLabel: loc.string("portfolio.hideHint"),
+            hideHintAccessibilityLabel: loc.string("portfolio.hideQuickLookHint"),
+            summaryAccessibilityLabel: loc.string("account.a11ySummary"),
             theme: theme
         )
         self.whatIfStressView = WhatIfStressView(
@@ -104,7 +105,7 @@ public final class PortfolioPageViewController: NSViewController {
             localizer: loc,
             theme: theme
         )
-        self.surfaceView = PortfolioSurfaceView(theme: theme)
+        self.surfaceView = PortfolioSurfaceView(accessibilityTitle: loc.string("page.portfolio"), theme: theme)
 
         super.init(nibName: nil, bundle: nil)
 
@@ -144,8 +145,10 @@ public final class PortfolioPageViewController: NSViewController {
         let nextVM = store.portfolioViewModelImmediate(cachedLedgerGroups: cachedLedgerGroups)
         viewModel = nextVM
 
+        surfaceView.setAccessibilityLabel(loc.string("page.portfolio"))
+        accountSummaryView.summaryAccessibilityLabel = loc.string("account.a11ySummary")
         accountSummaryView.quickLookHintText = loc.string("portfolio.quickLookHint")
-        accountSummaryView.hideHintAccessibilityLabel = loc.string("portfolio.hideHint")
+        accountSummaryView.hideHintAccessibilityLabel = loc.string("portfolio.hideQuickLookHint")
         accountSummaryView.isQuickLookHintVisible = isQuickLookHintVisible
         accountSummaryView.viewModel = nextVM.accountHeader
 
@@ -921,13 +924,13 @@ private final class PortfolioSurfaceView: KeelFlippedView, KeelThemeable {
 
     var onLayout: (() -> Void)?
 
-    init(theme: KeelTheme) {
+    init(accessibilityTitle: String, theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Portfolio")
+        setAccessibilityLabel(accessibilityTitle)
     }
 
     @available(*, unavailable)

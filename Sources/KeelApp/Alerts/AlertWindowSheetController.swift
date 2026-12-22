@@ -515,6 +515,7 @@ final class AlertPreviewColumnView: AlertsSurfaceView {
         legend.isHidden = !hasCount || series == nil
         chart.isHidden = series == nil
         if let series {
+            chart.dateLocaleIdentifier = model.store.localizer.language.localeIdentifier
             chart.show(
                 series,
                 isRising: model.isRising,

@@ -323,6 +323,7 @@ public final class TradeDetailViewController: NSViewController {
 
     private func applyViewModel() {
         let loc = store.localizer
+        tabBar.setAccessibilityLabel(viewModel.title)
         tabBar.tabs = viewModel.tabs.map { KeelTabItem(id: $0.id.rawValue, title: $0.title) }
         tabBar.selectedTabId = viewModel.activeTab.rawValue
         titleLabel.text = viewModel.title

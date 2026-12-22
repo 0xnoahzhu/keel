@@ -6,6 +6,7 @@ import AppKit
 public final class KeelChip: NSView, KeelThemeable {
     public var title: String {
         didSet {
+            if !hasOwnAccessibilityLabel { super.setAccessibilityLabel(title) }
             invalidateIntrinsicContentSize()
             needsDisplay = true
         }
@@ -41,6 +42,7 @@ public final class KeelChip: NSView, KeelThemeable {
 
     private var isHovered = false
     private var isRemoveHovered = false
+    private var hasOwnAccessibilityLabel = false
     private var trackingAreaRef: NSTrackingArea?
 
     public init(
@@ -65,7 +67,8 @@ public final class KeelChip: NSView, KeelThemeable {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(accessibilityLabel ?? title)
+        hasOwnAccessibilityLabel = accessibilityLabel != nil
+        super.setAccessibilityLabel(accessibilityLabel ?? title)
     }
 
     @available(*, unavailable)
@@ -120,6 +123,23 @@ public final class KeelChip: NSView, KeelThemeable {
         isHovered = false
         isRemoveHovered = false
         needsDisplay = true
+    }
+
+    override public func setAccessibilityLabel(_ accessibilityLabel: String?) {
+        hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false
+        super.setAccessibilityLabel(accessibilityLabel)
+    }
+
+    override public func accessibilityPerformPress() -> Bool {
+        guard isEnabled, onSelect != nil || onRemove != nil else { return false }
+        if let onSelect { onSelect() } else { onRemove?() }
+        return true
+    }
+
+    override public func accessibilityPerformDelete() -> Bool {
+        guard isEnabled, showsRemoveButton, let onRemove else { return false }
+        onRemove()
+        return true
     }
 
     override public func mouseDown(with event: NSEvent) {

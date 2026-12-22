@@ -51,11 +51,14 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
         mainHeight + timeAxisHeight + (hasPane ? paneGap + paneHeight : 0)
     }
 
+    /// The language of the dates below the chart.
+    var dateLocaleIdentifier = "en"
+
     func show(_ next: AlertPreviewSeries, isRising: Bool, summary: String, levelTooltip: String, lastPriceTooltip: String) {
         self.levelTooltip = levelTooltip
         self.lastPriceTooltip = lastPriceTooltip
         series = next
-        canvas.model = Self.model(for: next, isRising: isRising, summary: summary)
+        canvas.model = Self.model(for: next, isRising: isRising, summary: summary).withDates(inLocale: dateLocaleIdentifier)
         needsLayout = true
     }
 

@@ -259,7 +259,10 @@ public struct PhraseBook: Sendable, Hashable {
                 return TradeActionGate(
                     isAllowed: false,
                     blockReason: .replayingPastDay(tradeDateLabel: replayDayLabel),
-                    reason: localizer.format("phrase.gateReplayingDay", replayDayLabel)
+                    reason: localizer.format(
+                        "phrase.gateReplayingDay",
+                        WorkspaceDayNames(language: localizer.language).translated(replayDayLabel)
+                    )
                 )
             }
             let hm = KeelFormat.timeOfDay(minute: replayCalendarMinuteET)
