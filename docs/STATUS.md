@@ -2,16 +2,17 @@
 
 **As of 2026-12-21, 09:10 Pacific time.** This page is rewritten at each milestone; the date above says how old it is. The past is in [HISTORY.md](HISTORY.md), the standing rules in [DECISIONS.md](DECISIONS.md). The page as it stood before the owner chose a design: [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
-## Newest state (2026-12-22, 03:10 Pacific)
+## Newest state (2026-12-22, 07:40 Pacific)
 
-Since about 03:10 several steps are built at the same time, each in its own copy, and Claude sessions take over while agy has no quota (`docs/dev/README.md`). At 03:01 fourteen steps of what are now 37 were in `main`; no screen of the app exists yet.
+The pages below this section were written before development started and are out of date where they say "design only".
 
-The page below this section was written before development started and is out of date where it says "design only".
-
-- **Development runs unattended** since 2026-12-21 (`docs/dev/README.md`): agy writes the code, 34 milestones in `docs/dev/milestones.tsv`; the commits named after them show what is done. At 01:48 thirteen were: the domain model, trading hours, order rules, charts, option maths, alerts, storage, the lock, the broker interface with the simulated broker, and the changes that the paper Gateway made necessary. The interface comes after the logic, IB's wire protocol last. No interface exists yet, and nobody has read the finished code line by line except agy's second session.
-- **The paper Gateway** was read on 2026-12-21 and 22, what-if previews included; the owner placed the test orders. What it answered: `docs/dev/GATEWAY-FACTS.md`. Still being recorded: TSLA's fill at the open, how an expired day order is reported, and whether finished orders and fills of earlier days are given.
-- **Design, newest change:** the sidebar shows one list at a time, every list sorts by its column heads, lists and symbols are dragged into order (`docs/DECISIONS.md`, 2026-12-22; canvas version `1797933167-74a5`); at the owner's wish the menus no longer sort, and New List and Manage Lists have one place in the window. On the rest of it the owner has said nothing yet.
-- **Waits for the owner:** nothing blocks the work. Open for later: whether older fills are imported from IB statements (after the check above).
+- **29 of the 38 steps are in `main`** (`docs/dev/milestones.tsv`; the commits named after them show which): the market model with trading hours, orders, charts, option math and alerts; storage and the lock; the simulated broker; the view models; seven languages; IB's wire codec with its mock gateway; and of the interface the window, Portfolio, the upper half of Trade, the order window with its review, the option chain, the settings, the lock screen and the packaging.
+- **Built and waiting for their turn:** the preview panel, the lower half of Trade with Charts, the alert window with the notifications, the session of the IB client, and the repairs from the review of the broker's model. After them come the review of the simulated order matching, the mock gateway's full play, IB's data as Keel's broker, a last pass over all texts, and an audit of what is missing.
+- **How:** agy writes the code, several steps at the same time, each in its own copy; Claude sessions take over while agy has no quota (`docs/dev/README.md`).
+- **Not checked yet:** nobody has opened the app and worked with it; what is known comes from tests and from pictures drawn without a window. The code has not been read line by line. Nothing was tested against a real Gateway except by the assistant's own reading scripts.
+- **The paper Gateway** was read on 2026-12-21 and 22, what-if previews included; the owner placed the test orders. What it answered: `docs/dev/GATEWAY-FACTS.md`. Still being recorded: how an expired day order is reported, and whether finished orders and fills of earlier days are given.
+- **The repository is on GitHub** since 2026-12-22, public, and holds English only (`docs/DECISIONS.md`, last entries).
+- **Waits for the owner:** nothing blocks the work. Open for later: whether older fills are imported from IB statements.
 
 ## In one paragraph
 

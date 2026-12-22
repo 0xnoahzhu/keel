@@ -1,3 +1,4 @@
+// Texts in other languages are written as escapes: the repository holds them only in the *.lproj files.
 import Foundation
 import Testing
 @testable import KeelDomain

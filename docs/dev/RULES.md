@@ -10,7 +10,7 @@ Keel is a native macOS trading client for US stocks, ETFs and their listed optio
 6. **Behaviour comes from the documents**: `design/docs/FEATURE-SPEC.md`, `IB-INTERFACES.md`, `HOURS-SPEC.md`, `LOCK-SPEC.md`, and `design/r13/*.md` (order types, order window, alerts, lock screen, preview panel). Where a document is silent or two disagree, do not guess: write it under Questions in your report.
 7. **Stay inside this repository.** Read nothing and write nothing outside it. `docs/` and `design/` are the record: read them, change only `docs/dev/`. Do not open `design/project/*.dc.html` (built boards, megabytes each); the readable mockup source is under `design/kit/`.
 8. **No git commit, no push, no installs, no downloads, no accepting of agreements.**
-9. **Swift 6.4, macOS 27, Swift Package Manager**, strict concurrency, no warnings, no force unwraps outside tests. Names and comments in US English.
+9. **Swift 6.4, macOS 27, Swift Package Manager**, strict concurrency, no warnings, no force unwraps outside tests. Everything is written in US English: names, comments, tests, reports and documents. Other languages stand only in the `*.lproj` files; a test that expects such a text writes it with escapes (`\u{...}`). `accept.sh` checks it.
 10. **Every task ends** with `swift build` and `swift test` passing and a report `docs/dev/reports/<task>.md`: what was built, the public interface, the tests, what is not done, Questions. Say plainly what fails or was skipped.
 11. **No personal data anywhere:** no names, mail addresses, account numbers or keys. Test accounts look like `DU0000000`.
 
