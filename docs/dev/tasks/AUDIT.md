@@ -14,5 +14,7 @@ Check each; what still holds goes into the gap steps.
 - The `IB` tag of the scanner lists in the list popover: the mockup's is lighter than the popover and its text has the ink colour; the app's is darker and grey (`reference/ui-shots/sidebar-list-popover-dark.png`).
 - Order review (`reference/ui-shots/ticket-review-armed-dark.png`): the strip `If it fills` says `Est. $0.35` for the commission while the table above it says `Est. $0.35 – $0.65`; both must show the same figures, the mockup has the range in both. The same for the ticket itself: Keel's estimate is a range (`TicketCalculator.estimateWhatIf`).
 - Palette with a typed order (`palette-typed-order-dark.png`): the lines are `Order  Limit 184.00 · stop 180.00`, `Time in force  Day`, `Trading hours`, `Amount`, `Loss at the stop`; the app has `Order type  Limit` and `day order`. The chosen card is filled as a whole.
-- The points of the steps `A14`, `A15` and `A16` in `PLAN.md`, and those of `A14` in `ANSWERS.md`: open the code and see whether each is really repaired.
+- The points of the steps `A14` to `A22`, `T26` and `T27` in `PLAN.md`, and those of `A14` in `ANSWERS.md`: open the code and see whether each is really repaired.
+- Every function of `KeelBroker` has a caller in `KeelCore` or `KeelApp`, and everything that is subscribed is given back. Every number that can change does change on screen when the broker sends a new one.
+- Every item of the menu bar, every button and every key has an effect in the opened app, not only in a picture: follow each to what it does.
 - A key that two receivers handle (the store and a view): Space, Return, Esc and the letters B, S, E. Follow each from the window's root view to the end.

@@ -25,4 +25,16 @@ for f in filter(None, sys.stdin.read().split("\0")):
         if other.search(l): print(f"{f}:{i}")
 ')
 if [ -n "$n" ]; then echo "FAIL English only, other languages in *.lproj (rule 9): $(print -r -- "$n" | wc -l | tr -d ' ')"; print -r -- "$n" | head -5; fail=1; else echo "ok   English only (rule 9)"; fi
+n=$(python3 - <<'PY'
+import glob, os, re
+word = re.compile(r"\b(CanonicalMarket|BarGenerator|ChainAndBookGenerator|NewsAndScannerDataset|mockDayOffset|canonicalMockToday)\b|import KeelSimulate")
+late = dict(l.rstrip("\n").split("\t") for l in open("docs/dev/sample-exceptions.tsv", encoding="utf8") if "\t" in l)
+for f in sorted(glob.glob("Sources/KeelCore/**/*.swift", recursive=True) + glob.glob("Sources/KeelApp/**/*.swift", recursive=True)):
+    if f.endswith(("Snapshots.swift", "/SnapshotHarness.swift", "/AppDelegate.swift")): continue
+    if f in late and not os.path.exists(f"docs/dev/reports/{late[f]}.md"): continue
+    for i, l in enumerate(open(f, encoding="utf8"), 1):
+        if word.search(l): print(f"{f}:{i}")
+PY
+)
+if [ -n "$n" ]; then echo "FAIL the interface names the invented market (rule 12, sample-exceptions.tsv): $(print -r -- "$n" | wc -l | tr -d ' ')"; print -r -- "$n" | head -5; fail=1; else echo "ok   the interface asks only the broker (rule 12)"; fi
 exit $fail
