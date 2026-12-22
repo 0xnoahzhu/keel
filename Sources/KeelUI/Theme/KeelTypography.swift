@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import Synchronization
 
 /// Standard macOS 27 text styles with tabular figures and zero custom letter-spacing (`GLASS-KIT.md` §4.7, `MACOS27-MEASURED.md` §8).
 public enum KeelTextStyle: String, Sendable, Hashable, Codable, CaseIterable {
@@ -76,7 +77,7 @@ public enum KeelTypography {
     ) -> NSFont {
         let weight = style.defaultWeight(emphasized: emphasized)
         if style == .monospaced {
-            return NSFont.monospacedSystemFont(ofSize: style.pointSize, weight: weight)
+            return keptFont(.monospaced, size: style.pointSize, weight: weight)
         }
         return systemFont(ofSize: style.pointSize, weight: weight, tabularDigits: tabularDigits)
     }
@@ -87,10 +88,57 @@ public enum KeelTypography {
         weight: NSFont.Weight = .regular,
         tabularDigits: Bool = true
     ) -> NSFont {
-        if tabularDigits {
-            return NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+        keptFont(tabularDigits ? .monospacedDigits : .plain, size: size, weight: weight)
+    }
+
+    // MARK: - Fonts are kept
+
+    private enum FontKind: Hashable {
+        case plain, monospacedDigits, monospaced
+
+        var request: Selector {
+            switch self {
+            case .plain: return #selector(NSFont.systemFont(ofSize:weight:))
+            case .monospacedDigits: return #selector(NSFont.monospacedDigitSystemFont(ofSize:weight:))
+            case .monospaced: return #selector(NSFont.monospacedSystemFont(ofSize:weight:))
+            }
         }
-        return NSFont.systemFont(ofSize: size, weight: weight)
+    }
+
+    private struct FontKey: Hashable {
+        let kind: FontKind
+        let size: CGFloat
+        let weight: CGFloat
+    }
+
+    private static let keptFonts = Mutex<[FontKey: NSFont]>([:])
+
+    /// Gives a system font and keeps it for the life of the process.
+    ///
+    /// AppKit itself keeps its fonts only weakly. When the last user of one lets go of it on another thread just as the
+    /// next one asks for it, the answer is nothing, although AppKit declares that it always gives a font; text drawn with
+    /// it ends the program. On macOS 27.3 this happened in about one of ten runs that drew the examples of the command
+    /// palette. A font that is kept cannot go away, and drawing no longer makes a new one for every word.
+    private static func keptFont(_ kind: FontKind, size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        let key = FontKey(kind: kind, size: size, weight: weight.rawValue)
+        return keptFonts.withLock { fonts in
+            if let font = fonts[key] { return font }
+            for _ in 0..<1_000 {
+                if let font = requestFont(kind, size: size, weight: weight) {
+                    fonts[key] = font
+                    return font
+                }
+            }
+            return NSFont.preferredFont(forTextStyle: .body)
+        }
+    }
+
+    /// Asks AppKit for the font by a function whose type admits that there may be no answer.
+    private static func requestFont(_ kind: FontKind, size: CGFloat, weight: NSFont.Weight) -> NSFont? {
+        typealias Request = @convention(c) (AnyClass, Selector, CGFloat, CGFloat) -> NSFont?
+        guard let method = class_getClassMethod(NSFont.self, kind.request) else { return nil }
+        let request = unsafeBitCast(method_getImplementation(method), to: Request.self)
+        return request(NSFont.self, kind.request, size, weight.rawValue)
     }
 
     /// Builds an `NSParagraphStyle` enforcing exact style line height, alignment, and truncation.

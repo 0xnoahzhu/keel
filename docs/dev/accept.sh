@@ -13,6 +13,7 @@ chk "no real network in tests" 'NWConnection|CFStream|getaddrinfo|URLSession' Te
 chk "no private strings" '/[U]sers/|@[g]mail|AI[z]a' Sources Tests Package.swift
 chk "no networking code (rule 13)" 'import +Network|NWConnection|URLSession|CFStream|getaddrinfo' Sources
 chk "no storyboard or xib (rule 14)" '\.(storyboard|xib)"' Package.swift
+chk "system fonts only from KeelTypography (rule 14)" 'NSFont\.([a-zA-Z]*[sS]ystemFont|preferredFont|userFont|userFixedPitchFont)' --exclude=KeelTypography.swift Sources
 n=$(git ls-files -z --cached --others --exclude-standard | python3 -c '
 import re, sys
 other = re.compile("[\u0590-\u06ff\u0900-\u0dff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")

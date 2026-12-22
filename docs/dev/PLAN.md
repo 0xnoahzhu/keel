@@ -497,11 +497,10 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
 - **Snapshots:** no new names; all pictures stay as they are.
 - **Also (found on 2026-12-22, when several sessions tested at once):** the check in `Tests/KeelUITests/ChartCanvasTests.swift` that sixteen chart tiles are drawn in less than 100 ms measures the time on the clock and fails when the computer is busy. It measures the time of its own work instead (`clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)`), with the same limit.
 - **Also (from the reports of `A10`, `A14` and `A15`, 2026-12-22):**
-  1. The snapshot program crashed twice in `PaletteStandardRowView.draw` (a text attribute is nil), about once in 145 runs of `palette-default`. Find how the attribute can be nil (a row drawn while its model is replaced, a color or font that is not there yet), repair the cause, and prove it with a test that draws the row in that state.
-  2. A main window that is minimized or fully covered still refreshes. It does not (`NSWindow.occlusionState`); what changed meanwhile is there when it is seen again.
-  3. The heading of an index in the preview panel shows `Show SPY` and `Alert...` where the prototype has the sentence that an index cannot be traded (`peek-index`).
-  4. Text still cut off: the title of a rejected order in the narrow list (in both languages), a long company name in Add Symbol, the header behind the small alert window; in English also `5 streams max (shared with TWS)` beside the preview panel and long titles in the list of notifications.
-  5. In Chinese, the row for the regular session in the preview of an index has no progress bar; in English it has one.
+  1. A main window that is minimized or fully covered still refreshes. It does not (`NSWindow.occlusionState`); what changed meanwhile is there when it is seen again.
+  2. The heading of an index in the preview panel shows `Show SPY` and `Alert...` where the prototype has the sentence that an index cannot be traded (`peek-index`).
+  3. Text still cut off: the title of a rejected order in the narrow list (in both languages), a long company name in Add Symbol, the header behind the small alert window; in English also `5 streams max (shared with TWS)` beside the preview panel and long titles in the list of notifications.
+  4. In Chinese, the row for the regular session in the preview of an index has no progress bar; in English it has one.
 
 ### A22 — The Boundary Is Shut (`ui`, after `A17` to `A21`)
 - **Goal:** The compiler and the tests keep the invented market below the broker.
