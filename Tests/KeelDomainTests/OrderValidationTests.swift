@@ -1187,4 +1187,402 @@ struct OrderValidationTests {
         let parsedData = try encoder.encode(dupCond)
         #expect(try decoder.decode(ParsedCommand.self, from: parsedData) == dupCond)
     }
+
+    // MARK: - 8. Dollar & Risk-$ Sizing Parity Across Ticket, Sentences, Warnings, and `toOrder`
+
+    @Test("Dollar ($), Risk $, and base-10 half-cent math resolve identical share counts across TicketCalculator, OrderDescriber, and OrderDraft.toOrder")
+    func dollarAndRiskSizingAcrossSentenceWarningsAndToOrder() throws {
+        let account = try Self.makeAccount()
+        let nvda = try Contract.stock("NVDA")
+        let q = Quote(symbol: "NVDA", last: 184.35, bid: 184.34, ask: 184.36)
+
+        // $5,000 at 184.00 -> 27 shares everywhere (never the default 100)
+        let dollarDraft = OrderDraft(
+            contract: nvda,
+            side: .buy,
+            orderType: "LMT",
+            sizeMode: .dollars,
+            dollarAmount: 5_000.0,
+            limitPrice: 184.00
+        )
+        let dollarMetrics = TicketCalculator.evaluate(dollarDraft, quote: q, account: account)
+        #expect(dollarMetrics.shares == 27)
+        #expect(
+            OrderDescriber.sentence(dollarDraft, context: OrderDescriptionContext(quote: q))
+            == "Buy 27 NVDA, limit 184.00, day order, regular hours (until 4:00 PM ET)"
+        )
+        let dollarOrder = try dollarDraft.toOrder(orderId: 701, quote: q)
+        #expect(dollarOrder.totalQuantity == 27)
+
+        // Large $100,000 short draft -> 543 shares triggers must-tick `short` (543 shares) and `size` (>25% net liq)
+        let largeShortDollarDraft = OrderDraft(
+            contract: nvda,
+            side: .sell,
+            orderType: "LMT",
+            sizeMode: .dollars,
+            dollarAmount: 100_000.0,
+            limitPrice: 184.00
+        )
+        let largeWarnings = OrderDescriber.warnings(
+            largeShortDollarDraft,
+            quoteAtReview: q,
+            position: try Position(contract: nvda, quantity: 100, averagePrice: 175.0),
+            context: ReviewWarningContext(accountNetLiquidation: account.netLiquidation)
+        )
+        #expect(largeWarnings.map(\.id) == ["short", "size"])
+        #expect(largeWarnings[0].text == "Sells 443 more than you hold: that part is a short sale.")
+        #expect(largeWarnings[1].text == "Large order: 40.2% of net liquidation.")
+
+        // Risk $500 across 184.00 -> 180.00 ($4.00 gap) -> 125 shares everywhere
+        let riskDraft = OrderDraft(
+            contract: nvda,
+            side: .buy,
+            orderType: "LMT",
+            sizeMode: .riskDollars,
+            riskDollars: 500.0,
+            limitPrice: 184.00,
+            hasBracket: true,
+            bracketStopPrice: 180.00
+        )
+        #expect(
+            OrderDescriber.sentence(riskDraft, context: OrderDescriptionContext(quote: q))
+            == "Buy 125 NVDA, limit 184.00, day order, regular hours (until 4:00 PM ET)"
+        )
+        #expect(try riskDraft.toOrder(orderId: 702, quote: q).totalQuantity == 125)
+
+        // Exact 0.005 decimal stop gap (184.01 vs 184.005) succeeds without IEEE-754 binary64 undershoot
+        let tightRiskDraft = OrderDraft(
+            contract: nvda,
+            side: .buy,
+            orderType: "LMT",
+            sizeMode: .riskDollars,
+            riskDollars: 5.0,
+            limitPrice: 184.01,
+            bracketStopPrice: 184.005
+        )
+        let tightMetrics = TicketCalculator.evaluate(tightRiskDraft, quote: q, account: account)
+        #expect(tightMetrics.isValid)
+        #expect(tightMetrics.shares == 1_000)
+
+        // Base-10 half-up cent rounding (no binary64 half-cent downward bias: 500 sh @ $0.201 -> 1% cap = $1.005 -> $1.01)
+        #expect(OrderPriceGrid.cleanDecimal(1.005, decimals: 2) == 1.01)
+        #expect(OrderPriceGrid.cleanDecimal(2.675, decimals: 2) == 2.68)
+        #expect(OrderPriceGrid.cleanDecimal(35.855, decimals: 2) == 35.86)
+        #expect(TicketCalculator.stockTieredCommission(shares: 500, price: 0.201) == 1.01)
+    }
+
+    // MARK: - 9. Option `0.05` Tick Defaults, Sub-Dollar `0.0001` `TRAIL LIMIT`, and Band-Crossing Snaps
+
+    @Test("Option >= 3.00 TRAIL/TRAIL LIMIT defaults snap to 0.05, sub-dollar TRAIL LIMIT keeps 4-decimal ticks, and priceCap stays isolated")
+    func optionTickDefaultsTierBoundariesAndSubDollarTrailLimit() throws {
+        let nvdaCall = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 175, right: .call)
+        let opt12 = Quote(symbol: "NVDA", last: 12.00, bid: 11.95, ask: 12.05)
+        let opt80 = Quote(symbol: "NVDA", last: 80.00, bid: 79.90, ask: 80.10)
+
+        // 1% of 12.00 is 0.12 -> snaps to active 0.05 option tick (0.10, never 0.12!)
+        let freshOptTrail = OrderDraft.fresh(contract: nvdaCall, side: .sell, menuType: .trailingStopLimit, quote: opt12)
+        #expect(freshOptTrail.trailing == .amount(0.10))
+        #expect(freshOptTrail.limitOffset == 0.05)
+
+        // Following a quote at 80.00: 0.1% of 80.00 is 0.08 -> snaps to 0.10 on the 0.05 grid (never 0.08!)
+        let followed80 = freshOptTrail.followingQuote(opt80)
+        #expect(followed80.trailing == .amount(0.80))
+        #expect(followed80.limitOffset == 0.10)
+        let levels80 = TicketCalculator.levels(for: followed80, quote: opt80)
+        #expect(levels80.start == 79.20)
+        #expect(levels80.limit == 79.10)
+
+        // Sub-dollar stock with 0.0001 tick rule keeps 4-decimal TRAIL LIMIT limit price
+        let pennyStock = try Contract.stock("INTC", minTick: 0.0001)
+        let subDollarRule = try PriceIncrementRule(
+            ruleId: 26,
+            bands: [
+                PriceIncrementBand(lowEdge: 0.0, increment: 0.0001),
+                PriceIncrementBand(lowEdge: 1.0, increment: 0.01)
+            ]
+        )
+        let subQuote = Quote(symbol: "INTC", last: 0.5400, bid: 0.5399, ask: 0.5401)
+        let subTrailLmt = OrderDraft(
+            contract: pennyStock,
+            side: .buy,
+            orderType: "TRAIL LIMIT",
+            trailing: .amount(0.0025),
+            limitOffset: 0.0015
+        )
+        let subLevels = TicketCalculator.levels(for: subTrailLmt, quote: subQuote, rule: subDollarRule)
+        #expect(subLevels.start == 0.5425)
+        #expect(subLevels.limit == 0.5440)
+
+        // Tier-boundary re-snap when rounding crosses a band edge (33 * 0.03 = 0.99 >= 0.98 -> re-snaps onto 0.05 grid at 1.00)
+        let customRule = try PriceIncrementRule(
+            ruleId: 999,
+            bands: [
+                PriceIncrementBand(lowEdge: 0.0, increment: 0.03),
+                PriceIncrementBand(lowEdge: 0.98, increment: 0.05)
+            ]
+        )
+        #expect(OrderPriceGrid.snapUp(0.97, contract: pennyStock, rule: customRule) == 1.00)
+        #expect(OrderPriceGrid.snap(0.978, contract: pennyStock, rule: customRule) == 1.00)
+
+        // Hidden priceCap survives MidPrice -> Stop -> MidPrice without leaking into Stop's OrderLevels.cap
+        let q = Quote(symbol: "NVDA", last: 184.35, bid: 184.34, ask: 184.36)
+        let nvda = try Contract.stock("NVDA")
+        let midWithCap = OrderDraft(contract: nvda, side: .buy, orderType: "MIDPRICE", priceCap: 185.00)
+        let switchedStop = midWithCap.switchingMenuType(to: .stop, quote: q).draft
+        #expect(TicketCalculator.levels(for: switchedStop, quote: q).cap == nil)
+        let backToMid = switchedStop.switchingMenuType(to: .midPrice, quote: q).draft
+        #expect(TicketCalculator.levels(for: backToMid, quote: q).cap == 185.00)
+    }
+
+    // MARK: - 10. Summary Lines, Footer Warnings (`W3`–`W9`), Iceberg Bounds, and `OrderDescriber` States
+
+    @Test("Field summary lines (incl. REL bid/ask), unticked W3–W9 footer warnings, iceberg bounds, STP LMT distance, nil-quote rows, partial fills, and short locate hold")
+    func ticketSummaryLinesUntickedFooterWarningsAndOrderDescriberEdgeCases() throws {
+        let account = try Self.makeAccount()
+        let nvda = try Contract.stock("NVDA")
+        let nvdaCall = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 185, right: .call)
+        let q = Quote(symbol: "NVDA", last: 184.18, bid: 184.35, ask: 184.36)
+        let optQ = Quote(symbol: "NVDA", last: 4.60, bid: 4.55, ask: 4.65)
+
+        // REL fieldSummaryLine: Buy moves with the bid; Sell moves with the ask (`ORDER-WINDOW-TYPES.md` §2.2, `ticket.js:186`)
+        let relBuyMetrics = TicketCalculator.evaluate(
+            OrderDraft(contract: nvda, side: .buy, orderType: "REL", quantity: 100, offsetValue: 0.01),
+            quote: q,
+            account: account
+        )
+        #expect(relBuyMetrics.fieldSummaryLine == "Price now 184.36: the bid plus 0.01. It moves with the bid.")
+
+        let relSellMetrics = TicketCalculator.evaluate(
+            OrderDraft(contract: nvda, side: .sell, orderType: "REL", quantity: 100, offsetValue: 0.01),
+            quote: q,
+            account: account
+        )
+        #expect(relSellMetrics.fieldSummaryLine == "Price now 184.35: the ask less 0.01. It moves with the ask.")
+
+        // Unticked W3, W4 (LIT), W5, W6, W8, W9 appear in TicketMetrics.warnings (form footer), without duplicating W10
+        let mtlMetrics = TicketCalculator.evaluate(OrderDraft(contract: nvda, orderType: "MTL", quantity: 100), quote: q, account: account)
+        #expect(mtlMetrics.warnings.contains(TicketDiagnostic(level: .warning, text: "Market to limit: the part that does not fill at once waits as a limit at its first price.")))
+
+        let litTouchedMetrics = TicketCalculator.evaluate(
+            OrderDraft(contract: nvda, side: .buy, orderType: "LIT", quantity: 100, limitPrice: 185.00, triggerPrice: 186.00, tradingHours: .extended),
+            quote: q,
+            account: account
+        )
+        #expect(litTouchedMetrics.warnings.contains(where: { $0.text.contains("The trigger 186.00 is already reached") }))
+        #expect(litTouchedMetrics.warnings.contains(where: { $0.text.contains("The limit 185.00 is under the trigger 186.00") }))
+        #expect(litTouchedMetrics.warnings.filter { $0.text.contains("No IB answer is on record") }.count == 1)
+
+        let optStopMetrics = TicketCalculator.evaluate(
+            OrderDraft(contract: nvdaCall, side: .buy, orderType: "STP", quantity: 2, stopPrice: 5.00),
+            quote: optQ,
+            account: account
+        )
+        #expect(optStopMetrics.warnings.contains(TicketDiagnostic(level: .warning, text: OrderDescriber.optionDefaultTriggerWarning)))
+
+        // Iceberg displaySize >= order quantity blocks Review (`ticket.js:295`)
+        let badIceberg = TicketCalculator.evaluate(
+            OrderDraft(contract: nvda, side: .buy, orderType: "LMT", quantity: 100, limitPrice: 184.00, displaySize: 100),
+            quote: q,
+            account: account
+        )
+        #expect(!badIceberg.isValid)
+        #expect(badIceberg.fieldProblems.contains(OrderFieldProblem(field: "iceberg", text: "Show fewer than the 100 shares of the order.")))
+
+        // 4-leg Iron Condor whatIf commission scales with leg count (4 legs -> $2.60..$4.40)
+        let condorLegs = [
+            try ComboOrderLeg(conId: 1, ratio: 1, side: .buy),
+            try ComboOrderLeg(conId: 2, ratio: 1, side: .sell),
+            try ComboOrderLeg(conId: 3, ratio: 1, side: .sell),
+            try ComboOrderLeg(conId: 4, ratio: 1, side: .buy)
+        ]
+        let condorDraft = OrderDraft(contract: nvda, comboLegs: condorLegs, side: .sell, orderType: "LMT", quantity: 1, limitPrice: -1.85)
+        let condorWhatIf = TicketCalculator.estimateWhatIf(condorDraft, quote: q, account: account)
+        #expect(condorWhatIf.commissionMin == 2.60)
+        #expect(condorWhatIf.commissionMax == 4.40)
+
+        // STP LMT distance measures from stopPrice (`ORDER-WINDOW-TYPES.md` §12 M3), not limitPrice
+        let stpLmtOrder = try Order(
+            orderId: 801,
+            contract: nvda,
+            side: .buy,
+            orderType: "STP LMT",
+            totalQuantity: 100,
+            limitPrice: 184.18,
+            auxPrice: 186.02,
+            status: .preSubmitted
+        )
+        let stpLmtDesc = OrderDescriber.describe(stpLmtOrder, context: OrderDescriptionContext(quote: q))
+        #expect(stpLmtDesc.distancePercent == 1.0)
+        #expect(stpLmtDesc.distanceText == "1.0% above the market")
+
+        // Missing quote (`quote == nil`) never claims "at the market" or duplicates "186.02, 186.02"
+        let noQuoteDesc = OrderDescriber.describe(stpLmtOrder, context: OrderDescriptionContext(quote: nil))
+        #expect(noQuoteDesc.distanceText == "")
+        let noQuoteRows = OrderDescriber.reviewRows(stpLmtOrder, context: OrderDescriptionContext(quote: nil))
+        #expect(noQuoteRows.first == ReviewDetailRow(label: "Stop", value: "186.02"))
+
+        // Partial fill states (working "Partial 150 / 400", cancelled "210 of 700 filled") and short-locate whyHeld
+        let partialWorking = try Order(
+            orderId: 802,
+            contract: nvda,
+            side: .buy,
+            orderType: "LMT",
+            totalQuantity: 400,
+            filledQuantity: 150,
+            limitPrice: 180.0,
+            status: .submitted
+        )
+        #expect(OrderDescriber.describe(partialWorking).state == "Partial 150 / 400")
+        #expect(OrderDescriber.describe(partialWorking).stateNote == "Partial 150 / 400")
+
+        let partialCancelled = try Order(
+            orderId: 803,
+            contract: nvda,
+            side: .buy,
+            orderType: "LMT",
+            totalQuantity: 700,
+            filledQuantity: 210,
+            limitPrice: 180.0,
+            status: .cancelled
+        )
+        #expect(OrderDescriber.describe(partialCancelled).state == "Cancelled")
+        #expect(OrderDescriber.describe(partialCancelled).stateNote == "210 of 700 filled")
+
+        let locateHeld = try Order(
+            orderId: 804,
+            contract: nvda,
+            side: .sell,
+            orderType: "LMT",
+            totalQuantity: 100,
+            limitPrice: 185.0,
+            status: .preSubmitted,
+            whyHeld: "locate"
+        )
+        #expect(OrderDescriber.describe(locateHeld).stateNote == "Held: IBKR is locating shares to borrow")
+    }
+
+    // MARK: - 11. Working TIF Locks, `EARLY` Routing, Decode Invariants, Arming Guards, and Command Safety
+
+    @Test("Working MOC/OPG TIF locks, EARLY exchange routing, wire-hours inference, decode invariants, ReviewArmingState guards, and command parser blocks hold")
+    func workingOrderTifLocksEarlyRoutingDecodeInvariantsAndCommandSafety() throws {
+        let universe = try Self.makeUniverse()
+        let quotes = Self.makeQuotes()
+        let account = try Self.makeAccount()
+        let nvda = try Contract.stock("NVDA")
+
+        // Working MOC cannot switch TIF to GTC or IOC; working MOO cannot switch TIF to DAY/GTC/IOC/GTD
+        let workingMoc = OrderValidator.check(
+            OrderDraft(contract: nvda, side: .buy, orderType: "MOC", tif: .day),
+            context: OrderValidationContext(isWorkingOrder: true)
+        )
+        #expect(workingMoc.inert.tifs[.gtc] == "Market on Close is a DAY order only.")
+        #expect(workingMoc.inert.tifs[.ioc] == "Market on Close is a DAY order only.")
+
+        let workingMoo = OrderValidator.check(
+            OrderDraft(contract: nvda, side: .buy, orderType: "MKT", tif: .opg),
+            context: OrderValidationContext(isWorkingOrder: true)
+        )
+        #expect(workingMoo.inert.tifs[.ioc] == HoursSentences.workingOrderTifChangeRule)
+        #expect(workingMoo.inert.tifs[.day] == HoursSentences.workingOrderTifChangeRule)
+
+        // `.early` draft routes Order.contract.exchange to "EARLY", and wire flags infer hours when tradingHours is default
+        let earlyOrder = try OrderDraft(contract: nvda, side: .buy, orderType: "LMT", quantity: 100, limitPrice: 184.0, tradingHours: .early)
+            .toOrder(orderId: 901)
+        #expect(earlyOrder.contract.exchange == "EARLY")
+
+        let wireOutsideRthOrder = try Order(
+            orderId: 902,
+            contract: nvda,
+            side: .buy,
+            orderType: "MIDPRICE",
+            totalQuantity: 100,
+            outsideRth: true
+        )
+        let wireCheck = OrderValidator.check(wireOutsideRthOrder)
+        #expect(!wireCheck.isValid)
+        #expect(wireCheck.resolvedHours == .extended)
+        #expect(OrderDescriber.describe(wireOutsideRthOrder).hoursChoice == .extended)
+
+        // BAG combo rejects More from IB misfits and account ineligibility
+        let leg1 = try ComboOrderLeg(conId: 10, ratio: 1, side: .buy)
+        let leg2 = try ComboOrderLeg(conId: 11, ratio: 1, side: .sell)
+        let comboWithIceberg = OrderDraft(
+            contract: nvda,
+            comboLegs: [leg1, leg2],
+            orderType: "LMT",
+            limitPrice: 1.20,
+            displaySize: 10
+        )
+        let comboCheck = OrderValidator.check(comboWithIceberg, context: OrderValidationContext(ineligibilityReason: "Option level 2 required"))
+        #expect(!comboCheck.isValid)
+        #expect(comboCheck.moreFromIBSetCount == 1)
+        #expect(comboCheck.moreFromIBMisfitCount == 1)
+        #expect(comboCheck.problems.contains(where: { $0.field == "ineligible" }))
+        #expect(comboCheck.problems.contains(where: { $0.field == "iceberg" }))
+
+        // OrderDraft JSON decode enforces option/combo normalization invariants
+        let nvdaOpt = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 185, right: .call)
+        let rawDraft = OrderDraft(contract: nvdaOpt, orderType: "LMT", quantity: 1, limitPrice: 4.60)
+        var draftJson = try JSONSerialization.jsonObject(with: JSONEncoder().encode(rawDraft)) as! [String: Any]
+        draftJson["orderType"] = "stplmt"
+        draftJson["sizeMode"] = "usd"
+        draftJson["hasBracket"] = true
+        draftJson["tradingHours"] = "extended"
+        let decodedOptDraft = try JSONDecoder().decode(OrderDraft.self, from: JSONSerialization.data(withJSONObject: draftJson))
+        #expect(decodedOptDraft.orderType == "STP LMT")
+        #expect(decodedOptDraft.sizeMode == .shares)
+        #expect(!decodedOptDraft.hasBracket)
+        #expect(decodedOptDraft.tradingHours == .regular)
+
+        // ReviewArmingState guards against NaN/Infinity elapsed time and refused preview without text
+        var arm = ReviewArmingState(warnings: [], elapsedSeconds: .infinity)
+        #expect(!arm.hasWaitedArmingDelay)
+        #expect(!arm.isArmed)
+        arm.advanceTime(by: .infinity)
+        #expect(!arm.isArmed)
+        arm.advanceTime(by: .nan)
+        #expect(!arm.isArmed)
+        let refusedArm = ReviewArmingState(warnings: [], elapsedSeconds: 1.0, previewPhase: .refused, refusalText: nil)
+        #expect(!refusedArm.isArmed)
+        #expect(refusedArm.statusReason == "IBKR did not accept this order.")
+
+        // Command parser safety: trail >= last, zero prices, bare stp/risk, MOO/LOO Adaptive, and huge numbers without trapping
+        func parse(_ cmd: String) -> ParsedCommand {
+            OrderCommandParser.parse(cmd, universe: universe, quotes: quotes, account: account)
+        }
+
+        let trailTooWide = parse("sell 100 nvda trail 250")
+        #expect(!trailTooWide.isValid)
+        #expect(trailTooWide.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "The trail must be smaller than the last price (184.35).")))
+
+        for zeroCmd in ["buy 100 nvda @ 0", "sell 50 aapl stp 0", "sell 100 nvda loc 0", "buy 100 nvda @ 184 stop 0", "buy 100 nvda midprice 0"] {
+            let res = parse(zeroCmd)
+            #expect(!res.isValid, "Expected '\(zeroCmd)' to be blocked")
+        }
+
+        let bareStp = parse("sell 50 aapl stp")
+        #expect(!bareStp.isValid)
+        #expect(bareStp.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "stp needs a stop price, for example sell 50 aapl stp 215.")))
+
+        let bareRisk = parse("buy 100 nvda risk")
+        #expect(!bareRisk.isValid)
+        #expect(bareRisk.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "risk needs a dollar amount, for example buy nvda @ 184 stop 180 risk 500.")))
+
+        let mooAdaptive = parse("buy 100 nvda moo adaptive")
+        #expect(!mooAdaptive.isValid)
+        #expect(mooAdaptive.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: OrderValidator.adaptiveInertReason)))
+
+        let looAdaptive = parse("buy 100 nvda loo 183 adaptive")
+        #expect(!looAdaptive.isValid)
+        #expect(looAdaptive.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: OrderValidator.adaptiveInertReason)))
+
+        let hugeQty = parse("buy 99999999999999999999 nvda")
+        #expect(hugeQty.isOrderCommand && !hugeQty.isValid)
+        #expect(hugeQty.diagnostics.contains(ParsedCommandDiagnostic(level: .block, text: "Quantity exceeds the maximum order size.")))
+
+        let huge310 = String(repeating: "9", count: 310)
+        let hugeOverflowQty = parse("buy \(huge310) nvda")
+        #expect(hugeOverflowQty.isOrderCommand && !hugeOverflowQty.isValid)
+        #expect(OrderPriceGrid.parsePriceInput(huge310, quote: quotes["NVDA"], contract: nvda) == .failure(.invalidPrice(OrderPriceGrid.invalidPriceInputMessage)))
+    }
 }

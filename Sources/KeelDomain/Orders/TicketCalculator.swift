@@ -302,6 +302,7 @@ public enum TicketCalculator: Sendable {
             protectiveStop = nil
         } else if (draft.hasBracket || draft.sizeMode == .riskDollars),
                   let bs = draft.bracketStopPrice,
+                  OrderPriceGrid.isBoundedFinite(bs),
                   bs > 0 {
             protectiveStop = bs
         } else {
@@ -309,63 +310,64 @@ public enum TicketCalculator: Sendable {
         }
 
         let bracketTarget: Double?
-        if !isTrailingOrder, !isOption, !isCombo, draft.hasBracket, let bt = draft.bracketTargetPrice, bt > 0 {
+        if !isTrailingOrder,
+           !isOption,
+           !isCombo,
+           draft.hasBracket,
+           let bt = draft.bracketTargetPrice,
+           OrderPriceGrid.isBoundedFinite(bt),
+           bt > 0 {
             bracketTarget = bt
         } else {
             bracketTarget = nil
         }
 
-        let stopGap = protectiveStop.map { abs(refPrice - $0) } ?? 0.0
-
         // Share / contract count across sizing modes.
-        let units: Int
+        let units = draft.resolvedUnitCount(levels: levels)
         if isOption || isCombo {
-            units = max(0, draft.quantity)
-            if units < 1 {
+            if units < 1 || draft.quantity < 1 {
                 let err = OrderFieldProblem(field: "qty", text: optionMinimumContractsMessage)
                 fieldProblems.append(err)
                 appendProblem(err.text)
             }
-        } else {
-            switch draft.sizeMode {
-            case .shares:
-                units = max(0, draft.quantity)
-            case .dollars:
-                if refPrice > 0, let usd = draft.dollarAmount, usd > 0 {
-                    units = max(0, Int(floor((usd / refPrice) + 1e-9)))
-                } else {
-                    units = 0
-                }
-            case .riskDollars:
-                if protectiveStop != nil, stopGap >= 0.005, let risk = draft.riskDollars, risk > 0 {
-                    units = max(0, Int(floor((risk / stopGap) + 1e-9)))
-                } else {
-                    units = 0
-                }
-            }
+        } else if units == 0 || (draft.sizeMode == .shares && draft.quantity <= 0) {
+            let msg = (draft.sizeMode == .riskDollars) ? riskSizingNeedsStopMessage : zeroQuantityMessage
+            fieldProblems.append(OrderFieldProblem(field: "qty", text: msg))
+            appendProblem(msg)
+        }
 
-            if units == 0 {
-                let msg = (draft.sizeMode == .riskDollars) ? riskSizingNeedsStopMessage : zeroQuantityMessage
-                fieldProblems.append(OrderFieldProblem(field: "qty", text: msg))
+        if let displaySize = draft.displaySize {
+            if displaySize < 0 {
+                let err = OrderFieldProblem(field: "iceberg", text: "Show only size must be 1 or more.")
+                fieldProblems.append(err)
+                appendProblem(err.text)
+            } else if displaySize > 0, !isCombo, units > 0, displaySize >= units {
+                let unitWord = isOption ? (units == 1 ? "contract" : "contracts") : "shares"
+                let msg = "Show fewer than the \(KeelFormat.integer(units)) \(unitWord) of the order."
+                fieldProblems.append(OrderFieldProblem(field: "iceberg", text: msg))
                 appendProblem(msg)
             }
         }
 
         let multiplier = isCombo ? 100 : draft.contract.multiplier
-        let notional = round2(Double(units * multiplier) * abs(refPrice))
+        let unitMultiplier = Double(units) * Double(multiplier)
+        let notional = round2(unitMultiplier * abs(refPrice))
         let pctNetLiq = account.netLiquidation > 0
             ? round2((notional / account.netLiquidation) * 100.0)
             : 0.0
 
         // Position after fill.
         let held = (position?.contract.id == draft.contract.id) ? (position?.quantity ?? 0) : 0
-        let afterQty = buy ? (held + units) : (held - units)
+        let rawAfterQty = Int64(held) + (buy ? Int64(units) : -Int64(units))
+        let afterQty = Int(clamping: rawAfterQty)
         let afterAvg: Double
         if afterQty == 0 {
             afterAvg = 0.0
         } else if let position, held != 0, (afterQty > 0) == (held > 0) {
-            if abs(afterQty) > abs(held) {
-                let weighted = (position.averagePrice * Double(abs(held)) + refPrice * Double(units)) / Double(abs(afterQty))
+            let absAfter = abs(Double(afterQty))
+            let absHeld = abs(Double(held))
+            if absAfter > absHeld {
+                let weighted = (position.averagePrice * absHeld + refPrice * Double(units)) / absAfter
                 afterAvg = round4(weighted)
             } else {
                 afterAvg = round4(position.averagePrice)
@@ -382,10 +384,28 @@ public enum TicketCalculator: Sendable {
             estCommission = 0.0
         } else if isOption || isCombo {
             buyingPowerAfter = round2(account.buyingPower - (buy ? notional : 0.0))
-            let legCount = isCombo
-                ? max(1, draft.comboLegs.reduce(0) { $0 + ($1.contract?.kind == .stock ? 0 : $1.ratio * units) })
-                : units
-            estCommission = units > 0 ? round2(max(1.0, 0.65 * Double(legCount))) : 0.0
+            let optionContracts: Double
+            let stockShares: Int
+            if isCombo {
+                optionContracts = max(
+                    1.0,
+                    draft.comboLegs.reduce(0.0) { acc, leg in
+                        acc + (leg.contract?.kind == .stock ? 0.0 : Double(leg.ratio) * Double(units))
+                    }
+                )
+                stockShares = draft.comboLegs.reduce(0) { acc, leg in
+                    guard leg.contract?.kind == .stock else { return acc }
+                    return Int(clamping: Int64(acc) + Int64(leg.ratio) * Int64(units))
+                }
+            } else {
+                optionContracts = Double(units)
+                stockShares = 0
+            }
+            let optComm = units > 0 ? max(1.0, 0.65 * optionContracts) : 0.0
+            let stkComm = (stockShares > 0 && (quote?.last ?? 0) > 0)
+                ? stockTieredCommission(shares: stockShares, price: quote?.last ?? 0)
+                : 0.0
+            estCommission = units > 0 ? round2(optComm + stkComm) : 0.0
         } else {
             let mgnDelta = stockInitialMarginChange(
                 contract: draft.contract,
@@ -417,8 +437,8 @@ public enum TicketCalculator: Sendable {
             appendProblem(insufficientBuyingPowerMessage)
         }
 
-        let riskUsd = protectiveStop.map { round2(Double(units * multiplier) * abs(refPrice - $0)) }
-        let rewardUsd = bracketTarget.map { round2(Double(units * multiplier) * abs($0 - refPrice)) }
+        let riskUsd = protectiveStop.map { round2(unitMultiplier * abs(refPrice - $0)) }
+        let rewardUsd = bracketTarget.map { round2(unitMultiplier * abs($0 - refPrice)) }
         let rMultiple: Double?
         if let r = riskUsd, let rw = rewardUsd, r > 0 {
             rMultiple = round2(rw / r)
@@ -432,23 +452,25 @@ public enum TicketCalculator: Sendable {
             distanceToStopPct = nil
         }
 
-        // Inline diagnostics (non-blocking notes & warnings).
+        // Inline diagnostics (non-blocking notes & warnings, including unticked W3–W9 footer warnings per `ORDER-WINDOW-TYPES.md` §4.3 & §12 M1).
         var diagnostics: [TicketDiagnostic] = []
         if isIndex {
             diagnostics.append(TicketDiagnostic(level: .block, text: OrderValidator.indexNotTradableReason))
-        } else if !isOption && !isCombo {
-            if !buy && !draft.isClosingPosition && units > max(0, held) {
-                let text = held > 0
-                    ? "Sells \(KeelFormat.integer(units)) but you hold \(KeelFormat.integer(held)): \(KeelFormat.integer(units - held)) shares would open a short position."
-                    : "You hold no \(draft.contract.symbol): this opens a short position."
-                diagnostics.append(TicketDiagnostic(level: .warning, text: text))
-            }
+        } else if !isCombo {
+            if !isOption {
+                if !buy && !draft.isClosingPosition && units > max(0, held) {
+                    let text = held > 0
+                        ? "Sells \(KeelFormat.integer(units)) but you hold \(KeelFormat.integer(held)): \(KeelFormat.integer(units - held)) shares would open a short position."
+                        : "You hold no \(draft.contract.symbol): this opens a short position."
+                    diagnostics.append(TicketDiagnostic(level: .warning, text: text))
+                }
 
-            let resolvedSchedule = schedule ?? SessionSchedule.schedule(for: draft.contract)
-            let activeSession = resolvedSchedule.session(at: now)
-            if levels.menuEntryId == .market {
-                if activeSession == .regular || validation.resolvedHours == .extended {
-                    diagnostics.append(TicketDiagnostic(level: .info, text: marketOrderNotice))
+                let resolvedSchedule = schedule ?? SessionSchedule.schedule(for: draft.contract)
+                let activeSession = resolvedSchedule.session(at: now)
+                if levels.menuEntryId == .market {
+                    if activeSession == .regular || validation.resolvedHours == .extended {
+                        diagnostics.append(TicketDiagnostic(level: .info, text: marketOrderNotice))
+                    }
                 }
             }
 
@@ -478,14 +500,21 @@ public enum TicketCalculator: Sendable {
                 }
             }
 
-            let rawPct = account.netLiquidation > 0 ? ((Double(units) * refPrice) / account.netLiquidation) * 100.0 : 0.0
-            if rawPct > 25.0 {
+            let rawPct = account.netLiquidation > 0 ? ((unitMultiplier * abs(refPrice)) / account.netLiquidation) * 100.0 : 0.0
+            if !isOption && rawPct > 25.0 {
                 diagnostics.append(
                     TicketDiagnostic(
                         level: .warning,
                         text: "Large order: \(KeelFormat.decimal(rawPct, decimals: 1))% of net liquidation."
                     )
                 )
+            }
+
+            let reviewTypeWarnings = OrderDescriber.warnings(draft, quoteAtReview: quote, position: position)
+            for rw in reviewTypeWarnings where !rw.mustTick && rw.id.hasPrefix("W") && rw.id != "W10" {
+                if !diagnostics.contains(where: { $0.text == rw.text }) {
+                    diagnostics.append(TicketDiagnostic(level: .warning, text: rw.text))
+                }
             }
         }
 
@@ -543,23 +572,28 @@ public enum TicketCalculator: Sendable {
     ) -> OrderLevels {
         let buy = draft.side == .buy
         if draft.isCombo {
-            let tick = OrderPriceGrid.increment(forPrice: abs(draft.limitPrice ?? 1.0), contract: draft.contract, rule: rule)
+            let safeAnchor = (draft.limitPrice.map { OrderPriceGrid.isBoundedFinite($0) ? abs($0) : 1.0 }) ?? 1.0
+            let tick = OrderPriceGrid.increment(forPrice: safeAnchor, contract: draft.contract, rule: rule)
             var probs: [OrderFieldProblem] = []
             let ref: Double
+            let cleanComboLimit: Double?
             if draft.orderType == "LMT" {
-                if let lmt = draft.limitPrice, lmt.isFinite {
+                if let lmt = draft.limitPrice, OrderPriceGrid.isBoundedFinite(lmt) {
                     ref = lmt
+                    cleanComboLimit = lmt
                 } else {
                     probs.append(OrderFieldProblem(field: "limitPrice", text: "Enter a limit price."))
                     ref = quote?.midpoint ?? quote?.last ?? 0.0
+                    cleanComboLimit = nil
                 }
             } else {
                 ref = quote?.midpoint ?? quote?.last ?? 0.0
+                cleanComboLimit = nil
             }
             return OrderLevels(
                 menuEntryId: draft.orderType == "LMT" ? .limit : (draft.orderType == "MKT" ? .market : nil),
                 referencePrice: ref,
-                limit: draft.orderType == "LMT" ? draft.limitPrice : nil,
+                limit: cleanComboLimit,
                 midpoint: quote?.midpoint,
                 priceIncrement: tick,
                 fieldProblems: probs
@@ -568,7 +602,8 @@ public enum TicketCalculator: Sendable {
 
         let entryId = draft.menuEntryId ?? .limit
         let entry = entryId.entry
-        let anchorQuotePrice = quote?.last ?? quote?.midpoint ?? draft.limitPrice ?? draft.stopPrice ?? draft.triggerPrice ?? 1.0
+        let rawAnchor = quote?.last ?? quote?.midpoint ?? draft.limitPrice ?? draft.stopPrice ?? draft.triggerPrice ?? 1.0
+        let anchorQuotePrice = (OrderPriceGrid.isBoundedFinite(rawAnchor) && rawAnchor > 0) ? rawAnchor : 1.0
         let tick = OrderPriceGrid.increment(forPrice: anchorQuotePrice, contract: draft.contract, rule: rule)
 
         var problems: [OrderFieldProblem] = []
@@ -580,11 +615,24 @@ public enum TicketCalculator: Sendable {
         let last = quote?.last
         let near = buy ? (quote?.ask ?? last) : (quote?.bid ?? last)
         let mid: Double? = quote?.midpoint.map { OrderPriceGrid.cleanDecimal($0, decimals: 3) }
-        let cap: Double? = (draft.priceCap ?? 0) > 0 ? draft.priceCap : nil
+        let cap: Double?
+        if entry.fields.contains(.priceCap), let rawCap = draft.priceCap {
+            if OrderPriceGrid.isBoundedFinite(rawCap), rawCap > 0 {
+                cap = rawCap
+            } else {
+                cap = nil
+                addFieldProblem(
+                    "priceCap",
+                    rawCap <= 0 ? "A price has to be above zero." : OrderPriceGrid.invalidPriceInputMessage
+                )
+            }
+        } else {
+            cap = nil
+        }
 
         var limitVal: Double?
         if entry.fields.contains(.limitPrice) {
-            if let v = draft.limitPrice, v.isFinite, v > 0 {
+            if let v = draft.limitPrice, OrderPriceGrid.isBoundedFinite(v), v > 0 {
                 limitVal = v
             } else {
                 addFieldProblem("limitPrice", "Enter a limit price.")
@@ -593,7 +641,7 @@ public enum TicketCalculator: Sendable {
 
         var stopVal: Double?
         if entry.fields.contains(.stopPrice) {
-            if let v = draft.stopPrice, v.isFinite, v > 0 {
+            if let v = draft.stopPrice, OrderPriceGrid.isBoundedFinite(v), v > 0 {
                 stopVal = v
                 if let last, last > 0 {
                     if buy ? (v <= last) : (v >= last) {
@@ -610,7 +658,7 @@ public enum TicketCalculator: Sendable {
 
         var triggerVal: Double?
         if entry.fields.contains(.triggerPrice) {
-            if let v = draft.triggerPrice, v.isFinite, v > 0 {
+            if let v = draft.triggerPrice, OrderPriceGrid.isBoundedFinite(v), v > 0 {
                 triggerVal = v
             } else {
                 addFieldProblem("triggerPrice", "Enter a trigger price.")
@@ -621,7 +669,7 @@ public enum TicketCalculator: Sendable {
         var startVal: Double?
         if entry.fields.contains(.trailing) {
             let isTrailMit = (entryId == .trailingMarketIfTouched)
-            if let tr = draft.trailing, tr.value.isFinite, tr.value > 0 {
+            if let tr = draft.trailing, OrderPriceGrid.isBoundedFinite(tr.value), tr.value > 0 {
                 switch tr.mode {
                 case .percent:
                     if tr.value >= 100.0 {
@@ -644,7 +692,7 @@ public enum TicketCalculator: Sendable {
             // TRAIL MIT reverses: Buy trigger sits below last (`up = false`), Sell sits above (`up = true`).
             let sitsAboveLast = isTrailMit ? !buy : buy
 
-            if let explicitInit = draft.initialStop, explicitInit.isFinite, explicitInit > 0 {
+            if let explicitInit = draft.initialStop, OrderPriceGrid.isBoundedFinite(explicitInit), explicitInit > 0 {
                 startVal = explicitInit
                 if let last, last > 0 {
                     let wrongSide = isTrailMit
@@ -670,9 +718,9 @@ public enum TicketCalculator: Sendable {
         }
 
         if entry.fields.contains(.limitOffset) {
-            if let lmtOff = draft.limitOffset, lmtOff.isFinite, lmtOff >= 0 {
+            if let lmtOff = draft.limitOffset, OrderPriceGrid.isBoundedFinite(lmtOff), lmtOff >= 0 {
                 if let stp = stopVal {
-                    limitVal = round2(stp + (buy ? lmtOff : -lmtOff))
+                    limitVal = OrderPriceGrid.snap(stp + (buy ? lmtOff : -lmtOff), contract: draft.contract, rule: rule)
                 }
             } else {
                 addFieldProblem("limitOffset", "Enter a limit offset of 0 or more.")
@@ -683,7 +731,7 @@ public enum TicketCalculator: Sendable {
         var offsetValid = false
         if entry.fields.contains(.pegOffset) {
             let isPct = (entryId == .relative && draft.offsetMode == .percent)
-            if let rawOff = draft.offsetValue, rawOff.isFinite, rawOff >= 0 {
+            if let rawOff = draft.offsetValue, OrderPriceGrid.isBoundedFinite(rawOff), rawOff >= 0 {
                 if isPct {
                     if rawOff > 0 && rawOff < 100.0 {
                         let refSide = buy ? (quote?.bid ?? last ?? 0) : (quote?.ask ?? last ?? 0)
@@ -836,8 +884,29 @@ public enum TicketCalculator: Sendable {
         if draft.isOption || draft.isCombo {
             initDelta = (draft.side == .buy) ? metrics.notional : round2(metrics.notional * 0.25)
             maintDelta = round2(initDelta * 0.8)
-            commMin = qty > 0 ? round2(0.65 * Double(qty)) : 0.0
-            commMax = qty > 0 ? round2(1.10 * Double(qty)) : 0.0
+            let optionContracts: Double
+            let stockShares: Int
+            if draft.isCombo {
+                optionContracts = max(
+                    1.0,
+                    draft.comboLegs.reduce(0.0) { acc, leg in
+                        acc + (leg.contract?.kind == .stock ? 0.0 : Double(leg.ratio) * Double(qty))
+                    }
+                )
+                stockShares = draft.comboLegs.reduce(0) { acc, leg in
+                    guard leg.contract?.kind == .stock else { return acc }
+                    return Int(clamping: Int64(acc) + Int64(leg.ratio) * Int64(qty))
+                }
+            } else {
+                optionContracts = Double(qty)
+                stockShares = 0
+            }
+            let stkCommMin = (stockShares > 0 && (quote?.last ?? 0) > 0)
+                ? stockTieredCommission(shares: stockShares, price: quote?.last ?? 0)
+                : 0.0
+            let stkCommMax = stockShares > 0 ? stkCommMin + Double(stockShares) * 0.003 : 0.0
+            commMin = qty > 0 ? round2(max(1.0, 0.65 * optionContracts) + stkCommMin) : 0.0
+            commMax = qty > 0 ? round2(max(1.10, 1.10 * optionContracts) + stkCommMax) : 0.0
         } else {
             initDelta = round2(
                 stockInitialMarginChange(
@@ -918,8 +987,8 @@ public enum TicketCalculator: Sendable {
         } else {
             rate = 0.25
         }
-        let nextQty = (side == .buy) ? (heldQuantity + orderQuantity) : (heldQuantity - orderQuantity)
-        return rate * Double(abs(nextQty) - abs(heldQuantity)) * price
+        let nextQty = Double(heldQuantity) + (side == .buy ? Double(orderQuantity) : -Double(orderQuantity))
+        return rate * (abs(nextQty) - abs(Double(heldQuantity))) * price
     }
 
     private static func makeFieldSummaryLine(
@@ -981,7 +1050,8 @@ public enum TicketCalculator: Sendable {
             return "Fills in the closing auction at \(auction.timeLabel) ET \(suffix)"
         case .relative:
             guard let peg = levels.peg else { return "" }
-            var line = "Price now \(KeelFormat.decimal(peg)): the \(buy ? "bid plus" : "ask less") \(offText). It moves with the \(sideWord)."
+            let pegSideWord = buy ? "bid" : "ask"
+            var line = "Price now \(KeelFormat.decimal(peg)): the \(buy ? "bid plus" : "ask less") \(offText). It moves with the \(pegSideWord)."
             if let cap = levels.cap, (buy ? cap < peg : cap > peg) {
                 line += " Capped at \(KeelFormat.decimal(cap))."
             }

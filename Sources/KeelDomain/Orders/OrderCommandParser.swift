@@ -105,6 +105,8 @@ public enum OrderCommandParser: Sendable {
         "lit": "lit needs a trigger price, for example buy 100 nvda lit 180 @ 180.5.",
         "loc": "loc needs a limit price, for example sell 100 nvda loc 186.",
         "loo": "loo needs a limit price, for example buy 100 nvda loo 183.",
+        "stp": "stp needs a stop price, for example sell 50 aapl stp 215.",
+        "risk": "risk needs a dollar amount, for example buy nvda @ 184 stop 180 risk 500.",
         "trail": "trail needs an amount or a percentage, for example sell 100 nvda trail 2%.",
         "trail mit": "trail mit needs an amount or a percentage, for example buy 100 nvda trail mit 1.5.",
         "rel": "rel needs an offset, for example buy 100 nvda rel 0.02."
@@ -233,9 +235,11 @@ public enum OrderCommandParser: Sendable {
             let tok = tokens[index]
             let hasInlinePct = tok.hasSuffix("%")
             let numericSlice = hasInlinePct ? String(tok.dropLast()) : tok
-            guard isPlainDecimalDigits(numericSlice), let val = Double(numericSlice) else {
+            guard isPlainDecimalDigits(numericSlice),
+                  let rawVal = Double(numericSlice) else {
                 return nil
             }
+            let val = OrderPriceGrid.isBoundedFinite(rawVal) ? rawVal : (OrderPriceGrid.maxBoundedScalar * 10.0)
             let nextIsPct = (index + 1 < tokens.count && tokens[index + 1] == "%")
             return (val, hasInlinePct || nextIsPct, nextIsPct ? 2 : 1)
         }
@@ -328,11 +332,15 @@ public enum OrderCommandParser: Sendable {
                 if let nextNumber {
                     stp = nextNumber
                     i += 1
+                } else {
+                    missingArgs.append("stp")
                 }
             } else if w == "risk" {
                 if let nextNumber {
                     riskAmount = nextNumber
                     i += 1
+                } else {
+                    missingArgs.append("risk")
                 }
             } else if w == "mkt" || w == "market" {
                 kind = "MKT"
@@ -498,7 +506,7 @@ public enum OrderCommandParser: Sendable {
         guard let contract = matchedContract else {
             let badSym = fallbackNormalizedSymbol ?? ""
             let badContract = contractsBySymbol[badSym]
-            let qtyInt = max(0, Int(floor(rawQuantity ?? 0)))
+            let qtyInt = OrderPriceGrid.safeWholeUnits(rawQuantity ?? 0)
             let blockMsg = (badContract?.kind == .index)
                 ? OrderValidator.indexNotTradableReason
                 : "Unknown symbol \(badSym)."
@@ -686,8 +694,10 @@ public enum OrderCommandParser: Sendable {
                 case .percent: return (lastPrice * trail.value) / 100.0
                 }
             }()
-            if let trail, trailAmt > 0, !(trail.mode == .percent && trail.value >= 100.0) {
-                let start = TicketCalculator.round2(buy ? (lastPrice + trailAmt) : (lastPrice - trailAmt))
+            if let trail, trail.mode == .amount, lastPrice > 0, trail.value >= lastPrice {
+                addDiagnostic(.block, "The trail must be smaller than the last price (\(KeelFormat.decimal(lastPrice))).")
+            } else if let trail, trailAmt > 0, !(trail.mode == .percent && trail.value >= 100.0) {
+                let start = OrderPriceGrid.snap(buy ? (lastPrice + trailAmt) : (lastPrice - trailAmt), contract: contract)
                 resolvedStopPrice = start
                 let trLabel = OrderDescriber.formatTrailingDistance(trail)
                 defaults.append(
@@ -719,6 +729,22 @@ public enum OrderCommandParser: Sendable {
             resolvedBracketStop = stp
         }
 
+        if !isNewMenuKind && missingArgs.isEmpty {
+            if (resolvedOrderType == "LMT" || resolvedOrderType == "LOC" || resolvedOrderType == "STP LMT"),
+               let limCheck = resolvedLimitPrice,
+               (limCheck <= 0 || !OrderPriceGrid.isBoundedFinite(limCheck)) {
+                addDiagnostic(.block, "Enter a limit price.")
+            }
+            if (resolvedOrderType == "STP" || resolvedOrderType == "STP LMT"),
+               let stpCheck = resolvedStopPrice,
+               (stpCheck <= 0 || !OrderPriceGrid.isBoundedFinite(stpCheck)) {
+                addDiagnostic(.block, "Enter a stop price.")
+            }
+            if let bStp = resolvedBracketStop, (bStp <= 0 || !OrderPriceGrid.isBoundedFinite(bStp)) {
+                addDiagnostic(.block, "Enter a stop price.")
+            }
+        }
+
         if algo != nil && priority == nil {
             defaults.append("IB Adaptive priority: Normal")
         }
@@ -742,8 +768,9 @@ public enum OrderCommandParser: Sendable {
             computedQty = referencePrice > 0 ? floor((usd / referencePrice) + 1e-9) : 0
         } else if let risk = riskAmount {
             let stopForRisk = resolvedBracketStop ?? stp
-            if let stopForRisk, abs(referencePrice - stopForRisk) >= 0.005 {
-                computedQty = floor((risk / abs(referencePrice - stopForRisk)) + 1e-9)
+            let stopGap = stopForRisk.map { OrderPriceGrid.cleanDecimal(abs(referencePrice - $0), decimals: 6) } ?? 0.0
+            if let stopForRisk, stopForRisk > 0, stopGap >= 0.005 {
+                computedQty = floor((risk / stopGap) + 1e-9)
             } else {
                 addDiagnostic(.block, TicketCalculator.riskSizingNeedsStopMessage)
                 computedQty = 0
@@ -753,7 +780,11 @@ public enum OrderCommandParser: Sendable {
             defaults.append("No quantity given: 100 shares")
         }
 
-        let finalQty = max(0, Int(floor(computedQty ?? 0)))
+        if let cq = computedQty, cq > Double(OrderPriceGrid.maxWholeOrderUnits) {
+            addDiagnostic(.block, "Quantity exceeds the maximum order size.")
+        }
+
+        let finalQty = OrderPriceGrid.safeWholeUnits(computedQty ?? 0)
         let notional = TicketCalculator.round2(Double(finalQty) * referencePrice)
         let pctNetLiq = account.netLiquidation > 0
             ? TicketCalculator.round2((notional / account.netLiquidation) * 100.0)
@@ -882,7 +913,7 @@ public enum OrderCommandParser: Sendable {
         if offsetMissingNumber {
             addDiagnostic(.warning, "Ignored \u{201C}offset\u{201D}: it needs an amount, for example offset 0.10.")
         }
-        if algo != nil && (resolvedHours != .regular || (resolvedOrderType != "LMT" && resolvedOrderType != "MKT")) {
+        if algo != nil && (resolvedHours != .regular || (checkDraft.menuEntryId != .limit && checkDraft.menuEntryId != .market)) {
             addDiagnostic(.block, OrderValidator.adaptiveInertReason)
         }
 
@@ -1150,7 +1181,11 @@ public enum OrderCommandParser: Sendable {
         guard isPlainDecimalDigits(cleaned), let val = Double(cleaned) else {
             return nil
         }
-        return val * (hasKSuffix ? 1_000.0 : 1.0)
+        let scaled = val * (hasKSuffix ? 1_000.0 : 1.0)
+        if !OrderPriceGrid.isBoundedFinite(scaled) {
+            return OrderPriceGrid.maxBoundedScalar * 10.0
+        }
+        return scaled
     }
 
     private static func isPlainDecimalDigits(_ text: String) -> Bool {

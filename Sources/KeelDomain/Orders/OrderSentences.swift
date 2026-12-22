@@ -176,7 +176,7 @@ public struct ReviewArmingState: Sendable, Hashable, Codable {
     ) {
         self.warnings = warnings
         self.tickedWarningIds = tickedWarningIds
-        self.elapsedSeconds = elapsedSeconds
+        self.elapsedSeconds = (elapsedSeconds.isFinite && elapsedSeconds >= 0) ? elapsedSeconds : 0.0
         self.previewPhase = previewPhase
         self.refusalText = refusalText
         self.problems = problems
@@ -184,8 +184,22 @@ public struct ReviewArmingState: Sendable, Hashable, Codable {
         self.tradingBlockedReason = tradingBlockedReason
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            warnings: try container.decode([ReviewWarning].self, forKey: .warnings),
+            tickedWarningIds: try container.decodeIfPresent(Set<String>.self, forKey: .tickedWarningIds) ?? [],
+            elapsedSeconds: try container.decodeIfPresent(Double.self, forKey: .elapsedSeconds) ?? 0.0,
+            previewPhase: try container.decodeIfPresent(PreviewPhase.self, forKey: .previewPhase) ?? .ready,
+            refusalText: try container.decodeIfPresent(String.self, forKey: .refusalText),
+            problems: try container.decodeIfPresent([String].self, forKey: .problems) ?? [],
+            isSending: try container.decodeIfPresent(Bool.self, forKey: .isSending) ?? false,
+            tradingBlockedReason: try container.decodeIfPresent(String.self, forKey: .tradingBlockedReason)
+        )
+    }
+
     public var hasWaitedArmingDelay: Bool {
-        elapsedSeconds + 1e-9 >= Self.requiredArmingDelaySeconds
+        elapsedSeconds.isFinite && elapsedSeconds + 1e-9 >= Self.requiredArmingDelaySeconds
     }
 
     public var allRequiredWarningsTicked: Bool {
@@ -228,6 +242,9 @@ public struct ReviewArmingState: Sendable, Hashable, Codable {
         if previewPhase == .asking {
             return "Waiting for the IB preview\u{2026}"
         }
+        if previewPhase == .refused {
+            return refusalText ?? "IBKR did not accept this order."
+        }
         if !hasWaitedArmingDelay {
             return "Confirm arms in a moment\u{2026}"
         }
@@ -247,7 +264,10 @@ public struct ReviewArmingState: Sendable, Hashable, Codable {
     }
 
     public mutating func advanceTime(by seconds: Double) {
-        guard seconds > 0 else { return }
+        guard seconds.isFinite, seconds > 0 else { return }
+        if !elapsedSeconds.isFinite || elapsedSeconds < 0 {
+            elapsedSeconds = 0.0
+        }
         elapsedSeconds += seconds
     }
 
@@ -447,6 +467,7 @@ public enum OrderDescriber: Sendable {
         let orderType: String
         let menuEntryId: OrderMenuEntryId?
         let quantity: Int
+        let filledQuantity: Int
         let limitPrice: Double?
         let stopPrice: Double?
         let triggerPrice: Double?
@@ -464,6 +485,7 @@ public enum OrderDescriber: Sendable {
         let conditions: [OrderConditionSpec]
         let conditionsCancelOrder: Bool
         let status: IBOrderStatus
+        let whyHeld: String?
         let rejectReason: String?
         let levels: OrderLevels
     }
@@ -474,6 +496,7 @@ public enum OrderDescriber: Sendable {
         rule: PriceIncrementRule?
     ) -> DescriptorInput {
         let levels = TicketCalculator.levels(for: draft, quote: quote, rule: rule)
+        let resolvedQty = draft.resolvedUnitCount(levels: levels)
         let activeConds: [OrderConditionSpec]
         let cancelFlag: Bool
         if let cancelCond = draft.cancelCondition {
@@ -490,7 +513,8 @@ public enum OrderDescriber: Sendable {
             side: draft.side,
             orderType: draft.orderType,
             menuEntryId: draft.menuEntryId,
-            quantity: max(0, draft.quantity),
+            quantity: resolvedQty,
+            filledQuantity: 0,
             limitPrice: draft.limitPrice,
             stopPrice: draft.stopPrice,
             triggerPrice: draft.triggerPrice,
@@ -508,6 +532,7 @@ public enum OrderDescriber: Sendable {
             conditions: activeConds,
             conditionsCancelOrder: cancelFlag,
             status: !activeConds.isEmpty ? .preSubmitted : .submitted,
+            whyHeld: nil,
             rejectReason: nil,
             levels: levels
         )
@@ -519,8 +544,7 @@ public enum OrderDescriber: Sendable {
         comboName: String?
     ) -> DescriptorInput {
         let entryId = order.menuEntryId
-        let hours = TradingHoursChoice(rawValue: order.tradingHours)
-            ?? (order.includeEarly ? .earlyDay : (order.contract.exchange == "EARLY" ? .early : (order.outsideRth ? .extended : .regular)))
+        let hours = OrderValidator.inferTradingHours(of: order).choice
 
         let limitPrice: Double?
         let priceCap: Double?
@@ -602,6 +626,7 @@ public enum OrderDescriber: Sendable {
             orderType: order.orderType,
             menuEntryId: entryId,
             quantity: order.totalQuantity,
+            filledQuantity: order.filledQuantity,
             limitPrice: limitPrice,
             stopPrice: stopPrice,
             triggerPrice: triggerPrice,
@@ -619,6 +644,7 @@ public enum OrderDescriber: Sendable {
             conditions: order.conditions,
             conditionsCancelOrder: order.conditionsCancelOrder,
             status: order.status,
+            whyHeld: order.whyHeld,
             rejectReason: order.rejectReason,
             levels: levels
         )
@@ -758,20 +784,34 @@ public enum OrderDescriber: Sendable {
         if input.contract.kind == .option {
             distancePct = 0.0
             distanceText = ""
-        } else if let lvl = levelForDistance, let last = context.quote?.last, last > 0 {
-            distancePct = TicketCalculator.round2(((lvl / last) - 1.0) * 100.0)
-            if abs(distancePct) < 0.05 {
-                distanceText = "at the market"
+        } else if let last = context.quote?.last, last > 0 {
+            if let lvl = levelForDistance {
+                distancePct = TicketCalculator.round2(((lvl / last) - 1.0) * 100.0)
+                if abs(distancePct) < 0.05 {
+                    distanceText = "at the market"
+                } else {
+                    distanceText = "\(KeelFormat.decimal(abs(distancePct), decimals: 1))% \(distancePct < 0 ? "below" : "above") the market"
+                }
             } else {
-                distanceText = "\(KeelFormat.decimal(abs(distancePct), decimals: 1))% \(distancePct < 0 ? "below" : "above") the market"
+                distancePct = 0.0
+                distanceText = "at the market"
             }
         } else {
             distancePct = 0.0
-            distanceText = "at the market"
+            distanceText = ""
         }
 
-        // State & stateNote.
-        let stateLabel = input.status.displayLabel
+        // State & stateNote (`FEATURE-SPEC.md` §2 partial fills, `IB-INTERFACES.md` §2.2 short locate).
+        let isPartiallyFilled = input.filledQuantity > 0 && input.filledQuantity < input.quantity
+        let isCancelling = input.status == .pendingCancel || input.status == .preCancelled
+        let isShortLocateHeld = input.status.isWorking
+            && (input.whyHeld?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().contains("locate") == true)
+        let stateLabel: String
+        if isPartiallyFilled && input.status.isWorking && !isCancelling {
+            stateLabel = "Partial \(KeelFormat.integer(input.filledQuantity)) / \(KeelFormat.integer(input.quantity))"
+        } else {
+            stateLabel = input.status.displayLabel
+        }
         let waitPrice = input.stopPrice ?? input.triggerPrice ?? input.initialStop ?? input.limitPrice
         let stateNote: String
         if input.status == .inactive {
@@ -782,12 +822,18 @@ public enum OrderDescriber: Sendable {
                 reason = "IBKR gave no reason"
             }
             stateNote = "Rejected by IBKR: \(reason)."
+        } else if isCancelling {
+            stateNote = "Cancelling: may still fill"
+        } else if isShortLocateHeld {
+            stateNote = "Held: IBKR is locating shares to borrow"
+        } else if isPartiallyFilled && input.status.isTerminal {
+            stateNote = "\(KeelFormat.integer(input.filledQuantity)) of \(KeelFormat.integer(input.quantity)) filled"
+        } else if isPartiallyFilled && input.status.isWorking {
+            stateNote = stateLabel
         } else if input.status == .preSubmitted && !conditionDescriptions.isEmpty {
             stateNote = "Held at IB until \(conditionDescriptions.joined(separator: " and "))"
         } else if input.status == .preSubmitted, let waitPrice {
             stateNote = "Working \u{00B7} held at IB until \(KeelFormat.decimal(waitPrice)) trades"
-        } else if input.status == .pendingCancel || input.status == .preCancelled {
-            stateNote = "Cancelling: may still fill"
         } else {
             stateNote = stateLabel
         }
@@ -977,14 +1023,21 @@ public enum OrderDescriber: Sendable {
             rows.append(ReviewDetailRow(label: label, value: value))
         }
 
-        func awayFromLast(_ price: Double) -> String {
+        func awayFromLast(_ price: Double) -> String? {
             guard let last = q?.last, last > 0 else {
-                return KeelFormat.decimal(price)
+                return nil
             }
             let diff = price - last
             let pct = abs(diff / last) * 100.0
             let dir = diff >= 0 ? "above" : "below"
             return "\(KeelFormat.decimal(pct, decimals: 1)) % \(dir) the last price (\(KeelFormat.decimal(last)))"
+        }
+
+        func priceWithDistance(_ price: Double) -> String {
+            if let away = awayFromLast(price) {
+                return "\(KeelFormat.decimal(price)), \(away)"
+            }
+            return KeelFormat.decimal(price)
         }
 
         let triggerDefaultText = isOpt
@@ -1007,13 +1060,13 @@ public enum OrderDescriber: Sendable {
             addRow("Price cap", capText)
         case .stop:
             let stp = levels.stop ?? input.stopPrice ?? 0
-            addRow("Stop", "\(KeelFormat.decimal(stp)), \(awayFromLast(stp))")
+            addRow("Stop", priceWithDistance(stp))
             addRow("Then", "a market order")
             addRow("Triggers on", triggerDefaultText)
         case .stopLimit:
             let stp = levels.stop ?? input.stopPrice ?? 0
             let lmt = levels.limit ?? input.limitPrice ?? 0
-            addRow("Stop", "\(KeelFormat.decimal(stp)), \(awayFromLast(stp))")
+            addRow("Stop", priceWithDistance(stp))
             addRow("Then", "a limit order at \(KeelFormat.decimal(lmt))")
             addRow("Triggers on", triggerDefaultText)
         case .trailingStop, .trailingStopLimit:
@@ -1040,7 +1093,7 @@ public enum OrderDescriber: Sendable {
             addRow("Then", "a market order")
         case .marketIfTouched:
             let trg = levels.trigger ?? input.triggerPrice ?? 0
-            addRow("Trigger", "\(KeelFormat.decimal(trg)), \(awayFromLast(trg))")
+            addRow("Trigger", priceWithDistance(trg))
             addRow("Then", "a market order")
         case .limitIfTouched:
             let trg = levels.trigger ?? input.triggerPrice ?? 0
@@ -1145,8 +1198,9 @@ public enum OrderDescriber: Sendable {
 
         // Closing position cancels working orders on that position.
         if isClosingPosition {
-            for working in context.ordersCancelledByClose where working.contract.id == input.contract.id {
-                let workingDesc = describe(working)
+            for working in context.ordersCancelledByClose
+            where working.contract.id == input.contract.id && working.status.isWorking && working.remainingQuantity > 0 {
+                let workingDesc = describe(working, context: OrderDescriptionContext(quote: quoteAtReview))
                 out.append(
                     ReviewWarning(
                         id: "cancel-\(working.id)",
@@ -1177,7 +1231,7 @@ public enum OrderDescriber: Sendable {
 
         // Large order (> 25% of net liquidation).
         if let netLiq = context.accountNetLiquidation, netLiq > 0 {
-            let notional = Double(input.quantity * input.contract.multiplier) * abs(input.levels.referencePrice)
+            let notional = Double(input.quantity) * Double(input.contract.multiplier) * abs(input.levels.referencePrice)
             let pct = (notional / netLiq) * 100.0
             if pct > 25.0 {
                 out.append(
@@ -1322,7 +1376,7 @@ public enum OrderDescriber: Sendable {
         case .stop:
             return input.stopPrice
         case .stopLimit:
-            return input.limitPrice
+            return input.stopPrice ?? input.limitPrice
         case .marketIfTouched, .limitIfTouched:
             return input.triggerPrice
         case .trailingStop, .trailingStopLimit, .trailingMarketIfTouched:

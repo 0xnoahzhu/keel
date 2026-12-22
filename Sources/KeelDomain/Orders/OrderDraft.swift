@@ -96,6 +96,23 @@ public enum OrderPriceGrid: Sendable {
     public static let invalidPriceInputMessage =
         "Type a price, or bid, ask, mid, last, +0.5% or \u{2212}1."
 
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+    internal static let maxBoundedScalar: Double = 1_000_000_000_000.0
+    internal static let maxWholeOrderUnits: Int = 1_000_000_000
+
+    internal static func isBoundedFinite(_ value: Double) -> Bool {
+        value.isFinite && abs(value) <= maxBoundedScalar
+    }
+
+    internal static func safeWholeUnits(_ raw: Double) -> Int {
+        guard raw.isFinite, raw > 0 else { return 0 }
+        let floored = floor(raw)
+        if floored >= Double(maxWholeOrderUnits) {
+            return maxWholeOrderUnits
+        }
+        return max(0, Int(floored))
+    }
+
     /// Resolves the active tick increment at `price` from `rule` when available, otherwise `contract.defaultPriceIncrement(forPrice:)`.
     public static func increment(
         forPrice price: Double,
@@ -108,13 +125,20 @@ public enum OrderPriceGrid: Sendable {
         return contract.defaultPriceIncrement(forPrice: price)
     }
 
-    /// Snaps `price` to the nearest valid tick multiple for `(contract, rule)` using half-up rounding.
+    /// Snaps `price` to the nearest valid tick multiple for `(contract, rule)` using half-up rounding and re-snapping if the tier changes across a band boundary.
     public static func snap(
         _ price: Double,
         contract: Contract,
         rule: PriceIncrementRule? = nil
     ) -> Double {
-        snap(price, increment: increment(forPrice: price, contract: contract, rule: rule))
+        guard price.isFinite else { return price }
+        let step = increment(forPrice: price, contract: contract, rule: rule)
+        let snapped = snap(price, increment: step)
+        let postStep = increment(forPrice: snapped, contract: contract, rule: rule)
+        if postStep != step {
+            return snap(snapped, increment: postStep)
+        }
+        return snapped
     }
 
     /// Snaps `price` to the nearest multiple of `increment`, eliminating floating-point dust.
@@ -127,26 +151,40 @@ public enum OrderPriceGrid: Sendable {
         return cleanDecimal(ticks * tick, decimals: decimalPlaces(of: tick))
     }
 
-    /// Rounds `price` away from the market upward onto the tick grid.
+    /// Rounds `price` away from the market upward onto the tick grid, re-snapping upward if crossing into a coarser band.
     public static func snapUp(
         _ price: Double,
         contract: Contract,
         rule: PriceIncrementRule? = nil
     ) -> Double {
+        guard price.isFinite else { return price }
         let tick = increment(forPrice: price, contract: contract, rule: rule)
         let ticks = ceil((price / tick) - 1e-9)
-        return cleanDecimal(ticks * tick, decimals: decimalPlaces(of: tick))
+        let snapped = cleanDecimal(ticks * tick, decimals: decimalPlaces(of: tick))
+        let postTick = increment(forPrice: snapped, contract: contract, rule: rule)
+        if postTick != tick {
+            let postTicks = ceil((snapped / postTick) - 1e-9)
+            return cleanDecimal(postTicks * postTick, decimals: decimalPlaces(of: postTick))
+        }
+        return snapped
     }
 
-    /// Rounds `price` away from the market downward onto the tick grid.
+    /// Rounds `price` away from the market downward onto the tick grid, re-snapping downward if crossing into a lower band.
     public static func snapDown(
         _ price: Double,
         contract: Contract,
         rule: PriceIncrementRule? = nil
     ) -> Double {
+        guard price.isFinite else { return price }
         let tick = increment(forPrice: price, contract: contract, rule: rule)
         let ticks = floor((price / tick) + 1e-9)
-        return cleanDecimal(ticks * tick, decimals: decimalPlaces(of: tick))
+        let snapped = cleanDecimal(ticks * tick, decimals: decimalPlaces(of: tick))
+        let postTick = increment(forPrice: snapped, contract: contract, rule: rule)
+        if postTick != tick {
+            let postTicks = floor((snapped / postTick) + 1e-9)
+            return cleanDecimal(postTicks * postTick, decimals: decimalPlaces(of: postTick))
+        }
+        return snapped
     }
 
     /// Steps `value` up (`direction > 0`) or down (`direction < 0`) by 1 increment (or 10 increments when `isLargeStep == true`), never dropping below 1 increment.
@@ -204,8 +242,8 @@ public enum OrderPriceGrid: Sendable {
         let strippedDollar = normalized.hasPrefix("$") ? String(normalized.dropFirst()).trimmingCharacters(in: .whitespaces) : normalized
         if let direct = parsePlainNumber(strippedDollar) {
             let snapped = snap(direct, contract: contract, rule: rule)
-            guard snapped > 0 else {
-                return .failure(.invalidPrice("A price has to be above zero."))
+            guard snapped.isFinite, snapped > 0, snapped <= maxBoundedScalar else {
+                return .failure(.invalidPrice(snapped <= 0 ? "A price has to be above zero." : invalidPriceInputMessage))
             }
             let tick = increment(forPrice: snapped, contract: contract, rule: rule)
             let dp = max(2, decimalPlaces(of: tick))
@@ -247,13 +285,13 @@ public enum OrderPriceGrid: Sendable {
         let basePrice: Double?
         if let matchedWord {
             basePrice = matchedWord.value
-        } else if let referencePrice, referencePrice > 0 {
+        } else if let referencePrice, isBoundedFinite(referencePrice), referencePrice > 0 {
             basePrice = referencePrice
         } else {
             basePrice = quote?.last
         }
 
-        guard let base = basePrice, base > 0 else {
+        guard let base = basePrice, isBoundedFinite(base), base > 0 else {
             if let matchedWord {
                 return .failure(.invalidPrice("No \(matchedWord.key) price right now."))
             }
@@ -266,7 +304,7 @@ public enum OrderPriceGrid: Sendable {
         guard var delta = deltaPart else {
             let wordName = matchedWord?.key ?? "last"
             let snapped = snap(base, contract: contract, rule: rule)
-            guard snapped > 0 else {
+            guard snapped.isFinite, snapped > 0, snapped <= maxBoundedScalar else {
                 return .failure(.invalidPrice("A price has to be above zero."))
             }
             return .success(ParsedPriceInput(value: snapped, note: "\(wordName) \(KeelFormat.decimal(snapped, decimals: dp))"))
@@ -274,6 +312,9 @@ public enum OrderPriceGrid: Sendable {
 
         let sign: Double = delta.hasPrefix("-") ? -1.0 : 1.0
         delta.removeFirst()
+        if delta.hasPrefix("$") {
+            delta.removeFirst()
+        }
         let isPercent = delta.hasSuffix("%")
         if isPercent {
             delta.removeLast()
@@ -284,8 +325,8 @@ public enum OrderPriceGrid: Sendable {
 
         let rawTarget = isPercent ? base * (1.0 + (sign * magnitude) / 100.0) : base + sign * magnitude
         let snapped = snap(rawTarget, contract: contract, rule: rule)
-        guard snapped > 0 else {
-            return .failure(.invalidPrice("A price has to be above zero."))
+        guard snapped.isFinite, snapped > 0, snapped <= maxBoundedScalar else {
+            return .failure(.invalidPrice(snapped <= 0 ? "A price has to be above zero." : invalidPriceInputMessage))
         }
         let signGlyph = sign < 0 ? KeelFormat.minusSign : "+"
         let moveLabel = isPercent ? "\(signGlyph)\(cleanNumberLabel(magnitude))%" : "\(signGlyph)\(KeelFormat.decimal(magnitude, decimals: dp))"
@@ -301,19 +342,21 @@ public enum OrderPriceGrid: Sendable {
         entryPrice: Double?,
         stopPrice: Double?
     ) -> Double? {
+        guard isBoundedFinite(value), value >= 0 else { return nil }
         if source == target { return value }
-        guard value >= 0 else { return nil }
 
         func unitWorth(_ mode: OrderSizeMode) -> Double? {
             switch mode {
             case .shares:
                 return 1.0
             case .dollars:
-                guard let entryPrice, entryPrice > 0 else { return nil }
+                guard let entryPrice, isBoundedFinite(entryPrice), entryPrice > 0 else { return nil }
                 return entryPrice
             case .riskDollars:
-                guard let entryPrice, let stopPrice, entryPrice > 0, stopPrice > 0 else { return nil }
-                let gap = abs(entryPrice - stopPrice)
+                guard let entryPrice, let stopPrice,
+                      isBoundedFinite(entryPrice), isBoundedFinite(stopPrice),
+                      entryPrice > 0, stopPrice > 0 else { return nil }
+                let gap = cleanDecimal(abs(entryPrice - stopPrice), decimals: 6)
                 return gap > 0 ? gap : nil
             }
         }
@@ -322,7 +365,7 @@ public enum OrderPriceGrid: Sendable {
             return nil
         }
         if target == .shares {
-            return floor((value / fromWorth) + 1e-9)
+            return Double(safeWholeUnits((value / fromWorth) + 1e-9))
         }
         return cleanDecimal((value / fromWorth) * toWorth, decimals: 2)
     }
@@ -339,8 +382,19 @@ public enum OrderPriceGrid: Sendable {
 
     internal static func cleanDecimal(_ value: Double, decimals: Int) -> Double {
         guard value.isFinite else { return value }
-        let factor = pow(10.0, Double(max(0, min(8, decimals))))
-        return (value * factor).rounded(.toNearestOrAwayFromZero) / factor
+        let clampedDecimals = max(0, min(8, decimals))
+        if abs(value) <= maxBoundedScalar,
+           var source = Decimal(string: String(value), locale: posixLocale),
+           !source.isNaN {
+            var rounded = Decimal()
+            NSDecimalRound(&rounded, &source, clampedDecimals, .plain)
+            if let exact = Double(NSDecimalString(&rounded, posixLocale)), exact.isFinite {
+                return exact == 0 ? 0.0 : exact
+            }
+        }
+        let factor = pow(10.0, Double(clampedDecimals))
+        let result = (value * factor).rounded(.toNearestOrAwayFromZero) / factor
+        return result == 0 ? 0.0 : result
     }
 
     private static func parsePlainNumber(_ text: String) -> Double? {
@@ -366,10 +420,13 @@ public enum OrderPriceGrid: Sendable {
         guard !cleaned.isEmpty,
               cleaned != ".",
               cleaned.allSatisfy({ $0.isNumber || $0 == "." }),
-              cleaned.filter({ $0 == "." }).count <= 1 else {
+              cleaned.filter({ $0 == "." }).count <= 1,
+              let parsed = Double(cleaned),
+              parsed.isFinite,
+              parsed <= maxBoundedScalar else {
             return nil
         }
-        return Double(cleaned)
+        return parsed
     }
 
     private static func cleanNumberLabel(_ value: Double) -> String {
@@ -498,6 +555,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         rememberedTriggerPrice: Double? = nil
     ) {
         let isOption = contract.kind == .option
+        let isOptionOrCombo = isOption || !comboLegs.isEmpty
         self.id = id
         self.contract = contract
         self.comboLegs = comboLegs
@@ -505,10 +563,10 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         self.comboName = comboName
         self.side = side
         self.orderType = OrderMenuEntryId.canonicalAPIOrderType(orderType)
-        self.sizeMode = isOption ? .shares : sizeMode
-        self.quantity = quantity ?? (isOption || !comboLegs.isEmpty ? 1 : 100)
-        self.dollarAmount = isOption ? nil : dollarAmount
-        self.riskDollars = isOption ? nil : riskDollars
+        self.sizeMode = isOptionOrCombo ? .shares : sizeMode
+        self.quantity = quantity ?? (isOptionOrCombo ? 1 : 100)
+        self.dollarAmount = isOptionOrCombo ? nil : dollarAmount
+        self.riskDollars = isOptionOrCombo ? nil : riskDollars
         self.limitPrice = limitPrice
         self.stopPrice = stopPrice
         self.triggerPrice = triggerPrice
@@ -518,13 +576,13 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         self.offsetValue = offsetValue
         self.offsetMode = offsetMode
         self.priceCap = priceCap
-        self.hasBracket = isOption || !comboLegs.isEmpty ? false : hasBracket
+        self.hasBracket = isOptionOrCombo ? false : hasBracket
         self.bracketStopPrice = bracketStopPrice
         self.bracketTargetPrice = bracketTargetPrice
         self.tif = tif
         self.tifBeforeOpeningAuction = tifBeforeOpeningAuction
         self.goodTillDate = goodTillDate
-        self.tradingHours = isOption || !comboLegs.isEmpty ? .regular : tradingHours
+        self.tradingHours = isOptionOrCombo ? .regular : tradingHours
         self.rawTradingHoursKey = rawTradingHoursKey
         self.algoStrategy = algoStrategy
         self.adaptivePriority = adaptivePriority
@@ -541,8 +599,92 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         self.rememberedTriggerPrice = rememberedTriggerPrice
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            contract: try container.decode(Contract.self, forKey: .contract),
+            comboLegs: try container.decodeIfPresent([ComboOrderLeg].self, forKey: .comboLegs) ?? [],
+            nonGuaranteed: try container.decodeIfPresent(Bool.self, forKey: .nonGuaranteed) ?? false,
+            comboName: try container.decodeIfPresent(String.self, forKey: .comboName),
+            side: try container.decode(OrderSide.self, forKey: .side),
+            orderType: try container.decode(String.self, forKey: .orderType),
+            sizeMode: try container.decodeIfPresent(OrderSizeMode.self, forKey: .sizeMode) ?? .shares,
+            quantity: try container.decode(Int.self, forKey: .quantity),
+            dollarAmount: try container.decodeIfPresent(Double.self, forKey: .dollarAmount),
+            riskDollars: try container.decodeIfPresent(Double.self, forKey: .riskDollars),
+            limitPrice: try container.decodeIfPresent(Double.self, forKey: .limitPrice),
+            stopPrice: try container.decodeIfPresent(Double.self, forKey: .stopPrice),
+            triggerPrice: try container.decodeIfPresent(Double.self, forKey: .triggerPrice),
+            trailing: try container.decodeIfPresent(TrailingDistance.self, forKey: .trailing),
+            initialStop: try container.decodeIfPresent(Double.self, forKey: .initialStop),
+            limitOffset: try container.decodeIfPresent(Double.self, forKey: .limitOffset),
+            offsetValue: try container.decodeIfPresent(Double.self, forKey: .offsetValue),
+            offsetMode: try container.decodeIfPresent(OrderOffsetMode.self, forKey: .offsetMode) ?? .amount,
+            priceCap: try container.decodeIfPresent(Double.self, forKey: .priceCap),
+            hasBracket: try container.decodeIfPresent(Bool.self, forKey: .hasBracket) ?? false,
+            bracketStopPrice: try container.decodeIfPresent(Double.self, forKey: .bracketStopPrice),
+            bracketTargetPrice: try container.decodeIfPresent(Double.self, forKey: .bracketTargetPrice),
+            tif: try container.decode(TimeInForce.self, forKey: .tif),
+            tifBeforeOpeningAuction: try container.decodeIfPresent(TimeInForce.self, forKey: .tifBeforeOpeningAuction),
+            goodTillDate: try container.decodeIfPresent(String.self, forKey: .goodTillDate),
+            tradingHours: try container.decodeIfPresent(TradingHoursChoice.self, forKey: .tradingHours) ?? .regular,
+            rawTradingHoursKey: try container.decodeIfPresent(String.self, forKey: .rawTradingHoursKey),
+            algoStrategy: try container.decodeIfPresent(String.self, forKey: .algoStrategy),
+            adaptivePriority: try container.decodeIfPresent(AdaptivePriority.self, forKey: .adaptivePriority),
+            conditions: try container.decodeIfPresent([OrderConditionSpec].self, forKey: .conditions) ?? [],
+            cancelCondition: try container.decodeIfPresent(OrderConditionSpec.self, forKey: .cancelCondition),
+            goodAfterTime: try container.decodeIfPresent(String.self, forKey: .goodAfterTime),
+            displaySize: try container.decodeIfPresent(Int.self, forKey: .displaySize),
+            adjustableStop: try container.decodeIfPresent(OneTimeStopAdjustment.self, forKey: .adjustableStop),
+            note: try container.decodeIfPresent(String.self, forKey: .note),
+            isClosingPosition: try container.decodeIfPresent(Bool.self, forKey: .isClosingPosition) ?? false,
+            isTouched: try container.decodeIfPresent(Bool.self, forKey: .isTouched) ?? false,
+            rememberedLimitPrice: try container.decodeIfPresent(Double.self, forKey: .rememberedLimitPrice),
+            rememberedStopPrice: try container.decodeIfPresent(Double.self, forKey: .rememberedStopPrice),
+            rememberedTriggerPrice: try container.decodeIfPresent(Double.self, forKey: .rememberedTriggerPrice)
+        )
+    }
+
     public var isOption: Bool { contract.kind == .option }
     public var isCombo: Bool { !comboLegs.isEmpty }
+
+    /// Resolves whole-unit share or contract count across `.shares`, `.dollars`, and `.riskDollars` modes (`ORDER-WINDOW-TYPES.md` §2.2, `FEATURE-SPEC.md` §4).
+    internal func resolvedUnitCount(levels: OrderLevels) -> Int {
+        if isOption || isCombo {
+            return min(OrderPriceGrid.maxWholeOrderUnits, max(0, quantity))
+        }
+        switch sizeMode {
+        case .shares:
+            return min(OrderPriceGrid.maxWholeOrderUnits, max(0, quantity))
+        case .dollars:
+            guard OrderPriceGrid.isBoundedFinite(levels.referencePrice),
+                  levels.referencePrice > 0,
+                  let usd = dollarAmount,
+                  OrderPriceGrid.isBoundedFinite(usd),
+                  usd > 0 else {
+                return 0
+            }
+            return OrderPriceGrid.safeWholeUnits((usd / levels.referencePrice) + 1e-9)
+        case .riskDollars:
+            let isTrailingOrder = (levels.menuEntryId?.entry.group == .trailing)
+            guard !isTrailingOrder,
+                  OrderPriceGrid.isBoundedFinite(levels.referencePrice),
+                  let stop = bracketStopPrice,
+                  OrderPriceGrid.isBoundedFinite(stop),
+                  stop > 0,
+                  let risk = riskDollars,
+                  OrderPriceGrid.isBoundedFinite(risk),
+                  risk > 0 else {
+                return 0
+            }
+            let stopGap = OrderPriceGrid.cleanDecimal(abs(levels.referencePrice - stop), decimals: 6)
+            guard stopGap >= 0.005 else {
+                return 0
+            }
+            return OrderPriceGrid.safeWholeUnits((risk / stopGap) + 1e-9)
+        }
+    }
 
     /// Derived 18-entry menu identifier (`MKT`/`LMT` + `OPG` -> `.marketOnOpen` / `.limitOnOpen`).
     public var menuEntryId: OrderMenuEntryId? {
@@ -618,12 +760,12 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             if updated.trailing?.mode == .percent {
                 updated.trailing = .percent(1.0)
             } else {
-                updated.trailing = .amount(max(tick, OrderPriceGrid.snap(last * 0.01, contract: contract, rule: rule)))
+                updated.trailing = .amount(max(tick, OrderPriceGrid.snap(last * 0.01, increment: tick)))
             }
         }
         if entry.fields.contains(.limitOffset), let last = quote.last, last > 0 {
             let tick = OrderPriceGrid.increment(forPrice: last, contract: contract, rule: rule)
-            updated.limitOffset = max(tick, OrderPriceGrid.snap(last * 0.001, contract: contract, rule: rule))
+            updated.limitOffset = max(tick, OrderPriceGrid.snap(last * 0.001, increment: tick))
         }
         return updated
     }
@@ -715,7 +857,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             if next.trailing == nil || (next.trailing?.value ?? 0) <= 0 {
                 if let last = quote?.last, last > 0 {
                     let tick = OrderPriceGrid.increment(forPrice: last, contract: contract, rule: rule)
-                    next.trailing = .amount(max(tick, OrderPriceGrid.snap(last * 0.01, contract: contract, rule: rule)))
+                    next.trailing = .amount(max(tick, OrderPriceGrid.snap(last * 0.01, increment: tick)))
                 } else {
                     next.trailing = .percent(1.0)
                 }
@@ -735,7 +877,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         if targetEntry.fields.contains(.limitOffset), next.limitOffset == nil {
             if let last = quote?.last, last > 0 {
                 let tick = OrderPriceGrid.increment(forPrice: last, contract: contract, rule: rule)
-                next.limitOffset = max(tick, OrderPriceGrid.snap(last * 0.001, contract: contract, rule: rule))
+                next.limitOffset = max(tick, OrderPriceGrid.snap(last * 0.001, increment: tick))
             } else {
                 let tick = contract.defaultPriceIncrement(forPrice: 1.0)
                 next.limitOffset = tick
@@ -789,8 +931,8 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         rule: PriceIncrementRule? = nil,
         status: IBOrderStatus = .submitted
     ) throws(DomainScopeError) -> Order {
-        let units = resolvedUnits ?? quantity
         let levels = TicketCalculator.levels(for: self, quote: quote, rule: rule)
+        let units = resolvedUnits ?? resolvedUnitCount(levels: levels)
         let entryId = menuEntryId
 
         let wireLimitPrice: Double?
@@ -887,11 +1029,43 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             algoParams["adaptivePriority"] = (adaptivePriority ?? .normal).rawValue
         }
 
+        let routedContract: Contract
+        if tradingHours == .early,
+           rawTradingHoursKey == nil,
+           !isOption,
+           !isCombo,
+           contract.isTradable,
+           contract.exchange != "EARLY" {
+            routedContract = try Contract(
+                conId: contract.conId,
+                symbol: contract.symbol,
+                name: contract.name,
+                kind: contract.kind,
+                currency: contract.currency,
+                exchange: "EARLY",
+                primaryExchange: contract.primaryExchange,
+                option: contract.option,
+                minTick: contract.minTick,
+                marketRuleIds: contract.marketRuleIds,
+                tradingHours: contract.tradingHours,
+                liquidHours: contract.liquidHours,
+                supportedOrderTypes: contract.supportedOrderTypes,
+                industry: contract.industry,
+                category: contract.category,
+                subcategory: contract.subcategory,
+                dividend: contract.dividend,
+                earnings: contract.earnings,
+                proxyETFSymbol: contract.proxyETFSymbol
+            )
+        } else {
+            routedContract = contract
+        }
+
         let defaultTriggerMethod = isOption ? 2 : 0
         return try Order(
             orderId: orderId,
             accountId: accountId,
-            contract: contract,
+            contract: routedContract,
             comboLegs: comboLegs,
             side: side,
             orderType: orderType,

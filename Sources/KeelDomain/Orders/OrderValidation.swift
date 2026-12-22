@@ -206,8 +206,7 @@ public enum OrderValidator: Sendable {
         context: OrderValidationContext = .init()
     ) -> OrderCheckResult {
         let offered = resolvedOfferedTypes(contract: order.contract, context: context)
-        let parsedHours = TradingHoursChoice(rawValue: order.tradingHours)
-        let rawKey: String? = (parsedHours == nil) ? order.tradingHours : nil
+        let inferredHours = inferTradingHours(of: order)
         return evaluate(
             Input(
                 contract: order.contract,
@@ -215,8 +214,8 @@ public enum OrderValidator: Sendable {
                 orderType: order.orderType,
                 tif: order.tif,
                 tifBeforeOpeningAuction: nil,
-                tradingHours: parsedHours ?? .regular,
-                rawTradingHoursKey: rawKey,
+                tradingHours: inferredHours.choice,
+                rawTradingHoursKey: inferredHours.invalidRawKey,
                 hasBracket: false,
                 hasIceberg: (order.displaySize ?? 0) > 0,
                 hasSendCondition: !order.conditions.isEmpty && !order.conditionsCancelOrder,
@@ -230,6 +229,30 @@ public enum OrderValidator: Sendable {
             offeredTypes: offered,
             context: context
         )
+    }
+
+    internal static func inferTradingHours(of order: Order) -> (choice: TradingHoursChoice, invalidRawKey: String?) {
+        let trimmed = order.tradingHours.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wireInferred: TradingHoursChoice
+        if order.includeEarly {
+            wireInferred = .earlyDay
+        } else if order.contract.exchange == "EARLY" {
+            wireInferred = .early
+        } else if order.outsideRth {
+            wireInferred = .extended
+        } else {
+            wireInferred = .regular
+        }
+        if trimmed.isEmpty {
+            return (wireInferred, nil)
+        }
+        if let parsed = TradingHoursChoice(rawValue: trimmed) {
+            if parsed == .regular && wireInferred != .regular {
+                return (wireInferred, nil)
+            }
+            return (parsed, nil)
+        }
+        return (.regular, order.tradingHours)
     }
 
     // MARK: - Core Evaluator
@@ -325,24 +348,30 @@ public enum OrderValidator: Sendable {
         var inertTifs = hoursResult.inertTifs
         var inertBracket = hoursResult.inertBracket
 
-        if let currentEntry, !context.isWorkingOrder {
-            if currentEntry.isRegularHoursOnly && !isOption {
-                let reason = "\(currentEntry.label) works in regular hours only."
-                inertHours[.extended] = reason
-                inertHours[.early] = reason
-                inertHours[.earlyDay] = reason
+        if let currentEntry {
+            if !context.isWorkingOrder {
+                if currentEntry.isRegularHoursOnly && !isOption {
+                    let reason = "\(currentEntry.label) works in regular hours only."
+                    inertHours[.extended] = reason
+                    inertHours[.early] = reason
+                    inertHours[.earlyDay] = reason
+                }
+                if isOption && currentEntry.id != .limit && currentEntry.id != .market {
+                    inertTifs[.fok] = OrderMenu.fokLimitAndMarketOnlyMirrorReason
+                }
+                if let bracketReason = currentEntry.bracketInertReason, !(isEarly && inertBracket != nil) {
+                    inertBracket = bracketReason
+                }
             }
             if currentEntry.id == .marketOnClose || currentEntry.id == .limitOnClose {
                 let reason = "\(currentEntry.label) is a DAY order only."
                 inertTifs[.gtc] = reason
                 inertTifs[.ioc] = reason
                 inertTifs[.gtd] = reason
-            }
-            if isOption && currentEntry.id != .limit && currentEntry.id != .market {
-                inertTifs[.fok] = OrderMenu.fokLimitAndMarketOnlyMirrorReason
-            }
-            if let bracketReason = currentEntry.bracketInertReason, !(isEarly && inertBracket != nil) {
-                inertBracket = bracketReason
+            } else if context.isWorkingOrder && (currentEntry.id == .marketOnOpen || currentEntry.id == .limitOnOpen) {
+                for candidateTif in TimeInForce.allCases where candidateTif != .opg {
+                    inertTifs[candidateTif] = HoursSentences.workingOrderTifChangeRule
+                }
             }
         }
 
@@ -415,6 +444,12 @@ public enum OrderValidator: Sendable {
 
         if currentEntry == nil {
             addProblem(field: "type", text: "Unknown order type \(normalizedType).")
+        } else if let currentEntry, context.isWorkingOrder {
+            if (currentEntry.id == .marketOnClose || currentEntry.id == .limitOnClose),
+               input.tif != .day,
+               let tifReason = inertTifs[input.tif] {
+                addProblem(field: "tif", text: tifReason, replaceExistingField: true)
+            }
         } else if let currentEntry, !context.isWorkingOrder {
             if isOption, let optReason = currentEntry.optionDimmedReason {
                 addProblem(field: "type", text: optReason)
@@ -590,10 +625,23 @@ public enum OrderValidator: Sendable {
         if !input.contract.isTradable {
             problems.append(OrderFieldProblem(field: "sym", text: indexNotTradableReason))
         }
+        if let ineligible = context.ineligibilityReason?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !ineligible.isEmpty {
+            let clean = ineligible.hasSuffix(".") ? ineligible : "\(ineligible)."
+            problems.append(OrderFieldProblem(field: "ineligible", text: "IB says your account cannot trade this: \(clean)"))
+        }
         if ComboOrderKind(rawValue: normalizedType) == nil {
             problems.append(OrderFieldProblem(field: "type", text: comboAllowedTypesReason))
         }
-        if input.tradingHours != .regular {
+        if let rawHours = input.rawTradingHoursKey {
+            if let parsed = TradingHoursChoice(rawValue: rawHours) {
+                if parsed != .regular {
+                    problems.append(OrderFieldProblem(field: "hours", text: comboRegularOnlyReason))
+                }
+            } else {
+                problems.append(OrderFieldProblem(field: "hours", text: HoursSentences.unknownTradingHoursProblem(rawValue: rawHours)))
+            }
+        } else if input.tradingHours != .regular {
             problems.append(OrderFieldProblem(field: "hours", text: comboRegularOnlyReason))
         }
         if input.tif == .fok {
@@ -609,6 +657,40 @@ public enum OrderValidator: Sendable {
         }
         if input.hasAllOrNone {
             problems.append(OrderFieldProblem(field: "allOrNone", text: "SMART combination orders do not take All or None."))
+        }
+        if input.hasAlgo {
+            problems.append(OrderFieldProblem(field: "algo", text: adaptiveInertReason + removeOrChooseAnotherTypeSuffix))
+        }
+        if input.hasSendCondition {
+            problems.append(OrderFieldProblem(field: "cond", text: optionSendConditionInertReason + removeOrChooseAnotherTypeSuffix))
+        }
+        if input.hasCancelCondition {
+            problems.append(OrderFieldProblem(field: "cancelIf", text: optionCancelConditionInertReason + removeOrChooseAnotherTypeSuffix))
+        }
+        if input.hasIceberg {
+            problems.append(OrderFieldProblem(field: "iceberg", text: icebergInertReason + removeOrChooseAnotherTypeSuffix))
+        }
+        if input.hasAdjustableStop {
+            problems.append(OrderFieldProblem(field: "adjust", text: adjustableStopInertReason + removeOrChooseAnotherTypeSuffix))
+        }
+
+        let moreSetFlags = [
+            input.hasAlgo,
+            input.hasSendCondition || input.hasCancelCondition,
+            input.hasGoodAfterTime,
+            input.hasIceberg,
+            input.hasAdjustableStop
+        ]
+        let setCount = moreSetFlags.filter { $0 }.count
+        let moreFields: Set<String> = ["algo", "cond", "cancelIf", "iceberg", "adjust"]
+        let misfitCount = problems.filter { moreFields.contains($0.field) }.count
+        let moreHeader: String
+        if setCount == 0 {
+            moreHeader = "More from IB"
+        } else if misfitCount > 0 {
+            moreHeader = "More from IB (\(setCount) set, \(misfitCount) does not fit)"
+        } else {
+            moreHeader = "More from IB (\(setCount) set)"
         }
 
         let inertHours: [TradingHoursChoice: String] = [
@@ -647,9 +729,9 @@ public enum OrderValidator: Sendable {
                 adjustableStop: adjustableStopInertReason,
                 goodAfterTime: nil
             ),
-            moreFromIBSetCount: 0,
-            moreFromIBMisfitCount: 0,
-            moreFromIBHeader: "More from IB"
+            moreFromIBSetCount: setCount,
+            moreFromIBMisfitCount: misfitCount,
+            moreFromIBHeader: moreHeader
         )
     }
 }
