@@ -1607,6 +1607,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         fatalError("Programmatic AppKit only")
     }
 
+    /// The page behind the table paints the background. With a clear color AppKit still blends a picture of the
+    /// whole table at every refresh, which took more than half of the processor time of the open page.
+    override public func drawBackground(inClipRect clipRect: NSRect) {}
+
     @objc(numberOfRowsInTableView:)
     public func numberOfRows(in tableView: NSTableView) -> Int {
         guard let owner else { return 0 }

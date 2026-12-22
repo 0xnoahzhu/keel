@@ -209,6 +209,19 @@ struct RefreshScopeTests {
         await f.close()
     }
 
+    @Test("The tables leave their background to the page behind them")
+    func tablesPaintNoBackground() throws {
+        let table = PortfolioCanvasNSTableView(tabKind: .positions)
+        table.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
+        table.backgroundColor = .red
+        let bitmap = try #require(table.bitmapImageRepForCachingDisplay(in: table.bounds))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        table.drawBackground(inClipRect: table.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        #expect(bitmap.colorAt(x: 20, y: 20)?.alphaComponent == 0)
+    }
+
     @Test("A row chosen through accessibility becomes the selected row of the store")
     func accessibilitySelection() async throws {
         let f = try await Fixture()
