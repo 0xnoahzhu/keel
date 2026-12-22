@@ -1,3 +1,7 @@
+T01	feat(domain): add package scaffold and domain model	logic
+T02	feat(hours): add trading hours and trade-date calendar	logic
+T03	feat(orders): add order types, validation and review sentences	logic
+T04	feat(charts): add chart data, indicators and option strategy math	logic
 T05	feat(domain): add portfolio, account projection, what-if stress, and risk alerts	logic
 T06	feat(domain): add alert engine, 33-kind catalog, and 5-day preview backtester	logic
 T07	feat(storage): add disk store, watchlists, settings, ledgers, flex import, and undo	logic
