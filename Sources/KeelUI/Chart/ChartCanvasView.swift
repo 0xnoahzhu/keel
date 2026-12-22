@@ -87,6 +87,17 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     public var onViewportChange: ((ChartViewportEvent) -> Void)?
     public var onEmptyStateAction: (() -> Void)?
 
+    /// Whether the part of the chart the user scrolled or zoomed to stays when new bars arrive.
+    public var keepsUserViewport: Bool {
+        get { interaction.keepsUserViewport }
+        set { interaction.keepsUserViewport = newValue }
+    }
+
+    /// The next model shows its own range again (another symbol, interval or zoom step).
+    public func resetViewport() {
+        interaction.resetViewport()
+    }
+
     // MARK: - Inspection & Performance Telemetry
 
     public private(set) var lastUpdateMode: ChartUpdateMode = .full
@@ -506,7 +517,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     private func handleModelTransition(from oldModel: ChartCanvasModel, to newModel: ChartCanvasModel) {
         if !interaction.isDraggingLine {
-            interaction.syncWithModel(newModel)
+            interaction.syncWithModel(newModel, from: oldModel)
         }
         configureAccessibility()
 

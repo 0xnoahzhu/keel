@@ -46,6 +46,23 @@ public enum ChartsSnapshots {
             await openTrade(ctx, tab: .book)
             ctx.windowController.tradePageViewController.replayTimelineBarView.toggleCalendar()
         },
+        // Before the first day of the statement: candles, dashes and cells without colour.
+        SnapshotCase(name: "trade-replay-unknown-day") { ctx in
+            await openTrade(ctx, tab: .book)
+            let day = TradeDate(year: 2025, month: 12, day: 30)
+            _ = ctx.store.enterReplay(
+                dayOffset: day.calendarDays(from: ctx.store.replayEngine.liveTradeDate),
+                relativeMinuteET: 850
+            )
+            await ctx.settle()
+            ctx.windowController.tradePageViewController.replayTimelineBarView.toggleCalendar()
+        },
+        SnapshotCase(name: "trade-chart-waiting") { ctx in
+            await openTrade(ctx, tab: .book)
+            await ctx.settle()
+            await ctx.store.setSimulatedConnection(up: false)
+            await ctx.store.selectSymbol("COST", page: .trade, tradeSubView: .chart)
+        },
         SnapshotCase(name: "trade-tape-paused") { ctx in
             await openTrade(ctx, tab: .book)
             await ctx.store.market.settled()
@@ -81,10 +98,10 @@ public enum ChartsSnapshots {
         SnapshotCase(name: "charts-grid-lens") { ctx in
             let page = await openCharts(ctx, setId: "semis")
             _ = await ctx.store.toggleChartsLens()
-            settle(ctx)
+            await settle(ctx)
             // The pointer rests in the first tile: the tile grows and its bar is marked in the others.
             page.gridView.pointerMoved(to: CGPoint(x: 200, y: 200))
-            settle(ctx)
+            await settle(ctx)
             if let canvas = page.gridView.tileViews.first?.canvas {
                 canvas.simulateHover(at: CGPoint(x: canvas.bounds.width * 0.33, y: canvas.bounds.height * 0.27))
             }
@@ -133,7 +150,7 @@ public enum ChartsSnapshots {
         SnapshotCase(name: "charts-pop-out") { ctx in
             let page = await openCharts(ctx, setId: "semis")
             _ = await ctx.store.popOutChartsSet(id: "semis")
-            settle(ctx)
+            await settle(ctx)
             showPopOut(ctx, page: page, setId: "semis")
         },
         SnapshotCase(name: "charts-frozen") { ctx in
@@ -155,9 +172,8 @@ public enum ChartsSnapshots {
     // MARK: - Steps shared by the cases
 
     @MainActor
-    private static func settle(_ ctx: SnapshotContext) {
-        ctx.windowController.syncFromStore()
-        ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
+    private static func settle(_ ctx: SnapshotContext) async {
+        await ctx.settle()
     }
 
     @MainActor
@@ -165,7 +181,7 @@ public enum ChartsSnapshots {
     private static func openCharts(_ ctx: SnapshotContext, setId: String) async -> ChartsPageViewController {
         _ = await ctx.store.dispatchCommand(.charts)
         ctx.store.selectChartsGridSet(id: setId)
-        settle(ctx)
+        await settle(ctx)
         return ctx.windowController.chartsPageViewController
     }
 
@@ -173,7 +189,7 @@ public enum ChartsSnapshots {
     private static func openGallery(_ ctx: SnapshotContext) async -> TradeGalleryView {
         _ = await ctx.store.dispatchCommand(.trade)
         ctx.store.setDisplayMode(.gallery, for: .trade)
-        settle(ctx)
+        await settle(ctx)
         return ctx.windowController.tradePageViewController.galleryView
     }
 
@@ -197,7 +213,7 @@ public enum ChartsSnapshots {
     private static func openTrade(_ ctx: SnapshotContext, tab: TradeDetailTabId) async {
         _ = await ctx.store.dispatchCommand(.trade)
         ctx.store.selectTradeDetailTab(tab)
-        settle(ctx)
+        await settle(ctx)
     }
 }
 

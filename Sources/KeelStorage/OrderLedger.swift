@@ -1,5 +1,6 @@
 import Foundation
 import KeelDomain
+import Synchronization
 
 /// Range selector on `Portfolio › Filled` (`Today / 2 days / 7 days` plus unlimited replay access, `FEATURE-SPEC.md` §2, `portfolio.js` `RANGE`).
 public enum FillHistoryRange: String, Sendable, Hashable, Codable, CaseIterable {
@@ -194,6 +195,8 @@ private struct KnownTradeDatesEnvelope: Sendable, Codable {
     var tradeDates: [TradeDate]
     /// Trade dates that were still running when IB Gateway last answered: later fills may be missing.
     var runningTradeDates: [TradeDate]?
+    /// Those of `tradeDates` that an account statement answered for.
+    var statementTradeDates: [TradeDate]?
 }
 
 /// Per-account daily execution ledger persisted under `data/ledger/<account>/fills.jsonl` (with complete-answer coverage in `known-dates.json`).
@@ -216,6 +219,8 @@ public actor OrderLedger {
     private var fills: [OrderExecution] = []
     private var knownDates: Set<TradeDate> = []
     private var runningDates: Set<TradeDate> = []
+    private var statementDates: Set<TradeDate> = []
+    private nonisolated let changeCount = Mutex<UInt64>(0)
     private var liveSessionConfirmedExecIds: Set<String> = []
     private var hasLoadedFromDisk: Bool = false
 
@@ -255,6 +260,7 @@ public actor OrderLedger {
         if let envelope = try await diskStore.readJSON(KnownTradeDatesEnvelope.self, at: knownURL) {
             knownDates = Set(envelope.tradeDates)
             runningDates = Set(envelope.runningTradeDates ?? [])
+            statementDates = Set(envelope.statementTradeDates ?? [])
         } else {
             // Seed any previously persisted statement-sourced trade dates if `known-dates.json` did not exist yet.
             knownDates = Set(
@@ -262,11 +268,26 @@ public actor OrderLedger {
                     .filter { $0.source == .ibStatement }
                     .map { Self.tradeDate(for: $0.contract, at: $0.timestamp) }
             )
+            statementDates = knownDates
         }
         hasLoadedFromDisk = true
+        noteChange()
+    }
+
+    /// Goes up with every change of the fills or of the known days, so that a reader knows when to ask again.
+    public nonisolated var revision: UInt64 { changeCount.withLock { $0 } }
+
+    private nonisolated func noteChange() {
+        changeCount.withLock { $0 &+= 1 }
     }
 
     // MARK: - Known / Complete Trade Dates (`PLAN.md` `T26`)
+
+    /// The known trade dates that an account statement answered for.
+    public func statementTradeDates() async throws(StorageError) -> Set<TradeDate> {
+        try await ensureLoaded()
+        return statementDates
+    }
 
     /// The trade dates of which this ledger has every fill, seen from `currentTradeDate`: past days that were over when IB Gateway or a statement answered for them, and the running day if IB Gateway has answered for it.
     public func knownTradeDates(currentTradeDate: TradeDate) async throws(StorageError) -> Set<TradeDate> {
@@ -300,14 +321,25 @@ public actor OrderLedger {
         return stored
     }
 
-    private func noteKnownTradeDates(_ dates: Set<TradeDate>, running: TradeDate? = nil) async throws(StorageError) {
+    private func noteKnownTradeDates(
+        _ dates: Set<TradeDate>,
+        running: TradeDate? = nil,
+        fromStatement: Bool = false
+    ) async throws(StorageError) {
         let newKnown = knownDates.union(dates)
         let newRunning = (running.map { [$0] } ?? runningDates).subtracting(newKnown)
-        guard newKnown != knownDates || newRunning != runningDates else { return }
+        let newStatement = fromStatement ? statementDates.union(dates) : statementDates
+        guard newKnown != knownDates || newRunning != runningDates || newStatement != statementDates else { return }
         knownDates = newKnown
         runningDates = newRunning
+        statementDates = newStatement
+        noteChange()
         let url = try diskStore.knownTradeDatesFileURL(forAccountId: accountId)
-        let envelope = KnownTradeDatesEnvelope(tradeDates: knownDates.sorted(), runningTradeDates: runningDates.sorted())
+        let envelope = KnownTradeDatesEnvelope(
+            tradeDates: knownDates.sorted(),
+            runningTradeDates: runningDates.sorted(),
+            statementTradeDates: statementDates.sorted()
+        )
         try await diskStore.writeJSON(envelope, to: url)
     }
 
@@ -425,7 +457,10 @@ public actor OrderLedger {
             try await persistFills()
         }
 
-        try await noteKnownTradeDates(coveredDates.union(explicitCoveredDates).subtracting(incompleteTradeDates))
+        try await noteKnownTradeDates(
+            coveredDates.union(explicitCoveredDates).subtracting(incompleteTradeDates),
+            fromStatement: true
+        )
 
         return LedgerStatementMergeReport(
             importedCount: importedCount,
@@ -499,6 +534,7 @@ public actor OrderLedger {
     private func persistFills() async throws(StorageError) {
         let url = try diskStore.fillsLedgerFileURL(forAccountId: accountId)
         try await diskStore.writeJSONLines(fills, to: url)
+        noteChange()
     }
 
     private func effectiveExecution(

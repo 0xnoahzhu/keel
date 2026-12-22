@@ -228,11 +228,8 @@ public final class NotificationsViewModel {
     public private(set) var selectedRiskId: String?
     public private(set) var levelEditor: AlertLevelEditor?
 
-    private struct SparklineKey: Hashable {
-        let symbol: String
-        let day: TradeDate
-    }
-    private var sparklineBars: [SparklineKey: [Bar]] = [:]
+    /// The five-minute bars of a whole trade date, from 8:00 PM to 8:00 PM.
+    private static let sparklineBarCount = 288
     private var observerId: UUID?
 
     public init(store: KeelStore) {
@@ -807,33 +804,37 @@ public final class NotificationsViewModel {
 
     // MARK: Sparkline
 
-    /// Asks IB for the day of the alert that is shown, once for each stock and day.
-    public func loadSparkline() async {
-        guard let item = shownId.flatMap(entry)?.item, let key = sparklineKey(of: item), sparklineBars[key] == nil,
-              let contract = store.equityOrIndexContract(forSymbol: key.symbol) else {
+    /// Needs the five-minute bars of the day of the alert that is shown. The page calls this whenever it draws itself, and
+    /// `releaseSparkline()` when it goes out of sight.
+    public func needSparkline() {
+        guard let key = shownId.flatMap(entry).flatMap({ sparklineKey(of: $0.item) }) else {
+            releaseSparkline()
             return
         }
-        let bars = try? await store.broker.bars(
-            contract: contract,
-            interval: .minute5,
-            query: .tradeDay(key.day),
-            extendedHours: true,
-            keepUpToDate: false
-        )
-        guard let bars, !bars.isEmpty else { return }
-        sparklineBars[key] = bars
-        changed()
+        store.market.setNeeds([.bars(key, count: Self.sparklineBarCount)], for: .notifications)
     }
 
-    private func sparklineKey(of item: NotificationItem) -> SparklineKey? {
-        guard item.kind == .priceAlert, let symbol = item.symbol, alertLevel(of: item) != nil else { return nil }
-        return SparklineKey(symbol: symbol, day: SessionSchedule.usEquities.tradeDate(at: item.timestamp))
+    public func releaseSparkline() {
+        store.market.release(.notifications)
+    }
+
+    private func sparklineKey(of item: NotificationItem) -> MarketBarSeriesKey? {
+        guard item.kind == .priceAlert, let symbol = item.symbol, alertLevel(of: item) != nil,
+              let contract = store.equityOrIndexContract(forSymbol: symbol) else { return nil }
+        return MarketBarSeriesKey(
+            contract: contract,
+            interval: .minute5,
+            extendedHours: true,
+            tradeDate: SessionSchedule.usEquities.tradeDate(at: item.timestamp)
+        )
     }
 
     private func sparkline(for item: NotificationItem, width: Double) -> NotificationSparkline? {
-        guard let key = sparklineKey(of: item), let bars = sparklineBars[key], let level = alertLevel(of: item) else {
+        guard let key = sparklineKey(of: item), let level = alertLevel(of: item), let answered = store.market.bars(key).value else {
             return nil
         }
+        let bars = answered.filter { SessionSchedule.usEquities.tradeDate(at: $0.timestamp) == key.tradeDate }
+        guard !bars.isEmpty else { return nil }
         let frame = ChartGeometry.frame(
             bars: bars,
             box: ChartBox(width: max(200, width), height: Self.sparklineHeight),
@@ -846,7 +847,7 @@ public final class NotificationsViewModel {
             levelY: frame.y(forPrice: level),
             caption: localizer.slotted(
                 "notifications.sparkline",
-                ["sym": key.symbol, "v": KeelFormat.decimal(level, decimals: 2)]
+                ["sym": key.contract.symbol, "v": KeelFormat.decimal(level, decimals: 2)]
             )
         )
     }
@@ -1039,7 +1040,7 @@ public final class NotificationsViewModel {
         let day = SessionSchedule.usEquities.tradeDate(at: timestamp)
         let moment = EasternWallTime(date: timestamp)
         let minute = moment.minuteOfDay + moment.calendarDate.calendarDays(from: day) * 1_440
-        store.enterReplay(dayOffset: day.mockDayOffset, relativeMinuteET: minute)
+        store.enterReplay(dayOffset: day.calendarDays(from: store.replayEngine.liveTradeDate), relativeMinuteET: minute)
     }
 
     // MARK: Keys

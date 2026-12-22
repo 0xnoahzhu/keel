@@ -76,10 +76,12 @@ public final class SeriesStore {
         for needed in neededKeys {
             touchCounter &+= 1
             if var existing = seriesByKey[needed] {
+                // A refusal stays readable while the series is needed; one that comes back into sight is asked for again.
+                let isNewlyNeeded = !existing.isNeeded
                 existing.key = needed
                 existing.isNeeded = true
                 existing.lastTouchedSequence = touchCounter
-                if case .refused = existing.reading {
+                if isNewlyNeeded, case .refused = existing.reading {
                     existing.reading = .waiting
                 }
                 seriesByKey[needed] = existing

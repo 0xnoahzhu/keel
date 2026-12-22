@@ -199,7 +199,8 @@ struct A19BrokerDataTests {
 
             // The moment of the headline, on its own day.
             #expect(f.store.replayNewsArticleMoment(id: "ART-701"))
-            #expect(f.store.replayEngine.state.tradeDayOffset == 0)
+            #expect(f.store.replayEngine.isReplaying)
+            #expect(f.store.replayEngine.moment.tradeDayOffset == 0)
             #expect(f.store.replayEngine.state.relativeMinuteET == 10 * 60 + 15)
         }
         try await Fixture.run { f in

@@ -529,11 +529,12 @@ public final class KeelStore {
         self.orderLedger = resolvedLedger
         self.lockSymbolList = resolvedLockSymbols
         self.lockManager = resolvedLockManager
-        self.replayEngine = replayEngine ?? ReplayEngine()
+        self.replayEngine = replayEngine ?? ReplayEngine(now: clock.now)
         self.market = MarketHub(broker: broker, clock: clock, diskStore: transientAccountDisk)
         self.firstStart = firstStart
         self.replayEngine.updateLiveClock(date: clock.now)
         self.configureT27MarketHubCallbacks()
+        self.connectReplaySource()
     }
 
     deinit {
@@ -666,6 +667,7 @@ public final class KeelStore {
             self.liveHeadlines += found.filter { !known.contains($0.id) }
             self.recordCollectedNumberChange()
         }
+        await loadReplayHistory()
 
         isStarted = true
         eventStreamTask = Task { @MainActor [weak self] in

@@ -412,4 +412,19 @@ struct T26BrokerAndSampleParityTests {
 
         await broker.disconnect()
     }
+
+    @Test("The simulated broker brings the fills of the sample's past days: yesterday recorded by Keel, the days before by a statement")
+    func pastFillRecord() async {
+        let record = await SimulatedBroker(clock: TestClock()).pastFillRecord()
+        let yesterday = CanonicalMarket.canonicalTradeDate.addingCalendarDays(-1)
+        #expect(record.recordedTradeDates == [yesterday])
+        #expect(!record.recordedFills.isEmpty && !record.statementFills.isEmpty)
+        #expect(!record.statementTradeDates.contains(yesterday))
+        #expect(record.statementTradeDates.allSatisfy { SessionSchedule.usEquities.isTradingDay($0) })
+        let ledgerDates = Set((record.recordedFills + record.statementFills).map { SessionSchedule.usEquities.tradeDate(at: $0.timestamp) })
+        #expect(ledgerDates.isSubset(of: record.recordedTradeDates.union(record.statementTradeDates)))
+        let past = CanonicalMarket.executions.filter { ($0.tradeDayOffset ?? 0) < 0 }
+        #expect(Set((record.recordedFills + record.statementFills).map(\.execId)) == Set(past.map(\.execId)))
+        #expect(!record.countsCommissions)
+    }
 }

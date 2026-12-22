@@ -1326,6 +1326,11 @@ public enum ChartGeometry: Sendable {
         indexAtTime(bars: bars, wallTime: EasternWallTime(date: timestamp), schedule: schedule)
     }
 
+    /// The key of the trade date of `bar` in `ChartFrameOptions.customDayLabels`.
+    public static func dayLabelKey(of bar: Bar, schedule: SessionSchedule = .usEquities) -> Int {
+        bar.tradeDayOffset ?? schedule.tradeDate(at: bar.timestamp).mockDayOffset
+    }
+
     /// Finds the index of the bar in `bars` containing `dayOffset` (relative to `TradeDate.canonicalMockToday`) and `minuteOfDay` (`0..<1440`, supporting fractional seconds).
     public static func indexAtTime(
         bars: [Bar],
@@ -1997,7 +2002,8 @@ public enum ChartGeometry: Sendable {
         )
 
         var yTicks: [PriceTick] = []
-        if !isMini && plot.height > 14.0 {
+        // Without bars there is no scale: a chart that waits names no prices.
+        if !isMini && plot.height > 14.0 && !(bars.isEmpty && options.includePrices.isEmpty) {
             let scale = pixelTicks(
                 min: priceAt(plotBottom - 7.0),
                 max: priceAt(plot.minY + 7.0),

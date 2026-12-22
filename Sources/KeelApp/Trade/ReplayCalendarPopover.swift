@@ -1,6 +1,5 @@
 import AppKit
 import KeelCore
-import KeelSimulate
 import KeelUI
 
 /// Monthly P&L calendar of the replay bar (`PLAN.md` A04, `timeline.html` overlay, `trade-replay-calendar-dark.png`).
@@ -228,7 +227,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
     /// Frame of the cell of `dayOffset`, for tests and for the pointer.
     func cellFrame(forDayOffset dayOffset: Int) -> CGRect? {
         for (row, week) in viewModel.weeks.enumerated() {
-            if let column = week.firstIndex(where: { $0.cell.dayOffset == dayOffset }) {
+            if let column = week.firstIndex(where: { $0.dayOffset == dayOffset }) {
                 return CGRect(
                     x: columnX(column),
                     y: Self.headHeight + Self.gap + CGFloat(row) * (Self.cellHeight + Self.gap),
@@ -243,7 +242,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
     private func day(at point: CGPoint) -> ReplayCalendarDayViewModel? {
         for week in viewModel.weeks {
             for day in week {
-                if let rect = cellFrame(forDayOffset: day.cell.dayOffset), rect.contains(point) {
+                if let rect = cellFrame(forDayOffset: day.dayOffset), rect.contains(point) {
                     return day
                 }
             }
@@ -254,7 +253,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
     /// Enters the day of `dayOffset` when it can be replayed.
     @discardableResult
     func pick(dayOffset: Int) -> Bool {
-        guard let day = viewModel.weeks.joined().first(where: { $0.cell.dayOffset == dayOffset }),
+        guard let day = viewModel.weeks.joined().first(where: { $0.dayOffset == dayOffset }),
               day.isSelectable else {
             return false
         }
@@ -279,8 +278,8 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
 
     override func mouseMoved(with event: NSEvent) {
         let day = day(at: convert(event.locationInWindow, from: nil))
-        guard day?.cell.dayOffset != hoveredDayOffset else { return }
-        hoveredDayOffset = day?.cell.dayOffset
+        guard day?.dayOffset != hoveredDayOffset else { return }
+        hoveredDayOffset = day?.dayOffset
         toolTip = day?.tooltip
         needsDisplay = true
     }
@@ -292,7 +291,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
 
     override func mouseDown(with event: NSEvent) {
         if let day = day(at: convert(event.locationInWindow, from: nil)) {
-            pick(dayOffset: day.cell.dayOffset)
+            pick(dayOffset: day.dayOffset)
         }
     }
 
@@ -312,7 +311,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
 
         for week in viewModel.weeks {
             for day in week {
-                if let rect = cellFrame(forDayOffset: day.cell.dayOffset) {
+                if let rect = cellFrame(forDayOffset: day.dayOffset) {
                     drawCell(day, in: rect)
                 }
             }
@@ -346,7 +345,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
         let isHoliday = cell.holidayName != nil || !cell.isTradingDay
         var alpha: CGFloat = 1
         if !cell.isInDisplayedMonth { alpha *= 0.45 }
-        if cell.dayOffset > 0 { alpha *= 0.55 }
+        if cell.isFuture { alpha *= 0.55 }
 
         if isHoliday {
             KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 1, color: theme.line.withAlphaComponent(alpha))
@@ -362,7 +361,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
         }
         if day.isCurrentReplayDay {
             KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 2, color: theme.glassInk)
-        } else if hoveredDayOffset == cell.dayOffset && day.isSelectable && !day.isToday {
+        } else if hoveredDayOffset == day.dayOffset && day.isSelectable && !day.isToday {
             KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 1, color: theme.glassSecondaryInk)
         }
 

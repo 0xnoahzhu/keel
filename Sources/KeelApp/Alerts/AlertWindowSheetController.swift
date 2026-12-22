@@ -112,6 +112,7 @@ public final class AlertWindowSheetController: NSViewController {
 
     private func open(_ request: AlertWindowRequest) {
         historyTask?.cancel()
+        viewModel?.close()
         bodyView.forgetFields()
         guard let model = AlertWindowViewModel(request: request, store: store) else {
             viewModel = nil
@@ -134,6 +135,7 @@ public final class AlertWindowSheetController: NSViewController {
     private func close() {
         historyTask?.cancel()
         historyTask = nil
+        viewModel?.close()
         viewModel = nil
         keyboardLoan.end(for: bodyView, keyboard: menus.keyboard)
     }

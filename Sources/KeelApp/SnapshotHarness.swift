@@ -25,6 +25,11 @@ public struct SnapshotContext {
         self.clock = clock
         self.temporaryDirectory = temporaryDirectory
     }
+
+    /// Lets the market data that is on screen now arrive, for a case that goes on from what is drawn or loses the connection.
+    public func settle() async {
+        await SnapshotHarness.settle(windowController, store: store)
+    }
 }
 
 /// Declarative screen snapshot registered in `<Area>/<Area>Snapshots.swift`.
@@ -142,6 +147,17 @@ public enum SnapshotHarness {
         try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
     }
 
+    /// Draws, waits for the market data that what is drawn asked for, and draws again. One answer can raise the next
+    /// question (a list names symbols, their quotes follow), so three rounds.
+    public static func settle(_ windowController: MainWindowController, store: KeelStore) async {
+        windowController.syncFromStore()
+        for _ in 0..<3 {
+            windowController.workspaceRootView.layoutSubtreeIfNeeded()
+            await store.market.settled()
+            windowController.syncFromStore()
+        }
+    }
+
     public static func renderSingleCase(
         _ snapshotCase: SnapshotCase,
         outputDirectory: URL,
@@ -184,10 +200,7 @@ public enum SnapshotHarness {
                 needs = asked
             }
             await store.flushBrokerEvents()
-            windowController.syncFromStore()
-            // The page has said what it needs; the picture is taken once the broker has answered.
-            await store.market.settled()
-            windowController.syncFromStore()
+            await settle(windowController, store: store)
 
             DrawnTextRecorder.start()
             defer { _ = DrawnTextRecorder.stop() }

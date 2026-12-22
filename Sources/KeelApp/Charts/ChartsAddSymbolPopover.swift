@@ -80,7 +80,9 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
 
     private func applyViewModel() {
         resultsView.candidates = viewModel.candidates
-        if viewModel.hasNoMatches {
+        if let status = viewModel.statusText {
+            resultsView.message = status
+        } else if viewModel.hasNoMatches {
             resultsView.message = localizer.string("chartsPage.searchNone")
         } else {
             resultsView.message = viewModel.candidates.isEmpty ? localizer.string("chartsPage.searchHint") : nil

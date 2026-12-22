@@ -1,7 +1,6 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 // MARK: - Charts Grid Intervals, Sync Moment, Set-Tab Drag, & Pop-Out State
 
@@ -34,16 +33,26 @@ public enum ChartsGridInterval: String, Sendable, Hashable, Codable, CaseIterabl
     }
 }
 
-/// Shared Eastern timestamp `(dayOffset, minuteOfDayET)` linking crosshairs across tiles of equal or differing intervals (`1m`, `15m`, `1D`; `grid.js` `cross`).
+/// Shared Eastern timestamp `(date, minuteOfDayET)` linking crosshairs across tiles of equal or differing intervals (`1m`, `15m`, `1D`; `grid.js` `cross`).
 public struct SyncedCrosshairMoment: Sendable, Hashable, Codable {
     public let sourceSymbol: String
-    public let dayOffset: Int
+    /// The calendar day of the marked bar.
+    public let date: TradeDate
     public let minuteOfDayET: Double
 
-    public init(sourceSymbol: String, dayOffset: Int, minuteOfDayET: Double) {
+    public init(sourceSymbol: String, date: TradeDate, minuteOfDayET: Double) {
         self.sourceSymbol = sourceSymbol
-        self.dayOffset = dayOffset
+        self.date = date
         self.minuteOfDayET = minuteOfDayET
+    }
+
+    var wallTime: EasternWallTime {
+        let whole = Int(minuteOfDayET.rounded(.down))
+        return EasternWallTime(
+            calendarDate: date,
+            minuteOfDay: whole,
+            second: Int(((minuteOfDayET - Double(whole)) * 60.0).rounded())
+        )
     }
 }
 
@@ -299,6 +308,8 @@ public struct ChartsGridTileViewModel: Sendable, Hashable, Codable, Identifiable
     public let countdownOrStatusText: String?
     public let horizontalLevels: [ChartsTileHorizontalLevelViewModel]
     public let syncedCrosshair: ChartsTileSyncedCrosshairViewModel?
+    /// Why the tile has no candles: they are on their way, or IB refused them.
+    public let messageText: String?
 }
 
 /// Search candidate row in the `+ Add symbol` popover (`grid.js` `addVals`).
@@ -320,6 +331,8 @@ public struct ChartsAddSymbolPopoverViewModel: Sendable, Hashable, Codable {
     public let query: String
     public let candidates: [ChartsAddSymbolCandidateViewModel]
     public let hasNoMatches: Bool
+    /// The search is under way, or IB refused it.
+    public let statusText: String?
     public let footerText: String
 }
 
@@ -727,7 +740,7 @@ extension KeelStore {
         guard vm.tiles.indices.contains(index) else { return }
         let sym = vm.tiles[index].symbol
         chartsGridState.selectedTileSymbol = sym
-        let isIdx = CanonicalMarket.instrument(for: sym)?.kind == .index
+        let isIdx = chartContract(forSymbol: sym)?.kind == .index
         setSelection(isIdx ? .index(sym) : .symbol(sym))
 
         if chartsGridState.isLensEnabled && vm.tileCount >= 2 {
@@ -770,7 +783,7 @@ extension KeelStore {
         let minute = Double(wall.minuteOfDay) + Double(wall.second) / 60.0
         chartsGridState.syncedCrosshairTime = SyncedCrosshairMoment(
             sourceSymbol: sym,
-            dayOffset: wall.calendarDate.mockDayOffset,
+            date: wall.calendarDate,
             minuteOfDayET: minute
         )
         notifyT16StateChanged()
@@ -804,7 +817,7 @@ extension KeelStore {
             chartsGridState.hoveredLensIndex = next
             let sym = vm.tiles[next].symbol
             chartsGridState.selectedTileSymbol = sym
-            let isIdx = CanonicalMarket.instrument(for: sym)?.kind == .index
+            let isIdx = chartContract(forSymbol: sym)?.kind == .index
             setSelection(isIdx ? .index(sym) : .symbol(sym))
             return true
         }
@@ -821,7 +834,7 @@ extension KeelStore {
         }
         let sym = vm.tiles[nextIdx].symbol
         chartsGridState.selectedTileSymbol = sym
-        let isIdx = CanonicalMarket.instrument(for: sym)?.kind == .index
+        let isIdx = chartContract(forSymbol: sym)?.kind == .index
         setSelection(isIdx ? .index(sym) : .symbol(sym))
         return true
     }
@@ -841,6 +854,7 @@ extension KeelStore {
     public func updateChartsAddSymbolQuery(_ query: String) {
         chartsGridState.addQuery = query
         chartsGridState.addHighlightedIndex = 0
+        market.search(query)
         notifyT16StateChanged()
     }
 
@@ -879,10 +893,8 @@ extension KeelStore {
         )) != nil else {
             return false
         }
-        if let contract = CanonicalMarket.contract(for: chosen) {
-            registerT16Contract(contract)
-            await broker.subscribeQuotes([contract])
-        }
+        // The new tile asks for its own quote and bars as soon as it is drawn.
+        if let contract = market.knownContract(chosen) { registerT16Contract(contract) }
         chartsGridState.addQuery = ""
         chartsGridState.addHighlightedIndex = 0
         await refreshT16UndoAndWatchlists()
@@ -1037,7 +1049,7 @@ extension KeelStore {
         return baseResolved.map { list in
             guard list.isScanner, let preset = list.scannerPreset else { return list }
             let scanned = (watchlistUIState.scannerRowsByCode[preset.rawValue]?.map(\.symbol))
-                ?? ((try? NewsAndScannerDataset.runScanner(code: preset.rawValue, tick: currentSimulationTick))?.map(\.symbol))
+                ?? market.scan(preset.rawValue).value?.map(\.symbol)
                 ?? list.symbols
             return WatchlistSet(
                 id: list.id,
@@ -1243,7 +1255,7 @@ extension KeelStore {
         if replayEngine.isReplaying {
             let m = replayEngine.moment
             let dayShort = WorkspaceDayNames(language: localizer.language).translated(
-                CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
+                m.tradeDate.shortLabel
             )
             replayBanner = localizer.format(
                 "charts.replayingBanner",
@@ -1339,7 +1351,7 @@ extension KeelStore {
         guard chartsGridState.arrangeMode != .myOrder else { return symbols }
         var quotesMap: [String: Quote] = [:]
         for sym in symbols {
-            if let q = equityOrIndexQuote(forSymbol: sym) ?? BarGenerator.quote(symbol: sym, tick: currentSimulationTick) {
+            if let q = chartQuote(forSymbol: sym) {
                 quotesMap[sym] = q
             }
         }
@@ -1373,63 +1385,23 @@ extension KeelStore {
         forceMiniMode: Bool,
         isFrozen: Bool
     ) -> ChartsGridTileViewModel {
-        let instSpec = CanonicalMarket.instrument(for: symbol)
-        let contract = CanonicalMarket.contract(for: symbol)
-        let schedule = contract.map { BarGenerator.sessionSchedule(for: $0) } ?? .usEquities
-        let isIdx = (instSpec?.kind == .index)
-        let dp = (contract?.minTick ?? 0.01) < 0.009 ? 4 : 2
-        let quote = equityOrIndexQuote(forSymbol: symbol)
-            ?? BarGenerator.quote(symbol: symbol, tick: currentSimulationTick)
+        let contract = chartContract(forSymbol: symbol)
+        let schedule = chartSchedule(forSymbol: symbol)
+        let isIdx = contract?.kind == .index
+        let dp = chartPriceDecimals(forSymbol: symbol)
+        let quote = chartQuote(forSymbol: symbol)
         let tileFrozen = isFrozen || (quote?.feedKind.isFrozen == true)
 
-        let effectiveIv = chartsGridState.isIntervalSynced
-            ? chartsGridState.toolbarInterval
-            : (chartsGridState.perSymbolIntervals[symbol] ?? chartsGridState.toolbarInterval)
+        let effectiveIv = chartsTileInterval(symbol: symbol)
         let isFocused = (lensFocusIndex == tileIndex)
         let renderMode: ChartsGridTileRenderMode = (!forceMiniMode && cell.usesDetailedTile(totalCount: totalCount))
             ? .detailedCandles
             : .miniSparkline
 
-        // Load bars for `symbol` at `effectiveIv`
-        let m = replayEngine.moment
-        var bars: [Bar]
-        if effectiveIv.barInterval.isIntraday {
-            let defaultCount: Int? = (effectiveIv == .hour1) ? 60 : nil
-            bars = BarGenerator.bars(
-                symbol: symbol,
-                interval: effectiveIv.barInterval,
-                dayOffset: replayEngine.isReplaying ? m.tradeDayOffset : nil,
-                untilMinuteET: replayEngine.isReplaying ? m.relativeMinuteET : nil,
-                count: defaultCount,
-                extendedHours: tradeChartState.showExtendedHours
-            )
-            if !tradeChartState.showExtendedHours {
-                bars = bars.filter { $0.session == SessionKind.regular.rawValue }
-            }
-        } else {
-            bars = BarGenerator.bars(symbol: symbol, interval: .day1, extendedHours: false)
-            if replayEngine.isReplaying {
-                bars = bars.filter { ($0.tradeDayOffset ?? 0) <= m.tradeDayOffset }
-            }
-        }
-        if !replayEngine.isReplaying, let lastPx = quote?.last, lastPx.isFinite, !bars.isEmpty {
-            let lastIdx = bars.count - 1
-            let tail = bars[lastIdx]
-            if abs(tail.close - lastPx) > 1e-9 {
-                bars[lastIdx] = Bar(
-                    timestamp: tail.timestamp,
-                    open: tail.open,
-                    high: max(tail.high, lastPx),
-                    low: min(tail.low, lastPx),
-                    close: lastPx,
-                    volume: tail.volume,
-                    vwap: tail.vwap,
-                    interval: tail.interval,
-                    session: tail.session,
-                    tradeDayOffset: tail.tradeDayOffset
-                )
-            }
-        }
+        let series = contract
+            .map { chartsTileRequest($0, interval: effectiveIv, renderMode: renderMode, cellWidth: cell.width) }
+            .map { chartSeries($0, quote: quote) } ?? .waiting
+        let bars = series.bars
 
         let frame: ChartFrame
         let readout: BarReadout?
@@ -1445,8 +1417,7 @@ extension KeelStore {
             let fh = max(36.0, plotH - 18.0)
             plotHeightForCrosshair = fh
 
-            let stepDiv = effectiveIv.barInterval.isIntraday ? (effectiveIv == .minute1 ? 3.5 : 4.2) : 5.5
-            let want = max(12, Int((fw / stepDiv).rounded()))
+            let want = Self.fittingBarCount(plotWidth: fw, interval: effectiveIv.barInterval, zoomLevel: 0)
             let fromIdx = max(0, bars.count - want)
             let opts = ChartFrameOptions(
                 showVolume: tradeChartState.showVolume,
@@ -1556,8 +1527,7 @@ extension KeelStore {
            let syncMoment = resolveActiveCrosshairSyncMoment(),
            let matchedIdx = ChartGeometry.indexAtTime(
                bars: bars,
-               dayOffset: syncMoment.dayOffset,
-               minuteOfDay: syncMoment.minuteOfDayET,
+               wallTime: syncMoment.wallTime,
                schedule: schedule
            ),
            matchedIdx >= frame.fromIndex && matchedIdx <= frame.toIndex,
@@ -1575,9 +1545,7 @@ extension KeelStore {
             syncedCrosshair = nil
         }
 
-        let chgPct = quote?.changePercent ?? instSpec?.changePercent ?? 0.0
-        let chgVal = quote?.change ?? instSpec.map { $0.last - $0.previousClose } ?? 0.0
-        let tone: SemanticValueTone = chgVal >= 0.0 ? .positive : .negative
+        let tone: SemanticValueTone = (quote?.change).map { $0 >= 0.0 ? .positive : .negative } ?? .neutral
         let isTileSelected = (chartsGridState.selectedTileSymbol == symbol)
             || (selection == .symbol(symbol))
             || (selection == .index(symbol))
@@ -1597,9 +1565,9 @@ extension KeelStore {
             hostId: hostId,
             tileIndex: tileIndex,
             symbol: symbol,
-            name: instSpec?.name ?? symbol,
+            name: chartName(forSymbol: symbol),
             isReadOnlyIndex: isIdx,
-            isDelayed: (quote?.feedKind.isDelayed == true) || (instSpec?.feedKind.isDelayed == true),
+            isDelayed: quote?.feedKind.isDelayed == true,
             isFrozen: tileFrozen,
             frozenStatusText: tileFrozen ? localizer.string("common.frozen") : nil,
             cell: cell,
@@ -1612,8 +1580,8 @@ extension KeelStore {
             intervalTooltip: chartsGridState.isIntervalSynced
                 ? localizer.string("charts.intervalSyncedTip")
                 : localizer.string("charts.nextIntervalTip"),
-            lastText: KeelFormat.decimal(quote?.last ?? instSpec?.last, decimals: dp),
-            changePercentText: KeelFormat.percent(chgPct, decimals: 2, signed: true),
+            lastText: KeelFormat.decimal(quote?.last, decimals: dp),
+            changePercentText: KeelFormat.percent(quote?.changePercent, decimals: 2, signed: true),
             tone: tone,
             colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
             canRemoveFromSet: canRemove,
@@ -1623,7 +1591,8 @@ extension KeelStore {
             readout: readout,
             countdownOrStatusText: countdownText,
             horizontalLevels: tileLevels,
-            syncedCrosshair: syncedCrosshair
+            syncedCrosshair: syncedCrosshair,
+            messageText: chartSeriesMessage(series)
         )
     }
 
@@ -1632,11 +1601,11 @@ extension KeelStore {
             return gridMoment
         }
         if let chartHov = tradeChartState.hover,
-           let day = chartHov.dayOffset,
+           let day = chartHov.date,
            let min = chartHov.minuteOfDayET {
             return SyncedCrosshairMoment(
                 sourceSymbol: navigation.activeSymbol,
-                dayOffset: day,
+                date: day,
                 minuteOfDayET: min
             )
         }
@@ -1651,24 +1620,18 @@ extension KeelStore {
         let trimmed = chartsGridState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let existingSymbols = Set(activeSet?.symbols ?? [])
 
-        let matches: [CanonicalInstrument]
-        if trimmed.isEmpty {
-            matches = []
-        } else {
-            let upper = trimmed.uppercased()
-            matches = Array(
-                CanonicalMarket.allInstruments
-                    .filter { inst in
-                        inst.symbol.contains(upper) || inst.name.uppercased().contains(upper)
-                    }
-                    .sorted { lhs, rhs in
-                        let lExact = (lhs.symbol == upper) ? 0 : (lhs.symbol.hasPrefix(upper) ? 1 : 2)
-                        let rExact = (rhs.symbol == upper) ? 0 : (rhs.symbol.hasPrefix(upper) ? 1 : 2)
-                        if lExact != rExact { return lExact < rExact }
-                        return lhs.symbol < rhs.symbol
-                    }
-                    .prefix(7)
-            )
+        let answer = trimmed.isEmpty ? .ready([], asOf: clock.now) : market.searchReading(trimmed)
+        let upper = trimmed.uppercased()
+        func rank(_ symbol: String) -> Int { symbol == upper ? 0 : (symbol.hasPrefix(upper) ? 1 : 2) }
+        let matches = (answer.value ?? [])
+            .filter { $0.kind != .option }
+            .sorted { (rank($0.symbol), $0.symbol) < (rank($1.symbol), $1.symbol) }
+            .prefix(7)
+        let statusText: String?
+        switch answer {
+        case .ready: statusText = nil
+        case .waiting: statusText = localizer.string("charts.searching")
+        case .refused(let error): statusText = explained(error.description)
         }
 
         let hi = min(chartsGridState.addHighlightedIndex, max(0, matches.count - 1))
@@ -1704,7 +1667,8 @@ extension KeelStore {
             isOpen: isOpen,
             query: chartsGridState.addQuery,
             candidates: rows,
-            hasNoMatches: !trimmed.isEmpty && rows.isEmpty,
+            hasNoMatches: !trimmed.isEmpty && rows.isEmpty && statusText == nil,
+            statusText: statusText,
             footerText: footer
         )
     }
@@ -1778,7 +1742,7 @@ extension KeelStore {
             let wall = EasternWallTime(date: bar.timestamp)
             moment = SyncedCrosshairMoment(
                 sourceSymbol: symbol,
-                dayOffset: wall.calendarDate.mockDayOffset,
+                date: wall.calendarDate,
                 minuteOfDayET: Double(wall.minuteOfDay) + Double(wall.second) / 60.0
             )
         }
@@ -1792,9 +1756,8 @@ extension KeelStore {
         guard chartsGridState.isCrosshairSynced, let moment = chartsGridState.syncedCrosshairTime,
               let index = ChartGeometry.indexAtTime(
                   bars: tile.bars,
-                  dayOffset: moment.dayOffset,
-                  minuteOfDay: moment.minuteOfDayET,
-                  schedule: chartTileSchedule(symbol: tile.symbol)
+                  wallTime: moment.wallTime,
+                  schedule: chartSchedule(forSymbol: tile.symbol)
               ),
               tile.bars.indices.contains(index),
               index >= tile.frame.fromIndex, index <= tile.frame.toIndex else {
@@ -1803,17 +1766,74 @@ extension KeelStore {
         return index
     }
 
-    private func chartTileSchedule(symbol: String) -> SessionSchedule {
-        CanonicalMarket.contract(for: symbol).map { BarGenerator.sessionSchedule(for: $0) } ?? .usEquities
+    // MARK: - What the Visible Tiles Need (`PLAN.md` A17)
+
+    private func chartsTileInterval(symbol: String) -> ChartsGridInterval {
+        chartsGridState.isIntervalSynced
+            ? chartsGridState.toolbarInterval
+            : (chartsGridState.perSymbolIntervals[symbol] ?? chartsGridState.toolbarInterval)
+    }
+
+    private func chartsTileRequest(
+        _ contract: Contract,
+        interval: ChartsGridInterval,
+        renderMode: ChartsGridTileRenderMode,
+        cellWidth: Double
+    ) -> ChartSeriesRequest {
+        let width = renderMode == .detailedCandles ? max(60.0, cellWidth - 46.0) : max(40.0, cellWidth - 2.0)
+        var request = ChartSeriesRequest(
+            contract: contract,
+            interval: interval.barInterval,
+            extendedHours: tradeChartState.showExtendedHours,
+            visibleCount: Self.fittingBarCount(plotWidth: width, interval: interval.barInterval, zoomLevel: 0)
+        )
+        if !interval.barInterval.isIntraday {
+            request.fixedCount = ChartSeriesRequest.dailyCount
+        } else if interval == .hour1 {
+            request.fixedCount = 60
+        }
+        request.warmUpCount = settings.showMovingAverages ? (tradeChartState.enabledMovingAverages.max() ?? 0) : 0
+        // The small line shows the whole day.
+        request.needsWholeDay = renderMode == .miniSparkline
+        return request
+    }
+
+    /// The window of the set `setId` was closed or hidden.
+    public func releaseChartsWindow(setId: String) {
+        market.release(MarketSurface("charts.window.\(setId)"))
+    }
+
+    /// The tiles of the page, or of the window of the set `windowSetId`, that can be seen now; an empty list when they are hidden.
+    public func setChartsTilesVisible(_ tiles: [ChartsGridTileViewModel], setId: String?, windowSetId: String? = nil) {
+        let surface = windowSetId.map { MarketSurface("charts.window.\($0)") } ?? .chartsGrid
+        let set = watchlists.first { $0.id == (windowSetId ?? setId) }
+        var needs: Set<MarketNeed> = []
+        if let code = set?.scannerPreset?.rawValue, setId != nil || windowSetId != nil { needs.insert(.scan(code)) }
+        if !tiles.isEmpty, chartsGridState.arrangeMode != .myOrder {
+            // The order depends on the quotes of the whole set.
+            needs.formUnion((set?.symbols ?? []).compactMap(chartContract(forSymbol:)).map { .quote($0) })
+        }
+        for tile in tiles {
+            guard let contract = chartContract(forSymbol: tile.symbol) else { continue }
+            needs.insert(.quote(contract))
+            if contract.kind != .index { needs.insert(.pastSessions(contract)) }
+            needs.formUnion(chartSeriesNeeds(chartsTileRequest(
+                contract,
+                interval: tile.interval,
+                renderMode: tile.renderMode,
+                cellWidth: tile.cell.width
+            )))
+        }
+        if !tiles.isEmpty { refreshReplayNeeds() }
+        market.setNeeds(needs, for: surface)
     }
 
     /// Prices, session and lines for the candles of `tile`.
     public func chartTileContext(for tile: ChartsGridTileViewModel) -> ChartTileContext {
-        let schedule = chartTileSchedule(symbol: tile.symbol)
+        let schedule = chartSchedule(forSymbol: tile.symbol)
         let moment = replayEngine.moment
         let session = schedule.session(at: moment.isLive ? clock.now : moment.timestamp)
-        let quote = equityOrIndexQuote(forSymbol: tile.symbol)
-            ?? BarGenerator.quote(symbol: tile.symbol, tick: currentSimulationTick)
+        let quote = chartQuote(forSymbol: tile.symbol)
         return ChartTileContext(
             previousClose: quote?.previousClose,
             lastPrice: quote?.last,

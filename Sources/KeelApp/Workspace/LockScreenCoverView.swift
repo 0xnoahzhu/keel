@@ -152,14 +152,8 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
     /// Ensures the lock screen's 15-minute bar series is loaded immediately (e.g. after locking in a snapshot case).
     public func refreshLockStateAndCandles() async {
         await viewModel.tick()
-        if store.isLocked, store.connectionState.isConnected {
-            for _ in 0..<500 {
-                if !viewModel.chart(width: 400, height: 240).candles.isEmpty {
-                    break
-                }
-                try? await Task.sleep(for: .milliseconds(1))
-            }
-        }
+        await store.market.settled()
+        await viewModel.tick()
         reloadFromViewModel()
     }
 

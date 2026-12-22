@@ -88,16 +88,7 @@ public struct CanonicalCancelledOrder: Sendable, Hashable, Codable, Identifiable
 }
 
 /// Historical replay account point (`KD.accountAt`).
-public struct CanonicalReplayAccountPoint: Sendable, Hashable, Codable {
-    public let dayOffset: Int
-    public let minuteET: Int
-    public let tradeDayOffset: Int
-    public let timestamp: Date
-    public let netLiquidation: Double
-    public let dayPnL: Double
-    public let realizedPnL: Double
-    public let isTradingDay: Bool
-}
+public typealias CanonicalReplayAccountPoint = ReplayAccountPoint
 
 /// One session descriptor inside `CanonicalTradeDayInfo` (`KD.dayInfo(offset).sessions`).
 public struct CanonicalTradeDaySession: Sendable, Hashable, Codable {
@@ -143,27 +134,10 @@ public struct CanonicalCalendarDayCell: Sendable, Hashable, Codable {
 }
 
 /// Event kind on the 24-hour Day Replay timeline bar (`KD.events`).
-public enum CanonicalTimelineEventKind: String, Sendable, Hashable, Codable, CaseIterable {
-    case fill
-    case order
-    case cancel
-    case alert
-    case connection
-    case news
-}
+public typealias CanonicalTimelineEventKind = ReplayTimelineEventKind
 
 /// Pin event on the 24-hour Day Replay timeline bar (`KD.events`).
-public struct CanonicalTimelineEvent: Sendable, Hashable, Codable, Identifiable {
-    public let dayOffset: Int
-    public let minuteET: Int
-    public let timestamp: Date
-    public let kind: CanonicalTimelineEventKind
-    public let symbol: String?
-    public let text: String
-    public let referenceId: String
-
-    public var id: String { "\(kind.rawValue)-\(referenceId)-\(dayOffset)-\(minuteET)" }
-}
+public typealias CanonicalTimelineEvent = ReplayTimelineEvent
 
 // MARK: - CanonicalMarket (`DATA-KIT` v1.1 + `KD-FIX.md` + `LOCK-SYMBOLS.md`)
 

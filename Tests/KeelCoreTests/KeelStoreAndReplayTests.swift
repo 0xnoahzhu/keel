@@ -466,7 +466,7 @@ struct KeelStoreAndReplayTests {
         #expect(store.replayEngine.timelineEvents().allSatisfy { $0.kind != .cancel })
 
         // Monday trade-date axis verification: Mon Nov 30 2026 (dayOffset = -4) starts Sunday 6:00 PM ET (-360).
-        let mondayAxis = ReplayAxis.axis(forTradeDayOffset: -4)
+        let mondayAxis = store.replayEngine.axis(forTradeDayOffset: -4)
         #expect(mondayAxis.startMinute == -360)
         #expect(mondayAxis.endMinute == 1_200)
 

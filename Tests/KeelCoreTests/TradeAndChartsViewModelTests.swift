@@ -214,11 +214,14 @@ struct TradeAndChartsViewModelTests {
         #expect(store.tradeChartState.pinnedIntervals.contains("4h") == true)
         store.selectTradeChartInterval("4h")
         await store.setVolumeProfileVisible(true)
+        store.setTradeChartVisible(chartBox)
+        await store.market.settled()
         let vpChart = await store.tradeChartViewModel(box: chartBox)
         #expect(vpChart.toolbar.activeIntervalId == "4h")
         #expect(vpChart.volumeProfile != nil)
         #expect(vpChart.volumeProfile?.pointOfControl != nil)
         store.selectTradeChartInterval("5m")
+        await store.market.settled()
 
         // Click-to-pin a bar switches readout to "Pinned" with highlighted volume column; Escape unpins!
         let midPlotX = vpChart.plotWidth * 0.45
@@ -293,6 +296,7 @@ struct TradeAndChartsViewModelTests {
         store.closeOrderWindowParkingDraft()
 
         // Measure & Pattern tools + Escape clearing.
+        await store.market.settled()
         store.setTradeChartTool(.measure(.ruler))
         #expect(store.beginTradeChartToolDrag(startX: 120.0, startY: 220.0, in: chartBox) == true)
         store.updateTradeChartToolDrag(currentX: 420.0, currentY: 150.0, in: chartBox)
@@ -517,6 +521,10 @@ struct TradeAndChartsViewModelTests {
         store.setChartsTileInterval(symbol: "AAPL", interval: .minute15)
         store.setChartsTileInterval(symbol: "MSFT", interval: .day1)
 
+        // The page needs the bars of the tiles it shows, as each interval asks for its own series.
+        let shownGrid = await store.chartsGridViewModel()
+        store.setChartsTilesVisible(shownGrid.tiles, setId: shownGrid.activeSetId)
+        await store.market.settled()
         let multiIvGrid = await store.chartsGridViewModel()
         let nvdaTileBefore = try #require(multiIvGrid.tiles.first(where: { $0.symbol == "NVDA" }))
         #expect(nvdaTileBefore.interval == .minute1)

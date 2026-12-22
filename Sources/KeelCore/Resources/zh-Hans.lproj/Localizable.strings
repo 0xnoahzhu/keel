@@ -3617,3 +3617,7 @@
 /* A19 */
 "tradeDetail.refused.threeBooks" = "IB 同时只提供三个订单盘口。";
 "tradeDetail.refused.fiveTradeStreams" = "IB 同时只提供五路逐笔成交。";
+/* A17 */
+"charts.optionNoDailyBars" = "IB 不提供期权的日线、周线和月线。";
+"charts.searching" = "正在搜索…";
+"trade.empty.showHours" = "显示小时线";

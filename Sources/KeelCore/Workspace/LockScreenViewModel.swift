@@ -157,10 +157,15 @@ public final class LockScreenViewModel {
     private struct Series {
         let symbol: String
         let contract: Contract?
-        var bars: [Bar]
-        /// IB sends every change of the last candle.
-        var isLive = false
+        /// The candles the disk kept, shown until IB answers.
+        var keptBars: [Bar]
         var nextRequest: Date?
+        /// The start of the last candle the disk has.
+        var newestKept: Date?
+
+        var key: MarketBarSeriesKey? {
+            contract.map { MarketBarSeriesKey(contract: $0, interval: .minute15, extendedHours: true, isLive: true) }
+        }
     }
 
     private var series: Series?
@@ -193,7 +198,7 @@ public final class LockScreenViewModel {
     public func start() {
         guard timer == nil else { return }
         observerId = store.addObserver { [weak self] in
-            guard let self, self.store.isLocked != (self.series?.isLive ?? false) else { return }
+            guard let self, self.store.isLocked != (self.series != nil) || self.hasBarsToKeep else { return }
             Task { await self.updateSeries() }
         }
         let clock = store.clock
@@ -210,7 +215,7 @@ public final class LockScreenViewModel {
         timer = nil
         observerId.map(store.removeObserver)
         observerId = nil
-        await releaseSeries()
+        releaseSeries()
     }
 
     /// Once a second: the time, the wait after wrong PINs, the idle lock, and the candles.
@@ -387,16 +392,24 @@ public final class LockScreenViewModel {
         )
     }
 
-    /// The fetched candles with what IB has sent since.
+    /// The candles of the hub, which follow the market; those of the disk until they are there.
     private var bars: [Bar] {
         guard let series else { return [] }
-        let sent = store.liveBarsBySeries[AlertBarSeriesKey(symbol: series.symbol, interval: .minute15)] ?? []
-        let newer = sent.filter { bar in series.bars.last.map { bar.timestamp >= $0.timestamp } ?? true }
-        guard let first = newer.first else { return series.bars }
-        return series.bars.filter { $0.timestamp < first.timestamp } + newer
+        return fetchedBars ?? series.keptBars
     }
 
-    /// One change at a time: IB may answer after another stock was chosen, or after Keel was unlocked.
+    /// IB's bars of all exchanges have no Early session.
+    private var fetchedBars: [Bar]? {
+        guard let key = series?.key, let bars = store.market.bars(key).value else { return nil }
+        return Array(bars.filter { SessionSchedule.usEquities.session(at: $0.timestamp) != .early }.suffix(Self.barCount))
+    }
+
+    private var hasBarsToKeep: Bool {
+        guard let series, let newest = fetchedBars?.last?.timestamp else { return false }
+        return newest != series.newestKept
+    }
+
+    /// One change at a time: the disk may answer after another stock was chosen, or after Keel was unlocked.
     private func updateSeries() async {
         guard !isUpdatingSeries else {
             needsSeriesUpdate = true
@@ -410,47 +423,60 @@ public final class LockScreenViewModel {
         isUpdatingSeries = false
     }
 
-    /// Holds the candles of the chosen stock while Keel is locked, and gives them back when it is not.
+    /// Needs the candles of the chosen stock while Keel is locked, and gives them back when it is not.
     private func matchSeriesToLock() async {
-        let wanted = store.isLocked ? state?.activeSymbol : nil
-        let isConnected = store.connectionState.isConnected
-        if series?.symbol != wanted || !isConnected {
-            await releaseSeries()
+        guard let wanted = store.isLocked ? state?.activeSymbol : nil else {
+            releaseSeries()
+            return
         }
-        guard let wanted else { return }
         if series?.symbol != wanted {
             // Until IB answers, and at launch before there is a connection: what the disk has.
-            let cached = try? await store.diskStore.cachedLockBars(symbol: wanted)
-            series = Series(symbol: wanted, contract: store.lockStockContract(forSymbol: wanted), bars: cached?.bars ?? [])
+            let kept = try? await store.diskStore.cachedLockBars(symbol: wanted)
+            guard store.isLocked, state?.activeSymbol == wanted else { return needsSeriesUpdate = true }
+            series = Series(symbol: wanted, contract: store.lockStockContract(forSymbol: wanted), keptBars: kept?.bars ?? [])
+            needSeries()
             onChange?()
         }
-        let now = store.clock.now
-        guard isConnected, let held = series, !held.isLive, let contract = held.contract,
-              held.nextRequest.map({ now >= $0 }) ?? true else {
-            return
-        }
-        series?.nextRequest = now.addingTimeInterval(Self.retrySeconds)
-        guard let answer = try? await store.broker.bars(
-            contract: contract,
-            interval: .minute15,
-            query: .latest(count: Self.barCount),
-            extendedHours: true,
-            keepUpToDate: true
-        ) else {
-            return
-        }
-        // IB's bars of all exchanges have no Early session.
-        let bars = answer.filter { SessionSchedule.usEquities.session(at: $0.timestamp) != .early }
-        series?.bars = bars
-        series?.isLive = true
-        try? await store.diskStore.cacheLockBars(symbol: wanted, bars: bars, at: now)
-        onChange?()
+        askAgainAfterRefusal()
+        await keepBars()
     }
 
-    private func releaseSeries() async {
-        guard let held = series, held.isLive, let contract = held.contract else { return }
-        series?.isLive = false
+    private func needSeries() {
+        guard let series, let contract = series.contract, let key = series.key else {
+            store.market.release(.lockScreen)
+            return
+        }
+        store.market.setNeeds([.quote(contract), .bars(key, count: Self.barCount)], for: .lockScreen)
+    }
+
+    private func releaseSeries() {
+        guard series != nil else { return }
+        series = nil
+        store.market.release(.lockScreen)
+    }
+
+    /// A lock lasts for hours: what IB refused is asked for once more every minute.
+    private func askAgainAfterRefusal() {
+        guard let key = series?.key, store.connectionState.isConnected, store.market.bars(key).error != nil else {
+            series?.nextRequest = nil
+            return
+        }
+        let now = store.clock.now
+        guard let next = series?.nextRequest else {
+            series?.nextRequest = now.addingTimeInterval(Self.retrySeconds)
+            return
+        }
+        guard now >= next else { return }
         series?.nextRequest = nil
-        await store.broker.stopLiveBars(contract: contract, interval: .minute15, extendedHours: true)
+        store.market.release(.lockScreen)
+        needSeries()
+    }
+
+    /// The disk keeps the candles for the next lock, once for each new quarter of an hour.
+    private func keepBars() async {
+        guard hasBarsToKeep, let symbol = series?.symbol, let bars = fetchedBars, let newest = bars.last?.timestamp else { return }
+        series?.newestKept = newest
+        try? await store.diskStore.cacheLockBars(symbol: symbol, bars: bars, at: store.clock.now)
+        onChange?()
     }
 }

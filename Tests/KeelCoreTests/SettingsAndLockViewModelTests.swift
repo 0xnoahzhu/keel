@@ -793,9 +793,22 @@ struct SettingsAndLockViewModelTests {
         let broker = SimulatedBroker(clock: clock)
         try await Support.withStore(clock: clock, broker: broker) { store in
             let lock = LockScreenViewModel(store: store)
+            /// What the lock screen gives back stays with IB for three more seconds.
+            @MainActor func settle(streams: Int) async -> Bool {
+                await store.market.settled()
+                await lock.tick()
+                for _ in 0..<500 {
+                    if await broker.gatewayInfo().budget.liveBarStreamsUsed == streams { return true }
+                    clock.advance(by: .milliseconds(20))
+                    try? await Task.sleep(for: .milliseconds(1))
+                }
+                return false
+            }
             #expect(await broker.gatewayInfo().budget.liveBarStreamsUsed == 0)
             #expect(await store.lockWorkspace())
             await lock.tick()
+            #expect(lock.chart(width: 1_348, height: 580).candles.isEmpty, "nothing is invented until IB answers")
+            await store.market.settled()
             #expect(await broker.gatewayInfo().budget.liveBarStreamsUsed == 1)
 
             let chart = lock.chart(width: 1_348, height: 580)
@@ -829,13 +842,12 @@ struct SettingsAndLockViewModelTests {
             #expect(away.now == LockChart.Mark(position: 1_090 + 3 * LockChart.barSpacing, text: "02:37 PM"))
 
             await store.setSimulatedConnection(up: true)
-            await lock.tick()
-            #expect(await broker.gatewayInfo().budget.liveBarStreamsUsed == 1)
+            #expect(await settle(streams: 1))
             await lock.chooseStock("TSLA")
-            #expect(await broker.gatewayInfo().budget.liveBarStreamsUsed == 1, "the bars of the first stock were given back")
+            #expect(await settle(streams: 1), "the bars of the first stock were given back")
             #expect(lock.chart(width: 1_348, height: 580).lastPrice?.text != "190.00")
             await type("123456", in: lock)
-            #expect(await broker.gatewayInfo().budget.liveBarStreamsUsed == 0)
+            #expect(await settle(streams: 0))
         }
     }
 

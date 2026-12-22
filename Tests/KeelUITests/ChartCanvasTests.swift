@@ -884,4 +884,49 @@ struct ChartCanvasTests {
         #expect(four.axis >= four.needed)
         #expect(four.axis >= three.axis)
     }
+
+    @Test("The part of the chart the user scrolled to stays when older and newer bars join it; at the right edge the chart follows")
+    func userViewportStays() {
+        let size = CGSize(width: 900, height: 400)
+        let start = Date(timeIntervalSince1970: 1_810_000_000)
+        func bars(_ range: Range<Int>) -> [Bar] {
+            range.map { index in
+                let price = 50 + Double(index % 7)
+                return Bar(
+                    timestamp: start.addingTimeInterval(Double(index) * 300), open: price, high: price + 1, low: price - 1,
+                    close: price + 0.5, volume: 100, interval: .minute5
+                )
+            }
+        }
+        func model(_ range: Range<Int>) -> ChartCanvasModel {
+            let all = bars(range)
+            return ChartCanvasModel(bars: all, interval: .minute5, visibleRange: 0...(all.count - 1))
+        }
+        func shown(_ canvas: ChartCanvasView) -> [Date] {
+            let frame = canvas.currentLayout.frame
+            return canvas.model.bars[frame.fromIndex...frame.toIndex].map(\.timestamp)
+        }
+        let canvas = ChartCanvasView(frame: CGRect(origin: .zero, size: size), model: model(100..<200), style: .full, theme: .default)
+        canvas.keepsUserViewport = true
+        // Zoomed in on the left part.
+        canvas.simulateMagnify(1.0, at: CGPoint(x: 40, y: 100))
+        let chosen = shown(canvas)
+        #expect(chosen.count < 100)
+        #expect(chosen.last != canvas.model.bars.last?.timestamp)
+        canvas.model = model(40..<200)
+        #expect(shown(canvas) == chosen, "older bars came in front")
+        canvas.model = model(40..<203)
+        #expect(shown(canvas) == chosen, "newer bars came behind")
+
+        canvas.resetViewport()
+        canvas.model = model(40..<204)
+        #expect(shown(canvas).count == 164, "after a reset the model says what is shown")
+
+        canvas.simulateMagnify(1.0, at: CGPoint(x: canvas.currentLayout.frame.x(forBarAt: 163), y: 100))
+        let count = shown(canvas).count
+        #expect(shown(canvas).last == canvas.model.bars.last?.timestamp)
+        canvas.model = model(40..<206)
+        #expect(shown(canvas).count == count)
+        #expect(shown(canvas).last == canvas.model.bars.last?.timestamp, "it goes along with the newest bar")
+    }
 }

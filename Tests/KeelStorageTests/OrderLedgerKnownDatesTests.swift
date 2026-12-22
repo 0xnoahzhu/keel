@@ -237,4 +237,30 @@ struct OrderLedgerKnownDatesTests {
         let activityParsed = try StatementImporter.parse(activity, defaultAccountId: "DU7000000", filterAccountId: "DU7000000")
         #expect(activityParsed.completeTradeDates == [dec(1), dec(2)])
     }
+
+    @Test("The ledger says which days came from a statement, and its revision goes up with every change")
+    func statementDatesAndRevision() async throws {
+        let rootURL = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a17-ledger")
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let diskStore = try DiskStore(rootDirectory: rootURL)
+        let ledger = try OrderLedger(diskStore: diskStore, accountId: "DU7000000")
+        let monday = TradeDate(year: 2024, month: 5, day: 6)
+        let tuesday = TradeDate(year: 2024, month: 5, day: 7)
+
+        let start = ledger.revision
+        _ = try await ledger.mergeStatementExecutions([], coveredTradeDates: [monday])
+        let afterStatement = ledger.revision
+        #expect(afterStatement > start)
+        _ = try await ledger.recordGatewayExecutions(
+            [], coveredTradeDates: [tuesday], answeredAt: tuesday.easternDate(minuteOfDay: TradeDate.rollMinuteET, second: 1)
+        )
+        #expect(ledger.revision > afterStatement)
+        #expect(try await ledger.statementTradeDates() == [monday])
+        #expect(try await ledger.knownTradeDates(currentTradeDate: tuesday.addingCalendarDays(1)) == [monday, tuesday])
+
+        // After a new start too.
+        let again = try OrderLedger(diskStore: diskStore, accountId: "DU7000000")
+        #expect(try await again.statementTradeDates() == [monday])
+        #expect(try await again.knownTradeDates(currentTradeDate: tuesday.addingCalendarDays(1)) == [monday, tuesday])
+    }
 }

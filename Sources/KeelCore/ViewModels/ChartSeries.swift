@@ -1,0 +1,266 @@
+import Foundation
+import KeelDomain
+
+// The candles of one chart out of the market hub: which bars it asks for, and which of them it shows (`PLAN.md` A17).
+
+/// What a chart shows, as far as it decides which bars are needed.
+struct ChartSeriesRequest: Sendable, Hashable {
+    let contract: Contract
+    let interval: BarInterval
+    var extendedHours: Bool
+    /// The candles that fit the width.
+    var visibleCount: Int
+    /// The number of bars an interval always shows (the last 48 half hours); `nil` for the bars of the trade date.
+    var fixedCount: Int?
+    /// Only daily bars of the year of the shown day.
+    var isYearToDate = false
+    /// More candles than the interval shows of itself, because the user zoomed out.
+    var isZoomedOut = false
+    /// Candles added on the left by scrolling there.
+    var olderCount = 0
+    /// Bars before the first candle, for the moving averages.
+    var warmUpCount = 0
+    /// A bar anywhere in the trade date is pinned.
+    var needsWholeDay = false
+
+    init(contract: Contract, interval: BarInterval, extendedHours: Bool, visibleCount: Int, fixedCount: Int? = nil) {
+        self.contract = contract
+        self.interval = interval
+        self.extendedHours = extendedHours
+        self.visibleCount = visibleCount
+        self.fixedCount = fixedCount
+    }
+
+    init(contract: Contract, spec: ChartIntervalSpec, extendedHours: Bool, visibleCount: Int) {
+        self.init(contract: contract, interval: spec.barInterval, extendedHours: extendedHours, visibleCount: visibleCount)
+        isYearToDate = spec.isYearToDateRange
+        switch spec.barInterval {
+        case .day1: fixedCount = spec.isYearToDateRange ? Self.dailyCount : (spec.rangeDailyBarCount ?? Self.dailyCount)
+        case .week1: fixedCount = Self.weeklyCount
+        case .month1: fixedCount = Self.monthlyCount
+        default: fixedCount = spec.defaultIntradayBarCount
+        }
+    }
+
+    static let dailyCount = 250
+    /// Five years, the range of that name.
+    static let weeklyCount = 261
+    static let monthlyCount = 240
+    /// A trade date with fewer candles than this (the first minutes after 8:00 PM or 9:30 AM) is filled up with earlier ones.
+    static let fewestDayBars = 12
+
+    /// Bars a full trade date has.
+    var barsPerTradeDate: Int {
+        guard interval.isIntraday else { return 1 }
+        let hasNight = extendedHours && contract.kind != .index
+        let seconds = (hasNight ? 1_440 : 390) * 60
+        return (seconds + interval.durationSecondsOrMinute - 1) / interval.durationSecondsOrMinute
+    }
+
+    /// How many of the newest bars the broker is asked for.
+    var wantedCount: Int {
+        let shown = max(fixedCount ?? 0, fixedCount == nil || isZoomedOut ? visibleCount : 0)
+        let base = interval.isIntraday || isZoomedOut ? shown + warmUpCount : shown
+        return needsWholeDay && interval.isIntraday ? max(base, barsPerTradeDate) : base
+    }
+
+    /// The part of `bars`, oldest first, that belongs on the chart. `tradeDate` names the day of a bar.
+    func shownBars(of bars: [Bar], tradeDate: (Bar) -> TradeDate) -> [Bar] {
+        guard let last = bars.last else { return [] }
+        let zoomed = isZoomedOut ? visibleCount : 0
+        if !interval.isIntraday {
+            if isYearToDate {
+                let year = tradeDate(last).year
+                return bars.filter { tradeDate($0).year == year }
+            }
+            return Array(bars.suffix(max(fixedCount ?? visibleCount, zoomed) + olderCount))
+        }
+        if let fixedCount {
+            return Array(bars.suffix(max(fixedCount, zoomed) + olderCount))
+        }
+        let day = tradeDate(last)
+        let ofDay = bars.reversed().prefix { tradeDate($0) == day }.count
+        let base = ofDay < Self.fewestDayBars ? visibleCount : ofDay
+        return Array(bars.suffix(max(base, zoomed) + olderCount))
+    }
+}
+
+extension BarInterval {
+    var durationSecondsOrMinute: Int { max(1, durationSeconds ?? 60) }
+}
+
+/// The candles of a chart, or why there are none yet.
+struct ChartSeries: Sendable, Hashable {
+    enum Status: Sendable, Hashable {
+        case ready
+        case waiting
+        case refused(BrokerError)
+        /// IB has no bars of this length for the contract.
+        case unavailable(String)
+    }
+
+    var bars: [Bar]
+    var status: Status
+
+    static let waiting = ChartSeries(bars: [], status: .waiting)
+}
+
+// MARK: - KeelStore
+
+extension KeelStore {
+    /// The series `request` reads: today's with live bars, or the one that ends with the replayed day.
+    func chartSeriesKey(_ request: ChartSeriesRequest) -> MarketBarSeriesKey {
+        let isIntraday = request.interval.isIntraday
+        return MarketBarSeriesKey(
+            contract: request.contract,
+            interval: request.interval,
+            extendedHours: isIntraday && request.extendedHours,
+            isLive: replayedChartDate == nil && request.interval.durationSecondsOrMinute >= 5,
+            tradeDate: replayedChartDate
+        )
+    }
+
+    /// The past day a chart ends with; today's own bars serve a replay of this morning.
+    private var replayedChartDate: TradeDate? {
+        let engine = replayEngine
+        guard engine.isReplaying, engine.moment.tradeDate != engine.liveTradeDate else { return nil }
+        return engine.moment.tradeDate
+    }
+
+    /// The minutes of the replayed day of `contract` (`ReplayHistorySource` asks with the same key).
+    func replayMinutesKey(_ contract: Contract) -> MarketBarSeriesKey {
+        let day = replayedChartDate
+        return MarketBarSeriesKey(contract: contract, interval: .minute1, extendedHours: true, isLive: day == nil, tradeDate: day)
+    }
+
+    private func replayDailyKey(_ contract: Contract) -> MarketBarSeriesKey {
+        MarketBarSeriesKey(contract: contract, interval: .day1)
+    }
+
+    /// Why IB has no bars of this length for `contract`; `nil` when it has them.
+    public func chartIntervalRefusal(_ interval: BarInterval, for contract: Contract?) -> String? {
+        guard contract?.kind == .option, !interval.isIntraday else { return nil }
+        return localizer.string("charts.optionNoDailyBars")
+    }
+
+    /// Everything the candles of `request` need. The needs of a replay change with its day, not with its minute.
+    func chartSeriesNeeds(_ request: ChartSeriesRequest) -> Set<MarketNeed> {
+        guard chartIntervalRefusal(request.interval, for: request.contract) == nil else { return [] }
+        var count = request.wantedCount
+        var needs: Set<MarketNeed> = [.facts(request.contract)]
+        if replayEngine.isReplaying {
+            // The day is asked for to its end, whatever its minute.
+            if request.interval.isIntraday { count += request.barsPerTradeDate }
+            needs.insert(.bars(replayMinutesKey(request.contract), count: 1_560))
+            // The close before the day, and the days of a week or month that is not over.
+            let days = replayEngine.liveTradeDate.calendarDays(from: replayEngine.moment.tradeDate)
+            needs.insert(.bars(replayDailyKey(request.contract), count: days * 5 / 7 + 30))
+        }
+        needs.insert(.bars(chartSeriesKey(request), count: count))
+        return needs
+    }
+
+    /// The candles of `request` as they are now; `quote` moves the last one.
+    func chartSeries(_ request: ChartSeriesRequest, quote: Quote?) -> ChartSeries {
+        if let reason = chartIntervalRefusal(request.interval, for: request.contract) {
+            return ChartSeries(bars: [], status: .unavailable(reason))
+        }
+        let bars: [Bar]
+        switch market.bars(chartSeriesKey(request)) {
+        case .waiting: return .waiting
+        case .refused(let error): return ChartSeries(bars: [], status: .refused(error))
+        case .ready(let ready, _): bars = ready
+        }
+        let schedule = chartSchedule(for: request.contract)
+        let regularOnly = request.interval.isIntraday && !request.extendedHours
+        var usable = regularOnly ? bars.filter { $0.session == SessionKind.regular.rawValue } : bars
+        if replayEngine.isReplaying {
+            let answer = market.bars(replayMinutesKey(request.contract))
+            guard let minutes = answer.value else {
+                return answer.error.map { ChartSeries(bars: [], status: .refused($0)) } ?? .waiting
+            }
+            usable = ReplayBars.cut(
+                usable,
+                at: replayEngine.moment.timestamp,
+                minutes: minutes,
+                dailyBars: market.bars(replayDailyKey(request.contract)).value ?? [],
+                regularHoursOnly: regularOnly,
+                schedule: schedule
+            )
+        }
+        var shown = request.shownBars(of: usable) { BarStatistics.barTradeDate(of: $0, schedule: schedule) }
+        if !replayEngine.isReplaying, let last = quote?.last, last.isFinite, let tail = shown.last, abs(tail.close - last) > 1e-9 {
+            shown[shown.count - 1] = tail.following(last)
+        }
+        return ChartSeries(bars: shown, status: .ready)
+    }
+
+    /// More candles on the left. The broker is asked only for those that are not there yet.
+    func loadOlderBars(for request: ChartSeriesRequest) {
+        let key = chartSeriesKey(request)
+        let available = market.bars(key).value?.count ?? 0
+        let missing = request.wantedCount + request.olderCount - available
+        if missing > 0 { market.loadOlder(key, count: missing) }
+    }
+
+    /// Volume by price: IB's of the last five days, and while a past day is replayed Keel's own of that day so far.
+    func chartVolumeByPrice(for contract: Contract) -> [VolumePriceBucket] {
+        guard let day = replayedChartDate else {
+            return market.volumeByPrice(contract, regularHoursOnly: true).value ?? []
+        }
+        return BarStatistics.volumeProfile(
+            bars: market.bars(replayMinutesKey(contract)).value ?? [],
+            tradeDate: day,
+            upTo: replayEngine.moment.timestamp,
+            schedule: chartSchedule(for: contract),
+            decimals: contract.priceDecimals
+        )
+    }
+
+    var isChartVolumeByPriceComputed: Bool { replayedChartDate != nil }
+
+    func chartVolumeByPriceNeed(for contract: Contract) -> MarketNeed {
+        replayedChartDate == nil
+            ? .volumeByPrice(contract, regularHoursOnly: true)
+            : .bars(replayMinutesKey(contract), count: 1_560)
+    }
+
+    /// The sentence of a chart without candles because they are on their way or IB refused them; `nil` when they came.
+    func chartSeriesMessage(_ series: ChartSeries) -> String? {
+        switch series.status {
+        case .ready: return nil
+        case .waiting: return phraseBook.waitingHistory
+        case .refused(let error): return explained(error.description)
+        case .unavailable(let reason): return reason
+        }
+    }
+
+    /// `Fri, Dec 4` in the words of the language.
+    func chartDayLabel(_ day: TradeDate) -> String {
+        WorkspaceDayNames(language: localizer.language).translated(day.label)
+    }
+}
+
+extension Contract {
+    /// Decimals of its prices: four below a tick of a cent.
+    var priceDecimals: Int { minTick > 0.0 && minTick < 0.009 ? 4 : 2 }
+}
+
+extension Bar {
+    /// This bar with `price` as its last trade.
+    func following(_ price: Double) -> Bar {
+        Bar(
+            timestamp: timestamp,
+            open: open,
+            high: max(high, price),
+            low: min(low, price),
+            close: price,
+            volume: volume,
+            vwap: vwap,
+            tradeCount: tradeCount,
+            interval: interval,
+            session: session,
+            tradeDayOffset: tradeDayOffset
+        )
+    }
+}

@@ -25,6 +25,7 @@ public enum TradeSnapshots {
         ctx.windowController.syncFromStore()
         ctx.windowController.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
         ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
+        await ctx.settle()
     }
 
     public static let cases: [SnapshotCase] = [

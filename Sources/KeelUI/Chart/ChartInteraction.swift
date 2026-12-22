@@ -142,12 +142,37 @@ internal final class ChartInteractionController {
 
     private var activeDrag: ActiveDrag?
 
-    func syncWithModel(_ model: ChartCanvasModel) {
+    /// The part of the chart the user went to by scrolling or zooming stays while bars join it on either side.
+    var keepsUserViewport = false
+    private(set) var isUserViewport = false
+
+    func resetViewport() {
+        isUserViewport = false
+        liveVisibleRange = nil
+    }
+
+    /// Where the user's part of `old` lies in `new`; nil when the two have no bars in common.
+    private func movedUserRange(from old: ChartCanvasModel, to new: ChartCanvasModel) -> ClosedRange<Int>? {
+        guard keepsUserViewport, isUserViewport, old.interval == new.interval, let range = liveVisibleRange,
+              let first = old.bars.first, let last = old.bars.last,
+              let shift = new.bars.firstIndex(where: { $0.timestamp == first.timestamp }) else { return nil }
+        let appended = new.bars.reversed().prefix { $0.timestamp > last.timestamp }.count
+        // At the right edge the chart goes along with the newest bar.
+        let follow = range.upperBound >= old.bars.count - 1 ? appended : 0
+        let upper = min(new.bars.count - 1, range.upperBound + shift + follow)
+        let lower = min(upper, max(0, range.lowerBound + shift + follow))
+        return lower...upper
+    }
+
+    func syncWithModel(_ model: ChartCanvasModel, from oldModel: ChartCanvasModel? = nil) {
         if let modelPin = model.pinnedBar {
             livePinnedBarIndex = modelPin.barIndex
         }
-        if let modelRange = model.visibleRange {
+        if let oldModel, let kept = movedUserRange(from: oldModel, to: model) {
+            liveVisibleRange = kept
+        } else if let modelRange = model.visibleRange {
             liveVisibleRange = modelRange
+            isUserViewport = false
         } else if let liveRange = liveVisibleRange, !model.bars.isEmpty {
             let maxIdx = model.bars.count - 1
             if liveRange.upperBound > maxIdx {
@@ -356,6 +381,7 @@ internal final class ChartInteractionController {
             let newRange = shiftedRange(initialRange, by: deltaBars, totalBars: model.bars.count)
             if liveVisibleRange != newRange {
                 liveVisibleRange = newRange
+                isUserViewport = true
                 requestRedraw()
                 onViewportChange?(ChartViewportEvent(visibleRange: newRange))
             }
@@ -461,6 +487,7 @@ internal final class ChartInteractionController {
             let updated = shiftedRange(current, by: stepBars, totalBars: model.bars.count)
             if updated != current {
                 liveVisibleRange = updated
+                isUserViewport = true
                 requestRedraw()
                 onViewportChange?(ChartViewportEvent(visibleRange: updated))
             }
@@ -698,6 +725,7 @@ internal final class ChartInteractionController {
 
         if updated != currentRange {
             liveVisibleRange = updated
+            isUserViewport = true
             requestRedraw()
             onViewportChange?(ChartViewportEvent(visibleRange: updated))
         }

@@ -178,13 +178,11 @@ public enum AlertsSnapshots {
         SnapshotCase(name: "notifications-page-alert") { ctx in
             let model = await openPage(ctx, category: .all)
             await select(.priceAlert, in: model)
-            await model.loadSparkline()
         },
         SnapshotCase(name: "notifications-page-sounded") { ctx in
             await soundAlert(ctx)
             let model = await openPage(ctx, category: .all)
             await select(.priceAlert, in: model)
-            await model.loadSparkline()
         },
         SnapshotCase(name: "notifications-page-undo") { ctx in
             let model = await openPage(ctx, category: .all)

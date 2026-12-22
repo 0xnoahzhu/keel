@@ -59,6 +59,7 @@ public final class ChartsPageViewController: NSViewController {
     private let surfaceView: ChartsSurfaceView
     private var popOutFrames: [String: NSRect] = [:]
     private var popOutsHiddenByLock: Set<String> = []
+    private var windowsWithNeeds: Set<String> = []
     private var answeredPopOutRequests = 0
     private var toolsWidth: CGFloat = 566
     private var builtSize: CGSize = .zero
@@ -385,7 +386,18 @@ public final class ChartsPageViewController: NSViewController {
             rebuild()
         }
         syncPopOuts()
+        needVisibleTiles()
         surfaceView.needsLayout = true
+    }
+
+    /// The tiles on screen ask for their quotes and bars, here and in the windows of their own; hidden ones give them back.
+    private func needVisibleTiles() {
+        let isPageVisible = isOnShow && !store.isLocked
+        store.setChartsTilesVisible(isPageVisible ? viewModel.tiles : [], setId: isPageVisible ? viewModel.activeSetId : nil)
+        let windows = store.isLocked || store.chartsGridState.poppedOutWindows.isEmpty ? [] : viewModel.poppedOutWindows
+        for gone in windowsWithNeeds.subtracting(windows.map(\.setId)) { store.releaseChartsWindow(setId: gone) }
+        for window in windows { store.setChartsTilesVisible(window.tiles, setId: nil, windowSetId: window.setId) }
+        windowsWithNeeds = Set(windows.map(\.setId))
     }
 
     /// Escape takes the mark of this page off the store's ladder; the page then ends what the mark stood for.
@@ -626,6 +638,7 @@ public final class ChartsPageViewController: NSViewController {
         if isOnShow, surfaceView.bounds.width > 0, surfaceView.bounds.size != builtSize {
             isSyncing = true
             rebuild()
+            needVisibleTiles()
             isSyncing = false
         }
         layoutTools()

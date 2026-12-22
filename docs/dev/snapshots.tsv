@@ -170,3 +170,5 @@ A20	peek-trading-day
 A20	peek-trading-day-unknown
 A18	first-start
 A19	-
+A17	trade-replay-unknown-day
+A17	trade-chart-waiting

@@ -961,6 +961,8 @@ public final class MarketHub {
             tradesSlotsByContractId[cid] = slot
         }
         for (key, var lease) in barLeasesByKey {
+            // The broker counts the readers of a running series, and the one after the outage counts anew.
+            if lease.isLiveSubscribed { stopLiveBars(lease.key) }
             lease.isLiveSubscribed = false
             barLeasesByKey[key] = lease
         }
@@ -1607,14 +1609,24 @@ public final class MarketHub {
                 existingLease.graceTask?.cancel()
                 existingLease.graceTask = nil
 
+                // More than the question that is on its way asked for: the larger one takes its place.
                 let needsMoreBars = desired.count > existingLease.requestedCount
                     && seriesStore.cachedBarCount(for: key) < desired.count
                     && !seriesStore.hasReachedEarliestHistory(for: key)
+
+                // Given back after a refusal and needed again before the lease ran out.
+                let isWaitingForNothing = !seriesStore.reading(for: key).isReady
+                    && seriesStore.reading(for: key).error == nil
                     && activeTaskByGenerationKey[genKey] == nil
+                    && connectionState.isConnected
+
+                // Asked for again while it runs: the broker would count a second reader.
+                let endsRunningSeries = existingLease.isLiveSubscribed
 
                 let shouldFetch = forceAfterReconnect
                     || (key.isLive && !existingLease.isLiveSubscribed)
                     || needsMoreBars
+                    || isWaitingForNothing
 
                 existingLease.requestedCount = max(existingLease.requestedCount, desired.count)
                 if shouldFetch {
@@ -1623,6 +1635,7 @@ public final class MarketHub {
                 barLeasesByKey[key] = existingLease
 
                 if shouldFetch {
+                    if endsRunningSeries { stopLiveBars(existingLease.key) }
                     fetchBarSeries(key: desired.key, count: existingLease.requestedCount)
                 }
             } else {
@@ -1656,19 +1669,21 @@ public final class MarketHub {
                 }
                 self.cancelGenerationTask(for: Self.barsGenKey(for: existingKey))
                 if expiring.isLiveSubscribed {
-                    let targetContract = expiring.key.contract
-                    let interval = expiring.key.interval
-                    let ext = expiring.key.extendedHours
-                    self.launchTrackedOperation { [broker = self.broker] in
-                        await broker.stopLiveBars(
-                            contract: targetContract,
-                            interval: interval,
-                            extendedHours: ext
-                        )
-                    }
+                    self.stopLiveBars(expiring.key)
                 }
             }
             barLeasesByKey[existingKey] = lease
+        }
+    }
+
+    /// Whether bars of `key` are on their way: those that are there already may be fewer than a surface asked for.
+    func isFetchingBars(_ key: MarketBarSeriesKey) -> Bool {
+        activeTaskByGenerationKey[Self.barsGenKey(for: key)] != nil
+    }
+
+    private func stopLiveBars(_ key: MarketBarSeriesKey) {
+        launchTrackedOperation { [broker] in
+            await broker.stopLiveBars(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours)
         }
     }
 
@@ -1692,6 +1707,8 @@ public final class MarketHub {
                 )
                 guard let self, isCurrent() else { return }
                 self.seriesStore.storeInitialBars(bars, for: key, asOf: self.clock.now)
+                // Whoever is told now finds that nothing more is on its way.
+                self.activeTaskByGenerationKey.removeValue(forKey: genKey)
                 self.notifyChanged()
             } catch {
                 guard let self, isCurrent() else { return }
@@ -1700,6 +1717,7 @@ public final class MarketHub {
                     for: key,
                     preserveExistingReadyOnDisconnect: !self.connectionState.isConnected
                 )
+                self.activeTaskByGenerationKey.removeValue(forKey: genKey)
                 self.notifyChanged()
             }
         }
@@ -1787,7 +1805,7 @@ public final class MarketHub {
             if var lease = pastSessionsLeases[cid] {
                 lease.graceTask?.cancel()
                 lease.graceTask = nil
-                let needsWiderRange = item.days > lease.parameter && activeTaskByGenerationKey[genKey] == nil
+                let needsWiderRange = item.days > lease.parameter
                 lease.parameter = max(lease.parameter, item.days)
                 pastSessionsLeases[cid] = lease
                 if !forceAfterReconnect && !needsWiderRange { continue }
@@ -1805,7 +1823,10 @@ public final class MarketHub {
                     let schedules: [HistoricalDaySchedule]
                     if let ext = broker as? any MarketExtendedBroker {
                         schedules = try await ext.tradingSchedule(for: targetContract, lastDays: targetDays)
+                    } else if let answered = try? await broker.tradingSchedule(for: targetContract, lastDays: targetDays) {
+                        schedules = answered
                     } else {
+                        // A broker without past schedules: the days its contract details name.
                         let meta = try await broker.contractMetadata(for: targetContract)
                         guard let self else { return }
                         schedules = Self.extractHistoricalSchedules(
@@ -1853,7 +1874,7 @@ public final class MarketHub {
             if var lease = volatilityLeases[key] {
                 lease.graceTask?.cancel()
                 lease.graceTask = nil
-                let needsWiderRange = item.days > lease.parameter && activeTaskByGenerationKey[genKey] == nil
+                let needsWiderRange = item.days > lease.parameter
                 lease.parameter = max(lease.parameter, item.days)
                 volatilityLeases[key] = lease
                 if !forceAfterReconnect && !needsWiderRange { continue }
@@ -2010,7 +2031,7 @@ public final class MarketHub {
             if var lease = headlinesLeases[key] {
                 lease.graceTask?.cancel()
                 lease.graceTask = nil
-                let needsMore = limit > lease.parameter && activeTaskByGenerationKey[genKey] == nil
+                let needsMore = limit > lease.parameter
                 lease.parameter = max(lease.parameter, limit)
                 headlinesLeases[key] = lease
                 if !forceAfterReconnect && !needsMore { continue }
@@ -2060,7 +2081,7 @@ public final class MarketHub {
             if var lease = scanLeases[code] {
                 lease.graceTask?.cancel()
                 lease.graceTask = nil
-                let needsMore = limit > lease.parameter && activeTaskByGenerationKey[genKey] == nil
+                let needsMore = limit > lease.parameter
                 lease.parameter = max(lease.parameter, limit)
                 scanLeases[code] = lease
                 if !forceAfterReconnect && !needsMore { continue }

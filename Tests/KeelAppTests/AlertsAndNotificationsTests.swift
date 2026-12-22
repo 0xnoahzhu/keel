@@ -742,7 +742,7 @@ struct AlertsAndNotificationsTests {
             // The store takes the entry off first and offers Undo a moment later.
             #expect(await app.wait { app.page.categories.rows.first?.item?.countText == "1" && app.page.note.bar != nil })
             #expect(app.page.list.rowView(rejected.id) == nil)
-            #expect(app.page.note.bar != nil)
+            #expect(await app.wait { app.page.note.bar != nil })
             app.page.note.bar?.onUndo?()
             #expect(await app.wait { app.page.categories.rows.first?.item?.countText == "2" })
             #expect(app.page.list.rowView(rejected.id) != nil)

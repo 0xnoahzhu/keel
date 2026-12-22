@@ -626,21 +626,22 @@ public enum BarStatistics: Sendable {
 
     // MARK: - Private Helpers
 
-    private static func barTradeDate(of bar: Bar, schedule: SessionSchedule) -> TradeDate {
+    /// The trade date `bar` belongs to.
+    public static func barTradeDate(of bar: Bar, schedule: SessionSchedule) -> TradeDate {
         if bar.interval.isIntraday {
             return schedule.tradeDate(at: bar.timestamp)
         }
         return TradeDate(easternCalendarDateOf: bar.timestamp)
     }
 
-    private static func startTime(of bar: Bar, schedule: SessionSchedule) -> Date {
+    internal static func startTime(of bar: Bar, schedule: SessionSchedule) -> Date {
         guard bar.interval == .day1 else { return bar.timestamp }
         let date = TradeDate(easternCalendarDateOf: bar.timestamp)
         return schedule.regularOpenMinute(on: date).map { date.easternDate(minuteOfDay: $0) } ?? bar.timestamp
     }
 
     /// When `bar` was complete: its length after the start, or earlier where the next bar begins (an hour bar cut off by the close); a daily bar with the regular close.
-    private static func endTime(of bar: Bar, next: Bar?, schedule: SessionSchedule) -> Date {
+    internal static func endTime(of bar: Bar, next: Bar?, schedule: SessionSchedule) -> Date {
         switch bar.interval {
         case .day1:
             let date = TradeDate(easternCalendarDateOf: bar.timestamp)
@@ -693,7 +694,7 @@ public enum BarStatistics: Sendable {
         return price
     }
 
-    private static func chronologicalFiniteBars(_ bars: [Bar]) -> [Bar] {
+    internal static func chronologicalFiniteBars(_ bars: [Bar]) -> [Bar] {
         let valid = bars.filter {
             $0.open.isFinite && $0.high.isFinite && $0.low.isFinite && $0.close.isFinite
         }

@@ -369,6 +369,10 @@ public final class AlertWindowViewModel {
     /// Prices at opening: the suggested numbers stay put while the market moves.
     private var openingContext: AlertSubjectContext
     private var history = AlertHistory()
+    private var historyRefusal: BrokerError?
+    private var historyWaiters: [CheckedContinuation<Void, Never>] = []
+    private var observerId: UUID?
+    private var isClosed = false
     private var newsProviderNames: [String] = []
     private var datasets: [AlertHoursChoice: AlertPreviewDataset] = [:]
     /// Suggested numbers of each kind at the opening prices.
@@ -442,38 +446,121 @@ public final class AlertWindowViewModel {
         }
     }
 
-    /// Asks IB for the bars of the preview: five trading days shown and five before them for the indicators.
+    /// The series of the preview: five trading days shown and five before them for the indicators.
+    private struct HistoryKeys {
+        let daily: MarketBarSeriesKey
+        let fiveMinute: MarketBarSeriesKey
+        let oneMinute: MarketBarSeriesKey
+
+        static let dailyCount = 120
+        static let tradeDates = 10
+        /// Five-minute bars of ten trade dates, nights included.
+        static let fiveMinuteCount = tradeDates * 288
+        static let oneMinuteCount = 1_440
+
+        init(contract: Contract) {
+            daily = MarketBarSeriesKey(contract: contract, interval: .day1)
+            fiveMinute = MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: true)
+            oneMinute = MarketBarSeriesKey(contract: contract, interval: .minute1, extendedHours: true)
+        }
+
+        var all: [MarketBarSeriesKey] { [daily, fiveMinute, oneMinute] }
+
+        var needs: Set<MarketNeed> {
+            [
+                .bars(daily, count: Self.dailyCount),
+                .bars(fiveMinute, count: Self.fiveMinuteCount),
+                .bars(oneMinute, count: Self.oneMinuteCount),
+                .newsProviders
+            ]
+        }
+    }
+
+    private var historyKeys: HistoryKeys? {
+        subject.underlyingSymbol.flatMap(store.equityOrIndexContract(forSymbol:)).map(HistoryKeys.init)
+    }
+
+    /// Asks the hub for the bars of the preview and returns when they are there, or when IB refused them.
     public func loadHistory() async {
-        newsProviderNames = await store.broker.newsProviders().map(\.name)
-        guard let symbol = subject.underlyingSymbol, let contract = store.equityOrIndexContract(forSymbol: symbol) else {
+        guard !isClosed else { return }
+        if observerId == nil {
+            observerId = store.addObserver { [weak self] in self?.adoptHistory() }
+        }
+        guard let keys = historyKeys else {
+            store.market.setNeeds([.newsProviders], for: .alertWindow)
             finishLoading(AlertHistory())
             return
         }
-        guard history.symbol != symbol else {
+        store.market.setNeeds(keys.needs, for: .alertWindow)
+        if history.symbol != subject.underlyingSymbol {
+            isLoadingHistory = true
+            historyRefusal = nil
+            onChange?()
+            adoptHistory()
+            if isLoadingHistory {
+                await withCheckedContinuation { historyWaiters.append($0) }
+            }
+        } else {
             finishLoading(history)
+        }
+    }
+
+    /// The window is gone: its series are given back.
+    public func close() {
+        isClosed = true
+        observerId.map(store.removeObserver)
+        observerId = nil
+        store.market.release(.alertWindow)
+        endWaiting()
+    }
+
+    private func endWaiting() {
+        let waiting = historyWaiters
+        historyWaiters = []
+        waiting.forEach { $0.resume() }
+    }
+
+    /// Takes the bars over once, as soon as all three series are answered: the suggested numbers stay put afterwards.
+    private func adoptHistory() {
+        let names = store.market.newsProviders().value?.map(\.name) ?? newsProviderNames
+        if names != newsProviderNames {
+            newsProviderNames = names
+            if !isLoadingHistory { resetOpeningPrices() }
+        }
+        guard isLoadingHistory, let keys = historyKeys, let symbol = subject.underlyingSymbol else { return }
+        let answers = keys.all.map { store.market.bars($0) }
+        // A chart may have left a few bars of the same series: they do not count as the answer.
+        guard answers.allSatisfy({ $0.value != nil || $0.error != nil }), !keys.all.contains(where: store.market.isFetchingBars) else {
             return
         }
-        isLoadingHistory = true
-        onChange?()
-        var loaded = AlertHistory(symbol: symbol)
-        loaded.daily = (try? await store.broker.bars(
-            contract: contract, interval: .day1, query: .dailyHistory(days: 120), extendedHours: false, keepUpToDate: false
-        )) ?? []
-        loaded.fiveMinute = (try? await store.broker.bars(
-            contract: contract, interval: .minute5, query: BarQuery(durationTradingDays: 10), extendedHours: true, keepUpToDate: false
-        )) ?? []
-        loaded.oneMinute = (try? await store.broker.bars(
-            contract: contract, interval: .minute1, query: .latest(), extendedHours: true, keepUpToDate: false
-        )) ?? []
-        // The person may have chosen another subject while IB answered.
-        guard subject.underlyingSymbol == symbol else { return }
-        finishLoading(loaded)
+        historyRefusal = answers[1].error
+        let schedule = SessionSchedule.usEquities
+        let fiveMinute = answers[1].value ?? []
+        var dates: [TradeDate] = []
+        var first = fiveMinute.endIndex
+        for index in fiveMinute.indices.reversed() {
+            let date = schedule.tradeDate(at: fiveMinute[index].timestamp)
+            if dates.last != date {
+                guard dates.count < HistoryKeys.tradeDates else { break }
+                dates.append(date)
+            }
+            first = index
+        }
+        let minutes = answers[2].value ?? []
+        let today = minutes.last.map { schedule.tradeDate(at: $0.timestamp) }
+        finishLoading(AlertHistory(
+            symbol: symbol,
+            daily: answers[0].value ?? [],
+            fiveMinute: Array(fiveMinute[first...]),
+            oneMinute: minutes.filter { schedule.tradeDate(at: $0.timestamp) == today }
+        ))
     }
 
     private func finishLoading(_ loaded: AlertHistory) {
         history = loaded
         isLoadingHistory = false
         resetOpeningPrices()
+        endWaiting()
         onChange?()
     }
 
@@ -1022,7 +1109,9 @@ public final class AlertWindowViewModel {
         if isAccount {
             placeholder = localizer.string("alertwin.preview.account")
         } else if data == nil {
-            placeholder = localizer.string(isLoadingHistory ? "phrase.waitingHistory" : "alertwin.nocount.noBars")
+            placeholder = isLoadingHistory
+                ? localizer.string("phrase.waitingHistory")
+                : historyRefusal.map { store.explained($0.description) } ?? localizer.string("alertwin.nocount.noBars")
         } else {
             placeholder = nil
         }
@@ -1083,6 +1172,13 @@ public final class AlertWindowViewModel {
         var pane: AlertPreviewPane?
     }
 
+    /// `Dec 4` in the words of the language, for each day of `bars`.
+    private static func dayLabels(of bars: [Bar], schedule: SessionSchedule, days: WorkspaceDayNames) -> [(Int, String)] {
+        bars.map { bar in
+            (ChartGeometry.dayLabelKey(of: bar, schedule: schedule), days.date(BarStatistics.barTradeDate(of: bar, schedule: schedule)))
+        }
+    }
+
     private func chartParts(result: AlertPreviewResult, dataset: AlertPreviewDataset, days: WorkspaceDayNames) -> ChartParts {
         let bars = dataset.displayedOneHourBars
         let decimals = subject.priceDecimals
@@ -1103,7 +1199,7 @@ public final class AlertWindowViewModel {
                 decimals: decimals,
                 interval: .hour1,
                 customDayLabels: Dictionary(
-                    bars.compactMap(\.tradeDayOffset).map { ($0, days.date(TradeDate(mockDayOffset: $0))) },
+                    Self.dayLabels(of: bars, schedule: dataset.schedule, days: days),
                     uniquingKeysWith: { first, _ in first }
                 ),
                 schedule: dataset.schedule
@@ -1257,7 +1353,7 @@ extension AlertWindowViewModel {
             decimals: subject.priceDecimals,
             schedule: data.schedule,
             dayLabels: Dictionary(
-                bars.compactMap(\.tradeDayOffset).map { ($0, days.date(TradeDate(mockDayOffset: $0))) },
+                Self.dayLabels(of: bars, schedule: data.schedule, days: days),
                 uniquingKeysWith: { first, _ in first }
             ),
             level: level,

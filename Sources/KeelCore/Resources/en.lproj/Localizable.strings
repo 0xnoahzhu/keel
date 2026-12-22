@@ -3617,3 +3617,7 @@
 /* A19 */
 "tradeDetail.refused.threeBooks" = "IB gives three order books at a time.";
 "tradeDetail.refused.fiveTradeStreams" = "IB gives five streams of trades at a time.";
+/* A17 */
+"charts.optionNoDailyBars" = "IB has no daily, weekly or monthly bars for options.";
+"charts.searching" = "Searching…";
+"trade.empty.showHours" = "Show Hourly Bars";

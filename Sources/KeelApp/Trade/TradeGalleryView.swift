@@ -50,6 +50,13 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         scrollView.scrollerStyle = .overlay
         scrollView.documentView = tilesView
         addSubview(scrollView)
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(tilesScrolled),
+            name: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView
+        )
 
         tilesView.onSelect = { [weak self] tile in self?.select(tile) }
         tilesView.onOpen = { [weak self] tile in self?.open(tile) }
@@ -85,7 +92,9 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
     }
 
     public func syncFromStore() {
-        guard !isSyncing, isOnShow || tileMenu.superview != nil else { return }
+        guard !isSyncing else { return }
+        if !isOnShow || store.isLocked { store.setTradeGalleryVisible(symbols: []) }
+        guard isOnShow || tileMenu.superview != nil else { return }
         isSyncing = true
         defer { isSyncing = false }
         viewModel = store.tradeGalleryViewModelImmediate()
@@ -104,8 +113,23 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
             )
         }
         tilesView.emptyMessage = viewModel.emptyMessage
+        needTilesInSight()
         needsLayout = true
         needsDisplay = true
+    }
+
+    @objc private func tilesScrolled(_ notification: Notification) {
+        needTilesInSight()
+    }
+
+    /// Only the tiles that can be seen ask for their quote and their line; scrolling brings the others.
+    private func needTilesInSight() {
+        guard isOnShow, !store.isLocked, bounds.width > 0 else { return }
+        let visible = tilesView.visibleRect
+        let symbols = tilesView.tiles.indices
+            .filter { tilesView.frame(ofTile: $0).intersects(visible) }
+            .map { tilesView.tiles[$0].model.symbol }
+        store.setTradeGalleryVisible(symbols: symbols)
     }
 
     private func select(_ tile: TradeGalleryTileViewModel) {
@@ -195,6 +219,7 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         let top = Self.headHeight
         scrollView.frame = CGRect(x: 14, y: top, width: max(0, bounds.width - 28), height: max(0, bounds.height - top))
         scrollView.fitDocument { self.tilesView.height(forWidth: $0) }
+        needTilesInSight()
         placeTileMenu()
     }
 
@@ -422,11 +447,12 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         let alpha: CGFloat = model.isFrozen ? 0.55 : 1
         let top = TileRow(box: CGRect(x: inner.minX, y: box.minY + 9, width: inner.width, height: 18), theme: theme)
         let isRising = model.tone != .negative
-        let changeColor = (isRising ? theme.rise : theme.fall).withAlphaComponent(alpha)
+        let isKnown = model.tone != .neutral
+        let changeColor = (isKnown ? (isRising ? theme.rise : theme.fall) : theme.muted).withAlphaComponent(alpha)
 
         var row = top
         row.trailing(
-            (isRising ? "\u{25B2} " : "\u{25BC} ") + model.changePercentText,
+            (isKnown ? (isRising ? "\u{25B2} " : "\u{25BC} ") : "") + model.changePercentText,
             font: KeelTypography.systemFont(ofSize: 13, tabularDigits: true),
             color: changeColor
         )

@@ -16,13 +16,13 @@ public enum ShellSnapshots {
             _ = await ctx.store.dispatchCommand(.notifications)
         },
         SnapshotCase(name: "shell-offline-banner") { ctx in
+            await ctx.settle()
             await ctx.store.setSimulatedConnection(up: false)
         },
         SnapshotCase(name: "trade-offline") { ctx in
             _ = await ctx.store.dispatchCommand(.trade)
             // The page was in use before the connection went: its last numbers stand frozen.
-            ctx.windowController.syncFromStore()
-            await ctx.store.market.settled()
+            await ctx.settle()
             await ctx.store.setSimulatedConnection(up: false)
         },
         SnapshotCase(name: "menu-keel") { ctx in

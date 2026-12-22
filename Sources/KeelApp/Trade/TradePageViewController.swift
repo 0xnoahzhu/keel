@@ -1,7 +1,6 @@
 import AppKit
 import KeelCore
 import KeelDomain
-import KeelSimulate
 import KeelStorage
 import KeelUI
 
@@ -54,7 +53,7 @@ public final class TradePageViewController: NSViewController {
     private var lastProjectedWidth: CGFloat = -1
     private var lastProjectedHeight: CGFloat = -1
     private var pendingInteractionTask: Task<Void, Never>?
-    private var chartProjectionTask: Task<Void, Never>?
+    private var viewportOccasion: ViewportOccasion?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -101,7 +100,7 @@ public final class TradePageViewController: NSViewController {
 
         observerToken = store.addObserver(isVisible: { [weak store] in
             guard let store else { return false }
-            return !store.isLocked && store.navigation.page == .trade
+            return Self.isPageVisible(in: store)
         }) { [weak self] in
             guard let self else { return }
             self.lastProjectedStoreVersion = .max
@@ -109,6 +108,12 @@ public final class TradePageViewController: NSViewController {
         }
         syncModeAndLayout()
     }
+
+    private static func isPageVisible(in store: KeelStore) -> Bool {
+        !store.isLocked && store.navigation.page == .trade
+    }
+
+    private var isPageVisible: Bool { Self.isPageVisible(in: store) }
 
     public var currentChartBox: ChartBox {
         lastProjectedBox
@@ -118,8 +123,7 @@ public final class TradePageViewController: NSViewController {
     public func stop() {
         pendingInteractionTask?.cancel()
         pendingInteractionTask = nil
-        chartProjectionTask?.cancel()
-        chartProjectionTask = nil
+        store.setTradeChartVisible(nil)
         listPaneView.stop()
         optionChainViewController.stop()
         if let token = observerToken {
@@ -159,6 +163,9 @@ public final class TradePageViewController: NSViewController {
 
         if !isChartList {
             chartAlertsNoteView?.isHidden = true
+            store.setTradeChartVisible(nil)
+        } else if !isPageVisible {
+            store.setTradeChartVisible(nil)
         } else {
             chartAlertsNoteView?.isHidden = false
             syncChartProjectionSynchronously(forBox: lastProjectedBox)
@@ -233,6 +240,7 @@ public final class TradePageViewController: NSViewController {
             if abs(mainW - lastProjectedWidth) > 0.5
                 || abs(chartH - lastProjectedHeight) > 0.5
                 || lastProjectedStoreVersion != store.stateVersion {
+                guard isPageVisible else { return }
                 lastProjectedBox = newBox
                 lastProjectedWidth = mainW
                 lastProjectedHeight = chartH
@@ -244,6 +252,7 @@ public final class TradePageViewController: NSViewController {
     // MARK: - ChartCanvasView Closure Wiring
 
     private func wireChartCanvasClosures() {
+        chartCanvasView.keepsUserViewport = true
         chartCanvasView.onHover = { [weak self] hoverEvent in
             guard let self, !self.isUpdatingFromCanvasHover else { return }
             self.isUpdatingFromCanvasHover = true
@@ -263,14 +272,18 @@ public final class TradePageViewController: NSViewController {
             guard let self else { return }
             if let ev = pinEvent {
                 var inst = self.store.tradeChartState.instance()
-                let anchor = PinnedBarAnchor(bar: ev.bar)
-                inst.pinnedBar = anchor
+                inst.pinnedBar = PinnedBarAnchor(bar: ev.bar)
                 self.store.tradeChartState.instancesById[ChartInstanceState.mainInstanceId] = inst
                 self.lastProjectedStoreVersion = .max
                 self.syncChartProjectionSynchronously(forBox: self.lastProjectedBox)
             } else {
                 self.store.unpinTradeChartBar()
             }
+        }
+
+        chartCanvasView.onViewportChange = { [weak self] viewport in
+            guard let self, viewport.visibleRange.lowerBound == 0 else { return }
+            self.store.showOlderTradeChartBars(in: self.lastProjectedBox)
         }
 
         chartCanvasView.onLineDragEnded = { [weak self] dragEvent in
@@ -351,11 +364,12 @@ public final class TradePageViewController: NSViewController {
         }
 
         chartCanvasView.onEmptyStateAction = { [weak self] in
-            guard let self else { return }
-            if !self.store.tradeChartState.showExtendedHours {
-                self.store.setTradeChartExtendedHours(true)
-            } else {
-                self.store.selectTradeChartInterval("D")
+            guard let self, let action = self.currentChartViewModel?.emptyState?.action else { return }
+            switch action {
+            case .showExtendedHours: self.store.setTradeChartExtendedHours(true)
+            case .showDailyBars: self.store.selectTradeChartInterval("D")
+            case .showHourBars: self.store.selectTradeChartInterval("1h")
+            case .none: break
             }
         }
     }
@@ -364,8 +378,7 @@ public final class TradePageViewController: NSViewController {
         let sym = store.navigation.activeSymbol
         let loc = store.localizer
         let pb = store.phraseBook
-        let instSpec = CanonicalMarket.instrument(for: sym)
-        let isIndex = (instSpec?.kind == .index)
+        let isIndex = store.chartContract(forSymbol: sym)?.kind == .index
         let gate = store.currentTradeGate(forSymbol: sym)
         let chartInst = store.tradeChartState.instance()
         let formattedAlertPx = KeelFormat.decimal(ctxEvent.alertSnappedPrice, decimals: 2)
@@ -484,48 +497,42 @@ public final class TradePageViewController: NSViewController {
         ["open", "high", "low", "close"].map { localizer.string("chart.letter.\($0)") }
     }
 
+    /// Says which of the two shapes of the page can be seen, builds the chart from what the store has and draws it.
     private func syncChartProjectionSynchronously(forBox box: ChartBox) {
         lastProjectedStoreVersion = store.stateVersion
-        chartProjectionTask?.cancel()
-        chartProjectionTask = Task { @MainActor [weak self] in
-            guard let self, !Task.isCancelled else { return }
-            let vm = await self.store.tradeChartViewModel(
-                box: box,
-                viewportHeight: Double(max(240, self.containerView.bounds.height))
-            )
-            guard !Task.isCancelled else { return }
-            self.applyProjectedViewModel(vm)
+        store.setTradeChartVisible(box)
+        applyProjectedViewModel(store.tradeChartViewModelImmediate(box: box))
+    }
+
+    /// Another symbol, interval, zoom step or day: the chart shows the newest candles again.
+    private struct ViewportOccasion: Hashable {
+        let symbol: String
+        let intervalId: String
+        let zoomLevel: Int
+        let showsExtendedHours: Bool
+        let replayedDay: TradeDate?
+        let pinnedBar: PinnedBarAnchor?
+    }
+
+    private func resetViewportIfNeeded() {
+        let instance = store.tradeChartState.instance()
+        let occasion = ViewportOccasion(
+            symbol: store.navigation.activeSymbol,
+            intervalId: instance.intervalId,
+            zoomLevel: instance.zoomLevel,
+            showsExtendedHours: store.tradeChartState.showExtendedHours,
+            replayedDay: store.replayEngine.state.tradeDate,
+            pinnedBar: instance.pinnedBar
+        )
+        if occasion != viewportOccasion {
+            viewportOccasion = occasion
+            chartCanvasView.resetViewport()
         }
-        // Immediate synchronous projection so first-frame offscreen snapshots & symbol/layout switches render with zero async lag.
-        let needsImmediateFallback: Bool
-        if let cached = currentChartViewModel,
-           cached.symbol == store.navigation.activeSymbol,
-           abs(cached.box.width - box.width) < 1.0,
-           abs(cached.box.height - box.height) < 1.0 {
-            needsImmediateFallback = false
-        } else {
-            needsImmediateFallback = true
-        }
-        if needsImmediateFallback {
-            let syncProjection = buildImmediateProjection(forBox: box)
-            quoteHeaderView.displayModel = syncProjection.header
-            chartToolbarView.intervalGroupLabel = store.localizer.string("a11y.group.interval")
-            chartToolbarView.displayModel = syncProjection.toolbar
-            chartReadoutView.priceLabels = Self.priceLabels(store.localizer)
-            chartReadoutView.volPrefixLabel = store.localizer.string("trade.volLabel")
-            chartReadoutView.displayModel = syncProjection.readout
-            dragTargetsByLineId = syncProjection.dragTargets
-            if !isUpdatingFromCanvasHover {
-                chartCanvasView.model = syncProjection.canvasModel
-            } else {
-                chartReadoutView.needsDisplay = true
-            }
-        }
-        syncAlertsNoteBar(note: store.shownNote(for: .alerts))
     }
 
     private func applyProjectedViewModel(_ vm: TradeChartViewModel) {
         currentChartViewModel = vm
+        resetViewportIfNeeded()
         quoteHeaderView.displayModel = TradeQuoteHeaderDisplayModel(vm.quoteHeader)
         chartToolbarView.intervalGroupLabel = store.localizer.string("a11y.group.interval")
         chartToolbarView.displayModel = ChartToolbarDisplayModel(vm.toolbar)
@@ -588,11 +595,9 @@ public final class TradePageViewController: NSViewController {
     private func makeCanvasModel(from vm: TradeChartViewModel) -> ChartCanvasModel {
         let loc = store.localizer
         let spec = ChartIntervalCatalog.spec(for: vm.toolbar.activeIntervalId)
-        let contract = CanonicalMarket.contract(for: vm.symbol)
-        let schedule = contract.map { BarGenerator.sessionSchedule(for: $0) } ?? .usEquities
-        let quote = store.equityOrIndexQuote(forSymbol: vm.symbol)
-            ?? BarGenerator.quote(symbol: vm.symbol, tick: 0)
-        let minTick = contract?.minTick ?? 0.01
+        let schedule = store.chartSchedule(forSymbol: vm.symbol)
+        let quote = store.chartQuote(forSymbol: vm.symbol)
+        let minTick = store.chartContract(forSymbol: vm.symbol)?.minTick ?? 0.01
 
         let sessionLabels: [SessionKind: String] = vm.toolbar.isExtendedHoursEnabled
             ? [
@@ -609,11 +614,7 @@ public final class TradePageViewController: NSViewController {
 
         let vpSpec: ChartVolumeProfileSpec?
         if store.settings.showVolumeProfile, let vp = vm.volumeProfile {
-            let dayOff = store.replayEngine.isReplaying ? store.replayEngine.moment.tradeDayOffset : 0
-            let bins = BarGenerator.volumeProfile(symbol: vm.symbol, dayOffset: dayOff).map {
-                VolumeProfileBin(price: $0.price, size: $0.size)
-            }
-            vpSpec = ChartVolumeProfileSpec(bins: bins, maxWidthFraction: 0.18, caption: vp.caption)
+            vpSpec = ChartVolumeProfileSpec(bins: vp.bins, maxWidthFraction: 0.18, caption: vp.caption)
         } else {
             vpSpec = nil
         }
@@ -772,493 +773,6 @@ public final class TradePageViewController: NSViewController {
         case .mark, .last:
             return .neutral
         }
-    }
-
-    // MARK: - Immediate Synchronous `@MainActor` Projection (Zero First-Frame Async Lag)
-
-    private struct ImmediateChartProjection {
-        let header: TradeQuoteHeaderDisplayModel
-        let toolbar: ChartToolbarDisplayModel
-        let readout: ChartReadoutDisplayModel
-        let canvasModel: ChartCanvasModel
-        let dragTargets: [String: ChartDraggableTagTarget]
-    }
-
-    private func buildImmediateProjection(forBox box: ChartBox) -> ImmediateChartProjection {
-        if let cached = currentChartViewModel,
-           cached.symbol == store.navigation.activeSymbol,
-           abs(cached.box.width - box.width) < 1.0,
-           abs(cached.box.height - box.height) < 1.0 {
-            var targets: [String: ChartDraggableTagTarget] = [:]
-            for l in cached.horizontalLevels {
-                if let t = l.dragTarget { targets[l.id] = t }
-            }
-            return ImmediateChartProjection(
-                header: TradeQuoteHeaderDisplayModel(cached.quoteHeader),
-                toolbar: ChartToolbarDisplayModel(cached.toolbar),
-                readout: ChartReadoutDisplayModel(cached.readout),
-                canvasModel: makeCanvasModel(from: cached),
-                dragTargets: targets
-            )
-        }
-
-        let loc = store.localizer
-        let sym = store.navigation.activeSymbol
-        let inst = store.tradeChartState.instance()
-        let spec = ChartIntervalCatalog.spec(for: inst.intervalId)
-        let instSpec = CanonicalMarket.instrument(for: sym)
-        let contract = CanonicalMarket.contract(for: sym)
-        let schedule = contract.map { BarGenerator.sessionSchedule(for: $0) } ?? .usEquities
-        let quote = store.equityOrIndexQuote(forSymbol: sym) ?? BarGenerator.quote(symbol: sym, tick: 0)
-        let dp = 2
-        let minTick = contract?.minTick ?? 0.01
-        let isReplaying = store.replayEngine.isReplaying
-        let m = store.replayEngine.moment
-        let isFrozen = (quote?.feedKind.isFrozen == true) || (!store.connectionState.isConnected && !isReplaying)
-        let ext = store.tradeChartState.showExtendedHours
-
-        // Bars
-        var bars: [Bar]
-        if spec.barInterval.isIntraday || (spec.barInterval.durationSeconds ?? 60) < 60 {
-            bars = BarGenerator.bars(
-                symbol: sym,
-                interval: spec.barInterval,
-                dayOffset: isReplaying ? m.tradeDayOffset : nil,
-                untilMinuteET: isReplaying ? m.relativeMinuteET : nil,
-                count: spec.defaultIntradayBarCount,
-                extendedHours: ext
-            )
-            if !ext {
-                bars = bars.filter { $0.session == SessionKind.regular.rawValue }
-            }
-        } else {
-            bars = BarGenerator.bars(symbol: sym, interval: spec.barInterval, extendedHours: false)
-            if isReplaying {
-                bars = bars.filter { ($0.tradeDayOffset ?? 0) <= m.tradeDayOffset }
-            }
-            if spec.isYearToDateRange {
-                bars = bars.filter { ($0.tradeDayOffset ?? 0) >= -337 }
-            } else if let limit = spec.rangeDailyBarCount, bars.count > limit {
-                bars = Array(bars.suffix(limit))
-            }
-        }
-        if !isReplaying, let lastPx = quote?.last, lastPx.isFinite, !bars.isEmpty {
-            let tailIdx = bars.count - 1
-            let tail = bars[tailIdx]
-            if abs(tail.close - lastPx) > 1e-9 {
-                bars[tailIdx] = Bar(
-                    timestamp: tail.timestamp,
-                    open: tail.open,
-                    high: max(tail.high, lastPx),
-                    low: min(tail.low, lastPx),
-                    close: lastPx,
-                    volume: tail.volume,
-                    vwap: tail.vwap,
-                    interval: tail.interval,
-                    session: tail.session,
-                    tradeDayOffset: tail.tradeDayOffset
-                )
-            }
-        }
-
-        let lastVal = quote?.last ?? instSpec?.last ?? 0
-        let chgVal = quote?.change ?? 0
-        let pctVal = quote?.changePercent ?? 0
-        let isIdx = (instSpec?.kind == .index)
-        let gate = store.currentTradeGate(forSymbol: sym)
-        let activeAlerts = store.alertEngineState.rules.filter { $0.isEnabled && $0.subject.underlyingSymbol == sym }
-
-        // Lines (Avg cost, working orders, price-level alerts)
-        var taggedLines: [ChartTaggedLine] = []
-        var dragTargets: [String: ChartDraggableTagTarget] = [:]
-        var nearInclude: [Double] = []
-
-        if let pos = store.effectivePositions.first(where: { $0.contract.symbol == sym && $0.contract.kind != .option && $0.quantity != 0 }) {
-            let avgLabel = loc.format(
-                "trade.chartAvgQty",
-                KeelFormat.decimal(pos.averagePrice, decimals: dp),
-                KeelFormat.integer(pos.quantity)
-            )
-            taggedLines.append(ChartTaggedLine(id: "avg", price: pos.averagePrice, label: avgLabel, tone: .averageCost, tagPlacement: .plotTrailing))
-            if lastVal > 0 && abs(pos.averagePrice - lastVal) / lastVal < 0.035 {
-                nearInclude.append(pos.averagePrice)
-            }
-        }
-
-        let ownClientId = store.gatewayInfo?.clientId ?? 0
-        for ord in store.effectiveOpenOrders where ord.contract.symbol == sym && ord.contract.kind != .option && !ord.isCombo && ord.status.isWorking {
-            let upper = ord.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            if upper == "MIDPRICE" || upper == "REL" || upper == "SNAP MID" || upper == "SNAP MKT" {
-                continue
-            }
-            let isTrailing = upper.hasPrefix("TRAIL")
-            let basePx = ord.relevantLimitPrice ?? ord.relevantStopPrice ?? ord.relevantTriggerPrice
-            guard let base = basePx, base > 0 else { continue }
-            let pending = store.portfolioState.pendingModificationsByOrderId[ord.id]
-            let pendPx = pending?.displayPrice
-            let effectivePx = pendPx ?? base
-            let remQty = max(0, ord.totalQuantity - ord.filledQuantity)
-            let baseFmt = KeelFormat.decimal(base, decimals: dp)
-            let qtyFmt = KeelFormat.integer(remQty)
-            let activeLineLabel: String
-            switch (ord.side, upper) {
-            case (.buy, "STP"):
-                activeLineLabel = loc.format("trade.chartBuyStopQty", baseFmt, qtyFmt)
-            case (.sell, "STP"):
-                activeLineLabel = loc.format("trade.chartSellStopQty", baseFmt, qtyFmt)
-            case (.buy, _):
-                activeLineLabel = loc.format("trade.chartBuyLimitQty", baseFmt, qtyFmt)
-            case (.sell, _):
-                activeLineLabel = loc.format("trade.chartSellLimitQty", baseFmt, qtyFmt)
-            }
-            let label = pendPx != nil
-                ? loc.format("portfolio.pendingModifyChip", KeelFormat.decimal(effectivePx, decimals: dp))
-                : activeLineLabel
-            let fieldKey: PortfolioModifyFieldKey = (upper == "STP") ? .stopPrice : (upper == "MIT" ? .triggerPrice : .limitPrice)
-            let lineId = "o:\(ord.id)"
-            let canDrag = gate.isAllowed
-                && ord.clientId == ownClientId
-                && ord.status != .pendingCancel
-                && ord.status != .preCancelled
-                && !OrderWaitingReason.hasChildHold(ord.whyHeld)
-                && !isTrailing
-            if canDrag {
-                dragTargets[lineId] = .workingOrder(orderId: ord.id, fieldKey: fieldKey, basePrice: base)
-            }
-            let isSel: Bool
-            if case .order(let selId) = store.selection, selId == ord.id { isSel = true } else { isSel = false }
-            taggedLines.append(
-                ChartTaggedLine(
-                    id: lineId,
-                    price: effectivePx,
-                    label: label,
-                    tone: ord.side == .buy ? .buyOrder : .sellOrder,
-                    tagPlacement: .plotTrailing,
-                    isDraggable: canDrag,
-                    isSelected: isSel,
-                    showsPendingDropButton: pendPx != nil
-                )
-            )
-            if pendPx != nil || (lastVal > 0 && abs(effectivePx - lastVal) / lastVal < 0.035) {
-                nearInclude.append(effectivePx)
-            }
-        }
-
-        for rule in activeAlerts {
-            guard let px = rule.chartLevelPrice, px > 0 else { continue }
-            let lineId = "a:\(rule.id)"
-            let canDrag = (rule.condition.kind == .risesAbove || rule.condition.kind == .fallsBelow)
-            if canDrag {
-                dragTargets[lineId] = .alert(alertId: rule.id, symbol: sym, basePrice: px)
-            }
-            taggedLines.append(
-                ChartTaggedLine(
-                    id: lineId,
-                    price: px,
-                    label: loc.format("trade.chartAlertPrice", KeelFormat.decimal(px, decimals: dp)),
-                    tone: .alert,
-                    tagPlacement: .plotTrailing,
-                    isDraggable: canDrag,
-                    showsBellIcon: true
-                )
-            )
-            if lastVal > 0 && abs(px - lastVal) / lastVal < 0.035 {
-                nearInclude.append(px)
-            }
-        }
-
-        let fw = max(80.0, floor(box.width) - TradeChartViewModel.axisWidthPoints)
-        let plotH = max(40.0, floor(box.height) - TradeChartViewModel.toolbarHeightPoints - TradeChartViewModel.readoutHeightPoints)
-        let fh = max(40.0, plotH - TradeChartViewModel.timeAxisHeightPoints)
-        let baseStepDivisor: Double = spec.barInterval.isIntraday ? (spec.barInterval == .minute1 ? 3.5 : 4.2) : 5.5
-        let wantCount = max(12, Int(((fw / baseStepDivisor) * pow(1.5, -Double(inst.zoomLevel))).rounded()))
-
-        let pinnedIdx: Int? = inst.pinnedBar.flatMap { anchor in
-            guard !bars.isEmpty else { return nil }
-            return ChartGeometry.indexAtTime(
-                bars: bars,
-                dayOffset: anchor.dayOffset,
-                minuteOfDay: Double(anchor.minuteOfDayET) + Double(anchor.secondET) / 60.0,
-                schedule: schedule
-            )
-        }
-
-        let fromIdx: Int
-        let toIdx: Int
-        if bars.isEmpty {
-            fromIdx = 0
-            toIdx = 0
-        } else if spec.isRangePreset || spec.isFullHistoryRange {
-            fromIdx = 0
-            toIdx = bars.count - 1
-        } else if let pIdx = pinnedIdx, pIdx >= 0, pIdx < bars.count - wantCount {
-            fromIdx = max(0, pIdx - Int((Double(wantCount) * 0.6).rounded()))
-            toIdx = min(bars.count - 1, fromIdx + wantCount - 1)
-        } else {
-            fromIdx = max(0, bars.count - wantCount)
-            toIdx = bars.count - 1
-        }
-
-        let mas: [Int] = store.settings.showMovingAverages ? store.tradeChartState.enabledMovingAverages : []
-        let frame = ChartGeometry.frame(
-            bars: bars,
-            box: ChartBox(x: 0, y: 0, width: fw, height: fh),
-            options: ChartFrameOptions(
-                showVolume: store.tradeChartState.showVolume,
-                movingAverages: mas,
-                includePrices: nearInclude,
-                fromIndex: fromIdx,
-                toIndex: bars.isEmpty ? nil : toIdx,
-                gapRight: 3.0,
-                decimals: dp,
-                mode: store.tradeChartState.chartMode,
-                previousClose: quote?.previousClose,
-                targetYTicks: max(3, Int((fh / 60.0).rounded())),
-                interval: spec.barInterval,
-                dayLabelStyle: .shortDate,
-                schedule: schedule
-            )
-        )
-
-        var hoveredIdx: Int?
-        var crosshairState: ChartCrosshairState?
-        if let hov = store.tradeChartState.hover, hov.instanceId == ChartInstanceState.mainInstanceId, !bars.isEmpty {
-            let cross = ChartGeometry.crosshair(in: frame, px: hov.x, py: hov.y)
-            if bars.indices.contains(cross.barIndex) {
-                hoveredIdx = cross.barIndex
-                let tText = Self.formatBarTime(bars[cross.barIndex], interval: spec.barInterval, language: loc.language)
-                crosshairState = .pointer(x: cross.x, y: cross.y, timeText: tText)
-            }
-        }
-
-        let rIdx = hoveredIdx ?? pinnedIdx ?? max(0, bars.count - 1)
-        let rIsPinned = (hoveredIdx == nil && pinnedIdx != nil)
-        let rTag: String? = hoveredIdx != nil ? nil : (pinnedIdx != nil ? loc.string("trade.pinned") : loc.string("trade.latest"))
-        let barRO = ChartGeometry.readout(bars: bars, at: rIdx, previousClose: quote?.previousClose, decimals: dp)
-        let maItems: [ChartReadoutDisplayModel.MovingAverageItem] = mas.map { p in
-            let s = Indicators.ma(bars, period: p)
-            let val = s.indices.contains(rIdx) ? s[rIdx] : nil
-            return ChartReadoutDisplayModel.MovingAverageItem(
-                period: p,
-                label: "MA \(p)",
-                formattedValue: val.map { KeelFormat.decimal($0, decimals: dp) } ?? ""
-            )
-        }
-        let readoutVM = ChartReadoutDisplayModel(
-            isPinned: rIsPinned,
-            tagText: rTag,
-            timeLabel: bars.indices.contains(rIdx) ? Self.formatBarTime(bars[rIdx], interval: spec.barInterval, language: loc.language) : "",
-            openText: barRO.open,
-            highText: barRO.high,
-            lowText: barRO.low,
-            closeText: barRO.close,
-            changeSummaryText: barRO.open == KeelFormat.emDash ? KeelFormat.emDash : "\(barRO.change) (\(barRO.changePercent))",
-            volumeText: barRO.volume,
-            direction: barRO.direction,
-            movingAverages: maItems
-        )
-
-        let hTone: SemanticValueTone = chgVal >= 0 ? .positive : .negative
-        let bidAsk: String? = (!isIdx && quote?.bid != nil && quote?.ask != nil)
-            ? "\(KeelFormat.decimal(quote?.bid ?? 0, decimals: dp)) \u{00D7} \(KeelFormat.decimal(quote?.ask ?? 0, decimals: dp))"
-            : nil
-        let bidAskSz: String? = (!isIdx && quote?.bidSize != nil && quote?.askSize != nil)
-            ? "\(KeelFormat.integer(max(0, (quote?.bidSize ?? 0) / 100))) \u{00D7} \(KeelFormat.integer(max(0, (quote?.askSize ?? 0) / 100)))"
-            : nil
-        let loPx = quote?.low ?? lastVal
-        let hiPx = quote?.high ?? lastVal
-        let frozenText: String? = isFrozen ? store.phraseBook.frozenSince("1:52 PM") : nil
-        let canAlert = !isIdx || store.settings.alertConfiguration.allowIndexAlerts
-
-        let headerVM = TradeQuoteHeaderDisplayModel(
-            symbol: sym,
-            name: instSpec?.name ?? sym,
-            lastText: KeelFormat.decimal(lastVal, decimals: dp),
-            changeText: KeelFormat.signed(chgVal, decimals: dp),
-            changePercentText: KeelFormat.percent(pctVal, decimals: 2, signed: true),
-            directionArrow: chgVal >= 0 ? "\u{25B2}" : "\u{25BC}",
-            tone: hTone,
-            sessionTag: nil,
-            extendedCloseComparisonLine: nil,
-            lastTradeTimestampText: (!isReplaying && box.width >= 1320) ? loc.format("trade.lastTradeAtET", "1:52 PM") : "",
-            hasOrderBookQuote: !isIdx && bidAsk != nil,
-            bidAskText: bidAsk,
-            bidAskSizesText: bidAskSz,
-            dayRangeText: "\(KeelFormat.decimal(loPx, decimals: dp)) \u{2013} \(KeelFormat.decimal(hiPx, decimals: dp))",
-            volumeText: isIdx ? nil : KeelFormat.volume(quote?.volume ?? 0),
-            isDelayed: quote?.feedKind.isDelayed == true || instSpec?.feedKind.isDelayed == true,
-            isFrozen: isFrozen,
-            frozenText: frozenText,
-            isReadOnlyIndex: isIdx,
-            readOnlyIndexExplanation: isIdx ? store.phraseBook.indexNotTradable : nil,
-            proxyETFSymbol: instSpec?.proxyETFSymbol,
-            isBuyEnabled: !isIdx && gate.isAllowed,
-            buyDisabledReason: isIdx ? store.phraseBook.indexNotTradable : gate.reason,
-            isSellEnabled: !isIdx && gate.isAllowed,
-            sellDisabledReason: isIdx ? store.phraseBook.indexNotTradable : gate.reason,
-            isOptionsEnabled: !isIdx,
-            optionsDisabledReason: isIdx ? store.phraseBook.indexNotTradable : nil,
-            isAlertEnabled: canAlert,
-            alertDisabledReason: canAlert ? nil : store.phraseBook.indexNoAlerts,
-            activeAlertCount: activeAlerts.count,
-            activeAlertBadgeText: activeAlerts.isEmpty ? nil : "\(activeAlerts.count)",
-            activeAlertBadgeTooltip: nil
-        )
-
-        let pinnedIds = store.tradeChartState.pinnedIntervals
-        let chips: [ChartPinnedChipDisplayItem] = pinnedIds.map { pid in
-            let pSpec = ChartIntervalCatalog.spec(for: pid)
-            return ChartPinnedChipDisplayItem(
-                id: pSpec.id,
-                shortLabel: pSpec.localizedShortLabel(using: loc),
-                tooltip: pSpec.localizedLongLabel(using: loc),
-                isSelected: pSpec.id == spec.id
-            )
-        }
-        let isPinnedActive = pinnedIds.contains(spec.id)
-
-        let toolbarVM = ChartToolbarDisplayModel(
-            activeIntervalId: spec.id,
-            activeIntervalShortLabel: spec.localizedShortLabel(using: loc),
-            pinnedChips: chips,
-            moreButtonLabel: isPinnedActive ? loc.string("trade.more") : spec.localizedShortLabel(using: loc),
-            isMoreIntervalActive: !isPinnedActive,
-            activeTool: inst.activeTool,
-            toolBannerText: inst.activeTool?.guidanceText(using: loc),
-            isExtendedHoursEnabled: ext,
-            extendedHoursTooltip: "",
-            isReplaying: isReplaying,
-            replayBadgeText: isReplaying
-                ? loc.format(
-                    "replay.replayingDate",
-                    WorkspaceDayNames(language: loc.language).translated(
-                        CanonicalMarket.dayInfo(tradeDayOffset: m.tradeDayOffset).shortLabel
-                    )
-                )
-                : nil
-        )
-
-        let wallNow = EasternWallTime(date: store.clock.now)
-        let countdown: String?
-        if isReplaying {
-            countdown = nil
-        } else if isFrozen {
-            countdown = loc.string("common.frozen")
-        } else {
-            let cd = ChartGeometry.countdown(
-                interval: spec.barInterval,
-                minuteOfDay: Double(wallNow.minuteOfDay) + Double(wallNow.second) / 60.0,
-                tradeDate: schedule.tradeDate(wallTime: wallNow),
-                schedule: schedule
-            )
-            countdown = cd.isEmpty ? nil : cd
-        }
-
-        let vpSpec: ChartVolumeProfileSpec?
-        if store.settings.showVolumeProfile && !bars.isEmpty {
-            let dayOff = isReplaying ? m.tradeDayOffset : 0
-            let bins = BarGenerator.volumeProfile(symbol: sym, dayOffset: dayOff).map {
-                VolumeProfileBin(price: $0.price, size: $0.size)
-            }
-            let cap = loc.string((isReplaying && dayOff != 0) ? "trade.vapComputedByKeel" : "trade.vapLastFiveDaysIB")
-            vpSpec = ChartVolumeProfileSpec(bins: bins, maxWidthFraction: 0.18, caption: cap)
-        } else {
-            vpSpec = nil
-        }
-
-        let pinnedBarSpec: ChartPinnedBar?
-        if let pIdx = pinnedIdx, pIdx >= fromIdx, pIdx <= toIdx {
-            let pRO = ChartGeometry.readout(bars: bars, at: pIdx, previousClose: quote?.previousClose, decimals: dp)
-            pinnedBarSpec = ChartPinnedBar(barIndex: pIdx, volumeBadgeText: loc.format("trade.pinnedVolBadge", pRO.volume))
-        } else {
-            pinnedBarSpec = nil
-        }
-
-        let toolOverlay: ChartToolOverlay?
-        if let drawing = inst.toolDrawing, let end = drawing.end {
-            let sel: ChartToolSelection = {
-                switch drawing.tool {
-                case .measure(let mk): return .measure(mk)
-                case .pattern(let pk): return .pattern(pk)
-                }
-            }()
-            let card = store.toolCardTexts(of: drawing, bars: bars, interval: spec.barInterval, decimals: dp)
-            toolOverlay = ChartToolOverlay(
-                tool: sel,
-                start: KeelUI.ChartToolAnchor(barIndex: drawing.start.barIndex, price: drawing.start.price),
-                end: KeelUI.ChartToolAnchor(barIndex: end.barIndex, price: end.price),
-                titleOverride: card?.title,
-                clearActionTitle: loc.string("trade.clear"),
-                necklinePrefix: loc.string("trade.necklinePrefix"),
-                targetPrefix: loc.string("trade.targetPrefix"),
-                ruleTexts: card?.rules
-            )
-        } else {
-            toolOverlay = nil
-        }
-
-        let sessionLabels: [SessionKind: String] = ext
-            ? [
-                .early: loc.string("trade.session.early"),
-                .overnight: loc.string("trade.session.overnight"),
-                .preMarket: loc.string("trade.session.preMarket"),
-                .afterHours: loc.string("trade.session.afterHours")
-            ]
-            : [:]
-
-        let canvasModel = ChartCanvasModel(
-            bars: bars,
-            interval: spec.barInterval,
-            decimals: dp,
-            priceStep: minTick,
-            seriesMode: store.tradeChartState.chartMode == .line ? .line : .candles,
-            candleFillStyle: store.settings.candleStyle == .hollowRising ? .hollow : .filled,
-            showsSessionBands: ext,
-            sessionLabels: sessionLabels,
-            schedule: schedule,
-            dayLabelStyle: .shortDate,
-            previousClose: quote?.previousClose,
-            lastPrice: lastVal > 0 ? lastVal : nil,
-            lastPriceIsUp: chgVal >= 0,
-            countdownText: countdown,
-            isFrozen: isFrozen,
-            averages: mas.map { .ma($0) },
-            showsVolume: store.tradeChartState.showVolume,
-            volumeProfile: vpSpec,
-            lines: taggedLines,
-            pinnedBar: pinnedBarSpec,
-            crosshair: crosshairState,
-            activeTool: inst.activeTool.map { t in
-                switch t {
-                case .measure(let mk): return .measure(mk)
-                case .pattern(let pk): return .pattern(pk)
-                }
-            },
-            toolOverlay: toolOverlay,
-            visibleRange: bars.isEmpty ? nil : (fromIdx...toIdx),
-            gapRightBars: 3.0,
-            includePrices: nearInclude,
-            accessibilitySummary: "\(sym) \(spec.localizedShortLabel(using: loc))"
-        ).withDates(inLocale: loc.language.localeIdentifier)
-
-        return ImmediateChartProjection(
-            header: headerVM,
-            toolbar: toolbarVM,
-            readout: readoutVM,
-            canvasModel: canvasModel,
-            dragTargets: dragTargets
-        )
-    }
-
-    private static func formatBarTime(_ bar: Bar, interval: BarInterval, language: SupportedLanguage = .english) -> String {
-        let wall = EasternWallTime(date: bar.timestamp)
-        let dayStr = WorkspaceDayNames(language: language).translated(
-            CanonicalMarket.dayInfo(tradeDayOffset: wall.calendarDate.mockDayOffset).label
-        )
-        if interval.isIntraday || (interval.durationSeconds ?? 60) < 60 {
-            return "\(dayStr) \u{00B7} \(KeelFormat.timeOfDay(minute: wall.minuteOfDay)) ET"
-        }
-        return dayStr
     }
 }
 

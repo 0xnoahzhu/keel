@@ -468,6 +468,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             lines: content.context.lines.map(taggedLine),
             crosshair: hoveredBar == nil ? linkedBar.map { .linkedBar(barIndex: $0) } : nil,
             visibleRange: tile.bars.isEmpty ? nil : range,
+            emptyState: tile.messageText.map { ChartEmptyStateSpec(message: $0) },
             accessibilitySummary: "\(tile.symbol) \(tile.interval.localizedLabel(using: localizer))"
         ).withDates(inLocale: localizer.language.localeIdentifier)
     }
@@ -671,7 +672,13 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    private var changeColor: NSColor { tile.tone == .negative ? theme.fall : theme.rise }
+    private var changeColor: NSColor {
+        switch tile.tone {
+        case .negative: theme.fall
+        case .neutral: theme.muted
+        default: theme.rise
+        }
+    }
 
     private func drawLineTile() {
         let plot = plotRect
@@ -687,6 +694,15 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             crosshairBar: linkedBar,
             alpha: tile.isFrozen ? 0.55 : 1
         ).draw(in: plot, theme: theme)
+        if tile.bars.isEmpty, let message = tile.messageText {
+            KeelTypography.drawSingleLine(
+                message,
+                in: CGRect(x: plot.minX + 9, y: plot.midY - 8, width: max(0, plot.width - 18), height: 16),
+                font: Self.changeFont,
+                color: theme.muted,
+                alignment: .center
+            )
+        }
         NSGraphicsContext.restoreGraphicsState()
 
         let head = CGRect(x: tileRect.minX + 9, y: tileRect.minY, width: tileRect.width - 15, height: Self.lineHeadHeight)

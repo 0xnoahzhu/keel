@@ -1,7 +1,6 @@
 import AppKit
 import KeelCore
 import KeelDomain
-import KeelSimulate
 import KeelUI
 
 /// Collapsible (`⇧⌘R`) 24-hour Day Replay bar of the `Trade` page (`PLAN.md` A04, `timeline.html`, `trade-replay-dark.png`).
@@ -148,8 +147,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         calendarPopover.onStepMonth = { [weak self] delta in
             guard let self else { return }
             self.store.replayEngine.stepCalendarMonth(delta)
-            self.syncCalendarModel()
-            self.needsLayout = true
+            self.syncFromStore()
         }
         calendarPopover.onClose = { [weak self] in self?.store.closePopover() }
 
@@ -234,6 +232,11 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
             && store.navigation.tradeSubView == .chart
             && store.navigation.tradeDisplayMode == .list
         let popoverId = store.overlays.popover?.id
+        store.setReplayBarVisible(
+            isShown && !store.isLocked,
+            showsTrack: !store.replayEngine.isCollapsed,
+            showsCalendar: popoverId == Self.calendarPopoverId
+        )
         let ownsPopover = popoverId == Self.calendarPopoverId || popoverId == Self.eventMenuPopoverId
         guard isShown || ownsPopover || calendarPopover.superview != nil || eventMenu.superview != nil else { return }
 
@@ -281,7 +284,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
 
         timeLabel.text = vm.timeLabelET
         pnlLabel.text = vm.formattedDayPnL
-        pnlLabel.color = vm.isPositiveDayPnL ? theme.rise : theme.fall
+        pnlLabel.color = pnlColor
         pnlLabel.toolTip = loc.format("replayBar.dayPnL", vm.dateLabel)
         pnlLabel.setAccessibilityLabel(loc.format("replayBar.dayPnL", vm.dateLabel))
         eventsLabel.text = vm.eventsCountText
@@ -321,6 +324,12 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         )
     }
 
+    /// A day whose P&L is not known (`—`) is neither up nor down.
+    private var pnlColor: NSColor {
+        guard viewModel.isDayPnLKnown else { return theme.muted }
+        return viewModel.isPositiveDayPnL ? theme.rise : theme.fall
+    }
+
     private func applyThemeToControls() {
         previousDayButton.theme = theme
         dateButton.theme = theme
@@ -337,7 +346,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         dateLabel.color = theme.text
         timeLabel.color = theme.text
         eventsLabel.color = theme.muted
-        pnlLabel.color = viewModel.isPositiveDayPnL ? theme.rise : theme.fall
+        pnlLabel.color = pnlColor
         let isMirrored = theme.layoutDirection == .rightToLeft
         previousDayButton.symbolName = isMirrored ? "chevron.right" : "chevron.left"
         nextDayButton.symbolName = isMirrored ? "chevron.left" : "chevron.right"

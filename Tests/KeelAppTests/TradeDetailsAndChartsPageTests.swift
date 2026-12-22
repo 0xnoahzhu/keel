@@ -38,6 +38,12 @@ private final class PageFixture {
         window.workspaceRootView.layoutSubtreeIfNeeded()
     }
 
+    /// Waits for what the window has asked the market for, and draws it.
+    func settle() async {
+        await store.market.settled()
+        refresh()
+    }
+
     func cleanUp() { try? FileManager.default.removeItem(at: tempDir) }
 
     @discardableResult
@@ -339,14 +345,14 @@ struct TradeDetailsPageTests {
         let halfDay = try #require(days.first { $0.cell.dayOfMonth == 27 })
         #expect(!thanksgiving.isSelectable)
         #expect(halfDay.cell.isHalfDay)
-        #expect(calendar.monthView.pick(dayOffset: thanksgiving.cell.dayOffset) == false)
+        #expect(calendar.monthView.pick(dayOffset: thanksgiving.dayOffset) == false)
         #expect(page.store.replayEngine.moment.isLive)
 
-        #expect(calendar.monthView.pick(dayOffset: halfDay.cell.dayOffset))
+        #expect(calendar.monthView.pick(dayOffset: halfDay.dayOffset))
         page.refresh()
         #expect(calendar.superview == nil)
         #expect(!page.store.replayEngine.moment.isLive)
-        #expect(page.store.replayEngine.moment.tradeDayOffset == halfDay.cell.dayOffset)
+        #expect(page.store.replayEngine.moment.tradeDayOffset == halfDay.dayOffset)
         let gate = page.store.currentTradeGate(forSymbol: "NVDA")
         #expect(!gate.isAllowed)
         #expect(!gate.reason.isEmpty)
@@ -665,7 +671,7 @@ struct ChartsPageTests {
         page.refresh()
         let grid = charts.gridView
         grid.tileViews[1].intervalButton.onAction?()
-        page.refresh()
+        await page.settle()
         #expect(grid.tileViews[0].content.tile.interval == .minute5)
         #expect(grid.tileViews[1].content.tile.interval == .minute15)
 
@@ -850,7 +856,7 @@ struct ChartsPageTests {
         #expect(popover.bounds.minY < button.maxY + 20)
 
         popover.onQuery?("msft")
-        page.refresh()
+        await page.settle()
         #expect(popover.resultsView.candidates.map(\.symbol).contains("MSFT"))
         popover.onAdd?(nil)
         try await page.wait(for: "the fifth chart") { charts.gridView.tileViews.count == 5 }
@@ -889,7 +895,7 @@ struct ChartsPageTests {
         }
         #expect(grid.tileViews.map { $0.content.tile.symbol } == ["NVDA", "AVGO", "TSM"])
         _ = await page.store.dispatchCommand(.undo)
-        page.refresh()
+        try await page.wait(for: "the fourth chart") { grid.tileViews.count == 4 }
         #expect(grid.tileViews.map { $0.content.tile.symbol } == ["NVDA", "AMD", "AVGO", "TSM"])
 
         await page.openCharts(Watchlist.automaticHeldId)
@@ -1137,4 +1143,74 @@ struct ChartsPageTests {
 
 extension ChartTileView {
     fileprivate var tileRectInGrid: CGRect { frame.insetBy(dx: ChartTileView.outset, dy: ChartTileView.outset) }
+}
+
+/// What the charts of the window ask the market for (`PLAN.md` A17).
+@MainActor
+@Suite("Charts ask for what is on screen", .serialized)
+struct ChartNeedsOfTheWindowTests {
+    private func seriesSymbols(_ surface: MarketSurface, _ store: KeelStore) -> Set<String> {
+        Set(store.market.needs(for: surface).compactMap { need in
+            guard case .bars(let key, _) = need else { return nil }
+            return key.contract.symbol
+        })
+    }
+
+    @Test("Each page needs the bars of its own charts while it is shown, and none while it is hidden or Keel is locked")
+    func needsFollowThePage() async throws {
+        let page = try await PageFixture()
+        defer { page.cleanUp() }
+        let market = page.store.market
+        #expect(market.needs(for: .tradeChart).isEmpty && market.needs(for: .chartsGrid).isEmpty)
+
+        await page.openTrade(.facts)
+        #expect(seriesSymbols(.tradeChart, page.store) == ["NVDA"])
+        #expect(seriesSymbols(.chartsGrid, page.store).isEmpty)
+        await page.settle()
+        #expect(!page.trade.chartCanvasView.model.bars.isEmpty)
+
+        await page.openCharts("semis")
+        #expect(market.needs(for: .tradeChart).isEmpty)
+        #expect(seriesSymbols(.chartsGrid, page.store) == ["NVDA", "AMD", "AVGO", "TSM"])
+        await page.settle()
+        #expect(page.charts.gridView.tileViews.allSatisfy { !$0.content.tile.bars.isEmpty })
+
+        #expect(await page.store.lockWorkspace())
+        page.refresh()
+        #expect(market.needs(for: .chartsGrid).isEmpty)
+        #expect(market.needs(for: .tradeChart).isEmpty)
+    }
+
+    @Test("Scrolled to the left edge, the chart of the Trade page gets older bars and stays at the place it was scrolled to")
+    func leftEdge() async throws {
+        let page = try await PageFixture()
+        defer { page.cleanUp() }
+        await page.openTrade(.facts)
+        await page.settle()
+        let canvas = page.trade.chartCanvasView
+        let first = try #require(canvas.model.bars.first?.timestamp)
+        let count = canvas.model.bars.count
+        // Zoomed in at the left end: the first bar is in sight.
+        canvas.simulateMagnify(0.5, at: CGPoint(x: 4, y: 100))
+        await page.settle()
+        await page.settle()
+        #expect(canvas.model.bars.count > count)
+        #expect(canvas.model.bars[canvas.currentLayout.frame.fromIndex].timestamp == first)
+    }
+
+    @Test("An interval that IB does not have for the contract is dimmed, says why, and cannot be chosen")
+    func dimmedInterval() throws {
+        let strip = CompactPinnedIntervalsView(theme: .default)
+        strip.frame = CGRect(x: 0, y: 0, width: 200, height: 22)
+        strip.chips = [
+            ChartPinnedChipDisplayItem(id: "5m", shortLabel: "5m", tooltip: "5 minutes", isSelected: false),
+            ChartPinnedChipDisplayItem(id: "1D", shortLabel: "1D", tooltip: "IB has none", isSelected: false, isAvailable: false)
+        ]
+        var chosen: [String] = []
+        strip.onSelectInterval = { chosen.append($0) }
+        let elements = try #require(strip.accessibilityChildren() as? [NSAccessibilityElement])
+        #expect(elements.map { $0.accessibilityLabel() } == ["5 minutes", "IB has none"])
+        elements.forEach { _ = $0.accessibilityPerformPress() }
+        #expect(chosen == ["5m"])
+    }
 }

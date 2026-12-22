@@ -150,12 +150,15 @@ public struct ChartPinnedChipDisplayItem: Sendable, Hashable, Identifiable {
     public let shortLabel: String
     public let tooltip: String
     public let isSelected: Bool
+    /// False for bars that IB does not have; the tooltip says why.
+    public let isAvailable: Bool
 
-    public init(id: String, shortLabel: String, tooltip: String, isSelected: Bool) {
+    public init(id: String, shortLabel: String, tooltip: String, isSelected: Bool, isAvailable: Bool = true) {
         self.id = id
         self.shortLabel = shortLabel
         self.tooltip = tooltip
         self.isSelected = isSelected
+        self.isAvailable = isAvailable
     }
 }
 
@@ -167,6 +170,8 @@ public struct ChartIntervalGroupDisplayModel: Sendable, Hashable, Identifiable {
         public let isSelected: Bool
         public let isPinned: Bool
         public let pinStarTooltip: String
+        /// Why IB has no such bars of the contract on the chart; nil when it has them.
+        public let unavailableReason: String?
 
         public init(
             id: String,
@@ -174,7 +179,8 @@ public struct ChartIntervalGroupDisplayModel: Sendable, Hashable, Identifiable {
             longLabel: String,
             isSelected: Bool,
             isPinned: Bool,
-            pinStarTooltip: String
+            pinStarTooltip: String,
+            unavailableReason: String? = nil
         ) {
             self.id = id
             self.shortLabel = shortLabel
@@ -182,6 +188,7 @@ public struct ChartIntervalGroupDisplayModel: Sendable, Hashable, Identifiable {
             self.isSelected = isSelected
             self.isPinned = isPinned
             self.pinStarTooltip = pinStarTooltip
+            self.unavailableReason = unavailableReason
         }
     }
 
@@ -202,6 +209,7 @@ public struct ChartIntervalGroupDisplayModel: Sendable, Hashable, Identifiable {
         let inst = store.tradeChartState.instance()
         let activeSpec = ChartIntervalCatalog.spec(for: inst.intervalId)
         let pinnedIds = store.tradeChartState.pinnedIntervals
+        let contract = store.chartContract(forSymbol: store.navigation.activeSymbol)
         return ChartIntervalGroupId.allCases.map { g in
             let items = ChartIntervalCatalog.all.filter { $0.group == g }.map { s in
                 let pinned = pinnedIds.contains(s.id)
@@ -211,7 +219,8 @@ public struct ChartIntervalGroupDisplayModel: Sendable, Hashable, Identifiable {
                     longLabel: s.localizedLongLabel(using: loc),
                     isSelected: s.id == activeSpec.id,
                     isPinned: pinned,
-                    pinStarTooltip: loc.format(pinned ? "trade.unpinIntervalTip" : "trade.pinIntervalTip", s.localizedLongLabel(using: loc))
+                    pinStarTooltip: loc.format(pinned ? "trade.unpinIntervalTip" : "trade.pinIntervalTip", s.localizedLongLabel(using: loc)),
+                    unavailableReason: store.chartIntervalRefusal(s.barInterval, for: contract)
                 )
             }
             return ChartIntervalGroupDisplayModel(title: g.localizedTitle(using: loc), footnote: g.footnote(using: loc), items: items)
@@ -263,7 +272,13 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
             activeIntervalId: vm.activeIntervalId,
             activeIntervalShortLabel: vm.activeIntervalShortLabel,
             pinnedChips: vm.pinnedChips.map {
-                ChartPinnedChipDisplayItem(id: $0.id, shortLabel: $0.shortLabel, tooltip: $0.tooltip, isSelected: $0.isSelected)
+                ChartPinnedChipDisplayItem(
+                    id: $0.id,
+                    shortLabel: $0.shortLabel,
+                    tooltip: $0.tooltip,
+                    isSelected: $0.isSelected,
+                    isAvailable: $0.unavailableReason == nil
+                )
             },
             moreButtonLabel: vm.moreButtonLabel,
             isMoreIntervalActive: vm.isMoreIntervalActive,
@@ -1229,6 +1244,7 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     override public func accessibilityChildren() -> [Any]? {
         zip(chips, chipRects()).map { chip, rect in
             KeelChoiceElement.make(label: chip.tooltip, rect: rect, in: self, isSelected: chip.isSelected) { [weak self] in
+                guard chip.isAvailable else { return }
                 self?.onSelectInterval?(chip.id)
             }
         }
@@ -1271,7 +1287,7 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
 
     override public func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        if let idx = chipRects().firstIndex(where: { $0.contains(pt) }), chips.indices.contains(idx) {
+        if let idx = chipRects().firstIndex(where: { $0.contains(pt) }), chips.indices.contains(idx), chips[idx].isAvailable {
             onSelectInterval?(chips[idx].id)
         }
     }
@@ -1287,10 +1303,10 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
             let r = rects[idx]
             if chip.isSelected {
                 KeelDrawing.fillRoundedRect(r, radius: 4.5, color: theme.tint)
-            } else if hoveredIndex == idx {
+            } else if hoveredIndex == idx, chip.isAvailable {
                 KeelDrawing.fillRoundedRect(r, radius: 4.5, color: theme.hoverOverlay)
             }
-            let fg = chip.isSelected ? theme.onTint : theme.text
+            let fg = chip.isSelected ? theme.onTint : (chip.isAvailable ? theme.text : theme.faint)
             KeelTypography.drawSingleLine(chip.shortLabel, in: r, font: font, color: fg, alignment: .center)
         }
     }
@@ -1677,7 +1693,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
                 nextStar = p.item.id
                 tip = p.item.pinStarTooltip
             } else {
-                tip = p.item.longLabel
+                tip = p.item.unavailableReason ?? p.item.longLabel
             }
             break
         }
@@ -1702,7 +1718,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         for p in layout.pills where p.pillRect.contains(pt) {
             if p.starRect.contains(pt) {
                 onToggleStar?(p.item.id)
-            } else {
+            } else if p.item.unavailableReason == nil {
                 onSelectInterval?(p.item.id)
             }
             return
@@ -1743,7 +1759,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
                 KeelDrawing.strokeRoundedRect(p.pillRect, radius: 6, lineWidth: 0.75, color: theme.line)
             }
 
-            let fg = isSelected ? theme.onTint : theme.glassInk
+            let fg = isSelected ? theme.onTint : (p.item.unavailableReason == nil ? theme.glassInk : theme.faint)
             let labelRect = CGRect(x: p.pillRect.minX + 7, y: p.pillRect.minY, width: max(0, p.starRect.minX - p.pillRect.minX - 7), height: p.pillRect.height)
             KeelTypography.drawSingleLine(p.item.shortLabel, in: labelRect, font: pillFont, color: fg, alignment: .left)
 

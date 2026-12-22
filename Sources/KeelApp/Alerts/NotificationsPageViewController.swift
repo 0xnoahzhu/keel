@@ -18,8 +18,6 @@ public final class NotificationsPageViewController: NSViewController {
     private var observerToken: UUID?
     private var isShown = false
     private var keyboardLoan = AlertsKeyboardLoan()
-    /// The alert whose day the reading column has asked for.
-    private var sparklineId: String?
 
     public init(store: KeelStore, theme: KeelTheme = .default, coordinator: AlertsCoordinator? = nil) {
         self.store = store
@@ -55,9 +53,13 @@ public final class NotificationsPageViewController: NSViewController {
 
     private func refresh() {
         let isPageShown = store.navigation.page == .notifications
+        if isPageShown, !store.isLocked {
+            coordinator.notifications.needSparkline()
+        } else if isShown {
+            coordinator.notifications.releaseSparkline()
+        }
         if isPageShown {
             pageView.refresh()
-            loadSparkline()
             if !isShown {
                 // The arrow keys walk the list as soon as the page is there.
                 Task { @MainActor [weak self] in
@@ -72,15 +74,6 @@ public final class NotificationsPageViewController: NSViewController {
         if wasLeft {
             keyboardLoan.end(for: pageView, keyboard: coordinator.menus.keyboard)
             coordinator.forgetLevel()
-        }
-    }
-
-    private func loadSparkline() {
-        let shown = coordinator.notifications.shownId
-        guard shown != sparklineId else { return }
-        sparklineId = shown
-        Task { @MainActor [coordinator] in
-            await coordinator.notifications.loadSparkline()
         }
     }
 }
