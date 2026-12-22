@@ -72,18 +72,29 @@ public enum HoursSentences: Sendable {
 
     // MARK: - Review & Quote Hours Copy (`HOURS-SPEC.md` §2 & §3)
 
-    /// Formats the hours clause at the end of a review sentence (e.g. `"extended hours (until 8:00 PM ET)"`, or `"extended hours (until 5:00 PM ET)"` on a half day).
+    /// Formats the hours clause at the end of a review sentence (e.g. `"extended hours (until 8:00 PM ET)"`, or `"extended hours (until 5:00 PM ET)"` for a DAY order on a half day).
     public static func reviewHoursClause(
         choice: TradingHoursChoice,
         tif: TimeInForce = .day,
         tradeDate: TradeDate,
         schedule: SessionSchedule = .usEquities
     ) -> String {
-        let endMinute = choice.closingMinute(on: tradeDate, schedule: schedule)
-        let endText = KeelFormat.timeOfDay(minute: endMinute)
-        if tif == .day || choice.requiresEarlySession {
-            return "\(choice.reviewWords) (until \(endText) ET)"
+        let endMinute: Int
+        if (tif == .gtc || tif == .gtd) && !choice.requiresEarlySession {
+            switch choice {
+            case .regular:
+                endMinute = schedule.defaultRegularCloseMinute
+            case .extended, .earlyDay:
+                endMinute = (schedule.profile == .regularHoursOnly)
+                    ? schedule.defaultRegularCloseMinute
+                    : min(TradeDate.rollMinuteET, schedule.defaultRegularCloseMinute + schedule.afterHoursDurationMinutes)
+            case .early:
+                endMinute = 1_260
+            }
+        } else {
+            endMinute = choice.closingMinute(on: tradeDate, schedule: schedule)
         }
+        let endText = KeelFormat.timeOfDay(minute: endMinute)
         return "\(choice.reviewWords) (until \(endText) ET)"
     }
 
@@ -127,7 +138,15 @@ public enum HoursSentences: Sendable {
         }
 
         let isOption = query.assetKind == .option
-        let normalizedType = query.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let rawType = query.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let normalizedType: String
+        if rawType == "MKT+OPG" {
+            normalizedType = "MKT"
+        } else if rawType == "LMT+OPG" {
+            normalizedType = "LMT"
+        } else {
+            normalizedType = rawType
+        }
 
         func inertReason(for candidate: TradingHoursChoice) -> String? {
             if isOption {
@@ -207,13 +226,6 @@ public enum HoursSentences: Sendable {
             }
         }
 
-        if let selectedHoursProblem = inertHours[resolvedChoice] {
-            problems.append(HoursCombinationProblem(field: "hours", text: selectedHoursProblem))
-        }
-        if let selectedTifProblem = tifFactReason(for: query.tif) {
-            problems.append(HoursCombinationProblem(field: "tif", text: selectedTifProblem))
-        }
-
         var inertTifs: [TimeInForce: String] = [:]
         for candidateTif in TimeInForce.allCases {
             if resolvedChoice.requiresEarlySession && candidateTif != .day {
@@ -223,6 +235,13 @@ public enum HoursSentences: Sendable {
             } else if let fact = tifFactReason(for: candidateTif) {
                 inertTifs[candidateTif] = fact
             }
+        }
+
+        if let selectedHoursProblem = inertHours[resolvedChoice] {
+            problems.append(HoursCombinationProblem(field: "hours", text: selectedHoursProblem))
+        }
+        if let selectedTifProblem = tifFactReason(for: query.tif) ?? (query.isWorkingOrder ? inertTifs[query.tif] : nil) {
+            problems.append(HoursCombinationProblem(field: "tif", text: selectedTifProblem))
         }
 
         let inertBracket: String?

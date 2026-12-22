@@ -50,13 +50,16 @@ public struct HoursInterval: Sendable, Hashable, Codable {
         Double(durationMinutes) / 60.0
     }
 
-    /// Trade date to which this interval belongs (evening starts at or after 6:00 PM ET belong to the ending/next calendar date).
+    /// Trade date to which this interval belongs (evening starts at or after 8:00 PM ET on weekdays, or 6:00 PM ET on Sunday, belong to the next calendar date).
     public var associatedTradeDate: TradeDate {
+        let eveningRoll = (start.calendarDate.weekday == .sunday)
+            ? TradeDate.sundayEarlyStartMinuteET
+            : TradeDate.rollMinuteET
+        if start.minuteOfDay >= eveningRoll {
+            return start.calendarDate.addingCalendarDays(1)
+        }
         if end.calendarDate > start.calendarDate {
             return end.calendarDate
-        }
-        if start.minuteOfDay >= TradeDate.sundayEarlyStartMinuteET {
-            return start.calendarDate.addingCalendarDays(1)
         }
         return start.calendarDate
     }
@@ -80,9 +83,12 @@ public struct HoursGap: Sendable, Hashable, Codable {
         max(0, end.linearMinute - start.linearMinute)
     }
 
-    /// Trade date to which this pause gap belongs (`20:00–21:00` or Sunday `18:00–21:00` belongs to the next calendar day's trade date).
+    /// Trade date to which this pause gap belongs (`20:00–21:00` on weekdays or Sunday `18:00–21:00` belongs to the next calendar day's trade date).
     public var associatedTradeDate: TradeDate {
-        if start.minuteOfDay >= TradeDate.sundayEarlyStartMinuteET {
+        let eveningRoll = (start.calendarDate.weekday == .sunday)
+            ? TradeDate.sundayEarlyStartMinuteET
+            : TradeDate.rollMinuteET
+        if start.minuteOfDay >= eveningRoll {
             return start.calendarDate.addingCalendarDays(1)
         }
         return end.calendarDate
@@ -260,28 +266,34 @@ public enum HoursParser: Sendable {
         let mergedLiquid = mergeAdjacentOrOverlapping(parsedLiquid.intervals)
 
         var gapSet: Set<HoursGap> = []
+        if let first = mergedIntervals.first, first.start.minuteOfDay == 1_260 {
+            let eveDay = first.start.calendarDate
+            if eveDay.weekday != .friday && eveDay.weekday != .saturday {
+                let earlyStartMinute = (eveDay.weekday == .sunday)
+                    ? TradeDate.sundayEarlyStartMinuteET
+                    : TradeDate.rollMinuteET
+                let earlyStart = EasternWallTime(calendarDate: eveDay, minuteOfDay: earlyStartMinute)
+                gapSet.insert(HoursGap(start: earlyStart, end: first.start))
+            }
+        }
         if mergedIntervals.count >= 2 {
             for idx in 1..<mergedIntervals.count {
                 let prevEnd = mergedIntervals[idx - 1].end
                 let nextStart = mergedIntervals[idx].start
-                if nextStart > prevEnd {
-                    gapSet.insert(HoursGap(start: prevEnd, end: nextStart))
+                guard nextStart > prevEnd else { continue }
+                let eveDay = nextStart.calendarDate
+                if nextStart.minuteOfDay == 1_260 && eveDay.weekday != .friday && eveDay.weekday != .saturday {
+                    let earlyStartMinute = (eveDay.weekday == .sunday)
+                        ? TradeDate.sundayEarlyStartMinuteET
+                        : TradeDate.rollMinuteET
+                    let earlyStart = EasternWallTime(calendarDate: eveDay, minuteOfDay: earlyStartMinute)
+                    if prevEnd < earlyStart {
+                        gapSet.insert(HoursGap(start: prevEnd, end: earlyStart))
+                        gapSet.insert(HoursGap(start: earlyStart, end: nextStart))
+                        continue
+                    }
                 }
-            }
-        }
-        // Also detect a leading Early-hour gap when an interval starts at 21:00 ET (e.g. single-day `20261207:2100-20261208:2000`).
-        for interval in mergedIntervals where interval.start.minuteOfDay == 1_260 {
-            let eveDay = interval.start.calendarDate
-            guard eveDay.weekday != .friday && eveDay.weekday != .saturday else { continue }
-            let earlyStartMinute = (eveDay.weekday == .sunday)
-                ? TradeDate.sundayEarlyStartMinuteET
-                : TradeDate.rollMinuteET
-            let earlyStart = EasternWallTime(calendarDate: eveDay, minuteOfDay: earlyStartMinute)
-            let coversEarly = mergedIntervals.contains { other in
-                other.start < interval.start && other.end > earlyStart
-            }
-            if !coversEarly {
-                gapSet.insert(HoursGap(start: earlyStart, end: interval.start))
+                gapSet.insert(HoursGap(start: prevEnd, end: nextStart))
             }
         }
         let gaps = gapSet.sorted { lhs, rhs in
@@ -291,13 +303,16 @@ public enum HoursParser: Sendable {
             return lhs.end < rhs.end
         }
 
+        let perDayTradingIntervals = splitAtTradeDateBoundaries(mergedIntervals)
+        let perDayLiquidIntervals = splitAtTradeDateBoundaries(mergedLiquid)
+
         var tradingByDay: [TradeDate: [HoursInterval]] = [:]
-        for interval in mergedIntervals {
+        for interval in perDayTradingIntervals {
             tradingByDay[interval.associatedTradeDate, default: []].append(interval)
         }
 
         var liquidByDay: [TradeDate: [HoursInterval]] = [:]
-        for interval in mergedLiquid {
+        for interval in perDayLiquidIntervals {
             liquidByDay[interval.associatedTradeDate, default: []].append(interval)
         }
 
@@ -368,9 +383,13 @@ public enum HoursParser: Sendable {
 
             // Determine regular open & close:
             // Per HOURS-SPEC §1 & IB-INTERFACES §5, post-23x5 Gateways sometimes return a full 23h `2100-2000`
-            // span (> 12h = 720m) in `liquidHours`. Only treat `liquidHours` <= 12h on `date` as true regular hours.
+            // (or pre-market/after-hours inclusive) span in `liquidHours`. Only treat `liquidHours` that begin
+            // and end within daytime bounds (`08:00`–`17:00` ET) on `date` as true regular hours.
             let daytimeLiquid = dayLiquid.filter { interval in
-                interval.durationMinutes <= 720 && interval.end.calendarDate == date
+                interval.start.calendarDate == date
+                    && interval.end.calendarDate == date
+                    && interval.start.minuteOfDay >= 480
+                    && interval.end.minuteOfDay <= 1_020
             }
             let liquidAnomaly = !dayLiquid.isEmpty && daytimeLiquid.isEmpty
 
@@ -486,27 +505,30 @@ public enum HoursParser: Sendable {
                 }
 
                 let startSpec = try resolveDateAndHHMM(dashParts[0], fallbackDateToken: inheritedDatePrefix)
-                inheritedDatePrefix = startSpec.dateToken
                 let endSpec = try resolveDateAndHHMM(dashParts[1], fallbackDateToken: startSpec.dateToken)
 
-                let startEastern = try convertToEastern(
-                    dateToken: startSpec.dateToken,
-                    hhmm: startSpec.hhmm,
-                    sourceTimeZone: sourceTimeZone
-                )
-                var endEastern = try convertToEastern(
-                    dateToken: endSpec.dateToken,
-                    hhmm: endSpec.hhmm,
-                    sourceTimeZone: sourceTimeZone
-                )
+                let startSource = try parseSourceWallTime(dateToken: startSpec.dateToken, hhmm: startSpec.hhmm)
+                var endSource = try parseSourceWallTime(dateToken: endSpec.dateToken, hhmm: endSpec.hhmm)
                 // Pre-969 cross-midnight shorthand `20261207:2100-2000` without an explicit end date:
-                if !dashParts[1].contains(":"), endEastern <= startEastern {
-                    endEastern = EasternWallTime(
-                        calendarDate: endEastern.calendarDate.addingCalendarDays(1),
-                        minuteOfDay: endEastern.minuteOfDay,
-                        second: endEastern.second
+                if !dashParts[1].contains(":"), endSource <= startSource {
+                    endSource = EasternWallTime(
+                        calendarDate: endSource.calendarDate.addingCalendarDays(1),
+                        minuteOfDay: endSource.minuteOfDay,
+                        second: endSource.second
                     )
                 }
+                inheritedDatePrefix = endSource.calendarDate.yyyymmdd
+
+                let startEastern = try convertSourceWallTimeToEastern(
+                    startSource,
+                    rawToken: "\(startSpec.dateToken):\(startSpec.hhmm)",
+                    sourceTimeZone: sourceTimeZone
+                )
+                let endEastern = try convertSourceWallTimeToEastern(
+                    endSource,
+                    rawToken: "\(endSpec.dateToken):\(endSpec.hhmm)",
+                    sourceTimeZone: sourceTimeZone
+                )
 
                 intervals.append(try HoursInterval(start: startEastern, end: endEastern))
             }
@@ -539,10 +561,9 @@ public enum HoursParser: Sendable {
         throw .malformedTimestamp(token)
     }
 
-    private static func convertToEastern(
+    private static func parseSourceWallTime(
         dateToken: String,
-        hhmm: String,
-        sourceTimeZone: TimeZone
+        hhmm: String
     ) throws(HoursParseError) -> EasternWallTime {
         guard let sourceDate = TradeDate(yyyymmdd: dateToken),
               hhmm.count == 4,
@@ -554,13 +575,18 @@ public enum HoursParser: Sendable {
               !(hour == 24 && minute > 0) else {
             throw .malformedTimestamp("\(dateToken):\(hhmm)")
         }
+        return EasternWallTime(calendarDate: sourceDate, minuteOfDay: hour * 60 + minute)
+    }
 
-        let sourceMinuteOfDay = hour * 60 + minute
+    private static func convertSourceWallTimeToEastern(
+        _ normalizedSource: EasternWallTime,
+        rawToken: String,
+        sourceTimeZone: TimeZone
+    ) throws(HoursParseError) -> EasternWallTime {
         if sourceTimeZone.identifier == TradeDate.easternTimeZone.identifier {
-            return EasternWallTime(calendarDate: sourceDate, minuteOfDay: sourceMinuteOfDay)
+            return normalizedSource
         }
 
-        let normalizedSource = EasternWallTime(calendarDate: sourceDate, minuteOfDay: sourceMinuteOfDay)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = sourceTimeZone
         calendar.locale = Locale(identifier: "en_US_POSIX")
@@ -575,9 +601,34 @@ public enum HoursParser: Sendable {
         components.second = 0
 
         guard let instant = calendar.date(from: components) else {
-            throw .malformedTimestamp("\(dateToken):\(hhmm)")
+            throw .malformedTimestamp(rawToken)
         }
         return EasternWallTime(date: instant)
+    }
+
+    private static func splitAtTradeDateBoundaries(_ intervals: [HoursInterval]) -> [HoursInterval] {
+        var result: [HoursInterval] = []
+        for interval in intervals {
+            var cursor = interval.start
+            var day = interval.start.calendarDate
+            while day <= interval.end.calendarDate {
+                let rollMinute = (day.weekday == .sunday)
+                    ? TradeDate.sundayEarlyStartMinuteET
+                    : TradeDate.rollMinuteET
+                let boundary = EasternWallTime(calendarDate: day, minuteOfDay: rollMinute)
+                if boundary > cursor && boundary < interval.end {
+                    if let slice = try? HoursInterval(start: cursor, end: boundary) {
+                        result.append(slice)
+                    }
+                    cursor = boundary
+                }
+                day = day.addingCalendarDays(1)
+            }
+            if cursor < interval.end, let tail = try? HoursInterval(start: cursor, end: interval.end) {
+                result.append(tail)
+            }
+        }
+        return result
     }
 
     private static func mergeAdjacentOrOverlapping(_ sortedIntervals: [HoursInterval]) -> [HoursInterval] {

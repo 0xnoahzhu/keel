@@ -202,13 +202,18 @@ public enum TradingHoursChoice: String, CaseIterable, Sendable, Hashable, Codabl
         self == .earlyDay ? HoursSentences.earlyDayPreviewHistoryNote : nil
     }
 
-    /// Closing minute of this choice on `tradeDate` according to `schedule` (e.g. `780`/`1020` on a half day, `960`/`1200`/`1260` on a normal day).
+    /// Closing minute of this choice on `tradeDate` according to `schedule` (e.g. `780`/`1020` on a half day, `960`/`975`/`1200`/`1260` on a normal day).
     public func closingMinute(on tradeDate: TradeDate, schedule: SessionSchedule = .usEquities) -> Int {
         switch self {
         case .regular:
-            return schedule.regularCloseMinute(on: tradeDate) ?? 960
+            return schedule.regularCloseMinute(on: tradeDate) ?? schedule.defaultRegularCloseMinute
         case .extended, .earlyDay:
-            return schedule.afterHoursCloseMinute(on: tradeDate) ?? 1_200
+            if let afterClose = schedule.afterHoursCloseMinute(on: tradeDate) {
+                return afterClose
+            }
+            return (schedule.profile == .regularHoursOnly)
+                ? schedule.defaultRegularCloseMinute
+                : min(TradeDate.rollMinuteET, schedule.defaultRegularCloseMinute + schedule.afterHoursDurationMinutes)
         case .early:
             return 1_260
         }
@@ -369,11 +374,24 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         for (date, summary) in parsedHours.daysByTradeDate {
             mergedOverrides[date] = summary
         }
+
+        let standardSummaries = parsedHours.daysByTradeDate.values.filter {
+            !$0.isClosed && !$0.isHalfDay
+        }
+        let parsedOpens = Set(standardSummaries.compactMap(\.regularOpenMinute))
+        let parsedCloses = Set(standardSummaries.compactMap(\.regularCloseMinute))
+        let resolvedDefaultOpen = (parsedOpens.count == 1)
+            ? (parsedOpens.first ?? defaultRegularOpenMinute)
+            : defaultRegularOpenMinute
+        let resolvedDefaultClose = (parsedCloses.count == 1)
+            ? (parsedCloses.first ?? defaultRegularCloseMinute)
+            : defaultRegularCloseMinute
+
         return SessionSchedule(
             profile: profile,
             hasEarlySession: overrideEarly ?? hasEarlySession,
-            defaultRegularOpenMinute: defaultRegularOpenMinute,
-            defaultRegularCloseMinute: defaultRegularCloseMinute,
+            defaultRegularOpenMinute: resolvedDefaultOpen,
+            defaultRegularCloseMinute: resolvedDefaultClose,
             afterHoursDurationMinutes: afterHoursDurationMinutes,
             customHolidays: customHolidays,
             customHalfDays: customHalfDays,
@@ -512,6 +530,23 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
             return (m >= open && m < close) ? .regular : .closed
         }
 
+        let owningDate = tradeDate(wallTime: wallTime)
+        if let parsed = parsedOverrides[owningDate], !parsed.isClosed, !parsed.tradingIntervals.isEmpty {
+            let inParsedInterval = parsed.tradingIntervals.contains { $0.contains(wallTime) }
+            if !inParsedInterval {
+                let prevEvening = owningDate.addingCalendarDays(-1)
+                let prevEveStart = eveningSessionStartMinute(onCalendarDay: prevEvening)
+                let inSmartEarlyGap = hasEarlySession
+                    && parsed.hasEarlyPauseGap
+                    && wallTime.calendarDate == prevEvening
+                    && wallTime.minuteOfDay >= prevEveStart
+                    && wallTime.minuteOfDay < 1_260
+                if !inSmartEarlyGap {
+                    return .closed
+                }
+            }
+        }
+
         let eveStart = eveningSessionStartMinute(onCalendarDay: d)
         if m >= eveStart {
             let tomorrow = d.addingCalendarDays(1)
@@ -572,49 +607,60 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         let regOpen = regularOpenMinute(on: tradeDate) ?? 570
         let regClose = regularCloseMinute(on: tradeDate) ?? 960
         let afterClose = afterHoursCloseMinute(on: tradeDate) ?? min(TradeDate.rollMinuteET, regClose + afterHoursDurationMinutes)
+        let parsed = parsedOverrides[tradeDate]
 
-        var result: [SessionSegment] = [
-            SessionSegment(
-                kind: hasEarlySession ? .early : .closed,
-                tradeDate: tradeDate,
-                start: EasternWallTime(calendarDate: prevDay, minuteOfDay: eveStart),
-                end: EasternWallTime(calendarDate: prevDay, minuteOfDay: 1_260)
-            ),
-            SessionSegment(
-                kind: .overnight,
-                tradeDate: tradeDate,
-                start: EasternWallTime(calendarDate: prevDay, minuteOfDay: 1_260),
-                end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: 240)
-            ),
-            SessionSegment(
-                kind: .pre,
-                tradeDate: tradeDate,
-                start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: 240),
-                end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regOpen)
-            ),
-            SessionSegment(
-                kind: .regular,
-                tradeDate: tradeDate,
-                start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regOpen),
-                end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regClose)
-            ),
-            SessionSegment(
-                kind: .after,
-                tradeDate: tradeDate,
-                start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: regClose),
-                end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: afterClose)
-            )
-        ]
+        func isWindowActive(start: EasternWallTime, end: EasternWallTime, isEarlySlot: Bool) -> Bool {
+            if isEarlySlot {
+                guard hasEarlySession else { return false }
+                if let parsed, !parsed.tradingIntervals.isEmpty {
+                    return parsed.includesEarlyInTradingHours || parsed.hasEarlyPauseGap
+                }
+                return true
+            }
+            if let parsed, !parsed.tradingIntervals.isEmpty {
+                return parsed.tradingIntervals.contains { $0.start < end && $0.end > start }
+            }
+            return true
+        }
 
-        if afterClose < TradeDate.rollMinuteET {
-            result.append(
-                SessionSegment(
+        var rawSegments: [SessionSegment] = []
+        func appendWindow(preferredKind: SessionKind, start: EasternWallTime, end: EasternWallTime, isEarlySlot: Bool = false) {
+            guard end > start else { return }
+            let kind: SessionKind = isWindowActive(start: start, end: end, isEarlySlot: isEarlySlot)
+                ? preferredKind
+                : .closed
+            rawSegments.append(SessionSegment(kind: kind, tradeDate: tradeDate, start: start, end: end))
+        }
+
+        let earlyStart = EasternWallTime(calendarDate: prevDay, minuteOfDay: eveStart)
+        let overnightStart = EasternWallTime(calendarDate: prevDay, minuteOfDay: 1_260)
+        let preStart = EasternWallTime(calendarDate: tradeDate, minuteOfDay: 240)
+        let regStart = EasternWallTime(calendarDate: tradeDate, minuteOfDay: regOpen)
+        let regEnd = EasternWallTime(calendarDate: tradeDate, minuteOfDay: regClose)
+        let afterEnd = EasternWallTime(calendarDate: tradeDate, minuteOfDay: afterClose)
+        let dayRollEnd = EasternWallTime(calendarDate: tradeDate, minuteOfDay: TradeDate.rollMinuteET)
+
+        appendWindow(preferredKind: .early, start: earlyStart, end: overnightStart, isEarlySlot: true)
+        appendWindow(preferredKind: .overnight, start: overnightStart, end: preStart)
+        appendWindow(preferredKind: .pre, start: preStart, end: regStart)
+        appendWindow(preferredKind: .regular, start: regStart, end: regEnd)
+        appendWindow(preferredKind: .after, start: regEnd, end: afterEnd)
+        if afterEnd < dayRollEnd {
+            rawSegments.append(SessionSegment(kind: .closed, tradeDate: tradeDate, start: afterEnd, end: dayRollEnd))
+        }
+
+        var result: [SessionSegment] = []
+        for seg in rawSegments {
+            if seg.kind == .closed, let last = result.last, last.kind == .closed {
+                result[result.count - 1] = SessionSegment(
                     kind: .closed,
                     tradeDate: tradeDate,
-                    start: EasternWallTime(calendarDate: tradeDate, minuteOfDay: afterClose),
-                    end: EasternWallTime(calendarDate: tradeDate, minuteOfDay: TradeDate.rollMinuteET)
+                    start: last.start,
+                    end: seg.end
                 )
-            )
+            } else {
+                result.append(seg)
+            }
         }
         return result
     }
@@ -892,6 +938,18 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         }
         if let afterClose = afterHoursCloseMinute(on: day) {
             set.insert(afterClose)
+        }
+        for summaryDate in [day, day.addingCalendarDays(1)] {
+            if let parsed = parsedOverrides[summaryDate] {
+                for interval in parsed.tradingIntervals {
+                    if interval.start.calendarDate == day {
+                        set.insert(interval.start.minuteOfDay)
+                    }
+                    if interval.end.calendarDate == day {
+                        set.insert(interval.end.minuteOfDay)
+                    }
+                }
+            }
         }
         return set.sorted()
     }

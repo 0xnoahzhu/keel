@@ -593,4 +593,376 @@ struct TradingHoursTests {
         let decodedBar = try decoder.decode(CoverageBar.self, from: barData)
         #expect(decodedBar == schedule.coverage(for: .extended, now: fri152pm))
     }
+
+    // MARK: - 6. DST Transitions & NYSE Observed-Holiday Edge Cases
+
+    @Test("US spring-forward and fall-back DST weekends and NYSE observed-holiday edge cases hold")
+    func dstTransitionsAndObservedHolidayRules() throws {
+        let schedule = SessionSchedule.usEquities
+
+        // 1. Spring Forward: Sunday March 8, 2026 (clocks jump 1:59:59 AM EST -> 3:00:00 AM EDT)
+        // 2026-03-08 06:59:59 UTC == 01:59:59 EST; 1 second later is 07:00:00 UTC == 03:00:00 EDT.
+        let beforeSpring = Date(timeIntervalSince1970: 1_772_953_199) // 2026-03-08 06:59:59 UTC
+        let afterSpring = Date(timeIntervalSince1970: 1_772_953_200)  // 2026-03-08 07:00:00 UTC
+        let wallBeforeSpring = EasternWallTime(date: beforeSpring)
+        let wallAfterSpring = EasternWallTime(date: afterSpring)
+        #expect(wallBeforeSpring.calendarDate == TradeDate(year: 2026, month: 3, day: 8))
+        #expect(wallBeforeSpring.hour == 1 && wallBeforeSpring.minute == 59 && wallBeforeSpring.second == 59)
+        #expect(wallAfterSpring.calendarDate == TradeDate(year: 2026, month: 3, day: 8))
+        #expect(wallAfterSpring.hour == 3 && wallAfterSpring.minute == 0 && wallAfterSpring.second == 0)
+
+        // Sunday March 8, 2026 6:00 PM EDT == 2026-03-08 22:00:00 UTC (NOT 23:00 UTC!)
+        let sunMar8 = TradeDate(year: 2026, month: 3, day: 8)
+        let monMar9 = TradeDate(year: 2026, month: 3, day: 9)
+        let sunMar8At6pmEDT = Date(timeIntervalSince1970: 1_773_007_200) // 2026-03-08 22:00:00 UTC
+        let sunMar8At559pmEDT = Date(timeIntervalSince1970: 1_773_007_140) // 2026-03-08 21:59:00 UTC
+        #expect(schedule.session(at: sunMar8At559pmEDT) == .closed)
+        #expect(schedule.session(at: sunMar8At6pmEDT) == .early)
+        #expect(schedule.tradeDate(at: sunMar8At6pmEDT) == monMar9)
+        #expect(sunMar8.easternDate(hour: 18, minute: 0) == sunMar8At6pmEDT)
+
+        // UTC schedule parsed across Spring-Forward Monday open (2026-03-09 01:00 UTC == Sun 21:00 EDT; 2026-03-10 00:00 UTC == Mon 20:00 EDT)
+        let springParsed = try HoursParser.parse(
+            tradingHours: "20260309:0100-20260310:0000",
+            timeZoneId: "UTC"
+        )
+        let monMar9Summary = try #require(springParsed.daysByTradeDate[monMar9])
+        #expect(monMar9Summary.hasEarlyPauseGap)
+        #expect(springParsed.earlySessionGaps.first?.isSundayEarlyPause == true)
+        #expect(monMar9Summary.extendedCloseMinute == 1_200)
+
+        // 2. Fall Back: Sunday November 1, 2026 (clocks fall back 1:59:59 AM EDT -> 1:00:00 AM EST)
+        // 2026-11-01 05:59:59 UTC == 01:59:59 EDT; 1 second later is 06:00:00 UTC == 01:00:00 EST.
+        let beforeFall = Date(timeIntervalSince1970: 1_793_512_799) // 2026-11-01 05:59:59 UTC
+        let afterFall = Date(timeIntervalSince1970: 1_793_512_800)  // 2026-11-01 06:00:00 UTC
+        #expect(EasternWallTime(date: beforeFall).hour == 1 && EasternWallTime(date: beforeFall).minute == 59)
+        #expect(EasternWallTime(date: afterFall).hour == 1 && EasternWallTime(date: afterFall).minute == 0)
+
+        // Sunday November 1, 2026 6:00 PM EST == 2026-11-01 23:00:00 UTC
+        let sunNov1 = TradeDate(year: 2026, month: 11, day: 1)
+        let monNov2 = TradeDate(year: 2026, month: 11, day: 2)
+        let sunNov1At6pmEST = Date(timeIntervalSince1970: 1_793_574_000) // 2026-11-01 23:00:00 UTC
+        let sunNov1At5pmEST = Date(timeIntervalSince1970: 1_793_570_400) // 2026-11-01 22:00:00 UTC (5:00 PM EST!)
+        #expect(schedule.session(at: sunNov1At5pmEST) == .closed)
+        #expect(schedule.session(at: sunNov1At6pmEST) == .early)
+        #expect(schedule.tradeDate(at: sunNov1At6pmEST) == monNov2)
+        #expect(sunNov1.easternDate(hour: 18, minute: 0) == sunNov1At6pmEST)
+
+        let fallParsed = try HoursParser.parse(
+            tradingHours: "20261102:0200-20261103:0100",
+            timeZoneId: "UTC"
+        )
+        let monNov2Summary = try #require(fallParsed.daysByTradeDate[monNov2])
+        #expect(monNov2Summary.hasEarlyPauseGap)
+        #expect(monNov2Summary.extendedCloseMinute == 1_200)
+
+        // 3. Observed NYSE holiday rules:
+        // - Jan 1 on Saturday (2028-01-01): Friday Dec 31, 2027 is a full NYSE trading day (NYSE Rule 7.2)
+        #expect(schedule.isTradingDay(TradeDate(year: 2027, month: 12, day: 31)))
+        #expect(!schedule.isHalfDay(TradeDate(year: 2027, month: 12, day: 31)))
+        // - Jan 1 on Sunday (2023-01-01): Monday Jan 2, 2023 is observed New Year's Day
+        #expect(!schedule.isTradingDay(TradeDate(year: 2023, month: 1, day: 2)))
+        #expect(schedule.holidayName(on: TradeDate(year: 2023, month: 1, day: 2)) == "New Year\u{2019}s Day")
+        // - Dec 25 on Saturday (2027-12-25): Friday Dec 24, 2027 is observed Christmas (closed, NOT a half day)
+        #expect(!schedule.isTradingDay(TradeDate(year: 2027, month: 12, day: 24)))
+        #expect(!schedule.isHalfDay(TradeDate(year: 2027, month: 12, day: 24)))
+        // - Jul 4 on Sunday (2027-07-04): Monday Jul 5, 2027 is observed Independence Day; Friday Jul 2, 2027 is a full trading day
+        #expect(!schedule.isTradingDay(TradeDate(year: 2027, month: 7, day: 5)))
+        #expect(schedule.isTradingDay(TradeDate(year: 2027, month: 7, day: 2)))
+        #expect(!schedule.isHalfDay(TradeDate(year: 2027, month: 7, day: 2)))
+    }
+
+    // MARK: - 7. Parser & Contract-Hours Edge Cases (24x5, Pre-969 Midnight Comma, Weekday 6-8 PM, 4:15 PM Option GTC)
+
+    @Test("HoursParser and SessionSchedule handle continuous 24x5 spans, weekday 6-8 PM after-hours, non-RTH <=12h liquidHours, cross-midnight comma ranges, 4:15 PM option GTC, and restricted stock hours")
+    func parserAndScheduleFidelityEdgeCases() throws {
+        let monDec7 = TradeDate(year: 2026, month: 12, day: 7)
+        let tueDec8 = TradeDate(year: 2026, month: 12, day: 8)
+        let wedDec9 = TradeDate(year: 2026, month: 12, day: 9)
+        let thuDec3 = TradeDate(year: 2026, month: 12, day: 3)
+        let friDec4 = TradeDate(year: 2026, month: 12, day: 4)
+        let satDec5 = TradeDate(year: 2026, month: 12, day: 5)
+
+        // 1. Continuous 24x5 schedule with Early included (`1800-2000`, `2000-2000`, `2000-2000`):
+        // Adjacent intervals touching at 20:00 ET must NOT drop earlier trade dates from daysByTradeDate.
+        let full24x5 = try HoursParser.parse(
+            tradingHours: "20261206:1800-20261207:2000;20261207:2000-20261208:2000;20261208:2000-20261209:2000",
+            liquidHours: "20261207:0930-20261207:1600;20261208:0930-20261208:1600;20261209:0930-20261209:1600",
+            timeZoneId: "US/Eastern"
+        )
+        #expect(full24x5.earlySessionGaps.isEmpty)
+        for day in [monDec7, tueDec8, wedDec9] {
+            let summary = try #require(full24x5.daysByTradeDate[day])
+            #expect(!summary.isClosed)
+            #expect(summary.includesEarlyInTradingHours)
+            #expect(!summary.hasEarlyPauseGap)
+            #expect(summary.regularOpenMinute == 570)
+            #expect(summary.regularCloseMinute == 960)
+            #expect(summary.extendedCloseMinute == 1_200)
+        }
+
+        // 2. Weekday 6:00 PM - 8:00 PM ET (18:00-20:00) is After-hours of THAT weekday (only Sunday rolls at 6:00 PM ET).
+        let weekdayAfterHours = try HoursParser.parse(
+            tradingHours: "20261203:0930-20261203:1730;20261203:1800-20261203:2000;20261204:0930-20261204:1730;20261204:1800-20261204:2000",
+            timeZoneId: "US/Eastern"
+        )
+        #expect(weekdayAfterHours.daysByTradeDate[satDec5] == nil)
+        #expect(weekdayAfterHours.daysByTradeDate[thuDec3]?.extendedCloseMinute == 1_200)
+        #expect(weekdayAfterHours.daysByTradeDate[friDec4]?.extendedCloseMinute == 1_200)
+        let thuHaltGap = try #require(weekdayAfterHours.gaps.first)
+        #expect(thuHaltGap.associatedTradeDate == thuDec3)
+
+        // 3. Non-RTH <= 12 h liquidHours anomalies (`04:00-16:00` = 12h and `09:30-20:00` = 10.5h) must NOT skew regularOpen/regularClose.
+        let preAndRthLiquid = try HoursParser.parse(
+            tradingHours: "20261203:2100-20261204:2000",
+            liquidHours: "20261204:0400-20261204:1600",
+            timeZoneId: "US/Eastern"
+        )
+        let friPreLiquid = try #require(preAndRthLiquid.daysByTradeDate[friDec4])
+        #expect(friPreLiquid.liquidHoursIsFullDaySpan)
+        #expect(friPreLiquid.regularOpenMinute == 570)
+        #expect(friPreLiquid.regularCloseMinute == 960)
+
+        let rthAndAfterLiquid = try HoursParser.parse(
+            tradingHours: "20261203:2100-20261204:2000",
+            liquidHours: "20261204:0930-20261204:2000",
+            timeZoneId: "US/Eastern"
+        )
+        let friAfterLiquid = try #require(rthAndAfterLiquid.daysByTradeDate[friDec4])
+        #expect(friAfterLiquid.liquidHoursIsFullDaySpan)
+        #expect(friAfterLiquid.regularOpenMinute == 570)
+        #expect(friAfterLiquid.regularCloseMinute == 960)
+
+        // 4. Pre-969 cross-midnight comma-separated ranges (`2100-0400,0400-2000` and `2100-2400,0000-2000`, plus US/Central)
+        let crossMidnightComma = try HoursParser.parse(
+            tradingHours: "20261207:2100-0400,0400-2000",
+            timeZoneId: "US/Eastern"
+        )
+        #expect(crossMidnightComma.tradingIntervals.count == 1)
+        #expect(crossMidnightComma.tradingIntervals[0].durationMinutes == 23 * 60)
+        #expect(crossMidnightComma.daysByTradeDate[tueDec8]?.extendedCloseMinute == 1_200)
+
+        let midnight2400Comma = try HoursParser.parse(
+            tradingHours: "20261207:2100-2400,0000-2000",
+            timeZoneId: "US/Eastern"
+        )
+        #expect(midnight2400Comma.tradingIntervals.count == 1)
+        #expect(midnight2400Comma.tradingIntervals[0].durationMinutes == 23 * 60)
+        #expect(midnight2400Comma.daysByTradeDate[tueDec8]?.extendedCloseMinute == 1_200)
+
+        let centralCrossComma = try HoursParser.parse(
+            tradingHours: "20261207:2000-0300,0300-1900",
+            timeZoneId: "US/Central"
+        )
+        #expect(centralCrossComma.tradingIntervals.count == 1)
+        #expect(centralCrossComma.tradingIntervals[0].durationMinutes == 23 * 60)
+
+        // 5. Weekend multi-day SMART schedule emits disjoint non-overlapping gaps (Thu 20:00..21:00 + Fri 20:00..Sun 18:00 + Sun 18:00..21:00)
+        let acrossWeekend = try HoursParser.parse(
+            tradingHours: "20261203:2100-20261204:2000;20261205:CLOSED;20261206:2100-20261207:2000",
+            timeZoneId: "US/Eastern"
+        )
+        #expect(acrossWeekend.gaps.count == 3)
+        if acrossWeekend.gaps.count == 3 {
+            #expect(acrossWeekend.gaps[0].end <= acrossWeekend.gaps[1].start)
+            #expect(acrossWeekend.gaps[1].end <= acrossWeekend.gaps[2].start)
+            #expect(acrossWeekend.gaps[0].isWeekdayEarlyPause)
+            #expect(acrossWeekend.gaps[0].durationMinutes == 60)
+            #expect(!acrossWeekend.gaps[1].isEarlySessionGap)
+            #expect(acrossWeekend.gaps[1].durationMinutes == 46 * 60)
+            #expect(acrossWeekend.gaps[2].isSundayEarlyPause)
+            #expect(acrossWeekend.gaps[2].durationMinutes == 3 * 60)
+        }
+
+        // 6. 4:15 PM ETF option preserves 4:15 PM close in GTC/GTD statusSentence, reviewHoursClause, and beyond 2-day ContractDetails horizon
+        let spyCall = try Contract.fromIB(
+            conId: 910_001,
+            symbol: "SPY",
+            secType: "OPT",
+            currency: "USD",
+            exchange: "SMART",
+            lastTradeDateOrContractMonth: "20261218",
+            strike: 615,
+            right: "C",
+            multiplier: "100"
+        )
+        let spyOptionWith415 = try Contract(
+            conId: spyCall.conId,
+            symbol: spyCall.symbol,
+            kind: .option,
+            exchange: "SMART",
+            option: spyCall.option,
+            tradingHours: "20261204:0930-20261204:1615",
+            liquidHours: "20261204:0930-20261204:1615"
+        )
+        let spyOptSchedule = spyOptionWith415.sessionSchedule(timeZoneId: "US/Eastern")
+        #expect(
+            spyOptSchedule.statusSentence(choice: .regular, tif: .gtc, now: TestClock.canonicalNow)
+                == "Working now, and every trading day from 9:30 AM to 4:15 PM ET."
+        )
+        #expect(
+            spyOptSchedule.statusSentence(choice: .regular, tif: .gtd, now: TestClock.canonicalNow)
+                == "Working now, and every trading day from 9:30 AM to 4:15 PM ET until its date."
+        )
+        #expect(spyOptSchedule.regularCloseMinute(on: monDec7) == 975)
+        #expect(
+            HoursSentences.reviewHoursClause(choice: .regular, tif: .gtc, tradeDate: monDec7, schedule: spyOptSchedule)
+                == "regular hours (until 4:15 PM ET)"
+        )
+
+        // 7. Stock contract with RTH-only parsed tradingHours (`09:30-16:00`) is closed before 9:30 AM and produces no zero-width segment
+        let rthOnlyStock = try Contract(
+            conId: 990_100,
+            symbol: "XYZ",
+            kind: .stock,
+            exchange: "SMART",
+            tradingHours: "20261204:0930-20261204:1600",
+            liquidHours: "20261204:0930-20261204:1600"
+        )
+        let xyzSchedule = rthOnlyStock.sessionSchedule(timeZoneId: "US/Eastern", hasEarlySession: false)
+        #expect(xyzSchedule.session(at: thuDec3.easternDate(hour: 22, minute: 0)) == .closed)
+        #expect(xyzSchedule.session(at: friDec4.easternDate(hour: 7, minute: 0)) == .closed)
+        #expect(xyzSchedule.session(at: friDec4.easternDate(hour: 10, minute: 0)) == .regular)
+        #expect(xyzSchedule.session(at: friDec4.easternDate(hour: 16, minute: 30)) == .closed)
+        let xyzBar = xyzSchedule.coverage(for: .extended, tradeDate: friDec4, now: TestClock.canonicalNow)
+        #expect(xyzBar.segments.allSatisfy { $0.hoursLong > 0 && $0.to > $0.from })
+        #expect(xyzBar.segments.filter(\.isCovered).map(\.kind) == [.regular])
+    }
+
+    // MARK: - 8. Complete HOURS-SPEC §2 Combination Table & TIF Status Sentences
+
+    @Test("Every HOURS-SPEC §2 combination rule, working-order TIF constraint, and IOC/FOK/OPG/GTD status sentence holds")
+    func completeCombinationTableAndTifSentences() {
+        let schedule = SessionSchedule.usEquities
+        let fri152pm = TestClock.canonicalNow
+        let wed710am = TradeDate(year: 2026, month: 12, day: 2).easternDate(hour: 7, minute: 10)
+        let tue1130pm = TradeDate(year: 2026, month: 12, day: 1).easternDate(hour: 23, minute: 30)
+        let sat10am = TradeDate(year: 2026, month: 12, day: 5).easternDate(hour: 10, minute: 0)
+        let blackFriday = TradeDate(year: 2026, month: 11, day: 27)
+
+        // 1. Verbatim status sentences for IOC, FOK, OPG, GTD, post-Early night, Saturday Early + Day, and no-Early symbol
+        #expect(
+            schedule.statusSentence(choice: .regular, tif: .ioc, now: fri152pm)
+                == "Works now: fills what it can at once and cancels the rest."
+        )
+        #expect(
+            schedule.statusSentence(choice: .regular, tif: .fok, now: fri152pm)
+                == "Works now: fills in full at once or is cancelled."
+        )
+        #expect(
+            schedule.statusSentence(choice: .regular, tif: .ioc, now: wed710am)
+                == "Outside its hours now: IB would cancel it at once."
+        )
+        #expect(
+            schedule.statusSentence(choice: .regular, tif: .opg, now: wed710am)
+                == "Waits for the opening auction at 9:30 AM ET."
+        )
+        #expect(
+            schedule.statusSentence(choice: .regular, tif: .opg, now: fri152pm)
+                == "Waits for the opening auction Monday 9:30 AM ET."
+        )
+        #expect(
+            schedule.statusSentence(choice: .regular, tif: .gtd, now: fri152pm)
+                == "Working now, and every trading day from 9:30 AM to 4:00 PM ET until its date."
+        )
+        #expect(
+            schedule.statusSentence(choice: .early, tif: .day, now: tue1130pm)
+                == "Tonight's Early session has passed. The next one is Wednesday 8:00 PM to 9:00 PM ET."
+        )
+        #expect(
+            schedule.statusSentence(choice: .earlyDay, tif: .day, now: sat10am)
+                == "Starts Sunday 6:00 PM ET with the Early session."
+        )
+        let noEarlySchedule = SessionSchedule(profile: .usEquities, hasEarlySession: false)
+        #expect(
+            noEarlySchedule.statusSentence(choice: .early, tif: .day, now: wed710am)
+                == "No Early session for this symbol."
+        )
+
+        // Half-day reviewHoursClause: DAY ends at 5:00 PM ET on Black Friday; GTC states the recurring 8:00 PM ET daily close
+        #expect(
+            HoursSentences.reviewHoursClause(choice: .extended, tif: .day, tradeDate: blackFriday)
+                == "extended hours (until 5:00 PM ET)"
+        )
+        #expect(
+            HoursSentences.reviewHoursClause(choice: .extended, tif: .gtc, tradeDate: blackFriday)
+                == "extended hours (until 8:00 PM ET)"
+        )
+
+        // 2. All remaining rows of the HOURS-SPEC §2 combination table
+        let nonDayCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .gtc, choice: .early))
+        #expect(!nonDayCheck.isValid)
+        #expect(nonDayCheck.inertHours[.early] == "The Early sessions take DAY orders only.")
+        #expect(nonDayCheck.inertHours[.earlyDay] == "The Early sessions take DAY orders only.")
+
+        let bracketCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .earlyDay, hasBracket: true))
+        #expect(!bracketCheck.isValid)
+        #expect(bracketCheck.inertHours[.early] == "A stop and target cannot be attached in the Early sessions (the stop is a stop order).")
+        #expect(bracketCheck.inertHours[.earlyDay] == "A stop and target cannot be attached in the Early sessions (the stop is a stop order).")
+
+        let icebergCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .early, hasIceberg: true))
+        #expect(!icebergCheck.isValid)
+        #expect(icebergCheck.inertHours[.early] == "The Early sessions do not take iceberg orders.")
+        #expect(icebergCheck.inertHours[.earlyDay] == "The Early sessions do not take iceberg orders.")
+
+        let condCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .early, hasCondition: true))
+        #expect(!condCheck.isValid)
+        #expect(condCheck.inertHours[.early] == "The Early sessions do not take conditional orders.")
+
+        let gatCheck = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .day, choice: .early, hasGoodAfterTime: true))
+        #expect(!gatCheck.isValid)
+        #expect(gatCheck.inertHours[.early] == "The Early sessions do not take good-after-time orders.")
+
+        for rthTif in [TimeInForce.ioc, .fok, .opg] {
+            let extRthCheck = HoursSentences.checkCombinations(
+                HoursCombinationQuery(assetKind: rthTif == .fok ? .option : .stock, orderType: "LMT", tif: rthTif, choice: .extended)
+            )
+            #expect(!extRthCheck.isValid)
+            if rthTif != .fok {
+                #expect(extRthCheck.inertHours[.extended] == "IOC, FOK and OPG orders work in regular trading hours only.")
+            }
+        }
+
+        // TIF facts: FOK stock block, OPG option block, OPG non-MKT/LMT block, menu entry ID `LMT+OPG`, bracket + OPG/IOC
+        let fokStock = HoursSentences.checkCombinations(HoursCombinationQuery(assetKind: .stock, orderType: "LMT", tif: .fok))
+        #expect(!fokStock.isValid)
+        #expect(fokStock.inertTifs[.fok] == "FOK is for options only.")
+
+        let opgOption = HoursSentences.checkCombinations(HoursCombinationQuery(assetKind: .option, orderType: "LMT", tif: .opg))
+        #expect(!opgOption.isValid)
+        #expect(opgOption.inertTifs[.opg] == "OPG is not for options.")
+
+        let opgStop = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "STP", tif: .opg))
+        #expect(!opgStop.isValid)
+        #expect(opgStop.inertTifs[.opg] == "OPG takes market or limit orders only.")
+
+        let lmtOpgMenuId = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT+OPG", tif: .opg))
+        #expect(lmtOpgMenuId.isValid)
+
+        let bracketIoc = HoursSentences.checkCombinations(HoursCombinationQuery(orderType: "LMT", tif: .ioc, hasBracket: true))
+        #expect(!bracketIoc.isValid)
+        #expect(bracketIoc.inertTifs[.ioc] == "A stop and target cannot use IOC, FOK or OPG.")
+
+        // Working-order hours lock and TIF change constraints (incl. working Extended + IOC rejection)
+        let workingExtIoc = HoursSentences.checkCombinations(
+            HoursCombinationQuery(orderType: "LMT", tif: .ioc, choice: .extended, isWorkingOrder: true)
+        )
+        #expect(!workingExtIoc.isValid)
+        #expect(workingExtIoc.lockedReason == "IBKR keeps a working order in its trading hours: cancel it and place a new order to change them.")
+        #expect(workingExtIoc.inertTifs[.ioc] == "IOC, FOK and OPG orders work in regular trading hours only.")
+        #expect(workingExtIoc.problems.contains(HoursCombinationProblem(field: "tif", text: "IOC, FOK and OPG orders work in regular trading hours only.")))
+
+        // Unknown raw trading-hours key problem
+        let unknownKey = HoursSentences.checkCombinations(HoursCombinationQuery(rawTradingHoursKey: "ext"))
+        #expect(!unknownKey.isValid)
+        #expect(unknownKey.resolvedChoice == .regular)
+        #expect(
+            unknownKey.problems == [
+                HoursCombinationProblem(
+                    field: "hours",
+                    text: "Unknown trading hours \u{201C}ext\u{201D}. Use regular, extended, early or earlyDay; this order would be Regular hours."
+                )
+            ]
+        )
+    }
 }
