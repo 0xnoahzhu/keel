@@ -185,111 +185,124 @@ public enum OptionRiskEvaluator: Sendable {
                 let isITM = (otm ?? 1.0) < 0.0
                 let dte = row.daysToExpiry
 
-                // 1. Short option ITM / near-the-money assignment risk (`id: "as-<id>"`, `notifications.js` line 65).
-                if row.quantity < 0, let otm {
-                    let delta = row.greeks?.delta
-                    let triggeredByOtm = otm < thresholds.assignmentMaxOtmPercent
-                    let triggeredByDelta: Bool
-                    if let minDelta = thresholds.assignmentMinAbsDelta, let delta {
-                        triggeredByDelta = abs(delta) >= minDelta
+                // Already-expired contracts (`dte < 0`) do not emit active assignment, expiry, or pin-risk alerts.
+                let isExpired = (dte ?? 0) < 0
+                if !isExpired {
+                    let strikeDistancePct: Double?
+                    if let spot, optSpec.strike > 0 {
+                        strikeDistancePct = abs(spot - optSpec.strike) / optSpec.strike * 100.0
                     } else {
-                        triggeredByDelta = false
+                        strikeDistancePct = nil
                     }
 
-                    if triggeredByOtm || triggeredByDelta {
-                        let isUrgent = otm < thresholds.assignmentUrgentMaxOtmPercent || isITM
-                        let moneynessWords = isITM ? "in the money" : "out of the money"
-                        let absOtmText = KeelFormat.decimal(abs(otm), decimals: 1)
-                        let deltaSuffix: String
-                        if let delta {
-                            deltaSuffix = " \u{00B7} delta \(KeelFormat.decimal(delta, decimals: 2))"
-                        } else {
-                            deltaSuffix = ""
-                        }
-                        let text = "Short \(abs(row.quantity)) \u{00B7} \(absOtmText)% \(moneynessWords)\(deltaSuffix)"
-
-                        alerts.append(
-                            RiskAlert(
-                                id: "as-\(row.id)",
-                                kind: .assignment,
-                                positionId: row.id,
-                                underlyingSymbol: row.underlyingSymbol,
-                                contractLabel: row.label,
-                                title: "\(row.label) may be assigned",
-                                text: text,
-                                isUrgent: isUrgent,
-                                isInTheMoney: isITM,
-                                opensOptionChain: true,
-                                otmPercent: PortfolioCalculator.cleanDecimal(otm, decimals: 2),
-                                daysToExpiry: dte
-                            )
-                        )
+                    let qualifiesForPinRisk: Bool
+                    if let dte, let strikeDistancePct {
+                        qualifiesForPinRisk = dte <= thresholds.pinRiskMaxDTE
+                            && strikeDistancePct <= thresholds.pinRiskMaxDistancePercent
+                    } else {
+                        qualifiesForPinRisk = false
                     }
-                }
 
-                // 2. Expiration / DTE risk (`id: "ex-<id>"`, `notifications.js` line 67 & `FEATURE-SPEC.md` §6–7).
-                if let dte {
-                    let maxDTE = row.quantity < 0
-                        ? thresholds.shortExpirationMaxDTE
-                        : thresholds.longExpirationMaxDTE
-                    if dte <= maxDTE {
-                        let whenPhrase: String
+                    // 1. Assignment / Strike pin-risk slot (`ANSWERS.md` T05: pin risk shows in the same place and style as the assignment warning, never as a second warning for the same contract).
+                    if qualifiesForPinRisk, let dte, let spot, let strikeDistancePct {
+                        let dteWords: String
                         if dte == 0 {
-                            whenPhrase = "today"
-                        } else if dte <= thresholds.thisWeekMaxDTE {
-                            whenPhrase = "this week"
+                            dteWords = "expiration today"
+                        } else if dte == 1 {
+                            dteWords = "1 day left"
                         } else {
-                            whenPhrase = "in \(dte) days"
+                            dteWords = "\(dte) days left"
                         }
-                        let actionText = row.quantity < 0
-                            ? "Expiry \(optSpec.longExpiryLabel). Close, roll or let it expire."
-                            : "Expiry \(optSpec.longExpiryLabel). Close, exercise or let it expire."
-                        let isUrgent = (dte == 0 && (isITM || row.quantity < 0))
+                        let distText = KeelFormat.decimal(strikeDistancePct, decimals: 1)
+                        let spotText = KeelFormat.decimal(spot, decimals: 2)
+                        let text = "Underlying \(spotText) is \(distText)% from the \(optSpec.strikeLabel) strike with \(dteWords): after-hours moves can flip exercise or assignment."
 
                         alerts.append(
                             RiskAlert(
-                                id: "ex-\(row.id)",
-                                kind: .expiration,
+                                id: "pin-\(row.id)",
+                                kind: .pinRisk,
                                 positionId: row.id,
                                 underlyingSymbol: row.underlyingSymbol,
                                 contractLabel: row.label,
-                                title: "\(row.label) expires \(whenPhrase)",
-                                text: actionText,
-                                isUrgent: isUrgent,
+                                title: "\(row.label) has pin risk near \(optSpec.strikeLabel)",
+                                text: text,
+                                isUrgent: dte == 0 || row.quantity < 0,
                                 isInTheMoney: isITM,
                                 opensOptionChain: true,
                                 otmPercent: otm.map { PortfolioCalculator.cleanDecimal($0, decimals: 2) },
                                 daysToExpiry: dte
                             )
                         )
-                    }
+                    } else if row.quantity < 0, let otm {
+                        let delta = row.greeks?.delta
+                        let triggeredByOtm = otm < thresholds.assignmentMaxOtmPercent
+                        let triggeredByDelta: Bool
+                        if let minDelta = thresholds.assignmentMinAbsDelta, let delta {
+                            triggeredByDelta = abs(delta) >= minDelta
+                        } else {
+                            triggeredByDelta = false
+                        }
 
-                    // 3. Strike pin risk near expiration (`id: "pin-<id>"`, `PLAN.md` T05).
-                    if let spot, dte <= thresholds.pinRiskMaxDTE {
-                        let strikeDistancePct = abs(spot - optSpec.strike) / optSpec.strike * 100.0
-                        if strikeDistancePct <= thresholds.pinRiskMaxDistancePercent {
-                            let dteWords: String
-                            if dte == 0 {
-                                dteWords = "expiration today"
-                            } else if dte == 1 {
-                                dteWords = "1 day left"
+                        if triggeredByOtm || triggeredByDelta {
+                            let isUrgent = otm < thresholds.assignmentUrgentMaxOtmPercent || isITM
+                            let moneynessWords = isITM ? "in the money" : "out of the money"
+                            let absOtmText = KeelFormat.decimal(abs(otm), decimals: 1)
+                            let deltaSuffix: String
+                            if let delta {
+                                deltaSuffix = " \u{00B7} delta \(KeelFormat.decimal(delta, decimals: 2))"
                             } else {
-                                dteWords = "\(dte) days left"
+                                deltaSuffix = ""
                             }
-                            let distText = KeelFormat.decimal(strikeDistancePct, decimals: 1)
-                            let spotText = KeelFormat.decimal(spot, decimals: 2)
-                            let text = "Underlying \(spotText) is \(distText)% from the \(optSpec.strikeLabel) strike with \(dteWords): after-hours moves can flip exercise or assignment."
+                            let text = "Short \(abs(row.quantity)) \u{00B7} \(absOtmText)% \(moneynessWords)\(deltaSuffix)"
 
                             alerts.append(
                                 RiskAlert(
-                                    id: "pin-\(row.id)",
-                                    kind: .pinRisk,
+                                    id: "as-\(row.id)",
+                                    kind: .assignment,
                                     positionId: row.id,
                                     underlyingSymbol: row.underlyingSymbol,
                                     contractLabel: row.label,
-                                    title: "\(row.label) has pin risk near \(optSpec.strikeLabel)",
+                                    title: "\(row.label) may be assigned",
                                     text: text,
-                                    isUrgent: dte == 0 || row.quantity < 0,
+                                    isUrgent: isUrgent,
+                                    isInTheMoney: isITM,
+                                    opensOptionChain: true,
+                                    otmPercent: PortfolioCalculator.cleanDecimal(otm, decimals: 2),
+                                    daysToExpiry: dte
+                                )
+                            )
+                        }
+                    }
+
+                    // 2. Expiration / DTE risk (`id: "ex-<id>"`, `notifications.js` line 67 & `FEATURE-SPEC.md` §6–7).
+                    if let dte {
+                        let maxDTE = row.quantity < 0
+                            ? thresholds.shortExpirationMaxDTE
+                            : thresholds.longExpirationMaxDTE
+                        if dte <= maxDTE {
+                            let whenPhrase: String
+                            if dte == 0 {
+                                whenPhrase = "today"
+                            } else if dte <= thresholds.thisWeekMaxDTE {
+                                whenPhrase = "this week"
+                            } else {
+                                whenPhrase = "in \(dte) days"
+                            }
+                            let actionText = row.quantity < 0
+                                ? "Expiry \(optSpec.longExpiryLabel). Close, roll or let it expire."
+                                : "Expiry \(optSpec.longExpiryLabel). Close, exercise or let it expire."
+                            let isUrgent = (dte == 0 && (isITM || row.quantity < 0))
+
+                            alerts.append(
+                                RiskAlert(
+                                    id: "ex-\(row.id)",
+                                    kind: .expiration,
+                                    positionId: row.id,
+                                    underlyingSymbol: row.underlyingSymbol,
+                                    contractLabel: row.label,
+                                    title: "\(row.label) expires \(whenPhrase)",
+                                    text: actionText,
+                                    isUrgent: isUrgent,
                                     isInTheMoney: isITM,
                                     opensOptionChain: true,
                                     otmPercent: otm.map { PortfolioCalculator.cleanDecimal($0, decimals: 2) },

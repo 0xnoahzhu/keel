@@ -170,14 +170,35 @@ public enum WhatIfEngine: Sendable {
 
     /// Parses user-typed market-move strings such as `"−5%"`, `"-7.5"`, `"+10%"`, or `"12.3%"`, snapping into `−20.0 ... +20.0`.
     public static func parseMoveText(_ rawText: String) -> Double? {
-        let cleaned = KeelFormat.normalizeMinus(rawText)
-            .replacingOccurrences(of: "%", with: "")
-            .replacingOccurrences(of: "+", with: "")
+        var cleaned = KeelFormat.normalizeMinus(rawText)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty, let value = Double(cleaned), value.isFinite else {
+        guard !cleaned.isEmpty else { return nil }
+
+        if cleaned.hasSuffix("%") {
+            cleaned.removeLast()
+            cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        var sign = 1.0
+        if cleaned.hasPrefix("-") {
+            sign = -1.0
+            cleaned.removeFirst()
+            cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if cleaned.hasPrefix("+") {
+            cleaned.removeFirst()
+            cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        guard !cleaned.isEmpty,
+              !cleaned.contains("+"),
+              !cleaned.contains("-"),
+              !cleaned.contains("%"),
+              !cleaned.contains(where: \.isWhitespace),
+              let magnitude = Double(cleaned),
+              magnitude.isFinite else {
             return nil
         }
-        return clampMove(value)
+        return clampMove(sign * magnitude)
     }
 
     /// Formats a market-move percentage as `"+5.0%"`, `"−5.0%"`, or `"0.0%"` (`account.js` `mv`).
@@ -209,7 +230,8 @@ public enum WhatIfEngine: Sendable {
         }
 
         let beta = (row.beta?.isFinite == true) ? (row.beta ?? 1.0) : 1.0
-        var dU = max(-underlyingLast, underlyingLast * beta * (movePercent / 100.0))
+        let actualDU = max(-underlyingLast, underlyingLast * beta * (movePercent / 100.0))
+        var dU = actualDU
 
         if !row.isOption {
             return Double(row.quantity * row.multiplier) * dU
@@ -235,7 +257,22 @@ public enum WhatIfEngine: Sendable {
             + 0.5 * gamma * dU * dU
             + vega * cleanIVShift
             + theta * cleanDays
-        let boundedPerShareDelta = max(-lastOptionPrice, rawOptionDelta)
+
+        // Enforce no-arbitrage option price bounds (`0 <= Put <= strike`, `0 <= Call <= shockedUnderlyingSpot`).
+        let maxPerShareDelta: Double
+        if let opt = row.contract.option {
+            switch opt.right {
+            case .put:
+                maxPerShareDelta = max(0.0, opt.strike - lastOptionPrice)
+            case .call:
+                let shockedSpot = max(0.0, underlyingLast + actualDU)
+                maxPerShareDelta = max(0.0, shockedSpot - lastOptionPrice)
+            }
+        } else {
+            maxPerShareDelta = .greatestFiniteMagnitude
+        }
+
+        let boundedPerShareDelta = min(maxPerShareDelta, max(-lastOptionPrice, rawOptionDelta))
         return Double(row.quantity * row.multiplier) * boundedPerShareDelta
     }
 
@@ -263,7 +300,7 @@ public enum WhatIfEngine: Sendable {
         }
 
         var unroundedTotal = 0.0
-        var unroundedStockTotal = 0.0
+        var unroundedAbsStockMVChange = 0.0
         var rawPerRow: [Double] = []
         rawPerRow.reserveCapacity(rows.count)
 
@@ -277,7 +314,8 @@ public enum WhatIfEngine: Sendable {
             rawPerRow.append(shock)
             unroundedTotal += shock
             if !row.isOption {
-                unroundedStockTotal += shock
+                // Maintenance/initial margin tracks `abs(stockMarketValue)`: a rally on a short stock (`quantity < 0, shock < 0`) increases `abs(marketValue)` and margin required.
+                unroundedAbsStockMVChange += (row.quantity >= 0) ? shock : -shock
             }
         }
 
@@ -347,11 +385,11 @@ public enum WhatIfEngine: Sendable {
         let dayPnLAfter = PortfolioCalculator.cleanDecimal(account.dayPnL + totalPnL, decimals: 2)
         let unrAfter = PortfolioCalculator.cleanDecimal(account.unrealizedPnL + totalPnL, decimals: 2)
         let excessAfter = PortfolioCalculator.cleanDecimal(
-            account.excessLiquidity + totalPnL - 0.20 * unroundedStockTotal,
+            account.excessLiquidity + totalPnL - 0.20 * unroundedAbsStockMVChange,
             decimals: 2
         )
         let bpAfter = PortfolioCalculator.cleanDecimal(
-            account.buyingPower + 4.0 * (totalPnL - 0.25 * unroundedStockTotal),
+            account.buyingPower + 4.0 * (totalPnL - 0.25 * unroundedAbsStockMVChange),
             decimals: 2
         )
         let cushionBandAfter = MarginCushionBand.classify(
@@ -444,7 +482,7 @@ public enum WhatIfEngine: Sendable {
         guard let opt = row.contract.option else {
             return (0.0, 0.0, 0.0, 0.0)
         }
-        let dte = row.daysToExpiry ?? 0
+        let dte = max(0, row.daysToExpiry ?? 0)
         let T = BlackScholes.timeToExpiryYears(dte: dte)
         let iv = row.impliedVolatility ?? 0.35
         let bs = BlackScholes.evaluate(

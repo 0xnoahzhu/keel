@@ -874,6 +874,7 @@ struct PortfolioAndAccountTests {
         #expect(nvdaPin.kind == .pinRisk)
         #expect(nvdaPin.isUrgent)
         #expect(nvdaPin.title == "NVDA Dec 4 185 P has pin risk near 185")
+        #expect(edgeById["as-NVDA-P185-0DTE"] == nil)
 
         let msftLongExp = try #require(edgeById["ex-MSFT-C460"])
         #expect(msftLongExp.title == "MSFT Dec 9 460 C expires this week")
@@ -901,5 +902,557 @@ struct PortfolioAndAccountTests {
 
         let encodedAlerts = try encoder.encode(canonicalAlerts)
         #expect(try decoder.decode([RiskAlert].self, from: encodedAlerts) == canonicalAlerts)
+    }
+
+    // MARK: - 8. T05 Review Regression Tests (`ANSWERS.md`, `HOURS-SPEC.md`, `REVIEW.md`)
+
+    @Test("Realized P&L ignores PnLSingle.realizedPNL, isolates stock vs option contracts, and filters executions by Keel 8 PM / Sunday 6 PM / DST trade-date rolls")
+    func tradeDateRollAndContractRealizedPnLIsolation() throws {
+        let nvda = try Contract.stock("NVDA")
+        let tslaStock = try Contract.stock("TSLA")
+        let tslaPut = try Contract.option(underlying: "TSLA", expiry: "20261218", strike: 340, right: .put)
+        let tslaOtherPut = try Contract.option(underlying: "TSLA", expiry: "20261218", strike: 330, right: .put)
+
+        // Even when `Position.realizedPnL` carries an IB since-inception value, `ANSWERS.md` forbids using it.
+        let nvdaPos = try Position(
+            id: "NVDA",
+            contract: nvda,
+            quantity: 600,
+            averagePrice: 176.20,
+            marketPrice: 184.35,
+            previousClose: 178.39,
+            realizedPnL: 99_999.00
+        )
+        let tslaStockPos = try Position(
+            id: "TSLA",
+            contract: tslaStock,
+            quantity: 100,
+            averagePrice: 340.00,
+            marketPrice: 346.77,
+            previousClose: 347.99,
+            realizedPnL: 12_345.00
+        )
+        let tslaPutPos = try Position(
+            id: "TSLA-P340",
+            contract: tslaPut,
+            quantity: -2,
+            averagePrice: 9.80,
+            marketPrice: 8.95,
+            previousClose: 8.85,
+            realizedPnL: 5_555.00
+        )
+
+        let thu = TradeDate(year: 2026, month: 12, day: 3)
+        let fri = TradeDate.canonicalMockToday // 2026-12-04
+
+        // Thursday 4:50 PM ET after-hours fill (`f11`) belongs to Thursday's trade date (excluded on Friday).
+        let thuAfterHoursFill = try OrderExecution(
+            execId: "thu-ah",
+            orderId: 9_001,
+            contract: nvda,
+            side: .buy,
+            quantity: 50,
+            price: 178.21,
+            venue: "ARCA",
+            timestamp: thu.easternDate(hour: 16, minute: 50),
+            realizedPnL: 888.00
+        )
+        // Thursday 8:14 PM ET Early-session fill rolls to Friday's trade date (`HOURS-SPEC.md` §1).
+        let thuEarlyForFridayFill = try OrderExecution(
+            execId: "thu-early",
+            orderId: 9_002,
+            contract: nvda,
+            side: .buy,
+            quantity: 100,
+            price: 181.20,
+            venue: "IBEOS",
+            timestamp: thu.easternDate(hour: 20, minute: 14),
+            realizedPnL: nil
+        )
+        // Option partial-close fill on `TSLA-P340` must attach to `TSLA-P340`, never to `TSLA` stock or another option strike.
+        let tslaPutClosingFill = try OrderExecution(
+            execId: "tsla-opt-close",
+            orderId: 9_003,
+            contract: tslaPut,
+            side: .buy,
+            quantity: 1,
+            price: 8.95,
+            venue: "CBOE",
+            timestamp: fri.easternDate(hour: 11, minute: 10),
+            realizedPnL: 85.00
+        )
+        let otherOptionFill = try OrderExecution(
+            execId: "tsla-other-opt",
+            orderId: 9_004,
+            contract: tslaOtherPut,
+            side: .buy,
+            quantity: 1,
+            price: 5.10,
+            venue: "CBOE",
+            timestamp: fri.easternDate(hour: 11, minute: 20),
+            realizedPnL: 210.00
+        )
+
+        let quotes: [String: Quote] = [
+            "NVDA": Quote(symbol: "NVDA", last: 184.35, previousClose: 178.39),
+            "TSLA": Quote(symbol: "TSLA", last: 346.77, previousClose: 347.99),
+            "SPY": Quote(symbol: "SPY", last: 613.30, previousClose: 606.51)
+        ]
+
+        let rows = PortfolioCalculator.positionRows(
+            positions: [nvdaPos, tslaStockPos, tslaPutPos],
+            quotesBySymbol: quotes,
+            todaysFills: [thuAfterHoursFill, thuEarlyForFridayFill, tslaPutClosingFill, otherOptionFill],
+            referenceTradeDate: fri
+        )
+        let byId = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        let nvdaRow = try #require(byId["NVDA"])
+        let tslaStockRow = try #require(byId["TSLA"])
+        let tslaPutRow = try #require(byId["TSLA-P340"])
+
+        // NVDA carried 500 into Friday + 100 bought Thu 8:14 PM @ 181.20 -> +3,295.00; Thursday 4:50 PM fill (+888 realized) is excluded!
+        #expect(nvdaRow.dayPnL == 3_295.00)
+        #expect(nvdaRow.realizedTodayPnL == nil)
+        #expect(tslaStockRow.realizedTodayPnL == nil)
+        #expect(tslaPutRow.realizedTodayPnL == 85.00)
+
+        // Underlying group sorting by `.realizedToday` sums across stock + option rows in the TSLA group.
+        let sortedByRealized = PortfolioCalculator.projectPositions(
+            rows: rows,
+            sort: PortfolioSortDescriptor(column: .realizedToday, direction: .descending)
+        )
+        #expect(sortedByRealized.groups.first?.underlyingSymbol == "TSLA")
+
+        // Sunday 6:30 PM ET on US spring-forward DST Sunday (`2026-03-08 18:30 EDT`) rolls to Monday `2026-03-09`.
+        let dstSunday = TradeDate(year: 2026, month: 3, day: 8)
+        let dstMonday = TradeDate(year: 2026, month: 3, day: 9)
+        let sundayBeforeSixFill = try OrderExecution(
+            execId: "sun-pre",
+            orderId: 9_010,
+            contract: nvda,
+            side: .sell,
+            quantity: 10,
+            price: 180.00,
+            venue: "IBEOS",
+            timestamp: TradeDate(year: 2026, month: 3, day: 6).easternDate(hour: 15, minute: 30),
+            realizedPnL: 50.00
+        )
+        let sundayEarlyFill = try OrderExecution(
+            execId: "sun-early",
+            orderId: 9_011,
+            contract: nvda,
+            side: .buy,
+            quantity: 100,
+            price: 182.00,
+            venue: "IBEOS",
+            timestamp: dstSunday.easternDate(hour: 18, minute: 30),
+            realizedPnL: 120.45
+        )
+        let dstRows = PortfolioCalculator.positionRows(
+            positions: [nvdaPos],
+            quotesBySymbol: quotes,
+            todaysFills: [sundayBeforeSixFill, sundayEarlyFill],
+            referenceTradeDate: dstMonday
+        )
+        #expect(dstRows.first?.realizedTodayPnL == 120.45)
+        #expect(dstRows.first?.dayPnL == 3_215.00) // 500*(184.35-178.39) + 100*(184.35-182.00)
+    }
+
+    @Test("Pin risk replaces assignment in the first option warning slot (never two warnings for one contract) and already-expired options stay silent")
+    func pinRiskSingleWarningSlotAndExpiredOptionSuppression() throws {
+        let pinnedShortCall = try Position(
+            id: "NVDA-C185-1DTE",
+            contract: try Contract.option(underlying: "NVDA", expiry: "20261205", strike: 185, right: .call),
+            quantity: -2,
+            averagePrice: 2.10,
+            marketPrice: 1.45,
+            greeks: OptionGreeks(delta: 0.48, underlyingPrice: 184.35)
+        )
+        let expiredShortPut = try Position(
+            id: "AAPL-P225-EXPIRED",
+            contract: try Contract.option(underlying: "AAPL", expiry: "20261201", strike: 225, right: .put),
+            quantity: -1,
+            averagePrice: 3.00,
+            marketPrice: 3.74,
+            greeks: OptionGreeks(delta: -0.90, underlyingPrice: 221.26)
+        )
+
+        let quotes: [String: Quote] = [
+            "NVDA": Quote(symbol: "NVDA", last: 184.35, previousClose: 178.39),
+            "AAPL": Quote(symbol: "AAPL", last: 221.26, previousClose: 226.10)
+        ]
+
+        let rows = PortfolioCalculator.positionRows(
+            positions: [pinnedShortCall, expiredShortPut],
+            quotesBySymbol: quotes,
+            referenceTradeDate: .canonicalMockToday
+        )
+        #expect(rows.first(where: { $0.id == "AAPL-P225-EXPIRED" })?.daysToExpiry == -3)
+
+        let alerts = OptionRiskEvaluator.evaluate(rows: rows)
+        // Pinned 1-DTE short call emits `pin-` first, then `ex-`, and never `as-`; expired put emits nothing.
+        #expect(alerts.map(\.id) == ["pin-NVDA-C185-1DTE", "ex-NVDA-C185-1DTE"])
+        #expect(alerts.first?.text.contains("1 day left") == true)
+    }
+
+    @Test("closePlan snaps option/sub-dollar tick increments, warns on partial-reduce oversell with OCA deduplication, flags half-day/after-hours closes, and ignores dormant bracket children & TRAIL MIT")
+    func closePlanTickSnappingPartialReduceOversellHalfDaySessionAndOrderLegs() throws {
+        let nvda = try Contract.stock("NVDA")
+        let nvdaPos = try Position(id: "NVDA", contract: nvda, quantity: 600, averagePrice: 176.20, marketPrice: 184.35)
+        let nvdaQuote = Quote(symbol: "NVDA", last: 184.35, bid: 184.34, ask: 184.36)
+
+        // 1. Option off-tick mark `8.975` snaps half-up to `$0.05` grid (`9.00`); zero-bid option snaps to `$0.01` minimum tick.
+        let tslaPut = try Contract.option(underlying: "TSLA", expiry: "20261218", strike: 340, right: .put)
+        let tslaPutPos = try Position(id: "TSLA-P340", contract: tslaPut, quantity: -2, averagePrice: 9.80, marketPrice: 8.95)
+        let offTickOptQuote = Quote(symbol: "TSLA", last: 8.97, bid: 8.90, ask: 9.05, markPrice: 8.975)
+        let snappedOptClose = PortfolioCalculator.closePlan(for: tslaPutPos, workingOrders: [], quote: offTickOptQuote)
+        #expect(snappedOptClose.limitPrice == 9.00)
+        #expect(snappedOptClose.estimatedRealizedPnL == 160.00) // (9.80 - 9.00) * 200
+
+        let worthlessLongCall = try Position(
+            id: "NVDA-C300",
+            contract: try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 300, right: .call),
+            quantity: 1,
+            averagePrice: 0.45,
+            marketPrice: 0.0
+        )
+        let zeroBidQuote = Quote(symbol: "NVDA", bid: 0.0, ask: 0.05, markPrice: 0.0)
+        let zeroBidClose = PortfolioCalculator.closePlan(for: worthlessLongCall, workingOrders: [], quote: zeroBidQuote)
+        #expect(zeroBidClose.limitPrice == 0.01)
+
+        // Sub-dollar stock with $0.0001 PriceIncrementRule keeps 4-decimal tick precision.
+        let subDollarRule = try PriceIncrementRule(
+            ruleId: 110,
+            bands: [
+                try PriceIncrementBand(lowEdge: 0.0, increment: 0.0001),
+                try PriceIncrementBand(lowEdge: 1.0, increment: 0.01)
+            ]
+        )
+        let pennyStock = try Contract.stock("SNDL", minTick: 0.0001)
+        let pennyPos = try Position(id: "SNDL", contract: pennyStock, quantity: 1_000, averagePrice: 0.4000, marketPrice: 0.4525)
+        let pennyQuote = Quote(symbol: "SNDL", last: 0.4525, bid: 0.4525, ask: 0.4527)
+        let pennyClose = PortfolioCalculator.closePlan(
+            for: pennyPos,
+            workingOrders: [],
+            quote: pennyQuote,
+            priceIncrementRule: subDollarRule
+        )
+        #expect(pennyClose.limitPrice == 0.4525)
+        #expect(pennyClose.estimatedRealizedPnL == 52.50)
+
+        // 2. Partial reduce with OCA bracket stop+target pair counts the OCA group once and emits must-tick `short` warning.
+        let ocaStop = try Order(
+            id: "oca-stp",
+            orderId: 5_010,
+            contract: nvda,
+            side: .sell,
+            orderType: "STP",
+            totalQuantity: 500,
+            auxPrice: 172.00,
+            tif: .gtc,
+            ocaGroup: "OCA-NVDA-1",
+            status: .preSubmitted
+        )
+        let ocaTarget = try Order(
+            id: "oca-lmt",
+            orderId: 5_011,
+            contract: nvda,
+            side: .sell,
+            orderType: "LMT",
+            totalQuantity: 500,
+            limitPrice: 205.00,
+            tif: .gtc,
+            ocaGroup: "OCA-NVDA-1",
+            status: .submitted
+        )
+        // Unfilled parent entry order (`5020`) + dormant child stop (`parentId: 5020`) + `TRAIL MIT` profit-taker.
+        let unfilledAddEntry = try Order(
+            id: "add-parent",
+            orderId: 5_020,
+            contract: nvda,
+            side: .buy,
+            orderType: "LMT",
+            totalQuantity: 100,
+            limitPrice: 175.00,
+            tif: .gtc,
+            status: .submitted
+        )
+        let dormantChildStop = try Order(
+            id: "dormant-child-stp",
+            orderId: 5_021,
+            parentId: 5_020,
+            contract: nvda,
+            side: .sell,
+            orderType: "STP",
+            totalQuantity: 100,
+            auxPrice: 168.00,
+            tif: .gtc,
+            status: .preSubmitted
+        )
+        let trailMitExit = try Order(
+            id: "trail-mit-target",
+            orderId: 5_022,
+            contract: nvda,
+            side: .sell,
+            orderType: "TRAIL MIT",
+            totalQuantity: 100,
+            auxPrice: 2.00,
+            trailStopPrice: 192.00,
+            tif: .gtc,
+            status: .preSubmitted
+        )
+
+        let partial = PortfolioCalculator.closePlan(
+            for: nvdaPos,
+            closeQuantity: 200,
+            workingOrders: [ocaStop, ocaTarget, unfilledAddEntry, dormantChildStop],
+            quote: nvdaQuote
+        )
+        let oversellWarn = try #require(partial.warnings.first(where: { $0.id == "short" }))
+        #expect(oversellWarn.mustTick)
+        // 200 (this reduce) + 500 (OCA group counted once, dormant child ignored) - 600 held = 100 excess!
+        #expect(oversellWarn.text == "With your working orders (Sell stop 172.00 \u{00D7} 500) this sells 100 more than you hold: that part would be a short sale.")
+
+        // Full close excludes `dormantChildStop` (cancelled automatically with `add-parent` at IB).
+        let full = PortfolioCalculator.closePlan(
+            for: nvdaPos,
+            workingOrders: [ocaStop, ocaTarget, unfilledAddEntry, dormantChildStop],
+            quote: nvdaQuote
+        )
+        #expect(full.ordersToCancel.map(\.id) == ["oca-stp", "oca-lmt", "add-parent"])
+
+        // 3. `TRAIL MIT`, dormant bracket child, and `.pendingCancel` stop do not set `hasProtectiveStop`; `TRAIL` sorts by `trailStopPrice` (182.35), not `auxPrice` ($2.00).
+        let cancellingStop = try Order(
+            id: "cancelling-stp",
+            orderId: 5_030,
+            contract: nvda,
+            side: .sell,
+            orderType: "STP",
+            totalQuantity: 600,
+            auxPrice: 170.00,
+            tif: .gtc,
+            status: .pendingCancel
+        )
+        let unguardedRows = PortfolioCalculator.positionRows(
+            positions: [nvdaPos],
+            quotesBySymbol: ["NVDA": nvdaQuote],
+            workingOrders: [unfilledAddEntry, dormantChildStop, trailMitExit, cancellingStop]
+        )
+        let unguardedNVDA = try #require(unguardedRows.first)
+        #expect(!unguardedNVDA.hasProtectiveStop)
+        #expect(unguardedNVDA.workingOrderLegs.target.map(\.id) == ["trail-mit-target"])
+
+        let farFixedStop = try Order(
+            id: "far-stp",
+            orderId: 5_031,
+            contract: nvda,
+            side: .sell,
+            orderType: "STP",
+            totalQuantity: 300,
+            auxPrice: 150.00,
+            tif: .gtc,
+            status: .preSubmitted
+        )
+        let nearTrailStop = try Order(
+            id: "near-trail",
+            orderId: 5_032,
+            contract: nvda,
+            side: .sell,
+            orderType: "TRAIL",
+            totalQuantity: 300,
+            auxPrice: 2.00,
+            trailStopPrice: 182.35,
+            tif: .gtc,
+            status: .preSubmitted
+        )
+        let trailSortedRows = PortfolioCalculator.positionRows(
+            positions: [nvdaPos],
+            quotesBySymbol: ["NVDA": nvdaQuote],
+            workingOrders: [farFixedStop, nearTrailStop]
+        )
+        #expect(trailSortedRows.first?.workingOrderLegs.stop.map(\.id) == ["near-trail", "far-stp"])
+
+        // 4. On Black Friday (`2026-11-27`, 1:00 PM ET half-day close): 12:30 PM ET is still open (no `session` warning), while 2:00 PM ET emits `"Starts Monday 9:30 AM ET."` (`HOURS-SPEC.md` §2).
+        let blackFridayNoonThirty = TradeDate(year: 2026, month: 11, day: 27).easternDate(hour: 12, minute: 30)
+        let halfDayOpenPlan = PortfolioCalculator.closePlan(
+            for: nvdaPos,
+            workingOrders: [],
+            quote: nvdaQuote,
+            now: blackFridayNoonThirty
+        )
+        #expect(!halfDayOpenPlan.warnings.contains(where: { $0.id == "session" }))
+
+        let blackFridayTwoPM = TradeDate(year: 2026, month: 11, day: 27).easternDate(hour: 14, minute: 0)
+        let halfDayAfterClosePlan = PortfolioCalculator.closePlan(
+            for: nvdaPos,
+            workingOrders: [],
+            quote: nvdaQuote,
+            now: blackFridayTwoPM
+        )
+        let sessionWarn = try #require(halfDayAfterClosePlan.warnings.first(where: { $0.id == "session" }))
+        #expect(!sessionWarn.mustTick)
+        #expect(sessionWarn.text == "Starts Monday 9:30 AM ET.")
+    }
+
+    @Test("Replay AccountView masks non-historical IB figures, normalizeCushion scales <0.02% percentages, WhatIfEngine charges short-stock rally margin and caps 0-DTE gamma, and Decimal prevents binary64 drift")
+    func replayAccountMaskingLowCushionScaleShortStockWhatIfAndDecimalPrecision() throws {
+        let fixture = try makeCanonicalFixture()
+
+        // 1. Past-day Replay masks all 12 non-historical margin/cash/outlook figures to em-dash (`core.js:733`, `account.md:38`).
+        let replayView = AccountProjection.project(
+            snapshot: fixture.account,
+            replayDayLabel: "Thu, Dec 3"
+        )
+        #expect(replayView.isReplay)
+        #expect(!replayView.isMarginLoan)
+        #expect(replayView.cashCaption == "Cash")
+        #expect(replayView.cushionBarPercent == 0.0)
+        #expect(replayView.freshnessStamp == "As of 1:50 PM on Thu, Dec 3. IB keeps no other figures for past days.")
+
+        let replayById = Dictionary(uniqueKeysWithValues: replayView.allFigures.map { ($0.id, $0) })
+        #expect(replayById[.netLiquidation]?.formattedValue == "248,840.30")
+        #expect(replayById[.dayPnL]?.formattedValue == "+5,640.20")
+        #expect(replayById[.unrealizedPnL]?.formattedValue == "+27,074.20")
+        #expect(replayById[.realizedPnL]?.formattedValue == "+412.60")
+        #expect(replayById[.stockValue]?.formattedValue == "487,926.20")
+        #expect(replayById[.optionValue]?.formattedValue == "\u{2212}1,790.00")
+
+        let maskedIds: [AccountFigureId] = [
+            .excessLiquidity, .buyingPower, .cash, .initialMargin, .maintenanceMargin,
+            .leverage, .accruedDividends, .sma, .cushion, .dayTradesLeft, .lookAhead, .postExpiration
+        ]
+        for figId in maskedIds {
+            #expect(replayById[figId]?.formattedValue == KeelFormat.emDash)
+        }
+        #expect(replayById[.excessLiquidity]?.subtitle == nil)
+        #expect(replayView.marginOutlook.dayTradesTodayText == nil)
+        #expect(replayView.marginOutlook.upcomingDayTrades.isEmpty)
+        #expect(replayView.marginOutlook.lookAheadExcessLiquidityText == KeelFormat.emDash)
+        #expect(replayView.marginOutlook.postExpirationExcessLiquidityText == KeelFormat.emDash)
+
+        // 2. Near-liquidation percentage Cushion (`0.015` = `0.015%` when excess = $15 on $100,000) divides by 100 (`0.00015`), while fraction `0.015` ($1,500 on $100,000) stays `0.015`.
+        #expect(AccountProjection.normalizeCushion(0.015, excessLiquidity: 15, netLiquidation: 100_000) == 0.00015)
+        #expect(AccountProjection.normalizeCushion(0.015, excessLiquidity: 1_500, netLiquidation: 100_000) == 0.015)
+
+        let updateTimeNormalized = try AccountProjection.normalizeIBAccountTags(
+            accountId: "DU0000000",
+            tags: [
+                RawIBAccountTagValue(key: "NetLiquidation-S", value: "100000", currency: "USD"),
+                RawIBAccountTagValue(key: "UpdateAccountTime", value: "09:35", currency: "")
+            ]
+        )
+        #expect(updateTimeNormalized.figures.asOfLabel == "9:35 AM")
+        #expect(throws: DomainScopeError.unsupportedCurrency("CAD")) {
+            _ = try AccountProjection.normalizeIBAccountTags(
+                accountId: "DU0000000",
+                tags: [RawIBAccountTagValue(key: "NetLiquidation-S", value: "100000", currency: "CAD")]
+            )
+        }
+
+        // 3. WhatIfEngine deducts additional margin on a short-stock rally, caps 0-DTE high-gamma options at no-arbitrage bounds, and validates `parseMoveText`.
+        let shortStockPos = try Position(
+            id: "NVDA-SHORT",
+            contract: try Contract.stock("NVDA"),
+            quantity: -1_000,
+            averagePrice: 180.00,
+            marketPrice: 184.35,
+            previousClose: 178.39
+        )
+        let extremeGammaPut = try Position(
+            id: "NVDA-0DTE-P185",
+            contract: try Contract.option(underlying: "NVDA", expiry: "20261204", strike: 185, right: .put),
+            quantity: 1,
+            averagePrice: 1.20,
+            marketPrice: 1.20,
+            greeks: OptionGreeks(delta: -0.50, gamma: 0.45, optionPrice: 1.20, underlyingPrice: 184.35)
+        )
+        let extremeGammaCall = try Position(
+            id: "NVDA-0DTE-C185",
+            contract: try Contract.option(underlying: "NVDA", expiry: "20261204", strike: 185, right: .call),
+            quantity: 1,
+            averagePrice: 1.20,
+            marketPrice: 1.20,
+            greeks: OptionGreeks(delta: 0.50, gamma: 0.45, optionPrice: 1.20, underlyingPrice: 184.35)
+        )
+        let shortRows = PortfolioCalculator.positionRows(
+            positions: [shortStockPos],
+            quotesBySymbol: fixture.quotes,
+            account: fixture.account,
+            betasBySymbol: ["NVDA": 1.0]
+        )
+        let shortRally = WhatIfEngine.evaluate(movePercent: 10.0, rows: shortRows, account: fixture.account)
+        // Short 1,000 NVDA @ 184.35 on +10% move loses -$18,435 AND |stockMV| grows by +$18,435 -> excess drops by 18,435 + 0.20*18,435 = 22,122.00!
+        #expect(shortRally.totalPnL == -18_435.00)
+        #expect(shortRally.excessLiquidityAfter == PortfolioCalculator.cleanDecimal(fixture.account.excessLiquidity - 22_122.00, decimals: 2))
+        #expect(shortRally.buyingPowerAfter == PortfolioCalculator.cleanDecimal(fixture.account.buyingPower - 92_175.00, decimals: 2))
+
+        let gammaRows = PortfolioCalculator.positionRows(
+            positions: [extremeGammaPut, extremeGammaCall],
+            quotesBySymbol: fixture.quotes,
+            betasBySymbol: ["NVDA": 1.72]
+        )
+        let crash20 = WhatIfEngine.evaluate(movePercent: -20.0, rows: gammaRows, account: fixture.account)
+        let putCrashRow = try #require(crash20.rows.first(where: { $0.id == "NVDA-0DTE-P185" }))
+        #expect((putCrashRow.scenarioPrice ?? 0) <= 185.00)
+
+        let surge20 = WhatIfEngine.evaluate(movePercent: 20.0, rows: gammaRows, account: fixture.account)
+        let callSurgeRow = try #require(surge20.rows.first(where: { $0.id == "NVDA-0DTE-C185" }))
+        let shockedSpot = 184.35 * (1.0 + 1.72 * 0.20)
+        #expect((callSurgeRow.scenarioPrice ?? 0) <= shockedSpot + 0.01)
+
+        #expect(WhatIfEngine.parseMoveText("\u{2212} 5 %") == -5.0)
+        #expect(WhatIfEngine.parseMoveText("+ 7.5 %") == 7.5)
+        #expect(WhatIfEngine.parseMoveText("1+2") == nil)
+        #expect(WhatIfEngine.parseMoveText("5%%") == nil)
+
+        // 4. Exact Decimal half-up rounding, penny-option $0.02 mark preservation, and single-row `% Net liq` stability.
+        #expect(PortfolioCalculator.cleanDecimal(184.005, decimals: 2) == 184.01)
+        #expect(PortfolioCalculator.cleanDecimal(1.135, decimals: 2) == 1.14)
+        #expect(PortfolioCalculator.cleanDecimal(-1.005, decimals: 2) == -1.01)
+
+        let twoCentOptPos = try Position(
+            id: "SPY-C650",
+            contract: try Contract.option(underlying: "SPY", expiry: "20261218", strike: 650, right: .call),
+            quantity: 10,
+            averagePrice: 0.04,
+            marketPrice: 0.02,
+            greeks: OptionGreeks(delta: 0.01, gamma: 0.001, optionPrice: 0.02, underlyingPrice: 613.30)
+        )
+        let singleOptRows = PortfolioCalculator.positionRows(
+            positions: [twoCentOptPos],
+            quotesBySymbol: ["SPY": Quote(symbol: "SPY", last: 613.30)],
+            account: fixture.account
+        )
+        #expect(singleOptRows.first?.lastPrice == 0.02)
+
+        let nvdaOnlyRows = PortfolioCalculator.positionRows(
+            positions: [try #require(fixture.positions.first(where: { $0.id == "NVDA" }))],
+            quotesBySymbol: fixture.quotes,
+            account: fixture.account
+        )
+        #expect(nvdaOnlyRows.first?.percentOfNetLiquidation == 44.45)
+
+        // Option previousClose fallback from `optionQuotesByContractId` and gapped-bar beta exclusion.
+        let optContract = try Contract.option(underlying: "SPY", expiry: "20261218", strike: 615, right: .call)
+        let optPosNoPrev = try Position(id: "SPY-C615", contract: optContract, quantity: 2, averagePrice: 4.00)
+        let optQuoteWithPrev = Quote(symbol: "SPY", last: 5.20, previousClose: 4.70, markPrice: 5.20)
+        let optPrevRows = PortfolioCalculator.positionRows(
+            positions: [optPosNoPrev],
+            quotesBySymbol: ["SPY": Quote(symbol: "SPY", last: 613.30, previousClose: 606.51)],
+            optionQuotesByContractId: [optContract.id: optQuoteWithPrev]
+        )
+        #expect(optPrevRows.first?.dayPnL == 100.00) // 2 * 100 * (5.20 - 4.70)
+
+        let d0 = TradeDate(year: 2026, month: 11, day: 30)
+        let benchSeq = (0..<5).map { idx in
+            let close = 100.0 * pow(1.01, Double(idx))
+            return Bar(timestamp: d0.addingCalendarDays(idx).easternDate(hour: 16, minute: 0), open: close, high: close, low: close, close: close, volume: 1_000, interval: .day1)
+        }
+        // Asset has bars only on days 0, 2, 4 (every pair spans a 2-session benchmark gap -> 0 consecutive 1-day pairs -> nil).
+        let gappedAsset = [0, 2, 4].map { idx in
+            let close = 50.0 * pow(1.02, Double(idx))
+            return Bar(timestamp: d0.addingCalendarDays(idx).easternDate(hour: 16, minute: 0), open: close, high: close, low: close, close: close, volume: 1_000, interval: .day1)
+        }
+        #expect(PortfolioCalculator.beta(assetBars: gappedAsset, benchmarkBars: benchSeq) == nil)
     }
 }

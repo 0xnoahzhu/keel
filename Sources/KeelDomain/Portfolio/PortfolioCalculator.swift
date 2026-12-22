@@ -171,9 +171,9 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
     /// True when underlying-group sorting sums across all rows in the group (`portfolio.js` `SUM`).
     public var isSummableAcrossGroup: Bool {
         switch self {
-        case .dayPnL, .unrealized, .marketValue, .percentOfNetLiq, .costBasis, .betaWeightedDelta, .delta, .gamma, .theta, .vega, .maintenanceMargin:
+        case .dayPnL, .unrealized, .marketValue, .percentOfNetLiq, .costBasis, .realizedToday, .betaWeightedDelta, .delta, .gamma, .theta, .vega, .maintenanceMargin:
             return true
-        case .symbol, .quantity, .averageCost, .last, .bid, .ask, .dayRange, .volume, .realizedToday, .beta, .daysToExpiry, .impliedVolatility:
+        case .symbol, .quantity, .averageCost, .last, .bid, .ask, .dayRange, .volume, .beta, .daysToExpiry, .impliedVolatility:
             return false
         }
     }
@@ -479,7 +479,9 @@ public struct PositionRow: Sendable, Hashable, Codable, Identifiable {
     public var isOption: Bool { kind == .option }
     public var isLong: Bool { quantity > 0 }
     public var isShort: Bool { quantity < 0 }
-    public var hasProtectiveStop: Bool { !workingOrderLegs.stop.isEmpty }
+    public var hasProtectiveStop: Bool {
+        workingOrderLegs.stop.contains { $0.status != .pendingCancel && $0.status != .preCancelled }
+    }
 }
 
 /// Aggregated subtotal or portfolio-wide total across a slice of `PositionRow`s (`DATA-KIT.md` `KD.totals`).
@@ -644,43 +646,66 @@ public enum PortfolioCalculator: Sendable {
         let useOffsets = validAsset.allSatisfy({ $0.tradeDayOffset != nil })
             && validBench.allSatisfy({ $0.tradeDayOffset != nil })
 
-        let pairedCloses: [(asset: Double, bench: Double)]
+        let pairedCloses: [(benchIndex: Int, asset: Double, bench: Double)]
         if useOffsets {
             var benchByOffset: [Int: Double] = [:]
-            for bar in validBench {
+            for bar in validBench.sorted(by: {
+                let lOff = $0.tradeDayOffset ?? 0
+                let rOff = $1.tradeDayOffset ?? 0
+                return lOff == rOff ? ($0.timestamp < $1.timestamp) : (lOff < rOff)
+            }) {
                 if let offset = bar.tradeDayOffset {
                     benchByOffset[offset] = bar.close
                 }
             }
-            let sortedAsset = validAsset.sorted { ($0.tradeDayOffset ?? 0) < ($1.tradeDayOffset ?? 0) }
-            var seen = Set<Int>()
-            var pairs: [(Double, Double)] = []
-            for bar in sortedAsset {
-                guard let offset = bar.tradeDayOffset,
-                      seen.insert(offset).inserted,
-                      let benchClose = benchByOffset[offset] else {
-                    continue
-                }
-                pairs.append((bar.close, benchClose))
+            let sortedBenchOffsets = benchByOffset.keys.sorted()
+            var benchIndexByOffset: [Int: Int] = [:]
+            benchIndexByOffset.reserveCapacity(sortedBenchOffsets.count)
+            for (idx, off) in sortedBenchOffsets.enumerated() {
+                benchIndexByOffset[off] = idx
             }
-            pairedCloses = pairs
+
+            var assetByOffset: [Int: Double] = [:]
+            for bar in validAsset.sorted(by: {
+                let lOff = $0.tradeDayOffset ?? 0
+                let rOff = $1.tradeDayOffset ?? 0
+                return lOff == rOff ? ($0.timestamp < $1.timestamp) : (lOff < rOff)
+            }) {
+                if let offset = bar.tradeDayOffset {
+                    assetByOffset[offset] = bar.close
+                }
+            }
+            pairedCloses = assetByOffset.keys.sorted().compactMap { offset in
+                guard let assetClose = assetByOffset[offset],
+                      let benchClose = benchByOffset[offset],
+                      let benchIndex = benchIndexByOffset[offset] else {
+                    return nil
+                }
+                return (benchIndex: benchIndex, asset: assetClose, bench: benchClose)
+            }
         } else {
             var benchByDate: [TradeDate: Double] = [:]
             for bar in validBench.sorted(by: { $0.timestamp < $1.timestamp }) {
                 benchByDate[TradeDate(easternCalendarDateOf: bar.timestamp)] = bar.close
             }
-            var assetByDate: [(date: TradeDate, close: Double)] = []
-            var seenDates = Set<TradeDate>()
-            for bar in validAsset.sorted(by: { $0.timestamp < $1.timestamp }) {
-                let date = TradeDate(easternCalendarDateOf: bar.timestamp)
-                if seenDates.insert(date).inserted {
-                    assetByDate.append((date, bar.close))
-                }
+            let sortedBenchDates = benchByDate.keys.sorted()
+            var benchIndexByDate: [TradeDate: Int] = [:]
+            benchIndexByDate.reserveCapacity(sortedBenchDates.count)
+            for (idx, date) in sortedBenchDates.enumerated() {
+                benchIndexByDate[date] = idx
             }
-            assetByDate.sort { $0.date < $1.date }
-            pairedCloses = assetByDate.compactMap { item in
-                guard let benchClose = benchByDate[item.date] else { return nil }
-                return (item.close, benchClose)
+
+            var assetByDate: [TradeDate: Double] = [:]
+            for bar in validAsset.sorted(by: { $0.timestamp < $1.timestamp }) {
+                assetByDate[TradeDate(easternCalendarDateOf: bar.timestamp)] = bar.close
+            }
+            pairedCloses = assetByDate.keys.sorted().compactMap { date in
+                guard let assetClose = assetByDate[date],
+                      let benchClose = benchByDate[date],
+                      let benchIndex = benchIndexByDate[date] else {
+                    return nil
+                }
+                return (benchIndex: benchIndex, asset: assetClose, bench: benchClose)
             }
         }
 
@@ -694,7 +719,12 @@ public enum PortfolioCalculator: Sendable {
         for idx in 1..<pairedCloses.count {
             let prev = pairedCloses[idx - 1]
             let curr = pairedCloses[idx]
-            guard prev.asset > 0, prev.bench > 0 else { continue }
+            // Only compute 1-session returns across consecutive benchmark trading days so multi-session gaps are not mixed in.
+            guard curr.benchIndex == prev.benchIndex + 1,
+                  prev.asset > 0,
+                  prev.bench > 0 else {
+                continue
+            }
             let rAsset: Double
             let rBench: Double
             switch returnKind {
@@ -777,10 +807,17 @@ public enum PortfolioCalculator: Sendable {
         currentPrice: Double,
         previousClose: Double,
         todaysFills: [OrderExecution] = [],
-        upTo cutoffTimestamp: Date? = nil
+        upTo cutoffTimestamp: Date? = nil,
+        referenceTradeDate: TradeDate? = nil
     ) -> Double {
         guard currentPrice.isFinite, previousClose.isFinite else { return 0.0 }
-        let matchingFills = todaysFills.filter { executionMatchesPosition($0, position: position) }
+        let matchingFills = todaysFills.filter { fill in
+            guard executionMatchesPosition(fill, position: position) else { return false }
+            if let referenceTradeDate {
+                return executionTradeDate(fill) == referenceTradeDate
+            }
+            return true
+        }
         let signedTotalToday = matchingFills.reduce(0) { acc, fill in
             acc + (fill.side == .buy ? fill.quantity : -fill.quantity)
         }
@@ -796,17 +833,17 @@ public enum PortfolioCalculator: Sendable {
         let signedActiveToday = activeFills.reduce(0) { acc, fill in
             acc + (fill.side == .buy ? fill.quantity : -fill.quantity)
         }
-        let netActiveFillCost = activeFills.reduce(0.0) { acc, fill in
-            let signedQty = Double(fill.side == .buy ? fill.quantity : -fill.quantity)
-            return acc + signedQty * fill.price
+        let netActiveFillCost = activeFills.reduce(Decimal.zero) { acc, fill in
+            let signedQty = Decimal(fill.side == .buy ? fill.quantity : -fill.quantity)
+            return acc + signedQty * exactDecimal(fill.price)
         }
         let quantityAtMoment = carriedQuantity + signedActiveToday
-        let raw = Double(position.multiplier) * (
-            Double(quantityAtMoment) * currentPrice
-                - Double(carriedQuantity) * previousClose
+        let raw = Decimal(position.multiplier) * (
+            Decimal(quantityAtMoment) * exactDecimal(currentPrice)
+                - Decimal(carriedQuantity) * exactDecimal(previousClose)
                 - netActiveFillCost
         )
-        return cleanDecimal(raw, decimals: 2)
+        return roundDecimalToDouble(raw, decimals: 2)
     }
 
     // MARK: - Live Position Row Computation
@@ -836,14 +873,7 @@ public enum PortfolioCalculator: Sendable {
         let spyPrice = lookupQuote(symbol: benchmarkSymbol, in: quotesBySymbol)?.last
             ?? lookupQuote(symbol: benchmarkSymbol, in: quotesBySymbol)?.referencePrice
 
-        var realizedBySymbol: [String: Double] = [:]
-        if let todaysFills {
-            for fill in todaysFills {
-                if let realized = fill.realizedPnL, realized.isFinite {
-                    realizedBySymbol[fill.contract.symbol, default: 0.0] += realized
-                }
-            }
-        }
+        let fillsOnTradeDate = todaysFills?.filter { executionTradeDate($0) == referenceTradeDate }
 
         let activeOrders = workingOrders.filter { $0.status.isWorking }
 
@@ -906,23 +936,29 @@ public enum PortfolioCalculator: Sendable {
                           let delta = activeGreeks?.delta {
                     let dU = spot - baseSpot
                     let gamma = activeGreeks?.gamma ?? 0.0
-                    let approx = max(0.05, cleanDecimal(baseMark + delta * dU + 0.5 * gamma * dU * dU, decimals: 2))
+                    let minPriceFloor = baseMark > 0 ? min(baseMark, 0.01) : 0.0
+                    let approx = max(minPriceFloor, cleanDecimal(baseMark + delta * dU + 0.5 * gamma * dU * dU, decimals: 2))
                     lastPrice = approx
                 } else {
                     lastPrice = position.marketPrice.map { cleanDecimal($0, decimals: 2) }
                 }
             } else {
+                let priceDecimals = max(2, OrderPriceGrid.decimalPlaces(of: contract.minTick))
                 lastPrice = (underlyingQuote?.last ?? underlyingQuote?.referencePrice ?? position.marketPrice)
-                    .map { cleanDecimal($0, decimals: 2) }
+                    .map { cleanDecimal($0, decimals: priceDecimals) }
             }
 
             let unitCount = Double(position.quantity * position.multiplier)
-            let costBasis = cleanDecimal(position.averagePrice * unitCount, decimals: 2)
-            let marketValue = lastPrice.map { cleanDecimal(unitCount * $0, decimals: 2) }
+            let unitDecimal = Decimal(position.quantity * position.multiplier)
+            let costBasis = roundDecimalToDouble(exactDecimal(position.averagePrice) * unitDecimal, decimals: 2)
+            let marketValue = lastPrice.map { roundDecimalToDouble(unitDecimal * exactDecimal($0), decimals: 2) }
 
             let unrealizedPnL: Double?
             if let lastPrice {
-                unrealizedPnL = cleanDecimal((lastPrice - position.averagePrice) * unitCount, decimals: 2)
+                unrealizedPnL = roundDecimalToDouble(
+                    (exactDecimal(lastPrice) - exactDecimal(position.averagePrice)) * unitDecimal,
+                    decimals: 2
+                )
             } else {
                 unrealizedPnL = position.unrealizedPnL.map { cleanDecimal($0, decimals: 2) }
             }
@@ -938,23 +974,31 @@ public enum PortfolioCalculator: Sendable {
             // 1. If today's fills and previousClose are supplied, use exact IB daily P&L formula (`KD-FIX.md` §2).
             // 2. Else if `position.dayPnL` is present, tick-adjust from `position.marketPrice` when `lastPrice` moved.
             // 3. Else if `previousClose` is available, compute `(lastPrice - prevClose) * qty * mult`.
-            let resolvedPrevClose = position.previousClose ?? (isOpt ? nil : underlyingQuote?.previousClose)
+            let resolvedPrevClose = position.previousClose
+                ?? (isOpt ? optionQuote?.previousClose : underlyingQuote?.previousClose)
             let resolvedDayPnL: Double?
-            if let todaysFills, let lastPrice, let prevClose = resolvedPrevClose {
+            if let fillsOnTradeDate, let lastPrice, let prevClose = resolvedPrevClose {
                 resolvedDayPnL = Self.dayPnL(
                     for: position,
                     currentPrice: lastPrice,
                     previousClose: prevClose,
-                    todaysFills: todaysFills
+                    todaysFills: fillsOnTradeDate,
+                    referenceTradeDate: referenceTradeDate
                 )
             } else if let explicitDay = position.dayPnL {
                 if let lastPrice, let basePrice = position.marketPrice {
-                    resolvedDayPnL = cleanDecimal(explicitDay + unitCount * (lastPrice - basePrice), decimals: 2)
+                    resolvedDayPnL = roundDecimalToDouble(
+                        exactDecimal(explicitDay) + unitDecimal * (exactDecimal(lastPrice) - exactDecimal(basePrice)),
+                        decimals: 2
+                    )
                 } else {
                     resolvedDayPnL = cleanDecimal(explicitDay, decimals: 2)
                 }
             } else if let lastPrice, let prevClose = resolvedPrevClose {
-                resolvedDayPnL = cleanDecimal(unitCount * (lastPrice - prevClose), decimals: 2)
+                resolvedDayPnL = roundDecimalToDouble(
+                    unitDecimal * (exactDecimal(lastPrice) - exactDecimal(prevClose)),
+                    decimals: 2
+                )
             } else {
                 resolvedDayPnL = nil
             }
@@ -1026,7 +1070,7 @@ public enum PortfolioCalculator: Sendable {
 
             let dte: Int?
             if let optSpec = contract.option, let expDate = TradeDate(yyyymmdd: optSpec.expiry) {
-                dte = max(0, expDate.calendarDays(from: referenceTradeDate))
+                dte = expDate.calendarDays(from: referenceTradeDate)
             } else {
                 dte = nil
             }
@@ -1040,7 +1084,10 @@ public enum PortfolioCalculator: Sendable {
                 rowIV = nil
             }
 
-            let matchingOrders = activeOrders.filter { orderMatchesPosition($0, position: position) }
+            let matchingOrders = activeOrders.filter {
+                orderMatchesPosition($0, position: position)
+                    && !isDormantChildOrder($0, in: activeOrders)
+            }
             let legs = classifyOrderLegs(
                 for: position,
                 referencePrice: lastPrice ?? position.averagePrice,
@@ -1058,13 +1105,18 @@ public enum PortfolioCalculator: Sendable {
                 fullName = contract.name ?? underlying
             }
 
+            // `ANSWERS.md` T05: never read `PnLSingle.realizedPNL` (`position.realizedPnL`); sum `realizedPnL` of today's executions for this position's contract on Keel's trade date.
             let rowRealized: Double?
-            if isOpt {
-                rowRealized = nil
-            } else if let direct = position.realizedPnL {
-                rowRealized = cleanDecimal(direct, decimals: 2)
-            } else if let fromFills = realizedBySymbol[underlying] {
-                rowRealized = cleanDecimal(fromFills, decimals: 2)
+            if let fillsOnTradeDate {
+                var realizedSum = Decimal.zero
+                var sawRealized = false
+                for fill in fillsOnTradeDate where executionMatchesPosition(fill, position: position) {
+                    if let realized = fill.realizedPnL, realized.isFinite {
+                        realizedSum += exactDecimal(realized)
+                        sawRealized = true
+                    }
+                }
+                rowRealized = sawRealized ? roundDecimalToDouble(realizedSum, decimals: 2) : nil
             } else {
                 rowRealized = nil
             }
@@ -1102,13 +1154,30 @@ public enum PortfolioCalculator: Sendable {
             )
         }
 
-        // Live net liquidation denominator (`keel-data.js` line 1129: `nl = NL + sum(rows, r => r.dayPnl) - ACCOUNT.dayPnl`).
+        // Live net liquidation denominator (`keel-data.js` line 1129).
         let liveNetLiquidation: Double?
         if let overrideNL = netLiquidationOverride, overrideNL.isFinite, overrideNL > 0 {
             liveNetLiquidation = overrideNL
         } else if let account, account.netLiquidation.isFinite {
-            let sumDayPnL = partials.reduce(0.0) { $0 + ($1.dayPnL ?? 0.0) }
-            let adjusted = account.netLiquidation + sumDayPnL - account.dayPnL
+            let allHaveBaseMarkAndLast = !partials.isEmpty
+                && partials.allSatisfy { $0.position.marketPrice != nil && $0.lastPrice != nil }
+            let adjusted: Double
+            if allHaveBaseMarkAndLast {
+                let tickDelta = partials.reduce(Decimal.zero) { acc, p in
+                    guard let last = p.lastPrice, let base = p.position.marketPrice else { return acc }
+                    let units = Decimal(p.position.quantity * p.position.multiplier)
+                    return acc + units * (exactDecimal(last) - exactDecimal(base))
+                }
+                adjusted = roundDecimalToDouble(exactDecimal(account.netLiquidation) + tickDelta, decimals: 2)
+            } else if !partials.isEmpty && partials.allSatisfy({ $0.dayPnL != nil }) {
+                let sumDayPnL = partials.reduce(Decimal.zero) { $0 + exactDecimal($1.dayPnL ?? 0.0) }
+                adjusted = roundDecimalToDouble(
+                    exactDecimal(account.netLiquidation) + sumDayPnL - exactDecimal(account.dayPnL),
+                    decimals: 2
+                )
+            } else {
+                adjusted = account.netLiquidation
+            }
             liveNetLiquidation = adjusted > 0 ? adjusted : account.netLiquidation
         } else {
             liveNetLiquidation = nil
@@ -1172,43 +1241,43 @@ public enum PortfolioCalculator: Sendable {
 
     /// Aggregates totals across any slice of `PositionRow`s (`DATA-KIT.md` `KD.totals`).
     public static func totals(for rows: [PositionRow]) -> PortfolioTotals {
-        var mv = 0.0
-        var stk = 0.0
-        var opt = 0.0
-        var cost = 0.0
-        var day = 0.0
-        var unr = 0.0
-        var pct = 0.0
-        var bwd = 0.0
-        var mm = 0.0
+        var mv = Decimal.zero
+        var stk = Decimal.zero
+        var opt = Decimal.zero
+        var cost = Decimal.zero
+        var day = Decimal.zero
+        var unr = Decimal.zero
+        var pct = Decimal.zero
+        var bwd = Decimal.zero
+        var mm = Decimal.zero
 
         for row in rows {
-            let rowMV = row.marketValue ?? 0.0
+            let rowMV = exactDecimal(row.marketValue ?? 0.0)
             mv += rowMV
             if row.isOption {
                 opt += rowMV
             } else {
                 stk += rowMV
             }
-            cost += row.costBasis
-            day += row.dayPnL ?? 0.0
-            unr += row.unrealizedPnL ?? 0.0
-            pct += row.percentOfNetLiquidation ?? 0.0
-            bwd += row.betaWeightedDelta ?? 0.0
-            mm += row.estimatedMaintenanceMargin ?? 0.0
+            cost += exactDecimal(row.costBasis)
+            day += exactDecimal(row.dayPnL ?? 0.0)
+            unr += exactDecimal(row.unrealizedPnL ?? 0.0)
+            pct += exactDecimal(row.percentOfNetLiquidation ?? 0.0)
+            bwd += exactDecimal(row.betaWeightedDelta ?? 0.0)
+            mm += exactDecimal(row.estimatedMaintenanceMargin ?? 0.0)
         }
 
         return PortfolioTotals(
             count: rows.count,
-            marketValue: cleanDecimal(mv, decimals: 2),
-            stockValue: cleanDecimal(stk, decimals: 2),
-            optionValue: cleanDecimal(opt, decimals: 2),
-            costBasis: cleanDecimal(cost, decimals: 2),
-            dayPnL: cleanDecimal(day, decimals: 2),
-            unrealizedPnL: cleanDecimal(unr, decimals: 2),
-            percentOfNetLiquidation: cleanDecimal(pct, decimals: 2),
-            betaWeightedDelta: cleanDecimal(bwd, decimals: 1),
-            estimatedMaintenanceMargin: cleanDecimal(mm, decimals: 2)
+            marketValue: roundDecimalToDouble(mv, decimals: 2),
+            stockValue: roundDecimalToDouble(stk, decimals: 2),
+            optionValue: roundDecimalToDouble(opt, decimals: 2),
+            costBasis: roundDecimalToDouble(cost, decimals: 2),
+            dayPnL: roundDecimalToDouble(day, decimals: 2),
+            unrealizedPnL: roundDecimalToDouble(unr, decimals: 2),
+            percentOfNetLiquidation: roundDecimalToDouble(pct, decimals: 2),
+            betaWeightedDelta: roundDecimalToDouble(bwd, decimals: 1),
+            estimatedMaintenanceMargin: roundDecimalToDouble(mm, decimals: 2)
         )
     }
 
@@ -1317,35 +1386,37 @@ public enum PortfolioCalculator: Sendable {
         quote: Quote? = nil,
         accountNetLiquidation: Double? = nil,
         accountMode: AccountMode = .paper,
-        now: Date = TestClock.canonicalNow
+        now: Date = TestClock.canonicalNow,
+        priceIncrementRule: PriceIncrementRule? = nil
     ) -> PositionClosePlan {
         let totalHeld = abs(position.quantity)
         let resolvedQuantity = min(totalHeld, max(1, closeQuantity ?? totalHeld))
         let isFullClose = resolvedQuantity >= totalHeld
         let closingSide: OrderSide = position.isLong ? .sell : .buy
 
-        let limitPrice: Double?
+        let rawLimitPrice: Double?
         if position.contract.kind == .option {
-            limitPrice = (quote?.markPrice ?? position.marketPrice ?? quote?.midpoint ?? quote?.last)
-                .map { cleanDecimal($0, decimals: 2) }
+            rawLimitPrice = quote?.markPrice ?? position.marketPrice ?? quote?.midpoint ?? quote?.last
         } else {
             let sideQuote = position.isLong ? quote?.bid : quote?.ask
-            limitPrice = (sideQuote ?? quote?.last ?? position.marketPrice)
-                .map { cleanDecimal($0, decimals: 2) }
+            rawLimitPrice = sideQuote ?? quote?.last ?? position.marketPrice
+        }
+        let limitPrice: Double? = rawLimitPrice.map { raw in
+            let snapped = OrderPriceGrid.snap(raw, contract: position.contract, rule: priceIncrementRule)
+            let minTick = OrderPriceGrid.increment(forPrice: max(0.0, snapped), contract: position.contract, rule: priceIncrementRule)
+            return max(minTick, snapped)
         }
 
-        let ordersToCancel: [Order]
-        if isFullClose {
-            ordersToCancel = workingOrders.filter { order in
-                order.status.isWorking
-                    && order.status != .pendingCancel
-                    && order.status != .preCancelled
-                    && !order.isCombo
-                    && orderMatchesPosition(order, position: position)
-            }
-        } else {
-            ordersToCancel = []
+        let liveNonCancelling = workingOrders.filter { order in
+            order.status.isWorking
+                && order.status != .pendingCancel
+                && order.status != .preCancelled
+                && !order.isCombo
+                && orderMatchesPosition(order, position: position)
+                && !isDormantChildOrder(order, in: workingOrders)
         }
+
+        let ordersToCancel: [Order] = isFullClose ? liveNonCancelling : []
 
         let protectiveStops = ordersToCancel.filter { order in
             order.side == closingSide && isStopOrTrailingOrderType(order.orderType)
@@ -1353,11 +1424,11 @@ public enum PortfolioCalculator: Sendable {
 
         let estimatedRealized: Double?
         if let limitPrice {
-            let direction = position.isLong ? 1.0 : -1.0
-            let raw = (limitPrice - position.averagePrice)
-                * Double(resolvedQuantity * position.multiplier)
+            let direction = Decimal(position.isLong ? 1 : -1)
+            let raw = (exactDecimal(limitPrice) - exactDecimal(position.averagePrice))
+                * Decimal(resolvedQuantity * position.multiplier)
                 * direction
-            estimatedRealized = cleanDecimal(raw, decimals: 2)
+            estimatedRealized = roundDecimalToDouble(raw, decimals: 2)
         } else {
             estimatedRealized = nil
         }
@@ -1376,19 +1447,8 @@ public enum PortfolioCalculator: Sendable {
             isTouched: true
         )
 
-        var warnings = OrderDescriber.warnings(
-            closingDraft,
-            quoteAtReview: quote,
-            position: position,
-            context: ReviewWarningContext(
-                accountNetLiquidation: accountNetLiquidation,
-                accountMode: accountMode,
-                ordersCancelledByClose: ordersToCancel
-            )
-        )
-
-        // Ensure every order in `ordersToCancel` (including any stock order matched across exchange differences) produces its close-cancel warning (`now` applied to auction/hours context).
-        for working in ordersToCancel where !warnings.contains(where: { $0.id == "cancel-\(working.id)" }) {
+        var warnings: [ReviewWarning] = []
+        for working in ordersToCancel {
             let desc = OrderDescriber.describe(
                 working,
                 context: OrderDescriptionContext(quote: quote, now: now)
@@ -1400,6 +1460,88 @@ public enum PortfolioCalculator: Sendable {
                     mustTick: true
                 )
             )
+        }
+
+        let baseWarnings = OrderDescriber.warnings(
+            closingDraft,
+            quoteAtReview: quote,
+            position: position,
+            context: ReviewWarningContext(
+                accountNetLiquidation: accountNetLiquidation,
+                accountMode: accountMode,
+                ordersCancelledByClose: [],
+                priceIncrementRule: priceIncrementRule
+            )
+        )
+        for warning in baseWarnings where !warnings.contains(where: { $0.id == warning.id }) {
+            warnings.append(warning)
+        }
+
+        // Non-active session notice when closing outside regular hours or after a half-day 1:00 PM ET close (`core.js:371`, `HOURS-SPEC.md` §1–2).
+        let schedule = position.contract.sessionSchedule()
+        if !closingDraft.tradingHours.covers(schedule.session(at: now)) {
+            warnings.append(
+                ReviewWarning(
+                    id: "session",
+                    text: schedule.statusSentence(
+                        choice: closingDraft.tradingHours,
+                        tif: closingDraft.tif,
+                        now: now
+                    ),
+                    mustTick: false
+                )
+            )
+        }
+
+        // Partial-reduce oversell / overcover warning when remaining uncancelled exit orders exceed held size (`core.js:365-372`).
+        let cancelIds = Set(ordersToCancel.map(\.id))
+        let remainingSameSideAll = liveNonCancelling.filter { order in
+            !cancelIds.contains(order.id) && order.side == closingSide && order.remainingQuantity > 0
+        }
+        var ocaMaxByGroup: [String: Order] = [:]
+        for order in remainingSameSideAll {
+            if let oca = order.ocaGroup, !oca.isEmpty {
+                if let prev = ocaMaxByGroup[oca], prev.remainingQuantity >= order.remainingQuantity {
+                    continue
+                }
+                ocaMaxByGroup[oca] = order
+            }
+        }
+        var seenOCA = Set<String>()
+        var countedSameSide: [Order] = []
+        for order in remainingSameSideAll {
+            if let oca = order.ocaGroup, !oca.isEmpty {
+                if seenOCA.insert(oca).inserted, let chosen = ocaMaxByGroup[oca] {
+                    countedSameSide.append(chosen)
+                }
+            } else {
+                countedSameSide.append(order)
+            }
+        }
+
+        if !countedSameSide.isEmpty {
+            let committedQty = countedSameSide.reduce(0) { $0 + $1.remainingQuantity }
+            let excess = resolvedQuantity - totalHeld + committedQty
+            if excess > 0 {
+                let orderListText = countedSameSide.map { working in
+                    let desc = OrderDescriber.describe(
+                        working,
+                        context: OrderDescriptionContext(quote: quote, now: now)
+                    )
+                    return "\(desc.title) \u{00D7} \(KeelFormat.integer(working.remainingQuantity))"
+                }.joined(separator: ", ")
+                let actionVerb = (closingSide == .sell) ? "sells" : "buys"
+                let tailClause = (closingSide == .sell)
+                    ? "hold: that part would be a short sale."
+                    : "are short: that part would open a long position."
+                warnings.append(
+                    ReviewWarning(
+                        id: "short",
+                        text: "With your working orders (\(orderListText)) this \(actionVerb) \(KeelFormat.integer(excess)) more than you \(tailClause)",
+                        mustTick: true
+                    )
+                )
+            }
         }
 
         return PositionClosePlan(
@@ -1418,14 +1560,57 @@ public enum PortfolioCalculator: Sendable {
 
     // MARK: - Internal Helpers
 
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
+    internal static func exactDecimal(_ value: Double) -> Decimal {
+        guard value.isFinite else { return .zero }
+        if let parsed = Decimal(string: String(value), locale: posixLocale), !parsed.isNaN {
+            return parsed
+        }
+        return Decimal(value)
+    }
+
+    internal static func roundDecimalToDouble(_ sourceInput: Decimal, decimals: Int) -> Double {
+        var source = sourceInput
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &source, max(0, decimals), .plain)
+        let text = NSDecimalString(&rounded, posixLocale)
+        let result = Double(text) ?? NSDecimalNumber(decimal: rounded).doubleValue
+        return result == 0.0 ? 0.0 : result
+    }
+
+    internal static func addMoney(_ lhs: Double, _ rhs: Double, decimals: Int = 2) -> Double {
+        roundDecimalToDouble(exactDecimal(lhs) + exactDecimal(rhs), decimals: decimals)
+    }
+
+    internal static func subtractMoney(_ lhs: Double, _ rhs: Double, decimals: Int = 2) -> Double {
+        roundDecimalToDouble(exactDecimal(lhs) - exactDecimal(rhs), decimals: decimals)
+    }
+
     internal static func cleanDecimal(_ value: Double, decimals: Int) -> Double {
         guard value.isFinite else { return 0.0 }
-        var factor = 1.0
-        for _ in 0..<max(0, decimals) {
-            factor *= 10.0
+        return roundDecimalToDouble(exactDecimal(value), decimals: max(0, decimals))
+    }
+
+    private static func executionTradeDate(_ execution: OrderExecution) -> TradeDate {
+        if let offset = execution.tradeDayOffset {
+            return TradeDate(mockDayOffset: offset)
         }
-        let rounded = (value * factor).rounded() / factor
-        return rounded == 0.0 ? 0.0 : rounded
+        if execution.contract.kind == .option {
+            return SessionSchedule.usEquities.tradeDate(at: execution.timestamp)
+        }
+        return execution.contract.sessionSchedule().tradeDate(at: execution.timestamp)
+    }
+
+    private static func isDormantChildOrder(_ order: Order, in orders: [Order]) -> Bool {
+        guard let parentId = order.parentId, parentId != 0, parentId != order.orderId else {
+            return false
+        }
+        return orders.contains { candidate in
+            candidate.orderId == parentId
+                && candidate.status.isWorking
+                && candidate.filledQuantity == 0
+        }
     }
 
     private static func lookupQuote(symbol: String, in quotes: [String: Quote]) -> Quote? {
@@ -1455,6 +1640,7 @@ public enum PortfolioCalculator: Sendable {
 
     private static func isStopOrTrailingOrderType(_ orderType: String) -> Bool {
         let upper = orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard upper != "TRAIL MIT" else { return false }
         return upper.hasPrefix("STP") || upper.hasPrefix("TRAIL")
     }
 
@@ -1479,8 +1665,8 @@ public enum PortfolioCalculator: Sendable {
         }
 
         let distanceSort: (Order, Order) -> Bool = { lhs, rhs in
-            let lhsPx = orderSortPrice(lhs)
-            let rhsPx = orderSortPrice(rhs)
+            let lhsPx = orderSortPrice(lhs, referencePrice: referencePrice)
+            let rhsPx = orderSortPrice(rhs, referencePrice: referencePrice)
             return abs(lhsPx - referencePrice) < abs(rhsPx - referencePrice)
         }
         entry.sort(by: distanceSort)
@@ -1490,8 +1676,30 @@ public enum PortfolioCalculator: Sendable {
         return PositionOrderLegs(entry: entry, stop: stop, target: target)
     }
 
-    private static func orderSortPrice(_ order: Order) -> Double {
-        order.limitPrice ?? order.auxPrice ?? order.trailStopPrice ?? 0.0
+    private static func orderSortPrice(_ order: Order, referencePrice: Double) -> Double {
+        let upper = order.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if upper.hasPrefix("TRAIL") {
+            if let trailStop = order.trailStopPrice, trailStop > 0 {
+                return trailStop
+            }
+            let offset: Double?
+            if let pct = order.trailingPercent, pct > 0, referencePrice > 0 {
+                offset = referencePrice * (pct / 100.0)
+            } else if let amt = order.auxPrice, amt > 0 {
+                offset = amt
+            } else {
+                offset = nil
+            }
+            if let offset {
+                let addsOffset = (upper == "TRAIL MIT") ? (order.side != .buy) : (order.side == .buy)
+                return referencePrice + (addsOffset ? offset : -offset)
+            }
+            return 0.0
+        }
+        if upper == "STP" || upper == "STP LMT" || upper == "MIT" || upper == "LIT" {
+            return order.auxPrice ?? order.limitPrice ?? 0.0
+        }
+        return order.limitPrice ?? order.auxPrice ?? 0.0
     }
 
     private static func compareGroups(

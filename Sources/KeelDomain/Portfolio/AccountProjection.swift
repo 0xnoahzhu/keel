@@ -348,7 +348,7 @@ public enum AccountProjection: Sendable {
             }
             let diffAsFraction = abs(rawValue - expected)
             let diffAsPercent = abs((rawValue / 100.0) - expected)
-            if diffAsPercent + 0.02 < diffAsFraction {
+            if diffAsPercent < diffAsFraction * 0.25 && diffAsFraction > 1e-4 {
                 return PortfolioCalculator.cleanDecimal(rawValue / 100.0, decimals: 6)
             }
             return PortfolioCalculator.cleanDecimal(rawValue, decimals: 6)
@@ -398,7 +398,8 @@ public enum AccountProjection: Sendable {
                 continue
             }
 
-            if cleanKey.caseInsensitiveCompare("AccountUpdateTime") == .orderedSame {
+            if cleanKey.caseInsensitiveCompare("AccountUpdateTime") == .orderedSame
+                || cleanKey.caseInsensitiveCompare("UpdateAccountTime") == .orderedSame {
                 if resolvedAsOf == nil, let formatted = formatIBTimeToken(cleanValue) {
                     resolvedAsOf = formatted
                 }
@@ -406,7 +407,8 @@ public enum AccountProjection: Sendable {
             }
 
             // If NetLiquidation explicitly reports a non-USD base currency, enforce USD-only scope.
-            if cleanKey.caseInsensitiveCompare("NetLiquidation") == .orderedSame,
+            if (cleanKey.caseInsensitiveCompare("NetLiquidation") == .orderedSame
+                || cleanKey.caseInsensitiveCompare("NetLiquidation-S") == .orderedSame),
                !cleanCurrency.isEmpty,
                cleanCurrency != "USD",
                cleanCurrency != "BASE" {
@@ -594,20 +596,20 @@ public enum AccountProjection: Sendable {
 
         if let liveDay = sanitizeIBPnL(livePnL?.dayPnL) {
             resolvedDay = PortfolioCalculator.cleanDecimal(liveDay, decimals: 2)
-            let deltaFromSnapshot = PortfolioCalculator.cleanDecimal(resolvedDay - snapshot.dayPnL, decimals: 2)
+            let deltaFromSnapshot = PortfolioCalculator.subtractMoney(resolvedDay, snapshot.dayPnL)
             if let liveUnr = sanitizeIBPnL(livePnL?.unrealizedPnL) {
                 resolvedUnrealized = PortfolioCalculator.cleanDecimal(liveUnr, decimals: 2)
             } else {
-                resolvedUnrealized = PortfolioCalculator.cleanDecimal(snapshot.unrealizedPnL + deltaFromSnapshot, decimals: 2)
+                resolvedUnrealized = PortfolioCalculator.addMoney(snapshot.unrealizedPnL, deltaFromSnapshot)
             }
             resolvedRealized = sanitizeIBPnL(livePnL?.realizedPnL)
                 .map { PortfolioCalculator.cleanDecimal($0, decimals: 2) }
                 ?? snapshot.realizedPnL
         } else if let positionRows {
             let totals = PortfolioCalculator.totals(for: positionRows)
-            let delta = PortfolioCalculator.cleanDecimal(totals.dayPnL - snapshot.dayPnL, decimals: 2)
+            let delta = PortfolioCalculator.subtractMoney(totals.dayPnL, snapshot.dayPnL)
             resolvedDay = totals.dayPnL
-            resolvedUnrealized = PortfolioCalculator.cleanDecimal(snapshot.unrealizedPnL + delta, decimals: 2)
+            resolvedUnrealized = PortfolioCalculator.addMoney(snapshot.unrealizedPnL, delta)
             resolvedRealized = sanitizeIBPnL(livePnL?.realizedPnL)
                 .map { PortfolioCalculator.cleanDecimal($0, decimals: 2) }
                 ?? snapshot.realizedPnL
@@ -681,21 +683,23 @@ public enum AccountProjection: Sendable {
         let effectiveScenario = isReplay ? nil : stressScenario
 
         let nl = active.netLiquidation
-        let priorCloseNL = nl - active.dayPnL
+        let priorCloseNL = PortfolioCalculator.subtractMoney(nl, active.dayPnL)
         let dayPct: Double? = (nl.isFinite && nl > 0 && abs(priorCloseNL) > 1e-9)
             ? PortfolioCalculator.cleanDecimal((active.dayPnL / priorCloseNL) * 100.0, decimals: 2)
             : nil
 
-        let cushionBand = MarginCushionBand.classify(
-            excessLiquidity: active.excessLiquidity,
-            netLiquidation: nl
-        )
-        let rawBarPct = (nl > 0 && active.excessLiquidity.isFinite)
+        let cushionBand: MarginCushionBand = isReplay
+            ? .low
+            : MarginCushionBand.classify(
+                excessLiquidity: active.excessLiquidity,
+                netLiquidation: nl
+            )
+        let rawBarPct = (!isReplay && nl > 0 && active.excessLiquidity.isFinite)
             ? (active.excessLiquidity / nl) * 100.0
             : 0.0
         let cushionBarPercent = min(100.0, max(0.0, PortfolioCalculator.cleanDecimal(rawBarPct, decimals: 1)))
 
-        let isMarginLoan = active.isMarginLoan
+        let isMarginLoan = !isReplay && active.isMarginLoan
         let cashCaption = isMarginLoan ? "Cash (margin loan)" : "Cash"
         let asOf = active.asOfLabel ?? "now"
 
@@ -737,7 +741,7 @@ public enum AccountProjection: Sendable {
             formattedValue: KeelFormat.signed(active.dayPnL, decimals: 2),
             subtitle: dayPct.map { KeelFormat.percent($0, decimals: 2) },
             scenarioProjectionText: scenarioArrow(
-                effectiveScenario.map { active.dayPnL + $0.totalPnL },
+                effectiveScenario.map { PortfolioCalculator.addMoney(active.dayPnL, $0.totalPnL) },
                 signed: true
             ),
             helpText: AccountFigureId.dayPnL.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
@@ -749,7 +753,7 @@ public enum AccountProjection: Sendable {
             caption: "Unrealized",
             formattedValue: KeelFormat.signed(active.unrealizedPnL, decimals: 2),
             scenarioProjectionText: scenarioArrow(
-                effectiveScenario.map { active.unrealizedPnL + $0.totalPnL },
+                effectiveScenario.map { PortfolioCalculator.addMoney(active.unrealizedPnL, $0.totalPnL) },
                 signed: true
             ),
             helpText: AccountFigureId.unrealizedPnL.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
@@ -766,8 +770,8 @@ public enum AccountProjection: Sendable {
         let heroExcess = AccountFigureEntry(
             id: .excessLiquidity,
             caption: "Excess liquidity",
-            formattedValue: KeelFormat.decimal(active.excessLiquidity, decimals: 2),
-            subtitle: cushionBand.label,
+            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.excessLiquidity, decimals: 2),
+            subtitle: isReplay ? nil : cushionBand.label,
             scenarioProjectionText: scenarioArrow(effectiveScenario?.excessLiquidityAfter),
             helpText: AccountFigureId.excessLiquidity.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel) + " Click for the margin outlook.",
             isLivePnL: false
@@ -775,7 +779,7 @@ public enum AccountProjection: Sendable {
         let heroBP = AccountFigureEntry(
             id: .buyingPower,
             caption: "Buying power",
-            formattedValue: KeelFormat.decimal(active.buyingPower, decimals: 2),
+            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.buyingPower, decimals: 2),
             scenarioProjectionText: scenarioArrow(effectiveScenario?.buyingPowerAfter),
             helpText: AccountFigureId.buyingPower.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel) + " Click for the margin outlook.",
             isLivePnL: false
@@ -786,7 +790,7 @@ public enum AccountProjection: Sendable {
         let detailCash = AccountFigureEntry(
             id: .cash,
             caption: cashCaption,
-            formattedValue: KeelFormat.decimal(active.cash, decimals: 2),
+            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.cash, decimals: 2),
             helpText: AccountFigureId.cash.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -807,28 +811,28 @@ public enum AccountProjection: Sendable {
         let detailIM = AccountFigureEntry(
             id: .initialMargin,
             caption: "Initial margin",
-            formattedValue: KeelFormat.decimal(active.initialMargin, decimals: 2),
+            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.initialMargin, decimals: 2),
             helpText: AccountFigureId.initialMargin.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let detailMM = AccountFigureEntry(
             id: .maintenanceMargin,
             caption: "Maintenance margin",
-            formattedValue: KeelFormat.decimal(active.maintenanceMargin, decimals: 2),
+            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.maintenanceMargin, decimals: 2),
             helpText: AccountFigureId.maintenanceMargin.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let detailLev = AccountFigureEntry(
             id: .leverage,
             caption: "Leverage",
-            formattedValue: KeelFormat.leverage(active.leverage, decimals: 2),
+            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.leverage(active.leverage, decimals: 2),
             helpText: AccountFigureId.leverage.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let detailDiv = AccountFigureEntry(
             id: .accruedDividends,
             caption: "Accrued dividends",
-            formattedValue: KeelFormat.decimal(active.accruedDividends, decimals: 2),
+            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.accruedDividends, decimals: 2),
             helpText: AccountFigureId.accruedDividends.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -836,19 +840,26 @@ public enum AccountProjection: Sendable {
         let detailItems = [detailCash, detailStock, detailOption, detailIM, detailMM, detailLev, detailDiv]
 
         let normalizedCushion = normalizeCushion(active.cushion, excessLiquidity: active.excessLiquidity, netLiquidation: nl)
-        let cushionPctText = KeelFormat.decimal(normalizedCushion * 100.0, decimals: 1) + "%"
-        let smaText = KeelFormat.decimal(active.sma, decimals: 2)
-        let dayTradesText: String? = active.dayTradesRemaining >= 0
+        let cushionPctText = isReplay
+            ? KeelFormat.emDash
+            : KeelFormat.decimal(normalizedCushion * 100.0, decimals: 1) + "%"
+        let smaText = isReplay
+            ? KeelFormat.emDash
+            : KeelFormat.decimal(active.sma, decimals: 2)
+        let dayTradesText: String? = (!isReplay && active.dayTradesRemaining >= 0)
             ? String(active.dayTradesRemaining)
             : nil
         let upcomingTrades: [Int]
-        if active.dayTradesRemaining < 0 {
+        if isReplay || active.dayTradesRemaining < 0 {
             upcomingTrades = []
         } else if !active.dayTradesRemainingWindow.isEmpty {
             upcomingTrades = Array(active.dayTradesRemainingWindow.prefix(4))
         } else {
             upcomingTrades = Array(repeating: active.dayTradesRemaining, count: 4)
         }
+
+        let effectiveLookAhead = isReplay ? nil : active.lookAhead
+        let effectivePostExpiration = isReplay ? nil : active.postExpiration
 
         let entrySMA = AccountFigureEntry(
             id: .sma,
@@ -861,29 +872,29 @@ public enum AccountProjection: Sendable {
             id: .cushion,
             caption: "Cushion",
             formattedValue: cushionPctText,
-            subtitle: cushionBand.label,
+            subtitle: isReplay ? nil : cushionBand.label,
             helpText: AccountFigureId.cushion.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let entryDayTrades = AccountFigureEntry(
             id: .dayTradesLeft,
             caption: "Day trades left",
-            formattedValue: dayTradesText ?? "Unlimited",
+            formattedValue: isReplay ? KeelFormat.emDash : (dayTradesText ?? "Unlimited"),
             helpText: AccountFigureId.dayTradesLeft.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let entryLookAhead = AccountFigureEntry(
             id: .lookAhead,
             caption: "Next margin change (IB look-ahead)",
-            formattedValue: active.lookAhead.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
-            subtitle: active.lookAhead.map { "at \($0.atLabel) ET" },
+            formattedValue: effectiveLookAhead.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
+            subtitle: effectiveLookAhead.map { "at \($0.atLabel) ET" },
             helpText: AccountFigureId.lookAhead.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let entryPostExp = AccountFigureEntry(
             id: .postExpiration,
             caption: "After the options expiring \(peLabel)",
-            formattedValue: active.postExpiration.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
+            formattedValue: effectivePostExpiration.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
             helpText: AccountFigureId.postExpiration.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -912,15 +923,15 @@ public enum AccountProjection: Sendable {
 
         let outlook = MarginOutlookView(
             lookAheadTitle: "Next margin change (IB look-ahead)",
-            lookAheadWhenLabel: active.lookAhead.map { "at \($0.atLabel) ET" } ?? "",
-            lookAheadInitialMarginText: active.lookAhead.map { KeelFormat.decimal($0.initialMargin, decimals: 2) } ?? KeelFormat.emDash,
-            lookAheadMaintenanceMarginText: active.lookAhead.map { KeelFormat.decimal($0.maintenanceMargin, decimals: 2) } ?? KeelFormat.emDash,
-            lookAheadExcessLiquidityText: active.lookAhead.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
-            lookAheadAvailableFundsText: active.lookAhead.map { KeelFormat.decimal($0.availableFunds, decimals: 2) } ?? KeelFormat.emDash,
+            lookAheadWhenLabel: effectiveLookAhead.map { "at \($0.atLabel) ET" } ?? "",
+            lookAheadInitialMarginText: effectiveLookAhead.map { KeelFormat.decimal($0.initialMargin, decimals: 2) } ?? KeelFormat.emDash,
+            lookAheadMaintenanceMarginText: effectiveLookAhead.map { KeelFormat.decimal($0.maintenanceMargin, decimals: 2) } ?? KeelFormat.emDash,
+            lookAheadExcessLiquidityText: effectiveLookAhead.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
+            lookAheadAvailableFundsText: effectiveLookAhead.map { KeelFormat.decimal($0.availableFunds, decimals: 2) } ?? KeelFormat.emDash,
             lookAheadHelpText: AccountFigureId.lookAhead.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             postExpirationTitle: "After the options expiring \(peLabel)",
-            postExpirationMarginText: active.postExpiration.map { KeelFormat.decimal($0.margin, decimals: 2) } ?? KeelFormat.emDash,
-            postExpirationExcessLiquidityText: active.postExpiration.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
+            postExpirationMarginText: effectivePostExpiration.map { KeelFormat.decimal($0.margin, decimals: 2) } ?? KeelFormat.emDash,
+            postExpirationExcessLiquidityText: effectivePostExpiration.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
             postExpirationHelpText: AccountFigureId.postExpiration.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             cushionText: cushionPctText,
             cushionBand: cushionBand,
