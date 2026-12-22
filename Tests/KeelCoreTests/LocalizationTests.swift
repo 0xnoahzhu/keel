@@ -23,11 +23,11 @@ struct LocalizationTests {
         return specs
     }
 
-    @Test("All 7 required .lproj catalogs load via swift build Bundle.module with complete non-empty key parity and Arabic RTL")
-    func sevenLanguagesBundleModuleParityAndArabicRTL() {
+    @Test("English and Simplified Chinese, and no other language, load via swift build Bundle.module with complete non-empty key parity")
+    func bothLanguagesHaveTheSameKeys() {
         let available = Localizer.availableBundleLanguages()
         #expect(available == Set(SupportedLanguage.allCases))
-        #expect(available.count == 7)
+        #expect(available == [.english, .simplifiedChinese])
 
         let englishLocalizer = Localizer.english
         let englishKeys = Localizer.allKeys(for: .english)
@@ -57,44 +57,23 @@ struct LocalizationTests {
                     #expect((0x30...0x39).contains(scalar.value), "Non-ASCII digit '\(scalar)' in '\(key)' (\(language.rawValue))")
                 }
             }
-
-            // Rule 16: Arabic lays out right-to-left; all other 6 languages lay out left-to-right.
-            if language == .arabic {
-                #expect(language.layoutDirection == .rightToLeft)
-                #expect(language.isRightToLeft)
-                #expect(localizer.layoutDirection == .rightToLeft)
-                #expect(localizer.isRightToLeft)
-            } else {
-                #expect(language.layoutDirection == .leftToRight)
-                #expect(!language.isRightToLeft)
-                #expect(localizer.layoutDirection == .leftToRight)
-                #expect(!localizer.isRightToLeft)
-            }
         }
 
         // Verify distinct translations across non-English locales.
         #expect(Localizer(language: .english).string("page.portfolio") == "Portfolio")
         #expect(Localizer(language: .simplifiedChinese).string("page.portfolio") == "\u{6301}\u{4ED3}\u{4E0E}\u{8BA2}\u{5355}")
-        #expect(Localizer(language: .hindi).string("page.portfolio") == "\u{092A}\u{094B}\u{0930}\u{094D}\u{091F}\u{092B}\u{093C}\u{094B}\u{0932}\u{093F}\u{092F}\u{094B}")
-        #expect(Localizer(language: .spanish).string("page.portfolio") == "Cartera")
-        #expect(Localizer(language: .french).string("page.portfolio") == "Portefeuille")
-        #expect(Localizer(language: .arabic).string("page.portfolio") == "\u{0627}\u{0644}\u{0645}\u{062D}\u{0641}\u{0638}\u{0629}")
-        #expect(Localizer(language: .bengali).string("page.portfolio") == "\u{09AA}\u{09CB}\u{09B0}\u{09CD}\u{099F}\u{09AB}\u{09CB}\u{09B2}\u{09BF}\u{0993}")
     }
 
     @Test("AppLanguageChoice.system resolution, tabular Western ASCII numeral preservation, and non-breaking clock formatting")
     func systemLanguageResolutionAndTabularFormatting() {
-        #expect(SupportedLanguage(resolving: .system, preferredSystemLanguages: ["ar-SA", "en-US"]) == .arabic)
         #expect(SupportedLanguage(resolving: .system, preferredSystemLanguages: ["zh-Hans-US"]) == .simplifiedChinese)
         #expect(SupportedLanguage(resolving: .system, preferredSystemLanguages: ["zh_CN"]) == .simplifiedChinese)
-        #expect(SupportedLanguage(resolving: .system, preferredSystemLanguages: ["hi-IN"]) == .hindi)
-        #expect(SupportedLanguage(resolving: .system, preferredSystemLanguages: ["es-419"]) == .spanish)
-        #expect(SupportedLanguage(resolving: .system, preferredSystemLanguages: ["de-DE", "fr-CA"]) == .french)
-        #expect(SupportedLanguage(resolving: .system, preferredSystemLanguages: ["bn-BD"]) == .bengali)
         #expect(SupportedLanguage(resolving: .system, preferredSystemLanguages: ["ja-JP", "ko-KR"]) == .english)
+        #expect(SupportedLanguage(resolving: .system, preferredSystemLanguages: ["fr-FR", "zh-Hans-CN", "en-US"]) == .simplifiedChinese)
+        #expect(SupportedLanguage(resolving: .system, preferredSystemLanguages: ["ar-SA", "en-GB"]) == .english)
 
-        // Risk 2 & FORMAT.md: formatted numbers in Arabic, Hindi, and Bengali keep Western ASCII tabular digits (0-9) and U+2212 minus.
-        for lang in [SupportedLanguage.arabic, .hindi, .bengali] {
+        // Risk 2 & FORMAT.md: formatted numbers keep the tabular digits 0 to 9 in both languages.
+        for lang in SupportedLanguage.allCases {
             let loc = Localizer(language: lang)
             let reconnectAttempt = loc.format("phrase.tryingToReconnect", 3)
             #expect(reconnectAttempt.contains("3"))
@@ -106,7 +85,7 @@ struct LocalizationTests {
         #expect(nbClock == "4:00\u{00A0}PM\u{00A0}ET")
     }
 
-    @Test("PhraseBook honest provenance, connection banners, T23 today-only cancellations, and AccessibilityLabels in all 7 languages")
+    @Test("PhraseBook honest provenance, connection banners, T23 today-only cancellations, and AccessibilityLabels in both languages")
     func phraseBookAndAccessibilityLabelsAcrossAllLanguages() {
         let enPhrases = PhraseBook.english
         #expect(enPhrases.ibPreview == "IB preview")
@@ -144,7 +123,7 @@ struct LocalizationTests {
         #expect(restoredBanner?.title == "Reconnected at 1:54:05 PM.")
         #expect(restoredBanner?.body == "The connection was down for 2:05. Caught up: 3 one-minute bars and 1 fill.")
 
-        // Verify raw-value formatters and accessibility labels produce non-empty localized output in all 7 languages.
+        // Verify raw-value formatters and accessibility labels produce non-empty localized output in both languages.
         for lang in SupportedLanguage.allCases {
             let loc = Localizer(language: lang)
             let pb = PhraseBook(localizer: loc)

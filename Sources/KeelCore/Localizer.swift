@@ -9,25 +9,13 @@ public enum LayoutDirection: String, Sendable, Hashable, Codable, CaseIterable {
     case rightToLeft
 }
 
-/// Explicit 7-language localization set shipped in `Bundle.module` (`RULES.md` Rule 16).
-///
-/// Arabic (`ar`) resolves to `LayoutDirection.rightToLeft`; price axes, ticker symbols, and tabular numerals
-/// remain formatted with US tabular digits (`KeelFormat`, `U+2212`).
+/// The two languages Keel speaks, shipped in `Bundle.module` (`RULES.md` Rule 16). Both are read from left to right.
 public enum SupportedLanguage: String, Sendable, Hashable, Codable, CaseIterable {
     case english = "en"
     case simplifiedChinese = "zh-Hans"
-    case hindi = "hi"
-    case spanish = "es"
-    case french = "fr"
-    case arabic = "ar"
-    case bengali = "bn"
 
     public var layoutDirection: LayoutDirection {
-        self == .arabic ? .rightToLeft : .leftToRight
-    }
-
-    public var isRightToLeft: Bool {
-        layoutDirection == .rightToLeft
+        .leftToRight
     }
 
     public var localeIdentifier: String {
@@ -42,11 +30,6 @@ public enum SupportedLanguage: String, Sendable, Hashable, Codable, CaseIterable
         switch self {
         case .english: return .english
         case .simplifiedChinese: return .simplifiedChinese
-        case .hindi: return .hindi
-        case .spanish: return .spanish
-        case .french: return .french
-        case .arabic: return .arabic
-        case .bengali: return .bengali
         }
     }
 
@@ -60,16 +43,6 @@ public enum SupportedLanguage: String, Sendable, Hashable, Codable, CaseIterable
             self = .english
         case .simplifiedChinese:
             self = .simplifiedChinese
-        case .hindi:
-            self = .hindi
-        case .spanish:
-            self = .spanish
-        case .french:
-            self = .french
-        case .arabic:
-            self = .arabic
-        case .bengali:
-            self = .bengali
         case .system:
             var matched: SupportedLanguage?
             for candidate in preferredSystemLanguages {
@@ -82,7 +55,7 @@ public enum SupportedLanguage: String, Sendable, Hashable, Codable, CaseIterable
         }
     }
 
-    /// Maps BCP-47 / Apple language tags (`"zh-Hans-US"`, `"ar-SA"`, `"es-419"`, `"fr-CA"`, etc.) to one of Keel's 7 supported languages.
+    /// Maps BCP-47 / Apple language tags (`"zh-Hans-US"`, `"en-GB"`, etc.) to one of Keel's two languages.
     public static func matchLanguageIdentifier(_ rawIdentifier: String) -> SupportedLanguage? {
         let normalized = rawIdentifier
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -97,19 +70,14 @@ public enum SupportedLanguage: String, Sendable, Hashable, Codable, CaseIterable
         switch primarySubtag {
         case "en": return .english
         case "zh": return .simplifiedChinese
-        case "hi": return .hindi
-        case "es": return .spanish
-        case "fr": return .french
-        case "ar": return .arabic
-        case "bn": return .bengali
         default: return nil
         }
     }
 }
 
-/// Seven-language `Bundle.module` string localizer requiring no Xcode-only `.xcstrings` step (`RULES.md` Rule 16, `PLAN.md` §1.3).
+/// `Bundle.module` string localizer for English and Simplified Chinese, requiring no Xcode-only `.xcstrings` step (`RULES.md` Rule 16, `PLAN.md` §1.3).
 public struct Localizer: Sendable, Hashable {
-    /// SwiftPM resource bundle containing all 7 `.lproj/Localizable.strings` catalogs.
+    /// SwiftPM resource bundle containing the `.lproj/Localizable.strings` catalogs.
     public static var resourceBundle: Bundle {
         Bundle.module
     }
@@ -142,10 +110,6 @@ public struct Localizer: Sendable, Hashable {
         language.layoutDirection
     }
 
-    public var isRightToLeft: Bool {
-        language.isRightToLeft
-    }
-
     /// Looks up `key` in `Localizable.strings` for `language`, falling back to `.english` and then `fallback ?? key`.
     public func string(_ key: String, default fallback: String? = nil) -> String {
         let table = Self.catalog(for: language)
@@ -161,7 +125,7 @@ public struct Localizer: Sendable, Hashable {
         return fallback ?? key
     }
 
-    /// Formats a localized template string using POSIX/US tabular digits so `%d` and `%@` arguments preserve Western ASCII numerals across all 7 languages.
+    /// Formats a localized template string using POSIX/US tabular digits so `%d` and `%@` arguments keep the digits 0 to 9 in both languages.
     public func format(_ key: String, _ arguments: any CVarArg...) -> String {
         format(key, arguments: arguments)
     }

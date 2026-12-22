@@ -266,11 +266,11 @@ struct BundlePackagingCheckTests {
         #expect(plist["NSPrincipalClass"] as? String == "NSApplication")
         #expect(plist["CFBundleDevelopmentRegion"] as? String == "en")
 
-        // Rule 16: all 7 supported languages declared in CFBundleLocalizations.
+        // Rule 16: both languages declared in CFBundleLocalizations.
         let localizations = try #require(plist["CFBundleLocalizations"] as? [String])
         let expectedLanguages = SupportedLanguage.allCases.map(\.rawValue)
         #expect(localizations == expectedLanguages)
-        #expect(localizations.count == 7)
+        #expect(localizations == ["en", "zh-Hans"])
 
         // Primary + dark/light icon entries (PLAN.md A11).
         #expect(plist["CFBundleIconFile"] as? String == "AppIcon")
@@ -372,7 +372,7 @@ struct BundlePackagingCheckTests {
         #expect(FileManager.default.fileExists(atPath: outResources.appendingPathComponent("icon-layers.svg").path))
     }
 
-    @Test("scripts/make-app.sh builds ad-hoc signed build/Keel.app with 7 .lproj catalogs and renders every registered snapshot cleanly")
+    @Test("scripts/make-app.sh builds ad-hoc signed build/Keel.app with the .lproj catalogs of both languages and renders every registered snapshot cleanly")
     func makeAppBuildsSignedSelfContainedBundleAndRendersCumulativeSnapshotSuite() async throws {
         let fm = FileManager.default
         let tempDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a11-bundle-smoke")
@@ -403,7 +403,7 @@ struct BundlePackagingCheckTests {
         )
         #expect(signRes.status == 0, "codesign verification failed: \(signRes.stderr)")
 
-        // 3. Verify Contents/ structure, Info.plist, Keel_KeelCore.bundle, 7 .lproj catalogs, and icon resources.
+        // 3. Verify Contents/ structure, Info.plist, Keel_KeelCore.bundle, the .lproj catalogs, and icon resources.
         let contentsURL = appURL.appendingPathComponent("Contents", isDirectory: true)
         let macOSBinaryURL = contentsURL.appendingPathComponent("MacOS/KeelApp", isDirectory: false)
         let resourcesURL = contentsURL.appendingPathComponent("Resources", isDirectory: true)
@@ -417,6 +417,9 @@ struct BundlePackagingCheckTests {
         #expect(bundledPlistData == sourcePlistData)
 
         #expect(fm.fileExists(atPath: resourcesURL.appendingPathComponent("Keel_KeelCore.bundle").path))
+
+        let languageFolders = try fm.subpathsOfDirectory(atPath: resourcesURL.path).filter { $0.hasSuffix(".lproj") }
+        #expect(Set(languageFolders.map { ($0 as NSString).lastPathComponent.lowercased() }) == ["en.lproj", "zh-hans.lproj"])
 
         let expectedEnglishCount = Localizer.allKeys(for: .english).count
         for lang in SupportedLanguage.allCases {

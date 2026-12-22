@@ -81,7 +81,7 @@ struct SettingsAndLockViewModelTests {
                     tried[pane, default: 0] += 1
                 }
             }
-            #expect(tried[.general] == 17)
+            #expect(tried[.general] == 12)
             #expect(tried[.trading] == 7)
             // Eight kinds in three channels without the fixed one, the alert defaults, and the macOS switch.
             #expect(tried[.notifications] == 23 + 12 + 1)
@@ -177,7 +177,7 @@ struct SettingsAndLockViewModelTests {
                 for (pane, texts) in english {
                     #expect(translated[pane]?.keys == texts.keys)
                     for (place, text) in texts
-                    where !Self.isTheSameEverywhere(text) && Self.sameWords[language]?.contains(text) != true {
+                    where !Self.isTheSameEverywhere(text) {
                         // The Gateway's own page is called so in every language.
                         Support.expectTranslated(translated[pane]?[place] ?? "", from: text, language, except: "Lock and Exit")
                     }
@@ -196,12 +196,6 @@ struct SettingsAndLockViewModelTests {
             }
         }
     }
-
-    /// Labels that are written alike in English and in the language.
-    private static let sameWords: [AppLanguageChoice: Set<String>] = [
-        .spanish: ["General", "Host", "Stop"],
-        .french: ["Auto", "Dollars", "Notifications", "Port", "Stop", "1 minute", "5 minutes", "10 minutes", "15 minutes", "30 minutes"]
-    ]
 
     /// Numbers, addresses, names, and the names of the languages in themselves.
     private static func isTheSameEverywhere(_ text: String) -> Bool {
@@ -286,11 +280,8 @@ struct SettingsAndLockViewModelTests {
             #expect(await model.handleStripKey(key(.arrowLeft, .command), on: "NDX") == .focusChip("NDX"))
             #expect(store.settings.marketStripSymbols.first == "NDX", "the first one cannot go further")
 
-            await model.perform(.language(.arabic))
-            #expect(await model.handleStripKey(key(.arrowLeft), on: "NDX") == .focusChip("SPX"))
-            #expect(await model.handleStripKey(key(.arrowLeft, .command), on: "NDX") == .focusChip("NDX"))
+            #expect(await model.handleStripKey(key(.arrowRight, .command), on: "NDX") == .focusChip("NDX"))
             #expect(store.settings.marketStripSymbols == ["SPX", "NDX", "RUT", "VIX"])
-            await model.perform(.language(.english))
 
             #expect(await model.handleStripKey(key(.delete), on: "VIX") == .focusChip("RUT"))
             #expect(await model.handleStripKey(key(.delete), on: "SPX") == .focusChip("NDX"))
@@ -984,7 +975,7 @@ struct SettingsAndLockViewModelTests {
                     #expect(group.rows.map(\.keys) == english.rows.map(\.keys))
                     for (row, before) in zip(group.rows, english.rows) {
                         #expect(Support.isReadable(row.actionDescription))
-                        #expect(row.actionDescription != before.actionDescription || language == .french || language == .spanish)
+                        #expect(row.actionDescription != before.actionDescription)
                     }
                 }
             }

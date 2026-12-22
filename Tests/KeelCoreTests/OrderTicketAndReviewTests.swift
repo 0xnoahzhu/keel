@@ -118,7 +118,7 @@ enum TradingFixture {
 
 /// English words left in a text of a language with another script. Names, codes and typed words are allowed.
 enum EnglishLeftovers {
-    static let scripts: [SupportedLanguage] = [.simplifiedChinese, .hindi, .arabic, .bengali]
+    static let scripts: [SupportedLanguage] = [.simplifiedChinese]
     static let allowed: Set<String> = [
         "AM", "PM", "ET", "IB", "IBKR", "IBEOS", "Keel", "Gateway", "API", "SMART", "ETF", "Nasdaq", "NASDAQ", "NYSE",
         "DAY", "GTC", "IOC", "GTD", "FOK", "OPG", "NVDA", "SPY", "AAPL", "USD", "Delta", "Read", "Only", "LIVE", "PAPER",

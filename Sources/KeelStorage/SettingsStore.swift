@@ -73,39 +73,23 @@ public enum WorkspacePageId: String, Sendable, Hashable, Codable, CaseIterable {
     case notifications
 }
 
-/// UI language choice covering Follow macOS + all 7 required localizations (`RULES.md` Rule 16, `settings.js` line 90).
+/// UI language choice: Follow macOS, English, or Simplified Chinese (`RULES.md` Rule 16).
 public enum AppLanguageChoice: String, Sendable, Hashable, Codable, CaseIterable {
     case system = "system"
     case english = "en"
     case simplifiedChinese = "zh-Hans"
-    case hindi = "hi"
-    case spanish = "es"
-    case french = "fr"
-    case arabic = "ar"
-    case bengali = "bn"
 
     /// Supported explicit bundle `.lproj` localizations (Rule 16).
-    public static let supportedBundleLanguages: [AppLanguageChoice] = [
-        .english, .simplifiedChinese, .hindi, .spanish, .french, .arabic, .bengali
-    ]
+    public static let supportedBundleLanguages: [AppLanguageChoice] = [.english, .simplifiedChinese]
 
+    /// A code Keel does not have, such as one of the languages it once offered, follows macOS.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
         let raw = try container.decode(String.self).trimmingCharacters(in: .whitespacesAndNewlines)
         switch raw {
-        case "system": self = .system
         case "en": self = .english
         case "zh", "zh-Hans", "zh_CN": self = .simplifiedChinese
-        case "hi": self = .hindi
-        case "es": self = .spanish
-        case "fr": self = .french
-        case "ar": self = .arabic
-        case "bn": self = .bengali
-        default:
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "Unsupported Keel language code '\(raw)'."
-            )
+        default: self = .system
         }
     }
 
@@ -119,17 +103,7 @@ public enum AppLanguageChoice: String, Sendable, Hashable, Codable, CaseIterable
         case .system: return "Follow macOS"
         case .english: return "English"
         case .simplifiedChinese: return "\u{7B80}\u{4F53}\u{4E2D}\u{6587}"
-        case .hindi: return "\u{0939}\u{093F}\u{0928}\u{094D}\u{0926}\u{0940}"
-        case .spanish: return "Espa\u{00F1}ol"
-        case .french: return "Fran\u{00E7}ais"
-        case .arabic: return "\u{0627}\u{0644}\u{0639}\u{0631}\u{0628}\u{064A}\u{0629}"
-        case .bengali: return "\u{09AC}\u{09BE}\u{0982}\u{09B2}\u{09BE}"
         }
-    }
-
-    /// True when the resolved language lays out right-to-left (`Arabic`, Rule 16).
-    public var isRightToLeft: Bool {
-        self == .arabic
     }
 }
 

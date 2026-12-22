@@ -92,15 +92,8 @@ public struct SlotTemplate: Sendable, Hashable {
 
 extension Localizer {
     /// Fills the named slots of a catalog text.
-    ///
-    /// In a right-to-left language every slot is isolated (`FSI` … `PDI`), so a symbol, a signed number or a clock time
-    /// keeps its own direction inside the sentence.
     public func slotted(_ key: String, _ values: [String: String] = [:]) -> String {
-        let template = SlotTemplate(string(key))
-        guard isRightToLeft else {
-            return template.filled(values)
-        }
-        return template.filled(values.mapValues { $0.isEmpty ? $0 : "\u{2068}\($0)\u{2069}" })
+        SlotTemplate(string(key)).filled(values)
     }
 
     /// Picks the singular or the plural text and fills `{n}`.
@@ -111,7 +104,7 @@ extension Localizer {
 
 // MARK: - Dates in the User's Language
 
-/// Day names and dates in the seven languages, always with the digits 0 to 9.
+/// Day names and dates in the user's language, always with the digits 0 to 9.
 public struct WorkspaceDayNames: Sendable, Hashable {
     public let language: SupportedLanguage
 

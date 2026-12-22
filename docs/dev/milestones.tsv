@@ -40,7 +40,8 @@ A19	refactor(app): take the book, trades, options and the order window from the 
 A20	refactor(app): take the preview panel from the broker	ui
 A21	fix(app): repair the commands of macOS and what the walk through the app showed	ui
 A22	refactor(core): shut the boundary between the interface and the simulated market	ui
-A10	feat(app): complete 7-language RTL localization, accessibility, and consistency pass	ui
+A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
+A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
 T09	feat(wire): add IBTransport, v100 framing, classic and protobuf wire codecs	logic
 T10	feat(wire): add typed classic and protobuf IB request and event schemas	logic

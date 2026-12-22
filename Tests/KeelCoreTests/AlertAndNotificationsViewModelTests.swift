@@ -7,7 +7,7 @@ import Testing
 
 /// What the tests of the alert window, the notifications, the settings, and the lock screen share.
 enum WorkspaceTestSupport {
-    static let translations: [AppLanguageChoice] = [.simplifiedChinese, .hindi, .spanish, .french, .arabic, .bengali]
+    static let translations: [AppLanguageChoice] = [.simplifiedChinese]
 
     /// Runs `body` with a started store at the canonical moment, Friday, December 4, 1:52 PM ET.
     @MainActor
@@ -61,7 +61,7 @@ enum WorkspaceTestSupport {
         }
     }
 
-    /// English words of `english` that are still in its translation, apart from names and words both languages share.
+    /// English words of `english` that are still in its translation, apart from names and terms.
     private static func leftInEnglish(
         _ translation: String,
         from english: String,
@@ -72,7 +72,6 @@ enum WorkspaceTestSupport {
         }
         return words(translation).intersection(words(english))
             .subtracting(namesAndTerms)
-            .subtracting(sharedWords[language] ?? [])
     }
 
     private static let namesAndTerms: Set<String> = [
@@ -80,14 +79,6 @@ enum WorkspaceTestSupport {
         "briefing", "com", "analyst", "actions", "dow", "jones", "keel", "ibkr", "gateway", "nasdaq", "arca", "spy", "usd",
         "spx", "ndx", "rut", "vix", "command", "macos", "mac", "tws", "mobile", "flex", "query", "xml", "csv", "api", "opra", "touch",
         "pin", "early", "delete"
-    ]
-    private static let sharedWords: [AppLanguageChoice: Set<String>] = [
-        .french: [
-            "active", "auto", "budget", "client", "distance", "dollars", "incorrect", "min", "mini", "minutes", "notifications",
-            "options", "page", "points", "position", "positions", "scanners", "session", "six", "trading", "type", "version", "visible",
-            "volume"
-        ],
-        .spanish: ["min", "regular", "trading"]
     ]
 }
 
@@ -190,11 +181,6 @@ struct AlertAndNotificationsViewModelTests {
             #expect(window.handleKey(key(.tab)) == .focus(.value))
             #expect(window.handleKey(key(.return)) == .save)
             #expect(window.handleKey(key(.return, editing: true)) == .save)
-
-            try await store.changeSetting(.language(.arabic))
-            _ = window.chooseKind(.risesAbove)
-            #expect(window.handleKey(key(.arrowLeft)) == .handled)
-            #expect(window.kind == .fallsBelow)
         }
     }
 
@@ -1157,7 +1143,7 @@ struct AlertAndNotificationsViewModelTests {
         try await Support.withStore { store in
             let model = NotificationsViewModel(store: store)
             #expect(await store.lockWorkspace())
-            for language in [AppLanguageChoice.english, .arabic] {
+            for language in [AppLanguageChoice.english, .simplifiedChinese] {
                 try await store.changeSetting(.language(language))
                 model.chooseCategory(.all)
                 let rows = model.pageGroups.flatMap(\.rows)

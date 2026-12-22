@@ -97,14 +97,14 @@ A08	alert-window-average
 A08	alert-window-invalid
 A08	alert-window-subject-menu
 A08	alert-window-small
-A08	alert-window-arabic
+A08	alert-window-chinese
 A08	bell-popover
 A08	bell-popover-alerts
 A08	bell-popover-all-read
 A08	bell-popover-undo
 A08	bell-popover-sounded
 A08	bell-popover-move-level
-A08	bell-popover-arabic
+A08	bell-popover-chinese
 A08	notifications-page
 A08	notifications-page-reject
 A08	notifications-page-alert
@@ -113,7 +113,7 @@ A08	notifications-page-undo
 A08	notifications-page-empty
 A08	notifications-page-menu
 A08	notifications-page-narrow
-A08	notifications-page-arabic
+A08	notifications-page-chinese
 A04	trade-book-and-tape
 A04	trade-news
 A04	trade-news-reader

@@ -307,15 +307,15 @@ struct OrderWindowAndPaletteTests {
         await store.shutdown()
     }
 
-    @Test("Arabic RTL layout propagation and headless Light/Dark snapshot rendering across A06 TradingSnapshots")
-    func arabicRTLAndHeadlessLightDarkSnapshots() async throws {
+    @Test("Simplified Chinese keeps the digits 0 to 9, and the pictures of the order window render in Light and Dark")
+    func chineseDigitsAndHeadlessLightDarkSnapshots() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         let clock = TestClock()
-        var rtlSettings = KeelSettings()
-        rtlSettings.language = .arabic
+        var settings = KeelSettings()
+        settings.language = .simplifiedChinese
         let (store, tempDir) = try await KeelStore.makeInMemoryTestStore(
             clock: clock,
-            initialSettings: rtlSettings
+            initialSettings: settings
         )
         defer { try? FileManager.default.removeItem(at: tempDir) }
         try await store.start()
@@ -326,9 +326,8 @@ struct OrderWindowAndPaletteTests {
         winCtrl.syncFromStore()
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
 
-        #expect(winCtrl.orderWindowSheetController.theme.layoutDirection == .rightToLeft)
-        let arabicHeader = try #require(winCtrl.orderWindowSheetController.currentTicketViewModel?.header)
-        for scalar in arabicHeader.lastText.unicodeScalars where CharacterSet.decimalDigits.contains(scalar) {
+        let header = try #require(winCtrl.orderWindowSheetController.currentTicketViewModel?.header)
+        for scalar in header.lastText.unicodeScalars where CharacterSet.decimalDigits.contains(scalar) {
             #expect((0x30...0x39).contains(scalar.value))
         }
         await store.shutdown()

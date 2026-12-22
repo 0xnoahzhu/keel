@@ -305,7 +305,7 @@ public struct AlertTexts: Sendable, Hashable {
             guard let slots = EngineText.englishTemplate(key).slots(in: line) else { continue }
             return SlotTemplate(localizer.string(key)).pieces.map { piece in
                 guard case .slot(let name) = piece, let value = slots[name], value != fieldMark else { return piece }
-                return .literal(localizer.isRightToLeft ? "\u{2068}\(value)\u{2069}" : value)
+                return .literal(value)
             }
         }
         return english
@@ -892,13 +892,11 @@ public final class AlertWindowViewModel {
             return .handled
         }
         guard !event.isEditingText, event.modifiers.isEmpty else { return .ignored }
-        // Arabic runs from the right: Left goes forward there.
-        let forward = localizer.isRightToLeft ? -1 : 1
         switch event.key {
         case .arrowRight:
-            moveKind(by: forward)
+            moveKind(by: 1)
         case .arrowLeft:
-            moveKind(by: -forward)
+            moveKind(by: -1)
         case .arrowDown:
             moveGroup(by: 1)
         case .arrowUp:

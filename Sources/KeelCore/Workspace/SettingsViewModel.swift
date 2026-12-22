@@ -210,8 +210,7 @@ public struct MarketStripChipLayout: Sendable, Hashable {
         self.availableWidth = availableWidth
     }
 
-    /// The leading top corner of each chip, by its index in `widths`, when the chips stand in `order`. `x` runs in reading
-    /// direction: from the left, or from the right in Arabic.
+    /// The leading top corner of each chip, by its index in `widths`, when the chips stand in `order`.
     public func positions(order: [Int]) -> [ChartPoint] {
         var places = Array(repeating: ChartPoint(x: 0, y: 0), count: widths.count)
         var x = 0.0
@@ -594,8 +593,7 @@ public final class SettingsViewModel {
     /// Keys on a chip: Left and Right go to its neighbor, with Command they move the chip, Delete removes it.
     public func handleStripKey(_ event: KeyInputEvent, on symbol: String) async -> MarketStripKeyOutcome {
         guard let index = stripSymbols.firstIndex(of: symbol) else { return .ignored }
-        // Arabic runs from the right: Left goes forward there.
-        let step = (event.key == .arrowLeft) == localizer.isRightToLeft ? 1 : -1
+        let step = event.key == .arrowRight ? 1 : -1
         switch (event.key, event.modifiers) {
         case (.arrowLeft, []), (.arrowRight, []):
             let next = index + step

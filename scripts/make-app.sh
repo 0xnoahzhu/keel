@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Assembles and ad-hoc signs build/Keel.app with the compiled SwiftPM KeelApp binary,
 # Sources/KeelApp/Resources/Info.plist, compiled multi-size .icns + layered AppIcon.icon
-# resources from design/icon/ (via scripts/build-icons.py), and all 7 .lproj localizations.
+# resources from design/icon/ (via scripts/build-icons.py), and the .lproj folders of both languages.
 #
 # Usage: zsh scripts/make-app.sh [--output <path/to/Keel.app>] [--bin-dir <prebuilt-bin-dir>]
 set -euo pipefail
@@ -68,9 +68,11 @@ if [ ! -d "$BIN_DIR/Keel_KeelCore.bundle" ]; then
   exit 1
 fi
 cp -R "$BIN_DIR/Keel_KeelCore.bundle" "$RES_DIR/Keel_KeelCore.bundle"
+# An older build folder can still hold languages that are gone: only the two are shipped.
+find "$RES_DIR/Keel_KeelCore.bundle" -type d -name '*.lproj' ! -iname 'en.lproj' ! -iname 'zh-Hans.lproj' -prune -exec rm -rf {} +
 
-# Bundle all 7 required .lproj localization folders (Rule 16)
-for lang in en zh-Hans hi es fr ar bn; do
+# Bundle the .lproj folders of both languages (Rule 16)
+for lang in en zh-Hans; do
   mkdir -p "$RES_DIR/$lang.lproj"
   cp "$REPO_ROOT/Sources/KeelCore/Resources/$lang.lproj/Localizable.strings" \
      "$RES_DIR/$lang.lproj/Localizable.strings"

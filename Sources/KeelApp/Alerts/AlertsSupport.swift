@@ -373,9 +373,8 @@ public final class AlertsMenuPresenter {
 
     /// Opens a menu under a button.
     func open(_ lines: [AlertsMenuLine], under button: NSView) {
-        let isRightToLeft = store.localizer.isRightToLeft
         let corner = CGPoint(
-            x: isRightToLeft ? button.bounds.maxX : button.bounds.minX,
+            x: button.bounds.minX,
             y: button.isFlipped ? button.bounds.maxY : button.bounds.minY
         )
         open(lines, at: corner, in: button)
@@ -386,10 +385,7 @@ public final class AlertsMenuPresenter {
         guard !lines.isEmpty else { return }
         self.lines = lines
         keySurface = AlertsSurfaceView.keySurface(around: view)
-        var origin = rootView.map { view.convert(point, to: $0) } ?? view.convert(point, to: nil)
-        if store.localizer.isRightToLeft {
-            origin.x -= KeelMenuView(rows: rows).intrinsicContentSize.width
-        }
+        let origin = rootView.map { view.convert(point, to: $0) } ?? view.convert(point, to: nil)
         store.presentContextMenu(ContextMenuOverlay(x: Double(origin.x), y: Double(origin.y), items: specs))
     }
 

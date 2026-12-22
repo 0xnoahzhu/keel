@@ -77,8 +77,8 @@ public enum AlertsSnapshots {
         SnapshotCase(name: "alert-window-small", size: CGSize(width: 960, height: 600)) { ctx in
             await openWindow(ctx, .symbol("NVDA"))
         },
-        SnapshotCase(name: "alert-window-arabic") { ctx in
-            try await ctx.store.setLanguage(.arabic)
+        SnapshotCase(name: "alert-window-chinese") { ctx in
+            try await ctx.store.setLanguage(.simplifiedChinese)
             await openWindow(ctx, .symbol("NVDA"))
         }
     ]
@@ -145,8 +145,8 @@ public enum AlertsSnapshots {
                 model.beginMovingLevel(of: first.id)
             }
         },
-        SnapshotCase(name: "bell-popover-arabic") { ctx in
-            try await ctx.store.setLanguage(.arabic)
+        SnapshotCase(name: "bell-popover-chinese") { ctx in
+            try await ctx.store.setLanguage(.simplifiedChinese)
             openBell(ctx, tab: .alerts)
         }
     ]
@@ -210,8 +210,8 @@ public enum AlertsSnapshots {
         SnapshotCase(name: "notifications-page-narrow", size: CGSize(width: 1_080, height: 700)) { ctx in
             await select(.reject, in: openPage(ctx))
         },
-        SnapshotCase(name: "notifications-page-arabic") { ctx in
-            try await ctx.store.setLanguage(.arabic)
+        SnapshotCase(name: "notifications-page-chinese") { ctx in
+            try await ctx.store.setLanguage(.simplifiedChinese)
             await select(.reject, in: openPage(ctx))
         }
     ]

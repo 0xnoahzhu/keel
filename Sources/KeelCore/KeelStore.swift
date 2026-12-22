@@ -319,7 +319,7 @@ public enum KeelStoreOrderGateError: Error, Sendable, Hashable, CustomStringConv
 // MARK: - KeelStore (`@MainActor` Central Workspace Coordinator)
 
 /// Central `@MainActor` application store coordinating `KeelBroker`, `KeelStorage`, `ReplayEngine`, `AlertEvaluator`,
-/// `MarketStripViewModel`, `CommandRouter`, 7-language `Localizer`, and silent-in-test `SystemEffects` (`PLAN.md` §1.3, §1.5, T15).
+/// `MarketStripViewModel`, `CommandRouter`, two-language `Localizer`, and silent-in-test `SystemEffects` (`PLAN.md` §1.3, §1.5, T15).
 ///
 /// Contains zero `AppKit`, `SwiftUI`, `KeelWire`, `KeelIB`, or `Network` imports (`RULES.md` Rules 2, 12, 13).
 @MainActor

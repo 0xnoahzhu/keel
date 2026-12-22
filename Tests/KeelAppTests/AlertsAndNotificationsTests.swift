@@ -390,23 +390,6 @@ struct AlertsAndNotificationsTests {
         }
     }
 
-    @Test("Arabic mirrors the window and its arrow keys, but not the time of the chart")
-    func rightToLeft() async throws {
-        try await withApp { app in
-            try await app.store.setLanguage(.arabic)
-            await app.openAlertWindow("NVDA")
-            let body = app.sheet.bodyView
-            #expect(body.previewColumn.frame.minX > body.bounds.midX)
-            #expect(body.saveButton.frame.maxX < body.bounds.midX)
-            #expect(body.saveButton.frame.minX < body.cancelButton.frame.minX)
-            let first = try #require(app.form.grid.buttonView(.risesAbove))
-            let second = try #require(app.form.grid.buttonView(.fallsBelow))
-            #expect(second.frame.maxX < first.frame.minX)
-            try await app.press(.left)
-            #expect(app.sheet.viewModel?.kind == .fallsBelow)
-        }
-    }
-
     @Test("An open menu keeps its keys, Escape closes only the menu, and Return on a button that has the keyboard is the button's")
     func keysOfMenusAndButtons() async throws {
         try await withApp { app in

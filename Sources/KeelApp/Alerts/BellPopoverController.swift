@@ -105,7 +105,7 @@ public final class BellPopoverController: NSViewController {
                 height: min(Self.preferredBodySize.height, max(240, placementBounds.maxY - anchor.maxY - 20))
             ),
             preferredSide: .bottom,
-            alignment: store.localizer.isRightToLeft ? .start : .end,
+            alignment: .end,
             bounds: placementBounds
         )
     }

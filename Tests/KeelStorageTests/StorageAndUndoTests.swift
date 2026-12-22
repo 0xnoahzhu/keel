@@ -297,18 +297,23 @@ struct StorageAndUndoTests {
         #expect(defaults.alertConfiguration.redactLockedNotifications)
         #expect(!defaults.alertConfiguration.allowIndexAlerts)
 
-        // All 7 Rule 16 languages + `system` round-trip, with Arabic marked RTL.
-        #expect(AppLanguageChoice.supportedBundleLanguages.count == 7)
+        // Both languages round-trip.
+        #expect(AppLanguageChoice.supportedBundleLanguages == [.english, .simplifiedChinese])
         for lang in AppLanguageChoice.supportedBundleLanguages {
             _ = try await settingsStore.setLanguage(lang)
             #expect(try await settingsStore.current().language == lang)
-            #expect(lang.isRightToLeft == (lang == .arabic))
         }
 
         // Mockup `"zh"` alias decodes cleanly to `.simplifiedChinese`.
         let zhAliasData = Data(#""zh""#.utf8)
         let decodedZh = try JSONDecoder().decode(AppLanguageChoice.self, from: zhAliasData)
         #expect(decodedZh == .simplifiedChinese)
+
+        // A language Keel no longer has follows macOS instead of making the settings unreadable.
+        for removed in ["hi", "es", "fr", "ar", "bn"] {
+            let data = Data("\"\(removed)\"".utf8)
+            #expect(try JSONDecoder().decode(AppLanguageChoice.self, from: data) == .system)
+        }
 
         // Trading hours defaults allow Regular and Extended, rejecting Early and Early + Day (`HOURS-SPEC.md` §2).
         _ = try await settingsStore.setDefaultTradingHours(.extended)
@@ -372,7 +377,7 @@ struct StorageAndUndoTests {
         _ = try await undoStack.redo()
         let reloadedSettings = try await SettingsStore(diskStore: diskStore).load()
         #expect(reloadedSettings.marketStripSymbols.prefix(4) == ["VIX", "NDX", "SPX", "RUT"])
-        #expect(reloadedSettings.language == .bengali)
+        #expect(reloadedSettings.language == .simplifiedChinese)
     }
 
     // MARK: - 3. 90-Day Notification Pruning While Preserving OrderLedger Fills

@@ -55,11 +55,6 @@
     <array>
         <string>en</string>
         <string>zh-Hans</string>
-        <string>hi</string>
-        <string>es</string>
-        <string>fr</string>
-        <string>ar</string>
-        <string>bn</string>
     </array>
     <key>CFBundleName</key>
     <string>Keel</string>
