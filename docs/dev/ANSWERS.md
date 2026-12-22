@@ -40,3 +40,10 @@
 - Identity: quotes, books, prints, bars and greeks are kept by `Contract.id` everywhere above the broker, never by symbol.
 - Ready-made English text in the domain and broker models (`timeLabel`, `label`, `longLabel`, `extraLabel`, `asOfLabel` and the like) is for logs, tests and the simulated data. View models and views build what the user reads from the raw value, through the localizer, in the user's language (rule 16). Text that comes from IB itself (headlines, articles, bulletins, error messages, company names) is shown as it is.
 - T13, the scanners: six presets, as built.
+
+## Added 2026-12-21, what the owner's paper Gateway answered
+
+- `docs/dev/GATEWAY-FACTS.md` holds what a real paper Gateway answered. Read it for every milestone that touches hours, orders, previews, quotes, search, news, scanners, the account, the connection or the IB adapter (`T10`, `T11`, `T12`, `T15` to `T20`, `T22`, `A06`, `A07`, `A09`, `A11`). Where it differs from a design document, it wins. Only the coordinator talks to that Gateway: rule 13 stands, no session and no test opens a connection.
+- `T10` and `T11`: prices, sizes and volumes are read as decimals, fractions included; `-1` with size 0 is "no quote"; error 165 is an empty scanner list; 2152 is a note. A preview waits for the answer with margins and joins the warning, the suggested size and a following 201 to it.
+- `T12`: the mock gateway answers in the recorded forms: the hour strings, the two-step preview, the refusals 387, 10052, 10168 and 201, the metadata in front of headlines.
+- `T20`: index quotes fall back to delayed data when 10168 or 354 comes, and are marked as delayed.

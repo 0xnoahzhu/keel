@@ -172,6 +172,19 @@ public protocol KeelBroker: Sendable {
 - **Change:** `Sources/KeelDomain/Broker/{KeelBroker,BrokerModels,BrokerEvents}.swift`, `Sources/KeelDomain/Broker/BrokerEventHub.swift` (new), `Sources/KeelSimulate/` where the protocol asks for it, `Tests/KeelDomainTests/BrokerEventHubTests.swift` (new), `Tests/KeelSimulateTests/`.
 - **Test:** TSLA stock and a TSLA option subscribed together give events that differ by contract id; a stopped live bar sends nothing more and frees its line, a second reader keeps it alive; a late caller of `events()` first gets the current state; a reader that does not read for 10,000 quotes still gets every execution, and at most one waiting quote per contract; the schedule names Thu Nov 26 2026 a holiday and Fri Nov 27 2026 a half day; every ready-made text has its raw value.
 
+### T22 — Hours, Option Sessions and Search as the Paper Gateway Really Answers (`logic`, built right after `T21`)
+- **Goal:** Make the finished logic agree with `docs/dev/GATEWAY-FACTS.md`:
+  1. The recorded hour strings become golden tests of `HoursParser` and `SessionSchedule`: stocks; the last listed day, whose `liquidHours` is the whole span; the half day; the closed days; the weekend range of `EARLY`; both kinds of option strings; the index in Central time.
+  2. Options take their sessions from their own contract details. An option whose `tradingHours` go beyond the regular session has an extended session (7:30 to 9:25 AM and until 4:15 PM, closed from 9:25 to 9:30 AM); the others trade in regular hours only. `SessionSchedule.usOptions` stays the fallback while no details are known. The session at a moment, the next open and close, the sentences and the sessions of an alert on an option follow from it.
+  3. The order rules offer Regular hours and Extended hours (`outsideRth`) for an option with an extended session, as `HOURS-SPEC.md` section 2 now says; for the others the read-only line stays. Early and Early + Day never apply to an option.
+  4. Symbol search turns `.`, `/` and `-` before a share class into a space before it asks.
+  5. Paper or live comes from the account number (paper numbers start with D), never from the port.
+  6. The cushion is ExcessLiquidity divided by NetLiquidation, never IB's rounded field.
+  7. The simulated data: options on AAPL, TSLA, SPY, QQQ, F and PFE have the extended session, all others do not; their bars and quotes follow it.
+- **Read:** `docs/dev/{RULES,ANSWERS,GATEWAY-FACTS}.md`, `design/docs/HOURS-SPEC.md`, `Sources/KeelDomain/Hours/`, `Sources/KeelDomain/Orders/`, `Sources/KeelSimulate/`.
+- **Change:** `Sources/KeelDomain/{Hours,Orders,Alerts,Portfolio}/` and `Sources/KeelSimulate/` where the points above ask for it, and their tests.
+- **Test:** each point above, the golden strings word for word; Tue Dec 22 2026 at 7:29, 7:30, 9:25, 9:30 AM, 4:00, 4:14 and 4:15 PM for an AAPL and a KO option; an AAPL option order with Extended hours passes the checks and a KO option order cannot choose it.
+
 ### T15 — Localization (7 Languages + RTL), Store, Replay Engine, and Menu Router (`logic`)
 - **Goal:** Create `KeelCore` (zero `AppKit`/`KeelWire`/`KeelIB` imports, Rule 12) with 7-language `Bundle.module` localization (`en`, `zh-Hans`, `hi`, `es`, `fr`, `ar` RTL, `bn`, Rule 16), `PhraseBook`, `AccessibilityLabels`, silent-in-test `SystemEffects` (Rule 15), `ReplayEngine`, `MarketStripViewModel`, `CommandRouter` (menus/shortcuts/`Escape`), and `@MainActor KeelStore` (defaulting to Portfolio launch page per `FEATURE-SPEC` §2, §8).
 - **Read:** `docs/dev/RULES.md` (Rules 12, 15, 16), `design/docs/{FEATURE-SPEC,HOURS-SPEC,LIQUID-GLASS-RULES}.md` (`FEATURE-SPEC` §1–3, §8, §9.1, §9.5–9.6), `design/kit/GLASS-KIT.md`, `design/r13/{FORMAT,TOOLBAR-FIX}.md`, `design/mockup-src/app/core.js`, `design/mockup-src/app/parts/{chrome,strip,timeline}.js`.
