@@ -42,10 +42,11 @@ private final class BrokerEventTap: Sendable {
     }
 
     private func drainToYieldedWatermark() async {
-        let target = broker.yieldedEventCount(for: streamId)
         while !readerTask.isCancelled {
+            let pending = broker.pendingEventCount(for: streamId)
+            let delivered = broker.deliveredEventCount(for: streamId)
             let current = buffer.mutex.withLock { $0.totalReceived }
-            if current >= target {
+            if pending == 0 && current >= delivered {
                 break
             }
             await Task.yield()
@@ -116,10 +117,10 @@ struct SimulatedBrokerTests {
         #expect(acct1.dayPnL != acct0.dayPnL)
 
         let tick1Events = await tap.snapshot()
-        #expect(tick1Events.contains { if case .quoteUpdated(let q) = $0 { return q.symbol == "NVDA" } else { return false } })
-        #expect(tick1Events.contains { if case .depthUpdated(let b) = $0 { return b.symbol == "NVDA" && b.bids.count == 10 } else { return false } })
-        #expect(tick1Events.contains { if case .tradePrint(let sym, _) = $0 { return sym == "NVDA" } else { return false } })
-        #expect(tick1Events.contains { if case .liveBarUpdated(let c, let iv, _) = $0 { return c.symbol == "NVDA" && iv == .minute5 } else { return false } })
+        #expect(tick1Events.contains { if case .quoteUpdated(let cid, let q) = $0 { return cid == nvda.id && q.symbol == "NVDA" } else { return false } })
+        #expect(tick1Events.contains { if case .depthUpdated(let cid, let b) = $0 { return cid == nvda.id && b.symbol == "NVDA" && b.bids.count == 10 } else { return false } })
+        #expect(tick1Events.contains { if case .tradePrint(let cid, _) = $0 { return cid == nvda.id } else { return false } })
+        #expect(tick1Events.contains { if case .liveBarUpdated(let c, let iv, let ext, _) = $0 { return c.id == nvda.id && iv == .minute5 && !ext } else { return false } })
         #expect(tick1Events.contains { if case .accountPnLUpdated = $0 { return true } else { return false } })
 
         // Enable Hold Prices -> advancing TestClock by 6.0s (4 intervals) holds tick & prices steady.
@@ -950,6 +951,306 @@ struct SimulatedBrokerTests {
         #expect(unwrappedSummary.subscriptionsPreservedByGateway)
 
         await tap.stop()
+        await broker.disconnect()
+    }
+
+    // MARK: - 9. T21 Contract Identity (TSLA Stock vs TSLA Option), Ref-Counted Live Bars & Subscriptions, and Late/Slow Event Streams
+
+    @Test("TSLA stock and a TSLA option subscribed together emit distinct Contract.id events across quotes, depth, prints, live bars, and greeks")
+    func tslaStockAndOptionSubscriptionsDifferByContractId() async throws {
+        let clock = TestClock(now: TestClock.canonicalNow)
+        let broker = SimulatedBroker(clock: clock)
+        let tap = BrokerEventTap(broker: broker)
+        try await broker.connect()
+
+        let tslaStock = try #require(CanonicalMarket.contract(for: "TSLA"))
+        let tslaOption = CanonicalMarket.heldTSLAPutContract
+        #expect(tslaStock.symbol == "TSLA")
+        #expect(tslaOption.symbol == "TSLA")
+        #expect(tslaStock.id == "stock:TSLA")
+        #expect(tslaOption.id == "TSLA-20261218-340-P")
+        #expect(tslaStock.id != tslaOption.id)
+
+        await tap.clear()
+        await broker.subscribeQuotes([tslaStock, tslaOption])
+        await broker.subscribeDepth(tslaStock, rows: 5)
+        await broker.subscribeDepth(tslaOption, rows: 5)
+        await broker.subscribeTimeAndSales(tslaStock)
+        await broker.subscribeTimeAndSales(tslaOption)
+        _ = try await broker.bars(
+            contract: tslaStock,
+            interval: .minute5,
+            query: .latest(count: 6),
+            extendedHours: true,
+            keepUpToDate: true
+        )
+        _ = try await broker.bars(
+            contract: tslaOption,
+            interval: .minute5,
+            query: .latest(count: 6),
+            extendedHours: false,
+            keepUpToDate: true
+        )
+
+        let budget = (await broker.gatewayInfo()).budget
+        #expect(budget.marketDataLinesUsed == 4) // 2 quotes + 2 live bar streams
+        #expect(budget.liveBarStreamsUsed == 2)
+        #expect(budget.depthLinesUsed == 2)
+        #expect(budget.depthSubscribedContractIds == [tslaStock.id, tslaOption.id])
+        #expect(budget.tickByTickStreamsUsed == 2)
+
+        await tap.clear()
+        await broker.stepTick()
+        let tickEvents = await tap.snapshot()
+
+        var quotesById: [String: Quote] = [:]
+        var booksById: [String: OrderBookSnapshot] = [:]
+        var printsById: [String: TradePrint] = [:]
+        var liveBarsById: [String: (extendedHours: Bool, bar: Bar)] = [:]
+        var greeksById: [String: OptionGreeks] = [:]
+
+        for event in tickEvents {
+            switch event {
+            case .quoteUpdated(let cid, let quote):
+                quotesById[cid] = quote
+            case .depthUpdated(let cid, let book):
+                booksById[cid] = book
+            case .tradePrint(let cid, let print):
+                printsById[cid] = print
+            case .liveBarUpdated(let contract, let interval, let extendedHours, let bar) where interval == .minute5:
+                liveBarsById[contract.id] = (extendedHours, bar)
+            case .optionGreeksUpdated(let contract, let greeks):
+                greeksById[contract.id] = greeks
+            default:
+                break
+            }
+        }
+
+        let stockQuote = try #require(quotesById[tslaStock.id])
+        let optionQuote = try #require(quotesById[tslaOption.id])
+        #expect((stockQuote.last ?? 0) > 300.0)
+        #expect((optionQuote.markPrice ?? 0) < 30.0)
+
+        let stockBook = try #require(booksById[tslaStock.id])
+        let optionBook = try #require(booksById[tslaOption.id])
+        #expect((stockBook.bids.first?.price ?? 0) > 300.0)
+        #expect((optionBook.bids.first?.price ?? 0) < 30.0)
+
+        let stockPrint = try #require(printsById[tslaStock.id])
+        let optionPrint = try #require(printsById[tslaOption.id])
+        #expect(stockPrint.price > 300.0)
+        #expect(optionPrint.price < 30.0)
+
+        let stockBar = try #require(liveBarsById[tslaStock.id])
+        let optionBar = try #require(liveBarsById[tslaOption.id])
+        #expect(stockBar.extendedHours)
+        #expect(!optionBar.extendedHours)
+        #expect(stockBar.bar.close > 300.0)
+        #expect(optionBar.bar.close < 30.0)
+
+        #expect(greeksById[tslaOption.id] != nil)
+        #expect(greeksById[tslaStock.id] == nil)
+
+        await tap.stop()
+        await broker.disconnect()
+    }
+
+    @Test("Ref-counted quotes, depth, prints, and stopLiveBars share one line across two readers, stay alive when one leaves, and stop + free the line when the last leaves")
+    func referenceCountedSubscriptionsAndStopLiveBarsLifecycle() async throws {
+        let clock = TestClock(now: TestClock.canonicalNow)
+        let broker = SimulatedBroker(clock: clock)
+        let tap = BrokerEventTap(broker: broker)
+        try await broker.connect()
+
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+
+        // Two readers subscribe to the same live bars (`nvda`, `.minute5`, `extendedHours: true`).
+        _ = try await broker.bars(
+            contract: nvda,
+            interval: .minute5,
+            query: .latest(count: 10),
+            extendedHours: true,
+            keepUpToDate: true
+        )
+        var budget = (await broker.gatewayInfo()).budget
+        #expect(budget.marketDataLinesUsed == 1)
+        #expect(budget.liveBarStreamsUsed == 1)
+        #expect(budget.historyRequestsLast10Min == 1)
+
+        _ = try await broker.bars(
+            contract: nvda,
+            interval: .minute5,
+            query: .latest(count: 10),
+            extendedHours: true,
+            keepUpToDate: true
+        )
+        budget = (await broker.gatewayInfo()).budget
+        // Two readers share 1 subscription and 1 line of the budget!
+        #expect(budget.marketDataLinesUsed == 1)
+        #expect(budget.liveBarStreamsUsed == 1)
+        #expect(budget.historyRequestsLast10Min == 1)
+
+        // Two readers also share 1 quote line, 1 depth line, and 1 Time & Sales stream.
+        await broker.subscribeQuotes([nvda])
+        await broker.subscribeQuotes([nvda])
+        await broker.subscribeDepth(nvda, rows: 5)
+        await broker.subscribeDepth(nvda, rows: 10)
+        await broker.subscribeTimeAndSales(nvda)
+        await broker.subscribeTimeAndSales(nvda)
+
+        budget = (await broker.gatewayInfo()).budget
+        #expect(budget.marketDataLinesUsed == 2) // 1 quote + 1 live bar
+        #expect(budget.depthLinesUsed == 1)
+        #expect(budget.tickByTickStreamsUsed == 1)
+
+        // First reader leaves each subscription -> second reader keeps all four alive!
+        await broker.stopLiveBars(contract: nvda, interval: .minute5, extendedHours: true)
+        await broker.unsubscribeQuotes([nvda])
+        await broker.unsubscribeDepth(nvda)
+        await broker.unsubscribeTimeAndSales(nvda)
+
+        budget = (await broker.gatewayInfo()).budget
+        #expect(budget.marketDataLinesUsed == 2)
+        #expect(budget.liveBarStreamsUsed == 1)
+        #expect(budget.depthLinesUsed == 1)
+        #expect(budget.tickByTickStreamsUsed == 1)
+
+        await tap.clear()
+        await broker.stepTick()
+        let aliveEvents = await tap.snapshot()
+        #expect(aliveEvents.contains { if case .liveBarUpdated(let c, .minute5, true, _) = $0 { return c.id == nvda.id } else { return false } })
+        #expect(aliveEvents.contains { if case .quoteUpdated(let cid, _) = $0 { return cid == nvda.id } else { return false } })
+        #expect(aliveEvents.contains { if case .depthUpdated(let cid, let b) = $0 { return cid == nvda.id && b.bids.count == 10 } else { return false } })
+        #expect(aliveEvents.contains { if case .tradePrint(let cid, _) = $0 { return cid == nvda.id } else { return false } })
+
+        // Last reader leaves live bars -> line is freed and no further `liveBarUpdated` is sent!
+        await broker.stopLiveBars(contract: nvda, interval: .minute5, extendedHours: true)
+        budget = (await broker.gatewayInfo()).budget
+        #expect(budget.marketDataLinesUsed == 1) // Only the 1 quote line remains
+        #expect(budget.liveBarStreamsUsed == 0)
+
+        await tap.clear()
+        await broker.stepTick()
+        let afterBarStopEvents = await tap.snapshot()
+        #expect(!afterBarStopEvents.contains { if case .liveBarUpdated = $0 { return true } else { return false } })
+        #expect(afterBarStopEvents.contains { if case .quoteUpdated(let cid, _) = $0 { return cid == nvda.id } else { return false } })
+
+        // Last reader leaves quotes, depth, and prints -> all lines drop to 0 and ticks send nothing more for NVDA.
+        await broker.unsubscribeQuotes([nvda])
+        await broker.unsubscribeDepth(nvda)
+        await broker.unsubscribeTimeAndSales(nvda)
+        budget = (await broker.gatewayInfo()).budget
+        #expect(budget.marketDataLinesUsed == 0)
+        #expect(budget.depthLinesUsed == 0)
+        #expect(budget.tickByTickStreamsUsed == 0)
+
+        await tap.clear()
+        await broker.stepTick()
+        let quietEvents = await tap.snapshot()
+        #expect(!quietEvents.contains { $0.marketDataContractId == nvda.id })
+
+        await tap.stop()
+        await broker.disconnect()
+    }
+
+    @Test("Late caller of SimulatedBroker.events() receives current state first, and an idle reader across 10,000 quotes keeps every execution and at most one quote per contract")
+    func lateEventsCallerAndSlowReaderOnSimulatedBroker() async throws {
+        let clock = TestClock(now: TestClock.canonicalNow)
+        let broker = SimulatedBroker(clock: clock)
+        try await broker.connect()
+
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        let aapl = try #require(CanonicalMarket.contract(for: "AAPL"))
+        await broker.subscribeQuotes([nvda, aapl])
+
+        // Mutate broker state before attaching the late stream: fill an order, advance ticks, and toggle read-only.
+        let filledMkt = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MKT", quantity: 10)
+        )
+        await broker.stepTicks(3)
+        await broker.setReadOnly(true)
+
+        let expectedConn = await broker.connectionState()
+        let expectedGw = await broker.gatewayInfo()
+        let expectedAcct = await broker.accountFigures()
+        let expectedPos = await broker.positions()
+        let expectedOpen = await broker.openOrders()
+        let expectedCompleted = await broker.completedOrders()
+        #expect(expectedCompleted.contains(where: { $0.id == filledMkt.id }))
+
+        // Attach a late caller to `broker.events()` and verify its initial 5 events match the live state snapshot.
+        let lateStream = broker.events()
+        var initialFive: [BrokerEvent] = []
+        for await event in lateStream {
+            initialFive.append(event)
+            if initialFive.count == 5 {
+                break
+            }
+        }
+        #expect(initialFive == [
+            .connectionChanged(expectedConn),
+            .gatewayInfoUpdated(expectedGw),
+            .accountUpdated(expectedAcct),
+            .positionsUpdated(expectedPos),
+            .ordersSnapshot(open: expectedOpen, completed: expectedCompleted)
+        ])
+
+        // Turn off read-only and attach a slow reader that does NOT read while 10,000 quotes (25 contracts * 400 ticks) and 4 market fills occur.
+        let batchContracts = CanonicalMarket.dataKitStockAndETFSymbols.prefix(25).compactMap { CanonicalMarket.contract(for: $0) }
+        #expect(batchContracts.count == 25)
+        await broker.subscribeQuotes(batchContracts)
+        await broker.setReadOnly(false)
+        let slowStream = broker.events()
+
+        var placedOrderIds: [Int] = []
+        for batch in 0..<4 {
+            if batch > 0 {
+                await broker.stepTicks(100)
+            }
+            let ord = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MKT", quantity: 5)
+            )
+            placedOrderIds.append(ord.orderId)
+            await broker.stepTick()
+        }
+        await broker.stepTicks(96) // Total = 400 ticks * 25 subscribed contracts = 10,000 quotes!
+
+        var expectedLatestByContractId: [String: Quote] = [:]
+        for c in batchContracts {
+            let latestQuote = try #require(await broker.quote(for: c))
+            expectedLatestByContractId[c.id] = latestQuote
+        }
+
+        // Toggle read-only as a deterministic end-of-burst marker so we drain without hanging.
+        await broker.setReadOnly(true)
+
+        var drained: [BrokerEvent] = []
+        for await event in slowStream {
+            drained.append(event)
+            if case .connectionChanged(let st) = event, st.isReadOnly {
+                break
+            }
+        }
+
+        let execOrderIds = drained.compactMap { ev -> Int? in
+            if case .executionRecorded(let exec) = ev { return exec.orderId }
+            return nil
+        }
+        #expect(execOrderIds == placedOrderIds)
+
+        var quoteCountsByContractId: [String: Int] = [:]
+        var receivedQuoteByContractId: [String: Quote] = [:]
+        for event in drained {
+            if case .quoteUpdated(let cid, let q) = event {
+                quoteCountsByContractId[cid, default: 0] += 1
+                receivedQuoteByContractId[cid] = q
+            }
+        }
+        for c in batchContracts {
+            #expect(quoteCountsByContractId[c.id] == 1)
+            #expect(receivedQuoteByContractId[c.id] == expectedLatestByContractId[c.id])
+        }
+
         await broker.disconnect()
     }
 }

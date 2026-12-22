@@ -489,6 +489,10 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
     public var isCombo: Bool {
         !comboLegs.isEmpty
     }
+
+    public var tradingHoursChoice: TradingHoursChoice? {
+        TradingHoursChoice(rawValue: tradingHours)
+    }
 }
 
 /// Trade execution fill joined with its commission/realized P&L report and honest data-source provenance.
@@ -560,6 +564,10 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         self.isLiquidation = isLiquidation
         self.pendingPriceRevision = pendingPriceRevision
         self.source = source
+    }
+
+    public var sessionKind: SessionKind? {
+        session.flatMap(SessionKind.init(rawValue:))
     }
 
     private static func sanitizeWireDouble(_ value: Double?) -> Double? {

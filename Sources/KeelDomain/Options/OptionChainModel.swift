@@ -270,6 +270,7 @@ public struct OptionExpirySummary: Sendable, Hashable, Codable, Identifiable {
     public let expectedMove: Double
     public let expectedMovePercent: Double
     public let spansEarnings: Bool
+    public let lastTradeMinuteET: Int
     public let lastTradeTimeLabel: String
 
     public init(
@@ -280,7 +281,8 @@ public struct OptionExpirySummary: Sendable, Hashable, Codable, Identifiable {
         expectedMove: Double,
         expectedMovePercent: Double,
         spansEarnings: Bool = false,
-        lastTradeTimeLabel: String = "Last trade 4:00 PM ET"
+        lastTradeMinuteET: Int? = nil,
+        lastTradeTimeLabel: String? = nil
     ) {
         self.id = id ?? tradeDate.yyyymmdd
         self.tradeDate = tradeDate
@@ -291,7 +293,32 @@ public struct OptionExpirySummary: Sendable, Hashable, Codable, Identifiable {
         self.expectedMove = expectedMove
         self.expectedMovePercent = expectedMovePercent
         self.spansEarnings = spansEarnings
-        self.lastTradeTimeLabel = lastTradeTimeLabel
+        if let lastTradeMinuteET {
+            let clamped = ((lastTradeMinuteET % 1_440) + 1_440) % 1_440
+            self.lastTradeMinuteET = clamped
+            self.lastTradeTimeLabel = lastTradeTimeLabel ?? "Last trade \(KeelFormat.timeOfDay(minute: clamped)) ET"
+        } else if let lastTradeTimeLabel {
+            self.lastTradeTimeLabel = lastTradeTimeLabel
+            self.lastTradeMinuteET = KeelLabelRawParser.parseMinuteET(in: lastTradeTimeLabel) ?? 960
+        } else {
+            self.lastTradeMinuteET = 960
+            self.lastTradeTimeLabel = "Last trade 4:00 PM ET"
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            tradeDate: try container.decode(TradeDate.self, forKey: .tradeDate),
+            dte: try container.decode(Int.self, forKey: .dte),
+            kind: try container.decode(OptionExpiryKind.self, forKey: .kind),
+            expectedMove: try container.decode(Double.self, forKey: .expectedMove),
+            expectedMovePercent: try container.decode(Double.self, forKey: .expectedMovePercent),
+            spansEarnings: try container.decodeIfPresent(Bool.self, forKey: .spansEarnings) ?? false,
+            lastTradeMinuteET: try container.decodeIfPresent(Int.self, forKey: .lastTradeMinuteET),
+            lastTradeTimeLabel: try container.decodeIfPresent(String.self, forKey: .lastTradeTimeLabel)
+        )
     }
 
     /// Computes an `OptionExpirySummary` from underlying `spot`, `impliedVolatility`, and optional stock `earnings` (`DATA-KIT.md`).
@@ -330,6 +357,7 @@ public struct OptionExpirySummary: Sendable, Hashable, Codable, Identifiable {
             expectedMove: em,
             expectedMovePercent: emPct,
             spansEarnings: spansEarn,
+            lastTradeMinuteET: expiryCloseMinute,
             lastTradeTimeLabel: lastTradeLabel
         )
     }
@@ -519,6 +547,7 @@ public struct OptionChain: Sendable, Hashable, Codable {
 
     public let symbol: String
     public let expiryId: String
+    public let expiryDate: TradeDate?
     public let expiryLabel: String
     public let dte: Int
     public let spot: Double
@@ -533,6 +562,7 @@ public struct OptionChain: Sendable, Hashable, Codable {
     public init(
         symbol: String,
         expiryId: String,
+        expiryDate: TradeDate? = nil,
         expiryLabel: String,
         dte: Int,
         spot: Double,
@@ -545,6 +575,9 @@ public struct OptionChain: Sendable, Hashable, Codable {
     ) {
         self.symbol = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
         self.expiryId = expiryId
+        self.expiryDate = expiryDate
+            ?? TradeDate(yyyymmdd: expiryId)
+            ?? KeelLabelRawParser.parseTradeDate(from: expiryLabel, referenceDate: .canonicalMockToday)
         self.expiryLabel = expiryLabel
         self.dte = max(0, dte)
         self.spot = spot

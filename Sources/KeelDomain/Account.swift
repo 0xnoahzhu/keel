@@ -4,6 +4,7 @@ import Foundation
 public struct MarginLookAhead: Sendable, Hashable, Codable {
     public let atLabel: String
     public let atMinute: Int?
+    public let atTimestamp: Date?
     public let initialMargin: Double
     public let maintenanceMargin: Double
     public let excessLiquidity: Double
@@ -12,34 +13,72 @@ public struct MarginLookAhead: Sendable, Hashable, Codable {
     public init(
         atLabel: String,
         atMinute: Int? = nil,
+        atTimestamp: Date? = nil,
         initialMargin: Double,
         maintenanceMargin: Double,
         excessLiquidity: Double,
         availableFunds: Double
     ) {
         self.atLabel = atLabel
-        self.atMinute = atMinute
+        self.atTimestamp = atTimestamp
+        if let atMinute {
+            self.atMinute = atMinute
+        } else if let atTimestamp {
+            self.atMinute = EasternWallTime(date: atTimestamp).minuteOfDay
+        } else {
+            self.atMinute = KeelLabelRawParser.parseMinuteET(in: atLabel)
+        }
         self.initialMargin = initialMargin
         self.maintenanceMargin = maintenanceMargin
         self.excessLiquidity = excessLiquidity
         self.availableFunds = availableFunds
     }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            atLabel: try container.decode(String.self, forKey: .atLabel),
+            atMinute: try container.decodeIfPresent(Int.self, forKey: .atMinute),
+            atTimestamp: try container.decodeIfPresent(Date.self, forKey: .atTimestamp),
+            initialMargin: try container.decode(Double.self, forKey: .initialMargin),
+            maintenanceMargin: try container.decode(Double.self, forKey: .maintenanceMargin),
+            excessLiquidity: try container.decode(Double.self, forKey: .excessLiquidity),
+            availableFunds: try container.decode(Double.self, forKey: .availableFunds)
+        )
+    }
+
+    /// Alias for `atMinute` in Eastern wall-clock minutes (`0...1439`).
+    public var atMinuteET: Int? { atMinute }
 }
 
 /// IB Post-Expiration margin outlook for the nearest upcoming option expiration.
 public struct PostExpirationOutlook: Sendable, Hashable, Codable {
     public let expiryLabel: String
+    public let expiryDate: TradeDate?
     public let margin: Double
     public let excessLiquidity: Double
 
     public init(
         expiryLabel: String,
+        expiryDate: TradeDate? = nil,
         margin: Double,
         excessLiquidity: Double
     ) {
         self.expiryLabel = expiryLabel
+        self.expiryDate = expiryDate
+            ?? KeelLabelRawParser.parseTradeDate(from: expiryLabel, referenceDate: .canonicalMockToday)
         self.margin = margin
         self.excessLiquidity = excessLiquidity
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            expiryLabel: try container.decode(String.self, forKey: .expiryLabel),
+            expiryDate: try container.decodeIfPresent(TradeDate.self, forKey: .expiryDate),
+            margin: try container.decode(Double.self, forKey: .margin),
+            excessLiquidity: try container.decode(Double.self, forKey: .excessLiquidity)
+        )
     }
 }
 
@@ -72,6 +111,7 @@ public struct AccountFigures: Sendable, Hashable, Codable {
     public let dayTradesRemaining: Int
     public let dayTradesRemainingWindow: [Int]
     public let asOfLabel: String?
+    public let asOfMinuteET: Int?
     public let asOfTimestamp: Date?
     public let lookAhead: MarginLookAhead?
     public let postExpiration: PostExpirationOutlook?
@@ -101,6 +141,7 @@ public struct AccountFigures: Sendable, Hashable, Codable {
         dayTradesRemaining: Int,
         dayTradesRemainingWindow: [Int] = [],
         asOfLabel: String? = nil,
+        asOfMinuteET: Int? = nil,
         asOfTimestamp: Date? = nil,
         lookAhead: MarginLookAhead? = nil,
         postExpiration: PostExpirationOutlook? = nil
@@ -143,6 +184,15 @@ public struct AccountFigures: Sendable, Hashable, Codable {
         self.dayTradesRemaining = dayTradesRemaining
         self.dayTradesRemainingWindow = dayTradesRemainingWindow
         self.asOfLabel = asOfLabel
+        if let asOfMinuteET {
+            self.asOfMinuteET = asOfMinuteET
+        } else if let asOfTimestamp {
+            self.asOfMinuteET = EasternWallTime(date: asOfTimestamp).minuteOfDay
+        } else if let asOfLabel {
+            self.asOfMinuteET = KeelLabelRawParser.parseMinuteET(in: asOfLabel)
+        } else {
+            self.asOfMinuteET = nil
+        }
         self.asOfTimestamp = asOfTimestamp
         self.lookAhead = lookAhead
         self.postExpiration = postExpiration
@@ -175,6 +225,7 @@ public struct AccountFigures: Sendable, Hashable, Codable {
             dayTradesRemaining: try container.decode(Int.self, forKey: .dayTradesRemaining),
             dayTradesRemainingWindow: try container.decodeIfPresent([Int].self, forKey: .dayTradesRemainingWindow) ?? [],
             asOfLabel: try container.decodeIfPresent(String.self, forKey: .asOfLabel),
+            asOfMinuteET: try container.decodeIfPresent(Int.self, forKey: .asOfMinuteET),
             asOfTimestamp: try container.decodeIfPresent(Date.self, forKey: .asOfTimestamp),
             lookAhead: try container.decodeIfPresent(MarginLookAhead.self, forKey: .lookAhead),
             postExpiration: try container.decodeIfPresent(PostExpirationOutlook.self, forKey: .postExpiration)

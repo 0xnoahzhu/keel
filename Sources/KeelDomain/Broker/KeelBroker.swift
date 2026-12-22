@@ -32,6 +32,11 @@ public protocol KeelBroker: Sendable {
         extendedHours: Bool,
         keepUpToDate: Bool
     ) async throws -> [Bar]
+    func stopLiveBars(
+        contract: Contract,
+        interval: BarInterval,
+        extendedHours: Bool
+    ) async
     func volumeProfile(contract: Contract, regularHoursOnly: Bool) async throws -> [VolumePriceBucket]
     func optionExpirations(underlying: String) async throws -> [OptionExpirationSpec]
     func optionChain(underlying: String, expiryId: String) async throws -> OptionChainSnapshot

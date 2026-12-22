@@ -287,6 +287,38 @@ public struct SessionInfo: Sendable, Hashable, Codable {
     }
 }
 
+/// One historical trading day's open/close schedule (from IB `reqHistoricalData(whatToShow: "SCHEDULE")` or `BarGenerator`'s calendar, `T21` §4).
+public struct HistoricalDaySchedule: Sendable, Hashable, Codable {
+    public let tradeDate: TradeDate
+    public let tradingIntervals: [HoursInterval]
+    public let liquidIntervals: [HoursInterval]
+    public let regularOpenMinute: Int?
+    public let regularCloseMinute: Int?
+    public let extendedCloseMinute: Int?
+    public let includesEarlyInTradingHours: Bool
+    public let hasEarlyPauseGap: Bool
+
+    public init(
+        tradeDate: TradeDate,
+        tradingIntervals: [HoursInterval] = [],
+        liquidIntervals: [HoursInterval] = [],
+        regularOpenMinute: Int? = 570,
+        regularCloseMinute: Int? = 960,
+        extendedCloseMinute: Int? = nil,
+        includesEarlyInTradingHours: Bool = false,
+        hasEarlyPauseGap: Bool = false
+    ) {
+        self.tradeDate = tradeDate
+        self.tradingIntervals = tradingIntervals
+        self.liquidIntervals = liquidIntervals
+        self.regularOpenMinute = regularOpenMinute
+        self.regularCloseMinute = regularCloseMinute
+        self.extendedCloseMinute = extendedCloseMinute
+        self.includesEarlyInTradingHours = includesEarlyInTradingHours
+        self.hasEarlyPauseGap = hasEarlyPauseGap
+    }
+}
+
 /// Data-driven US trading-hours and trade-date schedule engine (`HOURS-SPEC.md`).
 ///
 /// Supports standard 23h + Early 24h US stocks/ETFs, regular-hours-only US options and indices, NYSE holiday and 1:00 PM half-day calendars, and per-contract overrides parsed from IB `ContractDetails.tradingHours` and `liquidHours`.
@@ -395,6 +427,109 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
             afterHoursDurationMinutes: afterHoursDurationMinutes,
             customHolidays: customHolidays,
             customHalfDays: customHalfDays,
+            parsedOverrides: mergedOverrides
+        )
+    }
+
+    /// Date span explicitly backed by `parsedOverrides` (`ContractDetails` + historical `SCHEDULE` / `BarGenerator` calendar).
+    public var coveredOverrideRange: ClosedRange<TradeDate>? {
+        guard let earliest = parsedOverrides.keys.min(),
+              let latest = parsedOverrides.keys.max() else {
+            return nil
+        }
+        return earliest...latest
+    }
+
+    /// Returns a copy of this schedule populated with historical trading-day schedules across `coveredRange` (`T21` §4).
+    ///
+    /// Weekdays inside `coveredRange` that do not appear in `days` are recorded as closed holidays (using `holidays[date]`,
+    /// `standardNYSEHolidayName(on: date)`, or `"Market Holiday"`), and active days whose regular close is `<= 810` (`1:30 PM` ET)
+    /// are recorded as half days. Existing non-historical `parsedOverrides` (e.g. from `ContractDetails`) take precedence if already present.
+    public func applyingHistoricalSchedule(
+        days: [HistoricalDaySchedule],
+        coveredRange: ClosedRange<TradeDate>,
+        holidays: [TradeDate: String] = [:]
+    ) -> SessionSchedule {
+        var mergedOverrides = parsedOverrides
+        var mergedHolidays = customHolidays
+        var mergedHalfDays = customHalfDays
+
+        var activeByDate: [TradeDate: HistoricalDaySchedule] = [:]
+        activeByDate.reserveCapacity(days.count)
+        for day in days {
+            activeByDate[day.tradeDate] = day
+        }
+
+        for (holidayDate, name) in holidays {
+            mergedHolidays[holidayDate] = name
+        }
+
+        var cursor = coveredRange.lowerBound
+        while cursor <= coveredRange.upperBound {
+            if let active = activeByDate[cursor] {
+                let regOpen = active.regularOpenMinute ?? defaultRegularOpenMinute
+                let regClose = active.regularCloseMinute ?? defaultRegularCloseMinute
+                let isHalf = regClose <= 810
+                if isHalf {
+                    mergedHalfDays.insert(cursor)
+                }
+                let extClose: Int?
+                if let explicitExt = active.extendedCloseMinute {
+                    extClose = explicitExt
+                } else if profile == .regularHoursOnly {
+                    extClose = regClose
+                } else {
+                    extClose = min(TradeDate.rollMinuteET, regClose + afterHoursDurationMinutes)
+                }
+                if mergedOverrides[cursor] == nil {
+                    mergedOverrides[cursor] = ParsedTradeDayHours(
+                        tradeDate: cursor,
+                        isClosed: false,
+                        isHalfDay: isHalf,
+                        tradingIntervals: active.tradingIntervals,
+                        liquidIntervals: active.liquidIntervals,
+                        regularOpenMinute: regOpen,
+                        regularCloseMinute: regClose,
+                        extendedCloseMinute: extClose,
+                        includesEarlyInTradingHours: active.includesEarlyInTradingHours,
+                        hasEarlyPauseGap: active.hasEarlyPauseGap,
+                        liquidHoursIsFullDaySpan: false
+                    )
+                }
+            } else {
+                if cursor.weekday.isWeekday {
+                    let resolvedName = mergedHolidays[cursor]
+                        ?? Self.standardNYSEHolidayName(on: cursor)
+                        ?? "Market Holiday"
+                    mergedHolidays[cursor] = resolvedName
+                }
+                if mergedOverrides[cursor] == nil {
+                    mergedOverrides[cursor] = ParsedTradeDayHours(
+                        tradeDate: cursor,
+                        isClosed: true,
+                        isHalfDay: false,
+                        tradingIntervals: [],
+                        liquidIntervals: [],
+                        regularOpenMinute: nil,
+                        regularCloseMinute: nil,
+                        extendedCloseMinute: nil,
+                        includesEarlyInTradingHours: false,
+                        hasEarlyPauseGap: false,
+                        liquidHoursIsFullDaySpan: false
+                    )
+                }
+            }
+            cursor = cursor.addingCalendarDays(1)
+        }
+
+        return SessionSchedule(
+            profile: profile,
+            hasEarlySession: hasEarlySession,
+            defaultRegularOpenMinute: defaultRegularOpenMinute,
+            defaultRegularCloseMinute: defaultRegularCloseMinute,
+            afterHoursDurationMinutes: afterHoursDurationMinutes,
+            customHolidays: mergedHolidays,
+            customHalfDays: mergedHalfDays,
             parsedOverrides: mergedOverrides
         )
     }

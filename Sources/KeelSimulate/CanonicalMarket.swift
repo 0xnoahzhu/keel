@@ -124,6 +124,7 @@ public struct CanonicalTradeDayInfo: Sendable, Hashable, Codable {
     public let fillsCount: Int
     public let eventsCount: Int
     public let source: DataSourceTag
+    public let startsAt: EasternWallTime?
     public let startsLabel: String?
     public let sessions: [CanonicalTradeDaySession]
 }
@@ -325,6 +326,7 @@ public enum CanonicalMarket: Sendable {
             }
             let td = TradeDate(mockDayOffset: d)
             return EarningsEstimate(
+                tradeDate: td,
                 dateLabel: "\(td.shortLabel) \(td.year)",
                 shortLabel: td.shortLabel,
                 daysToEarnings: d,
@@ -493,6 +495,7 @@ public enum CanonicalMarket: Sendable {
                     trailingTwelveMonths: ttm,
                     nextTwelveMonths: n12,
                     nextExDate: dateString(forOffset: ex),
+                    nextExTradeDate: TradeDate(mockDayOffset: ex),
                     nextAmount: KDMath.r2(n12 / 4.0)
                   )
                 : nil
@@ -684,7 +687,7 @@ public enum CanonicalMarket: Sendable {
                     contract: inputContract,
                     timeZoneId: "America/New_York",
                     tradingHours: "Mon\u{2013}Fri ET \u{00B7} regular 9:30 AM\u{2013}\(underlyingSpec.kind == .etf ? "4:15 PM" : "4:00 PM")",
-                    schedule: inputContract.sessionSchedule(timeZoneId: "America/New_York"),
+                    schedule: BarGenerator.sessionSchedule(for: inputContract, timeZoneId: "America/New_York"),
                     priceIncrementRule: rule,
                     supportedOrderTypes: optTypes,
                     validExchanges: ["SMART", "CBOE"],
@@ -721,7 +724,7 @@ public enum CanonicalMarket: Sendable {
             timeZoneId: "America/New_York",
             tradingHours: canonicalContract.tradingHours,
             liquidHours: canonicalContract.liquidHours,
-            schedule: canonicalContract.sessionSchedule(timeZoneId: "America/New_York"),
+            schedule: BarGenerator.sessionSchedule(for: canonicalContract, timeZoneId: "America/New_York"),
             priceIncrementRule: rule,
             supportedOrderTypes: canonicalContract.supportedOrderTypes,
             validExchanges: spec.kind == .index ? [spec.primaryExchange] : ["SMART", spec.primaryExchange],
@@ -1166,6 +1169,7 @@ public enum CanonicalMarket: Sendable {
         )
         let postExpiry = PostExpirationOutlook(
             expiryLabel: "Dec 18",
+            expiryDate: TradeDate(year: 2026, month: 12, day: 18),
             margin: 117_180.00,
             excessLiquidity: 131_660.30
         )
@@ -1195,6 +1199,7 @@ public enum CanonicalMarket: Sendable {
             dayTradesRemaining: 3,
             dayTradesRemainingWindow: [3, 3, 4, 4, 4],
             asOfLabel: accountAsOfLabel,
+            asOfMinuteET: accountAsOfMinuteET,
             asOfTimestamp: accountAsOfTimestamp,
             lookAhead: lookAhead,
             postExpiration: postExpiry
@@ -2021,6 +2026,7 @@ public enum CanonicalMarket: Sendable {
         let source: DataSourceTag = offset >= 0 ? .ibGateway : (offset == -1 ? .recordedByKeel : .ibStatement)
         let prevDay = TradeDate(mockDayOffset: offset - 1)
         let eveMin = BarGenerator.eveningStartMinuteET(dayOffset: offset - 1)
+        let startsAt = trading ? EasternWallTime(calendarDate: prevDay, minuteOfDay: eveMin) : nil
         let startsLabel = trading ? "\(prevDay.weekday.shortName) \(KeelFormat.timeOfDay(minute: eveMin))" : nil
 
         let sessionLabels: [SessionKind: String] = [
@@ -2059,6 +2065,7 @@ public enum CanonicalMarket: Sendable {
             fillsCount: (executionsByTradeDay[offset] ?? []).count,
             eventsCount: timelineEvents(tradeDayOffset: offset).count,
             source: source,
+            startsAt: startsAt,
             startsLabel: startsLabel,
             sessions: sessions
         )

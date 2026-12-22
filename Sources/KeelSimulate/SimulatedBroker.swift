@@ -1,76 +1,5 @@
 import Foundation
 import KeelDomain
-import Synchronization
-
-// MARK: - Lock-Free Reentrancy-Safe Event Broadcaster
-
-private final class SimulatedEventBroadcaster: Sendable {
-    private struct Subscriber: Sendable {
-        let id: UUID
-        let continuation: AsyncStream<BrokerEvent>.Continuation
-        var yieldedCount: Int = 0
-    }
-
-    private let subscribers = Mutex<[Subscriber]>([])
-
-    func add(id: UUID, continuation: AsyncStream<BrokerEvent>.Continuation) {
-        subscribers.withLock { list in
-            list.append(Subscriber(id: id, continuation: continuation, yieldedCount: 0))
-        }
-    }
-
-    func remove(id: UUID) {
-        subscribers.withLock { list in
-            list.removeAll { $0.id == id }
-        }
-    }
-
-    func yieldedCount(for id: UUID) -> Int {
-        subscribers.withLock { list in
-            list.first(where: { $0.id == id })?.yieldedCount ?? 0
-        }
-    }
-
-    func yield(_ event: BrokerEvent) {
-        let active = subscribers.withLock { list -> [AsyncStream<BrokerEvent>.Continuation] in
-            for idx in list.indices {
-                list[idx].yieldedCount += 1
-            }
-            return list.map(\.continuation)
-        }
-        for continuation in active {
-            continuation.yield(event)
-        }
-    }
-
-    func yield(_ events: [BrokerEvent]) {
-        guard !events.isEmpty else { return }
-        let count = events.count
-        let active = subscribers.withLock { list -> [AsyncStream<BrokerEvent>.Continuation] in
-            for idx in list.indices {
-                list[idx].yieldedCount += count
-            }
-            return list.map(\.continuation)
-        }
-        guard !active.isEmpty else { return }
-        for event in events {
-            for continuation in active {
-                continuation.yield(event)
-            }
-        }
-    }
-
-    func finishAll() {
-        let drained = subscribers.withLock { list -> [AsyncStream<BrokerEvent>.Continuation] in
-            let out = list.map(\.continuation)
-            list.removeAll()
-            return out
-        }
-        for continuation in drained {
-            continuation.finish()
-        }
-    }
-}
 
 // MARK: - SimulatedBroker Actor
 
@@ -116,7 +45,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     // MARK: - Mutable Actor State
 
-    private let eventBroadcaster = SimulatedEventBroadcaster()
+    private let eventHub: BrokerEventHub
     private var tickerTask: Task<Void, Never>?
     private var isTickerRunning: Bool = false
     private var nextScheduledClockDeadline: Date?
@@ -208,15 +137,99 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
         self.holdingsByKey = initialHoldings
         self.holdingKeyOrder = initialOrder
-        self.workingEntries = CanonicalMarket.openOrders.map { ord in
+        let initialWorking = CanonicalMarket.openOrders.map { ord in
             SimulatedWorkingOrderEntry(order: ord, placedTick: -1)
         }
-        self.completedOrderRecords = CanonicalMarket.completedOrdersToday
+        self.workingEntries = initialWorking
+        let initialCompleted = CanonicalMarket.completedOrdersToday
+        self.completedOrderRecords = initialCompleted
+
+        let resolvedAccountId = (try? AccountMode.validateAccountId(accountId)) ?? CanonicalMarket.accountId
+        let resolvedGatewayLabel = gatewayVersionLabel
+            ?? (serverVersion >= 228 ? GatewayInfoSnapshot.defaultGatewayVersionLabel : "IB Gateway 10.50")
+        let initialFarms: [BrokerDataFarmStatus] = [
+            BrokerDataFarmStatus(name: "usfarm", connectivity: .connected, statusCode: 2_104, detail: "Market data farm connection is OK:usfarm"),
+            BrokerDataFarmStatus(name: "usopt", connectivity: .connected, statusCode: 2_104, detail: "Market data farm connection is OK:usopt"),
+            BrokerDataFarmStatus(name: "ushmds", connectivity: .connected, statusCode: 2_106, detail: "HMDS data farm connection is OK:ushmds"),
+            BrokerDataFarmStatus(name: "secdefil", connectivity: .connected, statusCode: 2_158, detail: "Sec-def data farm connection is OK:secdefil")
+        ]
+        let initialConnection: BrokerConnectionState = .connected(
+            accountId: resolvedAccountId,
+            mode: accountMode,
+            serverVersion: serverVersion,
+            readOnly: false,
+            farms: initialFarms
+        )
+        let initialNow = max(clock.now, CanonicalMarket.canonicalTimestamp)
+        let initialSubscriptions = SimulatedSubscriptionTracker()
+        let initialGateway = GatewayInfoSnapshot(
+            host: host,
+            port: port,
+            clientId: clientId,
+            accountId: resolvedAccountId,
+            accountMode: accountMode,
+            serverVersion: serverVersion,
+            gatewayVersionLabel: resolvedGatewayLabel,
+            isReadOnlyAPI: false,
+            nightlyRestartMinuteET: GatewayInfoSnapshot.defaultNightlyRestartMinuteET,
+            nightlyRestartLabel: "11:45 PM ET",
+            autoReconnect: true,
+            usEquitiesPermission: .streaming,
+            usOptionsPermission: .streaming,
+            delayedSymbols: ["F", "PFE"],
+            farms: initialFarms,
+            budget: initialSubscriptions.budget(asOf: initialNow)
+        )
+        let seedPositions = CanonicalMarket.positions(tick: 0)
+        let seedBaseAcct = CanonicalMarket.accountFigures(tick: 0)
+        let seedAccount = (resolvedAccountId == seedBaseAcct.accountId && accountMode == seedBaseAcct.mode)
+            ? seedBaseAcct
+            : ((try? AccountFigures(
+                accountId: resolvedAccountId,
+                mode: accountMode,
+                currency: "USD",
+                netLiquidation: seedBaseAcct.netLiquidation,
+                dayPnL: seedBaseAcct.dayPnL,
+                unrealizedPnL: seedBaseAcct.unrealizedPnL,
+                realizedPnL: seedBaseAcct.realizedPnL,
+                excessLiquidity: seedBaseAcct.excessLiquidity,
+                buyingPower: seedBaseAcct.buyingPower,
+                initialMargin: seedBaseAcct.initialMargin,
+                maintenanceMargin: seedBaseAcct.maintenanceMargin,
+                cash: seedBaseAcct.cash,
+                stockMarketValue: seedBaseAcct.stockMarketValue,
+                optionMarketValue: seedBaseAcct.optionMarketValue,
+                equityWithLoan: seedBaseAcct.equityWithLoan,
+                availableFunds: seedBaseAcct.availableFunds,
+                leverage: seedBaseAcct.leverage,
+                accruedDividends: seedBaseAcct.accruedDividends,
+                accruedInterest: seedBaseAcct.accruedInterest,
+                sma: seedBaseAcct.sma,
+                cushion: seedBaseAcct.cushion,
+                dayTradesRemaining: seedBaseAcct.dayTradesRemaining,
+                dayTradesRemainingWindow: seedBaseAcct.dayTradesRemainingWindow,
+                asOfLabel: seedBaseAcct.asOfLabel,
+                asOfMinuteET: seedBaseAcct.asOfMinuteET,
+                asOfTimestamp: seedBaseAcct.asOfTimestamp,
+                lookAhead: seedBaseAcct.lookAhead,
+                postExpiration: seedBaseAcct.postExpiration
+            )) ?? seedBaseAcct)
+
+        self.eventHub = BrokerEventHub(
+            initialState: BrokerStateSnapshot(
+                connection: initialConnection,
+                gatewayInfo: initialGateway,
+                account: seedAccount,
+                positions: seedPositions,
+                openOrders: initialWorking.map(\.order).filter { $0.status.isWorking },
+                completedOrders: initialCompleted
+            )
+        )
     }
 
     deinit {
         tickerTask?.cancel()
-        eventBroadcaster.finishAll()
+        eventHub.finishAll(permanentlyClose: true)
     }
 
     // MARK: - Additional Deterministic Inspection & Test Hooks
@@ -263,21 +276,19 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     // MARK: - KeelBroker: Connection & Event Stream
 
     public nonisolated func events() -> AsyncStream<BrokerEvent> {
-        makeTrackedEventStream().stream
+        eventHub.subscribe()
     }
 
     internal nonisolated func makeTrackedEventStream() -> (id: UUID, stream: AsyncStream<BrokerEvent>) {
-        let id = UUID()
-        let (stream, continuation) = AsyncStream.makeStream(of: BrokerEvent.self)
-        eventBroadcaster.add(id: id, continuation: continuation)
-        continuation.onTermination = { [eventBroadcaster] _ in
-            eventBroadcaster.remove(id: id)
-        }
-        return (id, stream)
+        eventHub.subscribeTracked()
     }
 
-    internal nonisolated func yieldedEventCount(for streamId: UUID) -> Int {
-        eventBroadcaster.yieldedCount(for: streamId)
+    internal nonisolated func pendingEventCount(for streamId: UUID) -> Int {
+        eventHub.pendingEventCount(for: streamId)
+    }
+
+    internal nonisolated func deliveredEventCount(for streamId: UUID) -> Int {
+        eventHub.deliveredEventCount(for: streamId)
     }
 
     public func connect() async throws {
@@ -299,7 +310,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let gw = buildGatewayInfoSnapshot()
         let pos = buildPositions(atTick: effectiveQuoteTick)
         let acct = buildAccountFigures(atTick: effectiveQuoteTick, positions: pos)
-        eventBroadcaster.yield([
+        eventHub.publish([
             .connectionChanged(conn),
             .gatewayInfoUpdated(gw),
             .accountUpdated(acct),
@@ -316,7 +327,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         outageLostAt = nil
         outageRetryAttempts = 0
         outageFrozenOverrides = nil
-        eventBroadcaster.yield(.connectionChanged(.disconnected))
+        let brokenGateway = buildGatewayInfoSnapshot()
+        eventHub.modifyState { snapshot in
+            snapshot.gatewayInfo = brokenGateway
+        }
+        eventHub.publish(.connectionChanged(.disconnected))
     }
 
     public func connectionState() async -> BrokerConnectionState {
@@ -384,7 +399,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             let rootSym = contract.symbol
             if CanonicalMarket.rawInstrumentSpec(for: rootSym)?.feedKind == .delayed,
                delayedNoticeEmittedSymbols.insert(rootSym).inserted {
-                eventBroadcaster.yield(
+                eventHub.publish(
                     .brokerNotice(
                         code: 10_089,
                         message: "Requested market data requires additional subscription for API. Displaying delayed market data for \(rootSym) (10089).",
@@ -393,9 +408,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 )
             }
             if let q = resolveQuote(for: contract, atTick: tick) {
-                eventBroadcaster.yield(.quoteUpdated(q))
+                eventHub.publish(.quoteUpdated(contractId: contract.id, quote: q))
                 if contract.kind == .option, let greeks = q.greeks {
-                    eventBroadcaster.yield(.optionGreeksUpdated(contract: contract, greeks: greeks))
+                    eventHub.publish(.optionGreeksUpdated(contract: contract, greeks: greeks))
                 }
             }
         }
@@ -417,11 +432,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         guard isConnectionUp else { return }
         let levelCount = sub?.rows ?? max(1, rows)
         let book = ChainAndBookGenerator.orderBook(
-            symbol: contract.symbol,
+            contract: contract,
             tick: effectiveQuoteTick,
             levels: levelCount
         )
-        eventBroadcaster.yield(.depthUpdated(book))
+        eventHub.publish(.depthUpdated(contractId: contract.id, book: book))
     }
 
     public func unsubscribeDepth(_ contract: Contract) async {
@@ -438,11 +453,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         guard added, isConnectionUp else { return }
         if let latest = ChainAndBookGenerator.timeAndSales(
-            symbol: contract.symbol,
+            contract: contract,
             tick: effectiveQuoteTick,
             count: 1
         ).first {
-            eventBroadcaster.yield(.tradePrint(symbol: contract.symbol, print: latest))
+            eventHub.publish(.tradePrint(contractId: contract.id, print: latest))
         }
     }
 
@@ -452,7 +467,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         emitBudgetSnapshot(asOf: currentSimulationTimestamp(forTick: currentTick))
     }
 
-    // MARK: - KeelBroker: Historical Bars, Volume Profile, Options, News, Scanners, Metadata
+    // MARK: - KeelBroker: Historical Bars, Live-Bar Lifecycle, Volume Profile, Options, News, Scanners, Metadata
 
     public func bars(
         contract: Contract,
@@ -468,13 +483,17 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
 
         let now = currentSimulationTimestamp(forTick: currentTick)
-        subscriptions.recordHistoryRequest(at: now, weight: 1)
         if keepUpToDate {
-            subscriptions.registerLiveBars(
+            let registration = subscriptions.registerLiveBars(
                 contract: contract,
                 interval: interval,
                 extendedHours: extendedHours
             )
+            if registration.isNewSubscription {
+                subscriptions.recordHistoryRequest(at: now, weight: 1)
+            }
+        } else {
+            subscriptions.recordHistoryRequest(at: now, weight: 1)
         }
         emitBudgetSnapshot(asOf: now)
 
@@ -493,6 +512,20 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             series[series.count - 1] = updatedLast
         }
         return series
+    }
+
+    public func stopLiveBars(
+        contract: Contract,
+        interval: BarInterval,
+        extendedHours: Bool
+    ) async {
+        catchUpAutomaticClockIfDue()
+        _ = subscriptions.unregisterLiveBars(
+            contract: contract,
+            interval: interval,
+            extendedHours: extendedHours
+        )
+        emitBudgetSnapshot(asOf: currentSimulationTimestamp(forTick: currentTick))
     }
 
     public func volumeProfile(
@@ -828,7 +861,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
 
         eventsToEmit.append(.ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords))
-        eventBroadcaster.yield(eventsToEmit)
+        eventHub.publish(eventsToEmit)
         return placedOrder
     }
 
@@ -1108,7 +1141,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
 
         eventsToEmit.append(.ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords))
-        eventBroadcaster.yield(eventsToEmit)
+        eventHub.publish(eventsToEmit)
         return modified
     }
 
@@ -1142,7 +1175,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         workingEntries[idx].cancelRequestedTick = currentTick
         workingEntries[idx].pendingMarginRejectReason = nil
 
-        eventBroadcaster.yield([
+        eventHub.publish([
             .orderUpdated(pending),
             .ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords)
         ])
@@ -1168,7 +1201,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         if !eventsToEmit.isEmpty {
             eventsToEmit.append(.ordersSnapshot(open: currentOpenOrdersList(), completed: completedOrderRecords))
-            eventBroadcaster.yield(eventsToEmit)
+            eventHub.publish(eventsToEmit)
         }
     }
 
@@ -1243,7 +1276,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let pos = buildPositions(atTick: effectiveQuoteTick)
         let acct = buildAccountFigures(atTick: effectiveQuoteTick, positions: pos)
         let actionWord = (request.action == .lapse) ? "Do-not-exercise (lapse)" : "Exercise"
-        eventBroadcaster.yield([
+        eventHub.publish([
             .positionsUpdated(pos),
             .accountUpdated(acct),
             .accountPnLUpdated(
@@ -1285,7 +1318,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 isConnectionUp = true
                 let conn = buildConnectionState()
                 let gw = buildGatewayInfoSnapshot()
-                eventBroadcaster.yield([.connectionChanged(conn), .gatewayInfoUpdated(gw)])
+                eventHub.publish([.connectionChanged(conn), .gatewayInfoUpdated(gw)])
             }
         } else {
             guard isConnectionUp else { return }
@@ -1298,7 +1331,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             outageFrozenOverrides = priceOverrides
             let conn = buildConnectionState()
             let gw = buildGatewayInfoSnapshot()
-            eventBroadcaster.yield([
+            eventHub.publish([
                 .connectionChanged(conn),
                 .gatewayInfoUpdated(gw),
                 .brokerNotice(
@@ -1316,7 +1349,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         isReadOnly = readOnly
         let conn = buildConnectionState()
         let gw = buildGatewayInfoSnapshot()
-        eventBroadcaster.yield([
+        eventHub.publish([
             .connectionChanged(conn),
             .gatewayInfoUpdated(gw)
         ])
@@ -1389,7 +1422,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let gw = buildGatewayInfoSnapshot()
         let pos = buildPositions(atTick: 0)
         let acct = buildAccountFigures(atTick: 0, positions: pos)
-        eventBroadcaster.yield([
+        eventHub.publish([
             .connectionChanged(conn),
             .gatewayInfoUpdated(gw),
             .accountUpdated(acct),
@@ -1467,7 +1500,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 let nextAttempt = 1 + max(0, (currentTick - lostTick) / 2)
                 if nextAttempt != outageRetryAttempts {
                     outageRetryAttempts = nextAttempt
-                    eventBroadcaster.yield(
+                    eventHub.publish(
                         .connectionChanged(.reconnecting(lostAt: lostAt, attempt: outageRetryAttempts))
                     )
                 }
@@ -1481,7 +1514,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         if !subscriptions.isPausedByCompetingSession {
             for contract in subscriptions.quoteContracts {
                 if let q = resolveQuote(for: contract, atTick: currentTick) {
-                    tickEvents.append(.quoteUpdated(q))
+                    tickEvents.append(.quoteUpdated(contractId: contract.id, quote: q))
                     if contract.kind == .option, let greeks = q.greeks {
                         tickEvents.append(.optionGreeksUpdated(contract: contract, greeks: greeks))
                     }
@@ -1489,24 +1522,31 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             }
             for depthSub in subscriptions.depthSubscriptions {
                 let book = ChainAndBookGenerator.orderBook(
-                    symbol: depthSub.contract.symbol,
+                    contract: depthSub.contract,
                     tick: currentTick,
                     levels: depthSub.rows
                 )
-                tickEvents.append(.depthUpdated(book))
+                tickEvents.append(.depthUpdated(contractId: depthSub.contract.id, book: book))
             }
             for tapeContract in subscriptions.timeAndSalesContracts {
                 if let latestPrint = ChainAndBookGenerator.timeAndSales(
-                    symbol: tapeContract.symbol,
+                    contract: tapeContract,
                     tick: currentTick,
                     count: 1
                 ).first {
-                    tickEvents.append(.tradePrint(symbol: tapeContract.symbol, print: latestPrint))
+                    tickEvents.append(.tradePrint(contractId: tapeContract.id, print: latestPrint))
                 }
             }
             for barSub in subscriptions.liveBarSubscriptions {
                 if let liveBar = latestLiveBar(for: barSub, atTick: currentTick) {
-                    tickEvents.append(.liveBarUpdated(contract: barSub.contract, interval: barSub.interval, bar: liveBar))
+                    tickEvents.append(
+                        .liveBarUpdated(
+                            contract: barSub.contract,
+                            interval: barSub.interval,
+                            extendedHours: barSub.extendedHours,
+                            bar: liveBar
+                        )
+                    )
                 }
             }
         }
@@ -1543,7 +1583,17 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             )
         }
 
-        eventBroadcaster.yield(tickEvents)
+        let currentGateway = buildGatewayInfoSnapshot()
+        let currentOpen = currentOpenOrdersList()
+        let currentCompleted = completedOrderRecords
+        eventHub.modifyState { snapshot in
+            snapshot.gatewayInfo = currentGateway
+            snapshot.account = acct
+            snapshot.positions = pos
+            snapshot.openOrders = currentOpen
+            snapshot.completedOrders = currentCompleted
+        }
+        eventHub.publish(tickEvents)
     }
 
     private func performOutageRecovery() async {
@@ -1603,7 +1653,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         if !subscriptions.isPausedByCompetingSession {
             for contract in subscriptions.quoteContracts {
                 if let q = resolveQuote(for: contract, atTick: currentTick) {
-                    recoveryEvents.append(.quoteUpdated(q))
+                    recoveryEvents.append(.quoteUpdated(contractId: contract.id, quote: q))
                     if contract.kind == .option, let greeks = q.greeks {
                         recoveryEvents.append(.optionGreeksUpdated(contract: contract, greeks: greeks))
                     }
@@ -1612,8 +1662,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             for depthSub in subscriptions.depthSubscriptions {
                 recoveryEvents.append(
                     .depthUpdated(
-                        ChainAndBookGenerator.orderBook(
-                            symbol: depthSub.contract.symbol,
+                        contractId: depthSub.contract.id,
+                        book: ChainAndBookGenerator.orderBook(
+                            contract: depthSub.contract,
                             tick: currentTick,
                             levels: depthSub.rows
                         )
@@ -1622,7 +1673,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             }
             for barSub in subscriptions.liveBarSubscriptions {
                 if let liveBar = latestLiveBar(for: barSub, atTick: currentTick) {
-                    recoveryEvents.append(.liveBarUpdated(contract: barSub.contract, interval: barSub.interval, bar: liveBar))
+                    recoveryEvents.append(
+                        .liveBarUpdated(
+                            contract: barSub.contract,
+                            interval: barSub.interval,
+                            extendedHours: barSub.extendedHours,
+                            bar: liveBar
+                        )
+                    )
                 }
             }
         }
@@ -1645,7 +1703,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             )
         )
 
-        eventBroadcaster.yield(recoveryEvents)
+        eventHub.publish(recoveryEvents)
     }
 
     // MARK: - Private Order Matching & Ledger Application
@@ -1961,7 +2019,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             let markPrice: Double
             let greeks: OptionGreeks?
             if entry.isCanonicalHeldTSLAPut && clientOverrides[key] == nil {
-                let hasUnderlyingOverride = clientOverrides["STK:TSLA"] != nil
+                let tslaStockKey = CanonicalMarket.contract(for: "TSLA")?.id ?? "stock:TSLA"
+                let hasUnderlyingOverride = clientOverrides[tslaStockKey] != nil
                 markPrice = (tick == 0 && !hasUnderlyingOverride)
                     ? (entry.seedCanonicalMark ?? ChainAndBookGenerator.heldOptionCanonicalMark)
                     : ChainAndBookGenerator.heldOptionLiveMark(spot: underlyingLast)
@@ -2056,6 +2115,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 dayTradesRemaining: base.dayTradesRemaining,
                 dayTradesRemainingWindow: base.dayTradesRemainingWindow,
                 asOfLabel: base.asOfLabel,
+                asOfMinuteET: base.asOfMinuteET,
                 asOfTimestamp: base.asOfTimestamp,
                 lookAhead: base.lookAhead,
                 postExpiration: base.postExpiration
@@ -2112,6 +2172,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             dayTradesRemaining: base.dayTradesRemaining,
             dayTradesRemainingWindow: base.dayTradesRemainingWindow,
             asOfLabel: base.asOfLabel,
+            asOfMinuteET: base.asOfMinuteET,
             asOfTimestamp: base.asOfTimestamp,
             lookAhead: base.lookAhead,
             postExpiration: base.postExpiration
@@ -2529,6 +2590,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private func buildGatewayInfoSnapshot() -> GatewayInfoSnapshot {
         let now = currentSimulationTimestamp(forTick: currentTick)
         subscriptions.pruneHistoryRequests(asOf: now)
+        let permission: BrokerMarketDataPermission = subscriptions.isPausedByCompetingSession
+            ? .competingSessionPaused
+            : .streaming
         return GatewayInfoSnapshot(
             host: host,
             port: port,
@@ -2538,10 +2602,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             serverVersion: serverVersion,
             gatewayVersionLabel: gatewayVersionLabel,
             isReadOnlyAPI: isReadOnly,
+            nightlyRestartMinuteET: GatewayInfoSnapshot.defaultNightlyRestartMinuteET,
             nightlyRestartLabel: "11:45 PM ET",
             autoReconnect: true,
-            usEquitiesPermissionLabel: "Streaming",
-            usOptionsPermissionLabel: "Streaming",
+            usEquitiesPermission: permission,
+            usOptionsPermission: permission,
             delayedSymbols: ["F", "PFE"],
             farms: buildFarmsSnapshot(),
             budget: subscriptions.budget(asOf: now)
@@ -2550,7 +2615,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     private func emitBudgetSnapshot(asOf now: Date) {
         let budget = subscriptions.budget(asOf: now)
-        eventBroadcaster.yield(.dataBudgetUpdated(budget))
+        eventHub.publish(.dataBudgetUpdated(budget))
     }
 
     private func currentOpenOrdersList() -> [Order] {

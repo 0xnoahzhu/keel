@@ -227,7 +227,9 @@ public struct BrokerDataBudget: Sendable, Hashable, Codable {
     public let historyRequestsLast10Min: Int
     public let historyRequestsPer10MinLimit: Int
     public let accountRefreshMinutes: Int
+    public let liveBarStreamsUsed: Int
     public let depthSubscribedSymbols: [String]
+    public let depthSubscribedContractIds: [String]
     public let isPausedByCompetingSession: Bool
 
     public init(
@@ -243,7 +245,9 @@ public struct BrokerDataBudget: Sendable, Hashable, Codable {
         historyRequestsLast10Min: Int = 0,
         historyRequestsPer10MinLimit: Int = Self.defaultHistoryPer10MinLimit,
         accountRefreshMinutes: Int = Self.defaultAccountRefreshMinutes,
+        liveBarStreamsUsed: Int = 0,
         depthSubscribedSymbols: [String] = [],
+        depthSubscribedContractIds: [String] = [],
         isPausedByCompetingSession: Bool = false
     ) {
         self.marketDataLinesUsed = max(0, marketDataLinesUsed)
@@ -258,8 +262,71 @@ public struct BrokerDataBudget: Sendable, Hashable, Codable {
         self.historyRequestsLast10Min = max(0, historyRequestsLast10Min)
         self.historyRequestsPer10MinLimit = max(1, historyRequestsPer10MinLimit)
         self.accountRefreshMinutes = max(1, accountRefreshMinutes)
+        self.liveBarStreamsUsed = max(0, liveBarStreamsUsed)
         self.depthSubscribedSymbols = depthSubscribedSymbols
+        self.depthSubscribedContractIds = depthSubscribedContractIds
         self.isPausedByCompetingSession = isPausedByCompetingSession
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            marketDataLinesUsed: try container.decodeIfPresent(Int.self, forKey: .marketDataLinesUsed) ?? 0,
+            marketDataLinesLimit: try container.decodeIfPresent(Int.self, forKey: .marketDataLinesLimit) ?? Self.defaultMarketDataLinesLimit,
+            depthLinesUsed: try container.decodeIfPresent(Int.self, forKey: .depthLinesUsed) ?? 0,
+            depthLinesLimit: try container.decodeIfPresent(Int.self, forKey: .depthLinesLimit) ?? Self.defaultDepthLinesLimit,
+            tickByTickStreamsUsed: try container.decodeIfPresent(Int.self, forKey: .tickByTickStreamsUsed) ?? 0,
+            tickByTickStreamsLimit: try container.decodeIfPresent(Int.self, forKey: .tickByTickStreamsLimit) ?? Self.defaultTickByTickStreamsLimit,
+            scannersUsed: try container.decodeIfPresent(Int.self, forKey: .scannersUsed) ?? 0,
+            scannersLimit: try container.decodeIfPresent(Int.self, forKey: .scannersLimit) ?? Self.defaultScannersLimit,
+            scannerRowsLimit: try container.decodeIfPresent(Int.self, forKey: .scannerRowsLimit) ?? Self.defaultScannerRowsLimit,
+            historyRequestsLast10Min: try container.decodeIfPresent(Int.self, forKey: .historyRequestsLast10Min) ?? 0,
+            historyRequestsPer10MinLimit: try container.decodeIfPresent(Int.self, forKey: .historyRequestsPer10MinLimit) ?? Self.defaultHistoryPer10MinLimit,
+            accountRefreshMinutes: try container.decodeIfPresent(Int.self, forKey: .accountRefreshMinutes) ?? Self.defaultAccountRefreshMinutes,
+            liveBarStreamsUsed: try container.decodeIfPresent(Int.self, forKey: .liveBarStreamsUsed) ?? 0,
+            depthSubscribedSymbols: try container.decodeIfPresent([String].self, forKey: .depthSubscribedSymbols) ?? [],
+            depthSubscribedContractIds: try container.decodeIfPresent([String].self, forKey: .depthSubscribedContractIds) ?? [],
+            isPausedByCompetingSession: try container.decodeIfPresent(Bool.self, forKey: .isPausedByCompetingSession) ?? false
+        )
+    }
+}
+
+/// Market-data entitlement status reported in `Settings › Connection` (`settings.js`).
+public enum BrokerMarketDataPermission: String, Sendable, Hashable, Codable, CaseIterable {
+    case streaming
+    case delayed
+    case unsubscribed
+    case competingSessionPaused
+    case unknown
+
+    public var label: String {
+        switch self {
+        case .streaming:
+            return "Streaming"
+        case .delayed:
+            return "Delayed 15\u{2013}20 min"
+        case .unsubscribed:
+            return "Not subscribed"
+        case .competingSessionPaused:
+            return "Paused"
+        case .unknown:
+            return "Unknown"
+        }
+    }
+
+    public init(parsingLabel rawLabel: String) {
+        let lower = rawLabel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.contains("stream") || lower == "live" {
+            self = .streaming
+        } else if lower.contains("delay") {
+            self = .delayed
+        } else if lower.contains("pause") || lower.contains("competing") {
+            self = .competingSessionPaused
+        } else if lower.contains("none") || lower.contains("unsub") || lower.contains("not sub") {
+            self = .unsubscribed
+        } else {
+            self = .unknown
+        }
     }
 }
 
@@ -267,6 +334,7 @@ public struct BrokerDataBudget: Sendable, Hashable, Codable {
 public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
     public static let defaultMockServerVersion = 228
     public static let defaultGatewayVersionLabel = "IB Gateway 10.53"
+    public static let defaultNightlyRestartMinuteET = 1_425
 
     public let host: String
     public let port: Int
@@ -276,9 +344,12 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
     public let serverVersion: Int
     public let gatewayVersionLabel: String
     public let isReadOnlyAPI: Bool
+    public let nightlyRestartMinuteET: Int?
     public let nightlyRestartLabel: String?
     public let autoReconnect: Bool
+    public let usEquitiesPermission: BrokerMarketDataPermission
     public let usEquitiesPermissionLabel: String
+    public let usOptionsPermission: BrokerMarketDataPermission
     public let usOptionsPermissionLabel: String
     public let delayedSymbols: [String]
     public let farms: [BrokerDataFarmStatus]
@@ -293,10 +364,13 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         serverVersion: Int = Self.defaultMockServerVersion,
         gatewayVersionLabel: String = Self.defaultGatewayVersionLabel,
         isReadOnlyAPI: Bool = false,
+        nightlyRestartMinuteET: Int? = nil,
         nightlyRestartLabel: String? = "11:45 PM ET",
         autoReconnect: Bool = true,
-        usEquitiesPermissionLabel: String = "Streaming",
-        usOptionsPermissionLabel: String = "Streaming",
+        usEquitiesPermission: BrokerMarketDataPermission? = nil,
+        usEquitiesPermissionLabel: String? = nil,
+        usOptionsPermission: BrokerMarketDataPermission? = nil,
+        usOptionsPermissionLabel: String? = nil,
         delayedSymbols: [String] = ["F", "PFE"],
         farms: [BrokerDataFarmStatus] = [],
         budget: BrokerDataBudget = BrokerDataBudget()
@@ -309,13 +383,63 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         self.serverVersion = serverVersion
         self.gatewayVersionLabel = gatewayVersionLabel
         self.isReadOnlyAPI = isReadOnlyAPI
-        self.nightlyRestartLabel = nightlyRestartLabel
+        if let explicitMinute = nightlyRestartMinuteET {
+            let normalizedMinute = ((explicitMinute % 1_440) + 1_440) % 1_440
+            self.nightlyRestartMinuteET = normalizedMinute
+            if let nightlyRestartLabel,
+               !(nightlyRestartLabel == "11:45 PM ET" && normalizedMinute != Self.defaultNightlyRestartMinuteET) {
+                self.nightlyRestartLabel = nightlyRestartLabel
+            } else {
+                self.nightlyRestartLabel = "\(KeelFormat.timeOfDay(minute: normalizedMinute)) ET"
+            }
+        } else if let nightlyRestartLabel {
+            self.nightlyRestartLabel = nightlyRestartLabel
+            self.nightlyRestartMinuteET = KeelLabelRawParser.parseMinuteET(in: nightlyRestartLabel)
+        } else {
+            self.nightlyRestartMinuteET = nil
+            self.nightlyRestartLabel = nil
+        }
         self.autoReconnect = autoReconnect
-        self.usEquitiesPermissionLabel = usEquitiesPermissionLabel
-        self.usOptionsPermissionLabel = usOptionsPermissionLabel
+
+        let resolvedEquitiesPerm = usEquitiesPermission
+            ?? usEquitiesPermissionLabel.map(BrokerMarketDataPermission.init(parsingLabel:))
+            ?? .streaming
+        self.usEquitiesPermission = resolvedEquitiesPerm
+        self.usEquitiesPermissionLabel = usEquitiesPermissionLabel ?? resolvedEquitiesPerm.label
+
+        let resolvedOptionsPerm = usOptionsPermission
+            ?? usOptionsPermissionLabel.map(BrokerMarketDataPermission.init(parsingLabel:))
+            ?? .streaming
+        self.usOptionsPermission = resolvedOptionsPerm
+        self.usOptionsPermissionLabel = usOptionsPermissionLabel ?? resolvedOptionsPerm.label
+
         self.delayedSymbols = delayedSymbols
         self.farms = farms
         self.budget = budget
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            host: try container.decode(String.self, forKey: .host),
+            port: try container.decode(Int.self, forKey: .port),
+            clientId: try container.decode(Int.self, forKey: .clientId),
+            accountId: try container.decode(String.self, forKey: .accountId),
+            accountMode: try container.decode(AccountMode.self, forKey: .accountMode),
+            serverVersion: try container.decode(Int.self, forKey: .serverVersion),
+            gatewayVersionLabel: try container.decode(String.self, forKey: .gatewayVersionLabel),
+            isReadOnlyAPI: try container.decode(Bool.self, forKey: .isReadOnlyAPI),
+            nightlyRestartMinuteET: try container.decodeIfPresent(Int.self, forKey: .nightlyRestartMinuteET),
+            nightlyRestartLabel: try container.decodeIfPresent(String.self, forKey: .nightlyRestartLabel),
+            autoReconnect: try container.decode(Bool.self, forKey: .autoReconnect),
+            usEquitiesPermission: try container.decodeIfPresent(BrokerMarketDataPermission.self, forKey: .usEquitiesPermission),
+            usEquitiesPermissionLabel: try container.decodeIfPresent(String.self, forKey: .usEquitiesPermissionLabel),
+            usOptionsPermission: try container.decodeIfPresent(BrokerMarketDataPermission.self, forKey: .usOptionsPermission),
+            usOptionsPermissionLabel: try container.decodeIfPresent(String.self, forKey: .usOptionsPermissionLabel),
+            delayedSymbols: try container.decodeIfPresent([String].self, forKey: .delayedSymbols) ?? [],
+            farms: try container.decodeIfPresent([BrokerDataFarmStatus].self, forKey: .farms) ?? [],
+            budget: try container.decodeIfPresent(BrokerDataBudget.self, forKey: .budget) ?? BrokerDataBudget()
+        )
     }
 }
 
@@ -461,6 +585,7 @@ public struct OptionExpirationSpec: Sendable, Hashable, Codable, Identifiable {
     public let strikes: [Double]
     public let multiplier: Int
     public let tradingClass: String?
+    public let lastTradeMinuteET: Int
     public let lastTradeTimeLabel: String
 
     public init(
@@ -474,7 +599,8 @@ public struct OptionExpirationSpec: Sendable, Hashable, Codable, Identifiable {
         strikes: [Double] = [],
         multiplier: Int = 100,
         tradingClass: String? = nil,
-        lastTradeTimeLabel: String = "Last trade 4:00 PM ET"
+        lastTradeMinuteET: Int? = nil,
+        lastTradeTimeLabel: String? = nil
     ) {
         self.id = id ?? tradeDate.yyyymmdd
         self.tradeDate = tradeDate
@@ -488,7 +614,17 @@ public struct OptionExpirationSpec: Sendable, Hashable, Codable, Identifiable {
         self.strikes = strikes
         self.multiplier = max(1, multiplier)
         self.tradingClass = tradingClass
-        self.lastTradeTimeLabel = lastTradeTimeLabel
+        if let lastTradeMinuteET {
+            let clamped = ((lastTradeMinuteET % 1_440) + 1_440) % 1_440
+            self.lastTradeMinuteET = clamped
+            self.lastTradeTimeLabel = lastTradeTimeLabel ?? "Last trade \(KeelFormat.timeOfDay(minute: clamped)) ET"
+        } else if let lastTradeTimeLabel {
+            self.lastTradeTimeLabel = lastTradeTimeLabel
+            self.lastTradeMinuteET = KeelLabelRawParser.parseMinuteET(in: lastTradeTimeLabel) ?? 960
+        } else {
+            self.lastTradeMinuteET = 960
+            self.lastTradeTimeLabel = "Last trade 4:00 PM ET"
+        }
     }
 
     public init(summary: OptionExpirySummary, strikes: [Double] = [], multiplier: Int = 100, tradingClass: String? = nil) {
@@ -503,7 +639,26 @@ public struct OptionExpirationSpec: Sendable, Hashable, Codable, Identifiable {
             strikes: strikes,
             multiplier: multiplier,
             tradingClass: tradingClass,
+            lastTradeMinuteET: summary.lastTradeMinuteET,
             lastTradeTimeLabel: summary.lastTradeTimeLabel
+        )
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            tradeDate: try container.decode(TradeDate.self, forKey: .tradeDate),
+            dte: try container.decode(Int.self, forKey: .dte),
+            kind: try container.decode(OptionExpiryKind.self, forKey: .kind),
+            expectedMove: try container.decode(Double.self, forKey: .expectedMove),
+            expectedMovePercent: try container.decode(Double.self, forKey: .expectedMovePercent),
+            spansEarnings: try container.decodeIfPresent(Bool.self, forKey: .spansEarnings) ?? false,
+            strikes: try container.decodeIfPresent([Double].self, forKey: .strikes) ?? [],
+            multiplier: try container.decodeIfPresent(Int.self, forKey: .multiplier) ?? 100,
+            tradingClass: try container.decodeIfPresent(String.self, forKey: .tradingClass),
+            lastTradeMinuteET: try container.decodeIfPresent(Int.self, forKey: .lastTradeMinuteET),
+            lastTradeTimeLabel: try container.decodeIfPresent(String.self, forKey: .lastTradeTimeLabel)
         )
     }
 
@@ -516,6 +671,7 @@ public struct OptionExpirationSpec: Sendable, Hashable, Codable, Identifiable {
             expectedMove: expectedMove,
             expectedMovePercent: expectedMovePercent,
             spansEarnings: spansEarnings,
+            lastTradeMinuteET: lastTradeMinuteET,
             lastTradeTimeLabel: lastTradeTimeLabel
         )
     }
@@ -542,6 +698,7 @@ public struct OptionChainSnapshot: Sendable, Hashable, Codable {
 
     public var symbol: String { chain.symbol }
     public var expiryId: String { chain.expiryId }
+    public var expiryDate: TradeDate? { chain.expiryDate }
     public var expiryLabel: String { chain.expiryLabel }
     public var dte: Int { chain.dte }
     public var spot: Double { chain.spot }
@@ -554,6 +711,30 @@ public struct OptionChainSnapshot: Sendable, Hashable, Codable {
     public var atmIndex: Int { chain.atmIndex }
 }
 
+/// Origin of an `OptionModelQuote` evaluation (`calculateOptionPrice` / `calculateImpliedVolatility`).
+public enum OptionModelSource: String, Sendable, Hashable, Codable, CaseIterable {
+    case ibModel
+    case localBlackScholes
+
+    public var label: String {
+        switch self {
+        case .ibModel:
+            return "IB model"
+        case .localBlackScholes:
+            return "Black-Scholes model"
+        }
+    }
+
+    public init(parsingLabel raw: String) {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.contains("scholes") || lower.contains("local") {
+            self = .localBlackScholes
+        } else {
+            self = .ibModel
+        }
+    }
+}
+
 /// Theoretical option price, implied volatility, and greeks returned by `KeelBroker.calculateOptionModel` (`calculateOptionPrice` / `calculateImpliedVolatility`).
 public struct OptionModelQuote: Sendable, Hashable, Codable {
     public let contract: Contract
@@ -561,6 +742,7 @@ public struct OptionModelQuote: Sendable, Hashable, Codable {
     public let optionPrice: Double?
     public let impliedVolatility: Double?
     public let greeks: OptionGreeks
+    public let source: OptionModelSource
     public let sourceLabel: String
 
     public init(
@@ -569,14 +751,32 @@ public struct OptionModelQuote: Sendable, Hashable, Codable {
         optionPrice: Double?,
         impliedVolatility: Double?,
         greeks: OptionGreeks,
-        sourceLabel: String = "IB model"
+        source: OptionModelSource? = nil,
+        sourceLabel: String? = nil
     ) {
         self.contract = contract
         self.spot = spot
         self.optionPrice = optionPrice
         self.impliedVolatility = impliedVolatility
         self.greeks = greeks
-        self.sourceLabel = sourceLabel
+        let resolvedSource = source
+            ?? sourceLabel.map(OptionModelSource.init(parsingLabel:))
+            ?? .ibModel
+        self.source = resolvedSource
+        self.sourceLabel = sourceLabel ?? resolvedSource.label
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            contract: try container.decode(Contract.self, forKey: .contract),
+            spot: try container.decode(Double.self, forKey: .spot),
+            optionPrice: try container.decodeIfPresent(Double.self, forKey: .optionPrice),
+            impliedVolatility: try container.decodeIfPresent(Double.self, forKey: .impliedVolatility),
+            greeks: try container.decode(OptionGreeks.self, forKey: .greeks),
+            source: try container.decodeIfPresent(OptionModelSource.self, forKey: .source),
+            sourceLabel: try container.decodeIfPresent(String.self, forKey: .sourceLabel)
+        )
     }
 }
 
@@ -604,6 +804,7 @@ public struct NewsHeadline: Sendable, Hashable, Codable, Identifiable {
     public let providerCode: String
     public let providerName: String
     public let timestamp: Date
+    public let tradeDate: TradeDate
     public let dayOffset: Int
     public let minuteET: Int
     public let timeLabel: String
@@ -617,6 +818,7 @@ public struct NewsHeadline: Sendable, Hashable, Codable, Identifiable {
         providerCode: String,
         providerName: String,
         timestamp: Date,
+        tradeDate: TradeDate? = nil,
         dayOffset: Int,
         minuteET: Int,
         timeLabel: String,
@@ -629,12 +831,31 @@ public struct NewsHeadline: Sendable, Hashable, Codable, Identifiable {
         self.providerCode = providerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         self.providerName = providerName
         self.timestamp = timestamp
+        self.tradeDate = tradeDate ?? EasternWallTime(date: timestamp).calendarDate
         self.dayOffset = dayOffset
         self.minuteET = minuteET
         self.timeLabel = timeLabel
         self.headline = headline
         self.relatedSymbols = relatedSymbols
         self.directlyMentionsQuerySymbol = directlyMentionsQuerySymbol
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            articleId: try container.decodeIfPresent(String.self, forKey: .articleId),
+            providerCode: try container.decode(String.self, forKey: .providerCode),
+            providerName: try container.decode(String.self, forKey: .providerName),
+            timestamp: try container.decode(Date.self, forKey: .timestamp),
+            tradeDate: try container.decodeIfPresent(TradeDate.self, forKey: .tradeDate),
+            dayOffset: try container.decode(Int.self, forKey: .dayOffset),
+            minuteET: try container.decode(Int.self, forKey: .minuteET),
+            timeLabel: try container.decode(String.self, forKey: .timeLabel),
+            headline: try container.decode(String.self, forKey: .headline),
+            relatedSymbols: try container.decodeIfPresent([String].self, forKey: .relatedSymbols) ?? [],
+            directlyMentionsQuerySymbol: try container.decodeIfPresent(Bool.self, forKey: .directlyMentionsQuerySymbol) ?? false
+        )
     }
 }
 
@@ -645,6 +866,7 @@ public struct NewsArticleBody: Sendable, Hashable, Codable, Identifiable {
     public let providerCode: String
     public let providerName: String
     public let timestamp: Date
+    public let tradeDate: TradeDate
     public let dayOffset: Int
     public let minuteET: Int
     public let timeLabel: String
@@ -658,6 +880,7 @@ public struct NewsArticleBody: Sendable, Hashable, Codable, Identifiable {
         providerCode: String,
         providerName: String,
         timestamp: Date,
+        tradeDate: TradeDate? = nil,
         dayOffset: Int,
         minuteET: Int,
         timeLabel: String,
@@ -670,12 +893,31 @@ public struct NewsArticleBody: Sendable, Hashable, Codable, Identifiable {
         self.providerCode = providerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         self.providerName = providerName
         self.timestamp = timestamp
+        self.tradeDate = tradeDate ?? EasternWallTime(date: timestamp).calendarDate
         self.dayOffset = dayOffset
         self.minuteET = minuteET
         self.timeLabel = timeLabel
         self.headline = headline
         self.relatedSymbols = relatedSymbols
         self.paragraphs = paragraphs
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            articleId: try container.decodeIfPresent(String.self, forKey: .articleId),
+            providerCode: try container.decode(String.self, forKey: .providerCode),
+            providerName: try container.decode(String.self, forKey: .providerName),
+            timestamp: try container.decode(Date.self, forKey: .timestamp),
+            tradeDate: try container.decodeIfPresent(TradeDate.self, forKey: .tradeDate),
+            dayOffset: try container.decode(Int.self, forKey: .dayOffset),
+            minuteET: try container.decode(Int.self, forKey: .minuteET),
+            timeLabel: try container.decode(String.self, forKey: .timeLabel),
+            headline: try container.decode(String.self, forKey: .headline),
+            relatedSymbols: try container.decodeIfPresent([String].self, forKey: .relatedSymbols) ?? [],
+            paragraphs: try container.decode([String].self, forKey: .paragraphs)
+        )
     }
 
     public var bodyText: String {
@@ -694,6 +936,7 @@ public struct ExchangeBulletin: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let kind: ExchangeBulletinKind
     public let timestamp: Date
+    public let tradeDate: TradeDate
     public let dayOffset: Int
     public let minuteET: Int
     public let title: String
@@ -704,6 +947,7 @@ public struct ExchangeBulletin: Sendable, Hashable, Codable, Identifiable {
         id: String,
         kind: ExchangeBulletinKind,
         timestamp: Date,
+        tradeDate: TradeDate? = nil,
         dayOffset: Int,
         minuteET: Int,
         title: String,
@@ -713,31 +957,113 @@ public struct ExchangeBulletin: Sendable, Hashable, Codable, Identifiable {
         self.id = id
         self.kind = kind
         self.timestamp = timestamp
+        self.tradeDate = tradeDate ?? EasternWallTime(date: timestamp).calendarDate
         self.dayOffset = dayOffset
         self.minuteET = minuteET
         self.title = title
         self.text = text
         self.originatingExchange = originatingExchange
     }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            kind: try container.decode(ExchangeBulletinKind.self, forKey: .kind),
+            timestamp: try container.decode(Date.self, forKey: .timestamp),
+            tradeDate: try container.decodeIfPresent(TradeDate.self, forKey: .tradeDate),
+            dayOffset: try container.decode(Int.self, forKey: .dayOffset),
+            minuteET: try container.decode(Int.self, forKey: .minuteET),
+            title: try container.decode(String.self, forKey: .title),
+            text: try container.decode(String.self, forKey: .text),
+            originatingExchange: try container.decodeIfPresent(String.self, forKey: .originatingExchange)
+        )
+    }
+}
+
+/// Canonical IB market scanner preset codes offered by Keel (`KD.SCANNER_NAMES`).
+public enum ScannerPresetCode: String, Sendable, Hashable, Codable, CaseIterable {
+    case topPercGain = "TOP_PERC_GAIN"
+    case topPercLose = "TOP_PERC_LOSE"
+    case mostActive = "MOST_ACTIVE"
+    case hotByVolume = "HOT_BY_VOLUME"
+    case topOpenPercGain = "TOP_OPEN_PERC_GAIN"
+    case highOptImpVolat = "HIGH_OPT_IMP_VOLAT"
+
+    public var displayName: String {
+        switch self {
+        case .topPercGain: return "Top % gainers"
+        case .topPercLose: return "Top % losers"
+        case .mostActive: return "Most active"
+        case .hotByVolume: return "Hot by volume"
+        case .topOpenPercGain: return "Gap up at the open"
+        case .highOptImpVolat: return "Highest option IV"
+        }
+    }
+
+    public var defaultExtraKind: ScannerExtraKind {
+        switch self {
+        case .topPercGain, .topPercLose:
+            return .priceChange
+        case .mostActive:
+            return .dollarVolume
+        case .hotByVolume:
+            return .usualVolumeMultiple
+        case .topOpenPercGain:
+            return .openGapPercent
+        case .highOptImpVolat:
+            return .optionImpliedVolatility
+        }
+    }
+}
+
+/// Semantic kind of the secondary metric behind `ScannerRow.extraLabel` (`KD.SCANNERS`).
+public enum ScannerExtraKind: String, Sendable, Hashable, Codable, CaseIterable {
+    /// Signed dollar change vs previous close (`+2.66`, `−0.71`).
+    case priceChange
+    /// Dollar turnover (`$9.1B` = `volume * last`).
+    case dollarVolume
+    /// Multiple of usual cumulative volume by this time of day (`1.8× usual volume`).
+    case usualVolumeMultiple
+    /// Percentage gap from previous close to today's open (`Opened +3.40%`).
+    case openGapPercent
+    /// Option implied volatility fraction (`0.92` -> `IV 92%`).
+    case optionImpliedVolatility
 }
 
 /// Market scanner preset descriptor (`KD.SCANNER_NAMES`, `reqScannerSubscription`).
 public struct ScannerDescriptor: Sendable, Hashable, Codable, Identifiable {
     public let code: String
+    public let preset: ScannerPresetCode?
     public let displayName: String
     public let instrument: String
     public let locationCode: String
 
     public init(
         code: String,
-        displayName: String,
+        preset: ScannerPresetCode? = nil,
+        displayName: String? = nil,
         instrument: String = "STK",
         locationCode: String = "STK.US.MAJOR"
     ) {
-        self.code = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        self.displayName = displayName
+        let cleaned = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let resolvedPreset = preset ?? ScannerPresetCode(rawValue: cleaned)
+        self.code = cleaned
+        self.preset = resolvedPreset
+        self.displayName = displayName ?? resolvedPreset?.displayName ?? cleaned
         self.instrument = instrument
         self.locationCode = locationCode
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            code: try container.decode(String.self, forKey: .code),
+            preset: try container.decodeIfPresent(ScannerPresetCode.self, forKey: .preset),
+            displayName: try container.decodeIfPresent(String.self, forKey: .displayName),
+            instrument: try container.decodeIfPresent(String.self, forKey: .instrument) ?? "STK",
+            locationCode: try container.decodeIfPresent(String.self, forKey: .locationCode) ?? "STK.US.MAJOR"
+        )
     }
 
     public var id: String { code }
@@ -746,6 +1072,7 @@ public struct ScannerDescriptor: Sendable, Hashable, Codable, Identifiable {
 /// Ranked row returned by `KeelBroker.runScanner` (`KD.SCANNERS`).
 public struct ScannerRow: Sendable, Hashable, Codable, Identifiable {
     public let scannerCode: String
+    public let preset: ScannerPresetCode?
     public let rank: Int
     public let contract: Contract
     public let symbol: String
@@ -753,11 +1080,14 @@ public struct ScannerRow: Sendable, Hashable, Codable, Identifiable {
     public let last: Double?
     public let changePercent: Double?
     public let volume: Int?
+    public let extraKind: ScannerExtraKind?
+    public let extraValue: Double?
     public let extraLabel: String
     public let metricValue: Double?
 
     public init(
         scannerCode: String,
+        preset: ScannerPresetCode? = nil,
         rank: Int,
         contract: Contract,
         symbol: String? = nil,
@@ -765,11 +1095,25 @@ public struct ScannerRow: Sendable, Hashable, Codable, Identifiable {
         last: Double? = nil,
         changePercent: Double? = nil,
         volume: Int? = nil,
+        extraKind: ScannerExtraKind? = nil,
+        extraValue: Double? = nil,
         extraLabel: String = "",
         metricValue: Double? = nil
     ) {
         let cleanedCode = scannerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let resolvedPreset = preset ?? ScannerPresetCode(rawValue: cleanedCode)
+        let resolvedExtraKind = extraKind ?? ((!extraLabel.isEmpty || metricValue != nil) ? resolvedPreset?.defaultExtraKind : nil)
+        let resolvedExtraValue: Double?
+        if let extraValue {
+            resolvedExtraValue = extraValue
+        } else if resolvedExtraKind == .dollarVolume, let volume, let last {
+            resolvedExtraValue = Double(volume) * last
+        } else {
+            resolvedExtraValue = metricValue
+        }
+
         self.scannerCode = cleanedCode
+        self.preset = resolvedPreset
         self.rank = max(1, rank)
         self.contract = contract
         self.symbol = symbol ?? contract.symbol
@@ -777,8 +1121,29 @@ public struct ScannerRow: Sendable, Hashable, Codable, Identifiable {
         self.last = last
         self.changePercent = changePercent
         self.volume = volume
+        self.extraKind = resolvedExtraKind
+        self.extraValue = resolvedExtraValue
         self.extraLabel = extraLabel
         self.metricValue = metricValue
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            scannerCode: try container.decode(String.self, forKey: .scannerCode),
+            preset: try container.decodeIfPresent(ScannerPresetCode.self, forKey: .preset),
+            rank: try container.decode(Int.self, forKey: .rank),
+            contract: try container.decode(Contract.self, forKey: .contract),
+            symbol: try container.decodeIfPresent(String.self, forKey: .symbol),
+            name: try container.decodeIfPresent(String.self, forKey: .name),
+            last: try container.decodeIfPresent(Double.self, forKey: .last),
+            changePercent: try container.decodeIfPresent(Double.self, forKey: .changePercent),
+            volume: try container.decodeIfPresent(Int.self, forKey: .volume),
+            extraKind: try container.decodeIfPresent(ScannerExtraKind.self, forKey: .extraKind),
+            extraValue: try container.decodeIfPresent(Double.self, forKey: .extraValue),
+            extraLabel: try container.decodeIfPresent(String.self, forKey: .extraLabel) ?? "",
+            metricValue: try container.decodeIfPresent(Double.self, forKey: .metricValue)
+        )
     }
 
     public var id: String {
@@ -1263,5 +1628,145 @@ public struct OptionExerciseRequest: Sendable, Hashable, Codable {
         self.action = action
         self.quantity = quantity
         self.overrideAutomaticAction = overrideAutomaticAction
+    }
+}
+
+// MARK: - Internal Ready-Made Label Raw-Value Parser
+
+/// Parses Eastern time-of-day minutes, Unix timestamps, and US month/day/year labels so raw values stay paired with ready-made English strings (`T21` §5).
+internal enum KeelLabelRawParser {
+    private static let monthLookup: [String: Int] = [
+        "JAN": 1, "JANUARY": 1,
+        "FEB": 2, "FEBRUARY": 2,
+        "MAR": 3, "MARCH": 3,
+        "APR": 4, "APRIL": 4,
+        "MAY": 5,
+        "JUN": 6, "JUNE": 6,
+        "JUL": 7, "JULY": 7,
+        "AUG": 8, "AUGUST": 8,
+        "SEP": 9, "SEPT": 9, "SEPTEMBER": 9,
+        "OCT": 10, "OCTOBER": 10,
+        "NOV": 11, "NOVEMBER": 11,
+        "DEC": 12, "DECEMBER": 12
+    ]
+
+    /// Extracts an Eastern wall-clock minute (`0...1439`) from strings like `"1:50 PM"`, `"11:45 PM ET"`, `"Last trade 4:00 PM ET"`, `"16:00"`, `"13:50:00"`, or a 10-digit Unix epoch.
+    static func parseMinuteET(in raw: String) -> Int? {
+        return parseTimeToken(raw)?.minuteET
+    }
+
+    /// Parses an IB or display time token into its Eastern `minuteET` and optional `Date` (when `raw` is a Unix epoch).
+    static func parseTimeToken(_ raw: String) -> (minuteET: Int, timestamp: Date?, formattedLabel: String)? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // 1. 10-digit Unix epoch seconds (e.g. IB `LookAheadNextChange`).
+        if trimmed.count >= 9,
+           trimmed.unicodeScalars.allSatisfy({ CharacterSet.decimalDigits.contains($0) }),
+           let epoch = TimeInterval(trimmed),
+           epoch > 1_000_000_000 {
+            let date = Date(timeIntervalSince1970: epoch)
+            let wall = EasternWallTime(date: date)
+            return (wall.minuteOfDay, date, KeelFormat.timeOfDay(minute: wall.minuteOfDay))
+        }
+
+        // 2. Scan whitespace tokens for `H:MM` or `HH:MM(:SS)` with optional trailing `AM` / `PM`.
+        let rawTokens = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+        for (idx, token) in rawTokens.enumerated() where token.contains(":") {
+            var timePart = token
+            var meridiem: String?
+            let upperToken = token.uppercased()
+            if upperToken.hasSuffix("AM") || upperToken.hasSuffix("PM") {
+                meridiem = String(upperToken.suffix(2))
+                timePart = String(token.dropLast(2))
+            } else if idx + 1 < rawTokens.count {
+                let nextUpper = rawTokens[idx + 1].trimmingCharacters(in: .punctuationCharacters).uppercased()
+                if nextUpper == "AM" || nextUpper == "PM" {
+                    meridiem = nextUpper
+                }
+            }
+
+            let colonParts = timePart.split(separator: ":")
+            guard (colonParts.count == 2 || colonParts.count == 3),
+                  let rawHour = Int(colonParts[0]),
+                  let minute = Int(colonParts[1]),
+                  (0...59).contains(minute) else {
+                continue
+            }
+
+            let hour24: Int
+            if let meridiem {
+                guard (1...12).contains(rawHour) else { continue }
+                if meridiem == "AM" {
+                    hour24 = (rawHour == 12) ? 0 : rawHour
+                } else {
+                    hour24 = (rawHour == 12) ? 12 : (rawHour + 12)
+                }
+            } else {
+                guard (0...23).contains(rawHour) else { continue }
+                hour24 = rawHour
+            }
+
+            let minuteET = hour24 * 60 + minute
+            return (minuteET, nil, KeelFormat.timeOfDay(minute: minuteET))
+        }
+
+        return nil
+    }
+
+    /// Parses `"20261218"`, `"2026-12-18"`, `"Dec 18 2026"`, `"Mar 10, 2027"`, or (when `referenceDate` is given) `"Dec 18"` into a `TradeDate`.
+    static func parseTradeDate(from raw: String, referenceDate: TradeDate? = nil) -> TradeDate? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        if trimmed.count == 8, let ymd = TradeDate(yyyymmdd: trimmed) {
+            return ymd
+        }
+
+        let dashParts = trimmed.split(separator: "-")
+        if dashParts.count == 3,
+           let y = Int(dashParts[0]),
+           let m = Int(dashParts[1]),
+           let d = Int(dashParts[2]),
+           (1990...2100).contains(y),
+           (1...12).contains(m),
+           (1...31).contains(d) {
+            let candidate = TradeDate(year: y, month: m, day: d)
+            if candidate.year == y && candidate.month == m && candidate.day == d {
+                return candidate
+            }
+        }
+
+        let cleanedTokens = trimmed
+            .replacingOccurrences(of: ",", with: " ")
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+        guard cleanedTokens.count == 2 || cleanedTokens.count == 3 else {
+            return nil
+        }
+        guard let month = monthLookup[cleanedTokens[0].uppercased()],
+              let day = Int(cleanedTokens[1]),
+              (1...31).contains(day) else {
+            return nil
+        }
+
+        let year: Int
+        if cleanedTokens.count == 3 {
+            guard let explicitYear = Int(cleanedTokens[2]), (1990...2100).contains(explicitYear) else {
+                return nil
+            }
+            year = explicitYear
+        } else if let ref = referenceDate {
+            let sameYear = TradeDate(year: ref.year, month: month, day: day)
+            year = (sameYear < ref.addingCalendarDays(-30)) ? (ref.year + 1) : ref.year
+        } else {
+            return nil
+        }
+
+        let built = TradeDate(year: year, month: month, day: day)
+        guard built.year == year && built.month == month && built.day == day else {
+            return nil
+        }
+        return built
     }
 }

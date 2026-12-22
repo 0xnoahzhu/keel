@@ -341,6 +341,36 @@ public struct Bar: Sendable, Hashable, Codable {
     public var isRising: Bool { close >= open }
     public var change: Double { close - open }
     public var range: Double { high - low }
+    public var sessionKind: SessionKind? { session.flatMap(SessionKind.init(rawValue:)) }
+}
+
+/// Reason why a full Level 2 order book is unavailable (`OrderBookSnapshot.note`).
+public enum OrderBookLimitation: String, Sendable, Hashable, Codable, CaseIterable {
+    case indexHasNoOrderBook
+    case nyseTopOfBookOnly
+
+    public var note: String {
+        switch self {
+        case .indexHasNoOrderBook:
+            return "An index has no order book."
+        case .nyseTopOfBookOnly:
+            return "Top of book only. A full book needs NYSE OpenBook at IB."
+        }
+    }
+
+    public init?(parsingNote rawNote: String?) {
+        guard let lower = rawNote?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !lower.isEmpty else {
+            return nil
+        }
+        if lower.contains("index") {
+            self = .indexHasNoOrderBook
+        } else if lower.contains("top of book") || lower.contains("nyse") {
+            self = .nyseTopOfBookOnly
+        } else {
+            return nil
+        }
+    }
 }
 
 /// Single price/size/venue rung in a Level 2 or top-of-book order book.
@@ -362,6 +392,7 @@ public struct OrderBookSnapshot: Sendable, Hashable, Codable {
     public let bids: [DepthLevel]
     public let asks: [DepthLevel]
     public let isFullDepthSubscribed: Bool
+    public let limitation: OrderBookLimitation?
     public let note: String?
 
     public init(
@@ -369,13 +400,28 @@ public struct OrderBookSnapshot: Sendable, Hashable, Codable {
         bids: [DepthLevel],
         asks: [DepthLevel],
         isFullDepthSubscribed: Bool,
+        limitation: OrderBookLimitation? = nil,
         note: String? = nil
     ) {
         self.symbol = symbol
         self.bids = bids
         self.asks = asks
         self.isFullDepthSubscribed = isFullDepthSubscribed
-        self.note = note
+        let resolvedLimitation = limitation ?? OrderBookLimitation(parsingNote: note)
+        self.limitation = resolvedLimitation
+        self.note = note ?? resolvedLimitation?.note
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            symbol: try container.decode(String.self, forKey: .symbol),
+            bids: try container.decode([DepthLevel].self, forKey: .bids),
+            asks: try container.decode([DepthLevel].self, forKey: .asks),
+            isFullDepthSubscribed: try container.decode(Bool.self, forKey: .isFullDepthSubscribed),
+            limitation: try container.decodeIfPresent(OrderBookLimitation.self, forKey: .limitation),
+            note: try container.decodeIfPresent(String.self, forKey: .note)
+        )
     }
 }
 
@@ -415,5 +461,9 @@ public struct TradePrint: Sendable, Hashable, Codable {
         self.session = session
         self.isPastLimit = isPastLimit
         self.isUnreported = isUnreported
+    }
+
+    public var sessionKind: SessionKind? {
+        session.flatMap(SessionKind.init(rawValue:))
     }
 }

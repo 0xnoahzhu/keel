@@ -279,45 +279,47 @@ public enum NewsAndScannerDataset: Sendable {
             )
         }
 
-        let sorted: [(candidate: Candidate, metric: Double, extra: String)]
+        let sorted: [(candidate: Candidate, metric: Double, extraKind: ScannerExtraKind, extraValue: Double, extra: String)]
         switch code {
         case "TOP_PERC_GAIN":
             sorted = candidates
                 .sorted { $0.changePct > $1.changePct }
                 .map { c in
-                    (c, c.changePct, KeelFormat.signed(c.last - c.prevClose, decimals: 2))
+                    let delta = KDMath.r2(c.last - c.prevClose)
+                    return (c, c.changePct, .priceChange, delta, KeelFormat.signed(delta, decimals: 2))
                 }
         case "TOP_PERC_LOSE":
             sorted = candidates
                 .sorted { $0.changePct < $1.changePct }
                 .map { c in
-                    (c, c.changePct, KeelFormat.signed(c.last - c.prevClose, decimals: 2))
+                    let delta = KDMath.r2(c.last - c.prevClose)
+                    return (c, c.changePct, .priceChange, delta, KeelFormat.signed(delta, decimals: 2))
                 }
         case "MOST_ACTIVE":
             sorted = candidates
                 .sorted { $0.volume > $1.volume }
                 .map { c in
-                    let dollarTurnover = Double(c.volume) * c.last
-                    return (c, Double(c.volume), "$" + KeelFormat.compact(dollarTurnover))
+                    let dollarTurnover = KDMath.r2(Double(c.volume) * c.last)
+                    return (c, Double(c.volume), .dollarVolume, dollarTurnover, "$" + KeelFormat.compact(dollarTurnover))
                 }
         case "HOT_BY_VOLUME":
             sorted = candidates
                 .sorted { $0.usualVolumeMultiple > $1.usualVolumeMultiple }
                 .map { c in
-                    (c, c.usualVolumeMultiple, "\(KeelFormat.decimal(c.usualVolumeMultiple, decimals: 1))\u{00D7} usual volume")
+                    (c, c.usualVolumeMultiple, .usualVolumeMultiple, c.usualVolumeMultiple, "\(KeelFormat.decimal(c.usualVolumeMultiple, decimals: 1))\u{00D7} usual volume")
                 }
         case "TOP_OPEN_PERC_GAIN":
             sorted = candidates
                 .sorted { $0.openGapPct > $1.openGapPct }
                 .map { c in
-                    (c, c.openGapPct, "Opened \(KeelFormat.percent(c.openGapPct, decimals: 2))")
+                    (c, c.openGapPct, .openGapPercent, c.openGapPct, "Opened \(KeelFormat.percent(c.openGapPct, decimals: 2))")
                 }
         case "HIGH_OPT_IMP_VOLAT":
             sorted = candidates
                 .sorted { $0.iv > $1.iv }
                 .map { c in
                     let pctInt = Int(KDMath.jsRound(c.iv * 100.0))
-                    return (c, c.iv, "IV \(pctInt)%")
+                    return (c, c.iv, .optionImpliedVolatility, c.iv, "IV \(pctInt)%")
                 }
         default:
             sorted = []
@@ -333,6 +335,8 @@ public enum NewsAndScannerDataset: Sendable {
                 last: item.candidate.last,
                 changePercent: item.candidate.changePct,
                 volume: item.candidate.volume,
+                extraKind: item.extraKind,
+                extraValue: item.extraValue,
                 extraLabel: item.extra,
                 metricValue: item.metric
             )

@@ -366,7 +366,9 @@ public enum AccountProjection: Sendable {
         tags: [RawIBAccountTagValue],
         livePnL: LiveAccountPnLUpdate? = nil,
         postExpirationLabel: String = "Upcoming expiry",
+        postExpirationDate: TradeDate? = nil,
         asOfLabel: String? = nil,
+        asOfMinuteET: Int? = nil,
         asOfTimestamp: Date? = nil
     ) throws(DomainScopeError) -> (figures: AccountFigures, isAccountReady: Bool) {
         struct StoredValue {
@@ -376,6 +378,8 @@ public enum AccountProjection: Sendable {
 
         var map: [String: StoredValue] = [:]
         var resolvedAsOf = asOfLabel
+        var resolvedAsOfMinuteET = asOfMinuteET
+        var resolvedAsOfTimestamp = asOfTimestamp
         var isAccountReady = true
 
         for entry in tags {
@@ -400,7 +404,17 @@ public enum AccountProjection: Sendable {
 
             if cleanKey.caseInsensitiveCompare("AccountUpdateTime") == .orderedSame
                 || cleanKey.caseInsensitiveCompare("UpdateAccountTime") == .orderedSame {
-                if resolvedAsOf == nil, let formatted = formatIBTimeToken(cleanValue) {
+                if let parsed = KeelLabelRawParser.parseTimeToken(cleanValue) {
+                    if resolvedAsOf == nil {
+                        resolvedAsOf = parsed.formattedLabel
+                    }
+                    if resolvedAsOfMinuteET == nil {
+                        resolvedAsOfMinuteET = parsed.minuteET
+                    }
+                    if resolvedAsOfTimestamp == nil, let ts = parsed.timestamp {
+                        resolvedAsOfTimestamp = ts
+                    }
+                } else if resolvedAsOf == nil, let formatted = formatIBTimeToken(cleanValue) {
                     resolvedAsOf = formatted
                 }
                 continue
@@ -524,9 +538,13 @@ public enum AccountProjection: Sendable {
         let laAvail = doubleValue("LookAheadAvailableFunds", "LookAheadAvailableFunds-S")
         if laInit != nil || laMaint != nil || laExcess != nil || laAvail != nil {
             let rawNext = stringValue("LookAheadNextChange")
-            let formattedAt = rawNext.flatMap(formatIBTimeToken) ?? "4:00 PM"
+            let parsedNext = rawNext.flatMap(KeelLabelRawParser.parseTimeToken)
+            let formattedAt = parsedNext?.formattedLabel ?? rawNext.flatMap(formatIBTimeToken) ?? "4:00 PM"
+            let laMinute = parsedNext?.minuteET ?? KeelLabelRawParser.parseMinuteET(in: formattedAt)
             lookAhead = MarginLookAhead(
                 atLabel: formattedAt,
+                atMinute: laMinute,
+                atTimestamp: parsedNext?.timestamp,
                 initialMargin: laInit ?? initMargin,
                 maintenanceMargin: laMaint ?? maintMargin,
                 excessLiquidity: laExcess ?? excessLiq,
@@ -542,6 +560,7 @@ public enum AccountProjection: Sendable {
         if peMargin != nil || peExcess != nil {
             postExpiration = PostExpirationOutlook(
                 expiryLabel: postExpirationLabel,
+                expiryDate: postExpirationDate,
                 margin: peMargin ?? maintMargin,
                 excessLiquidity: peExcess ?? excessLiq
             )
@@ -574,7 +593,8 @@ public enum AccountProjection: Sendable {
             dayTradesRemaining: dayTrades,
             dayTradesRemainingWindow: dayTradesWindow,
             asOfLabel: resolvedAsOf,
-            asOfTimestamp: asOfTimestamp,
+            asOfMinuteET: resolvedAsOfMinuteET,
+            asOfTimestamp: resolvedAsOfTimestamp,
             lookAhead: lookAhead,
             postExpiration: postExpiration
         )
@@ -654,6 +674,7 @@ public enum AccountProjection: Sendable {
             dayTradesRemaining: snapshot.dayTradesRemaining,
             dayTradesRemainingWindow: snapshot.dayTradesRemainingWindow,
             asOfLabel: snapshot.asOfLabel,
+            asOfMinuteET: snapshot.asOfMinuteET,
             asOfTimestamp: snapshot.asOfTimestamp,
             lookAhead: snapshot.lookAhead,
             postExpiration: snapshot.postExpiration

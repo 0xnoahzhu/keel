@@ -1782,4 +1782,136 @@ public enum BarGenerator: Sendable {
             )
         }
     }
+
+    // MARK: - Historical Session Schedules Backed by `BarGenerator` Calendar (`PLAN.md` `T21` §4)
+
+    /// Earliest trading date in `BarGenerator`'s 400+ daily-bar calendar.
+    public static var earliestCalendarTradeDate: TradeDate {
+        TradeDate(mockDayOffset: calendar.tradingDays.last ?? -580)
+    }
+
+    /// Latest calendar date in `BarGenerator`'s forward schedule table.
+    public static var latestCalendarTradeDate: TradeDate {
+        TradeDate(mockDayOffset: dayMaxOffset)
+    }
+
+    private static let cachedEquitiesSchedule: SessionSchedule = buildHistoricalSessionSchedule(
+        base: .usEquities,
+        fullDayRegularCloseMinute: 960
+    )
+
+    private static let cachedStockOptionsSchedule: SessionSchedule = buildHistoricalSessionSchedule(
+        base: .usOptions,
+        fullDayRegularCloseMinute: 960
+    )
+
+    private static let cachedETFOptionsSchedule: SessionSchedule = buildHistoricalSessionSchedule(
+        base: SessionSchedule(
+            profile: .regularHoursOnly,
+            hasEarlySession: false,
+            defaultRegularOpenMinute: 570,
+            defaultRegularCloseMinute: 975
+        ),
+        fullDayRegularCloseMinute: 975
+    )
+
+    private static let cachedIndicesSchedule: SessionSchedule = buildHistoricalSessionSchedule(
+        base: .usIndices,
+        fullDayRegularCloseMinute: 960
+    )
+
+    private static func buildHistoricalSessionSchedule(
+        base: SessionSchedule,
+        fullDayRegularCloseMinute: Int
+    ) -> SessionSchedule {
+        let startOffset = calendar.tradingDays.last ?? -580
+        let endOffset = dayMaxOffset
+        let startDate = TradeDate(mockDayOffset: startOffset)
+        let endDate = TradeDate(mockDayOffset: endOffset)
+
+        var holidayMap: [TradeDate: String] = [:]
+        for (offset, name) in calendar.holidays where offset >= startOffset && offset <= endOffset {
+            holidayMap[TradeDate(mockDayOffset: offset)] = name
+        }
+
+        var activeDays: [HistoricalDaySchedule] = []
+        activeDays.reserveCapacity(endOffset - startOffset + 1)
+
+        for d in startOffset...endOffset where isTradingDay(dayOffset: d) {
+            let td = TradeDate(mockDayOffset: d)
+            let isHalf = isHalfDay(dayOffset: d)
+            let regOpen = 570
+            let regClose = isHalf ? 780 : fullDayRegularCloseMinute
+            let regStart = EasternWallTime(calendarDate: td, minuteOfDay: regOpen)
+            let regEnd = EasternWallTime(calendarDate: td, minuteOfDay: regClose)
+            let liquid = (try? HoursInterval(start: regStart, end: regEnd)).map { [$0] } ?? []
+
+            if base.profile == .usEquities {
+                let prevDay = td.addingCalendarDays(-1)
+                let overnightStart = EasternWallTime(calendarDate: prevDay, minuteOfDay: 1_260)
+                let extCloseMinute = isHalf ? 1_020 : 1_200
+                let extEnd = EasternWallTime(calendarDate: td, minuteOfDay: extCloseMinute)
+                let trading = (try? HoursInterval(start: overnightStart, end: extEnd)).map { [$0] } ?? []
+                activeDays.append(
+                    HistoricalDaySchedule(
+                        tradeDate: td,
+                        tradingIntervals: trading,
+                        liquidIntervals: liquid,
+                        regularOpenMinute: regOpen,
+                        regularCloseMinute: regClose,
+                        extendedCloseMinute: extCloseMinute,
+                        includesEarlyInTradingHours: false,
+                        hasEarlyPauseGap: true
+                    )
+                )
+            } else {
+                activeDays.append(
+                    HistoricalDaySchedule(
+                        tradeDate: td,
+                        tradingIntervals: liquid,
+                        liquidIntervals: liquid,
+                        regularOpenMinute: regOpen,
+                        regularCloseMinute: regClose,
+                        extendedCloseMinute: regClose,
+                        includesEarlyInTradingHours: false,
+                        hasEarlyPauseGap: false
+                    )
+                )
+            }
+        }
+
+        return base.applyingHistoricalSchedule(
+            days: activeDays,
+            coveredRange: startDate...endDate,
+            holidays: holidayMap
+        )
+    }
+
+    /// Returns a `SessionSchedule` backed by `BarGenerator`'s full historical and forward NYSE calendar
+    /// (as far back as all 400 daily bars reach, plus any explicit IB `tradingHours`/`liquidHours` on `contract`).
+    public static func sessionSchedule(
+        for contract: Contract,
+        timeZoneId: String = "America/New_York"
+    ) -> SessionSchedule {
+        let base: SessionSchedule
+        switch contract.kind {
+        case .stock, .etf:
+            base = cachedEquitiesSchedule
+        case .option:
+            let underlyingKind = CanonicalMarket.rawInstrumentSpec(for: contract.symbol)?.kind
+            base = (underlyingKind == .etf) ? cachedETFOptionsSchedule : cachedStockOptionsSchedule
+        case .index:
+            base = cachedIndicesSchedule
+        }
+
+        if (contract.tradingHours != nil || contract.liquidHours != nil),
+           let parsed = try? HoursParser.parse(
+               tradingHours: contract.tradingHours,
+               liquidHours: contract.liquidHours,
+               timeZoneId: timeZoneId
+           ) {
+            return base.applying(parsedHours: parsed)
+        }
+        return base
+    }
 }

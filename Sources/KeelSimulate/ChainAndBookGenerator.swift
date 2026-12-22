@@ -115,6 +115,7 @@ public enum ChainAndBookGenerator: Sendable {
                 let K = KDMath.rd(c0 + Double(i) * step, 2)
                 return K > 0 ? K : nil
             }
+            let closeMinute = BarGenerator.closeMinuteET(dayOffset: tradeDate.mockDayOffset)
             return OptionExpirationSpec(
                 id: tradeDate.yyyymmdd,
                 tradeDate: tradeDate,
@@ -125,7 +126,8 @@ public enum ChainAndBookGenerator: Sendable {
                 spansEarnings: spansEarnings,
                 strikes: strikes,
                 multiplier: 100,
-                tradingClass: normalized
+                tradingClass: normalized,
+                lastTradeMinuteET: closeMinute
             )
         }
     }
@@ -450,6 +452,81 @@ public enum ChainAndBookGenerator: Sendable {
         }
     }
 
+    /// Contract-aware SMART order book snapshot (`T21` §1: distinguishes stock/ETF/index books from listed option books by `Contract`).
+    public static func orderBook(
+        contract: Contract,
+        tick rawTick: Int = 0,
+        levels: Int = 10
+    ) -> OrderBookSnapshot {
+        guard contract.kind == .option, let opt = contract.option else {
+            return orderBook(symbol: contract.symbol, tick: rawTick, levels: levels)
+        }
+
+        let k = max(0, rawTick)
+        let clampedLevels = max(0, levels)
+        guard clampedLevels > 0 else {
+            return OrderBookSnapshot(
+                symbol: contract.symbol,
+                bids: [],
+                asks: [],
+                isFullDepthSubscribed: true,
+                note: nil
+            )
+        }
+
+        let optionVenues = ["CBOE", "ARCA", "PHLX", "ISE", "BOX", "MIAX", "NSDQ"]
+        let q = optionQuote(
+            underlying: contract.symbol,
+            expiryId: opt.expiry,
+            strike: opt.strike,
+            right: opt.right,
+            tick: k
+        )
+        let spot = BarGenerator.lastPrice(symbol: contract.symbol, tick: k) ?? 100.0
+        let fallbackPrice = (try? calculateOptionModel(
+            contract: contract,
+            optionPrice: nil,
+            impliedVol: nil,
+            spot: spot
+        ))?.optionPrice ?? 1.00
+        let mid = q?.markPrice ?? q?.last ?? fallbackPrice
+        let step = contract.defaultPriceIncrement(forPrice: mid)
+        let topBid = max(0.01, q?.bid ?? KDMath.r2(mid - step))
+        let topAsk = max(KDMath.r2(topBid + step), q?.ask ?? KDMath.r2(mid + step))
+        let seed = KDMath.seedOf(contract.id)
+
+        var bids: [DepthLevel] = []
+        var asks: [DepthLevel] = []
+        bids.reserveCapacity(clampedLevels)
+        asks.reserveCapacity(clampedLevels)
+
+        var bidPx = topBid
+        var askPx = topAsk
+        for i in 0..<clampedLevels {
+            if i > 0 {
+                let nextBid = KDMath.r2(bidPx - step)
+                if nextBid >= 0.01 {
+                    bidPx = nextBid
+                }
+                askPx = KDMath.r2(askPx + step)
+            }
+            let bidSize = 5 * (1 + Int(floor(KDMath.hs(seed &+ Int32(i * 5 + 1), k) * 12.0)))
+            let askSize = 5 * (1 + Int(floor(KDMath.hs(seed &+ Int32(i * 5 + 2), k) * 12.0)))
+            let bidMM = optionVenues[(Int(abs(seed)) + i + k) % optionVenues.count]
+            let askMM = optionVenues[(Int(abs(seed)) + i + k + 3) % optionVenues.count]
+            bids.append(DepthLevel(price: bidPx, size: bidSize, marketMaker: bidMM))
+            asks.append(DepthLevel(price: askPx, size: askSize, marketMaker: askMM))
+        }
+
+        return OrderBookSnapshot(
+            symbol: contract.symbol,
+            bids: bids,
+            asks: asks,
+            isFullDepthSubscribed: true,
+            note: nil
+        )
+    }
+
     /// SMART order book snapshot (`KD.depth`: 10-level full book for NASDAQ/ARCA, top-of-book only for NYSE, empty with verbatim note for indices).
     public static func orderBook(
         symbol rawSymbol: String,
@@ -500,6 +577,76 @@ public enum ChainAndBookGenerator: Sendable {
                 note: "Top of book only. A full book needs NYSE OpenBook at IB."
             )
         }
+    }
+
+    /// Contract-aware Time & Sales trade prints newest-first (`T21` §1: distinguishes stock/ETF prints from listed option prints by `Contract`).
+    public static func timeAndSales(
+        contract: Contract,
+        tick rawTick: Int = 0,
+        count n: Int = 30
+    ) -> [TradePrint] {
+        guard contract.kind == .option, let opt = contract.option else {
+            return timeAndSales(symbol: contract.symbol, tick: rawTick, count: n)
+        }
+        guard n > 0 else { return [] }
+
+        let optionVenues = ["CBOE", "ARCA", "PHLX", "ISE", "BOX", "MIAX", "NSDQ"]
+        let k0 = max(0, rawTick)
+        let seed = KDMath.seedOf(contract.id) &+ 73
+        var out: [TradePrint] = []
+        out.reserveCapacity(n)
+
+        for j in 0..<n {
+            let k = max(0, k0 - j)
+            let q = optionQuote(
+                underlying: contract.symbol,
+                expiryId: opt.expiry,
+                strike: opt.strike,
+                right: opt.right,
+                tick: k
+            )
+            let spot = BarGenerator.lastPrice(symbol: contract.symbol, tick: k) ?? 100.0
+            let fallbackPrice = (try? calculateOptionModel(
+                contract: contract,
+                optionPrice: nil,
+                impliedVol: nil,
+                spot: spot
+            ))?.optionPrice ?? 1.00
+            let mid = q?.markPrice ?? q?.last ?? fallbackPrice
+            let step = contract.defaultPriceIncrement(forPrice: mid)
+            let bid = max(0.01, q?.bid ?? KDMath.r2(mid - step))
+            let ask = max(KDMath.r2(bid + step), q?.ask ?? KDMath.r2(mid + step))
+
+            let h = KDMath.hs(seed &+ 1, k0 - j)
+            let side: PrintSide = h < 0.45 ? .buy : (h < 0.90 ? .sell : .mid)
+            let px: Double
+            switch side {
+            case .buy: px = ask
+            case .sell: px = bid
+            case .mid: px = KDMath.r2((bid + ask) / 2.0)
+            }
+            let contractsSize = 1 + Int(floor(KDMath.hs(seed &+ 2, k0 - j) * 20.0))
+            let tSeconds = Double(k0 - j) * 1.5
+            let totalSec = Double(BarGenerator.canonicalNowMinuteET * 60) + tSeconds
+            let minute = Int(floor(totalSec / 60.0))
+            let remSec = totalSec.truncatingRemainder(dividingBy: 60.0)
+            let sec = Int(floor(remSec < 0 ? remSec + 60.0 : remSec)) % 60
+            let sess = BarGenerator.session(dayOffset: 0, minuteET: minute)
+            let ts = BarGenerator.easternTimestamp(dayOffset: 0, minuteET: minute, second: sec)
+            let venueIdx = Int(floor(KDMath.hs(seed &+ 3, k0 - j) * Double(optionVenues.count))) % optionVenues.count
+
+            out.append(
+                TradePrint(
+                    timestamp: ts,
+                    price: px,
+                    size: contractsSize,
+                    venue: optionVenues[venueIdx],
+                    side: side,
+                    session: sess.rawValue
+                )
+            )
+        }
+        return out
     }
 
     /// Time & Sales trade prints newest-first (`KD.prints`; empty for indices).

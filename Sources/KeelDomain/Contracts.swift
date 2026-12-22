@@ -218,18 +218,32 @@ public struct DividendInfo: Sendable, Hashable, Codable {
     public let trailingTwelveMonths: Double
     public let nextTwelveMonths: Double
     public let nextExDate: String
+    public let nextExTradeDate: TradeDate?
     public let nextAmount: Double
 
     public init(
         trailingTwelveMonths: Double,
         nextTwelveMonths: Double,
         nextExDate: String,
+        nextExTradeDate: TradeDate? = nil,
         nextAmount: Double
     ) {
         self.trailingTwelveMonths = trailingTwelveMonths
         self.nextTwelveMonths = nextTwelveMonths
         self.nextExDate = nextExDate
+        self.nextExTradeDate = nextExTradeDate ?? KeelLabelRawParser.parseTradeDate(from: nextExDate)
         self.nextAmount = nextAmount
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            trailingTwelveMonths: try container.decode(Double.self, forKey: .trailingTwelveMonths),
+            nextTwelveMonths: try container.decode(Double.self, forKey: .nextTwelveMonths),
+            nextExDate: try container.decode(String.self, forKey: .nextExDate),
+            nextExTradeDate: try container.decodeIfPresent(TradeDate.self, forKey: .nextExTradeDate),
+            nextAmount: try container.decode(Double.self, forKey: .nextAmount)
+        )
     }
 }
 
@@ -241,6 +255,7 @@ public enum EarningsTiming: String, Sendable, Hashable, Codable, CaseIterable {
 
 /// Estimated earnings date entry for a US stock.
 public struct EarningsEstimate: Sendable, Hashable, Codable {
+    public let tradeDate: TradeDate?
     public let dateLabel: String
     public let shortLabel: String
     public let daysToEarnings: Int
@@ -248,17 +263,33 @@ public struct EarningsEstimate: Sendable, Hashable, Codable {
     public let isEstimated: Bool
 
     public init(
+        tradeDate: TradeDate? = nil,
         dateLabel: String,
         shortLabel: String,
         daysToEarnings: Int,
         timing: EarningsTiming,
         isEstimated: Bool = true
     ) {
+        self.tradeDate = tradeDate
+            ?? KeelLabelRawParser.parseTradeDate(from: dateLabel)
+            ?? KeelLabelRawParser.parseTradeDate(from: shortLabel, referenceDate: .canonicalMockToday)
         self.dateLabel = dateLabel
         self.shortLabel = shortLabel
         self.daysToEarnings = daysToEarnings
         self.timing = timing
         self.isEstimated = isEstimated
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            tradeDate: try container.decodeIfPresent(TradeDate.self, forKey: .tradeDate),
+            dateLabel: try container.decode(String.self, forKey: .dateLabel),
+            shortLabel: try container.decode(String.self, forKey: .shortLabel),
+            daysToEarnings: try container.decode(Int.self, forKey: .daysToEarnings),
+            timing: try container.decode(EarningsTiming.self, forKey: .timing),
+            isEstimated: try container.decodeIfPresent(Bool.self, forKey: .isEstimated) ?? true
+        )
     }
 }
 

@@ -85,6 +85,12 @@ private actor StubBrokerActor: KeelBroker, BrokerSimulationControl {
         BarGenerator.bars(contract: contract, interval: interval, query: query, extendedHours: extendedHours)
     }
 
+    func stopLiveBars(
+        contract: Contract,
+        interval: BarInterval,
+        extendedHours: Bool
+    ) async {}
+
     func volumeProfile(contract: Contract, regularHoursOnly: Bool) async throws -> [VolumePriceBucket] {
         BarGenerator.volumeProfile(symbol: contract.symbol, regularHoursOnly: regularHoursOnly)
     }
@@ -417,8 +423,15 @@ struct CanonicalMarketTests {
             .connectionChanged(initialState),
             .outageRecovered(outage),
             .accountUpdated(CanonicalMarket.accountFigures(tick: 0)),
-            .quoteUpdated(try #require(BarGenerator.quote(symbol: "NVDA", tick: 0))),
-            .depthUpdated(ChainAndBookGenerator.orderBook(symbol: "NVDA", tick: 0, levels: 3)),
+            .quoteUpdated(contractId: nvda.id, quote: try #require(BarGenerator.quote(symbol: "NVDA", tick: 0))),
+            .depthUpdated(contractId: nvda.id, book: ChainAndBookGenerator.orderBook(contract: nvda, tick: 0, levels: 3)),
+            .tradePrint(contractId: nvda.id, print: try #require(ChainAndBookGenerator.timeAndSales(contract: nvda, tick: 0, count: 1).first)),
+            .liveBarUpdated(
+                contract: nvda,
+                interval: .minute5,
+                extendedHours: true,
+                bar: try #require(BarGenerator.bars(contract: nvda, interval: .minute5, query: .latest(count: 1)).last)
+            ),
             .headlineReceived(try #require(NewsAndScannerDataset.allHeadlines.first)),
             .bulletinReceived(try #require(NewsAndScannerDataset.bulletins.first)),
             .dataBudgetUpdated(gw.budget)
@@ -1020,5 +1033,116 @@ struct CanonicalMarketTests {
         #expect(todayEvents.contains(where: { $0.kind == .fill && $0.referenceId == "f1" }))
         #expect(todayEvents.contains(where: { $0.kind == .connection && $0.referenceId == "n4" }))
         #expect(todayEvents.contains(where: { $0.kind == .news && $0.referenceId == "h1" }))
+    }
+
+    // MARK: - 7. T21 Historical ContractMetadata.schedule & Raw Values Beside Every Ready-Made Text
+
+    @Test("ContractMetadata.schedule answers for past trade dates across all 400 daily bars (incl. Nov 26 holiday & Nov 27 half-day) and every dataset text carries its raw value")
+    func contractMetadataHistoricalScheduleAndDatasetRawValues() throws {
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        let spy = try #require(CanonicalMarket.contract(for: "SPY"))
+        let spx = try #require(CanonicalMarket.contract(for: "SPX"))
+        let spyOption = try Contract.option(underlying: "SPY", expiry: "20261218", strike: 615.0, right: .call)
+
+        let nvdaMeta = try CanonicalMarket.contractMetadata(for: nvda)
+        let spyMeta = try CanonicalMarket.contractMetadata(for: spy)
+        let spxMeta = try CanonicalMarket.contractMetadata(for: spx)
+        let spyOptMeta = try CanonicalMarket.contractMetadata(for: spyOption)
+
+        // Thu Nov 26 2026 is Thanksgiving holiday; Fri Nov 27 2026 is Black Friday half-day.
+        let nov26 = TradeDate(year: 2026, month: 11, day: 26)
+        let nov27 = TradeDate(year: 2026, month: 11, day: 27)
+        for meta in [nvdaMeta, spyMeta, spxMeta, spyOptMeta] {
+            #expect(meta.schedule.holidayName(on: nov26) == "Thanksgiving")
+            #expect(!meta.schedule.isTradingDay(nov26))
+            #expect(!meta.schedule.isHalfDay(nov26))
+            #expect(meta.schedule.segments(for: nov26).isEmpty)
+
+            #expect(meta.schedule.isTradingDay(nov27))
+            #expect(meta.schedule.isHalfDay(nov27))
+            #expect(meta.schedule.holidayName(on: nov27) == nil)
+            #expect(meta.schedule.regularOpenMinute(on: nov27) == 570)
+            #expect(meta.schedule.regularCloseMinute(on: nov27) == 780)
+        }
+        #expect(nvdaMeta.schedule.afterHoursCloseMinute(on: nov27) == 1_020)
+        #expect(spyOptMeta.schedule.regularCloseMinute(on: CanonicalMarket.canonicalTradeDate) == 975)
+
+        // Historical coverage reaches back across all 400 daily bars (including 2025 holidays & half-days).
+        let daily400 = BarGenerator.bars(symbol: "SPY", interval: .day1, count: 400)
+        #expect(daily400.count == 400)
+        let oldestBarDate = EasternWallTime(date: try #require(daily400.first?.timestamp)).calendarDate
+        let covered = try #require(nvdaMeta.schedule.coveredOverrideRange)
+        #expect(covered.lowerBound <= oldestBarDate)
+        for bar in daily400 {
+            let td = EasternWallTime(date: bar.timestamp).calendarDate
+            #expect(nvdaMeta.schedule.isTradingDay(td))
+            #expect(nvdaMeta.schedule.isHalfDay(td) == BarGenerator.isHalfDay(dayOffset: td.mockDayOffset))
+        }
+        let thanksgiving2025 = TradeDate(year: 2025, month: 11, day: 27)
+        let blackFriday2025 = TradeDate(year: 2025, month: 11, day: 28)
+        let memorial2025 = TradeDate(year: 2025, month: 5, day: 26)
+        #expect(nvdaMeta.schedule.holidayName(on: thanksgiving2025) == "Thanksgiving")
+        #expect(!nvdaMeta.schedule.isTradingDay(thanksgiving2025))
+        #expect(nvdaMeta.schedule.isHalfDay(blackFriday2025))
+        #expect(nvdaMeta.schedule.holidayName(on: memorial2025) == "Memorial Day")
+
+        // Every ready-made English text in CanonicalMarket, ChainAndBookGenerator, and NewsAndScannerDataset has its raw value.
+        let acct = CanonicalMarket.accountFigures(tick: 0)
+        #expect(acct.asOfLabel == "1:50 PM" && acct.asOfMinuteET == 830 && acct.asOfTimestamp == CanonicalMarket.accountAsOfTimestamp)
+        #expect(acct.lookAhead?.atLabel == "4:00 PM" && acct.lookAhead?.atMinute == 960)
+        #expect(acct.postExpiration?.expiryLabel == "Dec 18" && acct.postExpiration?.expiryDate == TradeDate(year: 2026, month: 12, day: 18))
+
+        let expirations = ChainAndBookGenerator.expirations(underlying: "NVDA")
+        #expect(expirations.count == 8)
+        for exp in expirations {
+            #expect(exp.label == exp.tradeDate.shortLabel)
+            #expect(exp.longLabel == "\(exp.tradeDate.shortLabel) \(exp.tradeDate.year)")
+            #expect(exp.lastTradeTimeLabel == "Last trade \(KeelFormat.timeOfDay(minute: exp.lastTradeMinuteET)) ET")
+        }
+        let dec24Exp = try #require(expirations.first(where: { $0.tradeDate == TradeDate(year: 2026, month: 12, day: 24) }))
+        #expect(dec24Exp.lastTradeMinuteET == 780 && dec24Exp.lastTradeTimeLabel == "Last trade 1:00 PM ET")
+
+        let chainSnap = try #require(ChainAndBookGenerator.optionChain(underlying: "TSLA", expiryId: "20261218"))
+        #expect(chainSnap.expiryDate == TradeDate(year: 2026, month: 12, day: 18))
+        let modelQuote = try ChainAndBookGenerator.calculateOptionModel(
+            contract: CanonicalMarket.heldTSLAPutContract,
+            optionPrice: 8.95,
+            impliedVol: nil,
+            spot: 346.77
+        )
+        #expect(modelQuote.source == .ibModel && modelQuote.sourceLabel == "IB model")
+
+        for headline in NewsAndScannerDataset.allHeadlines {
+            #expect(headline.timeLabel == KeelFormat.timeOfDay(minute: headline.minuteET))
+            #expect(headline.tradeDate == TradeDate(mockDayOffset: headline.dayOffset))
+            let article = try NewsAndScannerDataset.article(providerCode: headline.providerCode, articleId: headline.articleId)
+            #expect(article.timeLabel == KeelFormat.timeOfDay(minute: article.minuteET))
+            #expect(article.tradeDate == TradeDate(mockDayOffset: article.dayOffset))
+        }
+
+        let expectedKinds: [ScannerPresetCode: ScannerExtraKind] = [
+            .topPercGain: .priceChange,
+            .topPercLose: .priceChange,
+            .mostActive: .dollarVolume,
+            .hotByVolume: .usualVolumeMultiple,
+            .topOpenPercGain: .openGapPercent,
+            .highOptImpVolat: .optionImpliedVolatility
+        ]
+        for desc in NewsAndScannerDataset.scannerDescriptors {
+            let preset = try #require(desc.preset)
+            let rows = try NewsAndScannerDataset.runScanner(code: desc.code)
+            #expect(!rows.isEmpty)
+            for row in rows {
+                #expect(row.preset == preset)
+                #expect(row.extraKind == expectedKinds[preset])
+                #expect(row.extraValue != nil)
+            }
+        }
+        let mostActiveRow = try #require(try NewsAndScannerDataset.runScanner(code: "MOST_ACTIVE").first)
+        #expect(mostActiveRow.extraKind == .dollarVolume)
+        #expect((mostActiveRow.extraValue ?? 0) > (mostActiveRow.metricValue ?? 0))
+
+        let todayInfo = CanonicalMarket.dayInfo(tradeDayOffset: 0)
+        #expect(todayInfo.startsAt == EasternWallTime(calendarDate: TradeDate(mockDayOffset: -1), minuteOfDay: 1_200))
     }
 }
