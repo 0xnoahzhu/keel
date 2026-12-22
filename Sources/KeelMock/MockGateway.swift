@@ -1,0 +1,660 @@
+import Foundation
+import KeelDomain
+import KeelWire
+
+/// An IB Gateway in memory: it reads and writes the framed bytes of the wire protocol, so a client is tested with its real codec.
+///
+/// It answers in the forms a real paper Gateway answered (`docs/dev/GATEWAY-FACTS.md`), keeps an account, an order book and a
+/// market (`WireScenario`), and does what a test scripts: trades, fills, orders of other programs, lost connections, restarts.
+/// It opens no socket and has no time of its own: every pause runs on the clock it is given.
+///
+/// ```swift
+/// let clock = TestClock()
+/// let gateway = MockGateway(WireScenarioBuilder.paperDay(), clock: clock)
+/// let client = IBClient(transportFactory: gateway.transportFactory, configuration: IBClientConfiguration(), clock: clock)
+/// try await client.connect()
+/// await gateway.trade("AAPL", price: 222.10, size: 300)
+/// #expect(await gateway.wireFaults.isEmpty)
+/// await gateway.shutDown()
+/// ```
+public actor MockGateway {
+    /// Pauses in seconds of the clock. A pause of 0 keeps the order of the messages and leaves no time between them.
+    public struct Timing: Sendable, Equatable {
+        /// Between the first answer to a preview, a notice alone, and the second with the margins.
+        public var previewMargins = 0.0
+        /// Between the margins of a preview that is too large and the reason (201).
+        public var previewRefusal = 0.0
+        /// Between a real order that comes back unaccepted and the reason (201).
+        public var refusal = 0.0
+        /// From `PendingSubmit` to `Submitted` after a change.
+        public var change = 0.0
+        /// From `PendingCancel` to `Cancelled`.
+        public var cancellation = 0.0
+        /// Between the two position messages after a fill: without and with the commission in the average cost.
+        public var cost = 0.0
+        /// Until the Gateway answers again after its restart.
+        public var restart = 0.0
+        /// From a depth request to its first row. A cancel in between is ignored, as the real one does.
+        public var depthStart = 0.0
+
+        public init() {}
+
+        public static let immediate = Timing()
+
+        /// The pauses measured on Dec 22 2026.
+        public static let recorded: Timing = {
+            var timing = Timing()
+            timing.previewMargins = 0.9
+            timing.previewRefusal = 0.01
+            timing.refusal = 0.5
+            timing.change = 1
+            timing.cancellation = 1
+            timing.cost = 0.04
+            timing.restart = 20
+            timing.depthStart = 6
+            return timing
+        }()
+    }
+
+    /// What one login may ask for. Beyond it the Gateway answers 100, 101, 162, 309, 420 or 10190.
+    public struct Limits: Sendable, Equatable {
+        public var messagesPerSecond = 50
+        /// Requests for history in ten minutes; a `BID_ASK` request counts twice.
+        public var historyPerTenMinutes = 60
+        /// The same request again within this many seconds is refused.
+        public var sameHistorySeconds = 15.0
+        /// So many requests for one contract, exchange and kind of data within two seconds are too many.
+        public var sameContractHistory = 6
+        public var quoteLines = 100
+        public var depthLines = 3
+        public var tickByTickLines = 3
+        public var scanners = 10
+        /// A search within this many seconds after another one is never answered.
+        public var secondsBetweenSearches = 1.0
+
+        public init() {}
+
+        /// No limit at all, for tests about something else.
+        public static let none: Limits = {
+            var limits = Limits()
+            limits.messagesPerSecond = .max
+            limits.historyPerTenMinutes = .max
+            limits.sameHistorySeconds = 0
+            limits.sameContractHistory = .max
+            limits.quoteLines = .max
+            limits.depthLines = .max
+            limits.tickByTickLines = .max
+            limits.scanners = .max
+            limits.secondsBetweenSearches = 0
+            return limits
+        }()
+    }
+
+    /// How the bytes of the messages are cut into the reads of the client.
+    public enum Slicing: Sendable, Equatable {
+        /// Each message is one read.
+        case whole
+        /// No read has more than this many bytes.
+        case pieces(Int)
+        /// Each message comes in two reads, cut after this many bytes.
+        case cut(Int)
+        /// Everything the Gateway says at one moment is one read.
+        case joined
+    }
+
+    /// How the Gateway receives a client.
+    public enum Welcome: Sendable, Equatable {
+        /// `managedAccounts`, `nextValidId`, the client's open orders, the farm messages.
+        case usual
+        /// `nextValidId` first: a real Gateway does that now and then.
+        case accountsLast
+        /// The accounts come only when the client asks for them.
+        case accountsOnRequest
+        /// The version is answered, then nothing more.
+        case silent
+        /// Not even the version is answered.
+        case mute
+    }
+
+    /// One request as it arrived, decoded by the mock's own dictionary.
+    public struct Received: Sendable {
+        public let session: Int
+        public let clientId: Int?
+        public let at: Date
+        public let message: WireMessage
+    }
+
+    struct QuoteLine {
+        /// The instrument, or for a combination its legs.
+        let conId: Int
+        var legs: [(conId: Int, ratio: Int, isBuy: Bool)] = []
+        let venue: String
+        let extras: Set<Int>
+        let providers: [String]
+        /// `mdoff`: news without quotes.
+        let isNewsOnly: Bool
+        let isDelayed: Bool
+    }
+
+    struct DepthLine {
+        let conId: Int
+        let rows: Int
+        let isSmart: Bool
+        var hasStarted = false
+        /// What the client has on its screen.
+        var bids: [BookRow] = []
+        var asks: [BookRow] = []
+    }
+
+    /// One row of an order book.
+    public struct BookRow: Sendable, Hashable {
+        public var price: Double
+        public var size: Decimal
+        public var venue: String
+
+        public init(_ price: Double, _ size: Decimal, _ venue: String) {
+            self.price = price
+            self.size = size
+            self.venue = venue
+        }
+    }
+
+    struct TapeLine { let conId: Int; let kind: String; let ignoresSize: Bool }
+    struct BarLine { let conId: Int; let size: WireHistory.Size; let formatDate: Int; let show: String; var running: WireBar? }
+    struct FiveSecondLine { let conId: Int; let show: String }
+    struct ScanLine { let subscription: WireMessage }
+
+    /// One connection and everything its client follows.
+    struct Session {
+        let id: Int
+        let transport: MockTransport
+        /// The client's own end, to break it from outside.
+        let peer: MockTransport
+        var inbox = WireInbox()
+        var version = 0
+        var clientId: Int?
+        var marketDataType = 1
+        var quotes: [Int: QuoteLine] = [:]
+        var depths: [Int: DepthLine] = [:]
+        /// Depth lines cancelled before they began: they go on, and their place stays taken.
+        var lostDepths: Set<Int> = []
+        var tapes: [Int: TapeLine] = [:]
+        var bars: [Int: BarLine] = [:]
+        var fiveSeconds: [Int: FiveSecondLine] = [:]
+        var scans: [Int: ScanLine] = [:]
+        var followsPositions = false
+        var positionGroups: Set<Int> = []
+        var followsAccount = false
+        var summaries: [Int: [String]] = [:]
+        var accountGroups: Set<Int> = []
+        var profits: Set<Int> = []
+        var singleProfits: [Int: Int] = [:]
+        var followsBulletins = false
+        var messageTimes: [Date] = []
+        var lastSearch: Date?
+    }
+
+    public nonisolated let clock: any KeelClock
+    public nonisolated let serverVersion: Int
+    public var timing: Timing
+    public var limits: Limits
+    public var slicing = Slicing.whole
+    public var welcome = Welcome.usual
+
+    /// The market and the account as they are now.
+    public internal(set) var market: WireScenario
+    /// Orders, fills and positions as they are now.
+    public internal(set) var book: WireOrderBookEngine
+    /// Every request since the start, oldest first.
+    public internal(set) var requests: [Received] = []
+    /// What the client wrote that does not fit the protocol, and answers the mock could not write. A test ends with this empty.
+    public internal(set) var wireFaults: [String] = []
+    /// The length of the longest message written so far, its four bytes of length included.
+    public private(set) var longestFrame = 0
+    /// Exercises and lapses the client asked for. A real answer to them is not recorded, so the mock only keeps them.
+    public internal(set) var exercises: [WireMessage] = []
+
+    var sessions: [Int: Session] = [:]
+    var books: [Int: (bids: [BookRow], asks: [BookRow])] = [:]
+    var historyTimes: [(at: Date, key: String, target: String, weight: Int)] = []
+    var isServerLost = false
+    var isHung = false
+    var hasCompetitor = false
+    var scripted: [(name: String, code: Int, text: String)] = []
+    var takenClientIds: Set<Int> = []
+    /// What a new connection meets: `nil` when the Gateway answers.
+    var connectionError: IBTransportError?
+    /// Until when the Gateway is away for its restart.
+    private var awayUntil: Date?
+
+    private var outbox: [(session: Int, frame: [UInt8])] = []
+    private var unanswered: [(session: Int, message: WireMessage)] = []
+    private var readers: [Int: Task<Void, Never>] = [:]
+    private var nextSession = 1
+    private var waiters: [(id: Int, name: String, count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    private var nextWaiter = 1
+    private var timers: [(due: Date, number: Int, action: Action)] = []
+    private var sleepers: [Int: Task<Void, Never>] = [:]
+    private var nextTimer = 1
+
+    enum Action {
+        case book(WireOrderBookEngine.Step)
+        case startDepth(session: Int, reqId: Int)
+    }
+
+    public init(
+        _ scenario: WireScenario, serverVersion: Int = 228, clock: any KeelClock, timing: Timing = .immediate, limits: Limits = Limits()
+    ) {
+        market = scenario
+        book = WireOrderBookEngine(scenario)
+        self.serverVersion = serverVersion
+        self.clock = clock
+        self.timing = timing
+        self.limits = limits
+    }
+
+    // MARK: - Connections
+
+    /// Gives a client a new connection each time it asks for one.
+    public nonisolated var transportFactory: @Sendable () async throws -> any IBTransport {
+        { [self] in try await openTransport() }
+    }
+
+    /// The client's end of a new connection. Throws while the Gateway is down.
+    public func openTransport() throws -> MockTransport {
+        if let connectionError { throw connectionError }
+        if let awayUntil, clock.now < awayUntil { throw IBTransportError.connectionRefused("The mock gateway is restarting.") }
+        let pair = MockTransport.makePair()
+        let id = nextSession
+        nextSession += 1
+        sessions[id] = Session(id: id, transport: pair.server, peer: pair.client)
+        let server = pair.server
+        readers[id] = Task { [weak self] in
+            while let chunk = try? await server.receive() {
+                guard let self else { return }
+                await received(chunk, from: id)
+            }
+            await self?.clientLeft(id)
+        }
+        return pair.client
+    }
+
+    /// Everything that clients still follow, by kind and request number (`quotes 9001`, `positions`): what a client that cleans up
+    /// after itself has given back is not in it.
+    public var openLines: [String] {
+        sessions.sorted { $0.key < $1.key }.flatMap { _, session -> [String] in
+            let numbered: [(String, [Int])] = [
+                ("quotes", Array(session.quotes.keys)), ("depth", Array(session.depths.keys) + session.lostDepths),
+                ("tape", Array(session.tapes.keys)), ("bars", Array(session.bars.keys)), ("five seconds", Array(session.fiveSeconds.keys)),
+                ("scan", Array(session.scans.keys)), ("position group", Array(session.positionGroups)),
+                ("summary", Array(session.summaries.keys)), ("account group", Array(session.accountGroups)),
+                ("profit", Array(session.profits)), ("single profit", Array(session.singleProfits.keys))
+            ]
+            let single = [("positions", session.followsPositions), ("account", session.followsAccount), ("bulletins", session.followsBulletins)]
+            return numbered.flatMap { kind, ids in ids.sorted().map { "\(kind) \($0)" } } + single.filter(\.1).map(\.0)
+        }
+    }
+
+    /// How many clients are connected and have said who they are.
+    public var connectedClients: [Int] { sessions.values.compactMap(\.clientId).sorted() }
+
+    private func clientLeft(_ id: Int) {
+        sessions[id] = nil
+        readers[id] = nil
+    }
+
+    /// Ends a connection after what was said last.
+    func close(_ id: Int) {
+        flush()
+        sessions[id]?.transport.closeNow()
+        sessions[id] = nil
+    }
+
+    /// Ends all connections, timers and waiting calls. Call it at the end of a test: nothing is left behind.
+    public func shutDown() {
+        connectionError = .connectionRefused("The mock gateway was shut down.")
+        for id in sessions.keys.sorted() { close(id) }
+        for sleeper in sleepers.values { sleeper.cancel() }
+        sleepers = [:]
+        timers = []
+        let waiting = waiters
+        waiters = []
+        for waiter in waiting { waiter.continuation.resume() }
+    }
+
+    // MARK: - Reading
+
+    private func received(_ chunk: Data, from id: Int) {
+        performDue()
+        sessions[id]?.inbox.append(chunk)
+        while let item = sessions[id]?.inbox.next() {
+            switch item {
+            case .greeting(let lowest, let highest):
+                greeted(id, lowest: lowest, highest: highest)
+            case .payload(let payload):
+                guard let session = sessions[id],
+                      let message = WireCoder.request(payload, serverVersion: session.version, faults: &wireFaults) else { continue }
+                take(message, from: id)
+            case .broken(let reason):
+                wireFaults.append(reason)
+                close(id)
+            }
+        }
+        flush()
+        wakeWaiters()
+    }
+
+    private func take(_ message: WireMessage, from id: Int) {
+        let now = clock.now
+        requests.append(Received(session: id, clientId: sessions[id]?.clientId, at: now, message: message))
+        if isHung {
+            unanswered.append((id, message))
+            return
+        }
+        sessions[id]?.messageTimes.removeAll { now.timeIntervalSince($0) >= 1 }
+        sessions[id]?.messageTimes.append(now)
+        if let count = sessions[id]?.messageTimes.count, count > limits.messagesPerSecond {
+            sessions[id]?.messageTimes.removeLast()
+            refuse(id, -1, 100, "Max rate of messages per second has been exceeded:max=\(limits.messagesPerSecond) rec=\(count) (1)")
+            return
+        }
+        answer(message, to: id)
+    }
+
+    /// Requests of one name, oldest first.
+    public func requests(named name: String) -> [WireMessage] {
+        requests.filter { $0.message.name == name }.map(\.message)
+    }
+
+    /// Waits until the client has sent `count` requests of this name since the start and the Gateway has answered them. Returns
+    /// the last of them, `nil` when the gateway was shut down or the waiting task was cancelled before.
+    @discardableResult
+    public func waitForRequest(_ name: String, count: Int = 1) async -> WireMessage? {
+        if requests(named: name).count < count, !Task.isCancelled {
+            let id = nextWaiter
+            nextWaiter += 1
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { waiters.append((id, name, count, $0)) }
+            } onCancel: {
+                Task { await self.stopWaiting(id) }
+            }
+        }
+        return requests(named: name).dropFirst(count - 1).first
+    }
+
+    private func stopWaiting(_ id: Int) {
+        guard let place = waiters.firstIndex(where: { $0.id == id }) else { return }
+        waiters.remove(at: place).continuation.resume()
+    }
+
+    private func wakeWaiters() {
+        guard !waiters.isEmpty else { return }
+        let ready = waiters.filter { waiter in requests.count { $0.message.name == waiter.name } >= waiter.count }
+        waiters.removeAll { waiter in requests.count { $0.message.name == waiter.name } >= waiter.count }
+        for waiter in ready { waiter.continuation.resume() }
+    }
+
+    // MARK: - Writing
+
+    func send(_ message: WireMessage, to id: Int) {
+        guard let session = sessions[id], let payload = WireCoder.payload(message, serverVersion: session.version, faults: &wireFaults)
+        else { return }
+        let frame = WireCoder.frame(payload)
+        longestFrame = max(longestFrame, frame.count)
+        outbox.append((id, frame))
+    }
+
+    func refuse(_ id: Int, _ reqId: Int, _ code: Int, _ text: String) {
+        send(WireMessage("ErrorMessage", [
+            "id": reqId, "errorTime": Int(clock.now.timeIntervalSince1970 * 1_000), "errorCode": code, "errorMsg": text
+        ]), to: id)
+    }
+
+    /// Writes what was said in this turn, in order.
+    func flush() {
+        let waiting = outbox
+        outbox = []
+        for id in Set(waiting.map(\.session)).sorted() {
+            let frames = waiting.filter { $0.session == id }.map(\.frame)
+            try? sessions[id]?.transport.sendNow(sliced(frames).map { Data($0) })
+        }
+    }
+
+    private func sliced(_ frames: [[UInt8]]) -> [[UInt8]] {
+        switch slicing {
+        case .whole:
+            return frames
+        case .joined:
+            return [Array(frames.joined())]
+        case .pieces(let size):
+            let all = Array(frames.joined())
+            return stride(from: 0, to: all.count, by: max(1, size)).map { Array(all[$0..<min($0 + max(1, size), all.count)]) }
+        case .cut(let place):
+            return frames.flatMap { frame in
+                place > 0 && place < frame.count ? [Array(frame[..<place]), Array(frame[place...])] : [frame]
+            }
+        }
+    }
+
+    // MARK: - Handshake
+
+    private func greeted(_ id: Int, lowest: Int, highest: Int) {
+        guard welcome != .mute else { return }
+        let version = min(highest, serverVersion)
+        guard version >= lowest else {
+            // Too old for this client: a real Gateway just hangs up.
+            close(id)
+            return
+        }
+        sessions[id]?.version = version
+        // The time comes in the zone of the computer the Gateway runs on, with its long name.
+        let time = WireTime.text(clock.now, "yyyyMMdd HH:mm:ss", "US/Eastern")
+        outbox.append((id, WireCoder.frame(Array("\(version)\0\(time) Eastern Standard Time\0".utf8))))
+    }
+
+    /// The answer to `StartApiRequest`.
+    func start(_ clientId: Int, on id: Int) {
+        if takenClientIds.contains(clientId) || sessions.values.contains(where: { $0.id != id && $0.clientId == clientId }) {
+            refuse(id, -1, 326, "Unable to connect as the client id is already in use. Retry with a unique client id.")
+            close(id)
+            return
+        }
+        sessions[id]?.clientId = clientId
+        let accounts = WireMessage("ManagedAccounts", ["accountsList": market.accountId])
+        let order = WireMessage("NextValidId", ["orderId": nextOrderId(for: clientId)])
+        switch welcome {
+        case .mute, .silent:
+            return
+        case .usual:
+            send(accounts, to: id)
+            send(order, to: id)
+        case .accountsLast:
+            send(order, to: id)
+            sendOwnOrders(to: id)
+            send(accounts, to: id)
+        case .accountsOnRequest:
+            send(order, to: id)
+        }
+        if welcome != .accountsLast { sendOwnOrders(to: id) }
+        if isServerLost {
+            // A client that connects during an outage never hears of 1100.
+            refuse(id, -1, 2110, "Connectivity between Trader Workstation and server is broken. It will be restored automatically.")
+            return
+        }
+        for message in market.farmMessages { refuse(id, -1, message.code, message.text) }
+    }
+
+    /// The next free order number of a client.
+    func nextOrderId(for clientId: Int) -> Int {
+        let known = (book.working + book.finished).filter { $0.clientId == clientId }.compactMap(\.orderId)
+        return max(market.nextOrderId, (known.max() ?? 0) + 1)
+    }
+
+    // MARK: - Time
+
+    /// Does something after a pause, or at once when there is none.
+    func later(_ seconds: Double, _ action: Action) {
+        guard seconds > 0 else {
+            perform(action)
+            return
+        }
+        let number = nextTimer
+        nextTimer += 1
+        let due = clock.now.addingTimeInterval(seconds)
+        timers.append((due, number, action))
+        // The deadline is fixed now: a clock that is moved before this task runs is not missed.
+        sleepers[number] = Task { [weak self, clock] in
+            guard (try? await clock.sleep(until: due)) != nil else { return }
+            await self?.runDue(number)
+        }
+    }
+
+    private func runDue(_ number: Int) {
+        sleepers[number] = nil
+        performDue()
+        flush()
+    }
+
+    /// Does everything whose pause is over. Whatever happens next comes after it, so a test that moves the clock and then asks
+    /// something gets the answers in the order of time.
+    func performDue() {
+        let now = clock.now
+        let due = timers.filter { $0.due <= now }.sorted { ($0.due, $0.number) < ($1.due, $1.number) }
+        timers.removeAll { $0.due <= now }
+        for timer in due { perform(timer.action) }
+    }
+
+    private func perform(_ action: Action) {
+        switch action {
+        case .book(let step):
+            carryOut(book.take(step, in: market, at: clock.now))
+        case .startDepth(let session, let reqId):
+            startDepth(reqId, on: session)
+        }
+    }
+
+    // MARK: - Faults
+
+    /// The Gateway loses IB's servers (1100). Until `restoreServer` it answers only what it knows by itself, and a client that
+    /// connects hears 2110.
+    public func loseServer() {
+        isServerLost = true
+        for id in sessions.keys.sorted() {
+            refuse(id, -1, 1100, "Connectivity between IBKR and Trader Workstation has been lost.")
+        }
+        flush()
+    }
+
+    /// The servers are back: 1102 when the market data lines went through it, 1101 when they are gone and must be asked for again.
+    public func restoreServer(keepingData: Bool) {
+        isServerLost = false
+        for id in sessions.keys.sorted() {
+            if keepingData {
+                refuse(id, -1, 1102, "Connectivity between IBKR and Trader Workstation has been restored - data maintained.")
+            } else {
+                sessions[id]?.quotes = [:]
+                sessions[id]?.depths = [:]
+                sessions[id]?.lostDepths = []
+                sessions[id]?.tapes = [:]
+                sessions[id]?.bars = [:]
+                sessions[id]?.fiveSeconds = [:]
+                sessions[id]?.scans = [:]
+                refuse(id, -1, 1101, "Connectivity between IBKR and Trader Workstation has been restored - data lost.")
+            }
+            for message in market.farmMessages where message.code == 2104 { refuse(id, -1, message.code, message.text) }
+        }
+        flush()
+    }
+
+    /// The nightly restart: every connection closes, new ones are refused until `timing.restart` is over, and finished orders have
+    /// lost the numbers their clients gave them.
+    public func restart() {
+        performDue()
+        for id in sessions.keys.sorted() { close(id) }
+        book.restart()
+        awayUntil = clock.now.addingTimeInterval(timing.restart)
+    }
+
+    /// The user changed the port in the Gateway: 1300, then every connection closes. `port` is only text in the message.
+    public func changePort(to port: Int) {
+        for id in sessions.keys.sorted() {
+            refuse(id, -1, 1300, "TWS socket port has been reset and this connection is being dropped. "
+                + "Please reconnect on the new port - \(port)")
+            close(id)
+        }
+    }
+
+    /// Every connection ends without a word, as when the Gateway quits or the network breaks.
+    public func dropConnections() {
+        for id in sessions.keys.sorted() { close(id) }
+    }
+
+    /// New connections fail with this error until `nil`. `.connectionRefused` is a Gateway that is not running.
+    public func failConnections(with error: IBTransportError?) {
+        connectionError = error
+    }
+
+    /// Every connection breaks in the middle of reading (504 in IB's list: not connected).
+    public func breakConnections(with error: IBTransportError) {
+        for session in sessions.values { session.peer.failReceive(with: error) }
+    }
+
+    /// The Gateway hangs: its connections stay open and nothing is answered. `resume` answers what came in the meantime.
+    public func hang() {
+        isHung = true
+    }
+
+    public func resume() {
+        isHung = false
+        let waiting = unanswered
+        unanswered = []
+        for (id, message) in waiting where sessions[id] != nil { answer(message, to: id) }
+        flush()
+    }
+
+    /// Another session of the login takes the market data (10197): the lines stay, their data stops until the other one leaves.
+    public func compete(_ isCompeting: Bool) {
+        hasCompetitor = isCompeting
+        for id in sessions.keys.sorted() {
+            for (reqId, line) in (sessions[id]?.quotes ?? [:]).sorted(by: { $0.key < $1.key }) {
+                if isCompeting {
+                    refuse(id, reqId, 10197, "No market data during competing live session")
+                } else {
+                    sendQuote(reqId, line, to: id, parts: QuotePart.all)
+                }
+            }
+        }
+        flush()
+    }
+
+    /// Bytes that are no message: a frame whose length is impossible (507 in IB's list: bad message length).
+    public func sendBrokenFrame() {
+        for session in sessions.values { try? session.transport.sendNow([Data([0x7F, 0xFF, 0xFF, 0xFF, 0x00])]) }
+    }
+
+    /// Sends any message to every client, or to one: for forms the mock has no method for.
+    public func say(_ message: WireMessage, toClient clientId: Int? = nil) {
+        for session in sessions.values.sorted(by: { $0.id < $1.id }) where clientId == nil || session.clientId == clientId {
+            send(message, to: session.id)
+        }
+        flush()
+    }
+
+    /// Sends an error or a notice to every client. `id` is the request it belongs to, -1 for the whole session.
+    public func notify(_ code: Int, _ text: String, id reqId: Int = -1) {
+        for id in sessions.keys.sorted() { refuse(id, reqId, code, text) }
+        flush()
+    }
+
+    /// The next request with this name is refused with this error instead of being answered.
+    public func refuseNext(_ name: String, code: Int, text: String) {
+        scripted.append((name, code, text))
+    }
+
+    public func setTiming(_ timing: Timing) { self.timing = timing }
+    public func setLimits(_ limits: Limits) { self.limits = limits }
+    public func setSlicing(_ slicing: Slicing) { self.slicing = slicing }
+    public func setWelcome(_ welcome: Welcome) { self.welcome = welcome }
+    /// Client numbers other programs use at this Gateway: connecting with one gives 326.
+    public func setTakenClientIds(_ ids: Set<Int>) { takenClientIds = ids }
+}

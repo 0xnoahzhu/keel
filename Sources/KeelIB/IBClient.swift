@@ -705,6 +705,8 @@ public actor IBClient {
 
     // Handshake state
     private var activeHandshake: HandshakeAttempt?
+    /// Why an attempt ended before `connect()` had begun to wait for it: `326` is the first thing such a Gateway says.
+    private var earlyHandshakeFailure: (generation: UInt64, error: IBClientError)?
 
     // Farm & Outage state
     private var farmStatusesByName: [String: BrokerDataFarmStatus] = [:]
@@ -863,13 +865,14 @@ public actor IBClient {
             break
         }
 
+        // The transport of an earlier session is closed for good: with a factory every session gets its own.
         let transportToUse: any IBTransport
-        if let existing = currentTransport {
-            transportToUse = existing
-        } else if let factory = transportFactory {
+        if let factory = transportFactory {
             let created = try await wrapTransportCall { try await factory() }
             self.currentTransport = created
             transportToUse = created
+        } else if let existing = currentTransport {
+            transportToUse = existing
         } else {
             throw IBClientError.missingTransportFactory
         }
@@ -1108,7 +1111,8 @@ public actor IBClient {
         generation: UInt64
     ) {
         guard generation == connectionGeneration, var handshake = activeHandshake else {
-            continuation.resume(throwing: IBClientError.sessionClosed(.clientRequested))
+            let early = earlyHandshakeFailure.flatMap { $0.generation == generation ? $0.error : nil }
+            continuation.resume(throwing: early ?? IBClientError.sessionClosed(.clientRequested))
             return
         }
         if let failure = handshake.failure {
@@ -2630,6 +2634,9 @@ public actor IBClient {
             let waiter = handshake.continuation
             handshake.continuation = nil
             activeHandshake = nil
+            if waiter == nil, !handshake.completed {
+                earlyHandshakeFailure = (connectionGeneration - 1, handshake.failure ?? .sessionClosed(reason))
+            }
             waiter?.resume(throwing: IBClientError.sessionClosed(reason))
         }
 

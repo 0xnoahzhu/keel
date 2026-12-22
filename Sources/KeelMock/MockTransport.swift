@@ -368,6 +368,11 @@ public final class MockTransport: IBTransport, Sendable {
     }
 
     public func close() async {
+        closeNow()
+    }
+
+    /// `close()` for a caller that must not suspend: an actor closes in the same turn in which it wrote its last bytes.
+    public func closeNow() {
         let waitersToWake: [CheckedContinuation<Data?, any Error>] = box.mutex.withLock { state in
             state.modifyEndpoint(for: side) { ep in
                 ep.isConnected = false
@@ -457,6 +462,15 @@ public final class MockTransport: IBTransport, Sendable {
             combined.append(frame)
         }
         try enqueueOutboundSlices([combined])
+    }
+
+    /// Writes `chunks` in order without suspending, each as one read for the peer. What an actor writes in one turn cannot be
+    /// overtaken by its next turn, which the asynchronous `send(_:)` cannot promise (`MockGateway`, `T12`).
+    public func sendNow(_ chunks: [Data]) throws {
+        _ = try box.mutex.withLock { state in
+            try validateReadyToSend(in: &state)
+        }
+        try enqueueOutboundSlices(chunks.filter { !$0.isEmpty })
     }
 
     /// Arms a one-shot `IBTransportError` thrown by the next `connect()` call on this endpoint.
