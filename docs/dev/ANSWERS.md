@@ -17,3 +17,14 @@
 - Trade page: the chevron at the right end of the replay bar hides and shows Book, News, Facts and Activity (View menu, Shift-Command-Y).
 - Lists that the user orders are reordered by dragging (the market strip symbols; watchlist rows and sets where the mockup allows it). The menu and the keyboard stay as the alternative.
 - The app starts on the simulated broker. A real connection does not exist in this run: the Connection pane of Settings is built as the mockup shows it, and its controls change settings only.
+
+## Added 2026-12-21, answers to the questions in the reports of T02 to T04
+
+- T02, regular hours when `liquidHours` is a full-day span: keep the inference as the fallback. In the IB block (T11) also ask for the schedule (historical data with `whatToShow` SCHEDULE) when the edges of the regular session cannot be read, and prefer it. List it as untested against a real Gateway.
+- T02, the Early sessions and the Gateway version: `design/docs/HOURS-SPEC.md` wins over the mockup's data, as built.
+- T03, the three wire questions (the scale of the REL percent offset, the sign of the TRAIL LIMIT offset for a sell, the SNAP MID offset): they belong to T10. Settle each from the official source in `reference/` where it is unambiguous; where it is not, encode it in one place as the documents read and list it as untested against a real Gateway. The simulated broker follows `design/r13/ORDER-WINDOW-TYPES.md`.
+- T04, Bollinger bands: the population standard deviation (divide by N), the default. Alerts (T06), the alert preview and the chart all use it.
+- T04, RSI: the smoothed form of `design/r13/ALERT-CONDITIONS.md`, as built. Alerts, the preview and the chart use the one function in `Indicators`, so that what the preview counts is what will sound.
+- T04, chart patterns: keep the corrected predicates; the mockup's were mistakes.
+- In general: where the mockup's script and a specification disagree on a rule or a formula, the specification wins and the report says so. Where they disagree on wording or layout, the mockup wins.
+- Rule 15 also means: tests and snapshot mode do not appear in the Dock, do not take the keyboard focus and do not show a menu bar (activation policy `prohibited`, never activate the app).
