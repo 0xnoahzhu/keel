@@ -2166,3 +2166,25 @@
 "portfolio.menu.clearRejectedOrder" = "अस्वीकृत ऑर्डर साफ़ करें";
 "portfolio.menu.openSymbolOnTrade" = "ट्रेड पर %@ खोलें";
 "portfolio.menu.placeAgain" = "फिर से ऑर्डर दें…";
+
+/* T17 */
+"peek.tab.overview" = "सारांश";
+"peek.tab.book" = "ऑर्डर बुक";
+"peek.tab.news" = "समाचार";
+"peek.tab.details" = "विवरण";
+"peek.range.accessibilityLabel" = "चार्ट अवधि";
+"peek.range.1dTip" = "आज, रात 8:00 PM से पूरा ट्रेड दिन, 5 मिनट के बार";
+"peek.range.5dTip" = "5 ट्रेड दिन, 30 मिनट के बार";
+"peek.range.1mTip" = "1 महीना, दैनिक कैंडल्स";
+"peek.range.1yTip" = "1 वर्ष, दैनिक बंद भाव";
+"peek.picture.accessibilityLabel" = "दृश्य";
+"peek.picture.payoff" = "पेऑफ़";
+"peek.picture.price" = "भाव";
+"peek.picture.payoffTip" = "समाप्ति पर और आज का पेऑफ़";
+"peek.picture.priceTip" = "अंडरलाइंग का आज का भाव, स्ट्राइक और ब्रेकईवन सहित";
+"peek.bar.dragToFloatTip" = "प्रीव्यू को सामग्री के ऊपर तैरने के लिए खींचें";
+"peek.bar.doubleClickToDockTip" = "प्रीव्यू को सामग्री के बगल में वापस रखने के लिए डबल-क्लिक करें";
+"peek.hint.firstUse" = "किसी पंक्ति को चुनें और चार्ट के साथ प्रीव्यू देखने के लिए Space दबाएँ। तीर कुंजियाँ अगली पंक्ति पर ले जाती हैं, Return खोलता है, Esc प्रीव्यू बंद करता है।";
+"peek.several.selectedPositionsListName" = "चुनी गई पोज़ीशन";
+"peek.replayMoment.title" = "यह क्षण · %@";
+"peek.replayMoment.empty" = "इस क्षण से पहले के 1 घंटे में कुछ नहीं हुआ।";

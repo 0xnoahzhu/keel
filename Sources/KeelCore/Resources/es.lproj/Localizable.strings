@@ -2166,3 +2166,25 @@
 "portfolio.menu.clearRejectedOrder" = "Limpiar orden rechazada";
 "portfolio.menu.openSymbolOnTrade" = "Abrir %@ en Operar";
 "portfolio.menu.placeAgain" = "Enviar de nuevo…";
+
+/* T17 */
+"peek.tab.overview" = "Resumen";
+"peek.tab.book" = "Libro";
+"peek.tab.news" = "Noticias";
+"peek.tab.details" = "Detalles";
+"peek.range.accessibilityLabel" = "Rango del gráfico";
+"peek.range.1dTip" = "Hoy, toda la jornada desde las 8:00 PM, barras de 5 minutos";
+"peek.range.5dTip" = "5 sesiones, barras de 30 minutos";
+"peek.range.1mTip" = "1 mes, velas diarias";
+"peek.range.1yTip" = "1 año, cierres diarios";
+"peek.picture.accessibilityLabel" = "Vista";
+"peek.picture.payoff" = "Resultado";
+"peek.picture.price" = "Precio";
+"peek.picture.payoffTip" = "Resultado al vencimiento y hoy";
+"peek.picture.priceTip" = "Precio de hoy del subyacente, con ejercicio y punto de equilibrio";
+"peek.bar.dragToFloatTip" = "Arrastra para flotar la vista previa sobre el contenido";
+"peek.bar.doubleClickToDockTip" = "Haz doble clic para volver a acoplar la vista previa junto al contenido";
+"peek.hint.firstUse" = "Selecciona una fila y pulsa Espacio para previsualizarla con su gráfico. Las flechas pasan a la siguiente fila, Retorno la abre y Esc cierra la vista previa.";
+"peek.several.selectedPositionsListName" = "Posiciones seleccionadas";
+"peek.replayMoment.title" = "Este momento · %@";
+"peek.replayMoment.empty" = "No ocurrió nada en la hora previa a este momento.";

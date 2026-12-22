@@ -1,0 +1,2807 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+import KeelSimulate
+
+// MARK: - Peek Command Actions (`PANEL.md` R10: Never Sends an Order Directly to Broker)
+
+/// Semantic action dispatched by a Peek command-bar button, `More` menu item, or `Return` / `Open` (`PANEL.md` §3.1, §W.9, R10).
+///
+/// Every order-creating or order-modifying case routes to `OrderDraft` (Order Window), in-window Order Review,
+/// Option Chain, or a confirmation alert — never transmitting an order directly to `KeelBroker`.
+public enum PeekCommandAction: Sendable, Hashable, Codable {
+    case addToPosition(symbol: String, side: OrderSide)
+    case reducePosition(symbol: String, side: OrderSide, quantity: Int)
+    case closePositionReview(positionId: String)
+    case openOptionChain(symbol: String, focusContract: Contract?)
+    case addProtectiveStop(symbol: String, side: OrderSide, quantity: Int, stopPrice: Double)
+    case modifyOrder(orderId: String)
+    case cancelOrder(orderId: String)
+    case openAlertWindow(symbol: String, positionId: String?, isOptionPosition: Bool)
+    case buySymbol(symbol: String, optionContract: Contract?)
+    case sellSymbol(symbol: String, optionContract: Contract?)
+    case openSymbolOnTrade(symbol: String)
+    case replayMoment(dayOffset: Int, relativeMinuteET: Int, symbol: String?)
+    case buyOrSellFillAgain(symbol: String, side: OrderSide, quantity: Int, optionContract: Contract?)
+    case showOrderInPortfolio(orderId: String?, symbol: String)
+    case showCancelledInPortfolio(orderId: String)
+    case placeCancelledAgain(
+        symbol: String,
+        side: OrderSide,
+        orderType: String,
+        quantity: Int,
+        limitPrice: Double?,
+        stopPrice: Double?,
+        tif: TimeInForce
+    )
+    case addOptionToStrategy(contract: Contract)
+    case notificationPrimary(notificationId: String)
+    case toggleNotificationRead(notificationId: String, markAsRead: Bool)
+    case markNotificationHandled(notificationId: String)
+    case deleteNotification(notificationId: String)
+    case openPositionsAsCharts(positionIds: [String], symbols: [String])
+
+    /// Returns `true` when this action opens an order ticket, review, or cancel confirmation rather than navigating or reading.
+    public var isTradeMutationEntryPoint: Bool {
+        switch self {
+        case .addToPosition,
+             .reducePosition,
+             .closePositionReview,
+             .addProtectiveStop,
+             .modifyOrder,
+             .cancelOrder,
+             .buySymbol,
+             .sellSymbol,
+             .buyOrSellFillAgain,
+             .placeCancelledAgain,
+             .addOptionToStrategy:
+            return true
+        case .openOptionChain,
+             .openAlertWindow,
+             .openSymbolOnTrade,
+             .replayMoment,
+             .showOrderInPortfolio,
+             .showCancelledInPortfolio,
+             .notificationPrimary,
+             .toggleNotificationRead,
+             .markNotificationHandled,
+             .deleteNotification,
+             .openPositionsAsCharts:
+            return false
+        }
+    }
+}
+
+// MARK: - Shared Panel Chrome View Models (`PANEL.md` §2 Regions 1, 2, 3, 5, 6)
+
+/// Region 1 (`38 pt` high): Title bar with close button, kind glyph, title, kind label, and `Open` (`Return`) button.
+///
+/// Per `PANEL.md` v2.3 #7, there is no pager in the title bar.
+public struct PeekTitleBarViewModel: Sendable, Hashable, Codable {
+    public let glyphName: String
+    public let glyphTone: PeekSemanticTone
+    public let title: String
+    public let kindLabel: String
+    public let hasOpenButton: Bool
+    public let openTooltip: String
+    public let dragTooltip: String
+    public var hasPager: Bool { false }
+
+    public init(
+        glyphName: String,
+        glyphTone: PeekSemanticTone = .plain,
+        title: String,
+        kindLabel: String,
+        hasOpenButton: Bool = true,
+        openTooltip: String,
+        dragTooltip: String
+    ) {
+        self.glyphName = glyphName
+        self.glyphTone = glyphTone
+        self.title = title
+        self.kindLabel = kindLabel
+        self.hasOpenButton = hasOpenButton && !openTooltip.isEmpty
+        self.openTooltip = openTooltip
+        self.dragTooltip = dragTooltip
+    }
+}
+
+/// Right-hand column mode of Region 2 (`Head`, `PANEL.md` §2 region 2 & §W.5).
+public enum PeekHeadRightColumnMode: String, Sendable, Hashable, Codable {
+    /// Standard quote block (`last`, `change`, `Bid × Ask` or `Replay <time>`, session chip + time).
+    case quote = "last"
+    /// Side figures without repeating `last` when the answer line already IS the last price (Kinds 3 & 10).
+    case side = "side"
+    /// No right-hand column; the answer line may use the full `488 pt` content width (Kinds 8, 9, 11).
+    case none = "none"
+}
+
+/// One key-value row in `PeekHeadRightColumnMode.side` (`Bid × ask`, `Volume`, `Regular range`, or `Replayed`).
+public struct PeekSideKeyValue: Sendable, Hashable, Codable, Identifiable {
+    public var id: String { label }
+    public let label: String
+    public let value: String
+
+    public init(label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+}
+
+/// Right-hand quote or side-figures column inside `PeekHeadViewModel` (`QP.quote` / `QP.side`).
+public struct PeekHeadQuoteColumnViewModel: Sendable, Hashable, Codable {
+    public let symbol: String
+    public let hasSymbolPrefix: Bool
+    public let lastText: String
+    public let changeText: String
+    public let changeTone: PeekSemanticTone
+    public let changeColorRole: SemanticColorRole
+    public let bidAskOrReplayText: String
+    public let sizesText: String
+    public let sideRows: [PeekSideKeyValue]
+    public let sessionLabel: String
+    public let sessionTooltip: String
+    public let timeText: String
+}
+
+/// Region 2 (`94 pt` high): Identity eyebrow, 22 pt answer figure + word + optional capsule pill, plain sentence, and optional right column.
+public struct PeekHeadViewModel: Sendable, Hashable, Codable {
+    public let eyebrowBold: String
+    public let eyebrowMuted: String
+    public let answerValue: String
+    public let answerTone: PeekSemanticTone
+    public let answerColorRole: SemanticColorRole
+    public let answerWord: String
+    public let answerWordTone: PeekSemanticTone
+    public let answerWordColorRole: SemanticColorRole
+    public let pillText: String?
+    public let pillTone: PeekSemanticTone
+    public let pillColorRole: SemanticColorRole
+    public let sentence: String
+    public let rightColumnMode: PeekHeadRightColumnMode
+    public let quoteColumn: PeekHeadQuoteColumnViewModel?
+    public let answerPixelBudget: Double
+    public let estimatedAnswerPixelWidth: Double
+
+    public var fitsAnswerWidthBudget: Bool {
+        estimatedAnswerPixelWidth <= answerPixelBudget
+    }
+}
+
+/// Single tab button inside `PeekTabRowViewModel` (`Overview`, `Book`, `News`, `Details`).
+public struct PeekTabItemViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: PeekTabId
+    public let title: String
+    public let isSelected: Bool
+}
+
+/// Right-side segmented control inside `PeekTabRowViewModel` (`1D · 5D · 1M · 1Y`, `Payoff | Price`, or none).
+public enum PeekRightSegmentControlKind: Sendable, Hashable, Codable {
+    case none
+    case chartRange(selected: PeekChartRange)
+    case contractPicture(selected: PeekContractPictureMode)
+}
+
+/// Segment item inside the right-side segmented control of `PeekTabRowViewModel`.
+public struct PeekRightSegmentItemViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let tooltip: String
+    public let isSelected: Bool
+    public let tooltipAlignment: PeekTooltipAlignment
+}
+
+/// Region 3 (`36 pt` high): View tabs on the left and chart-range / contract-picture segmented switch on the right (`QP.tabs`).
+///
+/// On non-chart tabs (`Book`, `News`, `Details`), `isRightControlHiddenKeepingPlace` is `true` so the tabs never jump (`PANEL.md` §2 region 3).
+public struct PeekTabRowViewModel: Sendable, Hashable, Codable {
+    public let isVisible: Bool
+    public let hasMultipleTabs: Bool
+    public let activeTab: PeekTabId
+    public let tabs: [PeekTabItemViewModel]
+    public let rightControlKind: PeekRightSegmentControlKind
+    public let rightControlAccessibilityLabel: String
+    public let isRightControlHiddenKeepingPlace: Bool
+    public let rightSegments: [PeekRightSegmentItemViewModel]
+}
+
+/// Visible command button in Region 5 (`QP.cmds`, at most 4 buttons + optional `More ⋯`).
+public struct PeekCommandButtonViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let keyCap: String?
+    public var hasKeyCap: Bool { keyCap != nil }
+    public let tooltip: String
+    public let tooltipAlignment: PeekTooltipAlignment
+    public let action: PeekCommandAction
+    public let isEnabled: Bool
+    public let disabledReason: String?
+
+    public init(
+        id: String,
+        title: String,
+        keyCap: String? = nil,
+        tooltip: String,
+        tooltipAlignment: PeekTooltipAlignment = .center,
+        action: PeekCommandAction,
+        isEnabled: Bool = true,
+        disabledReason: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        let trimmedKey = keyCap?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.keyCap = (trimmedKey?.isEmpty == false) ? trimmedKey : nil
+        self.tooltip = tooltip
+        self.tooltipAlignment = tooltipAlignment
+        self.action = action
+        self.isEnabled = isEnabled
+        self.disabledReason = disabledReason
+    }
+}
+
+/// Overflow menu item inside the `More` (`⋯`) popover menu of Region 5 (`panel-cmds.html`).
+public struct PeekMoreMenuItemViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let action: PeekCommandAction
+    public let isEnabled: Bool
+    public let disabledReason: String?
+
+    public init(
+        id: String,
+        title: String,
+        action: PeekCommandAction,
+        isEnabled: Bool = true,
+        disabledReason: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.action = action
+        self.isEnabled = isEnabled
+        self.disabledReason = disabledReason
+    }
+}
+
+/// Region 5 (`50 pt` high): Up to 4 primary action buttons + optional `More` (`⋯`) overflow menu (`PANEL.md` §2 region 5 & §W.9).
+public struct PeekCommandBarViewModel: Sendable, Hashable, Codable {
+    public let buttons: [PeekCommandButtonViewModel]
+    public let hasMoreButton: Bool
+    public let isMoreMenuOpen: Bool
+    public let moreTooltip: String
+    public let moreItems: [PeekMoreMenuItemViewModel]
+}
+
+/// Region 6 (`28 pt` high when shown): One-line consequence or provenance note at the bottom of the panel (`QP.foot`).
+public struct PeekFooterViewModel: Sendable, Hashable, Codable {
+    public let isVisible: Bool
+    public let text: String
+    public let iconName: String
+
+    public init(isVisible: Bool, text: String, iconName: String = "info") {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.isVisible = isVisible && !trimmed.isEmpty
+        self.text = trimmed
+        self.iconName = iconName
+    }
+}
+
+// MARK: - Kind 2 (`optionpos`) Time-Left Strip & Kind 11 (`several`) Comparison Table Models
+
+/// One calendar-day cell in Kind 2's `Time left` strip (`optionpos-time.html`).
+public struct PeekOptionDayCellViewModel: Sendable, Hashable, Codable, Identifiable {
+    public var id: Int { dayOffset }
+    public let dayOffset: Int
+    public let isTradingDay: Bool
+    public let isToday: Bool
+    public let isExpiryDay: Bool
+}
+
+/// Wide `Time left` calendar-day strip shown above the 4 Overview facts on Kind 2 (`QK2`, `optionpos-time.html`).
+public struct PeekOptionTimeLeftStripViewModel: Sendable, Hashable, Codable {
+    public let label: String
+    public let days: [PeekOptionDayCellViewModel]
+    public let valueText: String
+    public let noteText: String
+    public let accessibilityLabel: String
+    public let tooltip: String
+}
+
+/// Single row in Kind 11's multi-position comparison table (`several-table.html`).
+public struct PeekSeveralTableRowViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let positionId: String
+    public let symbolText: String
+    public let swatchStyle: PeekPlotLineStyle?
+    public let dayChangePercentText: String
+    public let dayChangeTone: PeekSemanticTone
+    public let dayChangeColorRole: SemanticColorRole
+    public let dayPnLText: String
+    public let dayPnLTone: PeekSemanticTone
+    public let dayPnLColorRole: SemanticColorRole
+    public let unrealizedText: String
+    public let unrealizedTone: PeekSemanticTone
+    public let unrealizedColorRole: SemanticColorRole
+    public let marketValueText: String
+    public let netLiqShareText: String
+}
+
+/// Comparison table shown below the rebased `%` multi-series chart on Kind 11 (`QK11`, `several-table.html`).
+public struct PeekSeveralComparisonTableViewModel: Sendable, Hashable, Codable {
+    public let symbolHeaderTitle: String
+    public let isScrollableWithBottomFade: Bool
+    public let rows: [PeekSeveralTableRowViewModel]
+}
+
+// MARK: - Internal Kind Builder Payload & Shared Build Context
+
+internal struct PeekKindPayload: Sendable {
+    let kind: PeekKind
+    let accessibilityLabel: String
+    let bodyHeight: Double
+    let usesScrollShadowOnActiveTab: Bool
+    let titleBar: PeekTitleBarViewModel
+    let head: PeekHeadViewModel
+    let tabRow: PeekTabRowViewModel
+    let stage: PeekStageViewModel
+    let optionTimeLeftStrip: PeekOptionTimeLeftStripViewModel?
+    let overviewFacts: [PeekFactRowViewModel]
+    let severalTable: PeekSeveralComparisonTableViewModel?
+    let bookTab: PeekBookTabViewModel?
+    let newsItems: [PeekNewsItemViewModel]
+    let newsSourceCaption: String?
+    let detailGroups: [PeekDetailGroupViewModel]
+    let commandBar: PeekCommandBarViewModel
+    let footer: PeekFooterViewModel
+    let openReturnAction: PeekCommandAction
+}
+
+internal struct PeekBuildContext: Sendable {
+    let clock: PeekClockSnapshot
+    let account: AccountFigures
+    let positions: [Position]
+    let openOrders: [Order]
+    let completedOrders: [CompletedOrder]
+    let executions: [OrderExecution]
+    let alerts: [AlertRule]
+    let watchlists: [WatchlistSet]
+    let notificationEntries: [StoredNotificationEntry]
+    let liveQuotesBySymbol: [String: Quote]
+    let liveOrderBooksBySymbol: [String: OrderBookSnapshot]
+    let livePrintsBySymbol: [String: [TradePrint]]
+    let liveHeadlines: [NewsHeadline]
+    let orderPlacedAtById: [String: Date]
+    let activeWorkspaceSymbol: String
+    let preferredTab: PeekTabId
+    let selectedRange: PeekChartRange
+    let contractPictureMode: PeekContractPictureMode
+    let isMoreMenuOpen: Bool
+    let isDocked: Bool
+    let riseAndFall: RiseAndFallColorChoice
+    let tradeGate: TradeActionGate
+    let ownClientId: Int
+    let localizer: Localizer
+    let phraseBook: PhraseBook
+
+    func quote(forSymbol symbol: String) -> Quote {
+        clock.quote(for: symbol) { norm in
+            liveQuotesBySymbol[norm]
+        }
+    }
+
+    func makeTitleBar(
+        glyphName: String,
+        glyphTone: PeekSemanticTone = .plain,
+        title: String,
+        kindLabel: String,
+        hasOpenButton: Bool = true,
+        openTooltip: String
+    ) -> PeekTitleBarViewModel {
+        let dragTip = isDocked
+            ? localizer.string("peek.bar.dragToFloatTip")
+            : localizer.string("peek.bar.doubleClickToDockTip")
+        return PeekTitleBarViewModel(
+            glyphName: glyphName,
+            glyphTone: glyphTone,
+            title: title,
+            kindLabel: kindLabel,
+            hasOpenButton: hasOpenButton,
+            openTooltip: openTooltip,
+            dragTooltip: dragTip
+        )
+    }
+
+    func makeHead(
+        eyebrowBold: String,
+        eyebrowMuted: String,
+        answerValue: String,
+        answerTone: PeekSemanticTone,
+        answerWord: String,
+        answerWordTone: PeekSemanticTone = .muted,
+        pillText: String?,
+        pillTone: PeekSemanticTone = .plain,
+        sentence: String,
+        rightColumnMode: PeekHeadRightColumnMode,
+        quotedSymbol: String?
+    ) -> PeekHeadViewModel {
+        let resolvedMode: PeekHeadRightColumnMode = (quotedSymbol == nil && rightColumnMode != .none)
+            ? .none
+            : rightColumnMode
+        let isIndexSymbol = quotedSymbol.map { CanonicalMarket.instrument(for: $0)?.kind == .index } ?? false
+
+        let quoteColumn: PeekHeadQuoteColumnViewModel?
+        if let qSym = quotedSymbol, resolvedMode != .none {
+            let norm = (try? Contract.normalizeUSSymbol(qSym)) ?? qSym.uppercased()
+            let dp = PeekStageBuilder.priceDecimals(for: norm)
+            let q = quote(forSymbol: norm)
+            let lastPx = q.last ?? CanonicalMarket.instrument(for: norm)?.last ?? 100.0
+            let prevClose = q.previousClose ?? CanonicalMarket.instrument(for: norm)?.previousClose ?? lastPx
+            let chg = q.change ?? (lastPx - prevClose)
+            let chgPct = q.changePercent ?? (prevClose > 0 ? ((lastPx - prevClose) / prevClose) * 100.0 : 0.0)
+            let arrow = chg >= 0 ? "\u{25B2}" : "\u{25BC}"
+            let chgTone = PeekSemanticTone.directional(chg, inverse: norm == "VIX")
+
+            if resolvedMode == .quote {
+                let bidPx = q.bid ?? lastPx
+                let askPx = q.ask ?? lastPx
+                let baText = clock.isLive
+                    ? "\(KeelFormat.decimal(bidPx, decimals: dp)) \u{00D7} \(KeelFormat.decimal(askPx, decimals: dp))"
+                    : "Replay \(clock.formattedTime)"
+                let sizesText = "\(KeelFormat.integer(q.bidSize ?? 0)) \u{00D7} \(KeelFormat.integer(q.askSize ?? 0))"
+                quoteColumn = PeekHeadQuoteColumnViewModel(
+                    symbol: norm,
+                    hasSymbolPrefix: norm != eyebrowBold,
+                    lastText: KeelFormat.decimal(lastPx, decimals: dp),
+                    changeText: "\(arrow) \(KeelFormat.signed(chg, decimals: dp))  \(KeelFormat.percent(chgPct, decimals: 2))",
+                    changeTone: chgTone,
+                    changeColorRole: chgTone.colorRole(riseAndFall: riseAndFall),
+                    bidAskOrReplayText: baText,
+                    sizesText: sizesText,
+                    sideRows: [],
+                    sessionLabel: clock.sessionLabel,
+                    sessionTooltip: clock.sessionStatusText,
+                    timeText: clock.formattedTime
+                )
+            } else {
+                let sideRows: [PeekSideKeyValue]
+                if isIndexSymbol {
+                    let lo = q.low ?? lastPx
+                    let hi = q.high ?? lastPx
+                    sideRows = [
+                        PeekSideKeyValue(
+                            label: "Regular range",
+                            value: "\(KeelFormat.decimal(lo, decimals: dp)) \u{2013} \(KeelFormat.decimal(hi, decimals: dp))"
+                        )
+                    ]
+                } else if !clock.isLive {
+                    let weekday = TradeDate(mockDayOffset: clock.tradeDayOffset).weekday.shortName
+                    sideRows = [
+                        PeekSideKeyValue(label: "Replayed", value: "\(weekday) \(clock.formattedTime)")
+                    ]
+                } else {
+                    let bidPx = q.bid ?? lastPx
+                    let askPx = q.ask ?? lastPx
+                    sideRows = [
+                        PeekSideKeyValue(
+                            label: "Bid \u{00D7} ask",
+                            value: "\(KeelFormat.decimal(bidPx, decimals: dp)) \u{00D7} \(KeelFormat.decimal(askPx, decimals: dp))"
+                        ),
+                        PeekSideKeyValue(
+                            label: "Volume",
+                            value: KeelFormat.volume(q.volume ?? 0)
+                        )
+                    ]
+                }
+                quoteColumn = PeekHeadQuoteColumnViewModel(
+                    symbol: norm,
+                    hasSymbolPrefix: false,
+                    lastText: "",
+                    changeText: "",
+                    changeTone: .plain,
+                    changeColorRole: .neutral,
+                    bidAskOrReplayText: "",
+                    sizesText: "",
+                    sideRows: sideRows,
+                    sessionLabel: clock.sessionLabel,
+                    sessionTooltip: clock.sessionStatusText,
+                    timeText: clock.formattedTime
+                )
+            }
+        } else {
+            quoteColumn = nil
+        }
+
+        let budget: Double
+        switch resolvedMode {
+        case .none:
+            budget = PeekPanelMetrics.answerWidthBudgetFullWidth
+        case .quote:
+            budget = PeekPanelMetrics.answerWidthBudgetBesideQuote
+        case .side:
+            budget = isIndexSymbol
+                ? PeekPanelMetrics.answerWidthBudgetBesideIndexSide
+                : PeekPanelMetrics.answerWidthBudgetBesideStockSide
+        }
+
+        // Answer-line pixel width estimate (`PANEL.md` §W.5: 22 px bold figure ~2.0× 11 px table, 14 px word ~1.27×, 11 px pill + 16 px padding + 7 px gaps).
+        let figW = PeekStageBuilder.measuredTagTextWidth(answerValue, bold: true) * (22.0 / 11.0) * 0.96
+        let wordW = answerWord.isEmpty
+            ? 0.0
+            : (7.0 + PeekStageBuilder.measuredTagTextWidth(answerWord, bold: false) * (14.0 / 11.0))
+        let trimmedPill = pillText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedPill = (trimmedPill?.isEmpty == false) ? trimmedPill : nil
+        let pillW = resolvedPill.map { 7.0 + PeekStageBuilder.measuredTagTextWidth($0, bold: true) + 16.0 } ?? 0.0
+        let estimatedWidth = ((figW + wordW + pillW) * 10.0).rounded() / 10.0
+
+        return PeekHeadViewModel(
+            eyebrowBold: eyebrowBold,
+            eyebrowMuted: eyebrowMuted,
+            answerValue: answerValue,
+            answerTone: answerTone,
+            answerColorRole: answerTone.colorRole(riseAndFall: riseAndFall),
+            answerWord: answerWord,
+            answerWordTone: answerWordTone,
+            answerWordColorRole: answerWordTone.colorRole(riseAndFall: riseAndFall),
+            pillText: resolvedPill,
+            pillTone: pillTone,
+            pillColorRole: pillTone.colorRole(riseAndFall: riseAndFall),
+            sentence: sentence,
+            rightColumnMode: resolvedMode,
+            quoteColumn: quoteColumn,
+            answerPixelBudget: budget,
+            estimatedAnswerPixelWidth: estimatedWidth
+        )
+    }
+
+    func makeTabRow(
+        tabs: [PeekTabId],
+        chartTabs: [PeekTabId],
+        rangeMode: PeekRightSegmentControlKind
+    ) -> PeekTabRowViewModel {
+        // `PANEL.md` v2.3 #11: If the kind does not carry `preferredTab`, fall back to its first tab (`Overview`)
+        // so `isRightControlHiddenKeepingPlace` evaluates against the resolved tab and never hides the range control on Overview.
+        let resolvedActive: PeekTabId
+        if tabs.isEmpty {
+            resolvedActive = .overview
+        } else if tabs.contains(preferredTab) {
+            resolvedActive = preferredTab
+        } else {
+            resolvedActive = tabs[0]
+        }
+
+        let tabItems: [PeekTabItemViewModel] = tabs.map { tabId in
+            PeekTabItemViewModel(
+                id: tabId,
+                title: tabId.localizedTitle(using: localizer),
+                isSelected: tabId == resolvedActive
+            )
+        }
+
+        let hasRightControl = (rangeMode != .none)
+        let rightLabel: String
+        let segments: [PeekRightSegmentItemViewModel]
+        switch rangeMode {
+        case .none:
+            rightLabel = ""
+            segments = []
+        case .chartRange(let selected):
+            rightLabel = localizer.string("peek.range.accessibilityLabel")
+            let all = PeekChartRange.allCases
+            segments = all.enumerated().map { idx, item in
+                PeekRightSegmentItemViewModel(
+                    id: item.rawValue,
+                    title: item.rawValue,
+                    tooltip: item.tooltip(using: localizer),
+                    isSelected: item == selected,
+                    tooltipAlignment: idx == all.count - 1 ? .trailing : .center
+                )
+            }
+        case .contractPicture(let selected):
+            rightLabel = localizer.string("peek.picture.accessibilityLabel")
+            let all = PeekContractPictureMode.allCases
+            segments = all.enumerated().map { idx, item in
+                PeekRightSegmentItemViewModel(
+                    id: item.rawValue,
+                    title: item.localizedTitle(using: localizer),
+                    tooltip: item.tooltip(using: localizer),
+                    isSelected: item == selected,
+                    tooltipAlignment: idx == all.count - 1 ? .trailing : .center
+                )
+            }
+        }
+
+        let hideRightKeepingPlace = hasRightControl && !chartTabs.contains(resolvedActive)
+
+        return PeekTabRowViewModel(
+            isVisible: !tabs.isEmpty || hasRightControl,
+            hasMultipleTabs: tabs.count > 1,
+            activeTab: resolvedActive,
+            tabs: tabItems,
+            rightControlKind: rangeMode,
+            rightControlAccessibilityLabel: rightLabel,
+            isRightControlHiddenKeepingPlace: hideRightKeepingPlace,
+            rightSegments: segments
+        )
+    }
+
+    func makeCommandBar(
+        buttons rawButtons: [PeekCommandButtonViewModel],
+        moreItems rawMore: [PeekMoreMenuItemViewModel]
+    ) -> PeekCommandBarViewModel {
+        let cappedButtons = Array(rawButtons.prefix(4)).map { btn -> PeekCommandButtonViewModel in
+            let avail = evaluateCommandAvailability(btn.action)
+            return PeekCommandButtonViewModel(
+                id: btn.id,
+                title: btn.title,
+                keyCap: btn.keyCap,
+                tooltip: avail.allowed ? btn.tooltip : (avail.reason ?? btn.tooltip),
+                tooltipAlignment: btn.tooltipAlignment,
+                action: btn.action,
+                isEnabled: avail.allowed,
+                disabledReason: avail.reason
+            )
+        }
+        let evaluatedMore = rawMore.map { item -> PeekMoreMenuItemViewModel in
+            let avail = evaluateCommandAvailability(item.action)
+            return PeekMoreMenuItemViewModel(
+                id: item.id,
+                title: item.title,
+                action: item.action,
+                isEnabled: avail.allowed,
+                disabledReason: avail.reason
+            )
+        }
+        let hasMore = !evaluatedMore.isEmpty
+        let moreTip = evaluatedMore.map(\.title).joined(separator: ", ")
+        return PeekCommandBarViewModel(
+            buttons: cappedButtons,
+            hasMoreButton: hasMore,
+            isMoreMenuOpen: isMoreMenuOpen && hasMore,
+            moreTooltip: moreTip,
+            moreItems: evaluatedMore
+        )
+    }
+
+    private func evaluateCommandAvailability(_ action: PeekCommandAction) -> (allowed: Bool, reason: String?) {
+        switch action {
+        case .addToPosition(let sym, _),
+             .reducePosition(let sym, _, _),
+             .addProtectiveStop(let sym, _, _, _),
+             .buySymbol(let sym, _),
+             .sellSymbol(let sym, _),
+             .placeCancelledAgain(let sym, _, _, _, _, _, _):
+            if CanonicalMarket.instrument(for: sym)?.kind == .index {
+                return (false, "An index cannot be traded. Trade its ETF or its options.")
+            }
+            return tradeGate.isAllowed ? (true, nil) : (false, tradeGate.reason)
+        case .buyOrSellFillAgain(_, _, _, let optContract):
+            if optContract != nil {
+                // Option fill "Buy/Sell Again…" opens the Option Chain (`Q-Peek.src.html` line 562), which is allowed anytime.
+                return (true, nil)
+            }
+            return tradeGate.isAllowed ? (true, nil) : (false, tradeGate.reason)
+        case .closePositionReview:
+            return tradeGate.isAllowed ? (true, nil) : (false, tradeGate.reason)
+        case .modifyOrder(let orderId), .cancelOrder(let orderId):
+            guard tradeGate.isAllowed else {
+                return (false, tradeGate.reason)
+            }
+            guard let ord = openOrders.first(where: { $0.id == orderId }) else {
+                return (false, "This order is no longer working.")
+            }
+            if !ord.status.isWorking {
+                return (false, "This order is no longer working.")
+            }
+            if ord.status == .pendingCancel || ord.status == .preCancelled {
+                return (false, phraseBook.cancelling)
+            }
+            if ord.clientId != ownClientId {
+                return (false, phraseBook.outsideKeel)
+            }
+            if OrderWaitingReason.hasChildHold(ord.whyHeld) {
+                return (false, phraseBook.heldAtIB)
+            }
+            if case .modifyOrder = action, ord.isCombo {
+                return (false, "Cancel it and place a new one to change it.")
+            }
+            return (true, nil)
+        case .addOptionToStrategy:
+            return tradeGate.isAllowed ? (true, nil) : (false, tradeGate.reason)
+        case .openOptionChain,
+             .openAlertWindow,
+             .openSymbolOnTrade,
+             .replayMoment,
+             .showOrderInPortfolio,
+             .showCancelledInPortfolio,
+             .notificationPrimary,
+             .toggleNotificationRead,
+             .markNotificationHandled,
+             .deleteNotification,
+             .openPositionsAsCharts:
+            return (true, nil)
+        }
+    }
+}
+
+// MARK: - Docked & Floating Geometry, Fitted `Positions` Table, & Workspace State (`PANEL.md` R1–R2)
+
+/// 2D point in window coordinates for floating Peek placement (`PANEL.md` R2).
+public struct PeekPanelPoint: Sendable, Hashable, Codable {
+    public let x: Double
+    public let y: Double
+
+    public init(x: Double, y: Double) {
+        self.x = x
+        self.y = y
+    }
+}
+
+/// Focused contract coordinate when `Open Chain` or `Return` jumps from Kind 2 / Kind 7 / Kind 8 to the Option Chain (`Q-Peek.src.html` `PK.chainAt`).
+public struct PeekOptionChainCursorFocus: Sendable, Hashable, Codable {
+    public let underlyingSymbol: String
+    public let expiryCode: String
+    public let strike: Double
+    public let right: OptionRight
+    public let focusAskSide: Bool
+
+    public init(
+        underlyingSymbol: String,
+        expiryCode: String,
+        strike: Double,
+        right: OptionRight,
+        focusAskSide: Bool
+    ) {
+        self.underlyingSymbol = underlyingSymbol
+        self.expiryCode = expiryCode
+        self.strike = strike
+        self.right = right
+        self.focusAskSide = focusAskSide
+    }
+}
+
+/// Fitted column selection for `Portfolio › Positions` (`List`) beside the docked 520 pt Peek panel (`PANEL.md` R1, `Q-Peek.src.html` `PK.fitPos`).
+///
+/// Chooses columns by importance (`Symbol`, `Qty`, `Last`, `Unrealized`, then `Day P&L`, `Avg cost`, `Market value`, `% Net liq`, and any remaining user columns that fit)
+/// while keeping the user's column order, disabling resize grips, and eliminating horizontal scroll.
+public struct PeekFittedPositionsTableSpec: Sendable, Hashable, Codable {
+    public let availableTableWidth: Double
+    public let fittedColumns: [PortfolioColumnId]
+    public let columnWidthsById: [PortfolioColumnId: Double]
+    public let hasDedicatedRowActionsColumn: Bool
+    public let rowActionsColumnWidth: Double
+    public let trimsUnrealizedPercentage: Bool
+    public var hasResizeGrips: Bool { false }
+
+    public static func fit(
+        layout: PortfolioColumnLayout,
+        availableTableWidth: Double,
+        isTight: Bool,
+        isWhatIfOpen: Bool
+    ) -> PeekFittedPositionsTableSpec {
+        let compactWidths: [PortfolioColumnId: Double] = [
+            .symbol: 150.0,
+            .quantity: 54.0,
+            .last: 54.0,
+            .dayPnL: 76.0,
+            .averageCost: 60.0,
+            .marketValue: 86.0,
+            .percentOfNetLiq: 58.0,
+            .unrealized: 126.0
+        ]
+        let visible = layout.visibleColumns
+        func width(of col: PortfolioColumnId, trimmedUnrealized: Bool) -> Double {
+            if col == .unrealized && trimmedUnrealized {
+                return 90.0
+            }
+            if let cw = compactWidths[col] {
+                return cw
+            }
+            return max(col.defaultWidth, layout.width(for: col))
+        }
+
+        let corePriority: [PortfolioColumnId] = [.symbol, .quantity, .last, .unrealized]
+            .filter { visible.contains($0) }
+        let additionalPriority: [PortfolioColumnId] = (
+            [.dayPnL, .averageCost, .marketValue, .percentOfNetLiq] + visible
+        )
+
+        let dedicatedActions = !isTight && !isWhatIfOpen
+        let actionsWidth: Double = dedicatedActions ? 198.0 : 0.0
+
+        var kept = Set(corePriority)
+        var used = corePriority.reduce(0.0) { $0 + width(of: $1, trimmedUnrealized: false) }
+        let trimUnrealized = !isWhatIfOpen && kept.contains(.unrealized) && (used > availableTableWidth)
+        if trimUnrealized {
+            used -= (126.0 - 90.0)
+        }
+
+        for col in additionalPriority where !kept.contains(col) && visible.contains(col) {
+            let w = width(of: col, trimmedUnrealized: trimUnrealized)
+            if used + w + actionsWidth <= availableTableWidth {
+                kept.insert(col)
+                used += w
+            }
+        }
+
+        let orderedKept = visible.filter { kept.contains($0) }
+        var widthsMap: [PortfolioColumnId: Double] = [:]
+        for col in orderedKept {
+            widthsMap[col] = width(of: col, trimmedUnrealized: trimUnrealized)
+        }
+
+        return PeekFittedPositionsTableSpec(
+            availableTableWidth: availableTableWidth,
+            fittedColumns: orderedKept,
+            columnWidthsById: widthsMap,
+            hasDedicatedRowActionsColumn: dedicatedActions,
+            rowActionsColumnWidth: actionsWidth,
+            trimsUnrealizedPercentage: trimUnrealized
+        )
+    }
+}
+
+/// Complete window-coordinate geometry for the Peek panel and the adjacent content area (`PANEL.md` R1–R2, `Q-Peek.src.html` `PK.lay` & `PK.place`).
+public struct PeekLayoutGeometry: Sendable, Hashable, Codable {
+    public static let defaultWindowWidth: Double = 1_440.0
+    public static let defaultWindowHeight: Double = 876.0
+    public static let defaultSidebarWidth: Double = 264.0
+    public static let toolbarHeight: Double = 52.0
+    public static let dragThresholdPoints: Double = 3.0
+
+    public let windowWidth: Double
+    public let windowHeight: Double
+    public let sidebarWidth: Double
+    public let isOpen: Bool
+    public let isDocked: Bool
+    public let isFloating: Bool
+    public let dockedReservationWidth: Double
+    public let usableContentWidth: Double
+    public let tableAvailableWidth: Double
+    public let isTightDockedTable: Bool
+    public let galleryColumnCount: Int
+    public let chartsGridDockedToolbarAllowance: Double
+    public let contentRect: OverlayAnchorRect
+    public let panelRect: OverlayAnchorRect
+    public let fittedPositionsTable: PeekFittedPositionsTableSpec?
+
+    /// Verifies `PANEL.md` R1: while docked at its home slot, the panel never overlaps the content column (`contentRect.maxX <= panelRect.minX`).
+    public var overlapsContentWhileDocked: Bool {
+        guard isOpen && isDocked else { return false }
+        return (contentRect.x + contentRect.width) > (panelRect.x + 1e-6)
+    }
+
+    public static func clampFloatingOrigin(
+        _ point: PeekPanelPoint,
+        windowWidth: Double = defaultWindowWidth,
+        windowHeight: Double = defaultWindowHeight
+    ) -> PeekPanelPoint {
+        let maxX = max(8.0, windowWidth - PeekPanelMetrics.panelWidth - 8.0)
+        let maxY = max(58.0, windowHeight - PeekPanelMetrics.referenceHeightWithFoot - 8.0)
+        return PeekPanelPoint(
+            x: min(max(point.x, 8.0), maxX),
+            y: min(max(point.y, 58.0), maxY)
+        )
+    }
+
+    public static func compute(
+        isOpen: Bool,
+        floatingOrigin: PeekPanelPoint?,
+        panelHeight: Double,
+        windowWidth: Double = defaultWindowWidth,
+        windowHeight: Double = defaultWindowHeight,
+        isSidebarVisible: Bool,
+        page: WorkspacePageId,
+        displayMode: WorkspaceDisplayMode?,
+        portfolioTab: PortfolioTabId,
+        columnLayout: PortfolioColumnLayout,
+        isWhatIfOpen: Bool
+    ) -> PeekLayoutGeometry {
+        let safeW = max(960.0, windowWidth)
+        let safeH = max(680.0, windowHeight)
+        let sw = isSidebarVisible ? defaultSidebarWidth : 0.0
+        let contentPaneW = safeW - sw
+        let isFloating = isOpen && (floatingOrigin != nil)
+        let isDocked = isOpen && !isFloating
+        let dockedReserve = isDocked ? (PeekPanelMetrics.panelWidth + PeekPanelMetrics.dockedGutter) : 0.0
+        let usableW = max(320.0, contentPaneW - dockedReserve)
+        let tableW = max(260.0, usableW - 2.0 * PeekPanelMetrics.dockedGutter - 8.0)
+        let isTight = isDocked && (tableW < 600.0)
+
+        let innerW = min(1_200.0, usableW - 2.0 * PeekPanelMetrics.dockedGutter)
+        let galleryCols = max(1, Int(floor((innerW - 4.0 + 14.0) / (226.0 + 14.0))))
+        let gridAllowance = isDocked ? (isTight ? 60.0 : 34.0) : 0.0
+
+        let contentRect = OverlayAnchorRect(
+            x: sw,
+            y: toolbarHeight,
+            width: usableW,
+            height: safeH - toolbarHeight
+        )
+
+        let clampedPanelH = min(PeekPanelMetrics.maxPanelHeight, panelHeight)
+        let panelRect: OverlayAnchorRect
+        if isDocked {
+            panelRect = OverlayAnchorRect(
+                x: sw + usableW,
+                y: toolbarHeight + PeekPanelMetrics.dockedGutter,
+                width: PeekPanelMetrics.panelWidth,
+                height: clampedPanelH
+            )
+        } else {
+            let fallback = PeekPanelPoint(
+                x: safeW - PeekPanelMetrics.panelWidth - PeekPanelMetrics.dockedGutter,
+                y: toolbarHeight + PeekPanelMetrics.dockedGutter
+            )
+            let clamped = clampFloatingOrigin(floatingOrigin ?? fallback, windowWidth: safeW, windowHeight: safeH)
+            panelRect = OverlayAnchorRect(
+                x: clamped.x,
+                y: clamped.y,
+                width: PeekPanelMetrics.panelWidth,
+                height: clampedPanelH
+            )
+        }
+
+        let fittedPos: PeekFittedPositionsTableSpec?
+        if isDocked && page == .portfolio && displayMode == .list && portfolioTab == .positions {
+            fittedPos = PeekFittedPositionsTableSpec.fit(
+                layout: columnLayout,
+                availableTableWidth: tableW,
+                isTight: isTight,
+                isWhatIfOpen: isWhatIfOpen
+            )
+        } else {
+            fittedPos = nil
+        }
+
+        return PeekLayoutGeometry(
+            windowWidth: safeW,
+            windowHeight: safeH,
+            sidebarWidth: sw,
+            isOpen: isOpen,
+            isDocked: isDocked,
+            isFloating: isFloating,
+            dockedReservationWidth: dockedReserve,
+            usableContentWidth: usableW,
+            tableAvailableWidth: tableW,
+            isTightDockedTable: isTight,
+            galleryColumnCount: galleryCols,
+            chartsGridDockedToolbarAllowance: gridAllowance,
+            contentRect: contentRect,
+            panelRect: panelRect,
+            fittedPositionsTable: fittedPos
+        )
+    }
+}
+
+/// Mutable state slice for the Space Quick Look (`Peek`) preview panel (`KeelStore.peekState`).
+public struct PeekWorkspaceState: Sendable, Hashable, Codable {
+    public var preferredTab: PeekTabId
+    public var selectedRange: PeekChartRange
+    public var contractPictureMode: PeekContractPictureMode
+    public var floatingOrigin: PeekPanelPoint?
+    public var previewedOptionContract: Contract?
+    public var focusedChainCursor: PeekOptionChainCursorFocus?
+    public var multiSelectionAnchorId: String?
+    public var isFirstUseHintDismissed: Bool
+    public var sessionOrderPlacedAtById: [String: Date]
+    public var dragSessionStartOrigin: PeekPanelPoint?
+
+    public init(
+        preferredTab: PeekTabId = .overview,
+        selectedRange: PeekChartRange = .oneDay,
+        contractPictureMode: PeekContractPictureMode = .payoff,
+        floatingOrigin: PeekPanelPoint? = nil,
+        previewedOptionContract: Contract? = nil,
+        focusedChainCursor: PeekOptionChainCursorFocus? = nil,
+        multiSelectionAnchorId: String? = nil,
+        isFirstUseHintDismissed: Bool = false,
+        sessionOrderPlacedAtById: [String: Date] = [:],
+        dragSessionStartOrigin: PeekPanelPoint? = nil
+    ) {
+        self.preferredTab = preferredTab
+        self.selectedRange = selectedRange
+        self.contractPictureMode = contractPictureMode
+        self.floatingOrigin = floatingOrigin
+        self.previewedOptionContract = previewedOptionContract
+        self.focusedChainCursor = focusedChainCursor
+        self.multiSelectionAnchorId = multiSelectionAnchorId
+        self.isFirstUseHintDismissed = isFirstUseHintDismissed
+        self.sessionOrderPlacedAtById = sessionOrderPlacedAtById
+        self.dragSessionStartOrigin = dragSessionStartOrigin
+    }
+}
+
+// MARK: - Resolved Target, `PeekPanelViewModel`, & Replay `"This Moment"` Card
+
+/// Concrete entity currently previewed inside `PeekPanelViewModel` (`Q-Peek.src.html` `PK.peekOf`).
+public enum PeekResolvedTarget: Sendable, Hashable, Codable {
+    case stockPosition(id: String, symbol: String)
+    case optionPosition(id: String, underlyingSymbol: String)
+    case severalPositions(ids: [String], symbols: [String])
+    case symbol(String)
+    case index(String)
+    case workingOrder(id: String, symbol: String)
+    case fill(id: String, symbol: String)
+    case cancelledOrder(id: String, symbol: String)
+    case optionContract(Contract)
+    case notification(id: String, chartSymbol: String)
+    case tradingDay(dayOffset: Int)
+
+    public var primarySymbol: String? {
+        switch self {
+        case .stockPosition(_, let sym),
+             .optionPosition(_, let sym),
+             .symbol(let sym),
+             .index(let sym),
+             .workingOrder(_, let sym),
+             .fill(_, let sym),
+             .cancelledOrder(_, let sym),
+             .notification(_, let sym):
+            return sym
+        case .optionContract(let c):
+            return c.symbol
+        case .severalPositions(_, let syms):
+            return syms.first
+        case .tradingDay:
+            return nil
+        }
+    }
+}
+
+/// Complete, framework-free presentation model for the 520 pt Space Quick Look (`Peek`) panel across all 11 kinds (`PANEL.md` v2.3, `PLAN.md` T17).
+public struct PeekPanelViewModel: Sendable, Hashable, Codable {
+    public let isOpen: Bool
+    public let isDocked: Bool
+    public let isFloating: Bool
+    public let isLockedRedacted: Bool
+    public let layout: PeekLayoutGeometry
+    public let kind: PeekKind
+    public let target: PeekResolvedTarget
+    public let accessibilityLabel: String
+    public let panelWidth: Double
+    public let panelHeight: Double
+    public let bodyHeight: Double
+    public let activeTab: PeekTabId
+    public let isOverviewVisible: Bool
+    public let isBookVisible: Bool
+    public let isNewsVisible: Bool
+    public let isDetailsVisible: Bool
+    public let usesScrollShadowOnActiveTab: Bool
+    public let titleBar: PeekTitleBarViewModel
+    public let head: PeekHeadViewModel
+    public let tabRow: PeekTabRowViewModel
+    public let stage: PeekStageViewModel
+    public let optionTimeLeftStrip: PeekOptionTimeLeftStripViewModel?
+    public let overviewFacts: [PeekFactRowViewModel]
+    public let severalTable: PeekSeveralComparisonTableViewModel?
+    public let bookTab: PeekBookTabViewModel?
+    public let newsItems: [PeekNewsItemViewModel]
+    public let newsSourceCaption: String?
+    public let detailGroups: [PeekDetailGroupViewModel]
+    public let commandBar: PeekCommandBarViewModel
+    public let footer: PeekFooterViewModel
+    public let openReturnAction: PeekCommandAction
+    public let firstUseHintText: String?
+}
+
+/// Single event row inside the `"This Moment"` replay inspector card (`FEATURE-SPEC.md` §3, `inspector.js` `moment`).
+public struct PeekReplayMomentRowViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let timeText: String
+    public let text: String
+    public let kind: CanonicalTimelineEventKind
+    public let referenceId: String
+    public let selectionTarget: WorkspaceSelection?
+    public let isSelected: Bool
+    public let replayTradeDayOffset: Int
+    public let replayRelativeMinuteET: Int
+}
+
+/// Replay-only `"This Moment · <Day>, <Time> ET"` inspector card listing events in the 60 minutes ending at the playhead (`FEATURE-SPEC.md` §3, `inspector.js` lines 119–127).
+public struct PeekReplayMomentCardViewModel: Sendable, Hashable, Codable {
+    public let isVisible: Bool
+    public let titleText: String
+    public let whenText: String
+    public let rows: [PeekReplayMomentRowViewModel]
+    public let isEmpty: Bool
+    public let emptyText: String
+}
+
+// MARK: - Direction Key Enum for Arrow-Key Walk
+
+/// Arrow-key step direction for `KeelStore.walkPeekSelection` (`PANEL.md` R3).
+public enum PeekWalkKey: String, Sendable, Hashable, Codable, CaseIterable {
+    case up
+    case down
+    case left
+    case right
+}
+
+// MARK: - KeelStore Peek View Model, Walk, Dock/Float, & Command Extensions (`T17`)
+
+extension KeelStore {
+
+    /// Parses a `.tradeDay(id:)` identifier (`"d0"`, `"d-1"`, `"-1"`, `"0"`) into its integer `mockDayOffset`.
+    public static func parseTradeDayOffset(from rawId: String) -> Int? {
+        let trimmed = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("d") || trimmed.hasPrefix("D") {
+            return Int(trimmed.dropFirst())
+        }
+        return Int(trimmed)
+    }
+
+    // MARK: - Public View-Model Builders (`peekPanelViewModel` & `peekReplayMomentCardViewModel`)
+
+    /// Builds the unified `PeekPanelViewModel` for the current workspace selection across all 11 `PANEL.md` §3.2 kinds.
+    public func peekPanelViewModel(
+        windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth,
+        windowHeight: Double = PeekLayoutGeometry.defaultWindowHeight
+    ) -> PeekPanelViewModel {
+        let activeFloatingOrigin: PeekPanelPoint? = overlays.isPeekFloating ? peekState.floatingOrigin : nil
+        let isDockedNow = overlays.isPeekOpen && (activeFloatingOrigin == nil)
+
+        let moment = replayEngine.moment
+        let peekClock = PeekClockSnapshot(
+            isLive: moment.isLive,
+            simulationTick: currentSimulationTick,
+            replayMoment: moment.isLive ? nil : moment,
+            now: clock.now
+        )
+
+        let posRows = currentPortfolioPositionRows()
+        let acct = currentEffectiveAccountFigures(positionRows: posRows)
+        let positions = effectivePositions
+        let openOrders = effectiveOpenOrders
+        let completedOrders = effectiveCompletedOrders
+        let allExecutions = resolvedAllExecutionsForPeek()
+
+        var quotesBySym: [String: Quote] = [:]
+        for sym in CanonicalMarket.allSymbols {
+            if let q = equityOrIndexQuote(forSymbol: sym) {
+                quotesBySym[sym] = q
+            }
+        }
+        var booksBySym: [String: OrderBookSnapshot] = [:]
+        var printsBySym: [String: [TradePrint]] = [:]
+        for (sym, cid) in equityAndIndexContractIdsBySymbol {
+            if let bk = liveDepthByContractId[cid] {
+                booksBySym[sym] = bk
+            }
+            if let pr = livePrintsByContractId[cid] {
+                printsBySym[sym] = pr
+            }
+        }
+
+        let context = PeekBuildContext(
+            clock: peekClock,
+            account: acct,
+            positions: positions,
+            openOrders: openOrders,
+            completedOrders: completedOrders,
+            executions: allExecutions,
+            alerts: alertEngineState.rules,
+            watchlists: watchlists,
+            notificationEntries: notificationEntries,
+            liveQuotesBySymbol: quotesBySym,
+            liveOrderBooksBySymbol: booksBySym,
+            livePrintsBySymbol: printsBySym,
+            liveHeadlines: liveHeadlines,
+            orderPlacedAtById: peekState.sessionOrderPlacedAtById,
+            activeWorkspaceSymbol: navigation.activeSymbol,
+            preferredTab: peekState.preferredTab,
+            selectedRange: peekState.selectedRange,
+            contractPictureMode: peekState.contractPictureMode,
+            isMoreMenuOpen: overlays.isPeekMoreMenuOpen,
+            isDocked: isDockedNow,
+            riseAndFall: settings.riseAndFall,
+            tradeGate: tradeGate,
+            ownClientId: gatewayInfo?.clientId ?? 0,
+            localizer: localizer,
+            phraseBook: phraseBook
+        )
+
+        let resolved = resolvePeekTarget(
+            positions: positions,
+            openOrders: openOrders,
+            completedOrders: completedOrders,
+            executions: allExecutions
+        )
+
+        let payload: PeekKindPayload
+        switch resolved {
+        case .stockPosition(let id, let fallbackSym):
+            if let pos = positions.first(where: { $0.id == id }) {
+                payload = PeekPositionKinds.buildStockPosition(position: pos, context: context)
+            } else {
+                payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: fallbackSym, context: context)
+            }
+        case .optionPosition(let id, let fallbackSym):
+            if let pos = positions.first(where: { $0.id == id }) {
+                payload = PeekPositionKinds.buildOptionPosition(position: pos, context: context)
+            } else {
+                payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: fallbackSym, context: context)
+            }
+        case .severalPositions(let ids, _):
+            let selected = ids.compactMap { id in positions.first(where: { $0.id == id }) }
+            payload = PeekPositionKinds.buildSeveralPositions(
+                selectedPositions: selected,
+                lineOrderIds: ids,
+                context: context
+            )
+        case .symbol(let sym):
+            payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: sym, context: context)
+        case .index(let sym):
+            payload = PeekMarketAndNoticeKinds.buildIndex(symbol: sym, context: context)
+        case .workingOrder(let id, let fallbackSym):
+            if let ord = openOrders.first(where: { $0.id == id }) {
+                payload = PeekOrderAndFillKinds.buildWorkingOrder(order: ord, context: context)
+            } else {
+                payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: fallbackSym, context: context)
+            }
+        case .fill(let id, let fallbackSym):
+            if let exec = allExecutions.first(where: { $0.id == id || $0.execId == id }) {
+                payload = PeekOrderAndFillKinds.buildFill(execution: exec, context: context)
+            } else {
+                payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: fallbackSym, context: context)
+            }
+        case .cancelledOrder(let id, let fallbackSym):
+            if let comp = completedOrders.first(where: { $0.id == id || $0.order.id == id }) {
+                payload = PeekOrderAndFillKinds.buildCancelledOrder(completed: comp, context: context)
+            } else {
+                payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: fallbackSym, context: context)
+            }
+        case .optionContract(let contract):
+            payload = PeekMarketAndNoticeKinds.buildOptionContract(contract: contract, context: context)
+        case .notification(let id, let fallbackSym):
+            if let entry = notificationEntries.first(where: { $0.id == id }) {
+                payload = PeekMarketAndNoticeKinds.buildNotification(entry: entry, context: context)
+            } else {
+                payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: fallbackSym, context: context)
+            }
+        case .tradingDay(let dayOffset):
+            payload = PeekOrderAndFillKinds.buildTradingDay(tradeDayOffset: dayOffset, context: context)
+        }
+
+        let panelHeight = payload.footer.isVisible
+            ? PeekPanelMetrics.referenceHeightWithFoot
+            : PeekPanelMetrics.referenceHeightWithoutFoot
+
+        let layout = PeekLayoutGeometry.compute(
+            isOpen: overlays.isPeekOpen,
+            floatingOrigin: activeFloatingOrigin,
+            panelHeight: panelHeight,
+            windowWidth: windowWidth,
+            windowHeight: windowHeight,
+            isSidebarVisible: settings.showSidebar,
+            page: navigation.page,
+            displayMode: navigation.activeDisplayMode,
+            portfolioTab: portfolioState.activeTab,
+            columnLayout: portfolioState.columnLayout,
+            isWhatIfOpen: isWhatIfOpen
+        )
+
+        let activeTab = payload.tabRow.activeTab
+        let hintText = peekState.isFirstUseHintDismissed
+            ? nil
+            : localizer.string("peek.hint.firstUse")
+
+        return PeekPanelViewModel(
+            isOpen: overlays.isPeekOpen,
+            isDocked: layout.isDocked,
+            isFloating: layout.isFloating,
+            isLockedRedacted: isLocked,
+            layout: layout,
+            kind: payload.kind,
+            target: resolved,
+            accessibilityLabel: payload.accessibilityLabel,
+            panelWidth: PeekPanelMetrics.panelWidth,
+            panelHeight: panelHeight,
+            bodyHeight: payload.bodyHeight,
+            activeTab: activeTab,
+            isOverviewVisible: activeTab == .overview,
+            isBookVisible: activeTab == .book,
+            isNewsVisible: activeTab == .news,
+            isDetailsVisible: activeTab == .details,
+            usesScrollShadowOnActiveTab: payload.usesScrollShadowOnActiveTab,
+            titleBar: payload.titleBar,
+            head: payload.head,
+            tabRow: payload.tabRow,
+            stage: payload.stage,
+            optionTimeLeftStrip: payload.optionTimeLeftStrip,
+            overviewFacts: payload.overviewFacts,
+            severalTable: payload.severalTable,
+            bookTab: payload.bookTab,
+            newsItems: payload.newsItems,
+            newsSourceCaption: payload.newsSourceCaption,
+            detailGroups: payload.detailGroups,
+            commandBar: payload.commandBar,
+            footer: payload.footer,
+            openReturnAction: payload.openReturnAction,
+            firstUseHintText: hintText
+        )
+    }
+
+    /// Builds the `"This Moment · <Day>, <Time> ET"` replay inspector card (`FEATURE-SPEC.md` §3, `inspector.js` lines 119–127).
+    ///
+    /// Visible strictly while Day Replay is active (`replayEngine.isReplaying == true`), showing up to 6 events
+    /// from the 60-minute window `(at - 60, at]` newest first.
+    public func peekReplayMomentCardViewModel() -> PeekReplayMomentCardViewModel {
+        let emptySentence = localizer.string("peek.replayMoment.empty")
+        guard replayEngine.isReplaying else {
+            return PeekReplayMomentCardViewModel(
+                isVisible: false,
+                titleText: "",
+                whenText: "",
+                rows: [],
+                isEmpty: true,
+                emptyText: emptySentence
+            )
+        }
+        let m = replayEngine.moment
+        let atLinear = m.calendarDayOffset * 1_440 + m.calendarMinuteET
+        let dayLabel = TradeDate(mockDayOffset: m.calendarDayOffset).label
+        let whenText = "\(dayLabel), \(KeelFormat.timeOfDay(minute: m.calendarMinuteET)) ET"
+        let titleText = localizer.format("peek.replayMoment.title", whenText)
+
+        let matchingEvents = replayEngine.timelineEvents()
+            .filter { ev in
+                let evLinear = ev.dayOffset * 1_440 + ev.minuteET
+                return evLinear <= atLinear && evLinear > (atLinear - 60)
+            }
+            .reversed()
+            .prefix(6)
+
+        let rows: [PeekReplayMomentRowViewModel] = matchingEvents.enumerated().map { idx, ev in
+            let selTarget: WorkspaceSelection?
+            switch ev.kind {
+            case .fill:
+                selTarget = ev.referenceId.isEmpty ? nil : .fill(id: ev.referenceId)
+            case .order:
+                selTarget = ev.referenceId.isEmpty ? nil : .order(id: ev.referenceId)
+            case .cancel:
+                selTarget = (m.tradeDayOffset == 0 && !ev.referenceId.isEmpty) ? .cancelledOrder(id: ev.referenceId) : nil
+            case .alert:
+                selTarget = ev.referenceId.isEmpty ? nil : .alert(id: ev.referenceId)
+            case .connection, .news:
+                selTarget = nil
+            }
+            let relMin = (ev.dayOffset - m.tradeDayOffset) * 1_440 + ev.minuteET
+            return PeekReplayMomentRowViewModel(
+                id: "insp-m-\(idx)-\(ev.id)",
+                timeText: KeelFormat.timeOfDay(minute: ev.minuteET),
+                text: ev.text,
+                kind: ev.kind,
+                referenceId: ev.referenceId,
+                selectionTarget: selTarget,
+                isSelected: (selTarget != nil) && (selection == selTarget),
+                replayTradeDayOffset: m.tradeDayOffset,
+                replayRelativeMinuteET: relMin
+            )
+        }
+
+        return PeekReplayMomentCardViewModel(
+            isVisible: true,
+            titleText: titleText,
+            whenText: whenText,
+            rows: rows,
+            isEmpty: rows.isEmpty,
+            emptyText: emptySentence
+        )
+    }
+
+    public func selectReplayMomentEvent(_ row: PeekReplayMomentRowViewModel) {
+        guard let target = row.selectionTarget else { return }
+        peekState.previewedOptionContract = nil
+        setSelection(target)
+    }
+
+    public func jumpToReplayMomentEvent(_ row: PeekReplayMomentRowViewModel) {
+        _ = enterReplay(
+            dayOffset: row.replayTradeDayOffset,
+            relativeMinuteET: row.replayRelativeMinuteET
+        )
+    }
+
+    // MARK: - Open, Close, Dock, Float, Tab, Range, & Picture Actions (`PANEL.md` R1–R2, R4, R11)
+
+    /// Opens Peek at its docked home (`PANEL.md` R2: reopening always starts docked, never floating).
+    public func openPeek() {
+        guard !overlays.isPeekOpen else { return }
+        snapSelectionToGalleryTileIfNeeded()
+        peekState.floatingOrigin = nil
+        peekState.dragSessionStartOrigin = nil
+        setT17PeekOverlayFlags(isOpen: true, isFloating: false, isMoreMenuOpen: false)
+    }
+
+    /// Closes Peek without committing navigation, restoring the Trade page's symbol selection if a Watchlist row was only previewed (`PANEL.md` R4).
+    public func closePeek() {
+        peekState.floatingOrigin = nil
+        peekState.dragSessionStartOrigin = nil
+        closeQuickLook()
+    }
+
+    /// Toggles Peek open (docked at home) or closed (`Space` / `⌘Y`).
+    public func togglePeek() {
+        if overlays.isPeekOpen {
+            closePeek()
+        } else {
+            openPeek()
+        }
+    }
+
+    /// Begins a title-bar drag gesture from the current panel rect (`> 3 pt` threshold before detaching to float; `Q-Peek.src.html` line 1236).
+    public func beginPeekTitleBarDrag(
+        windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth,
+        windowHeight: Double = PeekLayoutGeometry.defaultWindowHeight
+    ) {
+        guard overlays.isPeekOpen else { return }
+        let vm = peekPanelViewModel(windowWidth: windowWidth, windowHeight: windowHeight)
+        peekState.dragSessionStartOrigin = PeekPanelPoint(x: vm.layout.panelRect.x, y: vm.layout.panelRect.y)
+        notifyT16StateChanged()
+    }
+
+    /// Updates a title-bar drag by `(deltaX, deltaY)` from the drag start; detaches to float once movement exceeds `3 pt` (`PANEL.md` R2).
+    public func updatePeekTitleBarDrag(
+        deltaX: Double,
+        deltaY: Double,
+        windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth,
+        windowHeight: Double = PeekLayoutGeometry.defaultWindowHeight
+    ) {
+        guard overlays.isPeekOpen else { return }
+        if peekState.dragSessionStartOrigin == nil {
+            beginPeekTitleBarDrag(windowWidth: windowWidth, windowHeight: windowHeight)
+        }
+        guard let start = peekState.dragSessionStartOrigin else { return }
+        let distance = hypot(deltaX, deltaY)
+        guard overlays.isPeekFloating || distance >= PeekLayoutGeometry.dragThresholdPoints else {
+            return
+        }
+        let clamped = PeekLayoutGeometry.clampFloatingOrigin(
+            PeekPanelPoint(x: start.x + deltaX, y: start.y + deltaY),
+            windowWidth: windowWidth,
+            windowHeight: windowHeight
+        )
+        peekState.floatingOrigin = clamped
+        setT17PeekOverlayFlags(isOpen: true, isFloating: true, isMoreMenuOpen: overlays.isPeekMoreMenuOpen)
+    }
+
+    public func endPeekTitleBarDrag() {
+        peekState.dragSessionStartOrigin = nil
+        notifyT16StateChanged()
+    }
+
+    /// Directly floats the Peek panel to `origin`, clamped inside the window bounds (`PANEL.md` R2).
+    public func floatPeek(
+        to origin: PeekPanelPoint,
+        windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth,
+        windowHeight: Double = PeekLayoutGeometry.defaultWindowHeight
+    ) {
+        guard overlays.isPeekOpen else { return }
+        peekState.floatingOrigin = PeekLayoutGeometry.clampFloatingOrigin(
+            origin,
+            windowWidth: windowWidth,
+            windowHeight: windowHeight
+        )
+        peekState.dragSessionStartOrigin = nil
+        setT17PeekOverlayFlags(isOpen: true, isFloating: true, isMoreMenuOpen: overlays.isPeekMoreMenuOpen)
+    }
+
+    /// Double-clicking the title bar returns a floating Peek panel to its docked home beside the content (`PANEL.md` R2).
+    public func dockPeekHome() {
+        guard overlays.isPeekOpen else { return }
+        peekState.floatingOrigin = nil
+        peekState.dragSessionStartOrigin = nil
+        setT17PeekOverlayFlags(isOpen: true, isFloating: false, isMoreMenuOpen: overlays.isPeekMoreMenuOpen)
+    }
+
+    public func selectPeekTab(_ tab: PeekTabId) {
+        peekState.preferredTab = tab
+        setT17PeekOverlayFlags(isOpen: overlays.isPeekOpen, isFloating: overlays.isPeekFloating, isMoreMenuOpen: false)
+    }
+
+    public func selectPeekRange(_ range: PeekChartRange) {
+        peekState.selectedRange = range
+        setT17PeekOverlayFlags(isOpen: overlays.isPeekOpen, isFloating: overlays.isPeekFloating, isMoreMenuOpen: false)
+    }
+
+    public func selectPeekContractPictureMode(_ mode: PeekContractPictureMode) {
+        peekState.contractPictureMode = mode
+        setT17PeekOverlayFlags(isOpen: overlays.isPeekOpen, isFloating: overlays.isPeekFloating, isMoreMenuOpen: false)
+    }
+
+    public func togglePeekMoreMenu() {
+        guard overlays.isPeekOpen else { return }
+        setPeekMoreMenuOpen(!overlays.isPeekMoreMenuOpen)
+    }
+
+    public func dismissPeekFirstUseHint() {
+        guard !peekState.isFirstUseHintDismissed else { return }
+        peekState.isFirstUseHintDismissed = true
+        notifyT16StateChanged()
+    }
+
+    /// Focuses or clears a single option contract for Kind 7 (`Q-P-Contract`, `Payoff | Price` preview on the Option Chain).
+    public func previewOptionContract(_ contract: Contract?) {
+        if let contract {
+            guard contract.kind == .option else { return }
+            registerT16Contract(contract)
+        }
+        peekState.previewedOptionContract = contract
+        notifyT16StateChanged()
+    }
+
+    /// Previews a Watchlist symbol without navigating away from or replacing `Trade`'s `navigation.activeSymbol` (`PANEL.md` R4).
+    public func previewWatchlistSymbolInPeek(_ rawSymbol: String) {
+        guard let norm = try? Contract.normalizeUSSymbol(rawSymbol) else { return }
+        peekState.previewedOptionContract = nil
+        if CanonicalMarket.instrument(for: norm)?.kind == .index {
+            setSelection(.index(norm))
+        } else {
+            setSelection(.symbol(norm))
+        }
+    }
+
+    /// Records or clears a known session order-placement timestamp (`nil` for startup IB open orders per `T23`).
+    public func recordPeekOrderPlacedAt(_ date: Date?, forOrderId orderId: String) {
+        if let date {
+            peekState.sessionOrderPlacedAtById[orderId] = date
+        } else {
+            peekState.sessionOrderPlacedAtById.removeValue(forKey: orderId)
+        }
+        notifyT16StateChanged()
+    }
+
+    // MARK: - Multi-Position Selection (`QK11` `Several`, `⌘`-click, `⇧`-click, `⇧↑/↓`)
+
+    /// `⌘`-click on a `Portfolio › Positions` (`List`) row adds or removes it from the multi-selection (`Q-Peek.src.html` `PK.multiPick`).
+    @discardableResult
+    public func toggleMultiSelectedPosition(id: String) -> Bool {
+        let orderedIds = currentVisiblePortfolioPositionIds()
+        guard orderedIds.contains(id) else { return false }
+        peekState.previewedOptionContract = nil
+        let currentSelectedId: String? = {
+            if case .position(let pid) = selection { return pid }
+            return nil
+        }()
+        var base: [String] = !multiSelectedPositionIds.isEmpty
+            ? multiSelectedPositionIds
+            : (currentSelectedId.map { [$0] } ?? [])
+
+        if let idx = base.firstIndex(of: id) {
+            base.remove(at: idx)
+        } else {
+            base.append(id)
+        }
+        // Preserve table order in `multiIds` while remembering anchor
+        peekState.multiSelectionAnchorId = id
+        let nextSelId = base.contains(id) ? id : (base.last ?? id)
+        let nextMulti = base.count > 1 ? base : []
+        setT17SelectionAndMulti(selection: .position(id: nextSelId), multiIds: nextMulti)
+        return true
+    }
+
+    /// `⇧`-click on a `Portfolio › Positions` (`List`) row selects the contiguous run from the anchor (`Q-Peek.src.html` `PK.multiPick`).
+    @discardableResult
+    public func extendMultiSelectedPositions(toId id: String) -> Bool {
+        let orderedIds = currentVisiblePortfolioPositionIds()
+        let currentSelectedId: String? = {
+            if case .position(let pid) = selection { return pid }
+            return nil
+        }()
+        let anchor: String = {
+            if let a = peekState.multiSelectionAnchorId, orderedIds.contains(a) {
+                return a
+            }
+            return currentSelectedId ?? id
+        }()
+        guard let i = orderedIds.firstIndex(of: anchor),
+              let j = orderedIds.firstIndex(of: id) else {
+            return false
+        }
+        peekState.previewedOptionContract = nil
+        peekState.multiSelectionAnchorId = anchor
+        let run = Array(orderedIds[min(i, j)...max(i, j)])
+        setT17SelectionAndMulti(
+            selection: .position(id: id),
+            multiIds: run.count > 1 ? run : []
+        )
+        return true
+    }
+
+    /// `⇧↑` / `⇧↓` extends or shrinks the contiguous `Positions` multi-selection by one row (`Q-Peek.src.html` `PK.multiStep`).
+    @discardableResult
+    public func stepMultiSelectedPositions(direction: Int) -> Bool {
+        guard navigation.page == .portfolio,
+              navigation.portfolioDisplayMode == .list,
+              portfolioState.activeTab == .positions,
+              case .position(let curId) = selection else {
+            return false
+        }
+        let orderedIds = currentVisiblePortfolioPositionIds()
+        guard let curIdx = orderedIds.firstIndex(of: curId) else { return false }
+        let nextIdx = curIdx + (direction < 0 ? -1 : 1)
+        guard orderedIds.indices.contains(nextIdx) else { return true }
+
+        let anchor: String = {
+            if !multiSelectedPositionIds.isEmpty,
+               let a = peekState.multiSelectionAnchorId,
+               orderedIds.contains(a) {
+                return a
+            }
+            return curId
+        }()
+        guard let anchorIdx = orderedIds.firstIndex(of: anchor) else { return false }
+        peekState.previewedOptionContract = nil
+        peekState.multiSelectionAnchorId = anchor
+        let run = Array(orderedIds[min(anchorIdx, nextIdx)...max(anchorIdx, nextIdx)])
+        setT17SelectionAndMulti(
+            selection: .position(id: orderedIds[nextIdx]),
+            multiIds: run.count > 1 ? run : []
+        )
+        return true
+    }
+
+    // MARK: - Arrow-Key Walk, Keyboard Handling, & `Return` / Command Execution (`PANEL.md` R3, R4, R10)
+
+    /// Walks the previewed selection with `↑`, `↓`, `←`, `→` (`⇧↑`/`⇧↓` for multi-select on `Positions`), keeping Peek open in place
+    /// and preserving unread notifications and `Trade`'s `navigation.activeSymbol` (`PANEL.md` R3 & R4).
+    @discardableResult
+    public func walkPeekSelection(
+        key: PeekWalkKey,
+        isShift: Bool = false,
+        windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth
+    ) -> Bool {
+        // 1. Market Strip index walk (`←` / `→` across read-only indices; `↑` / `↓` swallowed while Peek is open on an index)
+        if case .index(let curSym) = selection {
+            if key == .left || key == .right {
+                peekState.previewedOptionContract = nil
+                return stepMarketStripIndex(currentSymbol: curSym, delta: key == .left ? -1 : 1)
+            }
+            return overlays.isPeekOpen
+        }
+
+        // 2. Option Chain contract walk (`↑/↓` walks strikes, `←/→` toggles Call vs Put) when previewing a contract on Option Chain
+        if let contract = peekState.previewedOptionContract,
+           let opt = contract.option {
+            return stepOptionChainContract(contract: contract, option: opt, key: key)
+        }
+
+        // 3. `⇧↑` / `⇧↓` multi-select step on `Portfolio › Positions` (`List`)
+        if isShift && (key == .up || key == .down),
+           navigation.page == .portfolio,
+           navigation.portfolioDisplayMode == .list,
+           portfolioState.activeTab == .positions,
+           case .position = selection {
+            return stepMultiSelectedPositions(direction: key == .up ? -1 : 1)
+        }
+
+        // A plain arrow clears multi-selection (`Q-Peek.src.html` line 708).
+        if !multiSelectedPositionIds.isEmpty {
+            setT17MultiSelectedPositionIds([])
+        }
+
+        // 4. 2D Gallery walk (`Portfolio` or `Trade` Gallery, Finder incomplete-last-row behavior)
+        if navigation.activeDisplayMode == .gallery {
+            return walkGalleryTilesForPeek(key: key, windowWidth: windowWidth)
+        }
+
+        // 5. List / table walk (`↑` / `↓`)
+        guard key == .up || key == .down else { return false }
+        let delta = (key == .up) ? -1 : 1
+        return stepLinearSequenceForPeek(delta: delta)
+    }
+
+    /// Handles Peek keyboard gestures (`Space`, `Esc`, `Return`, `↑/↓/←/→`, `⇧↑/⇧↓`, `C`, `O`, `B`, `S`; `Q-Peek.src.html` `PK.hooks.key`).
+    @discardableResult
+    public func handlePeekKeyEvent(
+        _ event: KeyInputEvent,
+        windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth
+    ) async -> Bool {
+        guard !isLocked,
+              !event.isEditingText,
+              !overlays.isTextInputFocused,
+              overlays.openMenuId == nil,
+              overlays.contextMenu == nil,
+              overlays.popover == nil,
+              overlays.confirmationAlert == nil,
+              overlays.sheet == nil,
+              overlays.auxiliaryWindow == nil,
+              !isOrderReviewOpen else {
+            return false
+        }
+
+        // Escape: closes `More` menu first, then Peek panel (`PANEL.md` v2.3 #8, `Q-Peek.src.html` line 721)
+        if event.key == .escape && event.modifiers.isEmpty {
+            if overlays.isPeekOpen && overlays.isPeekMoreMenuOpen {
+                setPeekMoreMenuOpen(false)
+                return true
+            }
+            if overlays.isPeekOpen {
+                closePeek()
+                return true
+            }
+            return false
+        }
+
+        let hasDisallowedModifiers = event.modifiers.contains(.command)
+            || event.modifiers.contains(.control)
+            || event.modifiers.contains(.option)
+        if hasDisallowedModifiers {
+            return false
+        }
+
+        // Space toggles Peek (unless timeline has focus)
+        if event.key == .space && event.modifiers.isEmpty && !event.isTimelineFocused {
+            togglePeek()
+            return true
+        }
+
+        let isShift = event.modifiers.contains(.shift)
+
+        // R10: Visible key caps (`C`, `O`) and app Buy/Sell (`B`, `S`) while Peek is open
+        if overlays.isPeekOpen && !isShift, case .character(let rawChar) = event.key {
+            let upper = rawChar.uppercased()
+            if upper == "C" || upper == "O" {
+                let vm = peekPanelViewModel(windowWidth: windowWidth)
+                if let btn = vm.commandBar.buttons.first(where: { $0.keyCap?.uppercased() == upper }) {
+                    guard btn.isEnabled else {
+                        if let why = btn.disabledReason {
+                            raiseT16GateAlert(why)
+                        }
+                        return true
+                    }
+                    _ = await executePeekCommand(btn.action)
+                    return true
+                }
+            }
+            if upper == "B" || upper == "S" {
+                let vm = peekPanelViewModel(windowWidth: windowWidth)
+                if let btn = vm.commandBar.buttons.first(where: { $0.keyCap?.uppercased() == upper }) {
+                    if btn.isEnabled {
+                        _ = await executePeekCommand(btn.action)
+                    } else if let why = btn.disabledReason {
+                        raiseT16GateAlert(why)
+                    }
+                    return true
+                }
+                if let sym = vm.target.primarySymbol {
+                    let side: OrderSide = (upper == "B") ? .buy : .sell
+                    _ = openOrderTicket(symbol: sym, side: side)
+                    return true
+                }
+            }
+        }
+
+        // Arrow keys walk the active list, strip, option chain, or gallery
+        if !event.isTimelineFocused {
+            switch event.key {
+            case .arrowUp:
+                if overlays.isPeekOpen || navigation.activeDisplayMode == .gallery || navigation.page == .portfolio {
+                    return walkPeekSelection(key: .up, isShift: isShift, windowWidth: windowWidth)
+                }
+            case .arrowDown:
+                if overlays.isPeekOpen || navigation.activeDisplayMode == .gallery || navigation.page == .portfolio {
+                    return walkPeekSelection(key: .down, isShift: isShift, windowWidth: windowWidth)
+                }
+            case .arrowLeft:
+                if overlays.isPeekOpen || navigation.activeDisplayMode == .gallery {
+                    return walkPeekSelection(key: .left, isShift: isShift, windowWidth: windowWidth)
+                }
+            case .arrowRight:
+                if overlays.isPeekOpen || navigation.activeDisplayMode == .gallery {
+                    return walkPeekSelection(key: .right, isShift: isShift, windowWidth: windowWidth)
+                }
+            default:
+                break
+            }
+        }
+
+        // Return opens the full view of the previewed item (`PANEL.md` §3.1, `Q-Peek.src.html` `PK.open`)
+        if event.key == .return && !isShift && (overlays.isPeekOpen || navigation.activeDisplayMode == .gallery) {
+            return await activatePeekOpen(windowWidth: windowWidth)
+        }
+
+        return false
+    }
+
+    /// Executes the title-bar `Open` button or `Return` key (`PANEL.md` §3.1, `Q-Peek.src.html` `PK.open`).
+    @discardableResult
+    public func activatePeekOpen(
+        windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth
+    ) async -> Bool {
+        let vm = peekPanelViewModel(windowWidth: windowWidth)
+        setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+        peekState.floatingOrigin = nil
+        return await executePeekCommand(vm.openReturnAction)
+    }
+
+    /// Dispatches any `PeekCommandAction` to `KeelStore`'s existing Order Window, Review, Option Chain, Alert, Replay, Charts, or Notification handlers (`PANEL.md` R10).
+    @discardableResult
+    public func executePeekCommand(_ action: PeekCommandAction) async -> Bool {
+        setT17PeekOverlayFlags(
+            isOpen: overlays.isPeekOpen,
+            isFloating: overlays.isPeekFloating,
+            isMoreMenuOpen: false
+        )
+
+        switch action {
+        case .addToPosition(let symbol, let side):
+            return openOrderTicket(symbol: symbol, side: side)
+
+        case .reducePosition(let symbol, let side, let quantity):
+            return openOrderTicket(symbol: symbol, side: side, menuOrderType: .limit, quantity: max(1, quantity))
+
+        case .closePositionReview(let positionId):
+            guard let position = effectivePositions.first(where: { $0.id == positionId && $0.quantity != 0 }) else {
+                return false
+            }
+            return await openClosingReview(contractId: position.contract.id)
+
+        case .openOptionChain(let symbol, let focusContract):
+            setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+            peekState.floatingOrigin = nil
+            if let focusContract, let opt = focusContract.option {
+                let heldPos = effectivePositions.first { $0.contract.id == focusContract.id }
+                let focusAsk = (heldPos?.quantity ?? 1) < 0
+                peekState.focusedChainCursor = PeekOptionChainCursorFocus(
+                    underlyingSymbol: symbol,
+                    expiryCode: opt.expiry,
+                    strike: opt.strike,
+                    right: opt.right,
+                    focusAskSide: focusAsk
+                )
+            }
+            await selectSymbol(symbol, page: .trade, tradeSubView: .optionChain)
+            return true
+
+        case .addProtectiveStop(let symbol, let side, let quantity, let stopPrice):
+            return openCustomPeekOrderDraft(
+                contract: CanonicalMarket.contract(for: symbol),
+                rawSymbol: symbol,
+                side: side,
+                orderType: "STP",
+                quantity: quantity,
+                limitPrice: nil,
+                stopPrice: stopPrice,
+                tif: .gtc
+            )
+
+        case .modifyOrder(let orderId):
+            guard effectiveOpenOrders.contains(where: { $0.id == orderId && $0.status.isWorking }) else {
+                return false
+            }
+            let gate = tradeGate
+            guard gate.isAllowed else {
+                raiseT16GateAlert(gate.reason)
+                return false
+            }
+            setSelection(.order(id: orderId))
+            openT16ReviewForOrderModification(orderId: orderId)
+            return true
+
+        case .cancelOrder(let orderId):
+            return askCancelOrder(id: orderId)
+
+        case .openAlertWindow(let symbol, let positionId, let isOptionPosition):
+            let arg: String
+            if isOptionPosition, let positionId {
+                arg = "opt:\(positionId)"
+            } else if let positionId {
+                arg = "pos:\(positionId)"
+            } else {
+                arg = symbol
+            }
+            openSheet("alertwin", argument: arg)
+            return true
+
+        case .buySymbol(let symbol, let optionContract):
+            if let optionContract {
+                return openCustomPeekOrderDraft(
+                    contract: optionContract,
+                    rawSymbol: symbol,
+                    side: .buy,
+                    orderType: "LMT",
+                    quantity: 1,
+                    limitPrice: defaultOptionDraftLimit(for: optionContract, side: .buy),
+                    stopPrice: nil,
+                    tif: settings.defaultTimeInForce
+                )
+            }
+            return openOrderTicket(symbol: symbol, side: .buy)
+
+        case .sellSymbol(let symbol, let optionContract):
+            if let optionContract {
+                return openCustomPeekOrderDraft(
+                    contract: optionContract,
+                    rawSymbol: symbol,
+                    side: .sell,
+                    orderType: "LMT",
+                    quantity: 1,
+                    limitPrice: defaultOptionDraftLimit(for: optionContract, side: .sell),
+                    stopPrice: nil,
+                    tif: settings.defaultTimeInForce
+                )
+            }
+            return openOrderTicket(symbol: symbol, side: .sell)
+
+        case .openSymbolOnTrade(let symbol):
+            setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+            peekState.floatingOrigin = nil
+            peekState.previewedOptionContract = nil
+            setDisplayMode(.list, for: .trade)
+            await selectSymbol(symbol, page: .trade, tradeSubView: .chart)
+            return true
+
+        case .replayMoment(let dayOffset, let relativeMinuteET, let symbol):
+            setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+            peekState.floatingOrigin = nil
+            _ = enterReplay(dayOffset: dayOffset, relativeMinuteET: relativeMinuteET)
+            if let symbol {
+                setDisplayMode(.list, for: .trade)
+                await selectSymbol(symbol, page: .trade, tradeSubView: .chart)
+            }
+            return true
+
+        case .buyOrSellFillAgain(let symbol, let side, let quantity, let optionContract):
+            if let optionContract {
+                setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+                peekState.floatingOrigin = nil
+                if let opt = optionContract.option {
+                    peekState.focusedChainCursor = PeekOptionChainCursorFocus(
+                        underlyingSymbol: symbol,
+                        expiryCode: opt.expiry,
+                        strike: opt.strike,
+                        right: opt.right,
+                        focusAskSide: side == .buy
+                    )
+                }
+                await selectSymbol(symbol, page: .trade, tradeSubView: .optionChain)
+                return true
+            }
+            let orderSide: OrderSide = (side == .sell) ? .sell : .buy
+            return openOrderTicket(symbol: symbol, side: orderSide, menuOrderType: .limit, quantity: max(1, quantity))
+
+        case .showOrderInPortfolio(let orderId, let symbol):
+            setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+            peekState.floatingOrigin = nil
+            setDisplayMode(.list, for: .portfolio)
+            await navigate(to: .portfolio)
+            selectPortfolioTab(.orders)
+            if let orderId {
+                setPortfolioOrderSymbolFilter(nil)
+                setSelection(.order(id: orderId))
+            } else {
+                setPortfolioOrderSymbolFilter(symbol)
+            }
+            return true
+
+        case .showCancelledInPortfolio(let orderId):
+            setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+            peekState.floatingOrigin = nil
+            setDisplayMode(.list, for: .portfolio)
+            await navigate(to: .portfolio)
+            selectPortfolioTab(.cancelled)
+            setSelection(.cancelledOrder(id: orderId))
+            return true
+
+        case .placeCancelledAgain(let symbol, let side, let orderType, let quantity, let limitPrice, let stopPrice, let tif):
+            return openCustomPeekOrderDraft(
+                contract: CanonicalMarket.contract(for: symbol),
+                rawSymbol: symbol,
+                side: side,
+                orderType: orderType,
+                quantity: quantity,
+                limitPrice: limitPrice,
+                stopPrice: stopPrice,
+                tif: tif
+            )
+
+        case .addOptionToStrategy(let contract):
+            let gate = currentTradeGate(forSymbol: contract.symbol)
+            guard gate.isAllowed else {
+                raiseT16GateAlert(gate.reason)
+                return false
+            }
+            setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+            peekState.floatingOrigin = nil
+            if let opt = contract.option {
+                peekState.focusedChainCursor = PeekOptionChainCursorFocus(
+                    underlyingSymbol: contract.symbol,
+                    expiryCode: opt.expiry,
+                    strike: opt.strike,
+                    right: opt.right,
+                    focusAskSide: true
+                )
+            }
+            await selectSymbol(contract.symbol, page: .trade, tradeSubView: .optionChain)
+            return true
+
+        case .notificationPrimary(let notificationId):
+            return await executeNotificationPrimaryAction(notificationId: notificationId)
+
+        case .toggleNotificationRead(let notificationId, let markAsRead):
+            _ = try? await notificationStore.markRead(id: notificationId, isRead: markAsRead)
+            await refreshT17NotificationsAndUndo()
+            return true
+
+        case .markNotificationHandled(let notificationId):
+            _ = try? await notificationStore.setHandled(id: notificationId, isHandled: true)
+            await refreshT17NotificationsAndUndo()
+            return true
+
+        case .deleteNotification(let notificationId):
+            setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+            peekState.floatingOrigin = nil
+            _ = try? await notificationStore.dismiss(id: notificationId)
+            await refreshT17NotificationsAndUndo()
+            return true
+
+        case .openPositionsAsCharts(_, let symbols):
+            return await openSelectedPositionsAsChartsSet(symbols: symbols)
+        }
+    }
+
+    // MARK: - Private Peek Resolution, Walk, & Action Helpers
+
+    private func resolvedAllExecutionsForPeek() -> [OrderExecution] {
+        var seenExecIds = Set<String>()
+        var combined: [OrderExecution] = []
+        for exec in liveExecutions where seenExecIds.insert(exec.execId).inserted {
+            combined.append(exec)
+        }
+        for exec in CanonicalMarket.executions where seenExecIds.insert(exec.execId).inserted {
+            combined.append(exec)
+        }
+        if replayEngine.isReplaying {
+            let cutoff = replayEngine.moment.timestamp
+            return combined
+                .filter { $0.timestamp <= cutoff }
+                .sorted { $0.timestamp > $1.timestamp }
+        }
+        return combined.sorted { $0.timestamp > $1.timestamp }
+    }
+
+    private func resolvePeekTarget(
+        positions: [Position],
+        openOrders: [Order],
+        completedOrders: [CompletedOrder],
+        executions: [OrderExecution]
+    ) -> PeekResolvedTarget {
+        let navSym = navigation.activeSymbol
+
+        // 1. Explicit single Option Contract preview (`Kind 7`)
+        if let contract = peekState.previewedOptionContract, contract.kind == .option {
+            return .optionContract(contract)
+        }
+
+        // 2. Trading day (`Kind 9`, `.tradeDay(id: "d-1")` on `Filled` Gallery or Replay day)
+        if case .tradeDay(let rawDayId) = selection,
+           let dayOffset = Self.parseTradeDayOffset(from: rawDayId) {
+            return .tradingDay(dayOffset: dayOffset)
+        }
+
+        // 3. Notifications page fallback (`Q-Peek.src.html` line 585): when on `.notifications` and selection is not a notification/alert, preview the reading-view notification without marking it read (`R4`).
+        var effectiveSel = selection
+        if navigation.page == .notifications {
+            switch effectiveSel {
+            case .notification, .alert, .index:
+                break
+            default:
+                if let firstEntry = notificationEntries.first {
+                    effectiveSel = .notification(id: firstEntry.id)
+                }
+            }
+        }
+
+        // 4. Multi-selected positions (`Kind 11`, `Q-Peek.src.html` line 599): 2+ positions selected together on `Portfolio › Positions` (`List`).
+        if navigation.page == .portfolio,
+           navigation.portfolioDisplayMode == .list,
+           portfolioState.activeTab == .positions,
+           multiSelectedPositionIds.count >= 2,
+           case .position(let selId) = effectiveSel,
+           multiSelectedPositionIds.contains(selId) {
+            let validPositions = multiSelectedPositionIds.compactMap { id in
+                positions.first(where: { $0.id == id })
+            }
+            if validPositions.count >= 2 {
+                var syms: [String] = []
+                for p in validPositions where !syms.contains(p.contract.symbol) {
+                    syms.append(p.contract.symbol)
+                }
+                return .severalPositions(ids: validPositions.map(\.id), symbols: syms)
+            }
+        }
+
+        let isTradeOrCharts = (navigation.page == .trade || navigation.page == .charts)
+
+        switch effectiveSel {
+        case .position(let id):
+            if let pos = positions.first(where: { $0.id == id }) {
+                // On Trade / Charts, a Portfolio position row is not on screen: preview `navSym` (`Q-Peek.src.html` line 595).
+                if isTradeOrCharts {
+                    return resolveSymbolOrIndexTarget(navSym)
+                }
+                if pos.contract.kind == .option {
+                    return .optionPosition(id: pos.id, underlyingSymbol: pos.contract.symbol)
+                }
+                return .stockPosition(id: pos.id, symbol: pos.contract.symbol)
+            }
+
+        case .order(let id):
+            if let ord = openOrders.first(where: { $0.id == id }) {
+                if isTradeOrCharts && ord.contract.symbol != navSym {
+                    return resolveSymbolOrIndexTarget(navSym)
+                }
+                return .workingOrder(id: ord.id, symbol: ord.contract.symbol)
+            }
+
+        case .fill(let id):
+            if let exec = executions.first(where: { $0.id == id || $0.execId == id }) {
+                if isTradeOrCharts && exec.contract.symbol != navSym {
+                    return resolveSymbolOrIndexTarget(navSym)
+                }
+                return .fill(id: exec.id, symbol: exec.contract.symbol)
+            }
+
+        case .cancelledOrder(let id):
+            if let comp = completedOrders.first(where: { $0.id == id || $0.order.id == id }) {
+                if isTradeOrCharts && comp.order.contract.symbol != navSym {
+                    return resolveSymbolOrIndexTarget(navSym)
+                }
+                return .cancelledOrder(id: comp.id, symbol: comp.order.contract.symbol)
+            }
+
+        case .notification(let id):
+            if let entry = notificationEntries.first(where: { $0.id == id }) {
+                let sym = entry.item.symbol.flatMap { CanonicalMarket.instrument(for: $0) != nil ? $0 : nil } ?? navSym
+                if isTradeOrCharts && entry.item.symbol != navSym {
+                    return resolveSymbolOrIndexTarget(navSym)
+                }
+                return .notification(id: entry.id, chartSymbol: sym)
+            }
+
+        case .index(let sym):
+            if CanonicalMarket.instrument(for: sym)?.kind == .index {
+                return .index(sym)
+            }
+
+        case .symbol(let sym):
+            if CanonicalMarket.instrument(for: sym) != nil {
+                return resolveSymbolOrIndexTarget(sym)
+            }
+
+        case .alert(let id):
+            if let rule = alertEngineState.rules.first(where: { $0.id == id }),
+               let sym = rule.subject.underlyingSymbol {
+                if isTradeOrCharts && sym != navSym {
+                    return resolveSymbolOrIndexTarget(navSym)
+                }
+                return resolveSymbolOrIndexTarget(sym)
+            }
+
+        case .tradeDay(let rawId):
+            if let dayOffset = Self.parseTradeDayOffset(from: rawId) {
+                return .tradingDay(dayOffset: dayOffset)
+            }
+
+        case .timelineEvent, .none:
+            break
+        }
+
+        return resolveSymbolOrIndexTarget(navSym)
+    }
+
+    private func resolveSymbolOrIndexTarget(_ rawSymbol: String) -> PeekResolvedTarget {
+        let norm = (try? Contract.normalizeUSSymbol(rawSymbol)) ?? rawSymbol.uppercased()
+        if CanonicalMarket.instrument(for: norm)?.kind == .index {
+            return .index(norm)
+        }
+        if CanonicalMarket.instrument(for: norm) != nil {
+            return .symbol(norm)
+        }
+        return .symbol(navigation.activeSymbol)
+    }
+
+    private func currentVisiblePortfolioPositionIds() -> [String] {
+        let projection = PortfolioCalculator.projectPositions(
+            rows: currentPortfolioPositionRows(),
+            filter: portfolioState.assetFilter,
+            sort: isWhatIfOpen ? nil : portfolioState.sort,
+            heldGroupOrder: nil
+        )
+        return projection.rows.map(\.id)
+    }
+
+    private func currentActiveWatchlistSymbols() -> [String] {
+        let activeList = watchlists.first(where: { $0.id == selectedWatchlistId }) ?? watchlists.first
+        guard let activeList else { return CanonicalMarket.coreSymbols }
+        if activeList.id == WatchlistSet.automaticAllId {
+            var seen = Set<String>()
+            var union: [String] = []
+            for list in watchlists where !list.isAutomatic && list.scannerCode == nil {
+                for sym in list.symbols where seen.insert(sym).inserted {
+                    union.append(sym)
+                }
+            }
+            for pos in effectivePositions where seen.insert(pos.contract.symbol).inserted {
+                union.append(pos.contract.symbol)
+            }
+            return union
+        }
+        if activeList.id == WatchlistSet.automaticHeldId {
+            var seen = Set<String>()
+            return effectivePositions.compactMap { pos in
+                seen.insert(pos.contract.symbol).inserted ? pos.contract.symbol : nil
+            }
+        }
+        if activeList.id == WatchlistSet.automaticWithAlertsId {
+            var seen = Set<String>()
+            return alertEngineState.rules.compactMap { rule in
+                guard rule.isEnabled, let sym = rule.subject.underlyingSymbol else { return nil }
+                return seen.insert(sym).inserted ? sym : nil
+            }
+        }
+        return activeList.symbols
+    }
+
+    private struct GalleryTileWalkEntry {
+        let selection: WorkspaceSelection
+        let symbols: [String]
+        let memberSelections: Set<WorkspaceSelection>
+    }
+
+    private func currentGalleryTileEntries() -> [GalleryTileWalkEntry] {
+        if navigation.page == .portfolio {
+            switch portfolioState.activeTab {
+            case .positions:
+                let projection = PortfolioCalculator.projectPositions(
+                    rows: currentPortfolioPositionRows(),
+                    filter: portfolioState.assetFilter,
+                    sort: portfolioState.sort,
+                    heldGroupOrder: nil
+                )
+                return projection.groups.compactMap { grp in
+                    let main = grp.rows.first(where: { $0.position.contract.kind != .option }) ?? grp.rows.first
+                    guard let main else { return nil }
+                    let memberSet = Set(grp.rows.map { WorkspaceSelection.position(id: $0.id) })
+                    return GalleryTileWalkEntry(
+                        selection: .position(id: main.id),
+                        symbols: [grp.underlyingSymbol],
+                        memberSelections: memberSet
+                    )
+                }
+            case .orders:
+                let filterSym = portfolioState.orderSymbolFilter
+                return effectiveOpenOrders
+                    .filter { $0.status.isWorking && (filterSym == nil || $0.contract.symbol == filterSym) }
+                    .map { ord in
+                        let sel = WorkspaceSelection.order(id: ord.id)
+                        return GalleryTileWalkEntry(selection: sel, symbols: [ord.contract.symbol], memberSelections: [sel])
+                    }
+            case .filled:
+                let currentTD = currentReferenceTradeDate()
+                let maxDaysBack: Int = {
+                    switch portfolioState.fillRange {
+                    case .today: return 0
+                    case .twoDays: return 1
+                    case .sevenDays: return 6
+                    case .all: return 36_500
+                    }
+                }()
+                let allExecs = resolvedAllExecutionsForPeek()
+                var grouped: [Int: [OrderExecution]] = [:]
+                for ex in allExecs {
+                    let tdOff = ex.tradeDayOffset
+                        ?? BarGenerator.tradeDateOffset(
+                            dayOffset: EasternWallTime(date: ex.timestamp).calendarDate.mockDayOffset,
+                            minuteET: EasternWallTime(date: ex.timestamp).minuteOfDay
+                        )
+                    let daysAgo = currentTD.mockDayOffset - tdOff
+                    if daysAgo >= 0 && daysAgo <= maxDaysBack {
+                        grouped[tdOff, default: []].append(ex)
+                    }
+                }
+                return grouped.keys.sorted(by: >).compactMap { dayOff in
+                    guard let fills = grouped[dayOff], !fills.isEmpty else { return nil }
+                    let daySel = WorkspaceSelection.tradeDay(id: "d\(dayOff)")
+                    var members: Set<WorkspaceSelection> = [daySel]
+                    var syms: [String] = []
+                    for f in fills {
+                        members.insert(.fill(id: f.id))
+                        if !syms.contains(f.contract.symbol) {
+                            syms.append(f.contract.symbol)
+                        }
+                    }
+                    return GalleryTileWalkEntry(selection: daySel, symbols: syms, memberSelections: members)
+                }
+            case .cancelled:
+                return effectiveCompletedOrders
+                    .filter { $0.outcome == .cancelled || $0.outcome == .expired }
+                    .map { comp in
+                        let sel = WorkspaceSelection.cancelledOrder(id: comp.id)
+                        return GalleryTileWalkEntry(
+                            selection: sel,
+                            symbols: [comp.order.contract.symbol],
+                            memberSelections: [sel, .cancelledOrder(id: comp.order.id)]
+                        )
+                    }
+            }
+        }
+        return currentActiveWatchlistSymbols().map { sym in
+            let sel: WorkspaceSelection = (CanonicalMarket.instrument(for: sym)?.kind == .index)
+                ? .index(sym)
+                : .symbol(sym)
+            return GalleryTileWalkEntry(selection: sel, symbols: [sym], memberSelections: [sel])
+        }
+    }
+
+    private func snapSelectionToGalleryTileIfNeeded() {
+        guard navigation.activeDisplayMode == .gallery else { return }
+        let tiles = currentGalleryTileEntries()
+        guard !tiles.isEmpty else { return }
+        if let sel = selection, tiles.contains(where: { $0.memberSelections.contains(sel) }) {
+            return
+        }
+        let targetSym = effectiveTradeSymbol
+        let matched = tiles.first(where: { $0.symbols.contains(targetSym) }) ?? tiles[0]
+        setSelection(matched.selection)
+    }
+
+    private func walkGalleryTilesForPeek(key: PeekWalkKey, windowWidth: Double) -> Bool {
+        let tiles = currentGalleryTileEntries()
+        guard !tiles.isEmpty else { return false }
+        let vm = peekPanelViewModel(windowWidth: windowWidth)
+        let cols = max(1, vm.layout.galleryColumnCount)
+        let count = tiles.count
+        let wasIdx = selection.flatMap { sel in
+            tiles.firstIndex(where: { $0.memberSelections.contains(sel) })
+        }
+
+        let nextIdx: Int
+        if let i = wasIdx {
+            switch key {
+            case .right:
+                nextIdx = min(count - 1, i + 1)
+            case .left:
+                nextIdx = max(0, i - 1)
+            case .down:
+                if i + cols < count {
+                    nextIdx = i + cols
+                } else if (i / cols) < ((count - 1) / cols) {
+                    // Finder incomplete-last-row rule (`PANEL.md` R3, `Q-Peek.src.html` line 662)
+                    nextIdx = count - 1
+                } else {
+                    nextIdx = i
+                }
+            case .up:
+                nextIdx = (i - cols >= 0) ? (i - cols) : i
+            }
+        } else {
+            let sym = vm.target.primarySymbol ?? navigation.activeSymbol
+            nextIdx = tiles.firstIndex(where: { $0.symbols.contains(sym) }) ?? 0
+        }
+
+        if wasIdx != nextIdx {
+            peekState.previewedOptionContract = nil
+            setSelection(tiles[nextIdx].selection)
+        }
+        return true
+    }
+
+    private func stepLinearSequenceForPeek(delta: Int) -> Bool {
+        let sequence = currentLinearSequenceForPeek()
+        guard !sequence.isEmpty else { return false }
+
+        let currentMatchIndex: Int? = {
+            guard let sel = selection else { return nil }
+            if let exact = sequence.firstIndex(of: sel) {
+                return exact
+            }
+            if case .cancelledOrder(let cid) = sel {
+                return sequence.firstIndex { cand in
+                    if case .cancelledOrder(let otherId) = cand,
+                       let comp = effectiveCompletedOrders.first(where: { $0.id == otherId || $0.order.id == otherId }) {
+                        return comp.id == cid || comp.order.id == cid
+                    }
+                    return false
+                }
+            }
+            return nil
+        }()
+
+        guard let idx = currentMatchIndex else {
+            guard overlays.isPeekOpen else { return false }
+            let fallbackSym = effectiveTradeSymbol
+            let matched = sequence.first { item in
+                symbolOfSelection(item) == fallbackSym
+            } ?? sequence[0]
+            peekState.previewedOptionContract = nil
+            // INVARIANT R4: `setSelection` never marks a notification read and never changes `navigation.activeSymbol`!
+            setSelection(matched)
+            return true
+        }
+
+        let nextIdx = idx + delta
+        guard sequence.indices.contains(nextIdx) else {
+            return true
+        }
+        peekState.previewedOptionContract = nil
+        // INVARIANT R4: Pure `setSelection` preserves `NotificationItem.isUnread` and `Trade`'s `navigation.activeSymbol`!
+        setSelection(sequence[nextIdx])
+        return true
+    }
+
+    private func currentLinearSequenceForPeek() -> [WorkspaceSelection] {
+        if navigation.page == .notifications || {
+            if case .notification = selection { return true }
+            return false
+        }() {
+            return notificationEntries.map { .notification(id: $0.id) }
+        }
+
+        let isSymbolSelection: Bool = {
+            if case .symbol = selection { return true }
+            return navigation.page == .trade || navigation.page == .charts
+        }()
+        if isSymbolSelection {
+            let syms = currentActiveWatchlistSymbols()
+            return syms.map { sym in
+                CanonicalMarket.instrument(for: sym)?.kind == .index ? .index(sym) : .symbol(sym)
+            }
+        }
+
+        guard navigation.page == .portfolio, navigation.portfolioDisplayMode == .list else {
+            return []
+        }
+
+        switch portfolioState.activeTab {
+        case .positions:
+            return currentVisiblePortfolioPositionIds().map { .position(id: $0) }
+        case .orders:
+            let filterSym = portfolioState.orderSymbolFilter
+            let working = effectiveOpenOrders
+                .filter { $0.status.isWorking && (filterSym == nil || $0.contract.symbol == filterSym) }
+                .map { WorkspaceSelection.order(id: $0.id) }
+            let doneFills = resolvedAllExecutionsForPeek()
+                .filter {
+                    ($0.tradeDayOffset ?? 0) == currentReferenceTradeDate().mockDayOffset
+                        && (filterSym == nil || $0.contract.symbol == filterSym)
+                }
+                .map { WorkspaceSelection.fill(id: $0.id) }
+            let doneCancelled = effectiveCompletedOrders
+                .filter {
+                    ($0.outcome == .cancelled || $0.outcome == .expired)
+                        && (filterSym == nil || $0.order.contract.symbol == filterSym)
+                }
+                .map { WorkspaceSelection.cancelledOrder(id: $0.id) }
+            return working + doneFills + doneCancelled
+        case .filled:
+            let currentTD = currentReferenceTradeDate()
+            let maxDaysBack: Int = {
+                switch portfolioState.fillRange {
+                case .today: return 0
+                case .twoDays: return 1
+                case .sevenDays: return 6
+                case .all: return 36_500
+                }
+            }()
+            return resolvedAllExecutionsForPeek()
+                .filter { ex in
+                    let tdOff = ex.tradeDayOffset
+                        ?? BarGenerator.tradeDateOffset(
+                            dayOffset: EasternWallTime(date: ex.timestamp).calendarDate.mockDayOffset,
+                            minuteET: EasternWallTime(date: ex.timestamp).minuteOfDay
+                        )
+                    let daysAgo = currentTD.mockDayOffset - tdOff
+                    return daysAgo >= 0 && daysAgo <= maxDaysBack
+                }
+                .map { .fill(id: $0.id) }
+        case .cancelled:
+            return effectiveCompletedOrders
+                .filter { $0.outcome == .cancelled || $0.outcome == .expired }
+                .map { .cancelledOrder(id: $0.id) }
+        }
+    }
+
+    private func symbolOfSelection(_ sel: WorkspaceSelection) -> String? {
+        switch sel {
+        case .position(let id):
+            return effectivePositions.first(where: { $0.id == id })?.contract.symbol
+        case .order(let id):
+            return effectiveOpenOrders.first(where: { $0.id == id })?.contract.symbol
+        case .fill(let id):
+            return resolvedAllExecutionsForPeek().first(where: { $0.id == id || $0.execId == id })?.contract.symbol
+        case .cancelledOrder(let id):
+            return effectiveCompletedOrders.first(where: { $0.id == id || $0.order.id == id })?.order.contract.symbol
+        case .symbol(let s), .index(let s):
+            return s
+        case .notification(let id):
+            return notificationEntries.first(where: { $0.id == id })?.item.symbol
+        case .alert(let id):
+            return alertEngineState.rules.first(where: { $0.id == id })?.subject.underlyingSymbol
+        case .tradeDay, .timelineEvent:
+            return nil
+        }
+    }
+
+    private func stepMarketStripIndex(currentSymbol: String, delta: Int) -> Bool {
+        let stripIndices = settings.marketStripSymbols.filter {
+            CanonicalMarket.instrument(for: $0)?.kind == .index
+        }
+        let pool = stripIndices.isEmpty ? CanonicalMarket.indexSymbols : stripIndices
+        guard let idx = pool.firstIndex(of: currentSymbol) else { return false }
+        let clamped = min(max(0, idx + delta), pool.count - 1)
+        if clamped != idx {
+            setSelection(.index(pool[clamped]))
+        }
+        return true
+    }
+
+    private func stepOptionChainContract(contract: Contract, option: OptionSpec, key: PeekWalkKey) -> Bool {
+        guard let chain = ChainAndBookGenerator.optionChain(
+            underlying: contract.symbol,
+            expiryId: option.expiry,
+            tick: currentSimulationTick
+        ), !chain.rows.isEmpty else {
+            return false
+        }
+        let curRowIdx = chain.rows.firstIndex(where: { abs($0.strike - option.strike) < 1e-6 }) ?? 0
+        var nextRowIdx = curRowIdx
+        var nextRight = option.right
+        switch key {
+        case .up:
+            nextRowIdx = max(0, curRowIdx - 1)
+        case .down:
+            nextRowIdx = min(chain.rows.count - 1, curRowIdx + 1)
+        case .left:
+            nextRight = .call
+        case .right:
+            nextRight = .put
+        }
+        let nextStrike = chain.rows[nextRowIdx].strike
+        guard nextStrike != option.strike || nextRight != option.right else {
+            return true
+        }
+        if let nextContract = try? CanonicalMarket.optionContract(
+            underlying: contract.symbol,
+            expiry: option.expiry,
+            strike: nextStrike,
+            right: nextRight,
+            multiplier: contract.multiplier
+        ) {
+            previewOptionContract(nextContract)
+        }
+        return true
+    }
+
+    private func defaultOptionDraftLimit(for contract: Contract, side: OrderSide) -> Double? {
+        guard let opt = contract.option,
+              let chain = ChainAndBookGenerator.optionChain(
+                underlying: contract.symbol,
+                expiryId: opt.expiry,
+                tick: currentSimulationTick
+              ),
+              let row = chain.rows.first(where: { abs($0.strike - opt.strike) < 1e-6 }) else {
+            return nil
+        }
+        let cell = (opt.right == .call) ? row.call : row.put
+        return (side == .buy) ? cell.ask : cell.bid
+    }
+
+    private func openCustomPeekOrderDraft(
+        contract: Contract?,
+        rawSymbol: String,
+        side: OrderSide,
+        orderType: String,
+        quantity: Int,
+        limitPrice: Double?,
+        stopPrice: Double?,
+        tif: TimeInForce
+    ) -> Bool {
+        let gate = currentTradeGate(forSymbol: rawSymbol)
+        guard gate.isAllowed else {
+            raiseT16GateAlert(gate.reason)
+            return false
+        }
+        guard let resolvedContract = contract ?? CanonicalMarket.contract(for: rawSymbol) ?? (try? Contract.stock(rawSymbol)),
+              resolvedContract.kind != .index else {
+            return false
+        }
+        registerT16Contract(resolvedContract)
+        if let existing = activeOrderDraft, existing.contract.id != resolvedContract.id {
+            closeOrderWindowParkingDraft()
+        }
+        let upperType = orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let q = quote(for: resolvedContract)
+        let fallbackPx = (side == .buy) ? (q?.ask ?? q?.last) : (q?.bid ?? q?.last)
+        let resolvedLimit: Double? = (upperType == "LMT" || upperType == "LOC" || upperType == "STP LMT" || upperType == "LIT")
+            ? (limitPrice ?? fallbackPx)
+            : limitPrice
+        let resolvedStop: Double? = (upperType == "STP" || upperType == "STP LMT" || upperType == "MIT" || upperType == "LIT")
+            ? (stopPrice ?? fallbackPx)
+            : stopPrice
+
+        let draft = OrderDraft(
+            contract: resolvedContract,
+            side: side,
+            orderType: upperType,
+            sizeMode: .shares,
+            quantity: max(1, quantity),
+            riskDollars: settings.defaultRiskPerTradeUSD,
+            limitPrice: resolvedLimit,
+            stopPrice: resolvedStop,
+            tif: tif,
+            tradingHours: settings.defaultTradingHours,
+            isTouched: true
+        )
+        activateT16OrderDraft(draft, removeParkedKey: resolvedContract.id)
+        return true
+    }
+
+    private func executeNotificationPrimaryAction(notificationId: String) async -> Bool {
+        guard let entry = notificationEntries.first(where: { $0.id == notificationId }) else {
+            return false
+        }
+        let n = entry.item
+        setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+        peekState.floatingOrigin = nil
+        setSelection(.notification(id: n.id))
+
+        // 1. Rejected stop notification (`n1`, `Q-Peek.src.html` `PK.ntGo`): opens the Order Window pre-filled with that stop!
+        if n.kind == .reject,
+           let sym = n.symbol,
+           CanonicalMarket.instrument(for: sym) != nil,
+           let parsed = Self.parseRejectedStopFromNotificationTitle(n.title) {
+            _ = try? await notificationStore.markRead(id: n.id, isRead: true)
+            await refreshT17NotificationsAndUndo()
+            return openCustomPeekOrderDraft(
+                contract: CanonicalMarket.contract(for: sym),
+                rawSymbol: sym,
+                side: parsed.side,
+                orderType: "STP",
+                quantity: parsed.quantity,
+                limitPrice: nil,
+                stopPrice: parsed.stopPrice,
+                tif: .gtc
+            )
+        }
+
+        guard !n.destination.isEmpty, n.destination != "none" else {
+            return false
+        }
+
+        _ = try? await notificationStore.markRead(id: n.id, isRead: true)
+        await refreshT17NotificationsAndUndo()
+
+        switch n.destination {
+        case "orders":
+            let ibOrderIdText = n.facts.first(where: { $0.label == "IB order id" })?.value
+            let matchedOrder = ibOrderIdText.flatMap { idStr in
+                effectiveOpenOrders.first(where: { String($0.orderId) == idStr })
+            }
+            setDisplayMode(.list, for: .portfolio)
+            await navigate(to: .portfolio)
+            selectPortfolioTab(.orders)
+            setPortfolioOrderSymbolFilter(nil)
+            if let matchedOrder {
+                setSelection(.order(id: matchedOrder.id))
+            }
+            return true
+
+        case "filled":
+            setDisplayMode(.list, for: .portfolio)
+            await navigate(to: .portfolio)
+            selectPortfolioTab(.filled)
+            if let sym = n.symbol,
+               let latestFill = resolvedAllExecutionsForPeek().first(where: { $0.contract.symbol == sym }) {
+                setSelection(.fill(id: latestFill.id))
+            }
+            return true
+
+        case "chain":
+            if let sym = n.symbol {
+                if let optPos = effectivePositions.first(where: { $0.contract.kind == .option && $0.contract.symbol == sym }),
+                   let opt = optPos.contract.option {
+                    peekState.focusedChainCursor = PeekOptionChainCursorFocus(
+                        underlyingSymbol: sym,
+                        expiryCode: opt.expiry,
+                        strike: opt.strike,
+                        right: opt.right,
+                        focusAskSide: optPos.quantity < 0
+                    )
+                }
+                await selectSymbol(sym, page: .trade, tradeSubView: .optionChain)
+                return true
+            }
+            return false
+
+        case "chart":
+            if let sym = n.symbol {
+                setDisplayMode(.list, for: .trade)
+                await selectSymbol(sym, page: .trade, tradeSubView: .chart)
+                return true
+            }
+            return false
+
+        default:
+            await navigate(to: .notifications)
+            setSelection(.notification(id: n.id))
+            return true
+        }
+    }
+
+    private static func parseRejectedStopFromNotificationTitle(
+        _ title: String
+    ) -> (side: OrderSide, quantity: Int, symbol: String, stopPrice: Double)? {
+        let tokens = title.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+        guard tokens.count >= 5 else { return nil }
+        for idx in 0...(tokens.count - 5) {
+            let sideToken = tokens[idx]
+            let resolvedSide: OrderSide?
+            if sideToken.caseInsensitiveCompare("Buy") == .orderedSame {
+                resolvedSide = .buy
+            } else if sideToken.caseInsensitiveCompare("Sell") == .orderedSame {
+                resolvedSide = .sell
+            } else {
+                resolvedSide = nil
+            }
+            guard let side = resolvedSide,
+                  let qty = Int(tokens[idx + 1]),
+                  tokens[idx + 3].caseInsensitiveCompare("stop") == .orderedSame else {
+                continue
+            }
+            let cleanedPx = tokens[idx + 4].replacingOccurrences(of: ",", with: "")
+            if let stopPx = Double(cleanedPx), stopPx > 0 {
+                return (side: side, quantity: qty, symbol: tokens[idx + 2].uppercased(), stopPrice: stopPx)
+            }
+        }
+        return nil
+    }
+
+    private func openSelectedPositionsAsChartsSet(symbols rawSymbols: [String]) async -> Bool {
+        var cleanSymbols: [String] = []
+        for sym in rawSymbols {
+            let norm = (try? Contract.normalizeUSSymbol(sym)) ?? sym.uppercased()
+            if CanonicalMarket.instrument(for: norm) != nil, !cleanSymbols.contains(norm) {
+                cleanSymbols.append(norm)
+            }
+        }
+        let cappedSymbols = Array(cleanSymbols.prefix(16))
+
+        setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+        peekState.floatingOrigin = nil
+        setT17MultiSelectedPositionIds([])
+
+        guard !cappedSymbols.isEmpty else {
+            await navigate(to: .charts)
+            return true
+        }
+
+        // Reuse an existing non-automatic user list with the exact same symbol set, else create `"Selected positions"` (undoable via `WatchlistStore`, `Q-Peek.src.html` `PK.charts`).
+        let targetSet = Set(cappedSymbols)
+        var matchedList = watchlists.first { list in
+            !list.isAutomatic
+                && list.scannerCode == nil
+                && list.symbols.count == cappedSymbols.count
+                && Set(list.symbols) == targetSet
+        }
+
+        if matchedList == nil {
+            let listName = localizer.string("peek.several.selectedPositionsListName")
+            if let created = try? await watchlistStore.createList(name: listName, symbols: cappedSymbols) {
+                await refreshT16UndoAndWatchlists()
+                matchedList = created
+            }
+        }
+
+        if let list = matchedList {
+            _ = try? await watchlistStore.selectList(id: list.id)
+            await refreshT16UndoAndWatchlists()
+            chartsGridState.activeSetId = list.id
+            chartsGridState.pinnedLensIndex = nil
+            chartsGridState.hoveredLensIndex = nil
+        }
+
+        await navigate(to: .charts)
+        return true
+    }
+}

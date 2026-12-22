@@ -3623,4 +3623,38 @@ public final class KeelStore {
         await updateLock { try await $0.state() }
         return true
     }
+
+    // MARK: - T17 Space Quick Look (Peek) State & Internal Hooks
+
+    public var peekState: PeekWorkspaceState = PeekWorkspaceState()
+
+    internal func setT17PeekOverlayFlags(
+        isOpen: Bool,
+        isFloating: Bool,
+        isMoreMenuOpen: Bool
+    ) {
+        overlays.isPeekOpen = isOpen
+        overlays.isPeekFloating = isOpen && isFloating
+        overlays.isPeekMoreMenuOpen = isOpen && isMoreMenuOpen
+        bumpVersion()
+    }
+
+    internal func setT17SelectionAndMulti(
+        selection newSelection: WorkspaceSelection?,
+        multiIds: [String]
+    ) {
+        selection = newSelection
+        multiSelectedPositionIds = multiIds
+        bumpVersion()
+    }
+
+    internal func setT17MultiSelectedPositionIds(_ ids: [String]) {
+        multiSelectedPositionIds = ids
+        bumpVersion()
+    }
+
+    internal func refreshT17NotificationsAndUndo() async {
+        await refreshNotificationsAndUndoState()
+        bumpVersion()
+    }
 }

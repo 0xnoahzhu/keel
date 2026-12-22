@@ -2166,3 +2166,25 @@
 "portfolio.menu.clearRejectedOrder" = "مسح الأمر المرفوض";
 "portfolio.menu.openSymbolOnTrade" = "فتح %@ في التداول";
 "portfolio.menu.placeAgain" = "إرسال الأمر مجدداً…";
+
+/* T17 */
+"peek.tab.overview" = "نظرة عامة";
+"peek.tab.book" = "دفتر الأوامر";
+"peek.tab.news" = "الأخبار";
+"peek.tab.details" = "التفاصيل";
+"peek.range.accessibilityLabel" = "نطاق الرسم البياني";
+"peek.range.1dTip" = "اليوم، يوم التداول الكامل منذ 8:00 PM، أعمدة 5 دقائق";
+"peek.range.5dTip" = "5 أيام تداول، أعمدة 30 دقيقة";
+"peek.range.1mTip" = "شهر 1، شموع يومية";
+"peek.range.1yTip" = "سنة 1، إغلاقات يومية";
+"peek.picture.accessibilityLabel" = "العرض";
+"peek.picture.payoff" = "العائد";
+"peek.picture.price" = "السعر";
+"peek.picture.payoffTip" = "العائد عند الانتهاء واليوم";
+"peek.picture.priceTip" = "سعر الأصل الأساسي اليوم مع سعر التنفيذ ونقطة التعادل";
+"peek.bar.dragToFloatTip" = "اسحب لتعويم المعاينة فوق المحتوى";
+"peek.bar.doubleClickToDockTip" = "انقر مرتين لإعادة المعاينة بجانب المحتوى";
+"peek.hint.firstUse" = "حدد صفاً واضغط Space لمعاينته مع رسمه البياني. تنتقل مفاتيح الأسهم إلى الصف التالي، ويفتحه Return، ويغلق Esc المعاينة.";
+"peek.several.selectedPositionsListName" = "المراكز المحددة";
+"peek.replayMoment.title" = "هذه اللحظة · %@";
+"peek.replayMoment.empty" = "لم يحدث شيء خلال الساعة التي سبقت هذه اللحظة.";

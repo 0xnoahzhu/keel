@@ -2166,3 +2166,25 @@
 "portfolio.menu.clearRejectedOrder" = "Clear Rejected Order";
 "portfolio.menu.openSymbolOnTrade" = "Open %@ on Trade";
 "portfolio.menu.placeAgain" = "Place Again…";
+
+/* T17 */
+"peek.tab.overview" = "Overview";
+"peek.tab.book" = "Book";
+"peek.tab.news" = "News";
+"peek.tab.details" = "Details";
+"peek.range.accessibilityLabel" = "Chart range";
+"peek.range.1dTip" = "Today, the whole trade date from 8:00 PM, 5-minute bars";
+"peek.range.5dTip" = "Five trade dates, 30-minute bars";
+"peek.range.1mTip" = "One month, daily candles";
+"peek.range.1yTip" = "One year, daily closes";
+"peek.picture.accessibilityLabel" = "Picture";
+"peek.picture.payoff" = "Payoff";
+"peek.picture.price" = "Price";
+"peek.picture.payoffTip" = "Payoff at expiry and today";
+"peek.picture.priceTip" = "Today’s price of the underlying, with strike and breakeven";
+"peek.bar.dragToFloatTip" = "Drag to float the preview over the content";
+"peek.bar.doubleClickToDockTip" = "Double-click to put the preview back beside the content";
+"peek.hint.firstUse" = "Select a row and press Space to preview it with its chart. The arrow keys move to the next row, Return opens it, Esc closes the preview.";
+"peek.several.selectedPositionsListName" = "Selected positions";
+"peek.replayMoment.title" = "This Moment · %@";
+"peek.replayMoment.empty" = "Nothing happened in the hour before this moment.";

@@ -2166,3 +2166,25 @@
 "portfolio.menu.clearRejectedOrder" = "清除被拒订单";
 "portfolio.menu.openSymbolOnTrade" = "在交易页打开 %@";
 "portfolio.menu.placeAgain" = "重新下单…";
+
+/* T17 */
+"peek.tab.overview" = "概览";
+"peek.tab.book" = "盘口";
+"peek.tab.news" = "新闻";
+"peek.tab.details" = "详情";
+"peek.range.accessibilityLabel" = "图表区间";
+"peek.range.1dTip" = "今日，自前晚 8:00 起的完整交易日，5 分钟 K 线";
+"peek.range.5dTip" = "5 个交易日，30 分钟 K 线";
+"peek.range.1mTip" = "1 个月，日 K 线";
+"peek.range.1yTip" = "1 年，日收盘线";
+"peek.picture.accessibilityLabel" = "视图";
+"peek.picture.payoff" = "到期损益";
+"peek.picture.price" = "价格";
+"peek.picture.payoffTip" = "到期与今日损益曲线";
+"peek.picture.priceTip" = "标的今日价格、行权价与损益平衡点";
+"peek.bar.dragToFloatTip" = "拖动以将速览悬浮于内容上方";
+"peek.bar.doubleClickToDockTip" = "双击将速览放回内容右侧";
+"peek.hint.firstUse" = "选中任意行并按空格键即可预览图表。方向键切换上一行或下一行，回车打开详情，Esc 关闭预览。";
+"peek.several.selectedPositionsListName" = "已选持仓";
+"peek.replayMoment.title" = "这一时刻 · %@";
+"peek.replayMoment.empty" = "这一时刻前 1 小时内没有事件发生。";

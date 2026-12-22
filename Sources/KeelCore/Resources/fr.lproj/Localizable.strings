@@ -2166,3 +2166,25 @@
 "portfolio.menu.clearRejectedOrder" = "Effacer l’ordre rejeté";
 "portfolio.menu.openSymbolOnTrade" = "Ouvrir %@ dans Trading";
 "portfolio.menu.placeAgain" = "Repasser l’ordre…";
+
+/* T17 */
+"peek.tab.overview" = "Aperçu";
+"peek.tab.book" = "Carnet";
+"peek.tab.news" = "Actualités";
+"peek.tab.details" = "Détails";
+"peek.range.accessibilityLabel" = "Plage du graphique";
+"peek.range.1dTip" = "Aujourd’hui, toute la séance depuis 8:00 PM, barres de 5 minutes";
+"peek.range.5dTip" = "5 séances, barres de 30 minutes";
+"peek.range.1mTip" = "1 mois, bougies quotidiennes";
+"peek.range.1yTip" = "1 an, clôtures quotidiennes";
+"peek.picture.accessibilityLabel" = "Vue";
+"peek.picture.payoff" = "Profil";
+"peek.picture.price" = "Prix";
+"peek.picture.payoffTip" = "Profil de gain à l’échéance et aujourd’hui";
+"peek.picture.priceTip" = "Prix du sous-jacent aujourd’hui, avec prix d’exercice et seuil de rentabilité";
+"peek.bar.dragToFloatTip" = "Faites glisser pour détacher l’aperçu au-dessus du contenu";
+"peek.bar.doubleClickToDockTip" = "Double-cliquez pour replacer l’aperçu à côté du contenu";
+"peek.hint.firstUse" = "Sélectionnez une ligne et appuyez sur Espace pour l’apercevoir avec son graphique. Les flèches passent à la ligne suivante, Retour l’ouvre, Échap ferme l’aperçu.";
+"peek.several.selectedPositionsListName" = "Positions sélectionnées";
+"peek.replayMoment.title" = "Ce moment · %@";
+"peek.replayMoment.empty" = "Rien ne s’est passé dans l’heure précédant ce moment.";

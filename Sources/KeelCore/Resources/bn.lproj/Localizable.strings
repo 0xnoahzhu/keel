@@ -2166,3 +2166,25 @@
 "portfolio.menu.clearRejectedOrder" = "প্রত্যাখ্যাত অর্ডার মুছুন";
 "portfolio.menu.openSymbolOnTrade" = "ট্রেডে %@ খুলুন";
 "portfolio.menu.placeAgain" = "আবার অর্ডার দিন…";
+
+/* T17 */
+"peek.tab.overview" = "সংক্ষিপ্তসার";
+"peek.tab.book" = "অর্ডার বুক";
+"peek.tab.news" = "সংবাদ";
+"peek.tab.details" = "বিস্তারিত";
+"peek.range.accessibilityLabel" = "চার্টের পরিসর";
+"peek.range.1dTip" = "আজ, রাত 8:00 PM থেকে পুরো ট্রেড দিন, 5 মিনিটের বার";
+"peek.range.5dTip" = "5টি ট্রেড দিন, 30 মিনিটের বার";
+"peek.range.1mTip" = "1 মাস, দৈনিক ক্যান্ডেল";
+"peek.range.1yTip" = "1 বছর, দৈনিক ক্লোজ";
+"peek.picture.accessibilityLabel" = "দৃশ্য";
+"peek.picture.payoff" = "পেঅফ";
+"peek.picture.price" = "মূল্য";
+"peek.picture.payoffTip" = "মেয়াদপূর্তিতে এবং আজকের পেঅফ";
+"peek.picture.priceTip" = "আন্ডারলাইংয়ের আজকের মূল্য, স্ট্রাইক ও ব্রেকইভেনসহ";
+"peek.bar.dragToFloatTip" = "প্রিভিউটি কনটেন্টের ওপর ভাসাতে টেনে আনুন";
+"peek.bar.doubleClickToDockTip" = "প্রিভিউটি কনটেন্টের পাশে ফিরিয়ে আনতে ডাবল-ক্লিক করুন";
+"peek.hint.firstUse" = "একটি সারি নির্বাচন করে চার্টসহ প্রিভিউ দেখতে Space চাপুন। তীর বোতাম পরের সারিতে যায়, Return খোলে এবং Esc প্রিভিউ বন্ধ করে।";
+"peek.several.selectedPositionsListName" = "নির্বাচিত পজিশন";
+"peek.replayMoment.title" = "এই মুহূর্ত · %@";
+"peek.replayMoment.empty" = "এই মুহূর্তের আগের 1 ঘণ্টায় কিছু ঘটেনি।";
