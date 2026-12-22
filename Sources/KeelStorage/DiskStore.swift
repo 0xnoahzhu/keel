@@ -708,18 +708,11 @@ public actor DiskStore {
 
         do {
             try data.write(to: tempURL, options: [])
-            if fm.fileExists(atPath: destinationPath) {
-                _ = try fm.replaceItemAt(destinationURL, withItemAt: tempURL)
-            } else {
-                do {
-                    try fm.moveItem(at: tempURL, to: destinationURL)
-                } catch {
-                    if fm.fileExists(atPath: destinationPath) {
-                        _ = try fm.replaceItemAt(destinationURL, withItemAt: tempURL)
-                    } else {
-                        throw error
-                    }
-                }
+            let tempPath = tempURL.path(percentEncoded: false)
+            if Darwin.rename(tempPath, destinationPath) != 0 {
+                let code = errno
+                let message = String(cString: strerror(code))
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSLocalizedDescriptionKey: message])
             }
         } catch {
             throw .ioFailure(path: destinationPath, detail: error.localizedDescription)
