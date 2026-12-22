@@ -148,6 +148,11 @@ public struct ComboOrderLeg: Sendable, Hashable, Codable {
         if let contract, !contract.isTradable {
             throw .indexNotTradable(symbol: contract.symbol)
         }
+        if let perLegPrice {
+            guard perLegPrice.isFinite, abs(perLegPrice) < Double.greatestFiniteMagnitude / 2 else {
+                throw .invalidPrice("Combo leg perLegPrice must be finite (got \(perLegPrice)).")
+            }
+        }
         self.conId = conId
         self.ratio = ratio
         self.side = side
@@ -339,6 +344,31 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         guard !normalizedType.isEmpty else {
             throw .invalidPrice("Order type must not be empty.")
         }
+        if let displaySize, displaySize < 0 {
+            throw .invalidQuantity("Order displaySize must be non-negative (got \(displaySize)).")
+        }
+        let priceChecks: [(String, Double?)] = [
+            ("limitPrice", limitPrice),
+            ("auxPrice", auxPrice),
+            ("trailingPercent", trailingPercent),
+            ("trailStopPrice", trailStopPrice),
+            ("limitPriceOffset", limitPriceOffset),
+            ("percentOffset", percentOffset),
+            ("averageFillPrice", averageFillPrice),
+            ("marketCapPrice", marketCapPrice),
+            ("discretionaryAmount", discretionaryAmount),
+            ("adjustedTriggerPrice", adjustedTriggerPrice),
+            ("adjustedStopPrice", adjustedStopPrice),
+            ("adjustedStopLimitPrice", adjustedStopLimitPrice),
+            ("adjustedTrailingAmount", adjustedTrailingAmount)
+        ]
+        for (field, candidate) in priceChecks {
+            if let candidate {
+                guard candidate.isFinite, abs(candidate) < Double.greatestFiniteMagnitude / 2 else {
+                    throw .invalidPrice("Order \(field) must be finite (got \(candidate)).")
+                }
+            }
+        }
 
         self.id = id ?? "order-\(orderId)"
         self.orderId = orderId
@@ -509,7 +539,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         guard quantity > 0 else {
             throw .invalidQuantity("Execution quantity must be positive (got \(quantity)).")
         }
-        guard price.isFinite, price > 0 else {
+        guard price.isFinite, price > 0, price < Double.greatestFiniteMagnitude / 2 else {
             throw .invalidPrice("Execution price must be finite and positive (got \(price)).")
         }
         self.id = id ?? execId
@@ -525,11 +555,16 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         self.timestamp = timestamp
         self.session = session
         self.tradeDayOffset = tradeDayOffset
-        self.commission = commission
-        self.realizedPnL = realizedPnL
+        self.commission = Self.sanitizeWireDouble(commission)
+        self.realizedPnL = Self.sanitizeWireDouble(realizedPnL)
         self.isLiquidation = isLiquidation
         self.pendingPriceRevision = pendingPriceRevision
         self.source = source
+    }
+
+    private static func sanitizeWireDouble(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, abs(value) < Double.greatestFiniteMagnitude / 2 else { return nil }
+        return value
     }
 
     public init(from decoder: any Decoder) throws {
@@ -557,7 +592,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
-///IB `OrderState` margin and commission preview returned for `whatIf = true` requests.
+/// IB `OrderState` margin and commission preview returned for `whatIf = true` requests.
 public struct OrderWhatIfPreview: Sendable, Hashable, Codable {
     public let initMarginBefore: Double?
     public let initMarginChange: Double?
@@ -610,29 +645,64 @@ public struct OrderWhatIfPreview: Sendable, Hashable, Codable {
         warningText: String? = nil,
         rejectReason: String? = nil
     ) {
-        self.initMarginBefore = initMarginBefore
-        self.initMarginChange = initMarginChange
-        self.initMarginAfter = initMarginAfter
-        self.maintMarginBefore = maintMarginBefore
-        self.maintMarginChange = maintMarginChange
-        self.maintMarginAfter = maintMarginAfter
-        self.equityWithLoanBefore = equityWithLoanBefore
-        self.equityWithLoanChange = equityWithLoanChange
-        self.equityWithLoanAfter = equityWithLoanAfter
-        self.initMarginBeforeOutsideRth = initMarginBeforeOutsideRth
-        self.initMarginChangeOutsideRth = initMarginChangeOutsideRth
-        self.initMarginAfterOutsideRth = initMarginAfterOutsideRth
-        self.maintMarginBeforeOutsideRth = maintMarginBeforeOutsideRth
-        self.maintMarginChangeOutsideRth = maintMarginChangeOutsideRth
-        self.maintMarginAfterOutsideRth = maintMarginAfterOutsideRth
-        self.equityWithLoanBeforeOutsideRth = equityWithLoanBeforeOutsideRth
-        self.equityWithLoanChangeOutsideRth = equityWithLoanChangeOutsideRth
-        self.equityWithLoanAfterOutsideRth = equityWithLoanAfterOutsideRth
-        self.commission = commission
-        self.commissionMin = commissionMin
-        self.commissionMax = commissionMax
-        self.suggestedSize = suggestedSize
+        self.initMarginBefore = Self.sanitizeWireDouble(initMarginBefore)
+        self.initMarginChange = Self.sanitizeWireDouble(initMarginChange)
+        self.initMarginAfter = Self.sanitizeWireDouble(initMarginAfter)
+        self.maintMarginBefore = Self.sanitizeWireDouble(maintMarginBefore)
+        self.maintMarginChange = Self.sanitizeWireDouble(maintMarginChange)
+        self.maintMarginAfter = Self.sanitizeWireDouble(maintMarginAfter)
+        self.equityWithLoanBefore = Self.sanitizeWireDouble(equityWithLoanBefore)
+        self.equityWithLoanChange = Self.sanitizeWireDouble(equityWithLoanChange)
+        self.equityWithLoanAfter = Self.sanitizeWireDouble(equityWithLoanAfter)
+        self.initMarginBeforeOutsideRth = Self.sanitizeWireDouble(initMarginBeforeOutsideRth)
+        self.initMarginChangeOutsideRth = Self.sanitizeWireDouble(initMarginChangeOutsideRth)
+        self.initMarginAfterOutsideRth = Self.sanitizeWireDouble(initMarginAfterOutsideRth)
+        self.maintMarginBeforeOutsideRth = Self.sanitizeWireDouble(maintMarginBeforeOutsideRth)
+        self.maintMarginChangeOutsideRth = Self.sanitizeWireDouble(maintMarginChangeOutsideRth)
+        self.maintMarginAfterOutsideRth = Self.sanitizeWireDouble(maintMarginAfterOutsideRth)
+        self.equityWithLoanBeforeOutsideRth = Self.sanitizeWireDouble(equityWithLoanBeforeOutsideRth)
+        self.equityWithLoanChangeOutsideRth = Self.sanitizeWireDouble(equityWithLoanChangeOutsideRth)
+        self.equityWithLoanAfterOutsideRth = Self.sanitizeWireDouble(equityWithLoanAfterOutsideRth)
+        self.commission = Self.sanitizeWireDouble(commission)
+        self.commissionMin = Self.sanitizeWireDouble(commissionMin)
+        self.commissionMax = Self.sanitizeWireDouble(commissionMax)
+        self.suggestedSize = Self.sanitizeWireDouble(suggestedSize)
         self.warningText = warningText
         self.rejectReason = rejectReason
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            initMarginBefore: try container.decodeIfPresent(Double.self, forKey: .initMarginBefore),
+            initMarginChange: try container.decodeIfPresent(Double.self, forKey: .initMarginChange),
+            initMarginAfter: try container.decodeIfPresent(Double.self, forKey: .initMarginAfter),
+            maintMarginBefore: try container.decodeIfPresent(Double.self, forKey: .maintMarginBefore),
+            maintMarginChange: try container.decodeIfPresent(Double.self, forKey: .maintMarginChange),
+            maintMarginAfter: try container.decodeIfPresent(Double.self, forKey: .maintMarginAfter),
+            equityWithLoanBefore: try container.decodeIfPresent(Double.self, forKey: .equityWithLoanBefore),
+            equityWithLoanChange: try container.decodeIfPresent(Double.self, forKey: .equityWithLoanChange),
+            equityWithLoanAfter: try container.decodeIfPresent(Double.self, forKey: .equityWithLoanAfter),
+            initMarginBeforeOutsideRth: try container.decodeIfPresent(Double.self, forKey: .initMarginBeforeOutsideRth),
+            initMarginChangeOutsideRth: try container.decodeIfPresent(Double.self, forKey: .initMarginChangeOutsideRth),
+            initMarginAfterOutsideRth: try container.decodeIfPresent(Double.self, forKey: .initMarginAfterOutsideRth),
+            maintMarginBeforeOutsideRth: try container.decodeIfPresent(Double.self, forKey: .maintMarginBeforeOutsideRth),
+            maintMarginChangeOutsideRth: try container.decodeIfPresent(Double.self, forKey: .maintMarginChangeOutsideRth),
+            maintMarginAfterOutsideRth: try container.decodeIfPresent(Double.self, forKey: .maintMarginAfterOutsideRth),
+            equityWithLoanBeforeOutsideRth: try container.decodeIfPresent(Double.self, forKey: .equityWithLoanBeforeOutsideRth),
+            equityWithLoanChangeOutsideRth: try container.decodeIfPresent(Double.self, forKey: .equityWithLoanChangeOutsideRth),
+            equityWithLoanAfterOutsideRth: try container.decodeIfPresent(Double.self, forKey: .equityWithLoanAfterOutsideRth),
+            commission: try container.decodeIfPresent(Double.self, forKey: .commission),
+            commissionMin: try container.decodeIfPresent(Double.self, forKey: .commissionMin),
+            commissionMax: try container.decodeIfPresent(Double.self, forKey: .commissionMax),
+            suggestedSize: try container.decodeIfPresent(Double.self, forKey: .suggestedSize),
+            warningText: try container.decodeIfPresent(String.self, forKey: .warningText),
+            rejectReason: try container.decodeIfPresent(String.self, forKey: .rejectReason)
+        )
+    }
+
+    private static func sanitizeWireDouble(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, abs(value) < Double.greatestFiniteMagnitude / 2 else { return nil }
+        return value
     }
 }

@@ -138,11 +138,12 @@ public enum KeelFormat: Sendable {
         return "\(hour12):\(minuteString) \(meridiem)"
     }
 
-    /// Converts typographic minus signs (`U+2212`, en-dash) into ASCII `"-"` for numeric user-input parsing.
+    /// Converts typographic minus signs and dashes (`U+2212`, en-dash `U+2013`, em-dash `U+2014`) into ASCII `"-"` for numeric user-input parsing (`keel-ui.js` `KU.clean`).
     public static func normalizeMinus(_ text: String) -> String {
         text
             .replacingOccurrences(of: minusSign, with: "-")
             .replacingOccurrences(of: "\u{2013}", with: "-")
+            .replacingOccurrences(of: emDash, with: "-")
     }
 
     // MARK: - Internal deterministic decimal & grouping helpers

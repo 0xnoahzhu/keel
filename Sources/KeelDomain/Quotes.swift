@@ -28,12 +28,24 @@ public struct OptionGreeks: Sendable, Hashable, Codable {
         self.underlyingPrice = Self.sanitizePositiveOrZero(underlyingPrice)
     }
 
-    /// Normalizes IB's `-1`, `-2`, and `Double.greatestFiniteMagnitude` uncomputed sentinels to `nil`.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            impliedVolatility: try container.decodeIfPresent(Double.self, forKey: .impliedVolatility),
+            delta: try container.decodeIfPresent(Double.self, forKey: .delta),
+            gamma: try container.decodeIfPresent(Double.self, forKey: .gamma),
+            theta: try container.decodeIfPresent(Double.self, forKey: .theta),
+            vega: try container.decodeIfPresent(Double.self, forKey: .vega),
+            optionPrice: try container.decodeIfPresent(Double.self, forKey: .optionPrice),
+            underlyingPrice: try container.decodeIfPresent(Double.self, forKey: .underlyingPrice)
+        )
+    }
+
+    /// Normalizes IB's `-2` and `Double.greatestFiniteMagnitude` uncomputed signed-greek sentinels to `nil` (preserving valid `-1.0` values such as `-1.00` daily theta).
     public static func sanitizeSignedGreek(_ value: Double?) -> Double? {
         guard let value,
               value.isFinite,
-              value < Double.greatestFiniteMagnitude / 2,
-              value != -1.0,
+              abs(value) < Double.greatestFiniteMagnitude / 2,
               value != -2.0 else {
             return nil
         }
@@ -157,13 +169,49 @@ public struct Quote: Sendable, Hashable, Codable {
         self.lastTradeTimestamp = lastTradeTimestamp
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            symbol: try container.decode(String.self, forKey: .symbol),
+            last: try container.decodeIfPresent(Double.self, forKey: .last),
+            lastSize: try container.decodeIfPresent(Int.self, forKey: .lastSize),
+            bid: try container.decodeIfPresent(Double.self, forKey: .bid),
+            ask: try container.decodeIfPresent(Double.self, forKey: .ask),
+            bidSize: try container.decodeIfPresent(Int.self, forKey: .bidSize),
+            askSize: try container.decodeIfPresent(Int.self, forKey: .askSize),
+            open: try container.decodeIfPresent(Double.self, forKey: .open),
+            high: try container.decodeIfPresent(Double.self, forKey: .high),
+            low: try container.decodeIfPresent(Double.self, forKey: .low),
+            previousClose: try container.decodeIfPresent(Double.self, forKey: .previousClose),
+            regularClose: try container.decodeIfPresent(Double.self, forKey: .regularClose),
+            markPrice: try container.decodeIfPresent(Double.self, forKey: .markPrice),
+            vwap: try container.decodeIfPresent(Double.self, forKey: .vwap),
+            volume: try container.decodeIfPresent(Int.self, forKey: .volume),
+            averageVolume: try container.decodeIfPresent(Int.self, forKey: .averageVolume),
+            openInterest: try container.decodeIfPresent(Int.self, forKey: .openInterest),
+            week52High: try container.decodeIfPresent(Double.self, forKey: .week52High),
+            week52Low: try container.decodeIfPresent(Double.self, forKey: .week52Low),
+            historicalVolatility: try container.decodeIfPresent(Double.self, forKey: .historicalVolatility),
+            optionImpliedVolatility: try container.decodeIfPresent(Double.self, forKey: .optionImpliedVolatility),
+            shortableShares: try container.decodeIfPresent(Int.self, forKey: .shortableShares),
+            shortableLevel: try container.decodeIfPresent(Double.self, forKey: .shortableLevel),
+            borrowFeeRate: try container.decodeIfPresent(Double.self, forKey: .borrowFeeRate),
+            indicativeNAV: try container.decodeIfPresent(Double.self, forKey: .indicativeNAV),
+            greeks: try container.decodeIfPresent(OptionGreeks.self, forKey: .greeks),
+            isHalted: try container.decodeIfPresent(Bool.self, forKey: .isHalted) ?? false,
+            tickDirection: try container.decodeIfPresent(Int.self, forKey: .tickDirection) ?? 0,
+            feedKind: try container.decodeIfPresent(MarketDataFeedKind.self, forKey: .feedKind) ?? .live,
+            lastTradeTimestamp: try container.decodeIfPresent(Date.self, forKey: .lastTradeTimestamp)
+        )
+    }
+
     public var midpoint: Double? {
-        guard let bid, let ask, bid > 0, ask > 0 else { return nil }
+        guard let bid, let ask, bid >= 0, ask > 0, ask >= bid else { return nil }
         return (bid + ask) / 2.0
     }
 
     public var spread: Double? {
-        guard let bid, let ask, bid > 0, ask > 0 else { return nil }
+        guard let bid, let ask, bid >= 0, ask > 0, ask >= bid else { return nil }
         return ask - bid
     }
 
@@ -182,7 +230,7 @@ public struct Quote: Sendable, Hashable, Codable {
     }
 
     private static func finite(_ value: Double?) -> Double? {
-        guard let value, value.isFinite else { return nil }
+        guard let value, value.isFinite, abs(value) < Double.greatestFiniteMagnitude / 2 else { return nil }
         return value
     }
 }
@@ -258,15 +306,36 @@ public struct Bar: Sendable, Hashable, Codable {
     ) {
         self.timestamp = timestamp
         self.open = open
-        self.high = max(high, open, close)
-        self.low = min(low, open, close)
+        self.high = max(high, low, open, close)
+        self.low = min(high, low, open, close)
         self.close = close
         self.volume = max(0, volume)
-        self.vwap = vwap
+        if let vwap, vwap.isFinite, abs(vwap) < Double.greatestFiniteMagnitude / 2 {
+            self.vwap = vwap
+        } else {
+            self.vwap = nil
+        }
         self.tradeCount = tradeCount
         self.interval = interval
         self.session = session
         self.tradeDayOffset = tradeDayOffset
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            timestamp: try container.decode(Date.self, forKey: .timestamp),
+            open: try container.decode(Double.self, forKey: .open),
+            high: try container.decode(Double.self, forKey: .high),
+            low: try container.decode(Double.self, forKey: .low),
+            close: try container.decode(Double.self, forKey: .close),
+            volume: try container.decode(Int.self, forKey: .volume),
+            vwap: try container.decodeIfPresent(Double.self, forKey: .vwap),
+            tradeCount: try container.decodeIfPresent(Int.self, forKey: .tradeCount),
+            interval: try container.decodeIfPresent(BarInterval.self, forKey: .interval) ?? .minute5,
+            session: try container.decodeIfPresent(String.self, forKey: .session),
+            tradeDayOffset: try container.decodeIfPresent(Int.self, forKey: .tradeDayOffset)
+        )
     }
 
     public var isRising: Bool { close >= open }

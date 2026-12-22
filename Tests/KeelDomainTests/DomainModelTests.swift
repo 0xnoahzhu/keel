@@ -643,4 +643,246 @@ struct DomainModelTests {
         #expect(clock.pendingSleeperCount == 0)
         #expect(clock.now == start)
     }
+
+    // MARK: - 6. Second-Engineer Review Regression Tests (T01)
+
+    @Test("PriceIncrementRule enforces decode invariants, sorts unsorted JSON bands, and snaps half-up without float dust")
+    func priceIncrementRuleDecodeAndHalfUpSnapping() throws {
+        let decoder = JSONDecoder()
+
+        // Empty bands in JSON must fail decoding instead of crashing increment(forPrice:)
+        let emptyBandsJSON = Data(#"{"ruleId":110,"bands":[]}"#.utf8)
+        #expect(throws: DomainScopeError.invalidPriceIncrement(0)) {
+            _ = try decoder.decode(PriceIncrementRule.self, from: emptyBandsJSON)
+        }
+
+        // Negative or zero increment in JSON must fail decoding
+        let invalidBandJSON = Data(#"{"ruleId":110,"bands":[{"lowEdge":0.0,"increment":0.0}]}"#.utf8)
+        #expect(throws: DomainScopeError.invalidPriceIncrement(0)) {
+            _ = try decoder.decode(PriceIncrementRule.self, from: invalidBandJSON)
+        }
+
+        // Unsorted JSON bands must sort by lowEdge on decode so >= 3.0 uses 0.05 (not 0.01)
+        let unsortedBandsJSON = Data(
+            #"{"ruleId":110,"bands":[{"lowEdge":3.0,"increment":0.05},{"lowEdge":0.0,"increment":0.01}]}"#.utf8
+        )
+        let decodedRule = try decoder.decode(PriceIncrementRule.self, from: unsortedBandsJSON)
+        #expect(decodedRule.increment(forPrice: 10.0) == 0.05)
+        #expect(decodedRule.increment(forPrice: 2.50) == 0.01)
+
+        // Exact half-up snapping and zero binary float dust (`keel-ui.js` `KU.snap`)
+        #expect(decodedRule.snap(4.12) == 4.10)
+        #expect(decodedRule.snap(1.845) == 1.85)
+        #expect(decodedRule.snap(2.985) == 2.99)
+
+        let nickelRule = try PriceIncrementRule(ruleId: 26, bands: [PriceIncrementBand(lowEdge: 0.0, increment: 0.05)])
+        #expect(nickelRule.snap(0.075) == 0.10)
+
+        let pennyRule = try PriceIncrementRule(ruleId: 26, bands: [PriceIncrementBand(lowEdge: 0.0, increment: 0.01)])
+        #expect(pennyRule.snap(184.005) == 184.01)
+    }
+
+    @Test("US share-class symbols, NYSE breadth indices, index-option blocks, and adjusted strikes enforce scope rules")
+    func symbolNormalizationIndexOptionBlocksAndAdjustedStrikes() throws {
+        // LOCK-SYMBOLS / locklist.js: BRK.B, BRK-B, and BRK/B all normalize to IB's "BRK B"
+        #expect(try Contract.normalizeUSSymbol("BRK.B") == "BRK B")
+        #expect(try Contract.normalizeUSSymbol("brk-b") == "BRK B")
+        #expect(try Contract.normalizeUSSymbol("brk/b") == "BRK B")
+        #expect(try Contract.normalizeUSSymbol("  bf.a ") == "BF A")
+
+        // IB-INTERFACES §2.3 NYSE breadth indices preserve multi-letter hyphenated suffix
+        let tickNyse = try Contract.index("TICK-NYSE", exchange: "NYSE")
+        #expect(tickNyse.symbol == "TICK-NYSE")
+
+        // Malformed separators and foreign/FX pairs are rejected
+        for invalid in [".NVDA", "NVDA.", "BRK..B", "-NVDA", "NVDA-", "EUR/USD", "SHOP.TO", "7203.T", "---"] {
+            #expect(throws: DomainScopeError.invalidSymbol(invalid)) {
+                _ = try Contract.normalizeUSSymbol(invalid)
+            }
+        }
+
+        // DATA-KIT.md & Rule 4: US indices have no index options in Keel
+        for indexRoot in ["SPX", "NDX", "RUT", "VIX", "SPXW"] {
+            #expect(throws: DomainScopeError.indexNotTradable(symbol: indexRoot)) {
+                _ = try Contract.option(underlying: indexRoot, expiry: "20261218", strike: 6_150, right: .call)
+            }
+            #expect(throws: DomainScopeError.indexNotTradable(symbol: indexRoot)) {
+                _ = try Contract.fromIB(
+                    symbol: indexRoot,
+                    secType: "OPT",
+                    currency: "USD",
+                    exchange: "CBOE",
+                    lastTradeDateOrContractMonth: "20261218",
+                    strike: 6_150,
+                    right: "C"
+                )
+            }
+        }
+
+        // Adjusted 3-decimal OCC strikes preserve precision and distinct canonical IDs
+        let adj1 = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 182.125, right: .call)
+        let adj2 = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 182.13, right: .call)
+        #expect(adj1.option?.strikeLabel == "182.125")
+        #expect(adj1.id != adj2.id)
+    }
+
+    @Test("IB wire sentinels, zero-bid OTM quotes, live account redaction, and Codable invariants hold")
+    func wireSentinelsZeroBidQuotesRedactionAndDecodeInvariants() throws {
+        let decoder = JSONDecoder()
+
+        // IB EDecoder: -1.0 is a valid real daily theta and deep-ITM put delta; -2.0 and ±DBL_MAX are uncomputed sentinels
+        let validThetaGreeks = OptionGreeks(delta: -1.0, theta: -1.0)
+        #expect(validThetaGreeks.delta == -1.0)
+        #expect(validThetaGreeks.theta == -1.0)
+
+        let sentinelGreeks = OptionGreeks(delta: -2.0, theta: -2.0, vega: -Double.greatestFiniteMagnitude)
+        #expect(sentinelGreeks.delta == nil)
+        #expect(sentinelGreeks.theta == nil)
+        #expect(sentinelGreeks.vega == nil)
+
+        let sentinelGreeksJSON = Data(#"{"delta":-2.0,"gamma":-1.0,"theta":-2.0}"#.utf8)
+        let decodedGreeks = try decoder.decode(OptionGreeks.self, from: sentinelGreeksJSON)
+        #expect(decodedGreeks.delta == nil && decodedGreeks.gamma == nil && decodedGreeks.theta == nil)
+
+        // Zero-bid OTM option (0.00 x 0.05) has midpoint 0.025 and spread 0.05; 0.00 x 0.00, -1.0, and crossed quotes are nil
+        let zeroBidOption = Quote(symbol: "TSLA", bid: 0.0, ask: 0.05)
+        #expect(abs((zeroBidOption.midpoint ?? 0) - 0.025) < 1e-12)
+        #expect(abs((zeroBidOption.spread ?? 0) - 0.05) < 1e-12)
+        #expect(Quote(symbol: "TSLA", bid: 0.0, ask: 0.0).midpoint == nil)
+        #expect(Quote(symbol: "TSLA", bid: -1.0, ask: 0.05).midpoint == nil)
+        #expect(Quote(symbol: "TSLA", bid: 10.05, ask: 10.00).spread == nil)
+        #expect(Quote(symbol: "NVDA", last: .greatestFiniteMagnitude).last == nil)
+
+        // IB DBL_MAX sentinels on Position, OrderExecution, and OrderWhatIfPreview normalize to nil without Infinity overflow
+        let nvda = try Contract.stock("NVDA")
+        let pos = try Position(
+            contract: nvda,
+            quantity: 600,
+            averagePrice: 176.20,
+            marketPrice: .greatestFiniteMagnitude,
+            dayPnL: .greatestFiniteMagnitude,
+            unrealizedPnL: -.greatestFiniteMagnitude
+        )
+        #expect(pos.marketPrice == nil && pos.marketValue == nil && pos.dayPnL == nil && pos.unrealizedPnL == nil)
+
+        let openingFill = try OrderExecution(
+            execId: "0002.01",
+            orderId: 4103,
+            contract: nvda,
+            side: .buy,
+            quantity: 100,
+            price: 181.20,
+            venue: "NASDAQ",
+            timestamp: TestClock.canonicalNow,
+            commission: 0.50,
+            realizedPnL: .greatestFiniteMagnitude
+        )
+        #expect(openingFill.commission == 0.50 && openingFill.realizedPnL == nil)
+
+        let preview = OrderWhatIfPreview(
+            initMarginAfter: 160_000,
+            initMarginAfterOutsideRth: .greatestFiniteMagnitude,
+            commission: .greatestFiniteMagnitude,
+            suggestedSize: .greatestFiniteMagnitude
+        )
+        #expect(preview.initMarginAfter == 160_000)
+        #expect(preview.initMarginAfterOutsideRth == nil && preview.commission == nil && preview.suggestedSize == nil)
+
+        // Non-finite Order prices and negative displaySize are rejected
+        #expect(throws: DomainScopeError.self) {
+            _ = try Order(orderId: 1, contract: nvda, side: .buy, orderType: "LMT", totalQuantity: 100, limitPrice: .nan)
+        }
+        #expect(throws: DomainScopeError.self) {
+            _ = try Order(orderId: 2, contract: nvda, side: .buy, orderType: "LMT", totalQuantity: 100, limitPrice: 180.0, displaySize: -10)
+        }
+
+        // Rule 11: live 1-letter-prefix account IDs leak zero digits; punctuation-only account IDs fail validation
+        #expect(AccountMode.redactAccountId("U1234821") == "U•••••••")
+        #expect(!AccountMode.redactAccountId("U1234821").contains("1"))
+        #expect(AccountMode.redactAccountId("12345678") == "[REDACTED]")
+        #expect(throws: DomainScopeError.self) {
+            _ = try AccountMode.validateAccountId("---")
+        }
+
+        // Decoded Watchlist, Bar, NotificationItem, and em-dash normalizeMinus enforce invariants
+        let tamperedWatchlistJSON = Data(
+            #"{"id":"held","isAutomatic":false,"isHidden":false,"name":"Held","symbols":["nvda","NVDA","brk-b"]}"#.utf8
+        )
+        let decodedHeld = try decoder.decode(Watchlist.self, from: tamperedWatchlistJSON)
+        #expect(decodedHeld.isAutomatic && !decodedHeld.canRename && !decodedHeld.canDelete)
+        #expect(decodedHeld.symbols == ["NVDA", "BRK B"])
+
+        let invertedBarJSON = Data(
+            #"{"close":184.0,"high":180.0,"interval":"5m","low":190.0,"open":182.0,"timestamp":0,"volume":-50}"#.utf8
+        )
+        let decodedBar = try decoder.decode(Bar.self, from: invertedBarJSON)
+        #expect(decodedBar.high == 190.0 && decodedBar.low == 180.0 && decodedBar.volume == 0)
+
+        let truncatedWickBarJSON = Data(
+            #"{"close":184.0,"high":183.0,"interval":"5m","low":183.0,"open":182.0,"timestamp":0,"volume":10}"#.utf8
+        )
+        let decodedTruncatedBar = try decoder.decode(Bar.self, from: truncatedWickBarJSON)
+        #expect(decodedTruncatedBar.high == 184.0 && decodedTruncatedBar.low == 182.0 && decodedTruncatedBar.volume == 10)
+
+        let notif = NotificationItem(id: "n", timestamp: TestClock.canonicalNow, kind: .priceAlert, symbol: "brk/b", title: "T", body: "B")
+        #expect(notif.symbol == "BRK B")
+        let emptySymNotif = NotificationItem(id: "n2", timestamp: TestClock.canonicalNow, kind: .system, symbol: "   ", title: "T", body: "B")
+        #expect(emptySymNotif.symbol == nil)
+
+        #expect(KeelFormat.normalizeMinus("\u{2014}5.25") == "-5.25")
+        #expect(KeelFormat.normalizeMinus("\u{2013}5.25") == "-5.25")
+    }
+
+    @Test("TestClock wakes decimal-second sleepers, Date-deadline sleepers, and setNow sleepers without floating-point drift")
+    func testClockDecimalAndDateDeadlinePrecision() async throws {
+        let start = TestClock.canonicalNow
+        let clock = TestClock(now: start)
+
+        // 1.1 s decimal sleep woken by exact .milliseconds(1100), and .milliseconds(1200) woken by advance(seconds: 1.2)
+        let s11 = Task {
+            try await clock.sleep(seconds: 1.1)
+        }
+        await clock.waitForSleepers(atLeast: 1)
+        clock.advance(by: .milliseconds(1_100))
+        try await s11.value
+        #expect(clock.pendingSleeperCount == 0)
+
+        let s12 = Task {
+            try await clock.sleep(for: .milliseconds(1_200))
+        }
+        await clock.waitForSleepers(atLeast: 1)
+        clock.advance(seconds: 1.2)
+        try await s12.value
+        #expect(clock.pendingSleeperCount == 0)
+
+        // sleep(until:) across Date ULP rounding at canonicalNow + 0.6 s woken by .milliseconds(600)
+        let clock2 = TestClock(now: start)
+        let existentialClock: any KeelClock = clock2
+        let untilTask = Task {
+            try await existentialClock.sleep(until: start.addingTimeInterval(0.6))
+        }
+        await clock2.waitForSleepers(atLeast: 1)
+        clock2.advance(by: .milliseconds(600))
+        try await untilTask.value
+        #expect(clock2.pendingSleeperCount == 0)
+
+        // sleep(for: .milliseconds(300)) and .milliseconds(600) woken by setNow(start + 0.3) and setNow(start + 0.6)
+        let clock3 = TestClock(now: start)
+        let setNow300 = Task {
+            try await clock3.sleep(for: .milliseconds(300))
+        }
+        let setNow600 = Task {
+            try await clock3.sleep(for: .milliseconds(600))
+        }
+        await clock3.waitForSleepers(atLeast: 2)
+
+        clock3.setNow(start.addingTimeInterval(0.3))
+        try await setNow300.value
+        #expect(clock3.pendingSleeperCount == 1)
+
+        clock3.setNow(start.addingTimeInterval(0.6))
+        try await setNow600.value
+        #expect(clock3.pendingSleeperCount == 0)
+        #expect(clock3.now == start.addingTimeInterval(0.6))
+    }
 }

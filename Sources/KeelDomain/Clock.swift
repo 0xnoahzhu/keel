@@ -8,16 +8,19 @@ public protocol KeelClock: Sendable {
 
     /// Suspends until `duration` has elapsed on this clock, or throws `CancellationError` if cancelled.
     func sleep(for duration: Duration) async throws
+
+    /// Suspends until `deadline` is reached on this clock, or throws `CancellationError` if cancelled.
+    func sleep(until deadline: Date) async throws
 }
 
 extension KeelClock {
-    /// Suspends for `seconds` on this clock.
+    /// Suspends for `seconds` on this clock, preserving exact decimal millisecond/microsecond values without IEEE-754 mantissa drift.
     public func sleep(seconds: Double) async throws {
         guard seconds.isFinite, seconds > 0 else {
             try Task.checkCancellation()
             return
         }
-        try await sleep(for: .seconds(seconds))
+        try await sleep(for: keelsDurationFromSeconds(seconds))
     }
 
     /// Suspends until `deadline` is reached on this clock.
@@ -27,8 +30,32 @@ extension KeelClock {
             try Task.checkCancellation()
             return
         }
-        try await sleep(for: .seconds(delta))
+        try await sleep(for: keelsDurationFromSeconds(delta))
     }
+}
+
+private let keelClockPosixLocale = Locale(identifier: "en_US_POSIX")
+
+internal func keelsDurationFromSeconds(_ seconds: Double) -> Duration {
+    guard seconds.isFinite, seconds > 0 else { return .zero }
+    if let dec = Decimal(string: String(seconds), locale: keelClockPosixLocale), !dec.isNaN {
+        var wholeDec = Decimal()
+        var source = dec
+        NSDecimalRound(&wholeDec, &source, 0, .down)
+        let fracDec = dec - wholeDec
+        var attoDec = fracDec * Decimal(sign: .plus, exponent: 18, significand: 1)
+        var roundedAtto = Decimal()
+        NSDecimalRound(&roundedAtto, &attoDec, 0, .plain)
+        if let wholeInt = Int64(NSDecimalString(&wholeDec, keelClockPosixLocale)),
+           let attoInt = Int64(NSDecimalString(&roundedAtto, keelClockPosixLocale)) {
+            let oneSecondAtto: Int64 = 1_000_000_000_000_000_000
+            if attoInt >= oneSecondAtto, wholeInt < Int64.max {
+                return Duration(secondsComponent: wholeInt + 1, attosecondsComponent: attoInt - oneSecondAtto)
+            }
+            return Duration(secondsComponent: wholeInt, attosecondsComponent: attoInt)
+        }
+    }
+    return .seconds(seconds)
 }
 
 /// Production wall/monotonic clock backed by `Date()` and `ContinuousClock`.
@@ -54,6 +81,7 @@ public final class TestClock: KeelClock, Sendable {
     private struct Sleeper: Sendable {
         let id: UInt64
         let deadline: Duration
+        let targetDate: Date?
         let continuation: CheckedContinuation<Void, any Error>
     }
 
@@ -65,12 +93,16 @@ public final class TestClock: KeelClock, Sendable {
     private struct State: Sendable {
         var anchorDate: Date
         var elapsed: Duration = .zero
+        var explicitNow: Date?
         var nextId: UInt64 = 1
         var pendingRegistrations: Set<UInt64> = []
         var sleepers: [Sleeper] = []
         var observers: [SleeperObserver] = []
 
         var currentDate: Date {
+            if let explicitNow {
+                return explicitNow
+            }
             let (seconds, attoseconds) = elapsed.components
             let totalSeconds = Double(seconds) + Double(attoseconds) * 1e-18
             return anchorDate.addingTimeInterval(totalSeconds)
@@ -108,6 +140,28 @@ public final class TestClock: KeelClock, Sendable {
             return (id, state.elapsed + duration)
         }
 
+        try await parkSleeper(registrationId: registrationId, deadline: deadline, targetDate: nil)
+    }
+
+    public func sleep(until deadlineDate: Date) async throws {
+        try Task.checkCancellation()
+        let registration = state.withLock { state -> (id: UInt64, deadline: Duration)? in
+            let delta = deadlineDate.timeIntervalSince(state.currentDate)
+            guard delta > 0 else { return nil }
+            let id = state.nextId
+            state.nextId += 1
+            state.pendingRegistrations.insert(id)
+            return (id, state.elapsed + keelsDurationFromSeconds(delta))
+        }
+        guard let registration else { return }
+        try await parkSleeper(registrationId: registration.id, deadline: registration.deadline, targetDate: deadlineDate)
+    }
+
+    private func parkSleeper(
+        registrationId: UInt64,
+        deadline: Duration,
+        targetDate: Date?
+    ) async throws {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 let outcome = state.withLock { state -> (inserted: Bool, readyObservers: [CheckedContinuation<Void, Never>]) in
@@ -118,6 +172,7 @@ public final class TestClock: KeelClock, Sendable {
                         Sleeper(
                             id: registrationId,
                             deadline: deadline,
+                            targetDate: targetDate,
                             continuation: continuation
                         )
                     )
@@ -160,11 +215,18 @@ public final class TestClock: KeelClock, Sendable {
     public func advance(by duration: Duration) {
         guard duration >= .zero else { return }
         let ready: [CheckedContinuation<Void, any Error>] = state.withLock { state in
+            if let explicitNow = state.explicitNow {
+                state.anchorDate = explicitNow.addingTimeInterval(-Self.seconds(of: state.elapsed))
+                state.explicitNow = nil
+            }
             state.elapsed += duration
             let nowElapsed = state.elapsed
+            let nowDate = state.currentDate
             var due: [Sleeper] = []
             state.sleepers.removeAll { sleeper in
-                if sleeper.deadline <= nowElapsed {
+                let reachedByDuration = sleeper.deadline <= nowElapsed
+                let reachedByDate = sleeper.targetDate.map { $0 <= nowDate } ?? false
+                if reachedByDuration || reachedByDate {
                     due.append(sleeper)
                     return true
                 }
@@ -183,21 +245,50 @@ public final class TestClock: KeelClock, Sendable {
         }
     }
 
-    /// Convenience helper advancing simulated time by `seconds`.
+    /// Convenience helper advancing simulated time by `seconds` without IEEE-754 mantissa drift.
     public func advance(seconds: Double) {
         guard seconds.isFinite, seconds >= 0 else { return }
-        advance(by: .seconds(seconds))
+        advance(by: keelsDurationFromSeconds(seconds))
     }
 
     /// Moves the clock to an explicit `Date`; if moving forward, wakes any sleepers whose deadlines fall at or before `newDate`.
     public func setNow(_ newDate: Date) {
-        let delta = newDate.timeIntervalSince(now)
-        if delta > 0 {
-            advance(by: .seconds(delta))
-        } else {
-            state.withLock { state in
+        let ready: [CheckedContinuation<Void, any Error>] = state.withLock { state in
+            let anchorBefore = state.explicitNow.map { $0.addingTimeInterval(-Self.seconds(of: state.elapsed)) } ?? state.anchorDate
+            let delta = newDate.timeIntervalSince(state.currentDate)
+            if delta > 0 {
+                state.elapsed += keelsDurationFromSeconds(delta)
+                var due: [Sleeper] = []
+                state.sleepers.removeAll { sleeper in
+                    let reachedByDuration = sleeper.deadline <= state.elapsed
+                    let reachedByTargetDate = sleeper.targetDate.map { $0 <= newDate } ?? false
+                    let reachedByProjectedDate = anchorBefore.addingTimeInterval(Self.seconds(of: sleeper.deadline)) <= newDate
+                    if reachedByDuration || reachedByTargetDate || reachedByProjectedDate {
+                        if sleeper.deadline > state.elapsed {
+                            state.elapsed = sleeper.deadline
+                        }
+                        due.append(sleeper)
+                        return true
+                    }
+                    return false
+                }
                 state.anchorDate = newDate.addingTimeInterval(-Self.seconds(of: state.elapsed))
+                state.explicitNow = newDate
+                due.sort { lhs, rhs in
+                    if lhs.deadline != rhs.deadline {
+                        return lhs.deadline < rhs.deadline
+                    }
+                    return lhs.id < rhs.id
+                }
+                return due.map(\.continuation)
+            } else {
+                state.anchorDate = newDate.addingTimeInterval(-Self.seconds(of: state.elapsed))
+                state.explicitNow = newDate
+                return []
             }
+        }
+        for continuation in ready {
+            continuation.resume()
         }
     }
 

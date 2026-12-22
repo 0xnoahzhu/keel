@@ -59,7 +59,7 @@ public enum AccountMode: String, Sendable, Hashable, Codable, CaseIterable {
         return .live
     }
 
-    /// Validates and normalizes an account identifier, rejecting empty, whitespace-containing, or email/path strings.
+    /// Validates and normalizes an account identifier, rejecting empty, punctuation-only, whitespace-containing, or email/path strings.
     public static func validateAccountId(_ raw: String) throws(DomainScopeError) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -67,6 +67,7 @@ public enum AccountMode: String, Sendable, Hashable, Codable, CaseIterable {
         }
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
         guard trimmed.unicodeScalars.allSatisfy({ allowed.contains($0) }),
+              trimmed.unicodeScalars.contains(where: { CharacterSet.alphanumerics.contains($0) }),
               trimmed.count <= 32 else {
             throw .invalidAccountIdentifier("Account identifier contains invalid characters.")
         }
@@ -77,8 +78,13 @@ public enum AccountMode: String, Sendable, Hashable, Codable, CaseIterable {
     public static func redactAccountId(_ accountId: String) -> String {
         let trimmed = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "[REDACTED]" }
-        let prefix = String(trimmed.prefix(2))
-        return "\(prefix)•••••••"
+        let letterPrefix = String(
+            trimmed.unicodeScalars
+                .prefix(while: { CharacterSet.letters.contains($0) })
+                .prefix(2)
+        ).uppercased()
+        guard !letterPrefix.isEmpty else { return "[REDACTED]" }
+        return "\(letterPrefix)•••••••"
     }
 }
 
@@ -181,6 +187,17 @@ public struct Watchlist: Sendable, Hashable, Codable, Identifiable {
         self.isHidden = isHidden
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            name: try container.decode(String.self, forKey: .name),
+            symbols: try container.decode([String].self, forKey: .symbols),
+            isAutomatic: try container.decodeIfPresent(Bool.self, forKey: .isAutomatic) ?? false,
+            isHidden: try container.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
+        )
+    }
+
     public var canRename: Bool { !isAutomatic }
     public var canDelete: Bool { !isAutomatic }
 
@@ -257,7 +274,11 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         self.id = id
         self.timestamp = timestamp
         self.kind = kind
-        self.symbol = symbol?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if let rawSymbol = symbol?.trimmingCharacters(in: .whitespacesAndNewlines), !rawSymbol.isEmpty {
+            self.symbol = (try? Contract.normalizeUSSymbol(rawSymbol)) ?? rawSymbol.uppercased()
+        } else {
+            self.symbol = nil
+        }
         self.title = title
         self.body = body
         self.lead = lead
@@ -267,6 +288,25 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         self.facts = facts
         self.needsAction = needsAction
         self.isUnread = isUnread
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            timestamp: try container.decode(Date.self, forKey: .timestamp),
+            kind: try container.decode(NotificationKind.self, forKey: .kind),
+            symbol: try container.decodeIfPresent(String.self, forKey: .symbol),
+            title: try container.decode(String.self, forKey: .title),
+            body: try container.decode(String.self, forKey: .body),
+            lead: try container.decodeIfPresent(String.self, forKey: .lead) ?? "",
+            actionGuidance: try container.decodeIfPresent(String.self, forKey: .actionGuidance) ?? "",
+            destination: try container.decodeIfPresent(String.self, forKey: .destination) ?? "none",
+            actionLabel: try container.decodeIfPresent(String.self, forKey: .actionLabel) ?? "",
+            facts: try container.decodeIfPresent([NotificationFact].self, forKey: .facts) ?? [],
+            needsAction: try container.decodeIfPresent(Bool.self, forKey: .needsAction) ?? false,
+            isUnread: try container.decodeIfPresent(Bool.self, forKey: .isUnread) ?? true
+        )
     }
 
     /// Returns a lock-safe notification copy omitting symbols, prices, and detail facts while Keel is locked.

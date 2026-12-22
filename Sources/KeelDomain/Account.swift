@@ -110,6 +110,15 @@ public struct AccountFigures: Sendable, Hashable, Codable {
         guard normalizedCurrency == "USD" else {
             throw .unsupportedCurrency(normalizedCurrency.isEmpty ? currency : normalizedCurrency)
         }
+        let coreFigures = [
+            netLiquidation, dayPnL, unrealizedPnL, realizedPnL,
+            excessLiquidity, buyingPower, initialMargin, maintenanceMargin,
+            cash, stockMarketValue, optionMarketValue, equityWithLoan,
+            availableFunds, leverage, accruedDividends, accruedInterest, sma, cushion
+        ]
+        guard coreFigures.allSatisfy({ $0.isFinite && abs($0) < Double.greatestFiniteMagnitude / 2 }) else {
+            throw .invalidPrice("Account monetary figures must be finite.")
+        }
         self.accountId = validatedAccountId
         self.mode = mode ?? AccountMode.inferred(fromAccountId: validatedAccountId)
         self.currency = "USD"
@@ -225,7 +234,7 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
         guard quantity != 0 else {
             throw .invalidQuantity("Position quantity must not be zero.")
         }
-        guard averagePrice.isFinite, averagePrice >= 0 else {
+        guard averagePrice.isFinite, averagePrice >= 0, averagePrice < Double.greatestFiniteMagnitude / 2 else {
             throw .invalidPrice("Position averagePrice must be finite and non-negative (got \(averagePrice)).")
         }
         self.id = id ?? contract.id
@@ -233,12 +242,22 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
         self.contract = contract
         self.quantity = quantity
         self.averagePrice = averagePrice
-        self.marketPrice = marketPrice
-        self.previousClose = previousClose
-        self.dayPnL = dayPnL
-        self.unrealizedPnL = unrealizedPnL
-        self.realizedPnL = realizedPnL
+        self.marketPrice = Self.sanitizeNonNegativeWirePrice(marketPrice)
+        self.previousClose = Self.sanitizeNonNegativeWirePrice(previousClose)
+        self.dayPnL = Self.sanitizeSignedWireFigure(dayPnL)
+        self.unrealizedPnL = Self.sanitizeSignedWireFigure(unrealizedPnL)
+        self.realizedPnL = Self.sanitizeSignedWireFigure(realizedPnL)
         self.greeks = greeks
+    }
+
+    private static func sanitizeNonNegativeWirePrice(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, value >= 0, value < Double.greatestFiniteMagnitude / 2 else { return nil }
+        return value
+    }
+
+    private static func sanitizeSignedWireFigure(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, abs(value) < Double.greatestFiniteMagnitude / 2 else { return nil }
+        return value
     }
 
     public init(from decoder: any Decoder) throws {

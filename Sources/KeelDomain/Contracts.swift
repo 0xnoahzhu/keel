@@ -155,16 +155,18 @@ public struct OptionSpec: Sendable, Hashable, Codable {
         return "\(Self.monthAbbreviations[parts.month - 1]) \(parts.day) \(parts.year)"
     }
 
-    /// Formatted strike omitting `.00` for whole-dollar strikes and retaining decimals for fractional strikes (e.g. `340` or `182.5`).
+    /// Formatted strike omitting `.00` for whole-dollar strikes and retaining significant decimals up to 4 places (e.g. `340`, `182.5`, or `182.125`).
     public var strikeLabel: String {
-        if strike.rounded() == strike {
-            return String(Int(strike))
+        let formatted = KeelFormat.decimal(strike, decimals: 4).replacingOccurrences(of: ",", with: "")
+        guard formatted.contains(".") else { return formatted }
+        var trimmed = formatted
+        while trimmed.hasSuffix("0") {
+            trimmed.removeLast()
         }
-        let twoDecimals = KeelFormat.decimal(strike, decimals: 2).replacingOccurrences(of: ",", with: "")
-        if twoDecimals.hasSuffix("0") {
-            return String(twoDecimals.dropLast())
+        if trimmed.hasSuffix(".") {
+            trimmed.removeLast()
         }
-        return twoDecimals
+        return trimmed
     }
 
     private var parsedExpiryComponents: (year: Int, month: Int, day: Int)? {
@@ -266,11 +268,24 @@ public struct PriceIncrementBand: Sendable, Hashable, Codable {
     public let increment: Double
 
     public init(lowEdge: Double, increment: Double) throws(DomainScopeError) {
-        guard lowEdge.isFinite, lowEdge >= 0, increment.isFinite, increment > 0 else {
+        guard lowEdge.isFinite,
+              lowEdge >= 0,
+              lowEdge < Double.greatestFiniteMagnitude / 2,
+              increment.isFinite,
+              increment > 0,
+              increment < Double.greatestFiniteMagnitude / 2 else {
             throw .invalidPriceIncrement(increment)
         }
         self.lowEdge = lowEdge
         self.increment = increment
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            lowEdge: try container.decode(Double.self, forKey: .lowEdge),
+            increment: try container.decode(Double.self, forKey: .increment)
+        )
     }
 }
 
@@ -287,6 +302,14 @@ public struct PriceIncrementRule: Sendable, Hashable, Codable {
         self.bands = bands.sorted { $0.lowEdge < $1.lowEdge }
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            ruleId: try container.decode(Int.self, forKey: .ruleId),
+            bands: try container.decode([PriceIncrementBand].self, forKey: .bands)
+        )
+    }
+
     public func increment(forPrice price: Double) -> Double {
         let magnitude = abs(price)
         var chosen = bands[0].increment
@@ -297,15 +320,25 @@ public struct PriceIncrementRule: Sendable, Hashable, Codable {
     }
 
     public func snap(_ price: Double) -> Double {
+        guard price.isFinite else { return price }
         let step = increment(forPrice: price)
-        guard step > 0 else { return price }
-        return (price / step).rounded() * step
+        let snapped = OrderPriceGrid.snap(price, increment: step)
+        let postStep = increment(forPrice: snapped)
+        if postStep != step {
+            return OrderPriceGrid.snap(snapped, increment: postStep)
+        }
+        return snapped
     }
 }
 
 /// Immutable US instrument contract enforcing Keel's scope (US stocks, US ETFs, their listed options, and read-only US indices in USD).
 public struct Contract: Sendable, Hashable, Codable, Identifiable {
     private static let pennyPilotOptionRoots: Set<String> = ["SPY", "QQQ", "IWM"]
+
+    private static let knownReadOnlyIndexRoots: Set<String> = [
+        "SPX", "SPXW", "NDX", "NDXP", "RUT", "RUTW", "VIX", "VIXW",
+        "DJX", "OEX", "XSP", "TICK-NYSE", "TRIN-NYSE", "AD-NYSE", "VOL-NYSE"
+    ]
 
     private static let knownNonUSExchanges: Set<String> = [
         "AEB", "ASX", "BM", "BVME", "EBS", "FWB", "HKFE", "IBIS", "KSE", "KRX",
@@ -371,8 +404,12 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
 
         switch kind {
         case .option:
-            guard option != nil else {
+            guard let option else {
                 throw .invalidOptionSpecification("An option contract requires expiry, strike, and right.")
+            }
+            if Self.knownReadOnlyIndexRoots.contains(normalizedSymbol)
+                || (option.tradingClass.map { Self.knownReadOnlyIndexRoots.contains($0) } == true) {
+                throw .indexNotTradable(symbol: normalizedSymbol)
             }
         case .stock, .etf, .index:
             if option != nil {
@@ -640,28 +677,71 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
         )
     }
 
-    /// Normalizes a US stock/ETF/index symbol, converting share-class dots (`BRK.B`) to IB space notation (`BRK B`).
+    /// Normalizes a US stock/ETF/index symbol, converting share-class separators (`BRK.B`, `BRK-B`, `BRK/B`) to IB space notation (`BRK B`).
     public static func normalizeUSSymbol(_ raw: String) throws(DomainScopeError) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !trimmed.isEmpty else {
             throw .emptySymbol
         }
-        let dotReplaced = trimmed.replacingOccurrences(of: ".", with: " ")
-        let parts = dotReplaced.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !parts.isEmpty, parts.count <= 2 else {
-            throw .invalidSymbol(raw)
-        }
-        let allowedScalars = CharacterSet.uppercaseLetters.union(.decimalDigits).union(CharacterSet(charactersIn: "-"))
-        for part in parts {
-            guard !part.isEmpty,
-                  part.count <= 12,
-                  let first = part.unicodeScalars.first,
+        let alphanumeric = CharacterSet.uppercaseLetters.union(.decimalDigits)
+        func isValidTickerToken(_ token: String) -> Bool {
+            guard !token.isEmpty,
+                  token.count <= 12,
+                  let first = token.unicodeScalars.first,
                   CharacterSet.uppercaseLetters.contains(first),
-                  part.unicodeScalars.allSatisfy({ allowedScalars.contains($0) }) else {
+                  token.unicodeScalars.allSatisfy({ alphanumeric.contains($0) }) else {
+                return false
+            }
+            return true
+        }
+        func isSingleUppercaseLetter(_ token: String) -> Bool {
+            token.count == 1 && token.unicodeScalars.allSatisfy({ CharacterSet.uppercaseLetters.contains($0) })
+        }
+
+        let whitespaceParts = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+        if whitespaceParts.count == 2 {
+            guard isValidTickerToken(whitespaceParts[0]), isValidTickerToken(whitespaceParts[1]) else {
                 throw .invalidSymbol(raw)
             }
+            return "\(whitespaceParts[0]) \(whitespaceParts[1])"
         }
-        return parts.joined(separator: " ")
+        guard whitespaceParts.count == 1 else {
+            throw .invalidSymbol(raw)
+        }
+
+        let single = whitespaceParts[0]
+        if single.contains(".") || single.contains("/") {
+            let separator: Character = single.contains(".") ? "." : "/"
+            if (separator == "." && single.contains("/")) || single.contains("-") {
+                throw .invalidSymbol(raw)
+            }
+            let subparts = single.split(separator: separator, omittingEmptySubsequences: false).map(String.init)
+            guard subparts.count == 2,
+                  isValidTickerToken(subparts[0]),
+                  isSingleUppercaseLetter(subparts[1]) else {
+                throw .invalidSymbol(raw)
+            }
+            return "\(subparts[0]) \(subparts[1])"
+        }
+
+        if single.contains("-") {
+            let subparts = single.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+            guard subparts.count == 2, isValidTickerToken(subparts[0]) else {
+                throw .invalidSymbol(raw)
+            }
+            if isSingleUppercaseLetter(subparts[1]) {
+                return "\(subparts[0]) \(subparts[1])"
+            }
+            guard subparts[1].count >= 2, isValidTickerToken(subparts[1]) else {
+                throw .invalidSymbol(raw)
+            }
+            return "\(subparts[0])-\(subparts[1])"
+        }
+
+        guard isValidTickerToken(single) else {
+            throw .invalidSymbol(raw)
+        }
+        return single
     }
 
     private static func validateExchange(_ raw: String?, allowEmpty: Bool) throws(DomainScopeError) -> String? {
