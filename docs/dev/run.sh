@@ -81,9 +81,21 @@ main() {
     wait $p
   }
 
+  leftovers() {  # ends what an ended session left behind in <folder>: a stuck test keeps SwiftPM's lock and every later build waits for it
+    local p k d
+    for p in $(pgrep -x swift-test) $(pgrep -x swift-build); do
+      d=$(lsof -a -p $p -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)
+      [[ $d == $1 || $d == $1/* ]] || continue
+      k=($(pgrep -P $p)); kill $k $p 2>/dev/null; sleep 2; kill -KILL $k $p 2>/dev/null
+      say "ended a test or build that a session left behind in ${1:t}"
+    done
+    return 0
+  }
+
   gate() {  # gate <folder> <milestone> <kind> <tag>; the verdict is written to $L/<milestone>-<tag>-gate.txt
     local dir=$1 mm=$2 kind=$3 tag=$4 b t=1 a r=0 s=0 o snap sv="not needed" pre="$L/$2-$4"
     cd "$dir" || return 2
+    leftovers "$dir"
     tmo 1800 swift build --disable-sandbox -Xswiftc -warnings-as-errors > "$pre-build.log" 2>&1; b=$?
     if (( b == 0 )); then tmo 1500 swift test --disable-sandbox -Xswiftc -warnings-as-errors > "$pre-test.log" 2>&1; t=$?; else : > "$pre-test.log"; fi
     zsh docs/dev/accept.sh > "$pre-accept.log" 2>&1; a=$?
@@ -288,6 +300,7 @@ main() {
   if [[ -n $R ]] && ! alive lane; then
     KEEL_REPO="$REPO" KEEL_DEV_LOGS="$L" KEEL_REVIEW_DIR="$R" KEEL_AGY="$AGY" KEEL_MODEL="$MODEL" KEEL_POLL="$POLL" zsh "$SELF" lane >> "$L/lane.out" 2>&1 &
   fi
+  [[ -f "$REPO/docs/dev/watchdog.sh" ]] && zsh "$REPO/docs/dev/watchdog.sh" $$ "$L/run.log" "$REPO" $R >> "$L/watchdog.out" 2>&1 &
   audits=$(cat "$L/audits.txt" 2>/dev/null); audits=${audits:-0}
   say "run starts at $(git log --oneline -1)"
   while :; do
