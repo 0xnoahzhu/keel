@@ -12,3 +12,5 @@ and, for an interface milestone, `zsh scripts/snapshot.sh <folder>` followed by 
 Then write `docs/dev/reports/<milestone>.md`, at most 40 lines: what was built, the public interface, the tests, what is not done, questions.
 
 If `docs/dev/reports/<milestone>-gate.log` exists, an earlier attempt at this milestone failed the check: read it, look at what is already in the working tree, and repair that instead of starting again. Do not commit. Do not start the app with a window (rule 15).
+
+Stay inside this folder. This is an unattended run: your session is ended at once, and your work is left without a report, when one of your tools asks for a path outside the folder you were started in. So: no absolute path that leads elsewhere, no `..`, no link that leads out.

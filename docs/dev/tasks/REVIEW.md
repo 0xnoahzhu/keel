@@ -1,6 +1,6 @@
 # Task: review one milestone as a second engineer
 
-The prompt names the milestone. Its code is committed (find it with `git log --oneline` and `git show --stat <commit>`). You did not write it. You work in a separate copy of the repository; the author is already writing the next milestone, so change as little as a real defect needs.
+The prompt names the milestone. Its code is committed (find it with `git log --oneline` and `git show --stat <commit>`). You did not write it. You work in a full copy of the repository, with its own `.git` and its own `reference/`; the author is already writing the next milestone, so change as little as a real defect needs.
 
 Read `docs/dev/RULES.md`, the milestone's section in `docs/dev/PLAN.md`, its report in `docs/dev/reports/`, and the documents and mockup files it names. Then look for, in this order:
 1. Behaviour that differs from the documents or the mockup. Cite document and section.
@@ -11,3 +11,5 @@ Read `docs/dev/RULES.md`, the milestone's section in `docs/dev/PLAN.md`, its rep
 Spend at most 25 minutes. Repair what you find, the most serious first. Do not rewrite working code to your taste, do not rename public types, do not start the next milestone.
 
 Finish with the commands of `docs/dev/tasks/MILESTONE.md` passing, then write `docs/dev/reviews/<milestone>.md`, at most 40 lines: each finding (what, where, which document, repaired or left and why), the tests added, what you could not check. If you found nothing, say what you checked. Do not commit.
+
+Stay inside this folder. This is an unattended run: your session is ended at once, and your work is left without a report, when one of your tools asks for a path outside the folder you were started in. So: no absolute path that leads elsewhere, no `..`, no link that leads out.
