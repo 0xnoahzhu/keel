@@ -1,6 +1,6 @@
 #!/bin/zsh
 # The coordinator's unattended driver; docs/dev/README.md says what it does.
-# usage: KEEL_DEV_LOGS=<folder outside the repository> KEEL_WORK_DIR=<folder whose last part is keel-copies> [KEEL_SLOTS=4] zsh docs/dev/run.sh [status|lane|take <step>]
+# usage: KEEL_DEV_LOGS=<folder outside the repository> KEEL_WORK_DIR=<folder whose last part is keel-copies> [KEEL_SLOTS=4] zsh docs/dev/run.sh [status|lane|take <step>|extra <n>]
 #   without an argument: builds the steps of docs/dev/milestones.tsv, several at the same time, each session in its own full copy of
 #     the repository; docs/dev/needs.tsv gives the order and what each step waits for; a finished step goes into main as one commit,
 #     one after the other, checked again together with what others have built meanwhile
@@ -38,15 +38,17 @@ main() {
   [[ $K == /* && ${K:t} == keel-copies ]] || { print "KEEL_WORK_DIR must be an absolute path that ends in keel-copies"; return 2 }
   mkdir -p "$L/snap" "$L/relay" "$L/agy.d" "$K" || return 2
   cd "$REPO" || return 2
-  for k in done failed review-queue review-finished review-ready review-in review-seen; do touch "$L/$k.txt"; done
-  for k in main turn heavy agy; do touch "$L/$k.lock"; done
+  for k in done failed claims review-queue review-finished review-ready review-in review-seen; do touch "$L/$k.txt"; done
+  for k in main turn heavy agy claims; do touch "$L/$k.lock"; done
 
   say() { print -r -- "$(date '+%m-%d %H:%M:%S') $*" | tee -a "$L/run.log" }
   subject_of() { awk -F'\t' -v m="$1" '$1==m{print $2; exit}' "$TSV" }
   kind_of() { awk -F'\t' -v m="$1" '$1==m{gsub(/[ \r]+$/,"",$3); print $3; exit}' "$TSV" }
   scope_of() { subject_of "$1" | sed -n 's/^[a-z]*(\([^)]*\)).*/\1/p' }
   is_done() { grep -qxF -- "$1" "$L/done.txt" }
-  is_failed() { grep -qxF -- "$1" "$L/failed.txt" }
+  is_claimed() { grep -qxF -- "$1" "$L/claims.txt" }  # a place added with "extra" has it
+  is_failed() { grep -qxF -- "$1" "$L/failed.txt" && ! is_claimed "$1" }
+  given_up() { sort -u "$L/failed.txt" | while read -r n; do [[ -z $n ]] || is_claimed $n || print -r -- $n; done }
   all_ids() { awk -F'\t' 'NF>=3 && $1 !~ /^#/ {print $1}' "$TSV" }
   slot_id() { cat "$L/slot-$1.id" 2>/dev/null }
   slot_state() { cat "$L/slot-$1.state" 2>/dev/null }
@@ -65,7 +67,7 @@ main() {
     order=($(awk -F'\t' '$1 !~ /^#/ && $1 != "" {print $1}' "$NEEDS" 2>/dev/null) $(all_ids))
     for id in ${(u)order}; do
       [[ -n "$(kind_of $id)" ]] || continue
-      is_done $id && continue; is_failed $id && continue; busy $id && continue
+      is_done $id && continue; is_failed $id && continue; is_claimed $id && continue; busy $id && continue
       ok=1; for n in $(needs_of $id); do is_done $n || { ok=0; break }; done
       (( ok )) && { print -r -- $id; return 0 }
     done
@@ -415,7 +417,7 @@ main() {
       print "w$i $(slot_id $i) ${st[1,12]} ${n:+since $(date -r $n '+%H:%M')} | $(git -C "$K/w$i" status --porcelain -uall 2>/dev/null | grep -c .) files changed"
     done
     for i in "$L"/relay/*.(ask|taken)(N); do print "${${i:t}%.*}: ${${${i:e}/ask/waits for a Claude session}/taken/a Claude session has it} since $(date -r $i '+%H:%M')"; done
-    [[ -s "$L/failed.txt" ]] && print "given up: $(tr '\n' ' ' < "$L/failed.txt")"
+    [[ -n "$(given_up)" ]] && print "given up: $(given_up | tr '\n' ' ')"
     quota_text; quota; print "the five-hour quota resets at $(date -r $RESET '+%H:%M' 2>/dev/null); next to start: $(ready || print none)"
   }
 
@@ -424,7 +426,74 @@ main() {
     touch "$L/relay/$1.taken"; cat "$L/relay/$1.taken"; print -r -- "at the end: $L/relay/$1.done"; say "$1: taken by a Claude session"
   }
 
-  case $MODE in lane) review_lane; return $?;; status) status; return 0;; take) take "${2:?which step?}"; return $?;; esac
+  unclaim() { ( zsystem flock "$L/claims.lock"; for f in claims ${2:-failed}; do grep -vxF -- "$1" "$L/$f.txt" > "$L/$f.tmp"; mv "$L/$f.tmp" "$L/$f.txt"; done ) }
+  claim() {  # the claim stands first; then a look whether the run took the step in this very moment
+    local i
+    ( zsystem flock "$L/claims.lock"; print -r -- "$1" >> "$L/claims.txt"; print -r -- "$1" >> "$L/failed.txt" )
+    sleep 3
+    for i in {1..$SLOTS}; do [[ "$(slot_id $i)" == "$1" ]] && { unclaim "$1"; return 1 }; done
+    is_done "$1" && { unclaim "$1"; return 1 }
+    return 0
+  }
+  extra() {  # extra <n>: n more places beside a run that is going, without disturbing it. When the run ends for want of
+             # steps that only wait for these places, the added places finish and then go on as the run, with all places
+    local n=$1 s id p rc first last run stop=0 over=0 running
+    typeset -A pid crash has  # has: the step of a place; a worker removes slot-N.id itself when its step is in main
+    run=$(cat "$L/main.pid" 2>/dev/null)
+    [[ -n $run ]] && kill -0 $run 2>/dev/null || { print "no run is going"; return 8 }
+    p=$(cat "$L/extra.pid" 2>/dev/null); [[ -n $p ]] && kill -0 $p 2>/dev/null && { print "places have been added already (process $p)"; return 8 }
+    print -r -- $$ > "$L/extra.pid"
+    first=$((SLOTS+1)); last=$((SLOTS+n)); SLOTS=$last
+    [[ -f "$REPO/docs/dev/watchdog.sh" ]] && { zsh "$REPO/docs/dev/watchdog.sh" $$ "$L/run.log" $K/w{$first..$last} >> "$L/watchdog.out" 2>&1 & }
+    say "places $first to $last are added"
+    while :; do
+      running=0
+      for s in {$first..$last}; do
+        [[ -n ${pid[$s]} ]] || continue
+        id=${has[$s]}
+        if [[ -f "$L/slot-$s.rc" ]]; then
+          rc=$(cat "$L/slot-$s.rc"); rm -f "$L/slot-$s.rc" "$L/slot-$s.pid"; pid[$s]=""
+          case $rc in
+            0) unclaim "$id" ;;
+            4) unclaim "$id"; stop=1 ;;
+            *) unclaim "$id" claims; say "$id is given up (code $rc)" ;;
+          esac
+          rm -f "$L/slot-$s.id" "$L/slot-$s.state"
+        elif ! kill -0 ${pid[$s]} 2>/dev/null; then
+          sleep 1; [[ -f "$L/slot-$s.rc" ]] && continue
+          pid[$s]=""; crash[$s]=$(( ${crash[$s]:-0} + 1 )); say "$id: its process is gone; it starts again"
+          (( crash[$s] >= 3 )) && { unclaim "$id" claims; say "$id is given up: its process went three times"; rm -f "$L/slot-$s.id" "$L/slot-$s.state"; crash[$s]=0 }
+        else
+          running=$((running+1))
+        fi
+      done
+      [[ -f "$L/STOP" || -f "$L/STOP-NOW" ]] && stop=1
+      kill -0 $run 2>/dev/null || over=1
+      if (( stop || over )); then (( running == 0 )) && break; sleep $TICK; continue; fi
+      if [[ ! -f "$L/pre-hook.sh" && -z "$(git status --porcelain)" ]]; then
+        for s in {$first..$last}; do
+          [[ -n ${pid[$s]} ]] && continue
+          id=$(slot_id $s)
+          if [[ -n $id ]] && is_done "$id"; then unclaim "$id"; rm -f "$L/slot-$s.id" "$L/slot-$s.state"; id=""; fi
+          if [[ -z $id ]]; then
+            agy_room || (( $(relay_open) < RELAY )) || break
+            id=$(ready) || break
+            claim "$id" || continue
+            rm -f "$L/slot-$s.state"; print -r -- "$id" > "$L/slot-$s.id"
+          fi
+          rm -f "$L/slot-$s.rc"
+          ( work "$id" $s; print -r -- $? > "$L/slot-$s.rc" ) &
+          p=$!; pid[$s]=$p; has[$s]=$id; print -r -- $p > "$L/slot-$s.pid"; running=$((running+1)); sleep 2
+        done
+      fi
+      sleep $TICK
+    done
+    rm -f "$L/extra.pid"
+    if (( over && ! stop )); then say "the run had nothing left to start; the added places go on with all $last places"; KEEL_SLOTS=$last exec zsh "$SELF"; fi
+    say "the added places are closed"
+  }
+
+  case $MODE in lane) review_lane; return $?;; status) status; return 0;; take) take "${2:?which step?}"; return $?;; extra) extra "${2:-1}"; return $?;; esac
   p=$(cat "$L/main.pid" 2>/dev/null)
   if [[ -n $p && $p != $$ ]] && kill -0 $p 2>/dev/null; then say "a main run is going already (process $p)"; return 8; fi
   print -r -- $$ > "$L/main.pid"; rm -f "$L/main-finished" "$L/STOP" "$L/STOP-NOW"
@@ -437,6 +506,8 @@ main() {
     [[ $k == $K/* ]] && { kill $p 2>/dev/null; say "ended a session of an earlier run in ${k:t}" }
   done
   sleep 1; for s in "$L"/slot-*.rc(N); do rm -f "$s"; done
+  p=$(cat "$L/extra.pid" 2>/dev/null)
+  if [[ -z $p ]] || ! kill -0 $p 2>/dev/null; then for k in $(cat "$L/claims.txt"); do unclaim $k; done; fi  # places of an earlier run
   typeset -A pid crash
   [[ -f "$REPO/docs/dev/watchdog.sh" ]] && { zsh "$REPO/docs/dev/watchdog.sh" $$ "$L/run.log" "$REPO" $K/w{1..$SLOTS} $R >> "$L/watchdog.out" 2>&1 & }
   if [[ -n $RMODEL && -n $R ]] && ! alive lane; then zsh "$SELF" lane >> "$L/lane.out" 2>&1 & fi
@@ -496,7 +567,7 @@ main() {
     take_reviews
     if (( running == 0 )); then
       id=$(ready)
-      if [[ -z $id || "$(kind_of "$id")" == ib ]] && (( audits < AUDITS )) && [[ ! -f "$L/audit-dry" ]] && [[ ! -s "$L/failed.txt" ]]; then
+      if [[ -z $id || "$(kind_of "$id")" == ib ]] && (( audits < AUDITS )) && [[ ! -f "$L/audit-dry" ]] && [[ ! -s "$L/claims.txt" && -z "$(given_up)" ]]; then
         audits=$((audits+1)); print -r -- $audits > "$L/audits.txt"
         before=$(wc -l < "$TSV" | tr -d ' ')
         do_audit $audits; rc=$?
@@ -504,7 +575,8 @@ main() {
         [[ "$(wc -l < "$TSV" | tr -d ' ')" == "$before" ]] && : > "$L/audit-dry"
         continue
       fi
-      [[ -z $id ]] && { [[ -s "$L/failed.txt" ]] && rc=5; break }
+      [[ -z $id && -s "$L/claims.txt" ]] && { sleep $TICK; continue }  # an added place is still at work
+      [[ -z $id ]] && { [[ -n "$(given_up)" ]] && rc=5; break }
     fi
     sleep $TICK
   done
@@ -515,7 +587,7 @@ main() {
     if [[ -f scripts/make-app.sh ]]; then tmo 1200 zsh scripts/make-app.sh > "$L/make-app.log" 2>&1; say "scripts/make-app.sh ended with $?"; fi
     say "ALL DONE"
   else
-    say "ENDED EARLY with code $rc; given up: $(tr '\n' ' ' < "$L/failed.txt")"
+    say "ENDED EARLY with code $rc; given up: $(given_up | tr '\n' ' ')"
   fi
   say "$(git log --oneline | wc -l | tr -d ' ') commits; the last is $(git log --oneline -1); next step: $(ready || print none)"
   rm -f "$L/main.pid"

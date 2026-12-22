@@ -253,7 +253,7 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
 3. **Surfaces.** `A01` makes one file for every surface in the table below, with its final type name, wired to everything that opens it (page switch, menu, shortcut, toolbar, palette, overlay state of `KeelStore`), showing only its name on the right ground and in the right size. The step in the second column fills it and touches no other step's surface.
 4. **Pictures.** `SnapshotHarness.swift` joins one list per area, `Sources/KeelApp/<Area>/<Area>Snapshots.swift` (`static let cases`). `A01` creates all of them, empty except its own. A step adds cases to its own list only, and its lines at the end of `docs/dev/snapshots.tsv`.
 5. **Shared pieces.** Colours, controls, tables, menus, popovers and sheets come from `KeelUI` (`A13`), every chart from `ChartCanvasView` (`A12`). A piece that is missing there goes into the step's own folder, and the report says so.
-6. **The IB client** (`T09` to `T12`, `T20`) has targets of its own and needs nothing of the interface. Its steps are built in between, whenever a place is free and no other step is ready. The app does not depend on them.
+6. **The IB client** (`T09` to `T12`, `T20`) has targets of its own and needs nothing of the interface. Its steps are a chain of their own beside it. The app does not depend on them.
 7. **The computer is shared.** Always pass `--jobs 4` to `swift build` and `swift test`.
 
 | Surface, a file in `Sources/KeelApp/` that `A01` creates | Filled by |
