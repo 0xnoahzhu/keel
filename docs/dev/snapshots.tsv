@@ -77,3 +77,12 @@ A06	ticket-option
 A06	ticket-option-review
 A06	palette-default
 A06	palette-typed-order
+A07	options-chain
+A07	options-strategy-iron-condor
+A07	options-strategy-covered-call
+A07	options-ticket-review
+A07	options-contract-menu
+A07	options-held-contract-menu
+A07	options-exercise
+A07	options-columns
+A07	options-index
