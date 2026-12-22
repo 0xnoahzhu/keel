@@ -7,3 +7,7 @@ Every milestone of the plan has been built. Find what is still missing or wrong 
 3. Write `docs/dev/reports/AUDIT-<round>.md`, at most 150 lines: a table of what is missing, partly built or different from the mockup (feature; document or mockup file; what is there now; what is needed). No praise and no list of what is fine.
 4. For the gaps, add milestones: a subsection each in PLAN.md under a heading "Gap milestones, audit <round>", and a line each in `docs/dev/milestones.tsv`, inserted BEFORE the first line whose kind is `ib` (at the end if there is none). Ids G<round>1, G<round>2 and so on; kind `ui` or `logic`; group the gaps so that one milestone is about 30 minutes of work; at most 8 milestones a round, the most important first.
 If nothing is missing, add no milestone and say so in the report. Change nothing outside `docs/dev/`. Do not commit.
+
+## Noted by the coordinator while accepting the steps
+Check each; what still holds goes into the gap steps.
+- Sidebar: the icon of Trade is a line chart; the mockup draws two candlesticks (`reference/ui-shots/portfolio-positions-dark.png`).

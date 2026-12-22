@@ -103,7 +103,7 @@ public enum OffscreenRenderer {
             colorSpaceName: .calibratedRGB,
             bytesPerRow: 0,
             bitsPerPixel: 0
-        ) else {
+        )?.retagging(with: .sRGB) else {  // calibrated means the old generic RGB with gamma 1.8: the numbers in the file would be darker
             throw OffscreenRenderError.bitmapAllocationFailed
         }
         bitmap.size = targetSize
