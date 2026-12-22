@@ -458,6 +458,9 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
 - **Files:** `ViewModels/{TradeChartViewModel,ChartsGridViewModel}.swift`, `ReplayEngine.swift`, `Workspace/{LockScreenViewModel,AlertWindowViewModel,NotificationsViewModel}.swift` (they ask the broker themselves: through the hub now), `KeelApp/Trade/{TradePageViewController,ReplayTimelineBarView,ReplayCalendarPopover}.swift`, `KeelApp/Workspace/LockScreenCoverView.swift`, `KeelApp/Charts/`.
 - **Charts:** the bars that fit the width first, older ones when the user scrolls or zooms out to the left edge, live ones at the right; the interval menu, the hours and the comparison ask for their own series. Options have no daily, weekly or monthly bars at IB: those intervals are dimmed with the reason. Volume by price is IB's for the last five days and Keel's own for one chosen day.
 - **Replay:** a past day is a `TradeDate`; the candles are the one-minute bars of that day with its real sessions (`tradingSchedule`); positions, account and P&L come from `PastAccount`; a day whose fills are not known shows candles and `—`, and its cell in the calendar has no colour. The marks on the timeline come from Keel's own files. The simulated ledger holds the fills of the sample's past days, so the pictures of the replay stay.
+- **From the report of `T26` (2026-12-22):**
+  1. No trade date counts as known yet. The replay needs it: `OrderLedger.recordGatewayExecutions` is called with every complete answer of the broker for a day, once more after 8:00 PM Eastern, and the simulated ledger marks its past days.
+  2. For past days of the sample, `PastAccount` gives another day P&L and net liquidation than `CanonicalMarket.accountAt`, because the sample took them from an invented curve that its own fills and prices do not add up to. The computed figures are right: the pictures of the replay change with them, and the report says which. Today's figures of the sample fit with `countsCommissions: false`; the default stays true, because IB's average cost includes commissions.
 
 ### A18 — The Store, Lists, Strip and Portfolio from the Broker (`ui`, beside `A17`, `A19`, `A20`)
 - **Files:** `KeelStore.swift`, `MarketStripViewModel.swift`, `ViewModels/{WatchlistViewModel,PortfolioViewModel,AccountHeaderViewModel}.swift`, `Workspace/EngineText.swift`, `KeelApp/Trade/{ListPaneView,AddSymbolPopover}.swift`, `KeelApp/Portfolio/`.
@@ -493,6 +496,12 @@ The owner: "Develop in parallel wherever that is possible, to go faster". Severa
 - **Read:** `docs/dev/{RULES,ANSWERS}.md`, `Sources/KeelUI/Layers/KeelMenus.swift`, `Sources/KeelCore/CommandRouter.swift`, `Sources/KeelApp/{MainWindowController,MenuController,AppDelegate}.swift`, `design/docs/LIQUID-GLASS-RULES.md` (menus, windows).
 - **Snapshots:** no new names; all pictures stay as they are.
 - **Also (found on 2026-12-22, when several sessions tested at once):** the check in `Tests/KeelUITests/ChartCanvasTests.swift` that sixteen chart tiles are drawn in less than 100 ms measures the time on the clock and fails when the computer is busy. It measures the time of its own work instead (`clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)`), with the same limit.
+- **Also (from the reports of `A10`, `A14` and `A15`, 2026-12-22):**
+  1. The snapshot program crashed twice in `PaletteStandardRowView.draw` (a text attribute is nil), about once in 145 runs of `palette-default`. Find how the attribute can be nil (a row drawn while its model is replaced, a color or font that is not there yet), repair the cause, and prove it with a test that draws the row in that state.
+  2. A main window that is minimized or fully covered still refreshes. It does not (`NSWindow.occlusionState`); what changed meanwhile is there when it is seen again.
+  3. The heading of an index in the preview panel shows `Show SPY` and `Alert...` where the prototype has the sentence that an index cannot be traded (`peek-index`).
+  4. Text still cut off: the title of a rejected order in the narrow list (in both languages), a long company name in Add Symbol, the header behind the small alert window; in English also `5 streams max (shared with TWS)` beside the preview panel and long titles in the list of notifications.
+  5. In Chinese, the row for the regular session in the preview of an index has no progress bar; in English it has one.
 
 ### A22 — The Boundary Is Shut (`ui`, after `A17` to `A21`)
 - **Goal:** The compiler and the tests keep the invented market below the broker.
