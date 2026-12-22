@@ -12,11 +12,16 @@ import Testing
 @MainActor
 struct WorkspaceAndLockTests {
 
-    private func waitUntil(
-        _ condition: () -> Bool,
+    /// Moves the simulated time on in small steps until `condition` holds. One large step is not enough: a loop that is
+    /// between two waits when the time jumps begins its next wait after the jump, and nothing would wake it again.
+    private func advance(
+        _ clock: TestClock,
+        inStepsOf step: Duration,
+        until condition: () -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async {
         for _ in 0..<4_000 where !condition() {
+            clock.advance(by: step)
             try? await Task.sleep(for: .milliseconds(1))
         }
         #expect(condition(), sourceLocation: sourceLocation)
@@ -62,11 +67,10 @@ struct WorkspaceAndLockTests {
         await winCtrl.lockScreenCoverView.refreshLockStateAndCandles()
         #expect(!store.isLocked)
 
-        // Advance 2 more minutes (16 min since last activity -> exceeds 15 min timeout): background `start()` loop locks automatically.
-        let sleepersBefore = clock.pendingSleeperCount
-        await clock.waitForSleepers(atLeast: max(1, sleepersBefore))
-        clock.advance(by: .seconds(120))
-        await waitUntil { store.isLocked }
+        // Time goes on past 15 minutes since the last activity: the background `start()` loop locks by itself, and not sooner.
+        let almostIdle = clock.now
+        await advance(clock, inStepsOf: .seconds(1), until: { store.isLocked })
+        #expect(clock.now.timeIntervalSince(almostIdle) >= 60)
         winCtrl.syncFromStore()
         #expect(!winCtrl.lockScreenCoverView.isHidden)
         #expect(sounds.playedCues.contains(.lock))
@@ -222,13 +226,10 @@ struct WorkspaceAndLockTests {
         settingsCtrl.reloadFromViewModel()
         #expect(stocksVM.isSearchOpen)
 
-        var sleepers = clock.pendingSleeperCount
         stocksVM.type("brk.b")
         // Before 400 ms elapses, state is `.searching`.
         #expect(stocksVM.searchState == .searching("Searching\u{2026}"))
-        await clock.waitForSleepers(atLeast: sleepers + 1)
-        clock.advance(by: .milliseconds(400))
-        await waitUntil {
+        await advance(clock, inStepsOf: .milliseconds(100)) {
             if case .results = stocksVM.searchState { return true }
             return false
         }
@@ -238,11 +239,8 @@ struct WorkspaceAndLockTests {
         }
 
         // Built-in or already-added symbols show `"In the list"` and cannot be re-added.
-        sleepers = clock.pendingSleeperCount
         stocksVM.type("NVDA")
-        await clock.waitForSleepers(atLeast: sleepers + 1)
-        clock.advance(by: .milliseconds(400))
-        await waitUntil {
+        await advance(clock, inStepsOf: .milliseconds(100)) {
             if case .results(let rows) = stocksVM.searchState {
                 return rows.first?.symbol == "NVDA"
             }
@@ -256,11 +254,8 @@ struct WorkspaceAndLockTests {
         #expect(await stocksVM.add("NVDA") == false)
 
         // Search and add `MU` -> closes popover and selects `MU`.
-        sleepers = clock.pendingSleeperCount
         stocksVM.type("MU")
-        await clock.waitForSleepers(atLeast: sleepers + 1)
-        clock.advance(by: .milliseconds(400))
-        await waitUntil {
+        await advance(clock, inStepsOf: .milliseconds(100)) {
             if case .results(let rows) = stocksVM.searchState {
                 return rows.contains(where: { $0.symbol == "MU" })
             }
