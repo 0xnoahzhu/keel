@@ -28,3 +28,8 @@
 - T04, chart patterns: keep the corrected predicates; the mockup's were mistakes.
 - In general: where the mockup's script and a specification disagree on a rule or a formula, the specification wins and the report says so. Where they disagree on wording or layout, the mockup wins.
 - Rule 15 also means: tests and snapshot mode do not appear in the Dock, do not take the keyboard focus and do not show a menu bar (activation policy `prohibited`, never activate the app).
+
+## Added 2026-12-21, answers to the questions in the report of T05
+
+- Realized P&L per position: do not use `PnLSingle.realizedPNL`, IB's own texts disagree about its period. Today's realized P&L of a position is the sum of the realized P&L in the commission reports of today's executions (by Keel's trade date); the account's figure comes from the account-level P&L subscription. `T20` fills the model that way and lists the point as untested against a real Gateway; the simulated broker does the same.
+- Pin risk: keep it, with the thresholds as built. It is an addition to the mockup, so the interface shows it in the same place and style as the assignment warning, never as a second warning for the same contract.
