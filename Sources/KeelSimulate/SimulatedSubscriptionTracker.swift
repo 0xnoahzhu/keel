@@ -421,13 +421,20 @@ public struct SimulatedSubscriptionTracker: Sendable {
         var evictedQuoteIds = Set<String>()
         while quoteContracts.count + liveBarSubscriptions.count > marketDataLinesLimit {
             if preferringQuotesOverLiveBars {
-                if !quoteContracts.isEmpty {
+                // Keep the newly added/promoted quote (`quoteContracts.last`) alive:
+                // evict older quotes first when available, otherwise evict the oldest live-bar stream.
+                if quoteContracts.count > 1 {
                     let evicted = quoteContracts.removeFirst()
                     let key = Self.subscriptionKey(for: evicted)
                     quoteReaderCounts.removeValue(forKey: key)
                     evictedQuoteIds.insert(key)
                 } else if !liveBarSubscriptions.isEmpty {
                     liveBarSubscriptions.removeFirst()
+                } else if !quoteContracts.isEmpty {
+                    let evicted = quoteContracts.removeFirst()
+                    let key = Self.subscriptionKey(for: evicted)
+                    quoteReaderCounts.removeValue(forKey: key)
+                    evictedQuoteIds.insert(key)
                 } else {
                     break
                 }

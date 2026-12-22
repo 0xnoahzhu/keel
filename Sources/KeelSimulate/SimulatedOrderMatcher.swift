@@ -5,6 +5,7 @@ import KeelDomain
 public struct SimulatedWorkingOrderEntry: Sendable, Hashable {
     public var order: Order
     public var placedTick: Int
+    public var placedAt: Date?
     public var lastFillTick: Int?
     public var cancelRequestedTick: Int?
     public var pendingMarginRejectReason: String?
@@ -15,6 +16,7 @@ public struct SimulatedWorkingOrderEntry: Sendable, Hashable {
     public init(
         order: Order,
         placedTick: Int,
+        placedAt: Date? = nil,
         lastFillTick: Int? = nil,
         cancelRequestedTick: Int? = nil,
         pendingMarginRejectReason: String? = nil,
@@ -24,6 +26,7 @@ public struct SimulatedWorkingOrderEntry: Sendable, Hashable {
     ) {
         self.order = order
         self.placedTick = placedTick
+        self.placedAt = placedAt
         self.lastFillTick = lastFillTick
         self.cancelRequestedTick = cancelRequestedTick
         self.pendingMarginRejectReason = pendingMarginRejectReason
@@ -44,6 +47,8 @@ public struct SimulatedFillSlice: Sendable, Hashable {
     public let price: Double
     public let venue: String
     public let isComboLeg: Bool
+    public let auctionSession: SessionKind?
+    public let auctionTimestamp: Date?
 
     public init(
         orderId: String,
@@ -54,7 +59,9 @@ public struct SimulatedFillSlice: Sendable, Hashable {
         quantity: Int,
         price: Double,
         venue: String,
-        isComboLeg: Bool = false
+        isComboLeg: Bool = false,
+        auctionSession: SessionKind? = nil,
+        auctionTimestamp: Date? = nil
     ) {
         self.orderId = orderId
         self.ibOrderId = ibOrderId
@@ -65,6 +72,8 @@ public struct SimulatedFillSlice: Sendable, Hashable {
         self.price = price
         self.venue = venue
         self.isComboLeg = isComboLeg
+        self.auctionSession = auctionSession
+        self.auctionTimestamp = auctionTimestamp
     }
 }
 
@@ -99,8 +108,10 @@ public struct SimulatedTickMatchOutcome: Sendable {
 public struct SimulatedMatchContext: Sendable {
     public let tick: Int
     public let timestamp: Date?
+    public let previousTimestamp: Date?
     public let dayOffset: Int
     public let minuteET: Int
+    public let previousDayOffset: Int?
     public let previousMinuteET: Int?
     public let session: SessionKind
     public let isTradingDay: Bool
@@ -120,10 +131,42 @@ public struct SimulatedMatchContext: Sendable {
         accountCushion: Double,
         quoteForContract: @escaping @Sendable (Contract) -> Quote?
     ) {
+        self.init(
+            tick: tick,
+            timestamp: timestamp,
+            previousTimestamp: nil,
+            dayOffset: dayOffset,
+            minuteET: minuteET,
+            previousDayOffset: nil,
+            previousMinuteET: previousMinuteET,
+            session: session,
+            isTradingDay: isTradingDay,
+            regularCloseMinuteET: regularCloseMinuteET,
+            accountCushion: accountCushion,
+            quoteForContract: quoteForContract
+        )
+    }
+
+    public init(
+        tick: Int,
+        timestamp: Date? = nil,
+        previousTimestamp: Date? = nil,
+        dayOffset: Int,
+        minuteET: Int,
+        previousDayOffset: Int? = nil,
+        previousMinuteET: Int? = nil,
+        session: SessionKind,
+        isTradingDay: Bool,
+        regularCloseMinuteET: Int,
+        accountCushion: Double,
+        quoteForContract: @escaping @Sendable (Contract) -> Quote?
+    ) {
         self.tick = tick
         self.timestamp = timestamp
+        self.previousTimestamp = previousTimestamp
         self.dayOffset = dayOffset
         self.minuteET = minuteET
+        self.previousDayOffset = previousDayOffset
         self.previousMinuteET = previousMinuteET
         self.session = session
         self.isTradingDay = isTradingDay
@@ -133,18 +176,37 @@ public struct SimulatedMatchContext: Sendable {
     }
 
     public var isOpeningAuctionMoment: Bool {
-        guard isTradingDay, session == .regular else { return false }
-        if minuteET == 570 { return true }
-        if let prev = previousMinuteET, prev < 570, minuteET >= 570 { return true }
+        guard isTradingDay else { return false }
+        if session == .regular && minuteET == 570 {
+            return true
+        }
+        let openTimestamp = BarGenerator.easternTimestamp(dayOffset: dayOffset, minuteET: 570)
+        if let prevTs = previousTimestamp, let ts = timestamp {
+            return prevTs < openTimestamp && ts >= openTimestamp
+        }
+        if session == .regular,
+           let prev = previousMinuteET,
+           (previousDayOffset == nil || previousDayOffset == dayOffset),
+           prev < 570,
+           minuteET >= 570 {
+            return true
+        }
         return false
     }
 
     public var isClosingAuctionMoment: Bool {
         guard isTradingDay else { return false }
-        if minuteET >= regularCloseMinuteET && minuteET <= regularCloseMinuteET + 5 {
+        if minuteET == regularCloseMinuteET {
             return true
         }
-        if let prev = previousMinuteET, prev < regularCloseMinuteET, minuteET >= regularCloseMinuteET {
+        let closeTimestamp = BarGenerator.easternTimestamp(dayOffset: dayOffset, minuteET: regularCloseMinuteET)
+        if let prevTs = previousTimestamp, let ts = timestamp {
+            return prevTs < closeTimestamp && ts >= closeTimestamp
+        }
+        if let prev = previousMinuteET,
+           (previousDayOffset == nil || previousDayOffset == dayOffset),
+           prev < regularCloseMinuteET,
+           minuteET >= regularCloseMinuteET {
             return true
         }
         return false
@@ -169,11 +231,10 @@ public enum SimulatedOrderMatcher: Sendable {
         return rawTick > 0 ? rawTick : 0.01
     }
 
-    /// Snaps `rawPrice` onto `contract`'s valid price grid.
+    /// Snaps `rawPrice` onto `contract`'s valid price grid (handling option `$3.00` tier boundaries and exact tick decimals).
     public static func snapPrice(for contract: Contract, rawPrice: Double) -> Double {
         guard rawPrice.isFinite else { return 0.0 }
-        let inc = priceIncrement(for: contract, at: rawPrice)
-        return KDMath.rd(KDMath.jsRound(rawPrice / inc) * inc, 2)
+        return OrderPriceGrid.snap(rawPrice, contract: contract)
     }
 
     /// Computes initial snapped limit or initial trailing stop/trigger at the moment IB receives `request` (`SNAP MID`, `SNAP MKT`, `TRAIL`, `TRAIL LIMIT`, `TRAIL MIT`).
@@ -320,7 +381,7 @@ public enum SimulatedOrderMatcher: Sendable {
         case "MOC":
             return last
         case "MIDPRICE":
-            return KDMath.r2(capped(mid))
+            return KDMath.rd(capped(mid), 3)
         case "STP":
             return request.auxPrice ?? request.limitPrice ?? last
         case "STP LMT", "LIT":
@@ -525,7 +586,7 @@ public enum SimulatedOrderMatcher: Sendable {
             guard context.tick > entries[i].placedTick else { continue }
 
             // 5. Activate session-waiting non-trigger `PreSubmitted` orders once their session opens, and run stop adjustment / trailing ratchets.
-            if isSessionEligible(order: entries[i].order, context: context) {
+            if isSessionEligible(order: entries[i].order, placedAt: entries[i].placedAt, context: context) {
                 if entries[i].order.status == .preSubmitted,
                    entries[i].order.whyHeld == nil,
                    !isTriggerHeldOrderType(entries[i].order.orderType) {
@@ -552,15 +613,34 @@ public enum SimulatedOrderMatcher: Sendable {
 
             // 6. Good-after-time & server-side order conditions (`ORDER-TYPES.md` §5.3).
             if let goodAfter = entries[i].order.goodAfterTime,
-               let gateMinute = parseEasternTimeMinute(goodAfter),
-               context.minuteET < gateMinute {
-                continue
+               !goodAfter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !isGoodAfterReached(goodAfter, placedAt: entries[i].placedAt, context: context) {
+                    continue
+                }
+                if entries[i].order.whyHeld == "goodAfterTime" {
+                    let hasPendingSendCondition = !entries[i].order.conditions.isEmpty && !entries[i].order.conditionsCancelOrder
+                    let isTriggerHeld = isTriggerHeldOrderType(entries[i].order.orderType)
+                    let releasedStatus: IBOrderStatus = (hasPendingSendCondition || isTriggerHeld)
+                        ? .preSubmitted
+                        : .submitted
+                    let nextWhyHeld: String? = hasPendingSendCondition
+                        ? "condition"
+                        : (isTriggerHeld ? "trigger" : nil)
+                    let released = copyOrder(
+                        entries[i].order,
+                        status: releasedStatus,
+                        whyHeld: .some(nextWhyHeld)
+                    )
+                    entries[i].order = released
+                    recordOrderUpdate(released)
+                }
             }
 
             if !entries[i].order.conditions.isEmpty {
                 let conditionsMet = evaluateConditions(
                     entries[i].order.conditions,
                     ignoreRth: entries[i].order.conditionsIgnoreRth,
+                    anchorDate: entries[i].placedAt,
                     context: context
                 )
                 if entries[i].order.conditionsCancelOrder {
@@ -573,13 +653,14 @@ public enum SimulatedOrderMatcher: Sendable {
                         continue
                     }
                     if entries[i].order.whyHeld == "condition" {
-                        let releasedStatus: IBOrderStatus = isTriggerHeldOrderType(entries[i].order.orderType)
+                        let isTriggerHeld = isTriggerHeldOrderType(entries[i].order.orderType)
+                        let releasedStatus: IBOrderStatus = isTriggerHeld
                             ? .preSubmitted
                             : .submitted
                         let released = copyOrder(
                             entries[i].order,
                             status: releasedStatus,
-                            whyHeld: .some(nil)
+                            whyHeld: .some(isTriggerHeld ? "trigger" : nil)
                         )
                         entries[i].order = released
                         recordOrderUpdate(released)
@@ -593,7 +674,16 @@ public enum SimulatedOrderMatcher: Sendable {
 
             let tif = entries[i].order.tif
             if tif == .fok {
-                guard isSessionEligible(order: entries[i].order, context: context) else { continue }
+                guard isSessionEligible(order: entries[i].order, placedAt: entries[i].placedAt, context: context) else {
+                    if let expiryReason = expirationReasonIfEnded(
+                        order: entries[i].order,
+                        placedAt: entries[i].placedAt,
+                        context: context
+                    ) {
+                        cancelEntry(at: i, reason: expiryReason)
+                    }
+                    continue
+                }
                 let canFillInFull = entries[i].order.totalQuantity < 500 || entries[i].order.isCombo
                 let didFill = canFillInFull && attemptMatchAndFill(
                     index: i,
@@ -608,6 +698,12 @@ public enum SimulatedOrderMatcher: Sendable {
                 continue
             }
 
+            let participatedInOpeningAuction = (tif == .opg)
+                && isOpeningAuctionEligible(placedAt: entries[i].placedAt, context: context)
+            let orderTypeUpper = entries[i].order.orderType.uppercased()
+            let participatedInClosingAuction = (orderTypeUpper == "MOC" || orderTypeUpper == "LOC")
+                && isClosingAuctionEligible(placedAt: entries[i].placedAt, context: context)
+
             let matched = attemptMatchAndFill(
                 index: i,
                 entries: &entries,
@@ -616,11 +712,23 @@ public enum SimulatedOrderMatcher: Sendable {
                 recordOrderUpdate: recordOrderUpdate
             )
 
-            if tif == .ioc && isSessionEligible(order: entries[i].order, context: context) {
+            if tif == .ioc && isSessionEligible(order: entries[i].order, placedAt: entries[i].placedAt, context: context) {
                 if !matched {
                     cancelEntry(at: i, reason: "Cancelled by IBKR: Immediate or Cancel could not fill at once")
                 } else if entries[i].order.status != .filled {
                     cancelEntry(at: i, reason: "Cancelled by IBKR: Immediate or Cancel remainder")
+                }
+            } else if entries[i].order.status.isWorking {
+                if participatedInOpeningAuction && !matched {
+                    cancelEntry(at: i, reason: "Cancelled by IBKR: opening auction ended without a fill")
+                } else if participatedInClosingAuction && !matched {
+                    cancelEntry(at: i, reason: "Expired at the close (DAY order)")
+                } else if let expiryReason = expirationReasonIfEnded(
+                    order: entries[i].order,
+                    placedAt: entries[i].placedAt,
+                    context: context
+                ) {
+                    cancelEntry(at: i, reason: expiryReason)
                 }
             }
         }
@@ -669,15 +777,52 @@ public enum SimulatedOrderMatcher: Sendable {
 
     // MARK: - Private Matching, Ratchet, Session, and Condition Helpers
 
+    internal static func resolvedTradingHours(of order: Order) -> TradingHoursChoice {
+        order.effectiveTradingHoursChoice
+    }
+
+    private static func isOpeningAuctionEligible(
+        placedAt: Date?,
+        context: SimulatedMatchContext
+    ) -> Bool {
+        guard context.isOpeningAuctionMoment else { return false }
+        if let placedAt {
+            let openEnd = BarGenerator.easternTimestamp(dayOffset: context.dayOffset, minuteET: 570, second: 59)
+            if placedAt > openEnd {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func isClosingAuctionEligible(
+        placedAt: Date?,
+        context: SimulatedMatchContext
+    ) -> Bool {
+        guard context.isClosingAuctionMoment else { return false }
+        if let placedAt {
+            let closeEnd = BarGenerator.easternTimestamp(
+                dayOffset: context.dayOffset,
+                minuteET: context.regularCloseMinuteET,
+                second: 59
+            )
+            if placedAt > closeEnd {
+                return false
+            }
+        }
+        return true
+    }
+
     private static func isSessionEligible(
         order: Order,
+        placedAt: Date? = nil,
         context: SimulatedMatchContext
     ) -> Bool {
         if order.isCombo {
             return context.session == .regular
         }
         let type = order.orderType.uppercased()
-        let hours = TradingHoursChoice(rawValue: order.tradingHours) ?? (order.outsideRth ? .extended : .regular)
+        let hours = resolvedTradingHours(of: order)
 
         if order.contract.kind == .option {
             let optSchedule = BarGenerator.sessionSchedule(for: order.contract)
@@ -709,13 +854,13 @@ public enum SimulatedOrderMatcher: Sendable {
             }
         }
 
-        guard context.session != .closed else { return false }
         if order.tif == .opg {
-            return context.isOpeningAuctionMoment
+            return isOpeningAuctionEligible(placedAt: placedAt, context: context)
         }
         if type == "MOC" || type == "LOC" {
-            return context.isClosingAuctionMoment
+            return isClosingAuctionEligible(placedAt: placedAt, context: context)
         }
+        guard context.session != .closed else { return false }
         switch type {
         case "MKT", "MTL", "MIDPRICE", "TRAIL MIT", "MIT", "SNAP MKT":
             return context.session == .regular
@@ -848,7 +993,7 @@ public enum SimulatedOrderMatcher: Sendable {
         recordOrderUpdate: (Order) -> Void
     ) -> Bool {
         let order = entries[i].order
-        guard isSessionEligible(order: order, context: context) else { return false }
+        guard isSessionEligible(order: order, placedAt: entries[i].placedAt, context: context) else { return false }
 
         // Multi-leg `BAG` combination matching (`LMT` and `MKT`).
         if order.isCombo {
@@ -900,7 +1045,7 @@ public enum SimulatedOrderMatcher: Sendable {
                 }
 
             case "MIDPRICE":
-                let snappedMid = KDMath.r2(mid)
+                let snappedMid = KDMath.rd(mid, 3)
                 if let cap = order.limitPrice ?? order.marketCapPrice, cap > 0 {
                     if buy ? (snappedMid <= cap) : (snappedMid >= cap) {
                         fillPrice = snappedMid
@@ -1032,9 +1177,11 @@ public enum SimulatedOrderMatcher: Sendable {
         let remaining = currentOrder.remainingQuantity
         guard remaining > 0 else { return false }
 
-        // `>= 500`-unit partial fill rule (`core.js` line 292: `o.qty >= 500 && !o.filled ? floor(o.qty * 0.3) : rest`).
+        // `>= 500`-unit partial fill rule for continuous-session orders (`core.js` line 292: `o.qty >= 500 && !o.filled ? floor(o.qty * 0.3) : rest`);
+        // opening/closing auction orders (`OPG`, `MOC`, `LOC`) cross in a single print at the auction price.
+        let isAuctionOrder = (currentOrder.tif == .opg || type == "MOC" || type == "LOC")
         let sliceQuantity: Int
-        if currentOrder.totalQuantity >= 500 && currentOrder.filledQuantity == 0 {
+        if !isAuctionOrder && currentOrder.totalQuantity >= 500 && currentOrder.filledQuantity == 0 {
             sliceQuantity = max(1, min(remaining, Int(floor(Double(currentOrder.totalQuantity) * 0.3))))
         } else {
             sliceQuantity = remaining
@@ -1056,9 +1203,23 @@ public enum SimulatedOrderMatcher: Sendable {
             ? .filled
             : (currentOrder.status == .pendingCancel ? .pendingCancel : .submitted)
 
-        let venue = isOption
-            ? "CBOE"
-            : (currentOrder.contract.primaryExchange ?? "SMART")
+        let venue: String
+        if isOption {
+            venue = "CBOE"
+        } else if currentOrder.contract.exchange == "EARLY" || context.session == .early {
+            venue = "IBEOS"
+        } else {
+            venue = currentOrder.contract.primaryExchange ?? "SMART"
+        }
+
+        let auctionSession: SessionKind? = isAuctionOrder ? .regular : nil
+        let auctionTimestamp: Date? = isAuctionOrder
+            ? BarGenerator.easternTimestamp(
+                dayOffset: context.dayOffset,
+                minuteET: currentOrder.tif == .opg ? 570 : context.regularCloseMinuteET,
+                second: 0
+            )
+            : nil
 
         fillSlices.append(
             SimulatedFillSlice(
@@ -1070,7 +1231,9 @@ public enum SimulatedOrderMatcher: Sendable {
                 quantity: sliceQuantity,
                 price: resolvedFillPrice,
                 venue: venue,
-                isComboLeg: false
+                isComboLeg: false,
+                auctionSession: auctionSession,
+                auctionTimestamp: auctionTimestamp
             )
         )
 
@@ -1112,10 +1275,13 @@ public enum SimulatedOrderMatcher: Sendable {
             isMarketable = true
         } else if type == "LMT", let lim = order.limitPrice {
             if order.side == .buy {
+                // `lim` may be positive (net debit limit) or negative/zero (IB signed net-credit limit).
                 isMarketable = lim >= rawDebitMid
             } else {
-                let creditMid = abs(rawDebitMid)
-                isMarketable = lim <= creditMid
+                // `core.js` line 419 represents a net-credit spread with `side == .sell` and positive `lim` (demanded credit).
+                // The market's net credit is `-rawDebitMid` (negative when the spread actually costs a net debit).
+                let marketCreditMid = -rawDebitMid
+                isMarketable = lim <= marketCreditMid
             }
         } else {
             isMarketable = false
@@ -1152,7 +1318,7 @@ public enum SimulatedOrderMatcher: Sendable {
         }
 
         fillSlices.append(contentsOf: legSlices)
-        let netFillPrice = max(0.01, abs(rawDebitMid))
+        let netFillPrice = abs(rawDebitMid)
         let updated = copyOrder(
             order,
             filledQuantity: order.totalQuantity,
@@ -1170,6 +1336,7 @@ public enum SimulatedOrderMatcher: Sendable {
     private static func evaluateConditions(
         _ conditions: [OrderConditionSpec],
         ignoreRth: Bool,
+        anchorDate: Date? = nil,
         context: SimulatedMatchContext
     ) -> Bool {
         if !ignoreRth && context.session != .regular {
@@ -1179,7 +1346,7 @@ public enum SimulatedOrderMatcher: Sendable {
         var pendingAnd = true
 
         for cond in conditions {
-            let single = evaluateSingleCondition(cond, context: context)
+            let single = evaluateSingleCondition(cond, anchorDate: anchorDate, context: context)
             if let current = accumulator {
                 accumulator = pendingAnd ? (current && single) : (current || single)
             } else {
@@ -1192,6 +1359,7 @@ public enum SimulatedOrderMatcher: Sendable {
 
     private static func evaluateSingleCondition(
         _ cond: OrderConditionSpec,
+        anchorDate: Date?,
         context: SimulatedMatchContext
     ) -> Bool {
         let compareAbove = cond.operator == .above
@@ -1233,40 +1401,346 @@ public enum SimulatedOrderMatcher: Sendable {
             return compareAbove ? (cushionPct >= targetPct) : (cushionPct <= targetPct)
 
         case .time:
-            guard let timeText = cond.timeString,
-                  let targetMin = parseEasternTimeMinute(timeText) else {
+            guard let timeText = cond.timeString else {
                 return false
             }
-            return compareAbove ? (context.minuteET >= targetMin) : (context.minuteET <= targetMin)
+            let nowTs = context.timestamp
+                ?? BarGenerator.easternTimestamp(dayOffset: context.dayOffset, minuteET: context.minuteET)
+            guard let targetTs = resolveEasternTimeSpecification(
+                timeText,
+                anchorDate: anchorDate ?? nowTs
+            ) else {
+                return false
+            }
+            return compareAbove ? (nowTs >= targetTs) : (nowTs <= targetTs)
         }
     }
 
-    internal static func parseEasternTimeMinute(_ raw: String) -> Int? {
+    private static func isGoodAfterReached(
+        _ raw: String,
+        placedAt: Date?,
+        context: SimulatedMatchContext
+    ) -> Bool {
+        let nowTs = context.timestamp
+            ?? BarGenerator.easternTimestamp(dayOffset: context.dayOffset, minuteET: context.minuteET)
+        guard let targetTs = resolveEasternTimeSpecification(raw, anchorDate: placedAt ?? nowTs) else {
+            return false
+        }
+        return nowTs >= targetTs
+    }
+
+    /// Parses either a full IB Eastern date-time (`"20261207 10:00:00 US/Eastern"`, `"20261207-10:00:00"`, `"2026-12-07 10:00"`)
+    /// or an Eastern time-of-day (`"9:35 AM"`, `"14:30"`) anchored to `anchorDate`'s active `HOURS-SPEC` trade date (`8:00 PM` ET roll).
+    internal static func resolveEasternTimeSpecification(
+        _ raw: String,
+        anchorDate: Date
+    ) -> Date? {
+        guard let parsed = parseEasternDateAndClock(raw) else { return nil }
+        if let explicitDate = parsed.calendarDate {
+            return explicitDate.easternDate(minuteOfDay: parsed.minuteET, second: parsed.second)
+        }
+        let tradeDate = SessionSchedule.usEquities.tradeDate(at: anchorDate)
+        let isPriorEveningSession = parsed.minuteET >= 1_200
+            || (tradeDate.weekday == .monday && parsed.minuteET >= 1_080)
+        let targetCalendarDate = isPriorEveningSession
+            ? tradeDate.addingCalendarDays(-1)
+            : tradeDate
+        return targetCalendarDate.easternDate(minuteOfDay: parsed.minuteET, second: parsed.second)
+    }
+
+    internal static func parseEasternDateAndClock(
+        _ raw: String
+    ) -> (calendarDate: TradeDate?, minuteET: Int, second: Int)? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        // Support `"HH:MM AM/PM"`, `"HH:MM"`, or IB `"YYYYMMDD HH:MM:SS US/Eastern"`.
-        let upper = trimmed.uppercased()
-        var isPM = false
-        var isAM = false
-        var cleaned = upper
-        if cleaned.contains("PM") {
-            isPM = true
-            cleaned = cleaned.replacingOccurrences(of: "PM", with: "")
-        } else if cleaned.contains("AM") {
-            isAM = true
-            cleaned = cleaned.replacingOccurrences(of: "AM", with: "")
+
+        // Normalize IB hyphenated `"YYYYMMDD-HH:MM:SS"` while keeping ISO `"YYYY-MM-DD HH:MM:SS"` intact.
+        var normalized = trimmed
+        if normalized.count >= 14,
+           let dashIdx = normalized.firstIndex(of: "-"),
+           normalized.distance(from: normalized.startIndex, to: dashIdx) == 8,
+           normalized.prefix(8).allSatisfy(\.isNumber) {
+            normalized.replaceSubrange(dashIdx...dashIdx, with: " ")
         }
-        let tokens = cleaned.split(whereSeparator: \.isWhitespace)
-        guard let clockToken = tokens.first(where: { $0.contains(":") }) ?? tokens.first else {
+
+        let rawTokens = normalized.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !rawTokens.isEmpty else { return nil }
+
+        var explicitDate: TradeDate?
+        let first = rawTokens[0]
+        if first.count == 8, first.allSatisfy(\.isNumber) {
+            guard let td = TradeDate(yyyymmdd: first) else { return nil }
+            explicitDate = td
+        } else if first.contains("-") {
+            let dp = first.split(separator: "-")
+            if dp.count == 3,
+               let y = Int(dp[0]),
+               let m = Int(dp[1]),
+               let d = Int(dp[2]),
+               (1990...2100).contains(y),
+               (1...12).contains(m),
+               (1...31).contains(d) {
+                let td = TradeDate(year: y, month: m, day: d)
+                guard td.year == y && td.month == m && td.day == d else { return nil }
+                explicitDate = td
+            } else {
+                return nil
+            }
+        }
+
+        var clockIndex: Int?
+        for (idx, tok) in rawTokens.enumerated() {
+            if idx == 0 && explicitDate != nil { continue }
+            let upper = tok.uppercased()
+            if tok.contains(":") || upper.hasSuffix("AM") || upper.hasSuffix("PM") || (rawTokens.count == 1 && explicitDate == nil) {
+                clockIndex = idx
+                break
+            }
+        }
+        guard let cIdx = clockIndex else { return nil }
+
+        var clockPart = rawTokens[cIdx].uppercased()
+        var isAM = false
+        var isPM = false
+        if clockPart.hasSuffix("AM") {
+            isAM = true
+            clockPart = String(clockPart.dropLast(2))
+        } else if clockPart.hasSuffix("PM") {
+            isPM = true
+            clockPart = String(clockPart.dropLast(2))
+        } else if cIdx + 1 < rawTokens.count {
+            let nextUpper = rawTokens[cIdx + 1].trimmingCharacters(in: .punctuationCharacters).uppercased()
+            if nextUpper == "AM" {
+                isAM = true
+            } else if nextUpper == "PM" {
+                isPM = true
+            }
+        }
+
+        let parts = clockPart.split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...3).contains(parts.count),
+              let rawHour = Int(parts[0]) else {
             return nil
         }
-        let parts = clockToken.split(separator: ":")
-        guard let hourRaw = parts.first, var hour = Int(hourRaw) else { return nil }
-        let minute = parts.count >= 2 ? (Int(parts[1]) ?? 0) : 0
-        guard (0...23).contains(hour), (0...59).contains(minute) else { return nil }
-        if isPM && hour < 12 { hour += 12 }
-        if isAM && hour == 12 { hour = 0 }
-        return hour * 60 + minute
+        let minute: Int
+        if parts.count >= 2 {
+            guard let m = Int(parts[1]), (0...59).contains(m) else { return nil }
+            minute = m
+        } else {
+            minute = 0
+        }
+        let second: Int
+        if parts.count == 3 {
+            guard let s = Int(parts[2]), (0...59).contains(s) else { return nil }
+            second = s
+        } else {
+            second = 0
+        }
+
+        let hour24: Int
+        if isAM || isPM {
+            guard (1...12).contains(rawHour) else { return nil }
+            if isAM {
+                hour24 = (rawHour == 12) ? 0 : rawHour
+            } else {
+                hour24 = (rawHour == 12) ? 12 : (rawHour + 12)
+            }
+        } else {
+            guard (0...23).contains(rawHour) else { return nil }
+            hour24 = rawHour
+        }
+
+        return (explicitDate, hour24 * 60 + minute, second)
+    }
+
+    internal static func parseEasternTimeMinute(_ raw: String) -> Int? {
+        parseEasternDateAndClock(raw)?.minuteET
+    }
+
+    // MARK: - Session-End `Early`, `DAY`, and `GTD` Order Expiration (`HOURS-SPEC.md` §2, `ORDER-TYPES.md` §5.3)
+
+    private static func expirationReasonIfEnded(
+        order: Order,
+        placedAt: Date?,
+        context: SimulatedMatchContext
+    ) -> String? {
+        guard let nowTs = context.timestamp else { return nil }
+        let anchorPlacedAt = placedAt ?? nowTs
+        let hours = resolvedTradingHours(of: order)
+
+        if hours == .early {
+            if let earlyEnd = nextEarlySessionEnd(after: anchorPlacedAt), nowTs >= earlyEnd {
+                return "Cancelled by IBKR: Early session ended at 9:00 PM ET"
+            }
+            return nil
+        }
+
+        if order.tif == .day {
+            if let dayEnd = nextDaySessionClose(for: order, hours: hours, after: anchorPlacedAt), nowTs >= dayEnd {
+                return "Expired at the close (DAY order)"
+            }
+            return nil
+        }
+
+        if order.tif == .gtd,
+           let gtdRaw = order.goodTillDate?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !gtdRaw.isEmpty,
+           let gtdEnd = resolveGoodTillDateDeadline(gtdRaw, for: order, hours: hours, referenceDate: anchorPlacedAt),
+           nowTs >= gtdEnd {
+            return "Expired (Good-Till-Date reached)"
+        }
+
+        return nil
+    }
+
+    private static func nextEarlySessionEnd(after placedAt: Date) -> Date? {
+        let startOffset = EasternWallTime(date: placedAt).calendarDate.mockDayOffset
+        for d in startOffset...(startOffset + 14) {
+            guard BarGenerator.isTradingDay(dayOffset: d + 1) else { continue }
+            let endTs = BarGenerator.easternTimestamp(dayOffset: d, minuteET: 1_260)
+            if endTs > placedAt {
+                return endTs
+            }
+        }
+        return nil
+    }
+
+    private static func nextDaySessionClose(
+        for order: Order,
+        hours: TradingHoursChoice,
+        after placedAt: Date
+    ) -> Date? {
+        let startOffset = EasternWallTime(date: placedAt).calendarDate.mockDayOffset
+        if order.contract.kind == .option {
+            let optSchedule = BarGenerator.sessionSchedule(for: order.contract)
+            for d in startOffset...(startOffset + 14) {
+                let td = TradeDate(mockDayOffset: d)
+                guard optSchedule.isTradingDay(td) else { continue }
+                let closeMin: Int
+                if hours == .extended && optSchedule.hasExtendedSessions {
+                    closeMin = optSchedule.afterHoursCloseMinute(on: td) ?? optSchedule.defaultExtendedCloseMinute
+                } else {
+                    closeMin = optSchedule.regularCloseMinute(on: td) ?? 960
+                }
+                let closeTs = td.easternDate(minuteOfDay: closeMin, second: 0)
+                if closeTs > placedAt {
+                    return closeTs
+                }
+            }
+            return nil
+        }
+
+        for d in startOffset...(startOffset + 14) {
+            guard BarGenerator.isTradingDay(dayOffset: d) else { continue }
+            let regClose = BarGenerator.closeMinuteET(dayOffset: d)
+            let closeMin = (hours == .regular) ? regClose : (regClose + 240)
+            let closeTs = BarGenerator.easternTimestamp(dayOffset: d, minuteET: closeMin)
+            if closeTs > placedAt {
+                return closeTs
+            }
+        }
+        return nil
+    }
+
+    internal static func resolveGoodTillDateDeadline(
+        _ raw: String,
+        for order: Order,
+        hours: TradingHoursChoice,
+        referenceDate: Date
+    ) -> Date? {
+        if let full = parseEasternDateAndClock(raw), let explicitDate = full.calendarDate {
+            return explicitDate.easternDate(minuteOfDay: full.minuteET, second: full.second)
+        }
+        let refTradeDate = EasternWallTime(date: referenceDate).calendarDate
+        guard let targetDate = parseDateOnlyGoodTillDate(raw, referenceTradeDate: refTradeDate) else {
+            return nil
+        }
+        let d = targetDate.mockDayOffset
+        if order.contract.kind == .option {
+            let optSchedule = BarGenerator.sessionSchedule(for: order.contract)
+            let closeMin: Int
+            if !optSchedule.isTradingDay(targetDate) {
+                closeMin = 975
+            } else if hours == .extended && optSchedule.hasExtendedSessions {
+                closeMin = optSchedule.afterHoursCloseMinute(on: targetDate) ?? optSchedule.defaultExtendedCloseMinute
+            } else {
+                closeMin = optSchedule.regularCloseMinute(on: targetDate) ?? 960
+            }
+            return targetDate.easternDate(minuteOfDay: closeMin, second: 0)
+        }
+        let closeMin: Int
+        if !BarGenerator.isTradingDay(dayOffset: d) {
+            closeMin = (hours == .regular) ? 960 : 1_200
+        } else {
+            let regClose = BarGenerator.closeMinuteET(dayOffset: d)
+            closeMin = (hours == .regular) ? regClose : (regClose + 240)
+        }
+        return targetDate.easternDate(minuteOfDay: closeMin, second: 0)
+    }
+
+    internal static func parseDateOnlyGoodTillDate(
+        _ raw: String,
+        referenceTradeDate: TradeDate
+    ) -> TradeDate? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.count == 8, trimmed.allSatisfy(\.isNumber) {
+            return TradeDate(yyyymmdd: trimmed)
+        }
+        let dashParts = trimmed.split(separator: "-")
+        if dashParts.count == 3,
+           let y = Int(dashParts[0]),
+           let m = Int(dashParts[1]),
+           let d = Int(dashParts[2]),
+           (1990...2100).contains(y),
+           (1...12).contains(m),
+           (1...31).contains(d) {
+            let td = TradeDate(year: y, month: m, day: d)
+            return (td.year == y && td.month == m && td.day == d) ? td : nil
+        }
+        let weekdayMap: [String: TradeDate.Weekday] = [
+            "SUN": .sunday, "SUNDAY": .sunday,
+            "MON": .monday, "MONDAY": .monday,
+            "TUE": .tuesday, "TUES": .tuesday, "TUESDAY": .tuesday,
+            "WED": .wednesday, "WEDNESDAY": .wednesday,
+            "THU": .thursday, "THUR": .thursday, "THURS": .thursday, "THURSDAY": .thursday,
+            "FRI": .friday, "FRIDAY": .friday,
+            "SAT": .saturday, "SATURDAY": .saturday
+        ]
+        if let targetWeekday = weekdayMap[trimmed.uppercased()] {
+            for offset in 0...7 {
+                let candidate = referenceTradeDate.addingCalendarDays(offset)
+                if candidate.weekday == targetWeekday {
+                    return candidate
+                }
+            }
+        }
+        let monthMap: [String: Int] = [
+            "JAN": 1, "JANUARY": 1, "FEB": 2, "FEBRUARY": 2, "MAR": 3, "MARCH": 3,
+            "APR": 4, "APRIL": 4, "MAY": 5, "JUN": 6, "JUNE": 6,
+            "JUL": 7, "JULY": 7, "AUG": 8, "AUGUST": 8, "SEP": 9, "SEPT": 9, "SEPTEMBER": 9,
+            "OCT": 10, "OCTOBER": 10, "NOV": 11, "NOVEMBER": 11, "DEC": 12, "DECEMBER": 12
+        ]
+        let tokens = trimmed
+            .replacingOccurrences(of: ",", with: " ")
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+        guard (tokens.count == 2 || tokens.count == 3),
+              let month = monthMap[tokens[0].uppercased()],
+              let day = Int(tokens[1]),
+              (1...31).contains(day) else {
+            return nil
+        }
+        let year: Int
+        if tokens.count == 3 {
+            guard let explicitYear = Int(tokens[2]), (1990...2100).contains(explicitYear) else { return nil }
+            year = explicitYear
+        } else {
+            let candidate = TradeDate(year: referenceTradeDate.year, month: month, day: day)
+            year = (candidate < referenceTradeDate.addingCalendarDays(-30)) ? (referenceTradeDate.year + 1) : referenceTradeDate.year
+        }
+        let built = TradeDate(year: year, month: month, day: day)
+        return (built.year == year && built.month == month && built.day == day) ? built : nil
     }
 
     // MARK: - Immutable `Order` Copy Helper

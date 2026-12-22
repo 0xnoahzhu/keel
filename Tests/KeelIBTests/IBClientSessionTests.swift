@@ -49,6 +49,7 @@ private actor HarnessWirePeer {
 private actor RecordedRequestSink {
     private var requests: [IBRequest] = []
     private var countWaiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    private var nonHeartbeatWaiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
 
     func append(_ request: IBRequest) {
         requests.append(request)
@@ -61,6 +62,14 @@ private actor RecordedRequestSink {
             }
             return false
         }
+        let currentNonHeartbeat = requests.reduce(0) { $0 + ($1 == .reqCurrentTime ? 0 : 1) }
+        nonHeartbeatWaiters.removeAll { waiter in
+            if currentNonHeartbeat >= waiter.target {
+                ready.append(waiter.continuation)
+                return true
+            }
+            return false
+        }
         for cont in ready {
             cont.resume()
         }
@@ -68,6 +77,10 @@ private actor RecordedRequestSink {
 
     func all() -> [IBRequest] {
         requests
+    }
+
+    func nonHeartbeatRequests() -> [IBRequest] {
+        requests.filter { $0 != .reqCurrentTime }
     }
 
     func count() -> Int {
@@ -87,6 +100,21 @@ private actor RecordedRequestSink {
                 continuation.resume()
             } else {
                 countWaiters.append((target, continuation))
+            }
+        }
+    }
+
+    func waitForNonHeartbeatCount(_ target: Int) async {
+        let initialCount = requests.reduce(0) { $0 + ($1 == .reqCurrentTime ? 0 : 1) }
+        if initialCount >= target {
+            return
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let current = requests.reduce(0) { $0 + ($1 == .reqCurrentTime ? 0 : 1) }
+            if current >= target {
+                continuation.resume()
+            } else {
+                nonHeartbeatWaiters.append((target, continuation))
             }
         }
     }
@@ -790,6 +818,9 @@ struct IBClientSessionTests {
         )
 
         await sink.waitForCount(8)
+        // Park the initial 30 s heartbeat sleeper at `t = 0` so `12.0 s + 18.0 s == 30.0 s` deterministically exercises
+        // a concurrent `reqCurrentTime` heartbeat alongside `1101` subscription replay.
+        await clock.waitForSleepers(atLeast: 1)
         await sink.clear()
 
         // --- Outage 1: `1100` -> `1102` (data maintained by IB Gateway) ---
@@ -870,8 +901,11 @@ struct IBClientSessionTests {
             // 8 standing/market-data subscriptions + `reqAllOpenOrders` + `reqExecutions` = 10 replayed requests.
             #expect(replayed.count == 10)
         }
-        await sink.waitForCount(10)
-        let replayedWire = await sink.all()
+        // Note: `12.0 s + 18.0 s == 30.0 s`, which also fires the 30 s `reqCurrentTime` heartbeat probe when the
+        // initial heartbeat sleeper parked at `t = 0`; wait for all 10 non-heartbeat replayed subscription requests.
+        await sink.waitForNonHeartbeatCount(10)
+        let replayedWire = await sink.nonHeartbeatRequests()
+        #expect(replayedWire.count == 10)
         #expect(replayedWire.contains { if case .reqMarketDataType(let r) = $0 { return r.marketDataType == 4 }; return false })
         #expect(replayedWire.contains(.reqPositions))
         #expect(replayedWire.contains { if case .reqPnL = $0 { return true }; return false })
@@ -911,8 +945,8 @@ struct IBClientSessionTests {
 
         let reconnectedSnap = try await client.reconnect(using: pair2.client)
         #expect(reconnectedSnap.nextValidOrderId == 88)
-        await sink2.waitForCount(10)
-        #expect(await sink2.count() == 10)
+        await sink2.waitForNonHeartbeatCount(10)
+        #expect((await sink2.nonHeartbeatRequests()).count == 10)
 
         await client.disconnect()
     }

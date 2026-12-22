@@ -10,7 +10,8 @@ import KeelDomain
 /// `BrokerDataBudget` meters, and outage freeze + reconnect catch-up bar/fill counts (`PLAN.md` §1.2 & T14).
 public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     public static let defaultTickInterval: Duration = .milliseconds(1_500)
-    private static let maxAutomaticCatchUpTicksPerWake = 64
+    /// Full per-tick catch-up window (`600` ticks = `15` minutes at `1.5 s`, covering 2-minute nightly restarts and 10-minute outages without dropping ticks).
+    private static let maxAutomaticCatchUpTicksPerWake = 600
 
     // MARK: - Internal Session Ledger State
 
@@ -61,6 +62,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var outageRetryAttempts: Int = 0
     private var outageFrozenOverrides: [String: Double]?
     private var clockBaselineTimestamp: Date
+    private var lastObservedClockNow: Date
+    private var lastSimulationTimestamp: Date
+    private var tickTimestamps: [Int: Date] = [:]
+    private var lastEvaluatedTimestamp: Date?
+    private var lastEvaluatedDayOffset: Int = CanonicalMarket.canonicalDayOffset
     private var lastEvaluatedMinuteET: Int = CanonicalMarket.canonicalMinuteET
 
     private var subscriptions = SimulatedSubscriptionTracker()
@@ -96,9 +102,16 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         gatewayVersionLabel: String? = nil
     ) {
         _ = accountMode
+        let startNow = clock.now
+        let startWall = EasternWallTime(date: startNow)
         self.clock = clock
-        self.clockBaselineTimestamp = clock.now
-        self.lastEvaluatedMinuteET = EasternWallTime(date: clock.now).minuteOfDay
+        self.clockBaselineTimestamp = startNow
+        self.lastObservedClockNow = startNow
+        self.lastSimulationTimestamp = startNow
+        self.tickTimestamps = [0: startNow]
+        self.lastEvaluatedTimestamp = startNow
+        self.lastEvaluatedDayOffset = startWall.calendarDate.mockDayOffset
+        self.lastEvaluatedMinuteET = startWall.minuteOfDay
         self.tickInterval = tickInterval
         let (sec, atto) = tickInterval.components
         let computedSeconds = Double(sec) + Double(atto) * 1e-18
@@ -143,7 +156,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         self.holdingsByKey = initialHoldings
         self.holdingKeyOrder = initialOrder
         let initialWorking = CanonicalMarket.openOrders.map { ord in
-            SimulatedWorkingOrderEntry(order: ord, placedTick: -1)
+            SimulatedWorkingOrderEntry(order: ord, placedTick: -1, placedAt: startNow)
         }
         self.workingEntries = initialWorking
         let initialCompleted = CanonicalMarket.completedOrdersToday
@@ -264,11 +277,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         } else {
             priceOverrides.removeValue(forKey: key)
         }
+        syncEventHubValuationSnapshot()
     }
 
     /// Clears all explicit test price overrides.
     public func clearPriceOverrides() {
         priceOverrides.removeAll()
+        syncEventHubValuationSnapshot()
     }
 
     // MARK: - KeelBroker: Connection & Event Stream
@@ -326,10 +341,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         outageRetryAttempts = 0
         outageFrozenOverrides = nil
         let brokenGateway = buildGatewayInfoSnapshot()
-        eventHub.modifyState { snapshot in
-            snapshot.gatewayInfo = brokenGateway
-        }
-        eventHub.publish(.connectionChanged(.disconnected))
+        eventHub.publish([
+            .connectionChanged(.disconnected),
+            .gatewayInfoUpdated(brokenGateway)
+        ])
     }
 
     public func connectionState() async -> BrokerConnectionState {
@@ -427,7 +442,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let now = currentSimulationTimestamp(forTick: currentTick)
         emitBudgetSnapshot(asOf: now)
 
-        guard isConnectionUp else { return }
+        guard isConnectionUp, !isExplicitlyDisconnected, !subscriptions.isPausedByCompetingSession else { return }
         let levelCount = sub?.rows ?? max(1, rows)
         let book = ChainAndBookGenerator.orderBook(
             contract: contract,
@@ -450,12 +465,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let now = currentSimulationTimestamp(forTick: currentTick)
         emitBudgetSnapshot(asOf: now)
 
-        guard added, isConnectionUp else { return }
-        if let latest = ChainAndBookGenerator.timeAndSales(
-            contract: contract,
-            tick: effectiveQuoteTick,
-            count: 1
-        ).first {
+        guard added, isConnectionUp, !isExplicitlyDisconnected, !subscriptions.isPausedByCompetingSession else { return }
+        if let latest = latestActiveTradePrint(
+            for: contract,
+            atTick: effectiveQuoteTick,
+            timestamp: now
+        ) {
             eventHub.publish(.tradePrint(contractId: contract.id, print: latest))
         }
     }
@@ -482,7 +497,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
 
         let now = currentSimulationTimestamp(forTick: currentTick)
-        if keepUpToDate {
+        let supportsLiveBars = !(contract.kind == .option && !interval.isIntraday)
+        if keepUpToDate && supportsLiveBars {
             let registration = subscriptions.registerLiveBars(
                 contract: contract,
                 interval: interval,
@@ -503,7 +519,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             extendedHours: extendedHours
         )
         if keepUpToDate,
-           isLiveBarSessionOpen(for: contract, extendedHours: extendedHours, atTick: effectiveQuoteTick),
+           supportsLiveBars,
+           isLiveBarSessionActive(contract: contract, extendedHours: extendedHours, at: now),
            query.tradeDate == nil,
            query.untilMinuteET == nil,
            query.endTimestamp == nil,
@@ -538,7 +555,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             throw BrokerError.unknownSymbol(contract.symbol)
         }
         return BarGenerator.volumeProfile(
-            symbol: contract.symbol,
+            contract: contract,
             regularHoursOnly: regularHoursOnly
         )
     }
@@ -657,36 +674,37 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 message: "What-if margin preview is not supported for combination orders on this Gateway version (360)."
             )
         }
-        return computeWhatIfPreview(for: request)
+        return computeWhatIfPreview(for: sanitizeAndSnapOrderRequest(request))
     }
 
     public func placeOrder(_ request: BrokerOrderRequest) async throws -> Order {
         catchUpAutomaticClockIfDue()
         try validateTradingGatesAndRequest(request)
 
-        let preview = computeWhatIfPreview(for: request)
         let tick = effectiveQuoteTick
         let now = currentSimulationTimestamp(forTick: currentTick)
-        let quote = resolveQuote(for: request.contract, atTick: tick)
-        let normalizedType = request.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let activeSchedule = BarGenerator.sessionSchedule(for: request.contract)
+        let normalizedRequest = sanitizeAndSnapOrderRequest(request)
+        let preview = computeWhatIfPreview(for: normalizedRequest)
+        let quote = resolveQuote(for: normalizedRequest.contract, atTick: tick)
+        let normalizedType = OrderMenuEntryId.canonicalAPIOrderType(normalizedRequest.orderType)
+        let activeSchedule = BarGenerator.sessionSchedule(for: normalizedRequest.contract)
         let currentSession = activeSchedule.session(at: now)
         let isActiveSession: Bool = {
-            if !request.comboLegs.isEmpty {
+            if !normalizedRequest.comboLegs.isEmpty {
                 return currentSession == .regular
             }
-            if request.tif == .opg || normalizedType == "MOC" || normalizedType == "LOC" {
+            if normalizedRequest.tif == .opg || normalizedType == "MOC" || normalizedType == "LOC" {
                 return false
             }
             switch normalizedType {
             case "MKT", "MTL", "MIDPRICE", "TRAIL MIT", "MIT", "SNAP MKT":
                 return currentSession == .regular
             default:
-                return request.tradingHours.covers(currentSession)
+                return normalizedRequest.tradingHours.covers(currentSession)
             }
         }()
         let initial = SimulatedOrderMatcher.initialPlacementPrices(
-            for: request,
+            for: normalizedRequest,
             quote: quote,
             isActiveSession: isActiveSession
         )
@@ -711,55 +729,91 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let parentRecordId = allocateRecordId(prefix: "k")
 
         var algoParams: [String: String] = [:]
-        if let prio = request.adaptivePriority {
+        if normalizedRequest.algoStrategy == "Adaptive" {
+            algoParams["adaptivePriority"] = (normalizedRequest.adaptivePriority ?? .normal).rawValue
+        } else if let prio = normalizedRequest.adaptivePriority {
             algoParams["adaptivePriority"] = prio.rawValue
         }
 
-        let adj = request.adjustableStop
+        // Route `.early` stock/ETF orders to venue `EARLY` with `outsideRth = false, includeEarly = false` (`HOURS-SPEC.md` §2).
+        let routedContract: Contract
+        if normalizedRequest.tradingHours == .early,
+           normalizedRequest.comboLegs.isEmpty,
+           normalizedRequest.contract.kind != .option,
+           normalizedRequest.contract.exchange != "EARLY",
+           let earlyContract = try? Contract(
+            conId: normalizedRequest.contract.conId,
+            symbol: normalizedRequest.contract.symbol,
+            name: normalizedRequest.contract.name,
+            kind: normalizedRequest.contract.kind,
+            currency: normalizedRequest.contract.currency,
+            exchange: "EARLY",
+            primaryExchange: normalizedRequest.contract.primaryExchange,
+            option: normalizedRequest.contract.option,
+            minTick: normalizedRequest.contract.minTick,
+            marketRuleIds: normalizedRequest.contract.marketRuleIds,
+            tradingHours: normalizedRequest.contract.tradingHours,
+            liquidHours: normalizedRequest.contract.liquidHours,
+            supportedOrderTypes: normalizedRequest.contract.supportedOrderTypes,
+            industry: normalizedRequest.contract.industry,
+            category: normalizedRequest.contract.category,
+            subcategory: normalizedRequest.contract.subcategory,
+            dividend: normalizedRequest.contract.dividend,
+            earnings: normalizedRequest.contract.earnings,
+            proxyETFSymbol: normalizedRequest.contract.proxyETFSymbol
+           ) {
+            routedContract = earlyContract
+        } else {
+            routedContract = normalizedRequest.contract
+        }
+
+        let defaultTriggerMethod = (routedContract.kind == .option && normalizedRequest.comboLegs.isEmpty) ? 2 : 0
+        let adj = normalizedRequest.adjustableStop
         let placedOrder: Order
         do {
             placedOrder = try Order(
                 id: parentRecordId,
                 orderId: parentIBId,
                 permId: parentPermId,
-                clientId: request.clientId,
+                clientId: normalizedRequest.clientId,
                 parentId: nil,
                 parentPermId: nil,
                 accountId: accountId,
-                contract: request.contract,
-                comboLegs: request.comboLegs,
-                side: request.side,
+                contract: routedContract,
+                comboLegs: normalizedRequest.comboLegs,
+                side: normalizedRequest.side,
                 orderType: normalizedType,
-                totalQuantity: request.quantity,
+                totalQuantity: normalizedRequest.quantity,
                 filledQuantity: 0,
                 limitPrice: initial.limitPrice,
-                auxPrice: request.auxPrice,
-                trailingPercent: request.trailingPercent,
+                auxPrice: normalizedRequest.auxPrice,
+                trailingPercent: normalizedRequest.trailingPercent,
                 trailStopPrice: initial.trailStopPrice,
-                limitPriceOffset: request.limitPriceOffset,
-                percentOffset: request.percentOffset,
-                marketCapPrice: (normalizedType == "MIDPRICE" || normalizedType == "REL") ? request.limitPrice : nil,
-                tif: request.tif,
-                goodTillDate: request.goodTillDate,
-                goodAfterTime: request.goodAfterTime,
-                tradingHours: request.tradingHours.rawValue,
-                outsideRth: request.tradingHours == .extended || request.tradingHours == .earlyDay,
-                includeEarly: request.tradingHours == .early || request.tradingHours == .earlyDay,
-                displaySize: request.displaySize,
-                allOrNone: request.allOrNone,
-                ocaGroup: request.ocaGroup,
-                ocaType: request.ocaGroup != nil ? 1 : nil,
+                limitPriceOffset: normalizedRequest.limitPriceOffset,
+                percentOffset: normalizedRequest.percentOffset,
+                marketCapPrice: (normalizedType == "MIDPRICE" || normalizedType == "REL") ? normalizedRequest.limitPrice : nil,
+                tif: normalizedRequest.tif,
+                goodTillDate: normalizedRequest.tif == .gtd ? normalizedRequest.goodTillDate : nil,
+                goodAfterTime: normalizedRequest.goodAfterTime,
+                tradingHours: normalizedRequest.tradingHours.rawValue,
+                outsideRth: normalizedRequest.tradingHours.outsideRth,
+                includeEarly: normalizedRequest.tradingHours.includeEarly,
+                displaySize: normalizedRequest.displaySize,
+                allOrNone: normalizedRequest.allOrNone,
+                triggerMethod: defaultTriggerMethod,
+                ocaGroup: normalizedRequest.ocaGroup,
+                ocaType: normalizedRequest.ocaGroup != nil ? 1 : nil,
                 transmit: true,
                 whatIf: false,
-                algoStrategy: request.algoStrategy,
+                algoStrategy: normalizedRequest.algoStrategy,
                 algoParams: algoParams,
-                conditions: request.conditions,
-                conditionsCancelOrder: request.conditionsCancelOrder,
-                conditionsIgnoreRth: request.conditionsIgnoreRth,
+                conditions: normalizedRequest.conditions,
+                conditionsCancelOrder: normalizedRequest.conditionsCancelOrder,
+                conditionsIgnoreRth: normalizedRequest.conditionsIgnoreRth,
                 adjustedOrderType: adj?.isConfigured == true ? "STP" : nil,
                 adjustedTriggerPrice: adj?.triggerPrice,
                 adjustedStopPrice: adj?.adjustedStopPrice,
-                orderRef: request.orderRef,
+                orderRef: normalizedRequest.orderRef,
                 status: placedStatus,
                 whyHeld: initial.whyHeld,
                 rejectReason: nil
@@ -768,20 +822,26 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             throw BrokerError.scopeViolation(error)
         }
 
-        // Request cancellation of any working orders explicitly superseded by a close order (`core.js` line 468).
+        // Request cancellation of any working orders explicitly superseded by a close order (`core.js` line 468),
+        // skipping foreign-client orders and held bracket children (which cancel with their parent).
         var eventsToEmit: [BrokerEvent] = []
-        if !request.cancelsWorkingOrderIds.isEmpty {
-            let cancelIds = Set(request.cancelsWorkingOrderIds)
+        if !normalizedRequest.cancelsWorkingOrderIds.isEmpty {
+            let cancelIds = Set(normalizedRequest.cancelsWorkingOrderIds)
             for idx in workingEntries.indices {
-                if cancelIds.contains(workingEntries[idx].order.id),
-                   workingEntries[idx].order.status.isWorking,
+                let candidate = workingEntries[idx].order
+                let matchesId = cancelIds.contains(candidate.id) || cancelIds.contains("\(candidate.orderId)")
+                if matchesId,
+                   candidate.status.isWorking,
+                   candidate.clientId == clientId,
+                   !workingEntries[idx].isHeldForParent,
                    workingEntries[idx].cancelRequestedTick == nil {
                     let pending = SimulatedOrderMatcher.copyOrder(
-                        workingEntries[idx].order,
+                        candidate,
                         status: .pendingCancel
                     )
                     workingEntries[idx].order = pending
                     workingEntries[idx].cancelRequestedTick = currentTick
+                    workingEntries[idx].pendingMarginRejectReason = nil
                     eventsToEmit.append(.orderUpdated(pending))
                 }
             }
@@ -791,21 +851,22 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             SimulatedWorkingOrderEntry(
                 order: placedOrder,
                 placedTick: currentTick,
+                placedAt: now,
                 pendingMarginRejectReason: marginRejectReason,
                 isHeldForParent: false,
-                closesPosition: request.closesPosition
+                closesPosition: normalizedRequest.closesPosition
             )
         )
         eventsToEmit.append(.orderUpdated(placedOrder))
 
         // Attach protective stop and profit-taker OCA child orders (`GATEWAY-FACTS.md` §Real orders, `core.js` lines 464–467).
-        if request.comboLegs.isEmpty,
-           let bracket = request.bracket,
+        if normalizedRequest.comboLegs.isEmpty,
+           let bracket = normalizedRequest.bracket,
            bracket.stopPrice != nil || bracket.targetPrice != nil {
-            let ocaName = request.ocaGroup ?? "\(parentPermId)"
-            let exitSide = request.side.opposite
-            let childOutsideRth = request.tradingHours == .extended || request.tradingHours == .earlyDay
-            let childIncludeEarly = request.tradingHours == .early || request.tradingHours == .earlyDay
+            let ocaName = normalizedRequest.ocaGroup ?? "\(parentPermId)"
+            let exitSide = normalizedRequest.side.opposite
+            let childOutsideRth = normalizedRequest.tradingHours.outsideRth
+            let childIncludeEarly = normalizedRequest.tradingHours.includeEarly
 
             if let stopPx = bracket.stopPrice, stopPx > 0 {
                 let stopType = (bracket.stopOrderType == "STP") ? "STP" : "STP LMT"
@@ -816,21 +877,22 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     id: childId,
                     orderId: childIBId,
                     permId: 100_000 + childIBId,
-                    clientId: request.clientId,
+                    clientId: normalizedRequest.clientId,
                     parentId: parentIBId,
                     parentPermId: parentPermId,
                     accountId: accountId,
-                    contract: request.contract,
+                    contract: normalizedRequest.contract,
                     side: exitSide,
                     orderType: stopType,
-                    totalQuantity: request.quantity,
+                    totalQuantity: normalizedRequest.quantity,
                     filledQuantity: 0,
                     limitPrice: stopLimitPx,
                     auxPrice: stopPx,
                     tif: bracket.tif,
-                    tradingHours: request.tradingHours.rawValue,
+                    tradingHours: normalizedRequest.tradingHours.rawValue,
                     outsideRth: childOutsideRth,
                     includeEarly: childIncludeEarly,
+                    triggerMethod: defaultTriggerMethod,
                     ocaGroup: ocaName,
                     ocaType: 3,
                     status: .preSubmitted,
@@ -840,6 +902,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                         SimulatedWorkingOrderEntry(
                             order: stopChild,
                             placedTick: currentTick,
+                            placedAt: now,
                             isHeldForParent: true
                         )
                     )
@@ -854,18 +917,18 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     id: childId,
                     orderId: childIBId,
                     permId: 100_000 + childIBId,
-                    clientId: request.clientId,
+                    clientId: normalizedRequest.clientId,
                     parentId: parentIBId,
                     parentPermId: parentPermId,
                     accountId: accountId,
-                    contract: request.contract,
+                    contract: normalizedRequest.contract,
                     side: exitSide,
                     orderType: "LMT",
-                    totalQuantity: request.quantity,
+                    totalQuantity: normalizedRequest.quantity,
                     filledQuantity: 0,
                     limitPrice: targetPx,
                     tif: bracket.tif,
-                    tradingHours: request.tradingHours.rawValue,
+                    tradingHours: normalizedRequest.tradingHours.rawValue,
                     outsideRth: childOutsideRth,
                     includeEarly: childIncludeEarly,
                     ocaGroup: ocaName,
@@ -877,6 +940,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                         SimulatedWorkingOrderEntry(
                             order: targetChild,
                             placedTick: currentTick,
+                            placedAt: now,
                             isHeldForParent: true
                         )
                     )
@@ -924,19 +988,45 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             )
         }
 
-        if let nextHours = patch.tradingHours, nextHours.rawValue != existing.tradingHours {
+        let existingHours = SimulatedOrderMatcher.resolvedTradingHours(of: existing)
+        if let nextHours = patch.tradingHours, nextHours != existingHours {
             throw BrokerError.orderNotModifiable(
                 id: existing.id,
                 reason: HoursSentences.workingOrderKeepsHours
             )
         }
 
+        let type = existing.orderType.uppercased()
         var resolvedTif = existing.tif
         var resolvedGtd = existing.goodTillDate
         if let nextTif = patch.tif, nextTif != existing.tif {
+            if (type == "MOC" || type == "LOC") && nextTif != .day {
+                throw BrokerError.orderNotModifiable(
+                    id: existing.id,
+                    reason: "\(type == "MOC" ? "Market on Close" : "Limit on Close") is a DAY order only."
+                )
+            }
+            if existing.tif == .opg {
+                throw BrokerError.orderNotModifiable(
+                    id: existing.id,
+                    reason: HoursSentences.workingOrderTifChangeRule
+                )
+            }
+            if existingHours.requiresEarlySession && nextTif != .day {
+                throw BrokerError.orderNotModifiable(
+                    id: existing.id,
+                    reason: HoursSentences.earlyDayOnly
+                )
+            }
+            if nextTif == .ioc && existingHours != .regular {
+                throw BrokerError.orderNotModifiable(
+                    id: existing.id,
+                    reason: HoursSentences.rthOnlyTifs
+                )
+            }
             let allowedSwitch: Bool
             switch (existing.tif, nextTif) {
-            case (.day, .gtc), (.gtc, .day), (_, .ioc):
+            case (.day, .gtc), (.gtc, .day), (.day, .ioc), (.gtc, .ioc), (.gtd, .ioc):
                 allowedSwitch = true
             default:
                 allowedSwitch = false
@@ -947,19 +1037,28 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     reason: HoursSentences.workingOrderTifChangeRule
                 )
             }
-            if (existing.orderType == "MOC" || existing.orderType == "LOC") && nextTif != .day {
-                throw BrokerError.orderNotModifiable(
-                    id: existing.id,
-                    reason: "\(existing.orderType == "MOC" ? "Market on Close" : "Limit on Close") is a DAY order only."
-                )
-            }
             resolvedTif = nextTif
+            if resolvedTif != .gtd {
+                resolvedGtd = nil
+            }
         }
         if let nextGtd = patch.goodTillDate, nextGtd != existing.goodTillDate {
-            guard existing.tif == .gtd else {
+            guard existing.tif == .gtd && resolvedTif == .gtd else {
                 throw BrokerError.orderNotModifiable(
                     id: existing.id,
                     reason: HoursSentences.workingOrderTifChangeRule
+                )
+            }
+            let now = currentSimulationTimestamp(forTick: currentTick)
+            guard let gtdDeadline = SimulatedOrderMatcher.resolveGoodTillDateDeadline(
+                nextGtd,
+                for: existing,
+                hours: existingHours,
+                referenceDate: now
+            ), gtdDeadline > now else {
+                throw BrokerError.orderNotModifiable(
+                    id: existing.id,
+                    reason: "GTD needs a date in the future."
                 )
             }
             resolvedGtd = nextGtd
@@ -982,7 +1081,6 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             resolvedQuantity = nextQty
         }
 
-        let type = existing.orderType.uppercased()
         if type == "REL", let nextMode = patch.offsetMode {
             let currentMode: OrderOffsetMode = (existing.percentOffset ?? 0) > 0 ? .percent : .amount
             if nextMode != currentMode {
@@ -1003,11 +1101,33 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             || patch.limitPriceOffset != nil
             || patch.offsetValue != nil
             || patch.priceCap != nil
-        if isMarketPriced && attemptedPriceEdit && patch.quantity == nil && patch.tif == nil {
+        if isMarketPriced && attemptedPriceEdit {
             throw BrokerError.orderNotModifiable(
                 id: existing.id,
                 reason: "The market sets this order\u{2019}s price: only its quantity can change here."
             )
+        }
+
+        let quote = resolveQuote(for: existing.contract, atTick: effectiveQuoteTick)
+        let lastPrice = quote?.last ?? quote?.markPrice ?? quote?.midpoint
+        let buy = existing.side == .buy
+
+        func snapPositive(_ raw: Double, label: String) throws(BrokerError) -> Double {
+            guard raw.isFinite, raw > 0 else {
+                throw .orderNotModifiable(id: existing.id, reason: "Enter a \(label) above zero.")
+            }
+            let snapped = SimulatedOrderMatcher.snapPrice(for: existing.contract, rawPrice: raw)
+            guard snapped > 0 else {
+                throw .orderNotModifiable(id: existing.id, reason: "Enter a \(label) above zero.")
+            }
+            return snapped
+        }
+
+        func snapNonNegative(_ raw: Double, label: String) throws(BrokerError) -> Double {
+            guard raw.isFinite, raw >= 0 else {
+                throw .orderNotModifiable(id: existing.id, reason: "Enter \(label) of 0 or more.")
+            }
+            return SimulatedOrderMatcher.snapPrice(for: existing.contract, rawPrice: raw)
         }
 
         var nextLimit = existing.limitPrice
@@ -1020,47 +1140,101 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         switch type {
         case "LMT", "LOC":
-            if let lim = patch.limitPrice { nextLimit = lim }
+            if let lim = patch.limitPrice {
+                if existing.isCombo {
+                    guard lim.isFinite else {
+                        throw BrokerError.orderNotModifiable(id: existing.id, reason: "Enter a limit price.")
+                    }
+                    nextLimit = OrderPriceGrid.snap(lim, increment: 0.01)
+                } else {
+                    nextLimit = try snapPositive(lim, label: "limit price")
+                }
+            }
         case "STP":
-            if let stp = patch.stopPrice ?? patch.limitPrice { nextAux = stp }
+            if let stp = patch.stopPrice ?? patch.limitPrice {
+                let snappedStop = try snapPositive(stp, label: "stop price")
+                if let last = lastPrice, last > 0, (buy ? snappedStop <= last : snappedStop >= last) {
+                    throw BrokerError.orderNotModifiable(
+                        id: existing.id,
+                        reason: "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.decimal(last)))."
+                    )
+                }
+                nextAux = snappedStop
+            }
         case "STP LMT":
-            if let stp = patch.stopPrice { nextAux = stp }
-            if let lim = patch.limitPrice { nextLimit = lim }
+            if let stp = patch.stopPrice {
+                let snappedStop = try snapPositive(stp, label: "stop price")
+                if !workingEntries[idx].isStopTriggered,
+                   let last = lastPrice, last > 0, (buy ? snappedStop <= last : snappedStop >= last) {
+                    throw BrokerError.orderNotModifiable(
+                        id: existing.id,
+                        reason: "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.decimal(last)))."
+                    )
+                }
+                nextAux = snappedStop
+            }
+            if let lim = patch.limitPrice {
+                nextLimit = try snapPositive(lim, label: "limit price")
+            }
         case "MIT":
-            if let trg = patch.triggerPrice ?? patch.stopPrice { nextAux = trg }
+            if let trg = patch.triggerPrice ?? patch.stopPrice {
+                nextAux = try snapPositive(trg, label: "trigger price")
+            }
         case "LIT":
-            if let trg = patch.triggerPrice ?? patch.stopPrice { nextAux = trg }
-            if let lim = patch.limitPrice { nextLimit = lim }
+            if let trg = patch.triggerPrice ?? patch.stopPrice {
+                nextAux = try snapPositive(trg, label: "trigger price")
+            }
+            if let lim = patch.limitPrice {
+                nextLimit = try snapPositive(lim, label: "limit price")
+            }
         case "MIDPRICE":
             if let cap = patch.priceCap ?? patch.limitPrice {
-                nextLimit = cap
-                nextCap = cap
+                let snappedCap = try snapPositive(cap, label: "price cap")
+                nextLimit = snappedCap
+                nextCap = snappedCap
             }
         case "REL":
             if let cap = patch.priceCap ?? patch.limitPrice {
-                nextLimit = cap
-                nextCap = cap
+                let snappedCap = try snapPositive(cap, label: "price cap")
+                nextLimit = snappedCap
+                nextCap = snappedCap
             }
             if let off = patch.offsetValue {
                 if (existing.percentOffset ?? 0) > 0 {
-                    nextPercentOffset = off
+                    guard off.isFinite, off > 0, off < 100 else {
+                        throw BrokerError.orderNotModifiable(id: existing.id, reason: "Enter a percentage above 0 and under 100.")
+                    }
+                    nextPercentOffset = KDMath.rd(off, 4)
                     nextAux = nil
                 } else {
-                    nextAux = off
+                    nextAux = try snapNonNegative(off, label: "an offset")
                     nextPercentOffset = nil
                 }
             }
         case "TRAIL", "TRAIL LIMIT", "TRAIL MIT":
-            let quote = resolveQuote(for: existing.contract, atTick: effectiveQuoteTick)
-            let last = quote?.last ?? quote?.midpoint ?? 0.0
+            let last = lastPrice ?? 0.0
+            let sitsAbove = (type == "TRAIL MIT") ? !buy : buy
             if let trailing = patch.trailing {
                 switch trailing.mode {
                 case .amount:
-                    nextAux = trailing.value
+                    let snappedAmt = try snapPositive(trailing.value, label: "trailing amount")
+                    if last > 0 && snappedAmt >= last {
+                        throw BrokerError.orderNotModifiable(
+                            id: existing.id,
+                            reason: "The trail must be smaller than the last price (\(KeelFormat.decimal(last)))."
+                        )
+                    }
+                    nextAux = snappedAmt
                     nextTrailPct = nil
                 case .percent:
+                    guard trailing.value.isFinite, trailing.value > 0, trailing.value < 100 else {
+                        throw BrokerError.orderNotModifiable(
+                            id: existing.id,
+                            reason: "Enter a percentage above 0 and under 100."
+                        )
+                    }
                     nextAux = nil
-                    nextTrailPct = trailing.value
+                    nextTrailPct = KDMath.rd(trailing.value, 4)
                 }
                 if patch.initialStop == nil, last > 0 {
                     let dist = SimulatedOrderMatcher.trailingDollarDistance(
@@ -1068,28 +1242,79 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                         trailingPercent: nextTrailPct,
                         lastPrice: last
                     )
-                    let above = (type == "TRAIL MIT") ? (existing.side == .sell) : (existing.side == .buy)
-                    nextTrailStop = SimulatedOrderMatcher.snapPrice(
-                        for: existing.contract,
-                        rawPrice: last + (above ? dist : -dist)
+                    nextTrailStop = max(
+                        0.01,
+                        SimulatedOrderMatcher.snapPrice(
+                            for: existing.contract,
+                            rawPrice: last + (sitsAbove ? dist : -dist)
+                        )
                     )
                 }
             }
             if let initStp = patch.initialStop {
-                nextTrailStop = initStp
+                let snappedStart = try snapPositive(initStp, label: "starting stop")
+                if last > 0 && (sitsAbove ? snappedStart <= last : snappedStart >= last) {
+                    let noun = (type == "TRAIL MIT") ? "trigger" : "trailing stop"
+                    throw BrokerError.orderNotModifiable(
+                        id: existing.id,
+                        reason: "A \(buy ? "buy" : "sell") \(noun) must start \(sitsAbove ? "above" : "below") the market (\(KeelFormat.decimal(last)))."
+                    )
+                }
+                nextTrailStop = snappedStart
             }
             if type == "TRAIL LIMIT", let lmtOff = patch.limitPriceOffset {
-                nextLimitOffset = lmtOff
+                nextLimitOffset = try snapNonNegative(lmtOff, label: "a limit offset")
             }
         default:
             if existing.isCombo, let lim = patch.limitPrice {
-                nextLimit = lim
+                guard lim.isFinite else {
+                    throw BrokerError.orderNotModifiable(id: existing.id, reason: "Enter a limit price.")
+                }
+                nextLimit = OrderPriceGrid.snap(lim, increment: 0.01)
             }
         }
 
-        let nextDisplaySize = patch.displaySize ?? existing.displaySize
-        let nextAdjTrig = patch.adjustableStop?.triggerPrice ?? existing.adjustedTriggerPrice
-        let nextAdjStop = patch.adjustableStop?.adjustedStopPrice ?? existing.adjustedStopPrice
+        let nextDisplaySize: Int?
+        if let ds = patch.displaySize {
+            guard type == "LMT" && !existing.isCombo else {
+                throw BrokerError.orderNotModifiable(id: existing.id, reason: OrderValidator.icebergInertReason)
+            }
+            guard ds >= 1 && ds < resolvedQuantity else {
+                let unitWord = existing.contract.kind == .option ? "contracts" : "shares"
+                throw BrokerError.orderNotModifiable(
+                    id: existing.id,
+                    reason: "Show fewer than the \(KeelFormat.integer(resolvedQuantity)) \(unitWord) of the order."
+                )
+            }
+            nextDisplaySize = ds
+        } else {
+            nextDisplaySize = existing.displaySize
+        }
+
+        let nextAdjTrig = try patch.adjustableStop?.triggerPrice.map { try snapPositive($0, label: "adjustment trigger") }
+            ?? existing.adjustedTriggerPrice
+        let nextAdjStop = try patch.adjustableStop?.adjustedStopPrice.map { try snapPositive($0, label: "adjusted stop") }
+            ?? existing.adjustedStopPrice
+
+        let hasActualChange = resolvedQuantity != existing.totalQuantity
+            || nextLimit != existing.limitPrice
+            || nextAux != existing.auxPrice
+            || nextTrailPct != existing.trailingPercent
+            || nextTrailStop != existing.trailStopPrice
+            || nextLimitOffset != existing.limitPriceOffset
+            || nextPercentOffset != existing.percentOffset
+            || nextCap != existing.marketCapPrice
+            || resolvedTif != existing.tif
+            || resolvedGtd != existing.goodTillDate
+            || nextDisplaySize != existing.displaySize
+            || nextAdjTrig != existing.adjustedTriggerPrice
+            || nextAdjStop != existing.adjustedStopPrice
+        guard hasActualChange else {
+            throw BrokerError.orderNotModifiable(
+                id: existing.id,
+                reason: "No change: the order already has these values."
+            )
+        }
 
         // Evaluate whether the amended size/price exceeds available margin.
         let syntheticReq = BrokerOrderRequest(
@@ -1108,7 +1333,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             percentOffset: nextPercentOffset,
             tif: resolvedTif,
             goodTillDate: resolvedGtd,
-            tradingHours: TradingHoursChoice(rawValue: existing.tradingHours) ?? .regular
+            tradingHours: existingHours
         )
         let preview = computeWhatIfPreview(for: syntheticReq)
         let marginRejectReason: String?
@@ -1260,9 +1485,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         }
 
         if request.action == .exercise {
-            // Settle option contracts into underlying stock shares at strike (`review.js` line 99).
-            let exercisedPremiumCost = Double(request.quantity * opt.multiplier) * optHolding.averagePrice
+            // Settle option contracts into underlying stock shares at strike (`review.js` line 99),
+            // transferring option premium basis into the stock leg so `ΔNetLiq == ΔDayPnL` and margin/realized P&L stay exact.
+            let optionAvgPerShare = optHolding.averagePrice
             optHolding.quantity -= request.quantity
+            optHolding.deltaUnitsToday -= request.quantity
+            optHolding.deltaCostToday = KDMath.rd(optHolding.deltaCostToday - Double(request.quantity) * optionAvgPerShare, 6)
             optHolding.wasTouchedThisSession = true
             if optHolding.quantity == 0 {
                 optHolding.averagePrice = 0.0
@@ -1272,22 +1500,23 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             let stockShares = request.quantity * opt.multiplier
             let signedShares = (opt.right == .call) ? stockShares : -stockShares
             if let stockContract = CanonicalMarket.contract(for: request.contract.symbol) {
-                let effectiveCostPerShare = (opt.right == .call)
-                    ? KDMath.rd(opt.strike + (exercisedPremiumCost / Double(stockShares)), 4)
-                    : KDMath.rd(max(0.01, opt.strike - (exercisedPremiumCost / Double(stockShares))), 4)
+                let effectivePricePerShare = (opt.right == .call)
+                    ? KDMath.rd(opt.strike + optionAvgPerShare, 6)
+                    : KDMath.rd(opt.strike - optionAvgPerShare, 6)
                 applyUnderlyingPositionAdjustment(
                     contract: stockContract,
                     signedQuantity: signedShares,
-                    fillPrice: effectiveCostPerShare
+                    fillPrice: effectivePricePerShare
                 )
             }
             let cashChange = (opt.right == .call ? -1.0 : 1.0) * Double(stockShares) * opt.strike
             sessionCashDelta = KDMath.r2(sessionCashDelta + cashChange)
             sessionFillCount += 1
         } else {
-            // Lapse (`do not exercise`): long option expires worthless (`review.js` line 99).
+            // Lapse (`do not exercise`): long option expires worthless at `$0.00` (`review.js` line 99).
             let lostBasis = KDMath.r2(-Double(request.quantity * opt.multiplier) * optHolding.averagePrice)
             optHolding.quantity -= request.quantity
+            optHolding.deltaUnitsToday -= request.quantity
             optHolding.sessionRealizedPnL = KDMath.r2(optHolding.sessionRealizedPnL + lostBasis)
             optHolding.wasTouchedThisSession = true
             if optHolding.quantity == 0 {
@@ -1323,7 +1552,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     public func stepTick() async {
         catchUpAutomaticClockIfDue()
-        advanceSingleTick()
+        let nextTime = resolveNextManualStepTimestamp()
+        advanceSingleTick(at: nextTime)
     }
 
     public func setHoldPrices(_ hold: Bool) async {
@@ -1380,7 +1610,76 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         ])
     }
 
+    /// Simulates or clears IB error `10197` (`"Quotes paused: this IB login is active in another live session"`, `settings.js` line 161).
+    public func setCompetingSessionPaused(_ paused: Bool) async {
+        catchUpAutomaticClockIfDue()
+        guard subscriptions.isPausedByCompetingSession != paused else { return }
+        subscriptions.isPausedByCompetingSession = paused
+        let now = currentSimulationTimestamp(forTick: currentTick)
+        var eventsToEmit: [BrokerEvent] = [
+            .gatewayInfoUpdated(buildGatewayInfoSnapshot()),
+            .dataBudgetUpdated(subscriptions.budget(asOf: now))
+        ]
+        if paused {
+            eventsToEmit.append(
+                .brokerNotice(
+                    code: 10_197,
+                    message: "Quotes paused: this IB login is active in another live session (10197).",
+                    timestamp: now
+                )
+            )
+        } else if isConnectionUp && !isExplicitlyDisconnected {
+            let tick = effectiveQuoteTick
+            for contract in subscriptions.quoteContracts {
+                if let q = resolveQuote(for: contract, atTick: tick) {
+                    eventsToEmit.append(.quoteUpdated(contractId: contract.id, quote: q))
+                    if contract.kind == .option, let greeks = q.greeks {
+                        eventsToEmit.append(.optionGreeksUpdated(contract: contract, greeks: greeks))
+                    }
+                }
+            }
+            for depthSub in subscriptions.depthSubscriptions {
+                eventsToEmit.append(
+                    .depthUpdated(
+                        contractId: depthSub.contract.id,
+                        book: ChainAndBookGenerator.orderBook(
+                            contract: depthSub.contract,
+                            tick: tick,
+                            levels: depthSub.rows,
+                            at: now
+                        )
+                    )
+                )
+            }
+            for tapeContract in subscriptions.timeAndSalesContracts {
+                if let latestPrint = latestActiveTradePrint(for: tapeContract, atTick: tick, timestamp: now) {
+                    eventsToEmit.append(.tradePrint(contractId: tapeContract.id, print: latestPrint))
+                }
+            }
+            for barSub in subscriptions.liveBarSubscriptions {
+                if let liveBar = latestLiveBar(for: barSub, atTick: tick, now: now) {
+                    eventsToEmit.append(
+                        .liveBarUpdated(
+                            contract: barSub.contract,
+                            interval: barSub.interval,
+                            extendedHours: barSub.extendedHours,
+                            bar: liveBar
+                        )
+                    )
+                }
+            }
+        }
+        eventHub.publish(eventsToEmit)
+    }
+
     public func resetToCanonicalMoment() async {
+        let wasTickerRunning = isTickerRunning
+        if wasTickerRunning {
+            stopTickerLoop()
+        }
+
+        let resetNow = clock.now
+        let resetWall = EasternWallTime(date: resetNow)
         currentTick = 0
         holdPrices = false
         isConnectionUp = true
@@ -1390,8 +1689,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         outageLostAt = nil
         outageRetryAttempts = 0
         outageFrozenOverrides = nil
-        clockBaselineTimestamp = clock.now
-        lastEvaluatedMinuteET = EasternWallTime(date: clock.now).minuteOfDay
+        clockBaselineTimestamp = resetNow
+        lastObservedClockNow = resetNow
+        lastSimulationTimestamp = resetNow
+        tickTimestamps = [0: resetNow]
+        lastEvaluatedTimestamp = resetNow
+        lastEvaluatedDayOffset = resetWall.calendarDate.mockDayOffset
+        lastEvaluatedMinuteET = resetWall.minuteOfDay
 
         subscriptions.reset()
         priceOverrides.removeAll()
@@ -1435,12 +1739,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         holdingsByKey = resetHoldings
         holdingKeyOrder = resetOrder
         workingEntries = CanonicalMarket.openOrders.map { ord in
-            SimulatedWorkingOrderEntry(order: ord, placedTick: -1)
+            SimulatedWorkingOrderEntry(order: ord, placedTick: -1, placedAt: resetNow)
         }
         completedOrderRecords = CanonicalMarket.completedOrdersToday
 
-        if isTickerRunning {
-            nextScheduledClockDeadline = clock.now.addingTimeInterval(tickIntervalSeconds)
+        if wasTickerRunning {
+            startTickerLoopIfNeeded()
         }
 
         let conn = buildConnectionState()
@@ -1500,28 +1804,89 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     private func catchUpAutomaticClockIfDue() {
-        guard isTickerRunning, let deadline = nextScheduledClockDeadline else { return }
         let now = clock.now
+        if now < lastObservedClockNow {
+            // Clock was rewound via `TestClock.setNow`: realign baseline & schedule so future deadlines stay monotonic.
+            let wall = EasternWallTime(date: now)
+            lastObservedClockNow = now
+            lastSimulationTimestamp = now
+            clockBaselineTimestamp = now.addingTimeInterval(-KDMath.jsRound(Double(max(0, currentTick)) * tickIntervalSeconds))
+            tickTimestamps[currentTick] = now
+            lastEvaluatedTimestamp = now
+            lastEvaluatedDayOffset = wall.calendarDate.mockDayOffset
+            lastEvaluatedMinuteET = wall.minuteOfDay
+            if isTickerRunning {
+                stopTickerLoop()
+                startTickerLoopIfNeeded()
+            }
+            return
+        }
+        lastObservedClockNow = now
+
+        guard isTickerRunning, let deadline = nextScheduledClockDeadline else {
+            if now > lastSimulationTimestamp {
+                lastSimulationTimestamp = now
+            }
+            return
+        }
         guard now >= deadline else { return }
 
         let delta = now.timeIntervalSince(deadline)
         let extraIntervals = max(0, Int(floor(delta / tickIntervalSeconds)))
         let totalIntervals = 1 + extraIntervals
-        nextScheduledClockDeadline = deadline.addingTimeInterval(Double(totalIntervals) * tickIntervalSeconds)
+        let rawNextDeadline = deadline.addingTimeInterval(Double(totalIntervals) * tickIntervalSeconds)
+        // Guard against floating-point ULP drift ever leaving `nextScheduledClockDeadline <= now` (which would tight-spin `sleep(until:)`).
+        nextScheduledClockDeadline = (rawNextDeadline > now)
+            ? rawNextDeadline
+            : now.addingTimeInterval(tickIntervalSeconds)
 
-        guard !holdPrices && !isExplicitlyDisconnected else { return }
-        let stepsToRun = min(totalIntervals, Self.maxAutomaticCatchUpTicksPerWake)
-        for _ in 0..<stepsToRun {
-            advanceSingleTick()
+        guard !holdPrices && !isExplicitlyDisconnected else {
+            if now > lastSimulationTimestamp {
+                lastSimulationTimestamp = now
+            }
+            return
+        }
+
+        if totalIntervals <= Self.maxAutomaticCatchUpTicksPerWake {
+            for step in 0..<totalIntervals {
+                let stepTimestamp = deadline.addingTimeInterval(Double(step) * tickIntervalSeconds)
+                let isFinalCatchUpStep = (step == totalIntervals - 1)
+                advanceSingleTick(at: stepTimestamp, emitTransientStreams: isFinalCatchUpStep)
+            }
+        } else {
+            // Multi-hour / multi-day `clock.setNow` jump: evaluate the target boundary moment directly in O(1).
+            advanceSingleTick(at: now, emitTransientStreams: true)
         }
     }
 
-    private func advanceSingleTick() {
+    private func resolveNextManualStepTimestamp() -> Date {
+        let now = clock.now
+        if now > lastSimulationTimestamp {
+            return now
+        }
+        return lastSimulationTimestamp.addingTimeInterval(tickIntervalSeconds)
+    }
+
+    private func recordTickTimestamp(_ timestamp: Date, forTick tick: Int) {
+        lastSimulationTimestamp = timestamp
+        tickTimestamps[tick] = timestamp
+        if tickTimestamps.count > 4_096 {
+            let cutoff = tick - 2_048
+            tickTimestamps = tickTimestamps.filter { $0.key >= cutoff }
+        }
+    }
+
+    private func advanceSingleTick(
+        at explicitTimestamp: Date? = nil,
+        emitTransientStreams: Bool = true
+    ) {
         guard !isExplicitlyDisconnected else { return }
         currentTick += 1
+        let tickTime = explicitTimestamp ?? resolveNextManualStepTimestamp()
+        recordTickTimestamp(tickTime, forTick: currentTick)
 
         if !isConnectionUp {
-            if let lostTick = outageLostTick, let lostAt = outageLostAt {
+            if emitTransientStreams, let lostTick = outageLostTick, let lostAt = outageLostAt {
                 let nextAttempt = 1 + max(0, (currentTick - lostTick) / 2)
                 if nextAttempt != outageRetryAttempts {
                     outageRetryAttempts = nextAttempt
@@ -1536,7 +1901,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         var tickEvents: [BrokerEvent] = []
 
         // 1. Stream active quote, option greek, depth, tape, and keep-up-to-date bar updates.
-        if !subscriptions.isPausedByCompetingSession {
+        if emitTransientStreams && !subscriptions.isPausedByCompetingSession {
             for contract in subscriptions.quoteContracts {
                 if let q = resolveQuote(for: contract, atTick: currentTick) {
                     tickEvents.append(.quoteUpdated(contractId: contract.id, quote: q))
@@ -1545,31 +1910,26 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     }
                 }
             }
-            let tickNow = currentSimulationTimestamp(forTick: currentTick)
             for depthSub in subscriptions.depthSubscriptions {
                 let book = ChainAndBookGenerator.orderBook(
                     contract: depthSub.contract,
                     tick: currentTick,
                     levels: depthSub.rows,
-                    at: tickNow
+                    at: tickTime
                 )
                 tickEvents.append(.depthUpdated(contractId: depthSub.contract.id, book: book))
             }
             for tapeContract in subscriptions.timeAndSalesContracts {
-                if tapeContract.kind == .option,
-                   BarGenerator.sessionSchedule(for: tapeContract).session(at: tickNow) == .closed {
-                    continue
-                }
-                if let latestPrint = ChainAndBookGenerator.timeAndSales(
-                    contract: tapeContract,
-                    tick: currentTick,
-                    count: 1
-                ).first {
+                if let latestPrint = latestActiveTradePrint(
+                    for: tapeContract,
+                    atTick: currentTick,
+                    timestamp: tickTime
+                ) {
                     tickEvents.append(.tradePrint(contractId: tapeContract.id, print: latestPrint))
                 }
             }
             for barSub in subscriptions.liveBarSubscriptions {
-                if let liveBar = latestLiveBar(for: barSub, atTick: currentTick) {
+                if let liveBar = latestLiveBar(for: barSub, atTick: currentTick, now: tickTime) {
                     tickEvents.append(
                         .liveBarUpdated(
                             contract: barSub.contract,
@@ -1585,6 +1945,34 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         // 2. Evaluate working orders on `currentTick`.
         let orderOutcome = evaluateOrdersAtTick(currentTick)
         tickEvents.append(contentsOf: orderOutcome.events)
+
+        if !emitTransientStreams {
+            if orderOutcome.fillsCount > 0 {
+                let pos = buildPositions(atTick: currentTick)
+                let acct = buildAccountFigures(atTick: currentTick, positions: pos)
+                tickEvents.append(.positionsUpdated(pos))
+                tickEvents.append(.accountUpdated(acct))
+                let currentOpen = currentOpenOrdersList()
+                let currentCompleted = completedOrderRecords
+                eventHub.modifyState { snapshot in
+                    snapshot.account = acct
+                    snapshot.positions = pos
+                    snapshot.openOrders = currentOpen
+                    snapshot.completedOrders = currentCompleted
+                }
+            } else if !orderOutcome.events.isEmpty {
+                let currentOpen = currentOpenOrdersList()
+                let currentCompleted = completedOrderRecords
+                eventHub.modifyState { snapshot in
+                    snapshot.openOrders = currentOpen
+                    snapshot.completedOrders = currentCompleted
+                }
+            }
+            if !tickEvents.isEmpty {
+                eventHub.publish(tickEvents)
+            }
+            return
+        }
 
         // 3. Emit live account and position P&L updates.
         let pos = buildPositions(atTick: currentTick)
@@ -1614,7 +2002,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             )
         }
 
+        let previousBudget = eventHub.stateSnapshot().gatewayInfo?.budget
         let currentGateway = buildGatewayInfoSnapshot()
+        if let previousBudget, previousBudget != currentGateway.budget {
+            tickEvents.append(.dataBudgetUpdated(currentGateway.budget))
+        }
         let currentOpen = currentOpenOrdersList()
         let currentCompleted = completedOrderRecords
         eventHub.modifyState { snapshot in
@@ -1703,8 +2095,17 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     )
                 )
             }
+            for tapeContract in subscriptions.timeAndSalesContracts {
+                if let latestPrint = latestActiveTradePrint(
+                    for: tapeContract,
+                    atTick: currentTick,
+                    timestamp: restoredAt
+                ) {
+                    recoveryEvents.append(.tradePrint(contractId: tapeContract.id, print: latestPrint))
+                }
+            }
             for barSub in subscriptions.liveBarSubscriptions {
-                if let liveBar = latestLiveBar(for: barSub, atTick: currentTick) {
+                if let liveBar = latestLiveBar(for: barSub, atTick: currentTick, now: restoredAt) {
                     recoveryEvents.append(
                         .liveBarUpdated(
                             contract: barSub.contract,
@@ -1745,26 +2146,45 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let wall = EasternWallTime(date: timestamp)
         let dayOffset = wall.calendarDate.mockDayOffset
         let minuteET = wall.minuteOfDay
+        let prevTimestamp = lastEvaluatedTimestamp
+        let prevDayOffset = lastEvaluatedDayOffset
         let prevMinute = lastEvaluatedMinuteET
+        lastEvaluatedTimestamp = timestamp
+        lastEvaluatedDayOffset = dayOffset
         lastEvaluatedMinuteET = minuteET
+        let hasActiveWorkingOrders = workingEntries.contains { $0.order.status.isWorking }
+        guard hasActiveWorkingOrders else {
+            return (0, [])
+        }
         let session = BarGenerator.session(dayOffset: dayOffset, minuteET: minuteET)
         let isTrading = BarGenerator.isTradingDay(dayOffset: dayOffset)
         let closeMin = BarGenerator.closeMinuteET(dayOffset: dayOffset)
 
-        let prePos = buildPositions(atTick: tick)
-        let preAcct = buildAccountFigures(atTick: tick, positions: prePos)
+        let needsLiveMarginCushion = workingEntries.contains { entry in
+            entry.order.status.isWorking && entry.order.conditions.contains { $0.kind == .margin }
+        }
+        let effectiveCushion: Double
+        if needsLiveMarginCushion {
+            let prePos = buildPositions(atTick: tick)
+            let preAcct = buildAccountFigures(atTick: tick, positions: prePos)
+            effectiveCushion = preAcct.computedCushion
+        } else {
+            effectiveCushion = eventHub.stateSnapshot().account?.computedCushion ?? 0.490511
+        }
         let overridesSnapshot = priceOverrides
 
         let matchContext = SimulatedMatchContext(
             tick: tick,
             timestamp: timestamp,
+            previousTimestamp: prevTimestamp,
             dayOffset: dayOffset,
             minuteET: minuteET,
+            previousDayOffset: prevDayOffset,
             previousMinuteET: prevMinute,
             session: session,
             isTradingDay: isTrading,
             regularCloseMinuteET: closeMin,
-            accountCushion: preAcct.computedCushion,
+            accountCushion: effectiveCushion,
             quoteForContract: { contract in
                 Self.resolveQuoteStatic(for: contract, atTick: tick, overrides: overridesSnapshot, timestamp: timestamp)
             }
@@ -1777,6 +2197,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         workingEntries = outcome.entries
 
         var emitted: [BrokerEvent] = []
+
+        var execTimestampByOrderId: [String: Date] = [:]
+        for slice in outcome.fillSlices {
+            let resolvedExecTs = slice.auctionTimestamp.map { min($0, timestamp) } ?? timestamp
+            execTimestampByOrderId[slice.orderId] = resolvedExecTs
+        }
 
         var cancelWordsByOrderId: [String: String] = [:]
         for cancellation in outcome.cancellations {
@@ -1798,7 +2224,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 completedOrderRecords.insert(
                     CompletedOrder(
                         order: updatedOrder,
-                        completedAt: timestamp,
+                        completedAt: execTimestampByOrderId[updatedOrder.id] ?? timestamp,
                         outcome: .filled,
                         statusText: "Filled Size: \(updatedOrder.filledQuantity)"
                     ),
@@ -1834,17 +2260,28 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         // Record executions & update ledger.
         let tradeDayOffset = BarGenerator.tradeDateOffset(dayOffset: dayOffset, minuteET: minuteET)
         for slice in outcome.fillSlices {
+            let execTimestamp = slice.auctionTimestamp.map { min($0, timestamp) } ?? timestamp
             let fillSession: SessionKind
-            if slice.contract.kind == .option {
-                fillSession = BarGenerator.sessionSchedule(for: slice.contract).session(at: timestamp)
+            let sliceTradeDayOffset: Int
+            if let auctionSession = slice.auctionSession {
+                fillSession = auctionSession
+                let execWall = EasternWallTime(date: execTimestamp)
+                sliceTradeDayOffset = BarGenerator.tradeDateOffset(
+                    dayOffset: execWall.calendarDate.mockDayOffset,
+                    minuteET: execWall.minuteOfDay
+                )
+            } else if slice.contract.kind == .option {
+                fillSession = BarGenerator.sessionSchedule(for: slice.contract).session(at: execTimestamp)
+                sliceTradeDayOffset = tradeDayOffset
             } else {
                 fillSession = session
+                sliceTradeDayOffset = tradeDayOffset
             }
             if let exec = applyFillSliceToLedger(
                 slice,
-                timestamp: timestamp,
+                timestamp: execTimestamp,
                 session: fillSession,
-                tradeDayOffset: tradeDayOffset
+                tradeDayOffset: sliceTradeDayOffset
             ) {
                 emitted.append(.executionRecorded(exec))
             }
@@ -1951,7 +2388,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             entry.quantity = newQty
             entry.averagePrice = newAvg
             entry.deltaUnitsToday += signedQty
-            entry.deltaCostToday = KDMath.r2(entry.deltaCostToday + Double(signedQty) * slice.price)
+            entry.deltaCostToday = KDMath.rd(entry.deltaCostToday + Double(signedQty) * slice.price, 6)
             entry.sessionRealizedPnL = KDMath.r2(entry.sessionRealizedPnL + (realized ?? 0.0))
             entry.wasTouchedThisSession = true
             holdingsByKey[key] = entry
@@ -1968,7 +2405,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 quantity: newQty,
                 averagePrice: newAvg,
                 deltaUnitsToday: signedQty,
-                deltaCostToday: KDMath.r2(Double(signedQty) * slice.price),
+                deltaCostToday: KDMath.rd(Double(signedQty) * slice.price, 6),
                 sessionRealizedPnL: realized ?? 0.0,
                 wasTouchedThisSession: true
             )
@@ -2016,26 +2453,57 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let key = SimulatedSubscriptionTracker.subscriptionKey(for: contract)
         let prevQty = holdingsByKey[key]?.quantity ?? 0
         let prevAvg = holdingsByKey[key]?.averagePrice ?? 0.0
-        let newQty = prevQty + signedQuantity
-        let newAvg: Double
-        if newQty == 0 {
-            newAvg = 0.0
-        } else if prevQty == 0 || ((prevQty > 0) == (signedQuantity > 0)) {
-            newAvg = KDMath.rd(
-                (prevAvg * Double(abs(prevQty)) + fillPrice * Double(abs(signedQuantity))) / Double(abs(newQty)),
-                4
+        let side: OrderSide = (signedQuantity > 0) ? .buy : .sell
+        let absShares = abs(signedQuantity)
+
+        let marginReferencePrice = max(0.01, fillPrice)
+        let initMarginChange = KDMath.r2(
+            TicketCalculator.stockInitialMarginChange(
+                contract: contract,
+                side: side,
+                heldQuantity: prevQty,
+                orderQuantity: absShares,
+                price: marginReferencePrice
             )
-        } else if abs(signedQuantity) > abs(prevQty) {
-            newAvg = fillPrice
+        )
+        let maintMarginChange = KDMath.r2(initMarginChange * 0.8)
+        sessionInitMarginDelta = KDMath.r2(sessionInitMarginDelta + initMarginChange)
+        sessionMaintMarginDelta = KDMath.r2(sessionMaintMarginDelta + maintMarginChange)
+
+        let closedUnits: Int
+        if prevQty != 0 && ((prevQty > 0) != (signedQuantity > 0)) {
+            closedUnits = min(absShares, abs(prevQty))
         } else {
-            newAvg = prevAvg
+            closedUnits = 0
         }
+        let realized: Double
+        if closedUnits > 0 {
+            let dir: Double = (prevQty > 0) ? 1.0 : -1.0
+            realized = KDMath.r2((fillPrice - prevAvg) * Double(closedUnits * contract.multiplier) * dir)
+            sessionRealizedTotal = KDMath.r2(sessionRealizedTotal + realized)
+        } else {
+            realized = 0.0
+        }
+
+        let storedFillCost = max(0.01, fillPrice)
+        let updatedBasis = Position.averagePriceAfterFill(
+            previousQuantity: prevQty,
+            previousAveragePrice: prevAvg,
+            fillSide: side,
+            fillQuantity: absShares,
+            fillPrice: storedFillCost,
+            commission: 0.0,
+            multiplier: contract.multiplier
+        )
+        let newQty = updatedBasis.quantity
+        let newAvg = updatedBasis.averagePrice
 
         if var entry = holdingsByKey[key] {
             entry.quantity = newQty
             entry.averagePrice = newAvg
             entry.deltaUnitsToday += signedQuantity
-            entry.deltaCostToday = KDMath.r2(entry.deltaCostToday + Double(signedQuantity) * fillPrice)
+            entry.deltaCostToday = KDMath.rd(entry.deltaCostToday + Double(signedQuantity) * fillPrice, 6)
+            entry.sessionRealizedPnL = KDMath.r2(entry.sessionRealizedPnL + realized)
             entry.wasTouchedThisSession = true
             holdingsByKey[key] = entry
         } else {
@@ -2050,8 +2518,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 quantity: newQty,
                 averagePrice: newAvg,
                 deltaUnitsToday: signedQuantity,
-                deltaCostToday: KDMath.r2(Double(signedQuantity) * fillPrice),
-                sessionRealizedPnL: 0.0,
+                deltaCostToday: KDMath.rd(Double(signedQuantity) * fillPrice, 6),
+                sessionRealizedPnL: realized,
                 wasTouchedThisSession: true
             )
             holdingKeyOrder.append(key)
@@ -2064,6 +2532,53 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         isConnectionUp ? priceOverrides : (outageFrozenOverrides ?? priceOverrides)
     }
 
+    private func evaluateHoldingEntry(
+        _ entry: SessionPositionEntry,
+        key: String,
+        atTick tick: Int,
+        clientOverrides: [String: Double]
+    ) -> (markPrice: Double, quote: Quote?, greeks: OptionGreeks?, dayPnL: Double) {
+        let mult = entry.contract.multiplier
+        let underlyingLast = resolveUnderlyingSpot(symbol: entry.contract.symbol, atTick: tick)
+        let quote = resolveQuote(for: entry.contract, atTick: tick)
+
+        let markPrice: Double
+        let greeks: OptionGreeks?
+        if entry.isCanonicalHeldTSLAPut && clientOverrides[key] == nil {
+            let tslaStockKey = CanonicalMarket.contract(for: "TSLA")?.id ?? "stock:TSLA"
+            let hasUnderlyingOverride = clientOverrides[tslaStockKey] != nil
+            markPrice = (tick == 0 && !hasUnderlyingOverride)
+                ? (entry.seedCanonicalMark ?? ChainAndBookGenerator.heldOptionCanonicalMark)
+                : ChainAndBookGenerator.heldOptionLiveMark(spot: underlyingLast)
+            greeks = OptionGreeks(
+                impliedVolatility: KDMath.rd(ChainAndBookGenerator.heldOptionSolvedIV, 4),
+                delta: ChainAndBookGenerator.heldOptionDelta,
+                gamma: ChainAndBookGenerator.heldOptionGamma,
+                theta: ChainAndBookGenerator.heldOptionTheta,
+                vega: ChainAndBookGenerator.heldOptionVega,
+                optionPrice: markPrice,
+                underlyingPrice: underlyingLast
+            )
+        } else if entry.contract.kind == .option {
+            markPrice = quote?.markPrice ?? quote?.midpoint ?? quote?.last ?? entry.averagePrice
+            greeks = quote?.greeks
+        } else {
+            markPrice = quote?.last ?? underlyingLast
+            greeks = nil
+        }
+
+        let baseSeedPnL: Double
+        if let seedDay = entry.seedCanonicalDayPnL, let seedMark = entry.seedCanonicalMark {
+            let origQty = entry.quantity - entry.deltaUnitsToday
+            baseSeedPnL = seedDay + Double(origQty * mult) * (markPrice - seedMark)
+        } else {
+            baseSeedPnL = 0.0
+        }
+        let intradayFillPnL = Double(mult) * (Double(entry.deltaUnitsToday) * markPrice - entry.deltaCostToday)
+        let dayPnL = KDMath.r2(baseSeedPnL + intradayFillPnL)
+        return (markPrice, quote, greeks, dayPnL)
+    }
+
     private func buildPositions(atTick tick: Int) -> [Position] {
         let clientOverrides = activeClientOverrides
         if sessionFillCount == 0 && clientOverrides.isEmpty {
@@ -2073,45 +2588,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         var result: [Position] = []
         for key in holdingKeyOrder {
             guard let entry = holdingsByKey[key], entry.quantity != 0 else { continue }
+            let evaluated = evaluateHoldingEntry(entry, key: key, atTick: tick, clientOverrides: clientOverrides)
             let mult = entry.contract.multiplier
-            let underlyingLast = resolveUnderlyingSpot(symbol: entry.contract.symbol, atTick: tick)
-            let quote = resolveQuote(for: entry.contract, atTick: tick)
-
-            let markPrice: Double
-            let greeks: OptionGreeks?
-            if entry.isCanonicalHeldTSLAPut && clientOverrides[key] == nil {
-                let tslaStockKey = CanonicalMarket.contract(for: "TSLA")?.id ?? "stock:TSLA"
-                let hasUnderlyingOverride = clientOverrides[tslaStockKey] != nil
-                markPrice = (tick == 0 && !hasUnderlyingOverride)
-                    ? (entry.seedCanonicalMark ?? ChainAndBookGenerator.heldOptionCanonicalMark)
-                    : ChainAndBookGenerator.heldOptionLiveMark(spot: underlyingLast)
-                greeks = OptionGreeks(
-                    impliedVolatility: KDMath.rd(ChainAndBookGenerator.heldOptionSolvedIV, 4),
-                    delta: ChainAndBookGenerator.heldOptionDelta,
-                    gamma: ChainAndBookGenerator.heldOptionGamma,
-                    theta: ChainAndBookGenerator.heldOptionTheta,
-                    vega: ChainAndBookGenerator.heldOptionVega,
-                    optionPrice: markPrice,
-                    underlyingPrice: underlyingLast
-                )
-            } else if entry.contract.kind == .option {
-                markPrice = quote?.markPrice ?? quote?.midpoint ?? quote?.last ?? entry.averagePrice
-                greeks = quote?.greeks
-            } else {
-                markPrice = quote?.last ?? underlyingLast
-                greeks = nil
-            }
-
-            let baseSeedPnL: Double
-            if let seedDay = entry.seedCanonicalDayPnL, let seedMark = entry.seedCanonicalMark {
-                let origQty = entry.quantity - entry.deltaUnitsToday
-                baseSeedPnL = seedDay + Double(origQty * mult) * (markPrice - seedMark)
-            } else {
-                baseSeedPnL = 0.0
-            }
-            let intradayFillPnL = Double(mult) * (Double(entry.deltaUnitsToday) * markPrice - entry.deltaCostToday)
-            let dayPnL = KDMath.r2(baseSeedPnL + intradayFillPnL)
-            let unrealized = KDMath.r2((markPrice - entry.averagePrice) * Double(entry.quantity * mult))
+            let unrealized = KDMath.r2((evaluated.markPrice - entry.averagePrice) * Double(entry.quantity * mult))
 
             let realizedToday: Double?
             if entry.seedInitialRealized != nil || abs(entry.sessionRealizedPnL) > 1e-9 {
@@ -2126,12 +2605,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 contract: entry.contract,
                 quantity: entry.quantity,
                 averagePrice: entry.averagePrice,
-                marketPrice: markPrice,
-                previousClose: entry.seedPreviousClose ?? quote?.previousClose,
-                dayPnL: dayPnL,
+                marketPrice: evaluated.markPrice,
+                previousClose: entry.seedPreviousClose ?? evaluated.quote?.previousClose,
+                dayPnL: evaluated.dayPnL,
                 unrealizedPnL: unrealized,
                 realizedPnL: realizedToday,
-                greeks: greeks
+                greeks: evaluated.greeks
             ) {
                 result.append(pos)
             }
@@ -2141,13 +2620,25 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     private func buildAccountFigures(atTick tick: Int, positions: [Position]) -> AccountFigures {
         let base = CanonicalMarket.accountFigures(tick: tick)
-        if sessionFillCount == 0 && activeClientOverrides.isEmpty {
+        let clientOverrides = activeClientOverrides
+        if sessionFillCount == 0 && clientOverrides.isEmpty {
             if accountId == base.accountId && accountMode == base.mode {
                 return base
             }
         }
 
-        let liveDayPnL = KDMath.r2(positions.reduce(0.0) { $0 + ($1.dayPnL ?? 0.0) })
+        // Include closed (`quantity == 0`) session/seed entries so closing a winning or losing position never erases its today P&L (`core.js` line 712).
+        let liveDayPnL: Double
+        if sessionFillCount == 0 {
+            liveDayPnL = KDMath.r2(positions.reduce(0.0) { $0 + ($1.dayPnL ?? 0.0) })
+        } else {
+            liveDayPnL = KDMath.r2(
+                holdingKeyOrder.reduce(0.0) { sum, key in
+                    guard let entry = holdingsByKey[key] else { return sum }
+                    return sum + evaluateHoldingEntry(entry, key: key, atTick: tick, clientOverrides: clientOverrides).dayPnL
+                }
+            )
+        }
         let liveUnrealized = KDMath.r2(positions.reduce(0.0) { $0 + ($1.unrealizedPnL ?? 0.0) })
 
         if sessionFillCount == 0 {
@@ -2276,19 +2767,24 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             let stkMax = stkShares > 0 ? KDMath.r2(stkMin + Double(stkShares) * 0.003) : 0.0
             commMin = KDMath.r2(0.65 * Double(optContracts) + stkMin)
             commMax = KDMath.r2(1.10 * Double(optContracts) + stkMax)
-            let notional = KDMath.r2(Double(request.quantity) * 100.0 * abs(px))
-            di = request.side == .buy
-                ? notional
-                : KDMath.r2(max(notional, Double(max(1, optContracts)) * 100.0 * spot * 0.10))
+            di = computeOptionStrategyBuyingPower(
+                for: request,
+                referencePrice: px,
+                atTick: tick,
+                now: now,
+                overrides: overridesSnapshot
+            )
             dm = KDMath.r2(di * 0.8)
         } else if request.contract.kind == .option {
             commMin = KDMath.r2(0.65 * Double(request.quantity))
             commMax = KDMath.r2(1.10 * Double(request.quantity))
-            let notional = KDMath.r2(Double(request.quantity * request.contract.multiplier) * max(0.01, px))
-            let spot = resolveUnderlyingSpot(symbol: request.contract.symbol, atTick: tick)
-            di = (request.side == .buy)
-                ? notional
-                : KDMath.r2(max(notional * 0.25, Double(request.quantity * request.contract.multiplier) * spot * 0.20))
+            di = computeOptionStrategyBuyingPower(
+                for: request,
+                referencePrice: px,
+                atTick: tick,
+                now: now,
+                overrides: overridesSnapshot
+            )
             dm = KDMath.r2(di * 0.8)
         } else {
             let key = SimulatedSubscriptionTracker.subscriptionKey(for: request.contract)
@@ -2504,9 +3000,90 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         guard let base = BarGenerator.quote(symbol: contract.symbol, tick: tick) else {
             return nil
         }
-        guard let overridePx = overrides[key] else {
+
+        if let timestamp {
+            let wall = EasternWallTime(date: timestamp)
+            let d = wall.calendarDate.mockDayOffset
+            let m = wall.minuteOfDay
+            let equitySession = BarGenerator.session(dayOffset: d, minuteET: m)
+
+            if contract.kind == .index && equitySession != .regular && overrides[key] == nil {
+                let closeDay = (BarGenerator.isTradingDay(dayOffset: d) && m >= 570)
+                    ? d
+                    : BarGenerator.previousTradingDay(before: d)
+                let closeMin = BarGenerator.closeMinuteET(dayOffset: closeDay)
+                let frozenClose = BarGenerator.price(symbol: contract.symbol, dayOffset: closeDay, minuteET: closeMin)
+                    ?? base.last
+                return Quote(
+                    symbol: base.symbol,
+                    last: frozenClose,
+                    lastSize: 0,
+                    bid: nil,
+                    ask: nil,
+                    bidSize: 0,
+                    askSize: 0,
+                    open: base.open,
+                    high: base.high,
+                    low: base.low,
+                    previousClose: base.previousClose,
+                    regularClose: frozenClose,
+                    markPrice: frozenClose,
+                    vwap: base.vwap,
+                    volume: 0,
+                    averageVolume: base.averageVolume,
+                    week52High: base.week52High,
+                    week52Low: base.week52Low,
+                    historicalVolatility: base.historicalVolatility,
+                    optionImpliedVolatility: base.optionImpliedVolatility,
+                    isHalted: base.isHalted,
+                    tickDirection: 0,
+                    feedKind: base.feedKind,
+                    lastTradeTimestamp: BarGenerator.easternTimestamp(dayOffset: closeDay, minuteET: closeMin)
+                )
+            }
+
+            if contract.kind != .index && equitySession == .closed {
+                let frozenPx = overrides[key]
+                    .map { SimulatedOrderMatcher.snapPrice(for: contract, rawPrice: $0) }
+                    ?? BarGenerator.price(symbol: contract.symbol, dayOffset: d, minuteET: m)
+                    ?? base.last
+                return Quote(
+                    symbol: base.symbol,
+                    last: frozenPx,
+                    lastSize: 0,
+                    bid: nil,
+                    ask: nil,
+                    bidSize: 0,
+                    askSize: 0,
+                    open: base.open,
+                    high: base.high,
+                    low: base.low,
+                    previousClose: base.previousClose,
+                    regularClose: base.regularClose,
+                    markPrice: frozenPx,
+                    vwap: base.vwap,
+                    volume: base.volume,
+                    averageVolume: base.averageVolume,
+                    week52High: base.week52High,
+                    week52Low: base.week52Low,
+                    historicalVolatility: base.historicalVolatility,
+                    optionImpliedVolatility: base.optionImpliedVolatility,
+                    shortableShares: base.shortableShares,
+                    shortableLevel: base.shortableLevel,
+                    borrowFeeRate: base.borrowFeeRate,
+                    indicativeNAV: base.indicativeNAV,
+                    isHalted: base.isHalted,
+                    tickDirection: 0,
+                    feedKind: base.feedKind,
+                    lastTradeTimestamp: base.lastTradeTimestamp
+                )
+            }
+        }
+
+        guard let rawOverridePx = overrides[key] else {
             return base
         }
+        let overridePx = SimulatedOrderMatcher.snapPrice(for: contract, rawPrice: rawOverridePx)
         let inc = contract.minTick > 0 ? contract.minTick : 0.01
         let bid = contract.kind == .index ? overridePx : max(0.01, KDMath.r2(overridePx - inc))
         let ask = contract.kind == .index ? overridePx : KDMath.r2(overridePx + inc)
@@ -2542,24 +3119,353 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         )
     }
 
-    private func isLiveBarSessionOpen(
-        for contract: Contract,
-        extendedHours: Bool,
-        atTick tick: Int
-    ) -> Bool {
-        guard contract.kind == .option else {
-            return true
+    private func computeOptionStrategyBuyingPower(
+        for request: BrokerOrderRequest,
+        referencePrice px: Double,
+        atTick tick: Int,
+        now: Date,
+        overrides: [String: Double]
+    ) -> Double {
+        struct RawOrderLeg {
+            let contract: Contract
+            let originalSignedUnits: Int
+            let openingSignedUnits: Int
+            let perLegPrice: Double?
         }
-        let now = currentSimulationTimestamp(forTick: tick)
-        let optSession = BarGenerator.sessionSchedule(for: contract).session(at: now)
-        guard optSession != .closed else {
-            return false
+
+        var remainingHeldByKey: [String: Int] = [:]
+        for (k, entry) in holdingsByKey where entry.quantity != 0 {
+            remainingHeldByKey[k] = entry.quantity
         }
-        return extendedHours || optSession == .regular
+
+        let rawInputs: [(contract: Contract, signedUnits: Int, perLegPrice: Double?)]
+        if !request.comboLegs.isEmpty {
+            rawInputs = request.comboLegs.compactMap { leg in
+                guard let c = leg.contract else { return nil }
+                let units = leg.ratio * request.quantity
+                let signed = (leg.side == .buy) ? units : -units
+                return (c, signed, leg.perLegPrice)
+            }
+        } else {
+            let signed = (request.side == .buy) ? request.quantity : -request.quantity
+            rawInputs = [(request.contract, signed, nil)]
+        }
+
+        var rawLegs: [RawOrderLeg] = []
+        var anyClosedPortion = false
+        for item in rawInputs {
+            let key = SimulatedSubscriptionTracker.subscriptionKey(for: item.contract)
+            let held = remainingHeldByKey[key] ?? 0
+            let openingSigned: Int
+            if held != 0 && ((held > 0) != (item.signedUnits > 0)) {
+                let closed = min(abs(item.signedUnits), abs(held))
+                anyClosedPortion = true
+                remainingHeldByKey[key] = held + (item.signedUnits > 0 ? closed : -closed)
+                openingSigned = item.signedUnits + (held > 0 ? closed : -closed)
+            } else {
+                openingSigned = item.signedUnits
+            }
+            rawLegs.append(
+                RawOrderLeg(
+                    contract: item.contract,
+                    originalSignedUnits: item.signedUnits,
+                    openingSignedUnits: openingSigned,
+                    perLegPrice: item.perLegPrice
+                )
+            )
+        }
+
+        let openingLegs = rawLegs.filter { $0.openingSignedUnits != 0 }
+        guard !openingLegs.isEmpty else {
+            return 0.0
+        }
+
+        let underlyingSymbol = request.contract.symbol
+        let spot = resolveUnderlyingSpot(symbol: underlyingSymbol, atTick: tick)
+        let expiries = openingLegs.compactMap { $0.contract.option?.expiry }
+        let leadingExpiryId = expiries.min()
+        let leadingChain = leadingExpiryId.flatMap {
+            ChainAndBookGenerator.optionChain(underlying: underlyingSymbol, expiryId: $0, tick: tick)?.chain
+        }
+        let underlyingQuote = CanonicalMarket.contract(for: underlyingSymbol).flatMap {
+            Self.resolveQuoteStatic(for: $0, atTick: tick, overrides: overrides, timestamp: now)
+        }
+        let activeTradeDate = SessionSchedule.usEquities.tradeDate(at: now)
+        let defaultIV = leadingChain?.impliedVolatility
+            ?? underlyingQuote?.optionImpliedVolatility
+            ?? 0.30
+        let defaultDTE: Double
+        if let chainDTE = leadingChain?.dte {
+            defaultDTE = Double(chainDTE)
+        } else if let leadExp = leadingExpiryId, let expDate = TradeDate(yyyymmdd: leadExp) {
+            defaultDTE = Double(max(0, expDate.calendarDays(from: activeTradeDate)))
+        } else {
+            defaultDTE = 14.0
+        }
+
+        var strategyLegs: [StrategyLeg] = []
+        strategyLegs.reserveCapacity(openingLegs.count + 1)
+        for item in openingLegs {
+            let quote = Self.resolveQuoteStatic(for: item.contract, atTick: tick, overrides: overrides, timestamp: now)
+            if item.contract.kind == .option, let opt = item.contract.option {
+                let optChain = ChainAndBookGenerator.optionChain(
+                    underlying: underlyingSymbol,
+                    expiryId: opt.expiry,
+                    tick: tick
+                )?.chain
+                let chainRowQuote = optChain?.quote(strike: opt.strike, right: opt.right)
+                let legMid: Double?
+                if !request.comboLegs.isEmpty {
+                    legMid = item.perLegPrice
+                        ?? quote?.midpoint
+                        ?? quote?.markPrice
+                        ?? quote?.last
+                        ?? chainRowQuote?.mid
+                } else {
+                    legMid = max(0.01, px)
+                }
+                let legDTE: Double?
+                if let c = optChain {
+                    legDTE = Double(c.dte)
+                } else if let expDate = TradeDate(yyyymmdd: opt.expiry) {
+                    legDTE = Double(max(0, expDate.calendarDays(from: activeTradeDate)))
+                } else {
+                    legDTE = nil
+                }
+                strategyLegs.append(
+                    StrategyLeg.option(
+                        right: opt.right,
+                        strike: opt.strike,
+                        quantity: item.openingSignedUnits,
+                        price: legMid,
+                        bid: quote?.bid ?? chainRowQuote?.bid,
+                        ask: quote?.ask ?? chainRowQuote?.ask,
+                        impliedVolatility: quote?.optionImpliedVolatility
+                            ?? quote?.greeks?.impliedVolatility
+                            ?? chainRowQuote?.impliedVolatility,
+                        greeks: quote?.greeks,
+                        dte: legDTE,
+                        expiryId: opt.expiry,
+                        symbol: item.contract.symbol,
+                        multiplier: item.contract.multiplier
+                    )
+                )
+            } else {
+                let stkMid = item.perLegPrice ?? quote?.midpoint ?? quote?.last ?? spot
+                strategyLegs.append(
+                    StrategyLeg.stock(
+                        quantity: item.openingSignedUnits,
+                        price: stkMid,
+                        isHeld: false,
+                        bid: quote?.bid,
+                        ask: quote?.ask,
+                        symbol: item.contract.symbol
+                    )
+                )
+            }
+        }
+
+        // Align multi-leg combination net cashflow with the order's limit price (`StrategyBuilderViewModel.summary(at:)`).
+        if !request.comboLegs.isEmpty,
+           !anyClosedPortion,
+           let explicitLimit = request.limitPrice,
+           explicitLimit.isFinite,
+           let firstIdx = strategyLegs.firstIndex(where: { !$0.isHeld }) {
+            let signedNetPerUnit = (request.side == .sell) ? -explicitLimit : explicitLimit
+            let targetTotalNet = signedNetPerUnit * 100.0 * Double(request.quantity)
+            let currentMidTotalNet = strategyLegs.reduce(0.0) { acc, leg in
+                leg.isHeld ? acc : (acc + Double(leg.quantity * leg.multiplier) * (leg.price ?? spot))
+            }
+            let first = strategyLegs[firstIdx]
+            let firstUnits = Double(first.quantity * first.multiplier)
+            if abs(firstUnits) > 1e-9 {
+                let basePx = first.price ?? spot
+                let adjustedPx = basePx + (targetTotalNet - currentMidTotalNet) / firstUnits
+                strategyLegs[firstIdx] = StrategyLeg(
+                    kind: first.kind,
+                    symbol: first.symbol,
+                    right: first.right,
+                    strike: first.strike,
+                    expiryId: first.expiryId,
+                    dte: first.dte,
+                    quantity: first.quantity,
+                    price: adjustedPx,
+                    bid: first.bid,
+                    ask: first.ask,
+                    impliedVolatility: first.impliedVolatility,
+                    greeks: first.greeks,
+                    multiplier: first.multiplier,
+                    isHeld: false
+                )
+            }
+        }
+
+        // Count already-held underlying shares that cover uncovered short call legs (`PLAN.md` T25).
+        let openingStockShares = strategyLegs.reduce(0) { acc, leg in
+            leg.kind == .stock ? (acc + leg.quantity * leg.multiplier) : acc
+        }
+        let longCallShareEquiv = strategyLegs.reduce(0) { acc, leg in
+            (leg.kind == .option && leg.right == .call && leg.quantity > 0)
+                ? (acc + leg.quantity * leg.multiplier)
+                : acc
+        }
+        let shortCallShareEquiv = strategyLegs.reduce(0) { acc, leg in
+            (leg.kind == .option && leg.right == .call && leg.quantity < 0)
+                ? (acc + abs(leg.quantity) * leg.multiplier)
+                : acc
+        }
+        let uncoveredShortCallShares = max(0, shortCallShareEquiv - longCallShareEquiv - max(0, openingStockShares))
+        if uncoveredShortCallShares > 0,
+           let stockContract = CanonicalMarket.contract(for: underlyingSymbol) {
+            let stockKey = SimulatedSubscriptionTracker.subscriptionKey(for: stockContract)
+            let heldStockAfterOrder = max(0, remainingHeldByKey[stockKey] ?? 0)
+            let pledgedToExistingShortCalls = holdingsByKey.reduce(0) { acc, pair in
+                let entry = pair.value
+                let remQty = remainingHeldByKey[pair.key] ?? 0
+                guard entry.contract.kind == .option,
+                      entry.contract.symbol == underlyingSymbol,
+                      entry.contract.option?.right == .call,
+                      remQty < 0 else {
+                    return acc
+                }
+                return acc + abs(remQty) * entry.contract.multiplier
+            }
+            let freeHeldShares = max(0, heldStockAfterOrder - pledgedToExistingShortCalls)
+            let usableHeldShares = min((freeHeldShares / 100) * 100, uncoveredShortCallShares)
+            if usableHeldShares >= uncoveredShortCallShares {
+                strategyLegs.insert(
+                    StrategyLeg.stock(
+                        quantity: usableHeldShares,
+                        price: spot,
+                        isHeld: true,
+                        symbol: underlyingSymbol
+                    ),
+                    at: 0
+                )
+            } else if usableHeldShares > 0 {
+                // Split covered calls (`usableHeldShares`) from remaining uncovered legs so partial coverage is exact.
+                var remainingCoverShares = usableHeldShares
+                var coveredGroup: [StrategyLeg] = [
+                    StrategyLeg.stock(
+                        quantity: usableHeldShares,
+                        price: spot,
+                        isHeld: true,
+                        symbol: underlyingSymbol
+                    )
+                ]
+                var remainderGroup: [StrategyLeg] = []
+                for leg in strategyLegs {
+                    if leg.kind == .option, leg.right == .call, leg.quantity < 0, remainingCoverShares >= leg.multiplier {
+                        let maxCoverContracts = remainingCoverShares / leg.multiplier
+                        let coveredContracts = min(abs(leg.quantity), maxCoverContracts)
+                        let leftoverContracts = abs(leg.quantity) - coveredContracts
+                        remainingCoverShares -= coveredContracts * leg.multiplier
+                        coveredGroup.append(
+                            StrategyLeg(
+                                kind: .option,
+                                symbol: leg.symbol,
+                                right: leg.right,
+                                strike: leg.strike,
+                                expiryId: leg.expiryId,
+                                dte: leg.dte,
+                                quantity: -coveredContracts,
+                                price: leg.price,
+                                bid: leg.bid,
+                                ask: leg.ask,
+                                impliedVolatility: leg.impliedVolatility,
+                                greeks: leg.greeks,
+                                multiplier: leg.multiplier,
+                                isHeld: false
+                            )
+                        )
+                        if leftoverContracts > 0 {
+                            remainderGroup.append(
+                                StrategyLeg(
+                                    kind: .option,
+                                    symbol: leg.symbol,
+                                    right: leg.right,
+                                    strike: leg.strike,
+                                    expiryId: leg.expiryId,
+                                    dte: leg.dte,
+                                    quantity: -leftoverContracts,
+                                    price: leg.price,
+                                    bid: leg.bid,
+                                    ask: leg.ask,
+                                    impliedVolatility: leg.impliedVolatility,
+                                    greeks: leg.greeks,
+                                    multiplier: leg.multiplier,
+                                    isHeld: false
+                                )
+                            )
+                        }
+                    } else {
+                        remainderGroup.append(leg)
+                    }
+                }
+                let coveredBP = StrategyCalculator.evaluate(
+                    legs: coveredGroup,
+                    spot: spot,
+                    iv: defaultIV,
+                    dte: defaultDTE
+                ).buyingPower
+                let remainderBP = StrategyCalculator.evaluate(
+                    legs: remainderGroup,
+                    spot: spot,
+                    iv: defaultIV,
+                    dte: defaultDTE
+                ).buyingPower
+                return KDMath.r2(coveredBP + remainderBP)
+            }
+        }
+
+        let summary = StrategyCalculator.evaluate(
+            legs: strategyLegs,
+            spot: spot,
+            iv: defaultIV,
+            dte: defaultDTE
+        )
+        return KDMath.r2(summary.buyingPower)
     }
 
-    private func latestLiveBar(for sub: SimulatedLiveBarSubscription, atTick tick: Int) -> Bar? {
-        guard isLiveBarSessionOpen(for: sub.contract, extendedHours: sub.extendedHours, atTick: tick) else {
+    private func latestActiveTradePrint(
+        for contract: Contract,
+        atTick tick: Int,
+        timestamp: Date
+    ) -> TradePrint? {
+        let session = BarGenerator.sessionSchedule(for: contract).session(at: timestamp)
+        guard session != .closed else { return nil }
+        guard let raw = ChainAndBookGenerator.timeAndSales(
+            contract: contract,
+            tick: tick,
+            count: 1,
+            at: timestamp
+        ).first else {
+            return nil
+        }
+        return TradePrint(
+            timestamp: timestamp,
+            price: raw.price,
+            size: raw.size,
+            venue: raw.venue,
+            side: raw.side,
+            session: session.rawValue,
+            isPastLimit: raw.isPastLimit,
+            isUnreported: raw.isUnreported
+        )
+    }
+
+    private func isLiveBarSessionActive(
+        contract: Contract,
+        extendedHours: Bool,
+        at timestamp: Date
+    ) -> Bool {
+        let session = BarGenerator.sessionSchedule(for: contract).session(at: timestamp)
+        guard session != .closed else { return false }
+        return extendedHours || session == .regular
+    }
+
+    private func latestLiveBar(for sub: SimulatedLiveBarSubscription, atTick tick: Int, now: Date) -> Bar? {
+        guard isLiveBarSessionActive(contract: sub.contract, extendedHours: sub.extendedHours, at: now) else {
             return nil
         }
         let recent = BarGenerator.bars(
@@ -2570,6 +3476,16 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         )
         guard let lastBar = recent.last else { return nil }
         return adjustLatestBar(lastBar, for: sub.contract, atTick: tick) ?? lastBar
+    }
+
+    private func syncEventHubValuationSnapshot() {
+        let tick = effectiveQuoteTick
+        let pos = buildPositions(atTick: tick)
+        let acct = buildAccountFigures(atTick: tick, positions: pos)
+        eventHub.modifyState { snapshot in
+            snapshot.positions = pos
+            snapshot.account = acct
+        }
     }
 
     private func adjustLatestBar(_ bar: Bar, for contract: Contract, atTick tick: Int) -> Bar? {
@@ -2619,13 +3535,21 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             throw .unknownSymbol(request.contract.symbol)
         }
         if let ineligible = spec.ineligibilityReasons.first {
-            throw .invalidOrderRequest("IB says your account cannot trade this: \(ineligible)")
+            let clean = ineligible.hasSuffix(".") ? ineligible : "\(ineligible)."
+            throw .invalidOrderRequest("IB says your account cannot trade this: \(clean)")
         }
         guard request.quantity >= 1 else {
             throw .invalidOrderRequest("Order quantity must be at least 1.")
         }
-        for leg in request.comboLegs {
-            if let legContract = leg.contract {
+
+        let normalizedType = OrderMenuEntryId.canonicalAPIOrderType(request.orderType)
+        let now = currentSimulationTimestamp(forTick: currentTick)
+
+        if !request.comboLegs.isEmpty {
+            for leg in request.comboLegs {
+                guard let legContract = leg.contract else {
+                    throw .invalidOrderRequest("Every combination leg must specify a tradable US stock, ETF, or option contract.")
+                }
                 guard legContract.isTradable else {
                     throw .scopeViolation(.indexNotTradable(symbol: legContract.symbol))
                 }
@@ -2633,28 +3557,432 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     throw .unknownSymbol(legContract.symbol)
                 }
             }
+            if request.tradingHours != .regular {
+                throw .invalidOrderRequest(OrderValidator.comboRegularOnlyReason)
+            }
+            guard ComboOrderKind(rawValue: normalizedType) != nil else {
+                throw .invalidOrderRequest(OrderValidator.comboAllowedTypesReason)
+            }
+            if request.tif == .fok {
+                throw .invalidOrderRequest(OrderValidator.comboNoFokReason)
+            }
+            if request.tif == .opg {
+                throw .invalidOrderRequest(OrderValidator.comboNoOpgReason)
+            }
+            if let bracket = request.bracket, (bracket.stopPrice != nil || bracket.targetPrice != nil) {
+                throw .invalidOrderRequest(OrderValidator.comboNoBracketReason)
+            }
+            if !(request.ocaGroup?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
+                throw .invalidOrderRequest("SMART combination orders do not take One-Cancels-All groups.")
+            }
+            if request.allOrNone {
+                throw .invalidOrderRequest("SMART combination orders do not take All or None.")
+            }
+            if !(request.algoStrategy?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
+                throw .invalidOrderRequest(OrderValidator.adaptiveInertReason + OrderValidator.removeOrChooseAnotherTypeSuffix)
+            }
+            if !request.conditions.isEmpty {
+                let reason = request.conditionsCancelOrder
+                    ? OrderValidator.optionCancelConditionInertReason
+                    : OrderValidator.optionSendConditionInertReason
+                throw .invalidOrderRequest(reason + OrderValidator.removeOrChooseAnotherTypeSuffix)
+            }
+            if (request.displaySize ?? 0) != 0 {
+                throw .invalidOrderRequest(OrderValidator.icebergInertReason + OrderValidator.removeOrChooseAnotherTypeSuffix)
+            }
+            if request.adjustableStop?.isConfigured == true {
+                throw .invalidOrderRequest(OrderValidator.adjustableStopInertReason + OrderValidator.removeOrChooseAnotherTypeSuffix)
+            }
+            if normalizedType == "LMT" {
+                guard let lim = request.limitPrice, lim.isFinite else {
+                    throw .invalidOrderRequest("Enter a limit price.")
+                }
+            }
+            if let gat = request.goodAfterTime?.trimmingCharacters(in: .whitespacesAndNewlines), !gat.isEmpty {
+                guard SimulatedOrderMatcher.parseEasternDateAndClock(gat) != nil else {
+                    throw .invalidOrderRequest("Type a time such as 3:45 PM.")
+                }
+            }
+            if request.tif == .gtd {
+                try validateGoodTillDate(request.goodTillDate, contract: request.contract, comboLegs: request.comboLegs, hours: .regular, now: now)
+            }
+            return
         }
-        if !request.comboLegs.isEmpty && request.tradingHours != .regular {
-            throw .invalidOrderRequest(OrderValidator.comboRegularOnlyReason)
-        }
-        if request.contract.kind == .option && request.comboLegs.isEmpty {
+
+        let contractSchedule = BarGenerator.sessionSchedule(for: request.contract)
+        if request.contract.kind == .option {
             if request.tradingHours.requiresEarlySession {
                 throw .invalidOrderRequest(HoursSentences.earlyNotForOptions)
             }
-            if request.tradingHours == .extended {
-                let optSchedule = BarGenerator.sessionSchedule(for: request.contract)
-                if !optSchedule.hasExtendedSessions {
-                    throw .invalidOrderRequest(HoursSentences.optionsRegularOnly)
+            if request.tradingHours == .extended && !contractSchedule.hasExtendedSessions {
+                throw .invalidOrderRequest(HoursSentences.optionsRegularOnly)
+            }
+        }
+        if request.tradingHours.requiresEarlySession && serverVersion < HoursSentences.earlyMinimumServerVersion {
+            throw .invalidOrderRequest(HoursSentences.earlyNeedsGateway1053)
+        }
+
+        if let displaySize = request.displaySize {
+            if displaySize <= 0 {
+                throw .invalidOrderRequest("Show only size must be 1 or more.")
+            }
+            if displaySize >= request.quantity {
+                let unitWord = request.contract.kind == .option ? (request.quantity == 1 ? "contract" : "contracts") : "shares"
+                throw .invalidOrderRequest("Show fewer than the \(KeelFormat.integer(request.quantity)) \(unitWord) of the order.")
+            }
+        }
+        if let gat = request.goodAfterTime?.trimmingCharacters(in: .whitespacesAndNewlines), !gat.isEmpty {
+            guard SimulatedOrderMatcher.parseEasternDateAndClock(gat) != nil else {
+                throw .invalidOrderRequest("Type a time such as 3:45 PM.")
+            }
+        }
+
+        let hasBracket = (request.bracket?.stopPrice != nil || request.bracket?.targetPrice != nil)
+        let sendConditions = request.conditionsCancelOrder ? [] : request.conditions
+        let cancelCondition = request.conditionsCancelOrder ? request.conditions.first : nil
+        let syntheticDraft = OrderDraft(
+            contract: request.contract,
+            side: request.side,
+            orderType: normalizedType,
+            quantity: request.quantity,
+            limitPrice: request.limitPrice,
+            stopPrice: (normalizedType == "STP" || normalizedType == "STP LMT") ? request.auxPrice : nil,
+            triggerPrice: (normalizedType == "MIT" || normalizedType == "LIT") ? request.auxPrice : nil,
+            trailing: request.trailingPercent.map { .percent($0) }
+                ?? ((normalizedType.hasPrefix("TRAIL") && request.auxPrice != nil) ? .amount(request.auxPrice ?? 0) : nil),
+            initialStop: request.trailStopPrice,
+            limitOffset: request.limitPriceOffset,
+            offsetValue: request.percentOffset ?? ((normalizedType == "REL" || normalizedType.hasPrefix("SNAP")) ? request.auxPrice : nil),
+            offsetMode: request.percentOffset != nil ? .percent : .amount,
+            priceCap: (normalizedType == "MIDPRICE" || normalizedType == "REL") ? request.limitPrice : nil,
+            hasBracket: hasBracket,
+            bracketStopPrice: request.bracket?.stopPrice,
+            bracketTargetPrice: request.bracket?.targetPrice,
+            tif: request.tif,
+            goodTillDate: request.goodTillDate,
+            tradingHours: request.tradingHours,
+            algoStrategy: request.algoStrategy,
+            adaptivePriority: request.adaptivePriority,
+            conditions: sendConditions,
+            cancelCondition: cancelCondition,
+            goodAfterTime: request.goodAfterTime,
+            displaySize: request.displaySize,
+            adjustableStop: request.adjustableStop
+        )
+        let validation = OrderValidator.check(
+            syntheticDraft,
+            context: OrderValidationContext(
+                serverVersion: serverVersion,
+                supportedOrderTypes: request.contract.supportedOrderTypes.isEmpty ? nil : request.contract.supportedOrderTypes,
+                ineligibilityReason: spec.ineligibilityReasons.first,
+                schedule: contractSchedule,
+                optionHasExtendedHours: request.contract.kind == .option ? contractSchedule.hasExtendedSessions : nil
+            )
+        )
+        if let firstProblem = validation.problems.first {
+            throw .invalidOrderRequest(firstProblem.text)
+        }
+        if hasBracket {
+            if request.contract.kind == .option {
+                throw .invalidOrderRequest("A stop and target cannot be attached to an option order.")
+            }
+            if let bracketTif = request.bracket?.tif, bracketTif.isRegularHoursOnly {
+                throw .invalidOrderRequest(HoursSentences.bracketNoImmediateOrOpeningTif)
+            }
+        }
+        if request.tradingHours.requiresEarlySession && request.allOrNone {
+            throw .invalidOrderRequest("The Early sessions do not take All-or-None orders (10257).")
+        }
+        if !(request.algoStrategy?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
+            if request.algoStrategy != "Adaptive" {
+                throw .invalidOrderRequest("Unsupported algorithm '\(request.algoStrategy ?? "")'.")
+            }
+            if request.tif == .gtd || request.tif == .ioc || request.tif == .opg || request.tif == .fok {
+                throw .invalidOrderRequest(OrderValidator.adaptiveInertReason)
+            }
+            if !(request.goodAfterTime?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) || request.allOrNone {
+                throw .invalidOrderRequest("IB Adaptive orders do not take All-or-None or good-after-time attributes.")
+            }
+        }
+        if request.tif == .gtd {
+            try validateGoodTillDate(request.goodTillDate, contract: request.contract, comboLegs: [], hours: request.tradingHours, now: now)
+        }
+
+        // Validate required numeric fields and stop/bracket side invariants (`ORDER-WINDOW-TYPES.md` §2.1).
+        guard let entryId = validation.menuEntryId else {
+            throw .invalidOrderRequest("Unknown order type \(normalizedType).")
+        }
+        let quote = resolveQuote(for: request.contract, atTick: effectiveQuoteTick)
+        let lastPrice = quote?.last ?? quote?.markPrice ?? quote?.midpoint
+        let buy = request.side == .buy
+
+        switch entryId {
+        case .limit, .limitOnOpen, .limitOnClose:
+            guard let lim = request.limitPrice, lim.isFinite, lim > 0,
+                  SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: lim) > 0 else {
+                throw .invalidOrderRequest("Enter a limit price.")
+            }
+
+        case .market, .marketToLimit, .marketOnOpen, .marketOnClose:
+            break
+
+        case .midPrice:
+            if let cap = request.limitPrice {
+                guard cap.isFinite, cap > 0 else {
+                    throw .invalidOrderRequest("Enter a limit price.")
+                }
+            }
+
+        case .stop:
+            guard let rawStop = request.auxPrice ?? request.limitPrice, rawStop.isFinite, rawStop > 0 else {
+                throw .invalidOrderRequest("Enter a stop price.")
+            }
+            let snappedStop = SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: rawStop)
+            guard snappedStop > 0 else {
+                throw .invalidOrderRequest("Enter a stop price.")
+            }
+            if let last = lastPrice, last > 0, (buy ? snappedStop <= last : snappedStop >= last) {
+                throw .invalidOrderRequest(
+                    "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.decimal(last))), or IBKR rejects it."
+                )
+            }
+
+        case .stopLimit:
+            guard let rawStop = request.auxPrice, rawStop.isFinite, rawStop > 0 else {
+                throw .invalidOrderRequest("Enter a stop price.")
+            }
+            let snappedStop = SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: rawStop)
+            guard snappedStop > 0 else {
+                throw .invalidOrderRequest("Enter a stop price.")
+            }
+            if let last = lastPrice, last > 0, (buy ? snappedStop <= last : snappedStop >= last) {
+                throw .invalidOrderRequest(
+                    "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.decimal(last))), or IBKR rejects it."
+                )
+            }
+            guard let lim = request.limitPrice, lim.isFinite, lim > 0,
+                  SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: lim) > 0 else {
+                throw .invalidOrderRequest("Enter a limit price.")
+            }
+
+        case .marketIfTouched:
+            guard let trg = request.auxPrice, trg.isFinite, trg > 0,
+                  SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: trg) > 0 else {
+                throw .invalidOrderRequest("Enter a trigger price.")
+            }
+
+        case .limitIfTouched:
+            guard let trg = request.auxPrice, trg.isFinite, trg > 0,
+                  SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: trg) > 0 else {
+                throw .invalidOrderRequest("Enter a trigger price.")
+            }
+            guard let lim = request.limitPrice, lim.isFinite, lim > 0,
+                  SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: lim) > 0 else {
+                throw .invalidOrderRequest("Enter a limit price.")
+            }
+
+        case .trailingStop, .trailingStopLimit, .trailingMarketIfTouched:
+            if let pct = request.trailingPercent {
+                guard pct.isFinite, pct > 0, pct < 100 else {
+                    throw .invalidOrderRequest("Enter a percentage above 0 and under 100.")
+                }
+            } else if let amt = request.auxPrice {
+                guard amt.isFinite, amt > 0 else {
+                    throw .invalidOrderRequest("Enter a trailing amount above zero.")
+                }
+                if let last = lastPrice, last > 0, amt >= last {
+                    throw .invalidOrderRequest("The trail must be smaller than the last price (\(KeelFormat.decimal(last))).")
+                }
+            } else {
+                throw .invalidOrderRequest("Enter a trailing amount above zero.")
+            }
+            if let rawStart = request.trailStopPrice {
+                guard rawStart.isFinite, rawStart > 0 else {
+                    throw .invalidOrderRequest("Enter a trailing amount above zero.")
+                }
+                let snappedStart = SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: rawStart)
+                let sitsAbove = (entryId == .trailingMarketIfTouched) ? !buy : buy
+                if let last = lastPrice, last > 0, (sitsAbove ? snappedStart <= last : snappedStart >= last) {
+                    let noun = (entryId == .trailingMarketIfTouched) ? "trigger" : "trailing stop"
+                    throw .invalidOrderRequest(
+                        "A \(buy ? "buy" : "sell") \(noun) must start \(sitsAbove ? "above" : "below") the market (\(KeelFormat.decimal(last)))."
+                    )
+                }
+            }
+            if entryId == .trailingStopLimit, let lmtOff = request.limitPriceOffset {
+                guard lmtOff.isFinite, lmtOff >= 0 else {
+                    throw .invalidOrderRequest("Enter a limit offset of 0 or more.")
+                }
+            }
+
+        case .relative:
+            if let pct = request.percentOffset {
+                guard pct.isFinite, pct > 0, pct < 100 else {
+                    throw .invalidOrderRequest("Enter a percentage above 0 and under 100.")
+                }
+            } else if let off = request.auxPrice {
+                guard off.isFinite, off >= 0 else {
+                    throw .invalidOrderRequest("Enter an offset of 0 or more.")
+                }
+            }
+            if let cap = request.limitPrice {
+                guard cap.isFinite, cap > 0 else {
+                    throw .invalidOrderRequest("Enter a limit price.")
+                }
+            }
+
+        case .snapToMidpoint, .snapToMarket:
+            if request.percentOffset != nil {
+                throw .invalidOrderRequest("Snap orders take a dollar offset of 0 or more.")
+            }
+            if let off = request.auxPrice {
+                guard off.isFinite, off >= 0 else {
+                    throw .invalidOrderRequest("Enter an offset of 0 or more.")
                 }
             }
         }
-        if (request.tradingHours == .early || request.tradingHours == .earlyDay)
-            && serverVersion < HoursSentences.earlyMinimumServerVersion {
-            throw .invalidOrderRequest(HoursSentences.earlyNeedsGateway1053)
+
+        if hasBracket, let bracket = request.bracket {
+            let overridesSnapshot = activeClientOverrides
+            let quoteTick = effectiveQuoteTick
+            let refPx = SimulatedOrderMatcher.previewReferencePrice(for: sanitizeAndSnapOrderRequest(request)) { c in
+                Self.resolveQuoteStatic(for: c, atTick: quoteTick, overrides: overridesSnapshot, timestamp: now)
+            }
+            if let rawStop = bracket.stopPrice {
+                guard rawStop.isFinite, rawStop > 0 else {
+                    throw .invalidOrderRequest(TicketCalculator.stopWrongSideMessage)
+                }
+                let snappedStop = SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: rawStop)
+                if refPx > 0 && (buy ? snappedStop >= refPx : snappedStop <= refPx) {
+                    throw .invalidOrderRequest(TicketCalculator.stopWrongSideMessage)
+                }
+            }
+            if let rawTarget = bracket.targetPrice {
+                guard rawTarget.isFinite, rawTarget > 0 else {
+                    throw .invalidOrderRequest(TicketCalculator.targetWrongSideMessage)
+                }
+                let snappedTarget = SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: rawTarget)
+                if refPx > 0 && (buy ? snappedTarget <= refPx : snappedTarget >= refPx) {
+                    throw .invalidOrderRequest(TicketCalculator.targetWrongSideMessage)
+                }
+            }
         }
+
         if request.tradingHours == .earlyDay {
             throw .earlyDayUnsupported()
         }
+    }
+
+    private func validateGoodTillDate(
+        _ rawGtd: String?,
+        contract: Contract,
+        comboLegs: [ComboOrderLeg],
+        hours: TradingHoursChoice,
+        now: Date
+    ) throws(BrokerError) {
+        guard let trimmed = rawGtd?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              let probeOrder = try? Order(
+                orderId: 1,
+                accountId: accountId,
+                contract: contract,
+                comboLegs: comboLegs,
+                side: .buy,
+                orderType: "LMT",
+                totalQuantity: 1,
+                tif: .gtd,
+                goodTillDate: trimmed,
+                tradingHours: hours.rawValue
+              ),
+              let deadline = SimulatedOrderMatcher.resolveGoodTillDateDeadline(
+                trimmed,
+                for: probeOrder,
+                hours: hours,
+                referenceDate: now
+              ) else {
+            throw .invalidOrderRequest("GTD needs a date in the future, for example gtd fri or gtd dec 18.")
+        }
+        guard deadline > now else {
+            throw .invalidOrderRequest("GTD needs a date in the future: \(trimmed) has passed.")
+        }
+    }
+
+    private func sanitizeAndSnapOrderRequest(_ request: BrokerOrderRequest) -> BrokerOrderRequest {
+        let normalizedType = OrderMenuEntryId.canonicalAPIOrderType(request.orderType)
+        let isCombo = !request.comboLegs.isEmpty
+        func snapOpt(_ raw: Double?) -> Double? {
+            guard let raw, raw.isFinite else { return raw }
+            if isCombo {
+                return OrderPriceGrid.snap(raw, increment: 0.01)
+            }
+            return SimulatedOrderMatcher.snapPrice(for: request.contract, rawPrice: raw)
+        }
+
+        let snappedLimit = snapOpt(request.limitPrice)
+        let rawAux: Double?
+        if normalizedType == "STP" && request.auxPrice == nil {
+            rawAux = request.limitPrice
+        } else {
+            rawAux = request.auxPrice
+        }
+        let snappedAux = snapOpt(rawAux)
+        let snappedTrailStop = snapOpt(request.trailStopPrice)
+        let snappedLimitOffset = snapOpt(request.limitPriceOffset)
+        let snappedAdjustable: OneTimeStopAdjustment?
+        if let adj = request.adjustableStop, adj.isConfigured {
+            snappedAdjustable = OneTimeStopAdjustment(
+                triggerPrice: snapOpt(adj.triggerPrice),
+                adjustedStopPrice: snapOpt(adj.adjustedStopPrice)
+            )
+        } else {
+            snappedAdjustable = request.adjustableStop
+        }
+        let snappedBracket: BrokerBracketAttachment?
+        if let b = request.bracket {
+            snappedBracket = BrokerBracketAttachment(
+                stopPrice: snapOpt(b.stopPrice),
+                stopLimitPrice: snapOpt(b.stopLimitPrice),
+                stopOrderType: b.stopOrderType,
+                targetPrice: snapOpt(b.targetPrice),
+                tif: b.tif
+            )
+        } else {
+            snappedBracket = nil
+        }
+
+        return BrokerOrderRequest(
+            accountId: request.accountId,
+            clientId: request.clientId,
+            contract: request.contract,
+            comboLegs: request.comboLegs,
+            nonGuaranteedCombo: request.nonGuaranteedCombo,
+            side: request.side,
+            orderType: normalizedType,
+            quantity: request.quantity,
+            limitPrice: (normalizedType == "STP") ? nil : snappedLimit,
+            auxPrice: snappedAux,
+            trailingPercent: request.trailingPercent.map { KDMath.rd($0, 4) },
+            trailStopPrice: snappedTrailStop,
+            limitPriceOffset: snappedLimitOffset,
+            percentOffset: request.percentOffset.map { KDMath.rd($0, 4) },
+            tif: request.tif,
+            goodTillDate: request.goodTillDate,
+            goodAfterTime: request.goodAfterTime,
+            tradingHours: request.tradingHours,
+            displaySize: request.displaySize,
+            allOrNone: request.allOrNone,
+            algoStrategy: request.algoStrategy,
+            adaptivePriority: request.adaptivePriority,
+            conditions: request.conditions,
+            conditionsCancelOrder: request.conditionsCancelOrder,
+            conditionsIgnoreRth: request.conditionsIgnoreRth,
+            adjustableStop: snappedAdjustable,
+            bracket: snappedBracket,
+            ocaGroup: request.ocaGroup,
+            orderRef: request.orderRef,
+            closesPosition: request.closesPosition,
+            cancelsWorkingOrderIds: request.cancelsWorkingOrderIds
+        )
     }
 
     private func buildFarmsSnapshot() -> [BrokerDataFarmStatus] {
@@ -2739,8 +4067,14 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     }
 
     private func currentSimulationTimestamp(forTick tick: Int) -> Date {
+        if let recorded = tickTimestamps[tick] {
+            if tick == currentTick && clock.now > recorded && (holdPrices || !isTickerRunning || isExplicitlyDisconnected) {
+                return clock.now
+            }
+            return recorded
+        }
         let clockNow = clock.now
-        let tickSeconds = KDMath.jsRound(Double(max(0, tick)) * 1.5)
+        let tickSeconds = KDMath.jsRound(Double(max(0, tick)) * tickIntervalSeconds)
         if clockNow < clockBaselineTimestamp {
             clockBaselineTimestamp = clockNow.addingTimeInterval(-tickSeconds)
         }

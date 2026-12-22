@@ -74,6 +74,36 @@ private final class BrokerEventTap: Sendable {
 @Suite("KeelSimulate T14 — In-Memory SimulatedBroker Actor, Matching, What-If, and Outages")
 struct SimulatedBrokerTests {
 
+    private func hasOpen(
+        _ list: [Order],
+        id: String,
+        status: IBOrderStatus? = nil,
+        whyHeld: String? = nil,
+        requireChildHold: Bool = false
+    ) -> Bool {
+        list.contains { item in
+            guard item.id == id else { return false }
+            if let status, item.status != status { return false }
+            if let whyHeld, item.whyHeld != whyHeld { return false }
+            if requireChildHold, !OrderWaitingReason.hasChildHold(item.whyHeld) { return false }
+            return true
+        }
+    }
+
+    private func hasCompleted(
+        _ list: [CompletedOrder],
+        id: String,
+        status: IBOrderStatus? = nil,
+        outcome: CompletedOrderOutcome? = nil
+    ) -> Bool {
+        list.contains { item in
+            guard item.id == id else { return false }
+            if let status, item.order.status != status { return false }
+            if let outcome, item.outcome != outcome { return false }
+            return true
+        }
+    }
+
     // MARK: - 1. Price Ticks & Hold Prices on TestClock
 
     @Test("TestClock 1.5s price ticks stream quotes/depth/prints/bars/PnL and respect Hold Prices + manual stepTick + reset")
@@ -703,7 +733,9 @@ struct SimulatedBrokerTests {
         let earlyPreview = try await broker.previewOrder(earlyReq)
         #expect(earlyPreview.initMarginChangeOutsideRth == nil)
         let placedEarly = try await broker.placeOrder(earlyReq)
-        #expect(placedEarly.includeEarly)
+        #expect(placedEarly.contract.exchange == "EARLY")
+        #expect(!placedEarly.outsideRth)
+        #expect(!placedEarly.includeEarly)
 
         await broker.disconnect()
 
@@ -1526,6 +1558,1018 @@ struct SimulatedBrokerTests {
         #expect(bracketGroup.stop?.stopGapWarning == nil)
         #expect(bracketGroup.target?.waitingReason?.text == "Waits for the entry to fill.")
         #expect(bracketGroup.stop?.waitingReason?.text == "Waits for the entry to fill, then for its trigger price (125.00).")
+
+        await broker.disconnect()
+    }
+
+    // MARK: - 12. T25 Order Validation, EARLY Routing, Tick Grid, MIDPRICE Half-Penny, and Modify Guards
+
+    @Test("T25 SimulatedBroker validates order/hours/TIF/bracket/combo combinations, snaps tick grids, routes EARLY/IBEOS, fills MIDPRICE half-pennies, and guards modifyOrder")
+    func orderValidationEarlyRoutingTickSnappingAndWorkingModifyRules() async throws {
+        let clock = TestClock(now: TestClock.canonicalNow)
+        let broker = SimulatedBroker(clock: clock)
+        try await broker.connect()
+
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        let spy = try #require(CanonicalMarket.contract(for: "SPY"))
+        let nvdaCall = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 185.0, right: .call)
+        let nvda195Call = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 195.0, right: .call)
+        let spyCall = try CanonicalMarket.optionContract(underlying: "SPY", expiry: "20261218", strike: 605.0, right: .call)
+
+        // 1. Stock-only order types and invalid TIFs rejected on options (`ORDER-TYPES.md` §5.1–5.3, `ORDER-WINDOW-TYPES.md` §1.4–1.5):
+        for stockOnlyType in ["MIDPRICE", "MOC", "TRAIL MIT", "SNAP MID", "SNAP MKT"] {
+            await #expect(throws: BrokerError.self) {
+                _ = try await broker.previewOrder(
+                    BrokerOrderRequest(contract: nvdaCall, side: .buy, orderType: stockOnlyType, quantity: 1, limitPrice: 5.00, auxPrice: 0.10, trailingPercent: 5.0)
+                )
+            }
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvdaCall, side: .buy, orderType: "LOC", quantity: 1, limitPrice: 5.00)
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvdaCall, side: .buy, orderType: "MKT", quantity: 1, tif: .opg)
+            )
+        }
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.fokOptionsOnly)) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tif: .fok)
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvdaCall, side: .buy, orderType: "STP", quantity: 1, auxPrice: 15.00, tif: .fok)
+            )
+        }
+
+        // 2. Early, Extended hours, MOC/LOC TIF, bracket, More-from-IB, BAG combo, and wrong-side price gates (`HOURS-SPEC.md` §2):
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyLimitOnly)) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MKT", quantity: 10, tradingHours: .early)
+            )
+        }
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyDayOnly)) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tif: .gtc, tradingHours: .early)
+            )
+        }
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNoBracket)) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(
+                    contract: nvda,
+                    side: .buy,
+                    orderType: "LMT",
+                    quantity: 10,
+                    limitPrice: 184.00,
+                    tradingHours: .early,
+                    bracket: BrokerBracketAttachment(stopPrice: 179.00, targetPrice: 192.00)
+                )
+            )
+        }
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNoIceberg)) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 50, limitPrice: 184.00, tradingHours: .early, displaySize: 10)
+            )
+        }
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNoConditions)) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(
+                    contract: nvda,
+                    side: .buy,
+                    orderType: "LMT",
+                    quantity: 10,
+                    limitPrice: 184.00,
+                    tradingHours: .early,
+                    conditions: [OrderConditionSpec(kind: .price, operator: .below, symbol: "NVDA", threshold: 183.00)]
+                )
+            )
+        }
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.earlyNoGoodAfterTime)) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, goodAfterTime: "20:15:00", tradingHours: .early)
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tradingHours: .early, allOrNone: true)
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MIDPRICE", quantity: 10, limitPrice: 185.00, tradingHours: .extended)
+            )
+        }
+        await #expect(throws: BrokerError.invalidOrderRequest(HoursSentences.rthOnlyTifs)) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tif: .ioc, tradingHours: .extended)
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .sell, orderType: "MOC", quantity: 10, tif: .gtc)
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(
+                    contract: nvda,
+                    side: .buy,
+                    orderType: "TRAIL",
+                    quantity: 10,
+                    auxPrice: 2.00,
+                    bracket: BrokerBracketAttachment(stopPrice: 179.00, targetPrice: 192.00)
+                )
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(
+                    contract: nvdaCall,
+                    side: .buy,
+                    orderType: "LMT",
+                    quantity: 1,
+                    limitPrice: 4.00,
+                    bracket: BrokerBracketAttachment(stopPrice: 2.50, targetPrice: 6.00)
+                )
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 184.00, tradingHours: .extended, algoStrategy: "Adaptive")
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(
+                    contract: nvda,
+                    side: .buy,
+                    orderType: "LMT",
+                    quantity: 10,
+                    limitPrice: 184.00,
+                    adjustableStop: OneTimeStopAdjustment(triggerPrice: 186.00, adjustedStopPrice: 184.50)
+                )
+            )
+        }
+
+        // BAG combo rejections (`ORDER-WINDOW-TYPES.md` §7):
+        let legs = [
+            try ComboOrderLeg(conId: nvdaCall.conId ?? 910_185, ratio: 1, side: .buy, contract: nvdaCall),
+            try ComboOrderLeg(conId: nvda195Call.conId ?? 910_195, ratio: 1, side: .sell, contract: nvda195Call)
+        ]
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(BrokerOrderRequest(contract: nvda, comboLegs: legs, side: .buy, orderType: "STP", quantity: 1, auxPrice: 2.00))
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(BrokerOrderRequest(contract: nvda, comboLegs: legs, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 2.00, tradingHours: .extended))
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(BrokerOrderRequest(contract: nvda, comboLegs: legs, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 2.00, tif: .fok))
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(
+                    contract: nvda,
+                    comboLegs: legs,
+                    side: .buy,
+                    orderType: "LMT",
+                    quantity: 1,
+                    limitPrice: 2.00,
+                    bracket: BrokerBracketAttachment(stopPrice: 1.00, targetPrice: 4.00)
+                )
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(BrokerOrderRequest(contract: nvda, comboLegs: legs, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 2.00, ocaGroup: "OCA-1"))
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(BrokerOrderRequest(contract: nvda, comboLegs: legs, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 2.00, displaySize: 1))
+        }
+
+        // Missing prices & wrong-side stops/brackets:
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10))
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(BrokerOrderRequest(contract: nvda, side: .buy, orderType: "STP", quantity: 10, auxPrice: 180.00))
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(BrokerOrderRequest(contract: nvda, side: .sell, orderType: "STP", quantity: 10, auxPrice: 190.00))
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(
+                    contract: nvda,
+                    side: .buy,
+                    orderType: "LMT",
+                    quantity: 10,
+                    limitPrice: 184.00,
+                    bracket: BrokerBracketAttachment(stopPrice: 184.50, targetPrice: 190.00)
+                )
+            )
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(
+                BrokerOrderRequest(
+                    contract: nvda,
+                    side: .buy,
+                    orderType: "LMT",
+                    quantity: 10,
+                    limitPrice: 184.00,
+                    bracket: BrokerBracketAttachment(stopPrice: 180.00, targetPrice: 183.50)
+                )
+            )
+        }
+
+        // 3. Option tick-grid snapping ($0.05 >= $3.00 on NVDA options, $0.01 < $3.00 & on penny-pilot SPY options) + triggerMethod == 2:
+        let snappedAbove3 = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvdaCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 3.52)
+        )
+        #expect(snappedAbove3.limitPrice == 3.50)
+        #expect(snappedAbove3.triggerMethod == 2)
+
+        let snappedBelow3 = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvdaCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 2.524)
+        )
+        #expect(snappedBelow3.limitPrice == 2.52)
+
+        let pennySpyOpt = try await broker.placeOrder(
+            BrokerOrderRequest(contract: spyCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 3.13)
+        )
+        #expect(pennySpyOpt.limitPrice == 3.13)
+        #expect(pennySpyOpt.triggerMethod == 2)
+
+        // 4. MIDPRICE half-penny midpoint fill (e.g. `184.185` at tick 1, strictly below ask instead of rounding up to whole cent):
+        let midOrder = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MIDPRICE", quantity: 20, limitPrice: 185.00)
+        )
+        await broker.stepTick()
+        let nvdaQuoteAtFill = try #require(await broker.quote(for: nvda))
+        let expectedHalfPenny = KDMath.rd(((nvdaQuoteAtFill.bid ?? 0.0) + (nvdaQuoteAtFill.ask ?? 0.0)) / 2.0, 3)
+        let midExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == midOrder.orderId }))
+        #expect(midExec.price == expectedHalfPenny)
+        #expect(midExec.price < (nvdaQuoteAtFill.ask ?? 0.0))
+
+        // 5. `cancelsWorkingOrderIds` cancels own working order while skipping foreign-clientId and held-child orders:
+        let ownWorking = try await broker.placeOrder(
+            BrokerOrderRequest(contract: spy, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 548.00)
+        )
+        let foreignWorking = try await broker.placeOrder(
+            BrokerOrderRequest(clientId: 77, contract: spy, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 550.00)
+        )
+        let parentBracket = try await broker.placeOrder(
+            BrokerOrderRequest(
+                contract: spy,
+                side: .buy,
+                orderType: "LMT",
+                quantity: 10,
+                limitPrice: 550.00,
+                bracket: BrokerBracketAttachment(stopPrice: 540.00, targetPrice: 570.00)
+            )
+        )
+        let heldChild = try #require((await broker.openOrders()).first(where: { $0.parentId == parentBracket.orderId }))
+        _ = try await broker.placeOrder(
+            BrokerOrderRequest(
+                contract: spy,
+                side: .buy,
+                orderType: "LMT",
+                quantity: 10,
+                limitPrice: 551.00,
+                cancelsWorkingOrderIds: [ownWorking.id, foreignWorking.id, heldChild.id]
+            )
+        )
+        await broker.stepTick()
+        #expect(hasCompleted(await broker.completedOrders(), id: ownWorking.id, status: .cancelled))
+        #expect(hasOpen(await broker.openOrders(), id: foreignWorking.id, status: .submitted))
+        #expect(hasOpen(await broker.openOrders(), id: heldChild.id, status: .preSubmitted, requireChildHold: true))
+
+        // 6. `modifyOrder` guards (OPG/Early/Extended->IOC TIF locks, bundled market-order price edit, no-op patch, wrong-side stop, option snap):
+        let amendedOpt = try await broker.modifyOrder(id: snappedAbove3.id, patch: BrokerOrderPatch(limitPrice: 3.53))
+        #expect(amendedOpt.limitPrice == 3.55)
+
+        let looWorking = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 170.00, tif: .opg)
+        )
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.modifyOrder(id: looWorking.id, patch: BrokerOrderPatch(tif: .ioc))
+        }
+
+        let extWorking = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 170.00, tif: .day, tradingHours: .extended)
+        )
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.modifyOrder(id: extWorking.id, patch: BrokerOrderPatch(tif: .ioc))
+        }
+
+        let mocWorking = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .sell, orderType: "MOC", quantity: 10)
+        )
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.modifyOrder(id: mocWorking.id, patch: BrokerOrderPatch(quantity: 20, limitPrice: 185.00))
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.modifyOrder(id: extWorking.id, patch: BrokerOrderPatch())
+        }
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.modifyOrder(id: extWorking.id, patch: BrokerOrderPatch(limitPrice: 170.00))
+        }
+        await #expect(throws: BrokerError.self) {
+            // `o1` is canonical NVDA sell stop; moving stop above market must be rejected:
+            _ = try await broker.modifyOrder(id: "o1", patch: BrokerOrderPatch(stopPrice: 195.00))
+        }
+
+        // 7. Early session (`Thu Dec 10 2026 8:15 PM ET`, Friday trade date): `exchange == "EARLY"`, modify TIF locked, `"IBEOS"` fill venue:
+        let thuDec10 = TradeDate(year: 2026, month: 12, day: 10)
+        clock.setNow(thuDec10.easternDate(hour: 20, minute: 15))
+        let earlyQuote = try #require(await broker.quote(for: nvda))
+        let earlyWorking = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 160.00, tradingHours: .early)
+        )
+        #expect(earlyWorking.contract.exchange == "EARLY")
+        #expect(!earlyWorking.outsideRth)
+        #expect(!earlyWorking.includeEarly)
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.modifyOrder(id: earlyWorking.id, patch: BrokerOrderPatch(tif: .gtc))
+        }
+
+        let earlyMarketable = try await broker.placeOrder(
+            BrokerOrderRequest(
+                contract: nvda,
+                side: .buy,
+                orderType: "LMT",
+                quantity: 15,
+                limitPrice: (earlyQuote.ask ?? 185.00) + 1.00,
+                tradingHours: .early
+            )
+        )
+        await broker.stepTick()
+        let earlyExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == earlyMarketable.orderId }))
+        #expect(earlyExec.venue == "IBEOS")
+        #expect(earlyExec.session == SessionKind.early.rawValue)
+
+        await broker.disconnect()
+    }
+
+    // MARK: - 13. T25 Cross-Session Outages, Auction Guards, Expirations, Good-After-Time, and Closed Quotes
+
+    @Test("T25 Outages >64 ticks preserve historical fill timestamps across 4:00 PM close; auctions, DAY/Early/GTD expiry, goodAfterTime, and closed quotes obey schedules")
+    func outageCrossSessionReplayAuctionGuardsDayEarlyGtdExpiryGoodAfterAndClosedQuotes() async throws {
+        let fri = CanonicalMarket.canonicalTradeDate
+        let clock = TestClock(now: fri.easternDate(hour: 15, minute: 59, second: 30))
+        let broker = SimulatedBroker(clock: clock)
+        let tap = BrokerEventTap(broker: broker)
+        try await broker.connect()
+        await broker.setHoldPrices(false)
+
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        let spx = try #require(CanonicalMarket.contract(for: "SPX"))
+        let spyCall = try CanonicalMarket.optionContract(underlying: "SPY", expiry: "20261218", strike: 615.0, right: .call)
+        await broker.subscribeQuotes([nvda, spx])
+        await broker.subscribeTimeAndSales(nvda)
+
+        // Place a marketable Regular-hours LMT buy, a >=500-share MOC sell, an unmarketable LOC sell, and a SPY 4:15 PM option DAY order before 4:00 PM close:
+        let preCloseQuote = try #require(await broker.quote(for: nvda))
+        let regularBuy = try await broker.placeOrder(
+            BrokerOrderRequest(
+                contract: nvda,
+                side: .buy,
+                orderType: "LMT",
+                quantity: 25,
+                limitPrice: (preCloseQuote.ask ?? 185.00) + 2.00,
+                tif: .day,
+                tradingHours: .regular
+            )
+        )
+        let largeMoc = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .sell, orderType: "MOC", quantity: 600)
+        )
+        let highLoc = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .sell, orderType: "LOC", quantity: 20, limitPrice: 999.00)
+        )
+        let spyOptDay = try await broker.placeOrder(
+            BrokerOrderRequest(contract: spyCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 0.05, tif: .day, tradingHours: .regular)
+        )
+
+        // Drop connection at 3:59:30 PM ET and advance 150s (100 ticks > old 64-tick cap) across the 4:00 PM close into 4:02:00 PM After-hours:
+        await broker.setConnectionUp(false)
+        clock.advance(seconds: 150.0)
+        await tap.clear()
+        await broker.setConnectionUp(true)
+
+        let closeTimestamp = fri.easternDate(hour: 16, minute: 0, second: 0)
+        let execsAfterReconnect = await broker.executions(lastNDays: 1)
+        let regBuyExec = try #require(execsAfterReconnect.first(where: { $0.orderId == regularBuy.orderId }))
+        #expect(regBuyExec.session == SessionKind.regular.rawValue)
+        #expect(regBuyExec.timestamp <= closeTimestamp)
+
+        // 600-share MOC crossed in full as a single auction execution at 4:00 PM close:
+        let mocExecs = execsAfterReconnect.filter { $0.orderId == largeMoc.orderId }
+        #expect(mocExecs.count == 1)
+        #expect(mocExecs.first?.quantity == 600)
+        #expect(mocExecs.first?.session == SessionKind.regular.rawValue)
+        #expect((mocExecs.first?.timestamp ?? .distantFuture) <= closeTimestamp.addingTimeInterval(2.0))
+
+        // Time & Sales replayed on reconnect:
+        let reconnectEvents = await tap.snapshot()
+        #expect(reconnectEvents.contains { if case .tradePrint(let cid, _) = $0 { return cid == nvda.id } else { return false } })
+
+        // Unfilled LOC and canonical Regular DAY order `o4` (AAPL buy @ 224.00) expired at 4:00 PM, while SPY 4:15 PM ETF option DAY order is still working at 4:02 PM:
+        let completedAt402 = await broker.completedOrders()
+        #expect(hasCompleted(completedAt402, id: highLoc.id, status: .cancelled, outcome: .expired))
+        #expect(hasCompleted(completedAt402, id: "o4", status: .cancelled, outcome: .expired))
+        #expect(hasOpen(await broker.openOrders(), id: spyOptDay.id))
+
+        // Placing an MOC at 4:02 PM ET (After-hours) must NOT fill during today's already-finished closing auction:
+        let postCloseMoc = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MOC", quantity: 10)
+        )
+        await broker.stepTick()
+        #expect(!hasCompleted(await broker.completedOrders(), id: postCloseMoc.id, status: .filled))
+
+        // SPX index quote outside `.regular` (After-hours 4:02 PM ET) stays frozen across ticks:
+        let spxAfter1 = try #require(await broker.quote(for: spx))
+        await broker.stepTick()
+        let spxAfter2 = try #require(await broker.quote(for: spx))
+        #expect(spxAfter1.last == spxAfter2.last)
+        #expect(spxAfter1.bid == nil && spxAfter1.ask == nil)
+
+        // After 4:15 PM ET (`4:16 PM`), SPY 4:15 PM ETF option DAY order expires:
+        clock.setNow(fri.easternDate(hour: 16, minute: 16))
+        await broker.stepTick()
+        #expect(hasCompleted(await broker.completedOrders(), id: spyOptDay.id, outcome: .expired))
+
+        // Saturday closed market (`Sat Dec 12 2026 12:00 PM ET`): stock quote has nil bid/ask, 0 sizes, and emits zero trade prints:
+        let satDec12 = TradeDate(year: 2026, month: 12, day: 12)
+        clock.setNow(satDec12.easternDate(hour: 12, minute: 0))
+        let satQuote = try #require(await broker.quote(for: nvda))
+        #expect(satQuote.bid == nil && satQuote.ask == nil && satQuote.bidSize == 0 && satQuote.askSize == 0)
+        await tap.clear()
+        await broker.stepTick()
+        let satEvents = await tap.snapshot()
+        #expect(!satEvents.contains { if case .tradePrint = $0 { return true } else { return false } })
+
+        // Sunday `6:00–9:00 PM ET` Early session (`Sun Dec 13 2026 6:30 PM ET` -> `9:01 PM ET`): unmarketable Early order cancels at 9:00 PM ET:
+        let sunDec13 = TradeDate(year: 2026, month: 12, day: 13)
+        clock.setNow(sunDec13.easternDate(hour: 18, minute: 30))
+        let sunEarly = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 120.00, tradingHours: .early)
+        )
+        await broker.stepTick()
+        #expect(hasOpen(await broker.openOrders(), id: sunEarly.id))
+        clock.setNow(sunDec13.easternDate(hour: 21, minute: 1))
+        await broker.stepTick()
+        #expect(hasCompleted(await broker.completedOrders(), id: sunEarly.id, status: .cancelled))
+
+        // Overnight trade-date `goodAfterTime` & multi-day `.time` condition (`Sun Dec 13 9:30 PM ET` = Monday Dec 14 trade date):
+        clock.setNow(sunDec13.easternDate(hour: 21, minute: 30))
+        let gatMorning = try await broker.placeOrder(
+            BrokerOrderRequest(
+                contract: nvda,
+                side: .buy,
+                orderType: "LMT",
+                quantity: 10,
+                limitPrice: 250.00,
+                tif: .gtc,
+                goodAfterTime: "09:35:00",
+                tradingHours: .extended
+            )
+        )
+        #expect(gatMorning.status == .preSubmitted)
+        #expect(gatMorning.whyHeld == "goodAfterTime")
+
+        let tueTimeCond = try await broker.placeOrder(
+            BrokerOrderRequest(
+                contract: nvda,
+                side: .buy,
+                orderType: "LMT",
+                quantity: 10,
+                limitPrice: 250.00,
+                tif: .gtc,
+                tradingHours: .extended,
+                conditions: [OrderConditionSpec(kind: .time, operator: .above, timeString: "20261215 10:00:00 US/Eastern")]
+            )
+        )
+        await broker.stepTick()
+        // At 9:30 PM Sunday evening, neither Monday 9:35 AM `goodAfterTime` nor Tuesday Dec 15 10:00 AM condition may fire:
+        #expect(hasOpen(await broker.openOrders(), id: gatMorning.id, whyHeld: "goodAfterTime"))
+        #expect(hasOpen(await broker.openOrders(), id: tueTimeCond.id))
+
+        // Monday Dec 14 opening auction (`9:28 AM` -> `9:30 AM`): 700-share MOO fills in one print, unmarketable LOO cancels after open:
+        let monDec14 = TradeDate(year: 2026, month: 12, day: 14)
+        clock.setNow(monDec14.easternDate(hour: 9, minute: 28))
+        let largeMoo = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MKT", quantity: 700, tif: .opg)
+        )
+        let lowLoo = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 15, limitPrice: 100.00, tif: .opg)
+        )
+        let gtdMon = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 120.00, tif: .gtd, goodTillDate: "20261214")
+        )
+
+        clock.setNow(monDec14.easternDate(hour: 9, minute: 30, second: 3))
+        await broker.stepTick()
+        let mooExecs = (await broker.executions(lastNDays: 7)).filter { $0.orderId == largeMoo.orderId }
+        #expect(mooExecs.count == 1)
+        #expect(mooExecs.first?.quantity == 700)
+
+        // Advance past opening auction window (`9:31:15 AM`): unfilled LOO cancels, still before 9:35 AM `goodAfterTime`:
+        clock.setNow(monDec14.easternDate(hour: 9, minute: 31, second: 15))
+        await broker.stepTick()
+        #expect(hasCompleted(await broker.completedOrders(), id: lowLoo.id, status: .cancelled))
+        #expect(hasOpen(await broker.openOrders(), id: gatMorning.id))
+
+        // At 9:36 AM Monday: `gatMorning` ("09:35:00") releases and fills, while Tuesday Dec 15 `.time` condition still waits!
+        clock.setNow(monDec14.easternDate(hour: 9, minute: 36))
+        await broker.stepTick()
+        #expect(hasCompleted(await broker.completedOrders(), id: gatMorning.id, status: .filled))
+        #expect(hasOpen(await broker.openOrders(), id: tueTimeCond.id))
+
+        // Placing a new MOO at 11:00 AM Monday waits for Tuesday's 9:30 AM opening auction instead of filling mid-day:
+        clock.setNow(monDec14.easternDate(hour: 11, minute: 0))
+        let midDayMoo = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "MKT", quantity: 10, tif: .opg)
+        )
+        await broker.stepTick()
+        #expect(hasOpen(await broker.openOrders(), id: midDayMoo.id))
+
+        // After Monday 4:00 PM regular close (`4:05 PM`), Regular `GTD` (`20261214`) expires; on Tuesday Dec 15 10:01 AM, `tueTimeCond` fills:
+        clock.setNow(monDec14.easternDate(hour: 16, minute: 5))
+        await broker.stepTick()
+        #expect(hasCompleted(await broker.completedOrders(), id: gtdMon.id, outcome: .expired))
+
+        let tueDec15 = TradeDate(year: 2026, month: 12, day: 15)
+        clock.setNow(tueDec15.easternDate(hour: 10, minute: 1))
+        await broker.stepTick()
+        #expect(hasCompleted(await broker.completedOrders(), id: tueTimeCond.id, status: .filled))
+
+        // Half-day `Thu Dec 24 2026` (1:00 PM regular close, 5:00 PM after-hours close) & Christmas `Fri Dec 25 2026`:
+        let thuDec24 = TradeDate(year: 2026, month: 12, day: 24)
+        clock.setNow(thuDec24.easternDate(hour: 12, minute: 45))
+        let halfDayReg = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 120.00, tif: .day, tradingHours: .regular)
+        )
+        let halfDayExt = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 120.00, tif: .day, tradingHours: .extended)
+        )
+        clock.setNow(thuDec24.easternDate(hour: 13, minute: 5))
+        await broker.stepTick()
+        #expect(hasCompleted(await broker.completedOrders(), id: halfDayReg.id, outcome: .expired))
+        #expect(hasOpen(await broker.openOrders(), id: halfDayExt.id))
+
+        clock.setNow(thuDec24.easternDate(hour: 17, minute: 5))
+        await broker.stepTick()
+        #expect(hasCompleted(await broker.completedOrders(), id: halfDayExt.id, outcome: .expired))
+        let halfDayClosedQuote = try #require(await broker.quote(for: nvda))
+        #expect(halfDayClosedQuote.bid == nil && halfDayClosedQuote.ask == nil)
+
+        let friDec25 = TradeDate(year: 2026, month: 12, day: 25)
+        clock.setNow(friDec25.easternDate(hour: 12, minute: 0))
+        let xmasQuote = try #require(await broker.quote(for: nvda))
+        #expect(xmasQuote.bid == nil && xmasQuote.ask == nil && xmasQuote.bidSize == 0)
+
+        // Resetting to canonical moment after jumping forward to Dec 25 restarts automatic TestClock ticker cleanly:
+        clock.setNow(TestClock.canonicalNow)
+        await broker.resetToCanonicalMoment()
+        #expect((await broker.simulationState()).tick == 0)
+        clock.advance(seconds: 1.5)
+        #expect((await broker.simulationState()).tick == 1)
+
+        await tap.stop()
+        await broker.disconnect()
+    }
+
+    // MARK: - 14. T25 Closed-Position Day P&L, Net-Credit BAG Combos, and Option Exercise / Lapse Ledger
+
+    @Test("T25 Closing a position preserves its today dayPnL, net-credit BAG combos enforce true credit sign, and option exercise/lapse conserves dayPnL and stock margin")
+    func closedPositionDayPnLConservationNetCreditCombosAndOptionExerciseMarginLedger() async throws {
+        let clock = TestClock(now: TestClock.canonicalNow)
+        let broker = SimulatedBroker(clock: clock)
+        try await broker.connect()
+        await broker.setHoldPrices(true)
+
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        let amzn = try #require(CanonicalMarket.contract(for: "AMZN"))
+
+        // 1. Closing canonical 600 NVDA shares (+$3,295.00 dayPnL) preserves its today P&L in AccountFigures.dayPnL (`core.js:716,735`):
+        let nvdaPos0 = try #require((await broker.positions()).first(where: { $0.contract.symbol == "NVDA" }))
+        #expect(nvdaPos0.quantity == 600)
+        #expect(nvdaPos0.dayPnL == 3_295.00)
+
+        let closeNvda = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, side: .sell, orderType: "MKT", quantity: 600, closesPosition: true)
+        )
+        // 600 shares (>= 500) fills 30% (180 sh) on tick 1 and 70% (420 sh) on tick 2:
+        await broker.stepTicks(2)
+        let closeExecs = (await broker.executions(lastNDays: 1)).filter { $0.orderId == closeNvda.orderId }
+        #expect(closeExecs.reduce(0) { $0 + $1.quantity } == 600)
+        #expect(!(await broker.positions()).contains(where: { $0.contract.symbol == "NVDA" }))
+
+        let nvdaQuoteAtClose = try #require(await broker.quote(for: nvda))
+        let acctAfterClose = await broker.accountFigures()
+        // At tick 2, closed NVDA keeps its frozen today P&L (3295.00 + gross fill delta vs 184.35) instead of dropping ~$3,295 to zero:
+        let nvdaRealizedToday = KDMath.r2(
+            3_295.00 + closeExecs.reduce(0.0) { $0 + Double($1.quantity) * ($1.price - 184.35) }
+        )
+        let remainingOpenDayPnL = KDMath.r2((await broker.positions()).reduce(0.0) { $0 + ($1.dayPnL ?? 0.0) })
+        #expect(nvdaQuoteAtClose.last != nil)
+        #expect(abs(acctAfterClose.dayPnL - KDMath.r2(remainingOpenDayPnL + nvdaRealizedToday)) <= 0.02)
+
+        // Intraday round-trip on AMZN (+100 bought then closed after +$3.00 price move) keeps its realized gain in dayPnL:
+        let buyAmzn = try await broker.placeOrder(BrokerOrderRequest(contract: amzn, side: .buy, orderType: "MKT", quantity: 100))
+        await broker.stepTick()
+        let buyAmznExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == buyAmzn.orderId }))
+        let bumpedAmzn = KDMath.r2(buyAmznExec.price + 3.00)
+        await broker.setPriceOverride(bumpedAmzn, for: amzn)
+        let sellAmzn = try await broker.placeOrder(BrokerOrderRequest(contract: amzn, side: .sell, orderType: "MKT", quantity: 100))
+        await broker.stepTick()
+        let sellAmznExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == sellAmzn.orderId }))
+        let amznRealizedToday = KDMath.r2(Double(100) * (sellAmznExec.price - buyAmznExec.price))
+        #expect(amznRealizedToday > 250.00)
+        let openDayPnLAfterAmzn = KDMath.r2((await broker.positions()).reduce(0.0) { $0 + ($1.dayPnL ?? 0.0) })
+        let acctAfterAmznClose = await broker.accountFigures()
+        #expect(abs(acctAfterAmznClose.dayPnL - KDMath.r2(openDayPnLAfterAmzn + nvdaRealizedToday + amznRealizedToday)) <= 0.02)
+
+        // 2. Net-credit BAG combo sign check (`ORDER-TYPES.md` §4, `ORDER-WINDOW-TYPES.md` §7):
+        let c185 = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 185.0, right: .call)
+        let c195 = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 195.0, right: .call)
+
+        // `BUY 185C + SELL 195C` has positive net debit (`185C` > `195C`), so a `SELL` order demanding `$1.00` credit must NOT fill:
+        let debitLegs = [
+            try ComboOrderLeg(conId: c185.conId ?? 910_185, ratio: 1, side: .buy, contract: c185),
+            try ComboOrderLeg(conId: c195.conId ?? 910_195, ratio: 1, side: .sell, contract: c195)
+        ]
+        let unmarketableCreditSell = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, comboLegs: debitLegs, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 1.00)
+        )
+        await broker.stepTick()
+        #expect((await broker.openOrders()).contains(where: { $0.id == unmarketableCreditSell.id }))
+
+        // `SELL 185C + BUY 195C` offers a true net credit, so both `SELL` @ `1.00` credit and `BUY` @ `-1.00` credit fill:
+        let creditLegs = [
+            try ComboOrderLeg(conId: c185.conId ?? 910_185, ratio: 1, side: .sell, contract: c185),
+            try ComboOrderLeg(conId: c195.conId ?? 910_195, ratio: 1, side: .buy, contract: c195)
+        ]
+        let marketableCreditSell = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, comboLegs: creditLegs, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 1.00)
+        )
+        let negativeLimitCreditBuy = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, comboLegs: creditLegs, side: .buy, orderType: "LMT", quantity: 1, limitPrice: -1.00)
+        )
+        await broker.stepTick()
+        #expect(hasCompleted(await broker.completedOrders(), id: marketableCreditSell.id, status: .filled))
+        #expect(hasCompleted(await broker.completedOrders(), id: negativeLimitCreditBuy.id, status: .filled))
+
+        // 3. Option exercise & lapse ledger (`ΔNetLiq == ΔDayPnL`, stock margin deltas, and opposite-position realizedPnL):
+        await broker.resetToCanonicalMoment()
+        await broker.setHoldPrices(true)
+
+        let aaplCall = try CanonicalMarket.optionContract(underlying: "AAPL", expiry: "20261218", strike: 220.0, right: .call)
+        let nvdaPut = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 190.0, right: .put)
+        let amznQuote = try #require(await broker.quote(for: amzn))
+        let amznStrike = Double(Int(((amznQuote.last ?? 210.0) / 5.0).rounded()) * 5)
+        let amznPut = try CanonicalMarket.optionContract(underlying: "AMZN", expiry: "20261218", strike: amznStrike, right: .put)
+
+        _ = try await broker.placeOrder(BrokerOrderRequest(contract: aaplCall, side: .buy, orderType: "MKT", quantity: 2))
+        _ = try await broker.placeOrder(BrokerOrderRequest(contract: nvdaPut, side: .buy, orderType: "MKT", quantity: 1))
+        _ = try await broker.placeOrder(BrokerOrderRequest(contract: amznPut, side: .buy, orderType: "MKT", quantity: 1))
+        await broker.stepTick()
+
+        // Exercise 1 AAPL Call -> adds +100 AAPL shares (canonical 300 -> 400), increases margin, and conserves ΔNetLiq == ΔDayPnL:
+        let preAaplQty = (await broker.positions()).first(where: { $0.contract.symbol == "AAPL" })?.quantity ?? 0
+        let preCallEx = await broker.accountFigures()
+        try await broker.exerciseOption(OptionExerciseRequest(contract: aaplCall, action: .exercise, quantity: 1))
+        let postCallEx = await broker.accountFigures()
+        #expect((await broker.positions()).first(where: { $0.contract.symbol == "AAPL" })?.quantity == preAaplQty + 100)
+        #expect(postCallEx.initialMargin > preCallEx.initialMargin)
+        #expect(abs((postCallEx.netLiquidation - preCallEx.netLiquidation) - (postCallEx.dayPnL - preCallEx.dayPnL)) <= 0.05)
+
+        // Lapse the remaining 1 AAPL Call -> expires worthless, conserves ΔNetLiq == ΔDayPnL:
+        let preLapse = await broker.accountFigures()
+        try await broker.exerciseOption(OptionExerciseRequest(contract: aaplCall, action: .lapse, quantity: 1))
+        let postLapse = await broker.accountFigures()
+        #expect(!(await broker.positions()).contains(where: { $0.contract == aaplCall }))
+        #expect(abs((postLapse.netLiquidation - preLapse.netLiquidation) - (postLapse.dayPnL - preLapse.dayPnL)) <= 0.05)
+
+        // Exercise 1 NVDA Put against held +600 NVDA shares -> reduces NVDA to +500 shares, records realizedPnL, and conserves ΔNetLiq == ΔDayPnL:
+        let prePutCloseEx = await broker.accountFigures()
+        try await broker.exerciseOption(OptionExerciseRequest(contract: nvdaPut, action: .exercise, quantity: 1))
+        let postPutCloseEx = await broker.accountFigures()
+        #expect((await broker.positions()).first(where: { $0.contract.symbol == "NVDA" })?.quantity == 500)
+        #expect(postPutCloseEx.realizedPnL != prePutCloseEx.realizedPnL)
+        #expect(abs((postPutCloseEx.netLiquidation - prePutCloseEx.netLiquidation) - (postPutCloseEx.dayPnL - prePutCloseEx.dayPnL)) <= 0.05)
+
+        // Exercise 1 AMZN Put with 0 held AMZN shares -> opens -100 short AMZN shares with increased short-stock margin:
+        #expect(!(await broker.positions()).contains(where: { $0.contract == amzn }))
+        let preShortPutEx = await broker.accountFigures()
+        try await broker.exerciseOption(OptionExerciseRequest(contract: amznPut, action: .exercise, quantity: 1))
+        let postShortPutEx = await broker.accountFigures()
+        #expect((await broker.positions()).first(where: { $0.contract == amzn })?.quantity == -100)
+        #expect(postShortPutEx.initialMargin > preShortPutEx.initialMargin)
+        #expect(postShortPutEx.maintenanceMargin > preShortPutEx.maintenanceMargin)
+        #expect(abs((postShortPutEx.netLiquidation - preShortPutEx.netLiquidation) - (postShortPutEx.dayPnL - preShortPutEx.dayPnL)) <= 0.05)
+
+        await broker.disconnect()
+    }
+
+    // MARK: - 15. T25 Shared Market-Data Line Eviction, Competing Session 10197, and T21 Stream Hygiene
+
+    @Test("T25 Subscribing a quote at full live-bar capacity evicts the oldest live-bar stream, setCompetingSessionPaused toggles 10197, and off-session/EOD streams stay clean")
+    func sharedMarketDataLineEvictionCompetingSession10197AndT21StreamHygiene() async throws {
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        let aapl = try #require(CanonicalMarket.contract(for: "AAPL"))
+        let msft = try #require(CanonicalMarket.contract(for: "MSFT"))
+        let amd = try #require(CanonicalMarket.contract(for: "AMD"))
+
+        // 1. Direct tracker 3-line budget check: quotes evict oldest live-bar stream rather than self-evicting the newly subscribed quote:
+        var tracker = SimulatedSubscriptionTracker(marketDataLinesLimit: 3)
+        _ = tracker.registerLiveBars(contract: nvda, interval: .minute5, extendedHours: false)
+        _ = tracker.registerLiveBars(contract: aapl, interval: .minute5, extendedHours: false)
+        _ = tracker.registerLiveBars(contract: msft, interval: .minute5, extendedHours: false)
+        #expect(tracker.liveBarSubscriptions.count == 3)
+        let activeQuotes = tracker.subscribeQuotes([amd])
+        #expect(activeQuotes == [amd])
+        #expect(tracker.quoteContracts == [amd])
+        #expect(tracker.liveBarSubscriptions.map(\.contract) == [aapl, msft])
+
+        // 2. End-to-end SimulatedBroker check across its full 100-line shared market-data budget + competing-session `10197` pause/resume:
+        let fri = CanonicalMarket.canonicalTradeDate
+        let clock = TestClock(now: TestClock.canonicalNow)
+        let broker = SimulatedBroker(clock: clock)
+        let tap = BrokerEventTap(broker: broker)
+        try await broker.connect()
+
+        // Unsupported option EOD `bars(..., interval: .day1, keepUpToDate: true)` returns `[]` without leaking a live-bar budget line:
+        let stdOpt = try CanonicalMarket.optionContract(underlying: "AAPL", expiry: "20261218", strike: 220.0, right: .call)
+        let optDaily = try await broker.bars(
+            contract: stdOpt,
+            interval: .day1,
+            query: .latest(count: 10),
+            extendedHours: false,
+            keepUpToDate: true
+        )
+        #expect(optDaily.isEmpty)
+        #expect((await broker.gatewayInfo()).budget.liveBarStreamsUsed == 0)
+        #expect((await broker.gatewayInfo()).budget.marketDataLinesUsed == 0)
+
+        // Option `volumeProfile` uses `BarGenerator.volumeProfile(contract:regularHoursOnly:)` (option's own < $30 prices, not TSLA's > $300 stock prices):
+        let putProfile = try await broker.volumeProfile(contract: CanonicalMarket.heldTSLAPutContract, regularHoursOnly: true)
+        #expect(putProfile.count == 24)
+        #expect(putProfile.allSatisfy { $0.price > 0 && $0.price < 30.0 })
+        #expect(putProfile == BarGenerator.volumeProfile(contract: CanonicalMarket.heldTSLAPutContract, regularHoursOnly: true))
+
+        // `setPriceOverride` and `clearPriceOverrides` sync `events()` initial snapshots immediately for late subscribers:
+        await broker.setPriceOverride(200.00, for: nvda)
+        var overrideSnapshotPos: [Position] = []
+        for await ev in broker.events() {
+            if case .positionsUpdated(let pos) = ev {
+                overrideSnapshotPos = pos
+                break
+            }
+        }
+        #expect(overrideSnapshotPos.first(where: { $0.id == "NVDA" })?.marketPrice == 200.00)
+        await broker.clearPriceOverrides()
+        var clearedSnapshotPos: [Position] = []
+        for await ev in broker.events() {
+            if case .positionsUpdated(let pos) = ev {
+                clearedSnapshotPos = pos
+                break
+            }
+        }
+        #expect(clearedSnapshotPos.first(where: { $0.id == "NVDA" })?.marketPrice == 184.35)
+
+        // Fill all 100 shared market-data lines with `keepUpToDate: true` live-bar streams (25 contracts x 4 intervals):
+        let barContracts = CanonicalMarket.dataKitStockAndETFSymbols.prefix(25).compactMap { CanonicalMarket.contract(for: $0) }
+        #expect(barContracts.count == 25)
+        for interval in [BarInterval.minute1, .minute5, .minute15, .hour1] {
+            for c in barContracts {
+                _ = try await broker.bars(contract: c, interval: interval, query: .latest(count: 5), extendedHours: false, keepUpToDate: true)
+            }
+        }
+
+        let fullBarBudget = (await broker.gatewayInfo()).budget
+        #expect(fullBarBudget.marketDataLinesUsed == 100)
+        #expect(fullBarBudget.liveBarStreamsUsed == 100)
+
+        // Subscribe a live quote on AMD: quotes take priority over live bars, evicting oldest live-bar stream (`NVDA` 1m) rather than self-evicting `AMD`:
+        await broker.subscribeQuotes([amd])
+        let afterQuoteBudget = (await broker.gatewayInfo()).budget
+        #expect(afterQuoteBudget.marketDataLinesUsed == 100)
+        #expect(afterQuoteBudget.liveBarStreamsUsed == 99)
+
+        await tap.clear()
+        await broker.stepTick()
+        let tickEvents = await tap.snapshot()
+        #expect(tickEvents.contains { if case .quoteUpdated(let cid, _) = $0 { return cid == amd.id } else { return false } })
+        #expect(!tickEvents.contains { if case .liveBarUpdated(let c, let iv, _, _) = $0 { return c.id == nvda.id && iv == .minute1 } else { return false } })
+        #expect(tickEvents.contains { if case .liveBarUpdated(let c, let iv, _, _) = $0 { return c.id == msft.id && iv == .hour1 } else { return false } })
+
+        // Pause market data via competing live/mobile session (`10197`):
+        await tap.clear()
+        await broker.setCompetingSessionPaused(true)
+        let pausedInfo = await broker.gatewayInfo()
+        #expect(pausedInfo.budget.isPausedByCompetingSession)
+        #expect(pausedInfo.usEquitiesPermission == .competingSessionPaused)
+        #expect(pausedInfo.usOptionsPermission == .competingSessionPaused)
+        let pauseEvents = await tap.snapshot()
+        #expect(pauseEvents.contains { if case .brokerNotice(let code, _, _) = $0 { return code == 10_197 } else { return false } })
+
+        await tap.clear()
+        await broker.subscribeDepth(amd, rows: 5)
+        await broker.subscribeTimeAndSales(amd)
+        await broker.stepTick()
+        let quietDuringPause = await tap.snapshot()
+        #expect(!quietDuringPause.contains { if case .quoteUpdated = $0 { return true } else { return false } })
+        #expect(!quietDuringPause.contains { if case .depthUpdated = $0 { return true } else { return false } })
+        #expect(!quietDuringPause.contains { if case .tradePrint = $0 { return true } else { return false } })
+        #expect(!quietDuringPause.contains { if case .liveBarUpdated = $0 { return true } else { return false } })
+
+        // Resume from competing session pause -> permissions restore and ticks stream again:
+        await broker.setCompetingSessionPaused(false)
+        let resumedInfo = await broker.gatewayInfo()
+        #expect(!resumedInfo.budget.isPausedByCompetingSession)
+        #expect(resumedInfo.usEquitiesPermission == .streaming)
+        #expect(resumedInfo.usOptionsPermission == .streaming)
+
+        await tap.clear()
+        await broker.stepTick()
+        let resumedEvents = await tap.snapshot()
+        #expect(resumedEvents.contains { if case .quoteUpdated(let cid, _) = $0 { return cid == amd.id } else { return false } })
+
+        // Off-session stream hygiene: at 8:00 AM ET (pre-market), stock `extendedHours: false` live bars stay quiet while `extendedHours: true` emits;
+        // at 4:05 PM ET, SPY option (`9:30 AM–4:15 PM` regular session) tags trade prints `"regular"`, not `"after"`.
+        await broker.resetToCanonicalMoment()
+        clock.setNow(fri.easternDate(hour: 8, minute: 0))
+        _ = try await broker.bars(contract: nvda, interval: .minute5, query: .latest(count: 4), extendedHours: false, keepUpToDate: true)
+        _ = try await broker.bars(contract: nvda, interval: .minute5, query: .latest(count: 4), extendedHours: true, keepUpToDate: true)
+        await tap.clear()
+        await broker.stepTick()
+        let preEvents = await tap.snapshot()
+        #expect(!preEvents.contains {
+            if case .liveBarUpdated(let c, .minute5, false, _) = $0 { return c.id == nvda.id }
+            return false
+        })
+        #expect(preEvents.contains {
+            if case .liveBarUpdated(let c, .minute5, true, _) = $0 { return c.id == nvda.id }
+            return false
+        })
+
+        let spyCall = try CanonicalMarket.optionContract(underlying: "SPY", expiry: "20261218", strike: 615.0, right: .call)
+        clock.setNow(fri.easternDate(hour: 16, minute: 5))
+        await broker.subscribeTimeAndSales(spyCall)
+        await tap.clear()
+        await broker.stepTick()
+        let spy405Print = (await tap.snapshot()).compactMap { ev -> TradePrint? in
+            if case .tradePrint(let cid, let p) = ev, cid == spyCall.id { return p }
+            return nil
+        }.first
+        #expect(spy405Print?.session == SessionKind.regular.rawValue)
+
+        // Option Time & Sales forwards `at: timestamp` to `ChainAndBookGenerator.timeAndSales`, following the broker's clock even when `currentTick >= 6_000`:
+        await broker.stepTicks(6_000)
+        clock.setNow(fri.easternDate(hour: 10, minute: 0))
+        await tap.clear()
+        await broker.subscribeTimeAndSales(stdOpt)
+        let aapl1000Print = (await tap.snapshot()).compactMap { ev -> TradePrint? in
+            if case .tradePrint(let cid, let p) = ev, cid == stdOpt.id { return p }
+            return nil
+        }.first
+        #expect(aapl1000Print?.session == SessionKind.regular.rawValue)
+        #expect(aapl1000Print?.timestamp == fri.easternDate(hour: 10, minute: 0))
+
+        // Explicit `disconnect()` publishes `.gatewayInfoUpdated` with broken farms to active subscribers:
+        await tap.clear()
+        await broker.disconnect()
+        let disconnectEvents = await tap.snapshot()
+        let disconnectGw = disconnectEvents.compactMap { ev -> GatewayInfoSnapshot? in
+            if case .gatewayInfoUpdated(let gw) = ev { return gw }
+            return nil
+        }.last
+        #expect(disconnectGw?.farms.allSatisfy { $0.connectivity == .broken } == true)
+
+        await tap.stop()
+    }
+
+    // MARK: - 16. T25 Combination & Covered-Call Buying Power Preview (`StrategySummary.buyingPower`)
+
+    @Test("T25 previewOrder uses StrategySummary.buyingPower for Iron Condor, Bull Call Spread, Covered Call with and without held shares, and 0 for closing a held spread")
+    func combinationAndOptionPreviewUsesDomainStrategyBuyingPower() async throws {
+        let clock = TestClock(now: TestClock.canonicalNow)
+        let broker = SimulatedBroker(clock: clock)
+        try await broker.connect()
+        await broker.setHoldPrices(true)
+
+        let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
+        let amzn = try #require(CanonicalMarket.contract(for: "AMZN"))
+
+        // 1. Iron Condor on NVDA ($5-wide wings = $500 width, 1.13 credit -> 387.00 buying power, NOT 7,374.00) for SELL and signed BUY alike:
+        let p175 = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 175.0, right: .put)
+        let p180 = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 180.0, right: .put)
+        let c190 = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 190.0, right: .call)
+        let c195 = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 195.0, right: .call)
+        let condorLegs = [
+            try ComboOrderLeg(conId: p175.conId ?? 910_175, ratio: 1, side: .buy, contract: p175),
+            try ComboOrderLeg(conId: p180.conId ?? 910_180, ratio: 1, side: .sell, contract: p180),
+            try ComboOrderLeg(conId: c190.conId ?? 910_190, ratio: 1, side: .sell, contract: c190),
+            try ComboOrderLeg(conId: c195.conId ?? 910_195, ratio: 1, side: .buy, contract: c195)
+        ]
+        let condorSellPreview = try await broker.previewOrder(
+            BrokerOrderRequest(contract: nvda, comboLegs: condorLegs, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 1.13)
+        )
+        #expect(condorSellPreview.initMarginChange == 387.00)
+        #expect(condorSellPreview.maintMarginChange == KDMath.r2(387.00 * 0.8))
+
+        let condorBuyNegativeLimitPreview = try await broker.previewOrder(
+            BrokerOrderRequest(contract: nvda, comboLegs: condorLegs, side: .buy, orderType: "LMT", quantity: 1, limitPrice: -1.13)
+        )
+        #expect(condorBuyNegativeLimitPreview.initMarginChange == 387.00)
+
+        // 2. Bull Call Spread (`BUY 185C + SELL 195C`, 2 spreads @ 3.80 debit = 760.00 buying power):
+        let c185 = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 185.0, right: .call)
+        let bullCallLegs = [
+            try ComboOrderLeg(conId: c185.conId ?? 910_185, ratio: 1, side: .buy, contract: c185),
+            try ComboOrderLeg(conId: c195.conId ?? 910_195, ratio: 1, side: .sell, contract: c195)
+        ]
+        let bullCallPreview = try await broker.previewOrder(
+            BrokerOrderRequest(contract: nvda, comboLegs: bullCallLegs, side: .buy, orderType: "LMT", quantity: 2, limitPrice: 3.80)
+        )
+        #expect(bullCallPreview.initMarginChange == 760.00)
+
+        // 3. Covered Call WITH held shares (canonical account holds +600 NVDA shares):
+        //    Both single-leg `SELL 6 NVDA 195C @ 2.15` (as `StrategyBuilderViewModel` sends for Covered Call on held shares)
+        //    and a 2-leg collar `[BUY 175P, SELL 195C]` @ 0.75 credit count the held NVDA shares -> `0.0` new buying power:
+        let coveredSingleLegPreview = try await broker.previewOrder(
+            BrokerOrderRequest(contract: c195, side: .sell, orderType: "LMT", quantity: 6, limitPrice: 2.15)
+        )
+        #expect(coveredSingleLegPreview.initMarginChange == 0.0)
+
+        let collarWithHeldSharesLegs = [
+            try ComboOrderLeg(conId: p175.conId ?? 910_175, ratio: 1, side: .buy, contract: p175),
+            try ComboOrderLeg(conId: c195.conId ?? 910_195, ratio: 1, side: .sell, contract: c195)
+        ]
+        let collarPreview = try await broker.previewOrder(
+            BrokerOrderRequest(contract: nvda, comboLegs: collarWithHeldSharesLegs, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 0.75)
+        )
+        #expect(collarPreview.initMarginChange == 0.0)
+
+        // 4. Covered Call WITHOUT held shares (canonical account holds 0 AMZN shares):
+        //    (a) Buy-Write combination (`BUY 100 AMZN stock + SELL 1 AMZN 220C` @ 205.50 net debit) -> 20,550.00 buying power;
+        //    (b) Naked short call without shares (`SELL 1 AMZN 220C` @ 4.50) -> full naked-call buying power (`20 * spot + 450`):
+        let amznSpot = try #require(await broker.quote(for: amzn)).last ?? 210.0
+        let amzn220Call = try CanonicalMarket.optionContract(underlying: "AMZN", expiry: "20261218", strike: 220.0, right: .call)
+        let buyWriteLegs = [
+            try ComboOrderLeg(conId: amzn.conId ?? 3_691_937, ratio: 100, side: .buy, contract: amzn),
+            try ComboOrderLeg(conId: amzn220Call.conId ?? 920_220, ratio: 1, side: .sell, contract: amzn220Call)
+        ]
+        let buyWritePreview = try await broker.previewOrder(
+            BrokerOrderRequest(contract: amzn, comboLegs: buyWriteLegs, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 205.50)
+        )
+        #expect(buyWritePreview.initMarginChange == 20_550.00)
+
+        let nakedCallPreview = try await broker.previewOrder(
+            BrokerOrderRequest(contract: amzn220Call, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 4.50)
+        )
+        #expect(nakedCallPreview.initMarginChange == KDMath.r2(20.0 * amznSpot + 450.0))
+
+        // 5. Closing a held spread uses 0.0 buying power (`initMarginChange == 0.0`, `maintMarginChange == 0.0`):
+        _ = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, comboLegs: bullCallLegs, side: .buy, orderType: "MKT", quantity: 2)
+        )
+        _ = try await broker.placeOrder(
+            BrokerOrderRequest(contract: nvda, comboLegs: condorLegs, side: .sell, orderType: "MKT", quantity: 1)
+        )
+        await broker.stepTick()
+        let heldAfterSpreadOpen = await broker.positions()
+        #expect(heldAfterSpreadOpen.first(where: { $0.contract == c185 })?.quantity == 2)
+        #expect(heldAfterSpreadOpen.first(where: { $0.contract == c195 })?.quantity == -1) // -2 from bull call + 1 from condor
+
+        // Place another clean bull call spread on AAPL so both legs are pure held positions, then preview closing it:
+        let aapl = try #require(CanonicalMarket.contract(for: "AAPL"))
+        let aapl220C = try CanonicalMarket.optionContract(underlying: "AAPL", expiry: "20261218", strike: 220.0, right: .call)
+        let aapl230C = try CanonicalMarket.optionContract(underlying: "AAPL", expiry: "20261218", strike: 230.0, right: .call)
+        let openAaplSpreadLegs = [
+            try ComboOrderLeg(conId: aapl220C.conId ?? 930_220, ratio: 1, side: .buy, contract: aapl220C),
+            try ComboOrderLeg(conId: aapl230C.conId ?? 930_230, ratio: 1, side: .sell, contract: aapl230C)
+        ]
+        _ = try await broker.placeOrder(
+            BrokerOrderRequest(contract: aapl, comboLegs: openAaplSpreadLegs, side: .buy, orderType: "MKT", quantity: 2)
+        )
+        await broker.stepTick()
+        let posWithAaplSpread = await broker.positions()
+        #expect(posWithAaplSpread.first(where: { $0.contract == aapl220C })?.quantity == 2)
+        #expect(posWithAaplSpread.first(where: { $0.contract == aapl230C })?.quantity == -2)
+
+        let closeAaplSpreadLegs = [
+            try ComboOrderLeg(conId: aapl220C.conId ?? 930_220, ratio: 1, side: .sell, contract: aapl220C),
+            try ComboOrderLeg(conId: aapl230C.conId ?? 930_230, ratio: 1, side: .buy, contract: aapl230C)
+        ]
+        let closeSpreadPreview = try await broker.previewOrder(
+            BrokerOrderRequest(contract: aapl, comboLegs: closeAaplSpreadLegs, side: .sell, orderType: "LMT", quantity: 2, limitPrice: 4.20)
+        )
+        #expect(closeSpreadPreview.initMarginChange == 0.0)
+        #expect(closeSpreadPreview.maintMarginChange == 0.0)
 
         await broker.disconnect()
     }
