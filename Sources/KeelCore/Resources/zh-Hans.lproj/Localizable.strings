@@ -277,3 +277,21 @@
 "a11y.dismiss" = "关闭";
 "a11y.undo" = "撤销";
 "a11y.undoNamed" = "撤销 %@";
+
+
+/* A01 */
+"shell.col.symbol" = "代码";
+"shell.col.last" = "最新价";
+"shell.col.change" = "涨跌";
+"shell.col.changePercent" = "涨跌 %";
+"shell.col.volume" = "量";
+"shell.col.relativeVolume" = "倍量";
+"shell.col.openGapPercent" = "开盘 %";
+"shell.col.impliedVol" = "IV";
+"shell.list.empty" = "此列表为空。";
+"shell.list.orderHeld" = "指向列表时保持当前顺序";
+"shell.list.chooseHelp" = "选择列表";
+"shell.list.sortAlphaFirst" = "%@，已排序，A 到 Z";
+"shell.list.sortAlphaReverse" = "%@，已排序，Z 到 A";
+"shell.list.sortLargestFirst" = "%@，已排序，从大到小";
+"shell.list.sortSmallestFirst" = "%@，已排序，从小到大";

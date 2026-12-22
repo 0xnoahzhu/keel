@@ -277,3 +277,21 @@
 "a11y.dismiss" = "बंद करें";
 "a11y.undo" = "पूर्ववत करें";
 "a11y.undoNamed" = "%@ पूर्ववत करें";
+
+
+/* A01 */
+"shell.col.symbol" = "प्रतीक";
+"shell.col.last" = "अंतिम";
+"shell.col.change" = "बदलाव";
+"shell.col.changePercent" = "बदलाव %";
+"shell.col.volume" = "वॉल्यूम";
+"shell.col.relativeVolume" = "x वॉल्यूम";
+"shell.col.openGapPercent" = "ओपन %";
+"shell.col.impliedVol" = "IV";
+"shell.list.empty" = "यह सूची खाली है।";
+"shell.list.orderHeld" = "पॉइंटर रहते समय क्रम स्थिर है";
+"shell.list.chooseHelp" = "सूची चुनें";
+"shell.list.sortAlphaFirst" = "%@, क्रमबद्ध, A से Z";
+"shell.list.sortAlphaReverse" = "%@, क्रमबद्ध, Z से A";
+"shell.list.sortLargestFirst" = "%@, क्रमबद्ध, सबसे बड़ा पहले";
+"shell.list.sortSmallestFirst" = "%@, क्रमबद्ध, सबसे छोटा पहले";

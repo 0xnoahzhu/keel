@@ -277,3 +277,21 @@
 "a11y.dismiss" = "إغلاق";
 "a11y.undo" = "تراجع";
 "a11y.undoNamed" = "تراجع عن %@";
+
+
+/* A01 */
+"shell.col.symbol" = "الرمز";
+"shell.col.last" = "الأخير";
+"shell.col.change" = "التغير";
+"shell.col.changePercent" = "التغير %";
+"shell.col.volume" = "الحجم";
+"shell.col.relativeVolume" = "x الحجم";
+"shell.col.openGapPercent" = "الافتتاح %";
+"shell.col.impliedVol" = "IV";
+"shell.list.empty" = "هذه القائمة فارغة.";
+"shell.list.orderHeld" = "الترتيب مثبت أثناء الإشارة";
+"shell.list.chooseHelp" = "اختر قائمة";
+"shell.list.sortAlphaFirst" = "%@، مرتب، من A إلى Z";
+"shell.list.sortAlphaReverse" = "%@، مرتب، من Z إلى A";
+"shell.list.sortLargestFirst" = "%@، مرتب، الأكبر أولًا";
+"shell.list.sortSmallestFirst" = "%@، مرتب، الأصغر أولًا";

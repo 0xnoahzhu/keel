@@ -277,3 +277,21 @@
 "a11y.dismiss" = "বন্ধ করুন";
 "a11y.undo" = "পূর্বাবস্থায় ফেরান";
 "a11y.undoNamed" = "%@ পূর্বাবস্থায় ফেরান";
+
+
+/* A01 */
+"shell.col.symbol" = "প্রতীক";
+"shell.col.last" = "সর্বশেষ";
+"shell.col.change" = "পরিবর্তন";
+"shell.col.changePercent" = "পরিবর্তন %";
+"shell.col.volume" = "ভলিউম";
+"shell.col.relativeVolume" = "x ভলিউম";
+"shell.col.openGapPercent" = "ওপেন %";
+"shell.col.impliedVol" = "IV";
+"shell.list.empty" = "এই তালিকাটি খালি।";
+"shell.list.orderHeld" = "পয়েন্টার থাকাকালীন ক্রম স্থির রাখা হয়েছে";
+"shell.list.chooseHelp" = "তালিকা নির্বাচন করুন";
+"shell.list.sortAlphaFirst" = "%@, সাজানো, A থেকে Z";
+"shell.list.sortAlphaReverse" = "%@, সাজানো, Z থেকে A";
+"shell.list.sortLargestFirst" = "%@, সাজানো, বড় থেকে ছোট";
+"shell.list.sortSmallestFirst" = "%@, সাজানো, ছোট থেকে বড়";

@@ -1,0 +1,321 @@
+import AppKit
+import KeelCore
+import KeelDomain
+import KeelUI
+
+/// `28 pt` read-only Market Index Strip (`SPX`, `NDX`, `RUT`, `VIX`, night `SPY/QQQ/IWM` ETF proxies, inverse red `VIX`,
+/// optional `36 × 14` mini-chart, `Frozen` offline tag, and `Edit` shortcut to Settings; `FEATURE-SPEC.md` §1 & §9.1, `strip.html`, `strip.css`).
+@MainActor
+public final class MarketStripView: KeelFlippedView, KeelThemeable {
+    public static let barHeight: CGFloat = 28.0
+
+    public let store: KeelStore
+    public let editButton: KeelButton
+
+    public var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            editButton.theme = theme
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    public private(set) var viewModel: MarketStripViewModel
+
+    private var cellRects: [(item: MarketStripItemViewModel, rect: CGRect)] = []
+    private var frozenTagRect: CGRect?
+    private var hoveredBaseSymbol: String?
+    private var trackingAreaRef: NSTrackingArea?
+    private var observerToken: UUID?
+
+    public init(store: KeelStore, theme: KeelTheme = .default) {
+        self.store = store
+        self.theme = theme
+        let vm = store.marketStrip
+        self.viewModel = vm
+        self.editButton = KeelButton(
+            title: vm.editButtonTitle,
+            role: .plain,
+            size: .mini,
+            accessibilityTitle: store.accessibilityLabels.marketStripEditLabel(),
+            theme: theme
+        )
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(vm.accessibilityLabel)
+
+        editButton.onAction = { [weak self] in
+            self?.store.openMarketStripSettings()
+        }
+        addSubview(editButton)
+
+        observerToken = store.addObserver { [weak self] in
+            self?.reloadFromStore()
+        }
+        reloadFromStore()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public var intrinsicContentSize: NSSize {
+        NSSize(width: 600, height: viewModel.isVisible ? Self.barHeight : 0)
+    }
+
+    public func reloadFromStore() {
+        viewModel = store.marketStrip
+        editButton.title = viewModel.editButtonTitle
+        editButton.accessibilityTitle = store.accessibilityLabels.marketStripEditLabel()
+        setAccessibilityLabel(viewModel.accessibilityLabel)
+        isHidden = !viewModel.isVisible
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private func measureCellWidth(_ item: MarketStripItemViewModel) -> CGFloat {
+        let symFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
+        let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        var w: CGFloat = 16 // 8 pt left & right padding
+        w += KeelTypography.measureSingleLine(item.displaySymbol, font: symFont).width
+        if let tagText = item.tagText, !tagText.isEmpty {
+            let tagModel = KeelTagModel(text: tagText, tone: .neutral, isCompact: true)
+            w += 6 + KeelTagView.measuredSize(for: tagModel).width
+        }
+        w += 6 + KeelTypography.measureSingleLine(item.formattedLast, font: numFont).width
+        w += 6 + KeelTypography.measureSingleLine(item.formattedChangePercent, font: numFont).width
+        if item.miniChart != nil {
+            w += 6 + CGFloat(MarketStripViewModel.miniChartWidth)
+        }
+        return ceil(w)
+    }
+
+    override public func layout() {
+        super.layout()
+        let editSize = editButton.intrinsicContentSize
+        let editX = max(8, bounds.width - editSize.width - 6)
+        editButton.frame = CGRect(
+            x: editX,
+            y: (bounds.height - editSize.height) * 0.5,
+            width: editSize.width,
+            height: editSize.height
+        )
+
+        var rightLimit = editX - 8
+        if viewModel.isFrozen {
+            let fzModel = KeelTagModel(text: store.phraseBook.frozen, tone: .warning, isCompact: true)
+            let fzSize = KeelTagView.measuredSize(for: fzModel)
+            let fzX = max(8, rightLimit - fzSize.width)
+            frozenTagRect = CGRect(
+                x: fzX,
+                y: (bounds.height - fzSize.height) * 0.5,
+                width: fzSize.width,
+                height: fzSize.height
+            )
+            rightLimit = fzX - 8
+        } else {
+            frozenTagRect = nil
+        }
+
+        // Fit ticker cells from left to right; cells that do not fit drop cleanly (`strip.html`).
+        cellRects.removeAll()
+        var x: CGFloat = 6
+        for item in viewModel.items {
+            let cellW = measureCellWidth(item)
+            if !cellRects.isEmpty && x + cellW > rightLimit {
+                break
+            }
+            let clampedW = min(cellW, max(0, rightLimit - x))
+            if clampedW >= 48 {
+                cellRects.append((item, CGRect(x: x, y: 3, width: clampedW, height: 22)))
+            }
+            x += cellW + 4
+        }
+    }
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override public func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if let fz = frozenTagRect, fz.contains(pt) {
+            hoveredBaseSymbol = nil
+            toolTip = viewModel.frozenTooltip
+            needsDisplay = true
+            return
+        }
+        let hit = cellRects.first(where: { $0.rect.contains(pt) })
+        if hit?.item.baseSymbol != hoveredBaseSymbol {
+            hoveredBaseSymbol = hit?.item.baseSymbol
+            toolTip = hit?.item.tooltip
+            needsDisplay = true
+        }
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        if hoveredBaseSymbol != nil {
+            hoveredBaseSymbol = nil
+            toolTip = nil
+            needsDisplay = true
+        }
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        guard let hit = cellRects.first(where: { $0.rect.contains(pt) }) else {
+            super.mouseDown(with: event)
+            return
+        }
+        let isDouble = (event.clickCount >= 2)
+        let baseSymbol = hit.item.baseSymbol
+        Task { @MainActor in
+            await store.activateMarketStripCell(baseSymbol: baseSymbol, doubleClick: isDouble)
+        }
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        guard viewModel.isVisible else { return }
+        theme.background.setFill()
+        bounds.fill()
+
+        let bottomRule = NSBezierPath()
+        bottomRule.lineWidth = 1.0
+        bottomRule.move(to: CGPoint(x: 0, y: bounds.maxY - 0.5))
+        bottomRule.line(to: CGPoint(x: bounds.width, y: bounds.maxY - 0.5))
+        theme.line.setStroke()
+        bottomRule.stroke()
+
+        let symFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
+        let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let isFrozen = viewModel.isFrozen
+
+        for (item, cellRect) in cellRects {
+            let isSelected = item.isSelectedInPeek
+            if isSelected {
+                KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.selectedRowFocused)
+            } else if hoveredBaseSymbol == item.baseSymbol {
+                KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.hoverOverlay)
+            }
+
+            let mainFg: NSColor = isSelected ? theme.onTint : (isFrozen ? theme.muted : theme.text)
+            let baseChangeColor: NSColor = (item.colorRole == .green) ? theme.baseGreen : theme.danger
+            let chgFg: NSColor
+            if isSelected {
+                chgFg = theme.onTint
+            } else if isFrozen {
+                chgFg = baseChangeColor.withAlphaComponent(0.55)
+            } else {
+                chgFg = baseChangeColor
+            }
+
+            var cursorX = cellRect.minX + 8
+            let symW = KeelTypography.measureSingleLine(item.displaySymbol, font: symFont).width + 1
+            KeelTypography.drawSingleLine(
+                item.displaySymbol,
+                in: CGRect(x: cursorX, y: cellRect.minY, width: symW, height: cellRect.height),
+                font: symFont,
+                color: mainFg,
+                alignment: .left
+            )
+            cursorX += symW + 6
+
+            if let tagText = item.tagText, !tagText.isEmpty {
+                let tone: KeelTagTone
+                switch item.tag {
+                case .etf: tone = .info
+                case .closed: tone = .neutral
+                case .delayed: tone = .warning
+                case .none: tone = .neutral
+                }
+                let tagModel = KeelTagModel(text: tagText, tone: tone, isCompact: true)
+                let tSize = KeelTagView.measuredSize(for: tagModel)
+                let tRect = CGRect(
+                    x: cursorX,
+                    y: cellRect.midY - tSize.height * 0.5,
+                    width: tSize.width,
+                    height: tSize.height
+                )
+                KeelTagView.draw(model: tagModel, in: tRect, theme: theme, isOnFocusedSelectedRow: isSelected)
+                cursorX += tSize.width + 6
+            }
+
+            let lastW = KeelTypography.measureSingleLine(item.formattedLast, font: numFont).width + 1
+            KeelTypography.drawSingleLine(
+                item.formattedLast,
+                in: CGRect(x: cursorX, y: cellRect.minY, width: lastW, height: cellRect.height),
+                font: numFont,
+                color: mainFg,
+                alignment: .left
+            )
+            cursorX += lastW + 6
+
+            let chgW = KeelTypography.measureSingleLine(item.formattedChangePercent, font: numFont).width + 1
+            KeelTypography.drawSingleLine(
+                item.formattedChangePercent,
+                in: CGRect(x: cursorX, y: cellRect.minY, width: chgW, height: cellRect.height),
+                font: numFont,
+                color: chgFg,
+                alignment: .left
+            )
+            cursorX += chgW + 6
+
+            if let mini = item.miniChart, mini.points.count >= 2 {
+                let sparkBox = CGRect(
+                    x: cursorX,
+                    y: cellRect.midY - CGFloat(MarketStripViewModel.miniChartHeight) * 0.5,
+                    width: CGFloat(MarketStripViewModel.miniChartWidth),
+                    height: CGFloat(MarketStripViewModel.miniChartHeight)
+                )
+                drawMiniSparkline(mini, in: sparkBox, color: chgFg)
+            }
+        }
+
+        if let fzRect = frozenTagRect {
+            let fzModel = KeelTagModel(text: store.phraseBook.frozen, tone: .warning, isCompact: true)
+            KeelTagView.draw(model: fzModel, in: fzRect, theme: theme)
+        }
+    }
+
+    private func drawMiniSparkline(_ geometry: SparklineGeometry, in box: CGRect, color: NSColor) {
+        if geometry.baseY.isFinite {
+            let y = box.minY + CGFloat(geometry.baseY)
+            let basePath = NSBezierPath()
+            basePath.lineWidth = 1.0
+            let dashes: [CGFloat] = [2.0, 2.0]
+            basePath.setLineDash(dashes, count: dashes.count, phase: 0)
+            basePath.move(to: CGPoint(x: box.minX, y: y))
+            basePath.line(to: CGPoint(x: box.maxX, y: y))
+            theme.faint.setStroke()
+            basePath.stroke()
+        }
+
+        let linePath = NSBezierPath()
+        linePath.lineWidth = 1.2
+        linePath.lineJoinStyle = .round
+        linePath.lineCapStyle = .round
+        for (idx, pt) in geometry.points.enumerated() {
+            let p = CGPoint(x: box.minX + CGFloat(pt.x), y: box.minY + CGFloat(pt.y))
+            if idx == 0 {
+                linePath.move(to: p)
+            } else {
+                linePath.line(to: p)
+            }
+        }
+        color.setStroke()
+        linePath.stroke()
+    }
+}

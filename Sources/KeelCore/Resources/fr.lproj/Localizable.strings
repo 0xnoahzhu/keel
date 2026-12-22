@@ -277,3 +277,21 @@
 "a11y.dismiss" = "Fermer";
 "a11y.undo" = "Annuler";
 "a11y.undoNamed" = "Annuler %@";
+
+
+/* A01 */
+"shell.col.symbol" = "Symbole";
+"shell.col.last" = "Dernier";
+"shell.col.change" = "Var.";
+"shell.col.changePercent" = "Var. %";
+"shell.col.volume" = "Vol.";
+"shell.col.relativeVolume" = "x Vol.";
+"shell.col.openGapPercent" = "Ouv. %";
+"shell.col.impliedVol" = "IV";
+"shell.list.empty" = "Cette liste est vide.";
+"shell.list.orderHeld" = "Ordre figé tant que vous pointez";
+"shell.list.chooseHelp" = "Choisir une liste";
+"shell.list.sortAlphaFirst" = "%@, trié, de A à Z";
+"shell.list.sortAlphaReverse" = "%@, trié, de Z à A";
+"shell.list.sortLargestFirst" = "%@, trié, du plus grand au plus petit";
+"shell.list.sortSmallestFirst" = "%@, trié, du plus petit au plus grand";

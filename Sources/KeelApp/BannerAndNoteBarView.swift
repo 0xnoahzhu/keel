@@ -1,0 +1,208 @@
+import AppKit
+import KeelCore
+import KeelStorage
+import KeelUI
+
+/// Persistent top-of-content connection banner and inline per-area Undo note bar (`PLAN.md` A01, `FEATURE-SPEC.md` §9.6,
+/// `GLASS-KIT.md` R6, `RULES.md` Rule 17 no toasts).
+///
+/// Sits at the top of the content column and pushes `MarketStripView` and the active page down so nothing ever floats
+/// over or obscures live figures.
+@MainActor
+public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
+    public static let connectionBannerHeight: CGFloat = 36.0
+    public static let inlineNoteRowHeight: CGFloat = 34.0
+
+    public let store: KeelStore
+
+    public var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            bannerView?.theme = theme
+            noteBarView?.theme = theme
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    public private(set) var bannerView: KeelBannerView?
+    public private(set) var noteBarView: KeelNoteBarView?
+    private var activeNoteArea: UndoArea?
+    private var observerToken: UUID?
+
+    public init(store: KeelStore, theme: KeelTheme = .default) {
+        self.store = store
+        self.theme = theme
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+
+        observerToken = store.addObserver { [weak self] in
+            self?.reloadFromStore()
+        }
+        reloadFromStore()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    /// Exact height required at the top of the content column (`0` when neither banner nor inline note is active).
+    public var preferredHeight: CGFloat {
+        var total: CGFloat = 0
+        if bannerView != nil {
+            total += Self.connectionBannerHeight
+        }
+        if noteBarView != nil {
+            total += Self.inlineNoteRowHeight
+        }
+        return total
+    }
+
+    override public var intrinsicContentSize: NSSize {
+        NSSize(width: 600, height: preferredHeight)
+    }
+
+    public func reloadFromStore() {
+        // 1. Persistent connection / Read-Only banner (`store.connectionBanner`)
+        if let bannerState = store.connectionBanner {
+            if let existing = bannerView {
+                existing.state = bannerState
+            } else {
+                let bv = KeelBannerView(
+                    state: bannerState,
+                    theme: theme,
+                    onReconnect: { [weak self] in
+                        guard let self else { return }
+                        Task { @MainActor in
+                            _ = await self.store.dispatchCommand(.reconnect)
+                        }
+                    },
+                    onOpenConnectionSettings: { [weak self] in
+                        self?.store.openSettings(pane: .connection)
+                    },
+                    onDismiss: { [weak self] in
+                        self?.store.dismissConnectionBanner()
+                    }
+                )
+                addSubview(bv)
+                bannerView = bv
+            }
+        } else {
+            bannerView?.removeFromSuperview()
+            bannerView = nil
+        }
+
+        // 2. Active page-level inline Undo note (`UndoStack.notesByArea`; `.lists` is rendered inside `ListPaneView`)
+        if let resolvedNote = activePageInlineNote() {
+            activeNoteArea = resolvedNote.area
+            let tone: KeelNoteTone
+            switch resolvedNote.kind {
+            case .info: tone = .neutral
+            case .warning: tone = .warning
+            case .error: tone = .error
+            }
+            let model = KeelNoteBarModel(
+                text: resolvedNote.text,
+                tone: tone,
+                leadingSymbolName: resolvedNote.kind == .warning
+                    ? "exclamationmark.triangle"
+                    : (resolvedNote.kind == .error ? "xmark.octagon" : nil),
+                undoTitle: resolvedNote.canUndo ? store.phraseBook.undo : nil,
+                dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
+            )
+            let entryId = resolvedNote.undoEntryId
+            let area = resolvedNote.area
+            if let existing = noteBarView {
+                existing.model = model
+                existing.onUndo = { [weak self] in
+                    guard let self else { return }
+                    Task { @MainActor in
+                        _ = await self.store.performUndo(entryId: entryId)
+                    }
+                }
+                existing.onDismiss = { [weak self] in
+                    guard let self else { return }
+                    Task { @MainActor in
+                        await self.store.dismissInlineNote(in: area)
+                    }
+                }
+            } else {
+                let nb = KeelNoteBarView(
+                    model: model,
+                    theme: theme,
+                    onUndo: { [weak self] in
+                        guard let self else { return }
+                        Task { @MainActor in
+                            _ = await self.store.performUndo(entryId: entryId)
+                        }
+                    },
+                    onDismiss: { [weak self] in
+                        guard let self else { return }
+                        Task { @MainActor in
+                            await self.store.dismissInlineNote(in: area)
+                        }
+                    }
+                )
+                addSubview(nb)
+                noteBarView = nb
+            }
+        } else {
+            activeNoteArea = nil
+            noteBarView?.removeFromSuperview()
+            noteBarView = nil
+        }
+
+        isHidden = (bannerView == nil && noteBarView == nil)
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private func activePageInlineNote() -> InlineNote? {
+        let notes = store.undoSnapshot.notesByArea
+        let candidateAreas: [UndoArea]
+        switch store.navigation.page {
+        case .portfolio:
+            candidateAreas = [.orders, .columns]
+        case .trade:
+            candidateAreas = [.orders, .alerts, .columns]
+        case .charts:
+            candidateAreas = [.alerts]
+        case .notifications:
+            candidateAreas = [.notifications, .alerts]
+        }
+        for area in candidateAreas {
+            if let note = notes[area] {
+                return note
+            }
+        }
+        if store.overlays.auxiliaryWindow == nil, let settingsNote = notes[.settings] {
+            return settingsNote
+        }
+        return nil
+    }
+
+    override public func layout() {
+        super.layout()
+        var y: CGFloat = 0
+        if let bannerView {
+            bannerView.frame = CGRect(x: 0, y: y, width: bounds.width, height: Self.connectionBannerHeight)
+            y += Self.connectionBannerHeight
+        }
+        if let noteBarView {
+            noteBarView.frame = CGRect(
+                x: 10,
+                y: y + 4,
+                width: max(0, bounds.width - 20),
+                height: 26
+            )
+        }
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        guard preferredHeight > 0 else { return }
+        theme.background.setFill()
+        bounds.fill()
+    }
+}

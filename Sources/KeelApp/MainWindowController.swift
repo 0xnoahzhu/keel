@@ -1,0 +1,831 @@
+import AppKit
+import KeelCore
+import KeelDomain
+import KeelStorage
+import KeelUI
+
+/// Primary `1440 × 900` macOS 27 programmatic AppKit window controller (`PLAN.md` A01, `LIQUID-GLASS-RULES.md` §1–4,
+/// `MACOS27-MEASURED.md`, `Q-Peek.src.html`).
+///
+/// Hosts the edge-to-edge Liquid Glass `SidebarViewController` (`264 pt`, draggable `212...340 pt`), floating `52 pt`
+/// `ToolbarController`, persistent `BannerAndNoteBarView`, `MarketStripView`, the 4 page view controllers (`Portfolio`,
+/// `Trade`, `Charts`, `Notifications`), docked/floating `520 pt` `PeekContainerController`, modal sheets (`OrderWindowSheetController`,
+/// `AlertWindowSheetController`), popovers (`CommandPalettePopover`, `BellPopoverController`), auxiliary window cards
+/// (`Settings`, `Shortcuts`, `About`), `KeelConfirmationAlertView`, and `LockScreenCoverView`.
+///
+/// When `createLiveWindow` is `false` (default for unit tests and `--snapshot` runs), builds and lays out the complete
+/// `1440 × 900` `workspaceRootView` hierarchy off-screen without creating or ordering any `NSWindow` (`RULES.md` Rule 15).
+@MainActor
+public final class MainWindowController: NSWindowController {
+    public let store: KeelStore
+    public let workspaceRootView: NSView
+
+    // Chrome Controllers & Views
+    public let sidebarViewController: SidebarViewController
+    public let toolbarController: ToolbarController
+    public let bannerAndNoteBarView: BannerAndNoteBarView
+    public let marketStripView: MarketStripView
+
+    // 4 Workspace Page Surfaces
+    public let portfolioPageViewController: PortfolioPageViewController
+    public let tradePageViewController: TradePageViewController
+    public let chartsPageViewController: ChartsPageViewController
+    public let notificationsPageViewController: NotificationsPageViewController
+
+    // Docked / Floating Peek, Sheets, Popovers, Auxiliary Windows, & Lock Cover
+    public let peekContainerController: PeekContainerController
+    public let orderWindowSheetController: OrderWindowSheetController
+    public let commandPalettePopover: CommandPalettePopover
+    public let alertWindowSheetController: AlertWindowSheetController
+    public let bellPopoverController: BellPopoverController
+    public let settingsWindowController: SettingsWindowController
+    public let lockScreenCoverView: LockScreenCoverView
+    public let shortcutsWindowController: ShortcutsWindowController
+    public let aboutWindowController: AboutWindowController
+
+    /// Current sidebar width in points, clamped to `212...340 pt` (`ANSWERS.md`).
+    public private(set) var sidebarWidth: CGFloat = KeelMetrics.sidebarDefaultWidth
+
+    public private(set) var theme: KeelTheme
+
+    private let rootView: WorkspaceRootContainerView
+    private let unlockedWorkspaceLayer = KeelFlippedView()
+    private let contentColumnView = KeelFlippedView()
+    private let pageContainerView = KeelFlippedView()
+    private let sidebarResizeHandleView = SidebarResizeDividerView()
+    private let offscreenWindowControlsView: OffscreenTrafficLightsView
+
+    private var genericSheetView: KeelSheetOverlayView?
+    private var genericPopoverHostView: GenericPopoverOverlayHostView?
+    private var confirmationAlertView: KeelConfirmationAlertView?
+    private var auxiliaryScrimView = KeelFlippedView()
+    private var openMenuOverlayView: KeelMenuView?
+    private var tooltipOverlayView: KeelTooltipView?
+    private var observerToken: UUID?
+
+    public init(store: KeelStore, createLiveWindow: Bool = false) {
+        self.store = store
+        let initialTheme = Self.makeTheme(from: store)
+        self.theme = initialTheme
+
+        self.sidebarViewController = SidebarViewController(store: store, theme: initialTheme)
+        self.toolbarController = ToolbarController(store: store, theme: initialTheme)
+        self.bannerAndNoteBarView = BannerAndNoteBarView(store: store, theme: initialTheme)
+        self.marketStripView = MarketStripView(store: store, theme: initialTheme)
+
+        self.portfolioPageViewController = PortfolioPageViewController(store: store, theme: initialTheme)
+        self.tradePageViewController = TradePageViewController(store: store, theme: initialTheme)
+        self.chartsPageViewController = ChartsPageViewController(store: store, theme: initialTheme)
+        self.notificationsPageViewController = NotificationsPageViewController(store: store, theme: initialTheme)
+
+        self.peekContainerController = PeekContainerController(store: store, theme: initialTheme)
+        self.orderWindowSheetController = OrderWindowSheetController(store: store, theme: initialTheme)
+        self.commandPalettePopover = CommandPalettePopover(store: store, theme: initialTheme)
+        self.alertWindowSheetController = AlertWindowSheetController(store: store, theme: initialTheme)
+        self.bellPopoverController = BellPopoverController(store: store, theme: initialTheme)
+        self.settingsWindowController = SettingsWindowController(store: store, theme: initialTheme)
+        self.lockScreenCoverView = LockScreenCoverView(store: store, theme: initialTheme)
+        self.shortcutsWindowController = ShortcutsWindowController(store: store, theme: initialTheme)
+        self.aboutWindowController = AboutWindowController(store: store, theme: initialTheme)
+        self.offscreenWindowControlsView = OffscreenTrafficLightsView(theme: initialTheme)
+
+        let root = WorkspaceRootContainerView(
+            frame: CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize),
+            theme: initialTheme
+        )
+        self.rootView = root
+        self.workspaceRootView = root
+
+        let liveWin: NSWindow?
+        if createLiveWindow {
+            let win = KeyRoutingWindow(
+                contentRect: CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                backing: .buffered,
+                defer: true
+            )
+            win.title = ""
+            win.titleVisibility = .hidden
+            win.titlebarAppearsTransparent = true
+            win.isReleasedWhenClosed = false
+            win.minSize = NSSize(width: 960, height: 600)
+            win.contentView = root
+            liveWin = win
+        } else {
+            liveWin = nil
+        }
+
+        super.init(window: liveWin)
+
+        if let keyWin = liveWin as? KeyRoutingWindow {
+            keyWin.onRouteKeyEvent = { [weak self] event in
+                guard let self else { return false }
+                Task { @MainActor in
+                    _ = await self.handleAppKitKeyEvent(event)
+                }
+                return false
+            }
+        }
+
+        assembleHierarchy()
+        observerToken = store.addObserver { [weak self] in
+            self?.syncFromStore()
+        }
+        syncFromStore()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    // MARK: - Theme Resolution & Public Helpers
+
+    public static func makeTheme(from store: KeelStore) -> KeelTheme {
+        let auxOpen = (store.overlays.auxiliaryWindow != nil && store.overlays.auxiliaryWindow?.id != "grid.popout")
+        return KeelTheme(
+            riseAndFallSwapped: store.settings.riseAndFall.isSwapped,
+            glassLevel: store.glassLevel,
+            reduceTransparency: store.reduceTransparency,
+            increaseContrast: store.increaseContrast,
+            showBorders: store.showBorders,
+            reduceMotion: store.reduceMotion,
+            isWindowInactive: store.isWindowInactive || auxOpen,
+            layoutDirection: store.localizer.layoutDirection
+        )
+    }
+
+    /// Sets the sidebar width, clamping strictly to `212...340 pt` (`ANSWERS.md`).
+    public func setSidebarWidth(_ proposedWidth: CGFloat) {
+        let clamped = min(KeelMetrics.sidebarMaxWidth, max(KeelMetrics.sidebarMinWidth, proposedWidth.rounded()))
+        guard clamped != sidebarWidth else { return }
+        sidebarWidth = clamped
+        toolbarController.sidebarWidth = clamped
+        rootView.needsLayout = true
+        rootView.layoutSubtreeIfNeeded()
+        sidebarViewController.listPaneView.reloadFromStore()
+    }
+
+    /// Converts an AppKit `NSEvent` into `KeyInputEvent` and dispatches it through `KeelStore.handleKeyEvent(_:)`.
+    @discardableResult
+    public func handleAppKitKeyEvent(_ event: NSEvent) async -> KeyDispatchOutcome {
+        guard let keyInput = Self.convertKeyEvent(event, in: window) else {
+            return .ignored
+        }
+        return await store.handleKeyEvent(keyInput)
+    }
+
+    public static func convertKeyEvent(_ event: NSEvent, in window: NSWindow? = nil) -> KeyInputEvent? {
+        let flags = event.modifierFlags
+        var mods: KeyModifiers = []
+        if flags.contains(.control) { mods.insert(.control) }
+        if flags.contains(.option) { mods.insert(.option) }
+        if flags.contains(.shift) { mods.insert(.shift) }
+        if flags.contains(.command) { mods.insert(.command) }
+
+        let shortcutKey: ShortcutKey
+        switch event.keyCode {
+        case 53: shortcutKey = .escape
+        case 36, 76: shortcutKey = .return
+        case 49: shortcutKey = .space
+        case 48: shortcutKey = .tab
+        case 51: shortcutKey = .delete
+        case 117: shortcutKey = .forwardDelete
+        case 126: shortcutKey = .arrowUp
+        case 125: shortcutKey = .arrowDown
+        case 123: shortcutKey = .arrowLeft
+        case 124: shortcutKey = .arrowRight
+        default:
+            guard let chars = event.charactersIgnoringModifiers, !chars.isEmpty else {
+                return nil
+            }
+            if chars == " " {
+                shortcutKey = .space
+            } else {
+                shortcutKey = .character(chars)
+            }
+        }
+
+        let editingText = (window?.firstResponder is NSTextView)
+        return KeyInputEvent(
+            key: shortcutKey,
+            modifiers: mods,
+            isEditingText: editingText,
+            isCapsLockOn: flags.contains(.capsLock),
+            isTimelineFocused: false
+        )
+    }
+
+    // MARK: - View Hierarchy Assembly
+
+    private func assembleHierarchy() {
+        rootView.onKeyDown = { [weak self] event in
+            guard let self else { return }
+            Task { @MainActor in
+                _ = await self.handleAppKitKeyEvent(event)
+            }
+        }
+        rootView.onLayout = { [weak self] in
+            self?.layoutWorkspace()
+        }
+
+        // Layer 1: Unlocked workspace (hidden from VoiceOver accessibility tree while locked per `LOCK-SPEC.md` & `A09`)
+        rootView.addSubview(unlockedWorkspaceLayer)
+
+        unlockedWorkspaceLayer.addSubview(contentColumnView)
+        contentColumnView.addSubview(bannerAndNoteBarView)
+        contentColumnView.addSubview(marketStripView)
+        contentColumnView.addSubview(pageContainerView)
+
+        pageContainerView.addSubview(portfolioPageViewController.view)
+        pageContainerView.addSubview(tradePageViewController.view)
+        pageContainerView.addSubview(chartsPageViewController.view)
+        pageContainerView.addSubview(notificationsPageViewController.view)
+
+        unlockedWorkspaceLayer.addSubview(sidebarViewController.view)
+        unlockedWorkspaceLayer.addSubview(sidebarResizeHandleView)
+        unlockedWorkspaceLayer.addSubview(peekContainerController.view)
+        unlockedWorkspaceLayer.addSubview(toolbarController.toolbarView)
+        unlockedWorkspaceLayer.addSubview(offscreenWindowControlsView)
+
+        sidebarResizeHandleView.onDragWidth = { [weak self] targetX in
+            self?.setSidebarWidth(targetX)
+        }
+
+        // Layer 2: Modal Sheets (`1040 × 680` Order Window, `1180 × 744` New Alert Window)
+        rootView.addSubview(orderWindowSheetController.view)
+        rootView.addSubview(alertWindowSheetController.view)
+
+        // Layer 3: Auxiliary Window Cards (`Settings`, `Keyboard Shortcuts`, `About Keel`)
+        rootView.addSubview(auxiliaryScrimView)
+        auxiliaryScrimView.addSubview(settingsWindowController.embeddedCardView)
+        auxiliaryScrimView.addSubview(shortcutsWindowController.embeddedCardView)
+        auxiliaryScrimView.addSubview(aboutWindowController.embeddedCardView)
+
+        // Layer 4: Popovers (`⌘K` Command Palette, Toolbar Bell)
+        rootView.addSubview(commandPalettePopover)
+        rootView.addSubview(bellPopoverController.view)
+
+        // Layer 5: Opaque Lock Screen Cover (`Q-L6-Stock`)
+        rootView.addSubview(lockScreenCoverView)
+    }
+
+    // MARK: - Store Synchronization & Layout
+
+    public func syncFromStore() {
+        let nextTheme = Self.makeTheme(from: store)
+        theme = nextTheme
+
+        // Apply `Auto / Light / Dark` appearance override (`⇧⌘L`)
+        let explicitAppearance: NSAppearance?
+        switch store.settings.theme {
+        case .auto:
+            explicitAppearance = nil
+        case .light:
+            explicitAppearance = NSAppearance(named: .aqua)
+        case .dark:
+            explicitAppearance = NSAppearance(named: .darkAqua)
+        }
+        if !OffscreenRenderer.isRenderingOffscreen {
+            rootView.appearance = explicitAppearance
+            window?.appearance = explicitAppearance
+        }
+
+        rootView.theme = nextTheme
+        sidebarViewController.theme = nextTheme
+        toolbarController.theme = nextTheme
+        bannerAndNoteBarView.theme = nextTheme
+        marketStripView.theme = nextTheme
+        portfolioPageViewController.theme = nextTheme
+        tradePageViewController.theme = nextTheme
+        chartsPageViewController.theme = nextTheme
+        notificationsPageViewController.theme = nextTheme
+        peekContainerController.theme = nextTheme
+        orderWindowSheetController.theme = nextTheme
+        commandPalettePopover.theme = nextTheme
+        alertWindowSheetController.theme = nextTheme
+        bellPopoverController.theme = nextTheme
+        settingsWindowController.theme = nextTheme
+        lockScreenCoverView.theme = nextTheme
+        shortcutsWindowController.theme = nextTheme
+        aboutWindowController.theme = nextTheme
+        offscreenWindowControlsView.theme = nextTheme
+        rootView.applyKeelTheme(nextTheme)
+
+        // Page visibility
+        let activePage = store.navigation.page
+        portfolioPageViewController.view.isHidden = (activePage != .portfolio)
+        tradePageViewController.view.isHidden = (activePage != .trade)
+        chartsPageViewController.view.isHidden = (activePage != .charts)
+        notificationsPageViewController.view.isHidden = (activePage != .notifications)
+
+        // Sidebar, Toolbar, & Peek visibility
+        let sideVisible = store.settings.showSidebar
+        sidebarViewController.view.isHidden = !sideVisible
+        sidebarResizeHandleView.isHidden = !sideVisible
+        toolbarController.toolbarView.isHidden = !store.isToolbarVisible
+        sidebarViewController.topClearanceHeight = store.isToolbarVisible ? KeelMetrics.toolbarHeight : 12
+        peekContainerController.view.isHidden = !store.overlays.isPeekOpen
+
+        // Lock screen cover & accessibility tree redaction (`LOCK-SPEC.md` §2–4, `A09`)
+        let locked = store.isLocked
+        lockScreenCoverView.isHidden = !locked
+        unlockedWorkspaceLayer.setAccessibilityHidden(locked)
+
+        // Modal sheets (`OrderWindowSheetController`, `AlertWindowSheetController`, or generic sheet)
+        let sheetId = store.overlays.sheet?.id
+        let showOrderWindow = !locked && (
+            sheetId == "orderWindow"
+                || sheetId == "review"
+                || store.activeOrderDraft != nil
+                || store.isOrderReviewOpen
+        )
+        let showAlertWindow = !locked && !showOrderWindow && (sheetId == "alertwin")
+        orderWindowSheetController.view.isHidden = !showOrderWindow
+        alertWindowSheetController.view.isHidden = !showAlertWindow
+        syncGenericSheetOverlay(sheetId: (!locked && !showOrderWindow && !showAlertWindow) ? sheetId : nil)
+
+        // Auxiliary windows (`Settings`, `Keyboard Shortcuts`, `About Keel`)
+        let auxId = locked ? nil : store.overlays.auxiliaryWindow?.id
+        let showSettings = (auxId == "settings")
+        let showShortcuts = (auxId == "settings.shortcuts")
+        let showAbout = (auxId == "settings.about")
+        auxiliaryScrimView.isHidden = !(showSettings || showShortcuts || showAbout)
+        settingsWindowController.embeddedCardView.isHidden = !showSettings
+        shortcutsWindowController.embeddedCardView.isHidden = !showShortcuts
+        aboutWindowController.embeddedCardView.isHidden = !showAbout
+
+        // Popovers (`CommandPalettePopover`, `BellPopoverController`, or generic popover)
+        let pop = locked ? nil : store.overlays.popover
+        commandPalettePopover.isHidden = (pop?.id != "palette")
+        bellPopoverController.view.isHidden = (pop?.id != "notifications.bell")
+        syncGenericPopoverOverlay(popover: (pop?.id != "palette" && pop?.id != "notifications.bell") ? pop : nil)
+
+        // Confirmation Alert (`Cancel Order`, `Cancel All`, trade gate refusal)
+        syncConfirmationAlertOverlay(alert: locked ? nil : store.overlays.confirmationAlert)
+
+        // Open Menu / Context Menu & Tooltip overlays
+        syncMenuAndTooltipOverlays()
+
+        rootView.needsLayout = true
+        rootView.needsDisplay = true
+    }
+
+    private func syncGenericSheetOverlay(sheetId: String?) {
+        guard let sheetId else {
+            genericSheetView?.removeFromSuperview()
+            genericSheetView = nil
+            return
+        }
+        genericSheetView?.removeFromSuperview()
+        let placeholder = SimpleNamedSurfaceView(label: sheetId, theme: theme)
+        let sheet = KeelSheetOverlayView(
+            sheetTitle: nil,
+            cardSize: CGSize(width: 480, height: 360),
+            contentView: placeholder,
+            cancelButtonTitle: store.phraseBook.dismiss,
+            theme: theme,
+            onCancel: { [weak self] in
+                guard let self else { return }
+                Task { @MainActor in
+                    _ = await self.store.handleEscape()
+                }
+            }
+        )
+        rootView.addSubview(sheet, positioned: .below, relativeTo: auxiliaryScrimView)
+        genericSheetView = sheet
+    }
+
+    private func syncGenericPopoverOverlay(popover: PopoverOverlay?) {
+        guard let popover else {
+            genericPopoverHostView?.removeFromSuperview()
+            genericPopoverHostView = nil
+            return
+        }
+        genericPopoverHostView?.removeFromSuperview()
+        let body = SimpleNamedSurfaceView(label: popover.id, isOnGlass: true, theme: theme)
+        let popView = KeelPopoverView(contentView: body, theme: theme) { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                _ = await self.store.handleEscape()
+            }
+        }
+        let host = GenericPopoverOverlayHostView(popoverView: popView) { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                _ = await self.store.handleEscape()
+            }
+        }
+        rootView.addSubview(host, positioned: .below, relativeTo: lockScreenCoverView)
+        genericPopoverHostView = host
+    }
+
+    private func syncConfirmationAlertOverlay(alert: ConfirmationAlertOverlay?) {
+        guard let alert else {
+            confirmationAlertView?.removeFromSuperview()
+            confirmationAlertView = nil
+            return
+        }
+        if let existing = confirmationAlertView {
+            existing.overlay = alert
+            existing.theme = theme
+        } else {
+            let alertView = KeelConfirmationAlertView(
+                overlay: alert,
+                theme: theme,
+                onSelectButton: { [weak self] buttonId, _ in
+                    guard let self else { return }
+                    if let idx = self.store.overlays.confirmationAlert?.buttons.firstIndex(where: { $0.id == buttonId }) {
+                        Task { @MainActor in
+                            await self.store.answerConfirmationAlert(buttonIndex: idx)
+                        }
+                    }
+                }
+            )
+            rootView.addSubview(alertView, positioned: .below, relativeTo: lockScreenCoverView)
+            confirmationAlertView = alertView
+        }
+    }
+
+    private func syncMenuAndTooltipOverlays() {
+        openMenuOverlayView?.removeFromSuperview()
+        openMenuOverlayView = nil
+        tooltipOverlayView?.removeFromSuperview()
+        tooltipOverlayView = nil
+
+        var activeTheme = theme
+        activeTheme.isWindowInactive = false
+
+        if let openSectionId = store.overlays.openMenuId,
+           let section = store.menus().first(where: { $0.id == openSectionId }),
+           !section.entries.isEmpty {
+            let menuView = KeelMenuView(
+                entries: section.entries,
+                includeShortcuts: true,
+                theme: activeTheme,
+                onSelectCommand: { [weak self] cmdId in
+                    guard let self else { return }
+                    Task { @MainActor in
+                        _ = await self.store.dispatchCommand(cmdId)
+                    }
+                }
+            )
+            menuView.onDismiss = { [weak self] in
+                self?.store.setOpenMenu(nil)
+            }
+            rootView.addSubview(menuView)
+            openMenuOverlayView = menuView
+        } else if let ctx = store.overlays.contextMenu, !ctx.items.isEmpty {
+            let menuView = KeelMenuView(
+                contextItems: ctx.items,
+                theme: activeTheme,
+                onSelectSpec: { [weak self] spec in
+                    guard let self else { return }
+                    self.store.presentContextMenu(nil)
+                    if let cmdId = spec.commandId {
+                        Task { @MainActor in
+                            _ = await self.store.dispatchCommand(cmdId)
+                        }
+                    }
+                }
+            )
+            menuView.onDismiss = { [weak self] in
+                self?.store.presentContextMenu(nil)
+            }
+            rootView.addSubview(menuView)
+            openMenuOverlayView = menuView
+        }
+
+        if let tip = store.overlays.tooltip {
+            let tipView = KeelTooltipView(overlay: tip, bounds: rootView.bounds, theme: activeTheme)
+            rootView.addSubview(tipView)
+            tooltipOverlayView = tipView
+        }
+    }
+
+    private func layoutWorkspace() {
+        let bounds = rootView.bounds
+        guard bounds.width > 0, bounds.height > 0 else { return }
+
+        unlockedWorkspaceLayer.frame = bounds
+        lockScreenCoverView.frame = bounds
+
+        let toolbarH: CGFloat = store.isToolbarVisible ? KeelMetrics.toolbarHeight : 0
+        toolbarController.sidebarWidth = sidebarWidth
+        toolbarController.toolbarView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: KeelMetrics.toolbarHeight)
+
+        let showOffscreenControls = (window == nil || OffscreenRenderer.isRenderingOffscreen)
+        offscreenWindowControlsView.isHidden = !showOffscreenControls
+        offscreenWindowControlsView.frame = CGRect(x: 19, y: 19, width: 62, height: 14)
+
+        let sideVisible = store.settings.showSidebar
+        let resolvedSideW: CGFloat = sideVisible ? min(sidebarWidth, max(KeelMetrics.sidebarMinWidth, bounds.width - 360)) : 0
+
+        if sideVisible {
+            sidebarViewController.view.frame = CGRect(x: 0, y: 0, width: resolvedSideW, height: bounds.height)
+            sidebarResizeHandleView.frame = CGRect(x: resolvedSideW - 3, y: toolbarH, width: 6, height: max(0, bounds.height - toolbarH))
+        }
+
+        // Docked Peek reflows the content column so zero content ever lies underneath it (`PANEL.md` R1).
+        let isPeekDocked = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
+        let peekGutter: CGFloat = 14
+        let dockedPeekReservedW: CGFloat = isPeekDocked ? (PeekContainerController.dockedWidth + peekGutter) : 0
+
+        let contentX = resolvedSideW
+        let contentW = max(0, bounds.width - resolvedSideW - dockedPeekReservedW)
+        let contentY = toolbarH
+        let contentH = max(0, bounds.height - contentY)
+        contentColumnView.frame = CGRect(x: contentX, y: contentY, width: contentW, height: contentH)
+
+        let bannerH = bannerAndNoteBarView.preferredHeight
+        bannerAndNoteBarView.frame = CGRect(x: 0, y: 0, width: contentW, height: bannerH)
+
+        let stripH: CGFloat = store.marketStrip.isVisible ? MarketStripView.barHeight : 0
+        marketStripView.frame = CGRect(x: 0, y: bannerH, width: contentW, height: stripH)
+
+        let pageY = bannerH + stripH
+        let pageFrame = CGRect(x: 0, y: pageY, width: contentW, height: max(0, contentH - pageY))
+        pageContainerView.frame = pageFrame
+
+        let pageLocalBounds = pageContainerView.bounds
+        portfolioPageViewController.view.frame = pageLocalBounds
+        tradePageViewController.view.frame = pageLocalBounds
+        chartsPageViewController.view.frame = pageLocalBounds
+        notificationsPageViewController.view.frame = pageLocalBounds
+
+        if store.overlays.isPeekOpen {
+            if isPeekDocked {
+                peekContainerController.view.frame = CGRect(
+                    x: bounds.width - PeekContainerController.dockedWidth - peekGutter,
+                    y: toolbarH + peekGutter,
+                    width: PeekContainerController.dockedWidth,
+                    height: max(180, bounds.height - toolbarH - peekGutter * 2)
+                )
+            } else {
+                peekContainerController.view.frame = CGRect(
+                    x: max(8, bounds.width - PeekContainerController.dockedWidth - 20),
+                    y: toolbarH + peekGutter,
+                    width: PeekContainerController.dockedWidth,
+                    height: min(PeekContainerController.floatingHeight, max(200, bounds.height - toolbarH - 28))
+                )
+            }
+        }
+
+        // Sheets & Confirmation Alerts
+        orderWindowSheetController.view.frame = bounds
+        alertWindowSheetController.view.frame = bounds
+        genericSheetView?.frame = bounds
+        confirmationAlertView?.frame = bounds
+
+        // Auxiliary Window Cards (`Settings`, `Shortcuts`, `About`)
+        auxiliaryScrimView.frame = bounds
+        centerCard(settingsWindowController.embeddedCardView, size: SettingsWindowController.preferredWindowSize, in: bounds)
+        centerCard(shortcutsWindowController.embeddedCardView, size: ShortcutsWindowController.preferredWindowSize, in: bounds)
+        centerCard(aboutWindowController.embeddedCardView, size: AboutWindowController.preferredWindowSize, in: bounds)
+
+        // Popovers
+        if !commandPalettePopover.isHidden {
+            let anchor = store.overlays.popover?.anchor.map {
+                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+            } ?? toolbarController.searchFieldAnchor(in: rootView)
+            commandPalettePopover.place(at: anchor, within: bounds)
+        }
+
+        if !bellPopoverController.view.isHidden {
+            let anchor = store.overlays.popover?.anchor.map {
+                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+            } ?? toolbarController.bellButtonAnchor(in: rootView)
+            bellPopoverController.place(at: anchor, within: bounds)
+        }
+
+        if let genericPopHost = genericPopoverHostView, let pop = store.overlays.popover {
+            genericPopHost.frame = bounds
+            let anchor = pop.anchor.map {
+                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+            } ?? CGRect(x: bounds.midX - 40, y: toolbarH, width: 80, height: 28)
+            _ = genericPopHost.popoverView.place(
+                at: anchor,
+                bodySize: CGSize(width: 300, height: 200),
+                preferredSide: .bottom,
+                alignment: .center,
+                bounds: bounds.insetBy(dx: 8, dy: 8)
+            )
+        }
+
+        // Open Menu / Context Menu & Tooltip
+        if let menuView = openMenuOverlayView {
+            let size = menuView.intrinsicContentSize
+            if let openId = store.overlays.openMenuId {
+                let menuX = Self.menuBarAnchorX(for: openId)
+                menuView.frame = CGRect(
+                    x: min(max(8, menuX), max(8, bounds.width - size.width - 8)),
+                    y: 6,
+                    width: size.width,
+                    height: size.height
+                )
+            } else if let ctx = store.overlays.contextMenu {
+                let placed = KeelPlacement.place(
+                    anchor: CGRect(x: ctx.x, y: ctx.y, width: 1, height: 1),
+                    size: size,
+                    preferredSide: .bottom,
+                    alignment: .start,
+                    gap: 1,
+                    bounds: bounds.insetBy(dx: 8, dy: 8)
+                )
+                menuView.frame = placed.frame
+            }
+        }
+
+        if let tipView = tooltipOverlayView, let tip = store.overlays.tooltip {
+            _ = tipView.place(at: tip.anchor, bounds: bounds.insetBy(dx: 8, dy: 8))
+        }
+    }
+
+    private func centerCard(_ card: NSView, size: CGSize, in bounds: CGRect) {
+        let w = min(size.width, max(200, bounds.width - 32))
+        let h = min(size.height, max(160, bounds.height - 48))
+        card.frame = CGRect(
+            x: ((bounds.width - w) * 0.5).rounded(),
+            y: ((bounds.height - h) * 0.5).rounded(),
+            width: w,
+            height: h
+        )
+    }
+
+    private static func menuBarAnchorX(for section: MenuSectionId) -> CGFloat {
+        switch section {
+        case .keel: return 8
+        case .file: return 50
+        case .edit: return 86
+        case .view: return 124
+        case .trade: return 168
+        case .window: return 216
+        case .help: return 278
+        case .simulate: return 320
+        }
+    }
+}
+
+// MARK: - Internal Supporting Views
+
+@MainActor
+private final class KeyRoutingWindow: NSWindow {
+    var onRouteKeyEvent: ((NSEvent) -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, let onRouteKeyEvent, onRouteKeyEvent(event) {
+            return
+        }
+        super.sendEvent(event)
+    }
+}
+
+@MainActor
+private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            needsDisplay = true
+        }
+    }
+
+    var onLayout: (() -> Void)?
+    var onKeyDown: ((NSEvent) -> Void)?
+
+    init(frame: CGRect, theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: frame)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func layout() {
+        super.layout()
+        onLayout?()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        onKeyDown?(event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        theme.background.setFill()
+        bounds.fill()
+    }
+}
+
+@MainActor
+private final class SidebarResizeDividerView: KeelFlippedView {
+    var onDragWidth: ((CGFloat) -> Void)?
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .resizeLeftRight)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let parent = superview else { return }
+        let pt = parent.convert(event.locationInWindow, from: nil)
+        onDragWidth?(pt.x)
+    }
+}
+
+/// Draws macOS 27 `14 × 14` window controls at `x = 19, 42, 65, y = 19` strictly during off-screen snapshot rendering (`MACOS27-MEASURED.md` §1 & §7).
+@MainActor
+private final class OffscreenTrafficLightsView: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let colors: [NSColor]
+        if theme.isWindowInactive {
+            let inactiveFill = theme.muted.withAlphaComponent(0.35)
+            colors = [inactiveFill, inactiveFill, inactiveFill]
+        } else {
+            colors = [
+                KeelTheme.srgb(0xF2, 0x5C, 0x54),
+                KeelTheme.srgb(0xFC, 0xBE, 0x1D),
+                KeelTheme.srgb(0x28, 0xC1, 0x3C)
+            ]
+        }
+        let offsets: [CGFloat] = [0, 23, 46]
+        for (idx, dx) in offsets.enumerated() {
+            let circle = CGRect(x: dx, y: 0, width: 14, height: 14)
+            KeelDrawing.fillRoundedRect(circle, radius: 7, color: colors[idx])
+        }
+    }
+}
+
+@MainActor
+private final class GenericPopoverOverlayHostView: KeelFlippedView {
+    let popoverView: KeelPopoverView
+    let onDismiss: () -> Void
+
+    init(popoverView: KeelPopoverView, onDismiss: @escaping () -> Void) {
+        self.popoverView = popoverView
+        self.onDismiss = onDismiss
+        super.init(frame: .zero)
+        addSubview(popoverView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if !popoverView.frame.contains(pt) {
+            onDismiss()
+        }
+    }
+}
+
+@MainActor
+private final class SimpleNamedSurfaceView: KeelFlippedView, KeelThemeable {
+    let label: String
+    let isOnGlass: Bool
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    init(label: String, isOnGlass: Bool = false, theme: KeelTheme) {
+        self.label = label
+        self.isOnGlass = isOnGlass
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KeelTypography.drawSingleLine(
+            label,
+            in: bounds.insetBy(dx: 16, dy: 0),
+            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
+            color: isOnGlass ? theme.glassSecondaryInk : theme.muted,
+            alignment: .center
+        )
+    }
+}

@@ -1,0 +1,13 @@
+# Registered UI snapshots (<milestone><TAB><name>, or <milestone><TAB>- when a UI milestone adds none).
+A01	shell-portfolio
+A01	shell-trade
+A01	shell-charts
+A01	shell-notifications
+A01	shell-offline-banner
+A01	trade-offline
+A01	menu-keel
+A01	menu-file
+A01	menu-edit
+A01	menu-view
+A01	menu-trade
+A01	menu-window

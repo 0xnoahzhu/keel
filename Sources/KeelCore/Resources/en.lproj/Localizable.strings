@@ -277,3 +277,21 @@
 "a11y.dismiss" = "Dismiss";
 "a11y.undo" = "Undo";
 "a11y.undoNamed" = "Undo %@";
+
+
+/* A01 */
+"shell.col.symbol" = "Symbol";
+"shell.col.last" = "Last";
+"shell.col.change" = "Chg";
+"shell.col.changePercent" = "Chg %";
+"shell.col.volume" = "Vol";
+"shell.col.relativeVolume" = "x Vol";
+"shell.col.openGapPercent" = "Open %";
+"shell.col.impliedVol" = "IV";
+"shell.list.empty" = "This list is empty.";
+"shell.list.orderHeld" = "Order held while you point";
+"shell.list.chooseHelp" = "Choose a list";
+"shell.list.sortAlphaFirst" = "%@, sorted, A to Z";
+"shell.list.sortAlphaReverse" = "%@, sorted, Z to A";
+"shell.list.sortLargestFirst" = "%@, sorted, largest first";
+"shell.list.sortSmallestFirst" = "%@, sorted, smallest first";
