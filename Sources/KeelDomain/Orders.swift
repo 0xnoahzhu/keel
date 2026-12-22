@@ -263,6 +263,8 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
     public let algoStrategy: String?
     public let algoParams: [String: String]
     public let conditions: [OrderConditionSpec]
+    /// Whether the order also has a condition of a kind Keel has no words for. Another program set it; it is not in `conditions`.
+    public let hasUnshownCondition: Bool
     public let conditionsCancelOrder: Bool
     public let conditionsIgnoreRth: Bool
     public let adjustedOrderType: String?
@@ -317,6 +319,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         algoStrategy: String? = nil,
         algoParams: [String: String] = [:],
         conditions: [OrderConditionSpec] = [],
+        hasUnshownCondition: Bool = false,
         conditionsCancelOrder: Bool = false,
         conditionsIgnoreRth: Bool = false,
         adjustedOrderType: String? = nil,
@@ -419,6 +422,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         self.algoStrategy = algoStrategy
         self.algoParams = algoParams
         self.conditions = conditions
+        self.hasUnshownCondition = hasUnshownCondition
         self.conditionsCancelOrder = conditionsCancelOrder
         self.conditionsIgnoreRth = conditionsIgnoreRth
         self.adjustedOrderType = adjustedOrderType
@@ -476,6 +480,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
             algoStrategy: try container.decodeIfPresent(String.self, forKey: .algoStrategy),
             algoParams: try container.decodeIfPresent([String: String].self, forKey: .algoParams) ?? [:],
             conditions: try container.decodeIfPresent([OrderConditionSpec].self, forKey: .conditions) ?? [],
+            hasUnshownCondition: try container.decodeIfPresent(Bool.self, forKey: .hasUnshownCondition) ?? false,
             conditionsCancelOrder: try container.decodeIfPresent(Bool.self, forKey: .conditionsCancelOrder) ?? false,
             conditionsIgnoreRth: try container.decodeIfPresent(Bool.self, forKey: .conditionsIgnoreRth) ?? false,
             adjustedOrderType: try container.decodeIfPresent(String.self, forKey: .adjustedOrderType),
@@ -701,6 +706,8 @@ public enum OrderWaitingCause: Sendable, Hashable, Codable {
     case nextOpen(EasternWallTime)
     /// Held at IBKR until server-side order conditions are satisfied.
     case condition
+    /// Held at IBKR by a condition of a kind Keel does not show (`Order.hasUnshownCondition`).
+    case unshownCondition
     /// Held at IBKR until `goodAfterTime`.
     case goodAfterTime(String)
     /// Opening (`OPG`) or closing (`MOC`/`LOC`) auction order waiting for its auction.
@@ -805,8 +812,9 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
                         causes.append(.shortLocate)
                     }
                 case "condition":
-                    if !causes.contains(.condition) {
-                        causes.append(.condition)
+                    let cause: OrderWaitingCause = order.hasUnshownCondition ? .unshownCondition : .condition
+                    if !causes.contains(cause) {
+                        causes.append(cause)
                     }
                 case "goodaftertime":
                     let gat = order.goodAfterTime ?? ""
@@ -836,8 +844,8 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             )
         }
 
-        if !order.conditions.isEmpty && !order.conditionsCancelOrder {
-            let causes: [OrderWaitingCause] = [.condition]
+        if (order.hasUnshownCondition || !order.conditions.isEmpty) && !order.conditionsCancelOrder {
+            let causes: [OrderWaitingCause] = [order.hasUnshownCondition ? .unshownCondition : .condition]
             return OrderWaitingReason(
                 causes: causes,
                 text: formatText(for: causes, now: now, schedule: resolvedSchedule)
@@ -940,6 +948,8 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
                 return "Waits for \(openPhrase(wall))"
             case .condition:
                 return "Waits for its order condition"
+            case .unshownCondition:
+                return "Waits for a condition Keel does not show"
             case .goodAfterTime(let gat):
                 return gat.isEmpty ? "Waits for its start time" : "Waits until \(gat)"
             case .auction(let kind, let wall):

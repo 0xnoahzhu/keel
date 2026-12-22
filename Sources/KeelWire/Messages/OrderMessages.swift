@@ -48,13 +48,39 @@ public enum IBOrderOffsetConvention {
 // MARK: - Order Conditions, Soft Dollar Tier, Attached Orders & Cancel Metadata
 
 /// Numeric IB condition kinds (`OrderCondition.type`, `IB-INTERFACES.md` §2.1, `ord-object.md`).
-public enum IBOrderConditionType: Int32, Sendable, Hashable, CaseIterable {
-    case price = 1
-    case time = 3
-    case margin = 4
-    case execution = 5
-    case volume = 6
-    case percentChange = 7
+public enum IBOrderConditionType: RawRepresentable, Sendable, Hashable {
+    case price
+    case time
+    case margin
+    case execution
+    case volume
+    case percentChange
+    /// A number this client has no name for. It stays what it is and is never read as another kind.
+    case unknown(Int32)
+
+    public init(rawValue: Int32) {
+        switch rawValue {
+        case 1: self = .price
+        case 3: self = .time
+        case 4: self = .margin
+        case 5: self = .execution
+        case 6: self = .volume
+        case 7: self = .percentChange
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: Int32 {
+        switch self {
+        case .price: 1
+        case .time: 3
+        case .margin: 4
+        case .execution: 5
+        case .volume: 6
+        case .percentChange: 7
+        case .unknown(let number): number
+        }
+    }
 }
 
 /// Wire order condition (`OrderCondition`, tags `1..13`).
@@ -216,7 +242,7 @@ public struct IBWireOrderCondition: Sendable, Equatable, Hashable {
             default: try reader.skipField(wireType: tag.wireType)
             }
         }
-        let condType = IBOrderConditionType(rawValue: rawType) ?? .price
+        let condType = IBOrderConditionType(rawValue: rawType)
         return IBWireOrderCondition(
             type: condType,
             isConjunctionConnection: isAnd,
@@ -264,12 +290,14 @@ public struct IBWireOrderCondition: Sendable, Equatable, Hashable {
             try writer.writeString(volume.map(String.init) ?? "0")
             writer.writeInt32(conId ?? 0)
             try writer.writeString(exchange ?? "")
+        case .unknown(let number):
+            throw IBWireError.invalidClassicInteger(String(number))
         }
     }
 
     public static func decodeClassic(from reader: inout ClassicFieldReader) throws -> IBWireOrderCondition {
         let rawType = try reader.readInt32()
-        let condType = IBOrderConditionType(rawValue: rawType) ?? .price
+        let condType = IBOrderConditionType(rawValue: rawType)
         let connector = try reader.readString()
         let isAnd = (connector == "a")
         switch condType {
@@ -334,6 +362,9 @@ public struct IBWireOrderCondition: Sendable, Equatable, Hashable {
                 exchange: exch,
                 volume: vol
             )
+        case .unknown(let number):
+            // Fields without tags: nothing says where a kind without a name ends, so the rest cannot be read either.
+            throw IBWireError.invalidClassicInteger(String(number))
         }
     }
 }

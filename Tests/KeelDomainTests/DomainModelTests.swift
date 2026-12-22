@@ -1301,4 +1301,35 @@ struct DomainModelTests {
         #expect(exactSPX.map(\.symbol) == ["SPX"])
         #expect(exactSPX.first?.primaryExchange == "CBOE")
     }
+
+    @Test("Waiting for sleepers that never come ends with the task that waits", .timeLimit(.minutes(1)))
+    func waitingForSleepersIsCancelled() async throws {
+        let clock = TestClock()
+        let waiting = Task { await clock.waitForSleepers(atLeast: 1) }
+        try await Task.sleep(for: .milliseconds(5))
+        waiting.cancel()
+        await waiting.value
+        let late = Task { await clock.waitForSleepers(atLeast: 1) }
+        late.cancel()
+        await late.value
+        // The one that is not cancelled still hears of its sleeper.
+        let patient = Task { await clock.waitForSleepers(atLeast: 1) }
+        let sleeper = Task { try await clock.sleep(for: .seconds(1)) }
+        await patient.value
+        clock.advance(by: .seconds(1))
+        try await sleeper.value
+    }
+
+    @Test("How an option settles, in the broker's words, stays with the contract; other words are no answer")
+    func optionSettlement() throws {
+        #expect(OptionSettlement(brokerText: "Cash") == .cash && OptionSettlement(brokerText: "Physical Delivery") == .delivery)
+        #expect(OptionSettlement(brokerText: nil) == nil && OptionSettlement(brokerText: "") == nil && OptionSettlement(brokerText: "other") == nil)
+        // A contract saved before Keel kept it.
+        let spec = try OptionSpec(expiry: "20261218", strike: 340, right: .put, settlement: .delivery)
+        let data = try JSONEncoder().encode(spec)
+        #expect(try JSONDecoder().decode(OptionSpec.self, from: data) == spec)
+        var old = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old["settlement"] = nil
+        #expect(try JSONDecoder().decode(OptionSpec.self, from: JSONSerialization.data(withJSONObject: old)).settlement == nil)
+    }
 }

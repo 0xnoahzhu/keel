@@ -290,6 +290,38 @@ struct MockGatewaySessionTests {
         await rig.end()
     }
 
+    @Test("Asking for the lines again after 1101 can be held up by the pacing: the client goes on reading meanwhile")
+    func replayBesideReading() async throws {
+        var configuration = MockGatewayRig.wideOpen()
+        // One history request in ten minutes: the chart uses it up, and its line has to wait after the outage.
+        configuration.pacing.maxHistoryWeightPer10Min = 1
+        let rig = await MockGatewayRig(configuration: configuration)
+        try await rig.client.connect()
+        let key = IBLiveBarStreamKey(target: Self.target, barSizeSetting: "5 mins", duration: "1 D", useRTH: true, whatToShow: "TRADES")
+        _ = try await rig.heard { _ = try await rig.client.subscribeLiveBars(streamKey: key) }
+        await rig.gateway.loseServer()
+        await rig.gateway.restoreServer(keepingData: false)
+        try await rig.sleepers(2)
+        let start = await rig.log.count
+        await rig.gateway.notify(2_104, "Market data farm connection is OK:usfarm")
+        _ = try await rig.log.first(from: start) { if case .farmStatusUpdated = $0 { true } else { false } }
+        #expect(await rig.gateway.requests(named: "HistoricalDataRequest").count == 1)
+        #expect(await !rig.log.all.contains { if case .connectivityRestored = $0 { true } else { false } })
+
+        rig.clock.advance(seconds: 601)
+        _ = try await rig.log.first(from: start) { if case .connectivityRestored = $0 { true } else { false } }
+        #expect(await rig.gateway.requests(named: "HistoricalDataRequest").count == 2)
+        await rig.end()
+    }
+
+    @Test("420 is a category of its own words: too fast, or a query that makes no sense")
+    func fiveSecondBarErrors() {
+        let fast = IBErrorClassifier.classify(id: 7, code: 420, message: "Invalid Real-time Query:Historical data request pacing violation")
+        let wrong = IBErrorClassifier.classify(id: 7, code: 420, message: "Invalid Real-time Query:No market data permissions for ISLAND STK")
+        #expect(fast.category == .historicalPacingViolation && wrong.category == .requestValidationError)
+        #expect(!fast.isNonFailingNotice && !wrong.isNonFailingNotice)
+    }
+
     @Test("1100, then 1102: the lines go on by themselves")
     func outageWithKeptData() async throws {
         let rig = await MockGatewayRig()

@@ -1,0 +1,327 @@
+import Foundation
+import KeelDomain
+import KeelWire
+
+/// Every order Keel has heard of in this session, its own and those of other programs.
+///
+/// IB names an order by its permId. The pair of client and order id names it only within one run of the Gateway, and is missing from
+/// finished orders read after a restart; an order just sent has no permId yet. So an order is found by its permId first, and by
+/// the pair when there is none.
+struct IBOrderRegistry {
+    struct Entry {
+        let id: String
+        var contract: IBWireContract
+        var wire: IBWireOrder
+        var status: IBOrderStatus
+        var orderId: Int32?
+        var clientId: Int32?
+        var permId: Int64?
+        var filled: Decimal?
+        var averageFillPrice: Double?
+        var whyHeld: String?
+        var rejectReason: String?
+        /// Why it was cancelled, in IB's words, when a message said so.
+        var cancelReason: String?
+        /// The order as it was last told to the app.
+        var order: Order?
+        var finished: CompletedOrder?
+        /// The words of IB behind `finished`, which may say it better.
+        var brokerWords: String?
+        /// How often it was missing from a complete list of the open orders.
+        var timesMissing = 0
+        /// Whether its end was told to the app.
+        var isEndPublished = false
+        /// `false` until IB has said anything about an order Keel sent.
+        var isAcknowledged = true
+    }
+
+    /// What an event did to the orders.
+    enum Change {
+        case none
+        case updated(Order)
+        case finished(CompletedOrder)
+    }
+
+    let accountId: String
+    private(set) var entries: [String: Entry] = [:]
+    private var arrival: [String] = []
+    private var idByPermId: [Int64: String] = [:]
+    private var idByClientOrder: [ClientOrder: String] = [:]
+
+    private struct ClientOrder: Hashable {
+        let clientId: Int32
+        let orderId: Int32
+    }
+
+    init(accountId: String) { self.accountId = accountId }
+
+    // MARK: - Reading
+
+    var open: [Order] {
+        arrival.compactMap { id in entries[id].flatMap { $0.finished == nil && $0.status.isWorking ? $0.order : nil } }
+    }
+
+    /// The latest first.
+    var finished: [CompletedOrder] {
+        arrival.compactMap { entries[$0]?.finished }.enumerated().sorted {
+            let (left, right) = ($0.element.completedAt ?? .distantPast, $1.element.completedAt ?? .distantPast)
+            return left == right ? $0.offset > $1.offset : left > right
+        }.map(\.element)
+    }
+
+    subscript(id: String) -> Entry? { entries[id] }
+
+    /// An order by the name Keel gives it, or by its order or permanent number as text.
+    func entry(named name: String, clientId: Int32) -> Entry? {
+        if let entry = entries[name] { return entry }
+        guard let number = Int64(name) else { return nil }
+        if let id = idByPermId[number] { return entries[id] }
+        return Int32(exactly: number).flatMap { idByClientOrder[ClientOrder(clientId: clientId, orderId: $0)] }.flatMap { entries[$0] }
+    }
+
+    func entry(clientId: Int32, orderId: Int32) -> Entry? {
+        idByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)].flatMap { entries[$0] }
+    }
+
+    // MARK: - Orders Keel sends
+
+    /// Enters an order before it goes out, so that the first answer finds it.
+    mutating func register(
+        orderId: Int32, clientId: Int32, contract: IBWireContract, wire: IBWireOrder, book: IBContractBook
+    ) throws -> Order {
+        let id = "order-\(orderId)"
+        var entry = Entry(id: id, contract: contract, wire: wire, status: .pendingSubmit, orderId: orderId, clientId: clientId)
+        entry.isAcknowledged = false
+        let order = try mapped(entry, book: book)
+        entry.order = order
+        entries[id] = entry
+        arrival.append(id)
+        idByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)] = id
+        return order
+    }
+
+    /// Takes an order back that never left.
+    mutating func forget(_ id: String) {
+        guard let entry = entries.removeValue(forKey: id) else { return }
+        arrival.removeAll { $0 == id }
+        if let orderId = entry.orderId, let clientId = entry.clientId {
+            idByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)] = nil
+        }
+        if let permId = entry.permId { idByPermId[permId] = nil }
+    }
+
+    /// Marks an order whose cancellation Keel asked for.
+    mutating func markCancelRequested(_ id: String, book: IBContractBook) -> Change {
+        guard var entry = entries[id], entry.status.isWorking else { return .none }
+        entry.status = .pendingCancel
+        return store(&entry, book: book, now: .distantPast)
+    }
+
+    /// IB refused an order (`201` and its relatives), or said why it cancelled one (`202`).
+    mutating func note(rejection: String? = nil, cancellation: String? = nil, on id: String) {
+        if let rejection { entries[id]?.rejectReason = rejection }
+        if let cancellation { entries[id]?.cancelReason = cancellation }
+    }
+
+    /// Orders without an answer count from now on as missing when the lists do not have them.
+    mutating func doubtUnanswered() {
+        for (id, entry) in entries where !entry.isAcknowledged {
+            entries[id]?.isAcknowledged = true
+            entries[id]?.cancelReason = "IBKR does not know this order. It may never have arrived."
+        }
+    }
+
+    mutating func markEndPublished(_ id: String) { entries[id]?.isEndPublished = true }
+
+    /// Ends an order that was refused before it ever worked.
+    mutating func reject(_ id: String, reason: String, at now: Date, book: IBContractBook) -> Change {
+        guard var entry = entries[id], !entry.isEndPublished, entry.finished == nil || entry.finished?.outcome == .rejected
+        else { return .none }
+        entry.status = .inactive
+        entry.rejectReason = reason
+        // It may have come back inactive already, without the reason.
+        entry.finished = nil
+        return store(&entry, book: book, now: now)
+    }
+
+    // MARK: - What IB says
+
+    mutating func apply(_ event: IBOpenOrderEvent, ownClientId: Int32, at now: Date, book: IBContractBook) -> Change {
+        // The answer to a preview looks like an order. It is none.
+        guard event.order.whatIf != true else { return .none }
+        let clientId = event.order.clientId ?? ownClientId
+        let permId = event.order.permId.flatMap { $0 != 0 ? $0 : nil }
+        let known = find(permId: permId, clientId: clientId, orderId: event.orderId)
+        guard known != nil || permId != nil else { return .none }
+        var entry = known ?? Entry(
+            id: permId.map { "perm-\($0)" } ?? "order-\(event.orderId)", contract: event.contract, wire: event.order, status: .submitted
+        )
+        entry.contract = event.contract
+        entry.wire = event.order
+        entry.orderId = event.orderId
+        entry.clientId = clientId
+        entry.permId = permId ?? entry.permId
+        entry.isAcknowledged = true
+        entry.timesMissing = 0
+        if let status = event.orderState.status.flatMap(IBOrderStatus.init(rawValue:)) { entry.status = status }
+        if let reason = event.orderState.rejectReason, !reason.isEmpty { entry.rejectReason = reason }
+        // Still in the list of open orders, whatever was thought of it before.
+        if entry.status.isWorking { entry.finished = nil }
+        return store(&entry, book: book, now: now)
+    }
+
+    mutating func apply(_ event: IBOrderStatusEvent, ownClientId: Int32, at now: Date, book: IBContractBook) -> Change {
+        let permId = event.permId.flatMap { $0 != 0 ? $0 : nil }
+        guard var entry = find(permId: permId, clientId: event.clientId ?? ownClientId, orderId: event.orderId) else { return .none }
+        if let status = IBOrderStatus(rawValue: event.status) { entry.status = status }
+        entry.permId = permId ?? entry.permId
+        if let filled = event.filled { entry.filled = filled }
+        if let price = event.avgFillPrice, price > 0 { entry.averageFillPrice = price }
+        entry.whyHeld = event.whyHeld
+        entry.isAcknowledged = true
+        return store(&entry, book: book, now: now)
+    }
+
+    /// A finished order. It may lack its size, its client and its order id; what Keel knew of it before fills the gaps.
+    mutating func apply(_ event: IBCompletedOrderEvent, at now: Date, book: IBContractBook) -> Change {
+        let permId = event.order.permId.flatMap { $0 != 0 ? $0 : nil }
+        guard let permId else { return .none }
+        let known = find(permId: permId, clientId: event.order.clientId, orderId: event.order.orderId)
+        var entry = known ?? Entry(id: "perm-\(permId)", contract: event.contract, wire: event.order, status: .cancelled)
+        let size = entry.wire.totalQuantity
+        entry.contract = event.contract
+        entry.wire = event.order
+        if (entry.wire.totalQuantity ?? 0) == 0 { entry.wire.totalQuantity = size }
+        entry.permId = permId
+        entry.clientId = event.order.clientId ?? entry.clientId
+        entry.orderId = event.order.orderId.flatMap { $0 != 0 ? $0 : nil } ?? entry.orderId
+        entry.status = event.orderState.status.flatMap(IBOrderStatus.init(rawValue:)) ?? .cancelled
+        entry.filled = event.order.filledQuantity ?? entry.filled
+        entry.whyHeld = nil
+        entry.isAcknowledged = true
+        if let reason = event.orderState.rejectReason, !reason.isEmpty { entry.rejectReason = reason }
+        guard let order = try? mapped(entry, book: book) else { return .none }
+        let words = IBContractMapper.text(event.orderState.completedStatus)
+        let ended = event.orderState.completedTime.flatMap(IBTimeText.moment) ?? entry.finished?.completedAt
+        entry.order = order
+        if let old = entry.finished, old.order == order, old.completedAt == ended, entry.brokerWords == words {
+            keep(entry)
+            return .none
+        }
+        let finished = CompletedOrder(order: order, completedAt: ended, statusText: words ?? entry.finished?.statusText ?? "")
+        entry.brokerWords = words
+        entry.finished = finished
+        keep(entry)
+        return .finished(finished)
+    }
+
+    /// Puts words to the orders IB cancelled because the other side of their bracket was filled: IB calls that "Cancelled by Trader"
+    /// too (`GATEWAY-FACTS.md`). Runs after a complete list of the finished orders.
+    mutating func explainSiblings() {
+        for (id, entry) in entries {
+            guard let finished = entry.finished, finished.outcome == .cancelled, let group = finished.order.ocaGroup,
+                  let ended = finished.completedAt else { continue }
+            let hasFilledSibling = entries.values.contains { other in
+                guard other.id != id, let sibling = other.finished, sibling.outcome == .filled, sibling.order.ocaGroup == group,
+                      let filled = sibling.completedAt else { return false }
+                return abs(filled.timeIntervalSince(ended)) <= 5
+            }
+            if hasFilledSibling {
+                entries[id]?.finished = CompletedOrder(
+                    order: finished.order, completedAt: ended, outcome: .cancelled,
+                    statusText: "Cancelled by IBKR: the other side of the bracket filled"
+                )
+            }
+        }
+    }
+
+    /// Compares what Keel holds with a complete list of the open orders. Returns whether something is missing from it: then the
+    /// finished orders tell what became of it. An order that neither list knows is gone after the second time.
+    mutating func sweep(listed: [IBOpenOrderEvent], ownClientId: Int32, at now: Date, book: IBContractBook) -> (isMissing: Bool, gone: [CompletedOrder]) {
+        let present = Set(listed.compactMap {
+            find(permId: $0.order.permId.flatMap { $0 != 0 ? $0 : nil }, clientId: $0.order.clientId ?? ownClientId, orderId: $0.orderId)?.id
+        })
+        var isMissing = false
+        var gone: [CompletedOrder] = []
+        for id in arrival {
+            guard var entry = entries[id], entry.finished == nil, entry.isAcknowledged, !present.contains(id) else { continue }
+            isMissing = true
+            entry.timesMissing += 1
+            if entry.timesMissing >= 2 {
+                if entry.status.isWorking { entry.status = .cancelled }
+                if case .finished(let order) = store(&entry, book: book, now: now) { gone.append(order) }
+            } else {
+                entries[id] = entry
+            }
+        }
+        return (isMissing, gone)
+    }
+
+    // MARK: - Private
+
+    private func find(permId: Int64?, clientId: Int32?, orderId: Int32?) -> Entry? {
+        if let permId, let id = idByPermId[permId] { return entries[id] }
+        guard let clientId, let orderId, orderId != 0,
+              let id = idByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)], let entry = entries[id] else { return nil }
+        // The Gateway counts order ids anew after a reset: the same pair with another permId is another order.
+        if let permId, let known = entry.permId, known != permId { return nil }
+        return entry
+    }
+
+    private func mapped(_ entry: Entry, book: IBContractBook) throws -> Order {
+        try IBOrderMapper.order(
+            from: entry.wire, contract: entry.contract,
+            context: IBOrderMapper.Context(
+                id: entry.id, accountId: accountId, orderId: entry.orderId, clientId: entry.clientId, status: entry.status,
+                filled: entry.filled, averageFillPrice: entry.averageFillPrice, whyHeld: entry.whyHeld,
+                knownTotal: entry.order?.totalQuantity, rejectReason: entry.rejectReason
+            ),
+            book: book
+        )
+    }
+
+    private mutating func store(_ entry: inout Entry, book: IBContractBook, now: Date) -> Change {
+        guard let order = try? mapped(entry, book: book) else { return .none }
+        let isNews = order != entry.order
+        entry.order = order
+        if entry.status.isTerminal, entry.finished == nil {
+            let finished = CompletedOrder(order: order, completedAt: now, statusText: endWords(of: entry))
+            entry.finished = finished
+            keep(entry)
+            return .finished(finished)
+        }
+        keep(entry)
+        return isNews ? .updated(order) : .none
+    }
+
+    private func endWords(of entry: Entry) -> String {
+        switch entry.status {
+        case .filled: return "Filled Size: \(IBOrderMapper.whole(entry.filled) ?? entry.order?.filledQuantity ?? 0)"
+        case .inactive: return entry.rejectReason ?? "Rejected"
+        default: return entry.cancelReason ?? "Cancelled"
+        }
+    }
+
+    private mutating func keep(_ entry: Entry) {
+        if entries[entry.id] == nil { arrival.append(entry.id) }
+        entries[entry.id] = entry
+        if let permId = entry.permId { idByPermId[permId] = entry.id }
+        if let clientId = entry.clientId, let orderId = entry.orderId, orderId != 0 {
+            idByClientOrder[ClientOrder(clientId: clientId, orderId: orderId)] = entry.id
+        }
+    }
+
+    /// Maps every order anew, after Keel learned more about the contracts.
+    mutating func remap(book: IBContractBook) {
+        for id in arrival {
+            guard var entry = entries[id], let order = try? mapped(entry, book: book) else { continue }
+            entry.order = order
+            if let old = entry.finished {
+                entry.finished = CompletedOrder(order: order, completedAt: old.completedAt, outcome: old.outcome, statusText: old.statusText)
+            }
+            entries[id] = entry
+        }
+    }
+
+    var contracts: [IBWireContract] { arrival.compactMap { entries[$0]?.contract } }
+}

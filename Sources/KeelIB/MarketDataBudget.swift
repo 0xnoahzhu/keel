@@ -637,6 +637,16 @@ public struct MarketDataBudget: Sendable {
         return IBError101Resolution(wireRequests: [], shedLines: [], retriedEntry: nil)
     }
 
+    /// Gives an open quote line a new number and returns the request for it: the Gateway refused the one before. `nil` when nobody
+    /// reads this instrument, or when its line has been given up.
+    public mutating func renewQuote(target: IBSubscriptionTarget, allocateReqId: () -> Int32) -> IBRequest? {
+        guard let place = activeQuoteLines.firstIndex(where: { $0.target.key == target.key }), activeQuoteLines[place].reqId != nil
+        else { return nil }
+        let reqId = allocateReqId()
+        activeQuoteLines[place].reqId = reqId
+        return Self.makeQuoteRequest(for: activeQuoteLines[place], reqId: reqId)
+    }
+
     public func quoteEntry(for target: IBSubscriptionTarget) -> IBQuoteLineEntry? {
         if let active = activeQuoteLines.first(where: { $0.target.key == target.key }) {
             return active

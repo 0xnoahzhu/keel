@@ -1,0 +1,152 @@
+import Foundation
+import KeelDomain
+import KeelWire
+
+/// Puts the account together from the four places IB keeps it in: the account summary with the `$LEDGER` rows (every three minutes),
+/// the account values (every three minutes), the live profit and loss, and the clock of the last delivery.
+///
+/// Every tag is optional: a real Gateway leaves out `Leverage` and `DayTradesRemaining` (`GATEWAY-FACTS.md`). Rows in other
+/// currencies than USD and BASE are not read. The cushion is computed, because one source gives it as a fraction and another in percent.
+public struct IBAccountAggregator: Sendable {
+    private struct Key: Hashable, Sendable {
+        let tag: String
+        let currency: String
+    }
+
+    private var rows: [Key: RawIBAccountTagValue] = [:]
+    private var order: [Key] = []
+    public private(set) var livePnL = LiveAccountPnLUpdate()
+    public private(set) var updatedAt: Date?
+    public let accountId: String
+
+    /// The tags Keel asks the account summary for.
+    public static let summaryTags = [
+        "AccountType", "NetLiquidation", "TotalCashValue", "SettledCash", "AccruedCash", "BuyingPower", "EquityWithLoanValue",
+        "GrossPositionValue", "RegTEquity", "RegTMargin", "SMA", "InitMarginReq", "MaintMarginReq", "AvailableFunds", "ExcessLiquidity",
+        "Cushion", "LookAheadNextChange", "LookAheadInitMarginReq", "LookAheadMaintMarginReq", "LookAheadAvailableFunds",
+        "LookAheadExcessLiquidity", "HighestSeverity", "DayTradesRemaining", "Leverage", "$LEDGER"
+    ].joined(separator: ",")
+
+    public init(accountId: String) { self.accountId = accountId }
+
+    public mutating func apply(_ value: IBAccountValueEvent, at now: Date) {
+        guard value.accountName.isEmpty || value.accountName == accountId else { return }
+        store(key: value.key, value: value.value, currency: value.currency, at: now)
+    }
+
+    public mutating func apply(_ row: IBAccountSummaryEvent, at now: Date) {
+        guard row.account.isEmpty || row.account == accountId else { return }
+        store(key: row.tag, value: row.value, currency: row.currency, at: now)
+    }
+
+    /// A figure IB leaves out of a delivery keeps the value it had.
+    @discardableResult
+    public mutating func apply(_ pnl: IBPnLEvent) -> LiveAccountPnLUpdate {
+        livePnL = LiveAccountPnLUpdate(
+            dayPnL: pnl.dailyPnL ?? livePnL.dayPnL, unrealizedPnL: pnl.unrealizedPnL ?? livePnL.unrealizedPnL,
+            realizedPnL: pnl.realizedPnL ?? livePnL.realizedPnL
+        )
+        return livePnL
+    }
+
+    private mutating func store(key raw: String, value: String, currency: String, at now: Date) {
+        let currency = currency.trimmingCharacters(in: .whitespaces).uppercased()
+        guard currency.isEmpty || currency == "USD" || currency == "BASE" else { return }
+        let tag = raw.replacingOccurrences(of: "$LEDGER-", with: "").trimmingCharacters(in: .whitespaces)
+        let key = Key(tag: tag.uppercased(), currency: currency)
+        if rows[key] == nil { order.append(key) }
+        rows[key] = RawIBAccountTagValue(key: tag, value: value, currency: currency)
+        updatedAt = now
+    }
+
+    /// Whether enough has come to show an account at all.
+    public var hasFigures: Bool { order.contains { $0.tag.hasPrefix("NETLIQUIDATION") } }
+
+    public func figures(postExpirationDate: TradeDate? = nil) throws(DomainScopeError) -> AccountFigures {
+        let wall = updatedAt.map { EasternWallTime(date: $0) }
+        return try AccountProjection.normalizeIBAccountTags(
+            accountId: accountId,
+            tags: order.compactMap { rows[$0] },
+            livePnL: livePnL,
+            postExpirationLabel: postExpirationDate?.label ?? "Upcoming expiry",
+            postExpirationDate: postExpirationDate,
+            asOfLabel: wall.map { KeelFormat.timeOfDay(minute: $0.minuteOfDay) },
+            asOfMinuteET: wall?.minuteOfDay,
+            asOfTimestamp: updatedAt
+        ).figures
+    }
+}
+
+/// The positions as IB pushes them, with prices, day and open profit from the lines beside them. What a closed part of a position earned
+/// today is the sum of its commission reports: the realized figure of the single position lines is not that (`GATEWAY-FACTS.md`).
+struct IBPositionBook {
+    struct Row {
+        var contract: IBWireContract
+        var size: Decimal
+        var averageCost: Double
+        var marketPrice: Double?
+        var dayPnL: Double?
+        var unrealizedPnL: Double?
+    }
+
+    let accountId: String
+    private(set) var rows: [Int: Row] = [:]
+    private var order: [Int] = []
+
+    init(accountId: String) { self.accountId = accountId }
+
+    /// The conIds of the positions that are open, in the order they came.
+    var openConIds: [Int] { order.filter { rows[$0].map { $0.size != 0 } ?? false } }
+
+    mutating func apply(_ event: IBPositionEvent) {
+        guard event.account.isEmpty || event.account == accountId else { return }
+        store(event.contract, size: event.position ?? 0) { $0.averageCost = event.avgCost }
+    }
+
+    /// The account's own list carries the price a position is valued at.
+    mutating func apply(_ event: IBPortfolioValueEvent) {
+        guard event.accountName.isEmpty || event.accountName == accountId, let conId = event.contract.conId.map(Int.init),
+              rows[conId] != nil else { return }
+        rows[conId]?.marketPrice = event.marketPrice > 0 ? event.marketPrice : nil
+        if let open = event.unrealizedPNL { rows[conId]?.unrealizedPnL = open }
+    }
+
+    mutating func apply(_ event: IBPnLSingleEvent, conId: Int, multiplier: Int) {
+        guard var row = rows[conId] else { return }
+        if let day = event.dailyPnL { row.dayPnL = day }
+        if let open = event.unrealizedPnL { row.unrealizedPnL = open }
+        if let value = event.value, row.size != 0, multiplier > 0 {
+            let price = value / (NSDecimalNumber(decimal: row.size).doubleValue * Double(multiplier))
+            if price.isFinite, price >= 0 { row.marketPrice = price }
+        }
+        rows[conId] = row
+    }
+
+    mutating func removeAll() {
+        rows = [:]
+        order = []
+    }
+
+    private mutating func store(_ contract: IBWireContract, size: Decimal, change: (inout Row) -> Void) {
+        guard let conId = contract.conId.map(Int.init), conId > 0 else { return }
+        if rows[conId] == nil { order.append(conId) }
+        var row = rows[conId] ?? Row(contract: contract, size: size, averageCost: 0)
+        row.contract = contract
+        row.size = size
+        if size == 0 { (row.dayPnL, row.unrealizedPnL) = (nil, nil) }
+        change(&row)
+        rows[conId] = row
+    }
+
+    func positions(book: IBContractBook, realized: (Contract) -> Double?, greeks: (Contract) -> OptionGreeks?) -> [Position] {
+        openConIds.compactMap { conId in
+            guard let row = rows[conId], let contract = try? book.resolve(row.contract), contract.canHoldPosition,
+                  let size = IBOrderMapper.whole(row.size), size != 0 else { return nil }
+            return try? Position(
+                accountId: accountId, contract: contract, quantity: size,
+                averagePrice: max(0, row.averageCost) / Double(contract.multiplier), marketPrice: row.marketPrice, dayPnL: row.dayPnL,
+                unrealizedPnL: row.unrealizedPnL, realizedPnL: realized(contract), greeks: greeks(contract)
+            )
+        }
+    }
+}

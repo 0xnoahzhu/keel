@@ -30,7 +30,7 @@ public enum IBErrorCategory: Sendable, Hashable {
     case maxMessageRateExceeded
     /// Error `101`: Max number of market-data tickers reached (triggers `MarketDataBudget` shedding alert-only lines first).
     case maxMarketDataLinesReached
-    /// Error `162` with `"pacing violation"` text.
+    /// Error `162`, or `420` for five-second bars, with `"pacing violation"` text.
     case historicalPacingViolation
     /// Error `162` with `"no data"` / `"No data of type EODChart"` (e.g. option daily/`SCHEDULE` bars).
     case historicalNoData
@@ -52,7 +52,8 @@ public enum IBErrorCategory: Sendable, Hashable {
     // Read-Only API & Validation
     /// Error `321` whose text mentions `"Read-Only"` (`IB-INTERFACES.md` §2.8, §3).
     case readOnlyAPI
-    /// Error `321` for non-Read-Only validation failures (e.g. invalid generic ticks or unsupported RTH flag).
+    /// Error `321` for non-Read-Only validation failures (e.g. invalid generic ticks or unsupported RTH flag), and `420` for an
+    /// invalid query of five-second bars.
     case requestValidationError
 
     // Market Data Permissions & Competing Session
@@ -304,6 +305,13 @@ public enum IBErrorClassifier: Sendable {
 
         case 326:
             return (.clientIdInUse, .fatalSessionError)
+
+        case 420:
+            // Five-second bars are refused with a code of their own: for the pacing of history, or because the query makes no sense.
+            if message.localizedCaseInsensitiveContains("pacing violation") {
+                return (.historicalPacingViolation, .requestError)
+            }
+            return (.requestValidationError, .requestError)
 
         case 354:
             return (.marketDataNotSubscribed(delayedEnabled: true), .requestError)

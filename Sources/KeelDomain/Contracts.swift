@@ -87,6 +87,24 @@ public enum OptionRight: String, Sendable, Hashable, Codable, CaseIterable {
     public var shortCode: String { rawValue }
 }
 
+/// What an option turns into when it is exercised or expires in the money: shares that change hands, or money.
+public enum OptionSettlement: String, Sendable, Hashable, Codable, CaseIterable {
+    case delivery
+    case cash
+
+    /// Reads the broker's word for it. `nil` when it says nothing or something Keel does not know.
+    public init?(brokerText: String?) {
+        let text = brokerText?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if text == "c" || text.contains("cash") {
+            self = .cash
+        } else if text == "p" || text == "d" || text.contains("physical") || text.contains("deliver") {
+            self = .delivery
+        } else {
+            return nil
+        }
+    }
+}
+
 /// Option-specific contract attributes required when `Contract.kind == .option`.
 public struct OptionSpec: Sendable, Hashable, Codable {
     private static let monthAbbreviations = [
@@ -104,13 +122,16 @@ public struct OptionSpec: Sendable, Hashable, Codable {
     public let multiplier: Int
     /// Optional IB trading class when non-standard or distinguished from underlying symbol.
     public let tradingClass: String?
+    /// Delivery of shares or cash, when the broker said which.
+    public let settlement: OptionSettlement?
 
     public init(
         expiry: String,
         strike: Double,
         right: OptionRight,
         multiplier: Int = 100,
-        tradingClass: String? = nil
+        tradingClass: String? = nil,
+        settlement: OptionSettlement? = nil
     ) throws(DomainScopeError) {
         let normalizedExpiry = try Self.normalizeExpiry(expiry)
         guard strike.isFinite, strike > 0 else {
@@ -125,6 +146,7 @@ public struct OptionSpec: Sendable, Hashable, Codable {
         self.right = right
         self.multiplier = multiplier
         self.tradingClass = (trimmedClass?.isEmpty == true) ? nil : trimmedClass?.uppercased()
+        self.settlement = settlement
     }
 
     public init(from decoder: any Decoder) throws {
@@ -139,7 +161,8 @@ public struct OptionSpec: Sendable, Hashable, Codable {
             strike: strike,
             right: right,
             multiplier: multiplier,
-            tradingClass: tradingClass
+            tradingClass: tradingClass,
+            settlement: try container.decodeIfPresent(OptionSettlement.self, forKey: .settlement)
         )
     }
 

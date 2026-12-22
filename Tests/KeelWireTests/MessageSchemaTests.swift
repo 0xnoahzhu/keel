@@ -1607,4 +1607,12 @@ struct MessageSchemaTests {
         #expect(try await serverConn.readRequest(serverVersion: negotiatedVersion) == nil)
         #expect(try await clientConn.readEvent(serverVersion: negotiatedVersion) == nil)
     }
+
+    @Test("The kind of an order condition: the six IB names, and any other number stays that number")
+    func conditionKinds() {
+        #expect([1, 3, 4, 5, 6, 7].map { IBOrderConditionType(rawValue: $0) } == [.price, .time, .margin, .execution, .volume, .percentChange])
+        for number: Int32 in [0, 2, 8, 99, -1] {
+            #expect(IBOrderConditionType(rawValue: number) == .unknown(number) && IBOrderConditionType(rawValue: number).rawValue == number)
+        }
+    }
 }

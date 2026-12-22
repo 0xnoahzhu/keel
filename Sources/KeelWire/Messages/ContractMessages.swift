@@ -441,6 +441,8 @@ public struct IBWireContractDetails: Sendable, Equatable, Hashable {
     public var minAlgoSize: Decimal?
     public var lastPricePrecision: Decimal?
     public var lastSizePrecision: Decimal?
+    /// How an option is settled, in the Gateway's words. `OptionSettlement` reads it.
+    public var settlementMethod: String?
 
     public init(
         marketName: String? = nil,
@@ -472,7 +474,8 @@ public struct IBWireContractDetails: Sendable, Equatable, Hashable {
         ineligibilityReasonList: [IBWireIneligibilityReason] = [],
         minAlgoSize: Decimal? = nil,
         lastPricePrecision: Decimal? = nil,
-        lastSizePrecision: Decimal? = nil
+        lastSizePrecision: Decimal? = nil,
+        settlementMethod: String? = nil
     ) {
         self.marketName = Self.nonEmpty(marketName)
         self.minTick = minTick
@@ -504,6 +507,7 @@ public struct IBWireContractDetails: Sendable, Equatable, Hashable {
         self.minAlgoSize = minAlgoSize
         self.lastPricePrecision = lastPricePrecision
         self.lastSizePrecision = lastSizePrecision
+        self.settlementMethod = Self.nonEmpty(settlementMethod)
     }
 
     public var minTickDouble: Double? {
@@ -558,6 +562,7 @@ public struct IBWireContractDetails: Sendable, Equatable, Hashable {
         writer.writeNonEmptyString(fieldNumber: 62, minAlgoSize.map(IBWireSentinels.formatDecimal))
         writer.writeNonEmptyString(fieldNumber: 63, lastPricePrecision.map(IBWireSentinels.formatDecimal))
         writer.writeNonEmptyString(fieldNumber: 64, lastSizePrecision.map(IBWireSentinels.formatDecimal))
+        writer.writeNonEmptyString(fieldNumber: 65, settlementMethod)
     }
 
     public static func decodeProto(from reader: inout ProtoReader) throws -> IBWireContractDetails {
@@ -598,6 +603,7 @@ public struct IBWireContractDetails: Sendable, Equatable, Hashable {
             case (62, .lengthDelimited): details.minAlgoSize = IBWireSentinels.parseOptionalDecimal(try reader.readString())
             case (63, .lengthDelimited): details.lastPricePrecision = IBWireSentinels.parseOptionalDecimal(try reader.readString())
             case (64, .lengthDelimited): details.lastSizePrecision = IBWireSentinels.parseOptionalDecimal(try reader.readString())
+            case (65, .lengthDelimited): details.settlementMethod = nonEmpty(try reader.readString())
             default:
                 try reader.skipField(wireType: tag.wireType)
             }

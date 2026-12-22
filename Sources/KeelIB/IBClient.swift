@@ -160,6 +160,8 @@ public enum IBClientError: Error, Sendable, Equatable {
     case handshakeTimedOut
     case heartbeatTimedOut(missedCount: Int)
     case sessionClosed(IBSessionDisconnectReason)
+    /// The Gateway never finished the answer to a request.
+    case answerTimedOut
     case classifiedGatewayError(IBClassifiedError)
     case wireError(IBWireError)
     case schemaError(IBMessageSchemaError)
@@ -424,6 +426,10 @@ public struct IBOrderPreviewResult: Sendable, Equatable, Hashable {
 /// High-level and raw wire events emitted by `IBClient.events()`.
 public enum IBClientEvent: Sendable, Equatable {
     case wireEvent(IBEvent)
+    /// The same event once more, with the subscription it belongs to. The number of a line changes when it is asked for again.
+    case lineEvent(IBLineOwner, IBEvent)
+    /// Comes back in line behind everything that was emitted before `mark(_:)` was called.
+    case mark(UUID)
     case sessionStateChanged(IBClientSessionState)
     case managedAccountsUpdated([String])
     case classifiedError(IBClassifiedError)
@@ -670,7 +676,7 @@ public actor IBClient {
         let modelCode: String
     }
 
-    private struct StandingPnLSingleSub: Sendable {
+    struct StandingPnLSingleSub: Sendable {
         var reqId: Int32
         let account: String
         let modelCode: String
@@ -681,15 +687,19 @@ public actor IBClient {
 
     public let configuration: IBClientConfiguration
     public let pacing: PacingScheduler
-    private let clock: any KeelClock
+    let clock: any KeelClock
 
     private var currentTransport: (any IBTransport)?
     private let transportFactory: (@Sendable () async throws -> any IBTransport)?
     private var frameConnection: IBFrameConnection?
     private var connectionGeneration: UInt64 = 0
+    /// Asks for every line again after 1101, beside the loop that reads.
+    private var restoreReplayTask: Task<Void, Never>?
+    /// Who waits for the answer to a request (`IBClient+Answers.swift`).
+    var answerWaiters: [UUID: IBAnswerWaiter] = [:]
 
     public private(set) var state: IBClientSessionState = .disconnected(reason: nil)
-    public private(set) var marketDataBudget: MarketDataBudget
+    public internal(set) var marketDataBudget: MarketDataBudget
 
     private var nextRequestIdCounter: Int32
     private var nextOrderIdCounter: Int32?
@@ -725,7 +735,7 @@ public actor IBClient {
     private var subscribedAccountUpdatesCode: String?
     private var standingAccountSummaries: [String: StandingAccountSummarySub] = [:]
     private var standingPnLSubscriptions: [String: StandingPnLSub] = [:]
-    private var standingPnLSingleSubscriptions: [String: StandingPnLSingleSub] = [:]
+    var standingPnLSingleSubscriptions: [String: StandingPnLSingleSub] = [:]
     private var standingNewsBulletinsAllMessages: Bool?
 
     // Pending one-shot RPC waiters
@@ -801,7 +811,7 @@ public actor IBClient {
         eventSubscribers.removeValue(forKey: id)
     }
 
-    private func emit(_ event: IBClientEvent) {
+    func emit(_ event: IBClientEvent) {
         for continuation in eventSubscribers.values {
             continuation.yield(event)
         }
@@ -1951,6 +1961,8 @@ public actor IBClient {
 
     private func handleInboundWireEvent(_ event: IBEvent, generation: UInt64) async {
         emit(.wireEvent(event))
+        if let owner = lineOwner(of: event) { emit(.lineEvent(owner, event)) }
+        feedAnswers(event)
 
         switch event {
         case .nextValidId(let nextValid):
@@ -2284,7 +2296,8 @@ public actor IBClient {
                 emit(.quoteLineShed(shed))
             }
             if !resolution.wireRequests.isEmpty {
-                try? await sendSequence(resolution.wireRequests)
+                // Beside the loop that reads, for the same reason as the replay after 1101.
+                Task { [weak self] in try? await self?.sendSequence(resolution.wireRequests) }
             }
             await emitBudgetSnapshot()
 
@@ -2295,6 +2308,7 @@ public actor IBClient {
         case .readOnlyAPI:
             updateSessionReadOnly(true)
             emit(.readOnlyDetected(code: classified.code, message: classified.message))
+            if event.id == IBWireSentinels.noValidId { failAnswers(classified: classified) }
             failPendingRequestWaiters(forReqId: event.id, classified: classified)
 
         case .competingLiveSession:
@@ -2338,6 +2352,8 @@ public actor IBClient {
                 emit(.sessionStateChanged(state))
             }
             emit(.connectivityLost(code: classified.code, lostAt: lostInstant, message: classified.message))
+            // What was asked before the loss gets no answer any more (`GATEWAY-FACTS.md`): nobody waits for it.
+            failAllOneShotWaiters(with: IBClientError.classifiedGatewayError(classified))
 
         case .connectivityRestoredDataLost:
             // `1101`: upstream IBKR link restored, subscriptions were wiped -> full restore replay!
@@ -2384,6 +2400,7 @@ public actor IBClient {
 
         guard !classified.isNonFailingNotice else { return }
         let clientErr = IBClientError.classifiedGatewayError(classified)
+        failAnswers(classified: classified)
 
         if let waiter = configWaiters.removeValue(forKey: reqId) {
             waiter.resume(throwing: clientErr)
@@ -2416,25 +2433,50 @@ public actor IBClient {
             emit(.sessionStateChanged(state))
         }
 
-        let replayedRequests: [IBRequest]
-        if subscriptionsPreservedByGateway {
-            // `1102`: Gateway maintained all market-data, depth, tick-by-tick, live-bar, and scanner subscriptions!
-            lastReplayRequestCount = 0
-            replayedRequests = []
-        } else {
-            // `1101`: Gateway lost market-data and streaming subscriptions -> clear duplicate cooldowns and replay everything with fresh `reqId`s!
-            await pacing.resetSessionDuplicateCooldowns()
-            replayedRequests = (try? await replayAllActiveSubscriptions()) ?? []
-        }
-
         let summary = BrokerOutageRecoverySummary(
             lostAt: lostAt,
             restoredAt: restoredAt,
             retryAttempts: attempts,
             subscriptionsPreservedByGateway: subscriptionsPreservedByGateway
         )
+        restoreReplayTask?.cancel()
+        guard !subscriptionsPreservedByGateway else {
+            // `1102`: Gateway maintained all market-data, depth, tick-by-tick, live-bar, and scanner subscriptions!
+            restoreReplayTask = nil
+            lastReplayRequestCount = 0
+            emit(.connectivityRestored(summary: summary, replayedRequests: []))
+            await emitBudgetSnapshot()
+            return
+        }
+        // `1101`: Gateway lost market-data and streaming subscriptions -> clear duplicate cooldowns and replay everything with fresh
+        // `reqId`s. The pacing can hold that up for seconds, so it runs beside the loop that reads: the answers are read at once.
+        let generation = connectionGeneration
+        restoreReplayTask = Task { [weak self] in
+            await self?.replayAfterDataLoss(summary, generation: generation)
+        }
+    }
+
+    private func replayAfterDataLoss(_ summary: BrokerOutageRecoverySummary, generation: UInt64) async {
+        guard !Task.isCancelled, generation == connectionGeneration else { return }
+        await pacing.resetSessionDuplicateCooldowns()
+        guard !Task.isCancelled, generation == connectionGeneration else { return }
+        let replayedRequests = (try? await replayAllActiveSubscriptions()) ?? []
+        guard !Task.isCancelled, generation == connectionGeneration else { return }
         emit(.connectivityRestored(summary: summary, replayedRequests: replayedRequests))
         await emitBudgetSnapshot()
+    }
+
+    /// Whether a line that is asked for again is still wanted: its reader can have gone while the pacing held the request up.
+    private func isStillWanted(_ request: IBRequest) -> Bool {
+        switch request {
+        case .reqMktData(let line): marketDataBudget.quoteEntry(forReqId: line.reqId) != nil
+        case .reqMktDepth(let line): marketDataBudget.depthEntry(forReqId: line.reqId) != nil
+        case .reqTickByTickData(let line): marketDataBudget.tickByTickEntry(forReqId: line.reqId) != nil
+        case .reqHistoricalData(let line): marketDataBudget.liveBarEntry(forReqId: line.reqId) != nil
+        case .reqScannerSubscription(let line): marketDataBudget.scannerEntry(forReqId: line.reqId) != nil
+        case .reqPnLSingle(let line): standingPnLSingleSubscriptions.values.contains { $0.reqId == line.reqId }
+        default: true
+        }
     }
 
     /// Re-sends all active market-data, depth, tick-by-tick, live-bar, scanner, and standing account subscriptions (`1101` & socket reconnect).
@@ -2507,7 +2549,7 @@ public actor IBClient {
         }
 
         lastReplayRequestCount = requests.count
-        try await sendSequence(requests)
+        for request in requests where isStillWanted(request) { try await send(request) }
         return requests
     }
 
@@ -2628,6 +2670,9 @@ public actor IBClient {
         heartbeatTask = nil
         awaitingHeartbeatReply = false
 
+        restoreReplayTask?.cancel()
+        restoreReplayTask = nil
+
         if var handshake = activeHandshake {
             handshake.fallbackTask?.cancel()
             handshake.fallbackTask = nil
@@ -2673,6 +2718,8 @@ public actor IBClient {
     }
 
     private func failAllOneShotWaiters(with error: any Error) {
+        failAllAnswers(with: error)
+
         let configs = configWaiters
         configWaiters.removeAll()
         for (_, cont) in configs {

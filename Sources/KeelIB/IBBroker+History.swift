@@ -1,0 +1,412 @@
+import Foundation
+import KeelDomain
+import KeelWire
+
+/// Bars, past sessions, volatility and volume by price.
+extension IBBroker {
+    struct BarLine {
+        let contract: Contract
+        let interval: BarInterval
+        let extendedHours: Bool
+        let schedule: SessionSchedule
+        /// The history a line begins with, until it is whole.
+        var history: [Bar] = []
+        var isComplete = false
+        var waiter: CheckedContinuation<[Bar], any Error>?
+        var readers = 1
+        /// Asked for again after an outage, and the history has not come yet.
+        var isReplaying = false
+    }
+
+    /// What to ask IB for, and what to keep of the answer.
+    struct HistoryPlan: Equatable {
+        var end: Date?
+        var duration: String
+        var tradeDate: TradeDate?
+        var count: Int?
+    }
+
+    // MARK: - Bars
+
+    public func bars(
+        contract: Contract, interval: BarInterval, query: BarQuery, extendedHours: Bool, keepUpToDate: Bool
+    ) async throws -> [Bar] {
+        try requireConnected()
+        let known = try await resolved(contract)
+        let hours = extendedHours && interval.isIntraday && known.kind != .index
+        let schedule = await self.schedule(for: known)
+        let plan = Self.plan(query, interval: interval, extendedHours: hours, schedule: schedule, now: clock.now)
+        var bars: [Bar]
+        let running = keepUpToDate ? liveKey(contract, interval, hours) : nil
+        if let running { barLines[running]?.readers += 1 }
+        if keepUpToDate, plan.end == nil, running == nil {
+            bars = try await openLiveBars(contract, known: known, interval: interval, extendedHours: hours, plan: plan, schedule: schedule)
+        } else {
+            bars = try await history(IBContractMapper.wire(known), interval: interval, plan: plan, extendedHours: hours, schedule: schedule)
+        }
+        // On SMART the night begins at 9:00 PM; its first hour is traded, and kept, on the exchange EARLY.
+        if hours, known.kind == .stock || known.kind == .etf, plan.tradeDate != nil || plan.duration == "1 D" || plan.duration == "2 D" {
+            let early = (try? await history(
+                IBContractMapper.wire(known, exchange: "EARLY"), interval: interval, plan: plan, extendedHours: true, schedule: schedule
+            )) ?? []
+            let taken = Set(bars.map(\.timestamp))
+            bars = (early.filter { $0.session == SessionKind.early.rawValue && !taken.contains($0.timestamp) } + bars)
+                .sorted { $0.timestamp < $1.timestamp }
+        }
+        return Self.keep(plan, of: bars, schedule: schedule, now: clock.now)
+    }
+
+    public func stopLiveBars(contract: Contract, interval: BarInterval, extendedHours: Bool) async {
+        let hours = extendedHours && interval.isIntraday && contract.kind != .index
+        guard let key = liveKey(contract, interval, hours), let line = barLines[key] else { return }
+        guard line.readers <= 1 else {
+            barLines[key]?.readers -= 1
+            return
+        }
+        barLines[key] = nil
+        line.waiter?.resume(throwing: CancellationError())
+        try? await client.unsubscribeLiveBars(streamKey: key)
+    }
+
+    private func liveKey(_ contract: Contract, _ interval: BarInterval, _ extendedHours: Bool) -> IBLiveBarStreamKey? {
+        barLines.first {
+            $0.value.contract.id == contract.id && $0.value.interval == interval && $0.value.extendedHours == extendedHours
+        }?.key
+    }
+
+    private func openLiveBars(
+        _ contract: Contract, known: Contract, interval: BarInterval, extendedHours: Bool, plan: HistoryPlan, schedule: SessionSchedule
+    ) async throws -> [Bar] {
+        let key = IBLiveBarStreamKey(
+            target: IBSubscriptionTarget(wireContract: IBContractMapper.wire(known), contractId: known.id),
+            barSizeSetting: Self.barSize(interval), duration: plan.duration, useRTH: !extendedHours, whatToShow: "TRADES"
+        )
+        barLines[key] = BarLine(contract: contract, interval: interval, extendedHours: extendedHours, schedule: schedule)
+        let client = self.client
+        let timeout = configuration.answerSeconds
+        let clock = self.clock
+        let timer = Task { [weak self] in
+            guard (try? await clock.sleep(seconds: timeout)) != nil else { return }
+            await self?.finishBarHistory(key, error: IBClientError.answerTimedOut)
+        }
+        defer { timer.cancel() }
+        do {
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    barLines[key]?.waiter = continuation
+                    Task {
+                        do { _ = try await client.subscribeLiveBars(streamKey: key) } catch { self.finishBarHistory(key, error: error) }
+                    }
+                }
+            } onCancel: {
+                Task { await self.finishBarHistory(key, error: CancellationError()) }
+            }
+        } catch {
+            if barLines.removeValue(forKey: key) != nil { try? await client.unsubscribeLiveBars(streamKey: key) }
+            throw Self.brokerError(error)
+        }
+    }
+
+    private func finishBarHistory(_ key: IBLiveBarStreamKey, error: (any Error)? = nil) {
+        guard var line = barLines[key] else { return }
+        let waiter = line.waiter
+        line.waiter = nil
+        line.isComplete = true
+        let history = line.history
+        line.history = []
+        barLines[key] = line
+        if let error { waiter?.resume(throwing: error) } else { waiter?.resume(returning: history) }
+    }
+
+    func handleBars(_ key: IBLiveBarStreamKey, _ event: IBEvent) {
+        guard let line = barLines[key] else { return }
+        let now = clock.now
+        switch event {
+        case .historicalData(let data):
+            let bars = data.bars.compactMap { Self.bar($0, interval: line.interval, schedule: line.schedule, now: now) }
+            if line.isComplete { barsCameAgain(bars, key: key) } else { barLines[key]?.history += bars }
+        case .historicalDataEnd: if !line.isComplete { finishBarHistory(key) }
+        case .historicalDataUpdate(let update):
+            guard let bar = Self.bar(update.bar, interval: line.interval, schedule: line.schedule, now: now) else { return }
+            hub.publish(.liveBarUpdated(contract: line.contract, interval: line.interval, extendedHours: line.extendedHours, bar: bar))
+        case .errorMessage(let message):
+            let error = IBErrorClassifier.classify(message)
+            guard !error.isNonFailingNotice else { return }
+            if !line.isComplete {
+                // A new line without a single trade is a line all the same.
+                finishBarHistory(key, error: error.category == .historicalNoData ? nil : IBClientError.classifiedGatewayError(error))
+            } else {
+                barsCameAgain([], key: key)
+                hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: now))
+            }
+        default: break
+        }
+    }
+
+    /// The history of a line that was asked for again after an outage: the bars since then fill the gap.
+    private func barsCameAgain(_ bars: [Bar], key: IBLiveBarStreamKey) {
+        guard let line = barLines[key], line.isReplaying else { return }
+        barLines[key]?.isReplaying = false
+        if let lostAt = outage?.lostAt {
+            let length = TimeInterval(line.interval.durationSeconds ?? 86_400)
+            let missed = bars.filter { $0.timestamp.addingTimeInterval(length) > lostAt }
+            outage?.backfilledBars += missed.count
+            hub.publish(missed.map {
+                .liveBarUpdated(contract: line.contract, interval: line.interval, extendedHours: line.extendedHours, bar: $0)
+            })
+        }
+        if !barLines.values.contains(where: \.isReplaying) { arrive(.bars) }
+    }
+
+    func expectBarHistories() {
+        forget(.bars)
+        for key in barLines.keys where barLines[key]?.isComplete == true { barLines[key]?.isReplaying = true }
+    }
+
+    func waitForBarHistories() async {
+        guard barLines.values.contains(where: \.isReplaying) else { return }
+        await reach(.bars, within: configuration.loadSeconds)
+    }
+
+    /// After a disconnection the client has forgotten its lines.
+    func openBarsAgain() async {
+        for (key, line) in barLines where line.isComplete { _ = try? await client.subscribeLiveBars(streamKey: key) }
+    }
+
+    private func history(
+        _ wire: IBWireContract, interval: BarInterval, plan: HistoryPlan, extendedHours: Bool, schedule: SessionSchedule
+    ) async throws -> [Bar] {
+        let raw = try await rawBars(
+            wire, end: plan.end, duration: plan.duration, size: Self.barSize(interval), show: "TRADES", useRTH: !extendedHours
+        )
+        let now = clock.now
+        return raw.compactMap { Self.bar($0, interval: interval, schedule: schedule, now: now) }
+    }
+
+    /// One history request. No data is an empty list.
+    private func rawBars(
+        _ wire: IBWireContract, end: Date?, duration: String, size: String, show: String, useRTH: Bool
+    ) async throws -> [IBHistoricalDataBar] {
+        let reqId = await client.allocateRequestId()
+        let request = IBHistoricalDataRequest(
+            reqId: reqId, contract: wire, endDateTime: end.map(IBTimeText.eastern) ?? "", barSizeSetting: size, duration: duration,
+            useRTH: useRTH, whatToShow: show, formatDate: 1, keepUpToDate: false
+        )
+        let answer: [IBEvent]
+        do {
+            answer = try await client.answer(to: .reqHistoricalData(request), reqId: reqId, timeoutSeconds: configuration.answerSeconds) {
+                switch $0 {
+                case .historicalData(let data) where data.reqId == reqId: .take
+                case .historicalDataEnd(let end) where end.reqId == reqId: .end
+                default: .pass
+                }
+            }
+        } catch IBClientError.classifiedGatewayError(let error) where error.category == .historicalNoData {
+            return []
+        } catch {
+            throw Self.brokerError(error)
+        }
+        return answer.flatMap { event -> [IBHistoricalDataBar] in if case .historicalData(let data) = event { data.bars } else { [] } }
+    }
+
+    static func bar(_ raw: IBHistoricalDataBar, interval: BarInterval, schedule: SessionSchedule, now: Date) -> Bar? {
+        guard raw.open > 0, raw.high > 0, raw.low > 0, raw.close > 0 else { return nil }
+        let moment: Date
+        let day: TradeDate
+        let session: SessionKind
+        if let date = TradeDate(yyyymmdd: raw.date) {
+            (moment, day, session) = (date.easternDate(minuteOfDay: 570), date, .regular)
+        } else if let start = IBTimeText.moment(raw.date) {
+            (moment, day, session) = (start, schedule.tradeDate(at: start), schedule.session(at: start))
+        } else {
+            return nil
+        }
+        // An index has neither a volume nor an average: IB sends -1.
+        let volume = IBOrderMapper.whole(raw.volume) ?? 0
+        let average = raw.wap.map { NSDecimalNumber(decimal: $0).doubleValue }
+        return Bar(
+            timestamp: moment, open: raw.open, high: raw.high, low: raw.low, close: raw.close, volume: max(0, volume),
+            vwap: average.flatMap { $0 > 0 ? $0 : nil }, tradeCount: raw.barCount.flatMap { $0 >= 0 ? Int($0) : nil }, interval: interval,
+            session: session.rawValue, tradeDayOffset: day.calendarDays(from: schedule.tradeDate(at: now))
+        )
+    }
+
+    static func barSize(_ interval: BarInterval) -> String {
+        switch interval {
+        case .second1: "1 secs"
+        case .second5: "5 secs"
+        case .second15: "15 secs"
+        case .second30: "30 secs"
+        case .minute1: "1 min"
+        case .minute5: "5 mins"
+        case .minute15: "15 mins"
+        case .minute30: "30 mins"
+        case .hour1: "1 hour"
+        case .hour4: "4 hours"
+        case .day1: "1 day"
+        case .week1: "1 week"
+        case .month1: "1 month"
+        }
+    }
+
+    /// The duration that surely holds what a query wants. IB counts days as trading days here, and answers with whole ones.
+    static func plan(
+        _ query: BarQuery, interval: BarInterval, extendedHours: Bool, schedule: SessionSchedule, now: Date
+    ) -> HistoryPlan {
+        var end = query.endTimestamp
+        if let day = query.tradeDate, end == nil {
+            // From 8:00 PM on a minute belongs to the evening before.
+            let minute = query.untilMinuteET ?? 1_200
+            end = (query.untilMinuteET != nil && minute > 1_200 ? day.addingCalendarDays(-1) : day).easternDate(minuteOfDay: minute)
+        }
+        if let moment = end, moment >= now { end = nil }
+        var plan = HistoryPlan(end: end, duration: "1 D", tradeDate: nil, count: query.maxCount)
+        guard interval.isIntraday, let length = interval.durationSeconds else {
+            let count = max(1, query.maxCount ?? query.durationTradingDays ?? 252)
+            switch interval {
+            case .week1: plan.duration = count <= 52 ? "\(count) W" : "\((count + 51) / 52) Y"
+            case .month1: plan.duration = count <= 12 ? "\(count) M" : "\((count + 11) / 12) Y"
+            default: plan.duration = count <= 365 ? "\(count) D" : "\((count + 251) / 252) Y"
+            }
+            return plan
+        }
+        if let days = query.durationTradingDays, query.tradeDate == nil {
+            plan.duration = "\(max(1, days)) D"
+        } else if query.tradeDate != nil {
+            plan.tradeDate = query.tradeDate
+        } else if let count = query.maxCount {
+            // A day too many rather than one too few: half days are short, and the running day has only begun.
+            let perDay = extendedHours ? 82_800 : 23_400
+            plan.duration = "\((max(1, count) * length + perDay - 1) / perDay + 1) D"
+        } else {
+            plan.tradeDate = schedule.tradeDate(at: end ?? now)
+        }
+        // Seconds: IB gives at most 2,000 of the shortest bars at once, and no whole day of bars under a minute.
+        switch interval {
+        case .second1: plan.duration = "2000 S"
+        case .second5: plan.duration = "10000 S"
+        case .second15, .second30: plan.duration = "28800 S"
+        default: break
+        }
+        return plan
+    }
+
+    static func keep(_ plan: HistoryPlan, of bars: [Bar], schedule: SessionSchedule, now: Date) -> [Bar] {
+        var kept = bars
+        if let end = plan.end { kept = kept.filter { $0.timestamp < end } }
+        if let day = plan.tradeDate {
+            let offset = day.calendarDays(from: schedule.tradeDate(at: now))
+            kept = kept.filter { $0.tradeDayOffset == offset }
+        }
+        if let count = plan.count { kept = Array(kept.suffix(max(0, count))) }
+        return kept
+    }
+
+    // MARK: - Past sessions
+
+    public func tradingSchedule(for contract: Contract, lastDays: Int) async throws -> [HistoricalDaySchedule] {
+        try requireConnected()
+        guard lastDays > 0 else { return [] }
+        let known = try await resolved(contract)
+        // Options have no schedule of their own (`162`): they trade on the days of their underlying, at their own hours.
+        let listing = known.kind == .option ? try await resolved(listing: known.symbol) : known
+        let wire = IBContractMapper.wire(listing)
+        let duration = "\(lastDays) D"
+        async let whole = pastDays(wire, duration: duration, useRTH: false)
+        async let regular = pastDays(wire, duration: duration, useRTH: true)
+        let (all, liquid) = try await (whole, regular)
+        if known.kind == .option {
+            let own = await schedule(for: known)
+            return Array(liquid.map { Self.optionDay($0, schedule: own) }.suffix(lastDays))
+        }
+        let regularByDay = Dictionary(liquid.map { ($0.tradeDate, $0) }) { first, _ in first }
+        return Array(all.map { day in
+            guard let hours = regularByDay[day.tradeDate] else { return day }
+            return HistoricalDaySchedule(
+                tradeDate: day.tradeDate, tradingIntervals: day.tradingIntervals, liquidIntervals: hours.tradingIntervals,
+                regularOpenMinute: hours.regularOpenMinute, regularCloseMinute: hours.regularCloseMinute,
+                extendedCloseMinute: day.extendedCloseMinute ?? hours.regularCloseMinute,
+                includesEarlyInTradingHours: day.includesEarlyInTradingHours, hasEarlyPauseGap: day.hasEarlyPauseGap
+            )
+        }.suffix(lastDays))
+    }
+
+    private func pastDays(_ wire: IBWireContract, duration: String, useRTH: Bool) async throws -> [HistoricalDaySchedule] {
+        do {
+            let event = try await client.fetchHistoricalSchedule(contract: wire, duration: duration, useRTH: useRTH)
+            return IBHistoricalScheduleConverter.parse(event).days
+        } catch {
+            throw Self.brokerError(error)
+        }
+    }
+
+    /// A day of the underlying with the hours of an option: some close at 4:15 PM, and at 1:15 PM on a half day.
+    static func optionDay(_ day: HistoricalDaySchedule, schedule: SessionSchedule) -> HistoricalDaySchedule {
+        let date = day.tradeDate
+        let isHalf = (day.regularCloseMinute ?? 960) < 960
+        let extra = schedule.defaultRegularCloseMinute - 960
+        let close = isHalf ? (day.regularCloseMinute ?? 780) + extra : schedule.defaultRegularCloseMinute
+        func interval(_ from: Int, _ to: Int) -> [HoursInterval] {
+            (try? HoursInterval(
+                start: EasternWallTime(calendarDate: date, minuteOfDay: from), end: EasternWallTime(calendarDate: date, minuteOfDay: to)
+            )).map { [$0] } ?? []
+        }
+        let open = schedule.defaultRegularOpenMinute
+        guard schedule.hasExtendedSessions else {
+            let hours = interval(open, close)
+            return HistoricalDaySchedule(
+                tradeDate: date, tradingIntervals: hours, liquidIntervals: hours, regularOpenMinute: open, regularCloseMinute: close,
+                extendedCloseMinute: close, includesEarlyInTradingHours: false, hasEarlyPauseGap: false
+            )
+        }
+        let end = isHalf ? 795 : schedule.defaultExtendedCloseMinute
+        return HistoricalDaySchedule(
+            tradeDate: date,
+            tradingIntervals: interval(schedule.defaultPreMarketOpenMinute, schedule.defaultPreMarketCloseMinute) + interval(open, end),
+            liquidIntervals: interval(open, close), regularOpenMinute: open, regularCloseMinute: close, extendedCloseMinute: end,
+            includesEarlyInTradingHours: false, hasEarlyPauseGap: false
+        )
+    }
+
+    // MARK: - Volatility and volume by price
+
+    public func volatilityHistory(for contract: Contract, kind: VolatilityKind, lastDays: Int) async throws -> [VolatilityPoint] {
+        try requireConnected()
+        guard lastDays > 0 else { return [] }
+        // The volatility of an option is that of its underlying: IB keeps it with the listing.
+        let known = contract.kind == .option ? try await resolved(listing: contract.symbol) : try await resolved(contract)
+        return try await dailyPoints(IBContractMapper.wire(known), show: kind.ibWhatToShow, days: lastDays)
+    }
+
+    /// One value for each of the last trading days, oldest first.
+    func dailyPoints(_ wire: IBWireContract, show: String, days: Int) async throws -> [VolatilityPoint] {
+        let raw = try await rawBars(
+            wire, end: nil, duration: days <= 365 ? "\(days) D" : "\((days + 251) / 252) Y", size: "1 day", show: show, useRTH: true
+        )
+        return raw.compactMap { bar in
+            guard let day = TradeDate(yyyymmdd: String(bar.date.prefix(8))), bar.close > 0 else { return nil }
+            return VolatilityPoint(tradeDate: day, value: bar.close, open: bar.open, high: bar.high, low: bar.low)
+        }.suffix(days)
+    }
+
+    public func volumeProfile(contract: Contract, regularHoursOnly: Bool) async throws -> [VolumePriceBucket] {
+        try requireConnected()
+        let known = try await resolved(contract)
+        guard known.kind != .index else { return [] }
+        let reqId = await client.allocateRequestId()
+        let request = IBHistogramDataRequest(
+            reqId: reqId, contract: IBContractMapper.wire(known), useRTH: regularHoursOnly, timePeriod: "5 days"
+        )
+        let answer = try await ask(.reqHistogramData(request), reqId: reqId) { event in
+            if case .histogramData(let data) = event, data.reqId == reqId { .takeLast } else { .pass }
+        }
+        let buckets = answer.flatMap { event -> [VolumePriceBucket] in
+            guard case .histogramData(let data) = event else { return [] }
+            return data.entries.compactMap { entry in
+                entry.size.map { VolumePriceBucket(price: entry.price, size: NSDecimalNumber(decimal: $0).doubleValue) }
+            }
+        }
+        // IB answers with every price that traded.
+        return BarStatistics.mergeVolumeBuckets(buckets)
+    }
+}

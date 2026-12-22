@@ -111,6 +111,7 @@ public final class TestClock: KeelClock, Sendable {
     }
 
     private struct SleeperObserver: Sendable {
+        let id: UUID
         let targetCount: Int
         let continuation: CheckedContinuation<Void, Never>
     }
@@ -317,20 +318,31 @@ public final class TestClock: KeelClock, Sendable {
         }
     }
 
-    /// Suspends deterministically (with zero polling) until at least `targetCount` tasks are parked inside `sleep(for:)`.
+    /// Suspends deterministically (with zero polling) until at least `targetCount` tasks are parked inside `sleep(for:)`, or
+    /// until the waiting task is cancelled.
     public func waitForSleepers(atLeast targetCount: Int = 1) async {
         guard targetCount > 0 else { return }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let satisfiedImmediately = state.withLock { state -> Bool in
-                if state.sleepers.count >= targetCount {
-                    return true
+        let observerId = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let isDone = state.withLock { state -> Bool in
+                    // Cancelled before this lock: the handler found nothing to end, so it ends here.
+                    if state.sleepers.count >= targetCount || Task.isCancelled {
+                        return true
+                    }
+                    state.observers.append(SleeperObserver(id: observerId, targetCount: targetCount, continuation: continuation))
+                    return false
                 }
-                state.observers.append(SleeperObserver(targetCount: targetCount, continuation: continuation))
-                return false
+                if isDone {
+                    continuation.resume()
+                }
             }
-            if satisfiedImmediately {
-                continuation.resume()
+        } onCancel: {
+            let waiting = state.withLock { state -> CheckedContinuation<Void, Never>? in
+                guard let place = state.observers.firstIndex(where: { $0.id == observerId }) else { return nil }
+                return state.observers.remove(at: place).continuation
             }
+            waiting?.resume()
         }
     }
 

@@ -214,6 +214,7 @@ extension MockGateway {
             details.set("underSymbol", instrument.symbol)
             details.set("underSecType", "STK")
             details.set("contractMonth", String(option.expiry.prefix(6)))
+            details.set("settlementMethod", "Physical Delivery")
             details.set("realExpirationDate", option.expiry)
             // Pennies on SMART, five cents from 3 dollars on elsewhere.
             details.set("marketRuleIds", instrument.venues.map { $0 == "SMART" ? "32" : "109" }.joined(separator: ","))

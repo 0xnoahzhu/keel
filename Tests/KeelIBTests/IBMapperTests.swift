@@ -1,0 +1,234 @@
+import Foundation
+import Testing
+import KeelDomain
+@testable import KeelIB
+import KeelWire
+
+/// The translation between Keel's orders and accounts and IB's, without a connection.
+@Suite("T20: Keel's words and IB's")
+struct IBMapperTests {
+    private static let now = TradeDate(year: 2026, month: 12, day: 22).easternDate(minuteOfDay: 700)
+    private static let apple = try! Contract.stock("AAPL", conId: 265_598)
+
+    private static func wire(_ request: BrokerOrderRequest) throws -> IBWireOrder {
+        try IBOrderMapper.wireOrder(for: request, account: "DU0000000", now: now)
+    }
+
+    private static func read(_ order: IBWireOrder, _ contract: IBWireContract = IBContractMapper.wire(apple)) throws -> Order {
+        try IBOrderMapper.order(
+            from: order, contract: contract,
+            context: IBOrderMapper.Context(id: "order-1", accountId: "DU0000000", orderId: 1, clientId: 0, status: .submitted), book: IBContractBook()
+        )
+    }
+
+    // MARK: - Times
+
+    @Test("IB's times: with a zone, in UTC, as a date, and in Eastern summer and winter")
+    func times() throws {
+        let noon = TradeDate(year: 2026, month: 12, day: 22).easternDate(minuteOfDay: 720)
+        #expect(IBTimeText.moment("20261222 12:00:00 US/Eastern") == noon)
+        #expect(IBTimeText.moment("20261222 12:00:00 America/New_York") == noon)
+        #expect(IBTimeText.moment("20261222-17:00:00") == noon)
+        #expect(IBTimeText.moment("nonsense") == nil && IBTimeText.moment("") == nil)
+        #expect(IBTimeText.eastern(noon) == "20261222 12:00:00 US/Eastern")
+        let summer = TradeDate(year: 2026, month: 7, day: 1).easternDate(minuteOfDay: 600)
+        #expect(IBTimeText.moment(IBTimeText.eastern(summer)) == summer)
+        #expect(IBTimeText.minuteOfDay(typed: "11:45 PM") == 1_425 && IBTimeText.minuteOfDay(typed: "12:05 AM") == 5)
+        #expect(IBBroker.newsMoment("2026-12-22 08:20:41.0") == IBTimeText.moment("20261222-08:20:41"))
+    }
+
+    // MARK: - Hours
+
+    @Test("Hours: a flag for the hours before and after the day, one for the early session, and the exchange EARLY for that alone")
+    func hours() throws {
+        for (hours, outside, early, exchange) in [
+            (TradingHoursChoice.regular, false, false, "SMART"), (.extended, true, false, "SMART"), (.earlyDay, false, true, "SMART"), (.early, nil, nil, "EARLY")
+        ] as [(TradingHoursChoice, Bool?, Bool?, String)] {
+            let request = BrokerOrderRequest(
+                contract: Self.apple, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 200, tradingHours: hours
+            )
+            #expect(try IBOrderMapper.wireContract(for: request).exchange == exchange, "\(hours)")
+            let order = try Self.wire(request)
+            if let outside { #expect((order.outsideRth ?? false) == outside, "\(hours)") }
+            if let early { #expect((order.includeEarly ?? false) == early, "\(hours)") }
+        }
+    }
+
+    @Test("Good till date: the close of the day with its hours, a half day's own close; a date that is over is none")
+    func goodTillDate() {
+        func stamp(_ day: String, _ hours: TradingHoursChoice) -> String? {
+            IBOrderMapper.goodTillStamp(day, hours: hours, contract: Self.apple, now: Self.now)
+        }
+        #expect(stamp("20261230", .regular) == "20261230 16:00:00 US/Eastern")
+        #expect(stamp("20261230", .extended) == "20261230 20:00:00 US/Eastern")
+        #expect(stamp("20261224", .regular) == "20261224 13:00:00 US/Eastern")
+        #expect(stamp("20261201", .regular) == nil && stamp("soon", .regular) == nil)
+    }
+
+    // MARK: - Orders
+
+    @Test("IB fills in prices a type does not use: they are not read, and not sent back with a change")
+    func pricesOfTheType() throws {
+        var order = IBWireOrder(action: "BUY", totalQuantity: 10, orderType: "LMT", lmtPrice: 200, tif: "GTC")
+        (order.auxPrice, order.trailStopPrice) = (0, 201)
+        let read = try Self.read(order)
+        #expect(read.limitPrice == 200 && read.auxPrice == nil && read.trailStopPrice == nil && read.tif == .gtc)
+        let changed = try IBOrderMapper.applying(BrokerOrderPatch(limitPrice: 199), to: order, of: read, contract: Self.apple, now: Self.now)
+        #expect(changed.lmtPrice == 199 && changed.trailStopPrice == nil && changed.totalQuantity == 10)
+        #expect(throws: BrokerError.self, "Nothing to change.") {
+            _ = try IBOrderMapper.applying(BrokerOrderPatch(), to: order, of: read, contract: Self.apple, now: Self.now)
+        }
+    }
+
+    @Test("Conditions go there and come back; a kind without a name is left out and counted as one Keel does not show")
+    func conditions() throws {
+        let specs = [
+            OrderConditionSpec(kind: .price, operator: .above, symbol: "SPY", conId: 756_733, exchange: "SMART", threshold: 600),
+            OrderConditionSpec(kind: .percent, operator: .below, symbol: "QQQ", conId: 320_227_571, exchange: "SMART", threshold: -2, conjunctionIsAnd: false),
+            OrderConditionSpec(kind: .volume, operator: .above, symbol: "AAPL", conId: 265_598, exchange: "SMART", threshold: 1_000_000),
+            OrderConditionSpec(kind: .margin, operator: .below, threshold: 30),
+            OrderConditionSpec(kind: .time, operator: .above, timeString: "3:30 PM")
+        ]
+        let request = BrokerOrderRequest(contract: Self.apple, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 200, conditions: specs)
+        var order = try Self.wire(request)
+        #expect(order.conditions.map(\.type) == [.price, .percentChange, .volume, .margin, .time])
+        #expect(order.conditions[4].time == "20261222 15:30:00 US/Eastern")
+        let read = try Self.read(order)
+        #expect(read.conditions.map(\.kind) == specs.map(\.kind) && !read.hasUnshownCondition)
+        #expect(read.conditions.dropLast().map(\.threshold) == specs.dropLast().map(\.threshold) && read.conditions[1].conjunctionIsAnd == false)
+
+        order.conditions.append(IBWireOrderCondition(type: .unknown(99), isConjunctionConnection: true))
+        let strange = try Self.read(order)
+        #expect(strange.conditions.count == 5 && strange.hasUnshownCondition)
+    }
+
+    @Test("A combination sold for a credit goes out with its legs turned round, one bought goes out as it is, and both come back", arguments: [OrderSide.sell, .buy])
+    func combinations(_ side: OrderSide) throws {
+        let legs = [
+            try ComboOrderLeg(conId: 11, ratio: 1, side: side), try ComboOrderLeg(conId: 12, ratio: 1, side: side.opposite)
+        ]
+        let request = BrokerOrderRequest(contract: Self.apple, comboLegs: legs, side: side, orderType: "LMT", quantity: 1, limitPrice: 2.5)
+        let contract = try IBOrderMapper.wireContract(for: request)
+        // A sold combination trades its legs the other way round: IB buys "the combination" with the legs as they stand.
+        #expect(contract.secType == "BAG" && contract.comboLegs.map(\.action) == ["BUY", "SELL"])
+        #expect(try Self.wire(request).lmtPrice == 2.5 && Self.wire(request).action == side.rawValue)
+        #expect(IBOrderMapper.legs(of: contract, side: side, book: IBContractBook()).map(\.side) == legs.map(\.side))
+        #expect(throws: (any Error).self, "A leg without IB's number would be sent as 0.") {
+            let unknown = [try ComboOrderLeg(conId: 0, ratio: 1, side: .buy), legs[1]]
+            _ = try IBOrderMapper.wireContract(for: BrokerOrderRequest(
+                contract: Self.apple, comboLegs: unknown, side: side, orderType: "LMT", quantity: 1, limitPrice: 2.5
+            ))
+        }
+    }
+
+    @Test("Stop and target take the hours of the entry, hang in one group and trade the other way")
+    func children() {
+        let request = BrokerOrderRequest(
+            contract: Self.apple, side: .buy, orderType: "LMT", quantity: 3, limitPrice: 200, tradingHours: .extended,
+            bracket: BrokerBracketAttachment(stopPrice: 190, stopLimitPrice: 189, targetPrice: 220)
+        )
+        let children = IBOrderMapper.wireChildren(of: request, account: "DU0000000", parentId: 7)
+        #expect(children.map(\.orderType) == ["STP LMT", "LMT"] && children.allSatisfy { $0.action == "SELL" && $0.parentId == 7 && $0.ocaType == 3 })
+        #expect(children.allSatisfy { $0.outsideRth == true && $0.totalQuantity == 3 && $0.tif == "GTC" })
+        #expect(children[0].auxPrice == 190 && children[0].lmtPrice == 189 && children[1].lmtPrice == 220)
+    }
+
+    // MARK: - The registry
+
+    private static func event(
+        _ permId: Int64, orderId: Int32 = 5, clientId: Int32 = 0, status: String = "Submitted", limit: Double = 200, group: String? = nil
+    ) -> IBOpenOrderEvent {
+        var order = IBWireOrder(action: "BUY", totalQuantity: 10, orderType: "LMT", lmtPrice: limit, tif: "DAY")
+        (order.permId, order.orderId, order.clientId, order.ocaGroup) = (permId, orderId, clientId, group)
+        var state = IBWireOrderState()
+        state.status = status
+        return IBOpenOrderEvent(orderId: orderId, contract: IBContractMapper.wire(apple), order: order, orderState: state)
+    }
+
+    @Test("An order keeps its name from the moment it was sent; the same numbers with another permId are another order")
+    func names() throws {
+        var registry = IBOrderRegistry(accountId: "DU0000000")
+        let book = IBContractBook()
+        let sent = try registry.register(
+            orderId: 5, clientId: 0, contract: IBContractMapper.wire(Self.apple),
+            wire: IBWireOrder(action: "BUY", totalQuantity: 10, orderType: "LMT", lmtPrice: 200, tif: "DAY"), book: book
+        )
+        guard case .updated(let answered) = registry.apply(Self.event(900), ownClientId: 0, at: Self.now, book: book) else {
+            Issue.record("No change"); return
+        }
+        #expect(answered.id == sent.id && answered.permId == 900 && registry.open.count == 1)
+        // After its nightly restart a Gateway can give the number out again.
+        _ = registry.apply(Self.event(901), ownClientId: 0, at: Self.now, book: book)
+        #expect(registry.open.count == 2 && Set(registry.open.map(\.id)).count == 2)
+        // An order of the phone has the number 0, and there can be many.
+        _ = registry.apply(Self.event(902, orderId: 0), ownClientId: 0, at: Self.now, book: book)
+        _ = registry.apply(Self.event(903, orderId: 0), ownClientId: 0, at: Self.now, book: book)
+        #expect(registry.open.count == 4)
+    }
+
+    @Test("An order that is missing from the lists is gone after the second time, not the first; one not answered yet is waited for")
+    func sweeps() throws {
+        var registry = IBOrderRegistry(accountId: "DU0000000")
+        let book = IBContractBook()
+        _ = registry.apply(Self.event(900), ownClientId: 0, at: Self.now, book: book)
+        _ = try registry.register(
+            orderId: 6, clientId: 0, contract: IBContractMapper.wire(Self.apple),
+            wire: IBWireOrder(action: "BUY", totalQuantity: 1, orderType: "MKT", tif: "DAY"), book: book
+        )
+        #expect(registry.sweep(listed: [Self.event(900)], ownClientId: 0, at: Self.now, book: book).isMissing == false)
+        let first = registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book)
+        #expect(first.isMissing && first.gone.isEmpty && registry.open.count == 2)
+        let second = registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book)
+        #expect(second.gone.map(\.outcome) == [.cancelled] && registry.open.count == 1)
+        registry.doubtUnanswered()
+        _ = registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book)
+        #expect(registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book).gone.first?.statusText.contains("does not know") == true)
+    }
+
+    @Test("A preview answers like an order and is none")
+    func previewsAreNoOrders() {
+        var registry = IBOrderRegistry(accountId: "DU0000000")
+        let preview = Self.event(900)
+        var order = preview.order
+        order.whatIf = true
+        _ = registry.apply(
+            IBOpenOrderEvent(orderId: 5, contract: preview.contract, order: order, orderState: preview.orderState), ownClientId: 0, at: Self.now,
+            book: IBContractBook()
+        )
+        #expect(registry.open.isEmpty)
+    }
+
+    // MARK: - Ids of fills
+
+    @Test("A corrected fill has the same name and a higher last part")
+    func fillNames() {
+        #expect(IBBroker.fillKey("0000e0d5.67a1b2c3.01.01") == ("0000e0d5.67a1b2c3.01", 1))
+        #expect(IBBroker.fillKey("0000e0d5.67a1b2c3.01.02") == ("0000e0d5.67a1b2c3.01", 2))
+    }
+
+    @Test("An article without its HTML")
+    func paragraphs() {
+        let raw = "<html><style>p { color: red }</style><p>Apple &amp; others<br>rose.</p><p> </p><div>Last <b>line</b></div></html>"
+        #expect(IBBroker.paragraphs(raw) == ["Apple & others", "rose.", "Last line"])
+    }
+
+    // MARK: - Histories
+
+    @Test("The duration of a history request holds what the query wants, and the shortest bars stay inside IB's limit")
+    func durations() {
+        let schedule = SessionSchedule.usEquities
+        func plan(_ query: BarQuery, _ interval: BarInterval, _ extended: Bool = false) -> IBBroker.HistoryPlan {
+            IBBroker.plan(query, interval: interval, extendedHours: extended, schedule: schedule, now: Self.now)
+        }
+        let today = TradeDate(year: 2026, month: 12, day: 22)
+        #expect(plan(.latest(), .minute5) == .init(end: nil, duration: "1 D", tradeDate: today, count: nil))
+        #expect(plan(.latest(count: 100), .minute5).duration == "3 D" && plan(.latest(count: 100), .minute5).count == 100)
+        #expect(plan(.latest(count: 250), .day1).duration == "250 D" && plan(.latest(count: 504), .day1).duration == "2 Y")
+        #expect(plan(.latest(count: 104), .week1).duration == "2 Y" && plan(.latest(count: 6), .month1).duration == "6 M")
+        #expect(plan(BarQuery(durationTradingDays: 5), .minute30).duration == "5 D")
+        #expect(plan(.latest(), .second1).duration == "2000 S")
+        let past = plan(.tradeDay(TradeDate(year: 2026, month: 12, day: 18)), .minute5, true)
+        #expect(past.end == TradeDate(year: 2026, month: 12, day: 18).easternDate(minuteOfDay: 1_200) && past.duration == "1 D")
+        #expect(plan(.tradeDay(today), .minute5, true).end == nil, "The day is not over: up to now.")
+    }
+}
