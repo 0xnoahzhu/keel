@@ -12,4 +12,6 @@ Spend at most 25 minutes. Repair what you find, the most serious first. Do not r
 
 Finish with the commands of `docs/dev/tasks/MILESTONE.md` passing, then write `docs/dev/reviews/<milestone>.md`, at most 40 lines: each finding (what, where, which document, repaired or left and why), the tests added, what you could not check. If you found nothing, say what you checked. Do not commit.
 
+Tests must not hang. A whole test run takes seconds; one that makes no progress for three minutes is stuck: the coordinator's watchdog ends it (signal 15) and writes what each thread was doing to `.build/stuck-test.txt`. Read that file, repair the deadlock in the code and say in your report what it was; do not simply run the tests again. Never block a thread inside async code: no semaphore, no `DispatchGroup.wait()`, no `FileManager.replaceItemAt` (it waits for Launch Services; `DiskStore` uses `rename`). Before you finish, make sure that no process you started is still running: a test left behind blocks every later build.
+
 Stay inside this folder. This is an unattended run: your session is ended at once, and your work is left without a report, when one of your tools asks for a path outside the folder you were started in. So: no absolute path that leads elsewhere, no `..`, no link that leads out.
