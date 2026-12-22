@@ -1,0 +1,589 @@
+import AppKit
+import KeelCore
+
+// MARK: - Native NSMenu Builder (`MenuSection`, `MenuEntry`, `ContextMenuItemSpec`)
+
+@MainActor
+private final class MenuActionTrampoline: NSObject {
+    static let shared = MenuActionTrampoline()
+
+    final class CommandPayload: NSObject {
+        let commandId: CommandId
+        let handler: @MainActor (CommandId) -> Void
+
+        init(commandId: CommandId, handler: @escaping @MainActor (CommandId) -> Void) {
+            self.commandId = commandId
+            self.handler = handler
+        }
+    }
+
+    final class ContextPayload: NSObject {
+        let spec: ContextMenuItemSpec
+        let handler: @MainActor (ContextMenuItemSpec) -> Void
+
+        init(spec: ContextMenuItemSpec, handler: @escaping @MainActor (ContextMenuItemSpec) -> Void) {
+            self.spec = spec
+            self.handler = handler
+        }
+    }
+
+    @objc func invokeCommand(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? CommandPayload else { return }
+        payload.handler(payload.commandId)
+    }
+
+    @objc func invokeContextItem(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? ContextPayload else { return }
+        payload.handler(payload.spec)
+    }
+}
+
+/// Builds native AppKit `NSMenu` hierarchies from `KeelCore`'s `MenuSection`, `MenuEntry`, and `ContextMenuItemSpec` (`A13` item 5, `LIQUID-GLASS-RULES.md` §8).
+@MainActor
+public enum KeelMenuBuilder {
+    /// Builds the full macOS main menu bar (`Keel`, `File`, `Edit`, `View`, `Trade`, `Window`, `Help`, `Simulate`).
+    public static func buildMainMenu(
+        sections: [MenuSection],
+        onCommand: @escaping @MainActor (CommandId) -> Void
+    ) -> NSMenu {
+        let mainMenu = NSMenu()
+        mainMenu.autoenablesItems = false
+        for section in sections {
+            let topItem = NSMenuItem(title: section.title, action: nil, keyEquivalent: "")
+            topItem.isEnabled = section.isEnabled
+            let submenu = buildMenu(
+                title: section.title,
+                entries: section.entries,
+                includeShortcuts: true,
+                onCommand: onCommand
+            )
+            mainMenu.addItem(topItem)
+            mainMenu.setSubmenu(submenu, for: topItem)
+        }
+        return mainMenu
+    }
+
+    /// Builds an `NSMenu` from `[MenuEntry]`. Context menus pass `includeShortcuts: false`.
+    public static func buildMenu(
+        title: String = "",
+        entries: [MenuEntry],
+        includeShortcuts: Bool = true,
+        onCommand: @escaping @MainActor (CommandId) -> Void
+    ) -> NSMenu {
+        let menu = NSMenu(title: title)
+        menu.autoenablesItems = false
+
+        for entry in entries {
+            switch entry {
+            case .separator:
+                menu.addItem(.separator())
+            case .header(let heading):
+                menu.addItem(.sectionHeader(title: heading))
+            case .item(let cmd):
+                let (keyEq, modMask) = includeShortcuts ? appKitKeyEquivalent(for: cmd.shortcut) : ("", NSEvent.ModifierFlags())
+                let item = NSMenuItem(title: cmd.title, action: nil, keyEquivalent: keyEq)
+                item.keyEquivalentModifierMask = modMask
+                item.image = nil // macOS 27 hides menu item icons (`LIQUID-GLASS-RULES.md` §8)
+                if let checked = cmd.isChecked {
+                    item.state = checked ? .on : .off
+                } else {
+                    item.state = .off
+                }
+                // System commands (`Hide`, `Quit`, `Minimize`, `Zoom`, `Full Screen`, `Help`) render enabled (`GLASS-KIT.md` §6 `sys`).
+                let effectiveEnabled = cmd.isSystemCommand ? true : cmd.isEnabled
+                item.isEnabled = effectiveEnabled
+                item.toolTip = effectiveEnabled ? nil : cmd.disabledReason
+
+                if let subEntries = cmd.submenu {
+                    let sub = buildMenu(
+                        title: cmd.title,
+                        entries: subEntries,
+                        includeShortcuts: includeShortcuts,
+                        onCommand: onCommand
+                    )
+                    menu.addItem(item)
+                    menu.setSubmenu(sub, for: item)
+                } else {
+                    if !cmd.isSystemCommand {
+                        item.target = MenuActionTrampoline.shared
+                        item.action = #selector(MenuActionTrampoline.invokeCommand(_:))
+                        item.representedObject = MenuActionTrampoline.CommandPayload(
+                            commandId: cmd.id,
+                            handler: onCommand
+                        )
+                    }
+                    menu.addItem(item)
+                }
+            }
+        }
+        return menu
+    }
+
+    /// Builds a context `NSMenu` from `[ContextMenuItemSpec]` (never includes shortcuts or icons per `LIQUID-GLASS-RULES.md` §8).
+    public static func buildContextMenu(
+        items: [ContextMenuItemSpec],
+        onSelect: @escaping @MainActor (ContextMenuItemSpec) -> Void
+    ) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        for spec in items {
+            if spec.title == "-" || spec.id == "sep" || spec.id.hasPrefix("sep-") {
+                menu.addItem(.separator())
+                continue
+            }
+            let item = NSMenuItem(title: spec.title, action: nil, keyEquivalent: "")
+            item.keyEquivalentModifierMask = []
+            item.image = nil
+            item.isEnabled = spec.isEnabled
+            item.toolTip = spec.isEnabled ? nil : spec.disabledReason
+            if spec.isEnabled {
+                item.target = MenuActionTrampoline.shared
+                item.action = #selector(MenuActionTrampoline.invokeContextItem(_:))
+                item.representedObject = MenuActionTrampoline.ContextPayload(spec: spec, handler: onSelect)
+            }
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    /// Maps `KeyShortcut` to AppKit's `(keyEquivalent, keyEquivalentModifierMask)` without injecting spurious `.shift` on lowercase equivalents.
+    public static func appKitKeyEquivalent(for shortcut: KeyShortcut?) -> (String, NSEvent.ModifierFlags) {
+        guard let shortcut else { return ("", []) }
+        var mask: NSEvent.ModifierFlags = []
+        if shortcut.modifiers.contains(.control) { mask.insert(.control) }
+        if shortcut.modifiers.contains(.option) { mask.insert(.option) }
+        if shortcut.modifiers.contains(.shift) { mask.insert(.shift) }
+        if shortcut.modifiers.contains(.command) { mask.insert(.command) }
+
+        let keyEq: String
+        switch shortcut.key {
+        case .character(let text):
+            // AppKit treats an uppercase letter in `keyEquivalent` as implicitly requiring Shift!
+            // Always use lowercase letters and drive Shift strictly via `keyEquivalentModifierMask`.
+            keyEq = text.lowercased()
+        case .escape:
+            keyEq = "\u{001B}"
+        case .return:
+            keyEq = "\r"
+        case .space:
+            keyEq = " "
+        case .tab:
+            keyEq = "\t"
+        case .delete:
+            keyEq = "\u{0008}"
+        case .forwardDelete:
+            keyEq = "\u{007F}"
+        case .arrowUp:
+            keyEq = scalarString(NSUpArrowFunctionKey)
+        case .arrowDown:
+            keyEq = scalarString(NSDownArrowFunctionKey)
+        case .arrowLeft:
+            keyEq = scalarString(NSLeftArrowFunctionKey)
+        case .arrowRight:
+            keyEq = scalarString(NSRightArrowFunctionKey)
+        }
+        return (keyEq, mask)
+    }
+
+    private static func scalarString(_ code: Int) -> String {
+        guard let scalar = UnicodeScalar(code) else { return "" }
+        return String(scalar)
+    }
+}
+
+// MARK: - Drawable Liquid Glass Menu View (`KeelMenuView`)
+
+/// Drawable Liquid Glass menu surface used for custom pop-ups, offscreen snapshot rendering, and keyboard-navigable menus (`MACOS27-MEASURED.md` §6, `menu-view-dark.png`).
+public final class KeelMenuView: NSView, KeelThemeable {
+    public enum Row: Sendable, Hashable {
+        case separator
+        case header(String)
+        case item(Item)
+    }
+
+    public struct Item: Sendable, Hashable, Identifiable {
+        public let id: String
+        public let title: String
+        public let shortcutText: String?
+        public let isChecked: Bool?
+        public let isEnabled: Bool
+        public let isDestructive: Bool
+        public let hasSubmenu: Bool
+        public let disabledReason: String?
+
+        public init(
+            id: String,
+            title: String,
+            shortcutText: String? = nil,
+            isChecked: Bool? = nil,
+            isEnabled: Bool = true,
+            isDestructive: Bool = false,
+            hasSubmenu: Bool = false,
+            disabledReason: String? = nil
+        ) {
+            self.id = id
+            self.title = title
+            self.shortcutText = shortcutText
+            self.isChecked = isChecked
+            self.isEnabled = isEnabled
+            self.isDestructive = isDestructive
+            self.hasSubmenu = hasSubmenu
+            self.disabledReason = disabledReason
+        }
+    }
+
+    public var rows: [Row] {
+        didSet {
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    public var highlightedRowIndex: Int? {
+        didSet { needsDisplay = true }
+    }
+
+    public var theme: KeelTheme {
+        didSet {
+            glassView.theme = theme
+            needsDisplay = true
+        }
+    }
+
+    public var onSelectItem: ((String) -> Void)?
+    public var onDismiss: (() -> Void)?
+
+    private let glassView: KeelGlassSurfaceView
+    private var trackingAreaRef: NSTrackingArea?
+    private var typeSelectBuffer = ""
+    private var lastTypeSelectTimestamp: TimeInterval = 0
+
+    public init(
+        rows: [Row],
+        highlightedRowIndex: Int? = nil,
+        theme: KeelTheme = .default,
+        onSelectItem: ((String) -> Void)? = nil
+    ) {
+        self.rows = rows
+        self.highlightedRowIndex = highlightedRowIndex
+        self.theme = theme
+        self.onSelectItem = onSelectItem
+        self.glassView = KeelGlassSurfaceView(
+            kind: .menu,
+            cornerRadius: KeelMetrics.menuCornerRadius,
+            theme: theme
+        )
+        super.init(frame: .zero)
+        addSubview(glassView)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.menu)
+    }
+
+    /// Convenience initializer building directly from `KeelCore`'s `[MenuEntry]`.
+    public convenience init(
+        entries: [MenuEntry],
+        includeShortcuts: Bool = true,
+        highlightedRowIndex: Int? = nil,
+        theme: KeelTheme = .default,
+        onSelectCommand: ((CommandId) -> Void)? = nil
+    ) {
+        let mapped: [Row] = entries.map { entry in
+            switch entry {
+            case .separator:
+                return .separator
+            case .header(let text):
+                return .header(text)
+            case .item(let cmd):
+                return .item(Item(
+                    id: cmd.id.rawValue,
+                    title: cmd.title,
+                    shortcutText: includeShortcuts ? cmd.shortcut?.displayString : nil,
+                    isChecked: cmd.isChecked,
+                    isEnabled: cmd.isSystemCommand ? true : cmd.isEnabled,
+                    isDestructive: cmd.isDestructive,
+                    hasSubmenu: cmd.submenu != nil,
+                    disabledReason: cmd.disabledReason
+                ))
+            }
+        }
+        self.init(rows: mapped, highlightedRowIndex: highlightedRowIndex, theme: theme) { rawId in
+            if let cmdId = CommandId(rawValue: rawId) {
+                onSelectCommand?(cmdId)
+            }
+        }
+    }
+
+    /// Convenience initializer building directly from `KeelCore`'s `[ContextMenuItemSpec]` (no shortcuts, no icons).
+    public convenience init(
+        contextItems: [ContextMenuItemSpec],
+        highlightedRowIndex: Int? = nil,
+        theme: KeelTheme = .default,
+        onSelectSpec: ((ContextMenuItemSpec) -> Void)? = nil
+    ) {
+        let byId = Dictionary(uniqueKeysWithValues: contextItems.map { ($0.id, $0) })
+        let mapped: [Row] = contextItems.map { spec in
+            if spec.title == "-" || spec.id == "sep" || spec.id.hasPrefix("sep-") {
+                return .separator
+            }
+            return .item(Item(
+                id: spec.id,
+                title: spec.title,
+                shortcutText: nil,
+                isChecked: nil,
+                isEnabled: spec.isEnabled,
+                isDestructive: spec.isDestructive,
+                hasSubmenu: false,
+                disabledReason: spec.disabledReason
+            ))
+        }
+        self.init(rows: mapped, highlightedRowIndex: highlightedRowIndex, theme: theme) { rawId in
+            if let spec = byId[rawId] {
+                onSelectSpec?(spec)
+            }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public var isFlipped: Bool { true }
+    override public var acceptsFirstResponder: Bool { true }
+
+    private var reservesCheckColumn: Bool {
+        rows.contains { row in
+            if case .item(let it) = row { return it.isChecked != nil }
+            return false
+        }
+    }
+
+    private func rowRects() -> [CGRect] {
+        var y = KeelMetrics.menuPadding
+        var rects: [CGRect] = []
+        for row in rows {
+            let h: CGFloat
+            switch row {
+            case .separator: h = KeelMetrics.menuSeparatorHeight
+            case .header: h = KeelMetrics.menuHeaderHeight
+            case .item: h = KeelMetrics.menuItemHeight
+            }
+            rects.append(CGRect(x: 0, y: y, width: bounds.width, height: h))
+            y += h
+        }
+        return rects
+    }
+
+    override public var intrinsicContentSize: NSSize {
+        let font = KeelTypography.font(.body)
+        let headFont = KeelTypography.font(.subheadline, emphasized: true)
+        let leadPad: CGFloat = reservesCheckColumn ? 31 : 17
+        var maxW: CGFloat = 120
+
+        var totalH = KeelMetrics.menuPadding * 2
+        for row in rows {
+            switch row {
+            case .separator:
+                totalH += KeelMetrics.menuSeparatorHeight
+            case .header(let text):
+                totalH += KeelMetrics.menuHeaderHeight
+                let w = leadPad + KeelTypography.measureSingleLine(text, font: headFont).width + 18
+                maxW = max(maxW, w)
+            case .item(let item):
+                totalH += KeelMetrics.menuItemHeight
+                var w = leadPad + KeelTypography.measureSingleLine(item.title, font: font).width + 18
+                if let key = item.shortcutText, !key.isEmpty {
+                    w += 24 + KeelTypography.measureSingleLine(key, font: font).width
+                } else if item.hasSubmenu {
+                    w += 24
+                }
+                maxW = max(maxW, w)
+            }
+        }
+        return NSSize(width: ceil(maxW), height: ceil(totalH))
+    }
+
+    override public func layout() {
+        super.layout()
+        glassView.frame = bounds
+    }
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override public func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let rects = rowRects()
+        if let idx = rects.firstIndex(where: { $0.contains(pt) }),
+           case .item(let item) = rows[idx] {
+            highlightedRowIndex = item.isEnabled ? idx : nil
+            toolTip = item.isEnabled ? nil : item.disabledReason
+        } else {
+            highlightedRowIndex = nil
+            toolTip = nil
+        }
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        highlightedRowIndex = nil
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let rects = rowRects()
+        guard let idx = rects.firstIndex(where: { $0.contains(pt) }),
+              case .item(let item) = rows[idx],
+              item.isEnabled,
+              !item.hasSubmenu else {
+            return
+        }
+        onSelectItem?(item.id)
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 53: // Escape
+            onDismiss?()
+        case 125: // Down
+            moveHighlight(delta: 1)
+        case 126: // Up
+            moveHighlight(delta: -1)
+        case 36, 49: // Return or Space
+            if let idx = highlightedRowIndex,
+               rows.indices.contains(idx),
+               case .item(let item) = rows[idx],
+               item.isEnabled,
+               !item.hasSubmenu {
+                onSelectItem?(item.id)
+            }
+        default:
+            if let chars = event.charactersIgnoringModifiers,
+               !chars.isEmpty,
+               event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                if event.timestamp - lastTypeSelectTimestamp > 1.0 {
+                    typeSelectBuffer = ""
+                }
+                lastTypeSelectTimestamp = event.timestamp
+                typeSelectBuffer += chars.lowercased()
+                if let hit = rows.firstIndex(where: {
+                    if case .item(let it) = $0 {
+                        return it.isEnabled && it.title.lowercased().hasPrefix(typeSelectBuffer)
+                    }
+                    return false
+                }) {
+                    highlightedRowIndex = hit
+                }
+                return
+            }
+            super.keyDown(with: event)
+        }
+    }
+
+    private func moveHighlight(delta: Int) {
+        guard !rows.isEmpty else { return }
+        let start = highlightedRowIndex ?? (delta > 0 ? -1 : 0)
+        for step in 1...rows.count {
+            let idx = (start + delta * step + rows.count * 2) % rows.count
+            if case .item(let it) = rows[idx], it.isEnabled {
+                highlightedRowIndex = idx
+                return
+            }
+        }
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        // Note: `glassView` renders the menu glass background & rim; draw items above it inside a foreground layer or directly here when subview is behind.
+        // Because `draw(_:)` runs BEFORE subviews in AppKit, we draw item content via `drawForeground` in an overlay subview or directly without `glassView` covering it.
+        // Let's keep `glassView.isHidden = true` during draw and render the exact menu surface + items in one crisp Core Graphics pass!
+        glassView.isHidden = true
+        let rect = bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = KeelMetrics.menuCornerRadius
+
+        let bg = theme.glassFill(
+            for: .menu,
+            isOffscreen: window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency
+        )
+        KeelDrawing.fillRoundedRect(rect, radius: radius, color: bg)
+        KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.glassBorderRing)
+
+        let hasCheck = reservesCheckColumn
+        let leadX: CGFloat = hasCheck ? 30.5 : 17
+        let rects = rowRects()
+        let font = KeelTypography.font(.body)
+        let headFont = KeelTypography.font(.subheadline, emphasized: true)
+
+        for (idx, row) in rows.enumerated() where idx < rects.count {
+            let r = rects[idx]
+            switch row {
+            case .separator:
+                let sep = NSBezierPath()
+                sep.lineWidth = 1.0
+                let y = r.midY
+                sep.move(to: CGPoint(x: hasCheck ? 30 : 16, y: y))
+                sep.line(to: CGPoint(x: rect.width - 16, y: y))
+                theme.separator.setStroke()
+                sep.stroke()
+
+            case .header(let heading):
+                let hRect = CGRect(x: leadX, y: r.minY + 2, width: max(0, rect.width - leadX - 14), height: r.height - 2)
+                KeelTypography.drawSingleLine(heading, in: hRect, font: headFont, color: theme.muted, alignment: .left)
+
+            case .item(let item):
+                let isHi = (highlightedRowIndex == idx && item.isEnabled)
+                if isHi {
+                    let hiRect = r.insetBy(dx: 5, dy: 0)
+                    KeelDrawing.fillRoundedRect(hiRect, radius: KeelMetrics.menuHighlightRadius, color: theme.tint)
+                }
+
+                let fg: NSColor
+                if !item.isEnabled {
+                    fg = theme.glassSecondaryInk.withAlphaComponent(0.45)
+                } else if isHi {
+                    fg = theme.onTint
+                } else if item.isDestructive {
+                    fg = theme.danger
+                } else {
+                    fg = theme.glassInk
+                }
+
+                if item.isChecked == true {
+                    let ckRect = CGRect(x: 13.5, y: r.midY - 4.5, width: 9.5, height: 9.5)
+                    KeelDrawing.drawCheckmark(in: ckRect, lineWidth: 1.6, color: fg)
+                }
+
+                var trailReserved: CGFloat = 16
+                if let key = item.shortcutText, !key.isEmpty {
+                    let keyW = KeelTypography.measureSingleLine(key, font: font).width
+                    let keyRect = CGRect(x: rect.width - 16 - keyW, y: r.minY, width: keyW + 2, height: r.height)
+                    let keyColor = isHi ? theme.onTint : theme.glassInk.withAlphaComponent(0.50)
+                    KeelTypography.drawSingleLine(key, in: keyRect, font: font, color: keyColor, alignment: .right)
+                    trailReserved = 16 + keyW + 14
+                } else if item.hasSubmenu {
+                    let chevRect = CGRect(x: rect.width - 24, y: r.midY - 5, width: 8, height: 10)
+                    KeelDrawing.drawChevron(direction: .right, in: chevRect, lineWidth: 1.4, color: isHi ? theme.onTint : theme.glassSecondaryInk)
+                    trailReserved = 30
+                }
+
+                let titleRect = CGRect(
+                    x: leadX,
+                    y: r.minY,
+                    width: max(0, rect.width - leadX - trailReserved),
+                    height: r.height
+                )
+                KeelTypography.drawSingleLine(item.title, in: titleRect, font: font, color: fg, alignment: .left)
+            }
+        }
+    }
+}

@@ -23,6 +23,10 @@ let package = Package(
         .library(
             name: "KeelCore",
             targets: ["KeelCore"]
+        ),
+        .library(
+            name: "KeelUI",
+            targets: ["KeelUI"]
         )
     ],
     targets: [
@@ -56,6 +60,13 @@ let package = Package(
                 .swiftLanguageMode(.v6)
             ]
         ),
+        .target(
+            name: "KeelUI",
+            dependencies: ["KeelDomain", "KeelCore"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
         .testTarget(
             name: "KeelDomainTests",
             dependencies: ["KeelDomain"],
@@ -80,6 +91,13 @@ let package = Package(
         .testTarget(
             name: "KeelCoreTests",
             dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "KeelUITests",
+            dependencies: ["KeelDomain", "KeelCore", "KeelUI"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
