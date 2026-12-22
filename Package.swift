@@ -31,6 +31,15 @@ let package = Package(
         .executable(
             name: "KeelApp",
             targets: ["KeelApp"]
+        ),
+        // T09 — IB Wire & Mock Transport
+        .library(
+            name: "KeelWire",
+            targets: ["KeelWire"]
+        ),
+        .library(
+            name: "KeelMock",
+            targets: ["KeelMock"]
         )
     ],
     targets: [
@@ -116,6 +125,28 @@ let package = Package(
         .testTarget(
             name: "KeelAppTests",
             dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI", "KeelApp"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        // T09 — IB Wire & Mock Transport
+        .target(
+            name: "KeelWire",
+            dependencies: ["KeelDomain"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .target(
+            name: "KeelMock",
+            dependencies: ["KeelDomain", "KeelWire"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "KeelWireTests",
+            dependencies: ["KeelDomain", "KeelWire", "KeelMock"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
