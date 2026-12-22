@@ -1,0 +1,687 @@
+import AppKit
+import KeelCore
+import KeelDomain
+import KeelUI
+
+/// Portfolio `What-If` beta-weighted stress bar & Core Graphics `−20%..+20%` P&L curve (`PLAN.md` A02, `portfolio-whatif-dark.png`, `account.html` / `account.css` / `account.js`).
+@MainActor
+public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
+    public static let preferredBarHeight: CGFloat = 250
+
+    public var viewModel: WhatIfStressViewModel {
+        didSet {
+            syncFromViewModel()
+        }
+    }
+
+    public var localizer: Localizer {
+        didSet {
+            syncLocalizedTitles()
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    public var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            resetButton.theme = theme
+            closeButton.theme = theme
+            moveField.theme = theme
+            sliderView.theme = theme
+            for btn in presetButtons { btn.theme = theme }
+            wholeAccountButton.theme = theme
+            plotCanvasView.theme = theme
+            needsDisplay = true
+        }
+    }
+
+    public var onChangeMovePercent: ((Double) -> Void)?
+    public var onTypeMoveText: ((String) -> Void)?
+    public var onCommitMoveText: (() -> Void)?
+    public var onNudgeMove: ((_ direction: Int, _ isShift: Bool) -> Void)?
+    public var onResetMove: (() -> Void)?
+    public var onCloseWhatIf: (() -> Void)?
+    public var onSelectWholeAccount: (() -> Void)?
+    public var onSelectContributorPosition: ((String) -> Void)?
+
+    private let resetButton: KeelButton
+    private let closeButton: KeelButton
+    private let moveField: KeelTextField
+    private let sliderView: WhatIfSliderView
+    private var presetButtons: [KeelButton] = []
+    private let wholeAccountButton: KeelButton
+    private let plotCanvasView: WhatIfPlotCanvasView
+
+    private var leftColFrame: CGRect = .zero
+    private var midColFrame: CGRect = .zero
+    private var rightColFrame: CGRect = .zero
+    private var contributorRowFrames: [(id: String, rect: CGRect)] = []
+    private var hoveredContributorId: String?
+    private var trackingAreaRef: NSTrackingArea?
+
+    public init(
+        viewModel: WhatIfStressViewModel,
+        localizer: Localizer = .english,
+        theme: KeelTheme = .default
+    ) {
+        self.viewModel = viewModel
+        self.localizer = localizer
+        self.theme = theme
+
+        self.resetButton = KeelButton(
+            title: localizer.string("portfolio.whatif.reset"),
+            role: .standard,
+            size: .small,
+            theme: theme
+        )
+        self.closeButton = KeelButton(
+            title: localizer.string("portfolio.whatif.close"),
+            role: .standard,
+            size: .small,
+            theme: theme
+        )
+        self.moveField = KeelTextField(
+            text: viewModel.moveInputText,
+            accessibilityLabel: localizer.string("portfolio.whatif.marketMove"),
+            size: .small,
+            alignment: .right,
+            theme: theme
+        )
+        self.sliderView = WhatIfSliderView(
+            progressPercent: viewModel.sliderProgressPercent,
+            theme: theme
+        )
+        self.wholeAccountButton = KeelButton(
+            title: localizer.string("portfolio.whatif.wholeAccount"),
+            role: .standard,
+            size: .mini,
+            theme: theme
+        )
+        self.plotCanvasView = WhatIfPlotCanvasView(viewModel: viewModel, theme: theme)
+
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(localizer.string("portfolio.whatif.title"))
+
+        addSubview(resetButton)
+        addSubview(closeButton)
+        addSubview(moveField)
+        addSubview(sliderView)
+        addSubview(wholeAccountButton)
+        addSubview(plotCanvasView)
+
+        resetButton.onAction = { [weak self] in self?.onResetMove?() }
+        closeButton.onAction = { [weak self] in self?.onCloseWhatIf?() }
+        wholeAccountButton.onAction = { [weak self] in self?.onSelectWholeAccount?() }
+
+        moveField.onTextChanged = { [weak self] txt in
+            self?.onTypeMoveText?(txt)
+        }
+        moveField.onCommit = { [weak self] _ in
+            self?.onCommitMoveText?()
+        }
+        moveField.onCancel = { [weak self] in
+            self?.onCloseWhatIf?()
+        }
+        sliderView.onScrubMovePercent = { [weak self] pct in
+            self?.onChangeMovePercent?(pct)
+        }
+        plotCanvasView.onScrubMovePercent = { [weak self] pct in
+            self?.onChangeMovePercent?(pct)
+        }
+
+        rebuildPresetButtons()
+        syncFromViewModel()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    private func syncLocalizedTitles() {
+        resetButton.title = localizer.string("portfolio.whatif.reset")
+        closeButton.title = localizer.string("portfolio.whatif.close")
+        wholeAccountButton.title = localizer.string("portfolio.whatif.wholeAccount")
+        setAccessibilityLabel(localizer.string("portfolio.whatif.title"))
+    }
+
+    private func rebuildPresetButtons() {
+        for btn in presetButtons { btn.removeFromSuperview() }
+        presetButtons.removeAll()
+        for step in viewModel.presetSteps {
+            let moveVal = step.movePercent
+            let btn = KeelButton(
+                title: step.label,
+                role: step.isSelected ? .primary : .standard,
+                size: .small,
+                theme: theme,
+                onAction: { [weak self] in
+                    self?.onChangeMovePercent?(moveVal)
+                }
+            )
+            addSubview(btn)
+            presetButtons.append(btn)
+        }
+    }
+
+    private func syncFromViewModel() {
+        if moveField.text != viewModel.moveInputText {
+            moveField.text = viewModel.moveInputText
+        }
+        sliderView.progressPercent = viewModel.sliderProgressPercent
+        if presetButtons.count != viewModel.presetSteps.count {
+            rebuildPresetButtons()
+        } else {
+            for (idx, step) in viewModel.presetSteps.enumerated() {
+                presetButtons[idx].title = step.label
+                presetButtons[idx].role = step.isSelected ? .primary : .standard
+            }
+        }
+        wholeAccountButton.isHidden = (viewModel.focusUnderlyingSymbol == nil)
+        plotCanvasView.viewModel = viewModel
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override public func layout() {
+        super.layout()
+        let padX: CGFloat = 12
+        let padY: CGFloat = 10
+        let gap: CGFloat = 16
+        let innerW = max(240, bounds.width - padX * 2)
+        let innerH = max(120, bounds.height - padY * 2)
+
+        let leftW = min(268, max(210, floor(innerW * 0.24)))
+        let rightW = min(268, max(210, floor(innerW * 0.24)))
+        let midW = max(180, innerW - leftW - rightW - gap * 2)
+
+        leftColFrame = CGRect(x: padX, y: padY, width: leftW, height: innerH)
+        midColFrame = CGRect(x: leftColFrame.maxX + gap, y: padY, width: midW, height: innerH)
+        rightColFrame = CGRect(x: midColFrame.maxX + gap, y: padY, width: rightW, height: innerH)
+
+        // Left column controls
+        let closeSize = closeButton.intrinsicContentSize
+        let resetSize = resetButton.intrinsicContentSize
+        closeButton.frame = CGRect(x: leftColFrame.maxX - closeSize.width, y: leftColFrame.minY, width: closeSize.width, height: 22)
+        resetButton.frame = CGRect(x: closeButton.frame.minX - 6 - resetSize.width, y: leftColFrame.minY, width: resetSize.width, height: 22)
+
+        moveField.frame = CGRect(x: leftColFrame.maxX - 16 - 72, y: leftColFrame.minY + 30, width: 72, height: 22)
+        sliderView.frame = CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 60, width: leftColFrame.width, height: 20)
+
+        if !presetButtons.isEmpty {
+            let btnGap: CGFloat = 6
+            let btnW = floor((leftColFrame.width - btnGap * CGFloat(presetButtons.count - 1)) / CGFloat(presetButtons.count))
+            var bx = leftColFrame.minX
+            for (idx, btn) in presetButtons.enumerated() {
+                let w = (idx == presetButtons.count - 1) ? max(36, leftColFrame.maxX - bx) : btnW
+                btn.frame = CGRect(x: bx, y: leftColFrame.minY + 102, width: w, height: 22)
+                bx += w + btnGap
+            }
+        }
+
+        // Middle column chart
+        if !wholeAccountButton.isHidden {
+            let waSize = wholeAccountButton.intrinsicContentSize
+            wholeAccountButton.frame = CGRect(
+                x: midColFrame.maxX - waSize.width,
+                y: midColFrame.minY,
+                width: waSize.width,
+                height: waSize.height
+            )
+        }
+        let plotTop = midColFrame.minY + 22
+        let plotH = max(90, midColFrame.height - 22 - 18)
+        plotCanvasView.frame = CGRect(x: midColFrame.minX, y: plotTop, width: midColFrame.width, height: plotH)
+
+        // Right column contributor hit rects
+        contributorRowFrames.removeAll()
+        var cy = rightColFrame.minY + 42
+        for contrib in viewModel.topContributors {
+            let r = CGRect(x: rightColFrame.minX, y: cy, width: rightColFrame.width, height: 22)
+            contributorRowFrames.append((contrib.id, r))
+            cy += 23
+        }
+    }
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override public func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let hit = contributorRowFrames.first(where: { $0.rect.contains(pt) })?.id
+        if hit != hoveredContributorId {
+            hoveredContributorId = hit
+            needsDisplay = true
+        }
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        if hoveredContributorId != nil {
+            hoveredContributorId = nil
+            needsDisplay = true
+        }
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if let hit = contributorRowFrames.first(where: { $0.rect.contains(pt) }) {
+            onSelectContributorPosition?(hit.id)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    private func color(for tone: SemanticValueTone) -> NSColor {
+        switch tone {
+        case .neutral: return theme.text
+        case .positive: return theme.rise
+        case .negative: return theme.fall
+        case .warning: return theme.warning
+        case .critical: return theme.danger
+        }
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        theme.panel.setFill()
+        bounds.fill()
+
+        // Top hairline (`hair-t`)
+        let topRule = NSBezierPath()
+        topRule.lineWidth = 0.75
+        topRule.move(to: CGPoint(x: 0, y: 0.5))
+        topRule.line(to: CGPoint(x: bounds.width, y: 0.5))
+        theme.line.setStroke()
+        topRule.stroke()
+
+        let headFont = KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
+        let bodyFont = KeelTypography.font(.body, tabularDigits: false)
+        let calloutFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
+        let subFont = KeelTypography.font(.subheadline, tabularDigits: true)
+        let numFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: true)
+        let bigNumFont = KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true)
+
+        // Left Column labels
+        let titleMaxX = max(leftColFrame.minX, resetButton.frame.minX - 6)
+        KeelTypography.drawSingleLine(
+            localizer.string("portfolio.whatif.title"),
+            in: CGRect(x: leftColFrame.minX, y: leftColFrame.minY, width: titleMaxX - leftColFrame.minX, height: 22),
+            font: headFont,
+            color: theme.text,
+            alignment: .left
+        )
+        KeelTypography.drawSingleLine(
+            localizer.string("portfolio.whatif.marketMove"),
+            in: CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 30, width: max(0, moveField.frame.minX - leftColFrame.minX - 6), height: 22),
+            font: bodyFont,
+            color: theme.text,
+            alignment: .left
+        )
+        KeelTypography.drawSingleLine(
+            "%",
+            in: CGRect(x: moveField.frame.maxX + 4, y: leftColFrame.minY + 30, width: 14, height: 22),
+            font: bodyFont,
+            color: theme.muted,
+            alignment: .left
+        )
+
+        // Slider tick labels (`−20%`, `0`, `+20%`)
+        let ticksY = leftColFrame.minY + 83
+        KeelTypography.drawSingleLine("\(KeelFormat.minusSign)20%", in: CGRect(x: leftColFrame.minX, y: ticksY, width: 44, height: 14), font: subFont, color: theme.muted, alignment: .left)
+        KeelTypography.drawSingleLine("0", in: CGRect(x: leftColFrame.midX - 16, y: ticksY, width: 32, height: 14), font: subFont, color: theme.muted, alignment: .center)
+        KeelTypography.drawSingleLine("+20%", in: CGRect(x: leftColFrame.maxX - 44, y: ticksY, width: 44, height: 14), font: subFont, color: theme.muted, alignment: .right)
+
+        // Provenance caption
+        let provRect = CGRect(
+            x: leftColFrame.minX,
+            y: leftColFrame.minY + 132,
+            width: leftColFrame.width,
+            height: max(0, leftColFrame.maxY - (leftColFrame.minY + 132))
+        )
+        KeelTypography.drawWrapped(
+            localizer.string("portfolio.whatif.provenance"),
+            in: provRect,
+            style: .subheadline,
+            color: theme.muted,
+            alignment: .left
+        )
+
+        // Middle Column chart title & bottom X ticks
+        let chartTitleMaxW = wholeAccountButton.isHidden
+            ? midColFrame.width
+            : max(0, wholeAccountButton.frame.minX - midColFrame.minX - 8)
+        KeelTypography.drawSingleLine(
+            viewModel.chartTitle,
+            in: CGRect(x: midColFrame.minX, y: midColFrame.minY, width: chartTitleMaxW, height: 18),
+            font: calloutFont,
+            color: theme.text,
+            alignment: .left
+        )
+
+        let bottomAxisY = plotCanvasView.frame.maxY + 3
+        KeelTypography.drawSingleLine("\(KeelFormat.minusSign)20%", in: CGRect(x: midColFrame.minX, y: bottomAxisY, width: 48, height: 14), font: subFont, color: theme.muted, alignment: .left)
+        KeelTypography.drawSingleLine(
+            localizer.string("portfolio.whatif.marketMove"),
+            in: CGRect(x: midColFrame.midX - 60, y: bottomAxisY, width: 120, height: 14),
+            font: KeelTypography.font(.subheadline, tabularDigits: false),
+            color: theme.muted,
+            alignment: .center
+        )
+        KeelTypography.drawSingleLine("+20%", in: CGRect(x: midColFrame.maxX - 48, y: bottomAxisY, width: 48, height: 14), font: subFont, color: theme.muted, alignment: .right)
+
+        // Right Column summary, Largest contributors, & Margin after
+        let pnlAtText = localizer.format("portfolio.whatif.pnlAt", viewModel.formattedMoveLabel)
+        let totalW = KeelTypography.measureSingleLine(viewModel.totalPnLText, font: bigNumFont).width + 6
+        KeelTypography.drawSingleLine(
+            pnlAtText,
+            in: CGRect(x: rightColFrame.minX, y: rightColFrame.minY, width: max(0, rightColFrame.width - totalW - 6), height: 20),
+            font: bodyFont,
+            color: theme.muted,
+            alignment: .left
+        )
+        KeelTypography.drawSingleLine(
+            viewModel.totalPnLText,
+            in: CGRect(x: rightColFrame.maxX - totalW, y: rightColFrame.minY, width: totalW, height: 20),
+            font: bigNumFont,
+            color: color(for: viewModel.totalTone),
+            alignment: .right
+        )
+
+        KeelTypography.drawSingleLine(
+            localizer.string("portfolio.whatif.largestContributors"),
+            in: CGRect(x: rightColFrame.minX, y: rightColFrame.minY + 25, width: rightColFrame.width, height: 14),
+            font: KeelTypography.font(.subheadline, tabularDigits: false),
+            color: theme.muted,
+            alignment: .left
+        )
+
+        for (idx, contrib) in viewModel.topContributors.enumerated() where idx < contributorRowFrames.count {
+            let rowRect = contributorRowFrames[idx].rect
+            if contrib.isFocused {
+                KeelDrawing.fillRoundedRect(rowRect, radius: 5, color: theme.selectionSoft)
+            } else if hoveredContributorId == contrib.id {
+                KeelDrawing.fillRoundedRect(rowRect, radius: 5, color: theme.hoverOverlay)
+            }
+
+            let shareW: CGFloat = 40
+            let pnlW = KeelTypography.measureSingleLine(contrib.formattedPnL, font: numFont).width + 6
+            let labelW = max(0, rowRect.width - 8 - shareW - pnlW - 8)
+            KeelTypography.drawSingleLine(
+                contrib.label,
+                in: CGRect(x: rowRect.minX + 4, y: rowRect.minY, width: labelW, height: rowRect.height),
+                font: bodyFont,
+                color: theme.text,
+                alignment: .left
+            )
+            KeelTypography.drawSingleLine(
+                contrib.formattedPnL,
+                in: CGRect(x: rowRect.maxX - 4 - shareW - pnlW, y: rowRect.minY, width: pnlW, height: rowRect.height),
+                font: numFont,
+                color: color(for: contrib.tone),
+                alignment: .right
+            )
+            KeelTypography.drawSingleLine(
+                contrib.shareText,
+                in: CGRect(x: rowRect.maxX - 4 - shareW, y: rowRect.minY, width: shareW, height: rowRect.height),
+                font: numFont,
+                color: theme.muted,
+                alignment: .right
+            )
+        }
+
+        var marginY = (contributorRowFrames.last?.rect.maxY ?? (rightColFrame.minY + 42)) + 8
+        KeelTypography.drawSingleLine(
+            localizer.string("portfolio.whatif.marginAfter"),
+            in: CGRect(x: rightColFrame.minX, y: marginY, width: rightColFrame.width, height: 14),
+            font: KeelTypography.font(.subheadline, tabularDigits: false),
+            color: theme.muted,
+            alignment: .left
+        )
+        marginY += 16
+
+        for after in viewModel.afterAccountMetrics {
+            let valW = KeelTypography.measureSingleLine(after.formattedValue, font: numFont).width + 6
+            KeelTypography.drawSingleLine(
+                after.caption,
+                in: CGRect(x: rightColFrame.minX + 4, y: marginY, width: max(0, rightColFrame.width - valW - 10), height: 21),
+                font: bodyFont,
+                color: theme.text,
+                alignment: .left
+            )
+            KeelTypography.drawSingleLine(
+                after.formattedValue,
+                in: CGRect(x: rightColFrame.maxX - 4 - valW, y: marginY, width: valW, height: 21),
+                font: numFont,
+                color: theme.text,
+                alignment: .right
+            )
+            marginY += 21
+        }
+    }
+}
+
+// MARK: - Interactive What-If Slider & Plot Canvas
+
+@MainActor
+private final class WhatIfSliderView: KeelFlippedView, KeelThemeable {
+    var progressPercent: Double {
+        didSet { needsDisplay = true }
+    }
+
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    var onScrubMovePercent: ((Double) -> Void)?
+
+    init(progressPercent: Double, theme: KeelTheme) {
+        self.progressPercent = progressPercent
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.slider)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        scrub(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        scrub(with: event)
+    }
+
+    private func scrub(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let pad: CGFloat = 7
+        let usable = max(1, bounds.width - pad * 2)
+        let frac = min(1.0, max(0.0, Double((pt.x - pad) / usable)))
+        let rawMove = frac * 40.0 - 20.0
+        onScrubMovePercent?(WhatIfEngine.clampMove(rawMove))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let pad: CGFloat = 7
+        let trackW = max(10, bounds.width - pad * 2)
+        let trackH: CGFloat = 5
+        let trackRect = CGRect(x: pad, y: bounds.midY - trackH * 0.5, width: trackW, height: trackH)
+
+        KeelDrawing.fillRoundedRect(trackRect, radius: 2.5, color: theme.sunk)
+        KeelDrawing.strokeRoundedRect(trackRect, radius: 2.5, lineWidth: 0.75, color: theme.line)
+
+        let frac = CGFloat(min(100.0, max(0.0, progressPercent)) / 100.0)
+        let knobCenterX = trackRect.minX + trackRect.width * frac
+        let fillRect = CGRect(x: trackRect.minX, y: trackRect.minY, width: max(0, knobCenterX - trackRect.minX), height: trackH)
+        if fillRect.width > 0.5 {
+            KeelDrawing.fillRoundedRect(fillRect, radius: 2.5, color: theme.tint)
+        }
+
+        let knobR: CGFloat = 7.5
+        let knobRect = CGRect(x: knobCenterX - knobR, y: bounds.midY - knobR, width: knobR * 2, height: knobR * 2)
+        KeelDrawing.fillRoundedRect(knobRect, radius: knobR, color: NSColor.white)
+        KeelDrawing.strokeRoundedRect(knobRect, radius: knobR, lineWidth: 1.0, color: theme.line)
+    }
+}
+
+@MainActor
+private final class WhatIfPlotCanvasView: KeelFlippedView, KeelThemeable {
+    var viewModel: WhatIfStressViewModel {
+        didSet { needsDisplay = true }
+    }
+
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    var onScrubMovePercent: ((Double) -> Void)?
+
+    init(viewModel: WhatIfStressViewModel, theme: KeelTheme) {
+        self.viewModel = viewModel
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(viewModel.chartTitle)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        scrub(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        scrub(with: event)
+    }
+
+    private func scrub(with event: NSEvent) {
+        guard bounds.width > 1 else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let frac = min(1.0, max(0.0, Double(pt.x / bounds.width)))
+        let rawMove = frac * 40.0 - 20.0
+        onScrubMovePercent?(WhatIfEngine.clampMove(rawMove))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds
+        guard rect.width > 10, rect.height > 10 else { return }
+
+        KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.sunk)
+        KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 0.75, color: theme.line)
+
+        let scaleX = rect.width / CGFloat(WhatIfStressViewModel.plotWidth)
+        let scaleY = rect.height / CGFloat(WhatIfStressViewModel.plotHeight)
+
+        // Horizontal P&L = 0 line (`ac-wi-zero`)
+        let zeroY = CGFloat(viewModel.zeroLineY) * scaleY
+        if zeroY >= 0, zeroY <= rect.height {
+            let zeroPath = NSBezierPath()
+            zeroPath.lineWidth = 1.0
+            zeroPath.move(to: CGPoint(x: 0, y: zeroY))
+            zeroPath.line(to: CGPoint(x: rect.width, y: zeroY))
+            theme.line.setStroke()
+            zeroPath.stroke()
+        }
+
+        // Vertical dashed current-move cursor (`ac-wi-cur`)
+        let curX = min(rect.width - 1, max(1, CGFloat(viewModel.currentMoveX) * scaleX))
+        let curPath = NSBezierPath()
+        curPath.lineWidth = 1.0
+        let dashPattern: [CGFloat] = [3, 3]
+        curPath.setLineDash(dashPattern, count: dashPattern.count, phase: 0)
+        curPath.move(to: CGPoint(x: curX, y: 2))
+        curPath.line(to: CGPoint(x: curX, y: rect.height - 2))
+        theme.accent.setStroke()
+        curPath.stroke()
+
+        // Stress P&L curve (`ac-wi-line`, `-20%..+20%`)
+        let pts = viewModel.curvePoints
+        if pts.count >= 2 {
+            let lo = pts.map(\.pnl).min() ?? 0.0
+            let hi = pts.map(\.pnl).max() ?? 0.0
+            let pad = ((hi - lo) * 0.08 > 0.001) ? ((hi - lo) * 0.08) : 1.0
+            let y0 = lo - pad
+            let y1 = hi + pad
+            let denom = max(1e-9, y1 - y0)
+
+            let curvePath = NSBezierPath()
+            curvePath.lineWidth = 1.75
+            curvePath.lineJoinStyle = .round
+            curvePath.lineCapStyle = .round
+
+            for (idx, pt) in pts.enumerated() {
+                let px = CGFloat((pt.movePercent + 20.0) / 40.0) * rect.width
+                let py = rect.height - CGFloat((pt.pnl - y0) / denom) * rect.height
+                if idx == 0 {
+                    curvePath.move(to: CGPoint(x: px, y: py))
+                } else {
+                    curvePath.line(to: CGPoint(x: px, y: py))
+                }
+            }
+            theme.text.setStroke()
+            curvePath.stroke()
+        }
+
+        // Y-axis bounds (`yHighLabel`, `yLowLabel`)
+        let boundFont = KeelTypography.font(.subheadline, tabularDigits: true)
+        KeelTypography.drawSingleLine(
+            viewModel.yHighLabel,
+            in: CGRect(x: rect.width - 76, y: 4, width: 70, height: 14),
+            font: boundFont,
+            color: theme.muted,
+            alignment: .right
+        )
+        KeelTypography.drawSingleLine(
+            viewModel.yLowLabel,
+            in: CGRect(x: rect.width - 76, y: rect.height - 18, width: 70, height: 14),
+            font: boundFont,
+            color: theme.muted,
+            alignment: .right
+        )
+
+        // Bottom current P&L pill (`ac-curl`)
+        let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
+        let pillTextW = KeelTypography.measureSingleLine(viewModel.currentCurvePnLText, font: pillFont).width
+        let pillW = pillTextW + 10
+        let pillX = min(max(4, curX - pillW * 0.5), max(4, rect.width - pillW - 4))
+        let pillRect = CGRect(x: pillX, y: rect.height - 20, width: pillW, height: 16)
+        KeelDrawing.fillRoundedRect(pillRect, radius: 4, color: theme.panel)
+        KeelDrawing.strokeRoundedRect(pillRect, radius: 4, lineWidth: 0.75, color: theme.line)
+
+        let pillColor: NSColor
+        switch viewModel.currentCurveTone {
+        case .positive: pillColor = theme.rise
+        case .negative: pillColor = theme.fall
+        case .warning: pillColor = theme.warning
+        case .critical: pillColor = theme.danger
+        case .neutral: pillColor = theme.text
+        }
+        KeelTypography.drawSingleLine(
+            viewModel.currentCurvePnLText,
+            in: pillRect,
+            font: pillFont,
+            color: pillColor,
+            alignment: .center
+        )
+    }
+}

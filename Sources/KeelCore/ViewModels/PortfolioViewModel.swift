@@ -298,6 +298,7 @@ public struct PortfolioWorkspaceState: Sendable, Hashable, Codable {
     public var lastSeenPriceByPositionId: [String: Double]
     public var flashDirectionByPositionId: [String: Int]
     public var flashTickByPositionId: [String: Int]
+    public var usesSentenceSubrows: Bool
 
     public init(
         activeTab: PortfolioTabId = .positions,
@@ -321,7 +322,8 @@ public struct PortfolioWorkspaceState: Sendable, Hashable, Codable {
         clearedRejectedOrderIds: Set<String> = [],
         lastSeenPriceByPositionId: [String: Double] = [:],
         flashDirectionByPositionId: [String: Int] = [:],
-        flashTickByPositionId: [String: Int] = [:]
+        flashTickByPositionId: [String: Int] = [:],
+        usesSentenceSubrows: Bool = false
     ) {
         self.activeTab = activeTab
         self.assetFilter = assetFilter
@@ -345,6 +347,7 @@ public struct PortfolioWorkspaceState: Sendable, Hashable, Codable {
         self.lastSeenPriceByPositionId = lastSeenPriceByPositionId
         self.flashDirectionByPositionId = flashDirectionByPositionId
         self.flashTickByPositionId = flashTickByPositionId
+        self.usesSentenceSubrows = usesSentenceSubrows
     }
 }
 
@@ -1900,7 +1903,7 @@ extension KeelStore {
         )
 
         let editMode = portfolioState.isInlineEditColumnsVisible && (scenario == nil)
-        let sentenceMode = (settings.orderWording == .long) && (scenario == nil)
+        let sentenceMode = portfolioState.usesSentenceSubrows && (scenario == nil)
         let activeDrag = portfolioState.columnDrag
         let dragSourceCol = (activeDrag?.hasExceededThreshold == true) ? activeDrag?.column : nil
 
@@ -2808,7 +2811,7 @@ extension KeelStore {
     ) -> PortfolioOrdersTabViewModel {
         let filterSym = portfolioState.orderSymbolFilter
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
-        let sentenceMode = (settings.orderWording == .long)
+        let sentenceMode = portfolioState.usesSentenceSubrows
         let ownClientId = gatewayInfo?.clientId ?? 0
 
         let filteredWorking = workingOrders.filter { filterSym == nil || $0.contract.symbol == filterSym }
@@ -3702,5 +3705,139 @@ extension KeelStore {
             emptyText: emptyText,
             footerGuidanceNote: note
         )
+    }
+
+    // MARK: - A02 Synchronous Portfolio Projection & Cancel Alert Presentation
+
+    /// Builds `PortfolioViewModel` synchronously on `@MainActor` so off-screen snapshots and synchronous UI observer ticks
+    /// never lag behind by an async actor hop, merging `cachedLedgerGroups` (when loaded from `OrderLedger`) with `liveExecutions`.
+    public func portfolioViewModelImmediate(
+        cachedLedgerGroups: [TradeDayFillGroup]? = nil
+    ) -> PortfolioViewModel {
+        let currentTD = currentReferenceTradeDate()
+        let allGroups = resolveSynchronousFillGroups(
+            cachedLedgerGroups: cachedLedgerGroups,
+            currentTradeDate: currentTD
+        )
+        let fillGroupsForRange = Self.filterFillGroups(
+            allGroups,
+            range: portfolioState.fillRange,
+            currentTradeDate: currentTD
+        )
+        let todayFillGroups = Self.filterFillGroups(
+            allGroups,
+            range: .today,
+            currentTradeDate: currentTD
+        )
+        let hasOlderStatement = allGroups.contains {
+            $0.tradeDate < currentTD && $0.source == .ibStatement
+        }
+        let showStmtHint = (portfolioState.fillRange == .sevenDays || portfolioState.fillRange == .all)
+            && (!hasOlderStatement || settings.flexQueryId.isEmpty)
+
+        return buildPortfolioViewModel(
+            fillGroupsForRange: fillGroupsForRange,
+            todayFillGroups: todayFillGroups,
+            showStatementHint: showStmtHint,
+            currentTradeDate: currentTD
+        )
+    }
+
+    /// Presents a Portfolio confirmation alert overlay (e.g. `CancelOrderAlert` with full order sentence and zero default Return button, `LIQUID-GLASS-RULES.md` R5).
+    public func presentPortfolioConfirmationAlert(_ alert: ConfirmationAlertOverlay) {
+        presentT16ConfirmationAlert(alert)
+    }
+
+    /// Posts an inline feedback note in the `orders` notice area and immediately refreshes `undoSnapshot` (`portfolio-with-option`).
+    public func postPortfolioOrdersNote(_ text: String, kind: InlineNoteKind = .info) async {
+        await undoStack.postNote(in: .orders, text: text, kind: kind)
+        await refreshT16UndoAndWatchlists()
+    }
+
+    /// Opens the Order Window (`OrderDraft` sheet, never 1-click transmitting) pre-filled for any stock, ETF, or listed option `Contract` (`PLAN.md` A02).
+    @discardableResult
+    public func openPortfolioContractOrderTicket(
+        contract: Contract,
+        side: OrderSide,
+        orderType: String = "LMT",
+        quantity: Int = 1
+    ) -> Bool {
+        guard contract.kind != .index else { return false }
+        if contract.kind != .option {
+            let menuType: OrderMenuEntryId = (orderType == "STP") ? .stop : .limit
+            return openOrderTicket(
+                symbol: contract.symbol,
+                side: side,
+                menuOrderType: menuType,
+                quantity: max(1, quantity)
+            )
+        }
+        let gate = currentTradeGate(forSymbol: contract.symbol)
+        guard gate.isAllowed else {
+            raiseT16GateAlert(gate.reason)
+            return false
+        }
+        registerT16Contract(contract)
+        let q = quote(for: contract)
+        let defaultPx = (side == .buy) ? (q?.ask ?? q?.last) : (q?.bid ?? q?.last)
+        let draft = OrderDraft(
+            contract: contract,
+            side: side,
+            orderType: orderType,
+            sizeMode: .shares,
+            quantity: max(1, quantity),
+            riskDollars: settings.defaultRiskPerTradeUSD,
+            limitPrice: orderType == "LMT" ? defaultPx : nil,
+            stopPrice: orderType == "STP" ? defaultPx : nil,
+            tif: settings.defaultTimeInForce,
+            tradingHours: settings.defaultTradingHours,
+            isTouched: true
+        )
+        activateT16OrderDraft(draft, removeParkedKey: contract.id)
+        return true
+    }
+
+    private func resolveSynchronousFillGroups(
+        cachedLedgerGroups: [TradeDayFillGroup]?,
+        currentTradeDate: TradeDate
+    ) -> [TradeDayFillGroup] {
+        var byExecId: [String: OrderExecution] = [:]
+        if let cachedLedgerGroups {
+            for group in cachedLedgerGroups {
+                for row in group.rows {
+                    byExecId[row.execution.execId.lowercased()] = row.execution
+                }
+            }
+        }
+        for exec in liveExecutions {
+            let key = exec.execId.lowercased()
+            if byExecId[key] == nil {
+                byExecId[key] = exec
+            }
+        }
+
+        var rowsByDate: [TradeDate: [LedgerFillRow]] = [:]
+        for exec in byExecId.values {
+            let td = OrderLedger.tradeDate(for: exec.contract, at: exec.timestamp)
+            let sess = OrderLedger.session(for: exec.contract, at: exec.timestamp)
+            rowsByDate[td, default: []].append(LedgerFillRow(execution: exec, tradeDate: td, session: sess))
+        }
+
+        return rowsByDate.keys.sorted(by: >).map { date in
+            let sortedRows = (rowsByDate[date] ?? []).sorted { $0.execution.timestamp > $1.execution.timestamp }
+            return TradeDayFillGroup(tradeDate: date, rows: sortedRows, currentTradeDate: currentTradeDate)
+        }
+    }
+
+    private static func filterFillGroups(
+        _ groups: [TradeDayFillGroup],
+        range: FillHistoryRange,
+        currentTradeDate: TradeDate
+    ) -> [TradeDayFillGroup] {
+        guard let maxDays = range.maxCalendarDaysBack else { return groups }
+        return groups.filter { group in
+            let daysBack = currentTradeDate.calendarDays(from: group.tradeDate)
+            return daysBack >= 0 && daysBack < maxDays
+        }
     }
 }

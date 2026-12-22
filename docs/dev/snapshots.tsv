@@ -11,3 +11,17 @@ A01	menu-edit
 A01	menu-view
 A01	menu-trade
 A01	menu-window
+A02	portfolio-positions
+A02	portfolio-orders
+A02	portfolio-filled
+A02	portfolio-cancelled
+A02	portfolio-gallery
+A02	portfolio-whatif
+A02	portfolio-margin-outlook
+A02	portfolio-columns
+A02	portfolio-modify-popover
+A02	portfolio-order-menu
+A02	portfolio-cancel-order
+A02	portfolio-position-menu
+A02	portfolio-with-option
+A02	portfolio-option-menu

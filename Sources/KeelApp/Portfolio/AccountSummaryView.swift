@@ -1,0 +1,501 @@
+import AppKit
+import KeelCore
+import KeelDomain
+import KeelUI
+
+/// Portfolio Account Summary header (`PLAN.md` A02, `FEATURE-SPEC.md` §2, `account.html` / `account.css` / `account.js`).
+///
+/// Renders:
+/// - 6 hero account tiles (`Net liquidation`, `Day P&L`, `Unrealized`, `Realized today`, `Excess liquidity` with `25%/10%` cushion bar, `Buying power`)
+///   with What-If `"→ ..."` scenario projections and the trailing 3-minute `asOf` freshness stamp (reflowing into 3 columns beside Docked Peek).
+/// - Collapsible 7 secondary detail figures (`Cash` / `Cash (margin loan)`, `Stock value`, `Option value`, `Initial margin`, `Maintenance margin`, `Leverage`, `Accrued dividends`).
+/// - Optional first-visit Quick Look hint bar (`shell-portfolio-light.png`, `Q-Peek.src.html` line 296).
+@MainActor
+public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
+    public var viewModel: AccountHeaderViewModel {
+        didSet {
+            rebuildControlsAndMetrics()
+        }
+    }
+
+    public var isQuickLookHintVisible: Bool {
+        didSet {
+            hintNoteView.isHidden = !isQuickLookHintVisible
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    public var quickLookHintText: String {
+        didSet {
+            syncHintModel()
+        }
+    }
+
+    public var hideHintAccessibilityLabel: String {
+        didSet {
+            syncHintModel()
+        }
+    }
+
+    public var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            cushionMeterView.theme = theme
+            hintNoteView.theme = theme
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    /// Invoked when the user clicks `Excess liquidity` or `Buying power` to toggle the `Margin Outlook` popover.
+    public var onToggleMarginOutlook: ((_ tileId: AccountFigureId, _ tileRectInSelf: CGRect) -> Void)?
+    public var onToggleDetailsExpanded: ((Bool) -> Void)?
+    public var onDismissQuickLookHint: (() -> Void)?
+
+    private let cushionMeterView: KeelMeterView
+    private let hintNoteView: KeelNoteBarView
+
+    private var computedTileRects: [AccountFigureId: CGRect] = [:]
+    private var computedStampRect: CGRect = .zero
+    private var computedDetailItemsLayout: [(item: AccountDetailFigureViewModel, rect: CGRect)] = []
+    private var detailDisclosureRect: CGRect = .zero
+    private var hoveredTileId: AccountFigureId?
+    private var trackingAreaRef: NSTrackingArea?
+
+    public init(
+        viewModel: AccountHeaderViewModel,
+        isQuickLookHintVisible: Bool = true,
+        quickLookHintText: String,
+        hideHintAccessibilityLabel: String,
+        theme: KeelTheme = .default
+    ) {
+        self.viewModel = viewModel
+        self.isQuickLookHintVisible = isQuickLookHintVisible
+        self.quickLookHintText = quickLookHintText
+        self.hideHintAccessibilityLabel = hideHintAccessibilityLabel
+        self.theme = theme
+        self.cushionMeterView = KeelMeterView(
+            value: 0,
+            maximum: 100,
+            tone: .normal,
+            theme: theme
+        )
+        self.hintNoteView = KeelNoteBarView(
+            model: KeelNoteBarModel(
+                text: quickLookHintText,
+                tone: .neutral,
+                leadingSymbolName: "eye",
+                dismissAccessibilityLabel: hideHintAccessibilityLabel,
+                showsDismissButton: true
+            ),
+            theme: theme
+        )
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Account summary")
+
+        addSubview(cushionMeterView)
+        addSubview(hintNoteView)
+        hintNoteView.isHidden = !isQuickLookHintVisible
+        hintNoteView.onDismiss = { [weak self] in
+            self?.onDismissQuickLookHint?()
+        }
+        rebuildControlsAndMetrics()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    private func syncHintModel() {
+        hintNoteView.model = KeelNoteBarModel(
+            text: quickLookHintText,
+            tone: .neutral,
+            leadingSymbolName: "eye",
+            dismissAccessibilityLabel: hideHintAccessibilityLabel,
+            showsDismissButton: true
+        )
+    }
+
+    private func rebuildControlsAndMetrics() {
+        if let excessTile = viewModel.tiles.first(where: { $0.id == .excessLiquidity }),
+           let barPct = excessTile.cushionBarPercent,
+           let band = excessTile.cushionBand {
+            cushionMeterView.isHidden = false
+            cushionMeterView.value = barPct
+            cushionMeterView.maximum = 100.0
+            switch band {
+            case .comfortable: cushionMeterView.tone = .normal
+            case .watch: cushionMeterView.tone = .warning
+            case .low: cushionMeterView.tone = .critical
+            }
+            cushionMeterView.captionText = excessTile.cushionBandWord
+        } else {
+            cushionMeterView.isHidden = true
+        }
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    /// Returns the bounding box of a hero account tile in `AccountSummaryView` coordinates.
+    public func tileFrame(for figureId: AccountFigureId) -> CGRect? {
+        computedTileRects[figureId]
+    }
+
+    /// Computes exact height needed for `width` (`76 pt` tiles in single row, or wrapped 3-up beside Docked Peek, + detail lines + optional hint bar).
+    public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        let innerW = max(240, width - 28)
+        let isCompactWrap = innerW < 760
+        let tilesH: CGFloat = isCompactWrap ? 136 : 76
+
+        let detailH: CGFloat
+        if viewModel.isDetailsExpanded {
+            let rows = measureDetailRows(availableWidth: innerW - 22)
+            detailH = 4 + CGFloat(max(1, rows.rowCount)) * 19 + 8
+        } else {
+            detailH = 22
+        }
+
+        let hintH: CGFloat = isQuickLookHintVisible ? 36 : 0
+        return tilesH + detailH + hintH
+    }
+
+    private func measureDetailRows(availableWidth: CGFloat) -> (
+        placements: [(item: AccountDetailFigureViewModel, rect: CGRect)],
+        rowCount: Int
+    ) {
+        let capFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+        let valFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+        var placements: [(item: AccountDetailFigureViewModel, rect: CGRect)] = []
+        var cursorX: CGFloat = 0
+        var rowIndex = 0
+        let lineH: CGFloat = 18
+        let rowStep: CGFloat = 19
+        let maxW = max(160, availableWidth)
+
+        for item in viewModel.detailFigures {
+            let capW = KeelTypography.measureSingleLine(item.caption, font: capFont).width
+            let valW = KeelTypography.measureSingleLine(item.formattedValue, font: valFont).width
+            let itemW = ceil(capW + 5 + valW)
+            if cursorX > 0 && (cursorX + itemW > maxW) {
+                rowIndex += 1
+                cursorX = 0
+            }
+            let rect = CGRect(x: cursorX, y: CGFloat(rowIndex) * rowStep, width: itemW, height: lineH)
+            placements.append((item, rect))
+            cursorX += itemW + 12
+        }
+        return (placements, rowIndex + 1)
+    }
+
+    override public func layout() {
+        super.layout()
+        let padX: CGFloat = 14
+        let innerW = max(200, bounds.width - padX * 2)
+        let isCompactWrap = innerW < 760
+
+        computedTileRects.removeAll()
+        let tiles = viewModel.tiles
+
+        var yCursor: CGFloat = 0
+        if isCompactWrap {
+            // Docked Peek 3-column wrap (`Q-Peek.src.html` `.pk-dock .pk-tiles`)
+            let cols = 3
+            let colW = floor(innerW / CGFloat(cols))
+            let rowH: CGFloat = 54
+            let topPad: CGFloat = 6
+            for (idx, tile) in tiles.enumerated() {
+                let r = idx / cols
+                let c = idx % cols
+                let w = (c == cols - 1) ? (innerW - colW * CGFloat(cols - 1)) : colW
+                let rect = CGRect(
+                    x: padX + CGFloat(c) * colW,
+                    y: topPad + CGFloat(r) * (rowH + 4),
+                    width: w,
+                    height: rowH
+                )
+                computedTileRects[tile.id] = rect
+            }
+            let rowsUsed = max(1, (tiles.count + cols - 1) / cols)
+            let stampY = topPad + CGFloat(rowsUsed) * (rowH + 4)
+            computedStampRect = CGRect(x: padX + 4, y: stampY, width: innerW - 8, height: 18)
+            yCursor = 136
+        } else {
+            let stampW: CGFloat = 128
+            let tilesAvailW = max(180, innerW - stampW)
+            let weights: [CGFloat] = tiles.enumerated().map { idx, _ in idx == 0 ? 1.25 : 1.0 }
+            let weightSum = max(1.0, weights.reduce(0, +))
+            var x = padX
+            for (idx, tile) in tiles.enumerated() {
+                let w = (idx == tiles.count - 1)
+                    ? max(40, padX + tilesAvailW - x)
+                    : floor(tilesAvailW * (weights[idx] / weightSum))
+                let rect = CGRect(x: x, y: 0, width: w, height: 76)
+                computedTileRects[tile.id] = rect
+                x += w
+            }
+            computedStampRect = CGRect(x: padX + tilesAvailW, y: 0, width: stampW, height: 76)
+            yCursor = 76
+        }
+
+        if !cushionMeterView.isHidden, let exRect = computedTileRects[.excessLiquidity] {
+            let hasScen = (viewModel.tiles.first(where: { $0.id == .excessLiquidity })?.scenarioProjectionText != nil)
+            let meterY = hasScen ? (exRect.maxY - 16) : (exRect.minY + exRect.height * 0.5 + 12)
+            let meterW = min(max(60, exRect.width - 24), 144)
+            cushionMeterView.frame = CGRect(x: exRect.minX + 12, y: min(exRect.maxY - 16, meterY), width: meterW, height: 14)
+        }
+
+        // Detail figures row(s)
+        let detailStartY = yCursor + 4
+        detailDisclosureRect = CGRect(x: bounds.width - padX - 18, y: detailStartY, width: 18, height: 18)
+        if viewModel.isDetailsExpanded {
+            let measured = measureDetailRows(availableWidth: innerW - 22)
+            computedDetailItemsLayout = measured.placements.map { entry in
+                (
+                    entry.item,
+                    entry.rect.offsetBy(dx: padX + 4, dy: detailStartY)
+                )
+            }
+            yCursor = detailStartY + CGFloat(max(1, measured.rowCount)) * 19 + 8
+        } else {
+            computedDetailItemsLayout = []
+            yCursor = detailStartY + 18
+        }
+
+        // First-visit Quick Look hint bar (`pk-hint`)
+        hintNoteView.isHidden = !isQuickLookHintVisible
+        if isQuickLookHintVisible {
+            hintNoteView.frame = CGRect(x: padX, y: yCursor, width: innerW, height: 28)
+        }
+    }
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override public func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        var hitClickTile: AccountFigureId?
+        var hitTip: String?
+        for tile in viewModel.tiles {
+            if let rect = computedTileRects[tile.id], rect.contains(pt) {
+                hitTip = tile.helpTooltip
+                if tile.opensMarginOutlookPopover {
+                    hitClickTile = tile.id
+                }
+                break
+            }
+        }
+        if hitTip == nil {
+            for (detail, rect) in computedDetailItemsLayout where rect.contains(pt) {
+                hitTip = detail.helpTooltip
+                break
+            }
+        }
+        toolTip = hitTip
+        if hoveredTileId != hitClickTile {
+            hoveredTileId = hitClickTile
+            needsDisplay = true
+        }
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        if hoveredTileId != nil {
+            hoveredTileId = nil
+            needsDisplay = true
+        }
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if detailDisclosureRect.insetBy(dx: -4, dy: -4).contains(pt) {
+            onToggleDetailsExpanded?(!viewModel.isDetailsExpanded)
+            return
+        }
+        for tile in viewModel.tiles where tile.opensMarginOutlookPopover {
+            if let rect = computedTileRects[tile.id], rect.contains(pt) {
+                onToggleMarginOutlook?(tile.id, rect)
+                return
+            }
+        }
+        super.mouseDown(with: event)
+    }
+
+    private func resolvedValueColor(for tone: SemanticValueTone, isDimmed: Bool) -> NSColor {
+        let base: NSColor
+        switch tone {
+        case .neutral: base = theme.text
+        case .positive: base = theme.rise
+        case .negative: base = theme.fall
+        case .warning: base = theme.warning
+        case .critical: base = theme.danger
+        }
+        return isDimmed ? base.withAlphaComponent(0.50) : base
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        theme.background.setFill()
+        bounds.fill()
+
+        let isCompactWrap = (bounds.width - 28) < 760
+        let capFont = KeelTypography.font(.subheadline, tabularDigits: false)
+        let scenFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+        let subFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+
+        for (idx, tile) in viewModel.tiles.enumerated() {
+            guard let rect = computedTileRects[tile.id] else { continue }
+            let isLeadingColumn = isCompactWrap ? (idx % 3 == 0) : (idx == 0)
+
+            let isActivePopoverAnchor = viewModel.marginOutlook.isOpen && tile.id == .excessLiquidity
+            if hoveredTileId == tile.id || isActivePopoverAnchor {
+                let hiRect = rect.insetBy(dx: 2, dy: 4)
+                KeelDrawing.fillRoundedRect(
+                    hiRect,
+                    radius: 6,
+                    color: isActivePopoverAnchor ? theme.sunk : theme.hoverOverlay
+                )
+            }
+
+            if !isLeadingColumn {
+                let sep = NSBezierPath()
+                sep.lineWidth = 0.75
+                sep.move(to: CGPoint(x: rect.minX + 0.5, y: rect.minY + 12))
+                sep.line(to: CGPoint(x: rect.minX + 0.5, y: rect.maxY - 12))
+                theme.line.setStroke()
+                sep.stroke()
+            }
+
+            let leftPad: CGFloat = isLeadingColumn ? 4 : 12
+            let innerX = rect.minX + leftPad
+            let innerW = max(0, rect.width - leftPad - 8)
+
+            let hasMeter = (tile.id == .excessLiquidity && !cushionMeterView.isHidden)
+            let hasScen = (tile.scenarioProjectionText != nil)
+            let figFont = tile.isHero
+                ? KeelTypography.systemFont(ofSize: 22, weight: .semibold, tabularDigits: true)
+                : KeelTypography.systemFont(ofSize: 17, weight: .medium, tabularDigits: true)
+            let figLineH: CGFloat = tile.isHero ? 26 : 22
+
+            var blockH: CGFloat = 14 + 2 + figLineH
+            if hasScen { blockH += 15 }
+            if hasMeter { blockH += 15 }
+
+            var y = rect.minY + max(4, floor((rect.height - blockH) * 0.5))
+            KeelTypography.drawSingleLine(
+                tile.caption,
+                in: CGRect(x: innerX, y: y, width: innerW, height: 14),
+                font: capFont,
+                color: theme.muted,
+                alignment: .left
+            )
+            y += 16
+
+            let figColor = resolvedValueColor(for: tile.valueTone, isDimmed: tile.isDimmedWhenFrozen)
+            let figW = KeelTypography.measureSingleLine(tile.formattedValue, font: figFont).width
+            KeelTypography.drawSingleLine(
+                tile.formattedValue,
+                in: CGRect(x: innerX, y: y, width: min(innerW, figW + 4), height: figLineH),
+                font: figFont,
+                color: figColor,
+                alignment: .left
+            )
+
+            if let sub = tile.subtitle, !sub.isEmpty {
+                let subX = innerX + figW + 6
+                if subX < innerX + innerW - 16 {
+                    let subColor = resolvedValueColor(for: tile.subtitleTone, isDimmed: tile.isDimmedWhenFrozen)
+                    KeelTypography.drawSingleLine(
+                        sub,
+                        in: CGRect(x: subX, y: y + (tile.isHero ? 5 : 3), width: max(0, innerX + innerW - subX), height: 16),
+                        font: subFont,
+                        color: subColor,
+                        alignment: .left
+                    )
+                }
+            }
+            y += figLineH
+
+            if let scen = tile.scenarioProjectionText, !scen.isEmpty {
+                KeelTypography.drawSingleLine(
+                    scen,
+                    in: CGRect(x: innerX, y: y, width: innerW, height: 15),
+                    font: scenFont,
+                    color: theme.accent,
+                    alignment: .left
+                )
+            }
+        }
+
+        // Trailing `as of` freshness stamp
+        if computedStampRect.width > 20 {
+            if !isCompactWrap {
+                let sep = NSBezierPath()
+                sep.lineWidth = 0.75
+                sep.move(to: CGPoint(x: computedStampRect.minX + 0.5, y: computedStampRect.minY + 12))
+                sep.line(to: CGPoint(x: computedStampRect.minX + 0.5, y: computedStampRect.maxY - 12))
+                theme.line.setStroke()
+                sep.stroke()
+            }
+            let stampColor = viewModel.isFrozen ? theme.warning : theme.muted
+            if isCompactWrap {
+                KeelTypography.drawSingleLine(
+                    viewModel.freshnessStamp,
+                    in: computedStampRect,
+                    font: capFont,
+                    color: stampColor,
+                    alignment: .left
+                )
+            } else {
+                let stampTextRect = CGRect(
+                    x: computedStampRect.minX + 10,
+                    y: computedStampRect.minY + 10,
+                    width: max(0, computedStampRect.width - 10),
+                    height: max(0, computedStampRect.height - 12)
+                )
+                KeelTypography.drawWrapped(
+                    viewModel.freshnessStamp,
+                    in: stampTextRect,
+                    style: .subheadline,
+                    color: stampColor,
+                    alignment: .left
+                )
+            }
+        }
+
+        // Collapsible 7 detail figures (`Cash (margin loan)`, `Stock value`, `Option value`, `Initial margin`, `Maintenance margin`, `Leverage`, `Accrued dividends`)
+        if viewModel.isDetailsExpanded {
+            let detCapFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+            let detValFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+            for (item, rect) in computedDetailItemsLayout {
+                let capW = KeelTypography.measureSingleLine(item.caption, font: detCapFont).width
+                KeelTypography.drawSingleLine(
+                    item.caption,
+                    in: CGRect(x: rect.minX, y: rect.minY, width: capW + 2, height: rect.height),
+                    font: detCapFont,
+                    color: theme.muted,
+                    alignment: .left
+                )
+                KeelTypography.drawSingleLine(
+                    item.formattedValue,
+                    in: CGRect(x: rect.minX + capW + 5, y: rect.minY, width: max(0, rect.width - capW - 3), height: rect.height),
+                    font: detValFont,
+                    color: theme.text,
+                    alignment: .left
+                )
+            }
+        }
+    }
+}

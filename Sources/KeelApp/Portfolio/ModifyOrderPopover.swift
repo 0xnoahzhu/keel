@@ -1,0 +1,345 @@
+import AppKit
+import KeelCore
+import KeelUI
+
+/// Inline `Modify…` Liquid Glass popover driven by `PortfolioModifyFieldSpec` (`MODK`, `PLAN.md` A02,
+/// `portfolio-modify-popover-dark.png`, `portfolio.html` / `portfolio.css` / `portfolio.js` `modPop`).
+///
+/// Nothing changes at IBKR from this popover: `Review…` transitions into Order Review.
+@MainActor
+public final class ModifyOrderPopover: KeelFlippedView, KeelThemeable {
+    public static let bodyWidth: CGFloat = 280
+
+    public var viewModel: PortfolioModifyPopoverViewModel {
+        didSet {
+            bodyContentView.viewModel = viewModel
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    public var localizer: Localizer {
+        didSet {
+            bodyContentView.localizer = localizer
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    public var theme: KeelTheme {
+        didSet {
+            userInterfaceLayoutDirection = theme.appKitLayoutDirection
+            popoverView.theme = theme
+            bodyContentView.theme = theme
+            needsDisplay = true
+        }
+    }
+
+    public var onPriceTextChanged: ((String) -> Void)? {
+        didSet { bodyContentView.onPriceTextChanged = onPriceTextChanged }
+    }
+    public var onQuantityTextChanged: ((String) -> Void)? {
+        didSet { bodyContentView.onQuantityTextChanged = onQuantityTextChanged }
+    }
+    public var onNudgePrice: ((_ direction: Int, _ isShift: Bool) -> Void)? {
+        didSet { bodyContentView.onNudgePrice = onNudgePrice }
+    }
+    public var onNudgeQuantity: ((_ direction: Int, _ isShift: Bool) -> Void)? {
+        didSet { bodyContentView.onNudgeQuantity = onNudgeQuantity }
+    }
+    public var onReview: (() -> Void)? {
+        didSet { bodyContentView.onReview = onReview }
+    }
+    public var onCancel: (() -> Void)? {
+        didSet {
+            popoverView.onCancel = onCancel
+            bodyContentView.onCancel = onCancel
+        }
+    }
+
+    public let popoverView: KeelPopoverView
+    private let bodyContentView: ModifyOrderBodyView
+
+    public init(
+        viewModel: PortfolioModifyPopoverViewModel,
+        localizer: Localizer = .english,
+        theme: KeelTheme = .default,
+        onCancel: (() -> Void)? = nil
+    ) {
+        self.viewModel = viewModel
+        self.localizer = localizer
+        self.theme = theme
+        self.onCancel = onCancel
+        self.bodyContentView = ModifyOrderBodyView(viewModel: viewModel, localizer: localizer, theme: theme)
+        self.popoverView = KeelPopoverView(
+            contentView: bodyContentView,
+            contentInsets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14),
+            theme: theme,
+            onCancel: onCancel
+        )
+        super.init(frame: .zero)
+        userInterfaceLayoutDirection = theme.appKitLayoutDirection
+        bodyContentView.onCancel = onCancel
+        addSubview(popoverView)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.popover)
+        setAccessibilityLabel(viewModel.titleText)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    public var priceField: KeelTextField {
+        bodyContentView.priceField
+    }
+
+    public var quantityField: KeelTextField {
+        bodyContentView.quantityField
+    }
+
+    public var reviewButton: KeelButton {
+        bodyContentView.reviewButton
+    }
+
+    public var preferredBodySize: CGSize {
+        CGSize(width: Self.bodyWidth, height: bodyContentView.preferredHeight + 24)
+    }
+
+    @discardableResult
+    public func place(at anchor: CGRect, within containerBounds: CGRect) -> KeelPlacedGeometry {
+        frame = containerBounds
+        return popoverView.place(
+            at: anchor,
+            bodySize: preferredBodySize,
+            preferredSide: .bottom,
+            alignment: .end,
+            bounds: containerBounds.insetBy(dx: 8, dy: 8)
+        )
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if !popoverView.frame.contains(pt) {
+            onCancel?()
+        }
+    }
+}
+
+@MainActor
+private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
+    var viewModel: PortfolioModifyPopoverViewModel {
+        didSet { syncFromViewModel() }
+    }
+
+    var localizer: Localizer {
+        didSet {
+            cancelButton.title = localizer.string("portfolio.modify.cancel")
+            reviewButton.title = localizer.string("portfolio.modify.review")
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    var theme: KeelTheme {
+        didSet {
+            priceField.theme = theme
+            quantityField.theme = theme
+            cancelButton.theme = theme
+            reviewButton.theme = theme
+            needsDisplay = true
+        }
+    }
+
+    var onPriceTextChanged: ((String) -> Void)?
+    var onQuantityTextChanged: ((String) -> Void)?
+    var onNudgePrice: ((_ direction: Int, _ isShift: Bool) -> Void)?
+    var onNudgeQuantity: ((_ direction: Int, _ isShift: Bool) -> Void)?
+    var onReview: (() -> Void)?
+    var onCancel: (() -> Void)?
+
+    let priceField: KeelTextField
+    let quantityField: KeelTextField
+    let cancelButton: KeelButton
+    let reviewButton: KeelButton
+    private var showsInitialPriceHighlight: Bool = true
+
+    init(viewModel: PortfolioModifyPopoverViewModel, localizer: Localizer, theme: KeelTheme) {
+        self.viewModel = viewModel
+        self.localizer = localizer
+        self.theme = theme
+        self.priceField = KeelTextField(
+            text: viewModel.priceInputText,
+            accessibilityLabel: viewModel.priceFieldLabel,
+            size: .small,
+            alignment: .right,
+            theme: theme
+        )
+        self.quantityField = KeelTextField(
+            text: viewModel.quantityInputText,
+            accessibilityLabel: localizer.string("portfolio.modify.quantity"),
+            size: .small,
+            alignment: .right,
+            theme: theme
+        )
+        self.cancelButton = KeelButton(
+            title: localizer.string("portfolio.modify.cancel"),
+            role: .standard,
+            size: .small,
+            theme: theme
+        )
+        self.reviewButton = KeelButton(
+            title: localizer.string("portfolio.modify.review"),
+            role: .primary,
+            size: .small,
+            isEnabled: viewModel.canReviewChange,
+            disabledReason: viewModel.disabledReason,
+            theme: theme
+        )
+        super.init(frame: .zero)
+
+        addSubview(priceField)
+        addSubview(quantityField)
+        addSubview(cancelButton)
+        addSubview(reviewButton)
+
+        priceField.onTextChanged = { [weak self] text in
+            self?.showsInitialPriceHighlight = false
+            self?.onPriceTextChanged?(text)
+        }
+        priceField.onCommit = { [weak self] _ in
+            if self?.viewModel.canReviewChange == true {
+                self?.onReview?()
+            }
+        }
+        priceField.onCancel = { [weak self] in self?.onCancel?() }
+
+        quantityField.onTextChanged = { [weak self] text in
+            self?.showsInitialPriceHighlight = false
+            self?.onQuantityTextChanged?(text)
+        }
+        quantityField.onCommit = { [weak self] _ in
+            if self?.viewModel.canReviewChange == true {
+                self?.onReview?()
+            }
+        }
+        quantityField.onCancel = { [weak self] in self?.onCancel?() }
+
+        cancelButton.onAction = { [weak self] in self?.onCancel?() }
+        reviewButton.onAction = { [weak self] in self?.onReview?() }
+
+        syncFromViewModel()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    var preferredHeight: CGFloat {
+        // Title (18) + gap(4) + Detail(16) + gap(10) + Price/Note(24..32) + gap(8) + Qty(22) + gap(8) + Footer(28) + gap(10) + Buttons(22)
+        let priceRowH: CGFloat = viewModel.showsPriceField ? 22 : 30
+        return 18 + 4 + 16 + 10 + priceRowH + 8 + 22 + 8 + 28 + 10 + 22
+    }
+
+    private func syncFromViewModel() {
+        priceField.isHidden = !viewModel.showsPriceField
+        if priceField.text != viewModel.priceInputText {
+            priceField.text = viewModel.priceInputText
+        }
+        if quantityField.text != viewModel.quantityInputText {
+            quantityField.text = viewModel.quantityInputText
+        }
+        reviewButton.isEnabled = viewModel.canReviewChange
+        reviewButton.disabledReason = viewModel.disabledReason
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        let w = bounds.width
+        let fieldW: CGFloat = 96
+        var y: CGFloat = 48
+
+        if viewModel.showsPriceField {
+            priceField.frame = CGRect(x: w - fieldW, y: y, width: fieldW, height: 22)
+            y += 30
+        } else {
+            y += 38
+        }
+
+        quantityField.frame = CGRect(x: w - fieldW, y: y, width: fieldW, height: 22)
+
+        let revSize = reviewButton.intrinsicContentSize
+        let canSize = cancelButton.intrinsicContentSize
+        let btnY = bounds.height - 22
+        reviewButton.frame = CGRect(x: w - revSize.width, y: btnY, width: revSize.width, height: 22)
+        cancelButton.frame = CGRect(x: reviewButton.frame.minX - 6 - canSize.width, y: btnY, width: canSize.width, height: 22)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let w = bounds.width
+        let headFont = KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
+        let calloutFont = KeelTypography.font(.callout, tabularDigits: true)
+        let bodyFont = KeelTypography.font(.body, tabularDigits: false)
+
+        KeelTypography.drawSingleLine(
+            viewModel.titleText,
+            in: CGRect(x: 0, y: 0, width: w, height: 18),
+            font: headFont,
+            color: theme.glassInk,
+            alignment: .left
+        )
+        KeelTypography.drawSingleLine(
+            viewModel.detailText,
+            in: CGRect(x: 0, y: 22, width: w, height: 16),
+            font: calloutFont,
+            color: theme.glassSecondaryInk,
+            alignment: .left
+        )
+
+        var y: CGFloat = 48
+        if viewModel.showsPriceField {
+            KeelTypography.drawSingleLine(
+                viewModel.priceFieldLabel,
+                in: CGRect(x: 0, y: y, width: max(0, priceField.frame.minX - 8), height: 22),
+                font: bodyFont,
+                color: theme.glassInk,
+                alignment: .left
+            )
+            // Focus ring around initial autofocused price field (`portfolio.js` line 326, `portfolio-modify-popover-dark.png`)
+            if showsInitialPriceHighlight {
+                KeelDrawing.drawFocusRing(priceField.frame.insetBy(dx: -1, dy: -1), radius: 6, color: theme.focusRing)
+            }
+            y += 30
+        } else if let marketNote = viewModel.marketPriceOnlyNote {
+            KeelTypography.drawWrapped(
+                marketNote,
+                in: CGRect(x: 0, y: y, width: w, height: 32),
+                style: .callout,
+                color: theme.glassSecondaryInk,
+                alignment: .left
+            )
+            y += 38
+        }
+
+        KeelTypography.drawSingleLine(
+            localizer.string("portfolio.modify.quantity"),
+            in: CGRect(x: 0, y: y, width: max(0, quantityField.frame.minX - 8), height: 22),
+            font: bodyFont,
+            color: theme.glassInk,
+            alignment: .left
+        )
+        y += 30
+
+        KeelTypography.drawWrapped(
+            viewModel.footerLine,
+            in: CGRect(x: 0, y: y, width: w, height: 32),
+            style: .subheadline,
+            color: theme.glassSecondaryInk,
+            alignment: .left
+        )
+    }
+}
