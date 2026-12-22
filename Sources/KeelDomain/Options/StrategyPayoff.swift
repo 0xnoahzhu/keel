@@ -475,15 +475,32 @@ public enum StrategyCalculator: Sendable {
 
         let buyingPower: Double
         if unlimitedLoss {
-            buyingPower = round2(Double(max(1, shortCalls)) * 20.0 * cleanSpot + max(0.0, -net))
+            if shortCalls > 0 {
+                buyingPower = round2(Double(shortCalls) * 20.0 * cleanSpot + max(0.0, -net))
+            } else {
+                let uncoveredShortShares = max(0.0, -asymptoticSlope)
+                buyingPower = round2(max(uncoveredShortShares * 0.5 * cleanSpot, max(0.0, -net), max(0.0, net)))
+            }
         } else if hasHeldShares {
-            buyingPower = round2(max(0.0, net))
+            func heldShareDownsideAt(_ x: Double) -> Double {
+                resolved.legs.reduce(0.0) { acc, item in
+                    guard item.leg.isHeld, item.leg.kind == .stock, item.leg.quantity > 0 else {
+                        return acc
+                    }
+                    let units = Double(item.leg.quantity * item.leg.multiplier)
+                    return acc + units * min(0.0, x - item.entryPrice)
+                }
+            }
+            let minIncrementalY = zip(uniqueXs, expiryYs)
+                .map { x, y in y - heldShareDownsideAt(x) }
+                .min() ?? 0.0
+            buyingPower = round2(max(net, -minIncrementalY, 0.0))
         } else {
             buyingPower = round2(max(net, -minSampleY, 0.0))
         }
 
         var warnings: [String] = []
-        let coveredCallCapacity = longCalls + max(0, stockShares / 100)
+        let coveredCallCapacity = longCalls + Int(floor(Double(stockShares) / 100.0))
         if shortCalls > coveredCallCapacity {
             warnings.append("Naked short call: the loss has no limit if the stock keeps rising.")
         }
@@ -649,7 +666,7 @@ public enum StrategyCalculator: Sendable {
         guard spot.isFinite, spot > 0, iv.isFinite, iv > 0 else { return [] }
         let normalizedSym = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
         let step = strikeStep ?? OptionChain.defaultStrikeStep(forSpot: spot)
-        let T = BlackScholes.timeToExpiryYears(dte: max(0.0, dte))
+        let T = optionTimeYears(dteDays: max(0.0, dte))
         let em = spot * iv * T.squareRoot()
 
         func nearestStrike(_ x: Double) -> Double {
@@ -754,6 +771,19 @@ public enum StrategyCalculator: Sendable {
         let legs: [ResolvedLeg]
     }
 
+    private static func optionTimeYears(
+        dteDays: Double,
+        currentMinuteET: Int = 832,
+        regularCloseMinuteET: Int = 960
+    ) -> Double {
+        let cleanDTE = dteDays.isFinite ? max(0.0, dteDays) : 0.0
+        if abs(cleanDTE - cleanDTE.rounded()) <= 1e-9 {
+            let intradayFraction = Double(max(0, regularCloseMinuteET - currentMinuteET)) / 1_440.0
+            return (cleanDTE.rounded() + intradayFraction) / 365.0
+        }
+        return BlackScholes.timeToExpiryYears(dte: cleanDTE)
+    }
+
     private static func resolveContext(
         legs: [StrategyLeg],
         spot: Double,
@@ -761,13 +791,30 @@ public enum StrategyCalculator: Sendable {
         defaultDTE: Double,
         riskFreeRate: Double
     ) -> ResolvedStrategyContext {
+        let parsedExpiryDates: [TradeDate] = legs.compactMap { leg in
+            guard leg.kind == .option, let rawExp = leg.expiryId else { return nil }
+            return TradeDate(yyyymmdd: rawExp)
+        }
+        let earliestExpiryDate = parsedExpiryDates.min()
+
         var nearestT = Double.greatestFiniteMagnitude
         var tempLegs: [ResolvedLeg] = []
         tempLegs.reserveCapacity(legs.count)
 
         for leg in legs {
-            let legDTE = max(0.0, leg.dte ?? defaultDTE)
-            let legT = BlackScholes.timeToExpiryYears(dte: legDTE)
+            let inferredDTE: Double
+            if let explicitLegDTE = leg.dte {
+                inferredDTE = explicitLegDTE
+            } else if leg.kind == .option,
+                      let rawExp = leg.expiryId,
+                      let legDate = TradeDate(yyyymmdd: rawExp),
+                      let minDate = earliestExpiryDate {
+                inferredDTE = defaultDTE + Double(max(0, legDate.calendarDays(from: minDate)))
+            } else {
+                inferredDTE = defaultDTE
+            }
+            let legDTE = max(0.0, inferredDTE)
+            let legT = optionTimeYears(dteDays: legDTE)
             let right = leg.right ?? .call
             let strike = max(0.01, leg.strike ?? spot)
             let legVol: Double
@@ -858,9 +905,7 @@ public enum StrategyCalculator: Sendable {
         var sellNatural = 0.0
 
         for item in active {
-            let unitRatio = item.leg.kind == .stock
-                ? (Double(item.leg.quantity) / 100.0)
-                : Double(item.leg.quantity)
+            let unitRatio = Double(item.leg.quantity * item.leg.multiplier) / 100.0
             let legMid = item.entryPrice
             let legBid = item.leg.bid ?? legMid
             let legAsk = item.leg.ask ?? legMid
@@ -930,10 +975,16 @@ public enum StrategyCalculator: Sendable {
     }
 
     private static func formatStrikeForWarning(_ strike: Double) -> String {
-        if strike.rounded() == strike {
-            return KeelFormat.decimal(strike, decimals: 0)
+        let formatted = KeelFormat.decimal(strike, decimals: 4)
+        guard formatted.contains(".") else { return formatted }
+        var trimmed = formatted
+        while trimmed.hasSuffix("0") {
+            trimmed.removeLast()
         }
-        return KeelFormat.decimal(strike, decimals: 1)
+        if trimmed.hasSuffix(".") {
+            trimmed.removeLast()
+        }
+        return trimmed
     }
 
     internal static func round2(_ value: Double) -> Double {
@@ -1171,8 +1222,9 @@ extension ChartGeometry {
         }
 
         let p0 = n > 0 ? pts[0].price : 0.0
-        let p1 = (n > 0 && pts[n - 1].price > p0) ? pts[n - 1].price : (p0 + 1.0)
-        let kx = b.width / max(1e-9, p1 - p0)
+        let hasPriceSpan = (n > 1 && pts[n - 1].price > p0)
+        let p1 = hasPriceSpan ? pts[n - 1].price : p0
+        let kx = hasPriceSpan ? (b.width / (p1 - p0)) : 0.0
         let ky = max(1.0, b.height - 2.0 * pad) / max(1e-9, hi - lo)
 
         func xAt(_ px: Double) -> Double { b.x + (px - p0) * kx }

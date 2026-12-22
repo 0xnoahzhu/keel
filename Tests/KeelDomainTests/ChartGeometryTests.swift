@@ -866,5 +866,258 @@ struct ChartGeometryTests {
             makeBar(i, low: 100.0 + Double(i) * 0.5, high: 108.0 + Double(i) * 0.52)
         }
         #expect(PatternDetector.analyze(kind: .channel, bars: channelBars, from: 0, to: 20).allRulesPassed)
+
+        // Right-to-left drag (`from > to`) preserves chronological Elliott Wave polarity, and 5s Ruler preserves remaining seconds
+        let ew5Reversed = PatternDetector.analyze(kind: .elliottWave5, bars: ewBars, from: 25, to: 0)
+        #expect(ew5Reversed.allRulesPassed)
+        let ew5ReversedWithCursor = PatternDetector.analyze(
+            kind: .elliottWave5,
+            bars: ewBars,
+            from: 25,
+            to: 0,
+            startPrice: 135.0,
+            endPrice: 100.0
+        )
+        #expect(ew5ReversedWithCursor.allRulesPassed)
+
+        let secBars = (0..<20).map { idx in
+            Bar(
+                timestamp: baseDate.easternDate(minuteOfDay: 570, second: idx * 5),
+                open: 100,
+                high: 101,
+                low: 99,
+                close: 100.5,
+                volume: 1_000,
+                interval: .second5
+            )
+        }
+        let secMeasure = PatternDetector.measure(kind: .timeRange, bars: secBars, from: 0, to: 15, interval: .second5)
+        #expect(secMeasure.durationSeconds == 75)
+        #expect(secMeasure.durationLabel == "1m 15s")
+    }
+
+    // MARK: - 6. Evening Trade-Date Roll Sync, Sunday 6–9 PM Early Cuts, & Closed-Day Countdowns
+
+    @Test("Evening 8:00 PM / Sunday 6:00 PM trade-date roll syncs 1D/1W/1M crosshairs and Sunday 4h Early bars")
+    func eveningTradeDateSyncSundayEarlyCutsAndClosedCountdowns() {
+        let schedule = SessionSchedule.usEquities
+
+        // Build daily, weekly, and monthly bars spanning Nov 2026 through Mon Dec 7, 2026 (offset +3)
+        let bars1D = Self.makeSyntheticBars(count: 30, interval: .day1, endDayOffset: 3)
+        let bars1W = Self.makeSyntheticBars(count: 12, interval: .week1, endDayOffset: 3)
+        let bars1M = Self.makeSyntheticBars(count: 6, interval: .month1, endDayOffset: 3)
+
+        // 1. Thursday Dec 3, 2026 at 8:15 PM ET (Early session of Friday Dec 4) -> maps to Friday Dec 4's 1D bar
+        let thu815PM = TradeDate(year: 2026, month: 12, day: 3).easternDate(minuteOfDay: 1_215)
+        if let idxFri = ChartGeometry.indexAtTime(bars: bars1D, at: thu815PM, schedule: schedule) {
+            let matchedDate = EasternWallTime(date: bars1D[idxFri].timestamp).calendarDate
+            #expect(matchedDate == TradeDate(year: 2026, month: 12, day: 4))
+        } else {
+            Issue.record("Expected Thursday 8:15 PM ET to map to Friday Dec 4 daily bar")
+        }
+
+        // 2. Sunday Dec 6, 2026 at 6:30 PM ET (Early session of Monday Dec 7) -> maps to Monday Dec 7's 1D, 1W, and 1M bars
+        let sun630PM = TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_110)
+        if let idxMon1D = ChartGeometry.indexAtTime(bars: bars1D, at: sun630PM, schedule: schedule) {
+            let matchedDate = EasternWallTime(date: bars1D[idxMon1D].timestamp).calendarDate
+            #expect(matchedDate == TradeDate(year: 2026, month: 12, day: 7))
+        } else {
+            Issue.record("Expected Sunday 6:30 PM ET to map to Monday Dec 7 daily bar")
+        }
+        if let idxMon1W = ChartGeometry.indexAtTime(bars: bars1W, at: sun630PM, schedule: schedule) {
+            let matchedWeekDate = EasternWallTime(date: bars1W[idxMon1W].timestamp).calendarDate
+            #expect(matchedWeekDate == TradeDate(year: 2026, month: 12, day: 7))
+        } else {
+            Issue.record("Expected Sunday 6:30 PM ET to map to week of Mon Dec 7")
+        }
+        #expect(ChartGeometry.indexAtTime(bars: bars1M, at: sun630PM, schedule: schedule) != nil)
+
+        // 3. Monday Nov 30, 2026 at 8:30 PM ET (Early session of Tuesday Dec 1) -> maps to December 1M bar, not November
+        let nov30At830PM = TradeDate(year: 2026, month: 11, day: 30).easternDate(minuteOfDay: 1_230)
+        if let idxDec1M = ChartGeometry.indexAtTime(bars: bars1M, at: nov30At830PM, schedule: schedule) {
+            let matchedMonth = EasternWallTime(date: bars1M[idxDec1M].timestamp).calendarDate.month
+            #expect(matchedMonth == 12)
+        } else {
+            Issue.record("Expected Nov 30 8:30 PM ET to map to December monthly bar")
+        }
+
+        // 4. Closed weekend/holiday instants map to nil on 1D/1W/1M
+        let fri9PMClosed = TradeDate(year: 2026, month: 12, day: 4).easternDate(minuteOfDay: 1_260)
+        let sat2PMClosed = TradeDate(year: 2026, month: 12, day: 5).easternDate(minuteOfDay: 840)
+        let sun10AMClosed = TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 600)
+        let thanksgivingNoon = TradeDate(year: 2026, month: 11, day: 26).easternDate(minuteOfDay: 720)
+        for closedInstant in [fri9PMClosed, sat2PMClosed, sun10AMClosed, thanksgivingNoon] {
+            #expect(ChartGeometry.indexAtTime(bars: bars1D, at: closedInstant, schedule: schedule) == nil)
+            #expect(ChartGeometry.indexAtTime(bars: bars1W, at: closedInstant, schedule: schedule) == nil)
+            #expect(ChartGeometry.indexAtTime(bars: bars1M, at: closedInstant, schedule: schedule) == nil)
+        }
+
+        // 5. Continuous Sunday 6:00–9:00 PM ET Early 4h bar is NOT cut at 8:00 PM ET
+        let sunEarly4h = Bar(
+            timestamp: TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_080),
+            open: 184.0,
+            high: 185.0,
+            low: 183.8,
+            close: 184.6,
+            volume: 25_000,
+            interval: .hour4,
+            session: "early",
+            tradeDayOffset: 3
+        )
+        let sun815PM = TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_215)
+        let sun905PM = TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_265)
+        #expect(ChartGeometry.indexAtTime(bars: [sunEarly4h], at: sun815PM, schedule: schedule) == 0)
+        #expect(ChartGeometry.indexAtTime(bars: [sunEarly4h], at: sun905PM, schedule: schedule) == nil)
+        #expect(
+            ChartGeometry.countdown(
+                interval: .hour4,
+                minuteOfDay: 1_110,
+                tradeDate: TradeDate(year: 2026, month: 12, day: 6),
+                schedule: schedule
+            ) == "2:30:00"
+        )
+
+        // 6. Closed holiday/weekend daily countdowns return "" instead of assuming a 4:00 PM close, and dayAxis skips 0-length segments
+        #expect(
+            ChartGeometry.countdown(
+                interval: .day1,
+                minuteOfDay: 720,
+                tradeDate: TradeDate(year: 2026, month: 11, day: 26),
+                schedule: schedule
+            ).isEmpty
+        )
+        #expect(
+            ChartGeometry.countdown(
+                interval: .day1,
+                minuteOfDay: 720,
+                tradeDate: TradeDate(year: 2026, month: 12, day: 5),
+                schedule: schedule
+            ).isEmpty
+        )
+
+        let rthAxis = ChartGeometry.dayAxis(
+            box: ChartBox(x: 0, y: 0, width: 720, height: 20),
+            sessions: [(.regular, 570, 960), (.after, 960, 960)]
+        )
+        #expect(rthAxis.bands.count == 1 && rthAxis.bands.first?.session == .regular)
+    }
+
+    // MARK: - 7. Tight-Range Volume Profile, Short Boxes, Sub-Cent Ticks, Symmetric Snap, Peek Widths & NaN Resilience
+
+    @Test("Volume profile coalesces duplicate-price bins, short/sub-cent/mini frames stay clean, snap is symmetric, and Peek tags use tabular digits")
+    func tightRangeVolumeProfileShortBoxesLowPriceTicksAndNaNResilience() {
+        let baseDate = TradeDate.canonicalMockToday
+        let tightBars: [Bar] = (0..<30).map { i in
+            let px = 184.32 + Double(i % 5) * 0.01
+            return Bar(
+                timestamp: baseDate.easternDate(minuteOfDay: 570 + i * 5),
+                open: px,
+                high: px + 0.01,
+                low: px - 0.01,
+                close: px,
+                volume: (i == 12) ? 500_000 : 10_000,
+                interval: .minute5
+            )
+        }
+        let tightFrame = ChartGeometry.frame(bars: tightBars, box: ChartBox(x: 0, y: 0, width: 800, height: 400))
+        let tightBins = ChartGeometry.buildVolumeProfileBins(from: tightBars, binCount: 24, decimals: 2)
+        let profile = ChartGeometry.volumeProfile(bins: tightBins, in: tightFrame, maxWidth: 140.0)
+        #expect(profile.pointOfControl != nil)
+        #expect(profile.pointOfControl?.width == 140.0)
+        let inputTotalVol = tightBins.reduce(0.0) { $0 + $1.size }
+        let profileTotalVol = profile.rows.reduce(0.0) { $0 + $1.size }
+        #expect(abs(profileTotalVol - inputTotalVol) <= 1e-6)
+
+        // Short 30 pt box retains >= 15 pt usable price height (`KC-04`)
+        let shortFrame = ChartGeometry.frame(bars: tightBars, box: ChartBox(x: 0, y: 0, width: 300, height: 30))
+        let usableSpan = shortFrame.y(forPrice: shortFrame.minPrice) - shortFrame.y(forPrice: shortFrame.maxPrice)
+        #expect(usableSpan > 15.0)
+
+        // Mini candle frame includes previousClose in price range so baseY is not pinned to the top/bottom edge (`KC-06`)
+        let miniCandle = ChartGeometry.mini(
+            bars: tightBars,
+            box: ChartBox(x: 0, y: 0, width: 200, height: 80),
+            mode: .candles,
+            previousClose: 192.00
+        )
+        #expect(miniCandle.maxPrice > 192.00)
+        #expect(miniCandle.baseY > miniCandle.plot.minY && miniCandle.baseY < miniCandle.plot.maxY)
+
+        // Flat sub-cent / one-cent series emits no negative Y-axis price ticks (`KC-22`)
+        for pennyPrice in [0.005, 0.01] {
+            let pennyBars = (0..<10).map { i in
+                Bar(
+                    timestamp: baseDate.easternDate(minuteOfDay: 570 + i * 5),
+                    open: pennyPrice,
+                    high: pennyPrice,
+                    low: pennyPrice,
+                    close: pennyPrice,
+                    volume: 1_000,
+                    interval: .minute5
+                )
+            }
+            let pf = ChartGeometry.frame(
+                bars: pennyBars,
+                box: ChartBox(x: 0, y: 0, width: 600, height: 400),
+                options: ChartFrameOptions(decimals: 3)
+            )
+            #expect(pf.yTicks.allSatisfy { $0.price >= 0.0 && !$0.label.contains(KeelFormat.minusSign) })
+        }
+
+        // Symmetric half-up snapping without floating-point dust
+        #expect(ChartGeometry.snap(0.075, to: 0.05) == 0.10)
+        #expect(ChartGeometry.snap(-0.075, to: 0.05) == -0.10)
+        #expect(ChartGeometry.snap(184.005, to: 0.01) == 184.01)
+        #expect(ChartGeometry.snap(-184.005, to: 0.01) == -184.01)
+        #expect(String(ChartGeometry.snap(4.12, to: 0.05)) == "4.1")
+
+        // Crossed order book yields nil spread/midpoint
+        let crossedBook = OrderBookSnapshot(
+            symbol: "NVDA",
+            bids: [DepthLevel(price: 184.40, size: 100, marketMaker: "NSDQ")],
+            asks: [DepthLevel(price: 184.35, size: 100, marketMaker: "ARCA")],
+            isFullDepthSubscribed: true
+        )
+        let crossedDepth = ChartGeometry.depth(book: crossedBook)
+        #expect(crossedDepth.spread == nil && crossedDepth.midpoint == nil)
+
+        // Peek rail 228 pt height budget & tabular digit width parity (`PANEL.md` §2 & §W.4)
+        let stdPeek = PeekStageGeometry.standard
+        #expect(stdPeek.railMaxBottom - stdPeek.railMinTop == 228.0)
+        #expect(HorizontalAxisTag.estimatedWidth(for: "11:11") == HorizontalAxisTag.estimatedWidth(for: "88:88"))
+        #expect(abs(HorizontalAxisTag.estimatedWidth(for: "Strike 185") - 66.9) <= 0.2)
+
+        // Corrupted NaN bar and NaN GridLayout.arrange dictionaries never emit NaN/Infinity or trap
+        let nanBar = Bar(
+            timestamp: baseDate.easternDate(minuteOfDay: 570),
+            open: .nan,
+            high: .nan,
+            low: .nan,
+            close: .nan,
+            volume: 0,
+            interval: .minute5
+        )
+        let nanFrame = ChartGeometry.frame(
+            bars: [nanBar],
+            box: ChartBox(x: 0, y: 0, width: 600, height: 300),
+            options: ChartFrameOptions(movingAverages: [5])
+        )
+        #expect(nanFrame.highMark.y.isFinite && nanFrame.lowMark.y.isFinite && nanFrame.lastMark.y.isFinite && nanFrame.baseY.isFinite)
+        #expect(!nanFrame.paths.line.contains("NaN") && !(nanFrame.paths.ma[5] ?? "").contains("NaN"))
+
+        let arrangedAlert = GridLayout.arrange(
+            symbols: ["AAPL", "NVDA", "AMD"],
+            mode: .nearestToAlert,
+            quotesBySymbol: ["NVDA": Quote(symbol: "NVDA", last: 184.35), "AMD": Quote(symbol: "AMD", last: 141.12)],
+            activeAlertLevelsBySymbol: ["NVDA": [.nan, 190.0], "AAPL": [.nan], "AMD": [142.0]]
+        )
+        #expect(arrangedAlert == ["AMD", "NVDA", "AAPL"])
+
+        let arrangedSize = GridLayout.arrange(
+            symbols: ["AAPL", "NVDA", "AMD"],
+            mode: .positionSize,
+            positionMarketValueBySymbol: ["AAPL": .nan, "NVDA": 110_610.0, "AMD": 56_448.0]
+        )
+        #expect(arrangedSize == ["NVDA", "AMD", "AAPL"])
     }
 }

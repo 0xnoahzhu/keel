@@ -368,4 +368,124 @@ struct IndicatorAndOptionTests {
         let decoded = try JSONDecoder().decode(StrategySummary.self, from: encoded)
         #expect(decoded == condor)
     }
+
+    // MARK: - 4. Canonical Strike Steps, Half-Day Expiries, 0-DTE & Calendar Spreads, and Held-Share Buying Power
+
+    @Test("DATA-KIT strike steps, half-day/holiday expiries, 0-DTE & calendar spreads, held-share buying power, and NaN indicator windows hold")
+    func canonicalStrikeStepsHalfDayExpiriesZeroDTEAndStrategyEdgeCases() throws {
+        // 1. DATA-KIT v1.1 `stepOf` strike step thresholds (`<25 -> 0.5`, `<250 -> 2.5`, `<800 -> 5`, `>=800 -> 10`)
+        #expect(OptionChain.defaultStrikeStep(forSpot: 10.84) == 0.5)   // F
+        #expect(OptionChain.defaultStrikeStep(forSpot: 25.71) == 2.5)   // PFE
+        #expect(OptionChain.defaultStrikeStep(forSpot: 46.28) == 2.5)   // SMCI
+        #expect(OptionChain.defaultStrikeStep(forSpot: 184.35) == 2.5)  // NVDA
+        #expect(OptionChain.defaultStrikeStep(forSpot: 221.26) == 2.5)  // AAPL
+        #expect(OptionChain.defaultStrikeStep(forSpot: 236.20) == 2.5)  // IWM
+        #expect(OptionChain.defaultStrikeStep(forSpot: 346.77) == 5.0)  // TSLA
+        #expect(OptionChain.defaultStrikeStep(forSpot: 602.78) == 5.0)  // META
+        #expect(OptionChain.defaultStrikeStep(forSpot: 613.30) == 5.0)  // SPY
+        #expect(OptionChain.defaultStrikeStep(forSpot: 928.10) == 10.0) // NFLX
+
+        // 2. Holiday-shifted Thursday monthly expiry (Jun 18, 2026 ahead of Juneteenth) & half-day Dec 24, 2026 1:00 PM last trade
+        let jun18 = TradeDate(year: 2026, month: 6, day: 18)
+        #expect(OptionExpiryKind.classify(jun18) == .monthly)
+
+        let christmasEve = TradeDate(year: 2026, month: 12, day: 24)
+        let halfDayExp = OptionExpirySummary.make(
+            tradeDate: christmasEve,
+            referenceDate: christmasEve,
+            spot: 184.35,
+            impliedVolatility: 0.48,
+            currentMinuteET: 720 // 12:00 PM ET (1 hour before 1:00 PM half-day close)
+        )
+        #expect(halfDayExp.lastTradeTimeLabel == "Last trade 1:00 PM ET")
+        #expect(halfDayExp.expectedMove > 0.0)
+
+        // 3. Compact `options.js` held/working keys (`"20261218C185"`), `DBL_MAX` sanitization, and BSM arbitrage upper-bound IV rejection
+        let nvda = try Contract.stock("NVDA")
+        let chain = try #require(
+            OptionChain.buildModelChain(
+                for: nvda,
+                expiryDate: TradeDate(year: 2026, month: 12, day: 18),
+                spot: 184.35,
+                impliedVolatility: 0.48,
+                heldQuantitiesByStrikeRight: ["20261218C185": 5, "20261218-P-180": -2],
+                workingOrderKeys: ["20261218C190"]
+            )
+        )
+        #expect(chain.quote(strike: 185.0, right: .call)?.heldQuantity == 5)
+        #expect(chain.quote(strike: 180.0, right: .put)?.heldQuantity == -2)
+        #expect(chain.quote(strike: 190.0, right: .call)?.hasWorkingOrder == true)
+
+        let sentinelQuote = OptionChainQuote(
+            bid: .greatestFiniteMagnitude,
+            ask: .greatestFiniteMagnitude,
+            mid: .greatestFiniteMagnitude,
+            last: .greatestFiniteMagnitude,
+            mark: .greatestFiniteMagnitude
+        )
+        #expect(sentinelQuote.bid == 0.0 && sentinelQuote.ask == 0.0 && sentinelQuote.mid == 0.0 && sentinelQuote.last == nil && sentinelQuote.mark == 0.0)
+
+        let T14 = BlackScholes.timeToExpiryYears(dte: 14, currentMinuteET: 832)
+        #expect(BlackScholes.impliedVolatility(targetPrice: 185.0, spot: 184.35, strike: 185.0, timeToExpiryYears: T14, right: .call) == nil)
+        #expect(BlackScholes.impliedVolatility(targetPrice: 340.0, spot: 346.77, strike: 340.0, timeToExpiryYears: T14, right: .put) == nil)
+
+        // 4. `0 DTE` retains intraday time until 4:00 PM ET, and `14 DTE` Long Call template agrees with OptionChain.buildModelChain
+        let tpls14 = StrategyCalculator.templates(symbol: "NVDA", spot: 184.35, iv: 0.48, dte: 14)
+        let longCall14 = try #require(tpls14.first { $0.id == .longCall })
+        #expect(longCall14.legs[0].price == chain.quote(strike: 185.0, right: .call)?.mid)
+
+        let tpls0 = StrategyCalculator.templates(symbol: "NVDA", spot: 184.35, iv: 0.48, dte: 0, expiryId: "20261204")
+        let straddle0 = try #require(tpls0.first { $0.id == .straddle })
+        #expect((straddle0.legs[0].price ?? 0) > 0.20 && (straddle0.legs[1].price ?? 0) > 0.20)
+        let stats0 = StrategyCalculator.evaluate(legs: straddle0.legs, spot: 184.35, iv: 0.48, dte: 0)
+        #expect(stats0.gamma > 0.0 && stats0.theta < 0.0 && stats0.vega > 0.0)
+        #expect(stats0.warnings.contains("Expires today: time decay and gamma are steep."))
+        let curve0 = StrategyCalculator.payoff(legs: straddle0.legs, spot: 184.35, iv: 0.48, dte: 0, lowPrice: 180.0, highPrice: 190.0, sampleCount: 21)
+        let atmSample0 = try #require(curve0.min { abs($0.price - 185.0) < abs($1.price - 185.0) })
+        #expect((atmSample0.today ?? -1e9) > atmSample0.atExpiry)
+
+        // 5. Calendar spread via distinct `expiryId`s (`leg.dte == nil`) preserves back-month extrinsic value at front-month expiry
+        let calendarLegs: [StrategyLeg] = [
+            .option(right: .call, strike: 185.0, quantity: -1, expiryId: "20261218"),
+            .option(right: .call, strike: 185.0, quantity: 1, expiryId: "20270115")
+        ]
+        let calendarStats = StrategyCalculator.evaluate(legs: calendarLegs, spot: 184.35, iv: 0.48, dte: 14)
+        #expect(calendarStats.net > 0.0 && (calendarStats.maxProfit ?? 0.0) > 0.0 && calendarStats.breakevens.count == 2)
+
+        // 6. Held shares + uncovered short puts charge incremental cash-secured buying power; short stock + long calls + extra short call warns
+        let coveredPlusShortPuts: [StrategyLeg] = [
+            .stock(quantity: 100, price: 184.35, isHeld: true, symbol: "NVDA"),
+            .option(right: .call, strike: 195.0, quantity: -1, price: 2.15, symbol: "NVDA"),
+            .option(right: .put, strike: 180.0, quantity: -2, price: 2.55, symbol: "NVDA")
+        ]
+        let jadeStats = StrategyCalculator.evaluate(legs: coveredPlusShortPuts, spot: 184.35, iv: 0.48, dte: 14)
+        #expect(jadeStats.buyingPower == 35_275.0) // 2 * 18,000 - (215 + 510)
+
+        let shortStockExtraShortCall: [StrategyLeg] = [
+            .stock(quantity: -200, price: 184.35),
+            .option(right: .call, strike: 190.0, quantity: 2, price: 3.50),
+            .option(right: .call, strike: 195.0, quantity: -1, price: 2.15)
+        ]
+        let uncoveredOverShortStock = StrategyCalculator.evaluate(legs: shortStockExtraShortCall, spot: 184.35, iv: 0.48, dte: 14)
+        #expect(uncoveredOverShortStock.unlimitedLoss)
+        #expect(uncoveredOverShortStock.warnings.contains("Naked short call: the loss has no limit if the stock keeps rising."))
+
+        // 7. Adjusted 3-decimal strike ITM warning, non-100 option multiplier combo quote, empty payoff scale, and NaN MA/Bollinger windows
+        let adjShortCall = StrategyCalculator.evaluate(
+            legs: [.option(right: .call, strike: 182.125, quantity: -1, price: 5.20, bid: 5.10, ask: 5.30, multiplier: 150)],
+            spot: 184.35,
+            iv: 0.48,
+            dte: 14
+        )
+        #expect(adjShortCall.warnings.contains("Short 182.125 call is in the money: early assignment is possible."))
+        #expect(adjShortCall.net == -780.0 && adjShortCall.netPerUnit == -7.80 && adjShortCall.comboQuote.mid == -7.80)
+
+        let emptySketch = ChartGeometry.payoff(points: [], box: ChartBox(x: 40, y: 50, width: 300, height: 150))
+        #expect(emptySketch.x(forPrice: 100.0) == 40.0)
+
+        let maWithNaN = Indicators.ma([100.0, .nan, 102.0, 104.0], period: 2)
+        #expect(maWithNaN[0] == nil && maWithNaN[1] == nil && maWithNaN[2] == nil && maWithNaN[3] == 103.0)
+        let bollWithNaN = Indicators.bollinger([100.0, .nan, 102.0, 104.0], period: 2)
+        #expect(bollWithNaN[1] == nil && bollWithNaN[2] == nil && bollWithNaN[3] != nil)
+    }
 }

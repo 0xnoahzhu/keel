@@ -156,6 +156,15 @@ public enum BlackScholes: Sendable {
             return nil
         }
 
+        let r = riskFreeRate.isFinite ? riskFreeRate : defaultRiskFreeRate
+        let q = dividendYield.isFinite ? max(0.0, dividendYield) : 0.0
+        let upperNoArbitrageBound: Double = (right == .call)
+            ? (spot * exp(-q * T))
+            : (strike * exp(-r * T))
+        if targetPrice >= upperNoArbitrageBound - 1e-6 {
+            return nil
+        }
+
         let lowPrice = evaluate(
             spot: spot,
             strike: strike,
@@ -296,7 +305,12 @@ public struct OptionExpirySummary: Sendable, Hashable, Codable, Identifiable {
         schedule: SessionSchedule = .usEquities
     ) -> OptionExpirySummary {
         let dte = max(0, tradeDate.calendarDays(from: referenceDate))
-        let T = BlackScholes.timeToExpiryYears(dte: dte, currentMinuteET: currentMinuteET)
+        let refCloseMinute = schedule.regularCloseMinute(on: referenceDate) ?? schedule.defaultRegularCloseMinute
+        let T = BlackScholes.timeToExpiryYears(
+            dte: dte,
+            currentMinuteET: currentMinuteET,
+            regularCloseMinuteET: refCloseMinute
+        )
         let rawEM = max(0.0, spot * max(0.0, impliedVolatility) * T.squareRoot())
         let em = (rawEM * 100.0).rounded() / 100.0
         let emPct = spot > 0 ? (((rawEM / spot) * 100.0) * 100.0).rounded() / 100.0 : 0.0
@@ -307,13 +321,16 @@ public struct OptionExpirySummary: Sendable, Hashable, Codable, Identifiable {
         } else {
             spansEarn = false
         }
+        let expiryCloseMinute = schedule.regularCloseMinute(on: tradeDate) ?? schedule.defaultRegularCloseMinute
+        let lastTradeLabel = "Last trade \(KeelFormat.timeOfDay(minute: expiryCloseMinute)) ET"
         return OptionExpirySummary(
             tradeDate: tradeDate,
             dte: dte,
             kind: OptionExpiryKind.classify(tradeDate, schedule: schedule),
             expectedMove: em,
             expectedMovePercent: emPct,
-            spansEarnings: spansEarn
+            spansEarnings: spansEarn,
+            lastTradeTimeLabel: lastTradeLabel
         )
     }
 }
@@ -405,14 +422,24 @@ public struct OptionChainQuote: Sendable, Hashable, Codable {
         hasWorkingOrder: Bool = false,
         isAdjustedNonStandard: Bool = false
     ) {
-        let cleanBid = bid.isFinite ? max(0.0, bid) : 0.0
-        let cleanAsk = ask.isFinite ? max(cleanBid, ask) : cleanBid
-        let resolvedMid = mid ?? (((cleanBid + cleanAsk) / 2.0 * 100.0).rounded() / 100.0)
+        func sanitizeOptionPrice(_ value: Double?) -> Double? {
+            guard let value,
+                  value.isFinite,
+                  value >= 0.0,
+                  value < Double.greatestFiniteMagnitude / 2.0 else {
+                return nil
+            }
+            return value
+        }
+
+        let cleanBid = sanitizeOptionPrice(bid) ?? 0.0
+        let cleanAsk = max(cleanBid, sanitizeOptionPrice(ask) ?? cleanBid)
+        let resolvedMid = sanitizeOptionPrice(mid) ?? (((cleanBid + cleanAsk) / 2.0 * 100.0).rounded() / 100.0)
         self.bid = cleanBid
         self.ask = cleanAsk
         self.mid = resolvedMid
-        self.last = last?.isFinite == true ? last : nil
-        self.mark = mark?.isFinite == true ? mark : resolvedMid
+        self.last = sanitizeOptionPrice(last)
+        self.mark = sanitizeOptionPrice(mark) ?? resolvedMid
         let sanitizedGreeks = OptionGreeks(
             impliedVolatility: isAdjustedNonStandard ? nil : impliedVolatility,
             delta: isAdjustedNonStandard ? nil : delta,
@@ -544,14 +571,13 @@ public struct OptionChain: Sendable, Hashable, Codable {
         }
     }
 
-    /// Standard US equity strike spacing keeping `20 < spot / step < 130` (`DATA-KIT.md`).
+    /// Standard US equity/ETF strike spacing matching `DATA-KIT` v1.1 `stepOf` (`<25 -> 0.5`, `<250 -> 2.5`, `<800 -> 5.0`, `>=800 -> 10.0`).
     public static func defaultStrikeStep(forSpot spot: Double) -> Double {
         let s = abs(spot)
-        if s < 25.0 { return 0.5 }
-        if s < 60.0 { return 1.0 }
-        if s < 220.0 { return 2.5 }
-        if s < 550.0 { return 5.0 }
-        return 10.0
+        if s >= 800.0 { return 10.0 }
+        if s >= 250.0 { return 5.0 }
+        if s >= 25.0 { return 2.5 }
+        return 0.5
     }
 
     /// Computes 52-week IV Rank (`0...100`, `50` when history is empty or flat) (`DATA-KIT.md`, `options.md`).
@@ -649,9 +675,17 @@ public struct OptionChain: Sendable, Hashable, Codable {
                 let spread = min(0.30, max(0.01, ((mid * 0.02) * 100.0).rounded() / 100.0))
                 let bid = max(0.0, ((mid - spread / 2.0) * 100.0).rounded() / 100.0)
                 let ask = max(((mid + spread / 2.0) * 100.0).rounded() / 100.0, ((bid + 0.01) * 100.0).rounded() / 100.0)
-                let key = "\(expiryDate.yyyymmdd)-\(right.shortCode)-\(strike)"
-                let held = heldQuantitiesByStrikeRight[key] ?? 0
-                let working = workingOrderKeys.contains(key)
+                let rawKey = "\(expiryDate.yyyymmdd)-\(right.shortCode)-\(strike)"
+                let trimmedStrike = Self.trimmedStrikeKeyToken(strike)
+                let cleanHyphenKey = "\(expiryDate.yyyymmdd)-\(right.shortCode)-\(trimmedStrike)"
+                let compactKey = "\(expiryDate.yyyymmdd)\(right.shortCode)\(trimmedStrike)"
+                let held = heldQuantitiesByStrikeRight[rawKey]
+                    ?? heldQuantitiesByStrikeRight[cleanHyphenKey]
+                    ?? heldQuantitiesByStrikeRight[compactKey]
+                    ?? 0
+                let working = workingOrderKeys.contains(rawKey)
+                    || workingOrderKeys.contains(cleanHyphenKey)
+                    || workingOrderKeys.contains(compactKey)
                 let hideGreeks = isOutermost || isAdjusted
 
                 return OptionChainQuote(
@@ -698,5 +732,18 @@ public struct OptionChain: Sendable, Hashable, Codable {
             strikeStep: step,
             rows: builtRows
         )
+    }
+
+    private static func trimmedStrikeKeyToken(_ strike: Double) -> String {
+        let raw = KeelFormat.decimal(strike, decimals: 4).replacingOccurrences(of: ",", with: "")
+        guard raw.contains(".") else { return raw }
+        var s = raw
+        while s.hasSuffix("0") {
+            s.removeLast()
+        }
+        if s.hasSuffix(".") {
+            s.removeLast()
+        }
+        return s
     }
 }

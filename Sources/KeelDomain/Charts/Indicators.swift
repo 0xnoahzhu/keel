@@ -90,19 +90,30 @@ public enum Indicators: Sendable {
         guard n >= period else { return output }
 
         var windowSum = 0.0
+        var nonFiniteCount = 0
         for i in 0..<n {
-            let v = values[i].isFinite ? values[i] : 0.0
-            windowSum += v
+            if values[i].isFinite {
+                windowSum += values[i]
+            } else {
+                nonFiniteCount += 1
+            }
             if i >= period {
-                let dropped = values[i - period].isFinite ? values[i - period] : 0.0
-                windowSum -= dropped
+                if values[i - period].isFinite {
+                    windowSum -= values[i - period]
+                } else {
+                    nonFiniteCount -= 1
+                }
             }
             if i >= period - 1 {
+                guard nonFiniteCount == 0 else {
+                    output[i] = nil
+                    continue
+                }
                 // Recompute window sum periodically to eliminate floating-point drift on long series.
                 if (i - (period - 1)).isMultiple(of: 256) {
                     var exact = 0.0
                     for j in (i - period + 1)...i {
-                        exact += values[j].isFinite ? values[j] : 0.0
+                        exact += values[j]
                     }
                     windowSum = exact
                 }

@@ -316,9 +316,16 @@ public enum PatternDetector: Sendable {
 
         let i0 = max(0, min(from, to, bars.count - 1))
         let i1 = min(bars.count - 1, max(0, from, to))
-        let pStart = startPrice ?? bars[min(max(0, from), bars.count - 1)].close
-        let pEnd = endPrice ?? bars[min(max(0, to), bars.count - 1)].close
-        let isUpward = pEnd >= pStart
+        let chronologicalStartPrice: Double
+        let chronologicalEndPrice: Double
+        if from <= to {
+            chronologicalStartPrice = startPrice ?? bars[i0].close
+            chronologicalEndPrice = endPrice ?? bars[i1].close
+        } else {
+            chronologicalStartPrice = endPrice ?? bars[i0].close
+            chronologicalEndPrice = startPrice ?? bars[i1].close
+        }
+        let isUpward = chronologicalEndPrice >= chronologicalStartPrice
 
         guard i1 - i0 >= minimumPatternBarSpan else {
             return PatternAnalysis(
@@ -748,6 +755,11 @@ public enum PatternDetector: Sendable {
             return "\(seconds)s"
         }
         let minutes = seconds / 60
+        let remSeconds = seconds % 60
+        if minutes < 60 && remSeconds != 0 {
+            let paddedSec = remSeconds < 10 ? "0\(remSeconds)" : "\(remSeconds)"
+            return "\(minutes)m \(paddedSec)s"
+        }
         if minutes >= 1_440 {
             let days = Int((Double(minutes) / 1_440.0).rounded())
             return "\(days)d"

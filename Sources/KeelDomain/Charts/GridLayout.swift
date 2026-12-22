@@ -243,8 +243,10 @@ public enum GridLayout: Sendable {
             return symbols
         case .byChange:
             return symbols.enumerated().sorted { lhs, rhs in
-                let lChg = quotesBySymbol[lhs.element]?.changePercent ?? -Double.greatestFiniteMagnitude
-                let rChg = quotesBySymbol[rhs.element]?.changePercent ?? -Double.greatestFiniteMagnitude
+                let rawL = quotesBySymbol[lhs.element]?.changePercent
+                let rawR = quotesBySymbol[rhs.element]?.changePercent
+                let lChg = (rawL?.isFinite == true ? rawL : nil) ?? -Double.greatestFiniteMagnitude
+                let rChg = (rawR?.isFinite == true ? rawR : nil) ?? -Double.greatestFiniteMagnitude
                 if lChg != rChg {
                     return lChg > rChg
                 }
@@ -252,11 +254,15 @@ public enum GridLayout: Sendable {
             }.map(\.element)
         case .nearestToAlert:
             func minAlertDistance(_ symbol: String) -> Double {
-                guard let last = quotesBySymbol[symbol]?.referencePrice, last > 0,
-                      let levels = activeAlertLevelsBySymbol[symbol], !levels.isEmpty else {
+                guard let last = quotesBySymbol[symbol]?.referencePrice, last.isFinite, last > 0,
+                      let levels = activeAlertLevelsBySymbol[symbol] else {
                     return Double.greatestFiniteMagnitude
                 }
-                return levels.map { abs($0 / last - 1.0) }.min() ?? Double.greatestFiniteMagnitude
+                let validDistances = levels
+                    .filter { $0.isFinite && $0 > 0 }
+                    .map { abs($0 / last - 1.0) }
+                    .filter(\.isFinite)
+                return validDistances.min() ?? Double.greatestFiniteMagnitude
             }
             return symbols.enumerated().sorted { lhs, rhs in
                 let ld = minAlertDistance(lhs.element)
@@ -267,9 +273,15 @@ public enum GridLayout: Sendable {
                 return lhs.offset < rhs.offset
             }.map(\.element)
         case .positionSize:
+            func cleanPositionSize(_ symbol: String) -> Double {
+                guard let raw = positionMarketValueBySymbol[symbol], raw.isFinite else {
+                    return 0.0
+                }
+                return abs(raw)
+            }
             return symbols.enumerated().sorted { lhs, rhs in
-                let lv = abs(positionMarketValueBySymbol[lhs.element] ?? 0.0)
-                let rv = abs(positionMarketValueBySymbol[rhs.element] ?? 0.0)
+                let lv = cleanPositionSize(lhs.element)
+                let rv = cleanPositionSize(rhs.element)
                 if lv != rv {
                     return lv > rv
                 }

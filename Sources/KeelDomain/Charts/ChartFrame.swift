@@ -966,9 +966,22 @@ public enum ChartGeometry: Sendable {
         let right = p.maxX
         let bottom = p.maxY
 
-        let validBins = bins
+        let sortedValidBins = bins
             .filter { $0.price.isFinite && $0.size.isFinite && $0.size >= 0.0 }
             .sorted { $0.price > $1.price }
+
+        var validBins: [VolumeProfileBin] = []
+        validBins.reserveCapacity(sortedValidBins.count)
+        for bin in sortedValidBins {
+            if let last = validBins.last, abs(last.price - bin.price) <= 1e-9 {
+                validBins[validBins.count - 1] = VolumeProfileBin(
+                    price: last.price,
+                    size: last.size + bin.size
+                )
+            } else {
+                validBins.append(bin)
+            }
+        }
 
         guard !validBins.isEmpty, p.width > 0, p.height > 0 else {
             return VolumeProfileGeometry(rows: [], path: "")
@@ -1162,10 +1175,10 @@ public enum ChartGeometry: Sendable {
         scaleBy mode: DepthBarScaleMode = .cumulative
     ) -> DepthLadderGeometry {
         let sortedBids = book.bids
-            .filter { $0.price.isFinite }
+            .filter { $0.price.isFinite && $0.price >= 0.0 && $0.price < Double.greatestFiniteMagnitude / 2.0 }
             .sorted { $0.price > $1.price }
         let sortedAsks = book.asks
-            .filter { $0.price.isFinite }
+            .filter { $0.price.isFinite && $0.price >= 0.0 && $0.price < Double.greatestFiniteMagnitude / 2.0 }
             .sorted { $0.price < $1.price }
 
         var maxCum = 0
@@ -1210,7 +1223,11 @@ public enum ChartGeometry: Sendable {
 
         let spread: Double?
         let mid: Double?
-        if let bestBid = bids.first?.price, let bestAsk = asks.first?.price {
+        if let bestBid = bids.first?.price,
+           let bestAsk = asks.first?.price,
+           bestBid >= 0.0,
+           bestAsk > 0.0,
+           bestAsk >= bestBid {
             spread = ((bestAsk - bestBid) * 1e6).rounded() / 1e6
             mid = (((bestAsk + bestBid) / 2.0) * 1e6).rounded() / 1e6
         } else {
@@ -1250,6 +1267,7 @@ public enum ChartGeometry: Sendable {
 
         var bands: [DayAxisBand] = []
         for entry in source {
+            guard entry.fromMinute != entry.toMinute else { continue }
             let t0 = elapsedSince8PM(entry.fromMinute)
             let rawT1 = elapsedSince8PM(entry.toMinute)
             let t1 = rawT1 > t0 ? rawT1 : 1_440
@@ -1369,14 +1387,35 @@ public enum ChartGeometry: Sendable {
             return targetSec < barEndSec ? found : nil
         }
 
-        let targetDate = wallTime.calendarDate
+        let activeSession = schedule.session(wallTime: wallTime)
+        let targetDate: TradeDate
+        if activeSession != .closed {
+            targetDate = schedule.tradeDate(wallTime: wallTime)
+        } else {
+            let calDate = wallTime.calendarDate
+            let rollStart = calDate.weekday == .sunday
+                ? TradeDate.sundayEarlyStartMinuteET
+                : TradeDate.rollMinuteET
+            guard schedule.isTradingDay(calDate), wallTime.minuteOfDay < rollStart else {
+                return nil
+            }
+            targetDate = calDate
+        }
+
+        func barTradeDate(_ bar: Bar) -> TradeDate {
+            if let offset = bar.tradeDayOffset {
+                return TradeDate(mockDayOffset: offset)
+            }
+            return EasternWallTime(date: bar.timestamp).calendarDate
+        }
+
         switch interval {
         case .day1:
             var lo = 0
             var hi = bars.count - 1
             while lo <= hi {
                 let mid = (lo + hi) / 2
-                let midDate = EasternWallTime(date: bars[mid].timestamp).calendarDate
+                let midDate = barTradeDate(bars[mid])
                 if midDate == targetDate {
                     return mid
                 } else if midDate < targetDate {
@@ -1394,7 +1433,7 @@ public enum ChartGeometry: Sendable {
             var hi = bars.count - 1
             while lo <= hi {
                 let mid = (lo + hi) / 2
-                let midDate = EasternWallTime(date: bars[mid].timestamp).calendarDate
+                let midDate = barTradeDate(bars[mid])
                 let midWeekKey = mondayEpochDay(of: midDate)
                 if midWeekKey == targetWeekKey {
                     return mid
@@ -1413,7 +1452,7 @@ public enum ChartGeometry: Sendable {
             var hi = bars.count - 1
             while lo <= hi {
                 let mid = (lo + hi) / 2
-                let midDate = EasternWallTime(date: bars[mid].timestamp).calendarDate
+                let midDate = barTradeDate(bars[mid])
                 let midMonthKey = midDate.year * 12 + (midDate.month - 1)
                 if midMonthKey == targetMonthKey {
                     return mid
@@ -1439,9 +1478,15 @@ public enum ChartGeometry: Sendable {
     ) -> String {
         let cleanMinute = minuteOfDay.isFinite ? minuteOfDay : 0.0
         if !interval.isIntraday {
-            let closeMin = Double(
-                tradeDate.flatMap { schedule.regularCloseMinute(on: $0) } ?? schedule.defaultRegularCloseMinute
-            )
+            let closeMin: Double
+            if let tradeDate {
+                guard let regClose = schedule.regularCloseMinute(on: tradeDate) else {
+                    return ""
+                }
+                closeMin = Double(regClose)
+            } else {
+                closeMin = Double(schedule.defaultRegularCloseMinute)
+            }
             let remaining = Int(ceil(closeMin - cleanMinute - 1e-9))
             guard remaining > 0 else { return "" }
             if remaining < 60 {
@@ -1500,13 +1545,19 @@ public enum ChartGeometry: Sendable {
         return NiceTickScale(step: step, ticks: generateTicks(min: a, max: b, step: step))
     }
 
-    /// Snaps `price` to the nearest multiple of `tick`, avoiding negative zero (`KC.snap`).
+    /// Snaps `price` to the nearest multiple of `tick` (half-away-from-zero), eliminating floating-point dust and negative zero (`KC.snap`).
     public static func snap(_ price: Double, to tick: Double = 0.01) -> Double {
         guard price.isFinite, tick.isFinite, tick > 0 else { return price }
         let dp = stepDecimals(tick)
-        let raw = floor(price / tick + 0.5 + 1e-7) * tick
+        let absRatio = abs(price) / tick
+        let slack = max(1e-9, absRatio * 1e-12)
+        let snappedMag = floor(absRatio + 0.5 + slack) * tick
+        let signedVal = price < 0 ? -snappedMag : snappedMag
+        if let exact = Double(String(format: "%.*f", dp, signedVal)), exact.isFinite {
+            return exact == 0.0 ? 0.0 : exact
+        }
         let factor = pow(10.0, Double(dp))
-        let rounded = (raw * factor).rounded() / factor
+        let rounded = (signedVal * factor).rounded(.toNearestOrAwayFromZero) / factor
         return rounded == 0.0 ? 0.0 : rounded
     }
 
@@ -1668,11 +1719,13 @@ public enum ChartGeometry: Sendable {
         let maxBarW = max(1.0, options.maxBarWidth.isFinite ? options.maxBarWidth : 14.0)
         let barWidth = min(max(step * 0.68, 1.0), maxBarW)
 
-        // Price range: visible highs & lows + includePrices (+ previousClose in line mode), padded by 4%.
+        // Price range: visible highs & lows + includePrices (+ previousClose in line or mini mode), padded by 4%.
         var lo = Double.greatestFiniteMagnitude
         var hi = -Double.greatestFiniteMagnitude
         var hiIndex = fromIndex
         var loIndex = fromIndex
+        var foundFiniteHigh = false
+        var foundFiniteLow = false
         var maxVolume = 0
 
         if visibleCount > 0 {
@@ -1681,10 +1734,12 @@ public enum ChartGeometry: Sendable {
                 if bar.high.isFinite && bar.high > hi {
                     hi = bar.high
                     hiIndex = i
+                    foundFiniteHigh = true
                 }
                 if bar.low.isFinite && bar.low < lo {
                     lo = bar.low
                     loIndex = i
+                    foundFiniteLow = true
                 }
                 if bar.volume > maxVolume {
                     maxVolume = bar.volume
@@ -1698,11 +1753,12 @@ public enum ChartGeometry: Sendable {
             if p < pmin { pmin = p }
             if p > pmax { pmax = p }
         }
-        if lineMode, let prevClose {
+        if (lineMode || isMini), let prevClose {
             if prevClose < pmin { pmin = prevClose }
             if prevClose > pmax { pmax = prevClose }
         }
 
+        let hasNegativePriceInput = (pmin.isFinite && pmin < 0.0)
         if !(pmax >= pmin) || !(pmax - pmin).isFinite {
             pmin = 0.0
             pmax = 1.0
@@ -1719,7 +1775,7 @@ public enum ChartGeometry: Sendable {
         let padT = max(0.0, options.padTop.isFinite ? options.padTop : (isMini ? 4.0 : 16.0))
         let padB = max(0.0, options.padBottom.isFinite ? options.padBottom : (isMini ? 4.0 : 8.0))
         let padSum = padT + padB
-        let squeeze = padSum > 0 ? min(1.0, max(0.0, plot.height - 1.0) / padSum) : 1.0
+        let squeeze = padSum > 0 ? min(1.0, max(0.0, plot.height * 0.35) / padSum) : 1.0
         let yTop = plot.y + padT * squeeze
         let usablePlotH = max(1e-6, plot.height - (padT + padB) * squeeze)
         let ky = usablePlotH / max(1e-12, maxPrice - minPrice)
@@ -1729,7 +1785,8 @@ public enum ChartGeometry: Sendable {
             plot.x + (Double(i - fromIndex) + 0.5) * step
         }
         func yAt(_ price: Double) -> Double {
-            yTop + (maxPrice - price) * ky
+            let clean = price.isFinite ? price : ((minPrice + maxPrice) / 2.0)
+            return yTop + (maxPrice - clean) * ky
         }
         func priceAt(_ py: Double) -> Double {
             maxPrice - (py - yTop) / ky
@@ -1777,6 +1834,9 @@ public enum ChartGeometry: Sendable {
 
             for i in fromIndex...toIndex {
                 let bar = bars[i]
+                guard bar.open.isFinite, bar.close.isFinite, bar.high.isFinite, bar.low.isFinite else {
+                    continue
+                }
                 let cx = xAt(i)
                 let isUp = bar.close >= bar.open
                 let leftX = round1(cx - bw / 2.0)
@@ -1862,12 +1922,14 @@ public enum ChartGeometry: Sendable {
                 }
             }
 
-            if visibleCount > 1 {
+            if closePoints.count > 1 {
+                let firstX = closePoints[0].x
+                let lastX = closePoints[closePoints.count - 1].x
                 linePath = "M" + lineCoordParts.joined(separator: "L")
-                areaPath = "\(linePath)L\(svgNumber(round1(xAt(toIndex)))) \(svgNumber(round1(plotBottom)))L\(svgNumber(round1(xAt(fromIndex)))) \(svgNumber(round1(plotBottom)))Z"
-            } else {
-                let dashLeft = round1(xAt(fromIndex) - bw / 2.0)
-                let dashY = round1(yAt(bars[fromIndex].close))
+                areaPath = "\(linePath)L\(svgNumber(lastX)) \(svgNumber(round1(plotBottom)))L\(svgNumber(firstX)) \(svgNumber(round1(plotBottom)))Z"
+            } else if let onlyPt = closePoints.first {
+                let dashLeft = round1(onlyPt.x - bw / 2.0)
+                let dashY = onlyPt.y
                 linePath = "M\(svgNumber(dashLeft)) \(svgNumber(dashY))h\(svgNumber(bw))"
                 areaPath = "\(linePath)V\(svgNumber(round1(plotBottom)))\(backCmd)"
             }
@@ -1875,29 +1937,42 @@ public enum ChartGeometry: Sendable {
             for period in options.movingAverages where period > 0 {
                 let startIdx = max(fromIndex, period - 1)
                 guard startIdx <= toIndex else { continue }
-                var xs: [Double] = []
-                var ys: [Double] = []
-                xs.reserveCapacity(toIndex - startIdx + 1)
-                ys.reserveCapacity(toIndex - startIdx + 1)
+                let maSeries = Indicators.ma(bars, period: period)
 
-                var windowSum = 0.0
-                for j in (startIdx - period + 1)...startIdx {
-                    windowSum += bars[j].close
+                var allPaths: [String] = []
+                var allSegments: [[ChartPoint]] = []
+                var runXs: [Double] = []
+                var runYs: [Double] = []
+
+                func flushRun() {
+                    guard runXs.count >= 2 else {
+                        runXs.removeAll(keepingCapacity: true)
+                        runYs.removeAll(keepingCapacity: true)
+                        return
+                    }
+                    let clipped = clipPolyline(xs: runXs, ys: runYs, top: plot.minY, bottom: plotBottom)
+                    if !clipped.path.isEmpty {
+                        allPaths.append(clipped.path)
+                    }
+                    if !clipped.segments.isEmpty {
+                        allSegments.append(contentsOf: clipped.segments)
+                    }
+                    runXs.removeAll(keepingCapacity: true)
+                    runYs.removeAll(keepingCapacity: true)
                 }
-                xs.append(xAt(startIdx))
-                ys.append(yAt(windowSum / Double(period)))
 
-                if startIdx < toIndex {
-                    for i in (startIdx + 1)...toIndex {
-                        windowSum += bars[i].close - bars[i - period].close
-                        xs.append(xAt(i))
-                        ys.append(yAt(windowSum / Double(period)))
+                for i in startIdx...toIndex {
+                    if let val = maSeries[i], val.isFinite {
+                        runXs.append(xAt(i))
+                        runYs.append(yAt(val))
+                    } else {
+                        flushRun()
                     }
                 }
+                flushRun()
 
-                let clipped = clipPolyline(xs: xs, ys: ys, top: plot.minY, bottom: plotBottom)
-                maStrings[period] = clipped.path
-                maPolylines[period] = clipped.segments
+                maStrings[period] = allPaths.joined()
+                maPolylines[period] = allSegments
             }
         }
 
@@ -1931,7 +2006,10 @@ public enum ChartGeometry: Sendable {
                 minPixelsApart: minPriceTickGap
             )
             let tickDecimals = max(dp, stepDecimals(scale.step))
-            yTicks = scale.ticks.map { price in
+            let filteredTicks = hasNegativePriceInput
+                ? scale.ticks
+                : scale.ticks.filter { $0 >= -1e-12 }.map { $0 == 0.0 ? 0.0 : max(0.0, $0) }
+            yTicks = filteredTicks.map { price in
                 PriceTick(
                     y: round1(yAt(price)),
                     price: price,
@@ -2005,8 +2083,8 @@ public enum ChartGeometry: Sendable {
                 return String(d.month)
             }
 
-            let cuts = sessionCutMinutes(on: nil, schedule: options.schedule)
-            func sessionOpen(forMinute m: Int) -> Int {
+            func sessionOpen(forMinute m: Int, on date: TradeDate) -> Int {
+                let cuts = sessionCutMinutes(on: date, schedule: options.schedule)
                 var open = 0
                 for c in cuts where c <= m {
                     open = c
@@ -2025,9 +2103,9 @@ public enum ChartGeometry: Sendable {
                 }
             }
 
-            func slot(forMinute m: Int) -> Int {
+            func slot(forMinute m: Int, on date: TradeDate) -> Int {
                 guard everyMinutes > 0 else { return m }
-                let open = sessionOpen(forMinute: m)
+                let open = sessionOpen(forMinute: m, on: date)
                 let base = (open % barMinutes != 0) ? open : 0
                 let delta = m - base
                 let bucket = Int(floor(Double(delta) / Double(everyMinutes)))
@@ -2079,12 +2157,14 @@ public enum ChartGeometry: Sendable {
                     label = dayText(for: tradeDayOf(i))
                 } else if everyMinutes > 0 {
                     let m = wallTimes[i].minuteOfDay
+                    let calDate = wallTimes[i].calendarDate
                     if hasPrev {
                         let prevM = wallTimes[i - 1].minuteOfDay
-                        if slot(forMinute: m) != slot(forMinute: prevM) {
+                        let prevDate = wallTimes[i - 1].calendarDate
+                        if slot(forMinute: m, on: calDate) != slot(forMinute: prevM, on: prevDate) {
                             label = shortClockLabel(minuteOfDay: m)
                         }
-                    } else if slot(forMinute: m) == m {
+                    } else if slot(forMinute: m, on: calDate) == m {
                         label = shortClockLabel(minuteOfDay: m)
                     }
                 }
@@ -2200,13 +2280,14 @@ public enum ChartGeometry: Sendable {
             side: .right
         )
 
-        let highMark = visibleCount > 0 ? makeExtremeMark(index: hiIndex, price: hi) : emptyExtreme
-        let lowMark = visibleCount > 0 ? makeExtremeMark(index: loIndex, price: lo) : emptyExtreme
+        let highMark = (visibleCount > 0 && foundFiniteHigh) ? makeExtremeMark(index: hiIndex, price: hi) : emptyExtreme
+        let lowMark = (visibleCount > 0 && foundFiniteLow) ? makeExtremeMark(index: loIndex, price: lo) : emptyExtreme
 
         let lastMark: LastBarMark
-        if visibleCount > 0 {
+        if visibleCount > 0, bars[toIndex].close.isFinite {
             let lastBar = bars[toIndex]
-            let ref = prevClose ?? lastBar.open
+            let fallbackOpen = lastBar.open.isFinite ? lastBar.open : lastBar.close
+            let ref = prevClose ?? fallbackOpen
             lastMark = LastBarMark(
                 index: toIndex,
                 x: round1(xAt(toIndex)),
@@ -2226,7 +2307,8 @@ public enum ChartGeometry: Sendable {
             )
         }
 
-        let basePrice = prevClose ?? (visibleCount > 0 ? bars[fromIndex].open : midPrice)
+        let firstFiniteOpen = (visibleCount > 0 && bars[fromIndex].open.isFinite) ? bars[fromIndex].open : midPrice
+        let basePrice = prevClose ?? firstFiniteOpen
         let baseY = round1(min(max(yAt(basePrice), plot.minY), plotBottom))
 
         return ChartFrame(
@@ -2328,11 +2410,35 @@ public enum ChartGeometry: Sendable {
     }
 
     private static func sessionCutMinutes(on date: TradeDate?, schedule: SessionSchedule) -> [Int] {
-        let regOpen = date.flatMap { schedule.regularOpenMinute(on: $0) } ?? schedule.defaultRegularOpenMinute
-        let regClose = date.flatMap { schedule.regularCloseMinute(on: $0) } ?? schedule.defaultRegularCloseMinute
-        let afterClose = date.flatMap { schedule.afterHoursCloseMinute(on: $0) }
-            ?? min(TradeDate.rollMinuteET, regClose + schedule.afterHoursDurationMinutes)
-        let raw = [240, regOpen, regClose, afterClose, 1_200, 1_260, 1_440]
+        guard let date else {
+            let regOpen = schedule.defaultRegularOpenMinute
+            let regClose = schedule.defaultRegularCloseMinute
+            let afterClose = min(TradeDate.rollMinuteET, regClose + schedule.afterHoursDurationMinutes)
+            return Array(Set([240, regOpen, regClose, afterClose, 1_200, 1_260, 1_440])).sorted()
+        }
+
+        var raw: [Int] = [1_440]
+        if schedule.isTradingDay(date) {
+            let regOpen = schedule.regularOpenMinute(on: date) ?? schedule.defaultRegularOpenMinute
+            let regClose = schedule.regularCloseMinute(on: date) ?? schedule.defaultRegularCloseMinute
+            raw.append(regOpen)
+            raw.append(regClose)
+            if schedule.profile == .usEquities {
+                raw.append(240)
+                if let afterClose = schedule.afterHoursCloseMinute(on: date) {
+                    raw.append(afterClose)
+                }
+            }
+        }
+        if schedule.profile == .usEquities && schedule.isTradingDay(date.addingCalendarDays(1)) {
+            let eveStart = date.weekday == .sunday
+                ? TradeDate.sundayEarlyStartMinuteET
+                : TradeDate.rollMinuteET
+            if schedule.hasEarlySession {
+                raw.append(eveStart)
+            }
+            raw.append(1_260)
+        }
         return Array(Set(raw)).sorted()
     }
 

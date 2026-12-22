@@ -220,6 +220,10 @@ public enum LevelSpreader: Sendable {
         let n = tags.count
         guard n > 0 else { return [] }
 
+        let cleanMinX = minX.isFinite ? minX : 0.0
+        let cleanMaxX = maxX.isFinite ? maxX : 320.0
+        let loX = min(cleanMinX, cleanMaxX)
+        let hiX = max(cleanMinX, cleanMaxX)
         let gap = max(0.0, minGap.isFinite ? minGap : 4.0)
         let sortedIndices = tags.indices.sorted { lhs, rhs in
             if tags[lhs].anchorX != tags[rhs].anchorX {
@@ -231,7 +235,7 @@ public enum LevelSpreader: Sendable {
         let sortedTags = sortedIndices.map { tags[$0] }
         let widths = sortedTags.map { max(0.0, $0.width.isFinite ? $0.width : 0.0) }
         let desiredLefts = zip(sortedTags, widths).map { tag, w in
-            (tag.anchorX.isFinite ? tag.anchorX : minX) - w / 2.0
+            (tag.anchorX.isFinite ? tag.anchorX : loX) - w / 2.0
         }
         let pitches: [Double] = (0..<(n - 1)).map { idx in
             widths[idx] + gap
@@ -239,7 +243,7 @@ public enum LevelSpreader: Sendable {
 
         let lastWidth = widths[n - 1]
         let totalRequired = pitches.reduce(0.0, +) + lastWidth
-        let available = max(0.0, maxX - minX)
+        let available = max(0.0, hiX - loX)
         let effectivePitches: [Double]
         if totalRequired > available, n > 1 {
             let scale = max(0.0, available - lastWidth) / max(1e-9, pitches.reduce(0.0, +))
@@ -251,8 +255,8 @@ public enum LevelSpreader: Sendable {
         let solvedLefts = solveVariablePitchPAVA(
             sortedTargets: desiredLefts,
             pitches: effectivePitches,
-            minFirst: minX,
-            maxLast: max(minX, maxX - lastWidth)
+            minFirst: loX,
+            maxLast: max(loX, hiX - lastWidth)
         )
 
         var output = Array<PlacedHorizontalAxisTag?>(repeating: nil, count: n)
@@ -490,7 +494,7 @@ public struct PeekStageGeometry: Sendable, Hashable, Codable {
         plot: ChartBox = ChartBox(x: 0.0, y: 26.0, width: 320.0, height: 178.0),
         leaderWidth: Double = 24.0,
         railTextGapFromKnot: Double = 6.0,
-        railMinTop: Double = 4.0,
+        railMinTop: Double = 0.0,
         railBottomMargin: Double = 4.0,
         twoLineEntryHeight: Double = 31.0,
         threeLineEntryHeight: Double = 46.0,
@@ -606,23 +610,87 @@ public struct HorizontalAxisTag: Sendable, Hashable, Codable, Identifiable {
         self.width = width ?? Self.estimatedWidth(for: label)
     }
 
-    /// Deterministic glyph-width table for 11 pt SF Pro Text tags (`PANEL.md` §W.4 `QP.textW`).
-    public static func estimatedWidth(for text: String, horizontalPadding: Double = 10.0) -> Double {
+    /// Deterministic glyph-width table for 11 pt SF Pro Text tags with tabular digits (`PANEL.md` §2 & §W.4 `QP.textW`).
+    public static func estimatedWidth(for text: String, horizontalPadding: Double = 12.0) -> Double {
         var total = horizontalPadding
         for scalar in text.unicodeScalars {
             switch scalar {
-            case " ", ".", ",", ":", ";", "'", "|", "!", "i", "l", "I", "1":
+            case "0"..."9", "T", "+", "\u{2212}", "\u{00D7}", "\u{00B1}", "$", "#":
+                total += 7.0
+            case "i", "j":
+                total += 2.8
+            case "l":
+                total += 2.9
+            case "I":
+                total += 3.0
+            case " ":
+                total += 3.1
+            case ".", ",", ":", ";", "\u{00B7}", "'", "\u{2019}":
+                total += 3.3
+            case "/", "|":
                 total += 3.4
-            case "f", "j", "r", "t", "(", ")", "[", "]", "-":
-                total += 4.2
-            case "m", "w", "M", "W", "%", "@", "\u{2014}":
-                total += 8.4
-            case "A"..."Z":
-                total += 6.8
-            case "0"..."9", "+", "\u{2212}", "$":
+            case "!":
+                total += 3.5
+            case "f":
+                total += 4.0
+            case "t":
+                total += 4.1
+            case "(", ")", "[", "]":
+                total += 4.3
+            case "r":
+                total += 4.4
+            case "-":
+                total += 5.3
+            case "s", "?":
+                total += 5.7
+            case "x":
+                total += 5.8
+            case "J", "k", "v", "y", "z":
+                total += 6.0
+            case "a":
+                total += 6.1
+            case "c":
+                total += 6.2
+            case "L":
                 total += 6.3
+            case "F", "e":
+                total += 6.4
+            case "h", "n", "u":
+                total += 6.5
+            case "E", "o":
+                total += 6.6
+            case "b", "d", "g", "p", "q":
+                total += 6.8
+            case "P", "S":
+                total += 7.1
+            case "B", "K", "R", "Y", "Z":
+                total += 7.3
+            case "A", "V", "X":
+                total += 7.5
+            case "C", "&":
+                total += 7.9
+            case "D":
+                total += 8.1
+            case "H", "N", "U":
+                total += 8.2
+            case "G":
+                total += 8.3
+            case "\u{25B2}", "\u{25BC}":
+                total += 8.5
+            case "O", "Q", "w":
+                total += 8.6
+            case "\u{2026}", "\u{2014}":
+                total += 8.9
+            case "m":
+                total += 9.6
+            case "M":
+                total += 9.7
+            case "%", "@":
+                total += 10.2
+            case "W":
+                total += 10.7
             default:
-                total += 5.6
+                total += 6.5
             }
         }
         return ChartGeometry.round1(total)
