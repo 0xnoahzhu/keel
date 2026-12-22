@@ -1,6 +1,8 @@
 # Task: one milestone of the plan
 
-The prompt names the milestone (for example T05 or A03). Read `docs/dev/RULES.md`, `docs/dev/ANSWERS.md`, `docs/dev/PLAN.md` (section 1 and your milestone), the reports in `docs/dev/reports/` of the milestones yours builds on, and the documents and mockup files your milestone names. The mockup's source is in `design/mockup-src/` (README first). Pictures of the mockup, if there are any, are in `reference/ui-shots/`.
+The prompt names the milestone (for example T05 or A03). Read `docs/dev/RULES.md`, `docs/dev/ANSWERS.md`, `docs/dev/PLAN.md` (section 1 and your milestone), the reports in `docs/dev/reports/` of the milestones yours builds on, and the documents and mockup files your milestone names. The mockup's source is in `design/mockup-src/` (README first). Pictures of the mockup are in `reference/ui-shots/` (its README lists them); most have the names of the plan's snapshots with `-dark` or `-light` behind them.
+
+For an interface milestone, open the pictures of your screens before you write code, and build what they show: the same parts in the same places, the same words, sizes and distances. The measures and colours are in `design/mockup-src/`. When your snapshots exist, open each one beside its picture and list the differences you left, with the reason, in your report. Prices and times may differ (the simulated market is not the mockup's data); the layout may not. A picture without a snapshot in the plan shows a state you must still build.
 
 Do exactly that milestone: its files, its public interface, its tests. Keep everything that exists building and passing; change earlier code only where your milestone needs it, and say so in the report. Write only under `Package.swift`, `Sources/`, `Tests/`, `scripts/` and `docs/dev/`.
 
