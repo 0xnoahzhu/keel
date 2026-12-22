@@ -393,7 +393,7 @@ struct RefreshPaceTests {
 
             f.store.setSelection(.position(id: held.id))
             f.store.openPeek()
-            let panel = String(describing: f.store.peekPanelViewModel())
+            let panel = String(describing: await f.store.settledPeekPanel())
             #expect(panel.contains(day))
             #expect(panel.contains(unrealized))
 

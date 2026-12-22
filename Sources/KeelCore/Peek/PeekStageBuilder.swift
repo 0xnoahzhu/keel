@@ -1,7 +1,6 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 // MARK: - Peek Panel & Stage Shared Value Types (`PANEL.md` v2.3, `r13/panel.js`)
 
@@ -125,6 +124,7 @@ public enum PeekSemanticTone: String, Sendable, Hashable, Codable, CaseIterable 
     case accent
 
     public static func directional(_ value: Double, inverse: Bool = false) -> PeekSemanticTone {
+        guard value.isFinite else { return .plain }
         let nonNegative = value >= 0.0
         let favorable = inverse ? !nonNegative : nonNegative
         return favorable ? .up : .down
@@ -222,48 +222,37 @@ public enum PeekPanelMetrics: Sendable {
 /// Single moment snapshot read consistently by every Peek kind so the head, rail, chart, distances, and book never disagree (`QP.clock`).
 public struct PeekClockSnapshot: Sendable, Hashable {
     public let isLive: Bool
-    public let simulationTick: Int
-    public let replayMoment: ReplayMoment?
-    public let tradeDayOffset: Int
-    public let calendarDayOffset: Int
+    /// The trade date on screen: the running one, or the one that is replayed.
+    public let tradeDate: TradeDate
+    /// The Eastern calendar date and minute of this moment.
+    public let calendarDate: TradeDate
     public let calendarMinuteET: Int
     public let timestamp: Date
     public let session: SessionKind
     public let sessionLabel: String
     public let sessionStatusText: String
     public let formattedTime: String
+    public let schedule: SessionSchedule
 
     public init(
-        isLive: Bool,
-        simulationTick: Int,
         replayMoment: ReplayMoment?,
         now: Date,
         schedule: SessionSchedule = .usEquities
     ) {
-        self.simulationTick = max(0, simulationTick)
-        if let replayMoment, !replayMoment.isLive {
-            self.isLive = false
-            self.replayMoment = replayMoment
-            self.tradeDayOffset = replayMoment.tradeDayOffset
-            self.calendarDayOffset = replayMoment.calendarDayOffset
-            self.calendarMinuteET = replayMoment.calendarMinuteET
-            self.timestamp = replayMoment.timestamp
-        } else {
-            self.isLive = true
-            self.replayMoment = nil
-            let wall = EasternWallTime(date: now)
-            let calOffset = wall.calendarDate.mockDayOffset
-            let tdOffset = BarGenerator.tradeDateOffset(dayOffset: calOffset, minuteET: wall.minuteOfDay)
-            self.tradeDayOffset = tdOffset
-            self.calendarDayOffset = calOffset
-            self.calendarMinuteET = wall.minuteOfDay
-            self.timestamp = now
-        }
-        let resolvedSession = schedule.session(at: self.timestamp)
+        let replayed = (replayMoment?.isLive == false) ? replayMoment : nil
+        let moment = replayed?.timestamp ?? now
+        let wall = EasternWallTime(date: moment)
+        self.isLive = replayed == nil
+        self.timestamp = moment
+        self.tradeDate = replayed?.tradeDate ?? schedule.tradeDate(at: moment)
+        self.calendarDate = wall.calendarDate
+        self.calendarMinuteET = wall.minuteOfDay
+        self.schedule = schedule
+        let resolvedSession = schedule.session(at: moment)
         self.session = resolvedSession
         self.sessionLabel = Self.displayLabel(for: resolvedSession)
-        self.sessionStatusText = PhraseBook().toolbarSessionStatus(schedule: schedule, at: self.timestamp)
-        self.formattedTime = KeelFormat.timeOfDay(minute: self.calendarMinuteET)
+        self.sessionStatusText = PhraseBook().toolbarSessionStatus(schedule: schedule, at: moment)
+        self.formattedTime = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
     }
 
     public static func displayLabel(for session: SessionKind) -> String {
@@ -277,166 +266,37 @@ public struct PeekClockSnapshot: Sendable, Hashable {
         }
     }
 
-    /// Relative minute within the active trade date (`< 0` on the evening before midnight, matching `ReplayMoment.relativeMinuteET`).
-    public var relativeMinuteInTradeDate: Int {
-        if let replayMoment, !replayMoment.isLive {
-            return replayMoment.relativeMinuteET
-        }
-        return (calendarDayOffset - tradeDayOffset) * 1_440 + calendarMinuteET
+    /// The minute the Regular session of `date` ends: 4:00 PM, or 1:00 PM on a half day.
+    func closeMinuteET(on date: TradeDate) -> Int {
+        schedule.regularCloseMinute(on: date) ?? 960
     }
 
-    /// Returns the trade date's 5-minute bars up to this moment (ensuring no future bar ever appears during Day Replay).
-    public func fiveMinuteBars(for symbol: String, extendedHours: Bool = true) -> [Bar] {
-        BarGenerator.bars(
-            symbol: symbol,
-            interval: .minute5,
-            dayOffset: tradeDayOffset,
-            untilMinuteET: relativeMinuteInTradeDate,
-            extendedHours: extendedHours
-        )
-    }
-
-    /// Resolves a quote for `symbol` at this moment, truncating regular-session open/high/low and trade-date volume strictly to the replay playhead (`QP.clock` `past(sym)`).
-    public func quote(
-        for symbol: String,
-        liveQuoteLookup: (String) -> Quote?
-    ) -> Quote {
-        let norm = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
-        let inst = CanonicalMarket.instrument(for: norm)
-        if !isLive {
-            let lastPx = BarGenerator.price(
-                symbol: norm,
-                dayOffset: calendarDayOffset,
-                minuteET: calendarMinuteET
-            ) ?? inst?.last ?? 100.0
-            let ds = BarGenerator.dayStats(symbol: norm, dayOffset: tradeDayOffset)
-            let prevClose = ds?.previousClose ?? inst?.previousClose ?? lastPx
-            let b5 = fiveMinuteBars(for: norm, extendedHours: inst?.kind != .index)
-            let regBars = b5.filter { $0.session == SessionKind.regular.rawValue }
-            let openPx = regBars.first?.open ?? lastPx
-            let highPx = regBars.isEmpty ? lastPx : max(lastPx, regBars.map(\.high).max() ?? lastPx)
-            let lowPx = regBars.isEmpty ? lastPx : min(lastPx, regBars.map(\.low).min() ?? lastPx)
-            let cumVol = b5.reduce(0) { $0 + max(0, $1.volume) }
-            let w52 = BarGenerator.week52Range(symbol: norm)
-            let hv = BarGenerator.volatilityHistory(symbol: norm, days: 5).last?.historicalVolatility
-            return Quote(
-                symbol: norm,
-                last: lastPx,
-                bid: nil,
-                ask: nil,
-                open: openPx,
-                high: highPx,
-                low: lowPx,
-                previousClose: prevClose,
-                vwap: ds?.vwap ?? lastPx,
-                volume: cumVol,
-                averageVolume: inst?.averageVolume,
-                week52High: w52?.high,
-                week52Low: w52?.low,
-                historicalVolatility: hv,
-                optionImpliedVolatility: inst?.impliedVolatility,
-                shortableShares: inst?.shortableShares,
-                shortableLevel: inst?.shortableLevel,
-                borrowFeeRate: inst?.borrowFeeRate,
-                feedKind: .live,
-                lastTradeTimestamp: timestamp
-            )
-        }
-        if let live = liveQuoteLookup(norm) {
-            return live
-        }
-        if let fallback = BarGenerator.quote(symbol: norm, tick: simulationTick) {
-            return fallback
-        }
-        let px = inst?.last ?? 100.0
-        return Quote(
-            symbol: norm,
-            last: px,
-            bid: px,
-            ask: px,
-            open: px,
-            high: px,
-            low: px,
-            previousClose: inst?.previousClose ?? px,
-            vwap: px,
-            volume: 0,
-            averageVolume: inst?.averageVolume,
-            lastTradeTimestamp: timestamp
-        )
-    }
-
-    /// Five trading-day offsets ending at `endTradeDayOffset` (`QP.days5`).
-    public static func fiveTradingDays(endingAt endTradeDayOffset: Int) -> [Int] {
-        var result: [Int] = []
-        var d = endTradeDayOffset
-        while result.count < 5 && d > endTradeDayOffset - 16 {
-            if BarGenerator.isTradingDay(dayOffset: d) {
-                result.insert(d, at: 0)
-            }
-            d -= 1
-        }
-        return result
-    }
-
-    /// Series bars and display mode for `range` truncated to this clock's moment (`QP.series`).
-    public func series(for symbol: String, range: PeekChartRange) -> (bars: [Bar], mode: ChartMode, interval: BarInterval) {
-        let norm = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
-        let ext = CanonicalMarket.instrument(for: norm)?.kind != .index
-        let bars: [Bar]
-        switch range {
-        case .oneDay:
-            bars = fiveMinuteBars(for: norm, extendedHours: ext)
-        case .fiveDays:
-            let days = Self.fiveTradingDays(endingAt: tradeDayOffset)
-            bars = days.flatMap { d -> [Bar] in
-                let until: Int? = (!isLive && d == tradeDayOffset) ? relativeMinuteInTradeDate : nil
-                return BarGenerator.bars(
-                    symbol: norm,
-                    interval: .minute30,
-                    dayOffset: d,
-                    untilMinuteET: until,
-                    extendedHours: ext
-                )
-            }
-        case .oneMonth:
-            bars = BarGenerator.bars(
-                symbol: norm,
-                interval: .day1,
-                dayOffset: isLive ? 0 : tradeDayOffset,
-                untilMinuteET: isLive ? nil : relativeMinuteInTradeDate,
-                count: 22,
-                extendedHours: ext
-            )
-        case .oneYear:
-            bars = BarGenerator.bars(
-                symbol: norm,
-                interval: .day1,
-                dayOffset: isLive ? 0 : tradeDayOffset,
-                untilMinuteET: isLive ? nil : relativeMinuteInTradeDate,
-                count: 252,
-                extendedHours: ext
-            )
-        }
-        return (bars: bars, mode: range.chartMode, interval: range.barInterval)
+    /// `"Today"` for the calendar date of this moment, else what `label` says.
+    func dayWord(_ date: TradeDate, else label: (TradeDate) -> String) -> String {
+        date == calendarDate ? "Today" : label(date)
     }
 }
 
 // MARK: - Stage Input & Output Models (`PANEL.md` §2 region 4a & §W.4)
 
-/// Moment anchor `(calendarDayOffset, minuteET)` for stage spans and markers.
-public struct PeekStageMoment: Sendable, Hashable, Codable {
-    public let dayOffset: Int
+/// Moment anchor (Eastern calendar date and minute) for stage spans and markers.
+public struct PeekStageMoment: Sendable, Hashable, Codable, Comparable {
+    public let date: TradeDate
     public let minuteET: Int
 
-    public init(dayOffset: Int, minuteET: Int) {
-        self.dayOffset = dayOffset
+    public init(date: TradeDate, minuteET: Int) {
+        self.date = date
         self.minuteET = minuteET
     }
 
-    public init(date: Date) {
-        let wall = EasternWallTime(date: date)
-        self.dayOffset = wall.calendarDate.mockDayOffset
+    public init(timestamp: Date) {
+        let wall = EasternWallTime(date: timestamp)
+        self.date = wall.calendarDate
         self.minuteET = wall.minuteOfDay
+    }
+
+    public static func < (lhs: PeekStageMoment, rhs: PeekStageMoment) -> Bool {
+        lhs.date == rhs.date ? lhs.minuteET < rhs.minuteET : lhs.date < rhs.date
     }
 }
 
@@ -701,6 +561,8 @@ public struct PeekStageViewModel: Sendable, Hashable, Codable {
     public let nowY: Double
     public let frame: ChartFrame?
     public internal(set) var cancelledSpanMarks: PeekCancelledSpanMarks?
+    /// What stands in the frame when there is nothing to draw: the history is on its way, was refused, or does not exist.
+    public internal(set) var statusText: String?
 
     /// Verifies the `PANEL.md` W.4 / R11 minimum `36 pt` (`51 pt` after 3-line entries) top-to-top pitch across all rail entries.
     public var minimumObservedRailPitch: Double? {
@@ -838,6 +700,8 @@ public struct PeekBookTabViewModel: Sendable, Hashable, Codable {
     public let asks: [PeekBookLevelRowViewModel]
     public let bids: [PeekBookLevelRowViewModel]
     public internal(set) var prints: [PeekBookPrintRowViewModel]
+    /// What the tape says when it shows no trade: none has come yet, or IB refused it.
+    public let printsNote: String?
 }
 
 /// Single headline row in the `News` tab of Kinds 1 and 3 (`QP.news`, `booknews.html`).
@@ -871,7 +735,7 @@ public enum PeekStageBuilder: Sendable {
     /// Formats relative distance from `referencePrice` (`QP.away(190.00, 184.35)` -> `"3.1% above"`).
     public static func awayText(price: Double, from referencePrice: Double) -> String {
         guard referencePrice.isFinite, abs(referencePrice) > 1e-9, price.isFinite else {
-            return "0.0% above"
+            return KeelFormat.emDash
         }
         let deltaPct = ((price - referencePrice) / referencePrice) * 100.0
         let mag = String(format: "%.1f", abs(deltaPct))
@@ -884,8 +748,8 @@ public enum PeekStageBuilder: Sendable {
     }
 
     /// Percentage of a usual whole trading day's average volume (`QP.usualPct`, `"94% of a usual day"`).
-    public static func usualVolumePercent(volume: Int?, averageVolume: Int?) -> Int {
-        guard let volume, let averageVolume, averageVolume > 0 else { return 0 }
+    public static func usualVolumePercent(volume: Int?, averageVolume: Int?) -> Int? {
+        guard let volume, let averageVolume, averageVolume > 0 else { return nil }
         return Int(((Double(volume) / Double(averageVolume)) * 100.0).rounded())
     }
 
@@ -919,15 +783,57 @@ public enum PeekStageBuilder: Sendable {
         return bold ? (raw * 1.022) : raw
     }
 
-    /// Display decimal precision for `symbol` (`4` below `$1.00`, otherwise `2`).
-    public static func priceDecimals(for symbol: String, samplePrice: Double? = nil) -> Int {
-        if let samplePrice, samplePrice > 0, samplePrice < 1.0 {
-            return 4
-        }
-        if let inst = CanonicalMarket.instrument(for: symbol), inst.last > 0, inst.last < 1.0 {
-            return 4
-        }
+    /// Display decimal precision of a price (`4` below `$1.00`, otherwise `2`).
+    public static func priceDecimals(forPrice price: Double?) -> Int {
+        if let price, price > 0, price < 1.0 { return 4 }
         return 2
+    }
+
+    /// A share of one as a percentage with one decimal (`"38.0%"`), `—` when it is not known.
+    static func percentText(_ ratio: Double?) -> String {
+        guard let ratio, ratio.isFinite else { return KeelFormat.emDash }
+        return "\(String(format: "%.1f", ratio * 100.0))%"
+    }
+
+    /// A change with its arrow (`"▲ +1.20"`), `—` when it is not known.
+    static func changeText(_ change: Double, decimals: Int) -> String {
+        guard change.isFinite else { return KeelFormat.emDash }
+        return "\(change >= 0 ? "\u{25B2}" : "\u{25BC}") \(KeelFormat.signed(change, decimals: decimals))"
+    }
+
+    /// Arrow, change and percent of a quote, `—` when there is none.
+    static func changeText(_ quote: Quote, decimals: Int) -> String {
+        guard let change = quote.change, let percent = quote.changePercent else { return KeelFormat.emDash }
+        return "\(changeText(change, decimals: decimals))  \(KeelFormat.percent(percent, decimals: 2))"
+    }
+
+    /// Last price, arrow and change of another symbol in one line, `—` for what is not known.
+    static func priceAndChange(_ quote: Quote, decimals: Int) -> String {
+        guard let last = quote.last else { return KeelFormat.emDash }
+        guard let change = quote.change, let percent = quote.changePercent else {
+            return KeelFormat.decimal(last, decimals: decimals)
+        }
+        let arrow = change >= 0 ? "\u{25B2}" : "\u{25BC}"
+        return "\(KeelFormat.decimal(last, decimals: decimals))  \(arrow) \(KeelFormat.percent(percent, decimals: 2))"
+    }
+
+    /// The next dividend out of IB's facts; `—` as long as they have not arrived.
+    static func dividendText(_ instrument: PeekInstrument?) -> String {
+        guard let instrument else { return KeelFormat.emDash }
+        guard let dividend = instrument.dividend else {
+            return instrument.hasFacts ? "No dividend" : KeelFormat.emDash
+        }
+        return "\(KeelFormat.decimal(dividend.nextAmount, decimals: 2)) on \(dividend.nextExDate)"
+    }
+
+    /// The date a bar stands for: daily bars carry it in their own time.
+    static func calendarDate(of bar: Bar) -> TradeDate {
+        EasternWallTime(date: bar.timestamp).calendarDate
+    }
+
+    /// The trade date a bar belongs to.
+    static func tradeDate(of bar: Bar, schedule: SessionSchedule) -> TradeDate {
+        bar.interval.isIntraday ? schedule.tradeDate(at: bar.timestamp) : calendarDate(of: bar)
     }
 
     /// Human-readable exchange name (`position.js` / `symbol.js` `ex`).
@@ -1010,6 +916,11 @@ public enum PeekStageBuilder: Sendable {
         )
     }
 
+    /// The kind of a fact whose value has not arrived.
+    private static let missingValue = PeekFactRowKind.text(
+        value: KeelFormat.emDash, tone: .plain, colorRole: .neutral, note: nil, mark: nil
+    )
+
     public static func rangeFact(
         id: String,
         label: String,
@@ -1024,7 +935,7 @@ public enum PeekStageBuilder: Sendable {
         PeekFactRowViewModel(
             id: id,
             label: label,
-            kind: .range(
+            kind: !low.isFinite || !high.isFinite || !value.isFinite ? missingValue : .range(
                 lowText: KeelFormat.decimal(low, decimals: decimals),
                 highText: KeelFormat.decimal(high, decimals: decimals),
                 dotPercent: rangePercent(low: low, high: high, value: value),
@@ -1046,7 +957,7 @@ public enum PeekStageBuilder: Sendable {
         return PeekFactRowViewModel(
             id: id,
             label: label,
-            kind: .meter(valueText: valueText, fillPercent: clamped),
+            kind: percent.isFinite ? .meter(valueText: valueText, fillPercent: clamped) : missingValue,
             tooltip: tooltip
         )
     }
@@ -1116,7 +1027,7 @@ public enum PeekStageBuilder: Sendable {
         clock: PeekClockSnapshot,
         widthPoints: Double = PeekPanelMetrics.contentWidth
     ) -> PeekCoverageBarViewModel {
-        let tradeDate = TradeDate(mockDayOffset: clock.tradeDayOffset)
+        let tradeDate = clock.tradeDate
         let domainCov = schedule.coverage(for: choice, tradeDate: tradeDate, now: clock.timestamp)
         let W = max(100.0, widthPoints)
 
@@ -1190,17 +1101,14 @@ public enum PeekStageBuilder: Sendable {
 
     // MARK: - Book & News Tab Builders (`QP.book`, `QP.news`)
 
-    public static func buildBookTab(
-        symbol: String,
-        clock: PeekClockSnapshot,
-        liveOrderBook: OrderBookSnapshot?,
-        livePrints: [TradePrint]?
-    ) -> PeekBookTabViewModel {
-        let norm = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
-        let dp = priceDecimals(for: norm)
+    /// Headlines on the News tab.
+    static let newsLimit = 6
+
+    internal static func buildBookTab(symbol: String, context: PeekBuildContext) -> PeekBookTabViewModel {
+        let clock = context.clock
+        let norm = PeekBuildContext.normalized(symbol)
         if !clock.isLive {
-            let dayShort = CanonicalMarket.dayInfo(tradeDayOffset: clock.tradeDayOffset).label
-                .split(separator: ",").first.map(String.init) ?? "Replay"
+            let dayShort = clock.tradeDate.label.split(separator: ",").first.map(String.init) ?? "Replay"
             return PeekBookTabViewModel(
                 sourceCaption: "Live only",
                 note: "IB sends depth and prints live only: a replay of \(dayShort) \(clock.formattedTime) has no book.",
@@ -1208,15 +1116,14 @@ public enum PeekStageBuilder: Sendable {
                 spreadSummary: "",
                 asks: [],
                 bids: [],
-                prints: []
+                prints: [],
+                printsNote: nil
             )
         }
 
-        let bookSnapshot = liveOrderBook ?? ChainAndBookGenerator.orderBook(
-            symbol: norm,
-            tick: clock.simulationTick,
-            levels: 10
-        )
+        let bookReading = context.market.book(norm)
+        let bookSnapshot = bookReading.value ?? OrderBookSnapshot(symbol: norm, bids: [], asks: [], isFullDepthSubscribed: false)
+        let dp = priceDecimals(forPrice: context.quote(forSymbol: norm).last ?? bookSnapshot.bids.first?.price)
         let maxDisplayRows = 8
         let ladder = ChartGeometry.depth(
             book: bookSnapshot,
@@ -1256,15 +1163,24 @@ public enum PeekStageBuilder: Sendable {
             spreadSummary = ""
         }
 
-        let sourceCaption = bookSnapshot.isFullDepthSubscribed
+        let note: String?
+        switch bookReading {
+        case .waiting: note = context.localizer.string("peek.book.waiting")
+        case .refused(let error): note = String(describing: error)
+        case .ready(let snapshot, _): note = snapshot.note?.isEmpty == false ? snapshot.note : nil
+        }
+        let sourceCaption = !bookReading.isReady ? "" : bookSnapshot.isFullDepthSubscribed
             ? "Best \(min(maxDisplayRows, max(bookSnapshot.bids.count, bookSnapshot.asks.count))) of \(max(bookSnapshot.bids.count, bookSnapshot.asks.count)) a side"
             : "Top of book"
 
-        let rawPrints = livePrints ?? ChainAndBookGenerator.timeAndSales(
-            symbol: norm,
-            tick: clock.simulationTick,
-            count: 15
-        )
+        let printsReading = context.market.trades(norm)
+        let rawPrints = printsReading.value ?? []
+        let printsNote: String?
+        if let error = printsReading.error {
+            printsNote = String(describing: error)
+        } else {
+            printsNote = rawPrints.isEmpty ? context.localizer.string("peek.book.noTrades") : nil
+        }
         let printRows: [PeekBookPrintRowViewModel] = rawPrints.prefix(15).enumerated().map { idx, pr in
             let wall = EasternWallTime(date: pr.timestamp)
             let baseHM = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
@@ -1288,27 +1204,36 @@ public enum PeekStageBuilder: Sendable {
 
         return PeekBookTabViewModel(
             sourceCaption: sourceCaption,
-            note: bookSnapshot.note?.isEmpty == false ? bookSnapshot.note : nil,
+            note: note,
             isLiveOnlyReplayPlaceholder: false,
             spreadSummary: spreadSummary,
             asks: askRows,
             bids: bidRows,
-            prints: printRows
+            prints: printRows,
+            printsNote: printsNote
         )
     }
 
-    public static func buildNewsTab(
+    internal static func buildNewsTab(
         symbol: String,
-        liveHeadlines: [NewsHeadline],
-        limit: Int = 6
+        context: PeekBuildContext,
+        limit: Int = newsLimit
     ) -> (items: [PeekNewsItemViewModel], sourceCaption: String) {
-        let norm = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
-        let datasetHeadlines = NewsAndScannerDataset.headlines(symbol: norm, limit: limit)
-        let sourceList: [NewsHeadline]
-        if !datasetHeadlines.isEmpty {
-            sourceList = datasetHeadlines
-        } else {
-            sourceList = Array(liveHeadlines.prefix(limit))
+        let norm = PeekBuildContext.normalized(symbol)
+        let own = context.market.headlines(norm)
+        let general = context.market.headlines(nil)
+        let ownList = own.value ?? []
+        let sourceList = ownList.isEmpty ? (general.value ?? []) : ownList
+        if sourceList.isEmpty {
+            let answer: String
+            if let error = own.error ?? general.error {
+                answer = String(describing: error)
+            } else if own.isWaiting || general.isWaiting {
+                answer = context.localizer.string("peek.news.waiting")
+            } else {
+                answer = context.localizer.string("peek.book.emptyNews")
+            }
+            return (items: [], sourceCaption: answer)
         }
         let sorted = sourceList.sorted { $0.timestamp > $1.timestamp }.prefix(limit)
         var anyMentionsSymbol = false
@@ -1319,10 +1244,7 @@ public enum PeekStageBuilder: Sendable {
                 anyMentionsSymbol = true
             }
             let wall = EasternWallTime(date: h.timestamp)
-            let dayOffset = wall.calendarDate.mockDayOffset
-            let dayPrefix = (dayOffset == 0)
-                ? "Today"
-                : (wall.calendarDate.label.split(separator: ",").first.map(String.init) ?? wall.calendarDate.shortLabel)
+            let dayPrefix = context.clock.dayWord(wall.calendarDate) { $0.weekdayWord }
             let timeStr = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
             return PeekNewsItemViewModel(
                 id: h.id,
@@ -1364,10 +1286,16 @@ public enum PeekStageBuilder: Sendable {
         includePrices: [Double] = [],
         isPastTradeDate: Bool = false,
         cancelledStartNoteTime: String? = nil,
+        statusText: String? = nil,
+        currentTradeDate: TradeDate,
         schedule: SessionSchedule = .usEquities,
         decimals: Int = 2,
         geometry: PeekStageGeometry = PeekPanelMetrics.stageGeometry
     ) -> PeekStageViewModel {
+        // Without bars there is no scale: the frame stays and says why it is empty.
+        let levels = bars.isEmpty ? [] : levels.filter(\.price.isFinite)
+        let markers = bars.isEmpty ? [] : markers.filter(\.price.isFinite)
+        let includePrices = includePrices.filter(\.isFinite)
         let plot = geometry.plot
         let plotRight = plot.maxX
         let plotBottom = plot.maxY
@@ -1448,8 +1376,8 @@ public enum PeekStageBuilder: Sendable {
         var separatorPaths: [String] = []
 
         if range == .oneDay {
-            let refTD = bars.first.flatMap { $0.tradeDayOffset.map(TradeDate.init(mockDayOffset:)) } ?? .canonicalMockToday
-            let cov = schedule.coverage(for: .regular, tradeDate: refTD, now: TestClock.canonicalNow)
+            let refTD = bars.first.map { tradeDate(of: $0, schedule: schedule) } ?? currentTradeDate
+            let cov = schedule.coverage(for: .regular, tradeDate: refTD, now: refTD.easternDate(minuteOfDay: 720))
             for (idx, run) in runs.enumerated() {
                 let label = PeekClockSnapshot.displayLabel(for: run.session)
                 let width = run.x1 - run.x0
@@ -1490,11 +1418,11 @@ public enum PeekStageBuilder: Sendable {
         var xLabels: [PeekStageXAxisLabel] = []
         if range == .fiveDays {
             if !bars.isEmpty {
-                var dayGroups: [(start: Int, end: Int, td: Int)] = []
+                var dayGroups: [(start: Int, end: Int, td: TradeDate)] = []
                 var groupStart = 0
-                var currentTD = bars[0].tradeDayOffset ?? EasternWallTime(date: bars[0].timestamp).calendarDate.mockDayOffset
+                var currentTD = tradeDate(of: bars[0], schedule: schedule)
                 for idx in 1..<bars.count {
-                    let barTD = bars[idx].tradeDayOffset ?? EasternWallTime(date: bars[idx].timestamp).calendarDate.mockDayOffset
+                    let barTD = tradeDate(of: bars[idx], schedule: schedule)
                     if barTD != currentTD {
                         dayGroups.append((start: groupStart, end: idx - 1, td: currentTD))
                         groupStart = idx
@@ -1506,9 +1434,7 @@ public enum PeekStageBuilder: Sendable {
                 dayGroups.append((start: groupStart, end: bars.count - 1, td: currentTD))
                 for grp in dayGroups {
                     let midX = ((frame.x(forBarAt: grp.start) + frame.x(forBarAt: grp.end)) / 2.0).rounded()
-                    let label = (grp.td == 0)
-                        ? "Today"
-                        : (TradeDate(mockDayOffset: grp.td).label.split(separator: ",").first.map(String.init) ?? TradeDate(mockDayOffset: grp.td).shortLabel)
+                    let label = grp.td == currentTradeDate ? "Today" : grp.td.weekdayWord
                     xLabels.append(PeekStageXAxisLabel(x: midX, label: label))
                 }
             }
@@ -1629,7 +1555,8 @@ public enum PeekStageBuilder: Sendable {
             nowX: nowX,
             nowY: nowY,
             frame: frame,
-            cancelledSpanMarks: cancelledMarks
+            cancelledSpanMarks: cancelledMarks,
+            statusText: bars.isEmpty ? statusText : nil
         )
     }
 
@@ -1643,8 +1570,10 @@ public enum PeekStageBuilder: Sendable {
         levels: [PeekStageLevelSpec],
         markers: [PeekStageMarkerSpec] = [],
         customPaths: [PeekStageCustomPath],
+        statusText: String? = nil,
         geometry: PeekStageGeometry = PeekPanelMetrics.stageGeometry
     ) -> PeekStageViewModel {
+        let levels = levels.filter(\.price.isFinite)
         let plot = geometry.plot
         let plotRight = plot.maxX
         let plotBottom = plot.maxY
@@ -1716,31 +1645,27 @@ public enum PeekStageBuilder: Sendable {
             nowX: 0.0,
             nowY: 0.0,
             frame: nil,
-            cancelledSpanMarks: nil
+            cancelledSpanMarks: nil,
+            statusText: statusText
         )
     }
 
     // MARK: - Internal De-Collision & Path Helpers
 
-    /// Finds the bar index holding `(dayOffset, minuteET)` (`QP.barAt`).
+    /// Finds the bar that holds `moment` (`QP.barAt`).
     public static func barIndex(in bars: [Bar], at moment: PeekStageMoment, isDaily: Bool) -> Int? {
         guard !bars.isEmpty else { return nil }
         if isDaily {
-            return bars.firstIndex { bar in
-                let calDay = bar.tradeDayOffset ?? EasternWallTime(date: bar.timestamp).calendarDate.mockDayOffset
-                return calDay == moment.dayOffset
-            }
+            return bars.firstIndex { calendarDate(of: $0) == moment.date }
         }
         var found: Int?
         for (idx, bar) in bars.enumerated() {
-            let wall = EasternWallTime(date: bar.timestamp)
-            let bDay = wall.calendarDate.mockDayOffset
-            let bMin = wall.minuteOfDay
-            if bDay == moment.dayOffset && bMin <= moment.minuteET {
+            let start = PeekStageMoment(timestamp: bar.timestamp)
+            if start.date == moment.date && start.minuteET <= moment.minuteET {
                 found = idx
-            } else if bDay < moment.dayOffset && found == nil && idx + 1 < bars.count {
-                let nextWall = EasternWallTime(date: bars[idx + 1].timestamp)
-                if nextWall.calendarDate.mockDayOffset == moment.dayOffset && nextWall.minuteOfDay > moment.minuteET {
+            } else if start.date < moment.date && found == nil && idx + 1 < bars.count {
+                let next = PeekStageMoment(timestamp: bars[idx + 1].timestamp)
+                if next.date == moment.date && next.minuteET > moment.minuteET {
                     found = idx
                 }
             }
@@ -2133,5 +2058,12 @@ public enum PeekStageBuilder: Sendable {
                 path: path
             )
         }
+    }
+}
+
+extension TradeDate {
+    /// The weekday alone (`"Thu"`), as the time axis and the headlines write it.
+    var weekdayWord: String {
+        label.split(separator: ",").first.map(String.init) ?? shortLabel
     }
 }

@@ -3592,3 +3592,14 @@
 "chart.letter.high" = "H";
 "chart.letter.low" = "L";
 "chart.letter.close" = "C";
+
+/* A20: the preview panel from the broker */
+"peek.waitingMarket" = "Waiting for the price from IB…";
+"peek.chart.noBars" = "IB has no prices for this time.";
+"peek.chart.payoffLiveOnly" = "The payoff is shown live only.";
+"peek.chart.noContract" = "IB does not list this contract.";
+"peek.chart.waitingChain" = "Waiting for the option prices…";
+"peek.book.waiting" = "Waiting for the book…";
+"peek.book.noTrades" = "No trade since the panel opened.";
+"peek.news.waiting" = "Waiting for headlines…";
+"peek.day.unknown" = "Keel does not have every fill of this day.";

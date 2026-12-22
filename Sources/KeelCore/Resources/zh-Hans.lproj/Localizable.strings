@@ -3592,3 +3592,14 @@
 "chart.letter.high" = "高";
 "chart.letter.low" = "低";
 "chart.letter.close" = "收";
+
+/* A20: the preview panel from the broker */
+"peek.waitingMarket" = "正在等待 IB 的价格…";
+"peek.chart.noBars" = "IB 没有这段时间的价格。";
+"peek.chart.payoffLiveOnly" = "盈亏图只在实时状态显示。";
+"peek.chart.noContract" = "IB 没有列出这个合约。";
+"peek.chart.waitingChain" = "正在等待期权价格…";
+"peek.book.waiting" = "正在等待盘口…";
+"peek.book.noTrades" = "面板打开后还没有成交。";
+"peek.news.waiting" = "正在等待新闻…";
+"peek.day.unknown" = "Keel 没有这一天的全部成交记录。";

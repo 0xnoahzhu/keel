@@ -372,6 +372,15 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         headSep.stroke()
         cursorY += 18.0
 
+        if let note = book.printsNote, book.prints.isEmpty {
+            _ = KeelTypography.drawWrapped(
+                note,
+                in: CGRect(x: minX, y: cursorY + 8.0, width: width, height: 120.0),
+                style: .callout,
+                color: theme.muted
+            )
+        }
+
         for printRow in book.prints.prefix(15) {
             KeelTypography.drawSingleLine(printRow.timeText, in: CGRect(x: xTime, y: cursorY, width: wTime, height: 19.0), font: mutedPrintFont, color: theme.muted)
             KeelTypography.drawSingleLine(printRow.priceText, in: CGRect(x: xPrice, y: cursorY, width: wPrice, height: 19.0), font: numFont, color: theme.text, alignment: .right)
@@ -488,11 +497,11 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
         let contentW = max(120.0, bounds.width - insetX * 2.0)
 
         if placedItems.isEmpty {
-            let font = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-            KeelTypography.drawSingleLine(
-                localizer.string("peek.book.emptyNews"),
-                in: CGRect(x: insetX, y: 12.0, width: contentW, height: 20.0),
-                font: font,
+            // Whether there are none, they are on their way or IB refused them.
+            _ = KeelTypography.drawWrapped(
+                sourceCaption ?? localizer.string("peek.book.emptyNews"),
+                in: CGRect(x: insetX, y: 12.0, width: contentW, height: 80.0),
+                style: .callout,
                 color: theme.muted
             )
             return

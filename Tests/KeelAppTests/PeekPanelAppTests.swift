@@ -118,14 +118,18 @@ struct PeekPanelAppTests {
 
         let peek = winCtrl.peekContainerController
 
-        func syncAndLayout() {
+        // The panel asks for what its open tab shows; the picture is judged once that has been answered.
+        func syncAndLayout() async {
+            winCtrl.syncFromStore()
+            await store.settlePeek()
+            await store.flushBrokerEvents()
             winCtrl.syncFromStore()
             winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
         }
 
         // 1. Kind 1 (`stockPosition` NVDA) + R9 tab & range invariance (`Overview -> Book -> News -> Details`)
         store.setSelection(.position(id: "NVDA"))
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .stockPosition)
         #expect(peek.preferredPanelHeight == 582.0)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 1 NVDA Overview")
@@ -133,7 +137,7 @@ struct PeekPanelAppTests {
 
         for tab in [PeekTabId.book, .news, .details, .overview] {
             store.selectPeekTab(tab)
-            syncAndLayout()
+            await syncAndLayout()
             #expect(peek.preferredPanelHeight == 582.0)
             #expect(peek.cardView.frame.height == 582.0)
             #expect(peek.headerAndTabsView.tabHitRects.map(\.rect) == overviewTabFrames)
@@ -146,46 +150,46 @@ struct PeekPanelAppTests {
 
         // 1M candles mode on Kind 1
         store.selectPeekRange(.oneMonth)
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.stage.isCandleSeries)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 1 NVDA 1M Candles")
         store.selectPeekRange(.oneDay)
 
         // 2. Kind 2 (`optionPosition` TSLA Dec 18 340 Put: coincident Strike/Alert + Time-left strip)
         store.setSelection(.position(id: "TSLA-P340"))
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .optionPosition)
         #expect(peek.overviewLowerView.optionTimeLeftStrip?.days.count == 15)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 2 TSLA-P340")
 
         // 3. Kind 3 (`symbol` AMZN: `.side` head column)
         store.setSelection(.symbol("AMZN"))
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .symbol)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 3 AMZN")
 
         // 4. Kind 4 (`workingOrder` AMD Buy 200 @ 134.00 + `Details` `QP.coverage` bar)
         store.selectPortfolioTab(.orders)
         store.setSelection(.order(id: "o2"))
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .workingOrder)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 4 AMD Order")
         store.selectPeekTab(.details)
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.detailsScrollView.measuredDocumentHeight > 200.0)
         store.selectPeekTab(.overview)
 
         // 5. Kind 5 (`fill` AAPL Sold 50 @ 222.80)
         store.selectPortfolioTab(.filled)
         store.setSelection(.fill(id: "f1"))
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .fill)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 5 AAPL Fill")
 
         // 6. Kind 6 (`cancelledOrder` NVDA Sell 100 @ 195.00: active span start-fade + end-cap)
         store.selectPortfolioTab(.cancelled)
         store.setSelection(.cancelledOrder(id: "c1"))
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .cancelledOrder)
         #expect(peek.viewModel.stage.cancelledSpanMarks?.showStartFade == true)
         #expect(peek.viewModel.stage.cancelledSpanMarks?.showEndCap == true)
@@ -199,11 +203,11 @@ struct PeekPanelAppTests {
             right: .call
         )
         store.previewOptionContract(callContract)
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .optionContract)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 7 Option Contract Payoff")
         store.selectPeekContractPictureMode(.price)
-        syncAndLayout()
+        await syncAndLayout()
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 7 Option Contract Price")
         store.selectPeekContractPictureMode(.payoff)
         store.previewOptionContract(nil)
@@ -211,7 +215,7 @@ struct PeekPanelAppTests {
         // 8. Kind 8 (`notification` `n1`: rejected-stop gap bracket)
         await store.navigate(to: .notifications)
         store.setSelection(.notification(id: "n1"))
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .notification)
         #expect(peek.viewModel.stage.customPaths.contains(where: { $0.style == .rejectedStopGapBracket }))
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 8 Rejected Stop Notification")
@@ -220,19 +224,29 @@ struct PeekPanelAppTests {
         await store.navigate(to: .portfolio)
         store.selectPortfolioTab(.filled)
         store.setDisplayMode(.gallery, for: .portfolio)
+        let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
+        _ = try await store.orderLedger.recordGatewayExecutions(
+            store.liveExecutions,
+            coveredTradeDates: [SessionSchedule.usEquities.previousTradingDay(before: today), today],
+            answeredAt: clock.now
+        )
+        store.closePeek()
+        store.openPeek() // The record is read anew when the panel opens.
         store.setSelection(.tradeDay(id: "d-1"))
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .tradingDay)
+        #expect(peek.viewModel.stage.statusText == nil)
+        #expect(peek.viewModel.stage.customPaths.count == 1)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 9 Trading Day Curve")
         store.setDisplayMode(.list, for: .portfolio)
 
         // 10. Kind 10 (`index` `SPX` and inverse `VIX`)
         store.setSelection(.index("SPX"))
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .index)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 10 SPX Index")
         store.setSelection(.index("VIX"))
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .index)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 10 VIX Index")
 
@@ -240,13 +254,13 @@ struct PeekPanelAppTests {
         store.selectPortfolioTab(.positions)
         store.setSelection(.position(id: "NVDA"))
         _ = store.toggleMultiSelectedPosition(id: "AAPL")
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.kind == .severalPositions)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 11 Two Positions")
 
         _ = store.toggleMultiSelectedPosition(id: "MSFT")
         _ = store.toggleMultiSelectedPosition(id: "SPY")
-        syncAndLayout()
+        await syncAndLayout()
         #expect(peek.viewModel.severalTable?.rows.count == 4)
         #expect(peek.viewModel.severalTable?.isScrollableWithBottomFade == true)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 11 Four Positions")
@@ -378,6 +392,10 @@ struct PeekPanelAppTests {
         _ = await store.handlePeekKeyEvent(KeyInputEvent(key: .arrowDown))
         winCtrl.syncFromStore()
         #expect(store.navigation.activeSymbol == "NVDA")
+        // The last panel stays until the values of the next symbol have come (A20).
+        #expect(winCtrl.peekContainerController.viewModel.titleBar.title == "NVDA")
+        await store.settlePeek()
+        winCtrl.syncFromStore()
         #expect(winCtrl.peekContainerController.viewModel.titleBar.title == "AAPL")
         store.closePeek()
         #expect(store.selection == .symbol("NVDA"))
@@ -482,6 +500,38 @@ struct PeekPanelAppTests {
         try await press(36, "\r")
         #expect(!store.overlays.isPeekOpen)
         #expect(store.overlays.sheet != nil)
+        await store.shutdown()
+        await window.shutdown()
+    }
+
+    @Test("The panel holds its subscriptions while it is open, and none once it is closed or the app is locked")
+    func subscriptionsOnlyWhileOpen() async throws {
+        OffscreenRenderer.prepareHeadlessApplication()
+        let clock = TestClock()
+        let (store, tempDir) = try await KeelStore.makeInMemoryTestStore(clock: clock)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try await store.start()
+        let window = MainWindowController(store: store, createLiveWindow: false)
+        window.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
+        #expect(!store.market.activeSurfaces.contains(.peek))
+
+        store.setSelection(.position(id: "NVDA"))
+        store.openPeek()
+        let peek = window.peekContainerController
+        #expect(store.market.activeSurfaces.contains(.peek))
+        #expect(peek.viewModel.isWaitingForMarket)
+        #expect(peek.stageCanvasView.accessibilityValue() as? String == store.phraseBook.waitingHistory)
+        await store.settlePeek()
+        window.syncFromStore()
+        #expect(!peek.viewModel.isWaitingForMarket)
+        #expect((peek.stageCanvasView.accessibilityValue() as? String ?? "").isEmpty)
+
+        store.closePeek()
+        #expect(!store.market.activeSurfaces.contains(.peek))
+        store.openPeek()
+        #expect(store.market.activeSurfaces.contains(.peek))
+        _ = await store.lockWorkspace()
+        #expect(!store.market.activeSurfaces.contains(.peek))
         await store.shutdown()
         await window.shutdown()
     }

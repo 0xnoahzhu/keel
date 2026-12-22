@@ -53,6 +53,10 @@ public final class PeekContainerController: NSViewController {
     private let overviewContainerView = KeelFlippedView()
     private var observerToken: UUID?
     private var isSyncingStore = false
+    /// Keeps the last picture while the next row's values are on their way.
+    private let continuity = PeekPanelContinuity()
+    private var continuityTask: Task<Void, Never>?
+    private var ledgerTask: Task<Void, Never>?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -108,8 +112,40 @@ public final class PeekContainerController: NSViewController {
         }) { [weak self] in
             self?.syncFromStore()
         }
+        readLedger()
         if store.overlays.isPeekOpen {
             syncFromStore()
+        }
+    }
+
+    /// Reads the fills on record, so that a past fill or day can be previewed.
+    private func readLedger() {
+        guard ledgerTask == nil, !store.isPeekLedgerCurrent else { return }
+        ledgerTask = Task { @MainActor [weak self, store] in
+            await store.loadPeekLedger()
+            self?.ledgerTask = nil
+        }
+    }
+
+    /// Asks for what the open tab shows and gives everything back when the panel cannot be seen.
+    private func syncNeeds() {
+        store.updatePeekMarketNeeds()
+        if store.overlays.isPeekOpen { readLedger() }
+    }
+
+    /// The values of the next row may be slow or never come: then its own panel, with `—`, takes over.
+    private func watchContinuity() {
+        guard let deadline = continuity.waitsUntil else {
+            continuityTask?.cancel()
+            continuityTask = nil
+            return
+        }
+        guard continuityTask == nil else { return }
+        continuityTask = Task { @MainActor [weak self, clock = store.clock] in
+            try? await clock.sleep(until: deadline)
+            guard !Task.isCancelled, let self else { return }
+            self.continuityTask = nil
+            self.syncFromStore()
         }
     }
 
@@ -345,8 +381,14 @@ public final class PeekContainerController: NSViewController {
         isSyncingStore = true
         defer { isSyncingStore = false }
 
+        syncNeeds()
         let ws = currentWorkspaceSize()
-        let nextVM = store.peekPanelViewModel(windowWidth: ws.width, windowHeight: ws.height)
+        let nextVM = continuity.shown(
+            for: store.peekPanelViewModel(windowWidth: ws.width, windowHeight: ws.height),
+            settings: store.peekState,
+            now: store.clock.now
+        )
+        watchContinuity()
         viewModel = nextVM
         let loc = store.localizer
 

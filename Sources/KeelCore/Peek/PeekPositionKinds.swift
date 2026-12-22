@@ -1,12 +1,14 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 // MARK: - Kinds 1, 2, & 11 (`QK1` Stock Position, `QK2` Option Position, `QK11` Several Positions)
 
 /// Pure presentation builders for Peek position kinds (`PANEL.md` §3.2 rows 1, 2, and 11; `r13/kinds/{position,optionpos,several}.js`).
 public enum PeekPositionKinds: Sendable {
+    /// Where an alert is watched, for the group that lists the alerts of an option.
+    private static let alertProvenanceNote = "Keel watches this while it is open. To act while Keel is closed, make it an order at IB with a price condition."
+
 
     // MARK: - Shared Order Label Helpers (`QKO` in `position.js`)
 
@@ -86,10 +88,14 @@ public enum PeekPositionKinds: Sendable {
     ) -> PeekKindPayload {
         let row = context.positionRowsById[position.id]
         let sym = position.contract.symbol
-        let dp = PeekStageBuilder.priceDecimals(for: sym, samplePrice: position.averagePrice)
         let q = context.quote(forSymbol: sym)
-        let lastPx = row?.lastPrice ?? position.marketPrice ?? q.last ?? position.averagePrice
-        let inst = CanonicalMarket.instrument(for: sym)
+        // What has not arrived is not a number: every text made of it is `—`.
+        let lastPx = row?.lastPrice ?? position.marketPrice ?? q.last ?? .nan
+        let dp = max(
+            PeekStageBuilder.priceDecimals(forPrice: position.averagePrice),
+            PeekStageBuilder.priceDecimals(forPrice: lastPx)
+        )
+        let inst = context.instrument(sym)
         let companyName = position.contract.name ?? inst?.name ?? sym
         let isLong = position.quantity >= 0
         let heldWord = isLong ? "Held" : "Short"
@@ -97,7 +103,7 @@ public enum PeekPositionKinds: Sendable {
         let qtyStr = KeelFormat.integer(absQty)
 
         let mv = row?.marketValue ?? position.marketValue ?? (Double(position.quantity) * lastPx * Double(position.multiplier))
-        let netLiq = max(1.0, context.account.netLiquidation)
+        let netLiq = context.account.netLiquidation > 0 ? context.account.netLiquidation : Double.nan
         let pctNetLiq = row?.percentOfNetLiquidation ?? ((mv / netLiq) * 100.0)
         let unrealized = row?.unrealizedPnL
             ?? position.unrealizedPnL
@@ -105,8 +111,8 @@ public enum PeekPositionKinds: Sendable {
             ?? ((lastPx - position.averagePrice) * Double(position.quantity * position.multiplier))
         let unrealizedPct = row?.unrealizedPercent
             ?? position.computedUnrealizedPercent
-            ?? ((abs(position.costBasis) > 0) ? (unrealized / abs(position.costBasis)) * 100.0 : 0.0)
-        let dayPnL = row?.dayPnL ?? position.dayPnL ?? 0.0
+            ?? ((abs(position.costBasis) > 0) ? (unrealized / abs(position.costBasis)) * 100.0 : .nan)
+        let dayPnL = row?.dayPnL ?? position.dayPnL ?? .nan
 
         // Working orders attached to this stock/ETF position
         let workingOrders = context.openOrders.filter { ord in
@@ -189,13 +195,15 @@ public enum PeekPositionKinds: Sendable {
             )
         }
 
-        let series = context.clock.series(for: sym, range: context.selectedRange)
+        let series = context.series(for: sym, range: context.selectedRange)
         let stage = PeekStageBuilder.buildPriceStage(
             bars: series.bars,
             range: context.selectedRange,
             mode: series.mode,
             interval: series.interval,
             levels: levels,
+            statusText: series.statusText,
+            currentTradeDate: context.clock.tradeDate,
             decimals: dp
         )
 
@@ -207,8 +215,9 @@ public enum PeekPositionKinds: Sendable {
             volume: q.volume,
             averageVolume: q.averageVolume ?? inst?.averageVolume
         )
-        let regLow = q.low ?? lastPx
-        let regHigh = q.high ?? lastPx
+        let usualText = usualPct.map { "\($0)%" } ?? KeelFormat.emDash
+        let regLow = q.low ?? .nan
+        let regHigh = q.high ?? .nan
 
         let orderFact: PeekFactRowViewModel
         if let ord = firstOrder {
@@ -254,9 +263,9 @@ public enum PeekPositionKinds: Sendable {
             PeekStageBuilder.textFact(
                 id: "f-vol",
                 label: "Volume",
-                value: KeelFormat.volume(q.volume ?? 0),
+                value: KeelFormat.volume(q.volume),
                 riseAndFall: context.riseAndFall,
-                note: "\(usualPct)% of a usual day",
+                note: "\(usualText) of a usual day",
                 tooltip: "Since 8:00 PM, against a usual whole day"
             ),
             orderFact,
@@ -272,10 +281,11 @@ public enum PeekPositionKinds: Sendable {
         ])
 
         // Details groups
-        let b5 = context.clock.fiveMinuteBars(for: sym)
+        let b5 = context.fiveMinuteBars(for: sym)
         let nightLo = b5.map(\.low).min() ?? regLow
         let nightHi = b5.map(\.high).max() ?? regHigh
-        let exchangeName = PeekStageBuilder.displayExchangeName(inst?.primaryExchange ?? position.contract.primaryExchange ?? "NASDAQ")
+        let exchangeName = (inst?.primaryExchange ?? position.contract.primaryExchange)
+            .map(PeekStageBuilder.displayExchangeName) ?? KeelFormat.emDash
 
         var posRows: [PeekFactRowViewModel] = [
             PeekStageBuilder.textFact(
@@ -315,20 +325,18 @@ public enum PeekPositionKinds: Sendable {
             )
         }
 
-        let bidPx = q.bid ?? lastPx
-        let askPx = q.ask ?? lastPx
         let quoteGroup = PeekDetailGroupViewModel(
             id: "g-quote",
             title: "Quote",
             rows: [
-                PeekStageBuilder.textFact(id: "d-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.decimal(bidPx, decimals: dp)) \u{00D7} \(KeelFormat.decimal(askPx, decimals: dp))"),
-                PeekStageBuilder.textFact(id: "d-sz", label: "Sizes", value: "\(KeelFormat.integer(q.bidSize ?? 0)) \u{00D7} \(KeelFormat.integer(q.askSize ?? 0))"),
-                PeekStageBuilder.textFact(id: "d-open", label: "Open", value: KeelFormat.decimal(q.open ?? lastPx, decimals: dp)),
-                PeekStageBuilder.textFact(id: "d-prev", label: "Previous close", value: KeelFormat.decimal(q.previousClose ?? lastPx, decimals: dp)),
+                PeekStageBuilder.textFact(id: "d-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.decimal(q.bid, decimals: dp)) \u{00D7} \(KeelFormat.decimal(q.ask, decimals: dp))"),
+                PeekStageBuilder.textFact(id: "d-sz", label: "Sizes", value: "\(KeelFormat.integer(q.bidSize)) \u{00D7} \(KeelFormat.integer(q.askSize))"),
+                PeekStageBuilder.textFact(id: "d-open", label: "Open", value: KeelFormat.decimal(q.open, decimals: dp)),
+                PeekStageBuilder.textFact(id: "d-prev", label: "Previous close", value: KeelFormat.decimal(q.previousClose, decimals: dp)),
                 PeekStageBuilder.textFact(id: "d-reg", label: "Regular range", value: "\(KeelFormat.decimal(regLow, decimals: dp)) \u{2013} \(KeelFormat.decimal(regHigh, decimals: dp))"),
                 PeekStageBuilder.textFact(id: "d-night", label: "Since 8:00 PM", value: "\(KeelFormat.decimal(nightLo, decimals: dp)) \u{2013} \(KeelFormat.decimal(nightHi, decimals: dp))"),
-                PeekStageBuilder.textFact(id: "d-vwap", label: "VWAP", value: KeelFormat.decimal(q.vwap ?? lastPx, decimals: dp)),
-                PeekStageBuilder.textFact(id: "d-lsz", label: "Last size", value: KeelFormat.integer(q.lastSize ?? 0))
+                PeekStageBuilder.textFact(id: "d-vwap", label: "VWAP", value: KeelFormat.decimal(q.vwap, decimals: dp)),
+                PeekStageBuilder.textFact(id: "d-lsz", label: "Last size", value: KeelFormat.integer(q.lastSize))
             ]
         )
 
@@ -343,7 +351,7 @@ public enum PeekPositionKinds: Sendable {
             let placedText: String
             if let placedDate {
                 let wall = EasternWallTime(date: placedDate)
-                let dayPrefix = wall.calendarDate.mockDayOffset == context.clock.tradeDayOffset ? "Today" : wall.calendarDate.shortLabel
+                let dayPrefix = wall.calendarDate == context.clock.calendarDate ? "Today" : wall.calendarDate.shortLabel
                 placedText = "\(dayPrefix) \(KeelFormat.timeOfDay(minute: wall.minuteOfDay)) \u{00B7} IB id \(ord.orderId)"
             } else {
                 placedText = "IB id \(ord.orderId)"
@@ -363,20 +371,12 @@ public enum PeekPositionKinds: Sendable {
             )
         }
 
-        let w52 = BarGenerator.week52Range(symbol: sym) ?? (high: max(regHigh, lastPx), low: min(regLow, lastPx))
-        let iv = q.optionImpliedVolatility ?? inst?.impliedVolatility ?? 0.30
-        let hv = q.historicalVolatility ?? BarGenerator.volatilityHistory(symbol: sym, days: 5).last?.historicalVolatility ?? iv
-        let divText: String
-        if let div = inst?.dividend {
-            divText = "\(KeelFormat.decimal(div.nextAmount, decimals: 2)) on \(div.nextExDate)"
-        } else {
-            divText = "No dividend"
-        }
+        let yearRange = context.week52Range(sym, quote: q)
         let earnText: String
         if let earn = inst?.earnings {
             earnText = "\(earn.shortLabel), \(earn.timing.rawValue) (est.)"
         } else {
-            earnText = "None given"
+            earnText = inst?.hasFacts == true ? "None given" : KeelFormat.emDash
         }
 
         detailGroups.append(
@@ -387,44 +387,56 @@ public enum PeekPositionKinds: Sendable {
                     PeekStageBuilder.rangeFact(
                         id: "ds-52",
                         label: "52-week range",
-                        low: w52.low,
-                        high: w52.high,
+                        low: yearRange?.low ?? .nan,
+                        high: yearRange?.high ?? .nan,
                         at: lastPx,
                         tick: position.averagePrice,
                         decimals: dp,
                         tooltip: "The dot is the last price, the tick the average cost",
                         isWide: true
                     ),
-                    PeekStageBuilder.textFact(id: "ds-iv", label: "Implied volatility", value: "\(String(format: "%.1f", iv * 100.0))%"),
-                    PeekStageBuilder.textFact(id: "ds-hv", label: "Historical volatility", value: "\(String(format: "%.1f", hv * 100.0))%"),
-                    PeekStageBuilder.textFact(id: "ds-div", label: "Next dividend", value: divText),
+                    PeekStageBuilder.textFact(id: "ds-iv", label: "Implied volatility", value: PeekStageBuilder.percentText(q.optionImpliedVolatility ?? inst?.impliedVolatility)),
+                    PeekStageBuilder.textFact(id: "ds-hv", label: "Historical volatility", value: PeekStageBuilder.percentText(q.historicalVolatility ?? inst?.historicalVolatility)),
+                    PeekStageBuilder.textFact(id: "ds-div", label: "Next dividend", value: PeekStageBuilder.dividendText(inst)),
                     PeekStageBuilder.textFact(id: "ds-earn", label: "Earnings", value: earnText),
-                    PeekStageBuilder.textFact(id: "ds-short", label: "Shortable shares", value: KeelFormat.volume(q.shortableShares ?? inst?.shortableShares ?? 0)),
+                    PeekStageBuilder.textFact(id: "ds-short", label: "Shortable shares", value: KeelFormat.volume(q.shortableShares ?? inst?.shortableShares)),
                     PeekStageBuilder.textFact(id: "ds-ex", label: "Exchange", value: exchangeName)
                 ]
             )
         )
 
-        let bookTab = PeekStageBuilder.buildBookTab(
-            symbol: sym,
-            clock: context.clock,
-            liveOrderBook: context.liveOrderBooksBySymbol[sym],
-            livePrints: context.livePrintsBySymbol[sym]
-        )
-        let newsResult = PeekStageBuilder.buildNewsTab(
-            symbol: sym,
-            liveHeadlines: context.liveHeadlines
-        )
+        let bookTab = PeekStageBuilder.buildBookTab(symbol: sym, context: context)
+        let newsResult = PeekStageBuilder.buildNewsTab(symbol: sym, context: context)
 
         let exitSide: OrderSide = isLong ? .sell : .buy
         let protectiveStop = workingOrders.first { $0.side == exitSide && $0.isProtectiveStopOrder }
-        let stopMoreTitle = protectiveStop != nil ? "Modify Stop\u{2026}" : "Add Stop\u{2026}"
-        let defaultStopPrice = (((isLong ? bidPx * 0.98 : askPx * 1.02) * 100.0).rounded()) / 100.0
-        let stopMoreAction: PeekCommandAction = if let protectiveStop {
-            .modifyOrder(orderId: protectiveStop.id)
-        } else {
-            .addProtectiveStop(symbol: sym, side: exitSide, quantity: absQty, stopPrice: defaultStopPrice)
+        // A new stop starts two percent from the market. As long as there is no price, no stop is offered.
+        var moreItems: [PeekMoreMenuItemViewModel] = []
+        let stopReference = isLong ? (q.bid ?? lastPx) * 0.98 : (q.ask ?? lastPx) * 1.02
+        if let protectiveStop {
+            moreItems.append(
+                PeekMoreMenuItemViewModel(
+                    id: "more-stop", title: "Modify Stop\u{2026}", action: .modifyOrder(orderId: protectiveStop.id)
+                )
+            )
+        } else if stopReference.isFinite {
+            moreItems.append(
+                PeekMoreMenuItemViewModel(
+                    id: "more-stop",
+                    title: "Add Stop\u{2026}",
+                    action: .addProtectiveStop(
+                        symbol: sym, side: exitSide, quantity: absQty, stopPrice: (stopReference * 100.0).rounded() / 100.0
+                    )
+                )
+            )
         }
+        moreItems.append(
+            PeekMoreMenuItemViewModel(
+                id: "more-alert",
+                title: "Alert\u{2026}",
+                action: .openAlertWindow(symbol: sym, positionId: position.id, isOptionPosition: false)
+            )
+        )
 
         let exitOrders = workingOrders.filter { $0.side == exitSide }
         let footText: String
@@ -475,14 +487,7 @@ public enum PeekPositionKinds: Sendable {
                     action: .openOptionChain(symbol: sym, focusContract: nil)
                 )
             ],
-            moreItems: [
-                PeekMoreMenuItemViewModel(id: "more-stop", title: stopMoreTitle, action: stopMoreAction),
-                PeekMoreMenuItemViewModel(
-                    id: "more-alert",
-                    title: "Alert\u{2026}",
-                    action: .openAlertWindow(symbol: sym, positionId: position.id, isOptionPosition: false)
-                )
-            ]
+            moreItems: moreItems
         )
 
         let head = context.makeHead(
@@ -491,7 +496,7 @@ public enum PeekPositionKinds: Sendable {
             answerValue: KeelFormat.signed(unrealized, decimals: 2),
             answerTone: PeekSemanticTone.directional(unrealized),
             answerWord: "unrealized",
-            pillText: KeelFormat.percent(unrealizedPct, decimals: 2),
+            pillText: unrealizedPct.isFinite ? KeelFormat.percent(unrealizedPct, decimals: 2) : nil,
             pillTone: PeekSemanticTone.directional(unrealizedPct),
             sentence: "\(heldWord) \(qtyStr) @ \(KeelFormat.decimal(position.averagePrice, decimals: dp)) \u{00B7} \(KeelFormat.decimal(pctNetLiq, decimals: 1))% of net liquidation",
             rightColumnMode: .quote,
@@ -535,18 +540,17 @@ public enum PeekPositionKinds: Sendable {
         let optSpec = position.contract.option
         let isPut = (optSpec?.right ?? .put) == .put
         let rightWord = isPut ? "Put" : "Call"
-        let strike = optSpec?.strike ?? 340.0
-        let expiryCode = optSpec?.expiry ?? "20261218"
-        let currentTD = TradeDate(mockDayOffset: context.clock.tradeDayOffset)
-        let expiryTD = TradeDate(yyyymmdd: expiryCode) ?? currentTD.addingCalendarDays(14)
+        let strike = optSpec?.strike ?? .nan
+        let expiryCode = optSpec?.expiry ?? ""
+        let currentTD = context.clock.tradeDate
+        let expiryTD = TradeDate(yyyymmdd: expiryCode) ?? currentTD
         let dte = max(0, expiryTD.calendarDays(from: currentTD))
-        let expDayOffset = expiryTD.mockDayOffset
         let expShort = expiryTD.shortLabel
         let expLabel = expiryTD.label
 
         let q = context.quote(forSymbol: und)
-        let undLast = q.last ?? 100.0
-        let inst = CanonicalMarket.instrument(for: und)
+        let undLast = q.last ?? .nan
+        let inst = context.instrument(und)
         let companyName = inst?.name ?? position.contract.name ?? und
 
         let absContracts = abs(position.quantity)
@@ -556,26 +560,22 @@ public enum PeekPositionKinds: Sendable {
         let sideWord = isShort ? "Short" : "Long"
 
         let row = context.positionRowsById[position.id]
-        let mark = row?.lastPrice ?? position.marketPrice ?? position.averagePrice
-        let chain = ChainAndBookGenerator.optionChain(
-            underlying: und,
-            expiryId: expiryCode,
-            tick: context.clock.simulationTick
-        )
+        let mark = row?.lastPrice ?? position.marketPrice ?? .nan
+        let chain = context.market.chain(und, expiry: expiryCode).value?.chain
         let chainRow = chain?.rows.first { abs($0.strike - strike) < 1e-6 }
         let chainQuote = isPut ? chainRow?.put : chainRow?.call
-        let optBid = chainQuote?.bid ?? mark
-        let optAsk = chainQuote?.ask ?? mark
-        let optLast = chainQuote?.last ?? mark
-        let optIV = chainQuote?.impliedVolatility ?? position.greeks?.impliedVolatility ?? inst?.impliedVolatility ?? 0.35
-        let undIV = chain?.chain.impliedVolatility ?? inst?.impliedVolatility ?? optIV
-        let optVol = chainQuote?.volume ?? 0
-        let optOI = chainQuote?.openInterest ?? 0
+        let optBid = chainQuote?.bid ?? .nan
+        let optAsk = chainQuote?.ask ?? .nan
+        let optLast = chainQuote?.last ?? .nan
+        let optIV = chainQuote?.impliedVolatility ?? position.greeks?.impliedVolatility
+        let undIV = chain?.impliedVolatility ?? q.optionImpliedVolatility ?? inst?.impliedVolatility
+        let optVol = chainQuote?.volume
+        let optOI = chainQuote?.openInterest
 
-        let delta = position.greeks?.delta ?? chainQuote?.delta ?? (isPut ? -0.38 : 0.50)
-        let gamma = position.greeks?.gamma ?? chainQuote?.gamma ?? 0.012
-        let theta = position.greeks?.theta ?? chainQuote?.theta ?? -0.29
-        let vega = position.greeks?.vega ?? chainQuote?.vega ?? 0.31
+        let delta = position.greeks?.delta ?? chainQuote?.delta ?? .nan
+        let gamma = position.greeks?.gamma ?? chainQuote?.gamma ?? .nan
+        let theta = position.greeks?.theta ?? chainQuote?.theta ?? .nan
+        let vega = position.greeks?.vega ?? chainQuote?.vega ?? .nan
 
         let posDelta = delta * Double(position.quantity * mult)
         let posTheta = theta * Double(position.quantity * mult)
@@ -584,12 +584,12 @@ public enum PeekPositionKinds: Sendable {
 
         let breakeven = isPut ? (strike - position.averagePrice) : (strike + position.averagePrice)
         let otmDistance = isPut ? (undLast - strike) : (strike - undLast)
-        let unrealized = row?.unrealizedPnL ?? position.unrealizedPnL ?? position.computedUnrealizedPnL ?? 0.0
-        let unrealizedPct = row?.unrealizedPercent ?? position.computedUnrealizedPercent ?? 0.0
-        let dayPnL = row?.dayPnL ?? position.dayPnL ?? 0.0
+        let unrealized = row?.unrealizedPnL ?? position.unrealizedPnL ?? position.computedUnrealizedPnL ?? .nan
+        let unrealizedPct = row?.unrealizedPercent ?? position.computedUnrealizedPercent ?? .nan
+        let dayPnL = row?.dayPnL ?? position.dayPnL ?? .nan
         let mv = row?.marketValue ?? position.marketValue ?? (Double(position.quantity * mult) * mark)
 
-        let strikeDisplay = (abs(strike.rounded() - strike) < 1e-6)
+        let strikeDisplay = strike.isFinite && (abs(strike.rounded() - strike) < 1e-6)
             ? KeelFormat.integer(Int(strike.rounded()))
             : KeelFormat.decimal(strike, decimals: 2)
         let contractTitle = "\(und) \(expShort) \(strikeDisplay) \(rightWord)"
@@ -651,36 +651,37 @@ public enum PeekPositionKinds: Sendable {
             )
         )
 
-        let series = context.clock.series(for: und, range: context.selectedRange)
+        let series = context.series(for: und, range: context.selectedRange)
         let stage = PeekStageBuilder.buildPriceStage(
             bars: series.bars,
             range: context.selectedRange,
             mode: series.mode,
             interval: series.interval,
             levels: levels,
+            statusText: series.statusText,
+            currentTradeDate: context.clock.tradeDate,
             decimals: 2
         )
 
         // Time-left calendar-day strip (`optionpos-time.html`)
         var dayCells: [PeekOptionDayCellViewModel] = []
         var tradingDaysCount = 0
-        let startOffset = context.clock.tradeDayOffset
-        let endOffset = max(startOffset, expDayOffset)
-        for d in startOffset...endOffset {
-            let isTrading = BarGenerator.isTradingDay(dayOffset: d)
+        for step in 0...max(0, expiryTD.calendarDays(from: currentTD)) {
+            let date = currentTD.addingCalendarDays(step)
+            let isTrading = context.clock.schedule.isTradingDay(date)
             if isTrading {
                 tradingDaysCount += 1
             }
             dayCells.append(
                 PeekOptionDayCellViewModel(
-                    dayOffset: d,
+                    date: date,
                     isTradingDay: isTrading,
-                    isToday: d == startOffset,
-                    isExpiryDay: d == endOffset
+                    isToday: step == 0,
+                    isExpiryDay: date == max(expiryTD, currentTD)
                 )
             )
         }
-        let expCloseMinute = BarGenerator.closeMinuteET(dayOffset: endOffset)
+        let expCloseMinute = context.clock.closeMinuteET(on: max(expiryTD, currentTD))
         let expCloseTimeText = KeelFormat.timeOfDay(minute: expCloseMinute)
         let timeStrip = PeekOptionTimeLeftStripViewModel(
             label: "Time left",
@@ -769,7 +770,7 @@ public enum PeekPositionKinds: Sendable {
                 id: "de-otm",
                 label: isPut ? "Above the strike" : "Below the strike",
                 value: KeelFormat.decimal(otmDistance, decimals: 2),
-                note: "\(String(format: "%.1f", (otmDistance / max(0.01, undLast)) * 100.0))%"
+                note: PeekStageBuilder.percentText(otmDistance / undLast)
             ),
             PeekStageBuilder.textFact(id: "de-end", label: "Last day ends", value: "\(expCloseTimeText) ET"),
             PeekStageBuilder.sentenceFact(id: "de-assign", text: assignmentSentence)
@@ -813,8 +814,8 @@ public enum PeekPositionKinds: Sendable {
                     PeekStageBuilder.textFact(id: "dg-g", label: "Gamma", value: KeelFormat.decimal(gamma, decimals: 3)),
                     PeekStageBuilder.textFact(id: "dg-t", label: "Theta", value: KeelFormat.decimal(theta, decimals: 2)),
                     PeekStageBuilder.textFact(id: "dg-v", label: "Vega", value: KeelFormat.decimal(vega, decimals: 2)),
-                    PeekStageBuilder.textFact(id: "dg-iv", label: "Implied volatility", value: "\(String(format: "%.1f", optIV * 100.0))%"),
-                    PeekStageBuilder.textFact(id: "dg-uiv", label: "\(und) implied vol.", value: "\(String(format: "%.1f", undIV * 100.0))%")
+                    PeekStageBuilder.textFact(id: "dg-iv", label: "Implied volatility", value: PeekStageBuilder.percentText(optIV)),
+                    PeekStageBuilder.textFact(id: "dg-uiv", label: "\(und) implied vol.", value: PeekStageBuilder.percentText(undIV))
                 ]
             ),
             PeekDetailGroupViewModel(
@@ -838,7 +839,7 @@ public enum PeekPositionKinds: Sendable {
                     rows: [
                         PeekStageBuilder.textFact(id: "da-a", label: "Alert", value: "\(und) \(alert.operatorWord) \(KeelFormat.decimal(alert.price, decimals: 2))", tone: .warn, riseAndFall: context.riseAndFall),
                         PeekStageBuilder.textFact(id: "da-k", label: "Kept by", value: "Keel"),
-                        PeekStageBuilder.sentenceFact(id: "da-n", text: CanonicalMarket.alertProvenanceNote, tone: .muted)
+                        PeekStageBuilder.sentenceFact(id: "da-n", text: Self.alertProvenanceNote, tone: .muted)
                     ]
                 )
             )
@@ -908,7 +909,7 @@ public enum PeekPositionKinds: Sendable {
             answerValue: KeelFormat.signed(unrealized, decimals: 2),
             answerTone: PeekSemanticTone.directional(unrealized),
             answerWord: "unrealized",
-            pillText: KeelFormat.percent(unrealizedPct, decimals: 2),
+            pillText: unrealizedPct.isFinite ? KeelFormat.percent(unrealizedPct, decimals: 2) : nil,
             pillTone: PeekSemanticTone.directional(unrealizedPct),
             sentence: "\(sideWord) \(absContracts) @ \(KeelFormat.decimal(position.averagePrice, decimals: 2)) \u{00B7} mark \(KeelFormat.decimal(mark, decimals: 2)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
             rightColumnMode: .quote,
@@ -970,10 +971,10 @@ public enum PeekPositionKinds: Sendable {
         }
         let swatchByPositionId = Dictionary(uniqueKeysWithValues: drawnPairs.map { ($0.position.id, $0.style) })
 
-        func rebasedPercentSeries(for symbol: String) -> (bars: [Bar], interval: BarInterval) {
-            let raw = context.clock.series(for: symbol, range: range)
+        func rebasedPercentSeries(for symbol: String) -> (bars: [Bar], interval: BarInterval, statusText: String?) {
+            let raw = context.series(for: symbol, range: range)
             guard let firstBar = raw.bars.first else {
-                return (bars: [], interval: raw.interval)
+                return (bars: [], interval: raw.interval, statusText: raw.statusText)
             }
             let basePrice: Double
             if range == .oneDay {
@@ -993,48 +994,38 @@ public enum PeekPositionKinds: Sendable {
                     volume: b.volume,
                     vwap: b.vwap,
                     interval: b.interval,
-                    session: b.session,
-                    tradeDayOffset: b.tradeDayOffset
+                    session: b.session
                 )
             }
-            return (bars: rebased, interval: raw.interval)
+            return (bars: rebased, interval: raw.interval, statusText: nil)
         }
 
-        let rebasedList: [(position: Position, style: PeekPlotLineStyle, bars: [Bar], interval: BarInterval)] = drawnPairs.map { pair in
+        let rebasedList: [(position: Position, style: PeekPlotLineStyle, bars: [Bar], interval: BarInterval, statusText: String?)] = drawnPairs.map { pair in
             let s = rebasedPercentSeries(for: pair.position.contract.symbol)
-            return (position: pair.position, style: pair.style, bars: s.bars, interval: s.interval)
+            return (position: pair.position, style: pair.style, bars: s.bars, interval: s.interval, statusText: s.statusText)
         }
 
-        let fallbackSym = selectedPositions.first?.contract.symbol ?? "NVDA"
-        let mainBars: [Bar]
-        let mainInterval: BarInterval
-        if let firstSeries = rebasedList.first {
-            mainBars = firstSeries.bars
-            mainInterval = firstSeries.interval
-        } else {
-            let raw = rebasedPercentSeries(for: fallbackSym)
-            mainBars = raw.bars
-            mainInterval = raw.interval
-        }
+        // Without a stock among them the chart follows the stock behind the first option.
+        let main = rebasedList.first { !$0.bars.isEmpty }.map { (bars: $0.bars, interval: $0.interval, statusText: $0.statusText) }
+            ?? rebasedPercentSeries(for: (orderedStocks.first ?? selectedPositions.first)?.contract.symbol ?? "")
+        let mainBars = main.bars
 
         let startLabel = (range == .oneDay) ? "Prev. close" : "Range start"
         let startLine2: String
         if range == .oneDay {
             startLine2 = "each line\u{2019}s 0%"
         } else if let firstBar = mainBars.first {
-            let tdOffset = firstBar.tradeDayOffset ?? EasternWallTime(date: firstBar.timestamp).calendarDate.mockDayOffset
-            let td = TradeDate(mockDayOffset: tdOffset)
-            let refYear = TradeDate(mockDayOffset: context.clock.tradeDayOffset).year
-            startLine2 = td.label(relativeToYear: refYear)
+            startLine2 = PeekStageBuilder.tradeDate(of: firstBar, schedule: context.clock.schedule)
+                .label(relativeToYear: context.clock.tradeDate.year)
         } else {
             startLine2 = "each line\u{2019}s 0%"
         }
 
         var levels: [PeekStageLevelSpec] = rebasedList.map { item in
-            let endPct = item.bars.last?.close ?? 0.0
+            let endPct = item.bars.last?.close ?? .nan
             let sym = item.position.contract.symbol
-            let lastPx = context.quote(forSymbol: sym).last ?? item.position.marketPrice ?? item.position.averagePrice
-            let dp = PeekStageBuilder.priceDecimals(for: sym, samplePrice: lastPx)
+            let lastPx = context.quote(forSymbol: sym).last ?? item.position.marketPrice ?? .nan
+            let dp = PeekStageBuilder.priceDecimals(forPrice: lastPx)
             return PeekStageLevelSpec(
                 id: "leg-\(item.position.id)",
                 price: endPct,
@@ -1069,13 +1060,15 @@ public enum PeekPositionKinds: Sendable {
             bars: mainBars,
             range: range,
             mode: nil,
-            interval: mainInterval,
+            interval: main.interval,
             levels: levels,
             overlaySeries: overlays,
+            statusText: main.statusText,
+            currentTradeDate: context.clock.tradeDate,
             decimals: 2
         )
 
-        let netLiq = max(1.0, context.account.netLiquidation)
+        let netLiq = context.account.netLiquidation > 0 ? context.account.netLiquidation : Double.nan
         var totalDayPnL = 0.0
         var totalUnrealized = 0.0
         var totalMarketValue = 0.0
@@ -1085,10 +1078,10 @@ public enum PeekPositionKinds: Sendable {
             let isOpt = pos.contract.kind == .option
             let sym = pos.contract.symbol
             let q = context.quote(forSymbol: sym)
-            let lastPx = row?.lastPrice ?? (isOpt ? (pos.marketPrice ?? pos.averagePrice) : (pos.marketPrice ?? q.last ?? pos.averagePrice))
+            let lastPx = row?.lastPrice ?? (isOpt ? pos.marketPrice : (pos.marketPrice ?? q.last)) ?? .nan
             let mv = row?.marketValue ?? pos.marketValue ?? (Double(pos.quantity * pos.multiplier) * lastPx)
-            let dayPnL = row?.dayPnL ?? pos.dayPnL ?? 0.0
-            let unr = row?.unrealizedPnL ?? pos.unrealizedPnL ?? pos.computedUnrealizedPnL ?? 0.0
+            let dayPnL = row?.dayPnL ?? pos.dayPnL ?? .nan
+            let unr = row?.unrealizedPnL ?? pos.unrealizedPnL ?? pos.computedUnrealizedPnL ?? .nan
             let pctShare = row?.percentOfNetLiquidation ?? ((mv / netLiq) * 100.0)
 
             totalDayPnL += dayPnL

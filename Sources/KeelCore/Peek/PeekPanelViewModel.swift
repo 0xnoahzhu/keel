@@ -1,7 +1,6 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 // MARK: - Peek Command Actions (`PANEL.md` R10: Never Sends an Order Directly to Broker)
 
@@ -21,7 +20,7 @@ public enum PeekCommandAction: Sendable, Hashable, Codable {
     case buySymbol(symbol: String, optionContract: Contract?)
     case sellSymbol(symbol: String, optionContract: Contract?)
     case openSymbolOnTrade(symbol: String)
-    case replayMoment(dayOffset: Int, relativeMinuteET: Int, symbol: String?)
+    case replayMoment(tradeDate: TradeDate, relativeMinuteET: Int, symbol: String?)
     case buyOrSellFillAgain(symbol: String, side: OrderSide, quantity: Int, optionContract: Contract?)
     case showOrderInPortfolio(orderId: String?, symbol: String)
     case showCancelledInPortfolio(orderId: String)
@@ -289,8 +288,8 @@ public struct PeekFooterViewModel: Sendable, Hashable, Codable {
 
 /// One calendar-day cell in Kind 2's `Time left` strip (`optionpos-time.html`).
 public struct PeekOptionDayCellViewModel: Sendable, Hashable, Codable, Identifiable {
-    public var id: Int { dayOffset }
-    public let dayOffset: Int
+    public var id: TradeDate { date }
+    public let date: TradeDate
     public let isTradingDay: Bool
     public let isToday: Bool
     public let isExpiryDay: Bool
@@ -366,10 +365,9 @@ internal struct PeekBuildContext: Sendable {
     let alerts: [AlertRule]
     let watchlists: [WatchlistSet]
     let notificationEntries: [StoredNotificationEntry]
-    let liveQuotesBySymbol: [String: Quote]
-    let liveOrderBooksBySymbol: [String: OrderBookSnapshot]
-    let livePrintsBySymbol: [String: [TradePrint]]
-    let liveHeadlines: [NewsHeadline]
+    /// The hub's answers to what the open tab asked for.
+    let market: PeekMarketData
+    let present: PeekPresentAccount
     let orderPlacedAtById: [String: Date]
     let activeWorkspaceSymbol: String
     let preferredTab: PeekTabId
@@ -382,12 +380,6 @@ internal struct PeekBuildContext: Sendable {
     let ownClientId: Int
     let localizer: Localizer
     let phraseBook: PhraseBook
-
-    func quote(forSymbol symbol: String) -> Quote {
-        clock.quote(for: symbol) { norm in
-            liveQuotesBySymbol[norm]
-        }
-    }
 
     func makeTitleBar(
         glyphName: String,
@@ -428,37 +420,31 @@ internal struct PeekBuildContext: Sendable {
         let resolvedMode: PeekHeadRightColumnMode = (quotedSymbol == nil && rightColumnMode != .none)
             ? .none
             : rightColumnMode
-        let isIndexSymbol = quotedSymbol.map { CanonicalMarket.instrument(for: $0)?.kind == .index } ?? false
+        let isIndexSymbol = quotedSymbol.map { instrument(Self.normalized($0))?.kind == .index } ?? false
         let localizedSessionLabel = localizer.language == .english
             ? clock.sessionLabel
             : phraseBook.sessionName(clock.session)
 
         let quoteColumn: PeekHeadQuoteColumnViewModel?
         if let qSym = quotedSymbol, resolvedMode != .none {
-            let norm = (try? Contract.normalizeUSSymbol(qSym)) ?? qSym.uppercased()
-            let dp = PeekStageBuilder.priceDecimals(for: norm)
+            let norm = Self.normalized(qSym)
             let q = quote(forSymbol: norm)
-            let lastPx = q.last ?? CanonicalMarket.instrument(for: norm)?.last ?? 100.0
-            let prevClose = q.previousClose ?? CanonicalMarket.instrument(for: norm)?.previousClose ?? lastPx
-            let chg = q.change ?? (lastPx - prevClose)
-            let chgPct = q.changePercent ?? (prevClose > 0 ? ((lastPx - prevClose) / prevClose) * 100.0 : 0.0)
-            let arrow = chg >= 0 ? "\u{25B2}" : "\u{25BC}"
+            let dp = PeekStageBuilder.priceDecimals(forPrice: q.last)
+            let chg = q.change ?? .nan
             let chgTone = PeekSemanticTone.directional(chg, inverse: norm == "VIX")
 
             if resolvedMode == .quote {
-                let bidPx = q.bid ?? lastPx
-                let askPx = q.ask ?? lastPx
                 let baText = clock.isLive
-                    ? "\(KeelFormat.decimal(bidPx, decimals: dp)) \u{00D7} \(KeelFormat.decimal(askPx, decimals: dp))"
+                    ? "\(KeelFormat.decimal(q.bid, decimals: dp)) \u{00D7} \(KeelFormat.decimal(q.ask, decimals: dp))"
                     : (localizer.language == .english
                         ? "Replay \(clock.formattedTime)"
                         : localizer.format("replay.replayingDate", clock.formattedTime))
-                let sizesText = "\(KeelFormat.integer(q.bidSize ?? 0)) \u{00D7} \(KeelFormat.integer(q.askSize ?? 0))"
+                let sizesText = "\(KeelFormat.integer(q.bidSize)) \u{00D7} \(KeelFormat.integer(q.askSize))"
                 quoteColumn = PeekHeadQuoteColumnViewModel(
                     symbol: norm,
                     hasSymbolPrefix: norm != eyebrowBold,
-                    lastText: KeelFormat.decimal(lastPx, decimals: dp),
-                    changeText: "\(arrow) \(KeelFormat.signed(chg, decimals: dp))  \(KeelFormat.percent(chgPct, decimals: 2))",
+                    lastText: KeelFormat.decimal(q.last, decimals: dp),
+                    changeText: PeekStageBuilder.changeText(q, decimals: dp),
                     changeTone: chgTone,
                     changeColorRole: chgTone.colorRole(riseAndFall: riseAndFall),
                     bidAskOrReplayText: baText,
@@ -471,17 +457,15 @@ internal struct PeekBuildContext: Sendable {
             } else {
                 let sideRows: [PeekSideKeyValue]
                 if isIndexSymbol {
-                    let lo = q.low ?? lastPx
-                    let hi = q.high ?? lastPx
                     sideRows = [
                         PeekSideKeyValue(
                             label: localizer.string("peek.word.regularRange"),
-                            value: "\(KeelFormat.decimal(lo, decimals: dp)) \u{2013} \(KeelFormat.decimal(hi, decimals: dp))"
+                            value: "\(KeelFormat.decimal(q.low, decimals: dp)) \u{2013} \(KeelFormat.decimal(q.high, decimals: dp))"
                         )
                     ]
                 } else if !clock.isLive {
                     let weekday = WorkspaceDayNames(language: localizer.language).translated(
-                        TradeDate(mockDayOffset: clock.tradeDayOffset).weekday.shortName
+                        clock.tradeDate.weekday.shortName
                     )
                     sideRows = [
                         PeekSideKeyValue(
@@ -490,16 +474,14 @@ internal struct PeekBuildContext: Sendable {
                         )
                     ]
                 } else {
-                    let bidPx = q.bid ?? lastPx
-                    let askPx = q.ask ?? lastPx
                     sideRows = [
                         PeekSideKeyValue(
                             label: localizer.language == .english ? "Bid \u{00D7} ask" : localizer.string("trade.bidAskLabel"),
-                            value: "\(KeelFormat.decimal(bidPx, decimals: dp)) \u{00D7} \(KeelFormat.decimal(askPx, decimals: dp))"
+                            value: "\(KeelFormat.decimal(q.bid, decimals: dp)) \u{00D7} \(KeelFormat.decimal(q.ask, decimals: dp))"
                         ),
                         PeekSideKeyValue(
                             label: localizer.string("portfolio.col.volume"),
-                            value: KeelFormat.volume(q.volume ?? 0)
+                            value: KeelFormat.volume(q.volume)
                         )
                     ]
                 }
@@ -559,12 +541,21 @@ internal struct PeekBuildContext: Sendable {
             pillText: resolvedPill,
             pillTone: pillTone,
             pillColorRole: pillTone.colorRole(riseAndFall: riseAndFall),
-            sentence: sentence,
+            sentence: headSentence(sentence, symbol: quotedSymbol),
             rightColumnMode: resolvedMode,
             quoteColumn: quoteColumn,
             answerPixelBudget: budget,
             estimatedAnswerPixelWidth: estimatedWidth
         )
+    }
+
+    /// The sentence of the head. A half-empty one is not shown: IB's refusal stands in its place, or that the data is on its way.
+    private func headSentence(_ sentence: String, symbol rawSymbol: String?) -> String {
+        guard let rawSymbol else { return sentence }
+        let symbol = Self.normalized(rawSymbol)
+        if let error = market.refusal(symbol) { return String(describing: error) }
+        guard sentence.contains(KeelFormat.emDash) else { return sentence }
+        return clock.isLive && market.quote(symbol).isWaiting ? localizer.string("peek.waitingMarket") : ""
     }
 
     func makeTabRow(
@@ -765,8 +756,9 @@ internal struct PeekBuildContext: Sendable {
     }
 
     func localizedPayload(_ payload: PeekKindPayload) -> PeekKindPayload {
-        guard localizer.language != .english else { return payload }
-        return wording.payload(payload)
+        let complete = payload.withoutHalfEmptyTexts()
+        guard localizer.language != .english else { return complete }
+        return wording.payload(complete)
     }
 
     private func evaluateCommandAvailability(_ action: PeekCommandAction) -> (allowed: Bool, reason: String?) {
@@ -777,7 +769,7 @@ internal struct PeekBuildContext: Sendable {
              .buySymbol(let sym, _),
              .sellSymbol(let sym, _),
              .placeCancelledAgain(let sym, _, _, _, _, _, _):
-            if CanonicalMarket.instrument(for: sym)?.kind == .index {
+            if instrument(Self.normalized(sym))?.kind == .index {
                 return (false, "An index cannot be traded. Trade its ETF or its options.")
             }
             return tradeGate.isAllowed ? (true, nil) : (false, tradeGate.reason)
@@ -1094,6 +1086,10 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
     public var isFirstUseHintDismissed: Bool
     public var sessionOrderPlacedAtById: [String: Date]
     public var dragSessionStartOrigin: PeekPanelPoint?
+    /// The fills on record, `nil` until they have been read.
+    public internal(set) var ledger: PeekLedgerRecord?
+    /// What the panel gave back to the hub, by kind and contract.
+    var returnedReadings: [String: PeekReturnedReading] = [:]
 
     public init(
         preferredTab: PeekTabId = .overview,
@@ -1134,7 +1130,7 @@ public enum PeekResolvedTarget: Sendable, Hashable, Codable {
     case cancelledOrder(id: String, symbol: String)
     case optionContract(Contract)
     case notification(id: String, chartSymbol: String)
-    case tradingDay(dayOffset: Int)
+    case tradingDay(TradeDate)
 
     public var primarySymbol: String? {
         switch self {
@@ -1191,6 +1187,18 @@ public struct PeekPanelViewModel: Sendable, Hashable, Codable {
     public let footer: PeekFooterViewModel
     public let openReturnAction: PeekCommandAction
     public let firstUseHintText: String?
+    /// Something the open tab shows has neither arrived nor been refused.
+    public let isWaitingForMarket: Bool
+}
+
+/// What happened, for a row of the replay card.
+public enum PeekReplayEventKind: String, Sendable, Hashable, Codable, CaseIterable {
+    case fill
+    case order
+    case cancel
+    case alert
+    case connection
+    case news
 }
 
 /// Single event row inside the `"This Moment"` replay inspector card (`FEATURE-SPEC.md` §3, `inspector.js` `moment`).
@@ -1198,11 +1206,11 @@ public struct PeekReplayMomentRowViewModel: Sendable, Hashable, Codable, Identif
     public let id: String
     public let timeText: String
     public let text: String
-    public let kind: CanonicalTimelineEventKind
+    public let kind: PeekReplayEventKind
     public let referenceId: String
     public let selectionTarget: WorkspaceSelection?
     public let isSelected: Bool
-    public let replayTradeDayOffset: Int
+    public let replayTradeDate: TradeDate
     public let replayRelativeMinuteET: Int
 }
 
@@ -1230,13 +1238,34 @@ public enum PeekWalkKey: String, Sendable, Hashable, Codable, CaseIterable {
 
 extension KeelStore {
 
-    /// Parses a `.tradeDay(id:)` identifier (`"d0"`, `"d-1"`, `"-1"`, `"0"`) into its integer `mockDayOffset`.
-    public static func parseTradeDayOffset(from rawId: String) -> Int? {
-        let trimmed = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasPrefix("d") || trimmed.hasPrefix("D") {
-            return Int(trimmed.dropFirst())
-        }
-        return Int(trimmed)
+    /// Reads the trade date out of a `.tradeDay(id:)` identifier: `d-20261203` or `20261203`, `2026-12-03`, or the days before today (`d-1`, `d0`, `-1`).
+    public func peekTradeDate(from rawId: String) -> TradeDate? {
+        var text = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.lowercased().hasPrefix("d") { text = String(text.dropFirst()) }
+        let digits = text.filter(\.isNumber)
+        if digits.count == 8 { return TradeDate(yyyymmdd: digits) }
+        guard let offset = Int(text) else { return nil }
+        return SessionSchedule.usEquities.tradeDate(at: clock.now).addingCalendarDays(offset)
+    }
+
+    /// The identifier of the day tile on `Filled`.
+    private static func peekTradeDayId(_ date: TradeDate) -> String {
+        "d-" + String(format: "%04d-%02d-%02d", date.year, date.month, date.day)
+    }
+
+    /// The selection as the day tiles write it: the same day may have been named by its distance from today.
+    private var selectionOfPeekTile: WorkspaceSelection? {
+        guard case .tradeDay(let id) = selection, let date = peekTradeDate(from: id) else { return selection }
+        return .tradeDay(id: Self.peekTradeDayId(date))
+    }
+
+    /// Starts the replay of `tradeDate`. The replay counts its days from the one it stands on.
+    private func enterPeekReplay(tradeDate: TradeDate, relativeMinuteET: Int) {
+        let moment = replayEngine.moment
+        _ = enterReplay(
+            dayOffset: moment.tradeDayOffset + tradeDate.calendarDays(from: moment.tradeDate),
+            relativeMinuteET: relativeMinuteET
+        )
     }
 
     // MARK: - Public View-Model Builders (`peekPanelViewModel` & `peekReplayMomentCardViewModel`)
@@ -1263,8 +1292,6 @@ extension KeelStore {
         let isDockedNow = overlays.isPeekOpen && (activeFloatingOrigin == nil)
 
         let peekClock = PeekClockSnapshot(
-            isLive: moment.isLive,
-            simulationTick: currentSimulationTick,
             replayMoment: moment.isLive ? nil : moment,
             now: clock.now
         )
@@ -1277,22 +1304,22 @@ extension KeelStore {
         let completedOrders = effectiveCompletedOrders
         let allExecutions = resolvedAllExecutionsForPeek()
 
-        var quotesBySym: [String: Quote] = [:]
-        if moment.isLive {
-            quotesBySym.reserveCapacity(liveQuotesByContractId.count)
-            for (cid, q) in liveQuotesByContractId where !Contract.isOptionId(cid) {
-                quotesBySym[q.symbol] = q
-            }
-        }
-        var booksBySym: [String: OrderBookSnapshot] = [:]
-        var printsBySym: [String: [TradePrint]] = [:]
-        for (sym, cid) in equityAndIndexContractIdsBySymbol {
-            if let bk = liveDepthByContractId[cid] {
-                booksBySym[sym] = bk
-            }
-            if let pr = livePrintsByContractId[cid] {
-                printsBySym[sym] = pr
-            }
+        let resolved = resolvePeekTarget(
+            positions: positions,
+            openOrders: openOrders,
+            completedOrders: completedOrders,
+            executions: allExecutions
+        )
+        let marketData = PeekMarketData(
+            needs: market.needs(for: .peek),
+            hub: market,
+            replayDate: moment.isLive ? nil : moment.tradeDate,
+            staleAsOf: stalePeekReadings()
+        )
+        let dayContracts: [Contract] = if case .tradingDay(let date) = resolved {
+            peekDayContracts(date, executions: allExecutions)
+        } else {
+            []
         }
 
         let context = PeekBuildContext(
@@ -1306,10 +1333,15 @@ extension KeelStore {
             alerts: alertEngineState.rules,
             watchlists: watchlists,
             notificationEntries: notificationEntries,
-            liveQuotesBySymbol: quotesBySym,
-            liveOrderBooksBySymbol: booksBySym,
-            livePrintsBySymbol: printsBySym,
-            liveHeadlines: liveHeadlines,
+            market: marketData,
+            present: PeekPresentAccount(
+                account: liveAccount,
+                positions: livePositions,
+                executions: allExecutions,
+                knownTradeDates: peekState.ledger?.knownTradeDates,
+                contracts: dayContracts,
+                now: now
+            ),
             orderPlacedAtById: peekState.sessionOrderPlacedAtById,
             activeWorkspaceSymbol: navigation.activeSymbol,
             preferredTab: peekState.preferredTab,
@@ -1322,13 +1354,6 @@ extension KeelStore {
             ownClientId: gatewayInfo?.clientId ?? 0,
             localizer: localizer,
             phraseBook: phraseBook
-        )
-
-        let resolved = resolvePeekTarget(
-            positions: positions,
-            openOrders: openOrders,
-            completedOrders: completedOrders,
-            executions: allExecutions
         )
 
         let payload: PeekKindPayload
@@ -1382,8 +1407,8 @@ extension KeelStore {
             } else {
                 payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: fallbackSym, context: context)
             }
-        case .tradingDay(let dayOffset):
-            payload = PeekOrderAndFillKinds.buildTradingDay(tradeDayOffset: dayOffset, context: context)
+        case .tradingDay(let date):
+            payload = PeekOrderAndFillKinds.buildTradingDay(tradeDate: date, context: context)
         }
         let localized = context.localizedPayload(payload)
 
@@ -1442,7 +1467,8 @@ extension KeelStore {
             commandBar: localized.commandBar,
             footer: localized.footer,
             openReturnAction: localized.openReturnAction,
-            firstUseHintText: hintText
+            firstUseHintText: hintText,
+            isWaitingForMarket: marketData.isIncomplete
         )
         cachedPeekPanelEntry = (
             stateVersion,
@@ -1475,15 +1501,14 @@ extension KeelStore {
             )
         }
         let m = replayEngine.moment
-        let atLinear = m.calendarDayOffset * 1_440 + m.calendarMinuteET
-        let dayLabel = TradeDate(mockDayOffset: m.calendarDayOffset).label
-        let whenText = "\(dayLabel), \(KeelFormat.timeOfDay(minute: m.calendarMinuteET)) ET"
+        let wall = EasternWallTime(date: m.timestamp)
+        let isToday = m.tradeDate == SessionSchedule.usEquities.tradeDate(at: clock.now)
+        let whenText = "\(wall.calendarDate.label), \(KeelFormat.timeOfDay(minute: m.calendarMinuteET)) ET"
         let titleText = localizer.format("peek.replayMoment.title", whenText)
 
         let matchingEvents = replayEngine.timelineEvents()
             .filter { ev in
-                let evLinear = ev.dayOffset * 1_440 + ev.minuteET
-                return evLinear <= atLinear && evLinear > (atLinear - 60)
+                ev.timestamp <= m.timestamp && ev.timestamp > m.timestamp.addingTimeInterval(-3_600)
             }
             .reversed()
             .prefix(6)
@@ -1496,23 +1521,23 @@ extension KeelStore {
             case .order:
                 selTarget = ev.referenceId.isEmpty ? nil : .order(id: ev.referenceId)
             case .cancel:
-                selTarget = (m.tradeDayOffset == 0 && !ev.referenceId.isEmpty) ? .cancelledOrder(id: ev.referenceId) : nil
+                selTarget = (isToday && !ev.referenceId.isEmpty) ? .cancelledOrder(id: ev.referenceId) : nil
             case .alert:
                 selTarget = ev.referenceId.isEmpty ? nil : .alert(id: ev.referenceId)
             case .connection, .news:
                 selTarget = nil
             }
-            let relMin = (ev.dayOffset - m.tradeDayOffset) * 1_440 + ev.minuteET
+            let eventWall = EasternWallTime(date: ev.timestamp)
             return PeekReplayMomentRowViewModel(
                 id: "insp-m-\(idx)-\(ev.id)",
-                timeText: KeelFormat.timeOfDay(minute: ev.minuteET),
+                timeText: KeelFormat.timeOfDay(minute: eventWall.minuteOfDay),
                 text: ev.text,
-                kind: ev.kind,
+                kind: PeekReplayEventKind(rawValue: ev.kind.rawValue) ?? .connection,
                 referenceId: ev.referenceId,
                 selectionTarget: selTarget,
                 isSelected: (selTarget != nil) && (selection == selTarget),
-                replayTradeDayOffset: m.tradeDayOffset,
-                replayRelativeMinuteET: relMin
+                replayTradeDate: m.tradeDate,
+                replayRelativeMinuteET: eventWall.calendarDate.calendarDays(from: m.tradeDate) * 1_440 + eventWall.minuteOfDay
             )
         }
 
@@ -1533,10 +1558,7 @@ extension KeelStore {
     }
 
     public func jumpToReplayMomentEvent(_ row: PeekReplayMomentRowViewModel) {
-        _ = enterReplay(
-            dayOffset: row.replayTradeDayOffset,
-            relativeMinuteET: row.replayRelativeMinuteET
-        )
+        enterPeekReplay(tradeDate: row.replayTradeDate, relativeMinuteET: row.replayRelativeMinuteET)
     }
 
     // MARK: - Open, Close, Dock, Float, Tab, Range, & Picture Actions (`PANEL.md` R1–R2, R4, R11)
@@ -1545,6 +1567,8 @@ extension KeelStore {
     public func openPeek() {
         guard !overlays.isPeekOpen else { return }
         snapSelectionToGalleryTileIfNeeded()
+        // A statement may have been read in since the panel was open last.
+        peekState.ledger?.liveFillCount = -1
         peekState.floatingOrigin = nil
         peekState.dragSessionStartOrigin = nil
         setT17PeekOverlayFlags(isOpen: true, isFloating: false, isMoreMenuOpen: false)
@@ -1671,7 +1695,7 @@ extension KeelStore {
     public func previewWatchlistSymbolInPeek(_ rawSymbol: String) {
         guard let norm = try? Contract.normalizeUSSymbol(rawSymbol) else { return }
         peekState.previewedOptionContract = nil
-        if CanonicalMarket.instrument(for: norm)?.kind == .index {
+        if isPeekIndex(norm) {
             setSelection(.index(norm))
         } else {
             setSelection(.symbol(norm))
@@ -1993,7 +2017,7 @@ extension KeelStore {
 
         case .addProtectiveStop(let symbol, let side, let quantity, let stopPrice):
             return openCustomPeekOrderDraft(
-                contract: CanonicalMarket.contract(for: symbol),
+                contract: market.knownContract(symbol),
                 rawSymbol: symbol,
                 side: side,
                 orderType: "STP",
@@ -2069,10 +2093,10 @@ extension KeelStore {
             await selectSymbol(symbol, page: .trade, tradeSubView: .chart)
             return true
 
-        case .replayMoment(let dayOffset, let relativeMinuteET, let symbol):
+        case .replayMoment(let tradeDate, let relativeMinuteET, let symbol):
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
             peekState.floatingOrigin = nil
-            _ = enterReplay(dayOffset: dayOffset, relativeMinuteET: relativeMinuteET)
+            enterPeekReplay(tradeDate: tradeDate, relativeMinuteET: relativeMinuteET)
             if let symbol {
                 setDisplayMode(.list, for: .trade)
                 await selectSymbol(symbol, page: .trade, tradeSubView: .chart)
@@ -2123,7 +2147,7 @@ extension KeelStore {
 
         case .placeCancelledAgain(let symbol, let side, let orderType, let quantity, let limitPrice, let stopPrice, let tif):
             return openCustomPeekOrderDraft(
-                contract: CanonicalMarket.contract(for: symbol),
+                contract: market.knownContract(symbol),
                 rawSymbol: symbol,
                 side: side,
                 orderType: orderType,
@@ -2180,13 +2204,14 @@ extension KeelStore {
 
     // MARK: - Private Peek Resolution, Walk, & Action Helpers
 
-    private func resolvedAllExecutionsForPeek() -> [OrderExecution] {
+    /// The fills of this session, and those on record from the days before.
+    internal func resolvedAllExecutionsForPeek() -> [OrderExecution] {
         var seenExecIds = Set<String>()
         var combined: [OrderExecution] = []
         for exec in liveExecutions where seenExecIds.insert(exec.execId).inserted {
             combined.append(exec)
         }
-        for exec in CanonicalMarket.executions where seenExecIds.insert(exec.execId).inserted {
+        for exec in peekState.ledger?.executions ?? [] where seenExecIds.insert(exec.execId).inserted {
             combined.append(exec)
         }
         if replayEngine.isReplaying {
@@ -2198,7 +2223,7 @@ extension KeelStore {
         return combined.sorted { $0.timestamp > $1.timestamp }
     }
 
-    private func resolvePeekTarget(
+    internal func resolvePeekTarget(
         positions: [Position],
         openOrders: [Order],
         completedOrders: [CompletedOrder],
@@ -2213,8 +2238,8 @@ extension KeelStore {
 
         // 2. Trading day (`Kind 9`, `.tradeDay(id: "d-1")` on `Filled` Gallery or Replay day)
         if case .tradeDay(let rawDayId) = selection,
-           let dayOffset = Self.parseTradeDayOffset(from: rawDayId) {
-            return .tradingDay(dayOffset: dayOffset)
+           let date = peekTradeDate(from: rawDayId) {
+            return .tradingDay(date)
         }
 
         // 3. Notifications page fallback (`Q-Peek.src.html` line 585): when on `.notifications` and selection is not a notification/alert, preview the reading-view notification without marking it read (`R4`).
@@ -2290,7 +2315,7 @@ extension KeelStore {
 
         case .notification(let id):
             if let entry = notificationEntries.first(where: { $0.id == id }) {
-                let sym = entry.item.symbol.flatMap { CanonicalMarket.instrument(for: $0) != nil ? $0 : nil } ?? navSym
+                let sym = entry.item.symbol ?? navSym
                 if isTradeOrCharts && entry.item.symbol != navSym {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
@@ -2298,14 +2323,10 @@ extension KeelStore {
             }
 
         case .index(let sym):
-            if CanonicalMarket.instrument(for: sym)?.kind == .index {
-                return .index(sym)
-            }
+            return .index(PeekBuildContext.normalized(sym))
 
         case .symbol(let sym):
-            if CanonicalMarket.instrument(for: sym) != nil {
-                return resolveSymbolOrIndexTarget(sym)
-            }
+            return resolveSymbolOrIndexTarget(sym)
 
         case .alert(let id):
             if let rule = alertEngineState.rules.first(where: { $0.id == id }),
@@ -2317,8 +2338,8 @@ extension KeelStore {
             }
 
         case .tradeDay(let rawId):
-            if let dayOffset = Self.parseTradeDayOffset(from: rawId) {
-                return .tradingDay(dayOffset: dayOffset)
+            if let date = peekTradeDate(from: rawId) {
+                return .tradingDay(date)
             }
 
         case .timelineEvent, .none:
@@ -2329,14 +2350,13 @@ extension KeelStore {
     }
 
     private func resolveSymbolOrIndexTarget(_ rawSymbol: String) -> PeekResolvedTarget {
-        let norm = (try? Contract.normalizeUSSymbol(rawSymbol)) ?? rawSymbol.uppercased()
-        if CanonicalMarket.instrument(for: norm)?.kind == .index {
-            return .index(norm)
-        }
-        if CanonicalMarket.instrument(for: norm) != nil {
-            return .symbol(norm)
-        }
-        return .symbol(navigation.activeSymbol)
+        let symbol = PeekBuildContext.normalized(rawSymbol)
+        return isPeekIndex(symbol) ? .index(symbol) : .symbol(symbol)
+    }
+
+    /// An index is only looked at. What a symbol is, IB says with its contract.
+    private func isPeekIndex(_ symbol: String) -> Bool {
+        market.knownContract(symbol)?.kind == .index
     }
 
     private func currentVisiblePortfolioPositionIds() -> [String] {
@@ -2351,7 +2371,7 @@ extension KeelStore {
 
     private func currentActiveWatchlistSymbols() -> [String] {
         let activeList = watchlists.first(where: { $0.id == selectedWatchlistId }) ?? watchlists.first
-        guard let activeList else { return CanonicalMarket.coreSymbols }
+        guard let activeList else { return [] }
         if activeList.id == WatchlistSet.automaticAllId {
             var seen = Set<String>()
             var union: [String] = []
@@ -2426,21 +2446,17 @@ extension KeelStore {
                     }
                 }()
                 let allExecs = resolvedAllExecutionsForPeek()
-                var grouped: [Int: [OrderExecution]] = [:]
+                var grouped: [TradeDate: [OrderExecution]] = [:]
                 for ex in allExecs {
-                    let tdOff = ex.tradeDayOffset
-                        ?? BarGenerator.tradeDateOffset(
-                            dayOffset: EasternWallTime(date: ex.timestamp).calendarDate.mockDayOffset,
-                            minuteET: EasternWallTime(date: ex.timestamp).minuteOfDay
-                        )
-                    let daysAgo = currentTD.mockDayOffset - tdOff
+                    let date = SessionSchedule.usEquities.tradeDate(at: ex.timestamp)
+                    let daysAgo = currentTD.calendarDays(from: date)
                     if daysAgo >= 0 && daysAgo <= maxDaysBack {
-                        grouped[tdOff, default: []].append(ex)
+                        grouped[date, default: []].append(ex)
                     }
                 }
-                return grouped.keys.sorted(by: >).compactMap { dayOff in
-                    guard let fills = grouped[dayOff], !fills.isEmpty else { return nil }
-                    let daySel = WorkspaceSelection.tradeDay(id: "d\(dayOff)")
+                return grouped.keys.sorted(by: >).compactMap { date in
+                    guard let fills = grouped[date], !fills.isEmpty else { return nil }
+                    let daySel = WorkspaceSelection.tradeDay(id: Self.peekTradeDayId(date))
                     var members: Set<WorkspaceSelection> = [daySel]
                     var syms: [String] = []
                     for f in fills {
@@ -2465,7 +2481,7 @@ extension KeelStore {
             }
         }
         return currentActiveWatchlistSymbols().map { sym in
-            let sel: WorkspaceSelection = (CanonicalMarket.instrument(for: sym)?.kind == .index)
+            let sel: WorkspaceSelection = isPeekIndex(sym)
                 ? .index(sym)
                 : .symbol(sym)
             return GalleryTileWalkEntry(selection: sel, symbols: [sym], memberSelections: [sel])
@@ -2476,7 +2492,7 @@ extension KeelStore {
         guard navigation.activeDisplayMode == .gallery else { return }
         let tiles = currentGalleryTileEntries()
         guard !tiles.isEmpty else { return }
-        if let sel = selection, tiles.contains(where: { $0.memberSelections.contains(sel) }) {
+        if let sel = selectionOfPeekTile, tiles.contains(where: { $0.memberSelections.contains(sel) }) {
             return
         }
         let targetSym = effectiveTradeSymbol
@@ -2490,7 +2506,7 @@ extension KeelStore {
         let vm = peekPanelViewModel(windowWidth: windowWidth)
         let cols = max(1, vm.layout.galleryColumnCount)
         let count = tiles.count
-        let wasIdx = selection.flatMap { sel in
+        let wasIdx = selectionOfPeekTile.flatMap { sel in
             tiles.firstIndex(where: { $0.memberSelections.contains(sel) })
         }
 
@@ -2583,7 +2599,7 @@ extension KeelStore {
         if isSymbolSelection {
             let syms = currentActiveWatchlistSymbols()
             return syms.map { sym in
-                CanonicalMarket.instrument(for: sym)?.kind == .index ? .index(sym) : .symbol(sym)
+                isPeekIndex(sym) ? .index(sym) : .symbol(sym)
             }
         }
 
@@ -2601,7 +2617,7 @@ extension KeelStore {
                 .map { WorkspaceSelection.order(id: $0.id) }
             let doneFills = resolvedAllExecutionsForPeek()
                 .filter {
-                    ($0.tradeDayOffset ?? 0) == currentReferenceTradeDate().mockDayOffset
+                    SessionSchedule.usEquities.tradeDate(at: $0.timestamp) == currentReferenceTradeDate()
                         && (filterSym == nil || $0.contract.symbol == filterSym)
                 }
                 .map { WorkspaceSelection.fill(id: $0.id) }
@@ -2624,12 +2640,7 @@ extension KeelStore {
             }()
             return resolvedAllExecutionsForPeek()
                 .filter { ex in
-                    let tdOff = ex.tradeDayOffset
-                        ?? BarGenerator.tradeDateOffset(
-                            dayOffset: EasternWallTime(date: ex.timestamp).calendarDate.mockDayOffset,
-                            minuteET: EasternWallTime(date: ex.timestamp).minuteOfDay
-                        )
-                    let daysAgo = currentTD.mockDayOffset - tdOff
+                    let daysAgo = currentTD.calendarDays(from: SessionSchedule.usEquities.tradeDate(at: ex.timestamp))
                     return daysAgo >= 0 && daysAgo <= maxDaysBack
                 }
                 .map { .fill(id: $0.id) }
@@ -2662,10 +2673,7 @@ extension KeelStore {
     }
 
     private func stepMarketStripIndex(currentSymbol: String, delta: Int) -> Bool {
-        let stripIndices = settings.marketStripSymbols.filter {
-            CanonicalMarket.instrument(for: $0)?.kind == .index
-        }
-        let pool = stripIndices.isEmpty ? CanonicalMarket.indexSymbols : stripIndices
+        let pool = settings.marketStripSymbols.filter(isPeekIndex)
         guard let idx = pool.firstIndex(of: currentSymbol) else { return false }
         let clamped = min(max(0, idx + delta), pool.count - 1)
         if clamped != idx {
@@ -2675,49 +2683,46 @@ extension KeelStore {
     }
 
     private func stepOptionChainContract(contract: Contract, option: OptionSpec, key: PeekWalkKey) -> Bool {
-        guard let chain = ChainAndBookGenerator.optionChain(
-            underlying: contract.symbol,
-            expiryId: option.expiry,
-            tick: currentSimulationTick
-        ), !chain.rows.isEmpty else {
-            return false
-        }
-        let curRowIdx = chain.rows.firstIndex(where: { abs($0.strike - option.strike) < 1e-6 }) ?? 0
+        // As long as the chain has not arrived there is no next strike; the panel stays on this contract.
+        let rows = market.chain(contract.symbol, expiry: option.expiry).value?.chain.rows ?? []
+        guard !rows.isEmpty else { return true }
+        let curRowIdx = rows.firstIndex(where: { abs($0.strike - option.strike) < 1e-6 }) ?? 0
         var nextRowIdx = curRowIdx
         var nextRight = option.right
         switch key {
         case .up:
             nextRowIdx = max(0, curRowIdx - 1)
         case .down:
-            nextRowIdx = min(chain.rows.count - 1, curRowIdx + 1)
+            nextRowIdx = min(rows.count - 1, curRowIdx + 1)
         case .left:
             nextRight = .call
         case .right:
             nextRight = .put
         }
-        let nextStrike = chain.rows[nextRowIdx].strike
+        let nextStrike = rows[nextRowIdx].strike
         guard nextStrike != option.strike || nextRight != option.right else {
             return true
         }
-        if let nextContract = try? CanonicalMarket.optionContract(
+        if let nextContract = try? Contract.option(
             underlying: contract.symbol,
             expiry: option.expiry,
             strike: nextStrike,
             right: nextRight,
-            multiplier: contract.multiplier
+            multiplier: contract.multiplier,
+            exchange: contract.exchange,
+            tradingClass: option.tradingClass,
+            minTick: contract.minTick,
+            tradingHours: contract.tradingHours,
+            liquidHours: contract.liquidHours
         ) {
-            previewOptionContract(nextContract)
+            previewOptionContract(market.knownContract(id: nextContract.id) ?? nextContract)
         }
         return true
     }
 
     private func defaultOptionDraftLimit(for contract: Contract, side: OrderSide) -> Double? {
         guard let opt = contract.option,
-              let chain = ChainAndBookGenerator.optionChain(
-                underlying: contract.symbol,
-                expiryId: opt.expiry,
-                tick: currentSimulationTick
-              ),
+              let chain = market.chain(contract.symbol, expiry: opt.expiry).value?.chain,
               let row = chain.rows.first(where: { abs($0.strike - opt.strike) < 1e-6 }) else {
             return nil
         }
@@ -2740,7 +2745,7 @@ extension KeelStore {
             raiseT16GateAlert(gate.reason)
             return false
         }
-        guard let resolvedContract = contract ?? CanonicalMarket.contract(for: rawSymbol) ?? (try? Contract.stock(rawSymbol)),
+        guard let resolvedContract = contract ?? market.knownContract(rawSymbol) ?? (try? Contract.stock(rawSymbol)),
               resolvedContract.kind != .index else {
             return false
         }
@@ -2787,12 +2792,11 @@ extension KeelStore {
         // 1. Rejected stop notification (`n1`, `Q-Peek.src.html` `PK.ntGo`): opens the Order Window pre-filled with that stop!
         if n.kind == .reject,
            let sym = n.symbol,
-           CanonicalMarket.instrument(for: sym) != nil,
            let parsed = Self.parseRejectedStopFromNotificationTitle(n.title) {
             _ = try? await notificationStore.markRead(id: n.id, isRead: true)
             await refreshT17NotificationsAndUndo()
             return openCustomPeekOrderDraft(
-                contract: CanonicalMarket.contract(for: sym),
+                contract: market.knownContract(sym),
                 rawSymbol: sym,
                 side: parsed.side,
                 orderType: "STP",
@@ -2899,7 +2903,7 @@ extension KeelStore {
         var cleanSymbols: [String] = []
         for sym in rawSymbols {
             let norm = (try? Contract.normalizeUSSymbol(sym)) ?? sym.uppercased()
-            if CanonicalMarket.instrument(for: norm) != nil, !cleanSymbols.contains(norm) {
+            if !cleanSymbols.contains(norm) {
                 cleanSymbols.append(norm)
             }
         }

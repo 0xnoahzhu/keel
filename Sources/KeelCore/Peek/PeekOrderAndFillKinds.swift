@@ -1,7 +1,6 @@
 import Foundation
 import KeelDomain
 import KeelStorage
-import KeelSimulate
 
 // MARK: - Kinds 4, 5, 6, & 9 (`QK4` Working Order, `QK5` Fill, `QK6` Cancelled Order, `Q-P-Day` Trading Day)
 
@@ -30,11 +29,11 @@ public enum PeekOrderAndFillKinds: Sendable {
         context: PeekBuildContext
     ) -> PeekKindPayload {
         let sym = order.contract.symbol
-        let dp = PeekStageBuilder.priceDecimals(for: sym)
         let q = context.quote(forSymbol: sym)
-        let lastPx = q.last ?? 100.0
-        let inst = CanonicalMarket.instrument(for: sym)
-        let companyName = inst?.name ?? order.contract.name ?? sym
+        let dp = PeekStageBuilder.priceDecimals(forPrice: q.last)
+        // What has not arrived is not a number: every text made of it is `—`.
+        let lastPx = q.last ?? .nan
+        let companyName = context.instrument(sym)?.name ?? order.contract.name ?? sym
 
         let isOptionOrCombo = (order.contract.kind == .option || order.isCombo)
         let mult = isOptionOrCombo ? order.contract.multiplier : 1
@@ -48,9 +47,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             $0.contract.symbol == sym && $0.contract.kind != .option
         }
 
-        let orderSchedule: SessionSchedule = (order.contract.kind == .option)
-            ? BarGenerator.sessionSchedule(for: order.contract)
-            : .usEquities
+        let orderSchedule = context.market.schedule(of: order.contract)
         let desc = OrderDescriber.describe(
             order,
             context: OrderDescriptionContext(
@@ -80,63 +77,43 @@ public enum PeekOrderAndFillKinds: Sendable {
         // Placement timestamp when placed in Keel during this session (or supplied in `orderPlacedAtById`);
         // IB-reported startup open orders carry no placement timestamp (`GATEWAY-FACTS.md` §Real orders, `T23`).
         let knownPlacedAt = context.orderPlacedAtById[order.id]
-        let b5 = context.clock.fiveMinuteBars(for: sym)
+        let b5 = context.fiveMinuteBars(for: sym)
 
         struct ApproachSample {
-            let dayOffset: Int
-            let minuteET: Int
+            let timestamp: Date
             let high: Double
             let low: Double
             let isDaily: Bool
+
+            init(_ bar: Bar) {
+                timestamp = bar.timestamp
+                high = bar.high
+                low = bar.low
+                isDaily = !bar.interval.isIntraday
+            }
+
+            init(price: Double, at moment: Date) {
+                timestamp = moment
+                high = price
+                low = price
+                isDaily = false
+            }
         }
 
         var approachSamples: [ApproachSample] = []
         if let placedDate = knownPlacedAt {
-            let pWall = EasternWallTime(date: placedDate)
-            let pLinear = pWall.calendarDate.mockDayOffset * 1_440 + pWall.minuteOfDay
-            let tdFirstLinear: Int = {
-                guard let first = b5.first else { return pLinear }
-                let fw = EasternWallTime(date: first.timestamp)
-                return fw.calendarDate.mockDayOffset * 1_440 + fw.minuteOfDay
-            }()
-            if pLinear < tdFirstLinear {
-                let lookbackCount = min(252, max(5, 2 - pWall.calendarDate.mockDayOffset))
-                let dailyBars = BarGenerator.bars(symbol: sym, interval: .day1, count: lookbackCount)
-                for db in dailyBars {
-                    let dw = EasternWallTime(date: db.timestamp)
-                    let dOff = db.tradeDayOffset ?? dw.calendarDate.mockDayOffset
-                    if dOff >= pWall.calendarDate.mockDayOffset && (dOff * 1_440 + dw.minuteOfDay) < tdFirstLinear {
-                        approachSamples.append(
-                            ApproachSample(dayOffset: dOff, minuteET: dw.minuteOfDay, high: db.high, low: db.low, isDaily: true)
-                        )
-                    }
-                }
+            if let first = b5.first, placedDate < first.timestamp {
+                let placedDay = EasternWallTime(date: placedDate).calendarDate
+                approachSamples = context.dailyBars(sym)
+                    .filter { PeekStageBuilder.calendarDate(of: $0) >= placedDay && $0.timestamp < first.timestamp }
+                    .map(ApproachSample.init)
             }
-            for bar in b5 {
-                let bw = EasternWallTime(date: bar.timestamp)
-                let bLin = bw.calendarDate.mockDayOffset * 1_440 + bw.minuteOfDay
-                if bLin + 5 > pLinear {
-                    approachSamples.append(
-                        ApproachSample(dayOffset: bw.calendarDate.mockDayOffset, minuteET: bw.minuteOfDay, high: bar.high, low: bar.low, isDaily: false)
-                    )
-                }
-            }
+            approachSamples += b5.filter { $0.timestamp.addingTimeInterval(300) > placedDate }.map(ApproachSample.init)
         } else {
-            for bar in b5 {
-                let bw = EasternWallTime(date: bar.timestamp)
-                approachSamples.append(
-                    ApproachSample(dayOffset: bw.calendarDate.mockDayOffset, minuteET: bw.minuteOfDay, high: bar.high, low: bar.low, isDaily: false)
-                )
-            }
+            approachSamples = b5.map(ApproachSample.init)
         }
 
-        let fallbackSample = ApproachSample(
-            dayOffset: context.clock.calendarDayOffset,
-            minuteET: context.clock.calendarMinuteET,
-            high: lastPx,
-            low: lastPx,
-            isDaily: false
-        )
+        let fallbackSample = ApproachSample(price: lastPx, at: context.clock.timestamp)
         let closestSample = approachSamples.reduce(approachSamples.first ?? fallbackSample) { best, candidate in
             if waitsForLower {
                 return candidate.low < best.low ? candidate : best
@@ -144,14 +121,15 @@ public enum PeekOrderAndFillKinds: Sendable {
                 return candidate.high > best.high ? candidate : best
             }
         }
+        let closestWall = EasternWallTime(date: closestSample.timestamp)
         let closestPx = waitsForLower ? closestSample.low : closestSample.high
-        let closestGap = chartLevelPrice.map { abs(closestPx - $0) } ?? 0.0
+        let closestGap = chartLevelPrice.map { abs(closestPx - $0) } ?? .nan
         let closestAtPhrase: String = closestSample.isDaily
-            ? "on \(TradeDate(mockDayOffset: closestSample.dayOffset).shortLabel)"
-            : "at \(KeelFormat.timeOfDay(minute: closestSample.minuteET))"
+            ? "on \(closestWall.calendarDate.shortLabel)"
+            : "at \(KeelFormat.timeOfDay(minute: closestWall.minuteOfDay))"
 
         // Remaining active minutes today (`Can still fill today` meter)
-        let tradeDate = TradeDate(mockDayOffset: context.clock.tradeDayOffset)
+        let tradeDate = context.clock.tradeDate
         let domainCov = orderSchedule.coverage(
             for: desc.hoursChoice,
             tradeDate: tradeDate,
@@ -211,11 +189,11 @@ public enum PeekOrderAndFillKinds: Sendable {
         ]
 
         let range = context.selectedRange
-        let series = context.clock.series(for: sym, range: range)
+        let series = context.series(for: sym, range: range)
 
         if let px = chartLevelPrice {
             let orderSpan: PeekLevelTimeSpan? = knownPlacedAt.map {
-                PeekLevelTimeSpan(from: PeekStageMoment(date: $0), to: nil)
+                PeekLevelTimeSpan(from: PeekStageMoment(timestamp: $0), to: nil)
             }
             levels.append(
                 PeekStageLevelSpec(
@@ -246,27 +224,21 @@ public enum PeekOrderAndFillKinds: Sendable {
         var markers: [PeekStageMarkerSpec] = []
         if let placedDate = knownPlacedAt {
             let pWall = EasternWallTime(date: placedDate)
-            let pDay = pWall.calendarDate.mockDayOffset
-            let pMin = pWall.minuteOfDay
-            let isInSeries: Bool = {
-                guard let firstBar = series.bars.first else { return false }
-                let fw = EasternWallTime(date: firstBar.timestamp)
-                let fDay = range.isDailyBars
-                    ? (firstBar.tradeDayOffset ?? fw.calendarDate.mockDayOffset)
-                    : fw.calendarDate.mockDayOffset
-                let fMin = range.isDailyBars ? 0 : fw.minuteOfDay
-                return (pDay * 1_440 + pMin) >= (fDay * 1_440 + fMin)
-            }()
+            let isInSeries = series.bars.first.map { first in
+                range.isDailyBars
+                    ? pWall.calendarDate >= PeekStageBuilder.calendarDate(of: first)
+                    : placedDate >= first.timestamp
+            } ?? false
             if isInSeries {
-                let pxThen = BarGenerator.price(symbol: sym, dayOffset: pDay, minuteET: pMin) ?? lastPx
-                let dayTag = (pDay == context.clock.tradeDayOffset) ? "today" : pWall.calendarDate.shortLabel
+                let pxThen = context.price(sym, at: placedDate) ?? .nan
+                let dayTag = (pWall.calendarDate == context.clock.calendarDate) ? "today" : pWall.calendarDate.shortLabel
                 markers.append(
                     PeekStageMarkerSpec(
                         id: "mk-placed",
-                        moment: PeekStageMoment(dayOffset: pDay, minuteET: pMin),
+                        moment: PeekStageMoment(timestamp: placedDate),
                         price: pxThen,
                         tone: .plain,
-                        label: "Placed \(KeelFormat.timeOfDay(minute: pMin))",
+                        label: "Placed \(KeelFormat.timeOfDay(minute: pWall.minuteOfDay))",
                         dayLabel: "Placed \(dayTag)"
                     )
                 )
@@ -276,10 +248,10 @@ public enum PeekOrderAndFillKinds: Sendable {
             markers.append(
                 PeekStageMarkerSpec(
                     id: "mk-closest",
-                    moment: PeekStageMoment(dayOffset: closestSample.dayOffset, minuteET: closestSample.minuteET),
+                    moment: PeekStageMoment(timestamp: closestSample.timestamp),
                     price: closestPx,
                     tone: .accent,
-                    label: "Closest \(KeelFormat.timeOfDay(minute: closestSample.minuteET))"
+                    label: "Closest \(KeelFormat.timeOfDay(minute: closestWall.minuteOfDay))"
                 )
             )
         }
@@ -291,11 +263,13 @@ public enum PeekOrderAndFillKinds: Sendable {
             interval: series.interval,
             levels: levels,
             markers: markers,
+            statusText: series.statusText,
+            currentTradeDate: context.clock.tradeDate,
             decimals: dp
         )
 
         // Overview 6 facts
-        let marketSidePx: Double = isStopDriven ? lastPx : (isBuy ? (q.ask ?? lastPx) : (q.bid ?? lastPx))
+        let marketSidePx: Double = isStopDriven ? lastPx : ((isBuy ? q.ask : q.bid) ?? .nan)
         let marketSideWord = isStopDriven ? "Last" : (isBuy ? "Ask" : "Bid")
         let notionalCost = fillRefPx * Double(remainingQty * mult)
 
@@ -304,7 +278,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let placedTip: String
         if let placedDate = knownPlacedAt {
             let pw = EasternWallTime(date: placedDate)
-            let prefix = (pw.calendarDate.mockDayOffset == context.clock.tradeDayOffset) ? "Today" : pw.calendarDate.shortLabel
+            let prefix = (pw.calendarDate == context.clock.calendarDate) ? "Today" : pw.calendarDate.shortLabel
             placedDisplayValue = "\(prefix) \(KeelFormat.timeOfDay(minute: pw.minuteOfDay))"
             placedTone = .plain
             placedTip = "IB order id \(order.orderId)"
@@ -427,11 +401,9 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         }
 
-        let bidPx = q.bid ?? lastPx
-        let askPx = q.ask ?? lastPx
         var againstRows: [PeekFactRowViewModel] = [
             PeekStageBuilder.textFact(id: "da-last", label: "Last", value: KeelFormat.decimal(lastPx, decimals: dp)),
-            PeekStageBuilder.textFact(id: "da-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.decimal(bidPx, decimals: dp)) \u{00D7} \(KeelFormat.decimal(askPx, decimals: dp))")
+            PeekStageBuilder.textFact(id: "da-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.decimal(q.bid, decimals: dp)) \u{00D7} \(KeelFormat.decimal(q.ask, decimals: dp))")
         ]
         if let px = chartLevelPrice {
             againstRows.append(
@@ -458,8 +430,8 @@ public enum PeekOrderAndFillKinds: Sendable {
             PeekStageBuilder.rangeFact(
                 id: "da-reg",
                 label: "Regular range",
-                low: q.low ?? lastPx,
-                high: q.high ?? lastPx,
+                low: q.low ?? .nan,
+                high: q.high ?? .nan,
                 at: lastPx,
                 decimals: dp,
                 tooltip: "High and low of the Regular session; the dot is the last price",
@@ -481,12 +453,12 @@ public enum PeekOrderAndFillKinds: Sendable {
         )
         if !isOptionOrCombo {
             let estCommMin = max(1.00, Double(remainingQty) * 0.0035)
-            let estCommMax = max(1.00, min(Double(remainingQty) * 0.0085, notionalCost * 0.01))
+            let estCommMax = notionalCost.isFinite ? max(1.00, min(Double(remainingQty) * 0.0085, notionalCost * 0.01)) : .nan
             ifFillsRows.append(
                 PeekStageBuilder.textFact(
                     id: "dif-comm",
                     label: "Commission, IB est.",
-                    value: "\(KeelFormat.decimal(estCommMin, decimals: 2)) \u{2013} \(KeelFormat.decimal(max(estCommMin, estCommMax), decimals: 2))",
+                    value: "\(KeelFormat.decimal(estCommMin, decimals: 2)) \u{2013} \(KeelFormat.decimal(estCommMax.isFinite ? max(estCommMin, estCommMax) : .nan, decimals: 2))",
                     tooltip: "IB\u{2019}s estimate from the order preview (what-if)"
                 )
             )
@@ -604,10 +576,10 @@ public enum PeekOrderAndFillKinds: Sendable {
         let isOption = (execution.contract.kind == .option)
         let sym = execution.contract.symbol
         let fillName = isOption ? execution.contract.displayLabel : sym
-        let dp = PeekStageBuilder.priceDecimals(for: sym, samplePrice: execution.price)
         let q = context.quote(forSymbol: sym)
-        let lastPx = q.last ?? execution.price
-        let inst = CanonicalMarket.instrument(for: sym)
+        let lastPx = q.last ?? .nan
+        let dp = max(PeekStageBuilder.priceDecimals(forPrice: execution.price), PeekStageBuilder.priceDecimals(forPrice: lastPx))
+        let inst = context.instrument(sym)
         let companyName = isOption ? fillName : (inst?.name ?? execution.contract.name ?? sym)
 
         let matchingPos: Position? = isOption
@@ -619,15 +591,14 @@ public enum PeekOrderAndFillKinds: Sendable {
         let verb = isSold ? "Sold" : "Bought"
 
         let fillWall = EasternWallTime(date: execution.timestamp)
-        let fillCalDay = fillWall.calendarDate.mockDayOffset
         let fillMinute = fillWall.minuteOfDay
-        let fillTD = execution.tradeDayOffset ?? BarGenerator.tradeDateOffset(dayOffset: fillCalDay, minuteET: fillMinute)
-        let isPastTradeDate = (fillTD != context.clock.tradeDayOffset)
+        let isFillToday = fillWall.calendarDate == context.clock.calendarDate
+        let tradeDateObj = context.clock.schedule.tradeDate(at: execution.timestamp)
+        let isPastTradeDate = (tradeDateObj != context.clock.tradeDate)
         let whenText = KeelFormat.timeOfDay(minute: fillMinute)
 
         let sessionKind = execution.sessionKind ?? SessionSchedule.usEquities.session(at: execution.timestamp)
         let sessionLabel = PeekClockSnapshot.displayLabel(for: sessionKind)
-        let tradeDateObj = TradeDate(mockDayOffset: fillTD)
         let segForSession = SessionSchedule.usEquities
             .coverage(for: .regular, tradeDate: tradeDateObj, now: execution.timestamp)
             .segments
@@ -638,7 +609,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             "\(sessionLabel) session"
         }
 
-        let commission = execution.commission ?? 0.0
+        let commission = execution.commission ?? .nan
         let gross = execution.price * Double(execution.quantity * mult)
         let net = isSold ? (gross - commission) : (gross + commission)
 
@@ -657,17 +628,11 @@ public enum PeekOrderAndFillKinds: Sendable {
         let beforeUnit = isOption ? (abs(heldBefore) == 1 ? " contract" : " contracts") : " shares"
 
         // 5-minute bars of the fill's own trade date (`past: true` on `1D` when from an earlier trade date)
-        let fillDayBars5 = isPastTradeDate
-            ? BarGenerator.bars(symbol: sym, interval: .minute5, dayOffset: fillTD)
-            : context.clock.fiveMinuteBars(for: sym)
-        let fillBar5: Bar? = fillDayBars5.last { bar in
-            let bw = EasternWallTime(date: bar.timestamp)
-            return bw.calendarDate.mockDayOffset == fillCalDay && bw.minuteOfDay <= fillMinute
-        } ?? fillDayBars5.last
+        let fillBar5 = context.intradayBars(sym, on: tradeDateObj).last { $0.timestamp <= execution.timestamp }
         let bar5WallMinute = fillBar5.map { EasternWallTime(date: $0.timestamp).minuteOfDay } ?? fillMinute
 
         let markerPrice = isOption
-            ? (BarGenerator.price(symbol: sym, dayOffset: fillCalDay, minuteET: fillMinute) ?? lastPx)
+            ? (context.price(sym, at: execution.timestamp) ?? .nan)
             : execution.price
 
         let range = context.selectedRange
@@ -681,7 +646,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                     tone: isSold ? .down : .up,
                     label: "\(verb) \u{00D7} \(KeelFormat.integer(execution.quantity))",
                     line2: "\(PeekStageBuilder.awayText(price: execution.price, from: lastPx)) \u{00B7} \(execution.venue)",
-                    span: PeekLevelTimeSpan(from: PeekStageMoment(dayOffset: fillCalDay, minuteET: fillMinute), to: nil)
+                    span: PeekLevelTimeSpan(from: PeekStageMoment(timestamp: execution.timestamp), to: nil)
                 )
             )
         }
@@ -712,11 +677,11 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         }
 
-        let dayShortWord = (fillCalDay == 0) ? "today" : fillWall.calendarDate.shortLabel
+        let dayShortWord = isFillToday ? "today" : fillWall.calendarDate.shortLabel
         let markers: [PeekStageMarkerSpec] = [
             PeekStageMarkerSpec(
                 id: "mk-fill",
-                moment: PeekStageMoment(dayOffset: fillCalDay, minuteET: fillMinute),
+                moment: PeekStageMoment(timestamp: execution.timestamp),
                 price: markerPrice,
                 tone: isSold ? .down : .up,
                 label: "\(verb) \(whenText)",
@@ -724,16 +689,19 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         ]
 
-        let rawSeries = context.clock.series(for: sym, range: range)
-        let stageBars = (range == .oneDay && isPastTradeDate) ? fillDayBars5 : rawSeries.bars
+        let rawSeries = (range == .oneDay && isPastTradeDate)
+            ? context.pastDaySeries(for: sym, on: tradeDateObj)
+            : context.series(for: sym, range: range)
         let stage = PeekStageBuilder.buildPriceStage(
-            bars: stageBars,
+            bars: rawSeries.bars,
             range: range,
             mode: rawSeries.mode,
             interval: rawSeries.interval,
             levels: levels,
             markers: markers,
             isPastTradeDate: (range == .oneDay && isPastTradeDate),
+            statusText: rawSeries.statusText,
+            currentTradeDate: context.clock.tradeDate,
             decimals: dp
         )
 
@@ -741,7 +709,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let realizedFact: PeekFactRowViewModel
         if let realized = execution.realizedPnL {
             let tip = (matchingPos != nil && !isOption)
-                ? "Against the average cost \(KeelFormat.decimal(matchingPos?.averagePrice ?? 0.0, decimals: dp)), after commission"
+                ? "Against the average cost \(KeelFormat.decimal(matchingPos?.averagePrice, decimals: dp)), after commission"
                 : "Against the average cost, after commission"
             realizedFact = PeekStageBuilder.signedFact(
                 id: "f-real",
@@ -772,15 +740,15 @@ public enum PeekOrderAndFillKinds: Sendable {
             sixthFact = PeekStageBuilder.rangeFact(
                 id: "f-range",
                 label: "Regular range",
-                low: q.low ?? lastPx,
-                high: q.high ?? lastPx,
+                low: q.low ?? .nan,
+                high: q.high ?? .nan,
                 at: execution.price,
                 decimals: dp,
                 tooltip: "The dot is the fill, \(KeelFormat.decimal(execution.price, decimals: dp)), not the last"
             )
         } else {
-            let barLo = fillBar5?.low ?? execution.price
-            let barHi = fillBar5?.high ?? execution.price
+            let barLo = fillBar5?.low ?? .nan
+            let barHi = fillBar5?.high ?? .nan
             sixthFact = PeekStageBuilder.rangeFact(
                 id: "f-bar5",
                 label: "Its 5-minute bar",
@@ -807,8 +775,8 @@ public enum PeekOrderAndFillKinds: Sendable {
         ])
 
         // Details groups
-        let barLo = fillBar5?.low ?? markerPrice
-        let barHi = fillBar5?.high ?? markerPrice
+        let barLo = fillBar5?.low ?? .nan
+        let barHi = fillBar5?.high ?? .nan
         let detailGroups: [PeekDetailGroupViewModel] = [
             PeekDetailGroupViewModel(
                 id: "g-fill",
@@ -870,9 +838,9 @@ public enum PeekOrderAndFillKinds: Sendable {
         let tabRow = context.makeTabRow(tabs: tabs, chartTabs: [.overview], rangeMode: .chartRange(selected: range))
 
         // Relative minute within `fillTD` for Replay jump (handles evening fills before midnight cleanly)
-        let replayRelativeMinute = (fillCalDay - fillTD) * 1_440 + fillMinute
+        let replayRelativeMinute = fillWall.calendarDate.calendarDays(from: tradeDateObj) * 1_440 + fillMinute
         let replayAction = PeekCommandAction.replayMoment(
-            dayOffset: fillTD,
+            tradeDate: tradeDateObj,
             relativeMinuteET: replayRelativeMinute,
             symbol: sym
         )
@@ -916,11 +884,11 @@ public enum PeekOrderAndFillKinds: Sendable {
         )
 
         let avgSuffix = (matchingPos != nil && heldAfter != 0)
-            ? ", average cost \(KeelFormat.decimal(matchingPos?.averagePrice ?? 0.0, decimals: 2))."
+            ? ", average cost \(KeelFormat.decimal(matchingPos?.averagePrice, decimals: 2))."
             : "."
         let footText = "This \(isSold ? "sale" : "buy") left \(KeelFormat.integer(heldAfter)) \(fillName) held\(avgSuffix)"
 
-        let wordTime = (fillCalDay == 0) ? whenText : "\(fillWall.calendarDate.shortLabel) \(whenText)"
+        let wordTime = isFillToday ? whenText : "\(fillWall.calendarDate.shortLabel) \(whenText)"
         let sayPrefix = execution.realizedPnL.map { "Realized \(KeelFormat.signed($0, decimals: 2)) \u{00B7} " } ?? ""
         // Kind 5 explicitly omits any pill so the answer line stays within the 368 pt width budget (`PANEL.md` §W.5 & §3.2 row 5).
         let head = context.makeHead(
@@ -970,19 +938,19 @@ public enum PeekOrderAndFillKinds: Sendable {
     ) -> PeekKindPayload {
         let ord = completed.order
         let sym = ord.contract.symbol
-        let dp = PeekStageBuilder.priceDecimals(for: sym)
         let q = context.quote(forSymbol: sym)
-        let lastPx = q.last ?? 100.0
-        let inst = CanonicalMarket.instrument(for: sym)
-        let companyName = inst?.name ?? ord.contract.name ?? sym
+        let dp = PeekStageBuilder.priceDecimals(forPrice: q.last)
+        let lastPx = q.last ?? .nan
+        let companyName = context.instrument(sym)?.name ?? ord.contract.name ?? sym
         let stockPos = context.positions.first { $0.contract.symbol == sym && $0.contract.kind != .option }
 
         let endTimestamp = completed.completedAt ?? context.clock.timestamp
         let endWall = EasternWallTime(date: endTimestamp)
-        let cancelCalDay = endWall.calendarDate.mockDayOffset
         let cancelMinute = endWall.minuteOfDay
-        let cancelTD = BarGenerator.tradeDateOffset(dayOffset: cancelCalDay, minuteET: cancelMinute)
-        let isPast = (cancelTD != context.clock.tradeDayOffset)
+        let cancelMoment = PeekStageMoment(timestamp: endTimestamp)
+        let isCancelToday = endWall.calendarDate == context.clock.calendarDate
+        let cancelTD = context.clock.schedule.tradeDate(at: endTimestamp)
+        let isPast = (cancelTD != context.clock.tradeDate)
         let whenText = KeelFormat.timeOfDay(minute: cancelMinute)
 
         let isSell = (ord.side == .sell)
@@ -1001,24 +969,14 @@ public enum PeekOrderAndFillKinds: Sendable {
         let pxClause = orderPx.map { " \(KeelFormat.decimal($0, decimals: dp))" } ?? ""
         let sentence = "\(sideWord) \(KeelFormat.integer(ord.totalQuantity)) \(sym), \(typeWord)\(pxClause), \(ord.tif.label.lowercased())."
 
-        let dayInfo = CanonicalMarket.dayInfo(tradeDayOffset: cancelTD)
-        let tdStartSession = dayInfo.sessions.first
-        let tdStartDay = tdStartSession?.startDayOffset ?? (cancelTD - 1)
-        let tdStartMin = tdStartSession?.startMinuteET ?? 1_200
-        let tdStartTimeText = KeelFormat.timeOfDay(minute: tdStartMin)
+        // The trade date begins the evening before: 8:00 PM, or Sunday 6:00 PM for a Monday.
+        let tdStart = context.clock.schedule.segments(for: cancelTD).first(where: { $0.kind != .closed })?.start
+            ?? EasternWallTime(date: cancelTD.easternDate(minuteOfDay: -240))
+        let tdStartTimeText = KeelFormat.timeOfDay(minute: tdStart.minuteOfDay)
 
-        let cancelLinear = cancelCalDay * 1_440 + cancelMinute
-        let b5All = (isPast ? BarGenerator.bars(symbol: sym, interval: .minute5, dayOffset: cancelTD) : context.clock.fiveMinuteBars(for: sym))
-            .filter { ($0.tradeDayOffset ?? cancelTD) == cancelTD }
-        let barsBefore0 = b5All.filter { bar in
-            let bw = EasternWallTime(date: bar.timestamp)
-            return (bw.calendarDate.mockDayOffset * 1_440 + bw.minuteOfDay) <= cancelLinear
-        }
-        let barsBefore = barsBefore0.isEmpty ? Array(b5All.prefix(1)) : barsBefore0
-        let barsAfter = b5All.filter { bar in
-            let bw = EasternWallTime(date: bar.timestamp)
-            return (bw.calendarDate.mockDayOffset * 1_440 + bw.minuteOfDay) > cancelLinear
-        }
+        let b5All = context.intradayBars(sym, on: cancelTD)
+        let barsBefore = b5All.filter { $0.timestamp <= endTimestamp }
+        let barsAfter = b5All.filter { $0.timestamp > endTimestamp }
 
         func pickExtreme(_ slice: [Bar]) -> Bar? {
             guard let first = slice.first else { return nil }
@@ -1027,13 +985,13 @@ public enum PeekOrderAndFillKinds: Sendable {
             }
         }
         func extremePrice(_ bar: Bar?) -> Double {
-            guard let bar else { return lastPx }
+            guard let bar else { return .nan }
             return waitedForLower ? bar.low : bar.high
         }
 
         let nearBefore = pickExtreme(barsBefore)
         let nearAfter = pickExtreme(barsAfter)
-        let pxAtCancel = BarGenerator.price(symbol: sym, dayOffset: cancelCalDay, minuteET: cancelMinute) ?? lastPx
+        let pxAtCancel = context.price(sym, at: endTimestamp) ?? .nan
 
         func gapPhrase(_ v: Double) -> String {
             if let px = orderPx {
@@ -1045,8 +1003,8 @@ public enum PeekOrderAndFillKinds: Sendable {
         let range = context.selectedRange
         let isDaily = range.isDailyBars
         let spanFrom = isDaily
-            ? PeekStageMoment(dayOffset: cancelCalDay, minuteET: 0)
-            : PeekStageMoment(dayOffset: tdStartDay, minuteET: tdStartMin)
+            ? PeekStageMoment(date: endWall.calendarDate, minuteET: 0)
+            : PeekStageMoment(date: tdStart.calendarDate, minuteET: tdStart.minuteOfDay)
 
         let lastL2Time = (isPast && range == .oneDay)
             ? "today \(context.clock.formattedTime)"
@@ -1072,17 +1030,17 @@ public enum PeekOrderAndFillKinds: Sendable {
                     line2: "\(PeekStageBuilder.awayText(price: px, from: lastPx)) \u{00B7} \(completed.outcome.label.lowercased())",
                     span: PeekLevelTimeSpan(
                         from: spanFrom,
-                        to: PeekStageMoment(dayOffset: cancelCalDay, minuteET: cancelMinute)
+                        to: cancelMoment
                     )
                 )
             )
         }
 
-        let dayTag = (cancelCalDay == 0) ? "today" : endWall.calendarDate.shortLabel
+        let dayTag = isCancelToday ? "today" : endWall.calendarDate.shortLabel
         let markers: [PeekStageMarkerSpec] = [
             PeekStageMarkerSpec(
                 id: "mk-cancel",
-                moment: PeekStageMoment(dayOffset: cancelCalDay, minuteET: cancelMinute),
+                moment: cancelMoment,
                 price: pxAtCancel,
                 tone: .plain,
                 label: "\(completed.outcome.label) \(whenText)",
@@ -1090,10 +1048,11 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         ]
 
-        let rawSeries = context.clock.series(for: sym, range: range)
-        let stageBars = (range == .oneDay && isPast) ? b5All : rawSeries.bars
+        let rawSeries = (range == .oneDay && isPast)
+            ? context.pastDaySeries(for: sym, on: cancelTD)
+            : context.series(for: sym, range: range)
         let stage = PeekStageBuilder.buildPriceStage(
-            bars: stageBars,
+            bars: rawSeries.bars,
             range: range,
             mode: rawSeries.mode,
             interval: rawSeries.interval,
@@ -1101,6 +1060,8 @@ public enum PeekOrderAndFillKinds: Sendable {
             markers: markers,
             isPastTradeDate: (range == .oneDay && isPast),
             cancelledStartNoteTime: orderPx != nil ? tdStartTimeText : nil,
+            statusText: rawSeries.statusText,
+            currentTradeDate: context.clock.tradeDate,
             decimals: dp
         )
 
@@ -1129,13 +1090,13 @@ public enum PeekOrderAndFillKinds: Sendable {
             afterFact = PeekStageBuilder.textFact(
                 id: "f-after",
                 label: "\(extremeWord) since \(whenText)",
-                value: "None yet",
+                value: b5All.isEmpty ? KeelFormat.emDash : "None yet",
                 tone: .muted
             )
             afterDetailFact = PeekStageBuilder.textFact(
                 id: "dh-after",
                 label: "\(extremeWord) since the cancel",
-                value: "None yet",
+                value: b5All.isEmpty ? KeelFormat.emDash : "None yet",
                 tone: .muted,
                 isWide: true
             )
@@ -1220,7 +1181,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 title: "Record",
                 rows: [
                     PeekStageBuilder.chipFact(id: "dr-src", label: "Source", text: sourceLabel, tone: .plain, iconName: "info"),
-                    PeekStageBuilder.textFact(id: "dr-td", label: "Trade date", value: TradeDate(mockDayOffset: cancelTD).label),
+                    PeekStageBuilder.textFact(id: "dr-td", label: "Trade date", value: cancelTD.label),
                     PeekStageBuilder.sentenceFact(id: "dr-note", text: CompletedOrder.cancelledTodayOnlySentence, tone: .muted)
                 ]
             )
@@ -1305,103 +1266,64 @@ public enum PeekOrderAndFillKinds: Sendable {
     // MARK: - Kind 9 (`Q-P-Day`): Past / Replayed Trading Day Account P&L Curve (`PANEL.md` §3.1–3.2 row 9 & §W.4)
 
     internal static func buildTradingDay(
-        tradeDayOffset: Int,
+        tradeDate: TradeDate,
         context: PeekBuildContext
     ) -> PeekKindPayload {
-        let info = CanonicalMarket.dayInfo(tradeDayOffset: tradeDayOffset)
+        let day = context.dayCurve(tradeDate)
+        let dayLabel = tradeDate.label
+        let isRunning = tradeDate == context.clock.tradeDate
         let plot = PeekPanelMetrics.stageGeometry.plot
-        let firstSession = info.sessions.first
-        let t0Linear = (firstSession?.startDayOffset ?? (tradeDayOffset - 1)) * 1_440 + (firstSession?.startMinuteET ?? 1_200)
-        let sampleSteps = 288
-        let totalSpanMinutes = sampleSteps * 5 // 1,440 minutes (8:00 PM to 7:59 PM)
+        let total = max(1.0, day.end.timeIntervalSince(day.start))
 
-        func dayPnLAtOffsetMinutes(_ elapsed: Int) -> Double {
-            let absLinear = t0Linear + elapsed
-            let calDay = Int(floor(Double(absLinear) / 1_440.0))
-            let calMin = absLinear - calDay * 1_440
-            return CanonicalMarket.accountAt(dayOffset: calDay, minuteET: calMin).dayPnL
-        }
-
-        let maxElapsed: Int = {
-            if tradeDayOffset == 0 && context.clock.isLive {
-                let liveElapsed = (context.clock.calendarDayOffset * 1_440 + context.clock.calendarMinuteET) - t0Linear
-                return max(5, min(totalSpanMinutes - 1, liveElapsed))
-            }
-            return totalSpanMinutes - 1
-        }()
-
-        var sampledPoints: [(elapsed: Int, pnl: Double)] = []
-        var step = 0
-        while step <= sampleSteps {
-            let elapsed = min(step * 5, maxElapsed)
-            sampledPoints.append((elapsed: elapsed, pnl: dayPnLAtOffsetMinutes(elapsed)))
-            if elapsed >= maxElapsed {
-                break
-            }
-            step += 1
-        }
-
-        let values = sampledPoints.map(\.pnl)
+        let values = day.points.map(\.dayPnL)
         let lo = min(0.0, values.min() ?? 0.0)
         let hi = max(0.0, values.max() ?? 0.0)
         let ySpan = (hi - lo) > 1e-6 ? (hi - lo) : 1.0
 
-        func xForElapsed(_ elapsed: Int) -> Double {
-            plot.minX + (Double(elapsed) / Double(totalSpanMinutes)) * plot.width
+        func x(at moment: Date) -> Double {
+            plot.minX + min(1.0, max(0.0, moment.timeIntervalSince(day.start) / total)) * plot.width
         }
         func yForPnL(_ v: Double) -> Double {
             plot.minY + 10.0 + ((hi - v) * (plot.height - 20.0)) / ySpan
         }
 
-        let curveCoords = sampledPoints.map { pt in
-            "\(PeekStageBuilder.svgNumber(PeekStageBuilder.round1(xForElapsed(pt.elapsed)))) \(PeekStageBuilder.svgNumber(PeekStageBuilder.round1(yForPnL(pt.pnl))))"
+        let curveCoords = day.points.map { pt in
+            "\(PeekStageBuilder.svgNumber(PeekStageBuilder.round1(x(at: pt.moment)))) \(PeekStageBuilder.svgNumber(PeekStageBuilder.round1(yForPnL(pt.dayPnL))))"
         }
         let curvePath = curveCoords.isEmpty ? "" : ("M" + curveCoords.joined(separator: "L"))
 
-        let sepXs: [Double] = info.sessions.dropFirst().map { sess in
-            let elapsed = (sess.startDayOffset * 1_440 + sess.startMinuteET) - t0Linear
-            return xForElapsed(elapsed)
-        }
-        let xLabels: [PeekStageXAxisLabel] = info.sessions.dropFirst(2).map { sess in
-            let elapsed = (sess.startDayOffset * 1_440 + sess.startMinuteET) - t0Linear
-            return PeekStageXAxisLabel(
-                x: xForElapsed(elapsed),
-                label: KeelFormat.timeOfDay(minute: sess.startMinuteET)
-            )
+        let sepXs = day.sessions.dropFirst().map { x(at: $0.startTimestamp) }
+        let xLabels = day.sessions.dropFirst(2).map {
+            PeekStageXAxisLabel(x: x(at: $0.startTimestamp), label: KeelFormat.timeOfDay(minute: $0.startMinuteET))
         }
 
         let dayFills = context.executions
-            .filter { ($0.tradeDayOffset ?? BarGenerator.tradeDateOffset(dayOffset: EasternWallTime(date: $0.timestamp).calendarDate.mockDayOffset, minuteET: EasternWallTime(date: $0.timestamp).minuteOfDay)) == tradeDayOffset }
+            .filter { context.clock.schedule.tradeDate(at: $0.timestamp) == tradeDate }
             .sorted { $0.timestamp < $1.timestamp }
 
-        let markers: [PeekStageMarkerSpec] = dayFills.map { f in
-            let fw = EasternWallTime(date: f.timestamp)
-            let elapsed = max(0, min(totalSpanMinutes - 1, (fw.calendarDate.mockDayOffset * 1_440 + fw.minuteOfDay) - t0Linear))
+        let markers: [PeekStageMarkerSpec] = dayFills.compactMap { f in
+            guard let pnl = day.pnl(at: f.timestamp) else { return nil }
             let isSold = (f.side == .sell)
             let signPrefix = isSold ? "\u{2212}" : "+"
             return PeekStageMarkerSpec(
                 id: "mk-\(f.id)",
-                explicitX: xForElapsed(elapsed),
-                price: dayPnLAtOffsetMinutes(elapsed),
+                explicitX: x(at: f.timestamp),
+                price: pnl,
                 tone: isSold ? .down : .up,
                 label: "\(signPrefix)\(KeelFormat.integer(f.quantity)) \(f.contract.symbol)"
             )
         }
 
-        let closeMinute = info.closeMinuteET ?? 960
-        let closeElapsed = (tradeDayOffset * 1_440 + closeMinute) - t0Linear
-        let closePnL: Double
-        let closeLine2: String
-        if tradeDayOffset == 0 && context.clock.isLive && closeElapsed > maxElapsed {
-            closePnL = context.account.dayPnL
-            closeLine2 = "at \(context.clock.formattedTime)"
-        } else {
-            closePnL = info.dayPnL ?? dayPnLAtOffsetMinutes(max(0, min(totalSpanMinutes - 1, closeElapsed)))
-            closeLine2 = "at the \(KeelFormat.timeOfDay(minute: closeMinute)) close"
-        }
-        let endOfDayPnL = values.last ?? closePnL
+        let closeMinute = context.clock.closeMinuteET(on: tradeDate)
+        let isBeforeClose = isRunning && context.clock.timestamp < tradeDate.easternDate(minuteOfDay: closeMinute)
+        // The running day has a figure of IB's own, whether or not its fills are known.
+        let closePnL = (isBeforeClose ? context.account.dayPnL : day.closePnL) ?? .nan
+        let closeLine2 = isBeforeClose
+            ? "at \(context.clock.formattedTime)"
+            : "at the \(KeelFormat.timeOfDay(minute: closeMinute)) close"
+        let endOfDayPnL = isRunning && !isBeforeClose && day.points.isEmpty ? context.account.dayPnL : (values.last ?? .nan)
 
-        var levels: [PeekStageLevelSpec] = [
+        var levels: [PeekStageLevelSpec] = day.points.isEmpty ? [] : [
             PeekStageLevelSpec(
                 id: "zero",
                 price: 0.0,
@@ -1419,7 +1341,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 line2: closeLine2
             )
         ]
-        if tradeDayOffset < 0 || maxElapsed >= totalSpanMinutes - 5 {
+        if !isRunning, !day.points.isEmpty {
             levels.append(
                 PeekStageLevelSpec(
                     id: "end-pnl",
@@ -1438,8 +1360,14 @@ public enum PeekOrderAndFillKinds: Sendable {
             separatorXs: sepXs,
             levels: levels,
             markers: markers,
-            customPaths: [PeekStageCustomPath(id: "day-curve", path: curvePath, style: .line1)]
+            customPaths: day.points.isEmpty ? [] : [PeekStageCustomPath(id: "day-curve", path: curvePath, style: .line1)],
+            statusText: day.statusText
         )
+
+        // The fills that are known are shown on a day that is not completely known too, but not counted as if they were all.
+        let isKnown = day.isKnown
+        let source = dayFills.first?.source ?? (isRunning ? .ibGateway : .recordedByKeel)
+        let sourceNote = isKnown ? source.note : context.localizer.string("peek.day.unknown")
 
         let totalRealized = dayFills.compactMap(\.realizedPnL).reduce(0.0, +)
         let hasRealized = dayFills.contains { $0.realizedPnL != nil }
@@ -1457,25 +1385,29 @@ public enum PeekOrderAndFillKinds: Sendable {
             ),
             PeekStageBuilder.signedFact(
                 id: "f-end",
-                label: tradeDayOffset < 0 ? "At 8:00 PM" : "Now",
+                label: isRunning ? "Now" : "At 8:00 PM",
                 value: endOfDayPnL,
                 decimals: 2,
                 riseAndFall: context.riseAndFall
             ),
-            hasRealized
+            !isKnown
+                ? PeekStageBuilder.textFact(id: "f-real", label: "Realized", value: KeelFormat.emDash)
+                : hasRealized
                 ? PeekStageBuilder.signedFact(id: "f-real", label: "Realized", value: totalRealized, decimals: 2, riseAndFall: context.riseAndFall)
                 : PeekStageBuilder.textFact(id: "f-real", label: "Realized", value: "None", tone: .muted),
-            PeekStageBuilder.textFact(id: "f-comm", label: "Commissions", value: KeelFormat.decimal(totalCommissions, decimals: 2)),
-            PeekStageBuilder.textFact(id: "f-cnt", label: "Fills", value: fillsWord),
-            PeekStageBuilder.chipFact(id: "f-src", label: "Source", text: info.source.label, tone: .plain, iconName: "info")
+            PeekStageBuilder.textFact(id: "f-comm", label: "Commissions", value: KeelFormat.decimal(isKnown ? totalCommissions : nil, decimals: 2)),
+            PeekStageBuilder.textFact(id: "f-cnt", label: "Fills", value: isKnown ? fillsWord : KeelFormat.emDash),
+            isKnown
+                ? PeekStageBuilder.chipFact(id: "f-src", label: "Source", text: source.label, tone: .plain, iconName: "info")
+                : PeekStageBuilder.textFact(id: "f-src", label: "Source", value: KeelFormat.emDash)
         ])
 
         let fillDetailRows: [PeekFactRowViewModel] = dayFills.isEmpty
-            ? [PeekStageBuilder.sentenceFact(id: "df-empty", text: "No fills recorded on this trade date.", tone: .muted)]
+            ? [PeekStageBuilder.sentenceFact(id: "df-empty", text: isKnown ? "No fills recorded on this trade date." : context.localizer.string("peek.day.unknown"), tone: .muted)]
             : dayFills.map { f in
                 let fw = EasternWallTime(date: f.timestamp)
                 let verb = f.side == .sell ? "Sold" : "Bought"
-                let timePrefix = (fw.calendarDate.mockDayOffset != tradeDayOffset) ? "\(fw.calendarDate.weekday.shortName) " : ""
+                let timePrefix = (fw.calendarDate != tradeDate) ? "\(fw.calendarDate.weekday.shortName) " : ""
                 let noteText = f.realizedPnL.map { "realized \(KeelFormat.signed($0, decimals: 2))" }
                 return PeekStageBuilder.textFact(
                     id: "df-\(f.id)",
@@ -1489,14 +1421,15 @@ public enum PeekOrderAndFillKinds: Sendable {
             }
 
         let detailGroups: [PeekDetailGroupViewModel] = [
-            PeekDetailGroupViewModel(id: "g-fills", title: "Fills on \(info.label)", trailingNote: fillsWord, rows: fillDetailRows),
+            PeekDetailGroupViewModel(id: "g-fills", title: "Fills on \(dayLabel)", trailingNote: isKnown ? fillsWord : nil, rows: fillDetailRows),
             PeekDetailGroupViewModel(
                 id: "g-record",
                 title: "Record",
-                rows: [
-                    PeekStageBuilder.chipFact(id: "dr-src", label: "Source", text: info.source.label, tone: .plain, iconName: "info"),
-                    PeekStageBuilder.textFact(id: "dr-td", label: "Trade date", value: info.label),
-                    PeekStageBuilder.sentenceFact(id: "dr-note", text: info.source.note, tone: .muted)
+                rows: (isKnown
+                    ? [PeekStageBuilder.chipFact(id: "dr-src", label: "Source", text: source.label, tone: .plain, iconName: "info")]
+                    : []) + [
+                    PeekStageBuilder.textFact(id: "dr-td", label: "Trade date", value: dayLabel),
+                    PeekStageBuilder.sentenceFact(id: "dr-note", text: sourceNote, tone: .muted)
                 ]
             )
         ]
@@ -1505,7 +1438,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let tabRow = context.makeTabRow(tabs: [.overview, .details], chartTabs: [], rangeMode: .none)
 
         let replayDayAction = PeekCommandAction.replayMoment(
-            dayOffset: tradeDayOffset,
+            tradeDate: tradeDate,
             relativeMinuteET: closeMinute,
             symbol: dayFills.last?.contract.symbol
         )
@@ -1516,7 +1449,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                     id: "cmd-replayday",
                     title: "Replay This Day",
                     keyCap: nil,
-                    tooltip: "Replay \(info.label) on Trade",
+                    tooltip: "Replay \(dayLabel) on Trade",
                     tooltipAlignment: .leading,
                     action: replayDayAction
                 )
@@ -1525,28 +1458,28 @@ public enum PeekOrderAndFillKinds: Sendable {
         )
 
         let head = context.makeHead(
-            eyebrowBold: info.label,
-            eyebrowMuted: info.source.label,
+            eyebrowBold: dayLabel,
+            eyebrowMuted: isKnown ? source.label : "",
             answerValue: KeelFormat.signed(closePnL, decimals: 2),
             answerTone: PeekSemanticTone.directional(closePnL),
             answerWord: "day P&L",
-            pillText: fillsWord,
+            pillText: isKnown ? fillsWord : nil,
             pillTone: .plain,
-            sentence: "\(info.label) \u{00B7} \(info.source.label)",
+            sentence: isKnown ? "\(dayLabel) \u{00B7} \(source.label)" : "",
             rightColumnMode: .none,
             quotedSymbol: nil
         )
 
         return PeekKindPayload(
             kind: .tradingDay,
-            accessibilityLabel: "Preview: \(info.label), trading day",
+            accessibilityLabel: "Preview: \(dayLabel), trading day",
             bodyHeight: PeekPanelMetrics.bodyHeight,
             usesScrollShadowOnActiveTab: tabRow.activeTab == .details,
             titleBar: context.makeTitleBar(
                 glyphName: "calendar",
-                title: info.label,
+                title: dayLabel,
                 kindLabel: "Trading day",
-                openTooltip: "Replay \(info.label) on Trade"
+                openTooltip: "Replay \(dayLabel) on Trade"
             ),
             head: head,
             tabRow: tabRow,
@@ -1559,7 +1492,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             newsSourceCaption: nil,
             detailGroups: detailGroups,
             commandBar: cmdBar,
-            footer: PeekFooterViewModel(isVisible: true, text: info.source.note, iconName: "info"),
+            footer: PeekFooterViewModel(isVisible: isKnown, text: sourceNote, iconName: "info"),
             openReturnAction: replayDayAction
         )
     }

@@ -22,6 +22,7 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
     public var stage: PeekStageViewModel {
         didSet {
             rebuildPlacedGeometry()
+            setAccessibilityValue(stage.statusText)
             needsDisplay = true
         }
     }
@@ -52,6 +53,7 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
+        setAccessibilityValue(stage.statusText)
         rebuildPlacedGeometry()
     }
 
@@ -241,6 +243,25 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
             lineWidth: 1.0,
             color: theme.text.withAlphaComponent(0.09)
         )
+
+        // An empty frame says why it is empty.
+        if let status = stage.statusText, !status.isEmpty {
+            let plot = stage.plotBox
+            let box = CGRect(x: ox + CGFloat(plot.minX) + 16.0, y: 0, width: max(40.0, CGFloat(plot.width) - 32.0), height: 120.0)
+            let measured = (status as NSString).boundingRect(
+                with: box.size,
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: KeelTypography.attributes(style: .callout, color: theme.muted, alignment: .center, lineBreakMode: .byWordWrapping)
+            )
+            let height = min(box.height, ceil(measured.height))
+            _ = KeelTypography.drawWrapped(
+                status,
+                in: CGRect(x: box.minX, y: CGFloat(plot.minY) + (CGFloat(plot.height) - height) / 2.0, width: box.width, height: height + 2.0),
+                style: .callout,
+                color: theme.muted,
+                alignment: .center
+            )
+        }
 
         // 13. Text & Pill Overlays (Session headers/ticks, Vertical-line top pills, Marker X-axis pills, X-axis labels, and Rail entries)
         drawSessionHeadersAndTicks(offsetX: ox)

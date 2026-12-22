@@ -103,6 +103,24 @@ public enum PeekSnapshots {
             ctx.store.setPortfolioFillRange(.sevenDays)
             ctx.store.setDisplayMode(.gallery, for: .portfolio)
             await ctx.windowController.portfolioPageViewController.refreshFromLedger()
+            // IB has answered for this day and today: every fill of both is on record.
+            let today = SessionSchedule.usEquities.tradeDate(at: ctx.clock.now)
+            _ = try await ctx.store.orderLedger.recordGatewayExecutions(
+                ctx.store.liveExecutions,
+                coveredTradeDates: [SessionSchedule.usEquities.previousTradingDay(before: today), today],
+                answeredAt: ctx.clock.now
+            )
+            ctx.store.setSelection(.tradeDay(id: "d-1"))
+            ctx.store.openPeek()
+        },
+
+        // Kind 9 of a day whose fills are not all on record: no figure and no curve, and one sentence that says so
+        SnapshotCase(name: "peek-trading-day-unknown") { ctx in
+            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
+            ctx.store.selectPortfolioTab(.filled)
+            ctx.store.setPortfolioFillRange(.sevenDays)
+            ctx.store.setDisplayMode(.gallery, for: .portfolio)
+            await ctx.windowController.portfolioPageViewController.refreshFromLedger()
             ctx.store.setSelection(.tradeDay(id: "d-1"))
             ctx.store.openPeek()
         },

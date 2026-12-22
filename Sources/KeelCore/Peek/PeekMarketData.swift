@@ -1,0 +1,457 @@
+import Foundation
+import KeelDomain
+
+// MARK: - What the Panel Knows About a Symbol
+
+/// What is known about a stock, ETF or index: IB's facts, or as long as they are on their way the contract that is already known.
+///
+/// A value that has not arrived is `nil`; the panel shows `—` for it.
+internal struct PeekInstrument: Sendable {
+    let symbol: String
+    let name: String
+    let kind: AssetKind
+    let primaryExchange: String?
+    let industry: String?
+    let dividend: DividendInfo?
+    let earnings: EarningsEstimate?
+    let averageVolume: Int?
+    let impliedVolatility: Double?
+    let historicalVolatility: Double?
+    let shortableShares: Int?
+    let week52: Week52Range?
+    let proxyETFSymbol: String?
+    /// IB's facts have arrived, so that a value they leave out does not exist.
+    let hasFacts: Bool
+
+    init(symbol: String, contract: Contract?, facts: ContractMetadata?) {
+        let source = facts?.contract ?? contract
+        hasFacts = facts != nil
+        self.symbol = symbol
+        name = source?.name ?? contract?.name ?? symbol
+        kind = source?.kind ?? .stock
+        primaryExchange = source?.primaryExchange ?? contract?.primaryExchange
+        industry = source?.category ?? source?.industry
+        dividend = facts?.dividend ?? source?.dividend
+        earnings = facts?.earnings ?? source?.earnings
+        averageVolume = facts?.averageVolume
+        impliedVolatility = facts?.optionImpliedVolatility
+        historicalVolatility = facts?.historicalVolatility
+        shortableShares = facts?.shortableShares
+        if let high = facts?.week52High, let low = facts?.week52Low {
+            week52 = Week52Range(high: high, low: low)
+        } else {
+            week52 = nil
+        }
+        proxyETFSymbol = source?.proxyETFSymbol
+            ?? (source?.kind == .index ? Self.trackingETF[symbol] : nil)
+    }
+
+    /// The ETF that follows an index, for the button that leads from the index to something that can be traded.
+    private static let trackingETF: [String: String] = ["SPX": "SPY", "NDX": "QQQ", "RUT": "IWM", "DJX": "DIA"]
+}
+
+// MARK: - The Series the Panel Asks For
+
+/// The bar series of the panel. The needs and the pictures take their keys from here, so that what is drawn is what was asked for.
+internal enum PeekBarSeries: Sendable, Hashable {
+    /// 5-minute bars of the trade date on screen.
+    case today
+    /// 5-minute bars of one past trade date.
+    case day(TradeDate)
+    /// 30-minute bars of five trade dates.
+    case fiveDays
+    /// Daily bars of a year.
+    case daily
+
+    static let dailyCount = 252
+    /// The longest trade date, a Monday from Sunday 6:00 PM on, has 312 bars. Without a count the hub asks for fewer than a day has.
+    static let dayCount = 320
+
+    /// - Parameter replayDate: the trade date that is replayed, `nil` while live.
+    func request(for contract: Contract, replayDate: TradeDate?) -> (key: MarketBarSeriesKey, count: Int) {
+        let extended = contract.kind != .index
+        let isLive = replayDate == nil
+        switch self {
+        case .today:
+            return (
+                MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: extended, isLive: isLive, tradeDate: replayDate),
+                Self.dayCount
+            )
+        case .day(let date):
+            return (MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: extended, tradeDate: date), Self.dayCount)
+        case .fiveDays:
+            return (
+                MarketBarSeriesKey(contract: contract, interval: .minute30, extendedHours: extended, isLive: isLive, tradeDate: replayDate),
+                260
+            )
+        case .daily:
+            return (
+                MarketBarSeriesKey(contract: contract, interval: .day1, extendedHours: extended, tradeDate: replayDate),
+                Self.dailyCount
+            )
+        }
+    }
+
+    /// The two series the P&L of `date` takes from one contract: its prices on that day, and those with the close before it.
+    ///
+    /// IB has no daily bars of options: their close is the last price of the trading day before.
+    static func dayPrices(of contract: Contract, on date: TradeDate, today: TradeDate, schedule: SessionSchedule) -> (day: PeekBarSeries, before: PeekBarSeries) {
+        (date == today ? .today : .day(date), contract.kind == .option ? .day(schedule.previousTradingDay(before: date)) : .daily)
+    }
+
+    func need(for contract: Contract, replayDate: TradeDate?) -> MarketNeed {
+        let request = request(for: contract, replayDate: replayDate)
+        return .bars(request.key, count: request.count)
+    }
+}
+
+// MARK: - The Hub's Answers at One Moment
+
+/// The answers of the market hub to what the panel needs, read together once per picture.
+///
+/// It holds only what was asked for: a tab that is not open finds nothing here.
+internal struct PeekMarketData: Sendable {
+    private var contracts: [String: Contract] = [:]
+    private var factsBySymbol: [String: MarketReading<ContractMetadata>] = [:]
+    private var quotesBySymbol: [String: MarketReading<Quote>] = [:]
+    private var barsByKey: [MarketBarSeriesKey: MarketReading<[Bar]>] = [:]
+    private var booksBySymbol: [String: MarketReading<OrderBookSnapshot>] = [:]
+    private var tradesBySymbol: [String: MarketReading<[TradePrint]>] = [:]
+    private var chainsByKey: [String: MarketReading<OptionChainSnapshot>] = [:]
+    private var headlinesBySymbol: [String: MarketReading<[NewsHeadline]>] = [:]
+    /// The trade date that is replayed, `nil` while live.
+    let replayDate: TradeDate?
+    /// Something the open tab shows has neither arrived nor been refused.
+    private(set) var isIncomplete = false
+
+    init(replayDate: TradeDate? = nil) {
+        self.replayDate = replayDate
+    }
+
+    @MainActor
+    init(needs: Set<MarketNeed>, hub: MarketHub, replayDate: TradeDate?, staleAsOf: [String: Date]) {
+        self.replayDate = replayDate
+        /// A value that stopped moving when it was given back is waited for again.
+        func current<Value: Sendable>(_ reading: MarketReading<Value>, of need: MarketNeed) -> MarketReading<Value> {
+            guard let asOf = reading.asOf, let key = Self.movingKey(of: need), staleAsOf[key] == asOf else { return reading }
+            return .waiting
+        }
+        for need in needs {
+            switch need {
+            case .facts(let symbol):
+                let reading = hub.facts(symbol)
+                factsBySymbol[symbol] = reading
+                contracts[symbol] = hub.knownContract(symbol) ?? reading.value?.contract ?? contracts[symbol]
+                note(reading)
+            case .quote(let contract):
+                let reading = current(hub.quote(contract), of: need)
+                quotesBySymbol[contract.symbol] = reading
+                contracts[contract.symbol] = contracts[contract.symbol] ?? contract
+                note(reading)
+            case .bars(let key, _):
+                let reading = current(hub.bars(key), of: need)
+                barsByKey[key] = reading
+                if key.contract.kind != .option {
+                    contracts[key.contract.symbol] = contracts[key.contract.symbol] ?? key.contract
+                }
+                note(reading)
+            case .book(let contract, _):
+                let reading = current(hub.book(contract), of: need)
+                booksBySymbol[contract.symbol] = reading
+                note(reading)
+            case .trades(let contract):
+                // A quiet contract has no trades for a long time: they are not waited for.
+                tradesBySymbol[contract.symbol] = hub.trades(contract)
+            case .chain(let symbol, let expiry):
+                let reading = current(hub.chain(symbol, expiry: expiry), of: need)
+                chainsByKey[Self.chainKey(symbol, expiry)] = reading
+                note(reading)
+            case .headlines(let symbol, _):
+                let reading = hub.headlines(symbol)
+                headlinesBySymbol[symbol ?? ""] = reading
+                note(reading)
+            default:
+                continue
+            }
+        }
+    }
+
+    /// Names what moves while it is subscribed: a quote, a book, a chain and a running series. `nil` for everything else.
+    static func movingKey(of need: MarketNeed) -> String? {
+        switch need {
+        case .quote(let contract): return "quote|\(contract.id)"
+        case .book(let contract, _): return "book|\(contract.id)"
+        case .bars(let key, _): return key.isLive ? "bars|\(key.contract.id)|\(key.interval.rawValue)|\(key.extendedHours)" : nil
+        case .chain(let symbol, let expiry): return "chain|\(symbol)|\(expiry)"
+        default: return nil
+        }
+    }
+
+    private mutating func note<Value: Sendable>(_ reading: MarketReading<Value>) {
+        if reading.isWaiting { isIncomplete = true }
+    }
+
+    private static func chainKey(_ symbol: String, _ expiry: String) -> String { "\(symbol)|\(expiry)" }
+
+    func contract(_ symbol: String) -> Contract? { contracts[symbol] }
+
+    func instrument(_ symbol: String) -> PeekInstrument? {
+        let facts = factsBySymbol[symbol]?.value
+        guard facts != nil || contracts[symbol] != nil else { return nil }
+        return PeekInstrument(symbol: symbol, contract: contracts[symbol], facts: facts)
+    }
+
+    func schedule(_ symbol: String) -> SessionSchedule {
+        factsBySymbol[symbol]?.value?.schedule ?? .usEquities
+    }
+
+    /// The hours of a contract: those IB gave for the symbol, for an option its own.
+    func schedule(of contract: Contract) -> SessionSchedule {
+        contract.kind == .option ? contract.sessionSchedule() : schedule(contract.symbol)
+    }
+
+    /// The bars of a contract that is not the stock of its symbol, such as an option.
+    func bars(_ series: PeekBarSeries, of contract: Contract) -> MarketReading<[Bar]> {
+        barsByKey[series.request(for: contract, replayDate: replayDate).key] ?? .waiting
+    }
+
+    func quote(_ symbol: String) -> MarketReading<Quote> { quotesBySymbol[symbol] ?? .waiting }
+
+    func bars(_ series: PeekBarSeries, _ symbol: String) -> MarketReading<[Bar]> {
+        guard let contract = contracts[symbol] else {
+            if let error = factsBySymbol[symbol]?.error { return .refused(error) }
+            return .waiting
+        }
+        return barsByKey[series.request(for: contract, replayDate: replayDate).key] ?? .waiting
+    }
+
+    func book(_ symbol: String) -> MarketReading<OrderBookSnapshot> { booksBySymbol[symbol] ?? .waiting }
+
+    func trades(_ symbol: String) -> MarketReading<[TradePrint]> { tradesBySymbol[symbol] ?? .waiting }
+
+    func chain(_ symbol: String, expiry: String) -> MarketReading<OptionChainSnapshot> {
+        chainsByKey[Self.chainKey(symbol, expiry)] ?? .waiting
+    }
+
+    /// Headlines that name the symbol, with the market-wide ones (`nil`) beside them.
+    func headlines(_ symbol: String?) -> MarketReading<[NewsHeadline]> { headlinesBySymbol[symbol ?? ""] ?? .waiting }
+
+    /// Why there is no price for `symbol`, when IB refused to give one.
+    func refusal(_ symbol: String) -> BrokerError? {
+        if quotesBySymbol[symbol]?.value != nil { return nil }
+        return quotesBySymbol[symbol]?.error ?? factsBySymbol[symbol]?.error
+    }
+}
+
+// MARK: - Reading Bars for the Panel
+
+extension PeekBuildContext {
+    /// What is known about `symbol`, `nil` when neither its facts nor its contract have arrived.
+    func instrument(_ symbol: String) -> PeekInstrument? { market.instrument(symbol) }
+
+    /// The quote at this moment. In a replay it is made from the bars that had ended by then. What has not arrived is `nil` in it.
+    func quote(forSymbol rawSymbol: String) -> Quote {
+        let symbol = Self.normalized(rawSymbol)
+        guard !clock.isLive else {
+            return market.quote(symbol).value ?? Quote(symbol: symbol)
+        }
+        let schedule = market.schedule(symbol)
+        let known = market.instrument(symbol)
+        let ended = fiveMinuteBars(for: symbol)
+        let last = price(symbol, at: clock.timestamp)
+        let regular = ended.filter { Self.session(of: $0, schedule: schedule) == .regular }
+        let day = BarStatistics.dayStats(bars: ended, tradeDate: clock.tradeDate, upTo: clock.timestamp, schedule: schedule)
+        let daily = pastDailyBars(symbol)
+        let range = BarStatistics.week52Range(dailyBars: daily)
+        return Quote(
+            symbol: symbol,
+            last: last,
+            open: regular.first?.open,
+            high: regular.isEmpty ? nil : regular.map(\.high).max(),
+            low: regular.isEmpty ? nil : regular.map(\.low).min(),
+            previousClose: daily.last?.close,
+            vwap: day?.vwap,
+            volume: ended.isEmpty ? nil : ended.reduce(0) { $0 + max(0, $1.volume) },
+            averageVolume: known?.averageVolume,
+            week52High: range?.high,
+            week52Low: range?.low,
+            historicalVolatility: known?.historicalVolatility,
+            optionImpliedVolatility: known?.impliedVolatility,
+            shortableShares: known?.shortableShares,
+            lastTradeTimestamp: clock.timestamp
+        )
+    }
+
+    /// The 5-minute bars of the trade date on screen up to this moment.
+    ///
+    /// Before the first trade of a new trade date the last one IB has is shown. In a replay a bar that was still running
+    /// shows only its opening price: its close and range came later.
+    func fiveMinuteBars(for rawSymbol: String) -> [Bar] {
+        let symbol = Self.normalized(rawSymbol)
+        let schedule = market.schedule(symbol)
+        let bars = market.bars(.today, symbol).value ?? []
+        if clock.isLive {
+            guard let shown = bars.last.map({ schedule.tradeDate(at: $0.timestamp) }) else { return [] }
+            let date = bars.contains { schedule.tradeDate(at: $0.timestamp) == clock.tradeDate } ? clock.tradeDate : shown
+            return bars.filter { schedule.tradeDate(at: $0.timestamp) == date }
+        }
+        return Self.known(bars.filter { schedule.tradeDate(at: $0.timestamp) == clock.tradeDate }, at: clock.timestamp, minutes: 5)
+    }
+
+    /// The 5-minute bars of one past trade date.
+    func dayBars(_ rawSymbol: String, on date: TradeDate) -> [Bar] {
+        let symbol = Self.normalized(rawSymbol)
+        let schedule = market.schedule(symbol)
+        return (market.bars(.day(date), symbol).value ?? []).filter { schedule.tradeDate(at: $0.timestamp) == date }
+    }
+
+    /// The bars of `date`: those of today, or of the past day that was asked for.
+    func intradayBars(_ symbol: String, on date: TradeDate) -> [Bar] {
+        date == clock.tradeDate ? fiveMinuteBars(for: symbol) : dayBars(symbol, on: date)
+    }
+
+    /// The daily bars of the last 252 trading days, the day on screen last.
+    func dailyBars(_ rawSymbol: String) -> [Bar] {
+        let symbol = Self.normalized(rawSymbol)
+        let bars = market.bars(.daily, symbol).value ?? []
+        guard !clock.isLive else { return Array(bars.suffix(PeekBarSeries.dailyCount)) }
+        var past = pastDailyBars(symbol)
+        let day = BarStatistics.dayStats(
+            bars: fiveMinuteBars(for: symbol), tradeDate: clock.tradeDate, upTo: clock.timestamp, schedule: market.schedule(symbol)
+        )
+        if let day {
+            past.append(
+                Bar(
+                    timestamp: clock.tradeDate.easternDate(minuteOfDay: 570),
+                    open: day.open, high: day.high, low: day.low, close: day.close,
+                    volume: day.volume, vwap: day.vwap, interval: .day1
+                )
+            )
+        }
+        return Array(past.suffix(PeekBarSeries.dailyCount))
+    }
+
+    /// The daily bars of a replay that had ended before the day that is replayed.
+    private func pastDailyBars(_ symbol: String) -> [Bar] {
+        (market.bars(.daily, symbol).value ?? []).filter {
+            PeekStageBuilder.calendarDate(of: $0) < clock.tradeDate
+        }
+    }
+
+    /// 52-week high and low out of the daily bars, else what IB says itself.
+    func week52Range(_ rawSymbol: String, quote: Quote) -> Week52Range? {
+        let symbol = Self.normalized(rawSymbol)
+        let daily = dailyBars(symbol)
+        if !daily.isEmpty { return BarStatistics.week52Range(dailyBars: daily, quote: clock.isLive ? quote : nil) }
+        if let high = quote.week52High, let low = quote.week52Low { return Week52Range(high: high, low: low) }
+        return clock.isLive ? market.instrument(symbol)?.week52 : nil
+    }
+
+    /// The last price known at `moment` out of the bars of its trade date.
+    func price(_ rawSymbol: String, at moment: Date) -> Double? {
+        let symbol = Self.normalized(rawSymbol)
+        let schedule = market.schedule(symbol)
+        return BarStatistics.price(
+            at: moment,
+            in: intradayBars(symbol, on: schedule.tradeDate(at: moment)),
+            schedule: schedule,
+            decimals: 4
+        )
+    }
+
+    /// Shares traded in the Regular session of the day on screen.
+    func regularSessionVolume(_ rawSymbol: String) -> Int? {
+        let symbol = Self.normalized(rawSymbol)
+        let schedule = market.schedule(symbol)
+        let bars = fiveMinuteBars(for: symbol)
+        guard !bars.isEmpty else { return nil }
+        return bars.filter { Self.session(of: $0, schedule: schedule) == .regular }.reduce(0) { $0 + max(0, $1.volume) }
+    }
+
+    /// Bars and look of the chart for `range`, with the sentence that stands in the frame when there are none.
+    func series(for rawSymbol: String, range: PeekChartRange) -> PeekChartSeries {
+        let symbol = Self.normalized(rawSymbol)
+        let bars: [Bar]
+        let kind: PeekBarSeries
+        switch range {
+        case .oneDay:
+            kind = .today
+            bars = fiveMinuteBars(for: symbol)
+        case .fiveDays:
+            kind = .fiveDays
+            let schedule = market.schedule(symbol)
+            let all = market.bars(.fiveDays, symbol).value ?? []
+            let known = clock.isLive ? all : Self.known(all, at: clock.timestamp, minutes: 30)
+            var dates: [TradeDate] = []
+            for bar in known.reversed() {
+                let date = schedule.tradeDate(at: bar.timestamp)
+                if dates.last != date {
+                    if dates.count == 5 { break }
+                    dates.append(date)
+                }
+            }
+            bars = known.filter { dates.contains(schedule.tradeDate(at: $0.timestamp)) }
+        case .oneMonth:
+            kind = .daily
+            bars = Array(dailyBars(symbol).suffix(22))
+        case .oneYear:
+            kind = .daily
+            bars = dailyBars(symbol)
+        }
+        return PeekChartSeries(
+            bars: bars,
+            mode: range.chartMode,
+            interval: range.barInterval,
+            statusText: bars.isEmpty ? chartStatus(kind, symbol) : nil
+        )
+    }
+
+    /// The bars of `date` for the 1D chart of something that happened on a past day.
+    func pastDaySeries(for symbol: String, on date: TradeDate) -> PeekChartSeries {
+        let bars = dayBars(symbol, on: date)
+        return PeekChartSeries(
+            bars: bars,
+            mode: PeekChartRange.oneDay.chartMode,
+            interval: PeekChartRange.oneDay.barInterval,
+            statusText: bars.isEmpty ? chartStatus(.day(date), Self.normalized(symbol)) : nil
+        )
+    }
+
+    /// Why a chart has no line: its bars are on their way, IB refused them, or IB has none.
+    func chartStatus(_ series: PeekBarSeries, _ symbol: String) -> String {
+        switch market.bars(series, symbol) {
+        case .waiting: return phraseBook.waitingHistory
+        case .refused(let error): return String(describing: error)
+        case .ready: return localizer.string("peek.chart.noBars")
+        }
+    }
+
+    static func normalized(_ symbol: String) -> String {
+        (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
+    }
+
+    static func session(of bar: Bar, schedule: SessionSchedule) -> SessionKind {
+        SessionKind(rawValue: bar.session ?? "") ?? schedule.session(at: bar.timestamp)
+    }
+
+    /// What was known of `bars` at `moment`.
+    private static func known(_ bars: [Bar], at moment: Date, minutes: Int) -> [Bar] {
+        bars.compactMap { bar in
+            guard bar.timestamp <= moment else { return nil }
+            guard bar.timestamp.addingTimeInterval(Double(minutes) * 60.0) > moment else { return bar }
+            return Bar(
+                timestamp: bar.timestamp, open: bar.open, high: bar.open, low: bar.open, close: bar.open,
+                volume: 0, interval: bar.interval, session: bar.session
+            )
+        }
+    }
+}
+
+/// Bars and look of one chart of the panel.
+internal struct PeekChartSeries: Sendable {
+    let bars: [Bar]
+    let mode: ChartMode
+    let interval: BarInterval
+    /// What the empty frame says; `nil` when there are bars.
+    let statusText: String?
+}

@@ -10,11 +10,6 @@ Sources/KeelApp/Trading/OrderLeftChartAndBookView.swift	A19
 Sources/KeelApp/Trading/OrderWindowSheetController.swift	A19
 Sources/KeelCore/KeelStore.swift	A18
 Sources/KeelCore/MarketStripViewModel.swift	A18
-Sources/KeelCore/Peek/PeekMarketAndNoticeKinds.swift	A20
-Sources/KeelCore/Peek/PeekOrderAndFillKinds.swift	A20
-Sources/KeelCore/Peek/PeekPanelViewModel.swift	A20
-Sources/KeelCore/Peek/PeekPositionKinds.swift	A20
-Sources/KeelCore/Peek/PeekStageBuilder.swift	A20
 Sources/KeelCore/ReplayEngine.swift	A17
 Sources/KeelCore/Trading/KeelStoreTrading.swift	A19
 Sources/KeelCore/ViewModels/AccountHeaderViewModel.swift	A18

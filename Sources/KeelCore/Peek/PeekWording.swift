@@ -1,4 +1,5 @@
 import Foundation
+import KeelDomain
 
 // MARK: - The Preview Panel in the User's Language
 
@@ -182,5 +183,73 @@ struct PeekWording: Sendable {
             return item
         }
         return bar
+    }
+}
+
+// MARK: - Texts Without Their Number
+
+extension PeekKindPayload {
+    /// The same panel without half-empty texts: as long as a number is missing, the row says `—` and nothing is written around it.
+    func withoutHalfEmptyTexts() -> PeekKindPayload {
+        var panel = self
+        panel.titleBar.openTooltip = Self.complete(panel.titleBar.openTooltip) ?? ""
+        panel.stage.rail = panel.stage.rail.map { entry in
+            var entry = entry
+            entry.line2 = Self.completeParts(entry.line2)
+            entry.line3 = entry.line3.flatMap(Self.complete)
+            return entry
+        }
+        panel.optionTimeLeftStrip = panel.optionTimeLeftStrip.map { strip in
+            var strip = strip
+            strip.noteText = Self.completeParts(strip.noteText)
+            strip.tooltip = Self.complete(strip.tooltip) ?? ""
+            return strip
+        }
+        panel.overviewFacts = panel.overviewFacts.compactMap(Self.complete)
+        panel.detailGroups = panel.detailGroups.map { group in
+            var group = group
+            group.trailingNote = group.trailingNote.flatMap(Self.complete)
+            group.rows = group.rows.compactMap(Self.complete)
+            return group
+        }
+        panel.commandBar.buttons = panel.commandBar.buttons.map { button in
+            var button = button
+            button.tooltip = Self.complete(button.tooltip) ?? ""
+            return button
+        }
+        if Self.complete(panel.footer.text) == nil {
+            panel.footer = PeekFooterViewModel(isVisible: false, text: "")
+        }
+        return panel
+    }
+
+    private static func complete(_ text: String) -> String? {
+        text.contains(KeelFormat.emDash) ? nil : text
+    }
+
+    /// The parts of `a · b · c` that have their number.
+    private static func completeParts(_ text: String) -> String {
+        text.components(separatedBy: " \u{00B7} ").compactMap(complete).joined(separator: " \u{00B7} ")
+    }
+
+    /// `—` instead of `— × —` or `— of a usual day`. A value that has some of its numbers stays.
+    private static func value(_ text: String) -> String {
+        complete(text) == nil && !text.contains(where: \.isNumber) ? KeelFormat.emDash : text
+    }
+
+    private static func complete(_ row: PeekFactRowViewModel) -> PeekFactRowViewModel? {
+        var row = row
+        row.tooltip = row.tooltip.flatMap(complete)
+        switch row.kind {
+        case .text(let words, let tone, let colorRole, let note, let mark):
+            row.kind = .text(value: value(words), tone: tone, colorRole: colorRole, note: note.flatMap(complete), mark: mark)
+        case .sentence(let words, _):
+            guard complete(words) != nil else { return nil }
+        case .twoLine(let words, let subtitle, let tone, let colorRole):
+            row.kind = .twoLine(value: value(words), subtitle: completeParts(subtitle), tone: tone, colorRole: colorRole)
+        case .range, .meter, .chip:
+            break
+        }
+        return row
     }
 }

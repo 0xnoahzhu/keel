@@ -44,7 +44,7 @@ struct PeekPanelViewModelTests {
         // Kind 1 (`QK1`): Stock position NVDA
         store.setSelection(.position(id: "NVDA"))
         store.openPeek()
-        let nvdaVM = store.peekPanelViewModel()
+        let nvdaVM = await store.settledPeekPanel()
         #expect(nvdaVM.isOpen == true)
         #expect(nvdaVM.kind == .stockPosition)
         #expect(nvdaVM.panelWidth == 520.0)
@@ -69,14 +69,18 @@ struct PeekPanelViewModelTests {
 
         // Range switches (`1D -> 1M` candles -> `1D` line)
         store.selectPeekRange(.oneMonth)
-        let nvda1M = store.peekPanelViewModel()
+        let nvda1M = await store.settledPeekPanel()
         #expect(nvda1M.stage.isCandleSeries == true)
         #expect(nvda1M.stage.isLineSeries == false)
         store.selectPeekRange(.oneDay)
 
         // Book & News tabs hide range selector in place without shifting tabs
         store.selectPeekTab(.book)
-        let nvdaBook = store.peekPanelViewModel()
+        for _ in 0..<30 { // The tape begins with the subscription: IB sends no earlier trades.
+            _ = await store.settledPeekPanel()
+            await store.simulationControl?.stepTick()
+        }
+        let nvdaBook = await store.settledPeekPanel()
         #expect(nvdaBook.activeTab == .book)
         #expect(nvdaBook.isBookVisible == true)
         #expect(nvdaBook.tabRow.isRightControlHiddenKeepingPlace == true)
@@ -85,7 +89,7 @@ struct PeekPanelViewModelTests {
         #expect(nvdaBook.bookTab?.prints.count == 15)
 
         store.selectPeekTab(.news)
-        let nvdaNews = store.peekPanelViewModel()
+        let nvdaNews = await store.settledPeekPanel()
         #expect(nvdaNews.isNewsVisible == true)
         #expect(!nvdaNews.newsItems.isEmpty)
         #expect(nvdaNews.newsItems.allSatisfy { !$0.headline.hasPrefix("{") })
@@ -93,7 +97,7 @@ struct PeekPanelViewModelTests {
 
         // Kind 2 (`QK2`): Option position TSLA Dec 18 340 Put
         store.setSelection(.position(id: "TSLA-P340"))
-        let tslaOptVM = store.peekPanelViewModel()
+        let tslaOptVM = await store.settledPeekPanel()
         #expect(tslaOptVM.kind == .optionPosition)
         #expect(tslaOptVM.titleBar.title == "TSLA Dec 18 340 Put")
         #expect(tslaOptVM.head.quoteColumn?.symbol == "TSLA")
@@ -126,7 +130,7 @@ struct PeekPanelViewModelTests {
         #expect(store.toggleMultiSelectedPosition(id: "MSFT") == true)
         #expect(store.toggleMultiSelectedPosition(id: "TSLA-P340") == true)
 
-        let severalVM = store.peekPanelViewModel()
+        let severalVM = await store.settledPeekPanel()
         #expect(severalVM.kind == .severalPositions)
         #expect(severalVM.titleBar.title == "4 positions")
         #expect(severalVM.head.rightColumnMode == .none)
@@ -166,7 +170,7 @@ struct PeekPanelViewModelTests {
         // Kind 4 (`QK4`): Working order `o2` (AMD Buy 200 limit 134.00, Extended hours)
         store.selectPortfolioTab(.orders)
         store.setSelection(.order(id: "o2"))
-        let orderVM = store.peekPanelViewModel()
+        let orderVM = await store.settledPeekPanel()
         #expect(orderVM.kind == .workingOrder)
         #expect(orderVM.titleBar.title == "AMD")
         #expect(orderVM.head.answerValue == "Buy 200 @ 134.00")
@@ -191,14 +195,14 @@ struct PeekPanelViewModelTests {
 
         // Recording a session placement timestamp shows `Today <time>` and adds the `Placed` marker
         store.recordPeekOrderPlacedAt(BarGenerator.easternTimestamp(dayOffset: 0, minuteET: 605), forOrderId: "o2")
-        let sessionPlacedVM = store.peekPanelViewModel()
+        let sessionPlacedVM = await store.settledPeekPanel()
         #expect(sessionPlacedVM.stage.markers.contains(where: { $0.label == "Placed 10:05 AM" }))
 
         // Kind 5 (`QK5`): Today's fill `f1` (AAPL Sold 100 @ 222.80) and past-day fill (`Thu, Dec 3`)
         store.selectPortfolioTab(.filled)
         store.setPortfolioFillRange(.sevenDays)
         store.setSelection(.fill(id: "f1"))
-        let fillVM = store.peekPanelViewModel()
+        let fillVM = await store.settledPeekPanel()
         #expect(fillVM.kind == .fill)
         #expect(fillVM.head.pillText == nil) // Kind 5 omits pill to fit 368 pt budget
         #expect(fillVM.head.fitsAnswerWidthBudget == true)
@@ -207,7 +211,7 @@ struct PeekPanelViewModelTests {
 
         let pastExec = try #require(CanonicalMarket.executions.first(where: { ($0.tradeDayOffset ?? 0) == -1 }))
         store.setSelection(.fill(id: pastExec.id))
-        let pastFillVM = store.peekPanelViewModel()
+        let pastFillVM = await store.settledPeekPanel()
         #expect(pastFillVM.kind == .fill)
         #expect(pastFillVM.stage.isPastTradeDate == true)
         #expect(pastFillVM.stage.hasNowDot == false)
@@ -217,7 +221,7 @@ struct PeekPanelViewModelTests {
         // Kind 6 (`QK6`): Cancelled order `c1` (NVDA Sell 100 limit 195.00, Cancelled 11:05 AM)
         store.selectPortfolioTab(.cancelled)
         store.setSelection(.cancelledOrder(id: "c1"))
-        let cancelVM = store.peekPanelViewModel()
+        let cancelVM = await store.settledPeekPanel()
         #expect(cancelVM.kind == .cancelledOrder)
         #expect(cancelVM.titleBar.title == "NVDA")
         #expect(cancelVM.head.pillText == "Cancelled")
@@ -246,19 +250,59 @@ struct PeekPanelViewModelTests {
         store.closeOrderWindowParkingDraft()
 
         // Kind 9 (`Q-P-Day`): Trading day `Thu, Dec 3` (`d-1`) account P&L curve
+        try await store.recordKnownDays(before: 1)
+        let schedule = SessionSchedule.usEquities
+        let today = schedule.tradeDate(at: clock.now)
+        let thursday = schedule.previousTradingDay(before: today)
+        let atClose = try await dayPnLByHand(store, on: thursday, at: thursday.easternDate(minuteOfDay: 960))
+        let atEnd = try await dayPnLByHand(store, on: thursday, at: thursday.easternDate(minuteOfDay: 1_200))
         store.setSelection(.tradeDay(id: "d-1"))
-        let dayVM = store.peekPanelViewModel()
+        let dayVM = await store.settledPeekPanel()
         #expect(dayVM.kind == .tradingDay)
         #expect(dayVM.titleBar.kindLabel == "Trading day")
         #expect(dayVM.tabRow.rightControlKind == .none) // No range control on single trading day
         #expect(dayVM.stage.isCustomNonPricePlot == true)
-        #expect(dayVM.head.answerValue == "\u{2212}972.28")
+        #expect(dayVM.head.answerValue == atClose)
         #expect(dayVM.stage.rail.contains(where: { $0.label == "Zero" }))
-        #expect(dayVM.stage.rail.contains(where: { $0.label == "Day P&L" && $0.priceText == "\u{2212}972.28" }))
-        #expect(dayVM.stage.rail.contains(where: { $0.label == "At 8:00 PM" && $0.priceText == "\u{2212}549.38" }))
+        #expect(dayVM.stage.rail.contains(where: { $0.label == "Day P&L" && $0.priceText == atClose }))
+        #expect(dayVM.stage.rail.contains(where: { $0.label == "At 8:00 PM" && $0.priceText == atEnd }))
         assertRailInvariants(dayVM.stage, label: "Q-P-Day Thu Dec 3")
 
         await store.shutdown()
+    }
+
+    /// The day P&L out of the definition: what was held at the start moved from the close before, what was traded from its price.
+    @MainActor
+    private func dayPnLByHand(_ store: KeelStore, on date: TradeDate, at moment: Date) async throws -> String {
+        let schedule = SessionSchedule.usEquities
+        let before = schedule.previousTradingDay(before: date)
+        let fills = store.liveExecutions.filter { schedule.tradeDate(at: $0.timestamp) >= date }
+        var contracts: [String: Contract] = [:]
+        var quantities: [String: Int] = [:]
+        for position in store.livePositions {
+            contracts[position.contract.id] = position.contract
+            quantities[position.contract.id] = position.quantity
+        }
+        for fill in fills {
+            contracts[fill.contract.id] = fill.contract
+            quantities[fill.contract.id, default: 0] -= fill.side == .sell ? -fill.quantity : fill.quantity
+        }
+        var total = 0.0
+        for (id, contract) in contracts {
+            func price(_ day: TradeDate, _ end: Date) async throws -> Double {
+                let bars = try await store.broker.bars(
+                    contract: contract, interval: .minute5, query: .tradeDay(day), extendedHours: true, keepUpToDate: false
+                )
+                return try #require(bars.last { $0.timestamp.addingTimeInterval(300) <= end }?.close)
+            }
+            let close = try await price(before, before.easternDate(minuteOfDay: 960))
+            let now = try await price(date, moment)
+            total += Double((quantities[id] ?? 0) * contract.multiplier) * (now - close)
+            for fill in fills where fill.contract.id == id && schedule.tradeDate(at: fill.timestamp) == date && fill.timestamp <= moment {
+                total += Double((fill.side == .sell ? -fill.quantity : fill.quantity) * contract.multiplier) * (now - fill.price)
+            }
+        }
+        return KeelFormat.signed(total, decimals: 2)
     }
 
     // MARK: - 3. Kinds 3 (`symbol`), 7 (`optionContract`), 8 (`notification` + R4), and 10 (`index`)
@@ -274,7 +318,7 @@ struct PeekPanelViewModelTests {
 
         // Kind 3 (`QK3`): Stock symbol AMZN (`.side` head column, `1Y` 52-week high marker)
         store.setSelection(.symbol("AMZN"))
-        let amznVM = store.peekPanelViewModel()
+        let amznVM = await store.settledPeekPanel()
         #expect(amznVM.kind == .symbol)
         #expect(amznVM.head.rightColumnMode == .side)
         #expect(amznVM.head.quoteColumn?.lastText == "")
@@ -283,7 +327,7 @@ struct PeekPanelViewModelTests {
         assertRailInvariants(amznVM.stage, label: "QK3 AMZN")
 
         store.selectPeekRange(.oneYear)
-        let amzn1Y = store.peekPanelViewModel()
+        let amzn1Y = await store.settledPeekPanel()
         #expect(amzn1Y.stage.markers.contains(where: { $0.label.contains("52-week high") }))
         store.selectPeekRange(.oneDay)
 
@@ -295,7 +339,7 @@ struct PeekPanelViewModelTests {
             right: .call
         )
         store.previewOptionContract(nvdaCall)
-        let contractPayoffVM = store.peekPanelViewModel()
+        let contractPayoffVM = await store.settledPeekPanel()
         #expect(contractPayoffVM.kind == .optionContract)
         #expect(contractPayoffVM.titleBar.title == "NVDA Dec 18 185 Call")
         #expect(contractPayoffVM.tabRow.rightControlKind == .contractPicture(selected: .payoff))
@@ -306,7 +350,7 @@ struct PeekPanelViewModelTests {
         assertRailInvariants(contractPayoffVM.stage, label: "Kind 7 Payoff")
 
         store.selectPeekContractPictureMode(.price)
-        let contractPriceVM = store.peekPanelViewModel()
+        let contractPriceVM = await store.settledPeekPanel()
         #expect(contractPriceVM.tabRow.rightControlKind == .contractPicture(selected: .price))
         #expect(contractPriceVM.stage.isLineSeries == true)
         #expect(contractPriceVM.stage.rail.map(\.label).contains("Strike"))
@@ -319,7 +363,7 @@ struct PeekPanelViewModelTests {
         let unreadBefore = store.notificationEntries.filter { $0.item.isUnread }.map(\.id)
         #expect(unreadBefore.contains("n1"))
 
-        let notifVM = store.peekPanelViewModel()
+        let notifVM = await store.settledPeekPanel()
         #expect(notifVM.kind == .notification)
         #expect(notifVM.head.pillText == "Unread")
         #expect(notifVM.stage.customPaths.contains(where: { $0.style == .rejectedStopGapBracket }))
@@ -332,7 +376,7 @@ struct PeekPanelViewModelTests {
         let expectedSecondNotifId = store.notificationEntries[n1Index + 1].id
         #expect(store.walkPeekSelection(key: .down) == true)
         #expect(store.selection == .notification(id: expectedSecondNotifId))
-        _ = store.peekPanelViewModel()
+        _ = await store.settledPeekPanel()
         #expect(store.walkPeekSelection(key: .down) == true)
         let unreadAfterWalk = store.notificationEntries.filter { $0.item.isUnread }.map(\.id)
         #expect(unreadAfterWalk == unreadBefore)
@@ -351,7 +395,7 @@ struct PeekPanelViewModelTests {
         // Kind 10 (`QK10`): Read-only US indices `SPX` and inverse `VIX`
         store.openPeek()
         store.setSelection(.index("SPX"))
-        let spxVM = store.peekPanelViewModel()
+        let spxVM = await store.settledPeekPanel()
         #expect(spxVM.kind == .index)
         #expect(spxVM.head.rightColumnMode == .side)
         #expect(spxVM.head.quoteColumn?.sideRows.map(\.label) == ["Regular range"])
@@ -368,7 +412,7 @@ struct PeekPanelViewModelTests {
         #expect(store.walkPeekSelection(key: .right) == true)
         #expect(store.selection == .index("VIX"))
 
-        let vixVM = store.peekPanelViewModel()
+        let vixVM = await store.settledPeekPanel()
         #expect(vixVM.kind == .index)
         #expect(vixVM.commandBar.buttons.first?.title == "Open VIX")
         // Canonical VIX change is positive (+3.10%), which is unfavorable (`.down` / `.red`) under inverse VIX coloring (`index.js` `QK10tone`)
@@ -394,7 +438,7 @@ struct PeekPanelViewModelTests {
         // R1: Docked home at 1440 pt reserves 534 pt (`520 + 14`), zero content overlap, fitted `Positions` columns
         store.setSelection(.position(id: "NVDA"))
         store.openPeek()
-        let dockedVM = store.peekPanelViewModel(windowWidth: 1_440.0, windowHeight: 876.0)
+        let dockedVM = await store.settledPeekPanel(windowWidth: 1_440.0, windowHeight: 876.0)
         #expect(dockedVM.isDocked == true)
         #expect(dockedVM.isFloating == false)
         #expect(dockedVM.layout.dockedReservationWidth == 534.0)
@@ -410,10 +454,10 @@ struct PeekPanelViewModelTests {
         // R2: Dragging < 3 pt stays docked; >= 3 pt detaches to float and clamps to window bounds
         store.beginPeekTitleBarDrag()
         store.updatePeekTitleBarDrag(deltaX: -1.5, deltaY: 1.0)
-        #expect(store.peekPanelViewModel().isDocked == true)
+        #expect(await store.settledPeekPanel().isDocked == true)
         store.updatePeekTitleBarDrag(deltaX: -400.0, deltaY: -500.0) // clamps y to 58
         store.endPeekTitleBarDrag()
-        let floatedVM = store.peekPanelViewModel()
+        let floatedVM = await store.settledPeekPanel()
         #expect(floatedVM.isFloating == true)
         #expect(floatedVM.isDocked == false)
         #expect(floatedVM.layout.panelRect.y == 58.0)
@@ -421,29 +465,29 @@ struct PeekPanelViewModelTests {
 
         // Double-click title bar returns panel to docked home
         store.dockPeekHome()
-        #expect(store.peekPanelViewModel().isDocked == true)
+        #expect(await store.settledPeekPanel().isDocked == true)
 
         // Floating, closing (`Esc`), and reopening (`Space`) always starts docked at home (`R2`)
         store.floatPeek(to: PeekPanelPoint(x: 2_000.0, y: 900.0))
-        let clampedFloat = store.peekPanelViewModel()
+        let clampedFloat = await store.settledPeekPanel()
         #expect(clampedFloat.layout.panelRect.x == 912.0)
         #expect(clampedFloat.layout.panelRect.y == 286.0)
         #expect(await store.handlePeekKeyEvent(KeyInputEvent(key: .escape)) == true)
         #expect(store.overlays.isPeekOpen == false)
         #expect(await store.handlePeekKeyEvent(KeyInputEvent(key: .space)) == true)
-        #expect(store.peekPanelViewModel().isDocked == true)
+        #expect(await store.settledPeekPanel().isDocked == true)
 
         // Tab fallback (`PANEL.md` v2.3 #11): `Book` on `NVDA` -> walk to `TSLA-P340` (`Overview · Details` only)
         // falls back `activeTab` to `.overview` WITH range control visible, and restores `Book` on `AAPL`!
         store.selectPeekTab(.book)
-        #expect(store.peekPanelViewModel().activeTab == .book)
+        #expect(await store.settledPeekPanel().activeTab == .book)
         store.setSelection(.position(id: "TSLA-P340"))
-        let fallbackOptVM = store.peekPanelViewModel()
+        let fallbackOptVM = await store.settledPeekPanel()
         #expect(fallbackOptVM.activeTab == .overview)
         #expect(fallbackOptVM.isOverviewVisible == true)
         #expect(fallbackOptVM.tabRow.isRightControlHiddenKeepingPlace == false)
         store.setSelection(.position(id: "AAPL"))
-        #expect(store.peekPanelViewModel().activeTab == .book)
+        #expect(await store.settledPeekPanel().activeTab == .book)
         store.selectPeekTab(.overview)
 
         // R10: Pressing `C` on `AAPL` opens Close Position Review without sending; pressing `O` opens Option Chain
@@ -465,10 +509,10 @@ struct PeekPanelViewModelTests {
         store.openPeek()
         store.previewWatchlistSymbolInPeek("AMZN")
         #expect(store.activeSymbol == "NVDA")
-        #expect(store.peekPanelViewModel().titleBar.title == "AMZN")
+        #expect(await store.settledPeekPanel().titleBar.title == "AMZN")
         #expect(store.walkPeekSelection(key: .down) == true)
         #expect(store.activeSymbol == "NVDA")
-        #expect(store.peekPanelViewModel().titleBar.title == "META")
+        #expect(await store.settledPeekPanel().titleBar.title == "META")
 
         // Open `More` menu on a kind that has one (`NVDA` on Portfolio) and verify two-step `Esc`
         store.closePeek()
@@ -489,7 +533,7 @@ struct PeekPanelViewModelTests {
         store.setSelection(.position(id: "NVDA"))
         store.openPeek()
         store.togglePeekMoreMenu()
-        #expect(store.peekPanelViewModel().commandBar.isMoreMenuOpen == true)
+        #expect(await store.settledPeekPanel().commandBar.isMoreMenuOpen == true)
         #expect(await store.handlePeekKeyEvent(KeyInputEvent(key: .escape)) == true)
         #expect(store.overlays.isPeekOpen == true)
         #expect(store.overlays.isPeekMoreMenuOpen == false)
@@ -500,7 +544,7 @@ struct PeekPanelViewModelTests {
         store.setDisplayMode(.gallery, for: .portfolio)
         store.openPeek()
         store.setSelection(.position(id: "NVDA")) // index 0
-        let cols = store.peekPanelViewModel().layout.galleryColumnCount
+        let cols = await store.settledPeekPanel().layout.galleryColumnCount
         if cols >= 2 && cols < 7 {
             // Move to last column of row 0, then press Down above an empty slot if last row is incomplete
             for _ in 0..<(cols - 1) {
@@ -528,7 +572,7 @@ struct PeekPanelViewModelTests {
         // During Replay, Kind 3 / Kind 1 `Book` tab truthfully reports the `"Live only"` replay placeholder (`QP.book`)
         store.setSelection(.symbol("AMZN"))
         store.selectPeekTab(.book)
-        let replayBookVM = store.peekPanelViewModel()
+        let replayBookVM = await store.settledPeekPanel()
         #expect(replayBookVM.bookTab?.isLiveOnlyReplayPlaceholder == true)
         #expect(replayBookVM.bookTab?.sourceCaption == "Live only")
         #expect(replayBookVM.head.quoteColumn?.sideRows.first?.label == "Replayed")
