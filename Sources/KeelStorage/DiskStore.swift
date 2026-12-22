@@ -1,0 +1,776 @@
+import Foundation
+import KeelDomain
+
+/// Errors raised by `KeelStorage` persistence, validation, and statement import routines.
+public enum StorageError: Error, Sendable, Hashable, CustomStringConvertible {
+    case emptyRootPath
+    case pathOutsideRoot(String)
+    case invalidAccountId(String)
+    case invalidPathComponent(String)
+    case expectedOptionContract(String)
+    case corruptedData(path: String, detail: String)
+    case ioFailure(path: String, detail: String)
+    case validationFailed(String)
+    case statementParseFailed(String)
+
+    public var description: String {
+        switch self {
+        case .emptyRootPath:
+            return "DiskStore root directory path must not be empty."
+        case .pathOutsideRoot(let path):
+            return "Refusing to access path outside DiskStore root directory: \(path)."
+        case .invalidAccountId(let raw):
+            return "Invalid account identifier for ledger storage: \(raw)."
+        case .invalidPathComponent(let component):
+            return "Invalid storage path component: \(component)."
+        case .expectedOptionContract(let label):
+            return "Held-option bar cache accepts listed option contracts only (got \(label))."
+        case .corruptedData(let path, let detail):
+            return "Corrupted persisted data at \(path): \(detail)"
+        case .ioFailure(let path, let detail):
+            return "Disk I/O failure at \(path): \(detail)"
+        case .validationFailed(let reason):
+            return reason
+        case .statementParseFailed(let detail):
+            return "Failed to parse IB statement: \(detail)"
+        }
+    }
+}
+
+/// Cached `ContractDetails` snapshot persisted under `caches/contracts.json`.
+public struct CachedContractRecord: Sendable, Hashable, Codable, Identifiable {
+    public let contract: Contract
+    public let timeZoneId: String?
+    public let cachedAt: Date
+
+    public init(contract: Contract, timeZoneId: String? = nil, cachedAt: Date) {
+        self.contract = contract
+        let trimmedZone = timeZoneId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.timeZoneId = (trimmedZone?.isEmpty == true) ? nil : trimmedZone
+        self.cachedAt = cachedAt
+    }
+
+    public var id: String { contract.id }
+}
+
+/// Cached IB `MarketRule` increment table persisted under `caches/market-rules.json`.
+public struct CachedMarketRuleRecord: Sendable, Hashable, Codable, Identifiable {
+    public let rule: PriceIncrementRule
+    public let cachedAt: Date
+
+    public init(rule: PriceIncrementRule, cachedAt: Date) {
+        self.rule = rule
+        self.cachedAt = cachedAt
+    }
+
+    public var id: Int { rule.ruleId }
+}
+
+/// Pre-login 15-minute lock-screen candle cache entry persisted under `caches/lock-bars.json` (wiped on `Reset Keel`).
+public struct CachedLockBarsRecord: Sendable, Hashable, Codable, Identifiable {
+    public let symbol: String
+    public let bars: [Bar]
+    public let cachedAt: Date
+
+    public init(symbol: String, bars: [Bar], cachedAt: Date) throws(DomainScopeError) {
+        self.symbol = try Contract.normalizeUSSymbol(symbol)
+        self.bars = bars.sorted { $0.timestamp < $1.timestamp }
+        self.cachedAt = cachedAt
+    }
+
+    public var id: String { symbol }
+}
+
+/// Recorded historical candlestick series for a held option contract under `data/ledger/held-option-bars/`.
+///
+/// IB Gateway removes historical data once an option expires and serves no daily bars for options (`IB-INTERFACES.md` §6);
+/// Keel records held options' intraday/multi-hour bars locally under `data/` so past-day replay and Peek fills survive expiration and `Reset Keel`.
+public struct HeldOptionBarSeries: Sendable, Hashable, Codable, Identifiable {
+    public let contract: Contract
+    public let interval: BarInterval
+    public let bars: [Bar]
+    public let updatedAt: Date
+
+    public init(
+        contract: Contract,
+        interval: BarInterval,
+        bars: [Bar],
+        updatedAt: Date
+    ) throws(StorageError) {
+        guard contract.kind == .option else {
+            throw .expectedOptionContract(contract.displayLabel)
+        }
+        var byTimestamp: [Date: Bar] = [:]
+        for bar in bars {
+            byTimestamp[bar.timestamp] = bar
+        }
+        self.contract = contract
+        self.interval = interval
+        self.bars = byTimestamp.values.sorted { $0.timestamp < $1.timestamp }
+        self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            contract: try container.decode(Contract.self, forKey: .contract),
+            interval: try container.decode(BarInterval.self, forKey: .interval),
+            bars: try container.decode([Bar].self, forKey: .bars),
+            updatedAt: try container.decode(Date.self, forKey: .updatedAt)
+        )
+    }
+
+    public var id: String {
+        "\(contract.id)__\(interval.rawValue)"
+    }
+}
+
+private struct ContractCacheEnvelope: Sendable, Codable {
+    var schemaVersion: Int = 1
+    var records: [CachedContractRecord]
+}
+
+private struct MarketRuleCacheEnvelope: Sendable, Codable {
+    var schemaVersion: Int = 1
+    var records: [CachedMarketRuleRecord]
+}
+
+private struct LockBarsCacheEnvelope: Sendable, Codable {
+    var schemaVersion: Int = 1
+    var records: [CachedLockBarsRecord]
+}
+
+/// Configurable-root disk persistence actor implementing the `LOCK-SPEC.md` §5 / `PLAN.md` §1.5 storage split.
+///
+/// - `data/` (`watchlists.json`, `alerts.json`, `notifications.json`, `lock-symbols.json`,
+///   `ledger/<account>/{fills,cancelled}.jsonl`, `ledger/held-option-bars/`) survives **Forgot PIN? -> Reset Keel**.
+/// - `config/settings.json`, `caches/{contracts,market-rules,lock-bars}.json`, and `logs/keel.log` are wiped by `resetConfigurationAndCaches()`.
+/// - Every write stages a temporary file inside the target folder and atomically replaces the destination without touching paths outside `rootDirectory`.
+public actor DiskStore {
+    public nonisolated let rootDirectory: URL
+
+    /// Creates a `DiskStore` rooted strictly inside `rootDirectory`.
+    /// Tests and snapshot runs pass a temporary folder so `~/Library` is never accessed (Rule 15).
+    public init(rootDirectory: URL) throws(StorageError) {
+        let standardized = rootDirectory.standardizedFileURL
+        let rawPath = standardized.path(percentEncoded: false)
+        guard !rawPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, rawPath != "/" else {
+            throw .emptyRootPath
+        }
+        self.rootDirectory = standardized
+    }
+
+    /// Creates a fresh, unique temporary root directory inside the system temporary folder for isolated tests or headless snapshots.
+    public static func makeTemporaryRootDirectory(prefix: String = "keel-storage") throws(StorageError) -> URL {
+        let cleanPrefix = prefix
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+        let folderName = "\(cleanPrefix.isEmpty ? "keel-storage" : cleanPrefix)-\(UUID().uuidString)"
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(folderName, isDirectory: true)
+            .standardizedFileURL
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        } catch {
+            throw .ioFailure(path: url.path(percentEncoded: false), detail: error.localizedDescription)
+        }
+    }
+
+    // MARK: - Canonical Directory & File Layout
+
+    /// Persistent user data folder (`data/`), preserved across **Reset Keel** (`LOCK-SPEC.md` §5).
+    public nonisolated var dataDirectory: URL {
+        rootDirectory.appendingPathComponent("data", isDirectory: true)
+    }
+
+    /// Resettable preferences folder (`config/`), wiped on **Reset Keel**.
+    public nonisolated var configDirectory: URL {
+        rootDirectory.appendingPathComponent("config", isDirectory: true)
+    }
+
+    /// Resettable market metadata and candle caches folder (`caches/`), wiped on **Reset Keel**.
+    public nonisolated var cachesDirectory: URL {
+        rootDirectory.appendingPathComponent("caches", isDirectory: true)
+    }
+
+    /// Resettable diagnostic logs folder (`logs/`), wiped on **Reset Keel**.
+    public nonisolated var logsDirectory: URL {
+        rootDirectory.appendingPathComponent("logs", isDirectory: true)
+    }
+
+    public nonisolated var watchlistsFileURL: URL {
+        dataDirectory.appendingPathComponent("watchlists.json", isDirectory: false)
+    }
+
+    public nonisolated var alertsFileURL: URL {
+        dataDirectory.appendingPathComponent("alerts.json", isDirectory: false)
+    }
+
+    public nonisolated var notificationsFileURL: URL {
+        dataDirectory.appendingPathComponent("notifications.json", isDirectory: false)
+    }
+
+    public nonisolated var lockSymbolsFileURL: URL {
+        dataDirectory.appendingPathComponent("lock-symbols.json", isDirectory: false)
+    }
+
+    public nonisolated var ledgerRootDirectory: URL {
+        dataDirectory.appendingPathComponent("ledger", isDirectory: true)
+    }
+
+    public nonisolated var heldOptionBarsDirectory: URL {
+        ledgerRootDirectory.appendingPathComponent("held-option-bars", isDirectory: true)
+    }
+
+    public nonisolated var settingsFileURL: URL {
+        configDirectory.appendingPathComponent("settings.json", isDirectory: false)
+    }
+
+    public nonisolated var contractsCacheFileURL: URL {
+        cachesDirectory.appendingPathComponent("contracts.json", isDirectory: false)
+    }
+
+    public nonisolated var marketRulesCacheFileURL: URL {
+        cachesDirectory.appendingPathComponent("market-rules.json", isDirectory: false)
+    }
+
+    public nonisolated var lockBarsCacheFileURL: URL {
+        cachesDirectory.appendingPathComponent("lock-bars.json", isDirectory: false)
+    }
+
+    public nonisolated var logFileURL: URL {
+        logsDirectory.appendingPathComponent("keel.log", isDirectory: false)
+    }
+
+    public nonisolated func ledgerDirectory(forAccountId accountId: String) throws(StorageError) -> URL {
+        let validated: String
+        do {
+            validated = try AccountMode.validateAccountId(accountId)
+        } catch {
+            throw .invalidAccountId(accountId)
+        }
+        return ledgerRootDirectory.appendingPathComponent(validated, isDirectory: true)
+    }
+
+    public nonisolated func fillsLedgerFileURL(forAccountId accountId: String) throws(StorageError) -> URL {
+        try ledgerDirectory(forAccountId: accountId)
+            .appendingPathComponent("fills.jsonl", isDirectory: false)
+    }
+
+    public nonisolated func cancelledLedgerFileURL(forAccountId accountId: String) throws(StorageError) -> URL {
+        try ledgerDirectory(forAccountId: accountId)
+            .appendingPathComponent("cancelled.jsonl", isDirectory: false)
+    }
+
+    // MARK: - Reset Keel Wipe (`LOCK-SPEC.md` §5)
+
+    /// Wipes `config/`, `caches/`, and `logs/` while keeping `data/` (`watchlists.json`, `alerts.json`,
+    /// `notifications.json`, `lock-symbols.json`, `ledger/`) intact (`LOCK-SPEC.md` §5).
+    public func resetConfigurationAndCaches() throws(StorageError) {
+        let targets = [configDirectory, cachesDirectory, logsDirectory]
+        let fm = FileManager.default
+        for directory in targets {
+            try assertInsideRoot(directory)
+            let path = directory.path(percentEncoded: false)
+            if fm.fileExists(atPath: path) {
+                do {
+                    try fm.removeItem(at: directory)
+                } catch {
+                    throw .ioFailure(path: path, detail: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    // MARK: - Atomic JSON & JSONL Primitives
+
+    /// Reads and decodes a JSON file inside `rootDirectory`, returning `nil` if the file does not exist yet.
+    public func readJSON<T: Decodable>(_ type: T.Type, at url: URL) throws(StorageError) -> T? {
+        try assertInsideRoot(url)
+        let path = url.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: path) else {
+            return nil
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            throw .ioFailure(path: path, detail: error.localizedDescription)
+        }
+        do {
+            return try Self.makeJSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw .corruptedData(path: path, detail: error.localizedDescription)
+        }
+    }
+
+    /// Atomically encodes and writes `value` as pretty-printed, key-sorted JSON to `url` inside `rootDirectory`.
+    public func writeJSON<T: Encodable>(_ value: T, to url: URL) throws(StorageError) {
+        try assertInsideRoot(url)
+        let path = url.path(percentEncoded: false)
+        let encoder = Self.makeJSONEncoder(prettyPrinted: true)
+        let encoded: Data
+        do {
+            var raw = try encoder.encode(value)
+            raw.append(0x0A)
+            encoded = raw
+        } catch {
+            throw .corruptedData(path: path, detail: error.localizedDescription)
+        }
+        try writeDataAtomically(encoded, to: url)
+    }
+
+    /// Reads a newline-delimited JSON Lines (`.jsonl`) file inside `rootDirectory`, returning `[]` if absent.
+    public func readJSONLines<T: Decodable>(_ type: T.Type, at url: URL) throws(StorageError) -> [T] {
+        try assertInsideRoot(url)
+        let path = url.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: path) else {
+            return []
+        }
+        let text: String
+        do {
+            text = try String(contentsOf: url, encoding: .utf8)
+        } catch {
+            throw .ioFailure(path: path, detail: error.localizedDescription)
+        }
+        let decoder = Self.makeJSONDecoder()
+        var results: [T] = []
+        let lines = text.split(whereSeparator: \.isNewline)
+        results.reserveCapacity(lines.count)
+        for (lineIndex, lineSlice) in lines.enumerated() {
+            let trimmed = lineSlice.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            guard let lineData = trimmed.data(using: .utf8) else {
+                throw .corruptedData(path: path, detail: "Invalid UTF-8 on line \(lineIndex + 1).")
+            }
+            do {
+                let decoded = try decoder.decode(T.self, from: lineData)
+                results.append(decoded)
+            } catch {
+                throw .corruptedData(path: path, detail: "Line \(lineIndex + 1): \(error.localizedDescription)")
+            }
+        }
+        return results
+    }
+
+    /// Atomically writes `values` as single-line-per-record JSON Lines (`.jsonl`) to `url` inside `rootDirectory`.
+    public func writeJSONLines<T: Encodable>(_ values: [T], to url: URL) throws(StorageError) {
+        try assertInsideRoot(url)
+        let path = url.path(percentEncoded: false)
+        let encoder = Self.makeJSONEncoder(prettyPrinted: false)
+        var buffer = Data()
+        do {
+            for value in values {
+                let line = try encoder.encode(value)
+                buffer.append(line)
+                buffer.append(0x0A)
+            }
+        } catch {
+            throw .corruptedData(path: path, detail: error.localizedDescription)
+        }
+        try writeDataAtomically(buffer, to: url)
+    }
+
+    /// Appends a single JSONL record to `url` via atomic staging so readers never see a partially written line.
+    public func appendJSONLine<T: Codable>(_ value: T, to url: URL) throws(StorageError) {
+        var existing = try readJSONLines(T.self, at: url)
+        existing.append(value)
+        try writeJSONLines(existing, to: url)
+    }
+
+    /// Removes a specific file inside `rootDirectory` if it exists.
+    public func removeFileIfExists(at url: URL) throws(StorageError) {
+        try assertInsideRoot(url)
+        let path = url.path(percentEncoded: false)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: path) else { return }
+        do {
+            try fm.removeItem(at: url)
+        } catch {
+            throw .ioFailure(path: path, detail: error.localizedDescription)
+        }
+    }
+
+    // MARK: - Alerts & Lock Symbols Persistence (`data/`)
+
+    /// Loads persisted `AlertRule`s from `data/alerts.json`, or `nil` when no alerts file exists yet.
+    public func loadAlerts() throws(StorageError) -> [AlertRule]? {
+        try readJSON([AlertRule].self, at: alertsFileURL)
+    }
+
+    /// Atomically persists `AlertRule`s to `data/alerts.json`.
+    public func saveAlerts(_ rules: [AlertRule]) throws(StorageError) {
+        try writeJSON(rules, to: alertsFileURL)
+    }
+
+    // MARK: - Contract Cache (`caches/contracts.json`)
+
+    /// Loads all cached contracts from `caches/contracts.json`.
+    public func allCachedContracts() throws(StorageError) -> [CachedContractRecord] {
+        guard let envelope = try readJSON(ContractCacheEnvelope.self, at: contractsCacheFileURL) else {
+            return []
+        }
+        return envelope.records
+    }
+
+    /// Caches or updates a single US stock, ETF, option, or index contract under `caches/contracts.json`.
+    public func cacheContract(
+        _ contract: Contract,
+        timeZoneId: String? = nil,
+        at now: Date = Date()
+    ) throws(StorageError) {
+        try cacheContracts([CachedContractRecord(contract: contract, timeZoneId: timeZoneId, cachedAt: now)])
+    }
+
+    /// Caches or updates a batch of contract records under `caches/contracts.json`, deduplicating by canonical `Contract.id` and `conId`.
+    public func cacheContracts(_ incoming: [CachedContractRecord]) throws(StorageError) {
+        guard !incoming.isEmpty else { return }
+        var existing = try allCachedContracts()
+        for record in incoming {
+            existing.removeAll { candidate in
+                if candidate.contract.id == record.contract.id {
+                    return true
+                }
+                if let lhsConId = candidate.contract.conId, let rhsConId = record.contract.conId, lhsConId == rhsConId {
+                    return true
+                }
+                return false
+            }
+            existing.append(record)
+        }
+        existing.sort { $0.contract.id < $1.contract.id }
+        try writeJSON(ContractCacheEnvelope(records: existing), to: contractsCacheFileURL)
+    }
+
+    /// Looks up a cached contract by canonical `Contract.id` (e.g. `"stock:NVDA"` or `"TSLA-20261218-340-P"`).
+    public func cachedContract(id: String) throws(StorageError) -> CachedContractRecord? {
+        try allCachedContracts().first { $0.contract.id == id }
+    }
+
+    /// Looks up a cached contract by IB `conId`.
+    public func cachedContract(conId: Int) throws(StorageError) -> CachedContractRecord? {
+        try allCachedContracts().first { $0.contract.conId == conId }
+    }
+
+    /// Looks up a cached stock/ETF/index contract by symbol (normalizing `BRK.B` -> `BRK B`).
+    public func cachedContract(symbol: String, kind: AssetKind? = nil) throws(StorageError) -> CachedContractRecord? {
+        let normalized = (try? Contract.normalizeUSSymbol(symbol))
+            ?? symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return try allCachedContracts().first { record in
+            record.contract.symbol == normalized && (kind == nil || record.contract.kind == kind)
+        }
+    }
+
+    // MARK: - Market-Rule Cache (`caches/market-rules.json`)
+
+    /// Loads all cached `PriceIncrementRule`s from `caches/market-rules.json`.
+    public func allCachedMarketRules() throws(StorageError) -> [CachedMarketRuleRecord] {
+        guard let envelope = try readJSON(MarketRuleCacheEnvelope.self, at: marketRulesCacheFileURL) else {
+            return []
+        }
+        return envelope.records
+    }
+
+    /// Caches or updates an IB `PriceIncrementRule` under `caches/market-rules.json`.
+    public func cacheMarketRule(_ rule: PriceIncrementRule, at now: Date = Date()) throws(StorageError) {
+        var existing = try allCachedMarketRules()
+        existing.removeAll { $0.rule.ruleId == rule.ruleId }
+        existing.append(CachedMarketRuleRecord(rule: rule, cachedAt: now))
+        existing.sort { $0.rule.ruleId < $1.rule.ruleId }
+        try writeJSON(MarketRuleCacheEnvelope(records: existing), to: marketRulesCacheFileURL)
+    }
+
+    /// Looks up a cached `PriceIncrementRule` by `ruleId`.
+    public func cachedMarketRule(ruleId: Int) throws(StorageError) -> PriceIncrementRule? {
+        try allCachedMarketRules().first { $0.rule.ruleId == ruleId }?.rule
+    }
+
+    // MARK: - Lock-Screen Pre-Login Candle Cache (`caches/lock-bars.json`)
+
+    /// Caches 15-minute lock-screen candles for `symbol` under `caches/lock-bars.json` (wiped on `Reset Keel`).
+    public func cacheLockBars(symbol: String, bars: [Bar], at now: Date = Date()) throws(StorageError) {
+        let record: CachedLockBarsRecord
+        do {
+            record = try CachedLockBarsRecord(symbol: symbol, bars: bars, cachedAt: now)
+        } catch {
+            throw .validationFailed(error.description)
+        }
+        var records = (try readJSON(LockBarsCacheEnvelope.self, at: lockBarsCacheFileURL))?.records ?? []
+        records.removeAll { $0.symbol == record.symbol }
+        records.append(record)
+        records.sort { $0.symbol < $1.symbol }
+        try writeJSON(LockBarsCacheEnvelope(records: records), to: lockBarsCacheFileURL)
+    }
+
+    /// Reads cached lock-screen candles for `symbol`, if present.
+    public func cachedLockBars(symbol: String) throws(StorageError) -> CachedLockBarsRecord? {
+        let normalized = (try? Contract.normalizeUSSymbol(symbol))
+            ?? symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard let envelope = try readJSON(LockBarsCacheEnvelope.self, at: lockBarsCacheFileURL) else {
+            return nil
+        }
+        return envelope.records.first { $0.symbol == normalized }
+    }
+
+    // MARK: - Held-Option Bar Cache (`data/ledger/held-option-bars/`)
+
+    /// Merges and records historical bars for a held option contract under `data/ledger/held-option-bars/`.
+    ///
+    /// Existing bars at matching timestamps are updated in place and sorted chronologically, surviving both option expiration and `Reset Keel`.
+    @discardableResult
+    public func recordHeldOptionBars(
+        contract: Contract,
+        interval: BarInterval,
+        bars: [Bar],
+        at now: Date = Date()
+    ) throws(StorageError) -> HeldOptionBarSeries {
+        guard contract.kind == .option else {
+            throw .expectedOptionContract(contract.displayLabel)
+        }
+        let fileURL = try heldOptionBarsFileURL(contract: contract, interval: interval)
+        let priorBars = (try readJSON(HeldOptionBarSeries.self, at: fileURL))?.bars ?? []
+        var mergedByTimestamp: [Date: Bar] = [:]
+        for bar in priorBars {
+            mergedByTimestamp[bar.timestamp] = bar
+        }
+        for bar in bars {
+            mergedByTimestamp[bar.timestamp] = bar
+        }
+        let series = try HeldOptionBarSeries(
+            contract: contract,
+            interval: interval,
+            bars: Array(mergedByTimestamp.values),
+            updatedAt: now
+        )
+        try writeJSON(series, to: fileURL)
+        return series
+    }
+
+    /// Loads recorded bars for a held (or formerly held/expired) option contract and interval, if any.
+    public func heldOptionBars(
+        contract: Contract,
+        interval: BarInterval
+    ) throws(StorageError) -> HeldOptionBarSeries? {
+        guard contract.kind == .option else {
+            throw .expectedOptionContract(contract.displayLabel)
+        }
+        let fileURL = try heldOptionBarsFileURL(contract: contract, interval: interval)
+        return try readJSON(HeldOptionBarSeries.self, at: fileURL)
+    }
+
+    /// Lists all recorded held-option bar series stored under `data/ledger/held-option-bars/`.
+    public func allHeldOptionBarSeries() throws(StorageError) -> [HeldOptionBarSeries] {
+        try assertInsideRoot(heldOptionBarsDirectory)
+        let dirPath = heldOptionBarsDirectory.path(percentEncoded: false)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: dirPath) else { return [] }
+        let entries: [URL]
+        do {
+            entries = try fm.contentsOfDirectory(
+                at: heldOptionBarsDirectory,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            )
+        } catch {
+            throw .ioFailure(path: dirPath, detail: error.localizedDescription)
+        }
+        var results: [HeldOptionBarSeries] = []
+        for entry in entries where entry.pathExtension == "json" {
+            if let series = try readJSON(HeldOptionBarSeries.self, at: entry) {
+                results.append(series)
+            }
+        }
+        return results.sorted { $0.id < $1.id }
+    }
+
+    /// Removes recorded held-option bar files for `contract` (either one interval or all intervals).
+    public func removeHeldOptionBars(
+        contract: Contract,
+        interval: BarInterval? = nil
+    ) throws(StorageError) {
+        guard contract.kind == .option else {
+            throw .expectedOptionContract(contract.displayLabel)
+        }
+        if let interval {
+            let fileURL = try heldOptionBarsFileURL(contract: contract, interval: interval)
+            try removeFileIfExists(at: fileURL)
+        } else {
+            for candidate in BarInterval.allCases {
+                let fileURL = try heldOptionBarsFileURL(contract: contract, interval: candidate)
+                try removeFileIfExists(at: fileURL)
+            }
+        }
+    }
+
+    // MARK: - Diagnostic Log (`logs/keel.log`)
+
+    /// Appends a single diagnostic line to `logs/keel.log` (wiped on `Reset Keel`).
+    public func appendLogLine(_ message: String, at timestamp: Date = Date()) throws(StorageError) {
+        try assertInsideRoot(logFileURL)
+        let sanitized = message.replacingOccurrences(of: "\n", with: " ")
+        let formattedDate = Self.formatISO8601Milliseconds(timestamp)
+        let existing: String
+        let logPath = logFileURL.path(percentEncoded: false)
+        if FileManager.default.fileExists(atPath: logPath) {
+            do {
+                existing = try String(contentsOf: logFileURL, encoding: .utf8)
+            } catch {
+                throw .ioFailure(path: logPath, detail: error.localizedDescription)
+            }
+        } else {
+            existing = ""
+        }
+        let updated = existing + "[\(formattedDate)] \(sanitized)\n"
+        guard let data = updated.data(using: .utf8) else {
+            throw .ioFailure(path: logPath, detail: "UTF-8 encoding failed.")
+        }
+        try writeDataAtomically(data, to: logFileURL)
+    }
+
+    /// Reads `logs/keel.log`, returning `""` when absent.
+    public func readLog() throws(StorageError) -> String {
+        try assertInsideRoot(logFileURL)
+        let logPath = logFileURL.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: logPath) else {
+            return ""
+        }
+        do {
+            return try String(contentsOf: logFileURL, encoding: .utf8)
+        } catch {
+            throw .ioFailure(path: logPath, detail: error.localizedDescription)
+        }
+    }
+
+    // MARK: - Internal Helpers
+
+    private nonisolated func heldOptionBarsFileURL(
+        contract: Contract,
+        interval: BarInterval
+    ) throws(StorageError) -> URL {
+        let rawName = "\(contract.id)__\(interval.rawValue)"
+        let sanitized = try Self.sanitizeFilenameComponent(rawName)
+        return heldOptionBarsDirectory.appendingPathComponent("\(sanitized).json", isDirectory: false)
+    }
+
+    private static func sanitizeFilenameComponent(_ raw: String) throws(StorageError) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != ".", trimmed != "..", !trimmed.contains("/") else {
+            throw .invalidPathComponent(raw)
+        }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+        var output = ""
+        output.reserveCapacity(trimmed.count)
+        for scalar in trimmed.unicodeScalars {
+            if allowed.contains(scalar) {
+                output.unicodeScalars.append(scalar)
+            } else {
+                output.append("_")
+            }
+        }
+        guard !output.isEmpty, output != ".", output != ".." else {
+            throw .invalidPathComponent(raw)
+        }
+        return output
+    }
+
+    private nonisolated func assertInsideRoot(_ url: URL) throws(StorageError) {
+        let candidatePath = url.standardizedFileURL.path(percentEncoded: false)
+        let rootPath = rootDirectory.path(percentEncoded: false)
+        let rootPrefix = rootPath.hasSuffix("/") ? rootPath : (rootPath + "/")
+        guard candidatePath == rootPath || candidatePath.hasPrefix(rootPrefix) else {
+            throw .pathOutsideRoot(candidatePath)
+        }
+    }
+
+    private func writeDataAtomically(_ data: Data, to destinationURL: URL) throws(StorageError) {
+        try assertInsideRoot(destinationURL)
+        let fm = FileManager.default
+        let parentDir = destinationURL.deletingLastPathComponent()
+        try assertInsideRoot(parentDir)
+        let parentPath = parentDir.path(percentEncoded: false)
+        let destinationPath = destinationURL.path(percentEncoded: false)
+        do {
+            try fm.createDirectory(at: parentDir, withIntermediateDirectories: true)
+        } catch {
+            throw .ioFailure(path: parentPath, detail: error.localizedDescription)
+        }
+
+        let tempFilename = ".\(destinationURL.lastPathComponent).\(UUID().uuidString).tmp"
+        let tempURL = parentDir.appendingPathComponent(tempFilename, isDirectory: false)
+        try assertInsideRoot(tempURL)
+        defer {
+            let tempPath = tempURL.path(percentEncoded: false)
+            if fm.fileExists(atPath: tempPath) {
+                try? fm.removeItem(at: tempURL)
+            }
+        }
+
+        do {
+            try data.write(to: tempURL, options: [])
+            if fm.fileExists(atPath: destinationPath) {
+                _ = try fm.replaceItemAt(destinationURL, withItemAt: tempURL)
+            } else {
+                do {
+                    try fm.moveItem(at: tempURL, to: destinationURL)
+                } catch {
+                    if fm.fileExists(atPath: destinationPath) {
+                        _ = try fm.replaceItemAt(destinationURL, withItemAt: tempURL)
+                    } else {
+                        throw error
+                    }
+                }
+            }
+        } catch {
+            throw .ioFailure(path: destinationPath, detail: error.localizedDescription)
+        }
+    }
+
+    private static let fractionalISOStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let wholeSecondISOStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+
+    private static func formatISO8601Milliseconds(_ date: Date) -> String {
+        date.formatted(fractionalISOStyle)
+    }
+
+    internal static func makeJSONEncoder(prettyPrinted: Bool) -> JSONEncoder {
+        let encoder = JSONEncoder()
+        var formatting: JSONEncoder.OutputFormatting = [.sortedKeys]
+        if prettyPrinted {
+            formatting.insert(.prettyPrinted)
+        }
+        encoder.outputFormatting = formatting
+        encoder.dateEncodingStrategy = .custom { date, nestedEncoder in
+            var container = nestedEncoder.singleValueContainer()
+            try container.encode(Self.formatISO8601Milliseconds(date))
+        }
+        return encoder
+    }
+
+    internal static func makeJSONDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { nestedDecoder in
+            let container = try nestedDecoder.singleValueContainer()
+            if let stringValue = try? container.decode(String.self) {
+                if let parsed = try? Self.fractionalISOStyle.parse(stringValue) {
+                    return parsed
+                }
+                if let parsed = try? Self.wholeSecondISOStyle.parse(stringValue) {
+                    return parsed
+                }
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Invalid ISO-8601 timestamp '\(stringValue)'."
+                )
+            }
+            if let seconds = try? container.decode(Double.self), seconds.isFinite {
+                return Date(timeIntervalSince1970: seconds)
+            }
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Expected ISO-8601 timestamp string or epoch seconds."
+            )
+        }
+        return decoder
+    }
+}

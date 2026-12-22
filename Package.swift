@@ -10,6 +10,10 @@ let package = Package(
         .library(
             name: "KeelDomain",
             targets: ["KeelDomain"]
+        ),
+        .library(
+            name: "KeelStorage",
+            targets: ["KeelStorage"]
         )
     ],
     targets: [
@@ -19,9 +23,23 @@ let package = Package(
                 .swiftLanguageMode(.v6)
             ]
         ),
+        .target(
+            name: "KeelStorage",
+            dependencies: ["KeelDomain"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
         .testTarget(
             name: "KeelDomainTests",
             dependencies: ["KeelDomain"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "KeelStorageTests",
+            dependencies: ["KeelDomain", "KeelStorage"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
