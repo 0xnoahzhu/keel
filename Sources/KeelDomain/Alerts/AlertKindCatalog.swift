@@ -662,7 +662,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             if let iv = context.optionQuote?.greeks?.impliedVolatility
                 ?? context.optionQuote?.optionImpliedVolatility
                 ?? context.position?.greeks?.impliedVolatility {
-                let ivPct = iv <= 3.0 ? iv * 100.0 : iv
+                let ivPct = iv * 100.0
                 return [.value: .number(Self.roundUp(ivPct + 2.5, toMultipleOf: 5.0))]
             }
             return [.value: .number(50)]
@@ -671,7 +671,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             if let iv = context.optionQuote?.greeks?.impliedVolatility
                 ?? context.optionQuote?.optionImpliedVolatility
                 ?? context.position?.greeks?.impliedVolatility {
-                let ivPct = iv <= 3.0 ? iv * 100.0 : iv
+                let ivPct = iv * 100.0
                 return [.value: .number(max(5.0, Self.roundDown(ivPct - 2.5, toMultipleOf: 5.0)))]
             }
             return [.value: .number(30)]
@@ -1235,7 +1235,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             guard let iv = context.optionQuote?.greeks?.impliedVolatility
                 ?? context.optionQuote?.optionImpliedVolatility
                 ?? context.position?.greeks?.impliedVolatility else { return "" }
-            let ivPct = iv <= 3.0 ? iv * 100.0 : iv
+            let ivPct = iv * 100.0
             return "now \(KeelFormat.decimal(ivPct, decimals: 1))%"
         case .daysBeforeExpiry:
             let dte = context.resolvedDaysToExpiry

@@ -129,6 +129,8 @@ public struct AlertMarketSnapshot: Sendable, Hashable {
     public let positionsById: [String: Position]
     public let workingOrders: [Order]
     public let account: AccountFigures?
+    /// `false` until IB has sent the day's profit and loss: before that `AccountFigures` carries a zero.
+    public let isDayPnLKnown: Bool
     public let barsBySeries: [AlertBarSeriesKey: [Bar]]
     public let usualSlotVolumeBySymbolAndMinute: [String: [Int: Double]]
     public let headlines: [AlertHeadlineEvent]
@@ -155,7 +157,8 @@ public struct AlertMarketSnapshot: Sendable, Hashable {
         hasNewsProviders: Bool = true,
         expiredContractLabelsById: [String: String] = [:],
         closedPositionIds: Set<String> = [],
-        schedule: SessionSchedule = .usEquities
+        schedule: SessionSchedule = .usEquities,
+        isDayPnLKnown: Bool = true
     ) {
         self.timestamp = timestamp
         self.isConnected = isConnected
@@ -174,6 +177,7 @@ public struct AlertMarketSnapshot: Sendable, Hashable {
         self.expiredContractLabelsById = expiredContractLabelsById
         self.closedPositionIds = closedPositionIds
         self.schedule = schedule
+        self.isDayPnLKnown = isDayPnLKnown
     }
 }
 
@@ -221,15 +225,9 @@ public struct AlertEngineState: Sendable, Hashable, Codable {
         try rule.subject.validateScope(allowIndexAlerts: configuration.allowIndexAlerts)
         var prepared = rule
         if let snapshot, prepared.isEnabled {
-            let currentlyMet = AlertEvaluator.isConditionCurrentlyMet(
-                rule: prepared,
-                snapshot: snapshot,
-                fastMoveWindows: fastMoveWindows,
-                catalog: catalog
-            )
-            if currentlyMet && prepared.isArmed {
-                prepared = prepared.copying(isArmed: false)
-            }
+            let side = AlertEvaluator.takingSide(prepared, snapshot: snapshot, fastMoveWindows: fastMoveWindows, catalog: catalog)
+            // One that was made to wait goes on waiting.
+            prepared = prepared.isArmed ? side : side.copying(isArmed: false)
         }
         var copy = self
         copy.rules.append(prepared)
@@ -252,15 +250,100 @@ public struct AlertEngineState: Sendable, Hashable, Codable {
     ) -> AlertEngineState {
         var copy = self
         guard let idx = copy.rules.firstIndex(where: { $0.id == id }) else { return copy }
-        let currentlyMet = snapshot.map {
-            AlertEvaluator.isConditionCurrentlyMet(
-                rule: copy.rules[idx],
-                snapshot: $0,
-                fastMoveWindows: copy.fastMoveWindows,
-                catalog: catalog
+        copy.rules[idx] = copy.rules[idx].toggled(isEnabled: isEnabled)
+        guard isEnabled, let snapshot else { return copy }
+        return copy.takingSide(id: id, snapshot: snapshot, catalog: catalog)
+    }
+
+    /// Lets the alert take its side from what the market shows now, without a sound. Where that is not known yet, its first value
+    /// does it (`PLAN.md` A37).
+    public func takingSide(
+        id: String,
+        snapshot: AlertMarketSnapshot,
+        catalog: AlertKindCatalog = .shared
+    ) -> AlertEngineState {
+        var copy = self
+        guard let idx = copy.rules.firstIndex(where: { $0.id == id }), copy.rules[idx].offReason?.isPermanentlyEnded != true else {
+            return copy
+        }
+        copy.rules[idx] = AlertEvaluator.takingSide(
+            copy.rules[idx], snapshot: snapshot, fastMoveWindows: fastMoveWindows, catalog: catalog
+        )
+        return copy
+    }
+
+    /// What was not watched has no side: Keel was closed, or the Mac slept. The count of days to an expiry and the time of a
+    /// reminder go on by themselves, and a headline has no side.
+    public func forgettingSides() -> AlertEngineState {
+        var copy = self
+        copy.rules = rules.map { AlertEvaluator.hasSide($0.condition.kind) ? $0.forgettingSide() : $0 }
+        for key in copy.fastMoveWindows.keys { copy.fastMoveWindows[key]?.reset() }
+        return copy
+    }
+
+    /// The connection is back: every alert keeps the words of the outage until its own first value after it.
+    public func connectionCameBack(at now: Date) -> AlertEngineState {
+        var copy = self
+        if !wasConnectedLastStep, let lostAt = disconnectedAt {
+            copy.rules = rules.map { $0.afterOutage(from: lostAt, to: now) }
+        }
+        copy.wasConnectedLastStep = true
+        copy.disconnectedAt = nil
+        return copy
+    }
+
+    /// The line of the row for an alert that was crossed while Keel was closed.
+    public func notingMissed(in result: MissedAlertScanResult) -> AlertEngineState {
+        let clauses = Dictionary(result.crossings.map { ($0.alertId, $0.descriptionClause) }) { first, _ in first }
+        var copy = self
+        copy.rules = rules.map { rule in clauses[rule.id].map { rule.copying(missedWhileClosedSummary: .some($0)) } ?? rule }
+        return copy
+    }
+
+    /// Alerts on the day's high and low wait for the bars of the day so far while IB's own ticks can still be those of the day
+    /// before: until the regular session opens. `ofRunningToo` is for alerts that were not watched for a while.
+    public func waitingForDayBars(at now: Date, ofRunningToo: Bool) -> AlertEngineState {
+        let schedule = SessionSchedule.usEquities
+        guard [.early, .overnight, .pre].contains(schedule.session(at: now)) else { return self }
+        let day = schedule.tradeDate(at: now)
+        var copy = self
+        copy.rules = rules.map { rule in
+            guard rule.isEnabled, AlertEvaluator.measuresDayExtreme(rule.condition.kind), ofRunningToo || !rule.watch.hasDayBars(of: day) else {
+                return rule
+            }
+            var watch = rule.watch
+            watch.awaitsDayBars = true
+            return rule.copying(watch: watch)
+        }
+        return copy
+    }
+
+    /// Takes the high and low of the trade date at `now` out of bars, for the alerts that measure on them.
+    public func learningDayExtremes(from barsBySymbol: [String: [Bar]], at now: Date) -> AlertEngineState {
+        var copy = self
+        copy.rules = rules.map { rule in
+            guard AlertEvaluator.measuresDayExtreme(rule.condition.kind), let symbol = rule.subject.underlyingSymbol,
+                  let bars = barsBySymbol[symbol] else { return rule }
+            let schedule = SessionSchedule.usEquities
+            let day = schedule.tradeDate(at: now)
+            let isRunning = rule.runningExtremeTradeDate == day
+            // Once the regular session has begun its own high and low count, as the window shows them.
+            let isRegular = [.regular, .after].contains(schedule.session(at: now)) && !isRunning
+            let today = bars.filter {
+                $0.timestamp <= now && schedule.tradeDate(at: $0.timestamp) == day
+                    && (!isRegular || [.regular, .after].contains(schedule.session(at: $0.timestamp)))
+            }
+            var watch = rule.watch
+            watch.awaitsDayBars = false
+            watch.dayBarsOf = day
+            guard let high = today.map(\.high).max(), let low = today.map(\.low).min() else { return rule.copying(watch: watch) }
+            return rule.copying(
+                runningSessionHigh: max(high, isRunning ? rule.runningSessionHigh ?? high : high),
+                runningSessionLow: min(low, isRunning ? rule.runningSessionLow ?? low : low),
+                runningExtremeTradeDate: day,
+                watch: watch
             )
-        } ?? false
-        copy.rules[idx] = copy.rules[idx].toggled(isEnabled: isEnabled, currentlyMet: currentlyMet)
+        }
         return copy
     }
 
@@ -431,7 +514,14 @@ public enum AlertEvaluator: Sendable {
         let matchedHeadlineCount: Int
         let isDelayedFeed: Bool
         let indicatorRearmedSinceLastTrigger: Bool
+        /// The level of a kind whose level can move.
+        var level: [Double] = []
+        /// When the bar that was measured closed.
+        var barEnd: Date?
     }
+
+    /// How long after the end of a bar its hours still count as now: a bar that closes at 4:00 PM is one of the regular session.
+    private static let barCloseGraceSeconds: TimeInterval = 60
 
     /// Evaluates one market snapshot across all rules (or only the rules matching `onlySymbol` / `onlyAccount`) in `state`.
     public static func evaluate(
@@ -457,14 +547,7 @@ public enum AlertEvaluator: Sendable {
             return AlertEvaluationStepResult(state: nextState, outcomes: [], deliveries: [])
         }
 
-        let outageGapLabel: String?
-        if !nextState.wasConnectedLastStep, let lostAt = nextState.disconnectedAt {
-            outageGapLabel = MissedAlertScanner.formatGapWindow(from: lostAt, to: snapshot.timestamp)
-        } else {
-            outageGapLabel = nil
-        }
-        nextState.wasConnectedLastStep = true
-        nextState.disconnectedAt = nil
+        nextState = nextState.connectionCameBack(at: snapshot.timestamp)
 
         // Record 1-second samples into FastMoveWindows for every relevant live quote.
         if !onlyAccount {
@@ -594,6 +677,10 @@ public enum AlertEvaluator: Sendable {
             // Reset daily-only state on a new trade date (`8:00 PM` ET roll) for cumulative volume/turnover, day-move/extremes, daily P&L, and reminders.
             let isNewTradeDate = (rule.lastEvaluatedTradeDate != nil && rule.lastEvaluatedTradeDate != currentTD)
             if isNewTradeDate {
+                // What was missed has been told for a day.
+                if rule.watch.knowsSide, rule.missedWhileClosedSummary != nil {
+                    rule = rule.copying(missedWhileClosedSummary: .some(nil))
+                }
                 let resetsDaily: Bool
                 switch spec.family {
                 case .cumulativeVolume, .dayMove, .dayExtreme, .pullback, .reminder:
@@ -604,14 +691,34 @@ public enum AlertEvaluator: Sendable {
                         || rule.condition.kind == .accountDayPnLBelow)
                 }
                 if resetsDaily {
+                    var watch = rule.watch
+                    watch.level = []
+                    (watch.oldHigh, watch.oldLow) = (watch.namedHigh, watch.namedLow)
+                    // At 8:00 PM IB's numbers can still be those of the old day, and an outage over the change of the day hides where
+                    // the new one started: the first value sets the side.
+                    let isEvening = [.early, .overnight, .closed].contains(currentSession)
+                    if spec.family != .reminder, isEvening || watch.outageStart != nil { watch.knowsSide = false }
                     rule = rule.copying(
                         isArmed: true,
                         lastEvaluatedValue: .some(nil),
                         runningSessionHigh: .some(nil),
                         runningSessionLow: .some(nil),
-                        runningExtremeTradeDate: .some(currentTD)
+                        runningExtremeTradeDate: .some(currentTD),
+                        watch: watch
                     )
                 }
+            }
+
+            let inSession = rule.hours.covers(
+                currentSession,
+                subject: rule.subject,
+                conditionKind: rule.condition.kind,
+                schedule: ruleSchedule
+            )
+            // The count of days changes at 8:00 PM, when options do not trade: it is told in the alert's own hours.
+            if rule.condition.kind == .daysBeforeExpiry, !inSession {
+                nextState.rules[idx] = rule
+                continue
             }
 
             evaluatedRuleCount += 1
@@ -628,9 +735,24 @@ public enum AlertEvaluator: Sendable {
             )
 
             guard probe.isEvaluatable else {
+                if !rule.watch.knowsSide, isCalmSoFar(rule, in: nextState.fastMoveWindows, now: snapshot.timestamp) {
+                    var watch = rule.watch
+                    watch.knowsSide = true
+                    rule = rule.copying(watch: watch)
+                }
                 nextState.rules[idx] = rule
                 continue
             }
+
+            // Nothing sounds without a crossing that Keel has seen, and a level that has moved is not a price that has crossed it.
+            if (!rule.watch.knowsSide && hasSide(rule.condition.kind)) || rule.watch.isMoved(to: probe.level) {
+                nextState.rules[idx] = takingSide(
+                    rule, snapshot: snapshot, fastMoveWindows: nextState.fastMoveWindows, catalog: catalog
+                )
+                continue
+            }
+            let outageGapLabel = rule.watch.outageLabel
+            rule = rule.copying(watch: watchState(of: rule, after: probe, snapshot: snapshot))
 
             if !rule.isArmed && probe.indicatorRearmedSinceLastTrigger {
                 rule = rule.copying(isArmed: true)
@@ -650,16 +772,12 @@ public enum AlertEvaluator: Sendable {
                 for: rule.condition.parameters,
                 defaultQuietMinutes: nextState.configuration.defaultQuietMinutes
             )
-            let inHours = rule.hours.covers(
-                currentSession,
-                subject: rule.subject,
-                conditionKind: rule.condition.kind,
-                schedule: ruleSchedule
-            )
+            let inHours = inSession
+                || probe.barEnd.map { snapshot.timestamp.timeIntervalSince($0) <= barCloseGraceSeconds } == true
 
             if probe.isMet && rule.isArmed {
-                // Disarm on crossing (except news, where each distinct headline batch is its own event).
-                let disarmed = (spec.family == .news) ? true : false
+                // Disarm on crossing, except where each time is its own event: a batch of headlines, a halt and the resumption after it.
+                let disarmed = spec.family == .news || rule.condition.kind == .haltedOrResumed
                 var suppressionReason: String? = nil
 
                 if !rule.isEnabled {
@@ -949,6 +1067,102 @@ public enum AlertEvaluator: Sendable {
         )
     }
 
+    // MARK: - The Side an Alert Stands On (A37)
+
+    /// Whether an alert of this kind has to know where the value was before: a headline and a reminder are events, and the days to
+    /// an expiry only count down.
+    static func hasSide(_ kind: AlertKindId) -> Bool {
+        kind != .newHeadline && kind != .reminderAtTime && kind != .daysBeforeExpiry
+    }
+
+    /// Whether something can change for this kind without a message of the broker.
+    public static func dependsOnClock(_ kind: AlertKindId) -> Bool {
+        [.reminderAtTime, .fastRise, .fastFall, .rsi, .macd, .bollinger, .kdj, .daysBeforeExpiry].contains(kind)
+    }
+
+    public static func measuresDayExtreme(_ kind: AlertKindId) -> Bool {
+        [.breaksTodayHigh, .breaksTodayLow, .pullbackFromHigh, .bounceFromLow].contains(kind)
+    }
+
+    /// The alert with the side that the market shows now, or without one while that cannot be said. It never sounds.
+    static func takingSide(
+        _ rule: AlertRule,
+        snapshot: AlertMarketSnapshot,
+        fastMoveWindows: [String: FastMoveWindow],
+        catalog: AlertKindCatalog
+    ) -> AlertRule {
+        let fresh = rule.forgettingSide()
+        let schedule = scheduleForRule(fresh, fallback: snapshot.schedule)
+        let wall = EasternWallTime(date: snapshot.timestamp)
+        let day = schedule.tradeDate(wallTime: wall)
+        let probe = probeCondition(
+            rule: fresh, spec: catalog.spec(for: fresh.condition.kind), currentTD: day, currentSession: schedule.session(wallTime: wall),
+            wallNow: wall, ruleSchedule: schedule, snapshot: snapshot, fastMoveWindows: fastMoveWindows, catalog: catalog
+        )
+        var watch = fresh.watch
+        guard probe.isEvaluatable else {
+            watch.knowsSide = isCalmSoFar(fresh, in: fastMoveWindows, now: snapshot.timestamp)
+            return fresh.copying(watch: watch)
+        }
+        watch = watchState(of: fresh, after: probe, snapshot: snapshot)
+        watch.knowsSide = true
+        let hasExtremes = probe.updatedHigh != nil || probe.updatedLow != nil
+        return fresh.copying(
+            isArmed: !probe.isMet,
+            lastEvaluatedValue: .some(probe.currentValue),
+            lastCrossSide: .some(probe.updatedCrossSide),
+            lastEvaluatedTradeDate: .some(day),
+            runningSessionHigh: .some(probe.updatedHigh ?? fresh.runningSessionHigh),
+            runningSessionLow: .some(probe.updatedLow ?? fresh.runningSessionLow),
+            runningExtremeTradeDate: .some(hasExtremes ? day : fresh.runningExtremeTradeDate),
+            lastHaltedState: .some(probe.updatedHalted),
+            watch: watch
+        )
+    }
+
+    /// What is known after a value: the outage is over for this alert, and the level belongs to the side.
+    private static func watchState(of rule: AlertRule, after probe: ConditionProbe, snapshot: AlertMarketSnapshot) -> AlertWatchState {
+        var watch = rule.watch
+        (watch.outageStart, watch.outageEnd) = (nil, nil)
+        watch.level = probe.level
+        guard measuresDayExtreme(rule.condition.kind), let quote = resolvePrimaryQuote(for: rule, snapshot: snapshot) else { return watch }
+        (watch.namedHigh, watch.namedLow) = (quote.high, quote.low)
+        if [.early, .overnight, .pre, .closed].contains(scheduleForRule(rule, fallback: snapshot.schedule).session(at: snapshot.timestamp)) {
+            (watch.oldHigh, watch.oldLow) = (quote.high, quote.low)
+        }
+        return watch
+    }
+
+    /// A fast move that has not covered its minutes yet: what has been seen of it stays under its limit.
+    private static func isCalmSoFar(_ rule: AlertRule, in windows: [String: FastMoveWindow], now: Date) -> Bool {
+        let kind = rule.condition.kind
+        guard kind == .fastRise || kind == .fastFall, let threshold = rule.condition.parameters.number(for: .value),
+              let window = fastMoveWindow(for: rule, in: windows),
+              let change = window.changeSoFar(windowMinutes: rule.condition.parameters.int(for: .windowMinutes, default: 5) ?? 5, now: now)
+        else { return false }
+        return (kind == .fastRise ? change : -change) < threshold
+    }
+
+    /// The day's high and low as far as this alert knows them. Until the regular session has made its own, IB's ticks can still name
+    /// those of the day before.
+    private static func dayExtremes(
+        for rule: AlertRule, quote: Quote, price: Double, day: TradeDate, session: SessionKind, schedule: SessionSchedule
+    ) -> (seedHigh: Double, seedLow: Double, high: Double, low: Double) {
+        let isNamedToday = session == .regular || session == .after
+        let namedHigh = isNamedToday && quote.high != rule.watch.oldHigh ? quote.high : nil
+        let namedLow = isNamedToday && quote.low != rule.watch.oldLow ? quote.low : nil
+        let isRunning = rule.runningExtremeTradeDate == day
+        // What the window showed as the day's high when the alert was made counts on that day.
+        let isMadeToday = rule.createdAt == Date(timeIntervalSince1970: 0) || (schedule.tradeDate(at: rule.createdAt) == day
+            && [.regular, .after].contains(schedule.session(at: rule.createdAt)))
+        let captured = isMadeToday && (rule.lastEvaluatedTradeDate ?? day) == day ? rule.condition.capturedReferencePrice : nil
+        let seedHigh = (isRunning ? rule.runningSessionHigh : nil)
+            ?? (rule.condition.kind == .breaksTodayHigh ? captured : nil) ?? namedHigh ?? price
+        let seedLow = (isRunning ? rule.runningSessionLow : nil)
+            ?? (rule.condition.kind == .breaksTodayLow ? captured : nil) ?? namedLow ?? price
+        return (seedHigh, seedLow, max(seedHigh, price, namedHigh ?? price), min(seedLow, price, namedLow ?? price))
+    }
+
     /// Checks whether `rule`'s condition currently holds in `snapshot` (used when toggling/creating an alert so already-true alerts wait for the next event, `ALERTS.md` §3.8).
     public static func isConditionCurrentlyMet(
         rule: AlertRule,
@@ -1186,9 +1400,10 @@ public enum AlertEvaluator: Sendable {
         return names.lazy.compactMap { snapshot.barsBySeries[AlertBarSeriesKey(symbol: $0, interval: interval)] }.first ?? []
     }
 
+    /// The position as it is now. The copy inside the alert is the one of the day it was made.
     private static func resolvePosition(for rule: AlertRule, snapshot: AlertMarketSnapshot) -> Position? {
         if let pos = rule.subject.position {
-            return snapshot.positionsById[pos.id] ?? pos
+            return snapshot.positionsById[pos.id]
         }
         if let sym = rule.subject.underlyingSymbol {
             return snapshot.positionsById[sym]
@@ -1239,7 +1454,7 @@ public enum AlertEvaluator: Sendable {
         let v = rule.condition.parameters
         let minTick = rule.subject.minTick
         let q = resolvePrimaryQuote(for: rule, snapshot: snapshot)
-        let pos = resolvePosition(for: rule, snapshot: snapshot)
+        let pos = resolvePosition(for: rule, snapshot: snapshot) ?? rule.subject.position
         switch rule.condition.kind {
         case .upMoreThanPct:
             if let prev = q?.previousClose ?? q?.regularClose, let pct = v.number(for: .value) {
@@ -1265,9 +1480,13 @@ public enum AlertEvaluator: Sendable {
             }
         case .losesMoreThanToday:
             if let pos, pos.quantity != 0,
-               let prev = q?.previousClose ?? pos.previousClose,
                let loss = v.number(for: .value) {
                 let scale = Double(pos.quantity) * Double(max(1, pos.multiplier))
+                // From where the day's number is now; from the previous close while IB has not sent it.
+                if let last = q?.last, let day = pos.dayPnL {
+                    return AlertKindCatalog.snapToTick(last - (day + abs(loss)) / scale, minTick: minTick)
+                }
+                guard let prev = q?.previousClose ?? pos.previousClose else { break }
                 return AlertKindCatalog.snapToTick(prev - abs(loss) / scale, minTick: minTick)
             }
         case .stockNearStrike:
@@ -1353,6 +1572,22 @@ public enum AlertEvaluator: Sendable {
             }
         }
         let isDelayed = quote?.feedKind.isDelayed == true
+        let livePosition = resolvePosition(for: rule, snapshot: snapshot)
+        switch kind {
+        case .backToMyCost, .positionPnLAbove, .positionPnLBelow, .nearMyStop, .losesMoreThanToday:
+            if rule.subject.position != nil, livePosition == nil { return notReady }
+        case .breaksTodayHigh, .breaksTodayLow, .pullbackFromHigh, .bounceFromLow:
+            if rule.watch.awaitsDayBars { return notReady }
+        default:
+            break
+        }
+
+        /// A level that can move belongs to the side that was measured against it.
+        func movingLevelProbe(price: Double?, level: Double?, up: Bool, measuredAgainst: Double? = nil) -> ConditionProbe {
+            var probe = priceLevelProbe(price: price, level: level, up: up)
+            probe.level = [measuredAgainst ?? level].compactMap(\.self)
+            return probe
+        }
 
         func priceLevelProbe(price: Double?, level: Double?, up: Bool) -> ConditionProbe {
             guard let price, price > 0, let level, level.isFinite else { return notReady }
@@ -1386,6 +1621,12 @@ public enum AlertEvaluator: Sendable {
         }
 
         func crossLevelProbe(price: Double?, level: Double?) -> ConditionProbe {
+            var probe = unlevelledCrossProbe(price: price, level: level)
+            probe.level = [level].compactMap(\.self)
+            return probe
+        }
+
+        func unlevelledCrossProbe(price: Double?, level: Double?) -> ConditionProbe {
             guard let price, price > 0, let level, level.isFinite else { return notReady }
             let bd = AlertKindCatalog.priceRearmBand(forLevel: level, minTick: minTick)
             let currentSide = (price >= level) ? 1 : -1
@@ -1515,29 +1756,17 @@ public enum AlertEvaluator: Sendable {
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
                 isDelayedFeed: isDelayed,
-                indicatorRearmedSinceLastTrigger: false
+                indicatorRearmedSinceLastTrigger: false,
+                level: [refClose]
             )
 
         case .breaksTodayHigh, .breaksTodayLow:
             let up = (kind == .breaksTodayHigh)
             guard let q = quote, let price = q.last, price > 0 else { return notReady }
-            let capturedForToday = (rule.lastEvaluatedTradeDate == nil || rule.lastEvaluatedTradeDate == currentTD)
-                ? rule.condition.capturedReferencePrice
-                : nil
-            let seedHigh = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionHigh : nil)
-                ?? capturedForToday
-                ?? q.high
-                ?? price
-            let seedLow = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionLow : nil)
-                ?? capturedForToday
-                ?? q.low
-                ?? price
-            let refLevel = up ? seedHigh : seedLow
+            let day = dayExtremes(for: rule, quote: q, price: price, day: currentTD, session: currentSession, schedule: ruleSchedule)
+            let refLevel = up ? day.seedHigh : day.seedLow
             let beyond = up ? (price > refLevel) : (price < refLevel)
-            let quoteHighToday = (currentSession == .regular) ? (q.high ?? price) : price
-            let quoteLowToday = (currentSession == .regular) ? (q.low ?? price) : price
-            let newHigh = max(seedHigh, max(price, quoteHighToday))
-            let newLow = min(seedLow, min(price, quoteLowToday))
+            let (newHigh, newLow) = (day.high, day.low)
             let bd = AlertKindCatalog.priceRearmBand(forLevel: refLevel, minTick: minTick)
             let back = up ? (price <= refLevel - bd) : (price >= refLevel + bd)
             return ConditionProbe(
@@ -1599,12 +1828,8 @@ public enum AlertEvaluator: Sendable {
             guard let q = quote, let price = q.last, price > 0,
                   let pct = v.number(for: .value) else { return notReady }
             let frac = pct / 100.0
-            let prevHigh = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionHigh : nil) ?? q.high ?? price
-            let prevLow = (rule.runningExtremeTradeDate == currentTD ? rule.runningSessionLow : nil) ?? q.low ?? price
-            let quoteHighToday = (currentSession == .regular) ? (q.high ?? price) : price
-            let quoteLowToday = (currentSession == .regular) ? (q.low ?? price) : price
-            let runHigh = max(prevHigh, max(price, quoteHighToday))
-            let runLow = min(prevLow, min(price, quoteLowToday))
+            let day = dayExtremes(for: rule, quote: q, price: price, day: currentTD, session: currentSession, schedule: ruleSchedule)
+            let (runHigh, runLow) = (day.high, day.low)
             let ref = fromHigh ? runHigh : runLow
             let triggerPx = fromHigh ? ref * (1.0 - frac) : ref * (1.0 + frac)
             let rearmPx = fromHigh ? ref * (1.0 - frac / 2.0) : ref * (1.0 + frac / 2.0)
@@ -1752,19 +1977,12 @@ public enum AlertEvaluator: Sendable {
             ) else {
                 return notReady
             }
-            return priceLevelProbe(price: quote?.last, level: level, up: up)
+            return movingLevelProbe(price: quote?.last, level: level, up: up)
 
         case .rsi:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let rawBars = barSeries(for: rawSym, interval: iv, in: snapshot)
-            let bars = effectiveIndicatorBars(
-                rawBars,
-                quote: quote,
-                timing: rule.condition.indicatorTiming,
-                now: snapshot.timestamp,
-                interval: iv
-            )
+            let (bars, barEnd) = indicatorBars(for: rule, symbol: rawSym, interval: iv, quote: quote, schedule: ruleSchedule, in: snapshot)
             guard bars.count >= 2 else { return notReady }
             let rsiSeries = Indicators.rsi(bars, period: 14)
             guard let curr = rsiSeries.last ?? nil,
@@ -1797,20 +2015,14 @@ public enum AlertEvaluator: Sendable {
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
                 isDelayedFeed: false,
-                indicatorRearmedSinceLastTrigger: rearmedInPriorBars
+                indicatorRearmedSinceLastTrigger: rearmedInPriorBars,
+                barEnd: barEnd
             )
 
         case .macd:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let rawBars = barSeries(for: rawSym, interval: iv, in: snapshot)
-            let bars = effectiveIndicatorBars(
-                rawBars,
-                quote: quote,
-                timing: rule.condition.indicatorTiming,
-                now: snapshot.timestamp,
-                interval: iv
-            )
+            let (bars, barEnd) = indicatorBars(for: rule, symbol: rawSym, interval: iv, quote: quote, schedule: ruleSchedule, in: snapshot)
             guard bars.count >= 2 else { return notReady }
             let pts = Indicators.macd(bars, fast: 12, slow: 26, signal: 9)
             let prev = pts[pts.count - 2]
@@ -1841,20 +2053,14 @@ public enum AlertEvaluator: Sendable {
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
                 isDelayedFeed: false,
-                indicatorRearmedSinceLastTrigger: rearmedInPriorBars
+                indicatorRearmedSinceLastTrigger: rearmedInPriorBars,
+                barEnd: barEnd
             )
 
         case .bollinger:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let rawBars = barSeries(for: rawSym, interval: iv, in: snapshot)
-            let bars = effectiveIndicatorBars(
-                rawBars,
-                quote: quote,
-                timing: rule.condition.indicatorTiming,
-                now: snapshot.timestamp,
-                interval: iv
-            )
+            let (bars, barEnd) = indicatorBars(for: rule, symbol: rawSym, interval: iv, quote: quote, schedule: ruleSchedule, in: snapshot)
             guard let lastBar = bars.last else { return notReady }
             let bb = Indicators.bollinger(bars, period: 20, width: 2.0, useSampleStdDev: false)
             guard let point = bb.last ?? nil else { return notReady }
@@ -1894,20 +2100,14 @@ public enum AlertEvaluator: Sendable {
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
                 isDelayedFeed: false,
-                indicatorRearmedSinceLastTrigger: rearmedInPriorBars
+                indicatorRearmedSinceLastTrigger: rearmedInPriorBars,
+                barEnd: barEnd
             )
 
         case .kdj:
             guard let rawSym = rule.subject.underlyingSymbol else { return notReady }
             let iv = rule.condition.indicatorBarInterval
-            let rawBars = barSeries(for: rawSym, interval: iv, in: snapshot)
-            let bars = effectiveIndicatorBars(
-                rawBars,
-                quote: quote,
-                timing: rule.condition.indicatorTiming,
-                now: snapshot.timestamp,
-                interval: iv
-            )
+            let (bars, barEnd) = indicatorBars(for: rule, symbol: rawSym, interval: iv, quote: quote, schedule: ruleSchedule, in: snapshot)
             guard bars.count >= 2 else { return notReady }
             let pts = Indicators.kdj(bars, period: 9, kSmooth: 3, dSmooth: 3)
             let prev = pts[pts.count - 2]
@@ -1938,20 +2138,21 @@ public enum AlertEvaluator: Sendable {
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
                 isDelayedFeed: false,
-                indicatorRearmedSinceLastTrigger: rearmedInPriorBars
+                indicatorRearmedSinceLastTrigger: rearmedInPriorBars,
+                barEnd: barEnd
             )
 
         case .backToMyCost:
-            let pos = resolvePosition(for: rule, snapshot: snapshot)
+            let pos = livePosition
             let cost = pos?.averagePrice ?? rule.condition.capturedReferencePrice
             guard let price = quote?.last, let cost else { return notReady }
             let baseline = rule.lastEvaluatedValue ?? price
             let up = (baseline < cost)
-            return priceLevelProbe(price: price, level: cost, up: up)
+            return movingLevelProbe(price: price, level: cost, up: up)
 
         case .positionPnLAbove, .positionPnLBelow:
             let above = (kind == .positionPnLAbove)
-            guard let pos = resolvePosition(for: rule, snapshot: snapshot),
+            guard let pos = livePosition,
                   let threshold = v.number(for: .value) else { return notReady }
             let livePrice = quote?.last ?? pos.marketPrice
             let unreal: Double?
@@ -1982,25 +2183,29 @@ public enum AlertEvaluator: Sendable {
                 matchedHeadlineIds: [],
                 matchedHeadlineCount: 0,
                 isDelayedFeed: isDelayed,
-                indicatorRearmedSinceLastTrigger: false
+                indicatorRearmedSinceLastTrigger: false,
+                level: [pos.averagePrice, Double(pos.quantity)]
             )
 
         case .nearMyStop:
-            let pos = resolvePosition(for: rule, snapshot: snapshot)
+            let pos = livePosition
             guard let stopPx = resolveWorkingStopPrice(for: rule, pos: pos, snapshot: snapshot),
                   let pct = v.number(for: .value) else { return notReady }
             let isShort = (pos?.quantity ?? 1) < 0
             let triggerPx = isShort ? stopPx * (1.0 - pct / 100.0) : stopPx * (1.0 + pct / 100.0)
-            return priceLevelProbe(price: quote?.last, level: triggerPx, up: isShort)
+            return movingLevelProbe(price: quote?.last, level: triggerPx, up: isShort, measuredAgainst: stopPx)
 
         case .losesMoreThanToday:
-            guard let pos = resolvePosition(for: rule, snapshot: snapshot),
+            guard let pos = livePosition,
                   let lossAmount = v.number(for: .value) else { return notReady }
             let todayPnL: Double?
-            if let q = quote, let last = q.last, let prev = q.previousClose {
+            // The previous close is where the day began only for what was held since yesterday: IB's own number comes first.
+            if let day = pos.dayPnL {
+                todayPnL = day
+            } else if let q = quote, let last = q.last, let prev = q.previousClose {
                 todayPnL = (last - prev) * Double(pos.quantity) * Double(pos.multiplier)
             } else {
-                todayPnL = pos.dayPnL
+                todayPnL = nil
             }
             guard let pnl = todayPnL else { return notReady }
             let threshold = -abs(lossAmount)
@@ -2054,7 +2259,7 @@ public enum AlertEvaluator: Sendable {
             )
 
         case .stockCrossesBreakeven:
-            let pos = resolvePosition(for: rule, snapshot: snapshot)
+            let pos = livePosition
             let ctx = AlertSubjectContext(
                 subject: rule.subject,
                 quote: quote,
@@ -2065,7 +2270,7 @@ public enum AlertEvaluator: Sendable {
             return crossLevelProbe(price: quote?.last, level: be)
 
         case .deltaBeyond:
-            let pos = resolvePosition(for: rule, snapshot: snapshot)
+            let pos = livePosition
             guard let delta = quote?.greeks?.delta ?? pos?.greeks?.delta,
                   let threshold = v.number(for: .value) else { return notReady }
             let isNegativeTarget = threshold < 0
@@ -2095,12 +2300,13 @@ public enum AlertEvaluator: Sendable {
 
         case .impliedVolAbove, .impliedVolBelow:
             let up = (kind == .impliedVolAbove)
-            let pos = resolvePosition(for: rule, snapshot: snapshot)
+            let pos = livePosition
             guard let rawIV = quote?.greeks?.impliedVolatility
                     ?? quote?.optionImpliedVolatility
                     ?? pos?.greeks?.impliedVolatility,
                   let threshold = v.number(for: .value) else { return notReady }
-            let ivPct = rawIV <= 3.0 ? rawIV * 100.0 : rawIV
+            // IB sends a fraction, also when it is above 3.
+            let ivPct = rawIV * 100.0
             let band = max(1.0, abs(threshold) * 0.05)
             let met = up ? (ivPct >= threshold) : (ivPct <= threshold)
             let wasMet = rule.lastEvaluatedValue.map { up ? ($0 >= threshold) : ($0 <= threshold) } ?? false
@@ -2159,7 +2365,7 @@ public enum AlertEvaluator: Sendable {
 
         case .accountDayPnLAbove, .accountDayPnLBelow:
             let above = (kind == .accountDayPnLAbove)
-            guard let acct = snapshot.account,
+            guard let acct = snapshot.account, snapshot.isDayPnLKnown,
                   let threshold = v.number(for: .value) else { return notReady }
             let pnl = acct.dayPnL
             let band = max(50.0, abs(threshold) * 0.10)
@@ -2317,7 +2523,9 @@ public enum AlertEvaluator: Sendable {
             let onTargetCalendarDay = (wallNow.calendarDate == currentTD)
             let targetDeadline = currentTD.easternDate(minuteOfDay: targetMin, second: 59)
             let createdAfterTarget = (rule.createdAt > targetDeadline)
-            let reached = onTargetCalendarDay && !alreadyFiredToday && !createdAfterTarget && (wallNow.minuteOfDay >= targetMin)
+            // A reminder is for its time: later than a few minutes the day is a missed one.
+            let isItsTime = (targetMin..<targetMin + AlertReminderTiming.graceMinutes).contains(wallNow.minuteOfDay)
+            let reached = onTargetCalendarDay && !alreadyFiredToday && !createdAfterTarget && isItsTime
             let beforeTargetMoment = !onTargetCalendarDay || wallNow.minuteOfDay < targetMin
             return ConditionProbe(
                 isEvaluatable: true,
@@ -2341,51 +2549,51 @@ public enum AlertEvaluator: Sendable {
         }
     }
 
-    private static func effectiveIndicatorBars(
-        _ rawBars: [Bar],
-        quote: Quote?,
-        timing: AlertIndicatorTriggerTiming,
-        now: Date,
-        interval: BarInterval
-    ) -> [Bar] {
-        guard timing == .live,
-              let px = quote?.last,
-              px.isFinite,
-              px > 0,
-              let lastBar = rawBars.last else {
-            return rawBars
+    /// The bars an indicator is measured on: those of the alert's hours, as the preview of the alert window has them. On closed bars
+    /// the one that is still forming does not count (`endedAt` is when the last one closed); live, the last price is in it.
+    private static func indicatorBars(
+        for rule: AlertRule, symbol: String, interval: BarInterval, quote: Quote?, schedule: SessionSchedule, in snapshot: AlertMarketSnapshot
+    ) -> (bars: [Bar], endedAt: Date?) {
+        func isOfItsHours(_ time: Date) -> Bool {
+            rule.hours.covers(schedule.session(at: time), subject: rule.subject, conditionKind: rule.condition.kind, schedule: schedule)
         }
-        var copy = rawBars
-        if let dur = interval.durationSeconds,
-           now >= lastBar.timestamp.addingTimeInterval(Double(dur)) {
-            copy.append(
-                Bar(
-                    timestamp: now,
-                    open: px,
-                    high: px,
-                    low: px,
-                    close: px,
-                    volume: 0,
-                    interval: interval,
-                    session: lastBar.session
-                )
-            )
+        func series(_ interval: BarInterval) -> [Bar] {
+            barSeries(for: symbol, interval: interval, in: snapshot).filter { isOfItsHours($0.timestamp) }
+        }
+        let now = snapshot.timestamp
+        let length = Double(interval.durationSeconds ?? 300)
+        var bars = series(interval)
+        var end = bars.last?.timestamp.addingTimeInterval(length)
+        if interval == .hour1, bars.isEmpty {
+            // Hours from half to half, so that the first one starts with the opening.
+            let five = series(.minute5)
+            bars = AlertPreviewDataset.hourBars(of: five, schedule: schedule)
+            if let last = five.last, let start = bars.last?.timestamp {
+                let lastEnd = last.timestamp.addingTimeInterval(300)
+                // The hours of the alert can end inside a bar: at 4:00 PM nothing comes to the one of 3:30 any more.
+                let full = AlertPreviewDataset.hourBarEnd(startingAt: start)
+                end = isOfItsHours(lastEnd) && schedule.tradeDate(at: lastEnd) == schedule.tradeDate(at: start) ? full : min(full, lastEnd)
+            }
+        }
+        guard rule.condition.indicatorTiming == .live else {
+            guard let last = end, last > now else { return (bars, end) }
+            bars.removeLast()
+            return (bars, nil)
+        }
+        guard let price = quote?.last, price.isFinite, price > 0, let last = bars.last, let end, isOfItsHours(now) else { return (bars, nil) }
+        if now >= end {
+            let start = end.addingTimeInterval(floor(now.timeIntervalSince(end) / length) * length)
+            bars.append(Bar(
+                timestamp: start, open: price, high: price, low: price, close: price, volume: 0, interval: interval, session: last.session
+            ))
         } else {
-            copy[copy.count - 1] = Bar(
-                timestamp: lastBar.timestamp,
-                open: lastBar.open,
-                high: max(lastBar.high, px),
-                low: min(lastBar.low, px),
-                close: px,
-                volume: lastBar.volume,
-                vwap: lastBar.vwap,
-                tradeCount: lastBar.tradeCount,
-                interval: lastBar.interval,
-                session: lastBar.session,
-                tradeDayOffset: lastBar.tradeDayOffset
+            bars[bars.count - 1] = Bar(
+                timestamp: last.timestamp, open: last.open, high: max(last.high, price), low: min(last.low, price), close: price,
+                volume: last.volume, vwap: last.vwap, tradeCount: last.tradeCount, interval: last.interval, session: last.session,
+                tradeDayOffset: last.tradeDayOffset
             )
         }
-        return copy
+        return (bars, nil)
     }
 
     private static func hasIndicatorRearmedSinceTrigger(

@@ -21,6 +21,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let isolateSampleDayOverride: Bool?
 
     private var sleepNotificationToken: (any NSObjectProtocol)?
+    private var wakeNotificationToken: (any NSObjectProtocol)?
     private var isTerminating = false
     private var hasCompletedTermination = false
 
@@ -189,6 +190,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.notificationCenter.removeObserver(sleepNotificationToken)
             self.sleepNotificationToken = nil
         }
+        if let wakeNotificationToken {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeNotificationToken)
+            self.wakeNotificationToken = nil
+        }
         if hasCompletedTermination {
             return WorkspaceTerminationOutcome(writesCompletedBeforeTimeout: true, brokerDisconnected: true)
         }
@@ -207,6 +212,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if let sleepNotificationToken {
             NSWorkspace.shared.notificationCenter.removeObserver(sleepNotificationToken)
             self.sleepNotificationToken = nil
+        }
+        if let wakeNotificationToken {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeNotificationToken)
+            self.wakeNotificationToken = nil
         }
         guard !hasCompletedTermination else { return }
         let winCtrl = mainWindowController
@@ -258,7 +267,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     _ = try await lock.handleSystemWillSleep()
                     return try await lock.state()
                 }
+                await store.macWillSleep()
             }
+        }
+        wakeNotificationToken = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.store?.macDidWake() }
         }
     }
 }

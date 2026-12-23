@@ -92,6 +92,8 @@ public final class MarketHub {
     public var onChange: (@MainActor () -> Void)?
 
     /// Optional hook set by `KeelStore` so `settled()` also drains any pending store event loop turns.
+    /// Nobody needs the quote of this contract any more: what is known of it grows old from here on.
+    internal var quoteWasReleased: (@MainActor (String) -> Void)?
     internal var eventFlushHook: (@MainActor () async -> Void)?
 
     // MARK: - Declarative Surface State
@@ -1224,6 +1226,7 @@ public final class MarketHub {
                       let expiring = self.quoteSlotsByContractId.removeValue(forKey: cid) else {
                     return
                 }
+                self.quoteWasReleased?(cid)
                 guard let role = expiring.subscribedRole else { return }
                 let contractToUnsub = expiring.contract
                 self.contractIdsWithoutLine[.quote]?.remove(cid)

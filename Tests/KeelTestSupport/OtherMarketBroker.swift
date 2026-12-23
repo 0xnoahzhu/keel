@@ -182,6 +182,9 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     private var nextGateId: UInt64 = 1
     private var silentWaiters: [UInt64: CheckedContinuation<Void, any Error>] = [:]
     private var holdNextBars: Bool = false
+    private var givenBars: [String: [Bar]] = [:]
+    private var givenPositions: [Position]?
+    private var givenAccount: AccountFigures?
     private var heldBarsWaiters: [HeldReply<[Bar]>] = []
     private var heldBarsWaiterWaiters: [CheckedContinuation<HeldReply<[Bar]>, Never>] = []
 
@@ -341,6 +344,28 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         )
     }
 
+    /// Publishes exactly this event.
+    public func emit(_ event: BrokerEvent) {
+        eventHub.publish(event)
+    }
+
+    /// The account has these positions from now on.
+    public func setPositions(_ positions: [Position]) {
+        givenPositions = positions
+        eventHub.publish(.positionsUpdated(positions))
+    }
+
+    /// The account has these figures from now on.
+    public func setAccount(_ figures: AccountFigures) {
+        givenAccount = figures
+        eventHub.publish(.accountUpdated(figures))
+    }
+
+    /// Answers bar questions for this symbol and length with these bars, in every mode.
+    public func setBars(_ bars: [Bar], for symbol: String, interval: BarInterval) {
+        givenBars["\(symbol) \(interval.rawValue)"] = bars
+    }
+
     /// Pushes a synthetic quote update for `contract`.
     public func emitQuote(for contract: Contract, lastPrice: Double) {
         let seed = seedsBySymbol[contract.symbol]
@@ -427,11 +452,11 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     }
 
     public func accountFigures() async -> AccountFigures {
-        Self.buildAccountFigures(step: tickStep)
+        givenAccount ?? Self.buildAccountFigures(step: tickStep)
     }
 
     public func positions() async -> [Position] {
-        Self.buildPositions(step: tickStep, seedsBySymbol: seedsBySymbol)
+        givenPositions ?? Self.buildPositions(step: tickStep, seedsBySymbol: seedsBySymbol)
     }
 
     public func openOrders() async -> [Order] {
@@ -620,6 +645,10 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
             let liveKey = Self.liveBarKey(contract: contract, interval: interval, extendedHours: extendedHours)
             subscribedLiveBarsByKey[liveKey] = (contract, interval, extendedHours)
             emitCurrentBudget()
+        }
+
+        if let given = givenBars["\(contract.symbol) \(interval.rawValue)"] {
+            return given
         }
 
         if holdNextBars {

@@ -3722,3 +3722,6 @@
 
 /* A28 */
 "portfolio.menu.noTimeFromIBKR" = "IBKR gave no time for it.";
+
+/* A37: What Alerts Missed */
+"notifications.missed.reminder" = "the {sym} reminder of {t} was due";

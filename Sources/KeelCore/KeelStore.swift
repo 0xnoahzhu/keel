@@ -441,6 +441,8 @@ public final class KeelStore {
     public private(set) var watchlists: [WatchlistSet] = []
     public private(set) var selectedWatchlistId: String = WatchlistSet.defaultSelectedId
     public private(set) var alertEngineState: AlertEngineState = AlertEngineState()
+    /// Which numbers alerts may be measured on, and since when nothing was watched (`KeelStore+AlertWatch.swift`).
+    internal var alertWatch = AlertWatching()
     public private(set) var notificationEntries: [StoredNotificationEntry] = []
     /// The category that the Notifications page lists.
     public internal(set) var notificationsCategory: NotificationPageCategory = .needsAction
@@ -677,6 +679,7 @@ public final class KeelStore {
         }
         await loadReplayHistory()
 
+        await resumeAlertWatch()
         isStarted = true
         isAwaitingConnectionAfterReset = false
         eventStreamTask = Task { @MainActor [weak self] in
@@ -732,6 +735,7 @@ public final class KeelStore {
     public func shutdown() async {
         if isStarted {
             await persistWorkspaceLayoutIfModified()
+            await stopAlertWatch()
         }
         abortActiveReviewForShutdown()
         collectedFlushTask?.cancel()
@@ -824,7 +828,7 @@ public final class KeelStore {
         alertBarFeeds = [:]
         usualSlotVolumes = [:]
         nextAlertBarRequests = [:]
-        alertsNewToTheirBars = []
+        await restartAlertWatch()
         symbolsWithoutContract = []
         addWhenFoundQuery = nil
         pastQuotes = [:]
@@ -2484,16 +2488,23 @@ public final class KeelStore {
             await askForQuote(of: contract, inAlert: true)
         }
 
+        let snapshot = makeCurrentAlertMarketSnapshot()
         if let idx = alertEngineState.rules.firstIndex(where: { $0.id == rule.id }) {
+            let old = alertEngineState.rules[idx]
             alertEngineState.rules[idx] = rule
+            // What is measured has changed, or the alert is on again: it never sounds at once.
+            if rule.condition != old.condition || rule.hours != old.hours || rule.subject.contract?.id != old.subject.contract?.id
+                || (rule.isEnabled && !old.isEnabled) {
+                alertEngineState = alertEngineState.takingSide(id: rule.id, snapshot: snapshot)
+            }
         } else {
-            let snapshot = makeCurrentAlertMarketSnapshot()
             if let updated = try? alertEngineState.addingRule(rule, snapshot: snapshot) {
                 alertEngineState = updated
             } else {
                 alertEngineState.rules.append(rule)
             }
         }
+        learnDayExtremes(for: rule)
         await runLiveAlertEvaluation()
         try await diskStore.saveAlerts(alertEngineState.rules)
         bumpVersion()
@@ -2630,15 +2641,17 @@ public final class KeelStore {
                 }
                 lastDisconnectedAt = lostDate
                 lastOutageRecovery = nil
+                alertWatchWasInterrupted(at: lostDate)
                 await recordOutageLostNotification(at: lostDate)
                 await runLiveAlertEvaluation()
             } else if !wasConnected && newState.isConnected {
-                await runLiveAlertEvaluation()
+                alertWatchCameBack()
             }
             await refreshNotificationsAndUndoState()
 
         case .outageRecovered(let summary):
             lastOutageRecovery = summary
+            alertLinesAreOpen(kept: summary.subscriptionsPreservedByGateway)
             if let nid = activeOutageNotificationId {
                 let restoredTime = PhraseBook.easternClockLabel(for: summary.restoredAt)
                 let updatedItem = NotificationItem(
@@ -2707,6 +2720,7 @@ public final class KeelStore {
 
         case .accountUpdated(let acct):
             liveAccount = acct
+            alertWatch.hasLiveAccount = true
             let sounded = await runLiveAlertEvaluation(onlyAccount: true)
             if !sounded {
                 recordCollectedNumberChange()
@@ -2715,6 +2729,7 @@ public final class KeelStore {
 
         case .accountPnLUpdated(let pnl):
             liveAccountPnL = pnl
+            alertWatch.hasLiveDayPnL = pnl.dayPnL != nil
             let sounded = await runLiveAlertEvaluation(onlyAccount: true)
             if !sounded {
                 recordCollectedNumberChange()
@@ -2723,6 +2738,7 @@ public final class KeelStore {
 
         case .positionsUpdated(let positions):
             livePositions = positions
+            positionsCame()
             for pos in positions {
                 registerContract(pos.contract)
             }
@@ -2849,6 +2865,7 @@ public final class KeelStore {
 
         case .quoteUpdated(let contractId, let quote):
             liveQuotesByContractId[contractId] = quote
+            alertWatch.contractsWithLiveQuote.insert(contractId)
             if activeOrderDraft?.contract.id == contractId, !isOrderReviewOpen {
                 activeOrderDraft = openDraftAtTheMarket()
             }
@@ -2878,8 +2895,13 @@ public final class KeelStore {
             recordCollectedNumberChange()
             return
 
-        case .liveBarUpdated(let contract, let interval, _, let bar):
+        case .liveBarUpdated(let contract, let interval, let extendedHours, let bar):
             registerContract(contract)
+            // Alerts are fed with all hours of the day; a chart of the regular session has other bars of the same length.
+            guard extendedHours == (interval != .day1) else {
+                recordCollectedNumberChange()
+                return
+            }
             let seriesId = contract.kind == .option ? contract.id : contract.symbol
             let key = AlertBarSeriesKey(symbol: seriesId, interval: interval)
             var bars = liveBarsBySeries[key] ?? []
@@ -2924,18 +2946,11 @@ public final class KeelStore {
 
         case .headlineReceived(let headline):
             liveHeadlines.insert(headline, at: 0)
-            let headlineSym = headline.relatedSymbols.first ?? ""
-            let alertHeadline = AlertHeadlineEvent(
-                id: headline.id,
-                symbol: headlineSym,
-                provider: headline.providerCode,
-                headline: headline.headline,
-                timestamp: headline.timestamp
-            )
-            _ = await runLiveAlertEvaluation(
-                onlySymbol: headlineSym.isEmpty ? nil : headlineSym,
-                incomingHeadlines: [alertHeadline]
-            )
+            for symbol in Set(headline.relatedSymbols).sorted() {
+                _ = await runLiveAlertEvaluation(onlySymbol: symbol, incomingHeadlines: [AlertHeadlineEvent(
+                    id: headline.id, symbol: symbol, provider: headline.providerCode, headline: headline.headline, timestamp: headline.timestamp
+                )])
+            }
 
         case .bulletinReceived(let bulletin):
             liveBulletins.insert(bulletin, at: 0)
@@ -2973,9 +2988,13 @@ public final class KeelStore {
             recordCollectedNumberChange()
             return
 
-        case .marketLineChanged(_, let line, _):
-            // An alert whose quote has lost its line is not watched, and says so.
-            if line == .quote { checkAlertsWithoutLine() }
+        case .marketLineChanged(let contractId, .quote, let hasLine):
+            // An alert whose quote has lost its line is not watched, and says so. Nothing is measured on the price that is left.
+            if !hasLine { quoteWasReleased(contractId) }
+            checkAlertsWithoutLine()
+
+        case .marketLineChanged:
+            break
 
         case .brokerNotice:
             // `MarketHub` keeps the notices on depth beside the book.
@@ -2988,32 +3007,39 @@ public final class KeelStore {
 
     // MARK: - Live Alert Evaluation & Silent Effect Delivery (`Rule 15`)
 
-    private func makeCurrentAlertMarketSnapshot(
+    /// What alerts are measured on: only numbers that came on the line that is open now.
+    internal func makeCurrentAlertMarketSnapshot(
         onlySymbol: String? = nil,
         onlyAccount: Bool = false,
         incomingHeadlines: [AlertHeadlineEvent] = []
     ) -> AlertMarketSnapshot {
+        let liveQuotes = liveQuotesByContractId.filter { alertWatch.contractsWithLiveQuote.contains($0.key) }
         var quotesBySym: [String: Quote] = [:]
         if !onlyAccount {
             if let onlySymbol {
                 if let cid = equityAndIndexContractIdsBySymbol[onlySymbol],
-                   let q = liveQuotesByContractId[cid] {
+                   let q = liveQuotes[cid] {
                     quotesBySym[onlySymbol] = q
                 }
             } else {
                 for (sym, cid) in equityAndIndexContractIdsBySymbol {
-                    if let q = liveQuotesByContractId[cid] {
+                    if let q = liveQuotes[cid] {
                         quotesBySym[sym] = q
                     }
                 }
             }
         }
         var positionsById: [String: Position] = [:]
-        if !onlyAccount {
+        if !onlyAccount, alertWatch.hasLivePositions {
             for pos in livePositions where onlySymbol == nil || pos.contract.symbol == onlySymbol {
                 positionsById[pos.id] = pos
             }
         }
+
+        // Until IB has sent them, the account and its P&L of the day are not known.
+        let accountForAlerts = alertWatch.hasLiveAccount
+            ? liveAccount.map { AccountProjection.mergingLivePnL(snapshot: $0, livePnL: alertWatch.hasLiveDayPnL ? liveAccountPnL : nil) }
+            : nil
 
         return AlertMarketSnapshot(
             timestamp: clock.now,
@@ -3021,14 +3047,18 @@ public final class KeelStore {
             isLocked: isLocked,
             isAppInForeground: isAppInForeground,
             quotesBySymbol: quotesBySym,
-            quotesByContractId: onlyAccount ? [:] : liveQuotesByContractId,
+            quotesByContractId: onlyAccount ? [:] : liveQuotes,
             positionsById: positionsById,
             workingOrders: onlyAccount ? [] : liveOpenOrders,
-            account: accountOfThisMoment,
-            barsBySeries: onlyAccount ? [:] : liveBarsBySeries,
+            account: accountForAlerts,
+            barsBySeries: onlyAccount ? [:] : liveBarsBySeries.filter { alertBarFeeds[$0.key] != nil },
             usualSlotVolumeBySymbolAndMinute: onlyAccount ? [:] : usualSlotVolumes,
             headlines: incomingHeadlines,
-            unwatchedAlertIdsNoLine: alertIdsWithoutLine
+            unwatchedAlertIdsNoLine: alertIdsWithoutLine,
+            expiredContractLabelsById: onlyAccount ? [:] : expiredAlertContractLabels,
+            closedPositionIds: onlyAccount ? [] : closedAlertPositionIds,
+            // Until IB has sent it the account carries a zero.
+            isDayPnLKnown: alertWatch.hasLiveDayPnL || (liveAccount?.dayPnL ?? 0) != 0
         )
     }
 
@@ -3055,8 +3085,12 @@ public final class KeelStore {
         }
     }
 
+    internal func changeAlertEngine(_ change: (inout AlertEngineState) -> Void) {
+        change(&alertEngineState)
+    }
+
     @discardableResult
-    private func runLiveAlertEvaluation(
+    internal func runLiveAlertEvaluation(
         onlySymbol: String? = nil,
         onlyAccount: Bool = false,
         changedContractId: String? = nil,
@@ -3262,7 +3296,7 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    private func refreshNotificationsAndUndoState() async {
+    internal func refreshNotificationsAndUndoState() async {
         let entries = try? await notificationStore.allEntries(isLocked: isLocked)
         let badge = try? await notificationStore.badgeSummary(isConnectionUp: connectionState.isConnected)
         if let entries { notificationEntries = entries }
@@ -3727,7 +3761,6 @@ public final class KeelStore {
                 chartLevelPrice: catalog.chartLevelPrice(for: condition.kind, parameters: condition.parameters, context: context),
                 allowIndexAlerts: allowIndex
             )
-            markIfNewToItsBars(rule)
             try await addOrReplaceAlertRule(rule)
             await recordAlertChange(label: "Add Alert", note: "Alert added: \(rule.summaryText).", from: nil, to: rule)
             return rule
@@ -3737,28 +3770,16 @@ public final class KeelStore {
         let keepsCondition = keepsSubject
             && condition.kind == old.condition.kind
             && condition.parameters.merging(old.condition.parameters) == condition.parameters
-        func edited(currentlyMet: Bool) throws(DomainScopeError) -> AlertRule {
-            try old.updatingFromEditor(
-                subject: keepsSubject ? old.subject : subject,
-                condition: keepsCondition ? old.condition : condition,
-                repeatRule: repeatRule,
-                hours: hours,
-                note: note,
-                currentlyMet: currentlyMet,
-                context: context,
-                allowIndexAlerts: allowIndex
-            )
-        }
-        // An alert that is already true when it is saved waits for the price to go back first.
-        let isMet = AlertEvaluator.isConditionCurrentlyMet(
-            rule: try edited(currentlyMet: false),
-            snapshot: makeCurrentAlertMarketSnapshot(),
-            fastMoveWindows: alertEngineState.fastMoveWindows
+        // An alert that is already true when it is saved waits for the price to go back first (`addOrReplaceAlertRule`).
+        let rule = try old.updatingFromEditor(
+            subject: keepsSubject ? old.subject : subject,
+            condition: keepsCondition ? old.condition : condition,
+            repeatRule: repeatRule,
+            hours: hours,
+            note: note,
+            context: context,
+            allowIndexAlerts: allowIndex
         )
-        let rule = try edited(currentlyMet: isMet)
-        if rule.lastEvaluatedValue == nil {
-            markIfNewToItsBars(rule)
-        }
         try await addOrReplaceAlertRule(rule)
         await recordAlertChange(label: "Change Alert", note: "Alert changed: \(rule.summaryText).", from: old, to: rule)
         return rule
@@ -3786,9 +3807,7 @@ public final class KeelStore {
             isEnabled: isEnabled,
             snapshot: makeCurrentAlertMarketSnapshot()
         )
-        if isEnabled {
-            markIfNewToItsBars(old)
-        }
+        if isEnabled { learnDayExtremes(for: old) }
         try await finishAlertChange(label: isEnabled ? "Turn Alert On" : "Turn Alert Off", note: nil, old: old)
     }
 
@@ -3803,6 +3822,7 @@ public final class KeelStore {
     public func moveAlertLevel(id: String, to level: Double) async throws(StorageError) {
         guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { return }
         alertEngineState = alertEngineState.movingLevel(id: id, to: level, currentPrice: alertMarketPrice(for: old))
+            .takingSide(id: id, snapshot: makeCurrentAlertMarketSnapshot())
         guard let moved = alertEngineState.rules.first(where: { $0.id == id }), moved != old else { return }
         try await finishAlertChange(label: "Move Alert", note: "Alert moved: \(moved.summaryText).", old: old)
     }
@@ -3851,8 +3871,6 @@ public final class KeelStore {
     private var unwatchedContractIds: Set<String> = []
     private var isCheckingAlertLines = false
     private var nextAlertBarRequests: [AlertBarSeriesKey: Date] = [:]
-    /// Alerts that were added, changed, or turned on before their bars came: whether they are already true is not known yet.
-    private var alertsNewToTheirBars: Set<String> = []
     private var isFeedingAlerts = false
 
     /// Whether `feedAlertsWithBars()` has something to do.
@@ -3903,12 +3921,7 @@ public final class KeelStore {
             hasNewBars = true
         }
         if hasNewBars {
-            // An alert never sounds at once: one that is already true waits for the next time.
-            let snapshot = makeCurrentAlertMarketSnapshot()
-            for rule in alertEngineState.rules where rule.isEnabled && alertsNewToTheirBars.contains(rule.id) && hasBars(for: rule) {
-                alertEngineState = alertEngineState.togglingRule(id: rule.id, isEnabled: true, snapshot: snapshot)
-                alertsNewToTheirBars.remove(rule.id)
-            }
+            // An alert that waited for them takes its side now, without a sound.
             await runLiveAlertEvaluation()
             bumpVersion()
         }
@@ -3923,9 +3936,8 @@ public final class KeelStore {
         switch rule.condition.kind {
         case .movingAverage, .exponentialMovingAverage:
             return AlertBarSeriesKey(symbol: symbol, interval: .day1)
-        case .rsi, .macd, .bollinger, .kdj:
-            return AlertBarSeriesKey(symbol: symbol, interval: rule.condition.indicatorBarInterval)
-        case .usualFiveMinVolume:
+        case .rsi, .macd, .bollinger, .kdj, .usualFiveMinVolume:
+            // Hours are put together from these, in the hours of the alert, as its preview does.
             return AlertBarSeriesKey(symbol: symbol, interval: .minute5)
         default:
             return nil
@@ -3936,12 +3948,6 @@ public final class KeelStore {
         let earlier = bars.filter { SessionSchedule.usEquities.tradeDate(at: $0.timestamp) < day }
         return Dictionary(grouping: earlier) { EasternWallTime(date: $0.timestamp).minuteOfDay }.mapValues { slot in
             slot.reduce(0) { $0 + Double($1.volume) } / Double(slot.count)
-        }
-    }
-
-    private func markIfNewToItsBars(_ rule: AlertRule) {
-        if !hasBars(for: rule) {
-            alertsNewToTheirBars.insert(rule.id)
         }
     }
 
@@ -3972,26 +3978,21 @@ public final class KeelStore {
             area: .alerts,
             noteText: note,
             origin: overlays.popover?.id == NotificationsViewModel.popoverId ? .bell : .page,
-            undo: { [weak self] in try await self?.replaceAlert(id: id, with: old, at: index) },
-            redo: { [weak self] in try await self?.replaceAlert(id: id, with: new, at: index) }
+            undo: { [weak self] in try await self?.replaceAlert(id: id, with: old, insteadOf: new, at: index) },
+            redo: { [weak self] in try await self?.replaceAlert(id: id, with: new, insteadOf: old, at: index) }
         )
         await refreshUndoSnapshot()
         bumpVersion()
     }
 
-    /// Writes one alert as it is, puts it back at `index` when it is gone, or removes it when `rule` is `nil`.
-    private func replaceAlert(id: String, with rule: AlertRule?, at index: Int? = nil) async throws(StorageError) {
-        let place = alertEngineState.rules.firstIndex { $0.id == id }
-        switch (place, rule) {
-        case (let place?, let rule?):
-            alertEngineState.rules[place] = rule
-        case (let place?, nil):
-            alertEngineState.rules.remove(at: place)
-        case (nil, let rule?):
-            alertEngineState.rules.insert(rule, at: min(index ?? alertEngineState.rules.count, alertEngineState.rules.count))
-        case (nil, nil):
-            return
-        }
+    /// Takes back or repeats the change from `replaced` to `rule`, puts the alert back at `index` when it is gone, or removes it when
+    /// `rule` is `nil`.
+    private func replaceAlert(
+        id: String, with rule: AlertRule?, insteadOf replaced: AlertRule? = nil, at index: Int? = nil
+    ) async throws(StorageError) {
+        if let rule { return try await restoreAlert(rule, insteadOf: replaced, at: index) }
+        guard let place = alertEngineState.rules.firstIndex(where: { $0.id == id }) else { return }
+        alertEngineState.rules.remove(at: place)
         try await diskStore.saveAlerts(alertEngineState.rules)
         bumpVersion()
     }
@@ -4306,6 +4307,7 @@ public final class KeelStore {
             guard !self.isProcessingBrokerEvent else { return }
             self.recordCollectedNumberChange()
         }
+        market.quoteWasReleased = { [weak self] in self?.quoteWasReleased($0) }
         market.eventFlushHook = { [weak self] in
             await self?.flushBrokerEvents()
         }

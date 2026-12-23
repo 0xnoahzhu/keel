@@ -3722,3 +3722,6 @@
 
 /* A28 */
 "portfolio.menu.noTimeFromIBKR" = "IBKR 未提供时间。";
+
+/* A37: What Alerts Missed */
+"notifications.missed.reminder" = "{sym} 在 {t} 的提醒已到时间";

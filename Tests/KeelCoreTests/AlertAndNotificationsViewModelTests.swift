@@ -625,6 +625,15 @@ struct AlertAndNotificationsViewModelTests {
                     )
                 ].compactMap(\.silentSummaryNotification)
             }
+            // A reminder whose time came while Keel was closed (A37).
+            let reminder = try AlertRule(
+                id: "reminder", subject: try #require(rules.first { $0.subject.underlyingSymbol == "NVDA" }).subject,
+                condition: AlertCondition(kind: .reminderAtTime, parameters: [.value: .choice("close15")]),
+                createdAt: now.addingTimeInterval(-86_400)
+            )
+            items += [MissedAlertScanner.scanClosedGap(
+                rules: [reminder], closedAt: now, openedAt: now.addingTimeInterval(7 * 3_600), oneMinuteBarsBySymbol: [:]
+            )].compactMap(\.silentSummaryNotification)
             let texts = Set(items.map(NotificationTexts.init))
             #expect(texts.count > 200)
 

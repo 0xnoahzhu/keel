@@ -245,12 +245,14 @@ public final class NotificationsViewModel {
     public func start() {
         guard observerId == nil else { return }
         observerId = store.addObserver { [weak self] in self?.feedAlerts() }
+        store.startAlertClock()
         feedAlerts()
     }
 
     public func stop() {
         observerId.map(store.removeObserver)
         observerId = nil
+        store.stopAlertClock()
     }
 
     private func feedAlerts() {

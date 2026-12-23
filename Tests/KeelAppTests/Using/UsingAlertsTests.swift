@@ -347,6 +347,33 @@ struct UsingAlertsTests {
             }
         }
     }
+
+    @Test("A37: a reminder whose time passed while the connection was down stands in Notifications, without a sound")
+    func missedWhileTheConnectionWasDown() async throws {
+        var settings = KeelSettings()
+        settings.autoLockTimeout = .never
+        try await AppUser.opensKeel(settings: settings) { user in
+            let nvda = try #require(user.store.alertEngineState.rules.first { $0.subject.contract?.symbol == "NVDA" })
+            try await user.store.addOrReplaceAlertRule(AlertRule(
+                id: "reminder", subject: nvda.subject,
+                condition: AlertCondition(kind: .reminderAtTime, parameters: [.value: .choice("close15")]),
+                repeatRule: .onceADay, createdAt: user.store.clock.now
+            ))
+            await user.broker.setConnectionUp(false)
+            #expect(await user.waits { !user.store.connectionState.isConnected })
+            user.clock.setNow(TradeDate(easternCalendarDateOf: user.clock.now).easternDate(hour: 15, minute: 55))
+            await user.broker.setConnectionUp(true)
+            #expect(await user.waits { user.store.connectionState.isConnected })
+            try await user.chooses("View", "Notifications")
+            try await user.click(.named("Alerts, ", in: NotificationCategoriesView.self))
+            #expect(await user.nowSees(.named(
+                "While the connection was down: the NVDA reminder of 3:45 PM was due", in: NotificationListView.self
+            )))
+            let rule = try #require(user.store.alertEngineState.rules.first { $0.id == "reminder" })
+            #expect(rule.sounds.isEmpty)
+            #expect(rule.isEnabled)
+        }
+    }
 }
 
 extension AppUser {

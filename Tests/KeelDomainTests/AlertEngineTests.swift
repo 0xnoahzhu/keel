@@ -1060,8 +1060,9 @@ struct AlertEngineTests {
             ),
             repeatRule: .everyTime
         )
+        // The bar counts from the moment it has closed (A37).
         let rsiSnap1 = AlertMarketSnapshot(
-            timestamp: surgeTS,
+            timestamp: surgeTS.addingTimeInterval(3_600),
             quotesBySymbol: ["NVDA": fx.nvdaQuote],
             barsBySeries: [AlertBarSeriesKey(symbol: "NVDA", interval: .hour1): surgedBars]
         )
@@ -1074,7 +1075,7 @@ struct AlertEngineTests {
         let rsiSameBar = AlertEvaluator.evaluate(
             state: forcedArmed,
             snapshot: AlertMarketSnapshot(
-                timestamp: surgeTS.addingTimeInterval(600),
+                timestamp: surgeTS.addingTimeInterval(4_200),
                 quotesBySymbol: ["NVDA": fx.nvdaQuote],
                 barsBySeries: [AlertBarSeriesKey(symbol: "NVDA", interval: .hour1): surgedBars]
             )
@@ -1674,13 +1675,13 @@ struct AlertEngineTests {
         )
         let stepA = AlertEvaluator.evaluate(
             state: AlertEngineState(rules: [rsiMultiRule]),
-            snapshot: AlertMarketSnapshot(timestamp: barA.timestamp, barsBySeries: [AlertBarSeriesKey(symbol: "NVDA", interval: .hour1): baseBars + [barA]])
+            snapshot: AlertMarketSnapshot(timestamp: barA.timestamp.addingTimeInterval(3_600), barsBySeries: [AlertBarSeriesKey(symbol: "NVDA", interval: .hour1): baseBars + [barA]])
         )
         #expect(stepA.deliveries.count == 1)
-        // Next poll arrives at 12:30 PM with both `barB` (dip) and `barC` (new cross): must re-arm from `barB` and sound on `barC`!
+        // Next poll arrives at 1:30 PM with both `barB` (dip) and `barC` (new cross): must re-arm from `barB` and sound on `barC`!
         let stepC = AlertEvaluator.evaluate(
             state: stepA.state,
-            snapshot: AlertMarketSnapshot(timestamp: barC.timestamp, barsBySeries: [AlertBarSeriesKey(symbol: "NVDA", interval: .hour1): baseBars + [barA, barB, barC]])
+            snapshot: AlertMarketSnapshot(timestamp: barC.timestamp.addingTimeInterval(3_600), barsBySeries: [AlertBarSeriesKey(symbol: "NVDA", interval: .hour1): baseBars + [barA, barB, barC]])
         )
         #expect(stepC.deliveries.count == 1)
 

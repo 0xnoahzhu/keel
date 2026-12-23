@@ -25,24 +25,19 @@ public enum FastMoveWindowStatus: Sendable, Hashable, Codable {
 
 /// Rolling 6-minute buffer of 1-second live price samples used to evaluate 3-minute and 5-minute `Fast Move` alerts (`ALERT-CONDITIONS.md` §Change).
 ///
-/// Resets automatically whenever the connection drops, a market-data line errors, a non-live quote (`delayed`/`frozen`) arrives, or sample timestamps jump across a gap exceeding `maxContinuousGapSeconds`.
+/// Starts over whenever the connection drops, a market-data line errors, or a non-live quote (`delayed`/`frozen`) arrives. Silence is no reason: IB sends a tick only when something changes, so a price stands until the next one. Who knows that nothing could be seen for a while (an outage, a Mac that slept) calls `reset()`.
 public struct FastMoveWindow: Sendable, Hashable, Codable {
     /// Default retention horizon (`360` seconds = 6 minutes, covering both 3-minute and 5-minute windows).
     public static let defaultRetentionSeconds: Int = 360
-    /// Maximum allowed silence between consecutive live samples before treating the stream as interrupted.
-    public static let defaultMaxContinuousGapSeconds: Int = 30
 
     public let retentionSeconds: Int
-    public let maxContinuousGapSeconds: Int
     public private(set) var samples: [FastMoveSample]
 
     public init(
         retentionSeconds: Int = FastMoveWindow.defaultRetentionSeconds,
-        maxContinuousGapSeconds: Int = FastMoveWindow.defaultMaxContinuousGapSeconds,
         samples: [FastMoveSample] = []
     ) {
         self.retentionSeconds = max(60, retentionSeconds)
-        self.maxContinuousGapSeconds = max(2, maxContinuousGapSeconds)
         self.samples = samples
     }
 
@@ -51,7 +46,7 @@ public struct FastMoveWindow: Sendable, Hashable, Codable {
         samples.removeAll(keepingCapacity: true)
     }
 
-    /// Records a quote observation, coalescing ticks within the same whole second and resetting if the feed is non-live or gapped.
+    /// Records a quote observation, coalescing ticks within the same whole second and resetting if the feed is non-live.
     public mutating func record(
         price: Double?,
         timestamp: Date,
@@ -67,8 +62,8 @@ public struct FastMoveWindow: Sendable, Hashable, Codable {
 
         let sec = Int(floor(timestamp.timeIntervalSince1970))
         if let last = samples.last {
-            // Reset if clock moved backward or jumped across an outage/sleep gap.
-            if sec < last.secondEpoch || (sec - last.secondEpoch) > maxContinuousGapSeconds {
+            // Reset if the clock moved backward.
+            if sec < last.secondEpoch {
                 reset()
                 samples.append(FastMoveSample(secondEpoch: sec, timestamp: timestamp, price: price))
                 return
@@ -100,9 +95,6 @@ public struct FastMoveWindow: Sendable, Hashable, Codable {
             return .waitingForLiveData
         }
         let nowSec = Int(floor(now.timeIntervalSince1970))
-        if nowSec - latest.secondEpoch > maxContinuousGapSeconds {
-            return .waitingForLiveData
-        }
 
         let clampedMinutes = max(1, windowMinutes)
         let requiredSeconds = clampedMinutes * 60
@@ -138,6 +130,13 @@ public struct FastMoveWindow: Sendable, Hashable, Codable {
             currentPrice: latest.price,
             percentChange: pctChange
         )
+    }
+
+    /// The signed percent change since the window started, while it has not covered `windowMinutes` yet.
+    func changeSoFar(windowMinutes: Int, now: Date) -> Double? {
+        guard case .warmingUp = evaluate(windowMinutes: windowMinutes, now: now),
+              let first = samples.first, let latest = samples.last, first.price > 0 else { return nil }
+        return (latest.price - first.price) / first.price * 100
     }
 
     private mutating func pruneOldSamples(currentSecondEpoch: Int) {

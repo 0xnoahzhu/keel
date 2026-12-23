@@ -559,7 +559,7 @@ public struct EngineText: Sendable, Hashable {
 
     static let missedBodyKeys: [String] = ["notifications.missed.closed.body", "notifications.missed.down.body"]
 
-    static let missedClauseKeys: [String] = ["rose", "fell", "crossed", "entered", "wasUp", "wasDown"]
+    static let missedClauseKeys: [String] = ["rose", "fell", "crossed", "entered", "wasUp", "wasDown", "reminder"]
         .map { "notifications.missed.\($0)" }
 
     static let factLabelKeys: [String] = [

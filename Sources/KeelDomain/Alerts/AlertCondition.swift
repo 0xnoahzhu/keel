@@ -220,6 +220,9 @@ public enum AlertReminderTiming: String, Sendable, Hashable, Codable, CaseIterab
     case minutesBeforeOpen5 = "open5"
     case at1530ET = "t1530"
 
+    /// How many minutes a reminder can be late, because Keel was just started or came back from an outage.
+    static let graceMinutes = 5
+
     public var sentencePhrase: String {
         switch self {
         case .minutesBeforeClose15: return "15 minutes before the close"

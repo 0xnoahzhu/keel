@@ -275,6 +275,24 @@ struct ResetKeelTests {
         }
     }
 
+    @Test("The alerts of before a reset are measured on nothing until the new connection has brought its own numbers")
+    func alertsAfterTheReset() async throws {
+        try await withLockedStore { store, model in
+            #expect(!store.alertEngineState.rules.isEmpty)
+            #expect(!store.makeCurrentAlertMarketSnapshot().quotesBySymbol.isEmpty)
+            await model.openReset()
+            await model.typeResetText("RESET")
+            _ = await model.confirmReset()
+            let snapshot = store.makeCurrentAlertMarketSnapshot()
+            #expect(snapshot.quotesBySymbol.isEmpty && snapshot.positionsById.isEmpty && snapshot.account == nil)
+            #expect(!store.alertEngineState.rules.isEmpty)
+            await store.reconnectNow()
+            await store.flushBrokerEvents()
+            let after = store.makeCurrentAlertMarketSnapshot()
+            #expect(!after.quotesBySymbol.isEmpty && !after.positionsById.isEmpty && after.account != nil)
+        }
+    }
+
     @Test("What a person arranges between the reset and the connection is kept")
     func arrangedBeforeConnecting() async throws {
         try await withLockedStore { store, model in

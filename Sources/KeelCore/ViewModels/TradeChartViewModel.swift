@@ -1313,11 +1313,11 @@ extension KeelStore {
             origin: .chart(symbol: symbol),
             undo: { @MainActor [weak self] in
                 guard let self else { return }
-                try? await self.addOrReplaceAlertRule(existing)
+                try? await self.restoreAlert(existing, insteadOf: updated)
             },
             redo: { @MainActor [weak self] in
                 guard let self else { return }
-                try? await self.addOrReplaceAlertRule(updated)
+                try? await self.restoreAlert(updated, insteadOf: existing)
             }
         )
         await refreshT16UndoAndWatchlists()
@@ -1384,7 +1384,7 @@ extension KeelStore {
             },
             redo: { @MainActor [weak self] in
                 guard let self else { return }
-                try? await self.addOrReplaceAlertRule(created)
+                try? await self.restoreAlert(created, insteadOf: nil)
             }
         )
         await refreshT16UndoAndWatchlists()

@@ -384,6 +384,8 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
     public let missedWhileClosedSummary: String?
     public let sounds: [AlertSoundRecord]
     public let marks: [AlertCrossingMark]
+    /// What is known of the side the alert stands on (A37).
+    public let watch: AlertWatchState
 
     public init(
         id: String,
@@ -413,7 +415,8 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
         missedWhileClosedSummary: String? = nil,
         sounds: [AlertSoundRecord] = [],
         marks: [AlertCrossingMark] = [],
-        allowIndexAlerts: Bool = false
+        allowIndexAlerts: Bool = false,
+        watch: AlertWatchState = AlertWatchState()
     ) throws(DomainScopeError) {
         try subject.validateScope(allowIndexAlerts: allowIndexAlerts)
         let trimmedNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxNoteLength))
@@ -462,6 +465,7 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
         self.missedWhileClosedSummary = missedWhileClosedSummary
         self.sounds = sounds
         self.marks = marks
+        self.watch = watch
     }
 
     public init(from decoder: any Decoder) throws {
@@ -496,7 +500,8 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
             missedWhileClosedSummary: try c.decodeIfPresent(String.self, forKey: .missedWhileClosedSummary),
             sounds: try c.decodeIfPresent([AlertSoundRecord].self, forKey: .sounds) ?? [],
             marks: try c.decodeIfPresent([AlertCrossingMark].self, forKey: .marks) ?? [],
-            allowIndexAlerts: allowIndex
+            allowIndexAlerts: allowIndex,
+            watch: try c.decodeIfPresent(AlertWatchState.self, forKey: .watch) ?? AlertWatchState()
         )
     }
 
@@ -529,6 +534,7 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(missedWhileClosedSummary, forKey: .missedWhileClosedSummary)
         try c.encode(sounds, forKey: .sounds)
         try c.encode(marks, forKey: .marks)
+        try c.encode(watch, forKey: .watch)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -538,7 +544,7 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
         case lastTriggeredBarTimestamp, lastEvaluatedTradeDate
         case runningSessionHigh, runningSessionLow, runningExtremeTradeDate
         case lastHaltedState, seenHeadlineIds, lastFiredReminderTradeDate
-        case missedWhileClosedSummary, sounds, marks
+        case missedWhileClosedSummary, sounds, marks, watch
     }
 
     // MARK: - Queries
@@ -756,7 +762,8 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
             missedWhileClosedSummary: startsFresh ? nil : missedWhileClosedSummary,
             sounds: startsFresh ? [] : sounds,
             marks: startsFresh ? [] : marks,
-            allowIndexAlerts: allowIndexAlerts
+            allowIndexAlerts: allowIndexAlerts,
+            watch: startsFresh ? AlertWatchState() : watch
         )
     }
 
@@ -830,7 +837,8 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
         lastFiredReminderTradeDate: TradeDate?? = nil,
         missedWhileClosedSummary: String?? = nil,
         sounds: [AlertSoundRecord]? = nil,
-        marks: [AlertCrossingMark]? = nil
+        marks: [AlertCrossingMark]? = nil,
+        watch: AlertWatchState? = nil
     ) -> AlertRule {
         let resolvedEnabled = isEnabled ?? self.isEnabled
         let resolvedOffReason: AlertOffReason?
@@ -869,7 +877,8 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
             missedWhileClosedSummary: missedWhileClosedSummary ?? self.missedWhileClosedSummary,
             sounds: sounds ?? self.sounds,
             marks: marks ?? self.marks,
-            allowIndexAlerts: true
+            allowIndexAlerts: true,
+            watch: watch ?? self.watch
         )) ?? self
     }
 }
