@@ -66,6 +66,7 @@ A46	fix(alerts): write an alert without a trap	ui
 A52	feat(app): keep a log that explains a fault afterwards	ui
 A47	fix(app): repair menus, keyboard, VoiceOver, settings and the lock	ui
 A53	feat(app): log what passes between Keel and IB Gateway and let a person note a problem	ui
+A54	fix(app): let Return take the symbol that was typed, also before IBKR has answered	ui
 A48	feat(app): show fractions of a share	ui
 A49	feat(app): keep the data of each account apart	ui
 A50	feat(app): take Keel to another Mac in one file	ui

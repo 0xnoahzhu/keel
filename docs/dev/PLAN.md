@@ -913,6 +913,19 @@ The owner, 2026-12-23: "Is there a log too? That makes it easier to analyse prob
 - **Pictures:** `problem`, `problem-noted`, `menu-help`.
 - **Not yours:** `design/`; the settings of IB Gateway's own log.
 
+### A54 — Return Takes What Stands in the Field (`ui`, after `A45`, `A47`)
+- **Goal:** a symbol that is typed and confirmed with Return in one go is the one that is opened or added, however late IBKR answers.
+- **Found on 2026-12-23** by typing without a pause (`AppUser.pressQuickly`): "V" and Return adds VIX to a list, and opens VIX from the search panel, because Keel knows VIX already and Visa only when IBKR has answered. "MU" and Return in the search panel does nothing at all: no row is highlighted yet, the Return is lost and the panel stays open. The simulated market answers at once, so nobody saw it; a real Gateway answers one search a second. Only the add field of a list remembers a Return (`addWhenFoundQuery`), and only while it has no row at all.
+- **Read:** `CommandPalettePopover`, `CommandPaletteViewModel`, `ListPaneView`, `AddSymbolPopover`, `commitWatchlistAddSymbol` and `commitAddWhenFound`, `ChartsAddSymbolPopover` and `commitChartsAddSymbol`, in `SettingsViewModel` the search of the lock stocks and the field of the market strip, `MarketHub.search`, the reports of `A40` and `A47`.
+- **How:** one rule in one place of `KeelCore`, and all five fields ask it.
+  1. When the highlight has been moved since the last letter, by an arrow key or the pointer, Return takes the highlighted row.
+  2. Otherwise it takes the row whose symbol is exactly the text. When there is none and the answer for this text is still on its way (also while the question waits for its turn or for the rest after the last letter), the Return is remembered, and the field shows that Keel is still searching, in the words it has for that.
+  3. When the answer comes, the exact symbol is taken, or else the first row that can be taken. An answer that names nothing leaves the field as it is, with its sentence.
+  4. A remembered Return ends with the next letter, any other key, a click, the closing of the field, the lock, a lost connection, a refused search, and after five seconds on the clock of the store. After that nothing opens and nothing is added by itself.
+  5. A typed order whose symbol Keel does not know yet ("buy 10 mu 110") opens the order window with it when IBKR has named the contract. An order is never sent from the panel.
+- **Tests:** in each of the five fields, with the keys struck in one go: a symbol that begins another one Keel knows; one that Keel does not know; an answer that comes late, never, refused, and after the text has changed; an arrow key and then Return; Esc while Keel waits. One test with a broker that takes a second for each search, as the Gateway does.
+- **Not yours:** the ranking and the look of the results; `design/`.
+
 ### A22 — The Boundary Is Shut (`ui`, after `A17` to `A21`)
 - **Goal:** The compiler and the tests keep the invented market below the broker.
 - **Points:**
