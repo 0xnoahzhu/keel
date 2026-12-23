@@ -1530,7 +1530,7 @@ struct OrderReviewTests {
             "Sent with it as attached orders, good till cancelled: Sell stop 180.32, then limit 180.32 and Sell limit 191.36. "
                 + "When one fills, the other is cancelled. Once reached, the stop sells at 180.32 or higher only. "
                 + "If the price falls through it, the order may stay unfilled.",
-            "At the stop: \u{2212}$368.00 \u{00B7} At the target: +$736.00 (Keel estimate from the order's price)"
+            "At the stop: \u{2212}$368.00 \u{00B7} At the target: +$736.00 (Keel estimate from the limit price)"
         ])
         let bracket = try #require(review.previewRequest?.bracket)
         #expect(bracket.stopPrice == 180.32)

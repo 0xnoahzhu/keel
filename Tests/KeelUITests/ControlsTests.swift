@@ -120,8 +120,14 @@ struct ControlsTests {
         #expect(a11y.popoverAnimationDuration == 0)
         #expect(a11y.appKitLayoutDirection == .rightToLeft)
 
-        let glassPlain = resolveRGB(a11y.glassFill(for: .capsule, isOffscreen: false), appearanceName: .darkAqua)
-        #expect(glassPlain.a == 1.0)
+        for kind in [KeelGlassKind.sidebarPane, .inspectorPane, .menu, .popover, .alert] {
+            for name in [NSAppearance.Name.darkAqua, .aqua] {
+                #expect(resolveRGB(a11y.glassFill(for: kind, isOffscreen: false), appearanceName: name).a == 1.0, "\(kind)")
+            }
+        }
+        // A well of the toolbar lies on the plain page: nothing shows through it, and it is the same in every contrast.
+        let well = resolveRGB(a11y.glassFill(for: .capsule, isOffscreen: false), appearanceName: .darkAqua)
+        #expect(well.a == resolveRGB(standard.glassFill(for: .capsule, isOffscreen: false), appearanceName: .darkAqua).a)
         let borderStrong = resolveRGB(a11y.glassBorderRing, appearanceName: .darkAqua)
         let borderStd = resolveRGB(standard.glassBorderRing, appearanceName: .darkAqua)
         #expect(borderStrong.a > borderStd.a)

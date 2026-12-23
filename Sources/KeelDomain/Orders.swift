@@ -60,7 +60,7 @@ public enum TimeInForce: String, Sendable, Hashable, Codable, CaseIterable {
 
     public var note: String {
         switch self {
-        case .day: return "Cancelled at the end of today's session."
+        case .day: return "Cancelled at the end of today’s session."
         case .gtc: return "Stays until it fills or you cancel it."
         case .ioc: return "Fills what it can at once, cancels the rest."
         case .fok: return "Options only: fills in full at once or is cancelled."

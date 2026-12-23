@@ -1906,7 +1906,8 @@ internal enum ChartOverlays {
                 leadX += 13.0
             }
             let align: NSTextAlignment = pill.id == timePillId ? .center : .left
-            let textRect = CGRect(x: leadX, y: pill.rect.minY, width: max(0, pill.rect.maxX - 2.5 - leadX), height: pill.rect.height)
+            let textRect = pill.id == timePillId
+                ? pill.rect : CGRect(x: leadX, y: pill.rect.minY, width: max(0, pill.rect.maxX - 2.5 - leadX), height: pill.rect.height)
             KeelTypography.drawSingleLine(pill.primaryText, in: textRect, font: font, color: ink, alignment: align)
         }
     }
@@ -2396,7 +2397,7 @@ internal enum ChartOverlays {
     ) -> ResolvedAxisPill {
         let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
         // 120 pt, and wider only for a text that needs it.
-        let pillW = min(timeAxisRect.width, max(120.0, KeelTypography.measureSingleLine(text, font: font).width + 10.0))
+        let pillW = min(timeAxisRect.width, max(120.0, KeelTypography.measureSingleLine(text, font: font).width + 4.0))
         let left = ChartMath.clamp(centerX - pillW * 0.5, timeAxisRect.minX, max(timeAxisRect.minX, timeAxisRect.maxX - pillW))
         let rect = CGRect(x: left, y: timeAxisRect.minY + 1.0, width: pillW, height: min(17.0, timeAxisRect.height))
         return ResolvedAxisPill(
