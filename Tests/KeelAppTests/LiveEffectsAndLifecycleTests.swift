@@ -672,10 +672,6 @@ struct LiveEffectsAndLifecycleTests {
         let stuckToken = store2.diskStore.beginWriteScope()
         defer { store2.diskStore.endWriteScope(stuckToken) }
 
-        // Wait until `LockScreenViewModel.start()` has parked its initial 1-second timer sleeper before recording baseline sleepers.
-        await clock2.waitForSleepers(atLeast: 1)
-        let sleepersBeforeQuit2 = clock2.pendingSleeperCount
-
         var quitOutcome2: WorkspaceTerminationOutcome?
         let quitTask2 = Task { @MainActor in
             let res = await app2.performGracefulQuit(maxWriteWait: .seconds(2))
@@ -683,8 +679,13 @@ struct LiveEffectsAndLifecycleTests {
             return res
         }
 
-        // Deterministically wait until the 2-second timeout sleeper is registered on `clock2`.
-        await clock2.waitForSleepers(atLeast: sleepersBeforeQuit2 + 1)
+        // The two seconds of quitting begin when its own sleeper is there. Counting the sleepers is not enough: the timers of the
+        // store come and go meanwhile, and a clock that is moved too early leaves this test waiting for ever.
+        let patience = ContinuousClock.now + .seconds(60)
+        while !clock2.hasSleeper(dueIn: .seconds(2)) {
+            try #require(ContinuousClock.now < patience, "quitting never began to wait")
+            await Task.yield()
+        }
         clock2.advance(by: .milliseconds(900))
         for _ in 0..<10 { await Task.yield() }
         #expect(quitOutcome2 == nil)

@@ -173,6 +173,11 @@ public final class TestClock: KeelClock, Sendable {
         state.withLock { $0.elapsed }
     }
 
+    /// Whether somebody sleeps who wakes exactly `duration` from now. How many sleep says little while others come and go.
+    public func hasSleeper(dueIn duration: Duration) -> Bool {
+        state.withLock { state in state.sleepers.contains { $0.deadline == state.elapsed + duration } }
+    }
+
     /// Number of tasks currently suspended inside `sleep(for:)`.
     public var pendingSleeperCount: Int {
         state.withLock { $0.sleepers.count }
