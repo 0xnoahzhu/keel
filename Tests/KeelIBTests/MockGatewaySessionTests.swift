@@ -234,7 +234,7 @@ struct MockGatewaySessionTests {
     func dictionary() {
         #expect(WireDictionary.tableFaults == [])
         #expect(WireDictionary.requestNames.count == 68)
-        #expect(WireDictionary.eventNames.count == 71)
+        #expect(WireDictionary.eventNames.count == 72)
     }
 
     /// The mock is only worth something when it does not simply agree with whatever the client writes.

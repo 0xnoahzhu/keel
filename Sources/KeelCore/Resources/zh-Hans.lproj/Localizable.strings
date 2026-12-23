@@ -3679,3 +3679,27 @@
 "lock.message.notReset" = "钥匙串没有响应。未重设任何内容。";
 "lock.tryAgain" = "重试";
 "phrase.afterReset" = "Keel 已重设。重新连接后即可再次看到你的账户。";
+
+/* A33: orders and the connection */
+"settings.gateway.unread" = "无法识别的消息";
+"settings.gateway.unread.help" = "IB Gateway 发来了这些消息，但 Keel 不认识其类型或无法读取，因此已略过。";
+"review.fact.changeRefused" = "IBKR 拒绝了改单：%@。订单保持不变。";
+"review.fact.changeUnconfirmed" = "IBKR 尚未确认改单。";
+"review.fact.listShows" = "订单列表显示的是 IBKR 实际挂着的订单。";
+"review.fact.answerLost" = "IBKR 答复之前连接中断了。";
+"review.fact.orderUnknown" = "不确定订单是否已送达。";
+"review.fact.changeUnknown" = "不确定改单是否已送达。";
+"review.fact.looksLater" = "连接恢复后 Keel 会核对。";
+"review.fact.exerciseUnknown" = "持仓会显示行权指令是否已送达。";
+"review.fact.orderNotArrived" = "订单未送达 IBKR，没有下单。";
+"review.fact.changeNotArrived" = "改单未送达 IBKR，订单保持不变。";
+"review.fact.closeStopped" = "未发送：IBKR 没有及时确认这笔订单已撤销：%@。";
+"review.fact.closeStoppedBecause" = "未发送：这笔订单无法撤销：%@。原因：%@。";
+"review.fact.closeStoppedFilled" = "未发送：这笔订单在此期间已成交，持仓已经改变：%@。";
+"review.fact.cancelledBefore" = "在此之前已撤销，不再有效：%@。";
+"review.fact.endedBeforeChange" = "改单送达之前，订单已经结束。";
+"review.fact.noAnswer" = "IB Gateway 没有及时答复。";
+"notifications.fact.orderNotArrived" = "有一笔订单未送达 IBKR";
+"notifications.fact.sample.notChanged" = "未改单：%@";
+"review.fact.accountNotInDollars" = "这个账户以 %@ 计价。";
+"review.fact.dollarsOnly" = "Keel 只支持以美元计价的账户。";

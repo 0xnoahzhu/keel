@@ -3679,3 +3679,27 @@
 "lock.message.notReset" = "The Keychain does not answer. Nothing was reset.";
 "lock.tryAgain" = "Try Again";
 "phrase.afterReset" = "Keel was reset. Reconnect to see your account again.";
+
+/* A33: orders and the connection */
+"settings.gateway.unread" = "Messages not understood";
+"settings.gateway.unread.help" = "IB Gateway sent them and Keel left them out: it does not know their kind or could not read them.";
+"review.fact.changeRefused" = "IBKR refused the change: %@. The order stays as it was.";
+"review.fact.changeUnconfirmed" = "IBKR has not confirmed the change.";
+"review.fact.listShows" = "The list of orders shows what works at IBKR.";
+"review.fact.answerLost" = "The connection broke before IBKR answered.";
+"review.fact.orderUnknown" = "It is not known whether the order arrived.";
+"review.fact.changeUnknown" = "It is not known whether the change arrived.";
+"review.fact.looksLater" = "Keel looks for it when the connection is back.";
+"review.fact.exerciseUnknown" = "The position shows whether the exercise arrived.";
+"review.fact.orderNotArrived" = "The order did not reach IBKR. Nothing was placed.";
+"review.fact.changeNotArrived" = "The change did not reach IBKR. The order stays as it was.";
+"review.fact.closeStopped" = "Not sent: IBKR did not confirm in time that this order is cancelled: %@.";
+"review.fact.closeStoppedBecause" = "Not sent: this order could not be cancelled: %@. The reason: %@.";
+"review.fact.closeStoppedFilled" = "Not sent: this order was filled meanwhile, so the position has changed: %@.";
+"review.fact.cancelledBefore" = "Cancelled before that, and no longer working: %@.";
+"review.fact.endedBeforeChange" = "The order ended before the change arrived.";
+"review.fact.noAnswer" = "IB Gateway did not answer in time.";
+"notifications.fact.orderNotArrived" = "An order did not reach IBKR";
+"notifications.fact.sample.notChanged" = "%@ not changed";
+"review.fact.accountNotInDollars" = "This account is kept in %@.";
+"review.fact.dollarsOnly" = "Keel works with accounts in US dollars only.";

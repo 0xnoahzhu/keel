@@ -6,7 +6,8 @@ import KeelWire
 /// the account values (every three minutes), the live profit and loss, and the clock of the last delivery.
 ///
 /// Every tag is optional: a real Gateway leaves out `Leverage` and `DayTradesRemaining` (`GATEWAY-FACTS.md`). Rows in other
-/// currencies than USD and BASE are not read. The cushion is computed, because one source gives it as a fraction and another in percent.
+/// currencies than USD and BASE are not read, except the one that says what the account is kept in: then there are no figures at all,
+/// because every amount of it, and `BASE` too, would be in that currency. The cushion is computed, because one source gives it as a fraction and another in percent.
 public struct IBAccountAggregator: Sendable {
     private struct Key: Hashable, Sendable {
         let tag: String
@@ -15,6 +16,10 @@ public struct IBAccountAggregator: Sendable {
 
     private var rows: [Key: RawIBAccountTagValue] = [:]
     private var order: [Key] = []
+    /// What came since the account was asked for again.
+    private var listed: Set<Key>?
+    /// The currency the account is kept in, when it is not the US dollar.
+    public private(set) var foreignCurrency: String?
     public private(set) var livePnL = LiveAccountPnLUpdate()
     public private(set) var updatedAt: Date?
     public let accountId: String
@@ -51,18 +56,37 @@ public struct IBAccountAggregator: Sendable {
 
     private mutating func store(key raw: String, value: String, currency: String, at now: Date) {
         let currency = currency.trimmingCharacters(in: .whitespaces).uppercased()
-        guard currency.isEmpty || currency == "USD" || currency == "BASE" else { return }
+        guard currency.isEmpty || currency == "USD" || currency == "BASE" else {
+            if raw.caseInsensitiveCompare("NetLiquidation") == .orderedSame { foreignCurrency = currency }
+            return
+        }
         let tag = raw.replacingOccurrences(of: "$LEDGER-", with: "").trimmingCharacters(in: .whitespaces)
         let key = Key(tag: tag.uppercased(), currency: currency)
         if rows[key] == nil { order.append(key) }
         rows[key] = RawIBAccountTagValue(key: tag, value: value, currency: currency)
+        if key.tag == "NETLIQUIDATION", currency == "USD" { foreignCurrency = nil }
+        listed?.insert(key)
         updatedAt = now
+    }
+
+    /// A new connection sends the account anew: what it does not name any more at `endList` is gone.
+    mutating func beginList() { listed = [] }
+
+    /// Nothing is sent anew after all: IB kept its subscriptions.
+    mutating func keepList() { listed = nil }
+
+    mutating func endList() {
+        guard let listed else { return }
+        self.listed = nil
+        order.removeAll { !listed.contains($0) }
+        rows = rows.filter { listed.contains($0.key) }
     }
 
     /// Whether enough has come to show an account at all.
     public var hasFigures: Bool { order.contains { $0.tag.hasPrefix("NETLIQUIDATION") } }
 
     public func figures(postExpirationDate: TradeDate? = nil) throws(DomainScopeError) -> AccountFigures {
+        if let foreignCurrency { throw .unsupportedCurrency(foreignCurrency) }
         let wall = updatedAt.map { EasternWallTime(date: $0) }
         return try AccountProjection.normalizeIBAccountTags(
             accountId: accountId,
@@ -92,8 +116,26 @@ struct IBPositionBook {
     let accountId: String
     private(set) var rows: [Int: Row] = [:]
     private var order: [Int] = []
+    /// The positions named since the list was asked for. `nil` when it is complete.
+    private var listed: Set<Int>? = []
 
     init(accountId: String) { self.accountId = accountId }
+
+    /// The positions are asked for anew: the answer replaces what is here.
+    mutating func beginList() { listed = [] }
+
+    /// Nothing is sent anew after all: IB kept its subscriptions.
+    mutating func keepList() { listed = nil }
+
+    /// The list is complete. A position it did not name is gone. Returns whether there was one.
+    mutating func endList() -> Bool {
+        guard let listed else { return false }
+        self.listed = nil
+        let count = order.count
+        order.removeAll { !listed.contains($0) }
+        rows = rows.filter { listed.contains($0.key) }
+        return order.count != count
+    }
 
     /// The conIds of the positions that are open, in the order they came.
     var openConIds: [Int] { order.filter { rows[$0].map { $0.size != 0 } ?? false } }
@@ -128,7 +170,8 @@ struct IBPositionBook {
     }
 
     private mutating func store(_ contract: IBWireContract, size: Decimal, change: (inout Row) -> Void) {
-        guard let conId = contract.conId.map(Int.init), conId > 0 else { return }
+        guard let conId = contract.conId.map(Int.init), conId > 0, IBContractMapper.isInScope(contract) else { return }
+        listed?.insert(conId)
         if rows[conId] == nil { order.append(conId) }
         var row = rows[conId] ?? Row(contract: contract, size: size, averageCost: 0)
         row.contract = contract

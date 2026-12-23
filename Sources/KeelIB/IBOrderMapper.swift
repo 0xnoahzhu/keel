@@ -452,6 +452,28 @@ public enum IBOrderMapper {
         return changed
     }
 
+    /// Whether `echo` still shows an order as it was before a change: everything the change touches has its old value. IB answers a
+    /// change it refuses with the unchanged order first, and says no later.
+    static func isUnchanged(_ echo: IBWireOrder, by change: IBOrderRegistry.Entry.Change) -> Bool {
+        func parts(_ wire: IBWireOrder) -> [String] {
+            let order = sanitized(wire)
+            let numbers = [
+                order.lmtPrice, order.auxPrice, order.trailingPercent, order.lmtPriceOffset, order.percentOffset, order.triggerPrice,
+                order.adjustedStopPrice, order.displaySize.map(Double.init)
+            ].map { $0.map { String($0) } ?? "" }
+            return numbers + [
+                order.totalQuantity.map { "\($0)" } ?? "", order.tif ?? "", order.goodTillDate ?? "", order.adjustedOrderType ?? ""
+            ]
+        }
+        let (old, new, now) = (parts(change.old), parts(change.new), parts(echo))
+        let touched = old.indices.filter { old[$0] != new[$0] }
+        guard touched.isEmpty else { return touched.allSatisfy { now[$0] == old[$0] } }
+        // The stop of a trailing order also moves by itself: only when nothing else changes does it say anything.
+        guard let before = change.old.trailStopPrice, let after = change.new.trailStopPrice, before != after,
+              let stop = echo.trailStopPrice else { return false }
+        return abs(stop - before) < abs(stop - after)
+    }
+
     /// A reported order made fit to be sent again.
     static func sanitized(_ wire: IBWireOrder) -> IBWireOrder {
         let type = OrderMenuEntryId.canonicalAPIOrderType(wire.orderType)

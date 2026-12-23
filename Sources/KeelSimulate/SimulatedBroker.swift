@@ -58,6 +58,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var isExplicitlyDisconnected: Bool = false
     private var isReadOnly: Bool = false
 
+    private var orderMishap: OrderMishap?
+    private var lostAnswers: [(id: String, isChange: Bool, hasArrived: Bool)] = []
     private var outageLostTick: Int?
     private var outageLostAt: Date?
     private var outageRetryAttempts: Int = 0
@@ -305,6 +307,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     public func connect() async throws {
         if !isConnectionUp && outageLostTick != nil && !isExplicitlyDisconnected {
             await performOutageRecovery()
+            resolveLostAnswers()
             startTickerLoopIfNeeded()
             return
         }
@@ -747,7 +750,67 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         return computeWhatIfPreview(for: sanitizeAndSnapOrderRequest(request))
     }
 
+    /// What goes wrong with the next order or the next change. A test sets it.
+    public enum OrderMishap: Sendable, Equatable {
+        case refused(code: Int, reason: String)
+        /// The connection breaks before the answer comes.
+        case answerLost(arrives: Bool)
+    }
+
+    /// Says something to the app that the simulation would not say by itself: a late refusal, the commission of a fill.
+    public func say(_ events: [BrokerEvent]) { eventHub.publish(events) }
+
+    public func meetNextOrder(with mishap: OrderMishap) { orderMishap = mishap }
+
     public func placeOrder(_ request: BrokerOrderRequest) async throws -> Order {
+        guard let mishap = orderMishap else { return try place(request) }
+        orderMishap = nil
+        catchUpAutomaticClockIfDue()
+        try validateTradingGatesAndRequest(request)
+        switch mishap {
+        case .refused(let code, let reason):
+            let gone = currentOpenOrdersList()
+            eventHub.publish(try cancelSuperseded(request.cancelsWorkingOrderIds, at: currentSimulationTimestamp(forTick: currentTick)))
+            let cancelled = gone.filter { order in !currentOpenOrdersList().contains { $0.id == order.id } }
+            guard !cancelled.isEmpty else { throw BrokerError.orderRejected(code: code, reason: reason) }
+            throw BrokerError.closeRefused(code: code, reason: reason, cancelled: cancelled)
+        case .answerLost(let arrives):
+            let id = arrives ? try place(request).id : allocateRecordId(prefix: "k")
+            throw await loseAnswer(id, isChange: false, arrives: arrives)
+        }
+    }
+
+    public func modifyOrder(id: String, patch: BrokerOrderPatch) async throws -> Order {
+        guard let mishap = orderMishap else { return try change(id: id, patch: patch) }
+        orderMishap = nil
+        switch mishap {
+        case .refused(let code, let reason):
+            throw BrokerError.changeRefused(id: id, code: code, reason: reason)
+        case .answerLost(let arrives):
+            if arrives { _ = try change(id: id, patch: patch) }
+            throw await loseAnswer(id, isChange: true, arrives: arrives)
+        }
+    }
+
+    private func loseAnswer(_ id: String, isChange: Bool, arrives: Bool) async -> BrokerError {
+        lostAnswers.append((id, isChange, arrives))
+        await setConnectionUp(false)
+        return .answerUnknown(id: id, isChange: isChange)
+    }
+
+    /// The lists of the new connection tell what became of every order whose answer was lost.
+    private func resolveLostAnswers() {
+        let answers = lostAnswers
+        lostAnswers = []
+        eventHub.publish(answers.map { lost in
+            let order = (currentOpenOrdersList() + completedOrderRecords.map(\.order)).first { $0.id == lost.id }
+            return .sentOrderResolved(
+                orderId: lost.id, isChange: lost.isChange, hasArrived: lost.hasArrived, order: lost.hasArrived || lost.isChange ? order : nil
+            )
+        })
+    }
+
+    private func place(_ request: BrokerOrderRequest) throws -> Order {
         catchUpAutomaticClockIfDue()
         try validateTradingGatesAndRequest(request)
 
@@ -892,30 +955,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             throw BrokerError.scopeViolation(error)
         }
 
-        // Request cancellation of any working orders explicitly superseded by a close order (`core.js` line 468),
-        // skipping foreign-client orders and held bracket children (which cancel with their parent).
-        var eventsToEmit: [BrokerEvent] = []
-        if !normalizedRequest.cancelsWorkingOrderIds.isEmpty {
-            let cancelIds = Set(normalizedRequest.cancelsWorkingOrderIds)
-            for idx in workingEntries.indices {
-                let candidate = workingEntries[idx].order
-                let matchesId = cancelIds.contains(candidate.id) || cancelIds.contains("\(candidate.orderId)")
-                if matchesId,
-                   candidate.status.isWorking,
-                   candidate.clientId == clientId,
-                   !workingEntries[idx].isHeldForParent,
-                   workingEntries[idx].cancelRequestedTick == nil {
-                    let pending = SimulatedOrderMatcher.copyOrder(
-                        candidate,
-                        status: .pendingCancel
-                    )
-                    workingEntries[idx].order = pending
-                    workingEntries[idx].cancelRequestedTick = currentTick
-                    workingEntries[idx].pendingMarginRejectReason = nil
-                    eventsToEmit.append(.orderUpdated(pending))
-                }
-            }
-        }
+        // A closing order leaves only when the orders it takes the place of are gone.
+        var eventsToEmit = try cancelSuperseded(normalizedRequest.cancelsWorkingOrderIds, at: now)
 
         workingEntries.append(
             SimulatedWorkingOrderEntry(
@@ -1024,7 +1065,38 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         return placedOrder
     }
 
-    public func modifyOrder(id: String, patch: BrokerOrderPatch) async throws -> Order {
+    /// Cancels the orders a closing order takes the place of and has them confirmed at once. Orders of other programs and those held
+    /// for an entry stay (they go with their entry). One that filled since the closing order was made stops it: the position it was
+    /// made for is not there any more.
+    private func cancelSuperseded(_ names: [String], at now: Date) throws(BrokerError) -> [BrokerEvent] {
+        let names = Set(names)
+        guard !names.isEmpty else { return [] }
+        func isNamed(_ order: Order) -> Bool {
+            order.clientId == clientId && (names.contains(order.id) || names.contains("\(order.orderId)"))
+        }
+        if let filled = completedOrderRecords.first(where: { isNamed($0.order) && $0.outcome == .filled }) {
+            throw .closeStopped(blocking: filled.order, reason: nil, cancelled: [])
+        }
+        var events: [BrokerEvent] = []
+        for place in workingEntries.indices {
+            let order = workingEntries[place].order
+            guard isNamed(order), order.status.isWorking, !workingEntries[place].isHeldForParent else { continue }
+            let cancelled = SimulatedOrderMatcher.copyOrder(order, status: .cancelled, whyHeld: .some(nil))
+            workingEntries[place].order = cancelled
+            workingEntries[place].cancelRequestedTick = nil
+            workingEntries[place].pendingMarginRejectReason = nil
+            let words = "Cancelled by Trader"
+            completedOrderRecords.removeAll { $0.id == order.id }
+            completedOrderRecords.insert(CompletedOrder(order: cancelled, completedAt: now, outcome: .cancelled, statusText: words), at: 0)
+            events += [
+                .orderUpdated(SimulatedOrderMatcher.copyOrder(order, status: .pendingCancel)), .orderUpdated(cancelled),
+                .orderCancelled(orderId: order.id, reason: words, timestamp: now)
+            ]
+        }
+        return events
+    }
+
+    private func change(id: String, patch: BrokerOrderPatch) throws -> Order {
         catchUpAutomaticClockIfDue()
         try requireTradingAllowed()
 
@@ -1639,6 +1711,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             isExplicitlyDisconnected = false
             if outageLostTick != nil {
                 await performOutageRecovery()
+                resolveLostAnswers()
             } else {
                 isConnectionUp = true
                 let conn = buildConnectionState()

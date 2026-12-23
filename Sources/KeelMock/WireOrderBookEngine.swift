@@ -111,7 +111,7 @@ public struct WireOrderBookEngine: Sendable {
     public private(set) var working: [WireBookedOrder]
     /// Oldest first.
     public private(set) var finished: [WireBookedOrder]
-    public private(set) var fills: [WireFill]
+    public internal(set) var fills: [WireFill]
     public private(set) var positions: [WirePosition]
     public private(set) var realizedToday: Double
     public private(set) var cash = 0.0
@@ -834,5 +834,9 @@ public struct WireOrderBookEngine: Sendable {
     /// Positions with nothing left in them are told once and then forgotten.
     mutating func forgetEmptyPositions() {
         positions.removeAll { $0.quantity == 0 }
+    }
+
+    mutating func forgetPosition(_ conId: Int) {
+        positions.removeAll { $0.conId == conId }
     }
 }

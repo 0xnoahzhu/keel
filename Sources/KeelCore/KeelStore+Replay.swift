@@ -74,7 +74,8 @@ public final class ReplayHistorySource: ReplayDataSource {
         loadTask?.cancel()
         loadTask = Task { [weak self] in
             guard let self, let store = self.store, store.isStarted else { return }
-            let executions = await store.broker.executions(lastNDays: 1)
+            // The new trade date has begun, so the one that is over is the second of two days.
+            let executions = await store.broker.executions(lastNDays: 2)
             let today = SessionSchedule.usEquities.tradeDate(at: store.clock.now)
             guard !Task.isCancelled else { return }
             _ = try? await store.orderLedger.recordGatewayExecutions(

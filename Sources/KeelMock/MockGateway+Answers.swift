@@ -97,6 +97,7 @@ extension MockGateway {
         case "PositionsRequest":
             sessions[id]?.followsPositions = true
             for position in book.positions { send(self.position(position), to: id) }
+            for bond in bonds.keys.sorted() { if let position = bonds[bond] { send(position, to: id) } }
             send(WireMessage("PositionEnd"), to: id)
         case "CancelPositions": sessions[id]?.followsPositions = false
         case "PositionsMultiRequest":
@@ -173,6 +174,11 @@ extension MockGateway {
 
     private func contractDetails(_ request: WireMessage, _ reqId: Int, on id: Int) {
         let contract = request.group("contract") ?? WireMessage("Contract")
+        if let bond = bonds[contract.integer("conId") ?? 0]?.group("contract") {
+            send(WireMessage("BondContractData", ["reqId": reqId, "contract": bond, "contractDetails": WireMessage("ContractDetails")]), to: id)
+            send(WireMessage("ContractDataEnd", ["reqId": reqId]), to: id)
+            return
+        }
         switch market.find(contract, serverVersion: sessions[id]?.version ?? 0, at: clock.now) {
         case .refused(let code, let text):
             refuse(id, reqId, code, text)

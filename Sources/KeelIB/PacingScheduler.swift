@@ -4,10 +4,18 @@ import KeelWire
 
 /// Priority lane for general outbound IB wire messages.
 public enum IBPacingPriority: Sendable, Hashable {
-    /// Reserved for liveness probes (`reqCurrentTime` / `reqCurrentTimeInMillis`) so heartbeats never starve behind bulk requests.
+    /// Orders, cancellations and exercises, and the liveness probes (`reqCurrentTime` / `reqCurrentTimeInMillis`): they go before
+    /// everything that waits.
     case critical
-    /// All standard outbound trading, market-data, contract, and account requests.
+    /// All other requests: market data, contracts, account.
     case standard
+
+    public init(of request: IBRequest) {
+        switch request {
+        case .placeOrder, .cancelOrder, .reqGlobalCancel, .exerciseOptions, .reqCurrentTime, .reqCurrentTimeInMillis: self = .critical
+        default: self = .standard
+        }
+    }
 }
 
 /// Configuration for `PacingScheduler` (`PLAN.md` §1.6, `T11`, `IB-INTERFACES.md` §3–4, `GATEWAY-FACTS.md`).
@@ -18,6 +26,8 @@ public struct IBPacingConfiguration: Sendable, Equatable {
     public var minimumMessagesPerSecond: Int
     /// Sliding window length for the general message rate limiter (`1.0 s`).
     public var generalWindowSeconds: TimeInterval
+    /// After so much time without an error `100` a halved rate doubles again, up to the initial one.
+    public var rateRecoverySeconds: TimeInterval = 10
 
     /// Maximum weighted historical requests permitted in any 10-minute rolling window (`60`; `BID_ASK` counts `2×`).
     public var maxHistoryWeightPer10Min: Int
@@ -230,6 +240,9 @@ public actor PacingScheduler {
     // General rate limiter state
     public private(set) var currentMaxMessagesPerSecond: Int
     public private(set) var rateHalvingCount: Int = 0
+    /// When the rate was halved or doubled last. `nil` while it is the initial one.
+    private var rateChangedAt: Date?
+    private var rateHalvedAt: Date?
     private var sentGeneralTimestamps: [Date] = []
     private var criticalGeneralWaiters: [GeneralWaiter] = []
     private var standardGeneralWaiters: [GeneralWaiter] = []
@@ -274,12 +287,8 @@ public actor PacingScheduler {
         } else if case .reqMatchingSymbols = request {
             try await acquireSymbolSearchSlot()
             try await acquireGeneralSlot(priority: .standard)
-        } else if case .reqCurrentTime = request {
-            try await acquireGeneralSlot(priority: .critical)
-        } else if case .reqCurrentTimeInMillis = request {
-            try await acquireGeneralSlot(priority: .critical)
         } else {
-            try await acquireGeneralSlot(priority: .standard)
+            try await acquireGeneralSlot(priority: IBPacingPriority(of: request))
         }
     }
 
@@ -324,9 +333,18 @@ public actor PacingScheduler {
         }
     }
 
-    /// Halves `currentMaxMessagesPerSecond` upon receiving IB error `100` (`Max rate of messages per second has been exceeded`).
+    /// Halves `currentMaxMessagesPerSecond` upon receiving IB error `100` (`Max rate of messages per second has been exceeded`). The
+    /// errors of one burst come together and are about the same second: they halve it once.
     @discardableResult
     public func noteMaxRateExceeded() -> Int {
+        let now = clock.now
+        recoverMessageRate(asOf: now)
+        if let rateHalvedAt, now.timeIntervalSince(rateHalvedAt) < configuration.generalWindowSeconds {
+            rateChangedAt = now
+            return currentMaxMessagesPerSecond
+        }
+        rateHalvedAt = now
+        rateChangedAt = now
         let halved = max(configuration.minimumMessagesPerSecond, currentMaxMessagesPerSecond / 2)
         currentMaxMessagesPerSecond = halved
         rateHalvingCount += 1
@@ -336,6 +354,8 @@ public actor PacingScheduler {
 
     /// Restores `currentMaxMessagesPerSecond` to `configuration.initialMaxMessagesPerSecond`.
     public func resetMessageRate() {
+        rateChangedAt = nil
+        rateHalvedAt = nil
         currentMaxMessagesPerSecond = configuration.initialMaxMessagesPerSecond
         drainGeneralAndScheduleWake(timerFired: true)
     }
@@ -455,6 +475,7 @@ public actor PacingScheduler {
 
     public func metrics() -> IBPacingMetrics {
         let now = clock.now
+        recoverMessageRate(asOf: now)
         let recentGeneral = sentGeneralTimestamps.filter {
             now.timeIntervalSince($0) + Self.timeComparisonEpsilon < configuration.generalWindowSeconds
         }.count
@@ -514,7 +535,16 @@ public actor PacingScheduler {
         return id
     }
 
+    private func recoverMessageRate(asOf now: Date) {
+        while let since = rateChangedAt, now.timeIntervalSince(since) >= configuration.rateRecoverySeconds {
+            currentMaxMessagesPerSecond = min(configuration.initialMaxMessagesPerSecond, currentMaxMessagesPerSecond * 2)
+            let isFull = currentMaxMessagesPerSecond == configuration.initialMaxMessagesPerSecond
+            rateChangedAt = isFull ? nil : since.addingTimeInterval(max(1, configuration.rateRecoverySeconds))
+        }
+    }
+
     private func pruneGeneralTimestamps(asOf now: Date) {
+        recoverMessageRate(asOf: now)
         let window = configuration.generalWindowSeconds
         sentGeneralTimestamps.removeAll { stamp in
             now.timeIntervalSince(stamp) + Self.timeComparisonEpsilon >= window

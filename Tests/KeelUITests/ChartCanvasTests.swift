@@ -30,7 +30,11 @@ struct ChartCanvasTests {
     private func loadCanonicalNVDA() async throws -> CanonicalNVDADataset {
         let (store, rootDir) = try await KeelStore.makeInMemoryTestStore()
         try await store.start()
-        await store.flushBrokerEvents()
+        // On a busy Mac the first prices arrive a moment after the store has started.
+        for _ in 0..<2_000 where store.equityOrIndexQuote(forSymbol: "NVDA") == nil {
+            try await Task.sleep(for: .milliseconds(5))
+            await store.market.settled()
+        }
 
         guard let contractId = store.equityAndIndexContractIdsBySymbol["NVDA"],
               let contract = store.contractsById[contractId],

@@ -1839,10 +1839,22 @@ struct SimulatedBrokerTests {
                 cancelsWorkingOrderIds: [ownWorking.id, foreignWorking.id, heldChild.id]
             )
         )
+        #expect(hasCompleted(await broker.completedOrders(), id: ownWorking.id, status: .cancelled), "Gone before the closing order leaves.")
         await broker.stepTick()
         #expect(hasCompleted(await broker.completedOrders(), id: ownWorking.id, status: .cancelled))
         #expect(hasOpen(await broker.openOrders(), id: foreignWorking.id, status: .submitted))
         #expect(hasOpen(await broker.openOrders(), id: heldChild.id, status: .preSubmitted, requireChildHold: true))
+
+        // An order that was filled meanwhile has changed the position: the closing order is not sent (A33).
+        let filled = try await broker.placeOrder(BrokerOrderRequest(contract: spy, side: .buy, orderType: "MKT", quantity: 10))
+        for _ in 0..<20 where !hasCompleted(await broker.completedOrders(), id: filled.id, status: .filled) { await broker.stepTick() }
+        let working = await broker.openOrders().map(\.id)
+        await #expect(throws: BrokerError.self) {
+            _ = try await broker.placeOrder(BrokerOrderRequest(
+                contract: spy, side: .sell, orderType: "LMT", quantity: 10, limitPrice: 700, cancelsWorkingOrderIds: [filled.id]
+            ))
+        }
+        #expect(await broker.openOrders().map(\.id) == working)
 
         // 6. `modifyOrder` guards (OPG/Early/Extended->IOC TIF locks, bundled market-order price edit, no-op patch, wrong-side stop, option snap):
         let amendedOpt = try await broker.modifyOrder(id: snappedAbove3.id, patch: BrokerOrderPatch(limitPrice: 3.53))

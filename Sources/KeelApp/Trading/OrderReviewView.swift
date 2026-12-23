@@ -29,6 +29,8 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
 
     private let scrollView = ReviewOverlayScrollView()
     private let documentView = KeelFlippedView()
+    private weak var refusalCard: ReviewRefusalCardView?
+    private weak var shownRefusalCard: ReviewRefusalCardView?
     private lazy var rows = KeptViews(in: documentView)
     private var fill: ((OrderReviewView) -> Void)?
     private var filledWidth: CGFloat = 0
@@ -97,6 +99,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     private func fillDocument(review: OrderReviewViewModel, localizer: Localizer) {
         warningCardsById.removeAll()
         hoursFixButtonsByChoice.removeAll()
+        refusalCard = nil
 
         let totalW = bounds.width > 40 ? bounds.width : 600
         let padX: CGFloat = 20
@@ -295,6 +298,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
             for (choice, btn) in refCard.fixButtonsByChoice {
                 hoursFixButtonsByChoice[choice] = btn
             }
+            refusalCard = refCard
             y += rh + 10
         }
 
@@ -345,6 +349,11 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         super.layout()
         if bounds.width != filledWidth { refill() }
         scrollView.frame = bounds
+        // What IBKR refused must be read, also in a sheet that is too low for the whole review.
+        if refusalCard !== shownRefusalCard {
+            shownRefusalCard = refusalCard
+            if let refusalCard { documentView.scrollToVisible(refusalCard.frame) }
+        }
     }
 }
 
@@ -855,6 +864,9 @@ private final class ReviewRefusalCardView: KeelFlippedView, KeelThemeable {
         self.cannotSendText = cannotSendText
         self.theme = theme
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(fixes.isEmpty ? .staticText : .group)
+        setAccessibilityLabel([refusalText, cannotSendText].compactMap(\.self).joined(separator: " "))
 
         for fix in fixes {
             let choice = fix.id

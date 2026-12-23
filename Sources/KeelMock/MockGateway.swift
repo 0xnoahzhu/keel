@@ -32,6 +32,8 @@ public actor MockGateway {
         public var cancellation = 0.0
         /// Between the two position messages after a fill: without and with the commission in the average cost.
         public var cost = 0.0
+        /// Between a fill and its commission report.
+        public var commission = 0.0
         /// Until the Gateway answers again after its restart.
         public var restart = 0.0
         /// From a depth request to its first row. A cancel in between is ignored, as the real one does.
@@ -115,6 +117,16 @@ public actor MockGateway {
         case silent
         /// Not even the version is answered.
         case mute
+    }
+
+    /// What goes wrong when a request arrives.
+    public enum Interruption: Sendable, Equatable {
+        /// It gets no answer, and has no effect.
+        case silence
+        /// The connection closes, and the request has no effect.
+        case hangUp
+        /// The Gateway does what it was asked, and the connection closes before the client hears of it.
+        case hangUpUnheard
     }
 
     /// One request as it arrived, decoded by the mock's own dictionary.
@@ -223,6 +235,8 @@ public actor MockGateway {
     var hasCompetitor = false
     var scripted: [(name: String, code: Int, text: String)] = []
     var takenClientIds: Set<Int> = []
+    var bonds: [Int: WireMessage] = [:]
+    private var interruptions: [(name: String, kind: Interruption)] = []
     /// What a new connection meets: `nil` when the Gateway answers.
     var connectionError: IBTransportError?
     /// Until when the Gateway is away for its restart.
@@ -241,6 +255,7 @@ public actor MockGateway {
     enum Action {
         case book(WireOrderBookEngine.Step)
         case startDepth(session: Int, reqId: Int)
+        case commission(WireFill)
     }
 
     public init(
@@ -352,6 +367,10 @@ public actor MockGateway {
             unanswered.append((id, message))
             return
         }
+        if let place = interruptions.firstIndex(where: { $0.name == message.name }) {
+            interrupt(interruptions.remove(at: place).kind, message, from: id)
+            return
+        }
         sessions[id]?.messageTimes.removeAll { now.timeIntervalSince($0) >= 1 }
         sessions[id]?.messageTimes.append(now)
         if let count = sessions[id]?.messageTimes.count, count > limits.messagesPerSecond {
@@ -360,6 +379,18 @@ public actor MockGateway {
             return
         }
         answer(message, to: id)
+    }
+
+    private func interrupt(_ kind: Interruption, _ message: WireMessage, from id: Int) {
+        switch kind {
+        case .silence: break
+        case .hangUp: close(id)
+        case .hangUpUnheard:
+            flush()
+            answer(message, to: id)
+            outbox.removeAll { $0.session == id }
+            close(id)
+        }
     }
 
     /// Requests of one name, oldest first.
@@ -531,6 +562,8 @@ public actor MockGateway {
             carryOut(book.take(step, in: market, at: clock.now))
         case .startDepth(let session, let reqId):
             startDepth(reqId, on: session)
+        case .commission(let fill):
+            tellCommission(fill)
         }
     }
 
@@ -651,6 +684,11 @@ public actor MockGateway {
     /// The next request with this name is refused with this error instead of being answered.
     public func refuseNext(_ name: String, code: Int, text: String) {
         scripted.append((name, code, text))
+    }
+
+    /// The next request with this name meets this instead of an answer.
+    public func interruptNext(_ name: String, _ kind: Interruption) {
+        interruptions.append((name, kind))
     }
 
     public func setTiming(_ timing: Timing) { self.timing = timing }

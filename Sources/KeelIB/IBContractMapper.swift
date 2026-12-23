@@ -54,6 +54,14 @@ public enum IBContractMapper {
         return Array(rules.prefix(1))
     }
 
+    /// Whether Keel shows such a contract at all: stocks and ETFs, options and combinations of them, in US dollars. Nothing is asked
+    /// about the others. The legs of a combination do not say what they are.
+    static func isInScope(_ wire: IBWireContract) -> Bool {
+        let currency = wire.currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return ["STK", "OPT", "BAG", ""].contains(wire.secType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
+            && ["USD", ""].contains(currency)
+    }
+
     public static func list(_ commaSeparated: String?) -> [String] {
         (commaSeparated ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() }.filter { !$0.isEmpty }
     }

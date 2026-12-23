@@ -307,7 +307,7 @@ public final class MarketHub {
                 symbolDirectory.registerContract(comp.order.contract, asOf: now)
             }
 
-        case .executionRecorded(let exec):
+        case .executionRecorded(let exec), .executionUpdated(let exec):
             symbolDirectory.registerContract(exec.contract, asOf: now)
 
         case .quoteUpdated(let contractId, let incomingQuote):

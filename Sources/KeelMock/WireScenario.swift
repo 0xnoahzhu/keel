@@ -235,6 +235,8 @@ public struct WireAccount: Sendable, Hashable {
     /// Tags a request for the account summary gets no answer to.
     public var missingInSummary: Set<String>
     public var realizedToday: Double
+    /// The currency the account is kept in: that of `money`, and what `BASE` stands for.
+    public var currency = "USD"
 
     public init(
         money: [String: Double], plain: [String: String], otherCurrencies: [String] = [], missingInSummary: Set<String> = [],

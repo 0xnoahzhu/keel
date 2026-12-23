@@ -652,7 +652,8 @@ public actor OrderLedger {
         roundDecimal(value, scale: 2)
     }
 
-    internal static func normalizeExecId(_ raw: String) -> String {
+    /// The id of a fill without the number of its correction: the same for every report about one fill.
+    public static func normalizeExecId(_ raw: String) -> String {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // IB execution price/split revisions append 2-digit `.01`, `.02`, ... segments (`0000e1a7.67501234.01.02`); strip the 4th numeric revision segment so corrections update in place.
         let parts = trimmed.split(separator: ".", omittingEmptySubsequences: false)

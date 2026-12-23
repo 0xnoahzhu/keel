@@ -25,6 +25,19 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     case scannerNotFound(code: String)
     case scopeViolation(DomainScopeError)
     case gatewayError(code: Int, message: String)
+    /// IBKR refused a change of a working order. The order works on as it was.
+    case changeRefused(id: String, code: Int?, reason: String)
+    /// A change left Keel, and neither an answer nor the list of the open orders shows it.
+    case changeUnconfirmed(id: String)
+    /// An order, or the change of one, left Keel, and the connection broke before IBKR answered. The lists of the next connection
+    /// tell what became of it: `BrokerEvent.sentOrderResolved`.
+    case answerUnknown(id: String, isChange: Bool)
+    /// A closing order was not sent, because an order it takes the place of could not be cancelled. `cancelled` are gone already.
+    case closeStopped(blocking: Order, reason: String?, cancelled: [Order])
+    /// IBKR refused a closing order after the orders it takes the place of had been cancelled.
+    case closeRefused(code: Int?, reason: String, cancelled: [Order])
+    /// The account is not kept in US dollars: every figure of it would be shown in the wrong money.
+    case accountNotInDollars(currency: String)
 
     public static let defaultNotConnectedMessage =
         "Not connected to IB Gateway. Orders cannot be sent until the connection is back."
@@ -69,7 +82,23 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
         case .scopeViolation(let scopeError):
             return scopeError.description
         case .gatewayError(let code, let message):
-            return "IBKR (\(code)): \(message)"
+            // Without a code the sentence is Keel's own.
+            return code == 0 ? message : "IBKR (\(code)): \(message)"
+        case .changeRefused(_, _, let reason):
+            return "IBKR refused the change: \(reason). The order stays as it was."
+        case .changeUnconfirmed:
+            return "IBKR has not confirmed the change. The list of orders shows what works at IBKR."
+        case .answerUnknown(_, let isChange):
+            return isChange
+                ? "The connection broke before IBKR answered. It is not known whether the change arrived. Keel looks for it when the connection is back."
+                : "The connection broke before IBKR answered. It is not known whether the order arrived. Keel looks for it when the connection is back."
+        case .closeStopped(let blocking, _, _):
+            return "Not sent: IBKR has not cancelled order \(blocking.orderId), which would work beside the closing order."
+        case .closeRefused(_, let reason, let cancelled):
+            let ids = cancelled.map { String($0.orderId) }.joined(separator: ", ")
+            return "Rejected by IBKR: \(reason). Cancelled before that: order \(ids)."
+        case .accountNotInDollars(let currency):
+            return "This account is kept in \(currency). Keel works with accounts in US dollars only."
         }
     }
 }
@@ -359,6 +388,8 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
     public let delayedSymbols: [String]
     public let farms: [BrokerDataFarmStatus]
     public let budget: BrokerDataBudget
+    /// Messages of the Gateway that Keel does not know or could not read, and left out.
+    public let unreadMessages: Int
 
     public init(
         host: String = "127.0.0.1",
@@ -378,7 +409,8 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         usOptionsPermissionLabel: String? = nil,
         delayedSymbols: [String] = ["F", "PFE"],
         farms: [BrokerDataFarmStatus] = [],
-        budget: BrokerDataBudget = BrokerDataBudget()
+        budget: BrokerDataBudget = BrokerDataBudget(),
+        unreadMessages: Int = 0
     ) {
         _ = accountMode
         self.host = host
@@ -422,6 +454,7 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
         self.delayedSymbols = delayedSymbols
         self.farms = farms
         self.budget = budget
+        self.unreadMessages = max(0, unreadMessages)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -444,7 +477,8 @@ public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
             usOptionsPermissionLabel: try container.decodeIfPresent(String.self, forKey: .usOptionsPermissionLabel),
             delayedSymbols: try container.decodeIfPresent([String].self, forKey: .delayedSymbols) ?? [],
             farms: try container.decodeIfPresent([BrokerDataFarmStatus].self, forKey: .farms) ?? [],
-            budget: try container.decodeIfPresent(BrokerDataBudget.self, forKey: .budget) ?? BrokerDataBudget()
+            budget: try container.decodeIfPresent(BrokerDataBudget.self, forKey: .budget) ?? BrokerDataBudget(),
+            unreadMessages: try container.decodeIfPresent(Int.self, forKey: .unreadMessages) ?? 0
         )
     }
 }

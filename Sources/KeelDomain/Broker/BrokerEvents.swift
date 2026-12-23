@@ -27,7 +27,14 @@ public enum BrokerEvent: Sendable, Hashable, Codable {
     case orderUpdated(Order)
     case ordersSnapshot(open: [Order], completed: [CompletedOrder])
     case orderRejected(orderId: String, code: Int?, reason: String)
+    /// IBKR refused a change after it had seemed to take it. The order works on as it was.
+    case orderChangeRefused(orderId: String, code: Int?, reason: String)
+    /// What became of an order, or of a change, whose answer was lost with the connection (`BrokerError.answerUnknown`).
+    /// `order` is the order as IBKR has it. `nil`: IBKR does not know it, so it never arrived.
+    case sentOrderResolved(orderId: String, isChange: Bool, hasArrived: Bool, order: Order?)
     case executionRecorded(OrderExecution)
+    /// A fill told before, with its commission or the corrected price that came later.
+    case executionUpdated(OrderExecution)
     case orderCancelled(orderId: String, reason: String, timestamp: Date)
     case quoteUpdated(contractId: String, quote: Quote)
     case depthUpdated(contractId: String, book: OrderBookSnapshot)

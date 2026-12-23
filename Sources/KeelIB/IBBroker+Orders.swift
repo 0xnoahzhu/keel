@@ -44,7 +44,8 @@ extension IBBroker {
 
     // MARK: - Fills
 
-    func readFills(lastDays days: Int32) async {
+    @discardableResult
+    func readFills(lastDays days: Int32) async -> Bool {
         let reqId = await client.allocateRequestId()
         let filter = IBWireExecutionFilter(lastNDays: days > 1 ? days : nil)
         let answer = try? await ask(.reqExecutions(IBExecutionRequest(reqId: reqId, filter: filter)), reqId: reqId) { event in
@@ -53,6 +54,7 @@ extension IBBroker {
         }
         if answer != nil { fillPeriod = max(fillPeriod, days) }
         await catchUp()
+        return answer != nil
     }
 
     /// The part of a fill's id that a correction keeps, and the number of the correction.
@@ -67,6 +69,7 @@ extension IBBroker {
         guard event.contract.secType.uppercased() != "BAG", wire.acctNumber == account?.accountId,
               let contract = try? book.resolve(event.contract), let moment = IBTimeText.moment(wire.time),
               let quantity = IBOrderMapper.whole(wire.shares) else { return }
+        registry.learn(permId: wire.permId, clientId: wire.clientId, orderId: wire.orderId)
         let (key, correction) = Self.fillKey(wire.execId)
         let old = fills[key]
         if let old, old.correction > correction { return }
@@ -83,8 +86,14 @@ extension IBBroker {
         if old == nil { fillOrder.append(key) }
         // A fill from before the connection opened is no news, and neither is the correction of one the app has. IB counts in seconds.
         let isNews = moment.addingTimeInterval(1) > firstLoad && (isLoaded || outage != nil)
-        fills[key] = Fill(execution: execution, correction: correction, isPublished: old?.isPublished ?? !isNews)
-        if fills[key]?.isPublished == false { later(.fill(key), after: configuration.commissionSeconds) }
+        fills[key] = Fill(execution: execution, correction: correction, isPublished: old?.isPublished ?? !isNews, told: old?.told)
+        if fills[key]?.isPublished == false {
+            later(.fill(key), after: configuration.commissionSeconds)
+        } else if old != nil {
+            // Corrected: the commission of the correction follows in a report of its own.
+            publishFill(key)
+            later(.positions)
+        }
     }
 
     func commissionCame(_ report: IBWireCommissionReport) {
@@ -104,10 +113,16 @@ extension IBBroker {
     }
 
     func publishFill(_ key: String) {
-        guard isLoaded, connection.isConnected, let fill = fills[key], !fill.isPublished else { return }
-        cancelLater(.fill(key))
-        fills[key]?.isPublished = true
-        hub.publish(.executionRecorded(fill.execution))
+        guard isLoaded, connection.isConnected, let fill = fills[key], fill.told != fill.execution else { return }
+        fills[key]?.told = fill.execution
+        guard fill.isPublished else {
+            cancelLater(.fill(key))
+            fills[key]?.isPublished = true
+            hub.publish(.executionRecorded(fill.execution))
+            return
+        }
+        // A fill from before the connection was read by the app with the list of the fills.
+        if fill.told != nil { hub.publish(.executionUpdated(fill.execution)) }
     }
 
     /// What the fills of today earned on a contract, from their commission reports. `nil` without one.
@@ -122,8 +137,9 @@ extension IBBroker {
     // MARK: - Lists of orders
 
     /// Asks for the open orders of every program and looks which ones are gone.
-    func sweepOpenOrders() async {
-        guard canReadOrders, let clientId = session?.clientId else { return }
+    @discardableResult
+    func sweepOpenOrders() async -> Bool {
+        guard canReadOrders, let clientId = session?.clientId else { return false }
         let answer: [IBEvent]
         do {
             answer = try await ask(.reqAllOpenOrders, failsWhenReadOnly: true) { event in
@@ -136,9 +152,9 @@ extension IBBroker {
         } catch BrokerError.readOnlyAPI {
             // A Gateway in Read-Only mode does not show orders. Asking again would only repeat its message.
             canReadOrders = false
-            return
+            return false
         } catch {
-            return
+            return false
         }
         await catchUp()
         let listed = answer.compactMap { event -> IBOpenOrderEvent? in if case .openOrder(let order) = event { order } else { nil } }
@@ -148,15 +164,19 @@ extension IBBroker {
             await readFinishedOrders()
             await readFills(lastDays: 1)
         }
+        return true
     }
 
     /// Reads the finished orders and tells the app about every order whose end it has not heard of.
-    func readFinishedOrders() async {
+    @discardableResult
+    func readFinishedOrders() async -> Bool {
+        var isRead = false
         if canReadOrders {
             do {
                 _ = try await ask(.reqCompletedOrders(IBCompletedOrdersRequest(apiOnly: false)), failsWhenReadOnly: true) { event in
                     if case .completedOrdersEnd = event { .end } else { .pass }
                 }
+                isRead = true
             } catch BrokerError.readOnlyAPI {
                 canReadOrders = false
             } catch {}
@@ -164,13 +184,18 @@ extension IBBroker {
             registry.explainSiblings()
         }
         publishEnds()
+        return isRead
     }
+
+    /// Orders of which nobody knows yet whether they ever arrived.
+    private var lostIds: Set<String> { Set(lostAnswers.filter { $0.change == nil }.flatMap(\.ids)) }
 
     private func publishEnds() {
         guard isLoaded else { return }
         let now = clock.now
+        let lost = lostIds
         let news = registry.finished.filter { finished in
-            guard let entry = registry[finished.id], !entry.isEndPublished else { return false }
+            guard let entry = registry[finished.id], !entry.isEndPublished, !lost.contains(finished.id) || entry.isKnownToIB else { return false }
             // IB says why a little after the order came back.
             guard finished.outcome == .rejected, entry.rejectReason == nil, let ended = finished.completedAt,
                   now.timeIntervalSince(ended) < Self.reasonSeconds else { return true }
@@ -196,6 +221,7 @@ extension IBBroker {
     }
 
     func publish(_ change: IBOrderRegistry.Change) {
+        if case .finished(let finished) = change { arrive(.cancellation(finished.id)) }
         guard isLoaded else { return }
         switch change {
         case .none: break
@@ -213,20 +239,38 @@ extension IBBroker {
     /// How long the reason of a refusal may take: half a second was measured.
     private static let reasonSeconds: TimeInterval = 2
 
-    /// An order that comes back inactive was refused: the answer is the reason, and that comes next.
-    func answerOrder(_ orderId: Int32, clientId: Int32, status: String?) {
-        guard status != IBOrderStatus.inactive.rawValue, clientId == session?.clientId, let waiters = orderWaiters.removeValue(forKey: orderId) else { return }
-        for waiter in waiters.values { waiter.resume() }
+    /// An order that comes back inactive was refused: the answer is the reason, and that comes next. A change is answered by an order
+    /// that shows it, or by the end of the order: IB also repeats the order as it was before it refuses a change.
+    func answerOrder(_ orderId: Int32, clientId: Int32, status: String?, order: IBWireOrder? = nil) {
+        guard status != IBOrderStatus.inactive.rawValue, clientId == session?.clientId, let waiters = orderWaiters[orderId] else { return }
+        let hasEnded = status.flatMap(IBOrderStatus.init(rawValue:))?.isTerminal == true
+        for (id, waiter) in waiters {
+            if let change = waiter.change, !hasEnded {
+                guard let order, !IBOrderMapper.isUnchanged(order, by: change) else { continue }
+            }
+            stopWaiting(for: orderId, id)
+        }
     }
 
-    func failOrderWaiters(with error: BrokerError) {
-        let waiters = orderWaiters.values.flatMap(\.values)
-        orderWaiters = [:]
-        for waiter in waiters { waiter.resume(throwing: error) }
+    /// The connection broke. What left Keel may have arrived; what is just leaving tells by itself how far it came.
+    func loseOrderAnswers() {
+        for (orderId, waiters) in orderWaiters {
+            for (id, waiter) in waiters {
+                if waiter.isSent {
+                    stopWaiting(for: orderId, id, error: Self.unknown(orderId, waiter))
+                } else {
+                    orderWaiters[orderId]?[id]?.isLost = true
+                }
+            }
+        }
+    }
+
+    private static func unknown(_ orderId: Int32, _ waiter: OrderWaiter) -> BrokerError {
+        .answerUnknown(id: "order-\(orderId)", isChange: waiter.change != nil)
     }
 
     /// Sends a request about an order and waits for IB's first word on it. No word in time is no refusal.
-    private func send(_ requests: [IBRequest], awaiting orderId: Int32) async throws {
+    private func send(_ requests: [IBRequest], awaiting orderId: Int32, change: IBOrderRegistry.Entry.Change? = nil) async throws {
         let id = UUID()
         let clock = self.clock
         let client = self.client
@@ -238,12 +282,17 @@ extension IBBroker {
         defer { timer.cancel() }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                orderWaiters[orderId, default: [:]][id] = continuation
+                orderWaiters[orderId, default: [:]][id] = OrderWaiter(change: change, continuation: continuation)
                 Task {
+                    var count = 0
                     do {
-                        for request in requests { try await client.send(request) }
+                        for request in requests {
+                            try await client.send(request)
+                            count += 1
+                        }
+                        self.requestsLeft(for: orderId, id)
                     } catch {
-                        self.stopWaiting(for: orderId, id, error: Self.brokerError(error))
+                        self.requestsFailed(for: orderId, id, afterFirst: count > 0, error)
                     }
                 }
             }
@@ -253,14 +302,56 @@ extension IBBroker {
         }
     }
 
+    private func requestsLeft(for orderId: Int32, _ id: UUID) {
+        guard let waiter = orderWaiters[orderId]?[id] else { return }
+        orderWaiters[orderId]?[id]?.isSent = true
+        if waiter.isLost { stopWaiting(for: orderId, id, error: Self.unknown(orderId, waiter)) }
+    }
+
+    private func requestsFailed(for orderId: Int32, _ id: UUID, afterFirst: Bool, _ error: any Error) {
+        guard let waiter = orderWaiters[orderId]?[id] else { return }
+        // The client says these two before it writes anything. Every other failure comes from the connection while it was written to.
+        let neverLeft = error is CancellationError || error as? IBClientError == .notConnected
+        stopWaiting(for: orderId, id, error: neverLeft && !afterFirst ? BrokerError.notConnected : Self.unknown(orderId, waiter))
+    }
+
     private func stopWaiting(for orderId: Int32, _ id: UUID, error: (any Error)? = nil) {
         guard let waiter = orderWaiters[orderId]?.removeValue(forKey: id) else { return }
-        if let error { waiter.resume(throwing: error) } else { waiter.resume() }
+        if orderWaiters[orderId]?.isEmpty == true { orderWaiters[orderId] = nil }
+        if let error { waiter.continuation.resume(throwing: error) } else { waiter.continuation.resume() }
+    }
+
+    /// After a new connection: the lists of IB tell what became of everything whose answer was lost. Nothing is said before all of
+    /// them were read; the next round tries again.
+    func resolveLostAnswers() async {
+        guard !lostAnswers.isEmpty, connection.isConnected else { return }
+        let count = lostAnswers.count
+        guard await readFills(lastDays: 1), await sweepOpenOrders(), await readFinishedOrders(), connection.isConnected,
+              count <= lostAnswers.count else { return }
+        let answers = Array(lostAnswers.prefix(count))
+        lostAnswers.removeFirst(count)
+        for lost in answers {
+            guard let id = lost.ids.first, let entry = registry[id] else { continue }
+            if let change = lost.change {
+                registry.forgetChange(id)
+                hub.publish(.sentOrderResolved(
+                    orderId: id, isChange: true, hasArrived: !IBOrderMapper.isUnchanged(entry.wire, by: change), order: entry.order
+                ))
+                continue
+            }
+            let order = entry.isKnownToIB ? entry.order : registry.namelessTwin(of: entry, since: lost.sentAt)
+            for id in lost.ids where registry[id]?.isKnownToIB == false { registry.forget(id) }
+            hub.publish([
+                .ordersSnapshot(open: registry.open, completed: registry.finished),
+                .sentOrderResolved(orderId: id, isChange: false, hasArrived: order != nil, order: order)
+            ])
+        }
+        publishEnds()
     }
 
     func handle(_ error: IBClassifiedError) {
-        if exercises.contains(error.id), !error.isNonFailingNotice, let waiters = orderWaiters.removeValue(forKey: error.id) {
-            for waiter in waiters.values { waiter.resume(throwing: Self.refusal(error)) }
+        if exercises.contains(error.id), !error.isNonFailingNotice, let waiters = orderWaiters[error.id] {
+            for id in waiters.keys { stopWaiting(for: error.id, id, error: Self.refusal(error)) }
             return
         }
         guard let clientId = session?.clientId, error.id > 0, let entry = registry.entry(clientId: clientId, orderId: error.id) else {
@@ -276,16 +367,48 @@ extension IBBroker {
             hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: clock.now))
             return
         }
-        if let waiters = orderWaiters.removeValue(forKey: error.id) {
-            for waiter in waiters.values { waiter.resume(throwing: Self.refusal(error)) }
+        if error.category == .orderCancelRejected {
+            // It works on, or it ended by itself: the lists tell which.
+            cancelRefusals[entry.id] = Self.bare(error.message)
+            later(.openOrders)
+            if isAwaited(.cancellation(entry.id)) {
+                arrive(.cancellation(entry.id))
+            } else {
+                hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: clock.now))
+            }
+            return
+        }
+        let reason = Self.words(Self.refusal(error))
+        if let waiters = orderWaiters[error.id] {
+            if waiters.values.contains(where: { $0.change != nil }) {
+                registry.forgetChange(entry.id)
+                later(.openOrders)
+            }
+            for (id, waiter) in waiters {
+                var answer = Self.refusal(error)
+                if waiter.change != nil, error.category != .readOnlyAPI {
+                    answer = .changeRefused(id: entry.id, code: error.code, reason: reason)
+                }
+                stopWaiting(for: error.id, id, error: answer)
+            }
             return
         }
         switch error.category {
         case .orderRejected, .priceIncrementViolation, .orderConditionRejected, .earlyDayUnsupported, .earlyConditionUnsupported,
-             .unknownContract, .readOnlyAPI:
-            // A change that IB refuses after its answer leaves the order as it was: only the lists tell.
+             .unknownContract, .readOnlyAPI, .orderModifyRejected:
             guard entry.finished == nil else { return }
-            endRejected(entry.id, code: error.code, reason: Self.words(Self.refusal(error)))
+            if entry.change != nil {
+                // The change is refused, although IB had shown it already. The order works on as it was.
+                registry.forgetChange(entry.id)
+                hub.publish(.orderChangeRefused(orderId: entry.id, code: error.code, reason: reason))
+                later(.openOrders)
+            } else if entry.wasChanged || error.category == .orderModifyRejected {
+                // About the order or about a change of it: only the lists tell.
+                registry.note(rejection: reason, on: entry.id)
+                later(.openOrders)
+            } else {
+                endRejected(entry.id, code: error.code, reason: reason)
+            }
         default:
             hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: clock.now))
         }
@@ -453,7 +576,7 @@ extension IBBroker {
             }
             if contract.conId == nil, contract.comboLegs.isEmpty { contract.conId = book.conId(of: request.contract).map(Int32.init) }
 
-            await cancelSuperseded(request.cancelsWorkingOrderIds)
+            let cancelled = try await cancelSuperseded(request.cancelsWorkingOrderIds)
             // The registry knows them before the first byte leaves, so no answer can come too early.
             _ = try registry.register(orderId: ids[0], clientId: clientId, contract: contract, wire: parent, book: book)
             for (place, child) in children.enumerated() {
@@ -462,17 +585,24 @@ extension IBBroker {
             let requests = ([parent] + children).enumerated().map { place, order in
                 IBRequest.placeOrder(IBPlaceOrderRequest(orderId: ids[place], contract: contract, order: order))
             }
+            let sentAt = clock.now
             do {
                 try await send(requests, awaiting: ids[0])
             } catch {
+                if case BrokerError.answerUnknown = error {
+                    lostAnswers.append(LostAnswer(ids: ids.map { "order-\($0)" }, change: nil, sentAt: sentAt))
+                    throw error
+                }
                 for id in ids.dropFirst() { registry.forget("order-\(id)") }
                 if case BrokerError.notConnected = error {
-                    // Whether it left is not known: the open orders tell after the next connection.
+                    // Nothing of it left Keel.
+                    registry.forget("order-\(ids[0])")
                     throw error
                 }
                 let reason = (error as? BrokerError).map(Self.words) ?? String(describing: error)
                 let code: Int? = if case BrokerError.orderRejected(let code, _) = error { code } else { nil }
                 endRejected("order-\(ids[0])", code: code, reason: reason)
+                if !cancelled.isEmpty { throw BrokerError.closeRefused(code: code, reason: reason, cancelled: cancelled) }
                 throw error
             }
             await catchUp()
@@ -481,6 +611,7 @@ extension IBBroker {
                 let reason = entry.rejectReason ?? "IBKR gave no reason"
                 for id in ids.dropFirst() { registry.forget("order-\(id)") }
                 endRejected(entry.id, code: nil, reason: reason)
+                if !cancelled.isEmpty { throw BrokerError.closeRefused(code: nil, reason: reason, cancelled: cancelled) }
                 throw BrokerError.orderRejected(code: nil, reason: reason)
             }
             let placed = ids.compactMap { registry["order-\($0)"]?.order }
@@ -493,9 +624,48 @@ extension IBBroker {
         }
     }
 
-    /// Cancels the orders a closing order takes the place of: Keel's own ones that are not held for an entry.
-    private func cancelSuperseded(_ ids: [String]) async {
-        for id in ids { try? await cancelOrder(id: id) }
+    /// Cancels the orders a closing order takes the place of, all at once, and waits until each is gone: one that fills beside the
+    /// closing order would open a position the other way round. Keel's own ones only, and none that is held for an entry.
+    private func cancelSuperseded(_ names: [String]) async throws -> [Order] {
+        guard let clientId = session?.clientId else { throw BrokerError.notConnected }
+        var orders: [Order] = []
+        for name in names {
+            guard let entry = registry.entry(named: name, clientId: clientId), let order = entry.order, entry.clientId == clientId,
+                  !OrderWaitingReason.hasChildHold(order.whyHeld), !orders.contains(where: { $0.id == order.id }) else { continue }
+            orders.append(order)
+        }
+        guard !orders.isEmpty else { return [] }
+        await withTaskGroup(of: Void.self) { group in
+            for order in orders { group.addTask { await self.cancelAndWait(order.id) } }
+        }
+        if orders.contains(where: { registry[$0.id]?.finished == nil }) { await sweepOpenOrders() }
+        // Gone, and nothing more of it was filled while it was being cancelled: the closing order was made for the position before.
+        func isGone(_ order: Order) -> Bool {
+            guard let ended = registry[order.id]?.finished else { return false }
+            return ended.outcome != .filled && ended.order.filledQuantity == order.filledQuantity
+        }
+        let blocking = orders.first { !isGone($0) }
+        var reason = blocking.flatMap { cancelRefusals[$0.id] }
+        for order in orders { cancelRefusals[order.id] = nil }
+        if !connection.isConnected { reason = BrokerError.notConnected.description }
+        let cancelled = orders.filter { isGone($0) && $0.status.isWorking }
+        guard let stopping = blocking ?? (connection.isConnected && !Task.isCancelled ? nil : orders.first) else { return cancelled }
+        throw BrokerError.closeStopped(
+            blocking: registry[stopping.id]?.order ?? stopping, reason: reason, cancelled: cancelled.filter { $0.id != stopping.id }
+        )
+    }
+
+    private func cancelAndWait(_ id: String) async {
+        guard registry[id]?.finished == nil else { return }
+        cancelRefusals[id] = nil
+        await reach(.cancellation(id), within: configuration.cancelAnswerSeconds) {
+            do { try await self.cancelOrder(id: id) } catch { await self.cancellationFailed(id, error) }
+        }
+    }
+
+    private func cancellationFailed(_ id: String, _ error: any Error) {
+        cancelRefusals[id] = (error as? BrokerError)?.description
+        arrive(.cancellation(id))
     }
 
     private static let heldReason = "Held at IBKR until its entry order fills. Cancel the entry order to cancel it."
@@ -526,13 +696,33 @@ extension IBBroker {
         }
         var changed = try IBOrderMapper.applying(patch, to: entry.wire, of: order, contract: order.contract, now: clock.now)
         changed.orderId = orderId
+        let change = IBOrderRegistry.Entry.Change(old: entry.wire, new: changed)
+        registry.markChangeSent(entry.id, change)
+        let sentAt = clock.now
         do {
-            try await send([.placeOrder(IBPlaceOrderRequest(orderId: orderId, contract: entry.contract, order: changed))], awaiting: orderId)
+            try await send(
+                [.placeOrder(IBPlaceOrderRequest(orderId: orderId, contract: entry.contract, order: changed))], awaiting: orderId, change: change
+            )
         } catch {
+            if case BrokerError.answerUnknown = error {
+                lostAnswers.append(LostAnswer(ids: [entry.id], change: change, sentAt: sentAt))
+                throw BrokerError.answerUnknown(id: entry.id, isChange: true)
+            }
+            registry.forgetChange(entry.id)
             throw Self.brokerError(error)
         }
         await catchUp()
-        guard let updated = registry[entry.id]?.order else { throw BrokerError.orderNotFound(id: id) }
+        // No word in time, or none that shows the change: IB does not repeat an order for the closing auction. The list has it.
+        if let now = registry[entry.id], now.finished == nil, IBOrderMapper.isUnchanged(now.wire, by: change) {
+            await sweepOpenOrders()
+            if let now = registry[entry.id], now.finished == nil, IBOrderMapper.isUnchanged(now.wire, by: change) {
+                throw BrokerError.changeUnconfirmed(id: entry.id)
+            }
+        }
+        guard let now = registry[entry.id], let updated = now.order,
+              now.finished.map({ $0.outcome == .filled || !IBOrderMapper.isUnchanged(now.wire, by: change) }) ?? true else {
+            throw BrokerError.orderNotModifiable(id: order.id, reason: "The order ended before the change arrived.")
+        }
         hub.publish(.orderUpdated(updated))
         return updated
     }
@@ -598,6 +788,9 @@ extension IBBroker {
         } catch {
             let error = Self.brokerError(error)
             if case BrokerError.gatewayError(_, let message) = error { throw BrokerError.exerciseNotAllowed(reason: message) }
+            if case BrokerError.answerUnknown = error {
+                throw BrokerError.exerciseNotAllowed(reason: "The connection broke before IBKR answered. The position shows whether the exercise arrived.")
+            }
             throw error
         }
         later(.positions)

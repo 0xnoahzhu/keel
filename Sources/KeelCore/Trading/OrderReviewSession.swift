@@ -116,6 +116,12 @@ public final class OrderReviewSession {
         }
     }
 
+    /// The lists of the next connection told what became of an order whose answer was lost.
+    func resolve(hasArrived: Bool) {
+        guard outcome == nil, review.isAnswerUnknown else { return }
+        if hasArrived { finish(.sent(text: review.sentText)) } else { update(in: round) { $0.didNotArrive() } }
+    }
+
     /// Closes the sheet. The draft stays as it is. While an order is being sent the sheet stays.
     public func cancel() {
         guard outcome == nil, !review.arming.isSending else { return }

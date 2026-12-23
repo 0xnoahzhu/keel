@@ -34,7 +34,7 @@ struct MockGatewayRig {
     }
 
     static func wideOpen(clientId: Int32 = 0) -> IBClientConfiguration {
-        IBClientConfiguration(
+        var configuration = IBClientConfiguration(
             clientId: clientId,
             pacing: IBPacingConfiguration(
                 initialMaxMessagesPerSecond: 100_000, maxHistoryWeightPer10Min: 100_000, identicalHistoryCooldownSeconds: 0,
@@ -42,6 +42,9 @@ struct MockGatewayRig {
                 symbolSearchSpacingSeconds: 0
             )
         )
+        configuration.requestAnswerSeconds = .infinity
+        configuration.previewAnswerSeconds = .infinity
+        return configuration
     }
 
     /// Forces the text protocol: the versions of the client end at 200.

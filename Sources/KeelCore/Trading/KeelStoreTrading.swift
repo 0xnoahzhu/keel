@@ -32,8 +32,19 @@ public struct TradingWorkspace: Sendable {
     /// The order that the review sent last, and the note that says so (A21).
     var sentOrderId: String?
     var sentNote: SentOrderNote?
+    /// Orders and changes whose answer was lost with the connection, by order id. They may work at IBKR already: their drafts are
+    /// offered again only when the lists of the next connection do not have them (A33).
+    var unanswered: [String: UnansweredOrder] = [:]
+    /// The orders a closing order took the place of, by the id of the closing order: a refusal that comes late names them.
+    var replacedOrders: [String: [Order]] = [:]
     /// The contract that the note about a draft is about, with the text of that note.
     var draftNoteOwner: (text: String, contractId: String)?
+}
+
+struct UnansweredOrder: Sendable {
+    /// `nil` for a change, a closing and a combination: they are made anew from the order, the position or the chain.
+    let draft: OrderDraft?
+    let sentence: String
 }
 
 // MARK: - Order Window
@@ -512,19 +523,29 @@ extension KeelStore {
             },
             send: { [weak self] submission in
                 guard let self else { throw CancellationError() }
-                switch submission {
-                case .place(let request):
-                    let order = try await self.placeOrder(request)
-                    self.trading.sentOrderId = order.id
-                    await self.notify(.placed, order)
-                case .modify(let id, let patch):
-                    let order = try await self.modifyOrder(id: id, patch: patch)
-                    self.trading.sentOrderId = order.id
-                    self.dropPendingOrderModification(orderId: id)
-                    await self.notify(.changed, order)
-                case .exercise(let request):
-                    self.trading.sentOrderId = nil
-                    try await self.exerciseOption(request)
+                do {
+                    switch submission {
+                    case .place(let request):
+                        let replaced = self.liveOpenOrders.filter { request.cancelsWorkingOrderIds.contains($0.id) }
+                        let order = try await self.placeOrder(request)
+                        self.trading.sentOrderId = order.id
+                        if !replaced.isEmpty { self.trading.replacedOrders[order.id] = replaced }
+                        await self.notify(.placed, order)
+                    case .modify(let id, let patch):
+                        let order = try await self.modifyOrder(id: id, patch: patch)
+                        self.trading.sentOrderId = order.id
+                        self.dropPendingOrderModification(orderId: id)
+                        await self.notify(.changed, order)
+                    case .exercise(let request):
+                        self.trading.sentOrderId = nil
+                        try await self.exerciseOption(request)
+                    }
+                } catch BrokerError.answerUnknown(let id, let isChange) {
+                    let draft = review.kind == .place ? self.trading.review?.review.ticket?.draft ?? review.ticket?.draft : nil
+                    self.trading.unanswered[id] = UnansweredOrder(draft: draft, sentence: review.sentence)
+                    // The sheet was left meanwhile: its draft is kept back here, not offered.
+                    if !self.isReviewOnScreen, let draft { self.forgetSentDraft(draft) }
+                    throw BrokerError.answerUnknown(id: id, isChange: isChange)
                 }
             }
         ))
@@ -604,7 +625,9 @@ extension KeelStore {
     public func cancelReview() {
         guard let session = trading.review, !session.review.arming.isSending else { return }
         endReview()
-        if overlays.sheet?.id == Self.orderWindowSheetId {
+        if session.review.isAnswerUnknown {
+            closeOrderWindowParkingDraft()
+        } else if overlays.sheet?.id == Self.orderWindowSheetId {
             setOrderDraft(activeOrderDraft, isReviewOpen: false)
         } else {
             closeOrderWindowParkingDraft()
@@ -634,6 +657,41 @@ extension KeelStore {
         }
     }
 
+    func isUnanswered(_ draft: OrderDraft) -> Bool { trading.unanswered.values.contains { $0.draft == draft } }
+
+    /// What the lists of the next connection say about an order or a change whose answer was lost: the review says it when it is
+    /// still open, a notification otherwise. A draft that never arrived is offered again.
+    func resolveUnansweredOrder(id: String, isChange: Bool, hasArrived: Bool, order: Order?) async {
+        let lost = trading.unanswered.removeValue(forKey: id)
+        if let order { takeOrder(order) }
+        let shown = isReviewOnScreen ? trading.review : nil
+        let session = shown?.review.isAnswerUnknown == true && shown?.review.sentence == lost?.sentence ? shown : nil
+        guard hasArrived else {
+            if let session {
+                session.resolve(hasArrived: false)
+                return
+            }
+            if let draft = lost?.draft, activeOrderDraft?.contract.id != draft.contract.id, parkedOrderDraftsByKey[draft.contract.id] == nil {
+                parkOrderDraft(draft, key: draft.contract.id)
+            }
+            await notifyLost(lost, order: order, isChange: isChange)
+            return
+        }
+        guard let order else { return }
+        if isChange { dropPendingOrderModification(orderId: id) }
+        if let session {
+            session.resolve(hasArrived: true)
+            endReview()
+            if let draft = lost?.draft { forgetSentDraft(draft) }
+            closeOrderWindowParkingDraft()
+            await postTradingNote(session.review.sentText, in: Self.orderNotes)
+            await startFollowingSentOrder(id: order.id, sentence: session.review.sentence)
+        } else if let draft = lost?.draft {
+            forgetSentDraft(draft)
+        }
+        await notify(isChange ? .changed : .placed, order, isUnread: true)
+    }
+
     /// A sent order leaves no draft behind, open or kept, that could be sent a second time.
     private func forgetSentDraft(_ sent: OrderDraft) {
         let id = sent.contract.id
@@ -651,11 +709,12 @@ extension KeelStore {
     /// What Settings calls `Orders placed or changed`. The words are the key of the notification's title.
     enum OrderNews: String {
         case placed, changed, cancelled, expired
+        case changeRefused = "not changed"
     }
 
     /// Tells of an order that Keel sent or changed, or that ended without a fill. The text is stored in English and is shown in
     /// the user's language, like every notification.
-    func notify(_ news: OrderNews, _ order: Order, id: String? = nil, isUnread: Bool = false) async {
+    func notify(_ news: OrderNews, _ order: Order, id: String? = nil, body: String? = nil, isUnread: Bool = false) async {
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
         let quote = quote(for: order.contract)
         let title = phrases.title(of: OrderTicketViewModel.draft(for: order), quote: quote)
@@ -669,13 +728,38 @@ extension KeelStore {
                 kind: .order,
                 symbol: order.contract.symbol,
                 title: "\(title) \u{00D7} \(KeelFormat.integer(order.totalQuantity)) \(label) \(news.rawValue)",
-                body: phrases.sentence(
+                body: body ?? phrases.sentence(
                     for: order, quote: quote, schedule: order.contract.sessionSchedule(), now: clock.now
                 ) + ".",
                 destination: news == .cancelled || news == .expired ? "none" : "orders",
                 actionLabel: news == .cancelled || news == .expired ? "" : "Show in Orders",
                 facts: Self.orderIdFacts(order),
                 isUnread: isUnread
+            )
+        )
+    }
+
+    /// IBKR refused a change after it had seemed to take it (A33).
+    func notifyChangeRefused(orderId: String, reason: String) async {
+        guard let order = liveOpenOrders.first(where: { $0.id == orderId }) ?? liveCompletedOrders.first(where: { $0.order.id == orderId })?.order
+        else { return }
+        await notify(.changeRefused, order, body: Localizer.english.format("review.fact.changeRefused", reason), isUnread: true)
+    }
+
+    /// An order or a change that never reached IBKR, told when its review is closed.
+    private func notifyLost(_ lost: UnansweredOrder?, order: Order?, isChange: Bool) async {
+        let english = Localizer.english
+        if isChange, let order {
+            await notify(.changeRefused, order, body: english.string("review.fact.changeNotArrived"), isUnread: true)
+            return
+        }
+        guard let lost else { return }
+        await deliverCategoryNotification(
+            preferenceKind: .order, soundCue: .order,
+            item: NotificationItem(
+                id: nextGeneratedNotificationId(prefix: "ord"), timestamp: clock.now, kind: .order, symbol: lost.draft?.contract.symbol,
+                title: english.string("notifications.fact.orderNotArrived"), body: "\(lost.sentence). " + english.string("review.fact.orderNotArrived"),
+                isUnread: true
             )
         )
     }

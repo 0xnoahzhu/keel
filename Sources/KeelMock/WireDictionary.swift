@@ -188,6 +188,7 @@ enum WireDictionary {
     < 8@207 AccountUpdateTime 1:timeStamp:s
     < 9@213 NextValidId 1:orderId:i
     < 10@205 ContractData 1:reqId:i 2:contract:Contract 3:contractDetails:ContractDetails
+    < 18@205 BondContractData 1:reqId:i 2:contract:Contract 3:contractDetails:ContractDetails
     < 11@201 ExecutionDetails 1:reqId:i 2:contract:Contract 3:execution:Execution
     < 12@206 MarketDepth 1:reqId:i 2:marketDepthData:MarketDepthData
     < 13@206 MarketDepthL2 1:reqId:i 2:marketDepthData:MarketDepthData

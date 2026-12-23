@@ -147,6 +147,11 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     public let exercise: OptionExerciseRequest?
     public private(set) var arming: ReviewArmingState
     private(set) var answer: PreviewAnswer = .asking
+    /// The order left Keel and the connection broke before IBKR said a word: it may work already, so it is not offered again
+    /// before the lists of the next connection were read.
+    public private(set) var isAnswerUnknown = false
+    /// The refusal says itself what became of the order: `This order cannot be sent.` below it would not be true.
+    private var isRefusalComplete = false
 
     /// The quote the order was written at; the warnings compare with it.
     let quoteAtReview: Quote?
@@ -350,6 +355,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// Asks again from the start: a new preview, the 0.6 seconds, and the warnings. A warning that did not change keeps
     /// its tick.
     private mutating func restart() {
+        isRefusalComplete = false
         let ticked = Set(arming.warnings.filter { arming.tickedWarningIds.contains($0.id) })
         let warnings = makeWarnings()
         answer = kind == .exercise ? .notNeeded : .asking
@@ -454,8 +460,34 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         switch error {
         case .orderNotFound: return localizer.string("review.stale.order")
         case .orderRejected(_, let reason): return localizer.format("review.rejected", withoutStop(reason))
+        case .changeRefused(_, _, let reason): return localizer.format("review.fact.changeRefused", withoutStop(reason))
+        case .closeStopped(let blocking, let reason, let cancelled):
+            let name = name(of: blocking, phrases: phrases)
+            let why = blocking.filledQuantity > 0 && (blocking.status == .filled || !blocking.status.isWorking)
+                ? localizer.format("review.fact.closeStoppedFilled", name)
+                : reason.map { localizer.format("review.fact.closeStoppedBecause", name, withoutStop(phrases.text($0))) }
+                    ?? localizer.format("review.fact.closeStopped", name)
+            return cancelled.isEmpty ? why : sentences([why, cancelledBefore(cancelled, phrases: phrases)], localizer)
+        case .closeRefused(_, let reason, let cancelled):
+            return sentences(
+                [localizer.format("review.rejected", withoutStop(reason)), cancelledBefore(cancelled, phrases: phrases)], localizer
+            )
         default: return phrases.text(error.description)
         }
+    }
+
+    private static func sentences(_ all: [String], _ localizer: Localizer) -> String {
+        all.joined(separator: localizer.language == .simplifiedChinese ? "" : " ")
+    }
+
+    /// The protection that went before a closing order, each named like its row: `Stop 172.00 × 300 NVDA`.
+    static func cancelledBefore(_ orders: [Order], phrases: TradingPhrases) -> String {
+        phrases.localizer.format("review.fact.cancelledBefore", orders.map { name(of: $0, phrases: phrases) }.joined(separator: "; "))
+    }
+
+    private static func name(of order: Order, phrases: TradingPhrases) -> String {
+        let title = phrases.title(of: OrderTicketViewModel.draft(for: order), quote: nil)
+        return "\(title) \u{00D7} \(KeelFormat.integer(order.totalQuantity)) \(phrases.contractLabel(order.contract))"
     }
 
     private static func withoutStop(_ reason: String) -> String {
@@ -529,7 +561,22 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// The order was not taken: the sheet stays open and says why.
     public mutating func sendingFailed(_ error: any Error) {
         arming.isSending = false
+        switch error as? BrokerError {
+        case .answerUnknown:
+            isAnswerUnknown = true
+            isRefusalComplete = true
+        case .changeRefused, .changeUnconfirmed:
+            isRefusalComplete = true
+        default:
+            break
+        }
         refuse(OrderPreviewRefusal(code: nil, text: Self.message(for: error, phrases: phrases)))
+    }
+
+    /// IBKR never got it. The order is the user's again, to change or to review once more.
+    mutating func didNotArrive() {
+        isAnswerUnknown = false
+        refuse(OrderPreviewRefusal(code: nil, text: t(kind == .modify ? "review.fact.changeNotArrived" : "review.fact.orderNotArrived")))
     }
 
     /// `"Sent to IBKR: Sell 600 NVDA, stop 172.00, …"`.
@@ -910,7 +957,7 @@ extension OrderReviewViewModel {
             fixes: (refusal?.suggestedHoursChoices ?? []).map {
                 OrderReviewFix(id: $0, title: t("review.fix.\($0.rawValue)"))
             },
-            cannotSendText: refusal.map { $0.suggestedHoursChoices.isEmpty } == true ? t("review.preview.cannotSend") : nil,
+            cannotSendText: !isRefusalComplete && refusal.map { $0.suggestedHoursChoices.isEmpty } == true ? t("review.preview.cannotSend") : nil,
             suggestionText: suggestedQuantity.map { t("review.preview.suggested", KeelFormat.integer($0)) },
             useSuggestionTitle: suggestedQuantity == nil ? nil : t("review.preview.useSuggested")
         )

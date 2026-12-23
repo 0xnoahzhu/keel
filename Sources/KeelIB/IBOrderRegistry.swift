@@ -33,6 +33,18 @@ struct IBOrderRegistry {
         var isEndPublished = false
         /// `false` until IB has said anything about an order Keel sent.
         var isAcknowledged = true
+        /// Whether a message or a list of IB ever named it. `isAcknowledged` alone also means that the lists decide now.
+        var isKnownToIB = false
+        /// A change that is on its way to IB, until IB shows it or refuses it.
+        var change: Change?
+        /// Whether Keel ever sent a change of it. An error about such an order can be about the change: the lists tell whether it ended.
+        var wasChanged = false
+
+        /// An order before and after a change.
+        struct Change: Equatable {
+            let old: IBWireOrder
+            let new: IBWireOrder
+        }
     }
 
     /// What an event did to the orders.
@@ -133,6 +145,13 @@ struct IBOrderRegistry {
 
     mutating func markEndPublished(_ id: String) { entries[id]?.isEndPublished = true }
 
+    mutating func markChangeSent(_ id: String, _ change: Entry.Change) {
+        entries[id]?.change = change
+        entries[id]?.wasChanged = true
+    }
+
+    mutating func forgetChange(_ id: String) { entries[id]?.change = nil }
+
     /// Ends an order that was refused before it ever worked.
     mutating func reject(_ id: String, reason: String, at now: Date, book: IBContractBook) -> Change {
         guard var entry = entries[id], !entry.isEndPublished, entry.finished == nil || entry.finished?.outcome == .rejected
@@ -142,6 +161,26 @@ struct IBOrderRegistry {
         // It may have come back inactive already, without the reason.
         entry.finished = nil
         return store(&entry, book: book, now: now)
+    }
+
+    /// The permanent number of an order from one of its fills. A finished order may be named by that number alone.
+    mutating func learn(permId: Int64, clientId: Int32, orderId: Int32) {
+        guard permId != 0, idByPermId[permId] == nil, let entry = entry(clientId: clientId, orderId: orderId) else { return }
+        entries[entry.id]?.isKnownToIB = true
+        guard entry.permId == nil else { return }
+        entries[entry.id]?.permId = permId
+        idByPermId[permId] = entry.id
+    }
+
+    /// A finished order that can only be this one, although IB does not name its order number any more: read after a restart, it has
+    /// only a permanent number, and Keel never heard that of an order whose answer was lost.
+    func namelessTwin(of entry: Entry, since sentAt: Date) -> Order? {
+        entries.values.first { other in
+            other.id != entry.id && (other.orderId ?? 0) == 0 && other.contract.conId == entry.contract.conId
+                && other.wire.action == entry.wire.action && other.wire.orderType == entry.wire.orderType
+                && other.wire.totalQuantity == entry.wire.totalQuantity && other.wire.lmtPrice == entry.wire.lmtPrice
+                && (other.finished?.completedAt ?? .distantPast) >= sentAt.addingTimeInterval(-1)
+        }?.order
     }
 
     // MARK: - What IB says
@@ -162,11 +201,21 @@ struct IBOrderRegistry {
         entry.clientId = clientId
         entry.permId = permId ?? entry.permId
         entry.isAcknowledged = true
+        entry.isKnownToIB = true
         entry.timesMissing = 0
         if let status = event.orderState.status.flatMap(IBOrderStatus.init(rawValue:)) { entry.status = status }
         if let reason = event.orderState.rejectReason, !reason.isEmpty { entry.rejectReason = reason }
-        // Still in the list of open orders, whatever was thought of it before.
-        if entry.status.isWorking { entry.finished = nil }
+        // Still in the list of open orders, whatever was thought of it before. With its end goes the mark that the end was told: the
+        // real one is news again.
+        if entry.status.isWorking, entry.finished != nil {
+            entry.finished = nil
+            entry.isEndPublished = false
+            entry.rejectReason = IBContractMapper.text(event.orderState.rejectReason)
+            entry.cancelReason = nil
+        }
+        // IB took the change: what it says later is about the order as it is now.
+        if let change = entry.change, entry.status == .submitted || entry.status == .preSubmitted,
+           !IBOrderMapper.isUnchanged(event.order, by: change) { entry.change = nil }
         return store(&entry, book: book, now: now)
     }
 
@@ -179,6 +228,7 @@ struct IBOrderRegistry {
         if let price = event.avgFillPrice, price > 0 { entry.averageFillPrice = price }
         entry.whyHeld = event.whyHeld
         entry.isAcknowledged = true
+        entry.isKnownToIB = true
         return store(&entry, book: book, now: now)
     }
 
@@ -199,6 +249,7 @@ struct IBOrderRegistry {
         entry.filled = event.order.filledQuantity ?? entry.filled
         entry.whyHeld = nil
         entry.isAcknowledged = true
+        entry.isKnownToIB = true
         if let reason = event.orderState.rejectReason, !reason.isEmpty { entry.rejectReason = reason }
         guard let order = try? mapped(entry, book: book) else { return .none }
         let words = IBContractMapper.text(event.orderState.completedStatus)

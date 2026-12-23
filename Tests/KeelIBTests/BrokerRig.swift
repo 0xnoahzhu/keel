@@ -21,7 +21,7 @@ struct BrokerRig {
     init(
         _ scenario: WireScenario = WireScenarioBuilder.paperDay(), serverVersion: Int = 228, limits: MockGateway.Limits = .none,
         budget: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration(),
-        configure: (inout IBBrokerConfiguration) -> Void = { _ in }
+        configure: (inout IBBrokerConfiguration) -> Void = { _ in }, configureClient: (inout IBClientConfiguration) -> Void = { _ in }
     ) async {
         let clock = TestClock(now: scenario.moment)
         let gateway = MockGateway(scenario, serverVersion: serverVersion, clock: clock, timing: .immediate, limits: limits)
@@ -31,11 +31,13 @@ struct BrokerRig {
         session.handshakeTimeoutSeconds = 1_000_000
         session.previewMarginWaitTimeoutSeconds = 1_000_000
         session.budget = budget
+        configureClient(&session)
         let client = IBClient(transportFactory: gateway.transportFactory, configuration: session, clock: clock)
         var configuration = IBBrokerConfiguration(host: "gateway.test", port: 9)
         configuration.answerSeconds = 1_000_000
         configuration.loadSeconds = 1_000_000
         configuration.orderAnswerSeconds = 100_000
+        configuration.cancelAnswerSeconds = 100_000
         configuration.commissionSeconds = 1_000
         configure(&configuration)
         let broker = IBBroker(client: client, configuration: configuration)
@@ -55,9 +57,12 @@ struct BrokerRig {
     static func connected(
         _ scenario: WireScenario = WireScenarioBuilder.paperDay(), serverVersion: Int = 228, limits: MockGateway.Limits = .none,
         budget: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration(),
-        configure: (inout IBBrokerConfiguration) -> Void = { _ in }
+        configure: (inout IBBrokerConfiguration) -> Void = { _ in }, configureClient: (inout IBClientConfiguration) -> Void = { _ in }
     ) async throws -> BrokerRig {
-        let rig = await BrokerRig(scenario, serverVersion: serverVersion, limits: limits, budget: budget, configure: configure)
+        let rig = await BrokerRig(
+            scenario, serverVersion: serverVersion, limits: limits, budget: budget, configure: configure,
+            configureClient: configureClient
+        )
         try await rig.broker.connect()
         return rig
     }

@@ -67,6 +67,7 @@ extension IBBroker {
         var unknown: [Int32: IBWireContract] = [:]
         var symbols: Set<String> = []
         func add(_ wire: IBWireContract) {
+            guard IBContractMapper.isInScope(wire) else { return }
             if wire.secType.uppercased() == "BAG" {
                 for leg in wire.comboLegs where book.contract(conId: Int(leg.conId)) == nil {
                     unknown[leg.conId] = IBWireContract(conId: leg.conId, symbol: "", secType: "", exchange: "SMART", currency: "")

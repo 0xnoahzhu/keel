@@ -948,6 +948,9 @@ public final class SettingsViewModel {
             .info(text(isReadOnly ? "gateway.readOnly.on" : "gateway.readOnly.off")),
             help: text(isReadOnly ? "gateway.readOnly.on.help" : "gateway.readOnly.off.help")
         ))
+        if let count = info?.unreadMessages, count > 0 {
+            gateway.append(row("gateway.unread", .info(KeelFormat.integer(count)), help: text("gateway.unread.help")))
+        }
         if let minute = info?.nightlyRestartMinuteET {
             let time = KeelFormat.timeOfDay(minute: minute)
             gateway.append(row(

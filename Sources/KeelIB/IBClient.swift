@@ -22,6 +22,10 @@ public struct IBClientConfiguration: Sendable, Equatable {
     public var previewMarginWaitTimeoutSeconds: TimeInterval
     /// Grace window to join a trailing `201` rejection after a margin-deficient / `suggestedSize` preview (`0.25 s`; `GATEWAY-FACTS.md` §Previews).
     public var previewTrailingRejectGraceSeconds: TimeInterval
+    /// How long a preview waits for the first answer of the Gateway. Somebody sits in front of it.
+    public var previewAnswerSeconds: TimeInterval = 10
+    /// How long every other request that is asked once waits for its answer.
+    public var requestAnswerSeconds: TimeInterval = 60
     /// Starting `reqId` for non-order requests (`1_000_000_000`), keeping request IDs disjoint from `orderId`s in `ERR_MSG`.
     public var initialRequestId: Int32
     public var pacing: IBPacingConfiguration
@@ -442,6 +446,8 @@ public enum IBClientEvent: Sendable, Equatable {
     case connectivityRestored(summary: BrokerOutageRecoverySummary, replayedRequests: [IBRequest])
     case heartbeatTimedOut(missedCount: Int, at: Date)
     case budgetUpdated(BrokerDataBudget)
+    /// A message Keel does not know or cannot read was left out. `count` is how many there were since the client was made.
+    case messageSkipped(count: Int, reason: String)
 }
 
 // MARK: - Historical `SCHEDULE` Parser (`ANSWERS.md` T02, `PLAN.md` T21 §4, `GATEWAY-FACTS.md` §Hours)
@@ -750,6 +756,12 @@ public actor IBClient {
     private var symbolSearchWaiters: [Int32: CheckedContinuation<[IBWireContractDescription], any Error>] = [:]
     private var scannerSnapshotWaiters: [Int32: CheckedContinuation<[IBScannerDataElement], any Error>] = [:]
     private var orderPreviewWaiters: [Int32: OrderPreviewAccumulator] = [:]
+    /// The loss of IB's servers behind the connection with this number, until they are back.
+    private var upstreamLoss: (generation: UInt64, at: Date, code: Int)?
+    private var waits: Set<Wait> = []
+    private var waitLimits: [Wait: Task<Void, Never>] = [:]
+    /// Messages that were left out since the client was made: Keel does not know them, or cannot read them.
+    private(set) var skippedMessageCount = 0
 
     // Multi-subscriber event broadcast
     private var nextSubscriberId: UInt64 = 1
@@ -1020,12 +1032,23 @@ public actor IBClient {
                 farms: orderedFarms()
             )
 
+            // IB's servers can be away from the first moment on (2110), before there is a session to say so.
+            func opened() -> IBClientSessionState {
+                guard let loss = upstreamLoss, loss.generation == generation else { return .connected(snapshot) }
+                return .upstreamOutage(session: snapshot, lostAt: loss.at, code: loss.code)
+            }
             if let previousOutageStart = outageLostAt, replaySubscriptions {
-                state = .connected(snapshot)
+                state = opened()
                 emit(.sessionStateChanged(state))
                 startHeartbeatLoop(generation: generation)
 
                 let replayed = try await replayAllActiveSubscriptions()
+                guard generation == connectionGeneration else { throw IBClientError.notConnected }
+                // Connected to a Gateway that lost IB's servers meanwhile (2110, 1100): that outage goes on.
+                guard state.isUpstreamHealthy else {
+                    await emitBudgetSnapshot()
+                    return snapshot
+                }
                 let restoredAt = clock.now
                 let summary = BrokerOutageRecoverySummary(
                     lostAt: previousOutageStart,
@@ -1039,7 +1062,7 @@ public actor IBClient {
                 await emitBudgetSnapshot()
                 return snapshot
             } else {
-                state = .connected(snapshot)
+                state = opened()
                 emit(.sessionStateChanged(state))
                 startHeartbeatLoop(generation: generation)
 
@@ -1047,6 +1070,7 @@ public actor IBClient {
                     _ = try await replayAllActiveSubscriptions()
                     await emitBudgetSnapshot()
                 }
+                guard generation == connectionGeneration else { throw IBClientError.notConnected }
                 return snapshot
             }
         } catch {
@@ -1716,12 +1740,17 @@ public actor IBClient {
     /// Reads Gateway configuration (`REQ_CONFIG`, `sv >= 219`), updating session `isReadOnlyAPI` from `api.settings.readOnlyApi`.
     public func fetchConfig() async throws -> IBConfigResponseEvent {
         let reqId = allocateRequestId()
+        waits.insert(.request(reqId))
+        defer { endWait(.request(reqId)) }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 configWaiters[reqId] = continuation
                 Task {
                     do {
                         try await self.send(.reqConfig(IBConfigRequest(reqId: reqId)))
+                        self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
+                            client.failConfigWaiter(reqId: reqId, error: late)
+                        }
                     } catch {
                         self.failConfigWaiter(reqId: reqId, error: error)
                     }
@@ -1735,12 +1764,17 @@ public actor IBClient {
     /// Fetches all `IBContractDataEvent` rows for `contract` until `CONTRACT_DATA_END` (`IN 52`).
     public func fetchContractDetails(_ contract: IBWireContract) async throws -> [IBContractDataEvent] {
         let reqId = allocateRequestId()
+        waits.insert(.request(reqId))
+        defer { endWait(.request(reqId)) }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 contractDetailsWaiters[reqId] = ContractDetailsWaiter(continuation: continuation)
                 Task {
                     do {
                         try await self.send(.reqContractData(IBContractDataRequest(reqId: reqId, contract: contract)))
+                        self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
+                            client.failContractDetailsWaiter(reqId: reqId, error: late)
+                        }
                     } catch {
                         self.failContractDetailsWaiter(reqId: reqId, error: error)
                     }
@@ -1770,12 +1804,17 @@ public actor IBClient {
             formatDate: 1,
             keepUpToDate: false
         )
+        waits.insert(.request(reqId))
+        defer { endWait(.request(reqId)) }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 historicalScheduleWaiters[reqId] = continuation
                 Task {
                     do {
                         try await self.send(.reqHistoricalData(request))
+                        self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
+                            client.failHistoricalScheduleWaiter(reqId: reqId, error: late)
+                        }
                     } catch {
                         self.failHistoricalScheduleWaiter(reqId: reqId, error: error)
                     }
@@ -1947,6 +1986,8 @@ public actor IBClient {
         let normalizedPattern = Contract.normalizeSymbolSearchQuery(pattern)
         guard !normalizedPattern.isEmpty else { return [] }
         let reqId = allocateRequestId()
+        waits.insert(.request(reqId))
+        defer { endWait(.request(reqId)) }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 symbolSearchWaiters[reqId] = continuation
@@ -1955,6 +1996,9 @@ public actor IBClient {
                         try await self.send(
                             .reqMatchingSymbols(IBMatchingSymbolsRequest(reqId: reqId, pattern: normalizedPattern))
                         )
+                        self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
+                            client.failSymbolSearchWaiter(reqId: reqId, error: late)
+                        }
                     } catch {
                         self.failSymbolSearchWaiter(reqId: reqId, error: error)
                     }
@@ -1973,6 +2017,8 @@ public actor IBClient {
         clamped.numberOfRows = Int32(max(1, min(requestedRows, maxRows)))
 
         let reqId = allocateRequestId()
+        waits.insert(.request(reqId))
+        defer { endWait(.request(reqId)) }
         let rows: [IBScannerDataElement] = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 scannerSnapshotWaiters[reqId] = continuation
@@ -1983,6 +2029,9 @@ public actor IBClient {
                                 IBScannerSubscriptionRequest(reqId: reqId, subscription: clamped)
                             )
                         )
+                        self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
+                            client.failScannerSnapshotWaiter(reqId: reqId, error: late)
+                        }
                     } catch {
                         self.failScannerSnapshotWaiter(reqId: reqId, error: error)
                     }
@@ -2020,6 +2069,8 @@ public actor IBClient {
             attachedOrders: attachedOrders
         )
 
+        waits.insert(.preview(orderId))
+        defer { endWait(.preview(orderId)) }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 orderPreviewWaiters[orderId] = OrderPreviewAccumulator(
@@ -2031,6 +2082,11 @@ public actor IBClient {
                 Task {
                     do {
                         try await self.send(.placeOrder(request))
+                        // A preview that has its first answer waits for the margins on its own timer.
+                        self.limitWait(.preview(orderId), configuration.previewAnswerSeconds) { client, late in
+                            guard client.orderPreviewWaiters[orderId]?.firstWarningOnlyState == nil else { return }
+                            client.failOrderPreviewWaiter(orderId: orderId, error: late)
+                        }
                     } catch {
                         self.failOrderPreviewWaiter(orderId: orderId, error: error)
                     }
@@ -2050,7 +2106,7 @@ public actor IBClient {
     ) async {
         do {
             while !Task.isCancelled && generation == connectionGeneration {
-                guard let event = try await connection.readEvent(serverVersion: serverVersion) else {
+                guard let frame = try await connection.readFrame() else {
                     // Clean EOF from transport.
                     if generation == connectionGeneration {
                         await handleUnexpectedTransportEnd(reason: .transportClosed)
@@ -2059,6 +2115,19 @@ public actor IBClient {
                 }
                 if generation != connectionGeneration {
                     return
+                }
+                // The frame is whole, so the next one starts where it should: one message that Keel does not know, or cannot read, is
+                // left out and counted. It does not cost the connection, on which orders work.
+                let event: IBEvent
+                do {
+                    event = try IBMessageCodec.decodeEvent(
+                        from: IBFrameCodec.decodeMessage(fromFramePayload: frame, serverVersion: serverVersion),
+                        serverVersion: serverVersion
+                    )
+                } catch {
+                    skippedMessageCount += 1
+                    emit(.messageSkipped(count: skippedMessageCount, reason: String(describing: error)))
+                    continue
                 }
                 await handleInboundWireEvent(event, generation: generation)
             }
@@ -2406,8 +2475,10 @@ public actor IBClient {
         switch classified.category {
         case .maxMessageRateExceeded:
             // Error `100`: halve outbound general message rate (`45 -> 22 -> 11 ...`).
+            failPendingRequestWaiters(forReqId: event.id, classified: classified)
+            let rate = await pacing.currentMaxMessagesPerSecond
             let newRate = await pacing.noteMaxRateExceeded()
-            emit(.messageRateHalved(newMaxPerSecond: newRate))
+            if newRate < rate { emit(.messageRateHalved(newMaxPerSecond: newRate)) }
 
         case .maxMarketDataLinesReached:
             // Error `101`: shed oldest `.alert`-only stream first and retry if foreground. A one-time question is refused, and that is all.
@@ -2438,6 +2509,8 @@ public actor IBClient {
         case .competingLiveSession:
             updateSessionCompetingPause(true)
             emit(.competingSessionPaused(message: classified.message))
+            // Also said to one request by its number (`162` about the trading days): nobody waits for its answer any longer.
+            failPendingRequestWaiters(forReqId: event.id, classified: classified)
             await emitBudgetSnapshot()
 
         case .dataFarmStatus:
@@ -2471,6 +2544,7 @@ public actor IBClient {
             // `1100` or `2110` (`IB-INTERFACES.md` §3): upstream IBKR link lost.
             let lostInstant = outageLostAt ?? clock.now
             outageLostAt = lostInstant
+            upstreamLoss = (generation, lostInstant, classified.code)
             if let snap = state.session {
                 state = .upstreamOutage(session: snap, lostAt: lostInstant, code: classified.code)
                 emit(.sessionStateChanged(state))
@@ -2572,6 +2646,7 @@ public actor IBClient {
         let lostAt = outageLostAt ?? restoredAt
         let attempts = max(1, outageRetryAttempts == 0 ? 1 : outageRetryAttempts)
         outageLostAt = nil
+        upstreamLoss = nil
         outageRetryAttempts = 0
 
         if var snap = state.session {
@@ -2908,6 +2983,29 @@ public actor IBClient {
             acc.trailing201Task?.cancel()
             acc.continuation.resume(throwing: error)
         }
+    }
+
+    /// Somebody who waits for the answer to a request that is asked once.
+    private enum Wait: Hashable {
+        case request(Int32)
+        case preview(Int32)
+    }
+
+    /// Ends the wait for an answer that does not come. The time counts from when the request left: the pacing can hold it back.
+    private func limitWait(
+        _ wait: Wait, _ seconds: TimeInterval, giveUp: @escaping @Sendable (isolated IBClient, IBClientError) -> Void
+    ) {
+        guard waits.contains(wait), seconds.isFinite else { return }
+        let clock = self.clock
+        waitLimits[wait] = Task { [weak self] in
+            guard (try? await clock.sleep(seconds: seconds)) != nil, let self else { return }
+            await giveUp(self, .answerTimedOut)
+        }
+    }
+
+    private func endWait(_ wait: Wait) {
+        waits.remove(wait)
+        waitLimits.removeValue(forKey: wait)?.cancel()
     }
 
     private func failConfigWaiter(reqId: Int32, error: any Error) {

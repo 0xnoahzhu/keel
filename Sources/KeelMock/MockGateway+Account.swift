@@ -114,10 +114,10 @@ extension MockGateway {
         let now = figures
         var rows: [(key: String, value: String, currency: String)] = [("AccountCode", market.accountId, "")]
         for tag in market.account.plain.keys.sorted() { rows.append((tag, market.account.plain[tag] ?? "", "")) }
-        for tag in now.money.keys.sorted() { rows.append((tag, WireNumber.money(now.money[tag] ?? 0), "USD")) }
+        for tag in now.money.keys.sorted() { rows.append((tag, WireNumber.money(now.money[tag] ?? 0), market.account.currency)) }
         for (key, value) in ledger(now) {
             rows.append((key, value, "BASE"))
-            rows.append((key, value, "USD"))
+            rows.append((key, value, market.account.currency))
         }
         for currency in market.account.otherCurrencies {
             for (key, _) in ledger(now) { rows.append((key, key == "ExchangeRate" ? "1.1642" : "0.00", currency)) }
@@ -125,7 +125,7 @@ extension MockGateway {
         return rows
     }
 
-    /// The figures a Gateway gives per currency. The account holds US dollars only, so the total (`BASE`) is the same.
+    /// The figures a Gateway gives per currency. The account holds one currency only, so the total (`BASE`) is the same.
     private func ledger(_ now: Figures) -> [(String, String)] {
         [
             ("AccruedCash", WireNumber.money(now.money["AccruedCash"] ?? 0)), ("CashBalance", WireNumber.money(now.cash)),
@@ -172,7 +172,7 @@ extension MockGateway {
             } else if market.account.missingInSummary.contains(tag) {
                 continue
             } else if let amount = now.money[tag] {
-                row(tag, WireNumber.money(amount), "USD")
+                row(tag, WireNumber.money(amount), market.account.currency)
             } else if let text = market.account.plain[tag] {
                 row(tag, text, "")
             }
@@ -254,6 +254,10 @@ extension MockGateway {
         ])
     }
 
+    func tellCommission(_ fill: WireFill) {
+        for id in listeners(of: fill.clientId) { send(commissionMessage(fill), to: id) }
+    }
+
     /// Sessions that hear about an order: the client that placed it, and the master client when the settings name one.
     private func listeners(of clientId: Int?) -> [Int] {
         let master = market.settings.group("api")?.group("settings")?.integer("masterClientId")
@@ -278,7 +282,7 @@ extension MockGateway {
             case .execution(let fill):
                 for id in listeners(of: fill.clientId) { send(executionMessage(fill, -1), to: id) }
             case .commission(let fill):
-                for id in listeners(of: fill.clientId) { send(commissionMessage(fill), to: id) }
+                if timing.commission > 0 { later(timing.commission, .commission(fill)) } else { tellCommission(fill) }
             case .position(let conId):
                 tellPosition(conId)
             case .later(let pause, let step):
@@ -400,7 +404,7 @@ extension MockGateway {
             }
             send(executionMessage(fill, reqId), to: id)
             // The whole of a combination has no costs of its own.
-            if fill.conId != 0 { send(commissionMessage(fill), to: id) }
+            if fill.conId != 0, clock.now >= fill.at.addingTimeInterval(timing.commission) { send(commissionMessage(fill), to: id) }
         }
         send(WireMessage("ExecutionDetailsEnd", ["reqId": reqId]), to: id)
     }
@@ -420,6 +424,31 @@ extension MockGateway {
     }
 
     // MARK: - Scripting
+
+    /// Positions in things that are neither stocks nor options, such as bonds. The Gateway lists them like any other and gives the
+    /// details of a bond in a message of their own (18).
+    public func hold(bond conId: Int, _ symbol: String, _ quantity: Decimal, cost: Double) {
+        bonds[conId] = WireMessage("Position", [
+            "account": market.accountId, "position": quantity, "avgCost": cost,
+            "contract": WireMessage("Contract", ["conId": conId, "symbol": symbol, "secType": "BOND", "exchange": "SMART", "currency": "USD"])
+        ])
+    }
+
+    /// Takes a position away without a word: it was closed, or it expired, while no client was connected.
+    public func forgetPosition(conId: Int) {
+        book.forgetPosition(conId)
+    }
+
+    /// Repeats a fill as IB corrects it: the same id with a higher last part, and another price. No commission report comes with it.
+    public func correctFill(orderId: Int, price: Double) {
+        guard let place = book.fills.lastIndex(where: { $0.orderId == orderId }) else { return }
+        var parts = book.fills[place].execution.split(separator: ".").map(String.init)
+        guard let last = parts.popLast(), let number = Int(last) else { return }
+        book.fills[place].price = price
+        book.fills[place].execution = (parts + [(number < 9 ? "0" : "") + String(number + 1)]).joined(separator: ".")
+        carryOut([.execution(book.fills[place])])
+        flush()
+    }
 
     /// Fills a working order, all of it or `shares`, at a price of the test's choice. A combination fills only this way: the
     /// movements of the market leave it alone.

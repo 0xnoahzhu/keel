@@ -51,11 +51,14 @@ struct MockGatewayCodecTests {
         #expect(checked == (serverVersion == 200 ? 34 : 68))
     }
 
+    /// The details of a bond: a message a Gateway sends and Keel does not know (`IBBrokerTruthTests` sends it).
+    private static let unknownToKeel = "BondContractData"
+
     @Test("Every field of every event", arguments: [200, 228])
     func eventFields(serverVersion: Int) throws {
         var filler = Filler()
         var checked = 0
-        for name in Self.names(WireDictionary.eventNames, at: serverVersion) where name != "TickByTickData" {
+        for name in Self.names(WireDictionary.eventNames, at: serverVersion) where name != "TickByTickData" && name != Self.unknownToKeel {
             let message = try filler.message(name, at: serverVersion)
             let event = try Self.read(message, at: serverVersion)
             #expect(WireDictionary.eventNames[event.messageId.rawValue] == name)
@@ -162,7 +165,7 @@ struct MockGatewayCodecTests {
         #expect(Set(WireDictionary.requestNames.values).subtracting(asked).sorted() == [])
         var numbers: Set<Int> = []
         for case .wireEvent(let event) in await rig.log.all { numbers.insert(event.messageId.rawValue) }
-        #expect(WireDictionary.eventNames.filter { !numbers.contains($0.key) }.values.sorted() == [])
+        #expect(WireDictionary.eventNames.filter { !numbers.contains($0.key) && $0.value != Self.unknownToKeel }.values.sorted() == [])
         #expect(await rig.gateway.openLines == [], "Every line was given back.")
         await rig.end()
     }

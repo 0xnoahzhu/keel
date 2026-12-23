@@ -2218,7 +2218,7 @@ public final class KeelStore {
     }
 
     public func closeOrderWindowParkingDraft() {
-        if let draft = activeOrderDraft, isActiveOrderDraftTouched {
+        if let draft = activeOrderDraft, isActiveOrderDraftTouched, !isUnanswered(draft) {
             parkedOrderDraftsByKey[draft.contract.id] = draft
         }
         activeOrderDraft = nil
@@ -2423,6 +2423,12 @@ public final class KeelStore {
         activeOrderDraft = draft
         isActiveOrderDraftTouched = draft?.isTouched ?? false
         isOrderReviewOpen = isReviewOpen
+        bumpVersion()
+    }
+
+    func takeOrder(_ order: Order) {
+        registerContract(order.contract)
+        upsertOpenOrder(order)
         bumpVersion()
     }
 
@@ -2683,7 +2689,8 @@ public final class KeelStore {
                     usOptionsPermissionLabel: info.usOptionsPermissionLabel,
                     delayedSymbols: info.delayedSymbols,
                     farms: info.farms,
-                    budget: previous.budget
+                    budget: previous.budget,
+                    unreadMessages: info.unreadMessages
                 )
                 onlyBudgetChanged = (normalizedInfo == previous)
             } else {
@@ -2766,6 +2773,10 @@ public final class KeelStore {
             let rejected = liveOpenOrders.first(where: { $0.id == orderId })
                 ?? liveCompletedOrders.first(where: { $0.order.id == orderId })?.order
             let matchedSym = rejected?.contract.symbol
+            // The protection that a closing order took the place of is gone, although the order itself was refused.
+            let replaced = trading.replacedOrders.removeValue(forKey: orderId) ?? []
+            let gone = replaced.filter { order in !liveOpenOrders.contains { $0.id == order.id } }
+            let phrases = TradingPhrases(localizer: .english, now: clock.now)
             await deliverCategoryNotification(
                 preferenceKind: .reject,
                 soundCue: .reject,
@@ -2775,7 +2786,7 @@ public final class KeelStore {
                     kind: .reject,
                     symbol: matchedSym,
                     title: "Order rejected" + (matchedSym.map { " \u{00B7} \($0)" } ?? ""),
-                    body: "IBKR: \(reason).",
+                    body: "IBKR: \(reason)." + (gone.isEmpty ? "" : " " + OrderReviewViewModel.cancelledBefore(gone, phrases: phrases)),
                     actionGuidance: "Reduce the size or free up margin, then send it again.",
                     destination: "orders",
                     actionLabel: "Show in Orders",
@@ -2808,6 +2819,23 @@ public final class KeelStore {
                     isUnread: true
                 )
             )
+
+        case .executionUpdated(let execution):
+            // The same fill with its commission or its corrected price. It was told already: no second note and no sound.
+            registerContract(execution.contract)
+            let fillId = OrderLedger.normalizeExecId(execution.execId)
+            if let place = liveExecutions.firstIndex(where: { OrderLedger.normalizeExecId($0.execId) == fillId }) {
+                liveExecutions[place] = execution
+            } else {
+                liveExecutions.insert(execution, at: 0)
+            }
+            _ = try? await orderLedger.recordExecution(execution, confirmedLiveFromIB: true)
+
+        case .orderChangeRefused(let orderId, _, let reason):
+            await notifyChangeRefused(orderId: orderId, reason: reason)
+
+        case .sentOrderResolved(let orderId, let isChange, let hasArrived, let order):
+            await resolveUnansweredOrder(id: orderId, isChange: isChange, hasArrived: hasArrived, order: order)
 
         case .orderCancelled(let orderId, _, _):
             liveCompletedOrders = await broker.completedOrders()
