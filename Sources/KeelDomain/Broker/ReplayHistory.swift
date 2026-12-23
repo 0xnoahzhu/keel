@@ -78,34 +78,3 @@ public struct ReplayAccountPoint: Sendable, Hashable, Codable {
 
     public var isKnown: Bool { dayPnL.isFinite && netLiquidation.isFinite }
 }
-
-/// The fills of past days that a broker brings along, as if Keel had recorded them and a statement had been imported.
-public struct PastFillRecord: Sendable, Hashable {
-    /// Fills Keel recorded itself on days that are over, and the days it recorded in full.
-    public let recordedFills: [OrderExecution]
-    public let recordedTradeDates: Set<TradeDate>
-    /// Fills out of an account statement, and the days the statement covers.
-    public let statementFills: [OrderExecution]
-    public let statementTradeDates: Set<TradeDate>
-    /// Whether the commissions of these fills are part of the account's cash and average cost.
-    public let countsCommissions: Bool
-
-    public init(
-        recordedFills: [OrderExecution],
-        recordedTradeDates: Set<TradeDate>,
-        statementFills: [OrderExecution],
-        statementTradeDates: Set<TradeDate>,
-        countsCommissions: Bool
-    ) {
-        self.recordedFills = recordedFills
-        self.recordedTradeDates = recordedTradeDates
-        self.statementFills = statementFills
-        self.statementTradeDates = statementTradeDates
-        self.countsCommissions = countsCommissions
-    }
-}
-
-/// A simulated broker has a past that no Gateway would answer for: IB gives today's fills only.
-public protocol BrokerPastFills: Sendable {
-    func pastFillRecord() async -> PastFillRecord
-}

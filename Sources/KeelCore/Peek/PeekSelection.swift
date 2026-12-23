@@ -44,13 +44,14 @@ extension KeelStore {
             switch selection {
             case .symbol, .index, .tradeDay: return isMadeHere
             // Its line in the chart and its row in the details are marked, wherever it was selected.
-            case .order, .fill, .cancelledOrder, .alert, .notification: return symbolOfSelection(selection) == navigation.activeSymbol
+            case .order, .fill, .cancelledOrder, .alert, .notification, .trade:
+                return symbolOfSelection(selection) == navigation.activeSymbol
             case .position, .timelineEvent: return false
             }
         case .charts:
             switch selection {
             case .symbol, .index, .tradeDay: return isMadeHere
-            case .order, .fill, .cancelledOrder, .alert, .notification:
+            case .order, .fill, .cancelledOrder, .alert, .notification, .trade:
                 return isMadeHere && symbolOfSelection(selection) == navigation.activeSymbol
             case .position, .timelineEvent: return false
             }
@@ -78,6 +79,7 @@ extension KeelStore {
     /// range takes it away, the selection goes to what the preview shows then.
     func settlePreviewSelection(isOpening: Bool = false) {
         guard overlays.isPeekOpen || isOpening else { return }
+        guard isPreviewPossible else { return closePeek() }
         var shown = previewSelection
         if navigation.page == .portfolio, let selection, shown == selection, isHiddenRow(selection) {
             shown = rowInFront(like: selection)
@@ -101,6 +103,8 @@ extension KeelStore {
         case (.position, .positions), (.order, .orders), (.fill, .orders), (.cancelledOrder, .orders), (.fill, .filled),
              (.tradeDay, .filled), (.cancelledOrder, .cancelled):
             break
+        case (.trade(let id), .history):
+            return tradeHistory.viewModel(localizer: localizer).place(of: id) != nil
         default:
             return false
         }
@@ -112,7 +116,7 @@ extension KeelStore {
     /// A row that a filter, a range or the other view hides. What became of a selected order or position is no row of its tab.
     private func isHiddenRow(_ selection: WorkspaceSelection) -> Bool {
         switch selection {
-        case .position, .order, .fill, .cancelledOrder, .tradeDay:
+        case .position, .order, .fill, .cancelledOrder, .tradeDay, .trade:
             return !isRowInFront(selection) && followedSelection != selection && departedSelection?.selection != selection
         case .symbol, .index, .alert, .notification, .timelineEvent:
             return false
@@ -138,6 +142,7 @@ extension KeelStore {
     private func isOnRecord(_ selection: WorkspaceSelection) -> Bool {
         switch selection {
         case .position, .order, .fill, .cancelledOrder: symbolOfSelection(selection) != nil
+        case .trade(let id): tradeHistory.trade(id) != nil
         case .timelineEvent: false
         case .symbol, .index, .alert, .notification, .tradeDay: true
         }

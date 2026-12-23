@@ -161,7 +161,6 @@ struct UsingThePreviewTests {
         try await AppUser.opensKeel { user in
             try await user.click("Filled 3")
             try await user.click("Show as a gallery of tiles")
-            try await user.click("7 days")
             try await user.click(.at(340, 298))
             await user.press(.space)
             await user.press(.escape)

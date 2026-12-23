@@ -15,7 +15,8 @@ public protocol KeelBroker: Sendable {
     func positions() async -> [Position]
     func openOrders() async -> [Order]
     func completedOrders() async -> [CompletedOrder]
-    func executions(lastNDays: Int) async -> [OrderExecution]
+    /// The fills since midnight in New York. IB Gateway keeps no earlier ones.
+    func executions() async -> [OrderExecution]
     func quoteAtFill(contract: Contract, at: Date) async -> BidAskSnapshot?
 
     /// Quotes, books and tapes count their readers: every call to subscribe is one more until it is unsubscribed. They stay subscribed over

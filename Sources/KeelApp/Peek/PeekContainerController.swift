@@ -68,7 +68,6 @@ public final class PeekContainerController: NSViewController {
     /// Keeps the last picture while the next row's values are on their way.
     private let continuity = PeekPanelContinuity()
     private var continuityTask: Task<Void, Never>?
-    private var ledgerTask: Task<Void, Never>?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -125,25 +124,14 @@ public final class PeekContainerController: NSViewController {
         }, restsWithMainWindow: false) { [weak self] in
             self?.syncFromStore()
         }
-        readLedger()
         if store.overlays.isPeekOpen {
             syncFromStore()
-        }
-    }
-
-    /// Reads the fills on record, so that a past fill or day can be previewed.
-    private func readLedger() {
-        guard ledgerTask == nil, !store.isPeekLedgerCurrent else { return }
-        ledgerTask = Task { @MainActor [weak self, store] in
-            await store.loadPeekLedger()
-            self?.ledgerTask = nil
         }
     }
 
     /// Asks for what the open tab shows and gives everything back when the panel cannot be seen.
     private func syncNeeds() {
         store.updatePeekMarketNeeds()
-        if store.overlays.isPeekOpen { readLedger() }
         if store.peekState.preferredTab == .details || store.peekState.fillQuoteAskedFor != nil {
             Task { [store] in await store.loadPeekFillQuote() }
         }

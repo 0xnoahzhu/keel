@@ -16,7 +16,7 @@ struct StringCoverageAuditTests {
         "Keel", "macOS", "Mac", "IB", "IBKR", "TWS", "Gateway", "Mobile", "Interactive", "Brokers", "Touch", "ID", "Esc", "Tab",
         "Space", "Delete", "Return", "Command", "Option", "Shift", "Delta", "Gamma", "Theta", "Vega", "Rho", "Beta", "Flex",
         "Query", "Look", "Ahead", "Post", "Expiration", "Lock", "Exit", "Google", "Yahoo", "Finance", "Dow", "Jones", "Briefing",
-        "com", "Adaptive", "SMART", "Read", "Only", "API", "Socket", "Port", "Client", "Trusted", "IPs", "Settings", "Configure",
+        "com", "Adaptive", "SMART", "Read", "Only", "API", "Socket", "Port", "Client", "Portal", "Trusted", "IPs", "Settings", "Configure",
         "Enable", "ActiveX", "and", "Clients", "Precautions", "Bypass", "Order", "for", "Orders", "English", "sha", "Reuters",
         "Nasdaq", "OpenBook", "tick", "what"
     ]

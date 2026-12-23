@@ -214,7 +214,7 @@ struct IBBrokerSessionTests {
     @Test("The quote at a fill comes from IB's history")
     func quoteAtFill() async throws {
         let rig = try await BrokerRig.connected()
-        let fill = try #require(await rig.broker.executions(lastNDays: 1).first { $0.contract.symbol == "AAPL" })
+        let fill = try #require(await rig.broker.executions().first { $0.contract.symbol == "AAPL" })
         let quote = try #require(await rig.broker.quoteAtFill(contract: fill.contract, at: fill.timestamp))
         #expect(quote.bid > 0 && quote.ask > quote.bid && quote.timestamp <= fill.timestamp.addingTimeInterval(1))
         await rig.end()

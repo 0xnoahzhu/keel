@@ -40,6 +40,23 @@ public enum KeelFormat: Sendable {
         formatFixed(value, decimals: decimals, positivePrefix: plusSign, symbolPrefix: "")
     }
 
+    /// An exact number with at least and at most so many digits after the point: a fraction of a share is `0.0371`, a price `9.80`.
+    public static func exact(_ value: Decimal, digits: ClosedRange<Int>, signed isSigned: Bool = false) -> String {
+        guard !value.isNaN else { return emDash }
+        var magnitude = abs(value), rounded = Decimal()
+        NSDecimalRound(&rounded, &magnitude, digits.upperBound, .plain)
+        let parts = NSDecimalString(&rounded, posixLocale).split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        let fraction = parts.count > 1 ? parts[1] : ""
+        let shown = fraction + String(repeating: "0", count: max(0, digits.lowerBound - fraction.count))
+        let sign = rounded.isZero ? "" : value < 0 ? minusSign : isSigned ? plusSign : ""
+        return sign + groupIntegerDigits(parts.first ?? "0") + (shown.isEmpty ? "" : ".\(shown)")
+    }
+
+    /// Exact money, to the cent.
+    public static func money(_ value: Decimal, signed isSigned: Bool = false) -> String {
+        exact(value, digits: 2...2, signed: isSigned)
+    }
+
     /// Formats a percentage value (`+3.34%`, `−2.14%`, `0.00%`), with optional unsigned positive mode.
     public static func percent(_ value: Double?, decimals: Int = 2, signed isSigned: Bool = true) -> String {
         guard let value, value.isFinite else { return emDash }

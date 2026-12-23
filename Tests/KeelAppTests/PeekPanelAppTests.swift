@@ -220,19 +220,11 @@ struct PeekPanelAppTests {
         #expect(peek.viewModel.stage.customPaths.contains(where: { $0.style == .rejectedStopGapBracket }))
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 8 Rejected Stop Notification")
 
-        // 9. Kind 9 (`tradingDay` `d-1` Thu, Dec 3 account P&L curve)
+        // 9. Kind 9 (`tradingDay`, the account P&L curve of today)
         await store.navigate(to: .portfolio)
         store.selectPortfolioTab(.filled)
         store.setDisplayMode(.gallery, for: .portfolio)
-        let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
-        _ = try await store.orderLedger.recordGatewayExecutions(
-            store.liveExecutions,
-            coveredTradeDates: [SessionSchedule.usEquities.previousTradingDay(before: today), today],
-            answeredAt: clock.now
-        )
-        store.closePeek()
-        store.openPeek() // The record is read anew when the panel opens.
-        store.setSelection(.tradeDay(id: "d-1"))
+        store.setSelection(.tradeDay(id: "d-0"))
         await syncAndLayout()
         #expect(peek.viewModel.kind == .tradingDay)
         #expect(peek.viewModel.stage.statusText == nil)

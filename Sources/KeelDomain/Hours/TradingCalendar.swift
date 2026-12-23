@@ -148,7 +148,6 @@ public struct ReplayCalendarCell: Sendable, Hashable, Codable, Identifiable {
     public let isTradingDay: Bool
     public let isHalfDay: Bool
     public let holidayName: String?
-    public let dayPnL: Double?
     public let isInDisplayedMonth: Bool
     public let isToday: Bool
     public let isFuture: Bool
@@ -160,7 +159,6 @@ public struct ReplayCalendarCell: Sendable, Hashable, Codable, Identifiable {
         isTradingDay: Bool,
         isHalfDay: Bool,
         holidayName: String? = nil,
-        dayPnL: Double? = nil,
         isInDisplayedMonth: Bool,
         isToday: Bool = false,
         isFuture: Bool = false
@@ -171,7 +169,6 @@ public struct ReplayCalendarCell: Sendable, Hashable, Codable, Identifiable {
         self.isTradingDay = isTradingDay
         self.isHalfDay = isHalfDay
         self.holidayName = holidayName
-        self.dayPnL = dayPnL
         self.isInDisplayedMonth = isInDisplayedMonth
         self.isToday = isToday
         self.isFuture = isFuture
@@ -419,11 +416,10 @@ public struct TradingCalendar: Sendable {
 
     // MARK: - Monthly Replay Calendar Grid
 
-    /// Builds the Sunday-first monthly replay calendar weeks (`7` `ReplayCalendarCell`s per week) for `(year, month)` (`month` in `1...12`), attaching known `dayPnLByDate` values solely on non-future trading days.
+    /// Builds the Sunday-first monthly replay calendar weeks (`7` `ReplayCalendarCell`s per week) for `(year, month)` (`month` in `1...12`).
     public func replayCalendar(
         year: Int,
-        month: Int,
-        dayPnLByDate: [TradeDate: Double] = [:]
+        month: Int
     ) -> [[ReplayCalendarCell]] {
         let clampedMonth = min(12, max(1, month))
         let firstOfMonth = TradeDate(year: year, month: clampedMonth, day: 1)
@@ -444,7 +440,6 @@ public struct TradingCalendar: Sendable {
                 let isFuture = date > currentToday
                 let isToday = date == currentToday
                 let inMonth = date >= firstOfMonth && date < nextMonthFirst
-                let pnl = (trading && !isFuture) ? dayPnLByDate[date] : nil
 
                 week.append(
                     ReplayCalendarCell(
@@ -454,7 +449,6 @@ public struct TradingCalendar: Sendable {
                         isTradingDay: trading,
                         isHalfDay: half,
                         holidayName: holiday,
-                        dayPnL: pnl,
                         isInDisplayedMonth: inMonth,
                         isToday: isToday,
                         isFuture: isFuture

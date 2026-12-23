@@ -1,0 +1,335 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+
+/// Why a chosen file brought nothing.
+public enum StatementProblem: Error, Sendable, Hashable {
+    case refused(ActivityStatementError)
+    /// The disk does not give the file.
+    case unreadable
+    /// The trades could not be written.
+    case notSaved
+}
+
+/// The line above the list, until the next change or until it is closed.
+public enum TradeHistoryNote: Sendable, Hashable {
+    /// `other`: the trades went to another account than the one on show. `shows`: the list has changed to this account.
+    case imported(StatementImportSummary, count: Int, other: String?, shows: String?)
+    case removed(period: ClosedRange<TradeDate>, undo: Int)
+    /// The database did not take a change.
+    case failed
+}
+
+/// The trades out of imported statements, as the tab History shows them (`PLAN.md` A42): always those of one account.
+///
+/// A simulated broker brings invented trades along. They are shown until the person imports a statement, and lie in a file of
+/// their own, so that the person's database never holds them.
+@MainActor
+public final class TradeHistory {
+    public struct Content: Sendable {
+        public internal(set) var account: String?
+        public internal(set) var isSample = false
+        /// Newest first.
+        public internal(set) var trades: [RecordedTrade] = []
+        public internal(set) var statements: [ImportedStatement] = []
+        public internal(set) var missingDays: [ClosedRange<TradeDate>] = []
+        public internal(set) var isUnreadable = false
+        /// Where the trades of a trade date stand in `trades`.
+        fileprivate(set) var placesByTradeDate: [TradeDate: [Int]] = [:]
+        fileprivate(set) var placeById: [RecordedTrade.ID: Int] = [:]
+    }
+
+    public private(set) var content = Content()
+    /// Changes with the content.
+    public private(set) var revision = 0
+    public private(set) var note: TradeHistoryNote?
+    public private(set) var problem: StatementProblem?
+    /// A statement is being read. The window says so and goes on working.
+    public private(set) var isReading = false
+    /// What the search field holds.
+    public private(set) var query = ""
+
+    /// How a file is read, away from the main actor. The tests put their own in its place.
+    var readFile: @Sendable (URL) -> Data? = { try? Data(contentsOf: $0) }
+
+    private weak var store: KeelStore?
+    private let database: TradeHistoryStore
+    private let sampleDatabase: TradeHistoryStore?
+    private let sample: (any BrokerSampleHistory)?
+    private var isSampleFilled = false
+    /// The person has imported in this run: without any statement left, the list stays empty.
+    private var hasImported = false
+    private var loadNumber = 0
+    private var shownWalk: (key: HistoryViewModelKey, rows: [WorkspaceSelection], tiles: [KeelStore.GalleryTileWalkEntry])?
+    private var shownModel: (key: HistoryViewModelKey, model: HistoryViewModel)?
+
+    init(diskStore: DiskStore, clock: any KeelClock, broker: any KeelBroker) {
+        database = TradeHistoryStore(diskStore: diskStore, clock: clock)
+        sample = broker as? any BrokerSampleHistory
+        let sampleFile = diskStore.sampleDayDirectory.appendingPathComponent("history.sqlite", isDirectory: false)
+        sampleDatabase = sample == nil ? nil : TradeHistoryStore(fileURL: sampleFile, clock: clock)
+    }
+
+    func connect(to store: KeelStore) {
+        self.store = store
+    }
+
+    /// The connection has named another account than the one whose trades are shown.
+    var isOfAnotherAccount: Bool {
+        guard sample == nil, let account = store?.liveAccount?.accountId else { return false }
+        return content.account != account
+    }
+
+    // MARK: - The Trades
+
+    /// Reads the shown account again.
+    func load() async {
+        loadNumber += 1
+        let number = loadNumber
+        let next = await read()
+        guard number == loadNumber else { return }
+        content = next
+        revision += 1
+        store?.historyChanged()
+    }
+
+    private func read() async -> Content {
+        var next = Content()
+        do {
+            let own = try await database.accounts()
+            let source: TradeHistoryStore
+            if let sampleDatabase, own.isEmpty, !hasImported {
+                try await fillSample(sampleDatabase)
+                next.isSample = true
+                next.account = try await sampleDatabase.accounts().first
+                source = sampleDatabase
+            } else {
+                // The account that is connected. One that only plays a market has no trades at IBKR: then the last imported one.
+                next.account = sample == nil ? store?.liveAccount?.accountId ?? own.first : own.first
+                source = database
+            }
+            if let account = next.account {
+                next.trades = try await source.trades(account: account)
+                next.statements = try await source.statements(account: account)
+                next.missingDays = try await source.missingDays(account: account)
+            }
+        } catch {
+            next = Content()
+            next.isUnreadable = true
+        }
+        for (place, trade) in next.trades.enumerated() {
+            next.placesByTradeDate[trade.tradeDate, default: []].append(place)
+            next.placeById[trade.id] = place
+        }
+        await store?.tellAboutKeptFiles(also: database.takeKeptFileNotices())
+        return next
+    }
+
+    private func fillSample(_ target: TradeHistoryStore) async throws {
+        guard !isSampleFilled, let sample else { return }
+        for account in try await target.accounts() { try await target.removeEverything(account: account) }
+        for statement in await sample.sampleStatements() {
+            _ = try await target.importStatement(ActivityStatement(
+                account: statement.account, period: statement.period, generatedAt: statement.generatedAt, trades: statement.trades
+            ))
+        }
+        isSampleFilled = true
+    }
+
+    /// Before Reset Keel deletes the file, and after it.
+    func forgetEverything() async {
+        await database.close()
+        await sampleDatabase?.close()
+        loadNumber += 1
+        isSampleFilled = false
+        hasImported = false
+        content = Content()
+        (note, problem, query) = (nil, nil, "")
+        revision += 1
+    }
+
+    func close() async {
+        await database.close()
+        await sampleDatabase?.close()
+    }
+
+    public func trade(_ id: RecordedTrade.ID) -> RecordedTrade? {
+        content.placeById[id].map { content.trades[$0] }
+    }
+
+    /// Newest first.
+    public func trades(on tradeDate: TradeDate) -> [RecordedTrade] {
+        (content.placesByTradeDate[tradeDate] ?? []).map { content.trades[$0] }
+    }
+
+    func tradeCount(on tradeDate: TradeDate) -> Int { content.placesByTradeDate[tradeDate]?.count ?? 0 }
+
+    // MARK: - What the Tab Shows
+
+    /// The list for the search and the language on show. Worked out once for each change, not with every price.
+    public func viewModel(localizer: Localizer) -> HistoryViewModel {
+        let key = HistoryViewModelKey(revision: revision, query: query, language: localizer.language)
+        if let shownModel, shownModel.key == key { return shownModel.model }
+        let model = HistoryViewModel(content: content, key: key, localizer: localizer)
+        shownModel = (key, model)
+        return model
+    }
+
+    /// The rows of the list in their order, for the preview and its arrow keys.
+    func rowSelections(localizer: Localizer) -> [WorkspaceSelection] {
+        walk(localizer: localizer).rows
+    }
+
+    /// The tiles: each stands for its newest trade and holds all of its day.
+    func tileEntries(localizer: Localizer) -> [KeelStore.GalleryTileWalkEntry] {
+        walk(localizer: localizer).tiles
+    }
+
+    private func walk(localizer: Localizer) -> (rows: [WorkspaceSelection], tiles: [KeelStore.GalleryTileWalkEntry]) {
+        let model = viewModel(localizer: localizer)
+        if let shownWalk, shownWalk.key == model.key { return (shownWalk.rows, shownWalk.tiles) }
+        let rows = model.trades.map { WorkspaceSelection.trade($0.id) }
+        let tiles = model.days.compactMap { day -> KeelStore.GalleryTileWalkEntry? in
+            guard let newest = day.trades.first else { return nil }
+            var symbols: [String] = []
+            for place in day.trades where !symbols.contains(model.trades[place].contract.symbol) {
+                symbols.append(model.trades[place].contract.symbol)
+            }
+            return KeelStore.GalleryTileWalkEntry(
+                selection: rows[newest], symbols: symbols, memberSelections: Set(day.trades.map { rows[$0] })
+            )
+        }
+        shownWalk = (model.key, rows, tiles)
+        return (rows, tiles)
+    }
+
+    public func setQuery(_ text: String) {
+        guard text != query else { return }
+        query = text
+        store?.historyChanged()
+    }
+
+    public func closeNote() {
+        guard note != nil else { return }
+        note = nil
+        store?.historyChanged()
+    }
+
+    // MARK: - Import
+
+    /// The window opens without the message of the last time.
+    public func beginImport() {
+        guard !isReading, problem != nil else { return }
+        problem = nil
+        store?.historyChanged()
+    }
+
+    /// Reads a file that the person chose or dropped. `true` when its trades are in the history.
+    @discardableResult
+    public func importFile(_ file: URL) async -> Bool {
+        await takeIn { [readFile] in
+            // The file can be large, or lie on a disk that is slow.
+            await Task.detached(priority: .userInitiated) { () -> Result<ActivityStatement, StatementProblem> in
+                guard let data = readFile(file) else { return .failure(.unreadable) }
+                return Self.read(data)
+            }.value
+        }
+    }
+
+    @discardableResult
+    public func importStatement(_ data: Data) async -> Bool {
+        await takeIn { await Task.detached(priority: .userInitiated) { Self.read(data) }.value }
+    }
+
+    /// A statement that has been read already.
+    @discardableResult
+    public func importStatement(_ statement: ActivityStatement) async -> Bool {
+        await takeIn { .success(statement) }
+    }
+
+    private nonisolated static func read(_ data: Data) -> Result<ActivityStatement, StatementProblem> {
+        do {
+            return .success(try ActivityStatementReader.read(data))
+        } catch {
+            return .failure(.refused(error))
+        }
+    }
+
+    private func takeIn(_ read: @escaping @Sendable () async -> Result<ActivityStatement, StatementProblem>) async -> Bool {
+        guard !isReading, let store else { return false }
+        isReading = true
+        problem = nil
+        store.historyChanged()
+        let before = content.account
+        let outcome = await Self.keep(read, in: database, of: store.diskStore)
+        isReading = false
+        switch outcome {
+        case .failure(let found):
+            problem = found
+            store.historyChanged()
+            return false
+        case .success(let (statement, summary)):
+            hasImported = true
+            query = ""
+            await load()
+            let isShown = content.account == statement.account
+            note = .imported(
+                summary,
+                count: statement.trades.count,
+                other: isShown ? nil : statement.account,
+                shows: isShown && before != statement.account && before != nil ? statement.account : nil
+            )
+            store.historyChanged()
+            return true
+        }
+    }
+
+    /// Quitting waits until the trades are written.
+    private nonisolated static func keep(
+        _ read: @Sendable () async -> Result<ActivityStatement, StatementProblem>, in database: TradeHistoryStore, of disk: DiskStore
+    ) async -> Result<(ActivityStatement, StatementImportSummary), StatementProblem> {
+        await disk.withTrackedWrite {
+            switch await read() {
+            case .failure(let problem): return .failure(problem)
+            case .success(let statement):
+                do {
+                    return .success((statement, try await database.importStatement(statement)))
+                } catch {
+                    return .failure(.notSaved)
+                }
+            }
+        }
+    }
+
+    // MARK: - Remove, with Undo
+
+    public func remove(_ statement: ImportedStatement) async {
+        guard let store else { return }
+        let source = content.isSample ? sampleDatabase ?? database : database
+        guard let removed = try? await source.removeStatement(id: statement.id, account: statement.account) else {
+            note = .failed
+            return await load()
+        }
+        let entry = await store.undoStack.record(
+            label: "Remove Statement",
+            undo: { [weak self] in
+                try await source.restore(removed)
+                await self?.reloadAfterUndo()
+            },
+            redo: { [weak self] in
+                let again = try await source.statements(account: statement.account)
+                    .first { $0.period == statement.period && $0.generatedAt == statement.generatedAt }
+                if let again { try await source.removeStatement(id: again.id, account: again.account) }
+                await self?.reloadAfterUndo()
+            }
+        )
+        note = .removed(period: statement.period, undo: entry.id)
+        await load()
+        await store.refreshUndoSnapshot()
+    }
+
+    private func reloadAfterUndo() async {
+        note = nil
+        await load()
+    }
+}

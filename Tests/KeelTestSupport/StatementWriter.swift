@@ -1,24 +1,33 @@
 import Foundation
 
 /// Writes invented activity statements in the form that `docs/dev/STATEMENT-CSV.md` describes. No real one is in the tests.
-struct StatementWriter {
-    enum Language { case english, chinese }
+public struct StatementWriter {
+    public enum Language: Sendable { case english, chinese }
 
-    struct Row {
-        var detail = "Order"
-        var category = "Stocks"
-        var currency = "USD"
-        var symbol: String
-        var time: String
-        var quantity: String
-        var price: String
+    public struct Row: Sendable {
+        public var detail = "Order"
+        public var category = "Stocks"
+        public var currency = "USD"
+        public var symbol: String
+        public var time: String
+        public var quantity: String
+        public var price: String
         /// Worked out from quantity and price when it is not given.
-        var proceeds: String?
-        var commission = "-1"
-        var profit = "0"
-        var code = "O"
+        public var proceeds: String?
+        public var commission = "-1"
+        public var profit = "0"
+        public var code = "O"
 
-        static func option(
+        public init(
+            detail: String = "Order", category: String = "Stocks", currency: String = "USD", symbol: String, time: String, quantity: String,
+            price: String, proceeds: String? = nil, commission: String = "-1", profit: String = "0", code: String = "O"
+        ) {
+            (self.detail, self.category, self.currency, self.symbol, self.time) = (detail, category, currency, symbol, time)
+            (self.quantity, self.price, self.proceeds) = (quantity, price, proceeds)
+            (self.commission, self.profit, self.code) = (commission, profit, code)
+        }
+
+        public static func option(
             _ symbol: String, _ time: String, _ quantity: String, _ price: String, commission: String = "-0.65", profit: String = "0",
             code: String = "O"
         ) -> Row {
@@ -29,21 +38,33 @@ struct StatementWriter {
         }
     }
 
-    var language = Language.english
-    var title = "Activity Statement"
-    var account = "DU0000000"
-    var baseCurrency = "USD"
-    var period = "January 1, 2026 - December 22, 2026"
-    var generated: String? = "2026-12-23, 01:25:23 EST"
-    var rows: [Row] = []
+    public var language = Language.english
+    public var title = "Activity Statement"
+    public var account = "DU0000000"
+    public var baseCurrency = "USD"
+    public var period = "January 1, 2026 - December 22, 2026"
+    public var generated: String? = "2026-12-23, 01:25:23 EST"
+    public var rows: [Row] = []
     /// Symbol and Conid of the shares.
-    var stocks: [(symbol: String, conId: String)] = [("NVDA", "4815747"), ("AAPL", "265598")]
+    public var stocks: [(symbol: String, conId: String)] = [("NVDA", "4815747"), ("AAPL", "265598")]
     /// Symbol, Conid, Underlying, Multiplier, Expiry, Type, Strike.
-    var options: [[String]] = []
+    public var options: [[String]] = []
     /// Whole lines behind the trades.
-    var extraLines: [String] = []
-    var lineEnd = "\n"
-    var hasByteOrderMark = true
+    public var extraLines: [String] = []
+    public var lineEnd = "\n"
+    public var hasByteOrderMark = true
+
+    public init(
+        language: Language = .english, title: String = "Activity Statement", account: String = "DU0000000", baseCurrency: String = "USD",
+        period: String = "January 1, 2026 - December 22, 2026", generated: String? = "2026-12-23, 01:25:23 EST", rows: [Row] = [],
+        stocks: [(symbol: String, conId: String)] = [("NVDA", "4815747"), ("AAPL", "265598")], options: [[String]] = [],
+        extraLines: [String] = [], lineEnd: String = "\n", hasByteOrderMark: Bool = true
+    ) {
+        (self.language, self.title, self.account, self.baseCurrency) = (language, title, account, baseCurrency)
+        (self.period, self.generated, self.rows) = (period, generated, rows)
+        (self.stocks, self.options, self.extraLines) = (stocks, options, extraLines)
+        (self.lineEnd, self.hasByteOrderMark) = (lineEnd, hasByteOrderMark)
+    }
 
     private static let chinese = [
         "Account Information": "\u{8d26}\u{6237}\u{4fe1}\u{606f}",
@@ -73,23 +94,23 @@ struct StatementWriter {
         "WhenGenerated": "\u{751f}\u{6210}\u{65f6}\u{95f4}"
     ]
 
-    func word(_ english: String) -> String { language == .chinese ? Self.chinese[english] ?? english : english }
+    public func word(_ english: String) -> String { language == .chinese ? Self.chinese[english] ?? english : english }
 
-    static func line(_ fields: [String]) -> String {
+    public static func line(_ fields: [String]) -> String {
         fields.map { $0.contains(",") || $0.contains("\"") ? "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : $0 }
             .joined(separator: ",")
     }
 
-    static func number(_ text: String) -> Decimal {
+    public static func number(_ text: String) -> Decimal {
         Decimal(string: text.replacingOccurrences(of: ",", with: ""), locale: Locale(identifier: "en_US_POSIX")) ?? 0
     }
 
-    var tradeColumns: [String] {
+    public var tradeColumns: [String] {
         ["DataDiscriminator"] + ["Asset Category", "Currency", "Symbol", "Date/Time", "Quantity", "T. Price"].map(word)
             + ["C. Price"] + ["Proceeds", "Comm/Fee", "Basis", "Realized P/L"].map(word) + ["MTM P/L", word("Code")]
     }
 
-    func tradeLine(_ row: Row) -> String {
+    public func tradeLine(_ row: Row) -> String {
         let shares: Decimal = row.category == "Equity and Index Options" ? 100 : 1
         let proceeds = row.proceeds ?? "\(-Self.number(row.quantity) * Self.number(row.price) * shares)"
         return Self.line([
@@ -98,7 +119,7 @@ struct StatementWriter {
         ])
     }
 
-    var text: String {
+    public var text: String {
         func about(_ name: String, _ value: String) -> String { Self.line([word("Statement"), "Data", word(name), value]) }
         func account(_ name: String, _ value: String) -> String {
             Self.line([word("Account Information"), "Data", word(name), value])
@@ -147,10 +168,10 @@ struct StatementWriter {
         return lines.joined(separator: lineEnd) + lineEnd
     }
 
-    var data: Data { (hasByteOrderMark ? Data([0xEF, 0xBB, 0xBF]) : Data()) + Data(text.utf8) }
+    public var data: Data { (hasByteOrderMark ? Data([0xEF, 0xBB, 0xBF]) : Data()) + Data(text.utf8) }
 
     /// The number of the first line that holds `part`.
-    func lineNumber(of part: String) -> Int {
+    public func lineNumber(of part: String) -> Int {
         (text.components(separatedBy: lineEnd).firstIndex { $0.contains(part) } ?? -1) + 1
     }
 }

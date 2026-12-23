@@ -38,7 +38,7 @@ private actor DefaultExtensionProbeBroker: KeelBroker {
     func positions() async -> [Position] { [] }
     func openOrders() async -> [Order] { [] }
     func completedOrders() async -> [CompletedOrder] { [] }
-    func executions(lastNDays: Int) async -> [OrderExecution] { [] }
+    func executions() async -> [OrderExecution] { [] }
     func quoteAtFill(contract: Contract, at: Date) async -> BidAskSnapshot? { nil }
 
     func subscribeQuotes(_ contracts: [Contract]) async {
@@ -294,14 +294,7 @@ struct T26CalculationsTests {
         #expect(cal.today == jul5)
         #expect(cal.currentSession == .regular)
 
-        let pnlMap: [TradeDate: Double] = [
-            jul2: 420.50,
-            jul3: -185.00,
-            jul5: 910.25,
-            // Future trading day Jul 8 must never expose a P&L figure on the calendar.
-            TradeDate(year: 2024, month: 7, day: 8): 9_999.00
-        ]
-        let weeks = cal.replayCalendar(year: 2024, month: 7, dayPnLByDate: pnlMap)
+        let weeks = cal.replayCalendar(year: 2024, month: 7)
         let flat = weeks.flatMap { $0 }
         let cellJul3 = flat.first { $0.tradeDate == jul3 }
         let cellJul4 = flat.first { $0.tradeDate == jul4 }
@@ -309,14 +302,10 @@ struct T26CalculationsTests {
         let cellJul8 = flat.first { $0.tradeDate == TradeDate(year: 2024, month: 7, day: 8) }
 
         #expect(cellJul3?.isHalfDay == true)
-        #expect(cellJul3?.dayPnL == -185.00)
         #expect(cellJul4?.isTradingDay == false)
         #expect(cellJul4?.holidayName == "Independence Day")
-        #expect(cellJul4?.dayPnL == nil)
         #expect(cellJul5?.isToday == true)
-        #expect(cellJul5?.dayPnL == 910.25)
         #expect(cellJul8?.isFuture == true)
-        #expect(cellJul8?.dayPnL == nil)
     }
 
     @Test("PastAccount reconstructs positions, closed-position day P&L, realized P&L, and net liquidation on a synthetic 2024 market and marks uncovered days unknown rather than empty")
@@ -405,8 +394,7 @@ struct T26CalculationsTests {
                 timestamp: may10.easternDate(hour: 10, minute: 0),
                 session: SessionKind.regular.rawValue,
                 commission: 1.00,
-                realizedPnL: 499.00,
-                source: .ibGateway
+                realizedPnL: 499.00
             ),
             try OrderExecution(
                 id: "z-2",
@@ -421,8 +409,7 @@ struct T26CalculationsTests {
                 timestamp: may10.easternDate(hour: 11, minute: 30),
                 session: SessionKind.regular.rawValue,
                 commission: 1.00,
-                realizedPnL: nil,
-                source: .ibGateway
+                realizedPnL: nil
             ),
             try OrderExecution(
                 id: "z-3",
@@ -437,8 +424,7 @@ struct T26CalculationsTests {
                 timestamp: may10.easternDate(hour: 13, minute: 0),
                 session: SessionKind.regular.rawValue,
                 commission: 1.20,
-                realizedPnL: nil,
-                source: .ibGateway
+                realizedPnL: nil
             )
         ]
 
@@ -576,7 +562,7 @@ struct T26CalculationsTests {
         try OrderExecution(
             id: id, execId: id, orderId: 1, accountId: account, contract: contract, side: side, quantity: quantity,
             price: price, venue: "NYSE", timestamp: Self.may10.easternDate(hour: hour, minute: 0),
-            session: SessionKind.regular.rawValue, commission: commission, realizedPnL: realized, source: .ibGateway
+            session: SessionKind.regular.rawValue, commission: commission, realizedPnL: realized
         )
     }
 

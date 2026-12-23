@@ -12,7 +12,7 @@ struct PeekFrontPageTests {
     private func makeStore(_ settings: KeelSettings? = nil) async throws -> (store: KeelStore, root: URL) {
         let (store, root) = try await KeelStore.makeInMemoryTestStore(initialSettings: settings)
         try await store.start()
-        try await store.recordKnownDays(before: 4)
+        await store.market.settled()
         return (store, root)
     }
 
@@ -23,6 +23,7 @@ struct PeekFrontPageTests {
         case .orders: [.workingOrder, .fill, .cancelledOrder]
         case .filled: [.fill, .tradingDay]
         case .cancelled: [.cancelledOrder]
+        case .history: [.fill]
         }
     }
 
@@ -33,7 +34,8 @@ struct PeekFrontPageTests {
         /// Where each kind of thing is selected.
         let made: [(page: WorkspacePageId, tab: PortfolioTabId?, selection: WorkspaceSelection)] = [
             (.portfolio, .positions, .position(id: "AAPL")), (.portfolio, .orders, .order(id: "o2")),
-            (.portfolio, .filled, .fill(id: "f6")), (.portfolio, .filled, .tradeDay(id: "d-1")),
+            (.portfolio, .filled, .fill(id: "f2")), (.portfolio, .filled, .tradeDay(id: "d-0")),
+            (.portfolio, .history, .trade(try #require(store.tradeHistory.content.trades.dropFirst(3).first).id)),
             (.portfolio, .cancelled, .cancelledOrder(id: "c1")), (.notifications, nil, .notification(id: "n1")),
             (.trade, nil, .symbol("AMZN")), (.trade, nil, .index("SPX")), (.charts, nil, .symbol("NVDA"))
         ]
@@ -45,7 +47,6 @@ struct PeekFrontPageTests {
                         store.closePeek()
                         await store.navigate(to: thing.page)
                         if let made = thing.tab { store.selectPortfolioTab(made) }
-                        store.setPortfolioFillRange(.sevenDays)
                         store.setSelection(thing.selection)
                         if isOpen { store.openPeek() }
                         await store.navigate(to: page)
@@ -75,37 +76,45 @@ struct PeekFrontPageTests {
         await store.shutdown()
     }
 
-    @Test("N37: the preview of a day, its replay at the close and the calendar take the same closes")
-    func oneFigureOfADay() async throws {
+    @Test("N37: the preview of today has the day P&L of the account, and the curve ends in it")
+    func oneFigureOfToday() async throws {
         let (store, root) = try await makeStore()
         defer { try? FileManager.default.removeItem(at: root) }
+        store.selectPortfolioTab(.filled)
+        store.setDisplayMode(.gallery, for: .portfolio)
+        _ = await store.portfolioViewModel()
+        store.setSelection(.tradeDay(id: "d-0"))
         store.openPeek()
-        for offset in [-1, -2] {
-            await store.navigate(to: .portfolio)
-            store.selectPortfolioTab(.filled)
-            store.setPortfolioFillRange(.sevenDays)
-            store.setSelection(.tradeDay(id: "d\(offset)"))
-            let shown = await store.settledPeekPanel().head.answerValue
-            #expect(store.enterReplay(dayOffset: offset, relativeMinuteET: 960))
-            await store.market.settled()
-            let replayed = store.replayEngine.replayedAccount().dayPnL
-            #expect(KeelFormat.signed(replayed, decimals: 2) == shown, "\(offset)")
-            // The calendar counts the whole day: also what was traded after the close, against that close.
-            let date = store.replayEngine.moment.tradeDate
-            let calendar = try #require(store.replayEngine.source?.replayDayPnL(on: date))
-            var afterClose = 0.0
-            for fill in store.liveExecutions where fill.timestamp > date.easternDate(minuteOfDay: 960)
-                && SessionSchedule.usEquities.tradeDate(at: fill.timestamp) == date {
-                let bars = try await store.broker.bars(
-                    contract: fill.contract, interval: .day1, query: .tradeDay(date), extendedHours: false, keepUpToDate: false
-                )
-                let close = try #require(bars.last { TradeDate(easternCalendarDateOf: $0.timestamp) == date }?.close)
-                afterClose += Double(fill.side == .sell ? -fill.quantity : fill.quantity) * (close - fill.price)
-            }
-            #expect(KeelFormat.signed(calendar - afterClose, decimals: 2) == shown, "the calendar, \(offset)")
-            store.returnToLive()
-            await store.market.settled()
+        let panel = await store.settledPeekPanel()
+        let account = try #require(store.liveAccount)
+        #expect(panel.kind == .tradingDay)
+        #expect(panel.head.answerValue == KeelFormat.signed(account.dayPnL, decimals: 2))
+        await store.shutdown()
+    }
+
+    @Test("On an earlier day the lists of the account have no preview; the history keeps its own")
+    func nothingToPreviewOnAnEarlierDay() async throws {
+        let (store, root) = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        store.setSelection(.position(id: "AAPL"))
+        store.openPeek()
+        #expect(store.enterReplay(dayOffset: -1, relativeMinuteET: 800))
+        #expect(!store.overlays.isPeekOpen)
+        for tab in PortfolioTabId.allCases where tab != .history {
+            store.selectPortfolioTab(tab)
+            #expect(!store.toolbarStatus.isQuickLookPossible, "\(tab)")
+            store.toggleQuickLook()
+            #expect(!store.overlays.isPeekOpen, "\(tab)")
         }
+        store.selectPortfolioTab(.history)
+        #expect(store.toolbarStatus.isQuickLookPossible)
+        store.toggleQuickLook()
+        #expect(store.overlays.isPeekOpen && store.peekPanelViewModel().kind == .fill)
+        store.selectPortfolioTab(.positions)
+        #expect(!store.overlays.isPeekOpen)
+        _ = store.returnToLive()
+        store.toggleQuickLook()
+        #expect(store.peekPanelViewModel().kind == .stockPosition)
         await store.shutdown()
     }
 
@@ -129,16 +138,18 @@ struct PeekFrontPageTests {
             await look("notification \(note.id)")
         }
         await store.navigate(to: .portfolio)
-        store.setPortfolioFillRange(.sevenDays)
         for tab in PortfolioTabId.allCases {
             store.selectPortfolioTab(tab)
-            for row in store.currentPortfolioRowsForPeek() {
+            // One trade of each kind stands for the ninety others.
+            let ends = store.tradeHistory.content.trades.filter { $0.contract.option != nil || $0.optionEnd != nil }.prefix(3).map { WorkspaceSelection.trade($0.id) }
+            let rows = store.currentPortfolioRowsForPeek()
+            for row in tab == .history ? Array(rows.prefix(2)) + ends : rows {
                 store.setSelection(row)
                 await look("\(row)")
             }
         }
         store.selectPortfolioTab(.filled)
-        for day in ["d0", "d-1", "d-2"] { store.setSelection(.tradeDay(id: day)); await look(day) }
+        store.setSelection(.tradeDay(id: "d-0")); await look("today")
         for symbol in ["AMZN", "SPY"] { store.setSelection(.symbol(symbol)); await look(symbol) }
         for symbol in ["SPX", "VIX"] { store.setSelection(.index(symbol)); await look(symbol) }
         #expect(found.isEmpty, "\(found.map { "\($0.value): \($0.key)" }.sorted().joined(separator: "\n"))")
@@ -187,5 +198,6 @@ struct PeekFrontPageTests {
 
     private static func isEnglish(_ text: String) -> Bool {
         text.contains(/\b[a-z]{2,}\b/) || text.contains(/\b(Today|Noticed|Frozen|From|Open|The)\b/)
+            || text.contains(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d/)
     }
 }

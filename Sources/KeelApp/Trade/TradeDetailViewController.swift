@@ -38,8 +38,6 @@ public final class TradeDetailViewController: NSViewController {
     private let surfaceView: TradeDetailSurfaceView
     private let titleLabel = PageLabelView(font: KeelTypography.font(.callout), alignment: .right)
     private let menuOverlay: PageMenuOverlayView
-    private var fillGroups: [TradeDayFillGroup] = []
-    private var lastFillsKey = ""
     private var builtSize: CGSize
     private var isSyncing = false
     private var holdsReaderMarker = false
@@ -52,8 +50,7 @@ public final class TradeDetailViewController: NSViewController {
         let size = CGSize(width: 900, height: 312)
         self.builtSize = size
         self.viewModel = store.tradeDetailViewModelImmediate(
-            box: ChartBox(x: 0, y: 0, width: Double(size.width), height: Double(size.height)),
-            fillGroups: []
+            box: ChartBox(x: 0, y: 0, width: Double(size.width), height: Double(size.height))
         )
         self.surfaceView = TradeDetailSurfaceView(theme: theme)
         self.tabBar = KeelTabBar(tabs: [], equalWidths: true, theme: theme)
@@ -295,7 +292,6 @@ public final class TradeDetailViewController: NSViewController {
         syncReaderMarker()
         guard isOnShow || menuOverlay.superview != nil else { return }
         rebuildViewModel()
-        refreshFillsIfNeeded()
         surfaceView.needsLayout = true
     }
 
@@ -328,8 +324,7 @@ public final class TradeDetailViewController: NSViewController {
 
     private func rebuildViewModel() {
         viewModel = store.tradeDetailViewModelImmediate(
-            box: ChartBox(x: 0, y: 0, width: Double(builtSize.width), height: Double(builtSize.height)),
-            fillGroups: fillGroups
+            box: ChartBox(x: 0, y: 0, width: Double(builtSize.width), height: Double(builtSize.height))
         )
         applyViewModel()
     }
@@ -372,21 +367,6 @@ public final class TradeDetailViewController: NSViewController {
         guard store.replayEngine.isReplaying else { return "" }
         let timeline = store.replayTimelineViewModel(trackWidth: 100, trackHeight: 28)
         return loc.format("tradeDetail.asOf", timeline.dateLabel, timeline.timeLabelET)
-    }
-
-    /// Reads the fills of the last seven trade dates again when executions or the day on show have changed.
-    private func refreshFillsIfNeeded() {
-        guard store.isStarted else { return }
-        let key = "\(store.liveExecutions.count):\(store.replayEngine.moment.tradeDayOffset):\(store.isAwaitingConnectionAfterReset)"
-        guard key != lastFillsKey else { return }
-        lastFillsKey = key
-        Task { @MainActor [weak self] in await self?.refreshFills() }
-    }
-
-    public func refreshFills() async {
-        fillGroups = await store.tradeDetailFillGroups()
-        rebuildViewModel()
-        surfaceView.needsLayout = true
     }
 
     // MARK: - Layout

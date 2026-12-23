@@ -83,7 +83,7 @@ public final class SidebarViewController: NSViewController {
 
     private func reloadDestinationsFromStore(force: Bool) {
         let loc = store.localizer
-        let workingOrders = store.liveOpenOrders.filter { $0.status.isWorking }.count
+        let workingOrders = store.isPortfolioKnown ? store.liveOpenOrders.filter { $0.status.isWorking }.count : 0
         let unreadNotifs = store.notificationBadge.unreadCount
         let key = DestinationsKey(
             page: store.navigation.page,

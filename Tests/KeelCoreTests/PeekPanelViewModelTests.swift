@@ -198,9 +198,8 @@ struct PeekPanelViewModelTests {
         let sessionPlacedVM = await store.settledPeekPanel()
         #expect(sessionPlacedVM.stage.markers.contains(where: { $0.label == "Placed 10:05 AM" }))
 
-        // Kind 5 (`QK5`): Today's fill `f1` (AAPL Sold 100 @ 222.80) and past-day fill (`Thu, Dec 3`)
+        // Kind 5 (`QK5`): today's fill `f1` (AAPL Sold 100 @ 222.80) and an imported trade of an earlier day
         store.selectPortfolioTab(.filled)
-        store.setPortfolioFillRange(.sevenDays)
         store.setSelection(.fill(id: "f1"))
         let fillVM = await store.settledPeekPanel()
         #expect(fillVM.kind == .fill)
@@ -209,8 +208,9 @@ struct PeekPanelViewModelTests {
         #expect(fillVM.stage.isPastTradeDate == false)
         assertRailInvariants(fillVM.stage, label: "QK5 Today Fill")
 
-        let pastExec = try #require(CanonicalMarket.executions.first(where: { ($0.tradeDayOffset ?? 0) == -1 }))
-        store.setSelection(.fill(id: pastExec.id))
+        await store.market.settled()
+        store.selectPortfolioTab(.history)
+        store.setSelection(.trade(try #require(store.tradeHistory.content.trades.first).id))
         let pastFillVM = await store.settledPeekPanel()
         #expect(pastFillVM.kind == .fill)
         #expect(pastFillVM.stage.isPastTradeDate == true)
@@ -249,69 +249,18 @@ struct PeekPanelViewModelTests {
         #expect(store.activeOrderDraft?.limitPrice == 195.00)
         store.closeOrderWindowParkingDraft()
 
-        // Kind 9 (`Q-P-Day`): Trading day `Thu, Dec 3` (`d-1`) account P&L curve
-        try await store.recordKnownDays(before: 1)
-        let schedule = SessionSchedule.usEquities
-        let today = schedule.tradeDate(at: clock.now)
-        let thursday = schedule.previousTradingDay(before: today)
-        let atClose = try await dayPnLByHand(store, on: thursday, at: thursday.easternDate(minuteOfDay: 960))
-        let atEnd = try await dayPnLByHand(store, on: thursday, at: thursday.easternDate(minuteOfDay: 1_200))
-        store.setSelection(.tradeDay(id: "d-1"))
+        // Kind 9 (`Q-P-Day`): the trade date on show in Filled
+        store.selectPortfolioTab(.filled)
+        store.setSelection(.tradeDay(id: "d-0"))
         let dayVM = await store.settledPeekPanel()
         #expect(dayVM.kind == .tradingDay)
         #expect(dayVM.titleBar.kindLabel == "Trading day")
         #expect(dayVM.tabRow.rightControlKind == .none) // No range control on single trading day
         #expect(dayVM.stage.isCustomNonPricePlot == true)
-        #expect(dayVM.head.answerValue == atClose)
         #expect(dayVM.stage.rail.contains(where: { $0.label == "Zero" }))
-        #expect(dayVM.stage.rail.contains(where: { $0.label == "Day P&L" && $0.priceText == atClose }))
-        #expect(dayVM.stage.rail.contains(where: { $0.label == "At 8:00 PM" && $0.priceText == atEnd }))
-        assertRailInvariants(dayVM.stage, label: "Q-P-Day Thu Dec 3")
+        assertRailInvariants(dayVM.stage, label: "Q-P-Day Fri Dec 4")
 
         await store.shutdown()
-    }
-
-    /// The day P&L out of the definition: what was held at the start moved from the close before, what was traded from its price.
-    @MainActor
-    private func dayPnLByHand(_ store: KeelStore, on date: TradeDate, at moment: Date) async throws -> String {
-        let schedule = SessionSchedule.usEquities
-        let before = schedule.previousTradingDay(before: date)
-        let fills = store.liveExecutions.filter { schedule.tradeDate(at: $0.timestamp) >= date }
-        var contracts: [String: Contract] = [:]
-        var quantities: [String: Int] = [:]
-        for position in store.livePositions {
-            contracts[position.contract.id] = position.contract
-            quantities[position.contract.id] = position.quantity
-        }
-        for fill in fills {
-            contracts[fill.contract.id] = fill.contract
-            quantities[fill.contract.id, default: 0] -= fill.side == .sell ? -fill.quantity : fill.quantity
-        }
-        var total = 0.0
-        for (id, contract) in contracts {
-            func price(_ day: TradeDate, _ end: Date) async throws -> Double {
-                let bars = try await store.broker.bars(
-                    contract: contract, interval: .minute5, query: .tradeDay(day), extendedHours: true, keepUpToDate: false
-                )
-                return try #require(bars.last { $0.timestamp.addingTimeInterval(300) <= end }?.close)
-            }
-            // IB's own close of a day: the daily bar, or the last hour of an option's Regular session.
-            func close(of day: TradeDate) async throws -> Double {
-                let isOption = contract.kind == .option
-                let closes = try await store.broker.bars(
-                    contract: contract, interval: isOption ? .hour1 : .day1, query: .tradeDay(day), extendedHours: false, keepUpToDate: false
-                )
-                return try #require(closes.last { TradeDate(easternCalendarDateOf: $0.timestamp) == day }?.close)
-            }
-            let closeBefore = try await close(of: before)
-            let isAtClose = moment == date.easternDate(minuteOfDay: 960)
-            let now = isAtClose ? try await close(of: date) : try await price(date, moment)
-            total += Double((quantities[id] ?? 0) * contract.multiplier) * (now - closeBefore)
-            for fill in fills where fill.contract.id == id && schedule.tradeDate(at: fill.timestamp) == date && fill.timestamp <= moment {
-                total += Double((fill.side == .sell ? -fill.quantity : fill.quantity) * contract.multiplier) * (now - fill.price)
-            }
-        }
-        return KeelFormat.signed(total, decimals: 2)
     }
 
     // MARK: - 3. Kinds 3 (`symbol`), 7 (`optionContract`), 8 (`notification` + R4), and 10 (`index`)

@@ -217,27 +217,6 @@ struct TradeDetailsPageTests {
         }
     }
 
-    @Test("The note under the calendar is complete in every language")
-    func calendarNoteIsComplete() async throws {
-        let page = try await PageFixture()
-        defer { page.cleanUp() }
-        for language in AppLanguageChoice.supportedBundleLanguages {
-            let localizer = Localizer(choice: language)
-            let month = ReplayCalendarMonthView(
-                viewModel: page.store.replayEngine.calendarViewModel(localizer: localizer),
-                localizer: localizer,
-                theme: page.trade.replayTimelineBarView.theme
-            )
-            let width: CGFloat = 400
-            let needed = (localizer.string("replayCalendar.legend") as NSString).boundingRect(
-                with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: KeelTypography.font(.subheadline)]
-            )
-            #expect(needed.height <= month.legendHeight(forWidth: width), "\(language)")
-        }
-    }
-
     @Test("In a low pane the lines under the ladder come after its rungs, and in a high one at the foot")
     func bookFooterBelowLadder() async throws {
         let page = try await PageFixture()
@@ -326,7 +305,7 @@ struct TradeDetailsPageTests {
         await page.openTrade(.activity)
         let bar = page.trade.replayTimelineBarView
         #expect(page.store.currentTradeGate(forSymbol: "NVDA").isAllowed)
-        #expect(bar.backToTodayButton.isHidden)
+        #expect(page.window.toolbarController.toolbarView.backToTodayGroup.isHidden)
 
         #expect(bar.dateButton.trigger())
         page.refresh()
@@ -356,7 +335,7 @@ struct TradeDetailsPageTests {
         let gate = page.store.currentTradeGate(forSymbol: "NVDA")
         #expect(!gate.isAllowed)
         #expect(!gate.reason.isEmpty)
-        #expect(!bar.backToTodayButton.isHidden)
+        #expect(!page.window.toolbarController.toolbarView.backToTodayGroup.isHidden)
 
         // A click in the book of that day must not start an order.
         page.store.selectTradeDetailTab(.book)
@@ -366,11 +345,11 @@ struct TradeDetailsPageTests {
         #expect(page.store.activeOrderDraft == nil)
         await page.press(.escape)
 
-        #expect(bar.backToTodayButton.trigger())
+        page.store.returnToLive()
         page.refresh()
         #expect(page.store.replayEngine.moment.isLive)
         #expect(page.store.currentTradeGate(forSymbol: "NVDA").isAllowed)
-        #expect(bar.backToTodayButton.isHidden)
+        #expect(page.window.toolbarController.toolbarView.backToTodayGroup.isHidden)
     }
 
     @Test("Option-Left and Option-Right step over closed days, and the day arrows do the same")
@@ -500,7 +479,6 @@ struct TradeDetailsPageTests {
         defer { page.cleanUp() }
         await page.openTrade(.activity)
         let details = page.trade.detailViewController
-        await details.refreshFills()
         page.refresh()
         let today = try #require(details.activityView.viewModel)
         let todayRows = today.dayGroups.flatMap(\.rows)
@@ -515,7 +493,6 @@ struct TradeDetailsPageTests {
         page.store.closePopover()
 
         await page.press(.arrowLeft, .option)
-        await details.refreshFills()
         page.refresh()
         let past = try #require(details.activityView.viewModel)
         #expect(!past.dayGroups.flatMap(\.rows).contains { $0.kind == .cancelled })

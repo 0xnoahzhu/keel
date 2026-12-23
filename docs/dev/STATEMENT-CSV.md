@@ -34,7 +34,7 @@ What Keel reads for the tab History (`docs/DECISIONS.md`, 2026-12-22, evening). 
 - A statement that was made later (`WhenGenerated`) wins: commission, realized profit and codes of a trade that is there already are replaced (IBKR corrects them for some days). An older one, imported afterwards, changes nothing of them.
 - Nothing is taken out because another file lacks it: trades of the evening belong to the next trade date, and where IBKR draws the line of a period is not known. Only a line with `Ca` takes out a trade, also one that came from an earlier file.
 - A statement whose period covers an older one takes its place in the list of statements; the trades of the older one stay and belong to it.
-- Every trade is kept with its account. A file of another account than the one that Keel is connected to is refused.
+- Every trade is kept with its account. The statement of an account other than the one on show is filed under its own account, and the page says so with the masked number.
 
 ## Chinese statements (second hand)
 

@@ -2,7 +2,8 @@ import Foundation
 import KeelDomain
 import KeelStorage
 
-// Day Replay out of what the store has: the bars of the market hub, the fills of the ledger and Keel's own messages (`PLAN.md` A17).
+// Day Replay out of what the store has: the bars of the market hub, today's fills, the imported trades and Keel's own
+// messages (`PLAN.md` A17, A42).
 
 extension MarketSurface {
     /// The replay bar of the Trade page, while it can be seen.
@@ -14,20 +15,10 @@ extension MarketSurface {
 public final class ReplayHistorySource: ReplayDataSource {
     /// One-minute bars of a trade date: from 6:00 PM of the evening before a Monday to 8:00 PM.
     static let minutesOfTradeDate = 1_560
-    private static let recentDays = 10
     private static let mostQuotedSymbols = 40
 
     private weak var store: KeelStore?
-    private var fills: [OrderExecution] = []
-    private var knownDates: Set<TradeDate> = []
-    private var statementDates: Set<TradeDate> = []
-    private var countsCommissions = true
-    private var loadedRevision: UInt64?
-    private var loadedTradeDate: TradeDate?
-    private var loadTask: Task<Void, Never>?
-
     private var indexes: [MarketBarSeriesKey: (stamp: Int, index: BarPriceIndex)] = [:]
-    private var dayPnLs: (stamp: Int, values: [TradeDate: Double]) = (0, [:])
     private var curve: (stamp: Int, values: [Double?])?
     private var evaluated: (stamp: Int, evaluation: PastAccountEvaluation)?
     private var quotes: (stamp: Int, values: [String: Quote]) = (0, [:])
@@ -38,85 +29,26 @@ public final class ReplayHistorySource: ReplayDataSource {
         self.store = store
     }
 
-    // MARK: - Fills and Known Days
+    // MARK: - What Is Known
 
-    /// Puts the broker's answer for today and the past it brings along into the ledger, and reads the ledger.
-    func start() async {
-        guard let store else { return }
-        if let past = await (store.broker as? any BrokerPastFills)?.pastFillRecord() {
-            countsCommissions = past.countsCommissions
-            await record(past, in: store.orderLedger)
-        }
-        await recordTodaysAnswer(store.liveExecutions, answeredAt: store.clock.now)
-        await load()
+    /// Those since midnight in New York.
+    private var fills: [OrderExecution] { store?.liveExecutions ?? [] }
+
+    /// Trade dates with fills that IB gives: today, and after 8:00 PM the one that has begun. The account is worked back to midnight.
+    private var knownDates: Set<TradeDate> {
+        guard let store else { return [] }
+        let schedule = SessionSchedule.usEquities
+        return [schedule.tradeDate(at: midnight(store)), schedule.tradeDate(at: store.clock.now)]
     }
 
-    private func record(_ past: PastFillRecord, in ledger: OrderLedger) async {
-        for date in past.recordedTradeDates.sorted() {
-            // The answer that closed the day came right after its end.
-            let answeredAt = date.easternDate(minuteOfDay: TradeDate.rollMinuteET, second: 1)
-            let recorded = past.recordedFills.filter { OrderLedger.tradeDate(for: $0.contract, at: $0.timestamp) == date }
-            _ = try? await ledger.recordGatewayExecutions(recorded, coveredTradeDates: [date], answeredAt: answeredAt)
-        }
-        _ = try? await ledger.mergeStatementExecutions(past.statementFills, coveredTradeDates: past.statementTradeDates)
-    }
+    private func midnight(_ store: KeelStore) -> Date { store.newYorkDay.easternDate(minuteOfDay: 0) }
 
-    private func recordTodaysAnswer(_ executions: [OrderExecution], answeredAt: Date) async {
-        guard let store else { return }
-        let today = SessionSchedule.usEquities.tradeDate(at: answeredAt)
-        _ = try? await store.orderLedger.recordGatewayExecutions(executions, coveredTradeDates: [today], answeredAt: answeredAt)
-    }
-
-    /// The trade date rolled at 8:00 PM: one more question closes the day that is over, and today's begins.
-    func tradeDateRolled(from ended: TradeDate) {
-        loadTask?.cancel()
-        loadTask = Task { [weak self] in
-            guard let self, let store = self.store, store.isStarted else { return }
-            // The new trade date has begun, so the one that is over is the second of two days.
-            let executions = await store.broker.executions(lastNDays: 2)
-            let today = SessionSchedule.usEquities.tradeDate(at: store.clock.now)
-            guard !Task.isCancelled else { return }
-            _ = try? await store.orderLedger.recordGatewayExecutions(
-                executions,
-                coveredTradeDates: [ended, today],
-                answeredAt: store.clock.now
-            )
-            await self.load()
-            guard !Task.isCancelled else { return }
-            self.loadTask = nil
-            store.notifyT16StateChanged()
-        }
-    }
-
-    private func load() async {
-        guard let store else { return }
-        let ledger = store.orderLedger
-        let revision = ledger.revision
-        let today = SessionSchedule.usEquities.tradeDate(at: store.clock.now)
-        fills = (try? await ledger.allExecutions(currentTradeDate: today)) ?? []
-        knownDates = (try? await ledger.knownTradeDates(currentTradeDate: today)) ?? []
-        statementDates = (try? await ledger.statementTradeDates()) ?? []
-        loadedRevision = max(revision, ledger.revision)
-        loadedTradeDate = today
-        updateReplayNeeds()
-    }
-
-    /// Reads the ledger again after a new fill or an imported statement.
-    private func reloadIfChanged() {
-        guard let store, let loadedRevision, loadTask == nil, store.orderLedger.revision != loadedRevision else { return }
-        loadTask = Task { [weak self] in
-            await self?.load()
-            guard let self, !Task.isCancelled else { return }
-            self.loadTask = nil
-            self.store?.notifyT16StateChanged()
-        }
-    }
-
-    /// Changes with every fill and every day that becomes known.
+    /// Changes with every fill, every midnight and every import.
     private var historyStamp: Int {
         var hasher = Hasher()
-        hasher.combine(loadedRevision)
-        hasher.combine(loadedTradeDate)
+        hasher.combine(fills)
+        hasher.combine(store?.newYorkDay)
+        hasher.combine(store?.replayEngine.liveTradeDate)
         for position in store?.livePositions ?? [] {
             hasher.combine(position.contract.id)
             hasher.combine(position.quantity)
@@ -127,7 +59,7 @@ public final class ReplayHistorySource: ReplayDataSource {
 
     // MARK: - What Is Needed
 
-    /// Every contract that was held or traded on the days the fills reach.
+    /// Every contract that is held or was traded today.
     private var accountContracts: [Contract] {
         guard let store else { return [] }
         var seen: Set<String> = []
@@ -147,8 +79,10 @@ public final class ReplayHistorySource: ReplayDataSource {
 
     private func dayNeeds(on tradeDate: TradeDate, today: TradeDate) -> Set<MarketNeed> {
         var needs: Set<MarketNeed> = [.headlines(symbol: nil, limit: 100)]
-        for contract in accountContracts {
-            needs.insert(.bars(minutesKey(contract, on: tradeDate), count: Self.minutesOfTradeDate))
+        if knownDates.contains(tradeDate) {
+            for contract in accountContracts {
+                needs.insert(.bars(minutesKey(contract, on: tradeDate), count: Self.minutesOfTradeDate))
+            }
         }
         if let reference = scheduleContract {
             needs.insert(.pastSessions(reference, lastDays: max(35, today.calendarDays(from: tradeDate) * 5 / 7 + 3)))
@@ -165,8 +99,10 @@ public final class ReplayHistorySource: ReplayDataSource {
         }
         let today = store.replayEngine.liveTradeDate
         var needs = dayNeeds(on: day, today: today)
-        for contract in accountContracts {
-            needs.insert(.closes(of: contract, before: day, today: today))
+        if knownDates.contains(day) {
+            for contract in accountContracts {
+                needs.insert(.closes(of: contract, before: day, today: today))
+            }
         }
         for contract in quotedContracts {
             needs.insert(.bars(minutesKey(contract, on: day), count: Self.minutesOfTradeDate))
@@ -175,8 +111,8 @@ public final class ReplayHistorySource: ReplayDataSource {
         store.market.setNeeds(needs, for: .replay)
     }
 
-    /// What the replay bar draws: the P&L of the shown day so far, the last days and, while its calendar is open, a month.
-    func updateBarNeeds(isVisible: Bool, showsTrack: Bool, showsCalendar: Bool) {
+    /// What the replay bar draws: the marks of the shown day and, today, its P&L so far.
+    func updateBarNeeds(isVisible: Bool, showsTrack: Bool) {
         guard let store else { return }
         guard isVisible else {
             store.market.release(.replayBar)
@@ -188,15 +124,9 @@ public final class ReplayHistorySource: ReplayDataSource {
         var needs = showsTrack || !engine.moment.isLive
             ? dayNeeds(on: engine.shownTradeDate, today: today)
             : [.headlines(symbol: nil, limit: 100)]
-        var first = today.addingCalendarDays(-Self.recentDays - 7)
-        if showsCalendar {
-            let month = engine.state.calendarMonth ?? ReplayCalendarMonth(of: today)
-            // The grid begins with the last days of the month before.
-            first = min(first, TradeDate(year: month.year, month: month.month, day: 1).addingCalendarDays(-14))
-        }
-        if showsTrack || showsCalendar || !engine.moment.isLive {
+        if showsTrack || !engine.moment.isLive, knownDates.contains(engine.shownTradeDate) {
             for contract in accountContracts {
-                needs.insert(.closes(of: contract, since: first, today: today))
+                needs.insert(.closes(of: contract, before: engine.shownTradeDate, today: today))
             }
         }
         store.market.setNeeds(needs, for: .replayBar)
@@ -289,16 +219,18 @@ public final class ReplayHistorySource: ReplayDataSource {
             knownTradeDates: knownDates,
             now: store.clock.now,
             schedule: replaySchedule,
-            countsCommissions: countsCommissions
+            // The figures of an invented account take no notice of commissions.
+            countsCommissions: !(store.broker is any BrokerSampleHistory)
         )
     }
 
     private func snapshot(at moment: ReplayMoment) -> PastAccountSnapshot? {
-        reloadIfChanged()
+        // Before midnight IB's fills are missing.
+        guard let store, moment.timestamp >= midnight(store) else { return nil }
         var hasher = Hasher()
         hasher.combine(moment)
         hasher.combine(pricesStamp(on: moment.tradeDate))
-        hasher.combine(store?.liveAccount?.netLiquidation)
+        hasher.combine(store.liveAccount?.netLiquidation)
         let stamp = hasher.finalize()
         if let evaluated, evaluated.stamp == stamp { return evaluated.evaluation.snapshot }
         guard let past else { return nil }
@@ -332,43 +264,39 @@ public final class ReplayHistorySource: ReplayDataSource {
         snapshot(at: moment)?.positions
     }
 
-    public func replayDayPnL(on tradeDate: TradeDate) -> Double? {
-        guard let store else { return nil }
-        reloadIfChanged()
-        if tradeDate == store.replayEngine.liveTradeDate {
-            return store.liveAccountPnL?.dayPnL ?? store.liveAccount?.dayPnL
-        }
-        let stamp = pricesStamp(on: nil)
-        if dayPnLs.stamp != stamp { dayPnLs = (stamp, [:]) }
-        if let known = dayPnLs.values[tradeDate] { return known }
-        let value = past?.dayPnL(on: tradeDate) { contract, instant in
-            self.close(of: contract, endedBy: instant)
-        }
-        if let value { dayPnLs.values[tradeDate] = value }
-        return value
-    }
-
     public func replayDayPnLCurve(on tradeDate: TradeDate, minutes: [Int]) -> [Double?] {
-        reloadIfChanged()
         var hasher = Hasher()
         hasher.combine(tradeDate)
         hasher.combine(minutes)
         hasher.combine(pricesStamp(on: tradeDate))
         let stamp = hasher.finalize()
         if let curve, curve.stamp == stamp { return curve.values }
-        guard let past, past.isTradeDateKnown(tradeDate) else { return minutes.map { _ in nil } }
+        guard let store, let past, past.isTradeDateKnown(tradeDate) else { return minutes.map { _ in nil } }
+        let midnight = midnight(store)
         let values = minutes.map { minute -> Double? in
             let instant = tradeDate.easternDate(minuteOfDay: minute)
+            guard instant >= midnight else { return nil }
             return past.accountAt(instant, priceAt: priceLookup(on: tradeDate, moment: instant))?.dayPnL
         }
         curve = (stamp, values)
         return values
     }
 
-    public func replayDaySource(of tradeDate: TradeDate) -> DataSourceTag? {
-        guard tradeDate != store?.replayEngine.liveTradeDate else { return .ibGateway }
-        if statementDates.contains(tradeDate) { return .ibStatement }
-        return knownDates.contains(tradeDate) ? .recordedByKeel : nil
+    /// The imported trades of the date and, as far as it is today, IB's fills.
+    public func replayTradeCount(on tradeDate: TradeDate) -> Int {
+        guard let store else { return 0 }
+        let schedule = SessionSchedule.usEquities
+        return importedTrades(on: tradeDate).count + (knownDates.contains(tradeDate)
+            ? store.shownFills.filter { schedule.tradeDate(at: $0.timestamp) == tradeDate }.count : 0)
+    }
+
+    /// Without those of today, which IB gives itself.
+    private func importedTrades(on tradeDate: TradeDate) -> [RecordedTrade] {
+        guard let store else { return [] }
+        let trades = store.tradeHistory.trades(on: tradeDate)
+        guard knownDates.contains(tradeDate) else { return trades }
+        let midnight = midnight(store)
+        return trades.filter { $0.time < midnight }
     }
 
     // MARK: - Quotes
@@ -428,12 +356,12 @@ public final class ReplayHistorySource: ReplayDataSource {
 
     public func replayEvents(on tradeDate: TradeDate) -> [ReplayTimelineEvent] {
         guard let store else { return [] }
-        reloadIfChanged()
         let headlines = store.market.headlines(nil).value ?? []
         var hasher = Hasher()
         hasher.combine(tradeDate)
         hasher.combine(store.replayEngine.liveTradeDate)
-        hasher.combine(loadedRevision)
+        hasher.combine(fills)
+        hasher.combine(store.tradeHistory.revision)
         hasher.combine(store.notificationEntries.map(\.item.id))
         hasher.combine(store.liveCompletedOrders.map(\.id))
         hasher.combine(headlines.map(\.id))
@@ -459,6 +387,10 @@ public final class ReplayHistorySource: ReplayDataSource {
             let verb = fill.side == .buy ? "Bought" : "Sold"
             let price = KeelFormat.decimal(fill.price, decimals: 2)
             add(fill.timestamp, .fill, fill.contract.symbol, "\(verb) \(fill.quantity) \(fill.contract.displayLabel) @ \(price)", fill.id)
+        }
+        let words = HistoryWords(localizer: .english)
+        for trade in importedTrades(on: tradeDate) {
+            add(trade.time, .fill, trade.contract.symbol, words.sentence(trade), Self.markId(trade))
         }
         // IB names cancelled orders of today only.
         for completed in store.liveCompletedOrders where completed.outcome == .cancelled && tradeDate == today {
@@ -489,6 +421,16 @@ public final class ReplayHistorySource: ReplayDataSource {
         fills.first { $0.id == id }
     }
 
+    private static func markId(_ trade: RecordedTrade) -> String {
+        "history-\(trade.time.timeIntervalSince1970)-\(HistoryWords(localizer: .english).sentence(trade))-\(trade.number)"
+    }
+
+    /// The imported trade that a mark stands for.
+    func trade(of event: ReplayTimelineEvent) -> RecordedTrade? {
+        guard event.referenceId.hasPrefix("history-") else { return nil }
+        return importedTrades(on: SessionSchedule.usEquities.tradeDate(at: event.timestamp)).first { Self.markId($0) == event.referenceId }
+    }
+
     private static let orderTypeWords = [
         "LMT": "limit", "MKT": "market", "STP": "stop", "STP LMT": "stop limit", "TRAIL": "trailing stop",
         "MOC": "market on close", "LOC": "limit on close"
@@ -513,7 +455,6 @@ extension KeelStore {
             source?.updateReplayNeeds()
             self?.refreshTradeChartNeeds()
         }
-        replayEngine.onLiveTradeDateChange = { [weak source] ended in source?.tradeDateRolled(from: ended) }
     }
 
     /// Whether something of `timestamp` had happened at the moment on show: a replay shows nothing that came later.
@@ -535,6 +476,8 @@ extension KeelStore {
         } else if let fill = replayHistorySource?.fill(event.referenceId) {
             text = localizer.string(fill.side == .buy ? "portfolio.bought" : "portfolio.sold")
                 + " \(fill.quantity) \(phrases.contractLabel(fill.contract)) @ \(KeelFormat.decimal(fill.price, decimals: 2))"
+        } else if let trade = replayHistorySource?.trade(of: event) {
+            text = HistoryWords(localizer: localizer).sentence(trade)
         } else if let completed = liveCompletedOrders.first(where: { $0.id == event.referenceId }) {
             let order = completed.order
             text = "\(phrases.line(completed.statusText)) \u{00B7} "
@@ -545,10 +488,8 @@ extension KeelStore {
         return (phrases.line(clockText), text)
     }
 
-    /// Reads the fills of the past days; called once the broker answered.
-    internal func loadReplayHistory() async {
-        await replayHistorySource?.start()
-    }
+    /// The imported trade that a mark of the timeline stands for.
+    func importedTrade(of event: ReplayTimelineEvent) -> RecordedTrade? { replayHistorySource?.trade(of: event) }
 
     private var replayHistorySource: ReplayHistorySource? { replayEngine.source as? ReplayHistorySource }
 
@@ -558,10 +499,10 @@ extension KeelStore {
         replayHistorySource?.updateReplayNeeds()
     }
 
-    /// The replay bar of the Trade page came into sight, went out of it, or opened its calendar.
-    public func setReplayBarVisible(_ isVisible: Bool, showsTrack: Bool = true, showsCalendar: Bool = false) {
+    /// The replay bar of the Trade page came into sight or went out of it.
+    public func setReplayBarVisible(_ isVisible: Bool, showsTrack: Bool = true) {
         refreshReplayNeeds()
-        replayHistorySource?.updateBarNeeds(isVisible: isVisible, showsTrack: showsTrack, showsCalendar: showsCalendar)
+        replayHistorySource?.updateBarNeeds(isVisible: isVisible, showsTrack: showsTrack)
     }
 }
 
@@ -575,7 +516,7 @@ extension SessionSchedule {
 
 // MARK: - The Closes of the Trading Days
 
-/// The series that every P&L of a past day takes the close of the day before from: the replay, the calendar and the preview name the same figure.
+/// The series that every P&L of a past day takes the close of the day before from: the replay and the preview name the same figure.
 extension MarketBarSeriesKey {
     /// IB has no daily bars of options: theirs are the hours of the Regular session.
     static func closes(of contract: Contract) -> MarketBarSeriesKey {

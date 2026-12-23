@@ -77,6 +77,8 @@ public enum WorkspaceSelection: Sendable, Hashable, Codable {
     case symbol(String)
     case index(String)
     case tradeDay(id: String)
+    /// A trade of an imported statement.
+    case trade(RecordedTrade.ID)
     case timelineEvent(id: String)
 }
 
@@ -298,6 +300,7 @@ public struct ToolbarStatusSnapshot: Sendable, Hashable, Codable {
     public let backToTodayButtonTitle: String
     public let displayMode: WorkspaceDisplayMode?
     public let isQuickLookOpen: Bool
+    public let isQuickLookPossible: Bool
     public let notificationBadge: NotificationBadgeSummary
     public var hasAlwaysOnConnectionIndicator: Bool { false }
     public var hasToolbarSettingsButton: Bool { false }
@@ -333,7 +336,8 @@ public final class KeelStore {
     public let settingsStore: SettingsStore
     public let watchlistStore: WatchlistStore
     public let notificationStore: NotificationStore
-    public let orderLedger: OrderLedger
+    /// The trades of imported statements.
+    public let tradeHistory: TradeHistory
     public let lockManager: LockManager
     public let lockSymbolList: LockSymbolList
     public let undoStack: UndoStack
@@ -495,6 +499,8 @@ public final class KeelStore {
     private var eventStreamTask: Task<Void, Never>?
     private var replayPlaybackTask: Task<Void, Never>?
     private var collectedFlushTask: Task<Void, Never>?
+    /// Waits for midnight in New York (`beginNewDayAtMidnight`).
+    var midnightTask: Task<Void, Never>?
     private var hasPendingCollectedChanges: Bool = false
     private var isProcessingBrokerEvent: Bool = false
     private var processedBrokerEventCount: UInt64 = 0
@@ -553,8 +559,6 @@ public final class KeelStore {
             firstLists: WatchlistSet.firstStart(with: firstStart.lists)
         )
         let resolvedNotificationStore = notificationStore ?? NotificationStore(diskStore: transientAccountDisk, undoStack: undoStack)
-        // The record of fills belongs to the account that the broker reports.
-        let resolvedLedger = try OrderLedger(diskStore: transientAccountDisk, accountId: accountId)
         let resolvedLockSymbols = lockSymbolList ?? LockSymbolList(diskStore: diskStore, undoStack: undoStack)
         let resolvedLockManager = lockManager ?? LockManager(
             diskStore: diskStore,
@@ -568,7 +572,7 @@ public final class KeelStore {
         self.settingsStore = resolvedSettingsStore
         self.watchlistStore = resolvedWatchlistStore
         self.notificationStore = resolvedNotificationStore
-        self.orderLedger = resolvedLedger
+        self.tradeHistory = TradeHistory(diskStore: diskStore, clock: clock, broker: broker)
         self.lockSymbolList = resolvedLockSymbols
         self.lockManager = resolvedLockManager
         self.replayEngine = replayEngine ?? ReplayEngine(now: clock.now)
@@ -577,12 +581,14 @@ public final class KeelStore {
         self.replayEngine.updateLiveClock(date: clock.now)
         self.configureT27MarketHubCallbacks()
         self.connectReplaySource()
+        tradeHistory.connect(to: self)
     }
 
     deinit {
         eventStreamTask?.cancel()
         replayPlaybackTask?.cancel()
         collectedFlushTask?.cancel()
+        midnightTask?.cancel()
     }
 
     // MARK: - Lifecycle (`start`, `shutdown`, `addObserver`)
@@ -640,7 +646,6 @@ public final class KeelStore {
             configuration: loadedSettings.alertConfiguration
         )
 
-        try await orderLedger.load()
         _ = try await lockSymbolList.load()
         await tellAboutKeptFiles()
     }
@@ -649,6 +654,8 @@ public final class KeelStore {
     private func connectToBroker() async throws {
         // After a reset the person may have gone to a stock before connecting.
         let isAtItsPlace = isAwaitingConnectionAfterReset
+        // The app does not wait for a long history, and shows it without a connection too.
+        market.track { [weak self] in await self?.tradeHistory.load() }
         try await broker.connect()
         // Listened to from here on: what the broker said before it was connected is not a lost connection.
         let stream = broker.events()
@@ -672,10 +679,8 @@ public final class KeelStore {
         for comp in liveCompletedOrders {
             registerContract(comp.order.contract)
         }
-        liveExecutions = await broker.executions(lastNDays: 7)
-        if !liveExecutions.isEmpty {
-            _ = try? await orderLedger.recordExecutions(liveExecutions, confirmedLiveFromIB: true)
-        }
+        liveExecutions = await broker.executions()
+        beginNewDayAtMidnight()
         liveBulletins = await broker.bulletins()
         _ = try? await lockSymbolList.setGatewayConnected(connectionState.isConnected)
         await startT27MarketHub()
@@ -686,7 +691,7 @@ public final class KeelStore {
             self.liveHeadlines += found.filter { !known.contains($0.id) }
             self.recordCollectedNumberChange()
         }
-        await loadReplayHistory()
+        if tradeHistory.isOfAnotherAccount { market.track { [weak self] in await self?.tradeHistory.load() } }
 
         await resumeAlertWatch()
         isStarted = true
@@ -710,8 +715,8 @@ public final class KeelStore {
     }
 
     /// One notification names every file that could not be read as it was.
-    private func tellAboutKeptFiles() async {
-        var notices = await diskStore.takeKeptFileNotices()
+    func tellAboutKeptFiles(also others: [KeptFileNotice] = []) async {
+        var notices = others + (await diskStore.takeKeptFileNotices())
         if let sampleDayDiskStore { notices += await sampleDayDiskStore.takeKeptFileNotices() }
         guard !notices.isEmpty else { return }
         var damaged: [String] = [], newer: [String] = [], unreadable: [String] = [], copies: [String] = []
@@ -756,12 +761,15 @@ public final class KeelStore {
         replayPlaybackTask = nil
         _ = replayEngine.pause()
 
+        midnightTask?.cancel()
+        midnightTask = nil
         eventStreamTask?.cancel()
         eventStreamTask = nil
         isProcessingBrokerEvent = false
         isStarted = false
         await stopT27MarketHub()
         await broker.disconnect()
+        await tradeHistory.close()
         bumpVersion()
     }
 
@@ -788,6 +796,7 @@ public final class KeelStore {
         liveOpenOrders = []
         liveCompletedOrders = []
         liveExecutions = []
+        await tradeHistory.forgetEverything()
         departedSelection = nil
         contractsById = [:]
         equityAndIndexContractIdsBySymbol = [:]
@@ -970,6 +979,8 @@ public final class KeelStore {
             candidate = liveCompletedOrders.first(where: { $0.order.id == id })?.order.contract.symbol
         case .alert(let id):
             candidate = alertEngineState.rules.first(where: { $0.id == id })?.subject.underlyingSymbol
+        case .trade(let id):
+            candidate = id.symbol
         case .notification, .tradeDay, .timelineEvent, .none:
             candidate = nil
         }
@@ -1016,7 +1027,7 @@ public final class KeelStore {
         )
     }
 
-    /// Positions shown in the UI: historical positions while Day Replay is active, otherwise live broker positions.
+    /// The positions at the moment on show: none on an earlier day, which IB does not know.
     public var effectivePositions: [Position] {
         if replayEngine.isReplaying {
             return replayEngine.replayedPositions()
@@ -1024,24 +1035,16 @@ public final class KeelStore {
         return livePositions
     }
 
-    /// Open working orders shown in the UI (`empty` on past replay days; filtered by timestamp if replaying today).
+    /// The working orders of today; none on an earlier day.
     public var effectiveOpenOrders: [Order] {
-        if replayEngine.isReplaying {
-            if replayEngine.moment.tradeDayOffset < 0 {
-                return []
-            }
-            return liveOpenOrders
-        }
-        return liveOpenOrders
+        isPortfolioKnown ? liveOpenOrders : []
     }
 
-    /// Completed/cancelled orders shown in the UI.
-    /// Per `ANSWERS.md` & `T23`, replayed past days (`tradeDayOffset < 0`) carry **no** cancelled orders (`"Cancelled orders come from IBKR and cover today only."`).
+    /// The orders of today that have ended at the moment on show; none on an earlier day.
     public var effectiveCompletedOrders: [CompletedOrder] {
         if replayEngine.isReplaying {
-            let m = replayEngine.moment
-            guard m.tradeDayOffset == 0 else { return [] }
-            return liveCompletedOrders.filter { ($0.completedAt ?? .distantPast) <= m.timestamp }
+            guard isPortfolioKnown else { return [] }
+            return liveCompletedOrders.filter { isKnownYet($0.completedAt ?? .distantPast) }
         }
         return liveCompletedOrders
     }
@@ -1148,6 +1151,7 @@ public final class KeelStore {
             backToTodayButtonTitle: localizer.string("toolbar.backToToday"),
             displayMode: navigation.activeDisplayMode,
             isQuickLookOpen: overlays.isPeekOpen,
+            isQuickLookPossible: isPreviewPossible,
             notificationBadge: notificationBadge
         )
         cachedToolbarStatusEntry = (stateVersion, now, replayEngine.isReplaying, m, built)
@@ -1201,6 +1205,7 @@ public final class KeelStore {
             displayMode: navigation.activeDisplayMode,
             isTradeChartListActive: navigation.page == .trade && navigation.tradeSubView == .chart && navigation.tradeDisplayMode == .list,
             isQuickLookOpen: overlays.isPeekOpen,
+            isQuickLookPossible: isPreviewPossible,
             isReplaying: replayEngine.isReplaying,
             isConnected: connectionState.isConnected,
             isReadOnlyAPI: isReadOnlyAPI,
@@ -2104,6 +2109,7 @@ public final class KeelStore {
                 overlays.sheet = nil
             }
         }
+        if !isPreviewPossible { settlePreviewSelection() }
         bumpVersion()
         return changed
     }
@@ -2643,6 +2649,20 @@ public final class KeelStore {
 
     // MARK: - Internal Broker Event Stream Processing
 
+    /// The day in New York has changed (`beginNewDayAtMidnight`).
+    func readTodaysLists() async {
+        let day = newYorkDay
+        liveExecutions.removeAll { EasternWallTime(date: $0.timestamp).calendarDate < day }
+        bumpVersion()
+        // A fill can arrive while the broker answers.
+        let executions = await broker.executions()
+        let known = Set(executions.map(\.fillId))
+        liveExecutions = (liveExecutions.filter { !known.contains($0.fillId) } + executions).sorted { $0.timestamp > $1.timestamp }
+        liveCompletedOrders = await broker.completedOrders()
+        settlePreviewSelection()
+        bumpVersion()
+    }
+
     private func processBrokerEvent(_ event: BrokerEvent) async {
         replayEngine.updateLiveClock(date: clock.now)
         forwardT27BrokerEvent(event)
@@ -2841,7 +2861,6 @@ public final class KeelStore {
             if !liveExecutions.contains(where: { $0.execId == execution.execId }) {
                 liveExecutions.insert(execution, at: 0)
             }
-            _ = try? await orderLedger.recordExecution(execution, confirmedLiveFromIB: true)
             let verb = (execution.side == .buy) ? "Bought" : "Sold"
             await deliverCategoryNotification(
                 preferenceKind: .fill,
@@ -2863,13 +2882,11 @@ public final class KeelStore {
         case .executionUpdated(let execution):
             // The same fill with its commission or its corrected price. It was told already: no second note and no sound.
             registerContract(execution.contract)
-            let fillId = OrderLedger.normalizeExecId(execution.execId)
-            if let place = liveExecutions.firstIndex(where: { OrderLedger.normalizeExecId($0.execId) == fillId }) {
+            if let place = liveExecutions.firstIndex(where: { $0.fillId == execution.fillId }) {
                 liveExecutions[place] = execution
             } else {
                 liveExecutions.insert(execution, at: 0)
             }
-            _ = try? await orderLedger.recordExecution(execution, confirmedLiveFromIB: true)
 
         case .orderChangeRefused(let orderId, _, let reason):
             await notifyChangeRefused(orderId: orderId, reason: reason)
@@ -3329,7 +3346,7 @@ public final class KeelStore {
         await refreshUndoSnapshot()
     }
 
-    private func refreshUndoSnapshot() async {
+    func refreshUndoSnapshot() async {
         undoSnapshot = await undoStack.snapshot()
     }
 
@@ -4154,19 +4171,11 @@ public final class KeelStore {
         case .autoLock(let value): updated = try await settingsStore.setAutoLockTimeout(value)
         case .lockSound(let value): updated = try await settingsStore.setLockSoundEnabled(value)
         case .hideBalances(let value): updated = try await settingsStore.setHideBalancesWhileSharing(value)
-        case .flexQueryId(let value): updated = try await settingsStore.setFlexQueryId(value)
         }
         applyLoadedSettings(updated)
         await updateLock { try await $0.state() }
         await refreshUndoSnapshot()
         bumpVersion()
-    }
-
-    /// Reads an IB Flex Query or activity statement into the ledger of older fills.
-    public func importStatement(_ text: String) async throws(StorageError) -> StatementImportResult {
-        let result = try await StatementImporter.importStatement(text, into: orderLedger)
-        bumpVersion()
-        return result
     }
 
     // MARK: Lock Screen Stocks
@@ -4274,8 +4283,8 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    /// `Reset Keel`: settings, caches, logs, and the PIN go, and the connection with them; the account at IB and the data
-    /// folder stay. The lock screen goes last, when nothing of the account is behind it any more.
+    /// `Reset Keel`: settings, caches, logs, imported trades and the PIN go, and the connection with them; the account at IB
+    /// stays. The lock screen goes last, when nothing of the account is behind it any more.
     public func resetKeelFromLock() async -> Bool {
         guard !isResettingKeel else { return false }
         isResettingKeel = true
@@ -4605,6 +4614,8 @@ public final class KeelStore {
                 return "\(sym) \(KeelFormat.decimal(q.last, decimals: 2))"
             }
             return sym
+        case .trade(let id):
+            return tradeHistory.trade(id).map(HistoryWords(localizer: localizer).sentence)
         case .tradeDay(let id), .timelineEvent(let id):
             return id
         case .none:

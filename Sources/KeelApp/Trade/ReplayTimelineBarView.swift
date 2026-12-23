@@ -36,7 +36,6 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
     public let playButton: KeelIconButton
     public let speedSegments: KeelSegmentedControl
     public let speedButton: KeelButton
-    public let backToTodayButton: KeelButton
     public let detailsButton: KeelIconButton
     public let calendarPopover: ReplayCalendarPopover
 
@@ -67,7 +66,6 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         self.playButton = KeelIconButton(symbolName: "play.fill", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
         self.speedSegments = KeelSegmentedControl(segments: [], size: .mini, theme: theme)
         self.speedButton = KeelButton(title: "", role: .plain, size: .small, theme: theme)
-        self.backToTodayButton = KeelButton(title: "", role: .primary, size: .small, theme: theme)
         self.detailsButton = KeelIconButton(symbolName: "chevron.down", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
         self.liveTag = ReplayLiveTagView(theme: theme)
         self.calendarPopover = ReplayCalendarPopover(
@@ -87,7 +85,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         dateLabel.letsClicksThrough = true
         for view in [
             previousDayButton, dateButton, dateLabel, nextDayButton, trackView, timeLabel, pnlLabel, eventsLabel,
-            playButton, speedSegments, speedButton, liveTag, backToTodayButton, detailsButton
+            playButton, speedSegments, speedButton, liveTag, detailsButton
         ] as [NSView] {
             addSubview(view)
         }
@@ -129,7 +127,6 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
             guard let self else { return }
             self.store.setReplaySpeed(self.viewModel.speed.nextSpeed)
         }
-        backToTodayButton.onAction = { [weak self] in _ = self?.store.returnToLive() }
         detailsButton.onAction = { [weak self] in
             guard let self else { return }
             Task { @MainActor in await self.store.toggleTradeDetails() }
@@ -240,8 +237,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         let popoverId = store.overlays.popover?.id
         store.setReplayBarVisible(
             isShown && !store.isLocked,
-            showsTrack: !store.replayEngine.isCollapsed,
-            showsCalendar: popoverId == Self.calendarPopoverId
+            showsTrack: !store.replayEngine.isCollapsed
         )
         let ownsPopover = popoverId == Self.calendarPopoverId || popoverId == Self.eventMenuPopoverId
         guard isShown || ownsPopover || calendarPopover.superview != nil || eventMenu.superview != nil else { return }
@@ -310,8 +306,6 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
 
         liveTag.text = loc.string("replay.live")
         liveTag.toolTip = loc.string("replay.liveTooltip")
-        backToTodayButton.title = loc.string("replay.backToToday")
-        backToTodayButton.customToolTip = loc.string("replay.backToTodayTooltip")
 
         detailsButton.symbolName = vm.areTradeDetailsVisible ? "chevron.down" : "chevron.up"
         detailsButton.accessibilityTitle = vm.detailsToggleLabel
@@ -330,11 +324,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         )
     }
 
-    /// A day whose P&L is not known (`—`) is neither up nor down.
-    private var pnlColor: NSColor {
-        guard viewModel.isDayPnLKnown else { return theme.muted }
-        return viewModel.isPositiveDayPnL ? theme.rise : theme.fall
-    }
+    private var pnlColor: NSColor { viewModel.isPositiveDayPnL ? theme.rise : theme.fall }
 
     private func applyThemeToControls() {
         previousDayButton.theme = theme
@@ -344,7 +334,6 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         playButton.theme = theme
         speedSegments.theme = theme
         speedButton.theme = theme
-        backToTodayButton.theme = theme
         detailsButton.theme = theme
         liveTag.theme = theme
         calendarPopover.theme = theme
@@ -396,17 +385,18 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         let time = max(70, ceil(timeLabel.measuredWidth) + 2)
         let pnl = ceil(pnlLabel.measuredWidth) + 2
         let speed: CGFloat = form.foldsSpeeds ? speedButton.intrinsicContentSize.width : 92
-        let live = viewModel.moment.isLive
-            ? liveTag.intrinsicContentSize.width
-            : backToTodayButton.intrinsicContentSize.width
+        // The way back to today stands in the toolbar.
+        let live = viewModel.moment.isLive ? liveTag.intrinsicContentSize.width + gap : 0
         let leading = 12 + 20 + gap + date + gap + 20 + form.trackInset
         let trailing = gap * 2 + 4 + time + gap * 2 + (form.showsPnL ? pnl + gap : 0) + 20 + gap
-            + (form.showsSpeed ? speed + gap : 0) + live + gap + 20 + 12
+            + (form.showsSpeed ? speed + gap : 0) + live + 20 + 12
         return RowWidths(date: date, time: time, pnl: pnl, speed: speed, live: live, free: bounds.width - leading - trailing)
     }
 
     private func rowForm() -> RowForm {
         var form = RowForm(foldsSpeeds: bounds.width < 720)
+        // No figure stands there for a day whose profit is not known.
+        form.showsPnL = viewModel.isDayPnLKnown
         let steps: [(inout RowForm) -> Void] = [
             { $0.foldsSpeeds = true },
             { $0.gap = 4; $0.smallestDate = 76 },
@@ -444,11 +434,10 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         trackView.isHidden = isCollapsed || !form.showsTrack
         timeLabel.isHidden = isCollapsed
         playButton.isHidden = isCollapsed
-        pnlLabel.isHidden = !form.showsPnL && !isCollapsed
+        pnlLabel.isHidden = !viewModel.isDayPnLKnown || (!form.showsPnL && !isCollapsed)
         speedSegments.isHidden = isCollapsed || form.foldsSpeeds
         speedButton.isHidden = isCollapsed || !form.foldsSpeeds || !form.showsSpeed
         liveTag.isHidden = !isLive
-        backToTodayButton.isHidden = isLive
 
         var x: CGFloat = 12
         place(previousDayButton, x: x, width: 20, height: 20)
@@ -459,7 +448,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         place(nextDayButton, x: x, width: 20, height: 20)
         x += 20 + form.trackInset
 
-        let eventsX = x + widths.pnl + 12
+        let eventsX = x + (viewModel.isDayPnLKnown ? widths.pnl + 12 : 0)
         let eventsWidth = ceil(eventsLabel.measuredWidth) + 2
         if isCollapsed {
             place(pnlLabel, x: x, width: widths.pnl, height: 20)
@@ -489,8 +478,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         }
         eventsLabel.isHidden = !isCollapsed || eventsX + eventsWidth + gap > x
         place(liveTag, x: x, width: liveTag.intrinsicContentSize.width, height: 20)
-        place(backToTodayButton, x: x, width: backToTodayButton.intrinsicContentSize.width, height: 20)
-        x += widths.live + gap
+        x += widths.live
         place(detailsButton, x: x, width: 20, height: 20)
     }
 

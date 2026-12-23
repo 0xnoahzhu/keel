@@ -666,7 +666,7 @@ internal struct PeekBuildContext: Sendable {
         moreItems rawMore: [PeekMoreMenuItemViewModel]
     ) -> PeekCommandBarViewModel {
         let cappedButtons = Array(rawButtons.prefix(4)).map { btn -> PeekCommandButtonViewModel in
-            let avail = evaluateCommandAvailability(btn.action)
+            let avail = btn.isEnabled ? evaluateCommandAvailability(btn.action) : (allowed: false, reason: btn.disabledReason)
             let resolvedTitle = localizer.language == .english
                 ? btn.title
                 : localizedCommandTitle(for: btn.action, englishTitle: btn.title)
@@ -1126,8 +1126,6 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
     public var isFirstUseHintDismissed: Bool
     public var sessionOrderPlacedAtById: [String: Date]
     public var dragSessionStartOrigin: PeekPanelPoint?
-    /// The fills on record, `nil` until they have been read.
-    public internal(set) var ledger: PeekLedgerRecord?
     /// Bid and ask at the moment of the fills that were looked at.
     var fillQuotes: [String: BidAskSnapshot] = [:]
     /// The fill whose quote was asked for last, as long as its details are open: IB is asked once each time somebody looks.
@@ -1175,6 +1173,8 @@ public enum PeekResolvedTarget: Sendable, Hashable, Codable {
     case optionContract(Contract)
     case notification(id: String, chartSymbol: String)
     case tradingDay(TradeDate)
+    /// A trade of an imported statement.
+    case trade(RecordedTrade)
 
     public var primarySymbol: String? {
         switch self {
@@ -1191,6 +1191,8 @@ public enum PeekResolvedTarget: Sendable, Hashable, Codable {
             return c.symbol
         case .severalPositions(_, let syms):
             return syms.first
+        case .trade(let trade):
+            return trade.contract.symbol
         case .tradingDay:
             return nil
         }
@@ -1385,7 +1387,7 @@ extension KeelStore {
                 account: liveAccount,
                 positions: livePositions,
                 executions: allExecutions,
-                knownTradeDates: peekState.ledger?.knownTradeDates,
+                since: newYorkDay.easternDate(minuteOfDay: 0),
                 contracts: dayContracts,
                 now: now
             ),
@@ -1460,6 +1462,8 @@ extension KeelStore {
             }
         case .tradingDay(let date):
             payload = PeekOrderAndFillKinds.buildTradingDay(tradeDate: date, context: context)
+        case .trade(let trade):
+            payload = PeekOrderAndFillKinds.buildRecordedTrade(trade, context: context)
         }
         let localized = context.localizedPayload(payload)
 
@@ -1568,7 +1572,7 @@ extension KeelStore {
             let selTarget: WorkspaceSelection?
             switch ev.kind {
             case .fill:
-                selTarget = ev.referenceId.isEmpty ? nil : .fill(id: ev.referenceId)
+                selTarget = ev.referenceId.isEmpty ? nil : importedTrade(of: ev).map { .trade($0.id) } ?? .fill(id: ev.referenceId)
             case .order:
                 selTarget = ev.referenceId.isEmpty ? nil : .order(id: ev.referenceId)
             case .cancel:
@@ -1616,11 +1620,9 @@ extension KeelStore {
 
     /// Opens Peek at its docked home (`PANEL.md` R2: reopening always starts docked, never floating).
     public func openPeek() {
-        guard !overlays.isPeekOpen else { return }
+        guard !overlays.isPeekOpen, isPreviewPossible else { return }
         snapSelectionToGalleryTileIfNeeded()
         settlePreviewSelection(isOpening: true)
-        // A statement may have been read in since the panel was open last.
-        peekState.ledger?.liveFillCount = -1
         peekState.floatingOrigin = nil
         peekState.dragSessionStartOrigin = nil
         setT17PeekOverlayFlags(isOpen: true, isFloating: false, isMoreMenuOpen: false)
@@ -2256,23 +2258,10 @@ extension KeelStore {
 
     // MARK: - Private Peek Resolution, Walk, & Action Helpers
 
-    /// The fills of this session, and those on record from the days before.
+    /// The fills of today, as they are known at the moment on show; the latest first.
     internal func resolvedAllExecutionsForPeek() -> [OrderExecution] {
         var seenExecIds = Set<String>()
-        var combined: [OrderExecution] = []
-        for exec in liveExecutions where seenExecIds.insert(exec.execId).inserted {
-            combined.append(exec)
-        }
-        for exec in peekState.ledger?.executions ?? [] where seenExecIds.insert(exec.execId).inserted {
-            combined.append(exec)
-        }
-        if replayEngine.isReplaying {
-            let cutoff = replayEngine.moment.timestamp
-            return combined
-                .filter { $0.timestamp <= cutoff }
-                .sorted { $0.timestamp > $1.timestamp }
-        }
-        return combined.sorted { $0.timestamp > $1.timestamp }
+        return shownFills.filter { seenExecIds.insert($0.execId).inserted }.sorted { $0.timestamp > $1.timestamp }
     }
 
     /// Whether the open preview panel does something with a key; the chain below then leaves it alone.
@@ -2401,6 +2390,9 @@ extension KeelStore {
                 return .tradingDay(date)
             }
 
+        case .trade(let id):
+            if let trade = tradeHistory.trade(id) { return .trade(trade) }
+
         case .timelineEvent, .none:
             break
         }
@@ -2501,24 +2493,7 @@ extension KeelStore {
                         return GalleryTileWalkEntry(selection: sel, symbols: [ord.contract.symbol], memberSelections: [sel])
                     }
             case .filled:
-                let currentTD = currentReferenceTradeDate()
-                let maxDaysBack: Int = {
-                    switch portfolioState.fillRange {
-                    case .today: return 0
-                    case .twoDays: return 1
-                    case .sevenDays: return 6
-                    case .all: return 36_500
-                    }
-                }()
-                let allExecs = resolvedAllExecutionsForPeek()
-                var grouped: [TradeDate: [OrderExecution]] = [:]
-                for ex in allExecs {
-                    let date = SessionSchedule.usEquities.tradeDate(at: ex.timestamp)
-                    let daysAgo = currentTD.calendarDays(from: date)
-                    if daysAgo >= 0 && daysAgo <= maxDaysBack {
-                        grouped[date, default: []].append(ex)
-                    }
-                }
+                let grouped = Dictionary(grouping: resolvedAllExecutionsForPeek()) { SessionSchedule.usEquities.tradeDate(at: $0.timestamp) }
                 return grouped.keys.sorted(by: >).compactMap { date in
                     guard let fills = grouped[date], !fills.isEmpty else { return nil }
                     let daySel = WorkspaceSelection.tradeDay(id: Self.peekTradeDayId(date))
@@ -2543,6 +2518,8 @@ extension KeelStore {
                             memberSelections: [sel, .cancelledOrder(id: comp.order.id)]
                         )
                     }
+            case .history:
+                return tradeHistory.tileEntries(localizer: localizer)
             }
         }
         return currentActiveWatchlistSymbols().map { sym in
@@ -2712,21 +2689,9 @@ extension KeelStore {
             // As the table draws them: what was done today, the latest first.
             return working + (doneFills + doneCancelled).sorted { $0.at > $1.at }.map(\.item)
         case .filled:
-            let currentTD = currentReferenceTradeDate()
-            let maxDaysBack: Int = {
-                switch portfolioState.fillRange {
-                case .today: return 0
-                case .twoDays: return 1
-                case .sevenDays: return 6
-                case .all: return 36_500
-                }
-            }()
-            return resolvedAllExecutionsForPeek()
-                .filter { ex in
-                    let daysAgo = currentTD.calendarDays(from: SessionSchedule.usEquities.tradeDate(at: ex.timestamp))
-                    return daysAgo >= 0 && daysAgo <= maxDaysBack
-                }
-                .map { .fill(id: $0.id) }
+            return resolvedAllExecutionsForPeek().map { .fill(id: $0.id) }
+        case .history:
+            return tradeHistory.rowSelections(localizer: localizer)
         case .cancelled:
             return effectiveCompletedOrders
                 .filter { $0.outcome == .cancelled || $0.outcome == .expired }
@@ -2750,6 +2715,8 @@ extension KeelStore {
             return notificationEntries.first(where: { $0.id == id })?.item.symbol
         case .alert(let id):
             return alertEngineState.rules.first(where: { $0.id == id })?.subject.underlyingSymbol
+        case .trade(let id):
+            return id.symbol
         case .tradeDay, .timelineEvent:
             return nil
         }

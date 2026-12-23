@@ -55,7 +55,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             tabBar.theme = theme
             assetFilterSegment.theme = theme
-            fillRangeSegment.theme = theme
             symbolFilterChip.theme = theme
             columnsButton.theme = theme
             cancelAllButton.theme = theme
@@ -64,7 +63,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             replayTagView.theme = theme
             ordersNoteBarView?.theme = theme
             columnsNoteBarView?.theme = theme
-            statementSettingsButton.theme = theme
             stickyHeaderView.needsDisplay = true
             stickyFooterView.needsDisplay = true
             for tv in [positionsTableView, ordersTableView, filledTableView, cancelledTableView] {
@@ -78,7 +76,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
     public var onSelectTab: ((PortfolioTabId) -> Void)?
     public var onSelectAssetFilter: ((PortfolioAssetFilter) -> Void)?
-    public var onSelectFillRange: ((FillHistoryRange) -> Void)?
     public var onClearOrderSymbolFilter: (() -> Void)?
     public var onToggleColumnsPopover: ((_ anchorInSelf: CGRect) -> Void)?
     public var onResetAllColumns: (() -> Void)?
@@ -118,7 +115,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     public var onDiscardDraft: ((String) -> Void)?
     public var onClearRejectedOrder: ((String) -> Void)?
     public var onReplayMoment: ((_ symbol: String, _ happenedAt: Date) -> Void)?
-    public var onOpenStatementSettings: (() -> Void)?
 
     // Cell Pencil-Edit
     public var onSelectEditableCell: ((_ positionId: String, _ column: PortfolioEditableCellColumn) -> Void)?
@@ -168,14 +164,12 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
     private let tabBar: KeelTabBar
     private let assetFilterSegment: KeelSegmentedControl
-    private let fillRangeSegment: KeelSegmentedControl
     private let symbolFilterChip: KeelChip
     let replayTagView: KeelTagView
     private let columnsButton: KeelButton
     private let cancelAllButton: KeelButton
     private let keepOrdersButton: KeelButton
     private let confirmCancelAllButton: KeelButton
-    private let statementSettingsButton: KeelButton
 
     private var ordersNoteBarView: KeelNoteBarView?
     private var columnsNoteBarView: KeelNoteBarView?
@@ -229,7 +223,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     fileprivate var ordersFlatEntries: [OrdersFlatEntry] = []
     fileprivate var filledFlatEntries: [FilledFlatEntry] = []
     fileprivate(set) var hoveredRowKey: String?
-    fileprivate var statementHintBarFrame: CGRect = .zero
     fileprivate var cancelledProvenanceFrame: CGRect = .zero
     /// What the controls leave free of each row of the bar.
     private var freeBarSpans: [CGRect] = []
@@ -252,7 +245,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
         self.tabBar = KeelTabBar(tabs: [], style: .content, theme: theme)
         self.assetFilterSegment = KeelSegmentedControl(segments: [], visualStyle: .content, size: .small, fitsTitles: true, theme: theme)
-        self.fillRangeSegment = KeelSegmentedControl(segments: [], visualStyle: .content, size: .small, theme: theme)
         self.symbolFilterChip = KeelChip(title: "", isSelected: true, showsRemoveButton: true, theme: theme)
         self.replayTagView = KeelTagView(text: "", tone: .warning, theme: theme)
         self.columnsButton = KeelButton(
@@ -276,12 +268,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         self.confirmCancelAllButton = KeelButton(
             title: "",
             role: .destructive,
-            size: .small,
-            theme: theme
-        )
-        self.statementSettingsButton = KeelButton(
-            title: localizer.string("portfolio.action.settingsEllipsis"),
-            role: .standard,
             size: .small,
             theme: theme
         )
@@ -309,7 +295,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         case .positions: return positionsTableView
         case .orders: return ordersTableView
         case .filled: return filledTableView
-        case .cancelled: return cancelledTableView
+        case .cancelled, .history: return cancelledTableView
         }
     }
 
@@ -392,7 +378,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         stickyFooterView.clipsToBounds = true
         addSubview(stickyHeaderView)
         addSubview(stickyFooterView)
-        addSubview(statementSettingsButton)
 
         inlineCellEditorField.isHidden = true
         inlineCellEditorField.onTextChanged = { [weak self] txt in
@@ -414,7 +399,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     private func setupControls() {
         addSubview(tabBar)
         addSubview(assetFilterSegment)
-        addSubview(fillRangeSegment)
         addSubview(symbolFilterChip)
         addSubview(replayTagView)
         addSubview(columnsButton)
@@ -432,11 +416,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                 self?.onSelectAssetFilter?(f)
             }
         }
-        fillRangeSegment.onSelect = { [weak self] raw in
-            if let r = FillHistoryRange(rawValue: raw) {
-                self?.onSelectFillRange?(r)
-            }
-        }
         symbolFilterChip.onSelect = { [weak self] in self?.onClearOrderSymbolFilter?() }
         symbolFilterChip.onRemove = { [weak self] in self?.onClearOrderSymbolFilter?() }
 
@@ -447,7 +426,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         cancelAllButton.onAction = { [weak self] in self?.onArmCancelAll?() }
         keepOrdersButton.onAction = { [weak self] in self?.onDisarmCancelAll?() }
         confirmCancelAllButton.onAction = { [weak self] in self?.onConfirmArmedCancelAll?() }
-        statementSettingsButton.onAction = { [weak self] in self?.onOpenStatementSettings?() }
     }
 
     private func syncLocalizedControls() {
@@ -455,7 +433,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         columnsButton.title = localizer.string("portfolio.columnsEllipsis")
         cancelAllButton.title = localizer.string("portfolio.cancelAllEllipsis")
         keepOrdersButton.title = localizer.string("portfolio.keep")
-        statementSettingsButton.title = localizer.string("portfolio.action.settingsEllipsis")
     }
 
     private func syncFromViewModel() {
@@ -475,15 +452,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                 KeelSegmentItem(id: $0.id, title: $0.title)
             }
             assetFilterSegment.selectedId = vm.positionsTab.filters.first(where: \.isSelected)?.id
-        }
-
-        fillRangeSegment.isHidden = (tab != .filled)
-        if tab == .filled {
-            fillRangeSegment.setAccessibilityLabel(localizer.string("a11y.group.fillRange"))
-            fillRangeSegment.segments = vm.filledTab.rangeSegments.map {
-                KeelSegmentItem(id: $0.id, title: $0.title)
-            }
-            fillRangeSegment.selectedId = vm.filledTab.activeRange.rawValue
         }
 
         if tab == .orders, let sym = vm.ordersTab.symbolFilter {
@@ -547,7 +515,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         filledScrollView.hide(tab != .filled)
         cancelledScrollView.hide(tab != .cancelled)
         stickyFooterView.isHidden = (tab != .positions)
-        statementSettingsButton.isHidden = !(tab == .filled && vm.filledTab.showsStatementSetupHint)
 
         rebuildColumnTracks()
         reloadActiveTableData()
@@ -795,7 +762,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             syncNSTableColumns(ordersTableView, tracks: ordersTracks)
         case .filled:
             syncNSTableColumns(filledTableView, tracks: filledTracks)
-        case .cancelled:
+        case .cancelled, .history:
             syncNSTableColumns(cancelledTableView, tracks: cancelledTracks)
         }
     }
@@ -837,7 +804,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         case .positions: tv = positionsTableView
         case .orders: tv = ordersTableView
         case .filled: tv = filledTableView
-        case .cancelled: tv = cancelledTableView
+        case .cancelled, .history: tv = cancelledTableView
         }
         isSyncingTableSelection = true
         defer { isSyncingTableSelection = false }
@@ -917,7 +884,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var rowY: CGFloat = 0
         var controlEnds = [leftX - 8]
         for (control, gap) in [
-            (assetFilterSegment, 8), (fillRangeSegment, 8), (symbolFilterChip, 8), (columnsButton, 8),
+            (assetFilterSegment, 8), (symbolFilterChip, 8), (columnsButton, 8),
             (cancelAllButton, 8), (keepOrdersButton, 6), (confirmCancelAllButton, 8)
         ] as [(NSView, CGFloat)] where !control.isHidden {
             let s = control.intrinsicContentSize
@@ -977,30 +944,13 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         stickyHeaderView.frame = CGRect(x: padX, y: y, width: innerW, height: headH)
         y += headH
 
-        // 5. Sticky Bottom Footer (`Positions` tab) or Statement Setup Hint (`Filled` 7d tab)
+        // 5. Sticky Bottom Footer (`Positions` tab)
         let footerH: CGFloat = (portfolioViewModel.activeTab == .positions) ? 30 : 0
         if footerH > 0 {
             stickyFooterView.frame = CGRect(x: padX, y: max(y, bounds.height - footerH), width: innerW, height: footerH)
         }
 
-        var bottomReserve = footerH
-        if portfolioViewModel.activeTab == .filled && portfolioViewModel.filledTab.showsStatementSetupHint {
-            let hintH: CGFloat = 38
-            let hintY = max(y + 60, bounds.height - hintH - 10)
-            statementHintBarFrame = CGRect(x: padX + 6, y: hintY, width: innerW - 12, height: hintH)
-            let btnS = statementSettingsButton.intrinsicContentSize
-            statementSettingsButton.frame = CGRect(
-                x: statementHintBarFrame.maxX - 10 - btnS.width,
-                y: statementHintBarFrame.midY - btnS.height * 0.5,
-                width: btnS.width,
-                height: btnS.height
-            )
-            bottomReserve = (bounds.height - hintY) + 4
-        } else {
-            statementHintBarFrame = .zero
-        }
-
-        let scrollH = max(40, bounds.height - y - bottomReserve)
+        let scrollH = max(40, bounds.height - y - footerH)
         let scrollFrame = CGRect(x: padX, y: y, width: innerW, height: scrollH)
         for scrollView in [positionsScrollView, ordersScrollView, filledScrollView, cancelledScrollView] {
             scrollView.frame = scrollFrame
@@ -1021,7 +971,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         case .positions: return positionsScrollView
         case .orders: return ordersScrollView
         case .filled: return filledScrollView
-        case .cancelled: return cancelledScrollView
+        case .cancelled, .history: return cancelledScrollView
         }
     }
 
@@ -1119,33 +1069,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                 alignment: .left
             )
         }
-
-        // Filled 7-day statement setup hint bar (`portfolio-filled-dark.png`)
-        if portfolioViewModel.activeTab == .filled,
-           portfolioViewModel.filledTab.showsStatementSetupHint,
-           statementHintBarFrame.width > 40 {
-            KeelDrawing.fillRoundedRect(statementHintBarFrame, radius: 8, color: theme.sunk)
-            KeelDrawing.strokeRoundedRect(statementHintBarFrame, radius: 8, lineWidth: 0.75, color: theme.line)
-            KeelDrawing.drawSymbol(
-                named: "info.circle",
-                in: CGRect(x: statementHintBarFrame.minX + 10, y: statementHintBarFrame.midY - 6.5, width: 13, height: 13),
-                pointSize: 12,
-                color: theme.muted
-            )
-            let maxX = statementSettingsButton.frame.minX - 10
-            KeelTypography.drawSingleLine(
-                portfolioViewModel.filledTab.statementSetupHintText,
-                in: CGRect(
-                    x: statementHintBarFrame.minX + 28,
-                    y: statementHintBarFrame.minY,
-                    width: max(0, maxX - (statementHintBarFrame.minX + 28)),
-                    height: statementHintBarFrame.height
-                ),
-                font: KeelTypography.font(.callout, tabularDigits: false),
-                color: theme.text,
-                alignment: .left
-            )
-        }
     }
 
     // MARK: - Menus of the rows
@@ -1188,7 +1111,7 @@ final class PortfolioStickyHeaderView: KeelFlippedView {
         case .positions: return owner.positionsTracks
         case .orders: return owner.ordersTracks
         case .filled: return owner.filledTracks
-        case .cancelled: return owner.cancelledTracks
+        case .cancelled, .history: return owner.cancelledTracks
         }
     }
 
@@ -1671,7 +1594,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         case .filled:
             guard owner.filledFlatEntries.indices.contains(row), case .fill(let fill) = owner.filledFlatEntries[row] else { return false }
             owner.onOpenSymbolOnTrade?(fill.underlyingSymbol, false)
-        case .cancelled:
+        case .cancelled, .history:
             let rows = owner.portfolioViewModel.cancelledTab.rows
             guard rows.indices.contains(row) else { return false }
             owner.onOpenSymbolOnTrade?(rows[row].underlyingSymbol, false)
@@ -1698,7 +1621,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             return max(1, owner.ordersFlatEntries.count)
         case .filled:
             return max(1, owner.filledFlatEntries.count)
-        case .cancelled:
+        case .cancelled, .history:
             return max(1, owner.portfolioViewModel.cancelledTab.rows.count)
         }
     }
@@ -1775,7 +1698,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 }
             }
 
-        case .cancelled:
+        case .cancelled, .history:
             let rows = owner.portfolioViewModel.cancelledTab.rows
             guard rows.indices.contains(row) else { return nil }
             let r = rows[row]
@@ -1837,7 +1760,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 return nil
             }
             return .fill(id: r.executionId)
-        case .cancelled:
+        case .cancelled, .history:
             let rows = owner.portfolioViewModel.cancelledTab.rows
             guard rows.indices.contains(row) else { return nil }
             return .cancelledOrder(id: rows[row].orderId)
@@ -1868,7 +1791,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }) {
                 return IndexSet(integer: idx)
             }
-        case .cancelled:
+        case .cancelled, .history:
             if let idx = owner.portfolioViewModel.cancelledTab.rows.firstIndex(where: \.isSelected) {
                 return IndexSet(integer: idx)
             }
@@ -1945,7 +1868,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             handleOrdersClick(rowIndex: rIdx, point: pt, clickCount: event.clickCount, owner: owner)
         case .filled:
             handleFilledClick(rowIndex: rIdx, point: pt, clickCount: event.clickCount, owner: owner)
-        case .cancelled:
+        case .cancelled, .history:
             handleCancelledClick(rowIndex: rIdx, point: pt, clickCount: event.clickCount, owner: owner)
         }
     }
@@ -1979,7 +1902,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         case .filled:
             guard owner.filledFlatEntries.indices.contains(row), case .fill(let r) = owner.filledFlatEntries[row] else { return nil }
             return PortfolioItemMenu(items: r.contextMenuItems, symbol: r.underlyingSymbol, happenedAt: r.happenedAt)
-        case .cancelled:
+        case .cancelled, .history:
             let rows = owner.portfolioViewModel.cancelledTab.rows
             guard rows.indices.contains(row) else { return nil }
             return PortfolioItemMenu(items: rows[row].contextMenuItems, symbol: rows[row].underlyingSymbol, happenedAt: rows[row].happenedAt)
@@ -2236,7 +2159,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             drawOrdersRow(index: row, in: rowRect, owner: owner)
         case .filled:
             drawFilledRow(index: row, in: rowRect, owner: owner)
-        case .cancelled:
+        case .cancelled, .history:
             drawCancelledRow(index: row, in: rowRect, owner: owner)
         }
     }
@@ -2742,7 +2665,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         if owner.filledFlatEntries.isEmpty {
             if index == 0 {
                 KeelTypography.drawSingleLine(
-                    owner.localizer.string("portfolio.emptyFillsRange"),
+                    owner.localizer.string("portfolio.noFillsToday"),
                     in: CGRect(x: 16, y: rowRect.minY + 3, width: max(120, bounds.width - 32), height: 22),
                     font: KeelTypography.font(.body, tabularDigits: false),
                     color: theme.muted,

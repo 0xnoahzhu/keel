@@ -380,9 +380,8 @@ struct LiveEffectsAndLifecycleTests {
         // Today on the sample day has canonical fills in `Portfolio › Filled`, `as of 1:50 PM`, and active Dec 18 TSLA put (not expired!).
         let todayTD = SessionSchedule.usEquities.tradeDate(at: store.clock.now)
         #expect(todayTD == TradeDate(year: 2026, month: 12, day: 4))
-        let todayGroups = try await store.orderLedger.fillGroups(range: .today, currentTradeDate: todayTD)
-        #expect(!todayGroups.isEmpty)
-        #expect(todayGroups.first?.tradeDate == todayTD)
+        let filled = await store.portfolioViewModel().filledTab.daySections
+        #expect(filled.map(\.rows.count) == [3])
         #expect(store.liveAccount?.asOfLabel == "1:50 PM")
 
         let tslaPutPos = try #require(store.livePositions.first { $0.contract.kind == .option })
@@ -494,11 +493,13 @@ struct LiveEffectsAndLifecycleTests {
         }
         #expect(store1.liveCompletedOrders.count > baselineCompletedCount)
 
-        // Confirm sample-day notifications & ledger live under `<tempRoot>/sample-day/` rather than `<tempRoot>/data/`.
+        // The notifications and the invented trades of the sample day live under `<tempRoot>/sample-day/` rather than `<tempRoot>/data/`.
         let fm = FileManager.default
         let sampleDayDir = tempRoot.appendingPathComponent("sample-day", isDirectory: true)
         #expect(fm.fileExists(atPath: sampleDayDir.appendingPathComponent("data/notifications.json").path))
-        #expect(fm.fileExists(atPath: sampleDayDir.appendingPathComponent("data/ledger/DU0000000/fills.jsonl").path))
+        await store1.market.settled()
+        #expect(fm.fileExists(atPath: sampleDayDir.appendingPathComponent("history.sqlite").path))
+        #expect(!fm.fileExists(atPath: sampleDayDir.appendingPathComponent("data/ledger").path))
         #expect(!fm.fileExists(atPath: tempRoot.appendingPathComponent("data/notifications.json").path))
         #expect(!fm.fileExists(atPath: tempRoot.appendingPathComponent("data/ledger").path))
 
@@ -561,10 +562,6 @@ struct LiveEffectsAndLifecycleTests {
         #expect(Set(store2.liveExecutions.map(\.execId)) == baselineExecIds)
         #expect(Set(store2.notificationEntries.map(\.id)) == baselineNotifIds)
         #expect(store2.liveCompletedOrders.count == baselineCompletedCount)
-        let ledgerExecs2 = try await store2.orderLedger.allExecutions(
-            currentTradeDate: SessionSchedule.usEquities.tradeDate(at: clock2.now)
-        )
-        #expect(Set(ledgerExecs2.map(\.execId)) == baselineExecIds)
 
         _ = await app2.performGracefulQuit()
     }

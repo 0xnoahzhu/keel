@@ -467,11 +467,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         []
     }
 
-    /// How many days of fills were asked for, each time.
-    public private(set) var askedExecutionDays: [Int] = []
-
-    public func executions(lastNDays: Int) async -> [OrderExecution] {
-        askedExecutionDays.append(lastNDays)
+    public func executions() async -> [OrderExecution] {
         let zzta = Self.contract(for: "ZZTA")
         guard let exec = try? OrderExecution(
             execId: "EX-OTH-7001",

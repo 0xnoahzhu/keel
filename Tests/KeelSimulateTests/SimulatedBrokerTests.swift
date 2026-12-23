@@ -470,7 +470,7 @@ struct SimulatedBrokerTests {
         let filled600 = try #require((await broker.completedOrders()).first(where: { $0.id == mkt600.id }))
         #expect(filled600.order.status == .filled)
         #expect(filled600.order.filledQuantity == 600)
-        let recentExecs = (await broker.executions(lastNDays: 1)).filter { $0.orderId == mkt600.orderId }
+        let recentExecs = (await broker.executions()).filter { $0.orderId == mkt600.orderId }
         #expect(recentExecs.count == 2)
         #expect(recentExecs.map(\.quantity).sorted() == [180, 420])
 
@@ -1401,7 +1401,7 @@ struct SimulatedBrokerTests {
         await broker.stepTick()
         #expect((await broker.completedOrders()).first(where: { $0.id == extOrder.id })?.order.status == .filled)
         #expect((await broker.openOrders()).contains(where: { $0.id == regOrder.id }))
-        let preExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == extOrder.orderId }))
+        let preExec = try #require((await broker.executions()).first(where: { $0.orderId == extOrder.orderId }))
         #expect(preExec.session == SessionKind.pre.rawValue)
 
         // Jump to 9:27 AM ET (9:25–9:30 AM pre-open pause): neither regular nor a new extended order fills during the closed pause!
@@ -1441,8 +1441,8 @@ struct SimulatedBrokerTests {
         #expect((await broker.completedOrders()).first(where: { $0.id == spy405Order.id })?.outcome == .filled)
         #expect((await broker.completedOrders()).first(where: { $0.id == dia405Order.id })?.outcome == .filled)
         #expect((await broker.openOrders()).contains(where: { $0.id == qcom405Order.id }))
-        let afterExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == afterOrder.orderId }))
-        let diaExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == dia405Order.orderId }))
+        let afterExec = try #require((await broker.executions()).first(where: { $0.orderId == afterOrder.orderId }))
+        let diaExec = try #require((await broker.executions()).first(where: { $0.orderId == dia405Order.orderId }))
         #expect(afterExec.session == SessionKind.after.rawValue)
         #expect(diaExec.session == SessionKind.regular.rawValue)
 
@@ -1478,7 +1478,7 @@ struct SimulatedBrokerTests {
             BrokerOrderRequest(contract: cost, side: .buy, orderType: "MKT", quantity: 1)
         )
         await broker.stepTick()
-        let openExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == openBuy.orderId }))
+        let openExec = try #require((await broker.executions()).first(where: { $0.orderId == openBuy.orderId }))
         #expect(openExec.price == 145.58)
         #expect(openExec.commission == 0.35)
         let posAfterOpen = try #require((await broker.positions()).first(where: { $0.contract == cost }))
@@ -1807,7 +1807,7 @@ struct SimulatedBrokerTests {
         await broker.stepTick()
         let nvdaQuoteAtFill = try #require(await broker.quote(for: nvda))
         let expectedHalfPenny = KDMath.rd(((nvdaQuoteAtFill.bid ?? 0.0) + (nvdaQuoteAtFill.ask ?? 0.0)) / 2.0, 3)
-        let midExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == midOrder.orderId }))
+        let midExec = try #require((await broker.executions()).first(where: { $0.orderId == midOrder.orderId }))
         #expect(midExec.price == expectedHalfPenny)
         #expect(midExec.price < (nvdaQuoteAtFill.ask ?? 0.0))
 
@@ -1916,7 +1916,7 @@ struct SimulatedBrokerTests {
             )
         )
         await broker.stepTick()
-        let earlyExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == earlyMarketable.orderId }))
+        let earlyExec = try #require((await broker.executions()).first(where: { $0.orderId == earlyMarketable.orderId }))
         #expect(earlyExec.venue == "IBEOS")
         #expect(earlyExec.session == SessionKind.early.rawValue)
 
@@ -1970,7 +1970,7 @@ struct SimulatedBrokerTests {
         await broker.setConnectionUp(true)
 
         let closeTimestamp = fri.easternDate(hour: 16, minute: 0, second: 0)
-        let execsAfterReconnect = await broker.executions(lastNDays: 1)
+        let execsAfterReconnect = await broker.executions()
         let regBuyExec = try #require(execsAfterReconnect.first(where: { $0.orderId == regularBuy.orderId }))
         #expect(regBuyExec.session == SessionKind.regular.rawValue)
         #expect(regBuyExec.timestamp <= closeTimestamp)
@@ -2082,7 +2082,7 @@ struct SimulatedBrokerTests {
 
         clock.setNow(monDec14.easternDate(hour: 9, minute: 30, second: 3))
         await broker.stepTick()
-        let mooExecs = (await broker.executions(lastNDays: 7)).filter { $0.orderId == largeMoo.orderId }
+        let mooExecs = (await broker.executions()).filter { $0.orderId == largeMoo.orderId }
         #expect(mooExecs.count == 1)
         #expect(mooExecs.first?.quantity == 700)
 
@@ -2174,7 +2174,7 @@ struct SimulatedBrokerTests {
         )
         // 600 shares (>= 500) fills 30% (180 sh) on tick 1 and 70% (420 sh) on tick 2:
         await broker.stepTicks(2)
-        let closeExecs = (await broker.executions(lastNDays: 1)).filter { $0.orderId == closeNvda.orderId }
+        let closeExecs = (await broker.executions()).filter { $0.orderId == closeNvda.orderId }
         #expect(closeExecs.reduce(0) { $0 + $1.quantity } == 600)
         #expect(!(await broker.positions()).contains(where: { $0.contract.symbol == "NVDA" }))
 
@@ -2191,12 +2191,12 @@ struct SimulatedBrokerTests {
         // Intraday round-trip on AMZN (+100 bought then closed after +$3.00 price move) keeps its realized gain in dayPnL:
         let buyAmzn = try await broker.placeOrder(BrokerOrderRequest(contract: amzn, side: .buy, orderType: "MKT", quantity: 100))
         await broker.stepTick()
-        let buyAmznExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == buyAmzn.orderId }))
+        let buyAmznExec = try #require((await broker.executions()).first(where: { $0.orderId == buyAmzn.orderId }))
         let bumpedAmzn = KDMath.r2(buyAmznExec.price + 3.00)
         await broker.setPriceOverride(bumpedAmzn, for: amzn)
         let sellAmzn = try await broker.placeOrder(BrokerOrderRequest(contract: amzn, side: .sell, orderType: "MKT", quantity: 100))
         await broker.stepTick()
-        let sellAmznExec = try #require((await broker.executions(lastNDays: 1)).first(where: { $0.orderId == sellAmzn.orderId }))
+        let sellAmznExec = try #require((await broker.executions()).first(where: { $0.orderId == sellAmzn.orderId }))
         let amznRealizedToday = KDMath.r2(Double(100) * (sellAmznExec.price - buyAmznExec.price))
         #expect(amznRealizedToday > 250.00)
         let openDayPnLAfterAmzn = KDMath.r2((await broker.positions()).reduce(0.0) { $0 + ($1.dayPnL ?? 0.0) })
@@ -2622,11 +2622,11 @@ struct PreviewAndAccountTests {
     ) async throws -> (said: Double, commission: Double, margin: Double, paid: Double) {
         let preview = try await broker.previewOrder(request)
         let before = await broker.accountFigures()
-        let known = Set(await broker.executions(lastNDays: 1).map(\.id))
+        let known = Set(await broker.executions().map(\.id))
         let order = try await broker.placeOrder(request)
         for _ in 0..<6 where !(await broker.completedOrders().contains { $0.id == order.id }) { await broker.stepTick() }
         let after = await broker.accountFigures()
-        let fills = await broker.executions(lastNDays: 1).filter { !known.contains($0.id) }
+        let fills = await broker.executions().filter { !known.contains($0.id) }
         #expect(!fills.isEmpty)
         return (
             try #require(preview.initMarginChange), try #require(preview.commissionMin),

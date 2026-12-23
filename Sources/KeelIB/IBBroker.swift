@@ -24,8 +24,6 @@ public struct IBBrokerConfiguration: Sendable {
     /// The pauses between the attempts to connect again; the last one repeats.
     public var reconnectPauses: [TimeInterval] = [1, 2, 4, 8, 15, 30]
     public var autoReconnect = true
-    /// How many days of fills are read when the connection opens.
-    public var executionDays: Int32 = 7
 
     public init(host: String, port: Int) {
         self.host = host
@@ -142,7 +140,7 @@ public actor IBBroker: KeelBroker {
     var lastFigures: AccountFigures?
     var fills: [String: Fill] = [:]
     var fillOrder: [String] = []
-    var fillPeriod: Int32 = 0
+    var hasReadFills = false
     /// Fills before this moment are no news.
     var firstLoad = Date.distantPast
 
@@ -342,7 +340,7 @@ public actor IBBroker: KeelBroker {
     /// The fills come first: they name the permanent number of an order whose answer was lost. While IB's servers are away nobody
     /// answers, so nothing is asked.
     private func readOrdersAndFills() async {
-        if clientState.isUpstreamHealthy { await readFills(lastDays: configuration.executionDays) }
+        if clientState.isUpstreamHealthy { await readFills() }
         if clientState.isUpstreamHealthy { await sweepOpenOrders() }
         if clientState.isUpstreamHealthy { await readFinishedOrders() }
     }
@@ -733,7 +731,7 @@ public actor IBBroker: KeelBroker {
             publishPositions()
         case .openOrders: await sweepOpenOrders()
         case .completedOrders: await readFinishedOrders()
-        case .executions: await readFills(lastDays: 1)
+        case .executions: await readFills()
         case .fill(let id): publishFill(id)
         }
     }

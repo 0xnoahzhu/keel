@@ -84,11 +84,7 @@ public struct CanonicalCancelledOrder: Sendable, Hashable, Codable, Identifiable
     public let quantity: Int
     public let tif: TimeInForce
     public let reason: String
-    public let source: DataSourceTag
 }
-
-/// Historical replay account point (`KD.accountAt`).
-public typealias CanonicalReplayAccountPoint = ReplayAccountPoint
 
 /// One session descriptor inside `CanonicalTradeDayInfo` (`KD.dayInfo(offset).sessions`).
 public struct CanonicalTradeDaySession: Sendable, Hashable, Codable {
@@ -112,25 +108,10 @@ public struct CanonicalTradeDayInfo: Sendable, Hashable, Codable {
     public let isHalfDay: Bool
     public let holidayName: String?
     public let closeMinuteET: Int?
-    public let dayPnL: Double?
-    public let fillsCount: Int
     public let eventsCount: Int
-    public let source: DataSourceTag
     public let startsAt: EasternWallTime?
     public let startsLabel: String?
     public let sessions: [CanonicalTradeDaySession]
-}
-
-/// One day cell in the monthly replay P&L calendar (`KD.calendar`).
-public struct CanonicalCalendarDayCell: Sendable, Hashable, Codable {
-    public let dayOfMonth: Int
-    public let dayOffset: Int
-    public let tradeDate: TradeDate
-    public let isTradingDay: Bool
-    public let isHalfDay: Bool
-    public let holidayName: String?
-    public let dayPnL: Double?
-    public let isInDisplayedMonth: Bool
 }
 
 /// Event kind on the 24-hour Day Replay timeline bar (`KD.events`).
@@ -1053,10 +1034,8 @@ public enum CanonicalMarket: Sendable {
         let venue: String
         let commission: Double
         let realizedPnL: Double?
-        let opensShortOption: Bool
         let tradeDayOffset: Int
         let session: SessionKind
-        let source: DataSourceTag
         let orderId: Int
 
         /// What was traded: the held option, or the shares.
@@ -1066,28 +1045,13 @@ public enum CanonicalMarket: Sendable {
     }
 
     internal static let rawFills: [RawFillEntry] = {
-        func sourceForTradeDay(_ td: Int) -> DataSourceTag {
-            if td >= 0 { return .ibGateway }
-            if td == -1 { return .recordedByKeel }
-            return .ibStatement
-        }
-
-        let specs: [(String, Int, Int, OrderSide, Int, String, String, String, Double, String, Double, Double?, Bool, Int)] = [
-            ("f1", 0, 768, .sell, 50, "AAPL", "AAPL", "AAPL", 222.80, "ARCA", 2.40, 412.60, false, 3_901),
-            ("f2", 0, 581, .buy, 100, "NVDA", "NVDA", "NVDA", 181.20, "NASDAQ", 0.50, nil, false, 3_902),
-            ("f3", 0, 375, .buy, 50, "AMD", "AMD", "AMD", 138.90, "ARCA", 0.35, nil, false, 3_903),
-            ("f11", -1, 1_010, .buy, 50, "NVDA", "NVDA", "NVDA", 178.21, "ARCA", 0.50, nil, false, 3_911),
-            ("f4", -1, 912, .sell, 50, "MSFT", "MSFT", "MSFT", 448.20, "NASDAQ", 1.00, 904.00, false, 3_904),
-            ("f5", -1, 80, .buy, 200, "AMD", "AMD", "AMD", 136.40, "IBEOS", 1.00, nil, false, 3_905),
-            ("f12", -2, 1_214, .buy, 50, "MSFT", "MSFT", "MSFT", 450.41, "IBEOS", 1.00, nil, false, 3_912),
-            ("f6", -2, 845, .sell, 2, "TSLA Dec 18 340 P", "TSLA", "TSLA-P340", 9.80, "CBOE", 1.30, nil, true, 3_906),
-            ("f7", -2, 631, .buy, 20, "META", "META", "META", 581.40, "NASDAQ", 1.00, nil, false, 3_907),
-            ("f8", -3, 662, .buy, 100, "QQQ", "QQQ", "QQQ", 498.00, "ARCA", 1.00, nil, false, 3_908),
-            ("f9", -4, 958, .sell, 100, "AMD", "AMD", "AMD", 131.20, "NASDAQ", 1.00, 1_429.00, false, 3_909),
-            ("f10", -4, 585, .buy, 100, "SPY", "SPY", "SPY", 571.30, "ARCA", 1.00, nil, false, 3_910)
+        let specs: [(String, Int, Int, OrderSide, Int, String, String, String, Double, String, Double, Double?, Int)] = [
+            ("f1", 0, 768, .sell, 50, "AAPL", "AAPL", "AAPL", 222.80, "ARCA", 2.40, 412.60, 3_901),
+            ("f2", 0, 581, .buy, 100, "NVDA", "NVDA", "NVDA", 181.20, "NASDAQ", 0.50, nil, 3_902),
+            ("f3", 0, 375, .buy, 50, "AMD", "AMD", "AMD", 138.90, "ARCA", 0.35, nil, 3_903)
         ]
 
-        return specs.map { id, day, minute, side, qty, symLab, und, posId, px, venue, comm, real, opens, ordId in
+        return specs.map { id, day, minute, side, qty, symLab, und, posId, px, venue, comm, real, ordId in
             let td = BarGenerator.tradeDateOffset(dayOffset: day, minuteET: minute)
             let sess = BarGenerator.session(dayOffset: day, minuteET: minute)
             return RawFillEntry(
@@ -1103,10 +1067,8 @@ public enum CanonicalMarket: Sendable {
                 venue: venue,
                 commission: comm,
                 realizedPnL: real,
-                opensShortOption: opens,
                 tradeDayOffset: td,
                 session: sess,
-                source: sourceForTradeDay(td),
                 orderId: ordId
             )
         }
@@ -1129,7 +1091,7 @@ public enum CanonicalMarket: Sendable {
         preconditionFailure("Static TSLA Dec 18 340 P option contract must be valid.")
     }()
 
-    /// All 12 canonical execution fills (`f1`..`f12`) grouped across trade dates `0, -1, -2, -3, -4` (`KD.FILLS`).
+    /// The fills of today, newest first (`KD.FILLS`).
     public static let executions: [OrderExecution] = rawFills.compactMap { f in
         guard let fillContract = f.contract else { return nil }
         return try? OrderExecution(
@@ -1147,16 +1109,9 @@ public enum CanonicalMarket: Sendable {
             session: f.session.rawValue,
             tradeDayOffset: f.tradeDayOffset,
             commission: f.commission,
-            realizedPnL: f.realizedPnL,
-            source: f.source
+            realizedPnL: f.realizedPnL
         )
     }
-
-    /// Executions grouped by trade-date offset (`0, -1, -2, -3, -4`).
-    public static let executionsByTradeDay: [Int: [OrderExecution]] = Dictionary(
-        grouping: executions,
-        by: { $0.tradeDayOffset ?? 0 }
-    )
 
     internal struct RawPositionSeed: Sendable {
         let id: String
@@ -1436,8 +1391,7 @@ public enum CanonicalMarket: Sendable {
                 auxPrice: isStop ? px : nil,
                 quantity: qty,
                 tif: tif,
-                reason: reason,
-                source: .ibGateway
+                reason: reason
             )
         }
     }()
@@ -1821,276 +1775,7 @@ public enum CanonicalMarket: Sendable {
         }
     }
 
-    // MARK: - 60-Day / 400-Day Historical Replay Curves (`KD.accountAt`, `KD.positionsAt`, `KD.dayInfo`, `KD.calendar`, `KD.events`)
-
-    private static let netLiqAtTradingDayClose: [Double] = {
-        let td = BarGenerator.tradingDayOffsets
-        var nle = [Double](repeating: 0.0, count: BarGenerator.maxHistoricalDailyBars + 2)
-        nle[0] = canonicalNetLiquidation
-        for i in 1...(BarGenerator.maxHistoricalDailyBars + 1) {
-            let pnl = BarGenerator.historicalDayPnL(dayOffset: td[i - 1]) ?? 0.0
-            nle[i] = nle[i - 1] - pnl
-        }
-        return nle
-    }()
-
-    private struct HeldSnapshot {
-        let seed: RawPositionSeed
-        var quantity: Int
-        var averagePrice: Double
-    }
-
-    private static func heldPositionsAt(dayOffset d: Int, minuteET m: Int) -> [HeldSnapshot] {
-        var states: [(id: String, seed: RawPositionSeed, qty: Int, cost: Double)] = rawPositions.map { seed in
-            (seed.id, seed, seed.quantity, Double(seed.quantity) * seed.averagePrice)
-        }
-        let sortedFills = rawFills.sorted { lhs, rhs in
-            if lhs.tradeDayOffset != rhs.tradeDayOffset {
-                return lhs.tradeDayOffset > rhs.tradeDayOffset
-            }
-            return (lhs.dayOffset * 1_440 + lhs.minuteET) > (rhs.dayOffset * 1_440 + rhs.minuteET)
-        }
-        for f in sortedFills {
-            if f.dayOffset < d || (f.dayOffset == d && f.minuteET <= m) {
-                continue
-            }
-            guard let idx = states.firstIndex(where: { $0.id == f.positionId }) else { continue }
-            if f.side == .buy || f.opensShortOption {
-                let q = (f.side == .buy) ? f.quantity : -f.quantity
-                states[idx].cost -= Double(q) * f.price
-                states[idx].qty -= q
-            } else {
-                let avgBefore = states[idx].qty != 0 ? (states[idx].cost / Double(states[idx].qty)) : 0.0
-                states[idx].cost += Double(f.quantity) * avgBefore
-                states[idx].qty += f.quantity
-            }
-        }
-        return states.compactMap { entry in
-            guard entry.qty != 0 else { return nil }
-            return HeldSnapshot(
-                seed: entry.seed,
-                quantity: entry.qty,
-                averagePrice: KDMath.rd(entry.cost / Double(entry.qty), 4)
-            )
-        }
-    }
-
-    private static func positionValueAt(_ seed: RawPositionSeed, dayOffset d: Int, minuteET m: Int) -> Double {
-        if seed.isOption {
-            return ChainAndBookGenerator.heldOptionMark(dayOffset: d, minuteET: m)
-        }
-        return BarGenerator.price(symbol: seed.symbol, dayOffset: d, minuteET: m) ?? seed.canonicalMark
-    }
-
-    private struct ReplayPlanRow {
-        let id: String
-        let held: HeldSnapshot
-        let isToday: Bool
-        let referencePrice: Double
-        let endPnL: Double
-        let scaleC: Double
-        let weightW: Double
-        let openingLinearMinute: Int
-    }
-
-    private static func buildReplayPlan(forTradingDay d: Int) -> (rows: [ReplayPlanRow], rest: Double) {
-        if d == 0 {
-            let rows = rawPositions.map { seed in
-                ReplayPlanRow(
-                    id: seed.id,
-                    held: HeldSnapshot(seed: seed, quantity: seed.quantity, averagePrice: seed.averagePrice),
-                    isToday: true,
-                    referencePrice: seed.previousClose,
-                    endPnL: 0.0,
-                    scaleC: 1.0,
-                    weightW: 0.0,
-                    openingLinearMinute: Int.min
-                )
-            }
-            return (rows, 0.0)
-        }
-
-        let prev = BarGenerator.previousTradingDay(before: d)
-        let prevCloseMin = BarGenerator.closeMinuteET(dayOffset: prev)
-        let endMin = BarGenerator.closeMinuteET(dayOffset: d)
-        let beforeIds = Set(heldPositionsAt(dayOffset: prev, minuteET: 1_440).map { $0.seed.id })
-        let heldEnd = heldPositionsAt(dayOffset: d, minuteET: 1_440)
-
-        var rawRows: [ReplayPlanRow] = heldEnd.map { h in
-            let wasHeldBefore = beforeIds.contains(h.seed.id)
-            let ref = wasHeldBefore ? positionValueAt(h.seed, dayOffset: prev, minuteET: prevCloseMin) : h.averagePrice
-            let endPx = positionValueAt(h.seed, dayOffset: d, minuteET: endMin)
-            let en = Double(h.quantity * h.seed.multiplier) * (endPx - ref)
-            let w = abs(Double(h.quantity * h.seed.multiplier) * ref)
-            let openMinute: Int
-            if wasHeldBefore {
-                openMinute = -1_000_000_000
-            } else if let fill = rawFills.first(where: { $0.dayOffset == d && $0.positionId == h.seed.id }) {
-                openMinute = d * 1_440 + fill.minuteET
-            } else {
-                openMinute = -1_000_000_000
-            }
-            return ReplayPlanRow(
-                id: h.seed.id,
-                held: h,
-                isToday: false,
-                referencePrice: ref,
-                endPnL: en,
-                scaleC: 0.21,
-                weightW: w,
-                openingLinearMinute: openMinute
-            )
-        }
-
-        let totalW = rawRows.reduce(0.0) { $0 + $1.weightW }
-        let denom = totalW > 0 ? totalW : 1.0
-        rawRows = rawRows.map { r in
-            ReplayPlanRow(
-                id: r.id,
-                held: r.held,
-                isToday: r.isToday,
-                referencePrice: r.referencePrice,
-                endPnL: r.endPnL,
-                scaleC: r.scaleC,
-                weightW: r.weightW / denom,
-                openingLinearMinute: r.openingLinearMinute
-            )
-        }
-        let targetDayPnL = BarGenerator.historicalDayPnL(dayOffset: d) ?? 0.0
-        let rest = targetDayPnL - rawRows.reduce(0.0) { $0 + $1.scaleC * $1.endPnL }
-        return (rawRows, rest)
-    }
-
-    private static func clampReplayMoment(dayOffset: Int, minuteET: Int) -> (day: Int, minute: Int) {
-        let (d, m) = BarGenerator.normalizeMoment(dayOffset: dayOffset, minuteET: minuteET)
-        if d > 0 || (d == 0 && m >= canonicalMinuteET) {
-            return (0, canonicalMinuteET)
-        }
-        let oldest = BarGenerator.tradingDayOffsets[BarGenerator.maxHistoricalDailyBars]
-        return (max(d, oldest), m)
-    }
-
-    private static func pnlByPositionAt(dayOffset d: Int, minuteET m: Int) -> (byId: [String: Double], baseNetLiq: Double) {
-        let endOfD = (d == 0) ? canonicalMinuteET : BarGenerator.closeMinuteET(dayOffset: d)
-        let N = (BarGenerator.isTradingDay(dayOffset: d) && m <= endOfD) ? d : BarGenerator.nextTradingDay(after: d)
-        let L = buildReplayPlan(forTradingDay: N)
-        let p = BarGenerator.previousTradingDay(before: N)
-        let a = BarGenerator.tau(dayOffset: p, minuteET: Double(BarGenerator.closeMinuteET(dayOffset: p)))
-        let endOfN = (N == 0) ? canonicalMinuteET : BarGenerator.closeMinuteET(dayOffset: N)
-        let denom = BarGenerator.tau(dayOffset: N, minuteET: Double(endOfN)) - a
-        let k = denom > 0 ? KDMath.clamp((BarGenerator.tau(dayOffset: d, minuteET: Double(m)) - a) / denom, 0.0, 1.0) : 0.0
-
-        var map: [String: Double] = [:]
-        let hasPriorDayAfterHours = (N != d && BarGenerator.isTradingDay(dayOffset: d) && m < 1_200)
-        if hasPriorDayAfterHours {
-            let Y = buildReplayPlan(forTradingDay: d)
-            for r in Y.rows {
-                map[r.id] = r.scaleC * r.endPnL + r.weightW * Y.rest
-            }
-        }
-
-        let prevCloseLinear = BarGenerator.tradingDayOffsets[1] * 1_440 + BarGenerator.closeMinuteET(dayOffset: BarGenerator.tradingDayOffsets[1])
-        let afterCloseFills = rawFills.filter { ($0.dayOffset * 1_440 + $0.minuteET) > prevCloseLinear }
-        let todayFills = rawFills.filter { $0.tradeDayOffset == 0 }
-        let cutoff = d * 1_440 + m
-
-        for r in L.rows {
-            let currentVal = positionValueAt(r.held.seed, dayOffset: d, minuteET: m)
-            let contribution: Double
-            if r.isToday {
-                contribution = computePositionDayPnL(
-                    positionId: r.id,
-                    currentQuantity: r.held.seed.quantity,
-                    multiplier: r.held.seed.multiplier,
-                    previousClose: r.held.seed.previousClose,
-                    price: currentVal,
-                    fills: hasPriorDayAfterHours ? afterCloseFills : todayFills,
-                    upToLinearMinute: cutoff
-                )
-            } else {
-                let movePart = (cutoff < r.openingLinearMinute)
-                    ? 0.0
-                    : (r.scaleC * Double(r.held.quantity * r.held.seed.multiplier) * (currentVal - r.referencePrice))
-                contribution = movePart + r.weightW * L.rest * k
-            }
-            map[r.id, default: 0.0] += contribution
-        }
-
-        let tdIndex = BarGenerator.tradingDayOffsets.firstIndex(of: N) ?? 0
-        let priorDayAdjustment = hasPriorDayAfterHours ? (BarGenerator.historicalDayPnL(dayOffset: d) ?? 0.0) : 0.0
-        let base = netLiqAtTradingDayClose[min(tdIndex + 1, netLiqAtTradingDayClose.count - 1)] - priorDayAdjustment
-        return (map, base)
-    }
-
-    /// Reconstructs account net liquidation, trade-date daily P&L, and realized P&L at any historical replay moment (`KD.accountAt`).
-    public static func accountAt(
-        dayOffset rawDay: Int = 0,
-        minuteET rawMinute: Int = canonicalMinuteET
-    ) -> CanonicalReplayAccountPoint {
-        let (d, m) = clampReplayMoment(dayOffset: rawDay, minuteET: rawMinute)
-        let computed = pnlByPositionAt(dayOffset: d, minuteET: m)
-        let totalPnL = computed.byId.values.reduce(0.0, +)
-        let td = BarGenerator.tradeDateOffset(dayOffset: d, minuteET: m)
-        let realized = rawFills.reduce(0.0) { acc, f in
-            guard f.tradeDayOffset == td,
-                  (f.dayOffset < d || (f.dayOffset == d && f.minuteET <= m)) else {
-                return acc
-            }
-            return acc + (f.realizedPnL ?? 0.0)
-        }
-        return CanonicalReplayAccountPoint(
-            dayOffset: d,
-            minuteET: m,
-            tradeDayOffset: td,
-            timestamp: BarGenerator.easternTimestamp(dayOffset: d, minuteET: m),
-            netLiquidation: KDMath.r2(computed.baseNetLiq + totalPnL),
-            dayPnL: KDMath.r2(totalPnL),
-            realizedPnL: KDMath.r2(realized),
-            isTradingDay: BarGenerator.isTradingDay(dayOffset: d)
-        )
-    }
-
-    /// Reconstructs the held positions as they stood at any historical replay moment (`KD.positionsAt`).
-    public static func positionsAt(
-        dayOffset rawDay: Int = 0,
-        minuteET rawMinute: Int = canonicalMinuteET
-    ) -> [Position] {
-        let (d, m) = clampReplayMoment(dayOffset: rawDay, minuteET: rawMinute)
-        let computed = pnlByPositionAt(dayOffset: d, minuteET: m)
-        let held = heldPositionsAt(dayOffset: d, minuteET: m)
-        let td = BarGenerator.tradeDateOffset(dayOffset: d, minuteET: m)
-        let priorDay = BarGenerator.previousTradingDay(before: td)
-        let priorCloseMinute = BarGenerator.closeMinuteET(dayOffset: priorDay)
-
-        return held.compactMap { h in
-            let posContract: Contract? = h.seed.isOption ? heldTSLAPutContract : contract(for: h.seed.symbol)
-            guard let posContract else { return nil }
-            let last = positionValueAt(h.seed, dayOffset: d, minuteET: m)
-            let unrealized = KDMath.r2((last - h.averagePrice) * Double(h.quantity * h.seed.multiplier))
-            let dayPnL = KDMath.r2(computed.byId[h.seed.id] ?? 0.0)
-            let previousClose = td == 0
-                ? h.seed.previousClose
-                : positionValueAt(h.seed, dayOffset: priorDay, minuteET: priorCloseMinute)
-            let realized = rawFills
-                .filter { f in
-                    f.positionId == h.seed.id && f.tradeDayOffset == td && (f.dayOffset, f.minuteET) <= (d, m)
-                }
-                .compactMap(\.realizedPnL)
-            return try? Position(
-                id: h.seed.id,
-                accountId: accountId,
-                contract: posContract,
-                quantity: h.quantity,
-                averagePrice: h.averagePrice,
-                marketPrice: last,
-                previousClose: previousClose,
-                dayPnL: dayPnL,
-                unrealizedPnL: unrealized,
-                realizedPnL: realized.isEmpty ? nil : KDMath.r2(realized.reduce(0.0, +)),
-                greeks: h.seed.isOption ? ChainAndBookGenerator.heldOptionGreeks(dayOffset: d, minuteET: m) : nil
-            )
-        }
-    }
+    // MARK: - Trade Dates and Events (`KD.dayInfo`, `KD.events`)
 
     /// The events of a trade date never change: each date is put together once.
     private static let timelineEventsCache = Mutex<[Int: [CanonicalTimelineEvent]]>([:])
@@ -2212,7 +1897,6 @@ public enum CanonicalMarket: Sendable {
     public static func dayInfo(tradeDayOffset offset: Int = 0) -> CanonicalTradeDayInfo {
         let td = TradeDate(mockDayOffset: offset)
         let trading = BarGenerator.isTradingDay(dayOffset: offset)
-        let source: DataSourceTag = offset >= 0 ? .ibGateway : (offset == -1 ? .recordedByKeel : .ibStatement)
         let prevDay = TradeDate(mockDayOffset: offset - 1)
         let eveMin = BarGenerator.eveningStartMinuteET(dayOffset: offset - 1)
         let startsAt = trading ? EasternWallTime(calendarDate: prevDay, minuteOfDay: eveMin) : nil
@@ -2250,42 +1934,10 @@ public enum CanonicalMarket: Sendable {
             isHalfDay: BarGenerator.isHalfDay(dayOffset: offset),
             holidayName: BarGenerator.holidayName(dayOffset: offset),
             closeMinuteET: trading ? BarGenerator.closeMinuteET(dayOffset: offset) : nil,
-            dayPnL: BarGenerator.historicalDayPnL(dayOffset: offset),
-            fillsCount: (executionsByTradeDay[offset] ?? []).count,
             eventsCount: timelineEvents(tradeDayOffset: offset).count,
-            source: source,
             startsAt: startsAt,
             startsLabel: startsLabel,
             sessions: sessions
         )
-    }
-
-    /// Monthly replay P&L calendar grid (Sunday-first weeks; `month` is `1...12`, `KD.calendar`).
-    public static func replayCalendar(year: Int = 2026, month: Int = 12) -> [[CanonicalCalendarDayCell]] {
-        let clampedMonth = KDMath.clampInt(month, 1, 12)
-        let firstOffset = TradeDate(year: year, month: clampedMonth, day: 1).mockDayOffset
-        let endOffset = TradeDate(year: year, month: clampedMonth + 1, day: 1).mockDayOffset
-        var weekStart = firstOffset - BarGenerator.weekdayIndex(dayOffset: firstOffset)
-        var weeks: [[CanonicalCalendarDayCell]] = []
-
-        while weekStart < endOffset {
-            let week = (0..<7).map { i -> CanonicalCalendarDayCell in
-                let d = weekStart + i
-                let td = TradeDate(mockDayOffset: d)
-                return CanonicalCalendarDayCell(
-                    dayOfMonth: td.day,
-                    dayOffset: d,
-                    tradeDate: td,
-                    isTradingDay: BarGenerator.isTradingDay(dayOffset: d),
-                    isHalfDay: BarGenerator.isHalfDay(dayOffset: d),
-                    holidayName: BarGenerator.holidayName(dayOffset: d),
-                    dayPnL: BarGenerator.historicalDayPnL(dayOffset: d),
-                    isInDisplayedMonth: d >= firstOffset && d < endOffset
-                )
-            }
-            weeks.append(week)
-            weekStart += 7
-        }
-        return weeks
     }
 }

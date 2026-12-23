@@ -196,28 +196,7 @@ struct OrdersStayTrueTests {
             let rows = store.liveExecutions.filter { $0.orderId == 777 }
             #expect(rows.map(\.price) == [10.05] && rows.first?.realizedPnL == -3 && store.liveExecutions.count == before + 1)
             #expect(store.notificationEntries.count == notes)
-            let kept = try await store.orderLedger.allExecutions(currentTradeDate: SessionSchedule.usEquities.tradeDate(at: clock.now))
-            #expect(kept.filter { $0.orderId == 777 }.map(\.price) == [10.05])
         }
-    }
-
-    @Test("When the trade date rolls the broker is asked for two days: the one that is over is the second")
-    func rolledTradeDate() async throws {
-        let clock = TestClock(now: OtherMarketBroker.referenceNow)
-        let broker = OtherMarketBroker(clock: clock)
-        let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a33")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let store = try KeelStore(
-            broker: broker, clock: clock, diskStore: DiskStore(rootDirectory: root), effects: .silent(), accountId: OtherMarketBroker.accountId
-        )
-        try await store.start()
-        await store.market.settled()
-        let source = try #require(store.replayEngine.source as? ReplayHistorySource)
-        let count = await broker.askedExecutionDays.count
-        source.tradeDateRolled(from: OtherMarketBroker.referenceTradeDate)
-        for _ in 0..<4_000 where await broker.askedExecutionDays.count == count { await Task.yield() }
-        #expect(await broker.askedExecutionDays.last == 2)
-        await store.shutdown()
     }
 
     @Test("The Connection pane counts the messages Keel did not understand, and says nothing when there are none")

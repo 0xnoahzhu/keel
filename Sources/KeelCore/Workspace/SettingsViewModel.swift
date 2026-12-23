@@ -30,7 +30,6 @@ public enum SettingChange: Sendable, Hashable {
     case autoLock(AutoLockTimeoutChoice)
     case lockSound(Bool)
     case hideBalances(Bool)
-    case flexQueryId(String)
 }
 
 // MARK: - Presentation Values
@@ -55,7 +54,6 @@ public enum SettingsField: String, Sendable, Hashable, CaseIterable {
     case riskPerTrade
     case stopDistance
     case targetDistance
-    case flexQueryId
 }
 
 public struct SettingsFieldState: Sendable, Hashable {
@@ -72,7 +70,6 @@ public struct SettingsMeter: Sendable, Hashable {
 
 public enum SettingsCommand: String, Sendable, Hashable {
     case changePIN
-    case importStatement
     case reconnect
 }
 
@@ -316,9 +313,6 @@ public final class SettingsViewModel {
     public private(set) var pinForm: PINChangeForm?
 
     private var drafts: [SettingsField: String] = [:]
-    private var statementText: String?
-    /// What of the last statement is not in the ledger.
-    private var statementLeftOut: String?
     private let stripSearch = DelayedSearch()
     /// The typed strip symbol that IB was asked about last.
     private var searchedStripSymbol: String?
@@ -698,7 +692,6 @@ public final class SettingsViewModel {
             return KeelFormat.decimal(amount, decimals: amount.rounded() == amount ? 0 : 2)
         case .stopDistance: return settings.defaultBracketStopDistance
         case .targetDistance: return settings.defaultBracketTargetDistance
-        case .flexQueryId: return settings.flexQueryId
         }
     }
 
@@ -723,8 +716,6 @@ public final class SettingsViewModel {
             return Self.isDistance(typed, allowsMultiple: false) ? .stopDistance(typed) : nil
         case .targetDistance:
             return Self.isDistance(typed, allowsMultiple: true) ? .targetDistance(typed.uppercased()) : nil
-        case .flexQueryId:
-            return typed.wholeMatch(of: /[0-9]*/) != nil ? .flexQueryId(typed) : nil
         }
     }
 
@@ -969,15 +960,6 @@ public final class SettingsViewModel {
         return [
             section("gateway", gateway),
             section("data", dataRows(info, isConnected: isConnected)),
-            section("statements", [
-                row("flex.query", .field(fieldState(.flexQueryId))),
-                row("statements.import", .button(SettingsButton(
-                    text: statementText ?? text("statements.none"),
-                    title: text("statements.button"),
-                    command: .importStatement,
-                    offReason: nil
-                )), help: statementLeftOut ?? text("statements.help"))
-            ]),
             section("connection", [
                 SettingsRow(
                     id: "connection.state",
@@ -1027,33 +1009,11 @@ public final class SettingsViewModel {
         return rows
     }
 
-    /// Reads a statement that the person chose: IB's Flex XML, or its CSV.
-    public func importStatement(_ content: String) async {
-        do {
-            let result = try await store.importStatement(content)
-            statementText = localizer.counted(
-                result.importedCount, one: "settings.statements.addedOne", many: "settings.statements.added"
-            )
-            let ended = result.parseResult.skippedRows.count(where: \.isOptionThatEnded)
-            let missed = result.parseResult.skippedRows.count(where: \.isMissedTrade) + result.mergeReport.leftOutCount
-            let sentences = [
-                ended == 0 ? nil : localizer.counted(ended, one: "settings.statements.optionEnded", many: "settings.statements.optionsEnded"),
-                missed == 0 ? nil : localizer.counted(missed, one: "settings.statements.tradeLeftOut", many: "settings.statements.tradesLeftOut")
-            ].compactMap(\.self)
-            statementLeftOut = sentences.isEmpty ? nil : sentences.joined(separator: " \u{00B7} ")
-        } catch {
-            statementLeftOut = nil
-            statementText = text("statements.failed")
-        }
-        onChange?()
-    }
-
-    /// Runs `Change PIN…` and `Reconnect Now`. For `Import File…` the view asks for a file and calls `importStatement(_:)`.
+    /// Runs `Change PIN…` and `Reconnect Now`.
     public func perform(_ command: SettingsCommand) async {
         switch command {
         case .changePIN: beginPINChange()
         case .reconnect: await store.reconnectNow()
-        case .importStatement: break
         }
     }
 

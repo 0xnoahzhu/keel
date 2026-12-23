@@ -165,7 +165,6 @@ final class WholeWorkspace {
             case .fill: workspace.store.selectPortfolioTab(.filled)
             case .tradeDay:
                 workspace.store.selectPortfolioTab(.filled)
-                workspace.store.setPortfolioFillRange(.sevenDays)
                 workspace.store.setDisplayMode(.gallery, for: .portfolio)
             case .cancelledOrder: workspace.store.selectPortfolioTab(.cancelled)
             default: workspace.store.selectPortfolioTab(.positions)

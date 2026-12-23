@@ -137,8 +137,7 @@ struct PortfolioAndAccountTests {
                 session: "regular",
                 tradeDayOffset: 0,
                 commission: 2.40,
-                realizedPnL: 412.60,
-                source: .ibGateway
+                realizedPnL: 412.60
             ),
             try OrderExecution(
                 id: "f2",
@@ -153,8 +152,7 @@ struct PortfolioAndAccountTests {
                 session: "regular",
                 tradeDayOffset: 0,
                 commission: 0.50,
-                realizedPnL: nil,
-                source: .ibGateway
+                realizedPnL: nil
             ),
             try OrderExecution(
                 id: "f3",
@@ -169,8 +167,7 @@ struct PortfolioAndAccountTests {
                 session: "pre",
                 tradeDayOffset: 0,
                 commission: 0.35,
-                realizedPnL: nil,
-                source: .ibGateway
+                realizedPnL: nil
             )
         ]
 

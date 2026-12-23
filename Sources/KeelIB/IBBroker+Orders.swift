@@ -10,12 +10,11 @@ extension IBBroker {
 
     public func completedOrders() async -> [CompletedOrder] { registry.finished }
 
-    public func executions(lastNDays: Int) async -> [OrderExecution] {
-        let days = Int32(clamping: max(1, lastNDays))
-        if connection.isConnected, days > fillPeriod { await readFills(lastDays: days) }
-        let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
+    public func executions() async -> [OrderExecution] {
+        if connection.isConnected, !hasReadFills { await readFills() }
+        let today = EasternWallTime(date: clock.now).calendarDate
         return fillOrder.compactMap { fills[$0]?.execution }
-            .filter { today.calendarDays(from: SessionSchedule.usEquities.tradeDate(at: $0.timestamp)) < Int(days) }
+            .filter { EasternWallTime(date: $0.timestamp).calendarDate == today }
             .sorted { $0.timestamp > $1.timestamp }
     }
 
@@ -45,14 +44,14 @@ extension IBBroker {
     // MARK: - Fills
 
     @discardableResult
-    func readFills(lastDays days: Int32) async -> Bool {
+    func readFills() async -> Bool {
         let reqId = await client.allocateRequestId()
-        let filter = IBWireExecutionFilter(lastNDays: days > 1 ? days : nil)
-        let answer = try? await ask(.reqExecutions(IBExecutionRequest(reqId: reqId, filter: filter)), reqId: reqId) { event in
+        // Without a filter IB answers with the fills since midnight in New York.
+        let answer = try? await ask(.reqExecutions(IBExecutionRequest(reqId: reqId, filter: IBWireExecutionFilter())), reqId: reqId) { event in
             if case .executionDetailsEnd(let end) = event, end.reqId == reqId { return .end }
             return .pass
         }
-        if answer != nil { fillPeriod = max(fillPeriod, days) }
+        if answer != nil { hasReadFills = true }
         await catchUp()
         return answer != nil
     }
@@ -162,7 +161,7 @@ extension IBBroker {
         if isLoaded, listed.contains(where: { (try? book.isGuess(book.resolve($0.contract))) == true }) { later(.positions) }
         if result.isMissing, isLoaded {
             await readFinishedOrders()
-            await readFills(lastDays: 1)
+            await readFills()
         }
         return true
     }
@@ -326,7 +325,7 @@ extension IBBroker {
     func resolveLostAnswers() async {
         guard !lostAnswers.isEmpty, connection.isConnected else { return }
         let count = lostAnswers.count
-        guard await readFills(lastDays: 1), await sweepOpenOrders(), await readFinishedOrders(), connection.isConnected,
+        guard await readFills(), await sweepOpenOrders(), await readFinishedOrders(), connection.isConnected,
               count <= lostAnswers.count else { return }
         let answers = Array(lostAnswers.prefix(count))
         lostAnswers.removeFirst(count)

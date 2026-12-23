@@ -2,17 +2,6 @@ import Foundation
 import KeelDomain
 import KeelStorage
 
-// MARK: - What the Panel Keeps Between Pictures
-
-/// The fills Keel has on record and the trade dates it knows completely, as the panel read them last.
-public struct PeekLedgerRecord: Sendable, Hashable, Codable {
-    public let currentTradeDate: TradeDate
-    public let executions: [OrderExecution]
-    public let knownTradeDates: Set<TradeDate>
-    /// The live fills there were when the ledger was read: with another one it is read again.
-    var liveFillCount: Int
-}
-
 // MARK: - The Needs of the Open Tab
 
 extension KeelStore {
@@ -164,6 +153,10 @@ extension KeelStore {
             guard let entry = notificationEntries.first(where: { $0.id == id }) else { break }
             needs.add(symbol, eventSeries(at: entry.item.timestamp))
 
+        case .trade(let trade):
+            // Without a contract there is nothing to ask for: the panel says so.
+            if trade.contract.contract != nil { needs.add(trade.contract.symbol, eventSeries(at: trade.time)) }
+
         case .tradingDay(let date):
             for contract in peekDayContracts(date, executions: executions) {
                 needs.addDay(contract, date: date, today: today, liveDate: schedule.tradeDate(at: clock.now))
@@ -178,7 +171,7 @@ extension KeelStore {
         return reading.value?.isEmpty == true || reading.error != nil
     }
 
-    // MARK: - Fills on Record
+    // MARK: - Fills of Today
 
     /// The contracts whose prices the P&L of `date` needs: what is held now, and what was traded since.
     internal func peekDayContracts(_ date: TradeDate, executions: [OrderExecution]) -> [Contract] {
@@ -189,29 +182,6 @@ extension KeelStore {
             .filter { $0.accountId == account && SessionSchedule.usEquities.tradeDate(at: $0.timestamp) >= date }
             .map(\.contract)
         return (held + traded).filter { seen.insert($0.id).inserted }
-    }
-
-    /// The record was read today and since the last fill.
-    public var isPeekLedgerCurrent: Bool {
-        guard let record = peekState.ledger else { return false }
-        return record.currentTradeDate == SessionSchedule.usEquities.tradeDate(at: clock.now)
-            && record.liveFillCount == liveExecutions.count
-    }
-
-    /// Reads the fills on record and the days that are known completely, when that has not been done since the last fill.
-    public func loadPeekLedger() async {
-        guard !isPeekLedgerCurrent, !isAwaitingConnectionAfterReset else { return }
-        let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
-        let count = liveExecutions.count
-        let executions = (try? await orderLedger.allExecutions(currentTradeDate: today)) ?? []
-        let known = (try? await orderLedger.knownTradeDates(currentTradeDate: today)) ?? []
-        let before = peekState.ledger
-        peekState.ledger = PeekLedgerRecord(
-            currentTradeDate: today, executions: executions, knownTradeDates: known, liveFillCount: count
-        )
-        if before?.executions != executions || before?.knownTradeDates != known {
-            notifyT16StateChanged()
-        }
     }
 
     /// Asks for the quote at the moment of the fill whose details are open. It costs a historical request, so nothing is
@@ -238,7 +208,6 @@ extension KeelStore {
 
     /// Waits until everything the open tab of the panel asks for has been answered. For pictures and tests.
     public func settlePeek() async {
-        await loadPeekLedger()
         await loadPeekFillQuote()
         for _ in 0..<6 {
             let changed = updatePeekMarketNeeds()

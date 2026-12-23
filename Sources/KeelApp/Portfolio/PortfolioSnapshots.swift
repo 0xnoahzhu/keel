@@ -25,9 +25,7 @@ public enum PortfolioSnapshots {
         SnapshotCase(name: "portfolio-filled") { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.filled)
-            ctx.store.setPortfolioFillRange(.sevenDays)
             ctx.store.setSelection(nil)
-            await ctx.windowController.portfolioPageViewController.refreshFromLedger()
         },
         SnapshotCase(name: "portfolio-cancelled") { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
@@ -132,11 +130,75 @@ public enum PortfolioSnapshots {
                 _ = pvc.presentContextMenuForPosition(id: optionPosId, atRootPoint: CGPoint(x: 852, y: 364))
             }
         },
+        // A42: the history of trades, the import of a statement, and an earlier day.
+        SnapshotCase(name: "portfolio-history") { ctx in await showHistory(ctx) },
+        SnapshotCase(name: "portfolio-history-result") { ctx in
+            await showHistory(ctx)
+            await importInvented(through: TradeDate(year: 2026, month: 11, day: 30), in: ctx)
+            await importInvented(through: TradeDate(year: 2026, month: 12, day: 3), in: ctx)
+        },
+        SnapshotCase(name: "portfolio-history-statements") { ctx in
+            await showHistory(ctx)
+            await ctx.settle()
+            _ = ctx.windowController.portfolioPageViewController.history.view.periodButton.accessibilityPerformPress()
+        },
+        SnapshotCase(name: "portfolio-history-gallery") { ctx in
+            await showHistory(ctx)
+            ctx.store.setDisplayMode(.gallery, for: .portfolio)
+        },
+        SnapshotCase(name: "portfolio-history-preview") { ctx in
+            await showHistory(ctx)
+            ctx.store.setSelection(ctx.store.tradeHistory.content.trades.first.map { .trade($0.id) })
+            ctx.store.openPeek()
+        },
+        // The last statement has been taken out.
+        SnapshotCase(name: "portfolio-history-empty") { ctx in
+            await showHistory(ctx)
+            await importInvented(through: TradeDate(year: 2026, month: 11, day: 30), in: ctx)
+            for statement in ctx.store.tradeHistory.content.statements { await ctx.store.tradeHistory.remove(statement) }
+            ctx.store.tradeHistory.closeNote()
+        },
+        SnapshotCase(name: "portfolio-import") { ctx in
+            await showHistory(ctx)
+            ctx.store.openSheet(ImportStatementSheet.sheetId)
+        },
+        SnapshotCase(name: "portfolio-import-wrong-file") { ctx in
+            await showHistory(ctx)
+            ctx.store.openSheet(ImportStatementSheet.sheetId)
+            await ctx.store.tradeHistory.importStatement(Data(transactionHistoryExport.utf8))
+        },
+        SnapshotCase(name: "portfolio-past-day") { ctx in
+            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
+            _ = ctx.store.enterReplay(dayOffset: -1, relativeMinuteET: 850)
+        },
         // A18: a first start without demo content. The list `Mine` is empty, and there is no alert.
         SnapshotCase(name: "first-start", hasDemoContent: false) { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
         }
     ]
+
+    @MainActor
+    private static func showHistory(_ ctx: SnapshotContext) async {
+        ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
+        ctx.store.setSelection(nil)
+        ctx.store.selectPortfolioTab(.history)
+        await ctx.store.market.settled()
+    }
+
+    @MainActor
+    private static func importInvented(through day: TradeDate, in ctx: SnapshotContext) async {
+        let invented = SampleTradeHistory.statement(through: day)
+        await ctx.store.tradeHistory.importStatement(ActivityStatement(
+            account: invented.account, period: invented.period, generatedAt: invented.generatedAt, trades: invented.trades
+        ))
+    }
+
+    /// What Client Portal gives under Transaction History: the wrong file.
+    private static let transactionHistoryExport = """
+        Statement,Header,Field Name,Field Value
+        Statement,Data,Title,Transaction History
+        Transaction History,Header,Date,Account,Description,Transaction Type,Symbol,Quantity,Price,Price Currency,Gross Amount ,Commission,Net Amount
+        """
 
     @MainActor
     private static func seedLongNVDAPutPosition(
@@ -177,7 +239,7 @@ public enum PortfolioSnapshots {
                 kind: .info
             )
         }
-        await ctx.windowController.portfolioPageViewController.refreshFromLedger()
+        ctx.windowController.syncFromStore()
         return optPos?.id
     }
 }

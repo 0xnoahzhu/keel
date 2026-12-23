@@ -113,7 +113,7 @@ let package = Package(
         ),
         .testTarget(
             name: "KeelStorageTests",
-            dependencies: ["KeelDomain", "KeelStorage"],
+            dependencies: ["KeelDomain", "KeelStorage", "KeelTestSupport"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

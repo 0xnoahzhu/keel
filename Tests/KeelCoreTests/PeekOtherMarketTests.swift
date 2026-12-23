@@ -213,7 +213,7 @@ struct PeekOtherMarketTests {
         let fill = try #require(store.liveExecutions.first)
         await store.navigate(to: .portfolio)
         let rows: [WorkspaceSelection] = [
-            .position(id: try positionId(desk, "QRNX")), .order(id: "ORD-OTH-501"), .fill(id: fill.id), .index("RUT"), .tradeDay(id: "d-1")
+            .position(id: try positionId(desk, "QRNX")), .order(id: "ORD-OTH-501"), .fill(id: fill.id), .index("RUT")
         ]
         for row in rows {
             store.setSelection(row)
@@ -317,6 +317,7 @@ struct PeekOtherMarketTests {
         let (store, root) = try await KeelStore.makeInMemoryTestStore(clock: TestClock())
         defer { try? FileManager.default.removeItem(at: root) }
         try await store.start()
+        await store.navigate(to: .trade)
         #expect(store.enterReplay(dayOffset: -1, relativeMinuteET: 700))
         store.openPeek()
         store.setSelection(.symbol("AMZN"))
@@ -350,6 +351,7 @@ struct PeekOtherMarketTests {
         let (store, root) = try await KeelStore.makeInMemoryTestStore(clock: TestClock())
         defer { try? FileManager.default.removeItem(at: root) }
         try await store.start()
+        await store.navigate(to: .trade)
         store.openPeek()
         for minute in [nil, 700, 703, 1_102] {
             if let minute { #expect(store.enterReplay(dayOffset: -1, relativeMinuteET: minute)) }
@@ -447,59 +449,24 @@ struct PeekOtherMarketTests {
         await desk.close()
     }
 
-    // MARK: - A Past Day
+    // MARK: - The Trade Date
 
-    @Test("A day whose fills are not all on record shows no figure and says so; a known one shows its curve")
+    @Test("The preview of today has the day P&L that IB gives; an earlier day has none")
     func tradingDay() async throws {
         let desk = try await open()
         let store = desk.store
-        let monday = TradeDate(year: 2027, month: 5, day: 17)
-        store.setSelection(.tradeDay(id: "d-2027-05-17"))
+        await store.navigate(to: .portfolio)
+        store.selectPortfolioTab(.filled)
+        store.setSelection(.tradeDay(id: "d-0"))
         var panel = await store.settledPeekPanel()
-        #expect(panel.target == .tradingDay(monday))
-        #expect(panel.head.answerValue == "\u{2014}")
-        #expect(panel.stage.statusText == "Keel does not have every fill of this day.")
-        #expect(panel.stage.customPaths.isEmpty && panel.stage.rail.isEmpty)
-        #expect(panel.overviewFacts.allSatisfy { row in
-            if case .text(let text, _, _, _, _) = row.kind { return text == "\u{2014}" }
-            return false
-        })
-        expectNoHalfEmptyText(panel, "unknown day")
+        #expect(panel.target == .tradingDay(OtherMarketBroker.referenceTradeDate))
+        #expect(panel.stage.statusText == nil && panel.stage.customPaths.count == 1)
+        #expect(panel.head.answerValue == KeelFormat.signed(try #require(store.liveAccount).dayPnL, decimals: 2))
+        expectNoHalfEmptyText(panel, "today")
 
-        try await store.recordKnownDays(before: 1)
+        store.setSelection(.tradeDay(id: "d-2027-05-17"))
         panel = await store.settledPeekPanel()
-        #expect(panel.stage.statusText == nil)
-        #expect(panel.stage.customPaths.count == 1)
-        #expect(panel.head.answerValue != "\u{2014}")
-        #expect(panel.head.pillText == "0 fills")
-        // The whole of the day is asked for, from Sunday evening on.
-        for case .bars(let key, let count) in store.market.needs(for: .peek) where key.tradeDate == monday {
-            #expect((count ?? 0) >= 312)
-        }
-        // Held that day: 300 of the 400 shares, since 100 were bought on Tuesday.
-        let schedule = SessionSchedule.usEquities
-        var byHand = 0.0
-        for (symbol, quantity) in [("ZZTA", 300.0), ("QRNX", 10.0)] {
-            let contract = OtherMarketBroker.contract(for: symbol)
-            let bars = try await desk.broker.bars(contract: contract, interval: .minute5, query: .tradeDay(monday, count: 320), extendedHours: true, keepUpToDate: false)
-            // This broker's daily bars depend on how many are asked for: as many as the preview asks for.
-            let count = try #require(store.market.needs(for: .peek).compactMap { need -> Int? in
-                if case .bars(let key, let count) = need, key == .closes(of: contract) { count } else { nil }
-            }.first)
-            let daily = try await desk.broker.bars(contract: contract, interval: .day1, query: .latest(count: count), extendedHours: false, keepUpToDate: false)
-            #expect(bars.contains { schedule.tradeDate(at: $0.timestamp) == monday })
-            // The close of the day is IB's own, as in the calendar and in the replay (N37).
-            let close = try #require(daily.last { PeekStageBuilder.calendarDate(of: $0) == monday }?.close)
-            // Friday's: this broker also sends bars for Saturday and Sunday, which are no trading days.
-            let before = try #require(daily.last { PeekStageBuilder.calendarDate(of: $0) == schedule.previousTradingDay(before: monday) }?.close)
-            byHand += quantity * (close - before)
-        }
-        #expect(panel.head.answerValue == KeelFormat.signed(byHand, decimals: 2))
-
-        // Sunday is no trading day: nothing is known about it.
-        store.setSelection(.tradeDay(id: "20270516"))
-        panel = await store.settledPeekPanel()
-        #expect(panel.head.answerValue == "\u{2014}")
+        #expect(panel.target != .tradingDay(TradeDate(year: 2027, month: 5, day: 17)) || panel.head.answerValue == "\u{2014}")
         await desk.close()
     }
 }

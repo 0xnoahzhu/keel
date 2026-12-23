@@ -398,13 +398,11 @@ struct PortfolioPageTests {
         winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
         let pvc = winCtrl.portfolioPageViewController
 
-        // 1. Filled tab (7 days) shows multi-day trade-date sections, subtotals, provenance pills, and Flex Statement setup hint
+        // 1. Filled: the one group of today with its three fills
         store.selectPortfolioTab(.filled)
-        store.setPortfolioFillRange(.sevenDays)
-        await pvc.refreshFromLedger()
-        #expect(pvc.viewModel.filledTab.daySections.count >= 4)
-        #expect(pvc.viewModel.filledTab.showsStatementSetupHint == true)
-        #expect(pvc.tableView.filledTableView.numberOfRows > pvc.viewModel.filledTab.daySections.count)
+        pvc.syncFromStore()
+        #expect(pvc.viewModel.filledTab.daySections.map(\.rows.count) == [3])
+        #expect(pvc.tableView.filledTableView.numberOfRows > 3)
 
         // 2. Cancelled tab shows today-only T23 provenance sentence and canonical cancelled rows with zero date-range filter
         store.selectPortfolioTab(.cancelled)
@@ -413,7 +411,7 @@ struct PortfolioPageTests {
         #expect(pvc.viewModel.cancelledTab.rows.count == 2)
         #expect(pvc.tableView.cancelledTableView.numberOfRows == 2)
 
-        // 3. PortfolioGalleryView renders tiles across all 4 tabs and walks Finder reading order
+        // 3. PortfolioGalleryView renders tiles across the tabs and walks Finder reading order
         store.selectPortfolioTab(.positions)
         store.setDisplayMode(.gallery, for: .portfolio)
         store.setSelection(.position(id: "NVDA"))
@@ -431,8 +429,8 @@ struct PortfolioPageTests {
 
         await store.shutdown()
 
-        // 4. All 14 A02 PortfolioSnapshots, the one of A14 and the one of A18 are registered and sample A02 cases render valid Light & Dark PNGs
-        #expect(PortfolioSnapshots.cases.count == 16)
+        // 4. All 14 A02 PortfolioSnapshots, the one of A14, the one of A18 and the nine of A42 are registered and sample A02 cases render valid Light & Dark PNGs
+        #expect(PortfolioSnapshots.cases.count == 25)
         #expect(PortfolioSnapshots.cases.contains { $0.name == "portfolio-peek-narrow" })
         let outDir = tempDir.appendingPathComponent("a02-snaps", isDirectory: true)
         let sampleRecords = try await SnapshotHarness.runAll(

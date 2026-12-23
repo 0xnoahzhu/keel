@@ -132,8 +132,8 @@ struct IBBrokerOrderTests {
             return legs.count == 2 ? legs.sorted { ($0.contract.option?.strike ?? 0) < ($1.contract.option?.strike ?? 0) } : nil
         }
         #expect(positions.map(\.quantity) == (side == .sell ? [-2, 2] : [2, -2]))
-        try await rig.until("both legs are told") { await rig.broker.executions(lastNDays: 1).count { $0.orderId == order.orderId } >= 2 }
-        let legs = await rig.broker.executions(lastNDays: 1).filter { $0.orderId == order.orderId && $0.contract.kind == .option }
+        try await rig.until("both legs are told") { await rig.broker.executions().count { $0.orderId == order.orderId } >= 2 }
+        let legs = await rig.broker.executions().filter { $0.orderId == order.orderId && $0.contract.kind == .option }
         #expect(legs.count == 2 && legs.first { $0.contract.option?.strike == 220 }?.side == side)
         await rig.end()
     }

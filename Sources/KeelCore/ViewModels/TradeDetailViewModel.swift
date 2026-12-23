@@ -354,7 +354,7 @@ extension KeelStore {
         }
 
         let currentTD = currentReferenceTradeDate()
-        let fillGroups = await shownFillGroups(range: .sevenDays, currentTradeDate: currentTD)
+        let fillGroups = shownFillGroups
 
         return buildTradeDetailViewModel(
             baseSymbol: baseSymbol,
@@ -1705,14 +1705,8 @@ extension KeelStore {
             )
         }
 
-        // 2. Execution fills across trade dates (`IB Gateway` / `Recorded by Keel` / `IB statement`)
+        // 2. The fills of today (`IB Gateway`)
         for grp in fillGroups {
-            let srcLbl: String
-            switch grp.source {
-            case .ibGateway: srcLbl = phraseBook.ibGateway
-            case .recordedByKeel: srcLbl = phraseBook.recorded
-            case .ibStatement: srcLbl = phraseBook.statement
-            }
             for fill in grp.rows where matchesContract(fill.execution.contract) && isKnownYet(fill.execution.timestamp) {
                 let exec = fill.execution
                 let wall = EasternWallTime(date: exec.timestamp)
@@ -1728,8 +1722,8 @@ extension KeelStore {
                         minuteET: wall.minuteOfDay,
                         kindWord: localizer.string("tradeDetail.activity.fill"),
                         summaryText: "\(verb) \(KeelFormat.integer(exec.quantity)) @ \(KeelFormat.decimal(exec.price, decimals: 2)) \u{00B7} \(vName)",
-                        sourceLabel: srcLbl,
-                        tooltip: grp.source.note,
+                        sourceLabel: phraseBook.ibGateway,
+                        tooltip: localizer.string("portfolio.filledTip"),
                         selectionTarget: .fill(id: fill.id)
                     )
                 )
@@ -1758,7 +1752,7 @@ extension KeelStore {
                     kindWord: localizer.string("tradeDetail.activity.cancelled"),
                     summaryText: "\(sideWord) \(KeelFormat.integer(ord.totalQuantity)) \(ord.orderType)\(pxClause) \u{00B7} \(explained(reason))",
                     sourceLabel: phraseBook.ibGateway,
-                    tooltip: DataSourceTag.ibGateway.note,
+                    tooltip: localizer.string("portfolio.filledTip"),
                     selectionTarget: .cancelledOrder(id: ord.id)
                 )
             )
@@ -1898,30 +1892,20 @@ extension KeelStore {
     }
 }
 
-// MARK: - A04: details pane without waiting for the ledger
+// MARK: - A04: details pane without waiting
 
 extension KeelStore {
     /// The details pane for the symbol on show, built at once from what the store holds.
-    ///
-    /// `fillGroups` are the groups the page read from the ledger last (`tradeDetailFillGroups()`).
-    public func tradeDetailViewModelImmediate(
-        box: ChartBox,
-        fillGroups: [TradeDayFillGroup]
-    ) -> TradeDetailViewModel {
+    public func tradeDetailViewModelImmediate(box: ChartBox) -> TradeDetailViewModel {
         let symbol = navigation.activeSymbol
         return buildTradeDetailViewModel(
             baseSymbol: symbol,
             contract: brokerContract(forSymbol: symbol),
             box: box,
-            fillGroups: fillGroups,
+            fillGroups: shownFillGroups,
             currentTradeDate: currentReferenceTradeDate(),
             onlyActiveTab: true
         )
-    }
-
-    /// The fills of the last seven trade dates, for the Activity tab.
-    public func tradeDetailFillGroups() async -> [TradeDayFillGroup] {
-        await shownFillGroups(range: .sevenDays, currentTradeDate: currentReferenceTradeDate())
     }
 
     /// An article open for reading is the store's transient tool, so Escape closes it first.

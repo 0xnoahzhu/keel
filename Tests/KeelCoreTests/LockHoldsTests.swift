@@ -208,7 +208,7 @@ struct ResetKeelTests {
         #expect(store.parkedOrderDraftsByKey.isEmpty && store.activeOrderDraft == nil)
         let page = await store.portfolioViewModel()
         #expect(page.positionsTab.rows.isEmpty)
-        #expect(await store.shownFillGroups(range: .all, currentTradeDate: .canonicalMockToday).isEmpty)
+        #expect(store.shownFillGroups.isEmpty)
         #expect(store.toolbarStatus.accountId != "DU0000000")
     }
 
@@ -248,7 +248,7 @@ struct ResetKeelTests {
             #expect(store.livePositions.count == 8 && store.liveOpenOrders.count == 4)
             #expect(store.liveAccount != nil)
             #expect(store.navigation.activeSymbol == "MSFT")
-            #expect(await !store.shownFillGroups(range: .all, currentTradeDate: .canonicalMockToday).isEmpty)
+            #expect(!store.shownFillGroups.isEmpty)
             #expect(store.liveQuotesByContractId.isEmpty == false)
             await store.setSimulatedConnection(up: false)
             #expect(!store.connectionState.isConnected)

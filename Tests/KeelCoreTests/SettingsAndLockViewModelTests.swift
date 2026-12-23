@@ -358,9 +358,6 @@ struct SettingsAndLockViewModelTests {
             #expect(await enter(.targetDistance, "3r"))
             #expect(store.settings.defaultBracketTargetDistance == "3R")
             #expect(await !enter(.targetDistance, "3x"))
-            #expect(await enter(.flexQueryId, "123456"))
-            #expect(await !enter(.flexQueryId, "12a"))
-            #expect(store.settings.flexQueryId == "123456")
 
             model.typeField(.riskPerTrade, "9")
             model.choosePane(.connection)
@@ -557,29 +554,8 @@ struct SettingsAndLockViewModelTests {
             await store.flushBrokerEvents()
             #expect(store.connectionState.isConnected)
             #expect(try row("connection.state").label == "Keel is talking to IB Gateway.")
-
-            await model.importStatement("not a statement")
-            guard case .button(let failed) = try row("statements.import").control else { return }
-            #expect(failed.text == "Keel cannot read this file.")
-            await model.importStatement(Self.statement)
-            guard case .button(let read) = try row("statements.import").control else { return }
-            #expect(read.text == "2 fills added")
         }
     }
-
-    private static let statement = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <FlexQueryResponse queryName="KeelTrades" type="AF">
-          <FlexStatements count="1">
-            <FlexStatement accountId="DU0000000" fromDate="20261110" toDate="20261113">
-              <Trades>
-                <Trade accountId="DU0000000" assetCategory="STK" currency="USD" symbol="MSFT" listingExchange="NASDAQ" exchange="NASDAQ" levelOfDetail="EXECUTION" ibExecID="0000e1a7.67509001.01" ibOrderID="901" buySell="BUY" quantity="50" tradePrice="450.41" ibCommission="-1.00" fifoPnlRealized="0" openCloseIndicator="O" dateTime="20261111;101400" />
-                <Trade accountId="DU0000000" assetCategory="STK" subCategory="ETF" currency="USD" symbol="SPY" listingExchange="ARCA" exchange="ARCA" levelOfDetail="EXECUTION" ibExecID="0000e1a7.67509002.01" ibOrderID="902" buySell="SELL" quantity="-100" tradePrice="602.10" ibCommission="-1.20" fifoPnlRealized="315.40" openCloseIndicator="C" dateTime="20261111;155800" />
-              </Trades>
-            </FlexStatement>
-          </FlexStatements>
-        </FlexQueryResponse>
-        """
 
     @Test("Data Budget counts what Keel uses of IB's limits, and colors a meter as it fills")
     func dataBudgetPane() async throws {

@@ -89,7 +89,7 @@ struct IBBrokerConformanceTests {
         #expect(!open.isEmpty && open.allSatisfy { $0.status.isWorking && $0.totalQuantity > 0 && $0.accountId == accountId })
         #expect(!completed.isEmpty && completed.allSatisfy { !$0.order.status.isWorking && $0.completedAt != nil })
         #expect(Set(open.map(\.id)).isDisjoint(with: completed.map(\.order.id)))
-        let fills = await broker.executions(lastNDays: 1)
+        let fills = await broker.executions()
         #expect(!fills.isEmpty && fills.allSatisfy { $0.quantity > 0 && $0.price > 0 && $0.commission != nil })
         await bench.end()
     }
@@ -138,7 +138,7 @@ struct IBBrokerConformanceTests {
         }
         #expect(held == before + 7)
         #expect(await broker.completedOrders().contains { $0.order.id == order.id && $0.outcome == .filled })
-        #expect(await broker.executions(lastNDays: 1).count { $0.id == fill.id } == 1)
+        #expect(await broker.executions().count { $0.id == fill.id } == 1)
         await bench.end()
     }
 

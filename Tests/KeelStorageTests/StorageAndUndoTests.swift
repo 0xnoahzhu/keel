@@ -380,10 +380,10 @@ struct StorageAndUndoTests {
         #expect(reloadedSettings.language == .simplifiedChinese)
     }
 
-    // MARK: - 3. 90-Day Notification Pruning While Preserving OrderLedger Fills
+    // MARK: - 3. 90-Day Notification Pruning
 
-    @Test("90-day notification pruning removes >90d notifications while preserving OrderLedger fills and supporting Needs Action + Undo")
-    func ninetyDayNotificationPruningPreservesFills() async throws {
+    @Test("90-day notification pruning removes >90d notifications and supports Needs Action + Undo")
+    func ninetyDayNotificationPruning() async throws {
         let (diskStore, rootURL) = try makeIsolatedDiskStore()
         defer { cleanupTempRoot(rootURL) }
 
@@ -391,41 +391,8 @@ struct StorageAndUndoTests {
         let clock = TestClock(now: now)
         let undoStack = UndoStack()
         let notificationStore = NotificationStore(diskStore: diskStore, undoStack: undoStack, retentionDays: 90)
-        let ledger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
 
-        let aapl = try Contract.stock("AAPL", primaryExchange: "NASDAQ")
-        let nvda = try Contract.stock("NVDA", primaryExchange: "NASDAQ")
-
-        // Record an older fill (120 days ago) and a today fill in OrderLedger.
         let day120Ago = clock.now.addingTimeInterval(-120.0 * 86_400.0)
-        let oldFill = try OrderExecution(
-            execId: "exec-old-120d",
-            orderId: 101,
-            accountId: "DU0000000",
-            contract: aapl,
-            side: .buy,
-            quantity: 100,
-            price: 205.50,
-            venue: "NASDAQ",
-            timestamp: day120Ago,
-            commission: 1.00,
-            source: .ibStatement
-        )
-        let todayFill = try OrderExecution(
-            execId: "exec-today-1",
-            orderId: 102,
-            accountId: "DU0000000",
-            contract: nvda,
-            side: .buy,
-            quantity: 100,
-            price: 181.20,
-            venue: "NASDAQ",
-            timestamp: clock.now.addingTimeInterval(-3_600),
-            commission: 0.50,
-            source: .ibGateway
-        )
-        _ = try await ledger.recordExecutions([oldFill, todayFill], confirmedLiveFromIB: true)
-
         // Seed notifications at 120d, 91d, exact 90d boundary, yesterday, and today (Needs Action reject + fill).
         let expired120 = NotificationItem(
             id: "n-120d",
@@ -480,17 +447,15 @@ struct StorageAndUndoTests {
         let retainedIds = try await notificationStore.allItems().map(\.id)
         #expect(retainedIds == ["n-reject", "n-yest", "n-90d"])
 
-        // Advance TestClock by 2 days -> `n-90d` expires and is pruned, while BOTH OrderLedger fills stay 100% intact!
+        // Advance TestClock by 2 days -> `n-90d` expires and is pruned, the others stay.
         clock.advance(by: .seconds(2 * 86_400))
         let prunedCount = try await notificationStore.pruneExpired(asOf: clock.now)
         #expect(prunedCount == 1)
         #expect(try await notificationStore.allItems().map(\.id) == ["n-reject", "n-yest"])
 
-        // Dismissing `n-yest` fill notification also preserves OrderLedger's fills, and supports `⌘Z` Undo!
+        // Dismissing `n-yest` supports `⌘Z` Undo!
         _ = try await notificationStore.dismiss(id: "n-yest")
         #expect(try await notificationStore.allItems().map(\.id) == ["n-reject"])
-        let preservedLedgerFills = try await ledger.allExecutions(currentTradeDate: .canonicalMockToday)
-        #expect(preservedLedgerFills.map(\.execId).sorted() == ["exec-old-120d", "exec-today-1"])
 
         _ = try await undoStack.undo()
         #expect(try await notificationStore.allItems().map(\.id) == ["n-reject", "n-yest"])
@@ -514,259 +479,6 @@ struct StorageAndUndoTests {
         // Undo `"Mark as Handled"` puts `n-reject` right back into `Needs Action`!
         _ = try await undoStack.undo()
         #expect(try await notificationStore.pageGroups(category: .needsAction, relativeTo: clock.now).first?.entries.first?.id == "n-reject")
-    }
-
-    // MARK: - 4. Trade-Date Roll (Wed 8:14 PM -> Thu) and Honest DataSourceTags
-
-    @Test("Wednesday 8:14 PM ET fill groups under Thursday trade date with Today (from IBKR) / Recorded by Keel / IB statement tags")
-    func wednesdayEveningFillRollsToThursdayWithHonestSourceTags() async throws {
-        let (diskStore, rootURL) = try makeIsolatedDiskStore()
-        defer { cleanupTempRoot(rootURL) }
-
-        let thursday = TradeDate(year: 2026, month: 12, day: 3)
-        let friday = TradeDate(year: 2026, month: 12, day: 4)
-        let tuesday = TradeDate(year: 2026, month: 12, day: 1)
-
-        let msft = try Contract.stock("MSFT", primaryExchange: "NASDAQ")
-        let nvda = try Contract.stock("NVDA", primaryExchange: "NASDAQ")
-        let qqq = try Contract.etf("QQQ", primaryExchange: "ARCA")
-
-        // 1. Wednesday Dec 2, 2026 at 8:14 PM ET (`20:14` Early session on `IBEOS`) belongs to Thursday Dec 3 trade date!
-        let wed814pm = try easternDate(year: 2026, month: 12, day: 2, hour: 20, minute: 14)
-        let thu215pm = try easternDate(year: 2026, month: 12, day: 3, hour: 14, minute: 15)
-        let tue1102am = try easternDate(year: 2026, month: 12, day: 1, hour: 11, minute: 2)
-        let fri941am = try easternDate(year: 2026, month: 12, day: 4, hour: 9, minute: 41)
-
-        let thursdaySessionLedger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
-        let wedNightFill = try OrderExecution(
-            execId: "exec-wed-814pm",
-            orderId: 201,
-            accountId: "DU0000000",
-            contract: msft,
-            side: .buy,
-            quantity: 50,
-            price: 450.41,
-            venue: "IBEOS",
-            timestamp: wed814pm,
-            commission: 1.00,
-            source: .ibGateway
-        )
-        let thuAfternoonFill = try OrderExecution(
-            execId: "exec-thu-215pm",
-            orderId: 202,
-            accountId: "DU0000000",
-            contract: msft,
-            side: .sell,
-            quantity: 50,
-            price: 448.20,
-            venue: "NASDAQ",
-            timestamp: thu215pm,
-            commission: 1.00,
-            realizedPnL: 904.00,
-            source: .ibGateway
-        )
-        _ = try await thursdaySessionLedger.recordExecutions([wedNightFill, thuAfternoonFill], confirmedLiveFromIB: true)
-
-        // On Thursday (`currentTradeDate == Thu Dec 3`), both Wednesday 8:14 PM and Thursday 2:15 PM group under Thursday with `"Today (from IBKR)"`!
-        let thuGroups = try await thursdaySessionLedger.fillGroups(range: .today, currentTradeDate: thursday)
-        #expect(thuGroups.count == 1)
-        let thuGroup = try #require(thuGroups.first)
-        #expect(thuGroup.tradeDate == thursday)
-        #expect(thuGroup.pillLabel == "Today (from IBKR)")
-        #expect(thuGroup.source == .ibGateway)
-        #expect(thuGroup.rows.count == 2)
-        #expect(thuGroup.totalCommission == 2.00)
-        #expect(thuGroup.totalRealizedPnL == 904.00)
-
-        let wedRow = try #require(thuGroup.rows.first { $0.execution.execId == "exec-wed-814pm" })
-        #expect(wedRow.isPriorEveningFill)
-        #expect(wedRow.session == .early)
-        #expect(wedRow.displayTimeLabel == "Wed 8:14 PM")
-        #expect(wedRow.priorEveningExplanation?.contains("belongs to the trade date Thu, Dec 3: a trade date starts at 8:00 PM the evening before") == true)
-
-        // 2. Next day (`Friday Dec 4`): open a fresh OrderLedger instance simulating app relaunch on Friday!
-        let fridaySessionLedger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
-        try await fridaySessionLedger.load()
-
-        // Add Friday's live IB fill + Friday's live IB cancellation + Tuesday's imported IB statement fill.
-        let friLiveFill = try OrderExecution(
-            execId: "exec-fri-941am",
-            orderId: 203,
-            accountId: "DU0000000",
-            contract: nvda,
-            side: .buy,
-            quantity: 100,
-            price: 181.20,
-            venue: "NASDAQ",
-            timestamp: fri941am,
-            commission: 0.50,
-            source: .ibGateway
-        )
-        _ = try await fridaySessionLedger.recordExecution(friLiveFill, confirmedLiveFromIB: true)
-
-        let tueStatementFill = try OrderExecution(
-            execId: "exec-tue-stmt",
-            orderId: 204,
-            accountId: "DU0000000",
-            contract: qqq,
-            side: .buy,
-            quantity: 100,
-            price: 498.00,
-            venue: "ARCA",
-            timestamp: tue1102am,
-            commission: 1.00,
-            source: .ibStatement
-        )
-        _ = try await fridaySessionLedger.mergeStatementExecutions([tueStatementFill])
-
-        // Verify all 3 honest source pills side by side on Friday!
-        let weekGroups = try await fridaySessionLedger.fillGroups(range: .sevenDays, currentTradeDate: friday)
-        #expect(weekGroups.map(\.tradeDate) == [friday, thursday, tuesday])
-        #expect(weekGroups[0].pillLabel == "Today (from IBKR)")
-        #expect(weekGroups[0].source == .ibGateway)
-        #expect(weekGroups[1].pillLabel == "Recorded by Keel")
-        #expect(weekGroups[1].source == .recordedByKeel)
-        #expect(weekGroups[2].pillLabel == "IB statement")
-        #expect(weekGroups[2].source == .ibStatement)
-
-        // Range filters (`Today` = 1 day, `2 days` = Fri + Thu), plus T23 verbatim cancelled-orders sentence.
-        #expect(try await fridaySessionLedger.fillGroups(range: .today, currentTradeDate: friday).map(\.tradeDate) == [friday])
-        #expect(try await fridaySessionLedger.fillGroups(range: .twoDays, currentTradeDate: friday).map(\.tradeDate) == [friday, thursday])
-        #expect(OrderLedger.cancelledOrdersSentence == "Cancelled orders come from IBKR and cover today only.")
-    }
-
-    // MARK: - 5. IB Flex XML & CSV Statement Import and Deduplication
-
-    @Test("IB Flex XML and Flex/Activity CSV statement import parses stocks/ETFs/options, skips out-of-scope rows, and deduplicates cleanly")
-    func flexXMLAndCSVImportAndDeduplication() async throws {
-        let (diskStore, rootURL) = try makeIsolatedDiskStore()
-        defer { cleanupTempRoot(rootURL) }
-
-        let friday = TradeDate(year: 2026, month: 12, day: 4)
-        let thursday = TradeDate(year: 2026, month: 12, day: 3)
-        let wednesday = TradeDate(year: 2026, month: 12, day: 2)
-        let ledger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
-
-        // Pre-seed a locally recorded fill from Wednesday 8:14 PM ET (Thursday trade date) without commission yet.
-        let msft = try Contract.stock("MSFT", primaryExchange: "NASDAQ")
-        let localRecorded = try OrderExecution(
-            execId: "0000e1a7.67501111.01.01",
-            orderId: 501,
-            accountId: "DU0000000",
-            contract: msft,
-            side: .buy,
-            quantity: 50,
-            price: 450.41,
-            venue: "SMART",
-            timestamp: try easternDate(year: 2026, month: 12, day: 2, hour: 20, minute: 14),
-            commission: nil,
-            source: .recordedByKeel
-        )
-        _ = try await ledger.recordExecution(localRecorded)
-        #expect(try await ledger.shouldShowStatementSetupHint(range: .sevenDays, currentTradeDate: friday))
-
-        // 1. Import IB Flex Query XML containing:
-        //    - An ORDER rollup summary row (must be skipped)
-        //    - An out-of-scope EUR forex row & ES future row (must be skipped and recorded)
-        //    - The matching Wednesday 8:14 PM ET MSFT fill (`0000e1a7.67501111.01`, upgrading Thursday to `IB statement` and filling commission `1.00`)
-        //    - A `BRK.B` stock fill normalized to `BRK B`
-        //    - An ETF fill (`SPY`, `subCategory="ETF"`)
-        //    - A listed US equity option fill using OCC 21-char symbol (`TSLA  261218P00340000`)
-        let flexXML = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <FlexQueryResponse queryName="KeelTrades" type="AF">
-          <FlexStatements count="1">
-            <FlexStatement accountId="DU0000000" fromDate="20261201" toDate="20261203">
-              <Trades>
-                <Trade accountId="DU0000000" assetCategory="STK" symbol="MSFT" levelOfDetail="ORDER" buySell="BUY" quantity="50" tradePrice="450.41" dateTime="20261202;201400" />
-                <Trade accountId="DU0000000" assetCategory="CASH" currency="EUR" symbol="EUR.USD" levelOfDetail="EXECUTION" buySell="BUY" quantity="1000" tradePrice="1.05" dateTime="20261202;101500" />
-                <Trade accountId="DU0000000" assetCategory="FUT" currency="USD" symbol="ESZ6" levelOfDetail="EXECUTION" buySell="BUY" quantity="1" tradePrice="6050.00" dateTime="20261202;101600" />
-                <Trade accountId="DU0000000" assetCategory="STK" currency="USD" symbol="MSFT" listingExchange="NASDAQ" exchange="IBEOS" levelOfDetail="EXECUTION" ibExecID="0000e1a7.67501111.01" ibOrderID="501" buySell="BUY" quantity="50" tradePrice="450.41" ibCommission="-1.00" fifoPnlRealized="0" openCloseIndicator="O" dateTime="20261202;201400" />
-                <Trade accountId="DU0000000" assetCategory="STK" subCategory="COMMON" currency="USD" symbol="BRK.B" listingExchange="NYSE" exchange="NYSE" levelOfDetail="EXECUTION" ibExecID="0000e1a7.67502222.01" ibOrderID="502" buySell="BUY" quantity="10" tradePrice="462.50" ibCommission="-0.85" fifoPnlRealized="0" openCloseIndicator="O" dateTime="20261202;113000" />
-                <Trade accountId="DU0000000" assetCategory="STK" subCategory="ETF" currency="USD" symbol="SPY" listingExchange="ARCA" exchange="ARCA" levelOfDetail="EXECUTION" ibExecID="0000e1a7.67503333.01" ibOrderID="503" buySell="SELL" quantity="-100" tradePrice="602.10" ibCommission="-1.20" fifoPnlRealized="315.40" openCloseIndicator="C" notes="L" dateTime="20261202;155800" />
-                <Trade accountId="DU0000000" assetCategory="OPT" currency="USD" symbol="TSLA  261218P00340000" exchange="CBOE" levelOfDetail="EXECUTION" ibExecID="0000e1a7.67504444.01" ibOrderID="504" buySell="SELL" quantity="-2" tradePrice="9.80" ibCommission="-1.30" fifoPnlRealized="0" openCloseIndicator="O" dateTime="20261202;140500" />
-              </Trades>
-            </FlexStatement>
-          </FlexStatements>
-        </FlexQueryResponse>
-        """
-
-        let xmlImport1 = try await StatementImporter.importStatement(flexXML, into: ledger)
-        #expect(xmlImport1.parseResult.format == .flexXML)
-        #expect(xmlImport1.parseResult.skippedSummaryRowCount == 1)
-        #expect(xmlImport1.parseResult.skippedRows.count == 2)
-        #expect(xmlImport1.importedCount == 3)
-        #expect(xmlImport1.deduplicatedCount == 1)
-        #expect(xmlImport1.upgradedFromLocalRecordCount == 1)
-        #expect(xmlImport1.coveredTradeDates == [wednesday, thursday])
-        #expect(try await ledger.shouldShowStatementSetupHint(range: .sevenDays, currentTradeDate: friday) == false)
-
-        // Re-importing the exact same Flex XML produces 0 new rows and 4 deduplicated matches!
-        let xmlImport2 = try await StatementImporter.importStatement(flexXML, into: ledger)
-        #expect(xmlImport2.importedCount == 0)
-        #expect(xmlImport2.deduplicatedCount == 4)
-
-        // 2. Import an overlapping IB Activity Statement CSV (which lacks `IBExecID` columns!) containing:
-        //    - The same Wednesday 8:14 PM MSFT fill & Wednesday TSLA option fill (must deduplicate 1-to-1!)
-        //    - One brand-new Thursday AMD closing fill (must import!)
-        //    - A `SubTotal` row and `Dividends` section (must be skipped!)
-        let activityCSV = """
-        Statement,Header,Field Name,Field Value
-        Statement,Data,Account,DU0000000
-        Dividends,Header,Currency,Date,Description,Amount
-        Dividends,Data,USD,2026-12-02,AAPL Cash Dividend,24.00
-        Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code
-        Trades,Data,Order,Stocks,USD,MSFT,"2026-12-02, 20:14:00",50,450.41,448.20,-22520.50,-1.00,22521.50,0,-110.50,O
-        Trades,Data,Order,Equity and Index Options,USD,TSLA 18DEC26 340 P,"2026-12-02, 14:05:00",-2,9.80,8.95,1960.00,-1.30,-1958.70,0,170.00,O
-        Trades,Data,Order,Stocks,USD,AMD,"2026-12-03, 10:20:00",-100,141.50,140.00,14150.00,-1.05,-13640.00,508.95,150.00,C
-        Trades,Data,SubTotal,Stocks,USD,,,,,,-8370.50,-2.05,-8881.50,508.95,39.50,
-        """
-
-        let csvImport1 = try await StatementImporter.importStatement(activityCSV, into: ledger)
-        #expect(csvImport1.parseResult.format == .csv)
-        #expect(csvImport1.parseResult.skippedSummaryRowCount == 1)
-        #expect(csvImport1.importedCount == 1)
-        #expect(csvImport1.deduplicatedCount == 2)
-
-        // Re-importing the same Activity CSV again imports 0 rows and deduplicates all 3!
-        let csvImport2 = try await StatementImporter.importStatement(activityCSV, into: ledger)
-        #expect(csvImport2.importedCount == 0)
-        #expect(csvImport2.deduplicatedCount == 3)
-
-        // Verify final grouped ledger contents, contracts, commissions, liquidation flag, and `"IB statement"` provenance!
-        let allGroups = try await ledger.fillGroups(range: .sevenDays, currentTradeDate: friday)
-        #expect(allGroups.map(\.tradeDate) == [thursday, wednesday])
-        #expect(allGroups[0].pillLabel == "IB statement")
-        #expect(allGroups[0].rows.count == 2) // MSFT (Wed 8:14 PM -> Thu) + AMD (Thu 10:20 AM)
-        #expect(allGroups[0].totalCommission == 2.05)
-        #expect(allGroups[0].totalRealizedPnL == 508.95)
-
-        let upgradedMsft = try #require(allGroups[0].rows.first { $0.execution.contract.symbol == "MSFT" })
-        #expect(upgradedMsft.execution.commission == 1.00)
-        #expect(upgradedMsft.execution.venue == "IBEOS")
-        #expect(upgradedMsft.execution.source == .ibStatement)
-
-        #expect(allGroups[1].pillLabel == "IB statement")
-        #expect(allGroups[1].rows.count == 3) // BRK B, SPY (ETF + liquidation), TSLA Dec 18 340 P
-        let spyExec = try #require(allGroups[1].fills.first { $0.contract.symbol == "SPY" })
-        #expect(spyExec.contract.kind == .etf)
-        #expect(spyExec.isLiquidation)
-        #expect(spyExec.realizedPnL == 315.40)
-
-        let brkExec = try #require(allGroups[1].fills.first { $0.contract.symbol == "BRK B" })
-        #expect(brkExec.contract.symbol == "BRK B")
-
-        let tslaOptExec = try #require(allGroups[1].fills.first { $0.contract.kind == .option })
-        #expect(tslaOptExec.contract.displayLabel == "TSLA Dec 18 340 P")
-
-        // Strict out-of-scope policy throws when encountering `FUT` / `EUR`.
-        await #expect(throws: StorageError.self) {
-            _ = try await StatementImporter.importStatement(
-                flexXML,
-                into: ledger,
-                outOfScopePolicy: .rejectStrict
-            )
-        }
     }
 
     // MARK: - 6. Atomic Temp-Dir Writes, Caches, Reset Keel Split, and Zero `~/Library` Access
@@ -818,21 +530,10 @@ struct StorageAndUndoTests {
         )
         try await diskStore.saveAlerts([alertRule])
 
-        // OrderLedger (`data/ledger/DU0000000/fills.jsonl`)
-        let ledger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
-        _ = try await ledger.recordExecution(
-            try OrderExecution(
-                execId: "exec-keep-1",
-                orderId: 601,
-                accountId: "DU0000000",
-                contract: nvda,
-                side: .buy,
-                quantity: 25,
-                price: 184.00,
-                venue: "NASDAQ",
-                timestamp: refNow
-            )
-        )
+        // Fills that an earlier version of Keel kept. Nothing reads them, and nothing deletes them (`docs/DECISIONS.md`, 2026-12-22).
+        let oldFills = diskStore.ledgerRootDirectory.appendingPathComponent("DU0000000/fills.jsonl")
+        try FileManager.default.createDirectory(at: oldFills.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: oldFills)
 
         // Held-option bar cache (`data/ledger/held-option-bars/`) merges timestamps and rejects stock contracts.
         let t1 = refNow.addingTimeInterval(-600)
@@ -895,80 +596,14 @@ struct StorageAndUndoTests {
         #expect(try await WatchlistStore(diskStore: diskStore).load().lists.contains { $0.name == "Semiconductor Focus" })
         #expect(try await NotificationStore(diskStore: diskStore).load().map(\.id) == ["n-keep"])
         #expect(try await diskStore.loadAlerts()?.map(\.id) == ["al-1"])
-        let survivingLedger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
-        #expect(try await survivingLedger.allExecutions(currentTradeDate: .canonicalMockToday).map(\.execId) == ["exec-keep-1"])
+        #expect(try Data(contentsOf: oldFills) == Data("{}\n".utf8))
         #expect(try await diskStore.heldOptionBars(contract: tslaPut, interval: .minute5)?.bars.count == 2)
     }
 
-    // MARK: - 7. Flat Flex CSV, Child-Tag XML, Twin Partial Fills, Sunday 6:30 PM Roll, & Undo Depth Cap
+    // MARK: - 7. Undo Depth Cap
 
-    @Test("Flat Flex CSV, child-element XML, twin partial fills, Sunday 6:30 PM ET roll, and UndoStack 50-entry cap hold")
-    func flatFlexCSVTwinPartialsSundayRollAndUndoCap() async throws {
-        let (diskStore, rootURL) = try makeIsolatedDiskStore()
-        defer { cleanupTempRoot(rootURL) }
-
-        let monday = TradeDate(year: 2026, month: 12, day: 7)
-        let ledger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
-
-        // 1. Flat Flex Query CSV written to a file inside temp root:
-        //    - Two same-second partial fills on Sunday Dec 6, 2026 at 6:30 PM ET (`18:30:00`, Early session rolling to Monday Dec 7)
-        //      carrying DISTINCT real `IBExecID`s (`exec-part-a` and `exec-part-b` -> BOTH must import!)
-        let flatFlexCSV = """
-        "ClientAccountID","AssetClass","SubCategory","CurrencyPrimary","Symbol","DateTime","Quantity","TradePrice","IBCommission","FifoPnlRealized","Buy/Sell","Exchange","IBExecID","IBOrderID"
-        "DU0000000","STK","COMMON","USD","NVDA","20261206;183000","150","185.10","-0.75","0","BUY","IBEOS","exec-part-a","801"
-        "DU0000000","STK","COMMON","USD","NVDA","20261206;183000","350","185.10","-1.25","0","BUY","IBEOS","exec-part-b","801"
-        """
-        let csvFileURL = rootURL.appendingPathComponent("flex-flat.csv")
-        try flatFlexCSV.write(to: csvFileURL, atomically: true, encoding: .utf8)
-
-        let flatResult = try await StatementImporter.importStatementFile(at: csvFileURL, into: ledger)
-        #expect(flatResult.importedCount == 2)
-        #expect(flatResult.deduplicatedCount == 0)
-        #expect(flatResult.coveredTradeDates == [monday])
-
-        // 2. Child-element Flex XML with explicit option tags (`<underlyingSymbol>`, `<expiry>`, `<strike>`, `<putCall>`).
-        let childTagXML = """
-        <FlexQueryResponse>
-          <FlexStatements>
-            <FlexStatement accountId="DU0000000">
-              <TradeConfirms>
-                <TradeConfirm>
-                  <accountId>DU0000000</accountId>
-                  <assetCategory>OPT</assetCategory>
-                  <currency>USD</currency>
-                  <underlyingSymbol>NVDA</underlyingSymbol>
-                  <expiry>2026-12-18</expiry>
-                  <strike>190</strike>
-                  <putCall>C</putCall>
-                  <multiplier>100</multiplier>
-                  <buySell>BUY</buySell>
-                  <quantity>3</quantity>
-                  <tradePrice>4.25</tradePrice>
-                  <commission>-1.95</commission>
-                  <exchange>CBOE</exchange>
-                  <tradeDate>20261207</tradeDate>
-                  <tradeTime>093512</tradeTime>
-                  <execID>exec-opt-child-1</execID>
-                </TradeConfirm>
-              </TradeConfirms>
-            </FlexStatement>
-          </FlexStatements>
-        </FlexQueryResponse>
-        """
-        let childResult = try await StatementImporter.importStatement(childTagXML, into: ledger)
-        #expect(childResult.importedCount == 1)
-
-        let monGroups = try await ledger.fillGroups(range: .today, currentTradeDate: monday)
-        #expect(monGroups.count == 1)
-        #expect(monGroups[0].tradeDate == monday)
-        #expect(monGroups[0].rows.count == 3)
-        #expect(monGroups[0].pillLabel == "IB statement")
-        let sunRow = try #require(monGroups[0].rows.first { $0.execution.execId == "exec-part-a" })
-        #expect(sunRow.isPriorEveningFill)
-        #expect(sunRow.displayTimeLabel == "Sun 6:30 PM")
-        #expect(sunRow.priorEveningExplanation?.contains("6:00 PM on Sunday") == true)
-
-        // 3. UndoStack 50-entry cap eviction and menu titles.
+    @Test("UndoStack keeps the last 50 entries, and its menu names the next one")
+    func undoDepthCap() async throws {
         let cappedUndo = UndoStack(maxDepth: 50)
         for step in 1...55 {
             _ = await cappedUndo.recordSync(
@@ -990,266 +625,6 @@ struct StorageAndUndoTests {
         let afterOneUndo = await cappedUndo.snapshot()
         #expect(afterOneUndo.undoMenuTitle == "Undo Step 54")
         #expect(afterOneUndo.redoMenuTitle == "Redo Step 55")
-    }
-
-    // MARK: - 8. Statement Import Multi-Account Isolation, BRK B OCC Options, Decimal Money, & BOM/Date Formats
-
-    @Test("StatementImporter isolates multi-account XML/CSV blocks, parses BRK B OCC & 3-token options, skips CLOSED_LOT/busts, and sums sub-cent Decimal fees")
-    func statementImportMultiAccountOptionsMoneyAndDateFormats() async throws {
-        let (diskStore, rootURL) = try makeIsolatedDiskStore()
-        defer { cleanupTempRoot(rootURL) }
-
-        let wednesday = TradeDate(year: 2026, month: 12, day: 2)
-        let ledger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
-
-        // 1. UTF-8 BOM-prefixed multi-account Flex XML:
-        //    - First `<FlexStatement accountId="DU0000001">` contains a child `<Trade>` WITHOUT `accountId` -> must stay scoped to `DU0000001` and be skipped!
-        //    - Second `<FlexStatement accountId="DU0000000">` contains:
-        //      * `CLOSED_LOT` and `WASH_SALE` detail rows -> skipped in `skippedSummaryRowCount`
-        //      * `BUY (Ca.)` busted trade reversal & `ibCommissionCurrency="CAD"` row -> skipped in `skippedRows`
-        //      * `BRK B 261218C00450000` 21-char OCC option -> underlying `"BRK B"` (not `"BRKB"`!)
-        //      * 10 partial stock fills each paying `-0.354` sub-cent TAF/SEC fee -> `totalCommission == 3.54` (no premature 2-dp truncation)
-        //      * Two closing fills with `184.005` and `1.005` realized P&L -> half-up `184.01 + 1.01 = 185.02`
-        var partialRowsXML = ""
-        for idx in 1...10 {
-            let pnl = (idx == 1) ? "184.005" : (idx == 2) ? "1.005" : "0"
-            let oc = (idx <= 2) ? "C" : "O"
-            partialRowsXML += """
-            <Trade assetCategory="STK" currency="USD" ibCommissionCurrency="USD" symbol="NVDA" exchange="NASDAQ" levelOfDetail="EXECUTION" ibExecID="exec-subcent-\(idx)" ibOrderID="910" buySell="SELL" quantity="-10" tradePrice="185.00" ibCommission="-0.354" fifoPnlRealized="\(pnl)" openCloseIndicator="\(oc)" dateTime="12/02/2026;10:15:0\(idx % 10)" />
-            """
-        }
-
-        let bomMultiAccountXML = "\u{FEFF}" + """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <FlexQueryResponse queryName="MultiAcct" type="AF">
-          <FlexStatements count="2">
-            <FlexStatement accountId="DU0000001" fromDate="20261202" toDate="20261202">
-              <Trades>
-                <Trade assetCategory="STK" currency="USD" symbol="AAPL" exchange="NASDAQ" levelOfDetail="EXECUTION" ibExecID="foreign-acct-1" buySell="BUY" quantity="99" tradePrice="220.00" ibCommission="-1.00" dateTime="20261202;100000" />
-              </Trades>
-            </FlexStatement>
-            <FlexStatement accountId="DU0000000" fromDate="20261202" toDate="20261202">
-              <Trades>
-                <Trade assetCategory="STK" currency="USD" symbol="NVDA" levelOfDetail="CLOSED_LOT" buySell="SELL" quantity="-10" tradePrice="185.00" dateTime="20261202;101501" />
-                <Trade assetCategory="STK" currency="USD" symbol="NVDA" levelOfDetail="WASH_SALE" buySell="SELL" quantity="-10" tradePrice="185.00" dateTime="20261202;101501" />
-                <Trade assetCategory="STK" currency="USD" symbol="MSFT" levelOfDetail="EXECUTION" ibExecID="bust-1" buySell="BUY (Ca.)" quantity="-25" tradePrice="450.00" dateTime="20261202;102000" />
-                <Trade assetCategory="STK" currency="USD" ibCommissionCurrency="CAD" symbol="MSFT" levelOfDetail="EXECUTION" ibExecID="cad-comm-1" buySell="BUY" quantity="25" tradePrice="450.00" ibCommission="-1.25" dateTime="20261202;102100" />
-                <Trade assetCategory="OPT" currency="USD" symbol="BRK B 261218C00450000" exchange="CBOE" levelOfDetail="EXECUTION" ibExecID="brkb-opt-1" buySell="BUY" quantity="1" tradePrice="12.40" ibCommission="0" openCloseIndicator="O" dateTime="02-Dec-26;11:05:00" />
-                \(partialRowsXML)
-              </Trades>
-            </FlexStatement>
-          </FlexStatements>
-        </FlexQueryResponse>
-        """
-
-        let xmlRes = try await StatementImporter.importStatement(bomMultiAccountXML, into: ledger)
-        #expect(xmlRes.parseResult.format == .flexXML)
-        #expect(xmlRes.parseResult.skippedSummaryRowCount == 2) // CLOSED_LOT + WASH_SALE
-        #expect(xmlRes.parseResult.skippedRows.count == 3) // DU0000001 + BUY (Ca.) + CAD commission
-        #expect(xmlRes.importedCount == 11) // 1 BRK B option + 10 NVDA partial fills
-
-        // 2. BOM-prefixed multi-account `BOA`/`EOA` CSV + 3-token Activity option description (`"TSLA Dec 18 2026 340 Put"`):
-        let bomMultiAccountCSV = "\u{FEFF}" + """
-        "BOF","DU0000001","20261202","20261202"
-        "BOA","DU0000001"
-        "Symbol","AssetClass","CurrencyPrimary","DateTime","Quantity","TradePrice","IBCommission","Buy/Sell","IBExecID"
-        "AMZN","STK","USD","20261202;120000","40","215.00","-1.00","BUY","foreign-csv-1"
-        "EOA"
-        "BOA","DU0000000"
-        "Symbol","AssetClass","CurrencyPrimary","DateTime","Quantity","TradePrice","IBCommission","Buy/Sell","IBExecID"
-        "TSLA Dec 18 2026 340 Put","OPT","USD","12/02/2026;14:05:00","-2","9.80","0","SELL","tsla-3tok-1"
-        "EOA"
-        "EOF"
-        """
-        let csvRes = try await StatementImporter.importStatement(bomMultiAccountCSV, into: ledger)
-        #expect(csvRes.parseResult.format == .csv)
-        #expect(csvRes.parseResult.skippedRows.count == 1) // DU0000001 AMZN skipped
-        #expect(csvRes.importedCount == 1)
-
-        let wedGroups = try await ledger.fillGroups(range: .today, currentTradeDate: wednesday)
-        let wedGroup = try #require(wedGroups.first)
-        #expect(wedGroup.rows.count == 12)
-        #expect(wedGroup.totalCommission == 3.54)
-        #expect(wedGroup.totalRealizedPnL == 185.02)
-
-        let brkOpt = try #require(wedGroup.fills.first { $0.execId == "brkb-opt-1" })
-        #expect(brkOpt.contract.symbol == "BRK B")
-        #expect(brkOpt.contract.displayLabel == "BRK B Dec 18 450 C")
-
-        let tslaOpt = try #require(wedGroup.fills.first { $0.execId == "tsla-3tok-1" })
-        #expect(tslaOpt.contract.displayLabel == "TSLA Dec 18 340 P")
-
-        // 3. Overflow quantity (`1e30`) and contradictory `BUY` negative quantity fail cleanly without trapping.
-        let overflowCSV = """
-        Symbol,Quantity,TradePrice,Buy/Sell,DateTime
-        NVDA,1e30,185.00,BUY,20261202;100000
-        """
-        #expect(throws: StorageError.self) {
-            _ = try StatementImporter.parse(overflowCSV)
-        }
-        let negativeBuyCSV = """
-        Symbol,Quantity,TradePrice,Buy/Sell,DateTime
-        NVDA,-50,185.00,BUY,20261202;100000
-        """
-        #expect(throws: StorageError.self) {
-            _ = try StatementImporter.parse(negativeBuyCSV)
-        }
-    }
-
-    // MARK: - 9. Price Revisions (`.02`), DST Fall-Back/Spring-Forward, Half-Days, Replay Bounds, & Cancel Deduplication
-
-    @Test("OrderLedger updates .02 price revisions in place, handles DST/half-day/4:15 PM ETF option sessions, gates future days, and deduplicates cancellations by permId")
-    func ledgerPriceRevisionsTradingHoursEdgeCasesAndCancellations() async throws {
-        let (diskStore, rootURL) = try makeIsolatedDiskStore()
-        defer { cleanupTempRoot(rootURL) }
-
-        let ledger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
-        let nvda = try Contract.stock("NVDA", primaryExchange: "NASDAQ")
-        let aapl = try Contract.stock("AAPL", primaryExchange: "NASDAQ")
-        let thursday = TradeDate(year: 2026, month: 12, day: 3)
-        let friday = TradeDate(year: 2026, month: 12, day: 4)
-
-        // 1. `.01.01` pending price revision updated in place by `.01.02` correction (never duplicated).
-        let thuMorning = try easternDate(year: 2026, month: 12, day: 3, hour: 10, minute: 15)
-        let initialExec = try OrderExecution(
-            execId: "0000e1a7.67509999.01.01",
-            orderId: 701,
-            accountId: "DU0000000",
-            contract: nvda,
-            side: .buy,
-            quantity: 100,
-            price: 184.10,
-            venue: "NASDAQ",
-            timestamp: thuMorning,
-            commission: 0.50,
-            pendingPriceRevision: true,
-            source: .ibGateway
-        )
-        let revisedExec = try OrderExecution(
-            execId: "0000e1a7.67509999.01.02",
-            orderId: 701,
-            accountId: "DU0000000",
-            contract: nvda,
-            side: .buy,
-            quantity: 100,
-            price: 183.95,
-            venue: "NASDAQ",
-            timestamp: thuMorning,
-            commission: 0.50,
-            pendingPriceRevision: false,
-            source: .ibGateway
-        )
-        _ = try await ledger.recordExecutions([initialExec, revisedExec], confirmedLiveFromIB: true)
-        let thuGroupsAfterRevision = try await ledger.fillGroups(range: .today, currentTradeDate: thursday)
-        #expect(thuGroupsAfterRevision.count == 1)
-        #expect(thuGroupsAfterRevision[0].rows.count == 1)
-        #expect(thuGroupsAfterRevision[0].rows[0].execution.price == 183.95)
-        #expect(thuGroupsAfterRevision[0].rows[0].execution.execId == "0000e1a7.67509999.01.02")
-        #expect(!thuGroupsAfterRevision[0].rows[0].execution.pendingPriceRevision)
-
-        // 2. Mixed provenance honesty & future trade-date exclusion (`daysBack < 0` on Replay).
-        let unconfirmedThuExec = try OrderExecution(
-            execId: "exec-thu-local-only",
-            orderId: 702,
-            accountId: "DU0000000",
-            contract: aapl,
-            side: .buy,
-            quantity: 20,
-            price: 221.00,
-            venue: "ARCA",
-            timestamp: thuMorning.addingTimeInterval(60),
-            source: .recordedByKeel
-        )
-        let friAfternoon = try easternDate(year: 2026, month: 12, day: 4, hour: 13, minute: 30)
-        let friExec = try OrderExecution(
-            execId: "exec-fri-future",
-            orderId: 703,
-            accountId: "DU0000000",
-            contract: nvda,
-            side: .sell,
-            quantity: 50,
-            price: 185.00,
-            venue: "NASDAQ",
-            timestamp: friAfternoon,
-            source: .ibGateway
-        )
-        _ = try await ledger.recordExecutions([unconfirmedThuExec, friExec], confirmedLiveFromIB: true)
-
-        // Viewing Thursday (`currentTradeDate: thursday`) excludes Friday (`daysBack < 0`) and marks mixed Thursday `"Recorded by Keel"`.
-        let replayThuFills = try await ledger.fillGroups(range: .today, currentTradeDate: thursday)
-        #expect(replayThuFills.map(\.tradeDate) == [thursday])
-        #expect(replayThuFills[0].pillLabel == "Recorded by Keel")
-        #expect(try await ledger.fillGroups(range: .twoDays, currentTradeDate: friday).map(\.tradeDate) == [friday, thursday])
-
-        // 3. DST fall-back (`2026-11-01 01:30 EDT` vs `01:30 EST` + `18:15 EST` Early roll) & spring-forward (`2026-03-08 18:15 EDT`).
-        let dstCSV = """
-        Symbol,Quantity,TradePrice,Buy/Sell,DateTime
-        NVDA,10,175.00,BUY,2026-11-01 01:30:00 EDT
-        NVDA,10,175.00,BUY,2026-11-01 01:30:00 EST
-        NVDA,25,176.00,BUY,2026-11-01 18:15:00 EST
-        AAPL,15,210.00,BUY,2026-03-08 18:15:00 EDT
-        """
-        let parsedDST = try StatementImporter.parse(dstCSV)
-        #expect(parsedDST.executions.count == 4)
-        let edtTs = parsedDST.executions[0].timestamp
-        let estTs = parsedDST.executions[1].timestamp
-        #expect(estTs.timeIntervalSince(edtTs) == 3_600.0)
-        #expect(parsedDST.executions[0].execId != parsedDST.executions[1].execId)
-        #expect(OrderLedger.tradeDate(for: nvda, at: parsedDST.executions[2].timestamp) == TradeDate(year: 2026, month: 11, day: 2))
-        #expect(OrderLedger.tradeDate(for: aapl, at: parsedDST.executions[3].timestamp) == TradeDate(year: 2026, month: 3, day: 9))
-
-        // 4. Christmas Eve half-day (`2026-12-24`: 1:00 PM regular close, 5:00 PM after-hours close, 8:00 PM roll to Monday Dec 28)
-        //    and `4:15 PM` ETF option regular-session fill (`HOURS-SPEC.md` §1).
-        let dec24 = TradeDate(year: 2026, month: 12, day: 24)
-        let dec28 = TradeDate(year: 2026, month: 12, day: 28)
-        let halfDay1255 = try easternDate(year: 2026, month: 12, day: 24, hour: 12, minute: 55)
-        let halfDay1630 = try easternDate(year: 2026, month: 12, day: 24, hour: 16, minute: 30)
-        let halfDay1715 = try easternDate(year: 2026, month: 12, day: 24, hour: 17, minute: 15)
-        let halfDay2015 = try easternDate(year: 2026, month: 12, day: 24, hour: 20, minute: 15)
-        #expect(OrderLedger.session(for: nvda, at: halfDay1255) == .regular)
-        #expect(OrderLedger.session(for: nvda, at: halfDay1630) == .after)
-        #expect(OrderLedger.session(for: nvda, at: halfDay1715) == .closed)
-        #expect(OrderLedger.tradeDate(for: nvda, at: halfDay1630) == dec24)
-        #expect(OrderLedger.tradeDate(for: nvda, at: halfDay2015) == dec28)
-
-        let spyOptSpec = try OptionSpec(expiry: "20261218", strike: 610, right: .call)
-        let spyOption415 = try Contract(
-            symbol: "SPY",
-            kind: .option,
-            option: spyOptSpec,
-            tradingHours: "20261204:0930-20261204:1615",
-            liquidHours: "20261204:0930-20261204:1615"
-        )
-        let fri1608 = try easternDate(year: 2026, month: 12, day: 4, hour: 16, minute: 8)
-        #expect(OrderLedger.session(for: spyOption415, at: fri1608) == .regular)
-
-        // 5. T23: A legacy `cancelled.jsonl` already on disk is ignored (never parsed, touched, or deleted) across `OrderLedger.load()` and writes.
-        let ledgerDir = try diskStore.fillsLedgerFileURL(forAccountId: "DU0000000").deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: ledgerDir, withIntermediateDirectories: true)
-        let legacyCancelledURL = ledgerDir.appendingPathComponent("cancelled.jsonl", isDirectory: false)
-        let legacyBytes = Data("{\"legacy\":\"cancelled-record\"}\nnot-even-json\n".utf8)
-        try legacyBytes.write(to: legacyCancelledURL, options: .atomic)
-
-        let reloadedLedger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
-        try await reloadedLedger.load()
-        #expect(try await reloadedLedger.allExecutions(currentTradeDate: friday).count == 3)
-
-        let extraExec = try OrderExecution(
-            execId: "exec-after-legacy-cancel-file",
-            orderId: 799,
-            accountId: "DU0000000",
-            contract: nvda,
-            side: .buy,
-            quantity: 5,
-            price: 184.10,
-            venue: "NASDAQ",
-            timestamp: friAfternoon.addingTimeInterval(30),
-            source: .ibGateway
-        )
-        _ = try await reloadedLedger.recordExecution(extraExec, confirmedLiveFromIB: true)
-        #expect(FileManager.default.fileExists(atPath: legacyCancelledURL.path(percentEncoded: false)))
-        #expect(try Data(contentsOf: legacyCancelledURL) == legacyBytes)
-        #expect(OrderLedger.cancelledOrdersSentence == "Cancelled orders come from IBKR and cover today only.")
     }
 
     // MARK: - 10. DiskStore Contract Symbol Lookup, Symlink Containment, Adjusted Option Bars, & Lock Bars Scope

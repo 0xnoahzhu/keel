@@ -500,33 +500,33 @@ struct KeelStoreAndReplayTests {
 
         // Playback speeds on TestClock:
         // Hold broker ticker while testing exact replay clock stepping.
-        // Note: SimulatedBroker has 1 sleeper on `clock` and KeelStore's replay loop adds a 2nd sleeper.
+        // Note: SimulatedBroker has one sleeper on `clock`, the midnight of Filled is the second, and the replay loop adds the third.
         await store.setHoldPrices(true)
-        await clock.waitForSleepers(atLeast: 1)
+        await clock.waitForSleepers(atLeast: 2)
 
         // 1× speed: +1 minute after 1.0 s on TestClock (570 -> 571).
         store.setReplaySpeed(.x1)
         store.startReplayPlayback()
-        await clock.waitForSleepers(atLeast: 2)
+        await clock.waitForSleepers(atLeast: 3)
         clock.advance(seconds: 1.0)
         await store.flushBrokerEvents()
-        await clock.waitForSleepers(atLeast: 2)
+        await clock.waitForSleepers(atLeast: 3)
         #expect(store.replayEngine.moment.relativeMinuteET == 571)
 
         // 10× speed: +5 minutes after 0.5 s on TestClock (571 -> 576), i.e. 10 min/s.
         store.setReplaySpeed(.x10)
-        await clock.waitForSleepers(atLeast: 2)
+        await clock.waitForSleepers(atLeast: 3)
         clock.advance(seconds: 0.5)
         await store.flushBrokerEvents()
-        await clock.waitForSleepers(atLeast: 2)
+        await clock.waitForSleepers(atLeast: 3)
         #expect(store.replayEngine.moment.relativeMinuteET == 576)
 
         // 60× speed: +30 minutes after 0.5 s on TestClock (576 -> 606), i.e. 60 min/s.
         store.setReplaySpeed(.x60)
-        await clock.waitForSleepers(atLeast: 2)
+        await clock.waitForSleepers(atLeast: 3)
         clock.advance(seconds: 0.5)
         await store.flushBrokerEvents()
-        await clock.waitForSleepers(atLeast: 2)
+        await clock.waitForSleepers(atLeast: 3)
         #expect(store.replayEngine.moment.relativeMinuteET == 606)
         store.pauseReplayPlayback()
 

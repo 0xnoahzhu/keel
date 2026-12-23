@@ -72,7 +72,7 @@ static void put(Class c, SEL s, IMP n, IMP *o) {
         *o = method_getImplementation(m);
     }
 }
-static IMP o_order, o_policy, o_menu, o_play, o_auth, o_add, o_can, o_eval, o_general, o_modal, o_url, o_makekey, o_duration;
+static IMP o_order, o_policy, o_menu, o_play, o_auth, o_add, o_can, o_eval, o_general, o_modal, o_url, o_sheet, o_open, o_makekey, o_duration;
 static void n_order(id s, SEL c, NSInteger place, NSInteger rel) {
     hide(s);
     ((void (*)(id, SEL, NSInteger, NSInteger))o_order)(s, c, place, rel);
@@ -134,6 +134,14 @@ static NSInteger n_modal(id s, SEL c) {
     return fileToOpen ? NSModalResponseOK : NSModalResponseCancel;
 }
 static id n_url(id s, SEL c) { return fileToOpen; }
+static void n_sheet(id s, SEL c, NSWindow *over, void (^done)(NSModalResponse)) {
+    NSInteger answer = n_modal(s, c);
+    dispatch_async(dispatch_get_main_queue(), ^{ done(answer); });
+}
+static BOOL n_open(id s, SEL c, NSURL *url) {
+    say(@"OPENS %@", url.absoluteString);
+    return YES;
+}
 static NSPoint n_pointer(id s, SEL c) { return pointer; }
 static NSPoint n_pointerInWindow(id s, SEL c) { return [(NSWindow *)s convertPointFromScreen:pointer]; }
 static NSUInteger n_buttons(id s, SEL c) { return buttons; }
@@ -841,6 +849,9 @@ __attribute__((constructor)) static void start(void) {
         put(object_getClass(NSPasteboard.class), @selector(generalPasteboard), (IMP)n_general, &o_general);
         put(NSSavePanel.class, @selector(runModal), (IMP)n_modal, &o_modal);
         put(NSSavePanel.class, @selector(URL), (IMP)n_url, &o_url);
+        for (Class panel in @[NSSavePanel.class, NSOpenPanel.class])
+            put(panel, @selector(beginSheetModalForWindow:completionHandler:), (IMP)n_sheet, &o_sheet);
+        put(NSWorkspace.class, @selector(openURL:), (IMP)n_open, &o_open);
         put(UNUserNotificationCenter.class, @selector(requestAuthorizationWithOptions:completionHandler:), (IMP)n_auth, &o_auth);
         put(UNUserNotificationCenter.class, @selector(addNotificationRequest:withCompletionHandler:), (IMP)n_add, &o_add);
         put(LAContext.class, @selector(canEvaluatePolicy:error:), (IMP)n_can, &o_can);

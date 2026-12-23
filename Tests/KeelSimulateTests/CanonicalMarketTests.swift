@@ -60,8 +60,8 @@ private actor StubBrokerActor: KeelBroker, BrokerSimulationControl {
         CanonicalMarket.completedOrdersToday
     }
 
-    func executions(lastNDays: Int) async -> [OrderExecution] {
-        CanonicalMarket.executions.filter { ($0.tradeDayOffset ?? 0) > -max(1, lastNDays) }
+    func executions() async -> [OrderExecution] {
+        CanonicalMarket.executions
     }
 
     func quoteAtFill(contract: Contract, at: Date) async -> BidAskSnapshot? {
@@ -650,29 +650,15 @@ struct CanonicalMarketTests {
         #expect(acctTick17.cash == -237_295.70)
         #expect(acctTick17.asOfLabel == "1:50 PM")
 
-        // 4 working orders, 12 multi-day fills (with 8:00 PM ET trade-date roll on f12), 4 cancelled orders, 5 completed orders today.
+        // 4 working orders, the 3 fills of today, 2 cancelled orders, 5 completed orders today.
         #expect(CanonicalMarket.openOrders.count == 4)
         #expect(CanonicalMarket.openOrders.map(\.id) == ["o1", "o2", "o3", "o4"])
         #expect(CanonicalMarket.openOrders.allSatisfy { $0.accountId == "DU0000000" && $0.status.isWorking })
         #expect(CanonicalMarket.openOrders[0].status == .preSubmitted)
         #expect(CanonicalMarket.openOrders[1].outsideRth)
 
-        #expect(CanonicalMarket.executions.count == 12)
-        #expect(CanonicalMarket.executions.allSatisfy { $0.accountId == "DU0000000" })
-        #expect(CanonicalMarket.executionsByTradeDay[0]?.count == 3)
-        #expect(CanonicalMarket.executionsByTradeDay[-1]?.count == 4) // f11, f4, f5, and Wed 8:14 PM f12!
-        #expect(CanonicalMarket.executionsByTradeDay[-2]?.count == 2)
-        #expect(CanonicalMarket.executionsByTradeDay[-3]?.count == 1)
-        #expect(CanonicalMarket.executionsByTradeDay[-4]?.count == 2)
-
-        let f12 = try #require(CanonicalMarket.executions.first(where: { $0.id == "f12" }))
-        #expect(f12.tradeDayOffset == -1)
-        #expect(f12.session == SessionKind.early.rawValue)
-        #expect(f12.source == .recordedByKeel)
-
-        let f6 = try #require(CanonicalMarket.executions.first(where: { $0.id == "f6" }))
-        #expect(f6.contract.kind == .option)
-        #expect(f6.source == .ibStatement)
+        #expect(Set(CanonicalMarket.executions.map(\.id)) == ["f1", "f2", "f3"])
+        #expect(CanonicalMarket.executions.allSatisfy { $0.accountId == "DU0000000" && $0.tradeDayOffset == 0 })
 
         #expect(CanonicalMarket.cancelledOrders.count == 2)
         #expect(CanonicalMarket.cancelledOrders.allSatisfy { $0.dayOffset == 0 && $0.reason == "Cancelled by Trader" })
@@ -985,53 +971,10 @@ struct CanonicalMarketTests {
             _ = try NewsAndScannerDataset.runScanner(code: "UNKNOWN_SCAN")
         }
 
-        // 60-day historical replay (`KD.accountAt`, `KD.positionsAt`, `KD.dayInfo`, `KD.calendar`, `KD.events`).
-        let nowPt = CanonicalMarket.accountAt(dayOffset: 0, minuteET: 832)
-        #expect(nowPt.netLiquidation == 248_840.30)
-        #expect(nowPt.dayPnL == 5_640.20)
-        #expect(nowPt.realizedPnL == 412.60)
-
-        let openPt = CanonicalMarket.accountAt(dayOffset: 0, minuteET: 570)
-        #expect(openPt.netLiquidation == 244_939.70)
-        #expect(openPt.dayPnL == 1_739.60)
-        #expect(openPt.realizedPnL == 0.00)
-
-        let thuClosePt = CanonicalMarket.accountAt(dayOffset: -1, minuteET: 960)
-        #expect(thuClosePt.netLiquidation == 243_200.10)
-        #expect(thuClosePt.dayPnL == -972.28)
-        #expect(thuClosePt.realizedPnL == 904.00)
-
-        let thuAfterPt = CanonicalMarket.accountAt(dayOffset: -1, minuteET: 1_100)
-        #expect(thuAfterPt.netLiquidation == 243_671.80)
-        #expect(thuAfterPt.dayPnL == -500.58)
-        #expect(thuAfterPt.realizedPnL == 904.00)
-
-        // At Thu 8:00 PM ET (`-1, 1200`), trade date rolls to Friday (`0`) and realized P&L resets to `0.00`.
-        let thuRollPt = CanonicalMarket.accountAt(dayOffset: -1, minuteET: 1_200)
-        #expect(thuRollPt.tradeDayOffset == 0)
-        #expect(thuRollPt.realizedPnL == 0.00)
-
-        // Historical position reconstruction across fills: before f1 (`0, 768`) AAPL had 350 shares; before f6 (`-2, 845`) TSLA-P340 did not exist.
-        let posBeforeF1 = CanonicalMarket.positionsAt(dayOffset: 0, minuteET: 700)
-        #expect(posBeforeF1.first(where: { $0.id == "AAPL" })?.quantity == 350)
-        let posBeforeF6 = CanonicalMarket.positionsAt(dayOffset: -2, minuteET: 800)
-        #expect(posBeforeF6.first(where: { $0.id == "TSLA-P340" }) == nil)
-        #expect(posBeforeF6.first(where: { $0.id == "NVDA" })?.quantity == 450)
-
-        // Across 60 trading days, position day P&Ls at regular close reconcile with `accountAt` daily P&L within rounding pennies.
-        for tdOffset in BarGenerator.tradingDayOffsets.prefix(60) {
-            let endMin = (tdOffset == 0) ? 832 : BarGenerator.closeMinuteET(dayOffset: tdOffset)
-            let acctPt = CanonicalMarket.accountAt(dayOffset: tdOffset, minuteET: endMin)
-            let posPt = CanonicalMarket.positionsAt(dayOffset: tdOffset, minuteET: endMin)
-            let posSum = posPt.reduce(0.0) { $0 + ($1.dayPnL ?? 0.0) }
-            #expect(abs(posSum - acctPt.dayPnL) <= 0.05)
-        }
-
-        // `dayInfo`, `replayCalendar`, and `timelineEvents`.
+        // `dayInfo` and `timelineEvents`.
         let todayInfo = CanonicalMarket.dayInfo(tradeDayOffset: 0)
         #expect(todayInfo.isTradingDay && !todayInfo.isHalfDay)
         #expect(todayInfo.startsLabel == "Thu 8:00 PM")
-        #expect(todayInfo.fillsCount == 3)
         #expect(todayInfo.sessions.count == 5)
         #expect(todayInfo.sessions.reduce(0.0) { $0 + $1.durationHours } == 24.0)
 
@@ -1040,15 +983,6 @@ struct CanonicalMarketTests {
         #expect(!xmasInfo.isTradingDay)
         #expect(xmasInfo.holidayName == "Christmas")
         #expect(xmasInfo.sessions.isEmpty)
-
-        let decGrid = CanonicalMarket.replayCalendar(year: 2026, month: 12)
-        #expect(decGrid.count == 5)
-        #expect(decGrid.allSatisfy { $0.count == 7 })
-        let flatDec = decGrid.flatMap { $0 }.filter(\.isInDisplayedMonth)
-        #expect(flatDec.count == 31)
-        #expect(flatDec.first(where: { $0.dayOfMonth == 4 })?.dayPnL == 5_640.20)
-        #expect(flatDec.first(where: { $0.dayOfMonth == 24 })?.isHalfDay == true)
-        #expect(flatDec.first(where: { $0.dayOfMonth == 25 })?.holidayName == "Christmas")
 
         let todayEvents = CanonicalMarket.timelineEvents(tradeDayOffset: 0)
         #expect(todayEvents.count == todayInfo.eventsCount)

@@ -387,14 +387,17 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     public func completedOrders() async -> [CompletedOrder] {
         catchUpAutomaticClockIfDue()
-        return completedOrderRecords
+        let today = EasternWallTime(date: currentSimulationTimestamp(forTick: currentTick)).calendarDate
+        return completedOrderRecords.filter { order in
+            order.completedAt.map { EasternWallTime(date: $0).calendarDate == today } ?? true
+        }
     }
 
-    public func executions(lastNDays: Int) async -> [OrderExecution] {
+    public func executions() async -> [OrderExecution] {
         catchUpAutomaticClockIfDue()
-        let cutoff = -max(1, lastNDays)
-        let combined = sessionExecutionsNewestFirst + CanonicalMarket.executions
-        return combined.filter { ($0.tradeDayOffset ?? 0) > cutoff }
+        let today = EasternWallTime(date: currentSimulationTimestamp(forTick: currentTick)).calendarDate
+        return (sessionExecutionsNewestFirst + CanonicalMarket.executions)
+            .filter { EasternWallTime(date: $0.timestamp).calendarDate == today }
     }
 
     public func quoteAtFill(contract: Contract, at timestamp: Date) async -> BidAskSnapshot? {
@@ -2702,8 +2705,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             session: session.rawValue,
             tradeDayOffset: tradeDayOffset,
             commission: commission,
-            realizedPnL: realized,
-            source: .ibGateway
+            realizedPnL: realized
         ) else {
             return nil
         }

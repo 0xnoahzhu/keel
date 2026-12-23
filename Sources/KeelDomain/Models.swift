@@ -85,35 +85,6 @@ public enum AccountMode: String, Sendable, Hashable, Codable, CaseIterable {
     }
 }
 
-/// Honest provenance tag for execution fills and cancelled orders across trade dates.
-public enum DataSourceTag: String, Sendable, Hashable, Codable, CaseIterable {
-    case ibGateway = "ib"
-    case recordedByKeel = "keel"
-    case ibStatement = "statement"
-
-    public var label: String {
-        switch self {
-        case .ibGateway:
-            return "IB Gateway"
-        case .recordedByKeel:
-            return "Recorded by Keel"
-        case .ibStatement:
-            return "IB statement"
-        }
-    }
-
-    public var note: String {
-        switch self {
-        case .ibGateway:
-            return "From IB Gateway, which returns today only."
-        case .recordedByKeel:
-            return "Keel was running that day and kept its own record."
-        case .ibStatement:
-            return "From an imported IB statement (Flex Query)."
-        }
-    }
-}
-
 /// IB market data feed classification (`reqMarketDataType` 1..4).
 public enum MarketDataFeedKind: String, Sendable, Hashable, Codable, CaseIterable {
     case live

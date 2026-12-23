@@ -419,6 +419,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public var displayMode: WorkspaceDisplayMode?
     public var isTradeChartListActive: Bool
     public var isQuickLookOpen: Bool
+    public var isQuickLookPossible: Bool
     public var isReplaying: Bool
     public var isConnected: Bool
     public var isReadOnlyAPI: Bool
@@ -467,6 +468,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         displayMode: WorkspaceDisplayMode? = .list,
         isTradeChartListActive: Bool = false,
         isQuickLookOpen: Bool = false,
+        isQuickLookPossible: Bool = true,
         isReplaying: Bool = false,
         isConnected: Bool = true,
         isReadOnlyAPI: Bool = false,
@@ -511,6 +513,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         self.displayMode = displayMode
         self.isTradeChartListActive = isTradeChartListActive
         self.isQuickLookOpen = isQuickLookOpen
+        self.isQuickLookPossible = isQuickLookPossible
         self.isReplaying = isReplaying
         self.isConnected = isConnected
         self.isReadOnlyAPI = isReadOnlyAPI
@@ -948,7 +951,8 @@ public enum CommandRouter: Sendable {
                 .item(MenuCommandItem(
                     id: .quickLook,
                     title: L.string(state.isQuickLookOpen ? "menu.item.closeQuickLook" : "menu.item.quickLook"),
-                    shortcut: KeyShortcut(key: .letter("Y"), modifiers: [.command])
+                    shortcut: KeyShortcut(key: .letter("Y"), modifiers: [.command]),
+                    isEnabled: state.isQuickLookPossible
                 )),
                 .separator,
                 .item(MenuCommandItem(

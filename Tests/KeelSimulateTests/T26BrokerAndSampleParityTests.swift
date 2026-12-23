@@ -136,135 +136,56 @@ struct T26BrokerAndSampleParityTests {
             }
         }
 
-        // Compare `replayCalendar` across November 2026 and December 2026.
-        for (year, month) in [(2026, 11), (2026, 12)] {
-            let expectedWeeks = CanonicalMarket.replayCalendar(year: year, month: month)
-            var samplePnLs: [TradeDate: Double] = [:]
-            for cell in expectedWeeks.flatMap({ $0 }) {
-                if let p = cell.dayPnL {
-                    samplePnLs[cell.tradeDate] = p
-                }
-            }
-            let actualWeeks = calendar.replayCalendar(year: year, month: month, dayPnLByDate: samplePnLs)
-            #expect(actualWeeks.count == expectedWeeks.count)
-            for (actWeek, expWeek) in zip(actualWeeks, expectedWeeks) {
-                #expect(actWeek.count == expWeek.count)
-                for (actCell, expCell) in zip(actWeek, expWeek) {
-                    #expect(actCell.dayOfMonth == expCell.dayOfMonth)
-                    #expect(actCell.tradeDate == expCell.tradeDate)
-                    #expect(actCell.isTradingDay == expCell.isTradingDay)
-                    #expect(actCell.isHalfDay == expCell.isHalfDay)
-                    #expect(actCell.holidayName == expCell.holidayName)
-                    #expect(actCell.isInDisplayedMonth == expCell.isInDisplayedMonth)
-                    #expect(actCell.dayPnL == expCell.dayPnL)
-                }
-            }
-        }
+        // The holidays and half days of the two months around it (`HOURS-SPEC.md`).
+        let cells = [11, 12].flatMap { calendar.replayCalendar(year: 2026, month: $0).joined() }.filter(\.isInDisplayedMonth)
+        #expect(cells.count == 61)
+        #expect(Dictionary(uniqueKeysWithValues: cells.compactMap { cell in cell.holidayName.map { (cell.tradeDate.shortLabel, $0) } })
+            == ["Nov 26": "Thanksgiving", "Dec 25": "Christmas"])
+        #expect(cells.filter(\.isHalfDay).map(\.tradeDate.shortLabel) == ["Nov 27", "Dec 24"])
+        #expect(cells.filter(\.isTradingDay).count == 20 + 22)
     }
 
-    @Test("PastAccount matches CanonicalMarket accountAt and positionsAt on the sample and marks days before the sample fills as unknown")
-    func pastAccountMatchesSampleAccountAtAndPositionsAt() throws {
+    @Test("From midnight in New York on, PastAccount goes back through the fills of the sample day to what was held before them")
+    func pastAccountOfTheSampleDay() throws {
         let nvda = try #require(CanonicalMarket.contract(for: "NVDA"))
-        let schedule = BarGenerator.sessionSchedule(for: nvda)
         let now = CanonicalMarket.canonicalTimestamp
-        let accountNow = CanonicalMarket.accountFigures(tick: 0)
-        let positionsNow = CanonicalMarket.positions(tick: 0)
-        let executions = CanonicalMarket.executions
-
-        // Sample ledger holds fills for trade dates `0, -1, -2, -3, -4` (Mon Nov 30 .. Fri Dec 4, 2026).
-        let sampleKnownDates: Set<TradeDate> = Set(
-            [0, -1, -2, -3, -4].map(TradeDate.init(mockDayOffset:))
-        )
-
+        let accountNow = CanonicalMarket.accountFigures(tick: 0), positionsNow = CanonicalMarket.positions(tick: 0)
         let past = PastAccount(
-            accountNow: accountNow,
-            positionsNow: positionsNow,
-            executions: executions,
-            knownTradeDates: sampleKnownDates,
-            now: now,
-            schedule: schedule,
-            countsCommissions: false // The invented history of the sample leaves commissions out of cash and average cost.
+            accountNow: accountNow, positionsNow: positionsNow, executions: CanonicalMarket.executions,
+            knownTradeDates: [CanonicalMarket.canonicalTradeDate], now: now, schedule: BarGenerator.sessionSchedule(for: nvda),
+            countsCommissions: false // The invented account of the sample leaves commissions out of cash and average cost.
         )
+        let priceAt: (Contract, Date) -> Double? = { contract, instant in
+            let wall = EasternWallTime(date: instant), day = wall.calendarDate.mockDayOffset
+            return contract.kind == .option
+                ? ChainAndBookGenerator.heldOptionMark(dayOffset: day, minuteET: wall.minuteOfDay)
+                : BarGenerator.price(symbol: contract.symbol, dayOffset: day, minuteET: wall.minuteOfDay)
+        }
 
-        let samplePriceLookup: (Contract, Date) -> Double? = { contract, instant in
-            let wall = EasternWallTime(date: instant)
-            let d = wall.calendarDate.mockDayOffset
-            let m = wall.minuteOfDay
-            if contract.kind == .option {
-                return ChainAndBookGenerator.heldOptionMark(dayOffset: d, minuteET: m)
+        // At the present moment nothing is taken back.
+        let account = try #require(past.accountAt(now, priceAt: priceAt)), positions = try #require(past.positionsAt(now, priceAt: priceAt))
+        #expect(account.netLiquidation == accountNow.netLiquidation && account.dayPnL == accountNow.dayPnL)
+        #expect(account.realizedPnL == accountNow.realizedPnL)
+        #expect(positions.map(\.id) == positionsNow.map(\.id) && positions.map(\.quantity) == positionsNow.map(\.quantity))
+
+        // Midnight, then after AMD at 6:15 AM, after NVDA at 9:41 AM, after AAPL at 12:48 PM.
+        for minute in [0, 360, 420, 575, 660, 767, 780] {
+            let moment = BarGenerator.easternTimestamp(dayOffset: 0, minuteET: minute)
+            let later = CanonicalMarket.executions.filter { $0.timestamp > moment }
+            let then = try #require(past.positionsAt(moment, priceAt: priceAt))
+            for position in positionsNow {
+                let changed = later.filter { $0.contract.id == position.contract.id }.reduce(0) { $0 + ($1.side == .buy ? $1.quantity : -$1.quantity) }
+                #expect(then.first { $0.id == position.id }?.quantity ?? 0 == position.quantity - changed, "\(position.id) at \(minute)")
             }
-            return BarGenerator.price(symbol: contract.symbol, dayOffset: d, minuteET: m)
-        }
-        let sampleGreeksLookup: (Contract, Date) -> OptionGreeks? = { contract, instant in
-            guard contract.kind == .option else { return nil }
-            let wall = EasternWallTime(date: instant)
-            return ChainAndBookGenerator.heldOptionGreeks(
-                dayOffset: wall.calendarDate.mockDayOffset,
-                minuteET: wall.minuteOfDay
-            )
+            let sold = CanonicalMarket.executions.filter { $0.timestamp <= moment }.compactMap(\.realizedPnL).reduce(0, +)
+            #expect(try #require(past.accountAt(moment, priceAt: priceAt)).realizedPnL == sold, "at \(minute)")
         }
 
-        // 1. Every moment on today's trade date (`Fri Dec 4 2026`, from Thu 9:30 PM overnight through pre-market, open, intraday, and canonical 1:52 PM)
-        //    must match `CanonicalMarket.accountAt` and `CanonicalMarket.positionsAt` on every single number.
-        let todayMoments: [(day: Int, minute: Int)] = [
-            (-1, 1_290), // Thu 9:30 PM Overnight
-            (0, 360),    // Fri 6:00 AM Pre-market (before f3 AMD buy at 6:15 AM)
-            (0, 420),    // Fri 7:00 AM Pre-market (after f3 AMD buy)
-            (0, 575),    // Fri 9:35 AM Regular (before f2 NVDA buy at 9:41 AM)
-            (0, 660),    // Fri 11:00 AM Regular (before f1 AAPL partial close at 12:48 PM)
-            (0, 780),    // Fri 1:00 PM Regular (after f1 AAPL partial close)
-            (0, 832)     // Fri 1:52 PM Canonical now
-        ]
-
-        for (d, m) in todayMoments {
-            let instant = BarGenerator.easternTimestamp(dayOffset: d, minuteET: m)
-            let expectedAcct = CanonicalMarket.accountAt(dayOffset: d, minuteET: m)
-            let expectedPositions = CanonicalMarket.positionsAt(dayOffset: d, minuteET: m)
-
-            let actualAcct = try #require(past.accountAt(instant, priceAt: samplePriceLookup))
-            let actualPositions = try #require(
-                past.positionsAt(instant, priceAt: samplePriceLookup, greeksAt: sampleGreeksLookup)
-            )
-
-            #expect(actualAcct.netLiquidation == expectedAcct.netLiquidation)
-            #expect(actualAcct.dayPnL == expectedAcct.dayPnL)
-            #expect(actualAcct.realizedPnL == expectedAcct.realizedPnL)
-            #expect(actualAcct.isTradingDay == expectedAcct.isTradingDay)
-            #expect(actualPositions == expectedPositions)
-        }
-
-        // 2. On past days quantities, average prices, prices, unrealized and realized P&L are the sample's. Its day P&L and net liquidation
-        //    are not compared: the sample draws them from an invented curve (`historicalDayPnL`) that its own fills and prices do not add up to.
-        for (d, m) in [(-1, 850), (-1, 960), (-2, 700), (-2, 960), (-3, 960), (-4, 600), (-4, 960)] {
-            let instant = BarGenerator.easternTimestamp(dayOffset: d, minuteET: m)
-            let expectedAcct = CanonicalMarket.accountAt(dayOffset: d, minuteET: m)
-            let expectedPositions = CanonicalMarket.positionsAt(dayOffset: d, minuteET: m)
-
-            let actualAcct = try #require(past.accountAt(instant, priceAt: samplePriceLookup))
-            let actualPositions = try #require(
-                past.positionsAt(instant, priceAt: samplePriceLookup, greeksAt: sampleGreeksLookup)
-            )
-
-            #expect(actualAcct.realizedPnL == expectedAcct.realizedPnL)
-            #expect(actualPositions.count == expectedPositions.count)
-            for (actPos, expPos) in zip(actualPositions, expectedPositions) {
-                #expect(actPos.id == expPos.id)
-                #expect(actPos.contract == expPos.contract)
-                #expect(actPos.quantity == expPos.quantity)
-                #expect(actPos.averagePrice == expPos.averagePrice)
-                #expect(actPos.marketPrice == expPos.marketPrice)
-                #expect(actPos.previousClose == expPos.previousClose)
-                #expect(actPos.unrealizedPnL == expPos.unrealizedPnL)
-                #expect(actPos.realizedPnL == expPos.realizedPnL)
-            }
-        }
-
-        // 3. Fri Nov 27, 2026 (`-7`, Black Friday) has no fills in the sample ledger -> reported as unknown (`nil`), NOT empty!
-        let nov27 = TradeDate(year: 2026, month: 11, day: 27)
-        #expect(!past.isTradeDateKnown(nov27))
-        #expect(past.evaluate(at: nov27.easternDate(hour: 13, minute: 0), priceAt: samplePriceLookup) == .unknownTradeDate(nov27))
-        #expect(past.positionsAt(nov27.easternDate(hour: 13, minute: 0), priceAt: samplePriceLookup) == nil)
-        #expect(past.accountAt(nov27.easternDate(hour: 13, minute: 0), priceAt: samplePriceLookup) == nil)
+        // Fri Nov 27 is not covered: unknown, not empty.
+        let friday = TradeDate(year: 2026, month: 11, day: 27)
+        #expect(!past.isTradeDateKnown(friday))
+        #expect(past.evaluate(at: friday.easternDate(hour: 13, minute: 0), priceAt: priceAt) == .unknownTradeDate(friday))
+        #expect(past.positionsAt(friday.easternDate(hour: 13, minute: 0), priceAt: priceAt) == nil)
     }
 
     // MARK: - 2. `SimulatedBroker`: `tradingSchedule`, `volatilityHistory`, and `QuoteReaderRole` Line Shedding
@@ -413,18 +334,17 @@ struct T26BrokerAndSampleParityTests {
         await broker.disconnect()
     }
 
-    @Test("The simulated broker brings the fills of the sample's past days: yesterday recorded by Keel, the days before by a statement")
-    func pastFillRecord() async {
-        let record = await SimulatedBroker(clock: TestClock()).pastFillRecord()
-        let yesterday = CanonicalMarket.canonicalTradeDate.addingCalendarDays(-1)
-        #expect(record.recordedTradeDates == [yesterday])
-        #expect(!record.recordedFills.isEmpty && !record.statementFills.isEmpty)
-        #expect(!record.statementTradeDates.contains(yesterday))
-        #expect(record.statementTradeDates.allSatisfy { SessionSchedule.usEquities.isTradingDay($0) })
-        let ledgerDates = Set((record.recordedFills + record.statementFills).map { SessionSchedule.usEquities.tradeDate(at: $0.timestamp) })
-        #expect(ledgerDates.isSubset(of: record.recordedTradeDates.union(record.statementTradeDates)))
-        let past = CanonicalMarket.executions.filter { ($0.tradeDayOffset ?? 0) < 0 }
-        #expect(Set((record.recordedFills + record.statementFills).map(\.execId)) == Set(past.map(\.execId)))
-        #expect(!record.countsCommissions)
+    @Test("The invented history of the simulated market is one statement of the prototype: 92 trades, nothing of today")
+    func sampleStatements() async throws {
+        let statements = await SimulatedBroker(clock: TestClock()).sampleStatements()
+        let statement = try #require(statements.first)
+        #expect(statements.count == 1 && statement.trades.count == 92)
+        #expect(statement.account.hasPrefix("DU"))
+        #expect(statement.period.upperBound == TradeDate(year: 2026, month: 11, day: 30))
+        #expect(statement.trades.allSatisfy { statement.period.contains($0.tradeDate) })
+        // Each of them can be replayed: the simulated market has prices for its symbol on its day.
+        #expect(statement.trades.allSatisfy {
+            BarGenerator.dayStats(symbol: $0.contract.symbol, dayOffset: $0.tradeDate.mockDayOffset) != nil
+        })
     }
 }

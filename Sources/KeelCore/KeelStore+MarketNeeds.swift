@@ -211,7 +211,7 @@ extension KeelStore {
         switch portfolioState.activeTab {
         case .positions: charted = underlyings
         case .orders: charted = Set(effectiveOpenOrders.map(\.contract.symbol))
-        case .filled, .cancelled: charted = []
+        case .filled, .cancelled, .history: charted = []
         }
         for symbol in charted where !replayEngine.isReplaying {
             if let contract = knownContract(forSymbol: symbol) { plan.add(.smallChart(contract), to: .portfolioGallery) }

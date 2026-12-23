@@ -569,20 +569,6 @@ public struct PastAccount: Sendable {
         return accountAt(evaluationInstant, priceAt: priceAt)?.dayPnL
     }
 
-    /// Builds a `[TradeDate: Double]` map of known daily P&Ls suitable for `TradingCalendar.replayCalendar(year:month:dayPnLByDate:)`.
-    public func dayPnLByKnownTradeDate<S: Sequence>(
-        in candidateDates: S,
-        priceAt: (Contract, Date) -> Double?
-    ) -> [TradeDate: Double] where S.Element == TradeDate {
-        var result: [TradeDate: Double] = [:]
-        for date in candidateDates {
-            if let pnl = dayPnL(on: date, priceAt: priceAt) {
-                result[date] = pnl
-            }
-        }
-        return result
-    }
-
     // MARK: - Private Unwinding & Schedule Helpers
 
     private static func commission(of fill: OrderExecution) -> Double {

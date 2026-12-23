@@ -122,7 +122,7 @@ struct PortfolioViewModelTests {
         try await store.start()
 
         let initialVM = await store.portfolioViewModel()
-        #expect(initialVM.tabs.map(\.id) == [.positions, .orders, .filled, .cancelled])
+        #expect(initialVM.tabs.map(\.id) == [.positions, .orders, .filled, .cancelled, .history])
         #expect(initialVM.tabs.first(where: { $0.id == .positions })?.count == 8)
         #expect(initialVM.tabs.first(where: { $0.id == .orders })?.count == 4)
 
@@ -347,19 +347,17 @@ struct PortfolioViewModelTests {
         #expect(cancelAlert.buttons.contains(where: { $0.role == .default }) == false)
         _ = await store.handleEscape()
 
-        // T23 Filled & Cancelled tabs: Filled has Today/2d/7d range; Cancelled is today-only with verbatim sentence and empty on past replay days.
-        store.setPortfolioFillRange(.sevenDays)
-        let pf7d = await store.portfolioViewModel()
-        #expect(pf7d.filledTab.rangeSegments.count == 3)
-        #expect(!pf7d.filledTab.daySections.isEmpty)
-        #expect(pf7d.cancelledTab.provenanceSentence == CompletedOrder.cancelledTodayOnlySentence)
-        #expect(pf7d.cancelledTab.hasDayGroups == false)
-        #expect(pf7d.cancelledTab.hasDayFilter == false)
-        #expect(!pf7d.cancelledTab.rows.isEmpty)
+        // Filled and Cancelled are of today only, and of no earlier day.
+        let ofToday = await store.portfolioViewModel()
+        #expect(ofToday.filledTab.daySections.map(\.rows.count) == [3])
+        #expect(ofToday.cancelledTab.provenanceSentence == CompletedOrder.cancelledTodayOnlySentence)
+        #expect(!ofToday.cancelledTab.rows.isEmpty)
 
         _ = store.enterReplay(dayOffset: -2, relativeMinuteET: 780)
         let pfReplay = await store.portfolioViewModel()
-        #expect(pfReplay.cancelledTab.rows.isEmpty)
+        #expect(!pfReplay.isAccountKnown)
+        #expect(pfReplay.positionsTab.rows.isEmpty)
+        #expect(pfReplay.filledTab.daySections.isEmpty && pfReplay.cancelledTab.rows.isEmpty)
         _ = store.returnToLive()
 
         // Portfolio Gallery mode across tabs + arrow-key walk.

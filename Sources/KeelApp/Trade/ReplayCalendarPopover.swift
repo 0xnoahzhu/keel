@@ -2,13 +2,13 @@ import AppKit
 import KeelCore
 import KeelUI
 
-/// Monthly P&L calendar of the replay bar (`PLAN.md` A04, `timeline.html` overlay, `trade-replay-calendar-dark.png`).
+/// The month of the replay bar (`PLAN.md` A04 and A42, `timeline.html` overlay, `trade-replay-calendar-dark.png`).
 ///
-/// `420 pt` wide, Monday to Friday. A cell carries the day's P&L, tinted by its size, `½` on a half day and where the
-/// figure comes from; holidays are outlined, days to come are dimmed. A click enters that day and closes the calendar.
+/// `272 pt` wide, Monday to Friday. A dot marks a day with trades, and its help says how many; `½` stands on a half day,
+/// days to come are dimmed. A click enters that day and closes the calendar.
 @MainActor
 public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
-    public static let bodyWidth: CGFloat = 420
+    public static let bodyWidth: CGFloat = 272
 
     public var viewModel: ReplayCalendarMonthViewModel {
         didSet {
@@ -164,10 +164,10 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
     }
 }
 
-/// The weekday heads, the day cells and the legend of `ReplayCalendarPopover`.
+/// The weekday heads, the day cells and the note about half days of `ReplayCalendarPopover`.
 @MainActor
 final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
-    static let cellHeight: CGFloat = 52
+    static let cellHeight: CGFloat = 30
     static let gap: CGFloat = 4
     private static let headHeight: CGFloat = 15
     private static let legendLineHeight: CGFloat = 16
@@ -251,12 +251,14 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
         Self.headHeight + Self.gap + CGFloat(viewModel.weeks.count) * (Self.cellHeight + Self.gap) + legendHeight(forWidth: width)
     }
 
-    /// The note about the colors: one line, two in the languages that need more words.
-    func legendHeight(forWidth width: CGFloat) -> CGFloat {
-        let text = localizer.string("replayCalendar.legend")
-        let isLong = KeelTypography.measureSingleLine(text, font: KeelTypography.font(.subheadline)).width > width
+    /// The note about half days, in a month that has one.
+    private func legendHeight(forWidth width: CGFloat) -> CGFloat {
+        guard hasHalfDay else { return 0 }
+        let isLong = KeelTypography.measureSingleLine(localizer.string("replayCalendar.legend"), font: KeelTypography.font(.subheadline)).width > width
         return 2 + Self.legendLineHeight * (isLong ? 2 : 1)
     }
+
+    private var hasHalfDay: Bool { viewModel.weeks.joined().contains { $0.cell.isHalfDay } }
 
     private var columnWidth: CGFloat {
         (bounds.width - Self.gap * 4) / 5
@@ -360,6 +362,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
             }
         }
 
+        guard hasHalfDay else { return }
         let legend = localizer.string("replayCalendar.legend")
         let legendAlignment: NSTextAlignment = theme.layoutDirection == .rightToLeft ? .right : .left
         let legendHeight = legendHeight(forWidth: bounds.width)
@@ -388,69 +391,32 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
         let isHoliday = cell.holidayName != nil || !cell.isTradingDay
         var alpha: CGFloat = 1
         if !cell.isInDisplayedMonth { alpha *= 0.45 }
-        if cell.isFuture { alpha *= 0.55 }
 
-        if isHoliday {
-            KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 1, color: theme.line.withAlphaComponent(alpha))
-        } else if day.intensityAlpha > 0 {
-            let tone = (cell.dayPnL ?? 0) >= 0 ? theme.rise : theme.fall
-            KeelDrawing.fillRoundedRect(rect, radius: 6, color: tone.withAlphaComponent(CGFloat(day.intensityAlpha) * alpha))
-        } else {
-            KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.sunk.withAlphaComponent(alpha))
-        }
-
-        if day.isToday {
-            KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 2, color: theme.tint)
-        }
+        if hoveredDayOffset == day.dayOffset, day.isSelectable { KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.hoverOverlay) }
         if day.isCurrentReplayDay {
             KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 2, color: theme.glassInk)
-        } else if hoveredDayOffset == day.dayOffset && day.isSelectable && !day.isToday {
-            KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 1, color: theme.glassSecondaryInk)
+        } else if day.isToday {
+            KeelDrawing.strokeRoundedRect(rect, radius: 6, lineWidth: 2, color: theme.tint)
         }
 
-        let inner = rect.insetBy(dx: 5, dy: 3)
-        let isMirrored = theme.layoutDirection == .rightToLeft
-        let dateInk = isHoliday ? theme.faint : theme.glassInk
+        let ink = isHoliday || cell.isFuture ? theme.faint : theme.glassInk
+        let color = ink.withAlphaComponent(ink.alphaComponent * alpha)
+        let font = KeelTypography.systemFont(ofSize: 12, weight: day.isCurrentReplayDay ? .semibold : .regular)
+        let number = "\(cell.dayOfMonth)"
         KeelTypography.drawSingleLine(
-            "\(cell.dayOfMonth)",
-            in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: 13),
-            font: KeelTypography.systemFont(ofSize: 11, weight: day.isCurrentReplayDay ? .semibold : .medium),
-            color: dateInk.withAlphaComponent(dateInk.alphaComponent * alpha),
-            alignment: isMirrored ? .right : .left
+            number, in: CGRect(x: rect.minX, y: rect.minY + 6, width: rect.width, height: 16), font: font, color: color, alignment: .center
         )
         if cell.isHalfDay {
+            let width = KeelTypography.measureSingleLine(number, font: font).width
             KeelTypography.drawSingleLine(
                 "\u{00BD}",
-                in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: 13),
-                font: KeelTypography.systemFont(ofSize: 11, weight: .semibold),
-                color: theme.glassInk.withAlphaComponent(theme.glassInk.alphaComponent * alpha),
-                alignment: isMirrored ? .left : .right
+                in: CGRect(x: rect.midX + width / 2 + 2, y: rect.minY + 3, width: 14, height: 12),
+                font: KeelTypography.font(.footnote), color: color, alignment: .left
             )
         }
-
-        var lowerEdge = inner.maxY
-        if let source = day.sourceBadge, !source.isEmpty {
-            KeelTypography.drawSingleLine(
-                source,
-                in: CGRect(x: rect.minX + 2, y: lowerEdge - 12, width: rect.width - 7, height: 13),
-                font: KeelTypography.font(.footnote),
-                color: theme.glassSecondaryInk.withAlphaComponent(theme.glassSecondaryInk.alphaComponent * alpha),
-                alignment: isMirrored ? .left : .right
-            )
-            lowerEdge -= 15
-        }
-        if !day.formattedShortPnL.isEmpty {
-            let hasFigure = day.intensityAlpha > 0
-            let ink = hasFigure ? theme.glassInk : theme.glassSecondaryInk
-            KeelTypography.drawSingleLine(
-                day.formattedShortPnL,
-                in: CGRect(x: inner.minX, y: lowerEdge - 15, width: inner.width, height: 15),
-                font: hasFigure
-                    ? KeelTypography.systemFont(ofSize: 12, weight: day.isCurrentReplayDay ? .semibold : .medium)
-                    : KeelTypography.font(.footnote),
-                color: ink.withAlphaComponent(ink.alphaComponent * alpha),
-                alignment: isMirrored ? .left : .right
-            )
+        if day.tradeCount > 0 {
+            theme.tint.withAlphaComponent(alpha).setFill()
+            NSBezierPath(ovalIn: CGRect(x: rect.midX - 2, y: rect.maxY - 7, width: 4, height: 4)).fill()
         }
     }
 }

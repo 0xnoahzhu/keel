@@ -158,14 +158,13 @@ public struct ReplayTimelineEventPin: Sendable, Hashable, Codable, Identifiable 
     public var id: String { event.id }
 }
 
-/// Single weekday cell inside the monthly replay P&L calendar popover (`timeline.js` `calVals`, `FEATURE-SPEC.md` §3).
+/// One weekday in the calendar of the replay (`timeline.js` `calVals`): a dot marks a day with trades.
 public struct ReplayCalendarDayViewModel: Sendable, Hashable, Codable, Identifiable {
     public let cell: ReplayCalendarCell
     /// Calendar days from today's trade date.
     public let dayOffset: Int
-    public let formattedShortPnL: String
-    public let intensityAlpha: Double
-    public let sourceBadge: String?
+    /// Trades of the history on that trade date; today, the fills since midnight.
+    public let tradeCount: Int
     public let isToday: Bool
     public let isCurrentReplayDay: Bool
     public let isSelectable: Bool
@@ -174,7 +173,7 @@ public struct ReplayCalendarDayViewModel: Sendable, Hashable, Codable, Identifia
     public var id: Int { dayOffset }
 }
 
-/// Monthly P&L calendar popover view model (`timeline.calendar`, `timeline.js` `calVals`).
+/// The month that the calendar of the replay shows (`timeline.calendar`, `timeline.js` `calVals`).
 public struct ReplayCalendarMonthViewModel: Sendable, Hashable, Codable {
     public let year: Int
     public let month: Int
@@ -182,21 +181,6 @@ public struct ReplayCalendarMonthViewModel: Sendable, Hashable, Codable {
     public let canAdvanceToNextMonth: Bool
     public let weekdayHeaders: [String]
     public let weeks: [[ReplayCalendarDayViewModel]]
-}
-
-/// Recent trading-day row for quick replay switching (`timeline.js` `daysVals`).
-public struct ReplayRecentDayItem: Sendable, Hashable, Codable, Identifiable {
-    public let tradeDayOffset: Int
-    public let label: String
-    public let subtitle: String?
-    public let formattedPnL: String
-    public let isPositivePnL: Bool
-    /// False for a day whose fills or prices are not known: its P&L is `—`.
-    public let isPnLKnown: Bool
-    public let sourceShortMark: String
-    public let isCurrent: Bool
-
-    public var id: Int { tradeDayOffset }
 }
 
 /// Immutable presentation snapshot of the 24-hour Day Replay bar (`timeline.js` `vals`).
@@ -209,7 +193,6 @@ public struct ReplayTimelineViewModel: Sendable, Hashable, Codable {
     public let isDayPnLKnown: Bool
     public let eventsCountText: String
     public let timeLabelET: String
-    public let liveOrBackButtonTitle: String
     public let isPlaying: Bool
     public let speed: ReplaySpeed
     public let isCollapsed: Bool
@@ -221,7 +204,6 @@ public struct ReplayTimelineViewModel: Sendable, Hashable, Codable {
     public let sessionBands: [ReplaySessionBand]
     public let pnlCurvePoints: [ChartPoint]
     public let eventPins: [ReplayTimelineEventPin]
-    public let recentDays: [ReplayRecentDayItem]
 }
 
 /// Serializable state slice of `ReplayEngine`.
@@ -284,14 +266,12 @@ public protocol ReplayDataSource: AnyObject {
     func replayAccount(at moment: ReplayMoment) -> ReplayAccountPoint?
     func replayPositions(at moment: ReplayMoment) -> [Position]?
     func replayQuote(symbol: String, at moment: ReplayMoment) -> Quote?
-    /// The P&L of the whole trade date, today's so far.
-    func replayDayPnL(on tradeDate: TradeDate) -> Double?
     /// The day P&L at each of `minutes`, counted from midnight of `tradeDate`.
     func replayDayPnLCurve(on tradeDate: TradeDate, minutes: [Int]) -> [Double?]
     /// The marks of a trade date, oldest first.
     func replayEvents(on tradeDate: TradeDate) -> [ReplayTimelineEvent]
-    /// Who the fills of a trade date came from; `nil` when they are not known.
-    func replayDaySource(of tradeDate: TradeDate) -> DataSourceTag?
+    /// The trades that Keel knows of a trade date: those of the history, and the fills of today.
+    func replayTradeCount(on tradeDate: TradeDate) -> Int
 }
 
 /// Deterministic 24-hour Day Replay state machine (`FEATURE-SPEC.md` §3 & §8, `HOURS-SPEC.md` §1 & §3, `timeline.js`, `core.js`).
@@ -308,8 +288,6 @@ public final class ReplayEngine {
     public var source: (any ReplayDataSource)?
     /// Called after the replayed trade date changed, or the replay began or ended.
     public var onTradeDateChange: (@MainActor () -> Void)?
-    /// Called with the trade date that ended, after the 8:00 PM roll.
-    public var onLiveTradeDateChange: (@MainActor (TradeDate) -> Void)?
     private var liveNowRelativeMinuteET: Int
 
     public init(initialState: ReplayState = ReplayState(), now: Date) {
@@ -361,14 +339,10 @@ public final class ReplayEngine {
         let tradeDate = SessionSchedule.usEquities.tradeDate(at: date)
         let relMinute = wall.calendarDate.calendarDays(from: tradeDate) * 1_440 + wall.minuteOfDay
         let clampedLive = min(ReplayAxis.defaultEndMinuteET, max(-360, relMinute))
-        let previous = liveTradeDate
         liveNowRelativeMinuteET = clampedLive
         liveTradeDate = tradeDate
         if !state.isReplaying {
             state.relativeMinuteET = clampedLive
-        }
-        if tradeDate > previous {
-            onLiveTradeDateChange?(previous)
         }
     }
 
@@ -665,7 +639,7 @@ public final class ReplayEngine {
         }
 
         let dayPnL: Double? = isToday && !state.isReplaying
-            ? (liveDayPnL ?? source?.replayDayPnL(on: day))
+            ? liveDayPnL
             : replayedAccount().dayPnL
         let knownDayPnL = dayPnL.flatMap { $0.isFinite ? $0 : nil }
 
@@ -678,34 +652,6 @@ public final class ReplayEngine {
         let futureStart = isToday ? axis.xPosition(forRelativeMinute: liveNowRelativeMinuteET, trackWidth: safeW) : nil
 
         let dayNames = WorkspaceDayNames(language: localizer.language)
-        let calendar = calendar
-        let recentDays: [ReplayRecentDayItem] = calendar.tradingDays(count: 7, endingAt: liveTradeDate).reversed().map { date in
-            let isLiveDay = date == liveTradeDate
-            let info = calendar.dayInfo(for: date)
-            let pnl = isLiveDay && !state.isReplaying
-                ? (liveDayPnL ?? source?.replayDayPnL(on: date))
-                : source?.replayDayPnL(on: date)
-            let mark: String
-            switch isLiveDay ? .ibGateway : source?.replayDaySource(of: date) {
-            case .ibGateway: mark = "IB"
-            case .recordedByKeel: mark = "Keel"
-            case .ibStatement: mark = localizer.string("replay.sourceStmtShort")
-            case nil: mark = ""
-            }
-            return ReplayRecentDayItem(
-                tradeDayOffset: date.calendarDays(from: liveTradeDate),
-                label: isLiveDay ? localizer.string("replay.live") : dayNames.translated(info.label),
-                subtitle: isLiveDay
-                    ? localizer.format("replay.todayDate", dayNames.translated(info.shortLabel))
-                    : nil,
-                formattedPnL: KeelFormat.signed(pnl, decimals: 0),
-                isPositivePnL: (pnl ?? 0) >= 0,
-                isPnLKnown: pnl != nil,
-                sourceShortMark: mark,
-                isCurrent: isLiveDay ? !state.isReplaying || day == date : state.isReplaying && day == date
-            )
-        }
-
         return ReplayTimelineViewModel(
             moment: m,
             axis: axis,
@@ -715,9 +661,6 @@ public final class ReplayEngine {
             isDayPnLKnown: knownDayPnL != nil,
             eventsCountText: evText,
             timeLabelET: m.formattedTimeET,
-            liveOrBackButtonTitle: m.isLive
-                ? localizer.string("replay.live")
-                : localizer.string("replay.backToToday"),
             isPlaying: state.isPlaying,
             speed: state.speed,
             isCollapsed: state.isCollapsed,
@@ -730,96 +673,49 @@ public final class ReplayEngine {
             futureRegionStartX: futureStart,
             sessionBands: bands,
             pnlCurvePoints: curvePoints,
-            eventPins: pins,
-            recentDays: recentDays
+            eventPins: pins
         )
     }
 
-    /// Builds the monthly P&L calendar popover view model (`timeline.js` `calVals`).
+    /// The month of the replay's calendar (`timeline.js` `calVals`).
     public func calendarViewModel(localizer: Localizer = .english) -> ReplayCalendarMonthViewModel {
-        let phraseBook = PhraseBook(localizer: localizer)
         let dayNames = WorkspaceDayNames(language: localizer.language)
         let calendar = calendar
         let live = ReplayCalendarMonth(of: liveTradeDate)
         let shown = state.calendarMonth ?? live
-        let grid = calendar.replayCalendar(year: shown.year, month: shown.month, dayPnLByDate: [:]).flatMap { $0 }
-        var pnlByDate: [TradeDate: Double] = [:]
-        for cell in grid where cell.isTradingDay && cell.tradeDate <= liveTradeDate {
-            pnlByDate[cell.tradeDate] = source?.replayDayPnL(on: cell.tradeDate)
-        }
-        let rawWeeks = calendar.replayCalendar(year: shown.year, month: shown.month, dayPnLByDate: pnlByDate)
-        let maxAbs = max(1.0, pnlByDate.values.map(abs).max() ?? 1.0)
-
         let activeDate = shownTradeDate
-        var weekdayRows: [[ReplayCalendarDayViewModel]] = []
-        for week in rawWeeks where week.count >= 6 {
-            let monToFri = Array(week[1...5])
-            guard monToFri.contains(where: \.isInDisplayedMonth) else { continue }
-            let mapped = monToFri.map { cell -> ReplayCalendarDayViewModel in
-                let isPast = cell.tradeDate <= liveTradeDate
-                let hasRecord = (cell.dayPnL != nil && isPast && cell.isTradingDay)
-                let pnlValue = cell.dayPnL ?? 0.0
-                let shortPnL: String
-                if hasRecord {
-                    if abs(pnlValue) >= 1_000.0 {
-                        let sign = pnlValue > 0 ? "+" : (pnlValue < 0 ? KeelFormat.minusSign : "")
-                        shortPnL = "\(sign)\(KeelFormat.decimal(abs(pnlValue) / 1_000.0, decimals: 1))K"
+        let weekdayRows = calendar.replayCalendar(year: shown.year, month: shown.month)
+            .filter { $0.count >= 6 }.map { Array($0[1...5]) }
+            .filter { $0.contains(where: \.isInDisplayedMonth) }
+            .map { week in
+                week.map { cell -> ReplayCalendarDayViewModel in
+                    let isPast = cell.tradeDate <= liveTradeDate
+                    let isSelectable = cell.isTradingDay && isPast
+                    let trades = isSelectable ? source?.replayTradeCount(on: cell.tradeDate) ?? 0 : 0
+                    let tip: String
+                    if let holiday = cell.holidayName {
+                        tip = localizer.format("replay.marketsClosed", holiday)
+                    } else if !cell.isTradingDay {
+                        tip = ""
+                    } else if !isPast {
+                        tip = localizer.string("replay.notTradedYet")
                     } else {
-                        shortPnL = KeelFormat.signed(pnlValue, decimals: 0)
+                        let day = dayNames.translated(calendar.dayInfo(for: cell.tradeDate).label)
+                        let counted = trades == 0 ? nil : HistoryWords(localizer: localizer).count(trades)
+                        let first = [day, counted].compactMap { $0 }.joined(separator: " \u{00B7} ")
+                        tip = cell.isHalfDay ? "\(first). \(localizer.string("replay.halfDayCloses"))" : first
                     }
-                } else if cell.holidayName != nil {
-                    shortPnL = ""
-                } else if cell.isTradingDay && isPast {
-                    shortPnL = localizer.string("replay.noRecord")
-                } else {
-                    shortPnL = ""
+                    return ReplayCalendarDayViewModel(
+                        cell: cell,
+                        dayOffset: cell.tradeDate.calendarDays(from: liveTradeDate),
+                        tradeCount: trades,
+                        isToday: cell.tradeDate == liveTradeDate,
+                        isCurrentReplayDay: state.isReplaying && cell.tradeDate == activeDate,
+                        isSelectable: isSelectable,
+                        tooltip: tip
+                    )
                 }
-
-                let alpha = hasRecord ? (((0.10 + 0.45 * abs(pnlValue) / maxAbs) * 100.0).rounded() / 100.0) : 0.0
-                let info = (cell.isTradingDay && isPast) ? calendar.dayInfo(for: cell.tradeDate) : nil
-                let daySource = info.flatMap { source?.replayDaySource(of: $0.tradeDate) }
-                let srcBadge = (daySource == .ibStatement) ? phraseBook.statement : nil
-
-                let tip: String
-                if let holiday = cell.holidayName {
-                    tip = localizer.format("replay.marketsClosed", holiday)
-                } else if !cell.isTradingDay {
-                    tip = ""
-                } else if !isPast {
-                    tip = localizer.string("replay.notTradedYet")
-                } else {
-                    var parts: [String] = []
-                    if let info {
-                        let dayLabel = dayNames.translated(info.label)
-                        if hasRecord {
-                            parts.append("\(dayLabel): \(localizer.string("peek.word.dayPnL")) \(KeelFormat.signed(pnlValue, decimals: 2))")
-                        } else {
-                            parts.append("\(dayLabel): \(localizer.string("replay.noRecord"))")
-                        }
-                    }
-                    if cell.isHalfDay {
-                        parts.append(localizer.string("replay.halfDayCloses"))
-                    }
-                    if let daySource {
-                        parts.append("\(daySource.label): \(daySource.note)")
-                    }
-                    tip = parts.joined(separator: ". ")
-                }
-
-                return ReplayCalendarDayViewModel(
-                    cell: cell,
-                    dayOffset: cell.tradeDate.calendarDays(from: liveTradeDate),
-                    formattedShortPnL: shortPnL,
-                    intensityAlpha: alpha,
-                    sourceBadge: srcBadge,
-                    isToday: cell.tradeDate == liveTradeDate,
-                    isCurrentReplayDay: state.isReplaying && cell.tradeDate == activeDate,
-                    isSelectable: cell.isTradingDay && isPast,
-                    tooltip: tip
-                )
             }
-            weekdayRows.append(mapped)
-        }
 
         return ReplayCalendarMonthViewModel(
             year: shown.year,

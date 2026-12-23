@@ -132,6 +132,13 @@ public actor TradeHistoryStore {
 
     // MARK: - Questions
 
+    /// The accounts that have statements, the one of the last import first.
+    public func accounts() throws -> [String] {
+        try database.use { connection in
+            try connection.rows("SELECT account FROM statement GROUP BY account ORDER BY max(imported) DESC, max(id) DESC", []) { $0.text(0) }
+        }
+    }
+
     /// Newest first.
     public func trades(account: String) throws -> [RecordedTrade] {
         try database.use { connection in

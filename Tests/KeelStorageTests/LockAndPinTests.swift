@@ -511,7 +511,6 @@ struct LockAndPinTests {
         let settingsStore = SettingsStore(diskStore: diskStore, undoStack: undoStack)
         let watchlistStore = WatchlistStore(diskStore: diskStore, undoStack: undoStack)
         let notificationStore = NotificationStore(diskStore: diskStore, undoStack: undoStack)
-        let orderLedger = try OrderLedger(diskStore: diskStore, accountId: "DU0000000")
         let lockSymbolList = LockSymbolList(diskStore: diskStore, undoStack: undoStack)
 
         let lockManager = LockManager(
@@ -576,19 +575,6 @@ struct LockAndPinTests {
             createdAt: clock.now
         )
         try await diskStore.saveAlerts([sampleAlert])
-        _ = try await orderLedger.recordExecution(
-            try OrderExecution(
-                execId: "EX-T08-1",
-                orderId: 601,
-                accountId: "DU0000000",
-                contract: nvdaStock,
-                side: .buy,
-                quantity: 100,
-                price: 184.35,
-                venue: "NASDAQ",
-                timestamp: clock.now
-            )
-        )
 
         // Populate `caches/` and `logs/`.
         try await diskStore.cacheContract(nvdaStock, timeZoneId: "US/Eastern", at: clock.now)
@@ -648,16 +634,13 @@ struct LockAndPinTests {
         #expect(try await settingsStore.current().launchPage == .portfolio)
         #expect(try await settingsStore.current().autoLockTimeout == .minutes15)
 
-        // Preserved `data/` files (`watchlists.json`, `alerts.json`, `notifications.json`, `lock-symbols.json`, `ledger/`) remain intact!
+        // Preserved `data/` files (`watchlists.json`, `alerts.json`, `notifications.json`, `lock-symbols.json`) remain intact!
         let survivingWatchlists = try await WatchlistStore(diskStore: diskStore).load()
         #expect(survivingWatchlists.lists.contains { $0.id == customList.id && $0.symbols == ["NVDA", "TSM"] })
         #expect(try await diskStore.loadAlerts()?.map(\.id) == ["a-reset-survive"])
         #expect(try await NotificationStore(diskStore: diskStore).load().map(\.id) == ["n-reset-survive"])
         let survivingLockSymbols = try await LockSymbolList(diskStore: diskStore).load()
         #expect(survivingLockSymbols.userSymbols.map(\.symbol) == ["AMD", "SPY", "BRK B"])
-        let survivingFills = try await OrderLedger(diskStore: diskStore, accountId: "DU0000000")
-            .allExecutions(currentTradeDate: .canonicalMockToday)
-        #expect(survivingFills.map(\.execId) == ["EX-T08-1"])
     }
 
     // MARK: - 6. LockSymbolList: 9 Built-In, 20-Cap, BRK.B->BRK B, NVDA Fallback, Offline Guard, & Undo/Redo

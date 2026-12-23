@@ -493,7 +493,7 @@ struct UsingOrdersTests {
             #expect(await user.waits { user.store.effectivePositions.filter { $0.contract.symbol == "NVDA" }.count == 5 })
             let after = await user.broker.accountFigures()
             #expect(abs(after.initialMargin - before.initialMargin - said) < 6, "\(after.initialMargin - before.initialMargin) \(said)")
-            let paid = await user.broker.executions(lastNDays: 1).filter { $0.contract.kind == .option }.reduce(0) { $0 + ($1.commission ?? 0) }
+            let paid = await user.broker.executions().filter { $0.contract.kind == .option }.reduce(0) { $0 + ($1.commission ?? 0) }
             #expect(abs(paid - 2.60) < 0.001)
         }
     }

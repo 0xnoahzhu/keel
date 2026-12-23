@@ -91,8 +91,6 @@ public struct PhraseBook: Sendable, Hashable {
     public var estimate: String { localizer.string("phrase.estimate") }
     public var todayFromIBKR: String { localizer.string("phrase.todayFromIBKR") }
     public var ibGateway: String { localizer.string("phrase.ibGateway") }
-    public var recorded: String { localizer.string("phrase.recorded") }
-    public var statement: String { localizer.string("phrase.ibStatement") }
     public var cancelledTodayOnly: String { localizer.string("phrase.cancelledTodayOnly") }
     public var delayed: String { localizer.string("phrase.delayed") }
     public var delayed15To20Min: String { localizer.string("phrase.delayed15To20Min") }
@@ -329,17 +327,6 @@ public struct PhraseBook: Sendable, Hashable {
         case .extended: return localizer.string("hours.choice.extended")
         case .early: return localizer.string("hours.choice.early")
         case .earlyDay: return localizer.string("hours.choice.earlyDay")
-        }
-    }
-
-    public func dataSourceLabel(_ tag: DataSourceTag, isToday: Bool = false) -> String {
-        switch tag {
-        case .ibGateway:
-            return isToday ? todayFromIBKR : ibGateway
-        case .recordedByKeel:
-            return recorded
-        case .ibStatement:
-            return statement
         }
     }
 

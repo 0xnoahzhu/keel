@@ -12,7 +12,7 @@ struct FillsOfTheDayTests {
             contract: contract, side: side, quantity: quantity, price: price, venue: "NASDAQ",
             timestamp: today.easternDate(hour: 10, minute: 15),
             // What the broker gives a fill of today: no day away from the day it arrived on.
-            tradeDayOffset: 0, commission: 1, realizedPnL: realized, source: .ibGateway
+            tradeDayOffset: 0, commission: 1, realizedPnL: realized
         )
     }
 

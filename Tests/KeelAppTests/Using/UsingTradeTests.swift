@@ -228,7 +228,7 @@ struct UsingTradeTests {
             try await user.click(.named("Semiconductors lead", in: NewsReaderView.self))
             #expect(await user.nowSees("Back"))
             try await user.click("Previous trading day")
-            #expect(await user.nowSees(.named("Back to Today", in: ReplayTimelineBarView.self)))
+            #expect(await user.nowSees("Back to Today"))
             try await user.click("Back to Today")
             await user.store.selectSymbol("NDX", page: .trade, tradeSubView: .chart)
             #expect(await user.nowSees("Show QQQ"))
@@ -410,8 +410,11 @@ struct UsingTradeTests {
             try await user.chooses("View", "Trade")
             try await user.click(.view(user.controller.tradePageViewController.replayTimelineBarView.dateButton))
             #expect(await user.nowSees(.kind(ReplayCalendarPopover.self)))
-            try await user.click(.at(336, 202))  // the month before
-            try await user.click(.at(674, 441))  // a day of it
+            let calendar = user.controller.tradePageViewController.replayTimelineBarView.calendarPopover
+            try await user.click(.view(calendar.previousMonthButton))
+            #expect(await user.waits { calendar.viewModel.month == 11 })
+            let friday = try #require(calendar.monthView.cellFrame(forDayOffset: -7)), month = calendar.monthView.bounds
+            try await user.click(Spot.view(calendar.monthView).part(friday.midX / month.width, friday.midY / month.height))
             #expect(await user.nowMisses(.kind(ReplayCalendarPopover.self)))
             let start = user.store.replayEngine.moment
             #expect(start.tradeDayOffset < 0)
@@ -503,7 +506,8 @@ struct UsingTradeTests {
             await user.settle()
             for tab in ["News", "Facts", "Activity"] {
                 try await user.click(.named(tab))
-                try await look(tab)
+                // The orders and fills of today have room in the large window.
+                try await look(tab, atLeast: isLarge && tab == "Activity" ? 0 : 1)
             }
             await user.press("o", .command)
             #expect(await user.nowSees(.kind(OptionChainTableView.self)))
@@ -714,7 +718,7 @@ struct UsingTradeTests {
 
     @Test("T22: Replay This Moment in a selected row of Activity stands beside where the row comes from")
     func activityBesideScrollBar() async throws {
-        try await AppUser.opensKeel { user in
+        try await AppUser.opensKeel(width: 960, height: 600) { user in
             await user.press("2", .command)
             try await user.click("Activity")
             let activity = try #require(try await user.finds(.kind(SymbolActivityView.self)).view as? SymbolActivityView)

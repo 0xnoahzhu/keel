@@ -116,12 +116,15 @@ struct FilesOfEarlierVersionsTests {
         #expect(try await store.lockSymbolList.load().userSymbols.map(\.symbol) == ["AMD", "SPY"])
         #expect(store.alertEngineState.rules.map(\.id).sorted() == ["a1", "a2"])
         #expect(store.notificationEntries.contains { $0.id == "n2" } && store.notificationEntries.contains { $0.id == "n5" })
-        #expect(try await store.orderLedger.allExecutions(currentTradeDate: TradeDate(year: 2026, month: 12, day: 4)).contains { $0.id == "f1" })
         #expect(await store.diskStore.takeKeptFileNotices().isEmpty)
         #expect(!store.notificationEntries.contains { $0.id.hasPrefix("kept-files") })
         let names = FileManager.default.enumerator(atPath: root.path)?.compactMap { $0 as? String } ?? []
         #expect(!names.contains { $0.contains(".damaged-") })
         await store.shutdown()
+        // What is no longer read is left where it is: the record of fills Keel kept, and the choices that went with it.
+        for file in Self.files where file.path.contains("ledger") {
+            #expect(try Data(contentsOf: root.appendingPathComponent(file.path)) == Data((file.text + (file.path.hasSuffix("jsonl") ? "\n" : "")).utf8))
+        }
     }
 
     @Test("A wait after wrong PINs that was written without the second clock still holds")

@@ -535,8 +535,7 @@ struct DomainModelTests {
             session: "regular",
             tradeDayOffset: 0,
             commission: 0.50,
-            realizedPnL: 400.00,
-            source: .ibGateway
+            realizedPnL: 400.00
         )
         try assertRoundTrip(fill)
 

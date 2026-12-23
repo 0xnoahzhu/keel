@@ -47,7 +47,7 @@ struct A19BrokerDataTests {
         }
 
         var details: TradeDetailViewModel {
-            store.tradeDetailViewModelImmediate(box: ChartBox(x: 0, y: 0, width: 900, height: 420), fillGroups: [])
+            store.tradeDetailViewModelImmediate(box: ChartBox(x: 0, y: 0, width: 900, height: 420))
         }
 
         func step() async {

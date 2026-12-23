@@ -404,7 +404,7 @@ struct IBBrokerTruthTests {
         }
         #expect(corrected.execId != first.execId && corrected.orderId == order.orderId)
         #expect(await rig.log.since(start).count { if case .executionRecorded = $0 { true } else { false } } == 1, "Told as new only once.")
-        #expect(await rig.broker.executions(lastNDays: 1).count { $0.orderId == order.orderId } == 1)
+        #expect(await rig.broker.executions().count { $0.orderId == order.orderId } == 1)
         await rig.end()
     }
 }

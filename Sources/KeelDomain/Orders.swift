@@ -1316,7 +1316,7 @@ public struct OrderGroup: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
-/// Trade execution fill joined with its commission/realized P&L report and honest data-source provenance.
+/// Trade execution fill joined with its commission/realized P&L report.
 public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let execId: String
@@ -1335,7 +1335,6 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
     public let realizedPnL: Double?
     public let isLiquidation: Bool
     public let pendingPriceRevision: Bool
-    public let source: DataSourceTag
 
     public init(
         id: String? = nil,
@@ -1354,8 +1353,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         commission: Double? = nil,
         realizedPnL: Double? = nil,
         isLiquidation: Bool = false,
-        pendingPriceRevision: Bool = false,
-        source: DataSourceTag = .ibGateway
+        pendingPriceRevision: Bool = false
     ) throws(DomainScopeError) {
         let validatedAccountId = try AccountMode.validateAccountId(accountId)
         guard contract.isTradable else {
@@ -1384,11 +1382,18 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         self.realizedPnL = Self.sanitizeWireDouble(realizedPnL)
         self.isLiquidation = isLiquidation
         self.pendingPriceRevision = pendingPriceRevision
-        self.source = source
     }
 
     public var sessionKind: SessionKind? {
         session.flatMap(SessionKind.init(rawValue:))
+    }
+
+    /// The id of the fill without the number of its correction (`0000e1a7.67501234.01.02`): the same for every report about one fill.
+    public var fillId: String {
+        let whole = execId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let parts = whole.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts[3].count == 2, parts[3].allSatisfy(\.isNumber) else { return whole }
+        return parts.prefix(3).joined(separator: ".")
     }
 
     private static func sanitizeWireDouble(_ value: Double?) -> Double? {
@@ -1415,8 +1420,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
             commission: try container.decodeIfPresent(Double.self, forKey: .commission),
             realizedPnL: try container.decodeIfPresent(Double.self, forKey: .realizedPnL),
             isLiquidation: try container.decodeIfPresent(Bool.self, forKey: .isLiquidation) ?? false,
-            pendingPriceRevision: try container.decodeIfPresent(Bool.self, forKey: .pendingPriceRevision) ?? false,
-            source: try container.decode(DataSourceTag.self, forKey: .source)
+            pendingPriceRevision: try container.decodeIfPresent(Bool.self, forKey: .pendingPriceRevision) ?? false
         )
     }
 }

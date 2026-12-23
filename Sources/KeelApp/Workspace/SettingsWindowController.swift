@@ -3,7 +3,6 @@ import KeelCore
 import KeelDomain
 import KeelStorage
 import KeelUI
-import UniformTypeIdentifiers
 
 /// Six-pane `Settings` auxiliary window (`⌘,`, `720 × 520`; `PLAN.md` A09, `GLASS-KIT.md` R7, `settings.html`/`settings.css`/`settings.js`).
 ///
@@ -131,11 +130,6 @@ public final class SettingsWindowController: NSWindowController {
     /// Scrolls a named section (`"strip.symbols"`, `"lockStocks"`, etc.) into view inside the active Settings pane.
     public func scrollToSection(id: String) {
         cardView.scrollToSection(id: id)
-    }
-
-    /// Imports an IB Flex XML or Activity CSV statement string directly (`Connection` pane).
-    public func importStatementContent(_ content: String) async {
-        await viewModel.importStatement(content)
     }
 }
 
@@ -412,9 +406,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
                 onOpenPopUpMenu: { [weak self] options, button in
                     guard let self else { return }
                     self.presentPopUpMenu(options: options, at: button.convert(button.bounds, to: self))
-                },
-                onImportFileRequested: { [weak self] in
-                    self?.promptStatementImportIfInteractive()
                 }
             )
 
@@ -602,23 +593,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         self.popUpMenuHost = nil
         popUpMenuOverlay = nil
         return true
-    }
-
-    private func promptStatementImportIfInteractive() {
-        guard window != nil, !OffscreenRenderer.isRenderingOffscreen else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.xml, .commaSeparatedText, .plainText]
-        if panel.runModal() == .OK,
-           let url = panel.url {
-            // A file that is no text is one that Keel cannot read, and the row says so.
-            let content = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-            Task { @MainActor in
-                await self.viewModel.importStatement(content)
-            }
-        }
     }
 
     override func layout() {
@@ -1066,7 +1040,6 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
     let viewModel: SettingsViewModel
     let onUserActivity: () -> Void
     let onOpenPopUpMenu: ([SettingsOption], KeelPopUpButton) -> Void
-    let onImportFileRequested: () -> Void
 
     var theme: KeelTheme {
         didSet {
@@ -1100,8 +1073,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         viewModel: SettingsViewModel,
         theme: KeelTheme,
         onUserActivity: @escaping () -> Void,
-        onOpenPopUpMenu: @escaping ([SettingsOption], KeelPopUpButton) -> Void,
-        onImportFileRequested: @escaping () -> Void
+        onOpenPopUpMenu: @escaping ([SettingsOption], KeelPopUpButton) -> Void
     ) {
         self.rows = rows
         self.isHighlighted = isHighlighted
@@ -1109,7 +1081,6 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         self.theme = theme
         self.onUserActivity = onUserActivity
         self.onOpenPopUpMenu = onOpenPopUpMenu
-        self.onImportFileRequested = onImportFileRequested
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         buildRowControls()
@@ -1326,12 +1297,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                     onAction: { [weak self] in
                         guard let self, case .button(let spec) = self.rows[rowIndex].control else { return }
                         self.onUserActivity()
-                        if spec.command == .importStatement {
-                            self.onImportFileRequested()
-                        } else {
-                            Task { @MainActor in
-                                await self.viewModel.perform(spec.command)
-                            }
+                        Task { @MainActor in
+                            await self.viewModel.perform(spec.command)
                         }
                     }
                 )
@@ -1349,8 +1316,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
     private func controlWidth(for entry: RowLayoutEntry) -> CGFloat {
         guard let v = entry.primaryView else { return 0 }
         switch entry.row.control {
-        case .field(let fs):
-            return fs.field == .flexQueryId ? 110 : 96
+        case .field:
+            return 96
         case .meter:
             return 120
         case .toggle:

@@ -174,7 +174,7 @@ private struct LockBarsCacheEnvelope: Sendable, Codable {
 /// Configurable-root disk persistence actor implementing the `LOCK-SPEC.md` §5 / `PLAN.md` §1.5 storage split.
 ///
 /// - `data/` (`watchlists.json`, `alerts.json`, `notifications.json`, `lock-symbols.json`,
-///   `ledger/<account>/fills.jsonl`, `ledger/held-option-bars/`) survives **Forgot PIN? -> Reset Keel**.
+///   `ledger/held-option-bars/`) survives **Forgot PIN? -> Reset Keel**.
 /// - `config/settings.json`, `caches/{contracts,market-rules,lock-bars}.json`, and `logs/keel.log` are wiped by `resetConfigurationAndCaches()`.
 /// - Every write stages a temporary file inside the target folder and atomically replaces the destination without touching paths outside `rootDirectory`.
 public actor DiskStore {
@@ -307,26 +307,6 @@ public actor DiskStore {
 
     public nonisolated var logFileURL: URL {
         logsDirectory.appendingPathComponent("keel.log", isDirectory: false)
-    }
-
-    public nonisolated func ledgerDirectory(forAccountId accountId: String) throws(StorageError) -> URL {
-        let validated: String
-        do {
-            validated = try AccountMode.validateAccountId(accountId)
-        } catch {
-            throw .invalidAccountId(accountId)
-        }
-        return ledgerRootDirectory.appendingPathComponent(validated, isDirectory: true)
-    }
-
-    public nonisolated func fillsLedgerFileURL(forAccountId accountId: String) throws(StorageError) -> URL {
-        try ledgerDirectory(forAccountId: accountId)
-            .appendingPathComponent("fills.jsonl", isDirectory: false)
-    }
-
-    public nonisolated func knownTradeDatesFileURL(forAccountId accountId: String) throws(StorageError) -> URL {
-        try ledgerDirectory(forAccountId: accountId)
-            .appendingPathComponent("known-dates.json", isDirectory: false)
     }
 
     // MARK: - Reset Keel Wipe (`LOCK-SPEC.md` §5)

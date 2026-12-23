@@ -56,6 +56,8 @@ struct UsingPortfolioTests {
     @Test("C8: Open Option Chain of a held option opens it at the expiry and the row of the contract", arguments: [900.0, 600])
     func chainOpensAtPosition(height: Double) async throws {
         try await AppUser.opensKeel(width: height == 600 ? 960 : 1440, height: height) { user in
+            // The last rows lie below the edge of a small window.
+            if height == 600 { try await user.scroll(over: .row("SPY", in: PortfolioTableView.self), down: 200) }
             try await user.rightClick(.row("TSLA Dec 18 340 Put", in: PortfolioTableView.self))
             #expect(await user.nowSees(.row("Open TSLA Option Chain")))
             await user.press(.up)
@@ -287,7 +289,7 @@ struct UsingPortfolioTests {
             #expect(user.store.replayEngine.moment.calendarMinuteET == 10 * 60 + 22)
 
             await user.press("1", .command)
-            try await user.click("Filled 3")
+            try await user.click("Filled 2")
             try await user.rightClick(.row("AMD", in: PortfolioTableView.self))
             try await user.click(.row("Replay This Moment", in: KeelMenuView.self))
             #expect(await user.waits { user.store.navigation.page == .trade })
@@ -579,7 +581,7 @@ struct UsingPortfolioTests {
     func replayTagHasRoom(width: Double, height: Double) async throws {
         try await AppUser.opensKeel(width: width, height: height) { user in
             await user.press("2", .command)
-            try await user.chooses("Trade", "Previous Trading Day")
+            #expect(user.store.enterReplay(dayOffset: 0, relativeMinuteET: 800))
             await user.press("1", .command)
             for isPreviewOpen in [false, true] {
                 if isPreviewOpen {

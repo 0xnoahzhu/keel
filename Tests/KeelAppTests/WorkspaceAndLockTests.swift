@@ -84,8 +84,8 @@ struct WorkspaceAndLockTests {
         await store.shutdown()
     }
 
-    @Test("Settings 6 panes mark main window inactive (R7), reorder Market Strip chips by drag and ⌘←/⌘→, change PIN, and import Flex XML")
-    func settingsSixPanesInactiveMainWindowMarketStripReorderPinSheetAndStatementImport() async throws {
+    @Test("Settings 6 panes mark main window inactive (R7), reorder Market Strip chips by drag and ⌘←/⌘→, and change the PIN")
+    func settingsSixPanesInactiveMainWindowMarketStripReorderAndPinSheet() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         let clock = TestClock()
         let (store, tempDir) = try await KeelStore.makeInMemoryTestStore(clock: clock)
@@ -169,35 +169,6 @@ struct WorkspaceAndLockTests {
         let changed = await pinSheet.submitNow()
         #expect(changed)
         #expect(settingsCtrl.viewModel.pinForm == nil)
-
-        // Connection pane: offline statement import (no Flex Web Service token or network per `RULES.md` Rule 13).
-        settingsCtrl.viewModel.choosePane(.connection)
-        let flexXML = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <FlexQueryResponse queryName="KeelTrades" type="AF">
-          <FlexStatements count="1">
-            <FlexStatement accountId="DU0000000" fromDate="20261110" toDate="20261113">
-              <Trades>
-                <Trade accountId="DU0000000" assetCategory="STK" currency="USD" symbol="MSFT" listingExchange="NASDAQ" exchange="NASDAQ" levelOfDetail="EXECUTION" ibExecID="0000e1a7.67509001.01" ibOrderID="901" buySell="BUY" quantity="50" tradePrice="450.41" ibCommission="-1.00" fifoPnlRealized="0" openCloseIndicator="O" dateTime="20261111;101400" />
-              </Trades>
-            </FlexStatement>
-          </FlexStatements>
-        </FlexQueryResponse>
-        """
-        await settingsCtrl.importStatementContent(flexXML)
-        let importRow = settingsCtrl.viewModel.sections
-            .compactMap { section -> [SettingsRow]? in
-                guard case .rows(let rows) = section.content else { return nil }
-                return rows
-            }
-            .flatMap { $0 }
-            .first { $0.id == "statements.import" }
-        let control = try #require(importRow?.control)
-        if case .button(let btn) = control {
-            #expect(btn.text == "1 fill added")
-        } else {
-            Issue.record("Expected statements.import button row")
-        }
 
         await winCtrl.lockScreenCoverView.stop()
         await store.shutdown()

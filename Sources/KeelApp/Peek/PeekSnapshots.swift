@@ -47,8 +47,6 @@ public enum PeekSnapshots {
         SnapshotCase(name: "peek-fill") { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.filled)
-            ctx.store.setPortfolioFillRange(.today)
-            await ctx.windowController.portfolioPageViewController.refreshFromLedger()
             ctx.store.setSelection(.fill(id: "f1"))
             ctx.store.openPeek()
         },
@@ -96,32 +94,12 @@ public enum PeekSnapshots {
             ctx.store.openPeek()
         },
 
-        // 12. Kind 9 (`Q-P-Day`): Past trading day `Thu, Dec 3` account P&L curve
+        // 12. Kind 9 (`Q-P-Day`): today's fills with the P&L since midnight in New York
         SnapshotCase(name: "peek-trading-day") { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.filled)
-            ctx.store.setPortfolioFillRange(.sevenDays)
             ctx.store.setDisplayMode(.gallery, for: .portfolio)
-            await ctx.windowController.portfolioPageViewController.refreshFromLedger()
-            // IB has answered for this day and today: every fill of both is on record.
-            let today = SessionSchedule.usEquities.tradeDate(at: ctx.clock.now)
-            _ = try await ctx.store.orderLedger.recordGatewayExecutions(
-                ctx.store.liveExecutions,
-                coveredTradeDates: [SessionSchedule.usEquities.previousTradingDay(before: today), today],
-                answeredAt: ctx.clock.now
-            )
-            ctx.store.setSelection(.tradeDay(id: "d-1"))
-            ctx.store.openPeek()
-        },
-
-        // Kind 9 of a day whose fills are not all on record: no figure and no curve, and one sentence that says so
-        SnapshotCase(name: "peek-trading-day-unknown") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
-            ctx.store.selectPortfolioTab(.filled)
-            ctx.store.setPortfolioFillRange(.sevenDays)
-            ctx.store.setDisplayMode(.gallery, for: .portfolio)
-            await ctx.windowController.portfolioPageViewController.refreshFromLedger()
-            ctx.store.setSelection(.tradeDay(id: "d-1"))
+            ctx.store.setSelection(.tradeDay(id: "d-0"))
             ctx.store.openPeek()
         },
 

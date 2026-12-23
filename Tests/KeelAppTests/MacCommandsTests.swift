@@ -254,6 +254,11 @@ struct MacCommandsTests {
         Opening(id: "grid.tile", page: .charts, argument: { _ in "NVDA" }),
         Opening(id: "grid.add", page: .charts),
         Opening(id: "account.margin", page: .portfolio),
+        Opening(id: "history.statements", page: .portfolio, prepare: { f in
+            await f.store.market.settled()
+            f.store.selectPortfolioTab(.history)
+            await f.settle()
+        }),
         Opening(id: "portfolio.columns", page: .portfolio),
         Opening(id: "portfolio.modify", page: .portfolio, open: { store, anchor in
             for order in store.liveOpenOrders where store.openModifyOrderPopover(orderId: order.id, anchor: anchor) { return }
@@ -277,7 +282,7 @@ struct MacCommandsTests {
             for match in text.matches(of: /openAuxiliaryWindow\("([^"]+)"/) { windows.insert(String(match.1)) }
         }
         #expect(popovers.subtracting(["popover"]) == Set(Self.openings.map(\.id)))
-        #expect(sheets == ["orderWindow", "review", "alertwin", "watchlist.lists"])
+        #expect(sheets == ["orderWindow", "review", "alertwin", "watchlist.lists", "history.import"])
         #expect(windows == ["settings", "settings.shortcuts", "settings.about"])
     }
 
@@ -329,6 +334,7 @@ struct MacCommandsTests {
         }
         await check("alertwin") { _ = await f.store.dispatchCommand(.alert) }
         await check("watchlist.lists") { _ = await f.store.dispatchCommand(.manageLists) }
+        await check("history.import") { f.store.openSheet(ImportStatementSheet.sheetId) }
 
         f.store.togglePopover("chart.iv", anchor: OverlayAnchorRect(x: 600, y: 200, width: 40, height: 20))
         await f.settle()

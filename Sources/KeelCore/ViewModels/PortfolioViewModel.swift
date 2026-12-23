@@ -4,12 +4,14 @@ import KeelStorage
 
 // MARK: - Portfolio Tabs, Cell Pencil-Edit, `MODK` Modify Specs, & Workspace State
 
-/// The 4 full-page tabs of the `Portfolio` workspace (`FEATURE-SPEC.md` §2, `portfolio.js` `TABS`).
+/// The tabs of the `Portfolio` page (`FEATURE-SPEC.md` §2, `portfolio.js` `TABS`).
 public enum PortfolioTabId: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
     case positions
     case orders
     case filled
     case cancelled
+    /// The trades of imported statements (`HistoryViewModel`).
+    case history
 
     public var id: String { rawValue }
 
@@ -19,6 +21,7 @@ public enum PortfolioTabId: String, Sendable, Hashable, Codable, CaseIterable, I
         case .orders: return localizer.string("portfolio.tab.orders")
         case .filled: return localizer.string("portfolio.tab.filled")
         case .cancelled: return localizer.string("portfolio.tab.cancelled")
+        case .history: return localizer.string("portfolio.tab.history")
         }
     }
 }
@@ -342,7 +345,6 @@ public struct PortfolioWorkspaceState: Sendable, Hashable, Codable {
     public var activeTab: PortfolioTabId
     public var assetFilter: PortfolioAssetFilter
     public var orderSymbolFilter: String?
-    public var fillRange: FillHistoryRange
     public var columnLayout: PortfolioColumnLayout
     public var sort: PortfolioSortDescriptor?
     public var isPositionsTableHovered: Bool
@@ -367,7 +369,6 @@ public struct PortfolioWorkspaceState: Sendable, Hashable, Codable {
         activeTab: PortfolioTabId = .positions,
         assetFilter: PortfolioAssetFilter = .all,
         orderSymbolFilter: String? = nil,
-        fillRange: FillHistoryRange = .today,
         columnLayout: PortfolioColumnLayout = .default,
         sort: PortfolioSortDescriptor? = nil,
         isPositionsTableHovered: Bool = false,
@@ -391,7 +392,6 @@ public struct PortfolioWorkspaceState: Sendable, Hashable, Codable {
         self.activeTab = activeTab
         self.assetFilter = assetFilter
         self.orderSymbolFilter = orderSymbolFilter
-        self.fillRange = fillRange
         self.columnLayout = columnLayout
         self.sort = sort
         self.isPositionsTableHovered = isPositionsTableHovered
@@ -694,7 +694,7 @@ public struct PortfolioFilledRowViewModel: Sendable, Hashable, Codable, Identifi
     public let contextMenuItems: [ContextMenuItemSpec]
 }
 
-/// Trade-date group header + rows on the `Filled` tab (`Today (from IBKR)`, `IB Gateway`, `Recorded by Keel`, `IB statement`).
+/// Trade-date group header + rows on the `Filled` tab (`Today (from IBKR)`).
 public struct PortfolioFilledDaySectionViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let tradeDate: TradeDate
@@ -709,12 +709,8 @@ public struct PortfolioFilledDaySectionViewModel: Sendable, Hashable, Codable, I
 }
 
 public struct PortfolioFilledTabViewModel: Sendable, Hashable, Codable {
-    public let rangeSegments: [PortfolioFilterSegmentViewModel]
-    public let activeRange: FillHistoryRange
     public let daySections: [PortfolioFilledDaySectionViewModel]
     public let isEmpty: Bool
-    public let showsStatementSetupHint: Bool
-    public let statementSetupHintText: String
 }
 
 /// Single cancelled/expired order row on the `Cancelled` tab (`ANSWERS.md` & `T23`: today-only from IBKR, no day groups, no day filter).
@@ -753,6 +749,8 @@ public struct PortfolioGalleryTileLineViewModel: Sendable, Hashable, Codable, Id
     public let hasOrderMarker: Bool
     public let isStopMarker: Bool
     public let tooltip: String?
+    /// Of a fill: where it lies in the trade date, from 0 at 8:00 PM ET of the evening before to 1.
+    public var dayPlace: Double?
 }
 
 /// Gallery tile across all 4 `Portfolio` tabs (`Positions` grouped by underlying, `Orders` working orders, `Filled` trade-date tiles, `Cancelled` today's cancelled orders).
@@ -813,6 +811,8 @@ public struct PortfolioViewModel: Sendable, Hashable, Codable {
     public let frozenText: String?
     public let isReplaying: Bool
     public let replayBannerText: String?
+    /// `false` in a replay of an earlier day: positions, orders and fills are not known then, and the page says so.
+    public let isAccountKnown: Bool
     public let positionsTab: PortfolioPositionsTabViewModel
     public let ordersTab: PortfolioOrdersTabViewModel
     public let filledTab: PortfolioFilledTabViewModel
@@ -941,34 +941,9 @@ extension KeelStore {
         )
     }
 
-    /// The recorded fills by trade date; none while Keel waits to be connected after a reset.
-    public func shownFillGroups(range: FillHistoryRange, currentTradeDate: TradeDate) async -> [TradeDayFillGroup] {
-        guard !isAwaitingConnectionAfterReset else { return [] }
-        return (try? await orderLedger.fillGroups(range: range, currentTradeDate: currentTradeDate)) ?? []
-    }
-
-    /// Builds the complete `PortfolioViewModel` across all 4 tabs (`Positions`, `Orders`, `Filled`, `Cancelled`) in `List` and `Gallery` modes.
+    /// Builds the complete `PortfolioViewModel` across all tabs in `List` and `Gallery` modes. The rows of History are its own (`TradeHistory.viewModel`).
     public func portfolioViewModel() async -> PortfolioViewModel {
-        let currentTD = currentReferenceTradeDate()
-        let fillGroupsForRange = (await shownFillGroups(
-            range: portfolioState.fillRange,
-            currentTradeDate: currentTD
-        ))
-        let todayFillGroups = (await shownFillGroups(
-            range: .today,
-            currentTradeDate: currentTD
-        ))
-        let showStmtHint = (try? await orderLedger.shouldShowStatementSetupHint(
-            range: portfolioState.fillRange,
-            currentTradeDate: currentTD
-        )) ?? (portfolioState.fillRange == .sevenDays)
-        return buildPortfolioViewModel(
-            fillGroupsForRange: fillGroupsForRange,
-            todayFillGroups: todayFillGroups,
-            showStatementHint: showStmtHint,
-            currentTradeDate: currentTD,
-            onlyVisibleSurfaces: false
-        )
+        buildPortfolioViewModel(onlyVisibleSurfaces: false)
     }
 
     // MARK: - Account & What-If Mutations
@@ -1061,12 +1036,6 @@ extension KeelStore {
         } else {
             portfolioState.orderSymbolFilter = nil
         }
-        settlePreviewSelection()
-        notifyT16StateChanged()
-    }
-
-    public func setPortfolioFillRange(_ range: FillHistoryRange) {
-        portfolioState.fillRange = range
         settlePreviewSelection()
         notifyT16StateChanged()
     }
@@ -1643,12 +1612,19 @@ extension KeelStore {
     /// Walks selection across `Portfolio` Gallery tiles in Finder reading order (`Q-Peek.src.html` `PK.walk`).
     @discardableResult
     public func walkPortfolioGallery(direction: GridNavigationDirection, columnsCount: Int = 4) async -> Bool {
-        let vm = await portfolioViewModel()
-        let tiles = vm.gallery.tiles
-        guard !tiles.isEmpty else { return false }
+        let targets: [WorkspaceSelection], currentIndex: Int?
+        if portfolioState.activeTab == .history {
+            let tiles = tradeHistory.tileEntries(localizer: localizer)
+            targets = tiles.map(\.selection)
+            currentIndex = selection.flatMap { shown in tiles.firstIndex { $0.memberSelections.contains(shown) } }
+        } else {
+            let tiles = await portfolioViewModel().gallery.tiles
+            targets = tiles.map(\.selectionTarget)
+            currentIndex = tiles.firstIndex(where: \.isSelected)
+        }
+        guard !targets.isEmpty else { return false }
         let cols = max(1, columnsCount)
-        let n = tiles.count
-        let currentIndex = tiles.firstIndex(where: \.isSelected)
+        let n = targets.count
 
         let nextIndex: Int
         if let idx = currentIndex {
@@ -1671,7 +1647,7 @@ extension KeelStore {
         } else {
             nextIndex = 0
         }
-        setSelection(tiles[nextIndex].selectionTarget)
+        setSelection(targets[nextIndex])
         return true
     }
 
@@ -1900,12 +1876,8 @@ extension KeelStore {
     )
 
     private static let emptyFilledTab = PortfolioFilledTabViewModel(
-        rangeSegments: [],
-        activeRange: .today,
         daySections: [],
-        isEmpty: true,
-        showsStatementSetupHint: false,
-        statementSetupHintText: ""
+        isEmpty: true
     )
 
     private static let emptyCancelledTab = PortfolioCancelledTabViewModel(
@@ -1941,13 +1913,9 @@ extension KeelStore {
         footerLine: ""
     )
 
-    private func buildPortfolioViewModel(
-        fillGroupsForRange: [TradeDayFillGroup],
-        todayFillGroups: [TradeDayFillGroup],
-        showStatementHint: Bool,
-        currentTradeDate: TradeDate,
-        onlyVisibleSurfaces: Bool = false
-    ) -> PortfolioViewModel {
+    private func buildPortfolioViewModel(onlyVisibleSurfaces: Bool = false) -> PortfolioViewModel {
+        let currentTradeDate = currentReferenceTradeDate()
+        let fillGroups = shownFillGroups
         viewModelBuildCount &+= 1
         let posRows = currentPortfolioPositionRows()
         updatePositionFlashTracking(rows: posRows)
@@ -1962,13 +1930,13 @@ extension KeelStore {
         let cancelledCompleted = effectiveCompletedOrders.filter {
             $0.outcome == .cancelled || $0.outcome == .expired
         }
-        let todayFillsCount = todayFillGroups.first(where: { $0.tradeDate == currentTradeDate })?.rows.count ?? 0
 
         let counts: [PortfolioTabId: Int] = [
             .positions: posRows.count,
             .orders: workingOrders.count,
-            .filled: todayFillsCount,
-            .cancelled: cancelledCompleted.count
+            .filled: fillGroups.reduce(0) { $0 + $1.rows.count },
+            .cancelled: cancelledCompleted.count,
+            .history: tradeHistory.content.trades.count
         ]
         let tabs: [PortfolioTabButtonViewModel] = PortfolioTabId.allCases.map { tab in
             let c = counts[tab] ?? 0
@@ -1976,7 +1944,7 @@ extension KeelStore {
                 id: tab,
                 title: tab.localizedTitle(using: localizer),
                 count: c,
-                countText: String(c),
+                countText: tab == .history ? (c == 0 ? "" : KeelFormat.integer(c)) : isPortfolioKnown ? String(c) : "",
                 isSelected: portfolioState.activeTab == tab
             )
         }
@@ -2022,7 +1990,7 @@ extension KeelStore {
             ordersTab = buildOrdersTab(
                 workingOrders: workingOrders,
                 rejectedOrders: rejectedOrders,
-                todayFillGroups: todayFillGroups,
+                todayFillGroups: fillGroups,
                 cancelledCompleted: cancelledCompleted,
                 currentTradeDate: currentTradeDate
             )
@@ -2033,8 +2001,7 @@ extension KeelStore {
         let filledTab: PortfolioFilledTabViewModel
         if !onlyVisibleSurfaces || activeTab == .filled {
             filledTab = buildFilledTab(
-                fillGroups: fillGroupsForRange,
-                showStatementHint: showStatementHint,
+                fillGroups: fillGroups,
                 currentTradeDate: currentTradeDate
             )
         } else {
@@ -2053,7 +2020,7 @@ extension KeelStore {
             gallery = buildPortfolioGallery(
                 posRows: posRows,
                 workingOrders: workingOrders,
-                fillGroups: fillGroupsForRange,
+                fillGroups: fillGroups,
                 cancelledCompleted: cancelledCompleted,
                 isFrozen: isFrozen
             )
@@ -2091,6 +2058,7 @@ extension KeelStore {
             frozenText: frozenText,
             isReplaying: replayEngine.isReplaying,
             replayBannerText: replayBanner,
+            isAccountKnown: isPortfolioKnown,
             positionsTab: positionsTab,
             ordersTab: ordersTab,
             filledTab: filledTab,
@@ -3505,22 +3473,8 @@ extension KeelStore {
 
     private func buildFilledTab(
         fillGroups: [TradeDayFillGroup],
-        showStatementHint: Bool,
         currentTradeDate: TradeDate
     ) -> PortfolioFilledTabViewModel {
-        let ranges: [(FillHistoryRange, String)] = [
-            (.today, localizer.string("portfolio.range.today")),
-            (.twoDays, localizer.string("portfolio.range.twoDays")),
-            (.sevenDays, localizer.string("portfolio.range.sevenDays"))
-        ]
-        let segments = ranges.map { range, title in
-            PortfolioFilterSegmentViewModel(
-                id: range.rawValue,
-                title: title,
-                isSelected: portfolioState.fillRange == range
-            )
-        }
-
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let phrases = TradingPhrases(localizer: localizer, now: nowRef)
         let sections: [PortfolioFilledDaySectionViewModel] = fillGroups.map { group in
@@ -3578,16 +3532,6 @@ extension KeelStore {
             let countLbl = group.rows.count == 1
                 ? localizer.string("portfolio.fillsCountOne")
                 : localizer.format("portfolio.fillsCountMany", group.rows.count)
-            let pillText: String
-            if group.tradeDate == currentTradeDate {
-                pillText = phraseBook.todayFromIBKR
-            } else {
-                switch group.source {
-                case .ibGateway: pillText = phraseBook.ibGateway
-                case .recordedByKeel: pillText = phraseBook.recorded
-                case .ibStatement: pillText = phraseBook.statement
-                }
-            }
             return PortfolioFilledDaySectionViewModel(
                 id: group.id,
                 tradeDate: group.tradeDate,
@@ -3596,19 +3540,15 @@ extension KeelStore {
                 commissionSubtotalText: localizer.format("portfolio.commissionSum", KeelFormat.decimal(group.totalCommission, decimals: 2)),
                 realizedSubtotalText: localizer.format("portfolio.realizedSum", KeelFormat.signed(group.totalRealizedPnL, decimals: 2)),
                 realizedTone: SemanticValueTone.forSignedNumber(group.totalRealizedPnL),
-                provenancePillText: pillText,
-                provenanceTooltip: group.sourceNote,
+                provenancePillText: phraseBook.todayFromIBKR,
+                provenanceTooltip: localizer.string("portfolio.filledTip"),
                 rows: rows
             )
         }
 
         return PortfolioFilledTabViewModel(
-            rangeSegments: segments,
-            activeRange: portfolioState.fillRange,
             daySections: sections,
-            isEmpty: sections.isEmpty || sections.allSatisfy({ $0.rows.isEmpty }),
-            showsStatementSetupHint: showStatementHint,
-            statementSetupHintText: localizer.string("portfolio.olderFillsHint")
+            isEmpty: sections.isEmpty
         )
     }
 
@@ -4006,7 +3946,8 @@ extension KeelStore {
                         tone: ex.side == .buy ? .positive : .negative,
                         hasOrderMarker: false,
                         isStopMarker: false,
-                        tooltip: nil
+                        tooltip: nil,
+                        dayPlace: Double((EasternWallTime(date: ex.timestamp).minuteOfDay + 240) % 1440) / 1440
                     )
                 }
                 if group.rows.count > 5 {
@@ -4030,17 +3971,6 @@ extension KeelStore {
                 let countLbl = group.rows.count == 1
                     ? localizer.string("portfolio.fillsCountOne")
                     : localizer.format("portfolio.fillsCountMany", group.rows.count)
-                let currentTD = currentReferenceTradeDate()
-                let pillText: String
-                if group.tradeDate == currentTD {
-                    pillText = phraseBook.todayFromIBKR
-                } else {
-                    switch group.source {
-                    case .ibGateway: pillText = phraseBook.ibGateway
-                    case .recordedByKeel: pillText = phraseBook.recorded
-                    case .ibStatement: pillText = phraseBook.statement
-                    }
-                }
                 tiles.append(
                     PortfolioGalleryTileViewModel(
                         id: "pk-t-\(dayId)",
@@ -4062,7 +3992,7 @@ extension KeelStore {
                         hasNoProtectiveStopWarning: false,
                         averageCostLabel: nil,
                         lines: lines,
-                        footerLeftText: pillText,
+                        footerLeftText: phraseBook.todayFromIBKR,
                         footerRightText: localizer.format("portfolio.commissionSum", KeelFormat.decimal(group.totalCommission, decimals: 2)),
                         isFrozen: false,
                         isSelected: isSelected,
@@ -4120,13 +4050,17 @@ extension KeelStore {
                     )
                 )
             }
+
+        case .history:
+            // It draws its own tiles (`HistoryViewModel.tile`).
+            break
         }
 
         let note: String
         switch tab {
         case .positions: note = localizer.string("portfolio.galleryHintPositions")
         case .orders, .cancelled: note = localizer.string("portfolio.galleryHintOrders")
-        case .filled: note = localizer.string("portfolio.galleryHintFilled")
+        case .filled, .history: note = localizer.string("portfolio.galleryHintFilled")
         }
 
         let emptyText: String
@@ -4142,7 +4076,9 @@ extension KeelStore {
         case .orders:
             emptyText = localizer.string("portfolio.emptyOrdersShort")
         case .filled:
-            emptyText = localizer.string("portfolio.emptyFillsGallery")
+            emptyText = localizer.string("portfolio.noFillsToday")
+        case .history:
+            emptyText = ""
         case .cancelled:
             emptyText = localizer.string("portfolio.emptyCancelled")
         }
@@ -4159,39 +4095,9 @@ extension KeelStore {
 
     // MARK: - A02 Synchronous Portfolio Projection & Cancel Alert Presentation
 
-    /// Builds `PortfolioViewModel` synchronously on `@MainActor` so off-screen snapshots and synchronous UI observer ticks
-    /// never lag behind by an async actor hop, merging `cachedLedgerGroups` (when loaded from `OrderLedger`) with `liveExecutions`.
-    public func portfolioViewModelImmediate(
-        cachedLedgerGroups: [TradeDayFillGroup]? = nil
-    ) -> PortfolioViewModel {
-        let currentTD = currentReferenceTradeDate()
-        let allGroups = resolveSynchronousFillGroups(
-            cachedLedgerGroups: cachedLedgerGroups,
-            currentTradeDate: currentTD
-        )
-        let fillGroupsForRange = Self.filterFillGroups(
-            allGroups,
-            range: portfolioState.fillRange,
-            currentTradeDate: currentTD
-        )
-        let todayFillGroups = Self.filterFillGroups(
-            allGroups,
-            range: .today,
-            currentTradeDate: currentTD
-        )
-        let hasOlderStatement = allGroups.contains {
-            $0.tradeDate < currentTD && $0.source == .ibStatement
-        }
-        let showStmtHint = (portfolioState.fillRange == .sevenDays || portfolioState.fillRange == .all)
-            && (!hasOlderStatement || settings.flexQueryId.isEmpty)
-
-        return buildPortfolioViewModel(
-            fillGroupsForRange: fillGroupsForRange,
-            todayFillGroups: todayFillGroups,
-            showStatementHint: showStmtHint,
-            currentTradeDate: currentTD,
-            onlyVisibleSurfaces: true
-        )
+    /// What of `PortfolioViewModel` can be seen now.
+    public func portfolioViewModelImmediate() -> PortfolioViewModel {
+        buildPortfolioViewModel(onlyVisibleSurfaces: true)
     }
 
     /// Presents a Portfolio confirmation alert overlay (e.g. `CancelOrderAlert` with full order sentence and zero default Return button, `LIQUID-GLASS-RULES.md` R5).
@@ -4260,49 +4166,5 @@ extension KeelStore {
         )
         activateT16OrderDraft(draft, removeParkedKey: contract.id)
         return true
-    }
-
-    private func resolveSynchronousFillGroups(
-        cachedLedgerGroups: [TradeDayFillGroup]?,
-        currentTradeDate: TradeDate
-    ) -> [TradeDayFillGroup] {
-        var byExecId: [String: OrderExecution] = [:]
-        if let cachedLedgerGroups {
-            for group in cachedLedgerGroups {
-                for row in group.rows {
-                    byExecId[row.execution.execId.lowercased()] = row.execution
-                }
-            }
-        }
-        for exec in liveExecutions {
-            let key = exec.execId.lowercased()
-            if byExecId[key] == nil {
-                byExecId[key] = exec
-            }
-        }
-
-        var rowsByDate: [TradeDate: [LedgerFillRow]] = [:]
-        for exec in byExecId.values {
-            let td = OrderLedger.tradeDate(for: exec.contract, at: exec.timestamp)
-            let sess = OrderLedger.session(for: exec.contract, at: exec.timestamp)
-            rowsByDate[td, default: []].append(LedgerFillRow(execution: exec, tradeDate: td, session: sess))
-        }
-
-        return rowsByDate.keys.sorted(by: >).map { date in
-            let sortedRows = (rowsByDate[date] ?? []).sorted { $0.execution.timestamp > $1.execution.timestamp }
-            return TradeDayFillGroup(tradeDate: date, rows: sortedRows, currentTradeDate: currentTradeDate)
-        }
-    }
-
-    private static func filterFillGroups(
-        _ groups: [TradeDayFillGroup],
-        range: FillHistoryRange,
-        currentTradeDate: TradeDate
-    ) -> [TradeDayFillGroup] {
-        guard let maxDays = range.maxCalendarDaysBack else { return groups }
-        return groups.filter { group in
-            let daysBack = currentTradeDate.calendarDays(from: group.tradeDate)
-            return daysBack >= 0 && daysBack < maxDays
-        }
     }
 }

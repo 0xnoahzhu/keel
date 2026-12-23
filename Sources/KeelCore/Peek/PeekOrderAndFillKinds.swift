@@ -569,6 +569,9 @@ public enum PeekOrderAndFillKinds: Sendable {
         )
     }
 
+    /// Where fills and ended orders come from.
+    private static let todaysSource = "IB Gateway"
+
     // MARK: - Kind 5 (`QK5`): Execution Fill (`PANEL.md` §3.2 row 5, `fill.js`)
 
     internal static func buildFill(
@@ -837,9 +840,9 @@ public enum PeekOrderAndFillKinds: Sendable {
                 id: "g-record",
                 title: "Record",
                 rows: [
-                    PeekStageBuilder.chipFact(id: "dr-src", label: "Source", text: execution.source.label, tone: .plain, iconName: "info"),
+                    PeekStageBuilder.chipFact(id: "dr-src", label: "Source", text: todaysSource, tone: .plain, iconName: "info"),
                     PeekStageBuilder.textFact(id: "dr-td", label: "Trade date", value: tradeDateObj.label),
-                    PeekStageBuilder.sentenceFact(id: "dr-note", text: execution.source.note, tone: .muted)
+                    PeekStageBuilder.sentenceFact(id: "dr-note", text: context.localizer.string("portfolio.filledTip"), tone: .muted)
                 ]
             )
         ]
@@ -1164,7 +1167,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         )
 
         let reasonWords = completed.statusText.isEmpty ? "IBKR gave no reason" : completed.statusText
-        let sourceLabel = DataSourceTag.ibGateway.label
+        let sourceLabel = todaysSource
         let detailGroups: [PeekDetailGroupViewModel] = [
             PeekDetailGroupViewModel(id: "g-order", title: "Order", rows: orderGroupRows),
             PeekDetailGroupViewModel(
@@ -1375,10 +1378,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             statusText: day.statusText
         )
 
-        // The fills that are known are shown on a day that is not completely known too, but not counted as if they were all.
-        let isKnown = day.isKnown
-        let source = dayFills.first?.source ?? (isRunning ? .ibGateway : .recordedByKeel)
-        let sourceNote = isKnown ? source.note : context.localizer.string("peek.day.unknown")
+        let sourceNote = context.localizer.string("portfolio.filledTip")
 
         let totalRealized = dayFills.compactMap(\.realizedPnL).reduce(0.0, +)
         let hasRealized = dayFills.contains { $0.realizedPnL != nil }
@@ -1401,20 +1401,16 @@ public enum PeekOrderAndFillKinds: Sendable {
                 decimals: 2,
                 riseAndFall: context.riseAndFall
             ),
-            !isKnown
-                ? PeekStageBuilder.textFact(id: "f-real", label: "Realized", value: KeelFormat.emDash)
-                : hasRealized
+            hasRealized
                 ? PeekStageBuilder.signedFact(id: "f-real", label: "Realized", value: totalRealized, decimals: 2, riseAndFall: context.riseAndFall)
                 : PeekStageBuilder.textFact(id: "f-real", label: "Realized", value: "None", tone: .muted),
-            PeekStageBuilder.textFact(id: "f-comm", label: "Commissions", value: KeelFormat.decimal(isKnown ? totalCommissions : nil, decimals: 2)),
-            PeekStageBuilder.textFact(id: "f-cnt", label: "Fills", value: isKnown ? fillsWord : KeelFormat.emDash),
-            isKnown
-                ? PeekStageBuilder.chipFact(id: "f-src", label: "Source", text: source.label, tone: .plain, iconName: "info")
-                : PeekStageBuilder.textFact(id: "f-src", label: "Source", value: KeelFormat.emDash)
+            PeekStageBuilder.textFact(id: "f-comm", label: "Commissions", value: KeelFormat.decimal(totalCommissions, decimals: 2)),
+            PeekStageBuilder.textFact(id: "f-cnt", label: "Fills", value: fillsWord),
+            PeekStageBuilder.chipFact(id: "f-src", label: "Source", text: todaysSource, tone: .plain, iconName: "info")
         ])
 
         let fillDetailRows: [PeekFactRowViewModel] = dayFills.isEmpty
-            ? [PeekStageBuilder.sentenceFact(id: "df-empty", text: isKnown ? "No fills recorded on this trade date." : context.localizer.string("peek.day.unknown"), tone: .muted)]
+            ? [PeekStageBuilder.sentenceFact(id: "df-empty", text: "No fills recorded on this trade date.", tone: .muted)]
             : dayFills.map { f in
                 let fw = EasternWallTime(date: f.timestamp)
                 let verb = f.side == .sell ? "Sold" : "Bought"
@@ -1432,13 +1428,12 @@ public enum PeekOrderAndFillKinds: Sendable {
             }
 
         let detailGroups: [PeekDetailGroupViewModel] = [
-            PeekDetailGroupViewModel(id: "g-fills", title: "Fills on \(dayLabel)", trailingNote: isKnown ? fillsWord : nil, rows: fillDetailRows),
+            PeekDetailGroupViewModel(id: "g-fills", title: "Fills on \(dayLabel)", trailingNote: fillsWord, rows: fillDetailRows),
             PeekDetailGroupViewModel(
                 id: "g-record",
                 title: "Record",
-                rows: (isKnown
-                    ? [PeekStageBuilder.chipFact(id: "dr-src", label: "Source", text: source.label, tone: .plain, iconName: "info")]
-                    : []) + [
+                rows: [
+                    PeekStageBuilder.chipFact(id: "dr-src", label: "Source", text: todaysSource, tone: .plain, iconName: "info"),
                     PeekStageBuilder.textFact(id: "dr-td", label: "Trade date", value: dayLabel),
                     PeekStageBuilder.sentenceFact(id: "dr-note", text: sourceNote, tone: .muted)
                 ]
@@ -1470,13 +1465,13 @@ public enum PeekOrderAndFillKinds: Sendable {
 
         let head = context.makeHead(
             eyebrowBold: dayLabel,
-            eyebrowMuted: isRunning ? context.frozenText ?? (isKnown ? source.label : "") : (isKnown ? source.label : ""),
+            eyebrowMuted: isRunning ? context.frozenText ?? todaysSource : todaysSource,
             answerValue: KeelFormat.signed(closePnL, decimals: 2),
             answerTone: PeekSemanticTone.directional(closePnL),
             answerWord: "day P&L",
-            pillText: isKnown ? fillsWord : nil,
+            pillText: fillsWord,
             pillTone: .plain,
-            sentence: isKnown ? "\(dayLabel) \u{00B7} \(source.label)" : "",
+            sentence: "\(dayLabel) \u{00B7} \(todaysSource)",
             rightColumnMode: .none,
             quotedSymbol: nil
         )
@@ -1503,7 +1498,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             newsSourceCaption: nil,
             detailGroups: detailGroups,
             commandBar: cmdBar,
-            footer: PeekFooterViewModel(isVisible: isKnown, text: sourceNote, iconName: "info"),
+            footer: PeekFooterViewModel(isVisible: true, text: sourceNote, iconName: "info"),
             openReturnAction: replayDayAction
         )
     }

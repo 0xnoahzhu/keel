@@ -91,8 +91,6 @@ struct LocalizationTests {
         #expect(enPhrases.ibPreview == "IB preview")
         #expect(enPhrases.estimate == "Keel estimate")
         #expect(enPhrases.todayFromIBKR == "Today (from IBKR)")
-        #expect(enPhrases.recorded == "Recorded by Keel")
-        #expect(enPhrases.statement == "IB statement")
         #expect(enPhrases.cancelledTodayOnly == "Cancelled orders come from IBKR and cover today only.")
         #expect(enPhrases.watchesWhileOpen == "Keel watches this while it is open.")
         #expect(enPhrases.outsideKeel == "Placed in another app. Keel can only cancel it with Cancel all.")

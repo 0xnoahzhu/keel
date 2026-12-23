@@ -247,55 +247,14 @@ struct MarketDataReviewTests {
         #expect(Set(evening.map { $0[3].last }).count == 1)
     }
 
-    @Test("The positions of the present moment are the same in the replay")
-    func replayedPositionsOfNow() {
-        #expect(CanonicalMarket.positionsAt(dayOffset: 0, minuteET: 832) == CanonicalMarket.positions(tick: 0))
-    }
-
-    @Test("A replayed position knows what its own day realized")
-    func replayedRealizedPnL() {
-        func realized(_ id: String, _ day: Int, _ minute: Int) -> Double? {
-            CanonicalMarket.positionsAt(dayOffset: day, minuteET: minute).first { $0.id == id }?.realizedPnL
-        }
-        // MSFT was sold on Thursday at 3:12 PM, AMD on Monday at 3:58 PM, AAPL today at 12:48 PM.
-        #expect(realized("MSFT", -1, 960) == 904.00)
-        #expect(realized("MSFT", -1, 911) == nil)
-        #expect(realized("AMD", -4, 960) == 1_429.00)
-        #expect(realized("AMD", -1, 960) == nil)
-        #expect(realized("AAPL", 0, 767) == nil)
-        // Thursday's trade date ends at 8:00 PM.
-        #expect(realized("MSFT", -1, 1_199) == 904.00)
-        #expect(realized("MSFT", -1, 1_201) == nil)
-    }
-
-    @Test("A replayed position is measured from the close before its own day")
-    func replayedPreviousClose() throws {
-        func previousClose(_ id: String, _ day: Int, _ minute: Int) -> Double? {
-            CanonicalMarket.positionsAt(dayOffset: day, minuteET: minute).first { $0.id == id }?.previousClose
-        }
-        #expect(previousClose("MSFT", -1, 960) == 451.30)
-        #expect(previousClose("TSLA-P340", -1, 960) == ChainAndBookGenerator.heldOptionMark(dayOffset: -2, minuteET: 960))
-        // On Thursday evening the trade date is Friday, and Thursday's close is the one before it.
-        let friday = CanonicalMarket.positions(tick: 0).first { $0.id == "MSFT" }?.previousClose
-        #expect(previousClose("MSFT", -1, 1_230) == friday)
-        // Monday is measured from the early close of the Friday after Thanksgiving.
-        #expect(previousClose("NVDA", -4, 700) == BarGenerator.price(symbol: "NVDA", dayOffset: -7, minuteET: 780))
-    }
-
-    @Test("A replayed option carries the greeks of its moment")
-    func replayedGreeks() throws {
-        let put = try #require(CanonicalMarket.positionsAt(dayOffset: -1, minuteET: 960).first { $0.id == "TSLA-P340" })
-        let greeks = try #require(put.greeks)
-        #expect(greeks.optionPrice == put.marketPrice)
-        #expect(greeks.underlyingPrice == BarGenerator.price(symbol: "TSLA", dayOffset: -1, minuteET: 960))
-        let delta = try #require(greeks.delta)
-        #expect(delta > -0.6 && delta < -0.2)
-        #expect(CanonicalMarket.positionsAt(dayOffset: -1, minuteET: 960).filter { $0.greeks != nil }.count == 1)
-    }
-
     @Test("A finished order names the option it was for, and an order cancelled in the evening belongs to the next trade date")
     func finishedOrdersOfATradeDate() throws {
-        let wednesday = CanonicalMarket.completedOrders(onTradeDay: -2, fills: CanonicalMarket.rawFills, cancellations: [])
+        let put = CanonicalMarket.RawFillEntry(
+            id: "put", dayOffset: -2, minuteET: 845, side: .buy, quantity: 1, symbolLabel: "TSLA", underlyingSymbol: "TSLA",
+            positionId: "TSLA-P340", price: 12.4, venue: "CBOE", commission: 0.65, realizedPnL: nil, tradeDayOffset: -2,
+            session: .regular, orderId: 3_880
+        )
+        let wednesday = CanonicalMarket.completedOrders(onTradeDay: -2, fills: [put], cancellations: [])
         #expect(wednesday.map(\.order.contract.id).contains(CanonicalMarket.heldTSLAPutContract.id))
         #expect(!wednesday.map(\.order.contract.id).contains(try Self.stock("TSLA").id))
 
@@ -313,8 +272,7 @@ struct MarketDataReviewTests {
             auxPrice: nil,
             quantity: 10,
             tif: .gtc,
-            reason: "Cancelled by Trader",
-            source: .ibGateway
+            reason: "Cancelled by Trader"
         )
         #expect(CanonicalMarket.completedOrders(onTradeDay: 0, fills: [], cancellations: [evening]).map(\.order.id) == ["c-evening"])
         #expect(CanonicalMarket.completedOrders(onTradeDay: -1, fills: [], cancellations: [evening]).isEmpty)
@@ -347,8 +305,7 @@ struct MarketDataReviewTests {
         #expect(ChainAndBookGenerator.quoteAtFill(contract: spy, at: Self.moment(11, 20, 16, 10)) != nil)
         #expect(ChainAndBookGenerator.quoteAtFill(contract: spy, at: Self.moment(11, 20, 16, 16)) == nil)
 
-        let sold = try #require(CanonicalMarket.executions.first { $0.id == "f6" })
-        let snapshot = try #require(ChainAndBookGenerator.quoteAtFill(contract: sold.contract, at: sold.timestamp))
+        let snapshot = try #require(ChainAndBookGenerator.quoteAtFill(contract: CanonicalMarket.heldTSLAPutContract, at: Self.moment(12, 2, 14, 5)))
         #expect(snapshot.bid > 0 && snapshot.ask > snapshot.bid)
     }
 

@@ -171,7 +171,8 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
                     symbolName: "eye",
                     accessibilityLabel: a11y.quickLookLabel(),
                     toolTip: a11y.quickLookHelp(isOpen: status.isQuickLookOpen),
-                    isToggled: status.isQuickLookOpen
+                    isToggled: status.isQuickLookOpen,
+                    isEnabled: status.isQuickLookPossible
                 )
             ],
             theme: theme
@@ -381,7 +382,8 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
                 symbolName: "eye",
                 accessibilityLabel: a11y.quickLookLabel(),
                 toolTip: a11y.quickLookHelp(isOpen: status.isQuickLookOpen),
-                isToggled: status.isQuickLookOpen
+                isToggled: status.isQuickLookOpen,
+                isEnabled: status.isQuickLookPossible
             )
         ]
 

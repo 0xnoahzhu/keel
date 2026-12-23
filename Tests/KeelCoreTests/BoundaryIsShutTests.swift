@@ -45,13 +45,6 @@ struct BoundaryIsShutTests {
         for _ in 0..<200 { await Task.yield() }
     }
 
-    @Test("the record of fills belongs to the account that the broker reports")
-    func accountOfTheLedger() async throws {
-        let desk = try await open()
-        #expect(desk.store.orderLedger.accountId == OtherMarketBroker.accountId)
-        await desk.close()
-    }
-
     @Test("the menu Simulate exists with a broker that plays a market, and only with it, locked or not")
     func menuSimulate() async throws {
         let desk = try await open()

@@ -28,7 +28,6 @@ public enum ChartsSnapshots {
         },
         SnapshotCase(name: "trade-activity") { ctx in
             await openTrade(ctx, tab: .activity)
-            await ctx.windowController.tradePageViewController.detailViewController.refreshFills()
         },
         SnapshotCase(name: "trade-hide-details") { ctx in
             await openTrade(ctx, tab: .book)
@@ -46,7 +45,7 @@ public enum ChartsSnapshots {
             await openTrade(ctx, tab: .book)
             ctx.windowController.tradePageViewController.replayTimelineBarView.toggleCalendar()
         },
-        // Before the first day of the statement: candles, dashes and cells without colour.
+        // A year back: candles, no figure of the account, and a calendar without a trade.
         SnapshotCase(name: "trade-replay-unknown-day") { ctx in
             await openTrade(ctx, tab: .book)
             let day = TradeDate(year: 2025, month: 12, day: 30)

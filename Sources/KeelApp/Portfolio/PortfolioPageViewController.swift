@@ -26,6 +26,7 @@ public final class PortfolioPageViewController: NSViewController {
             whatIfStressView.theme = theme
             tableView.theme = theme
             galleryView.theme = theme
+            history.theme = theme
             marginOutlookPopover.theme = theme
             columnChooserPopover.theme = theme
             modifyOrderPopover.theme = theme
@@ -52,23 +53,23 @@ public final class PortfolioPageViewController: NSViewController {
     public let whatIfStressView: WhatIfStressView
     public let tableView: PortfolioTableView
     public let galleryView: PortfolioGalleryView
-    var mainView: NSView { galleryView.isHidden ? tableView.activeNSTableView : galleryView }
+    var mainView: NSView { !history.view.isHidden ? history.view.mainView : galleryView.isHidden ? tableView.activeNSTableView : galleryView }
     public let marginOutlookPopover: MarginOutlookPopover
     public let columnChooserPopover: ColumnChooserPopover
     public let modifyOrderPopover: ModifyOrderPopover
 
+    /// The tab History, and the sentence of the other tabs on an earlier day (A42).
+    let history: HistoryPart
+
     private let surfaceView: PortfolioSurfaceView
     private var observerToken: UUID?
-    private var ledgerRefreshTask: Task<Void, Never>?
-    private var cachedLedgerGroups: [TradeDayFillGroup]?
-    private var lastSyncedLedgerKey: String = ""
     private var isSyncingStore: Bool = false
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
         self.theme = theme
 
-        let initialVM = store.portfolioViewModelImmediate(cachedLedgerGroups: nil)
+        let initialVM = store.portfolioViewModelImmediate()
         self.viewModel = initialVM
         let loc = store.localizer
 
@@ -110,6 +111,7 @@ public final class PortfolioPageViewController: NSViewController {
             localizer: loc,
             theme: theme
         )
+        self.history = HistoryPart(store: store, theme: theme)
         self.surfaceView = PortfolioSurfaceView(accessibilityTitle: loc.string("page.portfolio"), theme: theme)
 
         super.init(nibName: nil, bundle: nil)
@@ -118,6 +120,7 @@ public final class PortfolioPageViewController: NSViewController {
         surfaceView.addSubview(whatIfStressView)
         surfaceView.addSubview(tableView)
         surfaceView.addSubview(galleryView)
+        surfaceView.addSubview(history.view)
         surfaceView.onLayout = { [weak self] in
             self?.layoutPortfolioSurface()
         }
@@ -130,7 +133,6 @@ public final class PortfolioPageViewController: NSViewController {
             self?.syncFromStore()
         }
         syncFromStore()
-        scheduleLedgerRefreshIfNeeded(force: true)
     }
 
     @available(*, unavailable)
@@ -142,7 +144,7 @@ public final class PortfolioPageViewController: NSViewController {
         view = surfaceView
     }
 
-    // MARK: - Store & OrderLedger Synchronization
+    // MARK: - Store Synchronization
 
     public func syncFromStore() {
         guard !isSyncingStore else { return }
@@ -150,7 +152,7 @@ public final class PortfolioPageViewController: NSViewController {
         defer { isSyncingStore = false }
 
         let loc = store.localizer
-        let nextVM = store.portfolioViewModelImmediate(cachedLedgerGroups: cachedLedgerGroups)
+        let nextVM = store.portfolioViewModelImmediate()
         viewModel = nextVM
 
         surfaceView.setAccessibilityLabel(loc.string("page.portfolio"))
@@ -166,9 +168,13 @@ public final class PortfolioPageViewController: NSViewController {
             whatIfStressView.viewModel = nextVM.accountHeader.whatIf
         }
 
-        tableView.hide(nextVM.displayMode == .gallery)
-        galleryView.hide(nextVM.displayMode != .gallery)
-        if nextVM.displayMode == .gallery {
+        let isHistory = history.sync(nextVM)
+        accountSummaryView.isHidden = !nextVM.isAccountKnown
+        tableView.hide(isHistory || nextVM.displayMode == .gallery)
+        galleryView.hide(isHistory || nextVM.displayMode != .gallery)
+        if isHistory {
+            // The other two keep what they showed last.
+        } else if nextVM.displayMode == .gallery {
             galleryView.localizer = loc
             galleryView.portfolioViewModel = nextVM
         } else {
@@ -192,42 +198,14 @@ public final class PortfolioPageViewController: NSViewController {
         syncPopoverAndMenuOverlays()
         surfaceView.needsLayout = true
         surfaceView.needsDisplay = true
-
-        scheduleLedgerRefreshIfNeeded(force: false)
     }
 
-    /// Cancels any pending ledger refresh task and unregisters the store observer on teardown.
+    /// Unregisters the store observer on teardown.
     public func stop() {
-        ledgerRefreshTask?.cancel()
-        ledgerRefreshTask = nil
+        history.stop()
         if let token = observerToken {
             store.removeObserver(token)
             observerToken = nil
-        }
-    }
-
-    /// Refreshes multi-day fill history from `OrderLedger` (merging any persisted or imported Flex Statement rows) and re-syncs views.
-    public func refreshFromLedger() async {
-        guard !Task.isCancelled else { return }
-        let refTD = SessionSchedule.usEquities.tradeDate(
-            at: store.replayEngine.isReplaying ? store.replayEngine.moment.timestamp : store.clock.now
-        )
-        let groups = await store.shownFillGroups(range: .all, currentTradeDate: refTD)
-        guard !Task.isCancelled else { return }
-        cachedLedgerGroups = groups
-        guard !Task.isCancelled else { return }
-        syncFromStore()
-    }
-
-    private func scheduleLedgerRefreshIfNeeded(force: Bool) {
-        guard store.isStarted else { return }
-        let key = "\(store.liveExecutions.count):\(store.portfolioState.fillRange.rawValue):\(store.replayEngine.isReplaying):\(store.isAwaitingConnectionAfterReset)"
-        guard force || key != lastSyncedLedgerKey else { return }
-        lastSyncedLedgerKey = key
-        ledgerRefreshTask?.cancel()
-        ledgerRefreshTask = Task { @MainActor [weak self] in
-            guard let self, !Task.isCancelled, self.store.isStarted else { return }
-            await self.refreshFromLedger()
         }
     }
 
@@ -361,9 +339,6 @@ public final class PortfolioPageViewController: NSViewController {
         tableView.onSelectAssetFilter = { [weak self] filter in
             self?.store.setPortfolioAssetFilter(filter)
         }
-        tableView.onSelectFillRange = { [weak self] range in
-            self?.store.setPortfolioFillRange(range)
-        }
         tableView.onClearOrderSymbolFilter = { [weak self] in
             self?.store.setPortfolioOrderSymbolFilter(nil)
         }
@@ -490,9 +465,6 @@ public final class PortfolioPageViewController: NSViewController {
         tableView.onReplayMoment = { [weak self] symbol, happenedAt in
             self?.replay(symbol, at: happenedAt)
         }
-        tableView.onOpenStatementSettings = { [weak self] in
-            self?.store.openSettings(pane: .connection, focusTarget: "flex")
-        }
 
         // Cell pencil-edit
         tableView.onSelectEditableCell = { [weak self] pid, col in
@@ -616,9 +588,6 @@ public final class PortfolioPageViewController: NSViewController {
         }
         galleryView.onSelectAssetFilter = { [weak self] filter in
             self?.store.setPortfolioAssetFilter(filter)
-        }
-        galleryView.onSelectFillRange = { [weak self] range in
-            self?.store.setPortfolioFillRange(range)
         }
         galleryView.onClearOrderSymbolFilter = { [weak self] in
             self?.store.setPortfolioOrderSymbolFilter(nil)
@@ -815,7 +784,7 @@ public final class PortfolioPageViewController: NSViewController {
         guard bounds.width > 0, bounds.height > 0 else { return }
 
         var yCursor: CGFloat = 0
-        let summaryH = accountSummaryView.preferredHeight(forWidth: bounds.width)
+        let summaryH = viewModel.isAccountKnown ? accountSummaryView.preferredHeight(forWidth: bounds.width) : 0
         accountSummaryView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: summaryH)
         yCursor += summaryH
 
@@ -846,6 +815,7 @@ public final class PortfolioPageViewController: NSViewController {
         }
         tableView.frame = contentRect
         galleryView.frame = contentRect
+        history.view.frame = contentRect
         tableView.layoutSubtreeIfNeeded()
         galleryView.layoutSubtreeIfNeeded()
         accountSummaryView.layoutSubtreeIfNeeded()
@@ -877,6 +847,7 @@ public final class PortfolioPageViewController: NSViewController {
 
     private func syncPopoverAndMenuOverlays() {
         let host = resolveOverlayHostView()
+        history.syncPopover(in: host)
         let pop = (store.isLocked || store.navigation.page != .portfolio) ? nil : store.overlays.popover
         let popId = pop?.id
 

@@ -199,7 +199,7 @@ private struct NotificationPersistenceEnvelope: Sendable, Codable {
 /// Local 90-day notification store persisted in `data/notifications.json` (`FEATURE-SPEC.md` §1, §7, `LOCK-SPEC.md` §5).
 ///
 /// - Retains notifications for up to `retentionDays` (default `90` days) relative to the supplied `KeelClock`/reference `Date`.
-/// -Completely independent of `OrderLedger`: pruning or deleting notifications never removes fills or cancelled orders from `Portfolio`.
+/// - Pruning or deleting notifications never removes fills or cancelled orders from `Portfolio`.
 public actor NotificationStore {
     public static let defaultRetentionDays: Int = 90
     private static let secondsPerDay: TimeInterval = 86_400
@@ -407,7 +407,7 @@ public actor NotificationStore {
         return updated
     }
 
-    /// Dismisses/deletes a notification with Undo (`Delete` / `✕` button), leaving `OrderLedger` trade records completely intact (`FEATURE-SPEC.md` §7, `core.js` `dismissNotif`).
+    /// Dismisses/deletes a notification with Undo (`Delete` / `✕` button), leaving fills and orders as they are (`FEATURE-SPEC.md` §7, `core.js` `dismissNotif`).
     @discardableResult
     public func dismiss(id: String) async throws(StorageError) -> StoredNotificationEntry? {
         try await ensureLoaded(asOf: nil)

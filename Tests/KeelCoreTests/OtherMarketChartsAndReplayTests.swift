@@ -252,12 +252,12 @@ struct OtherMarketChartsAndReplayTests {
 
     // MARK: - Replay
 
-    @Test("A past day whose fills nobody recorded shows its candles and dashes, and has no colour in the calendar")
-    func replayOfAnUnknownDay() async throws {
+    @Test("A past day shows its candles, and nothing of the account; the calendar has no dot without trades")
+    func replayOfAPastDay() async throws {
         try await Self.withStore { market in
             let store = market.store
             store.setTradeChartVisible(Self.box)
-            store.setReplayBarVisible(true, showsTrack: true, showsCalendar: true)
+            store.setReplayBarVisible(true, showsTrack: true)
             #expect(store.enterReplay(dayOffset: -1, relativeMinuteET: 600))
             #expect(store.replayEngine.moment.tradeDate == TradeDate(year: 2027, month: 5, day: 17))
             await store.market.settled()
@@ -279,8 +279,7 @@ struct OtherMarketChartsAndReplayTests {
             #expect(calendar.title.contains("2027"))
             let monday = try #require(calendar.weeks.flatMap { $0 }.first { $0.dayOffset == -1 })
             #expect(monday.isSelectable)
-            #expect(monday.intensityAlpha == 0)
-            #expect(monday.sourceBadge == nil)
+            #expect(monday.tradeCount == 0)
             Self.expectNoSample(bar)
             Self.expectNoSample(calendar)
         }
@@ -290,7 +289,7 @@ struct OtherMarketChartsAndReplayTests {
     func replayOfToday() async throws {
         try await Self.withStore { market in
             let store = market.store
-            store.setReplayBarVisible(true, showsTrack: true, showsCalendar: false)
+            store.setReplayBarVisible(true, showsTrack: true)
             await store.market.settled()
             // 100 of the 400 shares were bought at 9:45 AM.
             #expect(store.enterReplay(dayOffset: 0, relativeMinuteET: 580))
@@ -308,34 +307,30 @@ struct OtherMarketChartsAndReplayTests {
         }
     }
 
-    @Test("A day that the ledger knows has a profit or loss and a colour; the marks are its fills")
-    func replayOfAKnownDay() async throws {
+    @Test("A past day with imported trades has a dot, and its marks are those trades; the account of that day stays unknown")
+    func replayOfADayWithTrades() async throws {
         try await Self.withStore { market in
             let store = market.store
             let friday = TradeDate(year: 2027, month: 5, day: 14)
-            let fill = try OrderExecution(
-                execId: "EX-OTH-6001", orderId: 801, clientId: 0, accountId: OtherMarketBroker.accountId,
-                contract: OtherMarketBroker.contract(for: "ZZTA"), side: .buy, quantity: 200, price: 7.05, venue: "NYSE",
-                timestamp: friday.easternDate(hour: 11, minute: 0), commission: 1, realizedPnL: nil
-            )
-            let monday = TradeDate(year: 2027, month: 5, day: 17)
-            _ = try await store.orderLedger.mergeStatementExecutions([fill], coveredTradeDates: [friday, monday])
-            store.setReplayBarVisible(true, showsTrack: true, showsCalendar: true)
+            #expect(await store.tradeHistory.importStatement(StatementWriter(
+                account: OtherMarketBroker.accountId, period: "May 1, 2027 - May 17, 2027", generated: "2027-05-18, 06:00:00 EDT",
+                rows: [
+                    .init(symbol: "ZZTA", time: "2027-05-14, 11:00:00", quantity: "200", price: "7.05"),
+                    .init(symbol: "ZZTA", time: "2027-05-14, 14:00:00", quantity: "-100", price: "7.10", profit: "4", code: "C"),
+                    .init(symbol: "QRNX", time: "2027-05-14, 15:00:00", quantity: "5", price: "80")
+                ]
+            ).data))
+            store.setReplayBarVisible(true, showsTrack: true)
             #expect(store.enterReplay(dayOffset: -4, relativeMinuteET: 700))
-            // The ledger is read again on its own after a change.
-            for _ in 0..<200 where !store.replayEngine.replayedAccount().isKnown {
-                await store.market.settled()
-                _ = store.replayEngine.replayedAccount()
-                try await Task.sleep(for: .milliseconds(1))
-            }
+            await store.market.settled()
             #expect(store.replayEngine.moment.tradeDate == friday)
-            #expect(store.replayEngine.replayedAccount().isKnown)
-            #expect(store.replayEngine.replayedPositions().first { $0.contract.symbol == "ZZTA" }?.quantity == 300)
-            #expect(store.replayEngine.timelineEvents().filter { $0.kind == .fill }.map(\.symbol) == ["ZZTA"])
+            #expect(!store.replayEngine.replayedAccount().isKnown && store.replayEngine.replayedPositions().isEmpty)
+            #expect(store.replayEngine.timelineEvents().filter { $0.kind == .fill }.compactMap(\.symbol).sorted() == ["QRNX", "ZZTA", "ZZTA"])
             let calendar = store.replayEngine.calendarViewModel(localizer: store.localizer)
-            let cell = try #require(calendar.weeks.flatMap { $0 }.first { $0.dayOffset == -4 })
-            #expect(cell.intensityAlpha > 0)
-            #expect(cell.sourceBadge == "IB statement")
+            let days = calendar.weeks.flatMap { $0 }
+            #expect(days.filter { $0.tradeCount > 0 }.map(\.dayOffset) == [-4])
+            let day = try #require(days.first { $0.dayOffset == -4 })
+            #expect(day.tradeCount == 3 && day.tooltip.contains("3 trades"))
         }
     }
 

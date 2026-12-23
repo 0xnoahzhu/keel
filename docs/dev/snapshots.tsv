@@ -167,7 +167,6 @@ A10	a11y-high-contrast-reduced
 A10	consistency-light-dark-audit
 A15	-
 A20	peek-trading-day
-A20	peek-trading-day-unknown
 A18	first-start
 A19	-
 A17	trade-replay-unknown-day
@@ -193,3 +192,19 @@ A41	-
 A38	-
 A39	-
 A46	-
+A42	portfolio-history
+A42	portfolio-history-result
+A42	portfolio-history-statements
+A42	portfolio-history-gallery
+A42	portfolio-history-preview
+A42	portfolio-history-empty
+A42	portfolio-import
+A42	portfolio-import-wrong-file
+A42	portfolio-past-day
+A42	portfolio-filled
+A42	trade-replay
+A42	trade-replay-calendar
+A42	trade-replay-collapsed
+A42	trade-replay-unknown-day
+A42	peek-trading-day
+A42	settings-connection

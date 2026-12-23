@@ -139,27 +139,3 @@ struct UsingTheLockTests {
         }
     }
 }
-
-/// What an earlier day did (`PLAN.md` `A36`).
-@Suite("Using the app: fills of earlier days")
-@MainActor
-struct UsingTheRecordTests {
-    @Test("Replay This Moment on a fill of Monday opens Monday, whatever day it was called today on")
-    func replayOfMonday() async throws {
-        try await AppUser.opensKeel { user in
-            let moment = TradeDate(year: 2026, month: 11, day: 30).easternDate(hour: 10, minute: 15)
-            _ = try await user.store.orderLedger.recordExecutions([try OrderExecution(
-                id: "a36.1", execId: "a36.0001.01", orderId: 7, accountId: "DU0000000", contract: try Contract.stock("DIS"),
-                side: .buy, quantity: 100, price: 112, venue: "NYSE", timestamp: moment, tradeDayOffset: 0, source: .recordedByKeel
-            )])
-            user.store.portfolioState.fillRange = .all
-            try await user.click("Orders 4")
-            try await user.click("Filled")
-            try await user.rightClick(.row("DIS", in: PortfolioTableView.self))
-            try await user.click(.row("Replay This Moment"))
-            #expect(await user.waits { user.store.replayEngine.state.isReplaying })
-            #expect(user.store.replayEngine.moment.tradeDate == TradeDate(year: 2026, month: 11, day: 30))
-            #expect(user.store.replayEngine.moment.relativeMinuteET == 615)
-        }
-    }
-}

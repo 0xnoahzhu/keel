@@ -1,0 +1,119 @@
+import Foundation
+import KeelDomain
+
+/// A fill with its trade date and the time as the tab Filled shows it (`HOURS-SPEC.md` §1).
+public struct FillRow: Sendable, Hashable, Codable, Identifiable {
+    public let execution: OrderExecution
+    public let tradeDate: TradeDate
+    public let easternCalendarDate: TradeDate
+    public let easternTimeLabel: String
+    public let session: SessionKind
+
+    public init(_ execution: OrderExecution) {
+        let wall = EasternWallTime(date: execution.timestamp)
+        let schedule = execution.contract.sessionSchedule()
+        self.execution = execution
+        self.tradeDate = schedule.tradeDate(at: execution.timestamp)
+        self.easternCalendarDate = wall.calendarDate
+        self.easternTimeLabel = wall.timeLabel
+        self.session = schedule.session(at: execution.timestamp)
+    }
+
+    public var id: String { execution.id }
+
+    /// Wednesday 8:14 PM belongs to Thursday's trade date.
+    public var isPriorEveningFill: Bool { easternCalendarDate != tradeDate }
+
+    /// `"Wed 8:14 PM"` for a fill of the evening before, else `"12:48 PM"`.
+    public var displayTimeLabel: String {
+        isPriorEveningFill ? "\(easternCalendarDate.weekday.shortName) \(easternTimeLabel)" : easternTimeLabel
+    }
+
+    /// Why a fill of the evening stands under the next day.
+    public var priorEveningExplanation: String? {
+        guard isPriorEveningFill else { return nil }
+        let rollText = (easternCalendarDate.weekday == .sunday) ? "6:00 PM on Sunday" : "8:00 PM the evening before"
+        return "This fill at \(easternCalendarDate.weekday.shortName) \(easternTimeLabel) ET belongs to the trade date \(tradeDate.label): a trade date starts at \(rollText)"
+    }
+}
+
+/// The fills of one trade date with their sums. IB gives those since midnight in New York; after 8:00 PM they belong to two trade dates.
+public struct TradeDayFillGroup: Sendable, Hashable, Codable, Identifiable {
+    public let tradeDate: TradeDate
+    public let rows: [FillRow]
+    public let totalCommission: Double
+    public let totalRealizedPnL: Double
+    public let hasRealizedPnL: Bool
+
+    init(tradeDate: TradeDate, rows: [FillRow]) {
+        func cents(_ values: [Double]) -> Double {
+            var sum = values.reduce(Decimal.zero) { $0 + (Decimal(string: String($1)) ?? 0) }
+            var rounded = Decimal()
+            NSDecimalRound(&rounded, &sum, 2, .plain)
+            return NSDecimalNumber(decimal: rounded).doubleValue
+        }
+        let realized = rows.compactMap(\.execution.realizedPnL)
+        self.tradeDate = tradeDate
+        self.rows = rows
+        totalCommission = cents(rows.compactMap(\.execution.commission))
+        totalRealizedPnL = cents(realized)
+        hasRealizedPnL = !realized.isEmpty
+    }
+
+    public var id: String { String(format: "%04d-%02d-%02d", tradeDate.year, tradeDate.month, tradeDate.day) }
+
+    public var fills: [OrderExecution] { rows.map(\.execution) }
+
+    /// The latest trade date first, and in it the latest fill.
+    public static func groups(of executions: [OrderExecution]) -> [TradeDayFillGroup] {
+        let rows = executions.map { FillRow($0) }.sorted {
+            ($0.execution.timestamp, $0.id) > ($1.execution.timestamp, $1.id)
+        }
+        return Dictionary(grouping: rows, by: \.tradeDate).sorted { $0.key > $1.key }.map { TradeDayFillGroup(tradeDate: $0.key, rows: $0.value) }
+    }
+}
+
+extension KeelStore {
+    /// The calendar day in New York. The fills that IB gives begin with it, at midnight.
+    var newYorkDay: TradeDate { EasternWallTime(date: clock.now).calendarDate }
+
+    /// Whether the account at the moment on show is known: now, and in a replay from midnight in New York on.
+    /// IB keeps no positions, orders and fills of earlier days (`docs/DECISIONS.md`, 2026-12-22).
+    public var isPortfolioKnown: Bool {
+        !replayEngine.isReplaying || EasternWallTime(date: replayEngine.moment.timestamp).calendarDate >= newYorkDay
+    }
+
+    /// On an earlier day the lists of the account are one sentence, and there is nothing to preview.
+    public var isPreviewPossible: Bool {
+        navigation.page != .portfolio || isPortfolioKnown || portfolioState.activeTab == .history
+    }
+
+    /// The fills of today, at the moment on show.
+    var shownFills: [OrderExecution] {
+        isPortfolioKnown ? liveExecutions.filter { isKnownYet($0.timestamp) } : []
+    }
+
+    /// At midnight in New York IB begins its lists of fills and of ended orders anew. Keel asks for them again then, whether or
+    /// not the trade date changes: that one begins at 8:00 PM.
+    func beginNewDayAtMidnight() {
+        midnightTask?.cancel()
+        midnightTask = Task { [weak self, clock] in
+            while !Task.isCancelled {
+                let midnight = EasternWallTime(date: clock.now).calendarDate.addingCalendarDays(1).easternDate(minuteOfDay: 0)
+                do { try await clock.sleep(until: midnight) } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                await self.readTodaysLists()
+            }
+        }
+    }
+
+    /// The history has changed, or what is shown of it.
+    func historyChanged() {
+        if case .trade(let id) = selection, tradeHistory.trade(id) == nil { setSelection(nil) }
+        settlePreviewSelection()
+        notifyT16StateChanged()
+    }
+
+    /// The tab Filled.
+    var shownFillGroups: [TradeDayFillGroup] { TradeDayFillGroup.groups(of: shownFills) }
+}

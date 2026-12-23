@@ -35,7 +35,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             tabBar.theme = theme
             assetFilterSegment.theme = theme
-            fillRangeSegment.theme = theme
             symbolFilterChip.theme = theme
             gridDocumentView.theme = theme
             needsDisplay = true
@@ -44,7 +43,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
 
     public var onSelectTab: ((PortfolioTabId) -> Void)?
     public var onSelectAssetFilter: ((PortfolioAssetFilter) -> Void)?
-    public var onSelectFillRange: ((FillHistoryRange) -> Void)?
     public var onClearOrderSymbolFilter: (() -> Void)?
     public var onSelectTile: ((PortfolioGalleryTileViewModel) -> Void)?
     public var onActivateTile: ((PortfolioGalleryTileViewModel) -> Void)?
@@ -58,7 +56,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
 
     private let tabBar: KeelTabBar
     private let assetFilterSegment: KeelSegmentedControl
-    private let fillRangeSegment: KeelSegmentedControl
     private let symbolFilterChip: KeelChip
     private let scrollView = NSScrollView()
     private let gridDocumentView: GalleryTilesDocumentView
@@ -78,12 +75,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
             theme: theme
         )
         self.assetFilterSegment = KeelSegmentedControl(
-            segments: [],
-            visualStyle: .content,
-            size: .small,
-            theme: theme
-        )
-        self.fillRangeSegment = KeelSegmentedControl(
             segments: [],
             visualStyle: .content,
             size: .small,
@@ -116,7 +107,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
 
         addSubview(tabBar)
         addSubview(assetFilterSegment)
-        addSubview(fillRangeSegment)
         addSubview(symbolFilterChip)
         addSubview(scrollView)
 
@@ -128,11 +118,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         assetFilterSegment.onSelect = { [weak self] raw in
             if let f = PortfolioAssetFilter(rawValue: raw) {
                 self?.onSelectAssetFilter?(f)
-            }
-        }
-        fillRangeSegment.onSelect = { [weak self] raw in
-            if let r = FillHistoryRange(rawValue: raw) {
-                self?.onSelectFillRange?(r)
             }
         }
         symbolFilterChip.onSelect = { [weak self] in self?.onClearOrderSymbolFilter?() }
@@ -202,15 +187,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
             assetFilterSegment.selectedId = portfolioViewModel.positionsTab.filters.first(where: \.isSelected)?.id
         }
 
-        fillRangeSegment.isHidden = (tab != .filled)
-        if tab == .filled {
-            fillRangeSegment.setAccessibilityLabel(localizer.string("a11y.group.fillRange"))
-            fillRangeSegment.segments = portfolioViewModel.filledTab.rangeSegments.map {
-                KeelSegmentItem(id: $0.id, title: $0.title)
-            }
-            fillRangeSegment.selectedId = portfolioViewModel.filledTab.activeRange.rawValue
-        }
-
         if tab == .orders, let sym = portfolioViewModel.ordersTab.symbolFilter {
             symbolFilterChip.isHidden = false
             symbolFilterChip.title = localizer.format("portfolio.onlyFilterChip", sym)
@@ -223,7 +199,7 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         needsDisplay = true
     }
 
-    private var headerControls: [NSView] { [tabBar, assetFilterSegment, fillRangeSegment, symbolFilterChip] }
+    private var headerControls: [NSView] { [tabBar, assetFilterSegment, symbolFilterChip] }
 
     private static let hintFont = KeelTypography.font(.callout, tabularDigits: false)
 
@@ -250,11 +226,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         if !assetFilterSegment.isHidden {
             let s = assetFilterSegment.intrinsicContentSize
             assetFilterSegment.frame = CGRect(x: cursorX, y: (headerH - s.height) * 0.5, width: s.width, height: s.height)
-            cursorX += s.width + 8
-        }
-        if !fillRangeSegment.isHidden {
-            let s = fillRangeSegment.intrinsicContentSize
-            fillRangeSegment.frame = CGRect(x: cursorX, y: (headerH - s.height) * 0.5, width: s.width, height: s.height)
             cursorX += s.width + 8
         }
         if !symbolFilterChip.isHidden {
@@ -915,10 +886,9 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             color: theme.faint
         )
 
-        let fillLines = tile.lines.filter { $0.timePrefix != nil }
-        for (idx, line) in fillLines.enumerated() {
-            let frac = CGFloat(idx + 1) / CGFloat(max(2, fillLines.count + 1))
-            let cx = rect.minX + rect.width * (0.25 + 0.62 * frac)
+        for line in tile.lines.reversed() {
+            guard let place = line.dayPlace else { continue }
+            let cx = rect.minX + rect.width * place
             let tri = NSBezierPath()
             if line.tone == .positive {
                 tri.move(to: CGPoint(x: cx, y: rect.minY))

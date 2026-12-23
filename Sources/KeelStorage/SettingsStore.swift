@@ -410,7 +410,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
     public var gatewayPort: Int
     public var gatewayClientId: Int
     public var autoReconnect: Bool
-    public var flexQueryId: String
 
     // Pane 6 & Workspace UI State
     public var dataBudget: DataBudgetTelemetry
@@ -455,7 +454,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         gatewayPort: Int = 4_002,
         gatewayClientId: Int = 0,
         autoReconnect: Bool = true,
-        flexQueryId: String = "",
         dataBudget: DataBudgetTelemetry = DataBudgetTelemetry(),
         portfolioColumnLayout: PortfolioColumnLayout = PortfolioColumnLayout(),
         showSidebar: Bool = true,
@@ -509,9 +507,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         self.gatewayPort = (1...65_535).contains(gatewayPort) ? gatewayPort : 4_002
         self.gatewayClientId = max(0, gatewayClientId)
         self.autoReconnect = autoReconnect
-        self.flexQueryId = flexQueryId
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .filter(\.isNumber)
 
         self.dataBudget = dataBudget
         self.portfolioColumnLayout = portfolioColumnLayout
@@ -562,7 +557,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
             gatewayPort: try container.decodeIfPresent(Int.self, forKey: .gatewayPort) ?? 4_002,
             gatewayClientId: try container.decodeIfPresent(Int.self, forKey: .gatewayClientId) ?? 0,
             autoReconnect: try container.decodeIfPresent(Bool.self, forKey: .autoReconnect) ?? true,
-            flexQueryId: try container.decodeIfPresent(String.self, forKey: .flexQueryId) ?? "",
             dataBudget: try container.decodeIfPresent(DataBudgetTelemetry.self, forKey: .dataBudget) ?? DataBudgetTelemetry(),
             portfolioColumnLayout: try container.decodeIfPresent(PortfolioColumnLayout.self, forKey: .portfolioColumnLayout) ?? PortfolioColumnLayout(),
             showSidebar: try container.decodeIfPresent(Bool.self, forKey: .showSidebar) ?? true,
@@ -1040,20 +1034,7 @@ public actor SettingsStore {
         )
     }
 
-    // MARK: - Pane 5 & 6: Connection, Flex Query ID, Data Budget & Portfolio Columns
-
-    @discardableResult
-    public func setFlexQueryId(_ rawQueryId: String) async throws(StorageError) -> KeelSettings {
-        let trimmed = rawQueryId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.allSatisfy(\.isNumber) else {
-            throw .validationFailed("Flex Query ID must contain digits only.")
-        }
-        return try await mutateField(
-            keyPath: \.flexQueryId,
-            newValue: trimmed,
-            noteText: "Query ID: \(trimmed.isEmpty ? "cleared" : trimmed)."
-        )
-    }
+    // MARK: - Pane 5 & 6: Connection, Data Budget & Portfolio Columns
 
     /// Updates read-only telemetry meters for `Settings › Data Budget` without recording an Undo entry.
     public func updateDataBudgetTelemetry(_ telemetry: DataBudgetTelemetry) async throws(StorageError) {

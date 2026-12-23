@@ -210,7 +210,6 @@ public enum SnapshotHarness {
             for _ in 0..<6 {
                 await store.flushBrokerEvents()
                 windowController.syncFromStore()
-                await store.loadPeekLedger()
                 await store.market.settled()
                 let asked = Dictionary(uniqueKeysWithValues: store.market.activeSurfaces.map { ($0, store.market.needs(for: $0)) })
                 if asked == needs { break }

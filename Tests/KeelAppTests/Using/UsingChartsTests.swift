@@ -182,12 +182,11 @@ struct UsingChartsTests {
     func previewsTheChosenDay() async throws {
         try await AppUser.opensKeel { user in
             try await user.click("Filled 3")
-            try await user.click("7 days")
             try await user.click("Show as a gallery of tiles")
-            try await user.click(.row("Thu, Dec 3").part(0.5, 0.1))
+            try await user.click(.row("Fri, Dec 4").part(0.5, 0.1))
             await user.press(.space)
-            #expect(await user.nowSees("Preview: Thu, Dec 3, trading day"))
-            #expect(user.controller.portfolioPageViewController.galleryView.portfolioViewModel.gallery.tiles.filter(\.isSelected).map(\.titleText) == ["Thu, Dec 3"])
+            #expect(await user.nowSees("Preview: Fri, Dec 4, trading day"))
+            #expect(user.controller.portfolioPageViewController.galleryView.portfolioViewModel.gallery.tiles.filter(\.isSelected).map(\.titleText) == ["Fri, Dec 4"])
         }
     }
 

@@ -13,8 +13,6 @@ internal struct PeekDayCurve: Sendable {
     let points: [(moment: Date, dayPnL: Double)]
     /// The figure at the close of the Regular session.
     let closePnL: Double?
-    /// Every fill from that day until now is on record.
-    let isKnown: Bool
     /// Why there is no curve; `nil` when there is one.
     let statusText: String?
 
@@ -30,13 +28,13 @@ internal struct PeekDayCurve: Sendable {
     }
 }
 
-/// What is held and on record now: the P&L of a past day is computed back from here, also in a replay.
+/// What is held now, and the fills since midnight in New York: the P&L of today is computed back from here, also in a replay.
 internal struct PeekPresentAccount: Sendable {
     let account: AccountFigures?
     let positions: [Position]
     let executions: [OrderExecution]
-    /// `nil` as long as the record has not been read.
-    let knownTradeDates: Set<TradeDate>?
+    /// From this moment on all fills are known.
+    let since: Date
     let contracts: [Contract]
     let now: Date
 }
@@ -48,25 +46,21 @@ extension PeekBuildContext {
         let start = sessions.first?.start.toDate() ?? date.easternDate(minuteOfDay: -240)
         let end = sessions.last?.end.toDate() ?? date.easternDate(minuteOfDay: 1_200)
 
-        func curve(_ points: [(moment: Date, dayPnL: Double)] = [], close: Double? = nil, isKnown: Bool = true, status: String?) -> PeekDayCurve {
-            PeekDayCurve(sessions: sessions, start: start, end: end, points: points, closePnL: close, isKnown: isKnown, statusText: status)
+        func curve(_ points: [(moment: Date, dayPnL: Double)] = [], close: Double? = nil, status: String?) -> PeekDayCurve {
+            PeekDayCurve(sessions: sessions, start: start, end: end, points: points, closePnL: close, statusText: status)
         }
 
-        guard let account = present.account, let known = present.knownTradeDates else {
+        guard let account = present.account else {
             return curve(status: phraseBook.waitingHistory)
         }
         let past = PastAccount(
             accountNow: account,
             positionsNow: present.positions,
             executions: present.executions,
-            knownTradeDates: known,
+            knownTradeDates: [schedule.tradeDate(at: present.since), schedule.tradeDate(at: present.now)],
             now: present.now,
             schedule: schedule
         )
-        guard past.isTradeDateKnown(date) else {
-            return curve(isKnown: false, status: localizer.string("peek.day.unknown"))
-        }
-
         var prices: [String: PeekContractPrices] = [:]
         for contract in present.contracts {
             let day = market.bars(date == clock.tradeDate ? .today : .day(date), of: contract)
@@ -92,7 +86,8 @@ extension PeekBuildContext {
             past.evaluate(at: moment) { contract, asked in prices[contract.id]?.price(at: asked) }.snapshot?.account.dayPnL
         }
         var points: [(moment: Date, dayPnL: Double)] = []
-        var moment = start
+        // What was traded in the evening before is not known.
+        var moment = max(start, present.since)
         while moment < last {
             if let value = pnl(at: moment) { points.append((moment, value)) }
             moment = moment.addingTimeInterval(300)
