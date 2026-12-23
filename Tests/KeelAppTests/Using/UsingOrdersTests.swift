@@ -11,6 +11,22 @@ import Testing
 @Suite("Using the app: orders")
 @MainActor
 struct UsingOrdersTests {
+    @Test("While the order window is open, a key draws only the strip that it changes, not the whole window again")
+    func drawsOnlyWhatChanged() async throws {
+        try await AppUser.opensKeel { user in
+            await user.press("2", [.command])
+            await user.press("b")
+            await user.settle()
+            let sheet = user.controller.orderWindowSheetController
+            let whole = sheet.timesDrawnWhole
+            #expect(whole > 0)
+            await user.type("150")
+            await user.settle()
+            #expect(user.seesText("150"))
+            #expect(sheet.timesDrawnWhole == whole)
+        }
+    }
+
     @Test("O1: a click into a field of the order window lets the user type")
     func typesQuantity() async throws {
         try await AppUser.opensKeel { user in

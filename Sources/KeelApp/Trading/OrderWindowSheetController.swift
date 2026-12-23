@@ -42,6 +42,8 @@ public final class OrderWindowSheetController: NSViewController {
     public private(set) var isGoodTillDatePopoverOpen: Bool = false
 
     private let overlayRootView: OrderWindowRootOverlayView
+    /// How often the whole window was drawn while the order window stood over it (for tests).
+    var timesDrawnWhole: Int { overlayRootView.timesDrawnWhole }
     private var activeTicket: OrderTicketViewModel?
     private weak var observedReviewSession: OrderReviewSession?
     private var storeObserverToken: UUID?
@@ -959,8 +961,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         // Last, when the fields and the buttons of the form are back: the one with the keyboard before the review gets it again.
         reviewView.isHidden = true
 
-        needsLayout = true
-        needsDisplay = true
+        needsLayout = true  // which also draws what changed
     }
 
     func configureForReview(review: OrderReviewViewModel, store: KeelStore, localizer: Localizer) {
@@ -1045,8 +1046,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
             && review.arming.previewPhase != .refused
         speakHead(and: reviewStatusText)
 
-        needsLayout = true
-        needsDisplay = true
+        needsLayout = true  // which also draws what changed
     }
 
     /// The head and the sentence at the foot are drawn, so VoiceOver reads them as the value of the window.
@@ -1060,6 +1060,35 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     private static let impactTitleWidth: CGFloat = 62
     private static let footerHeight: CGFloat = 112
     private var impactLayout = ImpactLayout(cells: [], width: 0)
+
+    /// What stood in the head and at the foot when they were drawn last.
+    private struct Strips {
+        let head: CGRect, foot: CGRect
+        let headContent: [AnyHashable], footContent: [AnyHashable]
+    }
+    private var strips: Strips?
+    /// How often everything was drawn, the dimmed window behind the card included.
+    fileprivate private(set) var timesDrawnWhole = 0
+
+    /// This view is as large as the window, and every key and every price comes through here: only a strip that changed is drawn again.
+    private func drawsWhatChanged(head: CGRect, foot: CGRect) {
+        let now = Strips(
+            head: head, foot: foot,
+            headContent: [
+                headerTitle, headerTitleTone, headerSubtitle, lastPriceText, changeOrSpotText, changeTone, bidTimesAskLabel, bidAskValueText,
+                headerMarks, modeTagText, isLiveAccount, accountText,
+            ],
+            footContent: [
+                isReviewMode, showsImpactRow, impactTitle, impactCells, impactChanges, impactEmptyText, footerSentenceText,
+                footerSentenceIsError, reviewLeadingHintText, reviewStatusText, showsConfirmArmingBar,
+            ] + [closeButton, reviewButton, reviewCancelButton, confirmButton].map { NSStringFromRect($0.frame) as AnyHashable }
+        )
+        let last = strips
+        strips = now
+        guard let last, last.head == head, last.foot == foot else { return needsDisplay = true }
+        if last.headContent != now.headContent { setNeedsDisplay(head.insetBy(dx: 0, dy: -1)) }
+        if last.footContent != now.footContent { setNeedsDisplay(foot.insetBy(dx: 0, dy: -1)) }
+    }
 
     override func layout() {
         super.layout()
@@ -1116,6 +1145,10 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 reviewCancelButton.frame = CGRect(x: confirmButton.frame.minX - 8 - cancelW, y: actionsCenterY - btnH * 0.5, width: cancelW, height: btnH)
             }
         }
+        drawsWhatChanged(
+            head: CGRect(x: card.minX, y: card.minY, width: card.width, height: headerH),
+            foot: CGRect(x: card.minX, y: card.maxY - footerH, width: card.width, height: footerH)
+        )
         onDidLayout?()
     }
 
@@ -1142,6 +1175,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     // MARK: - Core Graphics Card, Header, & Footer Rendering
 
     override func draw(_ dirtyRect: NSRect) {
+        if dirtyRect.contains(bounds) { timesDrawnWhole += 1 }
         // 1. Dimmed backdrop scrim
         theme.scrim.setFill()
         bounds.fill()
