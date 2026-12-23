@@ -2,6 +2,7 @@ import AppKit
 import KeelCore
 import KeelDomain
 import KeelSimulate
+import KeelStorage
 
 /// `A05` Space Quick Look (`Peek`) snapshot registry (`PLAN.md` A05 & "Working at the same time" item 4, `reference/ui-shots/README.md`).
 public enum PeekSnapshots {
@@ -134,6 +135,55 @@ public enum PeekSnapshots {
             ctx.store.setSelection(.position(id: "NVDA"))
             ctx.store.openPeek()
             ctx.store.floatPeek(to: PeekPanelPoint(x: 420.0, y: 112.0))
+        },
+
+        // A58: the rounds of the diluted cost, and the reason of a dash.
+        SnapshotCase(name: "peek-position-true-cost") { ctx in showDilutedCost(of: "NVDA", in: ctx) },
+        SnapshotCase(name: "peek-position-true-cost-missing") { ctx in showDilutedCost(of: "SPY", in: ctx) },
+        SnapshotCase(name: "peek-position-true-cost-chinese") { ctx in
+            try await ctx.store.setLanguage(.simplifiedChinese)
+            showDilutedCost(of: "NVDA", in: ctx)
+        },
+        SnapshotCase(name: "peek-position-true-cost-missing-chinese") { ctx in
+            try await ctx.store.setLanguage(.simplifiedChinese)
+            showDilutedCost(of: "SPY", in: ctx)
+        },
+        SnapshotCase(name: "peek-position-true-cost-rounds") { ctx in await showManyRounds(in: ctx) },
+        SnapshotCase(name: "peek-position-true-cost-rounds-chinese") { ctx in
+            try await ctx.store.setLanguage(.simplifiedChinese)
+            await showManyRounds(in: ctx)
         }
     ]
+
+    /// As long as the explanation gets: more closed rounds than have a line each, days of another year, fractions, and below zero.
+    @MainActor
+    private static func showManyRounds(in ctx: SnapshotContext) async {
+        let sample = SampleTradeHistory.statement(through: TradeDate(year: 2026, month: 12, day: 3))
+        let contract = RecordedContract(symbol: "NVDA")
+        var trades = sample.trades
+        for month in 1...6 {
+            let isShort = month == 6, quantity = month == 5 ? Decimal(1_000_371) / 10_000 : 2_000
+            let first = TradeDate(year: 2025, month: 2 * month - 1, day: 13), last = TradeDate(year: 2025, month: 2 * month, day: 24)
+            for (day, signed, price) in [(first, quantity, Decimal(110)), (last, -quantity, Decimal(131))] {
+                let own = isShort ? -signed : signed
+                trades.append(RecordedTrade(
+                    account: sample.account, contract: contract, time: day.easternDate(minuteOfDay: 600), tradeDate: day,
+                    signedQuantity: own, price: price, amount: -own * price, commission: -1
+                ))
+            }
+        }
+        await ctx.store.tradeHistory.importStatement(ActivityStatement(
+            account: sample.account, period: TradeDate(year: 2025, month: 1, day: 2)...sample.period.upperBound,
+            generatedAt: sample.generatedAt, trades: trades.sorted { $0.time < $1.time }
+        ))
+        showDilutedCost(of: "NVDA", in: ctx)
+    }
+
+    @MainActor
+    private static func showDilutedCost(of position: String, in ctx: SnapshotContext) {
+        ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
+        ctx.store.setSelection(.position(id: position))
+        ctx.store.openPeek()
+        ctx.store.selectPeekTab(.details)
+    }
 }

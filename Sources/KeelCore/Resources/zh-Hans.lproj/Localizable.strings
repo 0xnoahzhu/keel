@@ -4461,3 +4461,41 @@
 "cards.words.28.gain" = "灯升起来了，愿望也是。";
 "cards.words.28.loss" = "雨不大，火还亮着。";
 /* A61: end of the words in the drawings */
+
+/* A58: the diluted cost of a stock */
+"portfolio.col.dilutedCost" = "摊薄成本";
+"portfolio.col.dilutedCost.tip" = "计入该股票此前全部成交后的每股成本。按此价卖出，不赚不赔";
+"dilutedCost.title" = "摊薄成本是怎么来的";
+"dilutedCost.since" = "{day}起，含佣金";
+"dilutedCost.since.today" = "今天起，含佣金";
+"dilutedCost.bought" = "买入 {quantity} @ {price}";
+"dilutedCost.bought.all" = "买入 {quantity} @ {price}，卖出 @ {otherPrice}";
+"dilutedCost.bought.part" = "买入 {quantity} @ {price}，卖出 {otherQuantity} @ {otherPrice}";
+"dilutedCost.sold" = "卖空 {quantity} @ {price}";
+"dilutedCost.sold.all" = "卖空 {quantity} @ {price}，买回 @ {otherPrice}";
+"dilutedCost.sold.part" = "卖空 {quantity} @ {price}，买回 {otherQuantity} @ {otherPrice}";
+"dilutedCost.earlierRounds" = "更早的 {n} 轮";
+"dilutedCost.today" = "今天";
+"dilutedCost.today.within" = "今天";
+"dilutedCost.sinceDay" = "{day}起";
+"dilutedCost.days" = "{first}至{last}";
+"dilutedCost.paid" = "共付 {amount}";
+"dilutedCost.received" = "共收 {amount}";
+"dilutedCost.perShare" = "{sum} ÷ {quantity} 股";
+"dilutedCost.perShare.one" = "{sum} ÷ {quantity} 股";
+"dilutedCost.notCounted" = "不计期权和股息。";
+"dilutedCost.earlierNotImported" = "更早的成交没有导入。";
+"dilutedCost.mismatch" = "导入的成交合计 {sum} 股，不是 {held} 股。";
+"dilutedCost.mismatch.one" = "导入的成交合计 {sum} 股，不是 {held} 股。";
+"dilutedCost.importEarlier" = "请导入更早的结单。";
+"dilutedCost.nothingImported" = "今天以前的成交还没有导入。";
+"dilutedCost.reading" = "正在读取已导入的成交。";
+"dilutedCost.unreadable" = "无法读取已导入的成交。";
+"dilutedCost.belowZero.long" = "低于零：{symbol} 赚到的钱多于这些股票的花费。";
+"dilutedCost.belowZero.short" = "低于零：{symbol} 亏掉的钱多于这些股票的所得。";
+"dilutedCost.spoken.none" = "没有摊薄成本：{reason}";
+"dilutedCost.spoken.earned" = "{days}：{trades}，赚 {amount}。";
+"dilutedCost.spoken.lost" = "{days}：{trades}，亏 {amount}。";
+"dilutedCost.spoken.current" = "{days}：{trades}，{amount}。";
+"dilutedCost.spoken.sum" = "{name} {amount}：{calculation}。";
+"dilutedCost.open.tip" = "查看摊薄成本是怎么来的";

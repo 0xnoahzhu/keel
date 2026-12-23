@@ -662,6 +662,8 @@ public struct PeekDetailGroupViewModel: Sendable, Hashable, Codable, Identifiabl
     public internal(set) var trailingNote: String?
     public internal(set) var coverageBar: PeekCoverageBarViewModel?
     public internal(set) var rows: [PeekFactRowViewModel]
+    /// The rounds of the diluted cost, in the user's language already. The group has no rows then.
+    public internal(set) var dilutedCost: DilutedCostViewModel?
 
     public init(
         id: String,
@@ -676,6 +678,11 @@ public struct PeekDetailGroupViewModel: Sendable, Hashable, Codable, Identifiabl
         self.trailingNote = (trimmed?.isEmpty == false) ? trimmed : nil
         self.coverageBar = coverageBar
         self.rows = PeekStageBuilder.placeFactTooltips(rows)
+    }
+
+    init(_ cost: DilutedCostViewModel) {
+        self.init(id: "g-diluted", title: cost.groupTitle, trailingNote: cost.since, rows: [])
+        dilutedCost = cost
     }
 }
 
@@ -808,7 +815,7 @@ public enum PeekStageBuilder: Sendable {
     /// Arrow, change and percent of a quote, `—` when there is none.
     static func changeText(_ quote: Quote, decimals: Int) -> String {
         guard let change = quote.change, let percent = quote.changePercent else { return KeelFormat.emDash }
-        return "\(changeText(change, decimals: decimals))  \(KeelFormat.percent(percent, decimals: 2))"
+        return "\(changeText(change, decimals: decimals)) \(KeelFormat.percent(percent, decimals: 2))"
     }
 
     /// Last price, arrow and change of another symbol in one line, `—` for what is not known.
@@ -905,7 +912,7 @@ public enum PeekStageBuilder: Sendable {
     ) -> PeekFactRowViewModel {
         var formatted = KeelFormat.signed(value, decimals: decimals)
         if let percent {
-            formatted += "  (\(KeelFormat.percent(percent, decimals: 2)))"
+            formatted += " (\(KeelFormat.percent(percent, decimals: 2)))"
         }
         let tone = PeekSemanticTone.directional(value)
         return textFact(

@@ -506,7 +506,7 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
 
     private func drawEventMarkers(in ctx: CGContext, offsetX ox: CGFloat) {
         for marker in stage.markers {
-            let mColor = PeekThemePalette.foreground(for: marker.tone, theme: theme)
+            let mColor = PeekThemePalette.mark(for: marker.tone, theme: theme)
             if !marker.stemPath.isEmpty {
                 strokeSVGPaths(
                     [marker.stemPath],
@@ -652,7 +652,7 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
             let topY = CGFloat(entry.top)
             let priceW = KeelTypography.measureSingleLine(entry.priceText, font: priceFont).width + 1.0
             let priceX = minX + max(0, railW - priceW)
-            let priceColor = entry.isLastTag ? theme.accent : theme.text
+            let priceColor = entry.isLastTag ? theme.accentInk : theme.text
             KeelTypography.drawSingleLine(
                 entry.priceText,
                 in: CGRect(x: priceX, y: topY, width: priceW, height: 17.0),
@@ -721,10 +721,10 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
                 let l3Color: NSColor
                 if let l3Tone = entry.line3Tone {
                     switch l3Tone {
-                    case .up: l3Color = theme.rise
-                    case .down: l3Color = theme.fall
+                    case .up: l3Color = theme.riseInk
+                    case .down: l3Color = theme.fallInk
                     case .warn: l3Color = theme.warning
-                    case .last: l3Color = theme.accent
+                    case .last: l3Color = theme.accentInk
                     case .avg, .plain: l3Color = theme.text
                     }
                 } else {

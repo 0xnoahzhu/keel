@@ -4461,3 +4461,41 @@
 "cards.words.28.gain" = "The lantern is up. So is the wish.";
 "cards.words.28.loss" = "Soft rain. The flame is still lit.";
 /* A61: end of the words in the drawings */
+
+/* A58: the diluted cost of a stock */
+"portfolio.col.dilutedCost" = "Diluted cost";
+"portfolio.col.dilutedCost.tip" = "What the shares cost after all earlier trades of the stock. Sold at this price, nothing is won or lost";
+"dilutedCost.title" = "How the diluted cost came about";
+"dilutedCost.since" = "Since {day}, commissions included";
+"dilutedCost.since.today" = "Since today, commissions included";
+"dilutedCost.bought" = "Bought {quantity} @ {price}";
+"dilutedCost.bought.all" = "Bought {quantity} @ {price}, sold @ {otherPrice}";
+"dilutedCost.bought.part" = "Bought {quantity} @ {price}, sold {otherQuantity} @ {otherPrice}";
+"dilutedCost.sold" = "Sold {quantity} @ {price}";
+"dilutedCost.sold.all" = "Sold {quantity} @ {price}, bought back @ {otherPrice}";
+"dilutedCost.sold.part" = "Sold {quantity} @ {price}, bought back {otherQuantity} @ {otherPrice}";
+"dilutedCost.earlierRounds" = "{n} earlier rounds";
+"dilutedCost.today" = "Today";
+"dilutedCost.today.within" = "today";
+"dilutedCost.sinceDay" = "Since {day}";
+"dilutedCost.days" = "{first} – {last}";
+"dilutedCost.paid" = "{amount} paid";
+"dilutedCost.received" = "{amount} received";
+"dilutedCost.perShare" = "{sum} ÷ {quantity} shares";
+"dilutedCost.perShare.one" = "{sum} ÷ {quantity} share";
+"dilutedCost.notCounted" = "Options and dividends are not counted.";
+"dilutedCost.earlierNotImported" = "Earlier trades are not imported.";
+"dilutedCost.mismatch" = "The imported trades add up to {sum} shares, not {held}.";
+"dilutedCost.mismatch.one" = "The imported trades add up to {sum} share, not {held}.";
+"dilutedCost.importEarlier" = "Import earlier statements.";
+"dilutedCost.nothingImported" = "The trades before today are not imported.";
+"dilutedCost.reading" = "The imported trades are being read.";
+"dilutedCost.unreadable" = "The imported trades cannot be read.";
+"dilutedCost.belowZero.long" = "Below zero: {symbol} earned more than these shares cost.";
+"dilutedCost.belowZero.short" = "Below zero: {symbol} lost more than these shares brought in.";
+"dilutedCost.spoken.none" = "No diluted cost: {reason}";
+"dilutedCost.spoken.earned" = "{days}: {trades}, earned {amount}.";
+"dilutedCost.spoken.lost" = "{days}: {trades}, lost {amount}.";
+"dilutedCost.spoken.current" = "{days}: {trades}, {amount}.";
+"dilutedCost.spoken.sum" = "{name} {amount}: {calculation}.";
+"dilutedCost.open.tip" = "Show how the diluted cost came about";

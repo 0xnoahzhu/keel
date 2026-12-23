@@ -175,14 +175,14 @@ struct TradeHistoryTests {
     func inventedUntilImported() async throws {
         try await Self.withStore { store in
             let history = store.tradeHistory
-            #expect(history.content.isSample && history.content.trades.count == 92)
+            #expect(history.content.isSample && history.content.trades.count == 99)
             #expect(history.viewModel(localizer: store.localizer).missingText == "Dec 1 \u{2013} Dec 3 are not imported yet.")
             let own = TradeHistoryStore(diskStore: store.diskStore, clock: store.clock)
             let accounts1 = try await own.accounts()
             #expect(accounts1.isEmpty)
             // A statement of another account leaves the invented trades of this one where they are.
             #expect(await history.importStatement(Self.statement(Self.someTrades, account: "U0000001")))
-            #expect(history.content.isSample && history.content.trades.count == 92 && history.content.account == "DU0000000")
+            #expect(history.content.isSample && history.content.trades.count == 99 && history.content.account == "DU0000000")
             #expect(await history.importStatement(Self.statement(Self.someTrades)))
             #expect(!history.content.isSample && history.content.trades.count == 6 && history.content.account == "DU0000000")
             let accounts2 = try await own.accounts()
@@ -266,7 +266,7 @@ struct TradeHistoryTests {
             #expect(await !history.importStatement(data))
             var shown = history.importViewModel(localizer: store.localizer)
             #expect(shown.markedStep == input.step && shown.problem?.contains(input.says) == true, "\(shown.problem ?? "")")
-            #expect(history.content.isSample && history.content.trades.count == 92 && history.note == nil)
+            #expect(history.content.isSample && history.content.trades.count == 99 && history.note == nil)
             #expect(await !history.importStatement(Data("Name,Amount\na,1\n".utf8)))
             #expect(history.importViewModel(localizer: store.localizer).markedStep == 3)
             #expect(await !history.importFile(store.diskStore.rootDirectory.appendingPathComponent("nothing.csv")))

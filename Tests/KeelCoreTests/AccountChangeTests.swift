@@ -58,7 +58,7 @@ struct AccountChangeTests {
                 store.livePositions.map(\.id), store.liveOpenOrders.map(\.id), store.liveCompletedOrders.map(\.id),
                 store.liveExecutions.map(\.id), store.notificationEntries.map(\.id), store.alertEngineState.rules.map(\.id), store.tradeHistory.content.trades.count
             )
-            #expect(before.0.count > 3 && !before.1.isEmpty && !before.2.isEmpty && !before.3.isEmpty && before.6 == 92)
+            #expect(before.0.count > 3 && !before.1.isEmpty && !before.2.isEmpty && !before.3.isEmpty && before.6 == 99)
             #expect(before.4.count > store.notificationEntries.count { $0.owner == .everyone })
             let watchlists = store.watchlists
 

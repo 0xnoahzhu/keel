@@ -36,11 +36,13 @@ public enum PortfolioColumnGroup: String, Sendable, Hashable, Codable, CaseItera
     case risk = "Risk"
 }
 
-/// All 23 user-selectable columns of the Portfolio `Positions` table (`portfolio.js` `COLS`).
+/// All 24 user-selectable columns of the Portfolio `Positions` table (`portfolio.js` `COLS`).
 public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
     case symbol = "sym"
     case quantity = "qty"
     case averageCost = "avg"
+    /// `TrueCost`: what a stock cost over every trade that Keel knows of it.
+    case dilutedCost = "tc"
     case last = "last"
     case dayPnL = "day"
     case unrealized = "unr"
@@ -62,11 +64,12 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
     case daysToExpiry = "dte"
     case impliedVolatility = "iv"
 
-    /// Default 8-column layout (`portfolio.js` `DEF`).
+    /// Default 9-column layout (`portfolio.js` `DEF`).
     public static let defaultVisibleColumns: [PortfolioColumnId] = [
         .symbol,
         .quantity,
         .averageCost,
+        .dilutedCost,
         .last,
         .dayPnL,
         .unrealized,
@@ -84,6 +87,7 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
         case .symbol: return "Symbol"
         case .quantity: return "Qty"
         case .averageCost: return "Avg cost"
+        case .dilutedCost: return "Diluted cost"
         case .last: return "Last"
         case .dayPnL: return "Day P&L"
         case .unrealized: return "Unrealized"
@@ -111,7 +115,7 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
         switch self {
         case .symbol, .quantity, .marketValue, .costBasis, .daysToExpiry:
             return .position
-        case .averageCost, .last, .bid, .ask, .dayRange, .volume:
+        case .averageCost, .dilutedCost, .last, .bid, .ask, .dayRange, .volume:
             return .price
         case .dayPnL, .unrealized, .realizedToday:
             return .pnl
@@ -126,6 +130,7 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
         case .symbol: return 150
         case .quantity: return 56
         case .averageCost: return 62
+        case .dilutedCost: return 96
         case .last: return 58
         case .dayPnL: return 76
         case .unrealized: return 126
@@ -163,7 +168,7 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
         switch self {
         case .last, .dayPnL, .unrealized, .marketValue, .percentOfNetLiq, .bid, .ask, .dayRange, .volume, .betaWeightedDelta:
             return true
-        case .symbol, .quantity, .averageCost, .costBasis, .realizedToday, .beta, .delta, .gamma, .theta, .vega, .maintenanceMargin, .daysToExpiry, .impliedVolatility:
+        case .symbol, .quantity, .averageCost, .dilutedCost, .costBasis, .realizedToday, .beta, .delta, .gamma, .theta, .vega, .maintenanceMargin, .daysToExpiry, .impliedVolatility:
             return false
         }
     }
@@ -173,7 +178,7 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
         switch self {
         case .dayPnL, .unrealized, .marketValue, .percentOfNetLiq, .costBasis, .realizedToday, .betaWeightedDelta, .delta, .gamma, .theta, .vega, .maintenanceMargin:
             return true
-        case .symbol, .quantity, .averageCost, .last, .bid, .ask, .dayRange, .volume, .beta, .daysToExpiry, .impliedVolatility:
+        case .symbol, .quantity, .averageCost, .dilutedCost, .last, .bid, .ask, .dayRange, .volume, .beta, .daysToExpiry, .impliedVolatility:
             return false
         }
     }
@@ -248,7 +253,37 @@ public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
     }
 
     public var isDefault: Bool {
-        visibleColumns == PortfolioColumnId.defaultVisibleColumns && customWidths.isEmpty
+        hasDefaultColumns && customWidths.isEmpty
+    }
+
+    /// Nobody has added, hidden or moved a column.
+    public var hasDefaultColumns: Bool { visibleColumns == PortfolioColumnId.defaultVisibleColumns }
+
+    private enum CodingKeys: String, CodingKey {
+        case visibleColumns, customWidths, defaults
+    }
+
+    /// The default columns were others before the diluted cost came: a layout written then says no number of its defaults.
+    private static let currentDefaults = 2
+    private static let firstDefaults = PortfolioColumnId.defaultVisibleColumns.filter { $0 != .dilutedCost }
+
+    /// Who had the default columns gets the new ones; what a person has chosen stays as it is.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let columns = try container.decode([PortfolioColumnId].self, forKey: .visibleColumns)
+        let defaults = try container.decodeIfPresent(Int.self, forKey: .defaults) ?? 1
+        self.init(
+            visibleColumns: defaults < Self.currentDefaults && columns == Self.firstDefaults
+                ? PortfolioColumnId.defaultVisibleColumns : columns,
+            customWidths: try container.decode([PortfolioColumnId: Double].self, forKey: .customWidths)
+        )
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(visibleColumns, forKey: .visibleColumns)
+        try container.encode(customWidths, forKey: .customWidths)
+        try container.encode(Self.currentDefaults, forKey: .defaults)
     }
 
     public func width(for column: PortfolioColumnId) -> Double {
@@ -393,6 +428,8 @@ public struct PositionRow: Sendable, Hashable, Codable, Identifiable {
     public let workingOrders: [Order]
     /// Working orders classified into `entry`, `stop`, and `target` legs (`portfolio.js` `legsOf`).
     public let workingOrderLegs: PositionOrderLegs
+    /// What the shares really cost over every known trade (`TrueCost.perShare`). `nil` for options, and when the trades do not add up.
+    public var dilutedCost: Double?
 
     public init(
         id: String,
@@ -1743,6 +1780,16 @@ public enum PortfolioCalculator: Sendable {
             return sort.direction == .ascending ? (lhsSymbol < rhsSymbol) : (lhsSymbol > rhsSymbol)
         }
 
+        if sort.column == .dilutedCost {
+            // Rows without a number come last in both directions. An option has none, its stock speaks for the group.
+            return switch (lhsRows.lazy.compactMap(\.dilutedCost).first, rhsRows.lazy.compactMap(\.dilutedCost).first) {
+            case let (lhs?, rhs?) where lhs != rhs: (lhs < rhs) == (sort.direction == .ascending)
+            case (.some, nil): true
+            case (nil, .some): false
+            default: lhsSymbol < rhsSymbol
+            }
+        }
+
         let lhsValue = groupNumericSortValue(rows: lhsRows, column: sort.column)
         let rhsValue = groupNumericSortValue(rows: rhsRows, column: sort.column)
         if lhsValue == rhsValue {
@@ -1763,6 +1810,7 @@ public enum PortfolioCalculator: Sendable {
 
     private static func numericSortValue(for row: PositionRow, column: PortfolioColumnId) -> Double? {
         switch column {
+        case .dilutedCost: return row.dilutedCost
         case .symbol:
             return nil
         case .quantity:

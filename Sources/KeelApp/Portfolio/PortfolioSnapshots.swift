@@ -17,6 +17,19 @@ public enum PortfolioSnapshots {
             ctx.store.setSelection(.position(id: "NVDA"))
             ctx.store.openPeek()
         },
+        // A58: the column Diluted cost with every trade imported, and the window that has no room for it.
+        SnapshotCase(name: "portfolio-true-cost") { ctx in await positionsWithBothStatements(ctx) },
+        SnapshotCase(name: "portfolio-true-cost-narrow", size: CGSize(width: 960, height: 600)) { ctx in
+            await positionsWithBothStatements(ctx)
+        },
+        SnapshotCase(name: "portfolio-true-cost-chinese") { ctx in
+            try await ctx.store.setLanguage(.simplifiedChinese)
+            await positionsWithBothStatements(ctx)
+        },
+        SnapshotCase(name: "portfolio-true-cost-narrow-chinese", size: CGSize(width: 960, height: 600)) { ctx in
+            try await ctx.store.setLanguage(.simplifiedChinese)
+            await positionsWithBothStatements(ctx)
+        },
         SnapshotCase(name: "portfolio-orders") { ctx in
             ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.orders)
@@ -281,5 +294,18 @@ public enum PortfolioSnapshots {
         }
         ctx.windowController.syncFromStore()
         return optPos?.id
+    }
+}
+
+extension PortfolioSnapshots {
+    /// The statement of the sample account through December 3 instead of the one through November.
+    @MainActor
+    static func positionsWithBothStatements(_ ctx: SnapshotContext) async {
+        ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
+        let sample = SampleTradeHistory.statement(through: TradeDate(year: 2026, month: 12, day: 3))
+        await ctx.store.tradeHistory.importStatement(ActivityStatement(
+            account: sample.account, period: sample.period, generatedAt: sample.generatedAt, trades: sample.trades
+        ))
+        ctx.store.setSelection(.position(id: "NVDA"))
     }
 }

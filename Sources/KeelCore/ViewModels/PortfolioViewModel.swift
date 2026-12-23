@@ -32,6 +32,7 @@ extension PortfolioColumnId {
         case .symbol: return localizer.string("portfolio.col.symbol")
         case .quantity: return localizer.string("portfolio.col.qty")
         case .averageCost: return localizer.string("portfolio.col.avgCost")
+        case .dilutedCost: return localizer.string("portfolio.col.dilutedCost")
         case .last: return localizer.string("portfolio.col.last")
         case .dayPnL: return localizer.string("portfolio.col.dayPnL")
         case .unrealized: return localizer.string("portfolio.col.unrealized")
@@ -53,6 +54,13 @@ extension PortfolioColumnId {
         case .daysToExpiry: return localizer.string("portfolio.col.daysToExpiry")
         case .impliedVolatility: return localizer.string("portfolio.col.impliedVol")
         }
+    }
+}
+
+extension PortfolioColumnId {
+    /// What the column means, where its name does not say it.
+    func helpText(using localizer: Localizer) -> String? {
+        self == .dilutedCost ? localizer.string("portfolio.col.dilutedCost.tip") : provenanceHelpText
     }
 }
 
@@ -1144,9 +1152,13 @@ extension KeelStore {
             let others = columnMidpoints.filter { $0.column != drag.column }
             if !others.isEmpty {
                 let passed = others.filter { (($0.leftX + $0.rightX) / 2.0) < currentX }.count
-                let dest = max(1, min(others.count, passed))
+                let place = max(1, min(others.count, passed))
+                // A column that has no room in the window keeps its place among the others.
+                let all = portfolioState.columnLayout.visibleColumns.filter { $0 != drag.column }
+                let dest = place < others.count ? all.firstIndex(of: others[place].column) ?? place
+                    : others.last.flatMap { all.firstIndex(of: $0.column) }.map { $0 + 1 } ?? place
                 drag.destinationIndex = dest
-                drag.dropLineX = dest < others.count ? others[dest].leftX : others[others.count - 1].rightX
+                drag.dropLineX = place < others.count ? others[place].leftX : others[others.count - 1].rightX
             }
         }
         portfolioState.columnDrag = drag
@@ -1784,7 +1796,7 @@ extension KeelStore {
             }
         }
         let refTD = currentReferenceTradeDate()
-        let rows = PortfolioCalculator.positionRows(
+        var rows = PortfolioCalculator.positionRows(
             positions: positions,
             quotesBySymbol: quotesBySym,
             optionQuotesByContractId: optionQuotesByCid,
@@ -1798,6 +1810,9 @@ extension KeelStore {
             referenceTradeDate: refTD,
             usesStoredValuation: true
         )
+        for place in rows.indices {
+            rows[place].dilutedCost = dilutedCost(of: rows[place].position)?.cost.map { Double($0.perShare) }
+        }
         cachedPositionRowsEntry = (stateVersion, now, replayEngine.isReplaying, m, rows)
         return rows
     }
@@ -2276,7 +2291,7 @@ extension KeelStore {
             for (idx, col) in visibleCols.enumerated() {
                 let dir = (portfolioState.sort?.column == col) ? portfolioState.sort?.direction : nil
                 let colLabel = col.localizedLabel(using: localizer)
-                let tip = col.provenanceHelpText ?? localizer.format("portfolio.sortDragColTip", colLabel)
+                let tip = col.helpText(using: localizer) ?? localizer.format("portfolio.sortDragColTip", colLabel)
                 headers.append(
                     PortfolioPositionsHeaderCellViewModel(
                         id: "pf-th-\(col.rawValue)",
@@ -2512,13 +2527,13 @@ extension KeelStore {
                     hoverActs = [
                         PortfolioActionButtonViewModel(
                             id: "pf-add-\(row.id)",
-                            title: localizer.string("portfolio.action.add"),
+                            title: localizer.string("portfolio.action.addEllipsis"),
                             isEnabled: gate.isAllowed,
                             disabledReason: gate.isAllowed ? nil : gate.reason
                         ),
                         PortfolioActionButtonViewModel(
                             id: "pf-red-\(row.id)",
-                            title: localizer.string("portfolio.action.reduce"),
+                            title: localizer.string("portfolio.action.reduceEllipsis"),
                             isEnabled: noExit == nil,
                             disabledReason: noExit
                         ),
@@ -2917,7 +2932,8 @@ extension KeelStore {
                 pendingFromText: nil,
                 pendingToText: nil,
                 extraLegCountBadge: nil,
-                tooltip: isQtyEditable ? localizer.string("portfolio.changeQuantityTip") : nil
+                tooltip: isQtyEditable ? localizer.string("portfolio.changeQuantityTip")
+                    : col == .dilutedCost && row.dilutedCost == nil ? dilutedCostViewModel(of: row.position)?.reason : nil
             )
         }
     }
@@ -2945,6 +2961,8 @@ extension KeelStore {
             return (formatPositionQuantity(row), .neutral)
         case .averageCost:
             return (KeelFormat.averagePrice(row.averagePrice, isOption: row.isOption), .neutral)
+        case .dilutedCost:
+            return (row.dilutedCost.map { KeelFormat.averagePrice($0) } ?? dash, .neutral)
         case .last:
             return (row.lastPrice.map { KeelFormat.price($0, isOption: row.isOption) } ?? dash, .neutral)
         case .dayPnL:
@@ -2952,7 +2970,7 @@ extension KeelStore {
             return (KeelFormat.signed(v, decimals: 2), .forSignedNumber(v))
         case .unrealized:
             guard let v = row.unrealizedPnL else { return (dash, .neutral) }
-            let pctPart = row.unrealizedPercent.map { "  \(KeelFormat.percent($0, decimals: 2))" } ?? ""
+            let pctPart = row.unrealizedPercent.map { " \(KeelFormat.percent($0, decimals: 2))" } ?? ""
             return ("\(KeelFormat.signed(v, decimals: 2))\(pctPart)", .forSignedNumber(v))
         case .marketValue:
             return (row.marketValue.map { KeelFormat.decimal($0, decimals: 2) } ?? dash, .neutral)
@@ -3720,7 +3738,7 @@ extension KeelStore {
         let groups: [PortfolioColumnChooserGroupViewModel] = PortfolioColumnGroup.allCases.compactMap { group in
             let items = PortfolioColumnId.allCases
                 .filter { $0.group == group && !visible.contains($0) }
-                .map { PortfolioColumnChooserAddItemViewModel(id: $0, label: $0.localizedLabel(using: localizer), tooltip: $0.provenanceHelpText) }
+                .map { PortfolioColumnChooserAddItemViewModel(id: $0, label: $0.localizedLabel(using: localizer), tooltip: $0.helpText(using: localizer)) }
             guard !items.isEmpty else { return nil }
             return PortfolioColumnChooserGroupViewModel(id: group, title: group.localizedTitle(using: localizer), items: items)
         }

@@ -24,6 +24,16 @@ internal enum PeekThemePalette {
             : KeelTheme.srgb(0xFF, 0xFF, 0xFF)
     }
 
+    /// The colour of a line or a dot, which stands for itself: words are darker in the light appearance.
+    static func mark(for tone: PeekSemanticTone, theme: KeelTheme) -> NSColor {
+        switch tone {
+        case .up: theme.rise
+        case .down: theme.fall
+        case .accent: theme.accent
+        case .warn, .muted, .plain: foreground(for: tone, theme: theme)
+        }
+    }
+
     static func foreground(
         for tone: PeekSemanticTone,
         colorRole: SemanticColorRole? = nil,
@@ -32,9 +42,9 @@ internal enum PeekThemePalette {
         if let colorRole {
             switch colorRole {
             case .green:
-                return theme.baseGreen
+                return theme.baseGreenInk
             case .red:
-                return theme.danger
+                return theme.dangerInk
             case .amber:
                 return theme.warning
             case .neutral:
@@ -43,13 +53,13 @@ internal enum PeekThemePalette {
         }
         switch tone {
         case .up:
-            return theme.rise
+            return theme.riseInk
         case .down:
-            return theme.fall
+            return theme.fallInk
         case .warn:
             return theme.warning
         case .accent:
-            return theme.accent
+            return theme.accentInk
         case .muted:
             return theme.muted
         case .plain:
@@ -65,9 +75,9 @@ internal enum PeekThemePalette {
         if let colorRole {
             switch colorRole {
             case .green:
-                return (theme.baseGreenSoft, theme.baseGreen)
+                return (theme.baseGreenSoft, theme.baseGreenInk)
             case .red:
-                return (theme.dangerSoft, theme.danger)
+                return (theme.dangerSoft, theme.dangerInk)
             case .amber:
                 return (theme.warningSoft, theme.warning)
             case .neutral:
@@ -76,13 +86,13 @@ internal enum PeekThemePalette {
         }
         switch tone {
         case .up:
-            return (theme.riseSoft, theme.rise)
+            return (theme.riseSoft, theme.riseInk)
         case .down:
-            return (theme.fallSoft, theme.fall)
+            return (theme.fallSoft, theme.fallInk)
         case .warn:
             return (theme.warningSoft, theme.warning)
         case .accent:
-            return (theme.accentSoft, theme.accent)
+            return (theme.accentSoft, theme.accentInk)
         case .plain, .muted:
             return (theme.controlSubtleFill, theme.text)
         }
@@ -94,13 +104,13 @@ internal enum PeekThemePalette {
     ) -> (fill: NSColor, foreground: NSColor) {
         switch tone {
         case .up:
-            return (theme.riseSoft, theme.rise)
+            return (theme.riseSoft, theme.riseInk)
         case .down:
-            return (theme.fallSoft, theme.fall)
+            return (theme.fallSoft, theme.fallInk)
         case .warn:
             return (theme.warningSoft, theme.warning)
         case .plain, .muted, .accent:
-            return (theme.accentSoft, theme.accent)
+            return (theme.accentSoft, theme.accentInk)
         }
     }
 
@@ -276,7 +286,10 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
     }
 
     public var head: PeekHeadViewModel {
-        didSet { needsDisplay = true }
+        didSet {
+            recomputeHitRects()
+            needsDisplay = true
+        }
     }
 
     public var tabRow: PeekTabRowViewModel {
@@ -326,8 +339,23 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         case tab(PeekTabId)
         case rightSegment(String)
         case sessionBadge
+        case dilutedCost
     }
 
+    /// `Held 600 @ 176.20 · Diluted cost 145.46 ›`: the sentence and the button after it, which leads to the rounds in Details.
+    private struct DilutedCostPlace {
+        let sentence: String
+        let sentenceFont: NSFont
+        let sentenceRect: CGRect
+        let costFont: NSFont
+        let buttonRect: CGRect
+        let textRect: CGRect
+        let chevronRect: CGRect
+    }
+
+    private var dilutedCostPlace: DilutedCostPlace?
+    /// What the prices on the right leave of the head, once it was drawn.
+    private var headLeftWidth: CGFloat?
     private var hoveredPart: HoverPart = .none
     private var pressedPart: HoverPart = .none
     private var sessionBadgeRect: CGRect = .zero
@@ -381,8 +409,11 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
                 PeekSpokenPart.joined([head.answerValue, head.answerWord].filter { !$0.isEmpty }.joined(separator: " "), head.pillText),
                 rect: CGRect(x: inset, y: top + 32, width: leftWidth, height: 32)
             ),
-            .text(head.sentence, rect: CGRect(x: inset, y: top + 68, width: leftWidth, height: 18))
+            .text(head.sentence, rect: dilutedCostPlace?.sentenceRect ?? CGRect(x: inset, y: top + 68, width: leftWidth, height: 18))
         ]
+        if let place = dilutedCostPlace, let cost = head.dilutedCost {
+            parts.append(.button(cost.spoken, rect: place.buttonRect, help: dilutedCostHelp) { [weak self] in self?.onSelectTab?(.details) })
+        }
         if let quote {
             parts += spokenQuote(quote, x: inset + leftWidth, width: width - leftWidth, top: top)
         }
@@ -438,7 +469,35 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Geometry Computation
 
+    private func placeDilutedCost(leftWidth: CGFloat) -> DilutedCostPlace? {
+        guard let cost = head.dilutedCost else { return nil }
+        let sentence = head.sentence + " \u{00B7} "
+        let x = CGFloat(PeekPanelMetrics.contentInsetX), y = Self.titleBarHeight + 68
+        let chevron: CGFloat = 13
+        var size: CGFloat = 13
+        while true {
+            let sentenceFont = KeelTypography.systemFont(ofSize: size, weight: .regular, tabularDigits: true)
+            let costFont = KeelTypography.systemFont(ofSize: size, weight: .medium, tabularDigits: true)
+            let sentenceWidth = KeelTypography.measureSingleLine(sentence, font: sentenceFont).width
+            let costWidth = ceil(KeelTypography.measureSingleLine(cost.headText, font: costFont).width) + 1
+            // The panel keeps its width: a long line is a little smaller, not cut off.
+            if sentenceWidth + costWidth + chevron > leftWidth, size > 10 {
+                size -= 0.5
+                continue
+            }
+            let textX = x + sentenceWidth
+            return DilutedCostPlace(
+                sentence: sentence, sentenceFont: sentenceFont,
+                sentenceRect: CGRect(x: x, y: y, width: ceil(sentenceWidth) + 1, height: 18), costFont: costFont,
+                buttonRect: CGRect(x: textX - 4, y: y, width: costWidth + chevron + 6, height: 18),
+                textRect: CGRect(x: textX, y: y, width: costWidth, height: 18),
+                chevronRect: CGRect(x: textX + costWidth + 1, y: y + 3.5, width: 11, height: 11)
+            )
+        }
+    }
+
     private func recomputeHitRects() {
+        dilutedCostPlace = placeDilutedCost(leftWidth: headLeftWidth ?? (bounds.width - 2 * CGFloat(PeekPanelMetrics.contentInsetX)) * 0.6)
         let insetX = CGFloat(PeekPanelMetrics.contentInsetX)
         let rightEdge = max(insetX + 80, bounds.width - insetX)
 
@@ -465,18 +524,23 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
         guard tabRow.isVisible else { return }
         let rowTop = Self.titleBarHeight + Self.headHeight
-        let controlH: CGFloat = 26.0
-        let controlY = rowTop + 1.0
-        let tabFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
+        let tabFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
+        let segmentFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
+        let rightWidth = tabRow.rightControlKind == .none || tabRow.isRightControlHiddenKeepingPlace ? 0
+            : tabRow.rightSegments.reduce(12) { $0 + segmentWidth($1.title, font: segmentFont) }
 
         if tabRow.hasMultipleTabs, !tabRow.tabs.isEmpty {
-            var cursorX = insetX + 2.0
-            for tab in tabRow.tabs {
-                let textW = KeelTypography.measureSingleLine(tab.title, font: tabFont).width
-                let cellW = max(62.0, ceil(textW + 20.0))
-                let rect = CGRect(x: cursorX, y: controlY + 2.0, width: cellW, height: controlH - 4.0)
-                tabHitRects.append((tab.id, rect))
-                cursorX += cellW
+            // `qp-tabs`: a capsule of 28 pt with tabs of one width, 3 pt between them.
+            let widths = tabRow.tabs.map { KeelTypography.measureSingleLine($0.title, font: tabFont).width }
+            let count = CGFloat(widths.count), gaps = 3 * (count - 1) + 5
+            let even = max(62, ceil((widths.max() ?? 0) + 18)), room = rightEdge - insetX - rightWidth - gaps
+            // Where they do not fit beside the range each takes what its own name needs.
+            let spare = max(4, min(20, (room - widths.reduce(0, +)) / count))
+            var cursorX = insetX + 2.5
+            for (place, tab) in tabRow.tabs.enumerated() {
+                let width = even * count <= room ? even : widths[place] + spare
+                tabHitRects.append((tab.id, CGRect(x: cursorX, y: rowTop + 2.5, width: width, height: 23)))
+                cursorX += width + 3
             }
         }
 
@@ -485,19 +549,21 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
            !tabRow.rightSegments.isEmpty {
             var widths: [CGFloat] = []
             for seg in tabRow.rightSegments {
-                let textW = KeelTypography.measureSingleLine(seg.title, font: tabFont).width
-                let minW: CGFloat = (tabRow.rightSegments.count <= 2) ? 52.0 : 34.0
-                widths.append(max(minW, ceil(textW + 16.0)))
+                widths.append(segmentWidth(seg.title, font: segmentFont))
             }
             let totalInnerW = widths.reduce(0, +)
-            var cursorX = rightEdge - totalInnerW - 2.0
+            var cursorX = rightEdge - totalInnerW
             for (idx, seg) in tabRow.rightSegments.enumerated() {
                 let w = widths[idx]
-                let rect = CGRect(x: cursorX, y: controlY + 2.0, width: w, height: controlH - 4.0)
+                let rect = CGRect(x: cursorX, y: rowTop + 2, width: w, height: 24)
                 rightSegmentHitRects.append((seg.id, rect))
                 cursorX += w
             }
         }
+    }
+
+    private func segmentWidth(_ title: String, font: NSFont) -> CGFloat {
+        max(tabRow.rightSegments.count <= 2 ? 52 : 34, ceil(KeelTypography.measureSingleLine(title, font: font).width + 16))
     }
 
     override public func layout() {
@@ -533,6 +599,9 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         if sessionBadgeRect.width > 0 && sessionBadgeRect.contains(point) {
             return .sessionBadge
         }
+        if dilutedCostPlace?.buttonRect.contains(point) == true {
+            return .dilutedCost
+        }
         for (id, rect) in tabHitRects where rect.contains(point) {
             return .tab(id)
         }
@@ -540,6 +609,11 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             return .rightSegment(id)
         }
         return .none
+    }
+
+    /// The reason of a dash, else where the click leads.
+    private var dilutedCostHelp: String? {
+        head.dilutedCost.map { $0.reason ?? localizer.string("dilutedCost.open.tip") }
     }
 
     private func tooltipForPart(_ part: HoverPart) -> String? {
@@ -552,6 +626,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             return titleBar.dragTooltip
         case .sessionBadge:
             return head.quoteColumn?.sessionTooltip
+        case .dilutedCost:
+            return dilutedCostHelp
         case .tab:
             return nil
         case .rightSegment(let segId):
@@ -636,6 +712,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             onSelectTab?(tabId)
         case .rightSegment(let segId):
             chooseSegment(segId)
+        case .dilutedCost:
+            onSelectTab?(.details)
         case .titleBar, .sessionBadge, .none:
             break
         }
@@ -710,13 +788,13 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         // 3. `Open` capsule button (`qp-open`, height 24, radius 12)
         var titleMaxX = rightEdge
         if titleBar.hasOpenButton {
-            KeelDrawing.fillRoundedRect(openButtonRect, radius: 12.0, color: theme.controlFill)
+            KeelDrawing.fillRoundedRect(openButtonRect, radius: 12.0, color: theme.buttonGround)
             if pressedPart == .open {
                 KeelDrawing.fillRoundedRect(openButtonRect, radius: 12.0, color: theme.pressOverlay)
             } else if hoveredPart == .open {
                 KeelDrawing.fillRoundedRect(openButtonRect, radius: 12.0, color: theme.hoverOverlay)
             }
-            KeelDrawing.strokeRoundedRect(openButtonRect, radius: 12.0, lineWidth: 1.0, color: theme.line)
+            if theme.drawsButtonEdges { KeelDrawing.strokeRoundedRect(openButtonRect, radius: 12.0, lineWidth: 1.0, color: theme.line) }
             let openFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
             KeelTypography.drawSingleLine(
                 localizer.string("peek.bar.open"),
@@ -802,7 +880,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             font: eyeBoldFont,
             color: theme.text
         )
-        let mutedStartX = insetX + boldW + 6.0
+        let mutedStartX = insetX + boldW + 4.0
         if !head.eyebrowMuted.isEmpty && leftColMaxX > mutedStartX + 8.0 {
             KeelTypography.drawSingleLine(
                 head.eyebrowMuted,
@@ -821,6 +899,17 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
         // 3. Kind sentence (`qp-say`, y = topY + 68, height 18)
         let sayY = topY + 68.0
+        headLeftWidth = leftColWidth
+        dilutedCostPlace = placeDilutedCost(leftWidth: leftColWidth)
+        if let place = dilutedCostPlace, let cost = head.dilutedCost {
+            if hoveredPart == .dilutedCost || pressedPart == .dilutedCost {
+                KeelDrawing.fillRoundedRect(place.buttonRect, radius: 5, color: theme.text.withAlphaComponent(pressedPart == .dilutedCost ? 0.16 : 0.09))
+            }
+            KeelTypography.drawSingleLine(place.sentence, in: place.sentenceRect, font: place.sentenceFont, color: theme.muted)
+            KeelTypography.drawSingleLine(cost.headText, in: place.textRect, font: place.costFont, color: theme.text)
+            KeelDrawing.drawChevron(direction: .right, in: place.chevronRect, lineWidth: 1.2, color: theme.muted)
+            return
+        }
         let sayFont = PeekFittingText.font(for: head.sentence, size: 13, smallest: 11, width: leftColWidth)
         KeelTypography.drawSingleLine(
             head.sentence,
@@ -985,7 +1074,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
                 q.sessionLabel,
                 in: sessRect,
                 font: sessFont,
-                color: q.isFrozen ? theme.warning : theme.accent,
+                color: q.isFrozen ? theme.warning : theme.accentInk,
                 alignment: .center
             )
             minColX = min(minColX, sessRect.minX)
@@ -1052,7 +1141,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
                 q.sessionLabel,
                 in: sessRect,
                 font: sessFont,
-                color: q.isFrozen ? theme.warning : theme.accent,
+                color: q.isFrozen ? theme.warning : theme.accentInk,
                 alignment: .center
             )
             minColX = min(minColX, sessRect.minX)
@@ -1062,70 +1151,41 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
     }
 
     private func drawTabRow() {
-        let rowTop = Self.titleBarHeight + Self.headHeight
-        let controlH: CGFloat = 26.0
-        let controlY = rowTop + 1.0
-        let activeTabFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
-        let idleTabFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
+        let ink = theme.glassInk
 
-        // 1. Left tabs (`tabs sm qp-tabs`: neutral selected pill)
-        if !tabHitRects.isEmpty,
-           let firstTab = tabHitRects.first,
-           let lastTab = tabHitRects.last {
-            let trackRect = CGRect(
-                x: firstTab.rect.minX - 2.0,
-                y: controlY,
-                width: (lastTab.rect.maxX - firstTab.rect.minX) + 4.0,
-                height: controlH
-            )
-            KeelDrawing.fillRoundedRect(trackRect, radius: 7.0, color: theme.sunk)
-            KeelDrawing.strokeRoundedRect(trackRect, radius: 7.0, lineWidth: 1.0, color: theme.line)
-
+        // 1. The tabs (`tabs sm qp-tabs`)
+        if let first = tabHitRects.first, let last = tabHitRects.last {
+            let font = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
+            let track = first.rect.union(last.rect).insetBy(dx: -2.5, dy: -2.5)
+            KeelDrawing.fillRoundedRect(track, radius: 14, color: theme.tabsGround)
+            if theme.drawsButtonEdges { KeelDrawing.strokeRoundedRect(track, radius: 14, lineWidth: 1, color: theme.line) }
             for item in tabRow.tabs {
                 guard let hit = tabHitRects.first(where: { $0.id == item.id }) else { continue }
                 if item.isSelected {
-                    let pillFill = PeekThemePalette.isDarkCurrentAppearance() ? theme.controlFill : theme.panel
-                    KeelDrawing.fillRoundedRect(hit.rect, radius: 5.5, color: pillFill)
-                    KeelDrawing.strokeRoundedRect(hit.rect, radius: 5.5, lineWidth: 0.75, color: theme.line)
+                    KeelDrawing.fillRoundedRect(hit.rect, radius: 11.5, color: theme.chosenTabGround)
+                    if theme.drawsButtonEdges { KeelDrawing.strokeRoundedRect(hit.rect, radius: 11.5, lineWidth: 1, color: theme.line) }
                 } else if hoveredPart == .tab(item.id) {
-                    KeelDrawing.fillRoundedRect(hit.rect, radius: 5.5, color: theme.hoverOverlay)
+                    KeelDrawing.fillRoundedRect(hit.rect, radius: 11.5, color: theme.hoverOverlay)
                 }
-                KeelTypography.drawSingleLine(
-                    item.title,
-                    in: hit.rect,
-                    font: item.isSelected ? activeTabFont : idleTabFont,
-                    color: item.isSelected ? theme.text : theme.muted,
-                    alignment: .center
-                )
+                KeelTypography.drawSingleLine(item.title, in: hit.rect, font: font, color: ink, alignment: .center)
             }
         }
 
-        // 2. Right range / picture segmented switch (`seg qp-range`: accent `--tint` selected pill)
-        if !rightSegmentHitRects.isEmpty,
-           let firstSeg = rightSegmentHitRects.first,
-           let lastSeg = rightSegmentHitRects.last {
-            let trackRect = CGRect(
-                x: firstSeg.rect.minX - 2.0,
-                y: controlY,
-                width: (lastSeg.rect.maxX - firstSeg.rect.minX) + 4.0,
-                height: controlH
-            )
-            KeelDrawing.fillRoundedRect(trackRect, radius: 7.0, color: theme.sunk)
-            KeelDrawing.strokeRoundedRect(trackRect, radius: 7.0, lineWidth: 1.0, color: theme.line)
-
+        // 2. The range of the chart (`seg qp-range`)
+        if let first = rightSegmentHitRects.first, let last = rightSegmentHitRects.last {
+            let font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: false)
+            let track = first.rect.union(last.rect)
+            KeelDrawing.fillRoundedRect(track, radius: 6, color: theme.buttonGround)
+            if theme.drawsButtonEdges { KeelDrawing.strokeRoundedRect(track, radius: 6, lineWidth: 1, color: theme.line) }
             for seg in tabRow.rightSegments {
                 guard let hit = rightSegmentHitRects.first(where: { $0.id == seg.id }) else { continue }
                 if seg.isSelected {
-                    KeelDrawing.fillRoundedRect(hit.rect, radius: 5.5, color: theme.tint)
+                    KeelDrawing.fillRoundedRect(hit.rect, radius: 6, color: theme.tint)
                 } else if hoveredPart == .rightSegment(seg.id) {
-                    KeelDrawing.fillRoundedRect(hit.rect, radius: 5.5, color: theme.hoverOverlay)
+                    KeelDrawing.fillRoundedRect(hit.rect, radius: 6, color: theme.hoverOverlay)
                 }
                 KeelTypography.drawSingleLine(
-                    seg.title,
-                    in: hit.rect,
-                    font: seg.isSelected ? activeTabFont : idleTabFont,
-                    color: seg.isSelected ? theme.onTint : theme.muted,
-                    alignment: .center
+                    seg.title, in: hit.rect, font: font, color: seg.isSelected ? theme.onTint : theme.text, alignment: .center
                 )
             }
         }

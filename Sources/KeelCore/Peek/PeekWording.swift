@@ -138,6 +138,7 @@ struct PeekWording: Sendable {
     }
 
     private func detailGroup(_ english: PeekDetailGroupViewModel) -> PeekDetailGroupViewModel {
+        guard english.dilutedCost == nil else { return english }
         var group = english
         group.title = text(group.title)
         group.trailingNote = group.trailingNote.map(text)

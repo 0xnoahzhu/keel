@@ -357,9 +357,8 @@ public enum PeekPositionKinds: Sendable {
         )
 
         var detailGroups: [PeekDetailGroupViewModel] = [
-            PeekDetailGroupViewModel(id: "g-pos", title: "Position", rows: posRows),
-            quoteGroup
-        ]
+            PeekDetailGroupViewModel(id: "g-pos", title: "Position", rows: posRows)
+        ] + (context.dilutedCost.map { [PeekDetailGroupViewModel($0)] } ?? []) + [quoteGroup]
 
         for (idx, ord) in workingOrders.enumerated() {
             let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: context.clock.timestamp))
@@ -510,7 +509,7 @@ public enum PeekPositionKinds: Sendable {
             moreItems: moreItems
         )
 
-        let head = context.makeHead(
+        var head = context.makeHead(
             eyebrowBold: sym,
             eyebrowMuted: companyName,
             answerValue: KeelFormat.signed(unrealized, decimals: 2),
@@ -518,10 +517,11 @@ public enum PeekPositionKinds: Sendable {
             answerWord: "unrealized",
             pillText: unrealizedPct.isFinite ? KeelFormat.percent(unrealizedPct, decimals: 2) : nil,
             pillTone: PeekSemanticTone.directional(unrealizedPct),
-            sentence: "\(heldWord) \(qtyStr) @ \(KeelFormat.averagePrice(position.averagePrice)) \u{00B7} \(KeelFormat.decimal(pctNetLiq, decimals: 1))% of net liquidation",
+            sentence: "\(heldWord) \(qtyStr) @ \(KeelFormat.averagePrice(position.averagePrice))",
             rightColumnMode: .quote,
             quotedSymbol: sym
         )
+        head.dilutedCost = context.dilutedCost
 
         return PeekKindPayload(
             kind: .stockPosition,

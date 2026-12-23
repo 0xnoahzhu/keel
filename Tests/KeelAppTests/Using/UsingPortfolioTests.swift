@@ -735,8 +735,8 @@ struct UsingPortfolioTests {
             for name in ["NVDA", "TSLA Dec 18 340 Put"] {
                 try await user.hover(over: .row(name, in: PortfolioTableView.self))
                 let drawn = Set(user.drawnTexts(in: table).map(\.text))
-                #expect(drawn.isSuperset(of: ["Add", "Reduce", "Close…", "Options"]), "\(name)")
-                #expect(!drawn.contains("Add…") && !drawn.contains("Reduce…"), "\(name)")
+                #expect(drawn.isSuperset(of: ["Add…", "Reduce…", "Close…", "Options"]), "\(name)")
+                #expect(!drawn.contains("Add") && !drawn.contains("Reduce"), "\(name)")
             }
         }
     }

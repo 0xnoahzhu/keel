@@ -832,7 +832,8 @@ public final class PeekDetailsScrollView: KeelFlippedView, KeelThemeable {
 
     private func updateDocumentSize() {
         scrollView.fitDocument { width in
-            documentView.recomputeLayout(forWidth: max(200.0, width))
+            // The bar of the scroller lies in the margin: the figures end where those of the head do.
+            documentView.recomputeLayout(forWidth: min(bounds.width, max(200.0, width) + CGFloat(PeekPanelMetrics.contentInsetX) - 1))
             return documentView.measuredHeight
         }
     }
@@ -851,6 +852,9 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
         let headingRect: CGRect
         let coverageRect: CGRect?
         let rows: [PeekFactGridRenderer.PlacedFactItem]
+        /// The rounds of the diluted cost and the sentences under them.
+        var costLines: [(line: DilutedCostViewModel.Line, rect: CGRect)] = []
+        var costNote: (text: String, rect: CGRect)?
     }
 
     var groups: [PeekDetailGroupViewModel] {
@@ -894,6 +898,8 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
                     ))
                 }
             }
+            parts += placed.costLines.map { .text($0.line.spoken, rect: $0.rect) }
+            if let note = placed.costNote { parts.append(.text(note.text, rect: note.rect)) }
             return parts + placed.rows.map(\.spoken)
         }.compactMap { $0.element(in: self) }
     }
@@ -938,12 +944,23 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
                 }
             }
             cursorY = laidOut.endY
-            outGroups.append(PlacedGroup(
+            var placed = PlacedGroup(
                 group: group,
                 headingRect: headingRect,
                 coverageRect: covRect,
                 rows: laidOut.placed
-            ))
+            )
+            if let cost = group.dilutedCost {
+                let lineHeight = KeelTypography.lineHeight(26)
+                for line in cost.lines {
+                    placed.costLines.append((line, CGRect(x: insetX, y: cursorY, width: contentW, height: lineHeight)))
+                    cursorY += lineHeight
+                }
+                let height = PeekDilutedCostDrawing.noteHeight(cost.note, width: contentW)
+                placed.costNote = (cost.note, CGRect(x: insetX, y: cursorY + 4, width: contentW, height: height))
+                cursorY += height + 6 // `.qp-tc-say`
+            }
+            outGroups.append(placed)
         }
 
         cursorY += 14.0 // `.qp-end`
@@ -1016,6 +1033,8 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
             for rowItem in item.rows {
                 PeekFactGridRenderer.drawFactItem(rowItem, theme: theme)
             }
+            PeekDilutedCostDrawing.draw(item.costLines, theme: theme)
+            if let note = item.costNote { PeekDilutedCostDrawing.draw(note: note.text, in: note.rect, theme: theme) }
         }
     }
 

@@ -110,7 +110,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         let rightEdge = max(insetX + 100.0, (bounds.width > 0 ? bounds.width : CGFloat(PeekPanelMetrics.panelWidth)) - insetX)
         let btnY: CGFloat = (Self.commandBarHeight - 30.0) * 0.5
         let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
-        let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
+        let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: false)
 
         if commandBar.hasMoreButton {
             let moreTitle = localizer.string("peek.cmd.more")
@@ -287,12 +287,12 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         topRule.stroke()
 
         let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
-        let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
+        let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .medium, tabularDigits: false)
 
         // 1. Primary command capsules
         for (btn, rect) in buttonHitRects {
             let alpha: CGFloat = btn.isEnabled ? 1.0 : 0.45
-            KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.controlFill.withAlphaComponent(alpha))
+            KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.buttonGround)
             if btn.isEnabled {
                 if pressedTarget == .command(btn.id) {
                     KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.pressOverlay)
@@ -300,7 +300,9 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
                     KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.hoverOverlay)
                 }
             }
-            KeelDrawing.strokeRoundedRect(rect, radius: 15.0, lineWidth: 1.0, color: theme.line.withAlphaComponent(alpha))
+            if theme.drawsButtonEdges {
+                KeelDrawing.strokeRoundedRect(rect, radius: 15.0, lineWidth: 1.0, color: theme.line.withAlphaComponent(alpha))
+            }
 
             let tw = KeelTypography.measureSingleLine(btn.title, font: titleFont).width + 1.0
             KeelTypography.drawSingleLine(
@@ -318,8 +320,8 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
                     width: kw,
                     height: 17.0
                 )
-                KeelDrawing.fillRoundedRect(keyRect, radius: 5.0, color: theme.sunk.withAlphaComponent(alpha))
-                KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 0.85, color: theme.line.withAlphaComponent(alpha))
+                KeelDrawing.fillRoundedRect(keyRect, radius: 5.0, color: theme.keyCapGround)
+                KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 1, color: theme.keyCapEdge)
                 KeelTypography.drawSingleLine(
                     key,
                     in: keyRect,
@@ -332,14 +334,14 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
 
         // 2. Right-aligned `More ⌄` capsule
         if commandBar.hasMoreButton {
-            let fill = commandBar.isMoreMenuOpen ? theme.selectionSoft : theme.controlFill
+            let fill = commandBar.isMoreMenuOpen ? theme.selectionSoft : theme.buttonGround
             KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: fill)
             if pressedTarget == .more {
                 KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: theme.pressOverlay)
             } else if hoveredTarget == .more && !commandBar.isMoreMenuOpen {
                 KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: theme.hoverOverlay)
             }
-            KeelDrawing.strokeRoundedRect(moreButtonRect, radius: 15.0, lineWidth: 1.0, color: theme.line)
+            if theme.drawsButtonEdges { KeelDrawing.strokeRoundedRect(moreButtonRect, radius: 15.0, lineWidth: 1.0, color: theme.line) }
 
             let moreTitle = localizer.string("peek.cmd.more")
             let tw = KeelTypography.measureSingleLine(moreTitle, font: titleFont).width + 1.0

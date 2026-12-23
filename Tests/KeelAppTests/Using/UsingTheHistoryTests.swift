@@ -30,7 +30,7 @@ struct UsingTheHistoryTests {
     }
 
     private func opensImport(_ user: AppUser) async throws -> ImportStatementSheet {
-        try await user.click("History 92")
+        try await user.click("History 99")
         try await user.click(.named("Import Statement…", in: HistoryView.self))
         #expect(await user.nowSees(.kind(ImportStatementSheet.self)))
         return try #require(user.sight.views(of: ImportStatementSheet.self).first as? ImportStatementSheet)
@@ -41,7 +41,7 @@ struct UsingTheHistoryTests {
     @Test("Click, arrow keys, Space and Escape: the preview shows each trade that the keys reach")
     func listAndPreview() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 92")
+            try await user.click("History 99")
             #expect(await user.nowSees(.row("AMD", in: HistoryTableView.self)))
             try await user.click(.row("AMD", in: HistoryTableView.self).part(0.3, 0.5))
             await user.press(.space)
@@ -58,7 +58,7 @@ struct UsingTheHistoryTests {
     @Test("Replay This Moment at the end of the row: the replay stands at the trade, and Portfolio says one sentence")
     func replayFromTheRow() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 92")
+            try await user.click("History 99")
             let row = Spot.row("AMD", in: HistoryTableView.self)
             try await user.click(row.part(0.3, 0.5))
             let table = try #require(user.sight.views(of: HistoryTableView.self).first as? HistoryTableView)
@@ -77,7 +77,7 @@ struct UsingTheHistoryTests {
     @Test("The search field shows one symbol; Escape shows all of them again")
     func search() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 92")
+            try await user.click("History 99")
             try await user.click(.kind(NSTextField.self, in: HistoryView.self))
             await user.type("tsla")
             #expect(await user.nowMisses(.row("AMD", in: HistoryTableView.self)))
@@ -90,7 +90,7 @@ struct UsingTheHistoryTests {
     @Test("The right-click menu of a trade: only its symbol, and all of them again")
     func menu() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 92")
+            try await user.click("History 99")
             try await user.rightClick(.row("AMD", in: HistoryTableView.self))
             #expect(await user.nowSees(.row("Replay This Moment")))
             try await user.click(.row("Show Only AMD"))
@@ -104,7 +104,7 @@ struct UsingTheHistoryTests {
     @Test("The gallery has one tile per trade date; Right goes to the trades of the next one")
     func gallery() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 92")
+            try await user.click("History 99")
             try await user.click("Show as a gallery of tiles")
             #expect(await user.nowSees(.kind(HistoryGalleryView.self)))
             let gallery = try #require(user.sight.views(of: HistoryGalleryView.self).first as? HistoryGalleryView)
@@ -144,14 +144,14 @@ struct UsingTheHistoryTests {
             #expect(user.store.tradeHistory.importViewModel(localizer: user.store.localizer).markedStep == 2)
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(ImportStatementSheet.self)))
-            #expect(user.sees("History 92"))
+            #expect(user.sees("History 99"))
         }
     }
 
     @Test("A file dropped on the list is imported; two files at once and a folder are not taken")
     func dropOnTheList() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 92")
+            try await user.click("History 99")
             let view = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
             let file = try Self.statement(Self.twoTrades), other = try Self.statement([])
             #expect(view.draggingEntered(FileDrag([file, other])) == [])
@@ -166,7 +166,7 @@ struct UsingTheHistoryTests {
     @Test("The statement of another account goes into that account, and the line above the list says so")
     func otherAccount() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("History 92")
+            try await user.click("History 99")
             let view = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
             let own = FileDrag([try Self.statement(Self.twoTrades)])
             _ = view.draggingEntered(own)
@@ -236,7 +236,7 @@ struct UsingTheHistoryTests {
             #expect(!user.sees(.kind(AccountSummaryView.self)))
             await user.press(.space)
             #expect(!user.store.overlays.isPeekOpen)
-            try await user.click("History 92")
+            try await user.click("History 99")
             #expect(await user.nowSees(.row("AMD", in: HistoryTableView.self)))
             try await user.click("Back to Today")
             #expect(await user.nowSees(.kind(AccountSummaryView.self)))

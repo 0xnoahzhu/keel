@@ -374,7 +374,7 @@ public final class KeelTagView: NSView, KeelThemeable {
                 fg = theme.text
             case .info, .orderChip:
                 fill = theme.accentSoft
-                fg = theme.accent
+                fg = theme.accentInk
             case .warning:
                 fill = theme.warningSoft
                 fg = theme.warning

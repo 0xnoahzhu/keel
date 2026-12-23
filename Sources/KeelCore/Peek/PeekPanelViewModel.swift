@@ -161,6 +161,8 @@ public struct PeekHeadViewModel: Sendable, Hashable, Codable {
     public internal(set) var sentence: String
     public let rightColumnMode: PeekHeadRightColumnMode
     public internal(set) var quoteColumn: PeekHeadQuoteColumnViewModel?
+    /// After the sentence, for a position in a stock: a click opens Details.
+    public internal(set) var dilutedCost: DilutedCostViewModel?
     public let answerPixelBudget: Double
     public let estimatedAnswerPixelWidth: Double
 
@@ -390,6 +392,8 @@ internal struct PeekBuildContext: Sendable {
     /// Keel is not connected and shows today. `lostText` is the time the connection was lost.
     var isDisconnected = false
     var lostText: String?
+    /// Of the stock position in the preview, in the user's language.
+    var dilutedCost: DilutedCostViewModel?
 
     /// `Frozen since 1:53:48 PM`, for the kinds whose head has no price beside it.
     var frozenText: String? {
@@ -1372,6 +1376,7 @@ extension KeelStore {
             []
         }
 
+        let previewed: Position? = if case .stockPosition(let id, _) = resolved { positions.first { $0.id == id } } else { nil }
         let context = PeekBuildContext(
             clock: peekClock,
             account: acct,
@@ -1409,7 +1414,8 @@ extension KeelStore {
             localizer: localizer,
             phraseBook: phraseBook,
             isDisconnected: moment.isLive && !connectionState.isConnected,
-            lostText: connectionState.isConnected ? nil : currentLostConnectionClockLabel()
+            lostText: connectionState.isConnected ? nil : currentLostConnectionClockLabel(),
+            dilutedCost: previewed.flatMap(dilutedCostViewModel)
         )
 
         let payload: PeekKindPayload

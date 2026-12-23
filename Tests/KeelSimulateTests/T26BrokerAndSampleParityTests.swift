@@ -334,11 +334,11 @@ struct T26BrokerAndSampleParityTests {
         await broker.disconnect()
     }
 
-    @Test("The invented history of the simulated market is one statement of the prototype: 92 trades, nothing of today")
+    @Test("The invented history of the simulated market is one statement of the prototype: 99 trades, nothing of today")
     func sampleStatements() async throws {
         let statements = await SimulatedBroker(clock: TestClock()).sampleStatements()
         let statement = try #require(statements.first)
-        #expect(statements.count == 1 && statement.trades.count == 92)
+        #expect(statements.count == 1 && statement.trades.count == 99)
         #expect(statement.account == CanonicalMarket.accountId)
         #expect(statement.period.upperBound == TradeDate(year: 2026, month: 11, day: 30))
         #expect(statement.trades.allSatisfy { statement.period.contains($0.tradeDate) })

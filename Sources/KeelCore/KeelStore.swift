@@ -347,6 +347,8 @@ public final class KeelStore {
     public let tradeHistory: TradeHistory
     /// The window Make Card (`A61`).
     public private(set) lazy var cards = CardDesk(store: self)
+    /// What the stocks held really cost (`PLAN.md` A58).
+    let dilutedCostDesk = DilutedCostDesk()
     /// The file for another Mac (`PLAN.md` A50).
     public let anotherMac = AnotherMac()
     public let lockManager: LockManager
@@ -467,7 +469,7 @@ public final class KeelStore {
     public private(set) var livePositions: [Position] = [] { didSet { followSelection(gone: oldValue) } }
     public private(set) var liveOpenOrders: [Order] = [] { didSet { followSelection(gone: oldValue) } }
     public private(set) var liveCompletedOrders: [CompletedOrder] = [] { didSet { followSelection() } }
-    public private(set) var liveExecutions: [OrderExecution] = [] { didSet { followSelection() } }
+    public private(set) var liveExecutions: [OrderExecution] = [] { didSet { dilutedCostDesk.fillsChanged(); followSelection() } }
     /// The selected order or position that has left the account's lists (`KeelStore+Selection.swift`).
     var departedSelection: DepartedSelection?
     /// What the selection was led on to when its order or position left the lists.
@@ -653,6 +655,7 @@ public final class KeelStore {
         self.configureT27MarketHubCallbacks()
         self.connectReplaySource()
         tradeHistory.connect(to: self)
+        dilutedCostDesk.store = self
         anotherMac.connect(to: self)
     }
 
