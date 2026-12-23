@@ -125,7 +125,7 @@ struct AlertCrossingTests {
     @Test("A cost that changes because shares were bought is not a way back to it (keeping-8)")
     func averagePriceChanges() throws {
         func held(_ quantity: Int, _ average: Double) throws -> Position {
-            try Position(accountId: "DU0000000", contract: Self.nvda, quantity: quantity, averagePrice: average)
+            try Position(accountId: "DU0000000", contract: Self.nvda, quantity: Decimal(quantity), averagePrice: average)
         }
         let first = try held(100, 100)
         let cost = try rule(.backToMyCost, subject: .stockPosition(first))
@@ -159,6 +159,21 @@ struct AlertCrossingTests {
         #expect(try sounds(average: 110, last: 108, day: -2_000))
         #expect(try !sounds(average: 90, last: 95, day: 5_000))
         #expect(try sounds(average: 90, last: 95, day: nil), "without IB's number the previous close is all there is")
+    }
+
+    @Test("An alert on the profit of a position counts the part of a share (A48)")
+    func profitWithAPartOfAShare() throws {
+        func sounds(_ quantity: String) throws -> Bool {
+            let position = try Position(
+                accountId: "DU0000000", contract: Self.nvda, quantity: try #require(Decimal(string: quantity)), averagePrice: 100
+            )
+            // 10 shares have gained 100.00 at 110, 10.0371 have gained 100.37.
+            let gain = try rule(.positionPnLAbove, [.value: .number(100.20)], subject: .stockPosition(position), last: 0)
+            let noon = Self.fri.easternDate(hour: 12, minute: 0)
+            return play([gain], [market(noon, quote(110), position: position)]).sounds == [["a"]]
+        }
+        #expect(try sounds("10.0371"))
+        #expect(try !sounds("10"))
     }
 
     // MARK: - The High and Low of This Day (keeping-12)

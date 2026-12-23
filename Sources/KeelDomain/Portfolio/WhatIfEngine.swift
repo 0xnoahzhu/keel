@@ -21,7 +21,7 @@ public struct StressPositionRow: Sendable, Hashable, Codable, Identifiable {
     public let underlyingSymbol: String
     public let kind: AssetKind
     public let label: String
-    public let quantity: Int
+    public let quantity: Decimal
     public let multiplier: Int
     public let beta: Double
     public let currentPrice: Double?
@@ -39,7 +39,7 @@ public struct StressPositionRow: Sendable, Hashable, Codable, Identifiable {
         underlyingSymbol: String,
         kind: AssetKind,
         label: String,
-        quantity: Int,
+        quantity: Decimal,
         multiplier: Int,
         beta: Double,
         currentPrice: Double?,
@@ -235,7 +235,7 @@ public enum WhatIfEngine: Sendable {
         var dU = actualDU
 
         if !row.isOption {
-            return Double(row.quantity * row.multiplier) * dU
+            return Double(row.quantity) * Double(row.multiplier) * dU
         }
 
         let lastOptionPrice = max(0.0, row.lastPrice ?? row.averagePrice)
@@ -274,7 +274,7 @@ public enum WhatIfEngine: Sendable {
         }
 
         let boundedPerShareDelta = min(maxPerShareDelta, max(-lastOptionPrice, rawOptionDelta))
-        return Double(row.quantity * row.multiplier) * boundedPerShareDelta
+        return Double(row.quantity) * Double(row.multiplier) * boundedPerShareDelta
     }
 
     /// Evaluates a full `StressScenario` including per-position prices/shares, after-shock account margin projections, top 4 contributors, and the `−20%..+20%` P&L curve (`PLAN.md` T05, `FEATURE-SPEC.md` §2, `account.js`, `keel-data.js`).
@@ -332,7 +332,7 @@ public enum WhatIfEngine: Sendable {
             let rawShock = rawPerRow[idx]
             let roundedPnL = PortfolioCalculator.cleanDecimal(rawShock, decimals: 2)
             let beta = row.beta ?? 1.0
-            let units = row.quantity * row.multiplier
+            let units = row.quantity * Decimal(row.multiplier)
             let scenarioPrice: Double?
             if let last = row.lastPrice, units != 0 {
                 scenarioPrice = max(0.0, PortfolioCalculator.cleanDecimal(last + (roundedPnL / Double(units)), decimals: 2))

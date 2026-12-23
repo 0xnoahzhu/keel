@@ -228,6 +228,8 @@ public struct OrderNotice: Sendable, Hashable, Codable {
 
     public let news: News
     public let draft: OrderDraft
+    /// What the order was for when that is not whole shares: an order of another program. A draft has whole ones only.
+    public let exactQuantity: Decimal?
     /// The quote of that moment: where a trailing stop stood and what a pegged order followed.
     public let quote: Quote?
     /// Whether the text begins with the whole order as a sentence.
@@ -243,8 +245,10 @@ public struct OrderNotice: Sendable, Hashable, Codable {
         quote: Quote? = nil,
         tellsOrder: Bool = true,
         detail: String = "",
-        cancelledBefore: [OrderDraft] = []
+        cancelledBefore: [OrderDraft] = [],
+        orderQuantity: Decimal? = nil
     ) {
+        self.exactQuantity = orderQuantity.flatMap { $0.isWholeShares ? nil : $0 }
         self.news = news
         self.draft = draft
         self.quote = quote
@@ -252,6 +256,8 @@ public struct OrderNotice: Sendable, Hashable, Codable {
         self.detail = detail
         self.cancelledBefore = cancelledBefore
     }
+
+    public var quantity: Decimal { exactQuantity ?? Decimal(draft.quantity) }
 
     /// Whether the text comes from here too, and not the title alone.
     public var hasText: Bool { tellsOrder || !detail.isEmpty || !cancelledBefore.isEmpty }

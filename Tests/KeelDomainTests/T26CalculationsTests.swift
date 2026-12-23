@@ -560,7 +560,7 @@ struct T26CalculationsTests {
         hour: Int, commission: Double, realized: Double? = nil, account: String = "DU7000000"
     ) throws -> OrderExecution {
         try OrderExecution(
-            id: id, execId: id, orderId: 1, accountId: account, contract: contract, side: side, quantity: quantity,
+            id: id, execId: id, orderId: 1, accountId: account, contract: contract, side: side, quantity: Decimal(quantity),
             price: price, venue: "NYSE", timestamp: Self.may10.easternDate(hour: hour, minute: 0),
             session: SessionKind.regular.rawValue, commission: commission, realizedPnL: realized
         )
@@ -568,7 +568,7 @@ struct T26CalculationsTests {
 
     private func held(_ contract: Contract, _ quantity: Int, average: Double, mark: Double, account: String = "DU7000000") throws -> Position {
         try Position(
-            id: contract.symbol, accountId: account, contract: contract, quantity: quantity, averagePrice: average,
+            id: contract.symbol, accountId: account, contract: contract, quantity: Decimal(quantity), averagePrice: average,
             marketPrice: mark, previousClose: mark, dayPnL: 0, unrealizedPnL: 0
         )
     }

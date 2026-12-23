@@ -226,7 +226,7 @@ public struct TradingPhrases: Sendable, Hashable {
     /// `"Buy limit 184.00 \u{00D7} 100 NVDA placed"`, `"Order rejected \u{00B7} Sell 50 AAPL stop 220.00"`.
     public func title(of notice: OrderNotice) -> String {
         let draft = notice.draft
-        let count = KeelFormat.integer(draft.quantity)
+        let count = KeelFormat.quantity(notice.quantity)
         let key: String
         switch notice.news {
         case .rejected:
@@ -241,13 +241,13 @@ public struct TradingPhrases: Sendable, Hashable {
         case .expired: key = "expired"
         case .changeRefused: key = "notChanged"
         }
-        return t("notifications.fact.sample.\(key)", titleWithSize(of: draft, quote: notice.quote))
+        return t("notifications.fact.sample.\(key)", titleWithSize(of: draft, quantity: notice.quantity, quote: notice.quote))
     }
 
     /// `"Buy limit 184.00 \u{00D7} 100 NVDA"`. The title of a combination names the underlying already.
-    private func titleWithSize(of draft: OrderDraft, quote: Quote? = nil) -> String {
+    private func titleWithSize(of draft: OrderDraft, quantity: Decimal, quote: Quote? = nil) -> String {
         let label = draft.isCombo ? "" : " \(contractLabel(draft.contract))"
-        return "\(title(of: draft, quote: quote)) \u{00D7} \(KeelFormat.integer(draft.quantity))\(label)"
+        return "\(title(of: draft, quote: quote)) \u{00D7} \(KeelFormat.quantity(quantity))\(label)"
     }
 
     /// The order as a sentence and what followed; what IBKR said stays in IBKR's words.
@@ -256,7 +256,7 @@ public struct TradingPhrases: Sendable, Hashable {
         var parts: [String] = []
         if notice.tellsOrder {
             let whole = sentence(
-                for: draft, quantity: draft.quantity, quote: notice.quote, schedule: draft.contract.sessionSchedule(), now: moment
+                for: draft, quantity: notice.quantity, quote: notice.quote, schedule: draft.contract.sessionSchedule(), now: moment
             )
             parts.append(t("notifications.order.sentence", whole))
         }
@@ -270,7 +270,7 @@ public struct TradingPhrases: Sendable, Hashable {
             parts.append(words)
         }
         if !notice.cancelledBefore.isEmpty {
-            let names = notice.cancelledBefore.map { titleWithSize(of: $0) }
+            let names = notice.cancelledBefore.map { titleWithSize(of: $0, quantity: Decimal($0.quantity)) }
             parts.append(t("review.fact.cancelledBefore", names.joined(separator: "; ")))
         }
         return parts.joined(separator: localizer.language == .simplifiedChinese ? "" : " ")
@@ -278,9 +278,9 @@ public struct TradingPhrases: Sendable, Hashable {
 
     /// A working order on the line of a chart: `"Buy stop limit, limit 221.00 \u{00D7} 100"` (`ORDER-WINDOW-TYPES.md` §5), with the words
     /// the Trade chart has. `price` is where the line stands.
-    public func chartLabel(of order: Order, price: String, quantity: Int) -> String {
+    public func chartLabel(of order: Order, price: String, quantity: Decimal) -> String {
         let type = order.orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let size = KeelFormat.integer(quantity)
+        let size = KeelFormat.quantity(quantity)
         let isBuying = order.side == .buy
         if !isEnglish {
             switch type {
@@ -308,7 +308,7 @@ public struct TradingPhrases: Sendable, Hashable {
     /// which conditions (`ORDER-WINDOW-TYPES.md` §4.1).
     public func sentence(
         for draft: OrderDraft,
-        quantity: Int,
+        quantity: Decimal,
         quote: Quote? = nil,
         rule: PriceIncrementRule? = nil,
         schedule: SessionSchedule,
@@ -326,11 +326,11 @@ public struct TradingPhrases: Sendable, Hashable {
         let head: String
         if draft.isOption {
             let name = contractName(draft.contract, isPlural: quantity != 1)
-            head = t(isBuying ? "ticket.sentence.buyContracts" : "ticket.sentence.sellContracts", KeelFormat.integer(quantity), name)
+            head = t(isBuying ? "ticket.sentence.buyContracts" : "ticket.sentence.sellContracts", KeelFormat.quantity(quantity), name)
         } else {
             head = t(
                 isBuying ? "ticket.sentence.buyShares" : "ticket.sentence.sellShares",
-                KeelFormat.integer(quantity),
+                KeelFormat.quantity(quantity),
                 draft.contract.symbol
             )
         }
@@ -379,7 +379,7 @@ public struct TradingPhrases: Sendable, Hashable {
         var time = draft.tif.rawValue
         if draft.tif == .gtd, let date = draft.goodTillDate, !date.isEmpty { time += " \(dayText(date))" }
         let hours = draft.tradingHours == .regular ? [] : [t("ticket.sentence.hours.\(draft.tradingHours.rawValue)")]
-        return (["\(KeelFormat.integer(order.totalQuantity)) \(contractLabel(draft.contract))", time] + hours + extras(of: draft))
+        return (["\(KeelFormat.quantity(order.totalQuantity)) \(contractLabel(draft.contract))", time] + hours + extras(of: draft))
             .joined(separator: separator)
     }
 
@@ -403,7 +403,7 @@ public struct TradingPhrases: Sendable, Hashable {
 
     /// The order as traders write it: `"Buy 100 NVDA LMT 184.30 DAY"`. The type, the time in force and the hours stand in IBKR's own
     /// abbreviations, the same in both languages, and whatever was set is there.
-    private func shortSentence(for draft: OrderDraft, quantity: Int) -> String {
+    private func shortSentence(for draft: OrderDraft, quantity: Decimal) -> String {
         let isBuying = draft.side == .buy
         func number(_ value: Double?) -> String { value.map { price(abs($0)) } ?? "" }
         func amount(_ distance: TrailingDistance?) -> String { self.distance(distance).replacingOccurrences(of: " %", with: "%") }
@@ -463,7 +463,7 @@ public struct TradingPhrases: Sendable, Hashable {
             : draft.isOption ? contractLabel(draft.contract) : draft.contract.symbol
         return t(
             isBuying ? "ticket.short.buy" : "ticket.short.sell",
-            KeelFormat.integer(quantity), name, codes.filter { !$0.isEmpty }.joined(separator: " ")
+            KeelFormat.quantity(quantity), name, codes.filter { !$0.isEmpty }.joined(separator: " ")
         )
     }
 

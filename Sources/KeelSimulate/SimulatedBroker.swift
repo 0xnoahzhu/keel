@@ -23,7 +23,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let seedPreviousClose: Double?
         let seedInitialRealized: Double?
         let isCanonicalHeldTSLAPut: Bool
-        var quantity: Int
+        var quantity: Decimal
         var averagePrice: Double
         var deltaUnitsToday: Int
         var deltaCostToday: Double
@@ -94,9 +94,20 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var sessionInitMarginDelta: Double = 0.0
     private var sessionMaintMarginDelta: Double = 0.0
     private var sessionFillCount: Int = 0
+    /// What a test market holds of a symbol instead of the shares of the canonical day, which has whole shares only.
+    private let heldQuantities: [String: Decimal]
     private var nextSequenceNumber: Int = 1
     private var nextIBOrderId: Int = 4_201
     private var delayedNoticeEmittedSymbols: Set<String> = []
+
+    private static func quantity(of seed: CanonicalMarket.RawPositionSeed, in held: [String: Decimal]) -> Decimal {
+        seed.isOption ? Decimal(seed.quantity) : held[seed.symbol] ?? Decimal(seed.quantity)
+    }
+
+    private static func dayPnL(of seed: CanonicalMarket.RawPositionSeed, in held: [String: Decimal]) -> Double {
+        guard !seed.isOption, let quantity = held[seed.symbol] else { return seed.canonicalDayPnL }
+        return KDMath.r2(Double(quantity) * (seed.canonicalMark - seed.previousClose))
+    }
 
     // MARK: - Initialization & Lifecycle
 
@@ -109,8 +120,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         accountId: String = CanonicalMarket.accountId,
         accountMode: AccountMode? = nil,
         serverVersion: Int = GatewayInfoSnapshot.defaultMockServerVersion,
-        gatewayVersionLabel: String? = nil
+        gatewayVersionLabel: String? = nil,
+        heldQuantities: [String: Decimal] = [:]
     ) {
+        self.heldQuantities = heldQuantities
         _ = accountMode
         let startNow = clock.now
         let startWall = EasternWallTime(date: startNow)
@@ -150,12 +163,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             initialHoldings[key] = SessionPositionEntry(
                 id: seed.id,
                 contract: posContract,
-                seedCanonicalDayPnL: seed.canonicalDayPnL,
+                seedCanonicalDayPnL: Self.dayPnL(of: seed, in: heldQuantities),
                 seedCanonicalMark: seed.canonicalMark,
                 seedPreviousClose: seed.previousClose,
                 seedInitialRealized: seed.id == "AAPL" ? 412.60 : nil,
                 isCanonicalHeldTSLAPut: seed.isOption,
-                quantity: seed.quantity,
+                quantity: Self.quantity(of: seed, in: heldQuantities),
                 averagePrice: seed.averagePrice,
                 deltaUnitsToday: 0,
                 deltaCostToday: 0.0,
@@ -1003,7 +1016,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 comboLegs: normalizedRequest.comboLegs,
                 side: normalizedRequest.side,
                 orderType: normalizedType,
-                totalQuantity: normalizedRequest.quantity,
+                totalQuantity: Decimal(normalizedRequest.quantity),
                 filledQuantity: 0,
                 limitPrice: initial.limitPrice,
                 auxPrice: normalizedRequest.auxPrice,
@@ -1082,7 +1095,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     contract: normalizedRequest.contract,
                     side: exitSide,
                     orderType: stopType,
-                    totalQuantity: normalizedRequest.quantity,
+                    totalQuantity: Decimal(normalizedRequest.quantity),
                     filledQuantity: 0,
                     limitPrice: stopLimitPx,
                     auxPrice: stopPx,
@@ -1122,7 +1135,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     contract: normalizedRequest.contract,
                     side: exitSide,
                     orderType: "LMT",
-                    totalQuantity: normalizedRequest.quantity,
+                    totalQuantity: Decimal(normalizedRequest.quantity),
                     filledQuantity: 0,
                     limitPrice: targetPx,
                     tif: bracket.tif,
@@ -1301,13 +1314,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     reason: "Order quantity must be at least 1."
                 )
             }
-            guard nextQty > existing.filledQuantity else {
+            guard Decimal(nextQty) > existing.filledQuantity else {
                 throw BrokerError.orderNotModifiable(
                     id: existing.id,
-                    reason: "The quantity must be more than the \(KeelFormat.integer(existing.filledQuantity)) already filled."
+                    reason: "The quantity must be more than the \(KeelFormat.quantity(existing.filledQuantity)) already filled."
                 )
             }
-            resolvedQuantity = nextQty
+            resolvedQuantity = Decimal(nextQty)
         }
 
         if type == "REL", let nextMode = patch.offsetMode {
@@ -1508,11 +1521,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             guard type == "LMT" && !existing.isCombo else {
                 throw BrokerError.orderNotModifiable(id: existing.id, reason: OrderValidator.icebergInertReason)
             }
-            guard ds >= 1 && ds < resolvedQuantity else {
+            guard ds >= 1 && Decimal(ds) < resolvedQuantity else {
                 let unitWord = existing.contract.kind == .option ? "contracts" : "shares"
                 throw BrokerError.orderNotModifiable(
                     id: existing.id,
-                    reason: "Show fewer than the \(KeelFormat.integer(resolvedQuantity)) \(unitWord) of the order."
+                    reason: "Show fewer than the \(KeelFormat.quantity(resolvedQuantity)) \(unitWord) of the order."
                 )
             }
             nextDisplaySize = ds
@@ -1553,7 +1566,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             comboLegs: existing.comboLegs,
             side: existing.side,
             orderType: existing.orderType,
-            quantity: resolvedQuantity - existing.filledQuantity,
+            quantity: (resolvedQuantity - existing.filledQuantity).wholeShares,
             limitPrice: nextLimit,
             auxPrice: nextAux,
             trailingPercent: nextTrailPct,
@@ -1705,12 +1718,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let heldQty = holdingsByKey[key]?.quantity ?? 0
         if heldQty < 0 {
             throw BrokerError.exerciseNotAllowed(
-                reason: "Only a long option can be exercised. You are short \(KeelFormat.integer(abs(heldQty))) \(request.contract.displayLabel): the holder decides, and IBKR assigns you if it is exercised."
+                reason: "Only a long option can be exercised. You are short \(KeelFormat.quantity(abs(heldQty))) \(request.contract.displayLabel): the holder decides, and IBKR assigns you if it is exercised."
             )
         }
-        guard heldQty >= request.quantity else {
+        guard heldQty >= Decimal(request.quantity) else {
             throw BrokerError.exerciseNotAllowed(
-                reason: "Only a long option can be exercised. You hold \(KeelFormat.integer(max(0, heldQty))) \(request.contract.displayLabel)."
+                reason: "Only a long option can be exercised. You hold \(KeelFormat.quantity(max(0, heldQty))) \(request.contract.displayLabel)."
             )
         }
 
@@ -1719,7 +1732,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             throw BrokerError.exerciseNotAllowed(reason: "Option position not found.")
         }
         if optHolding.bookedInitMargin != nil {
-            let released = releasedOptionMargin(of: optHolding, closing: request.quantity, atTick: effectiveQuoteTick)
+            let released = releasedOptionMargin(of: optHolding, closing: Decimal(request.quantity), atTick: effectiveQuoteTick)
             optHolding.bookedInitMargin = optHolding.bookedInitMargin.map { KDMath.r2($0 - released) }
             sessionInitMarginDelta = KDMath.r2(sessionInitMarginDelta - released)
             sessionMaintMarginDelta = KDMath.r2(sessionMaintMarginDelta - KDMath.r2(released * 0.8))
@@ -1729,7 +1742,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             // Settle option contracts into underlying stock shares at strike (`review.js` line 99),
             // transferring option premium basis into the stock leg so `ΔNetLiq == ΔDayPnL` and margin/realized P&L stay exact.
             let optionAvgPerShare = optHolding.averagePrice
-            optHolding.quantity -= request.quantity
+            optHolding.quantity -= Decimal(request.quantity)
             optHolding.deltaUnitsToday -= request.quantity
             optHolding.deltaCostToday = KDMath.rd(optHolding.deltaCostToday - Double(request.quantity) * optionAvgPerShare, 6)
             optHolding.wasTouchedThisSession = true
@@ -1756,7 +1769,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         } else {
             // Lapse (`do not exercise`): long option expires worthless at `$0.00` (`review.js` line 99).
             let lostBasis = KDMath.r2(-Double(request.quantity * opt.multiplier) * optHolding.averagePrice)
-            optHolding.quantity -= request.quantity
+            optHolding.quantity -= Decimal(request.quantity)
             optHolding.deltaUnitsToday -= request.quantity
             optHolding.sessionRealizedPnL = KDMath.r2(optHolding.sessionRealizedPnL + lostBasis)
             optHolding.wasTouchedThisSession = true
@@ -1931,12 +1944,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             resetHoldings[key] = SessionPositionEntry(
                 id: seed.id,
                 contract: posContract,
-                seedCanonicalDayPnL: seed.canonicalDayPnL,
+                seedCanonicalDayPnL: Self.dayPnL(of: seed, in: heldQuantities),
                 seedCanonicalMark: seed.canonicalMark,
                 seedPreviousClose: seed.previousClose,
                 seedInitialRealized: seed.id == "AAPL" ? 412.60 : nil,
                 isCanonicalHeldTSLAPut: seed.isOption,
-                quantity: seed.quantity,
+                quantity: Self.quantity(of: seed, in: heldQuantities),
                 averagePrice: seed.averagePrice,
                 deltaUnitsToday: 0,
                 deltaCostToday: 0.0,
@@ -2409,7 +2422,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         for cancellation in outcome.cancellations {
             let cancelledOrder = cancellation.order
             let reasonSuffix = cancelledOrder.filledQuantity > 0
-                ? " (\(KeelFormat.integer(cancelledOrder.filledQuantity)) of \(KeelFormat.integer(cancelledOrder.totalQuantity)) had filled)"
+                ? " (\(KeelFormat.quantity(cancelledOrder.filledQuantity)) of \(KeelFormat.quantity(cancelledOrder.totalQuantity)) had filled)"
                 : ""
             cancelWordsByOrderId[cancelledOrder.id] = cancellation.reason + reasonSuffix
         }
@@ -2531,25 +2544,25 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         var marginByKey: [String: Double] = [:]
     }
 
-    private func closedUnits(held: Int, by signedQuantity: Int) -> Int {
-        held != 0 && (held > 0) != (signedQuantity > 0) ? min(abs(signedQuantity), abs(held)) : 0
+    private func closedUnits(held: Decimal, by signedQuantity: Int) -> Decimal {
+        held != 0 && (held > 0) != (signedQuantity > 0) ? min(Decimal(abs(signedQuantity)), abs(held)) : 0
     }
 
     /// The initial margin that closing contracts sets free: their part of what was booked, or what a short option takes alone.
-    private func releasedOptionMargin(of entry: SessionPositionEntry, closing units: Int, atTick tick: Int) -> Double {
+    private func releasedOptionMargin(of entry: SessionPositionEntry, closing units: Decimal, atTick tick: Int) -> Double {
         guard units > 0, entry.quantity != 0 else { return 0 }
         if let booked = entry.bookedInitMargin { return KDMath.r2(booked * Double(units) / Double(abs(entry.quantity))) }
         guard entry.quantity < 0 else { return 0 }
         let spot = resolveUnderlyingSpot(symbol: entry.contract.symbol, atTick: tick)
-        return KDMath.r2(Double(units * entry.contract.multiplier) * spot * 0.20)
+        return KDMath.r2(Double(units) * Double(entry.contract.multiplier) * spot * 0.20)
     }
 
     private func optionOrderCost(of slices: [SimulatedFillSlice], order: Order?, atTick tick: Int, now: Date) -> OptionOrderCost {
         var cost = OptionOrderCost()
         let total = order.map { order in
             order.isCombo
-                ? order.comboLegs.reduce(0) { $0 + ($1.contract?.kind == .option ? $1.ratio * order.totalQuantity : 0) }
-                : order.totalQuantity
+                ? order.comboLegs.reduce(0) { $0 + ($1.contract?.kind == .option ? $1.ratio * order.totalQuantity.wholeShares : 0) }
+                : order.totalQuantity.wholeShares
         } ?? 0
         if total > 0 { cost.commissionPerContract = TicketCalculator.optionCommission(contracts: total).low / Double(total) }
 
@@ -2573,7 +2586,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             let signed = slice.side == .buy ? slice.quantity : -slice.quantity
             let held = holdingsByKey[key]?.quantity ?? 0
             if slice.contract.kind == .option {
-                let opened = slice.quantity - closedUnits(held: held, by: signed)
+                let opened = slice.quantity - closedUnits(held: held, by: signed).wholeShares
                 if opened > 0 { shares.append((key, signed > 0 ? opened : -opened)) }
             } else {
                 opening -= max(0, TicketCalculator.stockInitialMarginChange(
@@ -2615,7 +2628,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             } ?? 0
             let opened = orderCost?.marginByKey[key] ?? 0
             initMarginChange = KDMath.r2(opened - released)
-            if existing?.bookedInitMargin != nil || prevQty == 0 || (prevQty > 0) != (prevQty + signedQty > 0) {
+            if existing?.bookedInitMargin != nil || prevQty == 0 || (prevQty > 0) != (prevQty + Decimal(signedQty) > 0) {
                 bookedInitMargin = max(0, KDMath.r2((existing?.bookedInitMargin ?? 0) - (existing?.bookedInitMargin == nil ? 0 : released) + opened))
             } else if opened != 0, let existing {
                 bookedInitMargin = KDMath.r2(releasedOptionMargin(of: existing, closing: abs(prevQty), atTick: effectiveQuoteTick) + opened)
@@ -2638,10 +2651,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let realized: Double?
         if closedUnits > 0 {
             let dir: Double = (prevQty > 0) ? 1.0 : -1.0
-            let closeCommission: Double = (closedUnits == slice.quantity)
+            let closeCommission: Double = (closedUnits == Decimal(slice.quantity))
                 ? commission
                 : (commission * Double(closedUnits) / Double(slice.quantity))
-            realized = KDMath.r2((slice.price - prevAvg) * Double(closedUnits * mult) * dir - closeCommission)
+            realized = KDMath.r2((slice.price - prevAvg) * Double(closedUnits) * Double(mult) * dir - closeCommission)
         } else {
             realized = nil
         }
@@ -2650,7 +2663,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             previousQuantity: prevQty,
             previousAveragePrice: prevAvg,
             fillSide: slice.side,
-            fillQuantity: slice.quantity,
+            fillQuantity: Decimal(slice.quantity),
             fillPrice: slice.price,
             commission: commission,
             multiplier: mult
@@ -2704,7 +2717,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             accountId: accountId,
             contract: contract,
             side: slice.side,
-            quantity: slice.quantity,
+            quantity: Decimal(slice.quantity),
             price: slice.price,
             venue: slice.venue,
             timestamp: timestamp,
@@ -2745,16 +2758,16 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         sessionInitMarginDelta = KDMath.r2(sessionInitMarginDelta + initMarginChange)
         sessionMaintMarginDelta = KDMath.r2(sessionMaintMarginDelta + maintMarginChange)
 
-        let closedUnits: Int
+        let closedUnits: Decimal
         if prevQty != 0 && ((prevQty > 0) != (signedQuantity > 0)) {
-            closedUnits = min(absShares, abs(prevQty))
+            closedUnits = min(Decimal(absShares), abs(prevQty))
         } else {
             closedUnits = 0
         }
         let realized: Double
         if closedUnits > 0 {
             let dir: Double = (prevQty > 0) ? 1.0 : -1.0
-            realized = KDMath.r2((fillPrice - prevAvg) * Double(closedUnits * contract.multiplier) * dir)
+            realized = KDMath.r2((fillPrice - prevAvg) * Double(closedUnits) * Double(contract.multiplier) * dir)
             sessionRealizedTotal = KDMath.r2(sessionRealizedTotal + realized)
         } else {
             realized = 0.0
@@ -2765,7 +2778,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             previousQuantity: prevQty,
             previousAveragePrice: prevAvg,
             fillSide: side,
-            fillQuantity: absShares,
+            fillQuantity: Decimal(absShares),
             fillPrice: storedFillCost,
             commission: 0.0,
             multiplier: contract.multiplier
@@ -2891,8 +2904,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         let baseSeedPnL: Double
         if let seedDay = entry.seedCanonicalDayPnL, let seedMark = entry.seedCanonicalMark {
-            let origQty = entry.quantity - entry.deltaUnitsToday
-            baseSeedPnL = seedDay + Double(origQty * mult) * (markPrice - seedMark)
+            let origQty = entry.quantity - Decimal(entry.deltaUnitsToday)
+            baseSeedPnL = seedDay + Double(origQty) * Double(mult) * (markPrice - seedMark)
         } else {
             baseSeedPnL = 0.0
         }
@@ -2936,7 +2949,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 timestamp: timestamp
             )
             let mult = entry.contract.multiplier
-            let unrealized = KDMath.r2((evaluated.markPrice - entry.averagePrice) * Double(entry.quantity * mult))
+            let unrealized = KDMath.r2((evaluated.markPrice - entry.averagePrice) * Double(entry.quantity) * Double(mult))
 
             let realizedToday: Double?
             if entry.seedInitialRealized != nil || abs(entry.sessionRealizedPnL) > 1e-9 {
@@ -3561,7 +3574,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
         var remainingHeldByKey: [String: Int] = [:]
         for (k, entry) in holdingsByKey where entry.quantity != 0 {
-            remainingHeldByKey[k] = entry.quantity
+            remainingHeldByKey[k] = entry.quantity.wholeShares
         }
 
         let rawInputs: [(contract: Contract, signedUnits: Int, perLegPrice: Double?)]

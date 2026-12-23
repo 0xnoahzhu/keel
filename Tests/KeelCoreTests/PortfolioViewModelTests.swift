@@ -238,7 +238,7 @@ struct PortfolioViewModelTests {
         let msftPos = try #require(store.livePositions.first(where: { $0.contract.symbol == "MSFT" }))
         let targetQty = msftPos.quantity + 25
         #expect(store.beginPortfolioCellEdit(positionId: msftPos.id, column: .quantity) == true)
-        store.updatePortfolioCellEditText(String(targetQty))
+        store.updatePortfolioCellEditText("\(targetQty)")
         #expect(await store.commitPortfolioCellEdit() == true)
 
         #expect(await store.broker.openOrders().count == openCountBefore)

@@ -17,4 +17,12 @@ enum PeekFittingText {
         }
         return KeelTypography.systemFont(ofSize: smallest, weight: weight, tabularDigits: true)
     }
+
+    /// `Sell stop limit × 100` at a line of the chart. Where even the smallest size has no room for all of it, the size of the order
+    /// goes, which the head of the panel or its row of orders names, and side and type are read whole.
+    static func lineLabel(_ text: String, smallest: CGFloat, width: CGFloat) -> String {
+        let font = KeelTypography.systemFont(ofSize: smallest, tabularDigits: true)
+        guard KeelTypography.measureSingleLine(text, font: font).width > width, let size = text.range(of: " \u{00D7} ") else { return text }
+        return String(text[..<size.lowerBound])
+    }
 }

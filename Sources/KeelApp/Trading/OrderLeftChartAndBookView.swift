@@ -214,7 +214,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         if let pos = store.effectivePositions.first(where: {
             $0.contract.symbol == underlyingSymbol && $0.contract.kind != .option && $0.quantity != 0
         }) {
-            let avgLabel = "\(localizer.format("ticket.ui.chartAvg", KeelFormat.decimal(pos.averagePrice, decimals: dp))) \u{00B7} \(KeelFormat.integer(pos.quantity))"
+            let avgLabel = "\(localizer.format("ticket.ui.chartAvg", KeelFormat.decimal(pos.averagePrice, decimals: dp))) \u{00B7} \(KeelFormat.quantity(pos.quantity))"
             taggedLines.append(
                 ChartTaggedLine(
                     id: "avg",

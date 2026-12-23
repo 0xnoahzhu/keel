@@ -3930,3 +3930,7 @@
 "settings.candles.clear" = "清除";
 "settings.candles.none" = "还没有保存 K 线。";
 "settings.candles.help" = "看过的图表会立即显示，只向 IBKR 补取缺少的部分。";
+/* A48: parts of a share */
+"review.fact.sharesStay" = "%@ 股会留在账户里，IBKR 只在自己的应用里卖出不足一股的部分。";
+"review.fact.lessThanOneShare" = "你持有 %@ 股 %@。不足一股的部分，IBKR 只在自己的应用里卖出。";
+"review.bracket.stopLimit" = "止损 %@，随后限价 %@";

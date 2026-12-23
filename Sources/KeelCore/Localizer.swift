@@ -134,8 +134,18 @@ public struct Localizer: Sendable, Hashable {
     public func format(_ key: String, arguments: [any CVarArg]) -> String {
         let template = string(key)
         guard !arguments.isEmpty else { return template }
-        return String(format: template, locale: Self.posixLocale, arguments: arguments)
+        let text = String(format: template, locale: Self.posixLocale, arguments: arguments)
+        // Chinese sets no space between two words: side and order type stand together, a figure or a symbol keeps its space.
+        guard language == .simplifiedChinese, Self.sideKeys.contains(key), let gap = text.firstIndex(of: " "),
+              let next = text[gap...].dropFirst().unicodeScalars.first, next.properties.isIdeographic else { return text }
+        return text.replacingCharacters(in: gap...gap, with: "")
     }
+
+    /// The texts of a side in front of an order type or anything else, `Buy %@`.
+    private static let sideKeys: Set<String> = [
+        "ticket.title.buy", "ticket.title.sell", "ticket.fact.clause.buy", "ticket.fact.clause.sell",
+        "peek.fact.p.buyKind", "peek.fact.p.sellKind"
+    ]
 
     /// True when `key` exists with a non-empty value in `language`'s own `.lproj` catalog (without English fallback).
     public func hasKey(_ key: String) -> Bool {

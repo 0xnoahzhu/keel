@@ -448,7 +448,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     public mutating func pick(_ pickId: String, in field: OrderTicketField) {
         guard lockedReason(for: field) == nil else { return }
         if field == .size {
-            guard let share = Double(pickId), environment.heldQuantity != 0 else { return }
+            guard let share = Double(pickId), environment.heldQuantity.wholeShares != 0 else { return }
             let units = max(1, Int((Double(abs(environment.heldQuantity)) * share / 100).rounded(.down)))
             edit { draft in
                 draft.sizeMode = .shares
@@ -977,7 +977,7 @@ extension OrderTicketViewModel {
             let share = KeelFormat.percent(digits, decimals: digits == digits.rounded() ? 0 : 1, signed: false)
             if held > 0 {
                 value = converted((Double(held) * typed / 100).rounded(.down), from: .shares)
-                note = localizer.format("ticket.size.shareOfPosition", share, KeelFormat.integer(held))
+                note = localizer.format("ticket.size.shareOfPosition", share, KeelFormat.quantity(held))
             } else if environment.account.buyingPower > 0 {
                 value = converted(environment.account.buyingPower * typed / 100, from: .dollars)
                 note = localizer.format("ticket.size.shareOfBuyingPower", share)
@@ -1094,7 +1094,7 @@ extension OrderTicketViewModel {
             comboName: order.strategyName,
             side: order.side,
             orderType: order.orderType,
-            quantity: order.totalQuantity,
+            quantity: order.totalQuantity.wholeShares,
             riskDollars: nil,
             limitPrice: order.relevantLimitPrice,
             stopPrice: order.relevantStopPrice,

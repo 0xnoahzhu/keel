@@ -386,7 +386,7 @@ public final class ReplayHistorySource: ReplayDataSource {
         for fill in fills {
             let verb = fill.side == .buy ? "Bought" : "Sold"
             let price = KeelFormat.decimal(fill.price, decimals: 2)
-            add(fill.timestamp, .fill, fill.contract.symbol, "\(verb) \(fill.quantity) \(fill.contract.displayLabel) @ \(price)", fill.id)
+            add(fill.timestamp, .fill, fill.contract.symbol, "\(verb) \(KeelFormat.quantity(fill.quantity)) \(fill.contract.displayLabel) @ \(price)", fill.id)
         }
         let words = HistoryWords(localizer: .english)
         for trade in importedTrades(on: tradeDate) {
@@ -441,7 +441,7 @@ public final class ReplayHistorySource: ReplayDataSource {
         let price = (order.relevantLimitPrice ?? order.relevantStopPrice ?? order.relevantTriggerPrice)
             .map { " \(KeelFormat.decimal($0, decimals: 2))" } ?? ""
         let type = orderTypeWords[order.orderType] ?? order.orderType
-        return "\(completed.statusText) \u{00B7} \(order.side.label) \(type)\(price) \u{00D7} \(order.totalQuantity) \(order.contract.symbol)"
+        return "\(completed.statusText) \u{00B7} \(order.side.label) \(type)\(price) \u{00D7} \(KeelFormat.quantity(order.totalQuantity)) \(order.contract.symbol)"
     }
 }
 
@@ -475,13 +475,13 @@ extension KeelStore {
             text = engineText.title(of: entry.item)
         } else if let fill = replayHistorySource?.fill(event.referenceId) {
             text = localizer.string(fill.side == .buy ? "portfolio.bought" : "portfolio.sold")
-                + " \(fill.quantity) \(phrases.contractLabel(fill.contract)) @ \(KeelFormat.decimal(fill.price, decimals: 2))"
+                + " \(KeelFormat.quantity(fill.quantity)) \(phrases.contractLabel(fill.contract)) @ \(KeelFormat.decimal(fill.price, decimals: 2))"
         } else if let trade = replayHistorySource?.trade(of: event) {
             text = HistoryWords(localizer: localizer).sentence(trade)
         } else if let completed = liveCompletedOrders.first(where: { $0.id == event.referenceId }) {
             let order = completed.order
             text = "\(phrases.line(completed.statusText)) \u{00B7} "
-                + "\(phrases.title(of: OrderTicketViewModel.draft(for: order))) \u{00D7} \(order.totalQuantity) \(order.contract.symbol)"
+                + "\(phrases.title(of: OrderTicketViewModel.draft(for: order))) \u{00D7} \(KeelFormat.quantity(order.totalQuantity)) \(order.contract.symbol)"
         } else {
             text = phrases.line(phrases.withDays(ofContractsIn: event.text))
         }

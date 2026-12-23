@@ -1153,7 +1153,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             comboLegs: comboLegs,
             side: side,
             orderType: orderType,
-            totalQuantity: units,
+            totalQuantity: Decimal(units),
             limitPrice: wireLimitPrice,
             auxPrice: wireAuxPrice,
             trailingPercent: wireTrailingPercent,

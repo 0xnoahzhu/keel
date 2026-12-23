@@ -357,7 +357,7 @@ struct IBOrderRegistry {
 
     private func endWords(of entry: Entry) -> String {
         switch entry.status {
-        case .filled: return "Filled Size: \(IBOrderMapper.whole(entry.filled) ?? entry.order?.filledQuantity ?? 0)"
+        case .filled: return "Filled Size: \(IBOrderMapper.quantity(entry.filled) ?? entry.order?.filledQuantity ?? 0)"
         case .inactive: return entry.rejectReason ?? "Rejected"
         default: return entry.cancelReason ?? "Cancelled"
         }

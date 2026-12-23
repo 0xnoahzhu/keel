@@ -206,7 +206,7 @@ public enum IBOrderMapper {
         var averageFillPrice: Double?
         var whyHeld: String?
         /// The size from before, for a finished order that comes without one.
-        var knownTotal: Int?
+        var knownTotal: Decimal?
         var rejectReason: String?
     }
 
@@ -216,8 +216,8 @@ public enum IBOrderMapper {
         let contract = try book.resolve(wireContract)
         let type = OrderMenuEntryId.canonicalAPIOrderType(wire.orderType)
         let side: OrderSide = wire.action.uppercased().hasPrefix("B") ? .buy : .sell
-        let filled = max(whole(context.filled) ?? 0, whole(wire.filledQuantity) ?? 0)
-        let total = max(whole(wire.totalQuantity) ?? 0, filled)
+        let filled = max(quantity(context.filled) ?? 0, quantity(wire.filledQuantity) ?? 0)
+        let total = max(quantity(wire.totalQuantity) ?? 0, filled)
         let isPercentTrail = trailTypes.contains(type) && (wire.trailingPercent ?? 0) > 0
         let isPercentOffset = type == "REL" && (wire.percentOffset ?? 0) > 0
         let aux = (auxTypes.contains(type) && !isPercentOffset) || (trailTypes.contains(type) && !isPercentTrail) ? wire.auxPrice : nil
@@ -323,6 +323,11 @@ public enum IBOrderMapper {
         return KeelFormat.timeOfDay(minute: EasternWallTime(date: moment).minuteOfDay)
     }
 
+    /// A quantity as IB sent it, a part of a share included.
+    static func quantity(_ value: Decimal?) -> Decimal? {
+        value.flatMap { $0.isNaN || !Double($0).isFinite ? nil : $0 }
+    }
+
     static func whole(_ value: Decimal?) -> Int? {
         guard let value, !value.isNaN else { return nil }
         return Int(exactly: NSDecimalNumber(decimal: value).doubleValue.rounded(.towardZero))
@@ -378,8 +383,8 @@ public enum IBOrderMapper {
         }
         if let quantity = patch.quantity {
             guard quantity >= 1 else { throw refuse("Order quantity must be at least 1.") }
-            guard quantity > order.filledQuantity else {
-                throw refuse("The quantity must be more than the \(KeelFormat.integer(order.filledQuantity)) already filled.")
+            guard Decimal(quantity) > order.filledQuantity else {
+                throw refuse("The quantity must be more than the \(KeelFormat.quantity(order.filledQuantity)) already filled.")
             }
             changed.totalQuantity = Decimal(quantity)
         }

@@ -30,7 +30,7 @@ struct CommandPaletteTests {
                 aapl.id: Quote(symbol: "AAPL", last: 226.40, bid: 226.38, ask: 226.42, previousClose: 225),
                 spy.id: Quote(symbol: "SPY", last: 612.40, bid: 612.39, ask: 612.41, previousClose: 610)
             ],
-            positions: held == 0 ? [] : [try Position(contract: nvda, quantity: held, averagePrice: 176.20)],
+            positions: held == 0 ? [] : [try Position(contract: nvda, quantity: Decimal(held), averagePrice: 176.20)],
             account: try Fixture.account(),
             activeContract: nvda,
             lists: [
@@ -482,7 +482,7 @@ enum OptionsFixture {
                 expiry(1, 15, year: 2027, dte: 42, move: 30.20, earnings: true)
             ],
             chains: chains ?? ["20261211": chain(), "20261218": chain("20261218", dte: 14)],
-            positions: (held == 0 ? [] : [try Position(contract: contract, quantity: held, averagePrice: 176.20)]) + options,
+            positions: (held == 0 ? [] : [try Position(contract: contract, quantity: Decimal(held), averagePrice: 176.20)]) + options,
             workingOrders: orders,
             account: try Trading.account(),
             gate: gate,
@@ -778,7 +778,7 @@ struct OptionChainTests {
     @Test("Exercise needs a held long option and an open gate; orders need the gate, the strategy does not")
     func menuReasons() throws {
         func reason(_ id: String, _ quantity: Int, gate: TradeActionGate = .allowed) throws -> String? {
-            let held = quantity == 0 ? [] : [try Position(contract: Fixture.option(185), quantity: quantity, averagePrice: 4)]
+            let held = quantity == 0 ? [] : [try Position(contract: Fixture.option(185), quantity: Decimal(quantity), averagePrice: 4)]
             return try model(Fixture.environment(options: held, gate: gate)).menu(strike: 185, right: .call).first { $0.id == id }?.disabledReason
         }
         #expect(try reason("exercise", 0) == "You hold none of this contract.")
@@ -1508,7 +1508,7 @@ struct PaletteAndOptionsStoreTests {
             let short = try #require(store.effectivePositions.first { $0.contract.kind == .option && $0.quantity < 0 })
             let refusal = try #require(await store.perform(.reviewExercise(short.contract)))
             #expect(refusal.text == OrderReviewViewModel.exerciseReason(
-                contract: short.contract, held: short.quantity, localizer: store.localizer
+                contract: short.contract, held: short.quantity.wholeShares, localizer: store.localizer
             ))
             #expect(store.overlays.sheet == nil)
         }

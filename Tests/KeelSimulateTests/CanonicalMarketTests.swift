@@ -181,7 +181,7 @@ private actor StubBrokerActor: KeelBroker, BrokerSimulationControl {
             contract: request.contract,
             side: request.side,
             orderType: request.orderType,
-            totalQuantity: request.quantity,
+            totalQuantity: Decimal(request.quantity),
             limitPrice: request.limitPrice,
             auxPrice: request.auxPrice,
             tif: request.tif,
@@ -629,7 +629,7 @@ struct CanonicalMarketTests {
             let p = positions[idx]
             #expect(p.id == expected.0)
             #expect(p.accountId == "DU0000000")
-            #expect(p.quantity == expected.1)
+            #expect(p.quantity == Decimal(expected.1))
             #expect(p.marketPrice == expected.2)
             #expect(p.dayPnL == expected.3)
             #expect(p.unrealizedPnL == expected.4)

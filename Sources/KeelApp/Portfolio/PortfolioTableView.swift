@@ -573,6 +573,12 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         return bar
     }
 
+    /// The width that the longest quantity with a part of a share takes; 0 when all are whole ones, which fit as they are.
+    private func quantityRoom(_ texts: [String]) -> CGFloat {
+        let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        return Set(texts).filter { $0.contains(".") }.map { KeelTypography.measureSingleLine($0, font: font).width + 12 }.max()?.rounded(.up) ?? 0
+    }
+
     private func rebuildColumnTracks() {
         // What the scroll bar leaves free, where macOS always shows one.
         let availW = max(320, activeScrollView.frame.width > 0 ? activeScrollView.contentSize.width : bounds.width - 28)
@@ -589,6 +595,11 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         // Beside the docked panel: the prototype's own widths, and a column of 198 pt for the buttons of the row.
         let isTight = isDockedTight
         var dockedWidths: [PortfolioColumnId?: CGFloat] = [:]
+        // `10.0371` and `12,345.0371` are read whole (A48).
+        let quantityKey = allHeaders.first { $0.columnId == .quantity || $0.id == "pf-th-qty" }?.id
+        let positionsRoom = quantityRoom(vm.positionsTab.rows.compactMap { row in
+            row.cells.first { $0.columnKey == quantityKey || $0.columnKey == PortfolioColumnId.quantity.rawValue }?.text
+        })
         positionsDropPercent = false
         if isDockedCompact && !allHeaders.isEmpty {
             let tableW = availW - 8
@@ -599,6 +610,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             dockedWidths = [
                 .quantity: 54, .last: 54, .dayPnL: 76, .averageCost: 60, .marketValue: 86, .percentOfNetLiq: 58, .unrealized: 126
             ].mapValues(KeelTypography.columnWidth)
+            dockedWidths[.quantity] = max(KeelTypography.columnWidth(54), positionsRoom)
             let coreIds: Set<String> = isWhatIf
                 ? ["pf-th-sym", "pf-th-qty", "pf-th-last", "pf-th-spnl"]
                 : ["pf-th-sym", "pf-th-qty", "pf-th-last", "pf-th-unr"]
@@ -633,7 +645,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var pTracks: [ResolvedTrack] = []
         for idx in chosenIndices {
             let h = allHeaders[idx]
-            let w = !isDockedCompact ? KeelTypography.columnWidth(CGFloat(h.width)) : (h.id == "pf-th-sym" ? KeelTypography.columnWidth(150 + contractNameRoom) : dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width)))
+            let w = !isDockedCompact ? max(KeelTypography.columnWidth(CGFloat(h.width)), h.id == quantityKey ? positionsRoom : 0) : (h.id == "pf-th-sym" ? KeelTypography.columnWidth(150 + contractNameRoom) : dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width)))
             pTracks.append(
                 ResolvedTrack(
                     id: h.id,
@@ -716,22 +728,24 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         // 3. Filled column tracks (`Time (ET) | Symbol | Side | Qty | Price | [Session and venue | Commission] | Realized P&L`)
         var fTracks: [ResolvedTrack] = []
         var fx: CGFloat = 8
+        let filledRoom = quantityRoom(vm.filledTab.daySections.flatMap(\.rows).map(\.quantityText))
+        let filledQuantity = max(KeelTypography.columnWidth(isDockedCompact ? 50 : 52), filledRoom)
         if isDockedCompact {
-            let fixedSum: CGFloat = 92 + 128 + contractNameRoom + 58 + 50 + 68 + 136
-            let realW = max(84, availW - 16 - KeelTypography.columnWidth(fixedSum))
+            let fixedSum: CGFloat = 92 + 128 + contractNameRoom + 58 + 68 + 136
+            let realW = max(84, availW - 16 - KeelTypography.columnWidth(fixedSum) - filledQuantity)
             addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(92))
             addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(128 + contractNameRoom))
             addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: KeelTypography.columnWidth(58))
-            addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: KeelTypography.columnWidth(50), numeric: true)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: filledQuantity, numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: KeelTypography.columnWidth(68), numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "real", title: localizer.string("portfolio.col.realizedPnL"), width: realW, numeric: true)
         } else {
-            let fixedSum: CGFloat = 96 + 138 + contractNameRoom + 64 + 52 + 70 + 104 + 92 + 148
-            let venueW = max(110, availW - 16 - KeelTypography.columnWidth(fixedSum))
+            let fixedSum: CGFloat = 96 + 138 + contractNameRoom + 64 + 70 + 104 + 92 + 148
+            let venueW = max(110, availW - 16 - KeelTypography.columnWidth(fixedSum) - filledQuantity)
             addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(96))
             addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: KeelTypography.columnWidth(138 + contractNameRoom))
             addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: KeelTypography.columnWidth(64))
-            addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: KeelTypography.columnWidth(52), numeric: true)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: filledQuantity, numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "px", title: localizer.string("portfolio.col.price"), width: KeelTypography.columnWidth(70), numeric: true)
             addSimpleTrack(to: &fTracks, x: &fx, id: "venue", title: localizer.string("portfolio.col.sessionAndVenue"), width: venueW)
             addSimpleTrack(to: &fTracks, x: &fx, id: "comm", title: localizer.string("portfolio.col.commission"), width: KeelTypography.columnWidth(104), numeric: true)

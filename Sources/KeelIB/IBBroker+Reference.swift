@@ -324,7 +324,7 @@ extension IBBroker {
                 bid: quote?.bid, ask: quote?.ask, last: quote?.last, mark: quote?.greeks?.optionPrice,
                 impliedVolatility: quote?.greeks?.impliedVolatility, delta: quote?.greeks?.delta, gamma: quote?.greeks?.gamma,
                 theta: quote?.greeks?.theta, vega: quote?.greeks?.vega, volume: quote?.volume,
-                heldQuantity: contract.flatMap { held in positions.first { $0.contract.id == held.id }?.quantity } ?? 0,
+                heldQuantity: contract.flatMap { held in positions.first { $0.contract.id == held.id }?.quantity.wholeShares } ?? 0,
                 hasWorkingOrder: contract.map { working.contains($0.id) } ?? false,
                 isAdjustedNonStandard: contract.map { Self.isAdjusted($0) } ?? false
             )

@@ -184,7 +184,7 @@ struct IBPositionBook {
     func positions(book: IBContractBook, realized: (Contract) -> Double?, greeks: (Contract) -> OptionGreeks?) -> [Position] {
         openConIds.compactMap { conId in
             guard let row = rows[conId], let contract = try? book.resolve(row.contract), contract.canHoldPosition,
-                  let size = IBOrderMapper.whole(row.size), size != 0 else { return nil }
+                  let size = IBOrderMapper.quantity(row.size), size != 0 else { return nil }
             return try? Position(
                 accountId: accountId, contract: contract, quantity: size,
                 averagePrice: max(0, row.averageCost) / Double(contract.multiplier), marketPrice: row.marketPrice, dayPnL: row.dayPnL,

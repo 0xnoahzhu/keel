@@ -2640,7 +2640,7 @@ extension KeelStore {
                     label: localizer.format(
                         "trade.chartAvgQty",
                         KeelFormat.decimal(stockPos.averagePrice, decimals: dp),
-                        KeelFormat.integer(stockPos.quantity)
+                        KeelFormat.quantity(stockPos.quantity)
                     ),
                     pendingChipText: nil,
                     isDraggable: false,
@@ -2731,10 +2731,10 @@ extension KeelStore {
             }
             var lineLabel: String
             if localizer.language == .english {
-                lineLabel = "\(sideWord) \(typeWords) \(KeelFormat.decimal(mainPrice, decimals: dp)) \u{00D7} \(KeelFormat.integer(remainingQty))"
+                lineLabel = "\(sideWord) \(typeWords) \(KeelFormat.decimal(mainPrice, decimals: dp)) \u{00D7} \(KeelFormat.quantity(remainingQty))"
             } else {
                 let pxFmt = KeelFormat.decimal(mainPrice, decimals: dp)
-                let qtyFmt = KeelFormat.integer(remainingQty)
+                let qtyFmt = KeelFormat.quantity(remainingQty)
                 switch (order.side, upper) {
                 case (.buy, "STP"):
                     lineLabel = localizer.format("trade.chartBuyStopQty", pxFmt, qtyFmt)
@@ -3362,7 +3362,7 @@ extension KeelStore {
             let pos = effectivePositions.first(where: {
                 $0.contract.symbol == sym && $0.contract.kind != .option && $0.quantity != 0
             })
-            let posBadge = pos.map { localizer.format("trade.sharesBadge", "\($0.quantity > 0 ? "+" : "")\(KeelFormat.integer($0.quantity))") }
+            let posBadge = pos.map { localizer.format("trade.sharesBadge", "\($0.quantity > 0 ? "+" : "")\(KeelFormat.quantity($0.quantity))") }
             let alertCount = alertEngineState.rules.filter {
                 $0.isEnabled && $0.subject.underlyingSymbol == sym
             }.count

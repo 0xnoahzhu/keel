@@ -110,10 +110,11 @@ extension OrderTicketViewModel {
 
     private var positionLine: String {
         let held = environment.heldQuantity
-        let amount = KeelFormat.integer(abs(held))
+        let amount = KeelFormat.quantity(abs(held))
+        let sign = held > 0 ? 1 : held < 0 ? -1 : 0
         if isOption {
             let units = t(abs(held) == 1 ? "ticket.word.contract" : "ticket.word.contracts")
-            switch (isBuying, held.signum()) {
+            switch (isBuying, sign) {
             case (true, 1): return t("ticket.side.buyAdds", amount, units)
             case (true, -1): return t("ticket.side.buyCovers", amount)
             case (true, _): return t("ticket.side.buyOpens", instrument)
@@ -123,7 +124,7 @@ extension OrderTicketViewModel {
             }
         }
         let symbol = draft.contract.symbol
-        switch (isBuying, held.signum()) {
+        switch (isBuying, sign) {
         case (true, 1): return t("ticket.side.buyAdds", amount, symbol)
         case (true, -1): return t("ticket.side.buyCovers", amount)
         case (true, _): return t("ticket.side.buyOpens", symbol)
@@ -168,7 +169,7 @@ extension OrderTicketViewModel {
 
     /// Parts of the position to sell: a quarter, a half, all of it.
     private var sizePicks: [TicketOption] {
-        guard !isModifying, !isBuying, environment.heldQuantity > 0 else { return [] }
+        guard !isModifying, !isBuying, environment.heldQuantity >= 1 else { return [] }
         return [("25", "25%"), ("50", "50%"), ("100", t("ticket.size.all"))].map { TicketOption(id: $0.0, title: $0.1) }
     }
 
@@ -277,7 +278,7 @@ extension OrderTicketViewModel {
             id: field,
             label: label(for: field),
             text: typedText[field] ?? shownText(for: field),
-            help: fieldNotes[field] ?? help(for: field),
+            help: fieldErrors[field] == nil ? fieldNotes[field] ?? help(for: field) : "",
             error: error(for: field),
             units: units(for: field),
             quickPicks: field == .limitPrice && !isModifying ? limitPicks : [],
@@ -597,7 +598,7 @@ extension OrderTicketViewModel {
             emptyText: isModifying && patch.isEmpty ? t("ticket.modify.noChange") : "",
             sentence: hasPriceProblem ? "" : phrases.sentence(
                 for: draft,
-                quantity: metrics.shares,
+                quantity: Decimal(metrics.shares),
                 quote: environment.quote,
                 rule: environment.priceIncrementRule,
                 schedule: environment.schedule,
@@ -638,8 +639,8 @@ extension OrderTicketViewModel {
         }
         if let modifiedOrder {
             if patch.isEmpty { return t("ticket.modify.noChange") }
-            if draft.quantity <= modifiedOrder.filledQuantity {
-                return phrases.text("The quantity must be more than the \(KeelFormat.integer(modifiedOrder.filledQuantity)) already filled.")
+            if Decimal(draft.quantity) <= modifiedOrder.filledQuantity {
+                return phrases.text("The quantity must be more than the \(KeelFormat.quantity(modifiedOrder.filledQuantity)) already filled.")
             }
         }
         return blockingProblems.first
@@ -672,8 +673,8 @@ extension OrderTicketViewModel {
         }
         let after = metrics.positionAfter
         let afterText = isOption
-            ? "\(KeelFormat.integer(after.quantity)) \(t(abs(after.quantity) == 1 ? "ticket.word.contract" : "ticket.word.contracts"))"
-            : "\(KeelFormat.integer(after.quantity)) \(draft.contract.symbol)"
+            ? "\(KeelFormat.quantity(after.quantity)) \(t(abs(after.quantity) == 1 ? "ticket.word.contract" : "ticket.word.contracts"))"
+            : "\(KeelFormat.quantity(after.quantity)) \(draft.contract.symbol)"
         var cells = [
             cell("amount", KeelFormat.usd(metrics.notional), isOption
                 ? "\(phrases.price(metrics.price)) \u{00D7} \(draft.contract.multiplier) \u{00D7} \(KeelFormat.integer(metrics.shares))"
@@ -732,6 +733,21 @@ extension OrderTicketViewModel {
     // MARK: - Chart
 
     /// The draft's lines and zones on the chart. A line that can be dragged moves its field, and the field moves the line.
+    /// A line whose field holds text that is no price: the last good price is not what the field says.
+    private func isUnread(_ line: TicketChartLineId) -> Bool {
+        let fields: [OrderTicketField] = switch line {
+        case .entry: [.limitPrice, .stopPrice, .triggerPrice]
+        case .trigger: [.stopPrice, .triggerPrice]
+        case .limit: [.limitPrice, .limitOffset]
+        case .priceCap: [.priceCap]
+        case .trailing: [.trailing, .initialStop]
+        case .bracketStop: [.bracketStop]
+        case .bracketTarget: [.bracketTarget]
+        case .marker: []
+        }
+        return fields.contains { fieldErrors[$0] != nil }
+    }
+
     public var chart: TicketChartSection {
         guard !isOption else {
             return TicketChartSection(lines: [], zones: [], cornerNote: t("ticket.chart.optionNote"))
@@ -741,7 +757,7 @@ extension OrderTicketViewModel {
         var lines: [TicketChartLine] = []
         var zones: [TicketChartZone] = []
         func add(_ id: TicketChartLineId, _ price: Double?, _ key: String, _ arguments: [String], help: String? = nil) {
-            guard let price, price > 0, price.isFinite else { return }
+            guard let price, price > 0, price.isFinite, !isUnread(id) else { return }
             lines.append(TicketChartLine(
                 id: id,
                 price: price,
@@ -774,7 +790,7 @@ extension OrderTicketViewModel {
             add(.trigger, draft.triggerPrice, entryKey("touched"), [phrases.price(draft.triggerPrice ?? 0), quantity], help: drag("trigger"))
             add(.limit, draft.limitPrice, "limitPart", [phrases.price(draft.limitPrice ?? 0)], help: drag("limit"))
         case .trailingStop, .trailingStopLimit, .trailingMarketIfTouched:
-            if let start = levels.start, let last = lastPrice {
+            if let start = levels.start, let last = lastPrice, !isUnread(.trailing) {
                 let isTouched = draft.menuEntryId == .trailingMarketIfTouched
                 let key = isTouched ? (start > last ? "trailingTriggerAbove" : "trailingTriggerBelow") : "trailingStop"
                 add(.trailing, start, key, [phrases.price(start), phrases.distance(draft.trailing)], help: t("ticket.chart.dragTrail"))
@@ -796,12 +812,12 @@ extension OrderTicketViewModel {
 
         if draft.hasBracket, metrics.price > 0 {
             let entry = metrics.price
-            if let stop = draft.bracketStopPrice, stop > 0 {
+            if let stop = draft.bracketStopPrice, stop > 0, !isUnread(.bracketStop) {
                 let loss = metrics.riskDollars.map { KeelFormat.usd(-abs($0), decimals: 0) } ?? KeelFormat.emDash
                 add(.bracketStop, stop, "bracketStop", [phrases.price(stop), loss], help: drag("stop"))
                 zones.append(TicketChartZone(kind: .loss, lowPrice: min(entry, stop), highPrice: max(entry, stop), label: loss))
             }
-            if let target = draft.bracketTargetPrice, target > 0 {
+            if let target = draft.bracketTargetPrice, target > 0, !isUnread(.bracketTarget) {
                 let gain = metrics.rMultiple.map { "+\(KeelFormat.decimal($0, decimals: 1)) R" }
                     ?? metrics.rewardDollars.map { KeelFormat.usd(abs($0), decimals: 0, signed: true) } ?? KeelFormat.emDash
                 add(.bracketTarget, target, "bracketTarget", [phrases.price(target), gain], help: drag("target"))

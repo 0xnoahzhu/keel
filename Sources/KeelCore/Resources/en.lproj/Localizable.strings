@@ -3930,3 +3930,7 @@
 "settings.candles.clear" = "Clear";
 "settings.candles.none" = "No candles are kept yet.";
 "settings.candles.help" = "A chart seen before opens at once, and IBKR is asked only for what is missing.";
+/* A48: parts of a share */
+"review.fact.sharesStay" = "%@ shares stay. IBKR sells them only in its own apps.";
+"review.fact.lessThanOneShare" = "You hold %@ %@. IBKR sells less than one share only in its own apps.";
+"review.bracket.stopLimit" = "stop %@, then limit %@";

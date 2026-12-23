@@ -633,7 +633,7 @@ public final class PortfolioPageViewController: NSViewController {
             _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: side, quantity: qty)
         case .reduce:
             let side: OrderSide = isLong ? .sell : .buy
-            let qty = isOption ? 1 : max(1, min(100, abs(pos.quantity)))
+            let qty = isOption ? 1 : max(1, min(100, abs(pos.quantity.wholeShares)))
             _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: side, quantity: qty)
         case .close:
             _ = store.openClosePositionReview(symbol: pos.contract.symbol)

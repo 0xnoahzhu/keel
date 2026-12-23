@@ -253,7 +253,7 @@ public enum OptionRiskEvaluator: Sendable {
                             } else {
                                 deltaSuffix = ""
                             }
-                            let text = "Short \(abs(row.quantity)) \u{00B7} \(absOtmText)% \(moneynessWords)\(deltaSuffix)"
+                            let text = "Short \(KeelFormat.quantity(abs(row.quantity))) \u{00B7} \(absOtmText)% \(moneynessWords)\(deltaSuffix)"
 
                             alerts.append(
                                 RiskAlert(

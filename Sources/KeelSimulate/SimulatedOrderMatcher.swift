@@ -1174,7 +1174,7 @@ public enum SimulatedOrderMatcher: Sendable {
         }
 
         let currentOrder = entries[i].order
-        let remaining = currentOrder.remainingQuantity
+        let remaining = currentOrder.remainingQuantity.wholeShares
         guard remaining > 0 else { return false }
 
         // `>= 500`-unit partial fill rule for continuous-session orders (`core.js` line 292: `o.qty >= 500 && !o.filled ? floor(o.qty * 0.3) : rest`);
@@ -1187,7 +1187,7 @@ public enum SimulatedOrderMatcher: Sendable {
             sliceQuantity = remaining
         }
 
-        let newFilled = currentOrder.filledQuantity + sliceQuantity
+        let newFilled = currentOrder.filledQuantity + Decimal(sliceQuantity)
         let isDone = newFilled >= currentOrder.totalQuantity
         let prevAvg = currentOrder.averageFillPrice ?? resolvedFillPrice
         let nextAvg = KDMath.rd(
@@ -1263,7 +1263,7 @@ public enum SimulatedOrderMatcher: Sendable {
         recordOrderUpdate: (Order) -> Void
     ) -> Bool {
         let order = entries[i].order
-        let remaining = order.remainingQuantity
+        let remaining = order.remainingQuantity.wholeShares
         guard remaining > 0,
               let rawDebitMid = comboNetDebitMid(legs: order.comboLegs, quoteForContract: context.quoteForContract) else {
             return false
@@ -1748,8 +1748,8 @@ public enum SimulatedOrderMatcher: Sendable {
     public static func copyOrder(
         _ base: Order,
         orderType: String? = nil,
-        totalQuantity: Int? = nil,
-        filledQuantity: Int? = nil,
+        totalQuantity: Decimal? = nil,
+        filledQuantity: Decimal? = nil,
         limitPrice: Double?? = nil,
         auxPrice: Double?? = nil,
         trailingPercent: Double?? = nil,

@@ -196,7 +196,7 @@ struct AlertWatchingTests {
 
     private func position(_ price: Double, quantity: Int = 400) throws -> Position {
         try Position(
-            id: Self.zzta.id, accountId: OtherMarketBroker.accountId, contract: Self.zzta, quantity: quantity, averagePrice: 178,
+            id: Self.zzta.id, accountId: OtherMarketBroker.accountId, contract: Self.zzta, quantity: Decimal(quantity), averagePrice: 178,
             marketPrice: price, previousClose: 178, dayPnL: 0, unrealizedPnL: Double(quantity) * (price - 178), realizedPnL: 0
         )
     }

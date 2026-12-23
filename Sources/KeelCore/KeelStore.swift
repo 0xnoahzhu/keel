@@ -2856,7 +2856,8 @@ public final class KeelStore {
             let notice = rejected.map { order in
                 OrderNotice(
                     .rejected, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: false,
-                    detail: "IBKR: \(reason).", cancelledBefore: gone.map(OrderTicketViewModel.draft(for:))
+                    detail: "IBKR: \(reason).", cancelledBefore: gone.map(OrderTicketViewModel.draft(for:)),
+                    orderQuantity: order.totalQuantity
                 )
             }
             await deliverCategoryNotification(
@@ -2894,7 +2895,7 @@ public final class KeelStore {
                     timestamp: execution.timestamp,
                     kind: .fill,
                     symbol: execution.contract.symbol,
-                    title: "\(verb) \(execution.quantity) \(execution.contract.displayLabel) @ \(KeelFormat.decimal(execution.price, decimals: 2))",
+                    title: "\(verb) \(KeelFormat.quantity(execution.quantity)) \(execution.contract.displayLabel) @ \(KeelFormat.decimal(execution.price, decimals: 2))",
                     body: "Filled on \(execution.venue).",
                     destination: "filled",
                     actionLabel: "Show in Filled",
@@ -4126,7 +4127,7 @@ public final class KeelStore {
             side: side,
             orderType: "STP",
             sizeMode: .shares,
-            quantity: rejected?.quantity ?? (held == 0 ? 100 : abs(held)),
+            quantity: rejected?.quantity ?? (held == 0 ? 100 : abs(held.wholeShares)),
             stopPrice: price,
             tif: .gtc,
             isTouched: true
@@ -4588,7 +4589,7 @@ public final class KeelStore {
         if multiSelectedPositionIds.count > 1 {
             let lines = multiSelectedPositionIds.compactMap { pid -> String? in
                 guard let pos = effectivePositions.first(where: { $0.id == pid }) else { return nil }
-                return "\(explained(pos.contract.displayLabel)) \(KeelFormat.signed(Double(pos.quantity), decimals: 0)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
+                return "\(explained(pos.contract.displayLabel)) \(KeelFormat.exact(pos.quantity, digits: 0...4, signed: true)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
             }
             if !lines.isEmpty {
                 return lines.joined(separator: "\n")
@@ -4597,28 +4598,28 @@ public final class KeelStore {
         switch selection {
         case .position(let id):
             if let pos = effectivePositions.first(where: { $0.id == id }) {
-                return "\(explained(pos.contract.displayLabel)) \(KeelFormat.signed(Double(pos.quantity), decimals: 0)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
+                return "\(explained(pos.contract.displayLabel)) \(KeelFormat.exact(pos.quantity, digits: 0...4, signed: true)) @ \(KeelFormat.decimal(pos.marketPrice, decimals: 2))"
             }
             return id
         case .order(let id):
             if let ord = effectiveOpenOrders.first(where: { $0.id == id }) {
                 let sideText = copiedSide(ord.side, english: "BUY", "SELL")
                 if let px = ord.limitPrice ?? ord.auxPrice {
-                    return "\(sideText) \(KeelFormat.integer(ord.totalQuantity)) \(explained(ord.contract.displayLabel)) \(ord.orderType) \(KeelFormat.decimal(px, decimals: 2))"
+                    return "\(sideText) \(KeelFormat.quantity(ord.totalQuantity)) \(explained(ord.contract.displayLabel)) \(ord.orderType) \(KeelFormat.decimal(px, decimals: 2))"
                 }
-                return "\(sideText) \(KeelFormat.integer(ord.totalQuantity)) \(explained(ord.contract.displayLabel)) \(ord.orderType)"
+                return "\(sideText) \(KeelFormat.quantity(ord.totalQuantity)) \(explained(ord.contract.displayLabel)) \(ord.orderType)"
             }
             return id
         case .fill(let id):
             if let fill = liveExecutions.first(where: { $0.id == id }) {
                 let verb = copiedSide(fill.side, english: "BOT", "SLD")
-                return "\(verb) \(KeelFormat.integer(fill.quantity)) \(explained(fill.contract.displayLabel)) @ \(KeelFormat.decimal(fill.price, decimals: 2))"
+                return "\(verb) \(KeelFormat.quantity(fill.quantity)) \(explained(fill.contract.displayLabel)) @ \(KeelFormat.decimal(fill.price, decimals: 2))"
             }
             return id
         case .cancelledOrder(let id):
             if let comp = effectiveCompletedOrders.first(where: { $0.order.id == id }) {
                 let sideText = copiedSide(comp.order.side, english: "BUY", "SELL")
-                return "\(sideText) \(KeelFormat.integer(comp.order.totalQuantity)) \(explained(comp.order.contract.displayLabel)) \(comp.order.orderType)"
+                return "\(sideText) \(KeelFormat.quantity(comp.order.totalQuantity)) \(explained(comp.order.contract.displayLabel)) \(comp.order.orderType)"
             }
             return id
         case .alert(let id):

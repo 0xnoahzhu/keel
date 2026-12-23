@@ -10,7 +10,7 @@ extension StrategyCalculator {
         strategy: [StrategyLeg] = []
     ) -> Int {
         let ours = positions.filter { $0.contract.symbol == symbol }
-        let shares = ours.filter { $0.contract.kind != .option }.reduce(0) { $0 + $1.quantity }
+        let shares = ours.filter { $0.contract.kind != .option }.reduce(Decimal.zero) { $0 + $1.quantity }.wholeShares
         guard shares > 0 else { return 0 }
 
         var calls: [String: (contract: Contract, quantity: Int)] = [:]
@@ -18,13 +18,13 @@ extension StrategyCalculator {
             guard let contract, contract.symbol == symbol, contract.option?.right == .call else { return }
             calls[contract.id, default: (contract, 0)].quantity += quantity
         }
-        for position in ours { add(position.contract, position.quantity) }
+        for position in ours { add(position.contract, position.quantity.wholeShares) }
         for order in workingOrders where !order.status.isTerminal && order.contract.symbol == symbol {
             // An order that buys a call covers nothing before it fills.
             if order.isCombo {
-                for leg in order.comboLegs where leg.side == .sell { add(leg.contract, -leg.ratio * order.remainingQuantity) }
+                for leg in order.comboLegs where leg.side == .sell { add(leg.contract, -leg.ratio * order.remainingQuantity.wholeShares) }
             } else if order.side == .sell {
-                add(order.contract, -order.remainingQuantity)
+                add(order.contract, -order.remainingQuantity.wholeShares)
             }
         }
         for leg in strategy where leg.right == .call && leg.quantity > 0 {

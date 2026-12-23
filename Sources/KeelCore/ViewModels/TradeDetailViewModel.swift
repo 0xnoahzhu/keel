@@ -1721,7 +1721,7 @@ extension KeelStore {
                         day: wall.calendarDate,
                         minuteET: wall.minuteOfDay,
                         kindWord: localizer.string("tradeDetail.activity.fill"),
-                        summaryText: "\(verb) \(KeelFormat.integer(exec.quantity)) @ \(KeelFormat.decimal(exec.price, decimals: 2)) \u{00B7} \(vName)",
+                        summaryText: "\(verb) \(KeelFormat.quantity(exec.quantity)) @ \(KeelFormat.decimal(exec.price, decimals: 2)) \u{00B7} \(vName)",
                         sourceLabel: phraseBook.ibGateway,
                         tooltip: localizer.string("portfolio.filledTip"),
                         selectionTarget: .fill(id: fill.id)
@@ -1751,7 +1751,7 @@ extension KeelStore {
                     day: wall?.calendarDate ?? currentTradeDate,
                     minuteET: wall?.minuteOfDay,
                     kindWord: localizer.string(comp.outcome == .rejected ? "portfolio.rejectedState" : "tradeDetail.activity.cancelled"),
-                    summaryText: "\(sideWord) \(KeelFormat.integer(ord.totalQuantity)) \(ord.orderType)\(pxClause) \u{00B7} \(explained(reason))",
+                    summaryText: "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity)) \(ord.orderType)\(pxClause) \u{00B7} \(explained(reason))",
                     sourceLabel: phraseBook.ibGateway,
                     tooltip: localizer.string("portfolio.filledTip"),
                     selectionTarget: .cancelledOrder(id: ord.id)

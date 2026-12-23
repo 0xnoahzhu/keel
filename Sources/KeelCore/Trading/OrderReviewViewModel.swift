@@ -159,7 +159,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     /// The quote the order was written at; the warnings compare with it.
     let quoteAtReview: Quote?
-    let heldAtReview: Int
+    let heldAtReview: Decimal
     /// Orders that go when a position is closed.
     let cancelledOrders: [Order]
     /// The user's other working orders on this contract.
@@ -244,9 +244,13 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         guard held != 0 else {
             return .failure(OrderReviewRefusal(localizer.format("review.close.noPosition", name)))
         }
-        let size = quantity ?? abs(held)
-        guard (1...abs(held)).contains(size) else {
-            return .failure(OrderReviewRefusal(localizer.format("review.quantityRange", KeelFormat.integer(abs(held)))))
+        if let reason = OrderDescriber.lessThanOneShareText(held: held, contract: environment.contract) {
+            return .failure(OrderReviewRefusal(phrases.text(reason)))
+        }
+        let whole = abs(held.wholeShares)
+        let size = quantity ?? whole
+        guard (1...whole).contains(size) else {
+            return .failure(OrderReviewRefusal(localizer.format("review.quantityRange", KeelFormat.integer(whole))))
         }
         guard !isClosing(environment.contract, in: workingOrders) else {
             return .failure(OrderReviewRefusal(localizer.format("review.close.working", name)))
@@ -275,7 +279,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             marked.note = closingReference
             ticket.receive(draft: marked)
         }
-        let isFull = ticket.metrics.shares >= abs(ticket.environment.heldQuantity)
+        let isFull = ticket.metrics.shares >= abs(ticket.environment.heldQuantity.wholeShares)
         let live = workingOrders.filter { $0.contract.id == ticket.draft.contract.id && isLive($0) }
         let own = live.filter { isOfKeel($0, clientId: clientId) }
         let cancelled = isFull ? own : []
@@ -316,7 +320,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         quantity: Int? = nil,
         environment: OrderTicketEnvironment
     ) -> Result<OrderReviewViewModel, OrderReviewRefusal> {
-        let held = environment.heldQuantity
+        let held = environment.heldQuantity.wholeShares
         if let reason = exerciseReason(contract: environment.contract, held: held, localizer: environment.localizer) {
             return .failure(OrderReviewRefusal(reason))
         }
@@ -423,7 +427,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     }
 
     /// Why the order in the sheet no longer fits the account.
-    private func staleReason(held: Int, workingOrders: [Order]?) -> String? {
+    private func staleReason(held: Decimal, workingOrders: [Order]?) -> String? {
         switch kind {
         case .close, .exercise:
             guard held != heldAtReview else { return nil }
@@ -520,7 +524,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     private static func name(of order: Order, phrases: TradingPhrases) -> String {
         let title = phrases.title(of: OrderTicketViewModel.draft(for: order), quote: nil)
-        return "\(title) \u{00D7} \(KeelFormat.integer(order.totalQuantity)) \(phrases.contractLabel(order.contract))"
+        return "\(title) \u{00D7} \(KeelFormat.quantity(order.totalQuantity)) \(phrases.contractLabel(order.contract))"
     }
 
     private static func withoutStop(_ reason: String) -> String {
@@ -638,7 +642,7 @@ extension OrderReviewViewModel {
         case .place, .modify, .close:
             guard var draft = reviewedDraft else { return [] }
             // What was filled already is in the position.
-            draft.quantity = max(1, draft.quantity - (ticket?.modifiedOrder?.filledQuantity ?? 0))
+            draft.quantity = max(1, draft.quantity - (ticket?.modifiedOrder?.filledQuantity.wholeShares ?? 0))
             let context = ReviewWarningContext(
                 accountNetLiquidation: environment.account.netLiquidation,
                 accountMode: environment.account.mode,
@@ -701,7 +705,7 @@ extension OrderReviewViewModel {
     }
 
     private func names(of orders: [Order]) -> String {
-        orders.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.integer($0.remainingQuantity))" }.joined(separator: ", ")
+        orders.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" }.joined(separator: ", ")
     }
 
     /// The same warning in the user's words. A cancelled order is named from the order itself.
@@ -711,7 +715,7 @@ extension OrderReviewViewModel {
             text = t(
                 "review.warning.cancels",
                 title(of: order),
-                KeelFormat.integer(order.remainingQuantity),
+                KeelFormat.quantity(order.remainingQuantity),
                 phrases.contractLabel(order.contract)
             )
         }
@@ -728,15 +732,15 @@ extension OrderReviewViewModel {
         let same = otherOrders.filter { $0.side == draft.side }
         // Beside a closing order the orders of other programs have a line of their own.
         guard kind != .close || !same.allSatisfy(ordersElsewhere.contains) else { return nil }
-        let working = same.reduce(0) { $0 + $1.remainingQuantity }
+        let working = same.reduce(Decimal.zero) { $0 + $1.remainingQuantity }
         let held = environment.heldQuantity
         guard working > 0, draft.side == .sell ? held > 0 : held < 0 else { return nil }
-        let excess = draft.quantity + working - abs(held)
+        let excess = Decimal(draft.quantity) + working - abs(held)
         guard excess > 0 else { return nil }
         let key = draft.side == .buy ? "workingLong" : draft.isOption ? "workingShortOption" : "workingShort"
         return ReviewWarning(
             id: "working",
-            text: localizer.format("review.warning.\(key)", arguments: [names(of: same), KeelFormat.integer(excess)]),
+            text: localizer.format("review.warning.\(key)", arguments: [names(of: same), KeelFormat.quantity(excess)]),
             mustTick: true
         )
     }
@@ -791,7 +795,7 @@ extension OrderReviewViewModel {
         guard let draft = reviewedDraft else { return "" }
         return phrases.sentence(
             for: draft,
-            quantity: draft.quantity,
+            quantity: Decimal(draft.quantity),
             quote: quoteAtReview,
             rule: environment.priceIncrementRule,
             schedule: environment.schedule,
@@ -823,7 +827,7 @@ extension OrderReviewViewModel {
         if !cancelledOrders.isEmpty {
             notes.append(t("review.cancels", cancelledOrders.map { order in
                 let key = order.contract.kind == .option ? "review.cancelledContracts" : "review.cancelledShares"
-                return t(key, title(of: order), KeelFormat.integer(order.remainingQuantity))
+                return t(key, title(of: order), KeelFormat.quantity(order.remainingQuantity))
             }.joined(separator: ", ")))
         }
         if let realized = realizedPnL {
@@ -841,9 +845,11 @@ extension OrderReviewViewModel {
     private var attachedOrdersText: String? {
         guard let draft = reviewedDraft, draft.hasBracket else { return nil }
         let exitKey = draft.side == .buy ? "ticket.title.sell" : "ticket.title.buy"
-        let isStopLimit = environment.settings.defaultBracketStopType == .stopLimit
-        let stop = draft.bracketStopPrice.map {
-            t(exitKey, t(isStopLimit ? "ticket.what.stopLimitShort" : "ticket.what.stop", phrases.price($0)))
+        // The limit of an attached stop limit is the one that is sent with it.
+        let stopLimit = previewRequest?.bracket?.stopLimitPrice
+        let stop = draft.bracketStopPrice.map { price in
+            t(exitKey, stopLimit.map { t("review.bracket.stopLimit", phrases.price(price), phrases.price($0)) }
+                ?? t("ticket.what.stop", phrases.price(price)))
         }
         let target = draft.bracketTargetPrice.map { t(exitKey, t("ticket.what.limit", phrases.price($0))) }
         switch (stop, target) {

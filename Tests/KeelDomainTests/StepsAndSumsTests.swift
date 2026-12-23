@@ -110,7 +110,7 @@ struct StepsAndSumsTests {
     func addsToShort() throws {
         func warning(_ contract: Contract, held: Int) throws -> String? {
             let draft = OrderDraft(contract: contract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 9)
-            let position = held == 0 ? nil : try Position(contract: contract, quantity: held, averagePrice: 9)
+            let position = held == 0 ? nil : try Position(contract: contract, quantity: Decimal(held), averagePrice: 9)
             return OrderDescriber.warnings(draft, quoteAtReview: nil, position: position).first { $0.id == "short" }?.text
         }
         #expect(try warning(put(), held: -2) == "You are short 2 TSLA Dec 18 340 Put already: this adds to it, and IBKR may assign you.")

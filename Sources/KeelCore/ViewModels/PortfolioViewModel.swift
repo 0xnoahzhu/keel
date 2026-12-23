@@ -333,7 +333,7 @@ public struct PortfolioModifyFieldSpec: Sendable, Hashable, Codable {
                 }
             }
         }
-        if let qty = parsedQuantity, qty > 0, qty != order.totalQuantity {
+        if let qty = parsedQuantity, qty > 0, Decimal(qty) != order.totalQuantity {
             patch.quantity = qty
         }
         return patch
@@ -876,23 +876,31 @@ public struct PortfolioViewModel: Sendable, Hashable, Codable {
 
     /// Evaluates a typed target position quantity in cell pencil-edit mode (`portfolio.js` `qtyWords`).
     public static func describeQuantityEdit(
-        currentSignedQuantity: Int,
+        currentSignedQuantity: Decimal,
         typedText: String
     ) -> (isValid: Bool, deltaQuantity: Int, orderSide: OrderSide, hintText: String) {
         let cleaned = typedText
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: ",", with: "")
         let heldAbs = abs(currentSignedQuantity)
-        guard let targetAbs = Int(cleaned), targetAbs >= 0, targetAbs != heldAbs else {
+        // An order has whole shares, so a part of one that is held stays: 15 typed over 10.0371 buys 5 and reaches 15.0371.
+        guard let typed = quantity(ofText: cleaned),
+              let delta = Int(exactly: NSDecimalNumber(decimal: typed - (typed.isWholeShares ? Decimal(heldAbs.wholeShares) : heldAbs))),
+              delta != 0 else {
             return (false, 0, .buy, "Type the quantity you want to hold.")
         }
-        let delta = targetAbs - heldAbs
         let isLong = currentSignedQuantity >= 0
         let shouldBuy = isLong ? (delta > 0) : (delta < 0)
         let side: OrderSide = shouldBuy ? .buy : .sell
         let absDelta = abs(delta)
-        let hint = "\(side.label) \(KeelFormat.integer(absDelta)) to reach \(KeelFormat.integer(targetAbs)) (Return parks a draft)"
+        let hint = "\(side.label) \(KeelFormat.integer(absDelta)) to reach \(KeelFormat.quantity(heldAbs + Decimal(delta))) (Return parks a draft)"
         return (true, absDelta, side, hint)
+    }
+
+    /// A typed quantity, a part of a share included; nil when it is no number.
+    static func quantity(ofText text: String) -> Decimal? {
+        guard text.wholeMatch(of: #/[0-9]{1,12}(\.[0-9]{0,6})?/#) != nil else { return nil }
+        return Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
     }
 }
 
@@ -1268,7 +1276,7 @@ extension KeelStore {
         let seedText: String
         switch column {
         case .quantity:
-            seedText = String(abs(row.quantity))
+            seedText = "\(abs(row.quantity))"
         case .entry:
             seedText = firstLegDisplayPrice(orders: row.workingOrderLegs.entry)
         case .stop:
@@ -1299,8 +1307,8 @@ extension KeelStore {
         let mult = (direction > 0 ? 1 : -1) * (isShift ? 10 : 1)
 
         if edit.column == .quantity {
-            let current = Int(edit.text.replacingOccurrences(of: ",", with: "")) ?? abs(row.quantity)
-            edit.text = String(max(0, current + mult))
+            let current = PortfolioViewModel.quantity(ofText: edit.text.replacingOccurrences(of: ",", with: "")) ?? abs(row.quantity)
+            edit.text = "\(max(0, current + Decimal(mult)))"
         } else {
             let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
             let base = PortfolioViewModel.parseTypedCellPrice(edit.text, quote: q, referencePrice: row.lastPrice, contract: row.contract)
@@ -1416,12 +1424,17 @@ extension KeelStore {
             side = row.isLong ? .sell : .buy
         }
         let isStopLeg = (edit.column == .stop)
+        if edit.column != .entry, let reason = OrderDescriber.lessThanOneShareText(held: row.quantity, contract: row.contract) {
+            await undoStack.postNote(in: .orders, text: reason, kind: .warning)
+            await refreshT16UndoAndWatchlists()
+            return false
+        }
         let draft = OrderDraft(
             contract: row.contract,
             side: side,
             orderType: isStopLeg ? "STP" : "LMT",
             sizeMode: .shares,
-            quantity: edit.column == .entry ? 100 : abs(row.quantity),
+            quantity: edit.column == .entry ? 100 : abs(row.quantity.wholeShares),
             limitPrice: isStopLeg ? nil : typedPrice,
             stopPrice: isStopLeg ? typedPrice : nil,
             tif: settings.defaultTimeInForce,
@@ -1520,7 +1533,7 @@ extension KeelStore {
         }
         portfolioState.modifyPopoverOrderId = orderId
         portfolioState.modifyPriceText = initialPx
-        portfolioState.modifyQuantityText = String(order.totalQuantity)
+        portfolioState.modifyQuantityText = String(order.totalQuantity.wholeShares)
         openT16Popover(PortfolioModifyPopoverViewModel.popoverId, anchor: anchor, argument: orderId)
         return true
     }
@@ -1555,7 +1568,7 @@ extension KeelStore {
             return
         }
         let step = (direction > 0 ? 1 : -1) * (isShift ? 10 : 1)
-        let current = Int(portfolioState.modifyQuantityText.replacingOccurrences(of: ",", with: "")) ?? order.totalQuantity
+        let current = Int(portfolioState.modifyQuantityText.replacingOccurrences(of: ",", with: "")) ?? order.totalQuantity.wholeShares
         portfolioState.modifyQuantityText = String(max(1, current + step))
         notifyT16StateChanged()
     }
@@ -2395,14 +2408,14 @@ extension KeelStore {
                         chipTitle = desc.title
                         let listWords = row.workingOrders.map { ord in
                             let d = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef))
-                            return "\(d.title) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))"
+                            return "\(d.title) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))"
                         }.joined(separator: ", ")
                         chipTooltip = localizer.format("portfolio.showWorkingOrdersTip", row.underlyingSymbol, listWords)
                     } else {
                         chipTitle = phrases.title(of: OrderTicketViewModel.draft(for: firstWorking), quote: q)
                         let listWords = row.workingOrders.map { ord in
                             let t = phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
-                            return "\(t) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))"
+                            return "\(t) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))"
                         }.joined(separator: ", ")
                         chipTooltip = localizer.format("portfolio.showWorkingOrdersTip", row.underlyingSymbol, listWords)
                     }
@@ -2416,6 +2429,7 @@ extension KeelStore {
                 if scenario != nil {
                     hoverActs = []
                 } else {
+                    let noExit = gate.isAllowed ? partOfAShareReason(row) : gate.reason
                     hoverActs = [
                         PortfolioActionButtonViewModel(
                             id: "pf-add-\(row.id)",
@@ -2426,14 +2440,14 @@ extension KeelStore {
                         PortfolioActionButtonViewModel(
                             id: "pf-red-\(row.id)",
                             title: localizer.string("portfolio.action.reduce"),
-                            isEnabled: gate.isAllowed,
-                            disabledReason: gate.isAllowed ? nil : gate.reason
+                            isEnabled: noExit == nil,
+                            disabledReason: noExit
                         ),
                         PortfolioActionButtonViewModel(
                             id: "pf-close-\(row.id)",
                             title: localizer.string("portfolio.action.close"),
-                            isEnabled: gate.isAllowed,
-                            disabledReason: gate.isAllowed ? nil : gate.reason
+                            isEnabled: noExit == nil,
+                            disabledReason: noExit
                         ),
                         PortfolioActionButtonViewModel(
                             id: "pf-opt-\(row.id)",
@@ -2567,7 +2581,7 @@ extension KeelStore {
                         let text: String
                         if h.columnId == .quantity {
                             let sign = ord.side == .buy ? "+" : KeelFormat.minusSign
-                            text = "\(sign)\(KeelFormat.integer(ord.totalQuantity))"
+                            text = "\(sign)\(KeelFormat.quantity(ord.totalQuantity))"
                         } else if h.editableColumn == .entry {
                             text = (!isStopOrd && px != nil) ? KeelFormat.decimal(px ?? 0, decimals: 2) : ""
                         } else if h.editableColumn == .stop {
@@ -2770,7 +2784,7 @@ extension KeelStore {
                     let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
                     let d = OrderDescriber.describe(firstOrd, context: OrderDescriptionContext(quote: q, now: nowRef))
                     let more = legOrders.count > 1 ? localizer.format("portfolio.andMore", KeelFormat.integer(legOrders.count - 1)) : ""
-                    tip = "\(d.title) \u{00D7} \(KeelFormat.integer(firstOrd.remainingQuantity))\(more)"
+                    tip = "\(d.title) \u{00D7} \(KeelFormat.quantity(firstOrd.remainingQuantity))\(more)"
                 } else {
                     tip = localizer.string("portfolio.addOrderTip.\(editCol.rawValue)")
                 }
@@ -2831,7 +2845,7 @@ extension KeelStore {
 
     private func formatPositionQuantity(_ row: PositionRow) -> String {
         if row.isOption {
-            let qtyText = KeelFormat.integer(abs(row.quantity))
+            let qtyText = KeelFormat.quantity(abs(row.quantity))
             if localizer.language == .english {
                 let prefix = row.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")
                 return prefix + qtyText
@@ -2840,7 +2854,7 @@ extension KeelStore {
                 ? localizer.format("portfolio.shortQty", qtyText)
                 : "\(localizer.string("peek.word.held")) \(qtyText)"
         }
-        return KeelFormat.integer(row.quantity)
+        return KeelFormat.quantity(row.quantity)
     }
 
     private func formatPositionColumn(row: PositionRow, column: PortfolioColumnId) -> (String, SemanticValueTone) {
@@ -3005,13 +3019,18 @@ extension KeelStore {
         ContextMenuItemSpec(id: "\(action)-\(id)", title: title, isEnabled: reason == nil, disabledReason: reason)
     }
 
+    /// Why nothing of a holding of less than one share can be sold from here.
+    private func partOfAShareReason(_ row: PositionRow) -> String? {
+        OrderDescriber.lessThanOneShareText(held: row.quantity, contract: row.contract).map(explained)
+    }
+
     private func buildPositionContextMenu(row: PositionRow, gate: TradeActionGate) -> [ContextMenuItemSpec] {
         let sym = row.underlyingSymbol
         let noTrade = gate.isAllowed ? nil : gate.reason
         var items = quickLookItems(row.id) + [
             menuItem("add", row.id, localizer.string("portfolio.menu.addToPosition"), unless: noTrade),
-            menuItem("reduce", row.id, localizer.string("portfolio.menu.reducePosition"), unless: noTrade),
-            menuItem("close", row.id, localizer.string("portfolio.menu.closePosition"), unless: noTrade)
+            menuItem("reduce", row.id, localizer.string("portfolio.menu.reducePosition"), unless: noTrade ?? partOfAShareReason(row)),
+            menuItem("close", row.id, localizer.string("portfolio.menu.closePosition"), unless: noTrade ?? partOfAShareReason(row))
         ]
         if row.isOption {
             let short = row.isLong ? nil : localizer.string("review.exercise.short")
@@ -3103,7 +3122,7 @@ extension KeelStore {
         case "STP": word = " stop"
         case "LMT": word = " limit"
         case "STP LMT": word = " stop limit"
-        default: word = " \(upper.lowercased())"
+        default: word = " \(PeekPositionKinds.orderTypeWord(order))"
         }
         let px = order.relevantStopPrice ?? order.relevantTriggerPrice ?? order.relevantLimitPrice
         let atClause = px.map { "\(KeelFormat.decimal($0, decimals: 2))\(word)" } ?? "market"
@@ -3113,7 +3132,7 @@ extension KeelStore {
         } else {
             distSuffix = ""
         }
-        return "\(order.side.label) \(KeelFormat.integer(order.remainingQuantity)) at \(atClause), \(order.tif.rawValue)\(distSuffix)"
+        return "\(order.side.label) \(KeelFormat.quantity(order.remainingQuantity)) at \(atClause), \(order.tif.rawValue)\(distSuffix)"
     }
 
     private func buildOrdersTab(
@@ -3149,15 +3168,15 @@ extension KeelStore {
             let isPartial = ord.filledQuantity > 0 && ord.filledQuantity < ord.totalQuantity
             let progressPct = ord.totalQuantity > 0 ? (Double(ord.filledQuantity) / Double(ord.totalQuantity)) * 100.0 : 0.0
             let qtyText = isPartial
-                ? "\(KeelFormat.integer(ord.filledQuantity)) / \(KeelFormat.integer(ord.totalQuantity))"
-                : KeelFormat.integer(ord.totalQuantity)
+                ? "\(KeelFormat.quantity(ord.filledQuantity)) / \(KeelFormat.quantity(ord.totalQuantity))"
+                : KeelFormat.quantity(ord.totalQuantity)
 
             let titleText: String
             if localizer.language == .english {
                 if sentenceMode {
                     titleText = formatShortOrderSentence(ord, description: desc)
                 } else {
-                    titleText = formatOrderTableTitle(ord, description: desc)
+                    titleText = desc.title
                 }
             } else {
                 titleText = phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
@@ -3191,7 +3210,7 @@ extension KeelStore {
                 quantityText: qtyText,
                 isPartiallyFilled: isPartial,
                 fillProgressPercent: progressPct,
-                partialFillTooltip: isPartial ? localizer.format("portfolio.partialFillTip", KeelFormat.integer(ord.filledQuantity), KeelFormat.integer(ord.totalQuantity)) : nil,
+                partialFillTooltip: isPartial ? localizer.format("portfolio.partialFillTip", KeelFormat.quantity(ord.filledQuantity), KeelFormat.quantity(ord.totalQuantity)) : nil,
                 priceCellText: formatOrderPriceCell(ord, quote: q),
                 distanceText: formatOrderDistanceCell(ord, quote: q),
                 distanceTooltip: desc.distanceText.isEmpty ? nil : phrases.text(desc.distanceText),
@@ -3242,7 +3261,7 @@ extension KeelStore {
                 let wall = EasternWallTime(date: ex.timestamp)
                 let verb = localizer.string(ex.side == .buy ? "portfolio.bought" : "portfolio.sold")
                 let pxStr = KeelFormat.decimal(ex.price, decimals: 2)
-                let qtyStr = KeelFormat.integer(ex.quantity)
+                let qtyStr = KeelFormat.quantity(ex.quantity)
                 let inst = localizer.language == .english ? ex.contract.displayLabel : phrases.contractLabel(ex.contract)
                 let filledWord = localizer.string("portfolio.filledState")
                 doneItems.append(
@@ -3281,7 +3300,7 @@ extension KeelStore {
             let wall = comp.completedAt.map(EasternWallTime.init(date:))
             let px = ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice
             let pxStr = px.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
-            let qtyStr = KeelFormat.integer(ord.remainingQuantity > 0 ? ord.remainingQuantity : ord.totalQuantity)
+            let qtyStr = KeelFormat.quantity(ord.remainingQuantity > 0 ? ord.remainingQuantity : ord.totalQuantity)
             let atSuffix = (px == nil) ? "" : localizer.format("portfolio.atPrice", pxStr)
             let compTitle = localizer.language == .english
                 ? desc.title
@@ -3321,7 +3340,7 @@ extension KeelStore {
             let desc = OrderDescriber.describe(rej, context: OrderDescriptionContext(quote: q, now: nowRef))
             let px = rej.relevantStopPrice ?? rej.relevantTriggerPrice ?? rej.relevantLimitPrice
             let pxStr = px.map { KeelFormat.decimal($0, decimals: 2) } ?? KeelFormat.emDash
-            let qtyStr = KeelFormat.integer(rej.totalQuantity)
+            let qtyStr = KeelFormat.quantity(rej.totalQuantity)
             let words = rej.rejectReason ?? refused.statusText
             let reason = words.isEmpty || words == "Rejected by IBKR"
                 ? localizer.string("portfolio.rejectedByIBKR")
@@ -3393,22 +3412,6 @@ extension KeelStore {
             isCancelAllArmed: portfolioState.isCancelAllArmed,
             cancelAllArmedPromptText: armedPrompt
         )
-    }
-
-    private func formatOrderTableTitle(_ order: Order, description: OrderDescription) -> String {
-        let upper = order.orderType.uppercased()
-        if (upper == "LMT" || upper == "MKT" || upper == "STP") && order.tif != .opg {
-            return description.title
-        }
-        let chip = order.menuEntryId?.entry.chip ?? upper
-        var result = "\(order.side.label) \(chip)"
-        if (upper == "STP LMT" || upper == "LIT" || (upper == "LMT" && order.tif == .opg)),
-           let lmt = order.relevantLimitPrice {
-            result += " \u{00B7} limit \(KeelFormat.decimal(lmt, decimals: 2))"
-        } else if upper == "LOC", let lmt = order.relevantLimitPrice {
-            result += " \(KeelFormat.decimal(lmt, decimals: 2))"
-        }
-        return result
     }
 
     private func formatOrderPriceCell(_ order: Order, quote: Quote?) -> String {
@@ -3534,7 +3537,7 @@ extension KeelStore {
                     isPriorEveningFill: row.isPriorEveningFill,
                     sideWord: sideWord,
                     sideTone: sideTone,
-                    quantityText: KeelFormat.integer(ex.quantity),
+                    quantityText: KeelFormat.quantity(ex.quantity),
                     priceText: KeelFormat.decimal(ex.price, decimals: 2),
                     sessionAndVenueText: "\(sessWord) \u{00B7} \(ex.venue)",
                     commissionText: commText,
@@ -3593,7 +3596,7 @@ extension KeelStore {
                 instrumentLabel: localizer.language == .english ? ord.contract.displayLabel : phrases.contractLabel(ord.contract),
                 timeLabel: wall?.timeLabel ?? "",
                 orderSummaryText: summary,
-                quantityText: KeelFormat.integer(qty),
+                quantityText: KeelFormat.quantity(qty),
                 tifText: ord.tif.rawValue,
                 reasonText: explained(comp.statusText),
                 happenedAt: comp.completedAt,
@@ -3793,18 +3796,18 @@ extension KeelStore {
                 let sub: String
                 if !main.isOption {
                     if localizer.language == .english {
-                        sub = "\(KeelFormat.integer(abs(main.quantity))) \(main.quantity < 0 ? "short" : "shares")"
+                        sub = "\(KeelFormat.quantity(abs(main.quantity))) \(main.quantity < 0 ? "short" : "shares")"
                     } else {
                         sub = main.quantity < 0
-                            ? localizer.format("portfolio.shortQty", KeelFormat.integer(abs(main.quantity)))
-                            : "\(localizer.string("peek.word.held")) \(KeelFormat.integer(abs(main.quantity)))"
+                            ? localizer.format("portfolio.shortQty", KeelFormat.quantity(abs(main.quantity)))
+                            : "\(localizer.string("peek.word.held")) \(KeelFormat.quantity(abs(main.quantity)))"
                     }
                 } else {
                     let optPart = localizer.language == .english
                         ? main.label.replacingOccurrences(of: "\(group.underlyingSymbol) ", with: "")
                         : phrases.contractLabel(main.contract).replacingOccurrences(of: "\(group.underlyingSymbol) ", with: "")
                     let sidePrefix = localizer.language == .english
-                        ? (main.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.integer(abs(main.quantity))
+                        ? (main.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.quantity(abs(main.quantity))
                         : formatPositionQuantity(main)
                     sub = "\(sidePrefix) \(optPart)"
                 }
@@ -3820,7 +3823,7 @@ extension KeelStore {
                         PortfolioGalleryTileLineViewModel(
                             id: "pk-to-\(ord.id)",
                             timePrefix: nil,
-                            text: "\(ordTitle) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))",
+                            text: "\(ordTitle) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))",
                             rightValueText: nil,
                             tone: .neutral,
                             hasOrderMarker: true,
@@ -3834,7 +3837,7 @@ extension KeelStore {
                         ? extra.label.replacingOccurrences(of: "\(group.underlyingSymbol) ", with: "")
                         : phrases.contractName(extra.contract).replacingOccurrences(of: "\(group.underlyingSymbol) ", with: "")
                     let sidePrefix = localizer.language == .english
-                        ? (extra.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.integer(abs(extra.quantity))
+                        ? (extra.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.quantity(abs(extra.quantity))
                         : formatPositionQuantity(extra)
                     let legName = "\(sidePrefix) \(optPart)"
                     let unr = extra.unrealizedPnL
@@ -3963,7 +3966,7 @@ extension KeelStore {
                     return PortfolioGalleryTileLineViewModel(
                         id: "pk-tf-\(ex.id)",
                         timePrefix: explained(r.displayTimeLabel),
-                        text: "\(sign)\(KeelFormat.integer(ex.quantity)) \(ex.contract.symbol)",
+                        text: "\(sign)\(KeelFormat.quantity(ex.quantity)) \(ex.contract.symbol)",
                         rightValueText: KeelFormat.decimal(ex.price, decimals: 2),
                         tone: ex.side == .buy ? .positive : .negative,
                         hasOrderMarker: false,

@@ -79,7 +79,7 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     public var phrases: TradingPhrases { TradingPhrases(localizer: localizer, now: now) }
 
     /// Units held in this contract; negative when short.
-    public var heldQuantity: Int { position?.quantity ?? 0 }
+    public var heldQuantity: Decimal { position?.quantity ?? 0 }
 
     public func validationContext(isWorkingOrder: Bool) -> OrderValidationContext {
         OrderValidationContext(

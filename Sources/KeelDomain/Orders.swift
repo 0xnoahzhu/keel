@@ -234,8 +234,8 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
     public let comboLegs: [ComboOrderLeg]
     public let side: OrderSide
     public let orderType: String
-    public let totalQuantity: Int
-    public let filledQuantity: Int
+    public let totalQuantity: Decimal
+    public let filledQuantity: Decimal
     public let limitPrice: Double?
     public let auxPrice: Double?
     public let trailingPercent: Double?
@@ -290,8 +290,8 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         comboLegs: [ComboOrderLeg] = [],
         side: OrderSide,
         orderType: String,
-        totalQuantity: Int? = nil,
-        filledQuantity: Int = 0,
+        totalQuantity: Decimal? = nil,
+        filledQuantity: Decimal = 0,
         limitPrice: Double? = nil,
         auxPrice: Double? = nil,
         trailingPercent: Double? = nil,
@@ -340,7 +340,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         guard filledQuantity >= 0 else {
             throw .invalidQuantity("Order filledQuantity must be non-negative (got \(filledQuantity)).")
         }
-        let resolvedTotalQuantity: Int
+        let resolvedTotalQuantity: Decimal
         if let explicitTotal = totalQuantity, explicitTotal > 0 {
             resolvedTotalQuantity = explicitTotal
         } else if (totalQuantity == nil || totalQuantity == 0) && filledQuantity > 0 {
@@ -451,8 +451,8 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
             comboLegs: try container.decodeIfPresent([ComboOrderLeg].self, forKey: .comboLegs) ?? [],
             side: try container.decode(OrderSide.self, forKey: .side),
             orderType: try container.decode(String.self, forKey: .orderType),
-            totalQuantity: try container.decodeIfPresent(Int.self, forKey: .totalQuantity),
-            filledQuantity: try container.decodeIfPresent(Int.self, forKey: .filledQuantity) ?? 0,
+            totalQuantity: try container.decodeIfPresent(Decimal.self, forKey: .totalQuantity),
+            filledQuantity: try container.decodeIfPresent(Decimal.self, forKey: .filledQuantity) ?? 0,
             limitPrice: try container.decodeIfPresent(Double.self, forKey: .limitPrice),
             auxPrice: try container.decodeIfPresent(Double.self, forKey: .auxPrice),
             trailingPercent: try container.decodeIfPresent(Double.self, forKey: .trailingPercent),
@@ -496,7 +496,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
         )
     }
 
-    public var remainingQuantity: Int {
+    public var remainingQuantity: Decimal {
         max(0, totalQuantity - filledQuantity)
     }
 
@@ -1327,7 +1327,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
     public let accountId: String
     public let contract: Contract
     public let side: OrderSide
-    public let quantity: Int
+    public let quantity: Decimal
     public let price: Double
     public let venue: String
     public let timestamp: Date
@@ -1346,7 +1346,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
         accountId: String = AccountFigures.defaultMockAccountId,
         contract: Contract,
         side: OrderSide,
-        quantity: Int,
+        quantity: Decimal,
         price: Double,
         venue: String,
         timestamp: Date,
@@ -1413,7 +1413,7 @@ public struct OrderExecution: Sendable, Hashable, Codable, Identifiable {
             accountId: try container.decode(String.self, forKey: .accountId),
             contract: try container.decode(Contract.self, forKey: .contract),
             side: try container.decode(OrderSide.self, forKey: .side),
-            quantity: try container.decode(Int.self, forKey: .quantity),
+            quantity: try container.decode(Decimal.self, forKey: .quantity),
             price: try container.decode(Double.self, forKey: .price),
             venue: try container.decode(String.self, forKey: .venue),
             timestamp: try container.decode(Date.self, forKey: .timestamp),

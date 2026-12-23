@@ -15,7 +15,7 @@ struct WordingAndSumsTests {
         _ draft: OrderDraft, _ wording: OrderWordingChoice, _ language: SupportedLanguage = .english
     ) -> String {
         TradingPhrases(localizer: Localizer(language: language), now: Fixture.now).sentence(
-            for: draft, quantity: draft.quantity, quote: Fixture.quote(), schedule: .usEquities, now: Fixture.now, wording: wording
+            for: draft, quantity: Decimal(draft.quantity), quote: Fixture.quote(), schedule: .usEquities, now: Fixture.now, wording: wording
         )
     }
 

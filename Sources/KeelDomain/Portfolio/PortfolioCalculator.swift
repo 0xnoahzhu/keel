@@ -338,8 +338,8 @@ public struct PositionRow: Sendable, Hashable, Codable, Identifiable {
     /// Full company or option contract description (`"NVIDIA Corp"` or `"TSLA Dec 18 2026 340 Put"`).
     public let name: String
     public let kind: AssetKind
-    /// Signed whole shares or option contracts (`> 0` long, `< 0` short).
-    public let quantity: Int
+    /// Signed shares, parts of one included, or option contracts (`> 0` long, `< 0` short).
+    public let quantity: Decimal
     public let multiplier: Int
     /// Per-share average cost (`avg`).
     public let averagePrice: Double
@@ -403,7 +403,7 @@ public struct PositionRow: Sendable, Hashable, Codable, Identifiable {
         tableSymbolTitle: String,
         name: String,
         kind: AssetKind,
-        quantity: Int,
+        quantity: Decimal,
         multiplier: Int,
         averagePrice: Double,
         lastPrice: Double?,
@@ -818,7 +818,7 @@ public enum PortfolioCalculator: Sendable {
             }
             return true
         }
-        let signedTotalToday = matchingFills.reduce(0) { acc, fill in
+        let signedTotalToday = matchingFills.reduce(Decimal.zero) { acc, fill in
             acc + (fill.side == .buy ? fill.quantity : -fill.quantity)
         }
         let carriedQuantity = position.quantity - signedTotalToday
@@ -830,17 +830,17 @@ public enum PortfolioCalculator: Sendable {
             activeFills = matchingFills
         }
 
-        let signedActiveToday = activeFills.reduce(0) { acc, fill in
+        let signedActiveToday = activeFills.reduce(Decimal.zero) { acc, fill in
             acc + (fill.side == .buy ? fill.quantity : -fill.quantity)
         }
         let netActiveFillCost = activeFills.reduce(Decimal.zero) { acc, fill in
-            let signedQty = Decimal(fill.side == .buy ? fill.quantity : -fill.quantity)
+            let signedQty = fill.side == .buy ? fill.quantity : -fill.quantity
             return acc + signedQty * exactDecimal(fill.price)
         }
         let quantityAtMoment = carriedQuantity + signedActiveToday
         let raw = Decimal(position.multiplier) * (
-            Decimal(quantityAtMoment) * exactDecimal(currentPrice)
-                - Decimal(carriedQuantity) * exactDecimal(previousClose)
+            quantityAtMoment * exactDecimal(currentPrice)
+                - carriedQuantity * exactDecimal(previousClose)
                 - netActiveFillCost
         )
         return roundDecimalToDouble(raw, decimals: 2)
@@ -958,8 +958,8 @@ public enum PortfolioCalculator: Sendable {
                     .map { cleanDecimal($0, decimals: priceDecimals) }
             }
 
-            let unitCount = Double(position.quantity * position.multiplier)
-            let unitDecimal = Decimal(position.quantity * position.multiplier)
+            let unitDecimal = position.quantity * Decimal(position.multiplier)
+            let unitCount = Double(unitDecimal)
             let costBasis = roundDecimalToDouble(exactDecimal(position.averagePrice) * unitDecimal, decimals: 2)
             let marketValue: Double?
             if hasAuthoritativePositionPnL, let explicitMV = position.marketValue {
@@ -1185,7 +1185,7 @@ public enum PortfolioCalculator: Sendable {
             if allHaveBaseMarkAndLast {
                 let tickDelta = partials.reduce(Decimal.zero) { acc, p in
                     guard let last = p.lastPrice, let base = p.position.marketPrice else { return acc }
-                    let units = Decimal(p.position.quantity * p.position.multiplier)
+                    let units = p.position.quantity * Decimal(p.position.multiplier)
                     return acc + units * (exactDecimal(last) - exactDecimal(base))
                 }
                 adjusted = roundDecimalToDouble(exactDecimal(account.netLiquidation) + tickDelta, decimals: 2)
@@ -1410,8 +1410,10 @@ public enum PortfolioCalculator: Sendable {
         priceIncrementRule: PriceIncrementRule? = nil
     ) -> PositionClosePlan {
         let totalHeld = abs(position.quantity)
-        let resolvedQuantity = min(totalHeld, max(1, closeQuantity ?? totalHeld))
-        let isFullClose = resolvedQuantity >= totalHeld
+        // IBKR sells whole shares only over its interface: a part of one stays, and closing means every whole share.
+        let wholeHeld = totalHeld.wholeShares
+        let resolvedQuantity = min(wholeHeld, max(1, closeQuantity ?? wholeHeld))
+        let isFullClose = resolvedQuantity >= wholeHeld
         let closingSide: OrderSide = position.isLong ? .sell : .buy
 
         let rawLimitPrice: Double?
@@ -1476,7 +1478,7 @@ public enum PortfolioCalculator: Sendable {
             warnings.append(
                 ReviewWarning(
                     id: "cancel-\(working.id)",
-                    text: "Closing cancels your \(desc.title) \u{00D7} \(KeelFormat.integer(working.remainingQuantity)) on \(working.contract.displayLabel).",
+                    text: "Closing cancels your \(desc.title) \u{00D7} \(KeelFormat.quantity(working.remainingQuantity)) on \(working.contract.displayLabel).",
                     mustTick: true
                 )
             )
@@ -1540,15 +1542,15 @@ public enum PortfolioCalculator: Sendable {
         }
 
         if !countedSameSide.isEmpty {
-            let committedQty = countedSameSide.reduce(0) { $0 + $1.remainingQuantity }
-            let excess = resolvedQuantity - totalHeld + committedQty
+            let committedQty = countedSameSide.reduce(Decimal.zero) { $0 + $1.remainingQuantity }
+            let excess = Decimal(resolvedQuantity) - totalHeld + committedQty
             if excess > 0 {
                 let orderListText = countedSameSide.map { working in
                     let desc = OrderDescriber.describe(
                         working,
                         context: OrderDescriptionContext(quote: quote, now: now)
                     )
-                    return "\(desc.title) \u{00D7} \(KeelFormat.integer(working.remainingQuantity))"
+                    return "\(desc.title) \u{00D7} \(KeelFormat.quantity(working.remainingQuantity))"
                 }.joined(separator: ", ")
                 let actionVerb = (closingSide == .sell) ? "sells" : "buys"
                 let tailClause = (closingSide == .sell)
@@ -1557,7 +1559,7 @@ public enum PortfolioCalculator: Sendable {
                 warnings.append(
                     ReviewWarning(
                         id: "short",
-                        text: "With your working orders (\(orderListText)) this \(actionVerb) \(KeelFormat.integer(excess)) more than you \(tailClause)",
+                        text: "With your working orders (\(orderListText)) this \(actionVerb) \(KeelFormat.quantity(excess)) more than you \(tailClause)",
                         mustTick: true
                     )
                 )

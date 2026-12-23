@@ -265,8 +265,8 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let accountId: String
     public let contract: Contract
-    /// Signed whole shares or option contracts (`> 0` long, `< 0` short).
-    public let quantity: Int
+    /// Signed shares, parts of one included, or option contracts (`> 0` long, `< 0` short).
+    public let quantity: Decimal
     /// Average price per share (for options, the per-share premium before multiplying by `contract.multiplier`).
     public let averagePrice: Double
     /// Latest price per share (`last` for stocks/ETFs, `mark` for options).
@@ -281,7 +281,7 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
         id: String? = nil,
         accountId: String = AccountFigures.defaultMockAccountId,
         contract: Contract,
-        quantity: Int,
+        quantity: Decimal,
         averagePrice: Double,
         marketPrice: Double? = nil,
         previousClose: Double? = nil,
@@ -329,7 +329,7 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
             id: try container.decode(String.self, forKey: .id),
             accountId: try container.decode(String.self, forKey: .accountId),
             contract: try container.decode(Contract.self, forKey: .contract),
-            quantity: try container.decode(Int.self, forKey: .quantity),
+            quantity: try container.decode(Decimal.self, forKey: .quantity),
             averagePrice: try container.decode(Double.self, forKey: .averagePrice),
             marketPrice: try container.decodeIfPresent(Double.self, forKey: .marketPrice),
             previousClose: try container.decodeIfPresent(Double.self, forKey: .previousClose),
@@ -345,7 +345,7 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
         id: String? = nil,
         accountId: String,
         contract: Contract,
-        quantity: Int,
+        quantity: Decimal,
         ibAverageCost: Double,
         marketPrice: Double? = nil
     ) throws(DomainScopeError) -> Position {
@@ -392,14 +392,14 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
     /// Computes the updated signed position quantity and per-share average cost after an execution fill,
     /// folding opening/adding commissions into `averagePrice` and preserving `averagePrice` across partial closes (`GATEWAY-FACTS.md` §Real orders, `PLAN.md` T23 §3).
     public static func averagePriceAfterFill(
-        previousQuantity: Int,
+        previousQuantity: Decimal,
         previousAveragePrice: Double,
         fillSide: OrderSide,
-        fillQuantity: Int,
+        fillQuantity: Decimal,
         fillPrice: Double,
         commission: Double,
         multiplier: Int = 1
-    ) -> (quantity: Int, averagePrice: Double) {
+    ) -> (quantity: Decimal, averagePrice: Double) {
         guard fillQuantity > 0, multiplier > 0 else {
             return (previousQuantity, previousAveragePrice)
         }
@@ -416,9 +416,9 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
 
         // Opening from flat or adding in the same direction: fold the fill's commission into the total cost basis.
         if previousQuantity == 0 || ((previousQuantity > 0) == (signedFill > 0)) {
-            let prevSignedBasis = Decimal(previousQuantity) * multDec * PortfolioCalculator.exactDecimal(previousAveragePrice)
-            let fillSignedBasis = Decimal(signedFill) * multDec * fillPxDec + commDec
-            let newSignedUnits = Decimal(newQty) * multDec
+            let prevSignedBasis = previousQuantity * multDec * PortfolioCalculator.exactDecimal(previousAveragePrice)
+            let fillSignedBasis = signedFill * multDec * fillPxDec + commDec
+            let newSignedUnits = newQty * multDec
             let rawAvg = (prevSignedBasis + fillSignedBasis) / newSignedUnits
             let rounded = PortfolioCalculator.roundDecimalToDouble(rawAvg, decimals: 6)
             return (newQty, max(0.0, rounded))
@@ -427,8 +427,8 @@ public struct Position: Sendable, Hashable, Codable, Identifiable {
         // Reversal through flat: only the portion of the fill that opens the new position carries its pro-rata commission into the new basis.
         if abs(signedFill) > abs(previousQuantity) {
             let openedUnits = abs(newQty)
-            let openCommission = commDec * Decimal(openedUnits) / Decimal(fillQuantity)
-            let newSignedUnits = Decimal(newQty) * multDec
+            let openCommission = commDec * openedUnits / fillQuantity
+            let newSignedUnits = newQty * multDec
             let newSignedBasis = newSignedUnits * fillPxDec + openCommission
             let rawAvg = newSignedBasis / newSignedUnits
             let rounded = PortfolioCalculator.roundDecimalToDouble(rawAvg, decimals: 6)

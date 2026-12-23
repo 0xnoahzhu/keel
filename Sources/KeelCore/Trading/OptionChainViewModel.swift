@@ -80,7 +80,7 @@ public struct OptionChainEnvironment: Sendable, Hashable {
 
     /// Shares of the underlying in the account.
     var heldShares: Int {
-        positions.filter { $0.contract.id == underlying.id }.reduce(0) { $0 + $1.quantity }
+        positions.filter { $0.contract.id == underlying.id }.reduce(Decimal.zero) { $0 + $1.quantity }.wholeShares
     }
 
     /// Those of them that no other call needs (`StrategyCalculator.freeShares`).
@@ -91,7 +91,7 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     }
 
     func held(_ contract: Contract) -> Int {
-        positions.first { $0.contract.id == contract.id }?.quantity ?? 0
+        positions.first { $0.contract.id == contract.id }?.quantity.wholeShares ?? 0
     }
 
     /// The combination preview of IBKR needs IB Gateway 10.53.
@@ -589,7 +589,7 @@ extension OptionChainViewModel {
         let columns = visibleColumns(width: width)
         let phrases = phrases
         let legs = Dictionary(builder.legs.map { ($0.mergeKey, $0.quantity) }, uniquingKeysWith: +)
-        let held = Dictionary(environment.positions.map { ($0.contract.id, $0.quantity) }, uniquingKeysWith: +)
+        let held = Dictionary(environment.positions.map { ($0.contract.id, $0.quantity.wholeShares) }, uniquingKeysWith: +)
         let working = Set(environment.workingOrders.filter { $0.status.isWorking }.flatMap { order in
             [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
         })

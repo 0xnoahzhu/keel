@@ -83,13 +83,14 @@ final class AppUser: ShortInReports {
         mac: SlowMac? = nil,
         folder: URL? = nil,
         secrets: (any SecretStore)? = nil,
+        held: [String: Decimal] = [:],
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         await AppUserTurn.take()
         defer { AppUserTurn.give() }
         // The size of the texts belongs to the whole process: each user has one of its own.
         try await KeelTypography.$textSizeScope.withValue(KeelTextSizeScope()) {
-            try await worksInKeel(width: width, height: height, settings: settings, mac: mac, folder: folder, secrets: secrets, work)
+            try await worksInKeel(width: width, height: height, settings: settings, mac: mac, folder: folder, secrets: secrets, held: held, work)
         }
     }
 
@@ -100,9 +101,10 @@ final class AppUser: ShortInReports {
         mac: SlowMac?,
         folder: URL?,
         secrets: (any SecretStore)?,
+        held: [String: Decimal],
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
-        let user = try await AppUser(size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder, secrets: secrets)
+        let user = try await AppUser(size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder, secrets: secrets, held: held)
         do {
             try await work(user)
         } catch {
@@ -112,7 +114,7 @@ final class AppUser: ShortInReports {
         await user.leaves()
     }
 
-    private init(size: CGSize, settings: KeelSettings?, mac: SlowMac?, folder shared: URL?, secrets: (any SecretStore)?) async throws {
+    private init(size: CGSize, settings: KeelSettings?, mac: SlowMac?, folder shared: URL?, secrets: (any SecretStore)?, held: [String: Decimal]) async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         AppUserStage.prepared
         AppUserStage.clipboard.clearContents()
@@ -121,7 +123,7 @@ final class AppUser: ShortInReports {
         let isSecondStart = shared.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("config/layout.json").path) } ?? false
 
         clock = TestClock()
-        broker = SimulatedBroker(clock: clock)
+        broker = SimulatedBroker(clock: clock, heldQuantities: held)
         let silent = SystemEffects.silent()
         (store, folder) = try await KeelStore.makeInMemoryTestStore(
             clock: clock,

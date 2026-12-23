@@ -279,7 +279,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         /// True for a position in the shares or in an option on them.
         let isHeld: Bool
         /// Shares held, negative for a short position; nil when none are.
-        let heldShares: Int?
+        let heldShares: Decimal?
         let frame: ChartFrame
     }
 
@@ -406,7 +406,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         let model = tile.model
         var parts = [model.symbol, model.name, model.lastText, model.changePercentText]
         if let held = tile.heldShares {
-            parts.append(localizer.format("tradeGallery.held", KeelFormat.integer(held)))
+            parts.append(localizer.format("tradeGallery.held", KeelFormat.quantity(held)))
         }
         if model.activeAlertCount > 0 {
             parts.append(localizer.string("tradeGallery.alertSet"))
@@ -484,7 +484,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         var sub = TileRow(box: CGRect(x: inner.minX, y: box.minY + 27, width: inner.width, height: 16), theme: theme)
         let subFont = KeelTypography.systemFont(ofSize: 12, tabularDigits: true)
         if let held = tile.heldShares {
-            sub.trailing(localizer.format("tradeGallery.held", KeelFormat.integer(held)), font: subFont, color: theme.muted, gap: 6)
+            sub.trailing(localizer.format("tradeGallery.held", KeelFormat.quantity(held)), font: subFont, color: theme.muted, gap: 6)
         }
         sub.leading(model.name, font: subFont, color: theme.muted)
 

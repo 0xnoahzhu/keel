@@ -698,10 +698,11 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
 
                 if maxLabelRight > leadX + 4.0 {
                     let labelWidth = maxLabelRight - leadX
+                    let label = PeekFittingText.lineLabel(entry.label, smallest: 10, width: labelWidth)
                     KeelTypography.drawSingleLine(
-                        entry.label,
+                        label,
                         in: CGRect(x: leadX, y: topY, width: labelWidth, height: 17.0),
-                        font: PeekFittingText.font(for: entry.label, size: 12, smallest: 10, width: labelWidth),
+                        font: PeekFittingText.font(for: label, size: 12, smallest: 10, width: labelWidth),
                         color: theme.muted
                     )
                 }

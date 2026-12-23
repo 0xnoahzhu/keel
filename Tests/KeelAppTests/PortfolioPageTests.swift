@@ -257,7 +257,7 @@ struct PortfolioPageTests {
         // 1. Pencil-edit Qty on MSFT + Cmd-Return handoff -> opens OrderWindowSheetController with pre-filled draft, 0 orders sent
         let msftPos = try #require(store.livePositions.first(where: { $0.contract.symbol == "MSFT" }))
         #expect(pvc.tableView.onBeginCellEdit?(msftPos.id, .quantity) == true)
-        pvc.tableView.onUpdateCellEditText?(String(msftPos.quantity + 50))
+        pvc.tableView.onUpdateCellEditText?("\(msftPos.quantity + 50)")
         let handedOff = await pvc.commitCellEditAndHandoff(openOrderWindowAfterCommit: true)
         winCtrl.syncFromStore()
 

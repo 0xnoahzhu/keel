@@ -93,7 +93,7 @@ enum TradingFixture {
         return OrderTicketEnvironment(
             contract: contract,
             quote: quote,
-            position: held == 0 ? nil : try Position(contract: contract, quantity: held, averagePrice: averagePrice),
+            position: held == 0 ? nil : try Position(contract: contract, quantity: Decimal(held), averagePrice: averagePrice),
             account: try account ?? TradingFixture.account(),
             serverVersion: serverVersion,
             gate: gate,
@@ -1103,8 +1103,8 @@ extension TradingFixture {
             contract: try contract ?? nvda(),
             side: side,
             orderType: type,
-            totalQuantity: quantity,
-            filledQuantity: filled,
+            totalQuantity: Decimal(quantity),
+            filledQuantity: Decimal(filled),
             limitPrice: limit,
             auxPrice: aux,
             tif: .gtc,
@@ -1371,7 +1371,7 @@ struct OrderReviewTests {
         func linked(_ id: Int, _ quantity: Int, group: String?, parentId: Int? = nil) throws -> Order {
             try Order(
                 orderId: id, parentId: parentId, contract: Fixture.nvda(), side: .sell, orderType: "LMT",
-                totalQuantity: quantity, limitPrice: 200, tif: .gtc, ocaGroup: group
+                totalQuantity: Decimal(quantity), limitPrice: 200, tif: .gtc, ocaGroup: group
             )
         }
         func working(_ orders: [Order], held: Int = 600) throws -> String? {
@@ -1515,13 +1515,14 @@ struct OrderReviewTests {
         }
         #expect(review.sentence.hasPrefix("Buy 100 NVDA, limit 184.00"))
         #expect(review.notes == [
-            "Sent with it as attached orders, good till cancelled: Sell stop limit 180.32 and Sell limit 191.36. "
+            "Sent with it as attached orders, good till cancelled: Sell stop 180.32, then limit 180.32 and Sell limit 191.36. "
                 + "When one fills, the other is cancelled.",
             "At the stop: \u{2212}$368.00 \u{00B7} At the target: +$736.00 (Keel estimate from the order's price)"
         ])
         let bracket = try #require(review.previewRequest?.bracket)
         #expect(bracket.stopPrice == 180.32)
         #expect(bracket.stopOrderType == "STP LMT")
+        #expect(bracket.stopLimitPrice == 180.32)
         #expect(bracket.targetPrice == 191.36)
     }
 
@@ -1830,7 +1831,7 @@ struct OrderReviewTests {
             let price = contract.kind == .option ? optionQuote : quote
             let schedule = contract.sessionSchedule()
             for held in [0, 60, 600] {
-                let position = held == 0 ? nil : try Position(contract: contract, quantity: held, averagePrice: 100)
+                let position = held == 0 ? nil : try Position(contract: contract, quantity: Decimal(held), averagePrice: 100)
                 for entry in OrderMenu.entries.map(\.id) {
                     for side in [OrderSide.buy, .sell] {
                         for shift in [-2.0, 0, 2] {

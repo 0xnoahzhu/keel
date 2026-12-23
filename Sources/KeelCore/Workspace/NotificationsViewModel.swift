@@ -657,7 +657,7 @@ public final class NotificationsViewModel {
             return []
         }
         let price = KeelFormat.decimal(fill.price, decimals: 2)
-        let trade = "\(fill.side == .buy ? "BOT" : "SLD") \(KeelFormat.integer(fill.quantity)) \(fill.contract.displayLabel) @ \(price)"
+        let trade = "\(fill.side == .buy ? "BOT" : "SLD") \(KeelFormat.quantity(fill.quantity)) \(fill.contract.displayLabel) @ \(price)"
         var facts = [NotificationFact(label: "Fill", value: "\(trade) \u{00B7} \(fill.venue)")]
         if let commission = fill.commission {
             facts.append(NotificationFact(label: "Commission", value: KeelFormat.decimal(commission, decimals: 2)))
@@ -1429,7 +1429,7 @@ extension OrderDraft {
             side: order.side,
             orderType: order.orderType,
             sizeMode: .shares,
-            quantity: max(1, order.totalQuantity - order.filledQuantity),
+            quantity: max(1, order.remainingQuantity.wholeShares),
             limitPrice: isTrailing || isCapped ? nil : order.limitPrice,
             stopPrice: type.hasPrefix("STP") ? order.auxPrice : nil,
             triggerPrice: type == "MIT" || type == "LIT" ? order.auxPrice : nil,

@@ -634,7 +634,7 @@ struct UsingOrdersTests {
             try await user.clicksTab("orders")
             let row = Spot.row("1,000,000", in: PortfolioTableView.self)
             let text = try await user.text(of: row)
-            for part in [isEnglish ? "Buy limit 221.00" : "\u{4E70}\u{5165} \u{9650}\u{4EF7} 221.00", "AAPL", "IBKR", "55,403,278.00"] {
+            for part in [isEnglish ? "Buy limit 221.00" : "\u{4E70}\u{5165}\u{9650}\u{4EF7} 221.00", "AAPL", "IBKR", "55,403,278.00"] {
                 #expect(text.contains(part), "\(part) in \(text)")
             }
 
@@ -882,7 +882,7 @@ struct UsingOrdersTests {
             try await user.reviewsAndConfirms()
             #expect(await user.waits { user.workingOrder("AAPL", .day) != nil })
             user.marketMoves = false
-            try await user.opensModify("Sell TRAIL")
+            try await user.opensModify("Sell trailing stop 2 %")
             await user.press("a", .command)
             await user.type("3")
             await user.press(.return)

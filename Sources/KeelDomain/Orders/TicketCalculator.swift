@@ -68,10 +68,10 @@ public struct TicketDiagnostic: Sendable, Hashable, Codable {
 
 /// Projected position quantity and average cost per share if the order fills in full.
 public struct ProjectedPosition: Sendable, Hashable, Codable {
-    public let quantity: Int
+    public let quantity: Decimal
     public let averagePrice: Double
 
-    public init(quantity: Int, averagePrice: Double) {
+    public init(quantity: Decimal, averagePrice: Double) {
         self.quantity = quantity
         self.averagePrice = averagePrice
     }
@@ -262,14 +262,15 @@ public enum TicketCalculator: Sendable {
 
     /// Why a closing order would do more than close: it is larger than the position, on its other side, or opens a new one with an
     /// attached stop or target. Nil for every other order.
-    public static func closingProblem(of draft: OrderDraft, units: Int, held: Int) -> String? {
+    public static func closingProblem(of draft: OrderDraft, units: Int, held: Decimal) -> String? {
         guard draft.isClosingPosition, !draft.isCombo else { return nil }
         let name = OrderDescriber.shortName(of: draft.contract)
         guard held != 0, (draft.side == .sell) == (held > 0) else {
             return "The \(name) position has changed: this order would not close it."
         }
-        if units > abs(held) {
-            return "You \(held > 0 ? "hold" : "are short") \(KeelFormat.integer(abs(held))) \(name): a closing order cannot be larger."
+        if let text = OrderDescriber.lessThanOneShareText(held: held, contract: draft.contract) { return text }
+        if Decimal(units) > abs(held) {
+            return "You \(held > 0 ? "hold" : "are short") \(KeelFormat.quantity(abs(held))) \(name): a closing order cannot be larger."
         }
         return draft.hasBracket ? "A closing order takes no stop and target." : nil
     }
@@ -398,8 +399,7 @@ public enum TicketCalculator: Sendable {
 
         // Position after fill.
         let held = (position?.contract.id == draft.contract.id) ? (position?.quantity ?? 0) : 0
-        let rawAfterQty = Int64(held) + (buy ? Int64(units) : -Int64(units))
-        let afterQty = Int(clamping: rawAfterQty)
+        let afterQty = held + Decimal(buy ? units : -units)
         let afterAvg: Double
         if afterQty == 0 {
             afterAvg = 0.0
@@ -424,7 +424,7 @@ public enum TicketCalculator: Sendable {
             estCommission = 0.0
         } else if isOption || isCombo {
             // Buying back what is short takes no buying power: its margin comes free, how much of it IBKR says in its preview.
-            let bought = buy && isOption ? max(0, units - max(0, -held)) : (buy ? units : 0)
+            let bought = buy && isOption ? max(0, units - max(0, -held).wholeShares) : (buy ? units : 0)
             buyingPowerAfter = round2(account.buyingPower - Double(bought) * Double(multiplier) * abs(refPrice))
             let optionContracts: Double
             let stockShares: Int
@@ -461,7 +461,7 @@ public enum TicketCalculator: Sendable {
         }
 
         if let problem = closingProblem(of: draft, units: units, held: held) {
-            if units > abs(held) { fieldProblems.append(OrderFieldProblem(field: "qty", text: problem)) }
+            if Decimal(units) > abs(held) { fieldProblems.append(OrderFieldProblem(field: "qty", text: problem)) }
             appendProblem(problem)
         }
 
@@ -512,9 +512,9 @@ public enum TicketCalculator: Sendable {
             diagnostics.append(TicketDiagnostic(level: .block, text: OrderValidator.indexNotTradableReason))
         } else if !isCombo {
             if !isOption {
-                if !buy && !draft.isClosingPosition && units > max(0, held) {
+                if !buy && !draft.isClosingPosition && Decimal(units) > max(0, held) {
                     let text = held > 0
-                        ? "Sells \(KeelFormat.integer(units)) but you hold \(KeelFormat.integer(held)): \(KeelFormat.integer(units - held)) shares would open a short position."
+                        ? "Sells \(KeelFormat.integer(units)) but you hold \(KeelFormat.quantity(held)): \(KeelFormat.quantity(Decimal(units) - held)) shares would open a short position."
                         : held < 0
                             ? OrderDescriber.addsToShortText(held: held, contract: draft.contract)
                             : "You hold no \(draft.contract.symbol): this opens a short position."
@@ -1097,7 +1097,7 @@ public enum TicketCalculator: Sendable {
     public static func stockInitialMarginChange(
         contract: Contract,
         side: OrderSide,
-        heldQuantity: Int,
+        heldQuantity: Decimal,
         orderQuantity: Int,
         price: Double
     ) -> Double {
@@ -1109,8 +1109,8 @@ public enum TicketCalculator: Sendable {
         } else {
             rate = 0.25
         }
-        let nextQty = Double(heldQuantity) + (side == .buy ? Double(orderQuantity) : -Double(orderQuantity))
-        return rate * (abs(nextQty) - abs(Double(heldQuantity))) * price
+        let nextQty = heldQuantity + Decimal(side == .buy ? orderQuantity : -orderQuantity)
+        return rate * Double(abs(nextQty) - abs(heldQuantity)) * price
     }
 
     private static func makeFieldSummaryLine(

@@ -434,7 +434,7 @@ extension CommandPaletteViewModel {
         let phrases = phrases
         if environment.orderWording == .short {
             let short = phrases.sentence(
-                for: draft, quantity: command.quantity, schedule: environment.schedule, now: environment.now, wording: .short
+                for: draft, quantity: Decimal(command.quantity), schedule: environment.schedule, now: environment.now, wording: .short
             )
             guard draft.hasBracket, let stop = draft.bracketStopPrice else { return short }
             return "\(short) \u{00B7} STP \(phrases.price(stop))"

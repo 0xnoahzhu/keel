@@ -95,7 +95,7 @@ public enum PastAccountEvaluation: Sendable, Hashable {
 /// that expired or were assigned without an execution.
 public struct PastAccount: Sendable {
     private struct UnwoundHolding: Sendable {
-        var quantity: Int
+        var quantity: Decimal
         /// Signed share-unit cost basis (`Double(quantity) * averagePrice`, prior to multiplying by `contract.multiplier`).
         var totalUnitCost: Double
         /// False once a closing fill without a realized P&L had to be undone: the cost before it is not known.
@@ -245,7 +245,7 @@ public struct PastAccount: Sendable {
                 missingAtNow.append(pos.contract)
                 continue
             }
-            positionValueNow += Double(pos.quantity * pos.multiplier) * pxNow
+            positionValueNow += Double(pos.quantity) * Double(pos.multiplier) * pxNow
         }
         if !missingAtNow.isEmpty {
             return .missingPrices(deduplicateContracts(missingAtNow))
@@ -291,7 +291,7 @@ public struct PastAccount: Sendable {
             stateAtMoment[cid] = holding
 
             let signedFill = Self.signedQuantity(of: fill)
-            cashAtMoment += Double(signedFill * fill.contract.multiplier) * fill.price
+            cashAtMoment += Double(signedFill) * Double(fill.contract.multiplier) * fill.price
             if countsCommissions {
                 cashAtMoment += Self.commission(of: fill)
             }
@@ -407,11 +407,11 @@ public struct PastAccount: Sendable {
             }
             let avgPrice = holding.averagePrice
             let unrealized = BarStatistics.roundHalfUp(
-                (markPrice - avgPrice) * Double(qty * mult),
+                (markPrice - avgPrice) * Double(qty) * Double(mult),
                 decimals: 2
             )
             totalUnrealizedPnL += unrealized
-            totalPositionMarketValue += Double(qty * mult) * markPrice
+            totalPositionMarketValue += Double(qty) * Double(mult) * markPrice
 
             let contractRealized: Double?
             if let sum = realizedByContract[cid] {
@@ -576,11 +576,11 @@ public struct PastAccount: Sendable {
         return commission
     }
 
-    private static func signedQuantity(of fill: OrderExecution) -> Int {
+    private static func signedQuantity(of fill: OrderExecution) -> Decimal {
         (fill.side == .buy) ? fill.quantity : -fill.quantity
     }
 
-    private static func isClosing(_ fill: OrderExecution, quantityBefore: Int) -> Bool {
+    private static func isClosing(_ fill: OrderExecution, quantityBefore: Decimal) -> Bool {
         quantityBefore != 0 && (quantityBefore > 0) != (signedQuantity(of: fill) > 0)
     }
 
@@ -598,8 +598,8 @@ public struct PastAccount: Sendable {
         let closed = min(fill.quantity, abs(holding.quantity))
         let direction = holding.quantity > 0 ? 1.0 : -1.0
         let average = holding.totalUnitCost / Double(holding.quantity)
-        let closingCommission = Self.commission(of: fill) * Double(closed) / Double(max(1, fill.quantity))
-        return (fill.price - average) * Double(closed * fill.contract.multiplier) * direction - closingCommission
+        let closingCommission = Self.commission(of: fill) * Double(closed) / Double(fill.quantity)
+        return (fill.price - average) * Double(closed) * Double(fill.contract.multiplier) * direction - closingCommission
     }
 
     /// Takes one fill back: `holding` is the state right after it and becomes the state right before it.

@@ -34,8 +34,14 @@ public enum PeekPositionKinds: Sendable {
         }
     }
 
+    /// The type in words. An order for the open is a limit or a market order for IBKR: only its time in force names the auction.
+    public static func orderTypeWord(_ order: Order) -> String {
+        let word = orderTypeWord(order.orderType)
+        return order.tif == .opg && ["limit", "market"].contains(word) ? "\(word) on open" : word
+    }
+
     public static func orderSideAndTypeWord(_ order: Order) -> String {
-        "\(order.side.label) \(orderTypeWord(order.orderType))"
+        "\(order.side.label) \(orderTypeWord(order))"
     }
 
     public static func primaryOrderPrice(_ order: Order) -> Double? {
@@ -100,7 +106,10 @@ public enum PeekPositionKinds: Sendable {
         let isLong = position.quantity >= 0
         let heldWord = isLong ? "Held" : "Short"
         let absQty = abs(position.quantity)
-        let qtyStr = KeelFormat.integer(absQty)
+        let qtyStr = KeelFormat.quantity(absQty)
+        // An order takes whole shares only; of a part of one alone nothing can be sold.
+        let wholeQty = absQty.wholeShares
+        let partReason = OrderDescriber.lessThanOneShareText(held: position.quantity, contract: position.contract)
 
         let mv = row?.marketValue ?? position.marketValue ?? (Double(position.quantity) * lastPx * Double(position.multiplier))
         let netLiq = context.account.netLiquidation > 0 ? context.account.netLiquidation : Double.nan
@@ -108,7 +117,7 @@ public enum PeekPositionKinds: Sendable {
         let unrealized = row?.unrealizedPnL
             ?? position.unrealizedPnL
             ?? position.computedUnrealizedPnL
-            ?? ((lastPx - position.averagePrice) * Double(position.quantity * position.multiplier))
+            ?? ((lastPx - position.averagePrice) * Double(position.quantity) * Double(position.multiplier))
         let unrealizedPct = row?.unrealizedPercent
             ?? position.computedUnrealizedPercent
             ?? ((abs(position.costBasis) > 0) ? (unrealized / abs(position.costBasis)) * 100.0 : .nan)
@@ -187,7 +196,7 @@ public enum PeekPositionKinds: Sendable {
                     price: px,
                     priceText: KeelFormat.decimal(px, decimals: dp),
                     tone: ord.side == .sell ? .down : .up,
-                    label: "\(orderSideAndTypeWord(ord)) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))",
+                    label: "\(orderSideAndTypeWord(ord)) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))",
                     line2: "\(PeekStageBuilder.awayText(price: px, from: lastPx)) \u{00B7} \(stateText)",
                     line3: l3Text,
                     line3Tone: l3Tone
@@ -222,7 +231,7 @@ public enum PeekPositionKinds: Sendable {
         let orderFact: PeekFactRowViewModel
         if let ord = firstOrder {
             let extraSuffix = workingOrders.count > 1 ? " +\(workingOrders.count - 1)" : ""
-            let chipText = "\(orderTitle(ord, decimals: dp)) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))\(extraSuffix)"
+            let chipText = "\(orderTitle(ord, decimals: dp)) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))\(extraSuffix)"
             orderFact = PeekStageBuilder.chipFact(
                 id: "f-ord",
                 label: workingOrders.count > 1 ? "Orders" : "Order",
@@ -316,7 +325,7 @@ public enum PeekPositionKinds: Sendable {
             posRows.append(
                 PeekStageBuilder.signedFact(
                     id: "d-if-fill",
-                    label: "Against cost, if the \(orderTypeWord(ord.orderType)) fills at \(KeelFormat.decimal(px, decimals: dp))",
+                    label: "Against cost, if the \(orderTypeWord(ord)) fills at \(KeelFormat.decimal(px, decimals: dp))",
                     value: v0,
                     decimals: 2,
                     riseAndFall: context.riseAndFall,
@@ -419,13 +428,13 @@ public enum PeekPositionKinds: Sendable {
                     id: "more-stop", title: "Modify Stop\u{2026}", action: .modifyOrder(orderId: protectiveStop.id)
                 )
             )
-        } else if stopReference.isFinite {
+        } else if stopReference.isFinite, partReason == nil {
             moreItems.append(
                 PeekMoreMenuItemViewModel(
                     id: "more-stop",
                     title: "Add Stop\u{2026}",
                     action: .addProtectiveStop(
-                        symbol: sym, side: exitSide, quantity: absQty, stopPrice: (stopReference * 100.0).rounded() / 100.0
+                        symbol: sym, side: exitSide, quantity: wholeQty, stopPrice: (stopReference * 100.0).rounded() / 100.0
                     )
                 )
             )
@@ -441,17 +450,17 @@ public enum PeekPositionKinds: Sendable {
         let exitOrders = workingOrders.filter { $0.side == exitSide }
         let footText: String
         if exitOrders.count == 1, let single = exitOrders.first {
-            footText = "Closing cancels \(orderTitle(single, decimals: dp)) \u{00D7} \(KeelFormat.integer(single.remainingQuantity))."
+            footText = "Closing cancels \(orderTitle(single, decimals: dp)) \u{00D7} \(KeelFormat.quantity(single.remainingQuantity))."
         } else if exitOrders.count > 1 {
             let sideWord = exitSide == .sell ? "sell" : "buy"
             footText = "Closing cancels the \(exitOrders.count) \(sideWord) orders on \(sym)."
         } else if let ord = firstOrder {
-            footText = "Working on \(sym): \(orderTitle(ord, decimals: dp)) \u{00D7} \(KeelFormat.integer(ord.remainingQuantity))."
+            footText = "Working on \(sym): \(orderTitle(ord, decimals: dp)) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))."
         } else {
             footText = "No working order on \(sym)."
         }
 
-        let reduceQty = min(100, max(1, absQty))
+        let reduceQty = min(100, max(1, wholeQty))
         let cmdBar = context.makeCommandBar(
             buttons: [
                 PeekCommandButtonViewModel(
@@ -468,15 +477,19 @@ public enum PeekPositionKinds: Sendable {
                     keyCap: "S",
                     tooltip: "\(isLong ? "Sell part of the " : "Buy back part of the ")\(qtyStr) shares in the order window",
                     tooltipAlignment: .center,
-                    action: .reducePosition(symbol: sym, side: exitSide, quantity: reduceQty)
+                    action: .reducePosition(symbol: sym, side: exitSide, quantity: reduceQty),
+                    isEnabled: partReason == nil,
+                    disabledReason: partReason
                 ),
                 PeekCommandButtonViewModel(
                     id: "cmd-close",
                     title: "Close\u{2026}",
                     keyCap: "C",
-                    tooltip: "\(isLong ? "Sell all " : "Buy back all ")\(qtyStr) shares: the review opens",
+                    tooltip: "\(isLong ? "Sell all " : "Buy back all ")\(KeelFormat.integer(wholeQty)) shares: the review opens",
                     tooltipAlignment: .center,
-                    action: .closePositionReview(positionId: position.id)
+                    action: .closePositionReview(positionId: position.id),
+                    isEnabled: partReason == nil,
+                    disabledReason: partReason
                 ),
                 PeekCommandButtonViewModel(
                     id: "cmd-options",
@@ -553,7 +566,7 @@ public enum PeekPositionKinds: Sendable {
         let inst = context.instrument(und)
         let companyName = inst?.name ?? position.contract.name ?? und
 
-        let absContracts = abs(position.quantity)
+        let absContracts = abs(position.quantity.wholeShares)
         let mult = position.multiplier
         let shares = absContracts * mult
         let isShort = position.quantity < 0
@@ -577,17 +590,17 @@ public enum PeekPositionKinds: Sendable {
         let theta = position.greeks?.theta ?? chainQuote?.theta ?? .nan
         let vega = position.greeks?.vega ?? chainQuote?.vega ?? .nan
 
-        let posDelta = delta * Double(position.quantity * mult)
-        let posTheta = theta * Double(position.quantity * mult)
-        let posVega = vega * Double(position.quantity * mult)
-        let posGamma = gamma * Double(position.quantity * mult)
+        let posDelta = delta * Double(position.quantity) * Double(mult)
+        let posTheta = theta * Double(position.quantity) * Double(mult)
+        let posVega = vega * Double(position.quantity) * Double(mult)
+        let posGamma = gamma * Double(position.quantity) * Double(mult)
 
         let breakeven = isPut ? (strike - position.averagePrice) : (strike + position.averagePrice)
         let otmDistance = isPut ? (undLast - strike) : (strike - undLast)
         let unrealized = row?.unrealizedPnL ?? position.unrealizedPnL ?? position.computedUnrealizedPnL ?? .nan
         let unrealizedPct = row?.unrealizedPercent ?? position.computedUnrealizedPercent ?? .nan
         let dayPnL = row?.dayPnL ?? position.dayPnL ?? .nan
-        let mv = row?.marketValue ?? position.marketValue ?? (Double(position.quantity * mult) * mark)
+        let mv = row?.marketValue ?? position.marketValue ?? (Double(position.quantity) * Double(mult) * mark)
 
         let strikeDisplay = strike.isFinite && (abs(strike.rounded() - strike) < 1e-6)
             ? KeelFormat.integer(Int(strike.rounded()))
@@ -721,7 +734,7 @@ public enum PeekPositionKinds: Sendable {
                 decimals: 2,
                 riseAndFall: context.riseAndFall,
                 note: "a day",
-                tooltip: "Theta \(KeelFormat.decimal(theta, decimals: 2)) a contract, \u{00D7} \(KeelFormat.integer(position.quantity)) \u{00D7} \(mult), from IB"
+                tooltip: "Theta \(KeelFormat.decimal(theta, decimals: 2)) a contract, \u{00D7} \(KeelFormat.quantity(position.quantity)) \u{00D7} \(mult), from IB"
             ),
             PeekStageBuilder.signedFact(
                 id: "f-day",
@@ -1079,7 +1092,7 @@ public enum PeekPositionKinds: Sendable {
             let sym = pos.contract.symbol
             let q = context.quote(forSymbol: sym)
             let lastPx = row?.lastPrice ?? (isOpt ? pos.marketPrice : (pos.marketPrice ?? q.last)) ?? .nan
-            let mv = row?.marketValue ?? pos.marketValue ?? (Double(pos.quantity * pos.multiplier) * lastPx)
+            let mv = row?.marketValue ?? pos.marketValue ?? (Double(pos.quantity) * Double(pos.multiplier) * lastPx)
             let dayPnL = row?.dayPnL ?? pos.dayPnL ?? .nan
             let unr = row?.unrealizedPnL ?? pos.unrealizedPnL ?? pos.computedUnrealizedPnL ?? .nan
             let pctShare = row?.percentOfNetLiquidation ?? ((mv / netLiq) * 100.0)

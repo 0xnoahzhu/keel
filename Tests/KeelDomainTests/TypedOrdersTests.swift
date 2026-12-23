@@ -41,7 +41,7 @@ struct TypedOrdersTests {
             universe: Self.universe,
             quotes: quotes,
             account: try Self.account(),
-            positions: try held.map { try Position(contract: Contract.stock($0.key), quantity: $0.value, averagePrice: 100) },
+            positions: try held.map { try Position(contract: Contract.stock($0.key), quantity: Decimal($0.value), averagePrice: 100) },
             now: now
         )
     }

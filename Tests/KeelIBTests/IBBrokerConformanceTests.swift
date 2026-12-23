@@ -131,7 +131,7 @@ struct IBBrokerConformanceTests {
         let fill: OrderExecution = try await bench.log.first(from: start) { if case .executionRecorded(let fill) = $0 { fill } else { nil } }
         #expect(fill.orderId == order.orderId && fill.quantity == 7 && fill.side == .buy && fill.contract.symbol == "NVDA")
         #expect((fill.commission ?? 0) > 0)
-        let held: Int = try await bench.log.first(from: start) {
+        let held: Decimal = try await bench.log.first(from: start) {
             guard case .positionsUpdated(let positions) = $0 else { return nil }
             let size = positions.first { $0.contract.symbol == "NVDA" }?.quantity
             return size == before + 7 ? size : nil

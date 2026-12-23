@@ -470,8 +470,8 @@ public enum OrderDescriber: Sendable {
         let side: OrderSide
         let orderType: String
         let menuEntryId: OrderMenuEntryId?
-        let quantity: Int
-        let filledQuantity: Int
+        let quantity: Decimal
+        let filledQuantity: Decimal
         let limitPrice: Double?
         let stopPrice: Double?
         let triggerPrice: Double?
@@ -520,7 +520,7 @@ public enum OrderDescriber: Sendable {
             side: draft.side,
             orderType: draft.orderType,
             menuEntryId: draft.menuEntryId,
-            quantity: resolvedQty,
+            quantity: Decimal(resolvedQty),
             filledQuantity: 0,
             limitPrice: draft.limitPrice,
             stopPrice: draft.stopPrice,
@@ -599,7 +599,7 @@ public enum OrderDescriber: Sendable {
             comboName: comboName,
             side: order.side,
             orderType: order.orderType,
-            quantity: order.totalQuantity,
+            quantity: order.totalQuantity.wholeShares,
             limitPrice: limitPrice,
             stopPrice: stopPrice,
             triggerPrice: triggerPrice,
@@ -770,7 +770,7 @@ public enum OrderDescriber: Sendable {
         }
 
         var sentenceParts = [
-            "\(sideWord) \(KeelFormat.integer(input.quantity)) \(sentenceInstrument)",
+            "\(sideWord) \(KeelFormat.quantity(input.quantity)) \(sentenceInstrument)",
             what,
             tifAndHoursClause
         ]
@@ -792,7 +792,7 @@ public enum OrderDescriber: Sendable {
         } else {
             gtdSuffix = ""
         }
-        var detailParts = ["\(KeelFormat.integer(input.quantity)) \(detailInstrument)", "\(input.tif.rawValue)\(gtdSuffix)"]
+        var detailParts = ["\(KeelFormat.quantity(input.quantity)) \(detailInstrument)", "\(input.tif.rawValue)\(gtdSuffix)"]
         if !input.tradingHours.badgeMark.isEmpty {
             detailParts.append(input.tradingHours.reviewWords)
         }
@@ -850,7 +850,7 @@ public enum OrderDescriber: Sendable {
         }
         let stateLabel: String
         if isPartiallyFilled && input.status.isWorking && !isCancelling {
-            stateLabel = "Partial \(KeelFormat.integer(input.filledQuantity)) / \(KeelFormat.integer(input.quantity))"
+            stateLabel = "Partial \(KeelFormat.quantity(input.filledQuantity)) / \(KeelFormat.quantity(input.quantity))"
         } else {
             stateLabel = input.status.displayLabel
         }
@@ -871,7 +871,7 @@ public enum OrderDescriber: Sendable {
         } else if isChildHeld {
             stateNote = "Waits for the entry to fill"
         } else if isPartiallyFilled && input.status.isTerminal {
-            stateNote = "\(KeelFormat.integer(input.filledQuantity)) of \(KeelFormat.integer(input.quantity)) filled"
+            stateNote = "\(KeelFormat.quantity(input.filledQuantity)) of \(KeelFormat.quantity(input.quantity)) filled"
         } else if isPartiallyFilled && input.status.isWorking {
             stateNote = stateLabel
         } else if input.status == .preSubmitted && !conditionDescriptions.isEmpty {
@@ -1249,7 +1249,7 @@ public enum OrderDescriber: Sendable {
                 out.append(
                     ReviewWarning(
                         id: "cancel-\(working.id)",
-                        text: "Closing cancels your \(title(of: descriptorInput(from: working, quote: quoteAtReview, comboName: nil))) \u{00D7} \(KeelFormat.integer(working.remainingQuantity)) on \(working.contract.displayLabel).",
+                        text: "Closing cancels your \(title(of: descriptorInput(from: working, quote: quoteAtReview, comboName: nil))) \u{00D7} \(KeelFormat.quantity(working.remainingQuantity)) on \(working.contract.displayLabel).",
                         mustTick: true
                     )
                 )
@@ -1264,18 +1264,24 @@ public enum OrderDescriber: Sendable {
             if isOpt, let opt = input.contract.option {
                 let contractLabel = "\(input.contract.symbol) \(opt.shortExpiryLabel) \(opt.strikeLabel) \(opt.right.label)"
                 text = held > 0
-                    ? "Sells \(KeelFormat.integer(excess)) more than you hold: that part opens a short option position, and IBKR may assign you."
+                    ? "Sells \(KeelFormat.quantity(excess)) more than you hold: that part opens a short option position, and IBKR may assign you."
                     : held < 0
                         ? addsToShortText(held: held, contract: input.contract)
                         : "You hold no \(contractLabel): this opens a short option position, and IBKR may assign you."
             } else {
                 text = held > 0
-                    ? "Sells \(KeelFormat.integer(excess)) more than you hold: that part is a short sale."
+                    ? "Sells \(KeelFormat.quantity(excess)) more than you hold: that part is a short sale."
                     : held < 0
                         ? addsToShortText(held: held, contract: input.contract)
                         : "You hold no \(input.contract.symbol): this is a short sale."
             }
             out.append(ReviewWarning(id: "short", text: text, mustTick: true))
+        }
+
+        // IBKR takes no part of a share over its interface: an order that takes every whole one leaves the rest.
+        if input.comboLegs.isEmpty, !isOpt, buy ? held < 0 : held > 0, input.quantity == Decimal(abs(held.wholeShares)),
+           let text = remainderText(of: held) {
+            out.append(ReviewWarning(id: "W12", text: text, mustTick: false))
         }
 
         // `Good after` with a time that is over holds nothing back.
@@ -1425,9 +1431,22 @@ public enum OrderDescriber: Sendable {
         return out
     }
 
+    /// `0.0371 shares stay. IBKR sells them only in its own apps.`, for a holding that is not made of whole shares.
+    public static func remainderText(of held: Decimal) -> String? {
+        let rest = KeelFormat.quantity(held.shareFraction)
+        guard rest != "0" else { return nil }
+        return "\(rest) shares stay. IBKR sells them only in its own apps."
+    }
+
+    /// `You hold 0.5 NVDA. IBKR sells less than one share only in its own apps.`: why a holding of less than one share cannot be closed.
+    public static func lessThanOneShareText(held: Decimal, contract: Contract) -> String? {
+        guard held != 0, held.wholeShares == 0 else { return nil }
+        return "You hold \(KeelFormat.quantity(abs(held))) \(shortName(of: contract)). IBKR sells less than one share only in its own apps."
+    }
+
     /// What selling more of something that is sold short already does.
-    static func addsToShortText(held: Int, contract: Contract) -> String {
-        let count = KeelFormat.integer(abs(held))
+    static func addsToShortText(held: Decimal, contract: Contract) -> String {
+        let count = KeelFormat.quantity(abs(held))
         guard contract.option != nil else {
             return "You are short \(count) \(contract.symbol) already: this adds to the short position."
         }

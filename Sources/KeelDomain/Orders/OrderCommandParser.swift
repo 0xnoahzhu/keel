@@ -630,7 +630,8 @@ public enum OrderCommandParser: Sendable {
             }
             resolvedSide = heldShares > 0 ? .sell : .buy
             if rawQuantity == nil && usdAmount == nil {
-                rawQuantity = Double(abs(heldShares))
+                rawQuantity = Double(abs(heldShares.wholeShares))
+                if let reason = OrderDescriber.lessThanOneShareText(held: heldShares, contract: contract) { addDiagnostic(.block, reason) }
             }
         }
 
@@ -871,9 +872,9 @@ public enum OrderCommandParser: Sendable {
         let isOpeningAuctionPair = isExplicitOpgKind || (resolvedTif == .opg && (resolvedOrderType == "MKT" || resolvedOrderType == "LMT"))
 
         // Price, short-sale, session, and large-order checks.
-        if !buy && !isClose && finalQty > max(0, heldShares) {
+        if !buy && !isClose && Decimal(finalQty) > max(0, heldShares) {
             let shortMsg = heldShares > 0
-                ? "Sells \(KeelFormat.integer(finalQty)) but you hold \(KeelFormat.integer(heldShares)): \(KeelFormat.integer(finalQty - heldShares)) shares would open a short position."
+                ? "Sells \(KeelFormat.integer(finalQty)) but you hold \(KeelFormat.quantity(heldShares)): \(KeelFormat.quantity(Decimal(finalQty) - heldShares)) shares would open a short position."
                 : "You hold no \(sym): this opens a short position."
             addDiagnostic(.warning, shortMsg)
         }

@@ -67,7 +67,7 @@ extension IBBroker {
         // IB reports the fill of a combination once as a whole and once for every leg: the legs are the fills.
         guard event.contract.secType.uppercased() != "BAG", wire.acctNumber == account?.accountId,
               let contract = try? book.resolve(event.contract), let moment = IBTimeText.moment(wire.time),
-              let quantity = IBOrderMapper.whole(wire.shares) else { return }
+              let quantity = IBOrderMapper.quantity(wire.shares) else { return }
         registry.learn(permId: wire.permId, clientId: wire.clientId, orderId: wire.orderId)
         let (key, correction) = Self.fillKey(wire.execId)
         let old = fills[key]
@@ -765,13 +765,13 @@ extension IBBroker {
         let size = held?.quantity ?? 0
         if size < 0 {
             throw BrokerError.exerciseNotAllowed(
-                reason: "Only a long option can be exercised. You are short \(KeelFormat.integer(abs(size))) \(request.contract.displayLabel): "
+                reason: "Only a long option can be exercised. You are short \(KeelFormat.quantity(abs(size))) \(request.contract.displayLabel): "
                     + "the holder decides, and IBKR assigns you if it is exercised."
             )
         }
-        guard let held, size >= request.quantity else {
+        guard let held, size >= Decimal(request.quantity) else {
             throw BrokerError.exerciseNotAllowed(
-                reason: "Only a long option can be exercised. You hold \(KeelFormat.integer(size)) \(request.contract.displayLabel)."
+                reason: "Only a long option can be exercised. You hold \(KeelFormat.quantity(size)) \(request.contract.displayLabel)."
             )
         }
         do {

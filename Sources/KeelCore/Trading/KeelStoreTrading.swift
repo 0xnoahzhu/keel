@@ -439,7 +439,7 @@ extension KeelStore {
             contract: position.contract,
             side: isLong ? .sell : .buy,
             orderType: "STP",
-            quantity: abs(position.quantity),
+            quantity: abs(position.quantity.wholeShares),
             riskDollars: settings.defaultRiskPerTradeUSD,
             stopPrice: last.map {
                 OrderPriceGrid.snap($0 * (isLong ? 0.97 : 1.03), contract: position.contract, rule: environment.priceIncrementRule)
@@ -721,7 +721,8 @@ extension KeelStore {
         let hasEnded = news == .cancelled || news == .expired
         await notify(
             OrderNotice(
-                news, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: tellsOrder, detail: detail
+                news, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: tellsOrder, detail: detail,
+                orderQuantity: order.totalQuantity
             ),
             id: id,
             destination: hasEnded ? "none" : "orders",
