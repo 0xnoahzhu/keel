@@ -1,6 +1,6 @@
 #!/bin/zsh
 # The coordinator's unattended driver; docs/dev/README.md says what it does.
-# usage: KEEL_DEV_LOGS=<folder outside the repository> KEEL_WORK_DIR=<folder whose last part is keel-copies> [KEEL_SLOTS=6] [KEEL_SESSIONS=4] zsh docs/dev/run.sh [status|take <step>|extra <n>]
+# usage: KEEL_DEV_LOGS=<folder outside the repository> KEEL_WORK_DIR=<folder whose last part is keel-copies> [KEEL_SLOTS=7] [KEEL_SESSIONS=7] zsh docs/dev/run.sh [status|take <step>|extra <n>]
 #   without an argument: builds the steps of docs/dev/milestones.tsv, several at the same time, each session in its own full copy of
 #     the repository; docs/dev/needs.tsv gives the order and what each step waits for; a finished step goes into main as one commit,
 #     one after the other, checked again together with what others have built meanwhile
@@ -13,17 +13,18 @@
 SELF="$0"
 MODE="${1:-main}"
 zmodload zsh/system
+setopt no_bg_nice  # zsh runs what stands before an "&" at a lower priority, and the check of a finished step came last of all
 main() {
   local s id rc=0 audits before running told="" p stopping=0 k
   REPO="${KEEL_REPO:-$(cd "$(dirname "$SELF")/../.." && pwd)}"
   L="${KEEL_DEV_LOGS:?set KEEL_DEV_LOGS to a folder outside the repository}"
   K="${KEEL_WORK_DIR:?set KEEL_WORK_DIR to the folder of the working copies}"
   POLL="${KEEL_POLL:-10}"
-  SLOTS="${KEEL_SLOTS:-6}"
+  SLOTS="${KEEL_SLOTS:-7}"
   JOBS="${KEEL_JOBS:-4}"
   AUDITS="${KEEL_AUDITS:-1}"
   TICK="${KEEL_TICK:-15}"
-  SESSIONS="${KEEL_SESSIONS:-4}"      # at most so many sessions are on offer or at work at the same time
+  SESSIONS="${KEEL_SESSIONS:-7}"      # at most so many sessions are on offer or at work at the same time
   HOURS="${KEEL_SESSION_HOURS:-4}"     # after so many hours without an end a step is offered again
   TSV="$REPO/docs/dev/milestones.tsv"
   NEEDS="$REPO/docs/dev/needs.tsv"
@@ -104,7 +105,7 @@ main() {
   }
   leftovers() {  # ends what an ended session left behind in <folder>: a stuck test keeps SwiftPM's lock and every later build waits for it
     local p k d
-    for p in $(pgrep -x swift-test) $(pgrep -x swift-build); do
+    for p in $(pgrep -x swift-test) $(pgrep -x swift-build) $(pgrep -f swiftpm-testing-helper); do
       d=$(lsof -a -p $p -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)
       [[ $d == $1 || $d == $1/* ]] || continue
       k=($(pgrep -P $p)); kill $k $p 2>/dev/null; sleep 2; kill -KILL $k $p 2>/dev/null
@@ -113,54 +114,28 @@ main() {
     return 0
   }
 
-  gate() { ( zsystem flock "$L/heavy.lock"; gate_body "$@" ) }  # one check at a time: the sessions build as well
-  gate_body() {  # <folder> <step> <kind> <tag> [<commit it is built on>]; the verdict is written to $L/<step>-<tag>-gate.txt
-    local dir=$1 mm=$2 kind=$3 tag=$4 base=${5:-} b t=1 a r=0 s=0 n o snap sv="not needed" pre="$L/$2-$4"
+  # the complete check of docs/dev/check.sh (the one that main has), with the finished app; it waits for its turn before the tests,
+  # ahead of the sessions, and the verdict is written to $L/<step>-<tag>-gate.txt
+  gate() { ( gate_body "$@" ) }  # <folder> <step> <kind> <tag> [<commit it is built on>]
+  gate_body() {
+    local dir=$1 mm=$2 kind=$3 tag=$4 base=${5:-} b t a s=0 r=0 o sv=ok pre="$L/$2-$4" c="$1/.build/check" u
     cd "$dir" || return 2
     leftovers "$dir"
-    tmo 1800 nice -n 5 swift build --disable-sandbox --jobs $JOBS -Xswiftc -warnings-as-errors > "$pre-build.log" 2>&1; b=$?
-    : > "$pre-test.log"; rm -f "$pre"-part-*(N)
-    if (( b == 0 )); then tmo 1500 nice -n 5 swift build --build-tests --disable-sandbox --jobs $JOBS -Xswiftc -warnings-as-errors > "$pre-test.log" 2>&1; t=$?; fi
-    if (( b == 0 && t == 0 )); then  # the parts of the tests and the pictures at the same time
-      AA='MacCommandsTests|AlertsAndNotificationsTests|TradeDetailsPageTests|RefreshScopeTests|LiveEffectsAndLifecycleTests|LanguageAndAccessibilityTests'
-      WA='UsingTheWindowTests|UsingKeysTests|UsingPortfolioTests'; WB='UsingOrdersTests|UsingChartsTests|UsingTheLockTests'
-      part() { local n=$1; shift; tmo 1200 nice -n 5 swift test --skip-build --ignore-lock --disable-sandbox "$@" > "$pre-part-$n.log" 2>&1; print $? > "$pre-part-$n.rc" }
-      part 1 --filter KeelCoreTests --skip BundlePackaging &
-      # the tests of the app wait for each other inside one process, so they run in five; the last of a group takes what the others leave
-      part 2 --filter "KeelAppTests.($AA)" --skip BundlePackaging &
-      part 5 --filter KeelAppTests --skip KeelAppTests.Using --skip "$AA" --skip BundlePackaging &
-      part 6 --filter "KeelAppTests.($WA)" &
-      part 7 --filter "KeelAppTests.($WB)" &
-      part 8 --filter KeelAppTests.Using --skip "$WA|$WB" &
-      part 3 --skip KeelCoreTests --skip KeelAppTests --skip BundlePackaging &
-      part 4 --filter BundlePackaging &
-      [[ $kind == ui && -f scripts/snapshot.sh ]] && { rm -rf "$L/snap/$mm"; mkdir -p "$L/snap/$mm"; ( tmo 900 zsh scripts/snapshot.sh "$L/snap/$mm" > "$pre-snap.log" 2>&1; print $? > "$pre-part-snap.rc" ) & }
-      wait
-      cat "$pre"-part-[1-8].log >> "$pre-test.log"
-      for n in 1 2 3 4 5 6 7 8; do [[ "$(cat "$pre-part-$n.rc" 2>/dev/null)" == 0 ]] || t=$(cat "$pre-part-$n.rc" 2>/dev/null || print 1); done
-    fi
-    zsh docs/dev/accept.sh > "$pre-accept.log" 2>&1; a=$?
+    rm -rf "$dir/.build/check"; mkdir -p "$c"
+    tmo 7200 env KEEL_CHECK_FOLDER="$dir" KEEL_CHECK_FIRST=1 KEEL_CHECK_WAIT=6000 KEEL_JOBS=$JOBS zsh "$REPO/docs/dev/check.sh" "$mm" packaging > "$pre-check.txt" 2>&1
+    b=$(cat "$c/build.rc" 2>/dev/null || print 1); t=$(cat "$c/tests.rc" 2>/dev/null || print 1)
+    a=$(cat "$c/accept.rc" 2>/dev/null || print 1); s=$(cat "$c/pictures.rc" 2>/dev/null || print 1); (( s == 0 )) || sv=FAILED
+    if [[ $kind == ui ]]; then rm -rf "$L/snap/$mm"; mkdir -p "$L/snap/$mm"; cp -R "$c/pictures/." "$L/snap/$mm/" 2>/dev/null; fi
     if [[ $tag == try* || $tag == merge* ]]; then [[ -s "docs/dev/reports/$mm.md" ]] || r=1; fi
-    if [[ $kind == ui ]] && (( b == 0 )); then
-      snap="$L/snap/$mm"
-      if [[ ! -f "$pre-part-snap.rc" ]]; then print "the pictures were not made, because the tests do not build" > "$pre-snap.log"; s=1
-      elif [[ -f scripts/snapshot.sh ]]; then
-        [[ "$(cat "$pre-part-snap.rc")" == 0 ]] || s=1
-        python3 docs/dev/check-snapshots.py docs/dev/snapshots.tsv "$snap" "$mm" >> "$pre-snap.log" 2>&1 || s=1
-      else
-        print "scripts/snapshot.sh does not exist" > "$pre-snap.log"; s=1
-      fi
-      sv=ok; (( s != 0 )) && sv=FAILED
-    fi
     o=$( { git status --porcelain | cut -c4-; [[ -n $base ]] && git diff --name-only "$base" HEAD } | grep -E '^"?(design/|CLAUDE\.md|\.gitignore|docs/[^d]|docs/d[^e])' | sort -u | head -5)
     {
       print -r -- "build exit $b, test exit $t, accept exit $a, report $( (( r == 0 )) && print ok || print MISSING ), snapshots $sv"
       if [[ -n $o ]]; then print "FILES CHANGED THAT A MILESTONE MUST NOT TOUCH (undo these changes):"; print -r -- "$o"; fi
-      if (( b != 0 )); then print -- "--- build: the first errors"; grep -E 'error:' "$pre-build.log" | head -40; print -- "--- build: the end of the log"; tail -30 "$pre-build.log"; fi
-      if (( b == 0 && t != 0 )); then print -- "--- tests: the failures"; grep -E '✘|error:|[Ff]atal|recorded an issue' "$pre-test.log" | head -60; print -- "--- tests: the end of the log"; tail -30 "$pre-test.log"; fi
-      if (( a != 0 )); then print -- "--- accept.sh"; cat "$pre-accept.log"; fi
-      if (( s != 0 )); then print -- "--- snapshots"; tail -50 "$pre-snap.log"; fi
+      cat "$pre-check.txt"
+      print "The whole logs are in .build/check of this folder until the next check. One test alone: python3 docs/dev/tests.py only '<name>'"
     } > "$pre-gate.txt" 2>/dev/null
+    grep '^unsteady: ' "$pre-check.txt" 2>/dev/null | while read -r u; do say "$mm: $u"; print -r -- "$(date '+%m-%d %H:%M') $mm $u" >> "$L/unsteady.txt"; done
+    say "$mm: the check took $(tail -1 "$c/result.txt" 2>/dev/null | cut -c1-160)"
     (( b == 0 && t == 0 && a == 0 && r == 0 && s == 0 )) && [[ -z $o ]]
   }
 

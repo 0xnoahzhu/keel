@@ -476,23 +476,36 @@ struct BundlePackagingCheckTests {
         #expect(hasA11Entry, "Expected A11\\t- registration in docs/dev/snapshots.tsv")
         #expect(!expectedScreenNames.isEmpty)
 
-        // 5. Execute build/Keel.app/Contents/MacOS/KeelApp --snapshot <tmp> end-to-end across all registered screens (Rules 14-16).
-        let snapshotsOutURL = tempDir.appendingPathComponent("snapshots", isDirectory: true)
-        try fm.createDirectory(at: snapshotsOutURL, withIntermediateDirectories: true)
+        // 5. Execute build/Keel.app/Contents/MacOS/KeelApp --snapshot <tmp> end-to-end across all registered screens (Rules 14-16):
+        // four processes at the same time, because one alone draws for four to seven minutes. The complete check (docs/dev/tests.py)
+        // names a folder of its own and looks at the same pictures afterwards.
+        let snapshotsOutURL = ProcessInfo.processInfo.environment["KEEL_PICTURES_FOLDER"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? tempDir.appendingPathComponent("snapshots", isDirectory: true)
+        let folders = (1...4).map { snapshotsOutURL.appendingPathComponent("part-\($0)", isDirectory: true) }
+        try await withThrowingTaskGroup(of: CommandResult.self) { group in
+            for (index, folder) in folders.enumerated() {
+                try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                let names = stride(from: index, to: expectedScreenNames.count, by: folders.count).map { expectedScreenNames[$0] }
+                group.addTask {
+                    try await Self.runCommand(
+                        executable: macOSBinaryURL.path,
+                        arguments: ["--snapshot", folder.path] + names.flatMap { ["--only", $0] },
+                        currentDirectory: Self.repoRootURL,
+                        logDirectory: tempDir,
+                        stallTimeoutSeconds: 120,
+                        progressDirectory: folder
+                    )
+                }
+            }
+            for try await drawn in group {
+                #expect(drawn.status == 0, "Keel.app --snapshot exited with \(drawn.status): \(drawn.stderr)")
+            }
+        }
 
-        let snapRes = try await Self.runCommand(
-            executable: macOSBinaryURL.path,
-            arguments: ["--snapshot", snapshotsOutURL.path],
-            currentDirectory: Self.repoRootURL,
-            logDirectory: tempDir,
-            stallTimeoutSeconds: 120,
-            progressDirectory: snapshotsOutURL
-        )
-        #expect(snapRes.status == 0, "Keel.app --snapshot exited with \(snapRes.status): \(snapRes.stderr)")
-
-        for screenName in expectedScreenNames {
-            let lightURL = snapshotsOutURL.appendingPathComponent("\(screenName)-light.png")
-            let darkURL = snapshotsOutURL.appendingPathComponent("\(screenName)-dark.png")
+        for (index, screenName) in expectedScreenNames.enumerated() {
+            let folder = folders[index % folders.count]
+            let lightURL = folder.appendingPathComponent("\(screenName)-light.png")
+            let darkURL = folder.appendingPathComponent("\(screenName)-dark.png")
             #expect(fm.fileExists(atPath: lightURL.path), "Missing \(screenName)-light.png from Keel.app --snapshot")
             #expect(fm.fileExists(atPath: darkURL.path), "Missing \(screenName)-dark.png from Keel.app --snapshot")
 

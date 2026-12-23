@@ -215,6 +215,23 @@ struct AppShellAndSnapshotTests {
         await store.shutdown()
     }
 
+    /// The pictures are drawn by their names in the table, in several processes at the same time: a screen that stands on one side
+    /// only would be drawn by nobody.
+    @Test("docs/dev/snapshots.tsv and the app name the same screens")
+    func tableAndAppNameTheSameScreens() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let table = try String(contentsOf: root.appendingPathComponent("docs/dev/snapshots.tsv"), encoding: .utf8)
+        let listed = table.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }.compactMap { line -> String? in
+            let columns = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard columns.count > 1 else { return nil }
+            let name = columns[1].trimmingCharacters(in: .whitespaces)
+            return name.isEmpty || name == "-" ? nil : name
+        }
+        let registered = SnapshotHarness.allCases.map(\.name)
+        #expect(Set(registered).symmetricDifference(listed).sorted() == [])
+        #expect(registered.count == Set(registered).count)
+    }
+
     @Test("Headless SnapshotHarness renders 1440×900 (2880×1800 @2x) Light and Dark PNGs with lum(light) - lum(dark) >= 20")
     func headlessSnapshotHarnessRendersLightAndDark() async throws {
         let outDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a01-snap-test")
