@@ -210,6 +210,9 @@ private struct Reading {
         return Detail.isTrade(values[place])
     }
 
+    /// `tradeColumns` alone does not say so: the header of the open positions stands there too.
+    private var hasTradeTable: Bool { !tradeLines.isEmpty || tradeColumns.keys.contains(where: Words.trades.contains) }
+
     private mutating func takeInstrument(_ columns: [String], _ values: [String]) {
         guard columns.count == values.count else { return }
         func value(_ words: [String]) -> String? {
@@ -255,7 +258,7 @@ private struct Reading {
 
         let period = value(Words.period, in: about)
         let accounts = try accounts()
-        if !isInKnownWords, tradeColumns.isEmpty {
+        if !isInKnownWords, !hasTradeTable {
             // Without the English title only the table of the trades shows that it is this kind of statement.
             guard title != nil || period != nil || !accounts.isEmpty else { throw .noStatement }
             throw .unknownTable(name: title ?? firstSection)

@@ -247,7 +247,8 @@ struct ActivityStatementReaderTests {
     @Test("The open positions are no trades that could not be read", arguments: [StatementWriter.Language.english, .chinese])
     func openPositions(language: StatementWriter.Language) throws {
         let row = Row(symbol: "NVDA", time: "2026-07-07, 13:38:05", quantity: "10", price: "10")
-        for rows in [[row], []] {
+        // In Chinese only the table of the trades shows which kind of statement it is: see `unknownWords`.
+        for rows in language == .english ? [[row], []] : [[row]] {
             let writer = StatementWriter(language: language, rows: rows)
             #expect(writer.openPositions.contains { $0.contains(",Data,Summary,") } && writer.text.contains("ZZHELD"))
             let statement = try ActivityStatementReader.read(writer.data)
