@@ -61,6 +61,14 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// Shown below the rows while a Return waits for IB, and when IB has refused the search.
+    public private(set) var searchingText: String? {
+        didSet {
+            cardView.searchingText = searchingText
+            needsLayout = true
+        }
+    }
+
     public private(set) var highlightedRowIndex: Int?
 
     /// What the arrow keys or the pointer went to. It stays when IB finds more for the same text.
@@ -128,6 +136,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         let built = Self.buildCandidatesSynchronously(from: store)
         self.rows = built.rows
         self.emptyText = built.emptyText
+        self.searchingText = store.addFieldSearchingText
     }
 
     public func apply(_ vm: WatchlistAddResultsPopoverViewModel) {
@@ -156,8 +165,8 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
             return ([], loc.string("watchlist.typeSymbolPrompt"))
         }
         let top = store.searchWatchlistCandidates(query: q)
-        let firstFree = top.firstIndex { target?.symbols.contains($0.symbol) != true }
-        let items: [AddSymbolCandidateDisplayItem] = top.enumerated().map { idx, m in
+        let highlighted = store.highlightedAddCandidate(top, query: q, target: target)
+        let items: [AddSymbolCandidateDisplayItem] = top.map { m in
             let already = (target?.symbols.contains(m.symbol) == true)
             let kindLabel: String
             switch m.kind {
@@ -171,7 +180,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
                 displayName: already ? loc.format("watchlist.alreadyInList", targetName) : m.name,
                 assetKindLabel: kindLabel,
                 isAlreadyInTargetList: already,
-                isHighlighted: !already && idx == firstFree,
+                isHighlighted: m.symbol == highlighted,
                 tooltip: already ? nil : loc.format("watchlist.addMatchToTip", m.symbol, targetName)
             )
         }
@@ -185,13 +194,14 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
 
     public var preferredCardSize: CGSize {
         let rowSlots = max(1, rows.count)
-        let bodyH: CGFloat = rows.isEmpty ? 36 : (12 + CGFloat(rowSlots) * Self.rowHeight)
+        let bodyH: CGFloat = rows.isEmpty ? 36 : (12 + CGFloat(rowSlots + (searchingText == nil ? 0 : 1)) * Self.rowHeight)
         // The longest name is readable whole, up to a width that still looks like a popover (A21).
         let needed = rows.map { row in
             let tag = KeelTagView.measuredSize(for: KeelTagModel(text: row.assetKindLabel, tone: .neutral, isCompact: false)).width
             return KeelTypography.measureSingleLine(row.displayName, font: AddSymbolPopoverCardView.nameFont).width + tag + 94
         }.max() ?? 0
-        return CGSize(width: min(440, max(Self.preferredWidth, ceil(needed))), height: bodyH)
+        let line = KeelTypography.measureSingleLine((rows.isEmpty ? emptyText : searchingText) ?? "", font: KeelTypography.font(.body, tabularDigits: false)).width + 30
+        return CGSize(width: min(440, max(Self.preferredWidth, ceil(max(needed, line)))), height: bodyH)
     }
 
     /// Places the `300 pt` results card `6 pt` below `anchor` (in `windowBounds`) keeping it inside the window.
@@ -238,6 +248,11 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         return rows.first(where: { !$0.isAlreadyInTargetList })?.symbol
     }
 
+    /// The row that an arrow key or the pointer has chosen for the text that stands in the field now.
+    public var pointedCandidateSymbol: String? {
+        shownQuery == store.watchlistUIState.addQuery ? pointedSymbol : nil
+    }
+
     /// The field stands behind this view: a click in it goes to its text.
     override public func hitTest(_ point: NSPoint) -> NSView? {
         let own = convert(point, from: superview)
@@ -271,6 +286,10 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
     }
 
     var highlightedRowIndex: Int? {
+        didSet { needsDisplay = true }
+    }
+
+    var searchingText: String? {
         didSet { needsDisplay = true }
     }
 
@@ -330,7 +349,7 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         for (idx, row) in rows.enumerated() where rowRect(at: idx).contains(pt) {
-            if !row.isAlreadyInTargetList {
+            if !row.isAlreadyInTargetList, highlightedRowIndex != idx {
                 onPointAt?(idx)
             }
             toolTip = row.tooltip
@@ -373,6 +392,15 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
 
         let symFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false)
         let nameFont = Self.nameFont
+        if let searchingText {
+            KeelTypography.drawSingleLine(
+                searchingText,
+                in: rowRect(at: rows.count).insetBy(dx: 8, dy: 0),
+                font: KeelTypography.font(.body, tabularDigits: false),
+                color: theme.glassSecondaryInk,
+                alignment: .left
+            )
+        }
 
         for (idx, row) in rows.enumerated() {
             let rBox = rowRect(at: idx)

@@ -24,6 +24,7 @@ final class AuxiliaryWindow: KeelWindow {
         default:
             break
         }
+        answers?.heldReturn.end(at: event)
         switch event.type {
         case .keyDown:
             // In the order in which they were pressed (`KeyAnswers`), like the keys of the main window.
@@ -40,6 +41,12 @@ final class AuxiliaryWindow: KeelWindow {
     }
 
     private func deliver(_ event: NSEvent) { super.sendEvent(event) }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // A shortcut ends it like every other key.
+        if event.type == .keyDown { answers?.heldReturn.end() }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func performClose(_ sender: Any?) {
         if closeInnermost?() == true { return }
@@ -202,6 +209,7 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let id = windows.first(where: { $0.value === notification.object as? NSWindow })?.key else { return }
         shownIds.remove(id)
+        store.heldReturn.end()
         contents.first { $0.id == id }?.onClosed()
         store.closeAuxiliaryWindow(id)
     }

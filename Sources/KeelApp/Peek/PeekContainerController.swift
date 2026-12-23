@@ -226,6 +226,7 @@ public final class PeekContainerController: NSViewController {
         } else {
             let created = PeekFloatingPanel(contentRect: rect)
             created.onUserActivity = { [weak self] in self?.onUserActivity?() }
+            created.heldReturn = store.heldReturn
             created.onDoubleClickHome = { [weak self] in
                 self?.store.dockPeekHome()
             }

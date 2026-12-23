@@ -44,6 +44,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     private var orderMishap: OrderMishap?
     private var cancelMishaps: [String: CancelMishap] = [:]
+    private var searchManner = SearchManner.atOnce
     private var lateOrder: CheckedContinuation<Bool, Never>?
     private var lostAnswers: [(account: AccountNumber, id: String, isChange: Bool, hasArrived: Bool)] = []
     private var outageLostTick: Int?
@@ -911,8 +912,28 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     public func searchSymbols(query: String) async throws -> [SymbolSearchMatch] {
         catchUpAutomaticClockIfDue()
         try requireConnectedForQuery()
+        switch searchManner {
+        case .atOnce:
+            break
+        case .takes(let duration):
+            try await clock.sleep(for: duration)
+            try requireConnectedForQuery()
+        case .never:
+            try await clock.sleep(for: .seconds(86_400))
+        case .refused(let code, let reason):
+            throw BrokerError.gatewayError(code: code, message: reason)
+        }
         return CanonicalMarket.searchSymbols(query: query)
     }
+
+    /// How symbol searches are answered. A test sets it: a real Gateway takes about a second for each.
+    public enum SearchManner: Sendable, Equatable {
+        case atOnce, never
+        case takes(Duration)
+        case refused(code: Int, reason: String)
+    }
+
+    public func answerSearches(_ manner: SearchManner) { searchManner = manner }
 
     public func contractMetadata(for contract: Contract) async throws -> ContractMetadata {
         catchUpAutomaticClockIfDue()

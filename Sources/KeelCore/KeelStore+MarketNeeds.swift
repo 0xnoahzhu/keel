@@ -270,7 +270,7 @@ extension KeelStore {
         }
         if replayEngine.isReplaying, !isUpdatingMarketNeeds { updatePastNeeds() }
         takeScannerRows()
-        commitAddWhenFound()
+        heldReturn.look()
     }
 
     /// Positions whose beta IB has not given and whose daily bars nobody has asked for.

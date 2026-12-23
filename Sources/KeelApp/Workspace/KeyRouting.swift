@@ -68,6 +68,9 @@ final class KeyRouter {
         store.keyAnswers.press { [weak self] in self?.decide(event) }
     }
 
+    /// A Return that waits for IB ends with a click. A key ends it in its turn (`KeyAnswers.press`).
+    func endHeldReturn(at event: NSEvent) { store.heldReturn.end(at: event) }
+
     /// `Close Window` with something open over the page.
     func pressEscape() {
         let escape = NSEvent.keyEvent(
@@ -80,6 +83,7 @@ final class KeyRouter {
 
     /// A press with Command or Control, before the views and the menu bar get it. True when it ends here.
     func takeShortcut(_ event: NSEvent) -> Bool {
+        store.heldReturn.end()
         if store.keyAnswers.isAnswering {
             store.keyAnswers.press { [weak self] in
                 guard let self, !self.takeShortcut(event) else { return }
@@ -235,6 +239,7 @@ final class KeyRoutingWindow: KeelWindow {
         default:
             break
         }
+        router?.endHeldReturn(at: event)
         switch event.type {
         case .keyDown:
             if let router { router.take(event) } else { deliver(event) }
@@ -273,6 +278,12 @@ final class KeyRoutingWindow: KeelWindow {
 
     /// Return in such a field.
     override func insertNewline(_ sender: Any?) { router?.fieldPassed() }
+}
+
+extension HeldReturn {
+    func end(at event: NSEvent) {
+        if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) { end() }
+    }
 }
 
 extension NSView {

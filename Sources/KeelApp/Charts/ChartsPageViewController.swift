@@ -213,7 +213,7 @@ public final class ChartsPageViewController: NSViewController {
     private func wireOverlays() {
         addPopover.onQuery = { [weak self] text in self?.store.updateChartsAddSymbolQuery(text) }
         addPopover.onAdd = { [weak self] symbol in self?.perform { _ = await $0.commitChartsAddSymbol(symbol) } }
-        addPopover.onHighlight = { [weak self] index in self?.store.highlightChartsAddSymbol(at: index) }
+        addPopover.onHighlight = { [weak self] symbol in self?.store.highlightChartsAddSymbol(symbol) }
         addPopover.onMoveHighlight = { [weak self] step in self?.perform { await $0.moveChartsAddSymbolHighlight(by: step) } }
         addPopover.onClose = { [weak self] in self?.store.closePopover() }
         menuOverlay.onDismiss = { [weak self] in self?.store.closePopover() }

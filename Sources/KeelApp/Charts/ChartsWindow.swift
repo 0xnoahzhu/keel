@@ -19,6 +19,7 @@ final class ChartsWindow: KeelWindow {
         default:
             break
         }
+        keyAnswers?.heldReturn.end(at: event)
         if event.type == .keyDown, let keyAnswers {
             keyAnswers.press { [weak self] in self?.take(event) }
         } else {

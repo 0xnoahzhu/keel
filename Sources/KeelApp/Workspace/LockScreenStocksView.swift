@@ -441,8 +441,6 @@ public final class LockStocksSearchPopoverContentView: KeelFlippedView, KeelThem
     }
 
     public var onUserActivity: (() -> Void)?
-    /// A stock was added, and the search has closed.
-    var onAdded: (() -> Void)?
 
     public let searchField: KeelSearchField
     private let scrollView = NSScrollView()
@@ -470,14 +468,13 @@ public final class LockStocksSearchPopoverContentView: KeelFlippedView, KeelThem
         searchField.onSubmit = { [weak self] _ in
             guard let self else { return }
             self.onUserActivity?()
-            Task { @MainActor in
-                _ = await self.viewModel.handleSearchKey(KeyInputEvent(key: .return))
-                if !self.viewModel.isSearchOpen { self.onAdded?() }
-            }
+            let viewModel = self.viewModel
+            viewModel.store.keyAnswers.answer { _ = await viewModel.handleSearchKey(KeyInputEvent(key: .return)) }
         }
         searchField.onMoveInResults = { [weak self] step in
-            Task { @MainActor in
-                _ = await self?.viewModel.handleSearchKey(KeyInputEvent(key: step > 0 ? .arrowDown : .arrowUp))
+            guard let viewModel = self?.viewModel else { return true }
+            viewModel.store.keyAnswers.answer {
+                _ = await viewModel.handleSearchKey(KeyInputEvent(key: step > 0 ? .arrowDown : .arrowUp))
             }
             return true
         }
@@ -495,7 +492,7 @@ public final class LockStocksSearchPopoverContentView: KeelFlippedView, KeelThem
             guard let self else { return }
             self.onUserActivity?()
             Task { @MainActor in
-                if await self.viewModel.add(sym) { self.onAdded?() }
+                await self.viewModel.add(sym)
             }
         }
 

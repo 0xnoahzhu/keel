@@ -881,9 +881,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             activeListPane.onArrowInAddField = { [weak self] step in self?.addSymbolPopoverView?.moveHighlight(delta: step) ?? false }
             activeListPane.onCommitInAddField = { [weak self] in
                 guard let self else { return }
-                let chosen = self.addSymbolPopoverView?.highlightedCandidateSymbol
-                Task { @MainActor in
-                    _ = await self.store.commitWatchlistAddSymbol(chosen)
+                self.store.pressReturnInAddField(pointedAt: self.addSymbolPopoverView?.pointedCandidateSymbol) {
                     await activeListPane.refreshAsyncState()
                 }
             }

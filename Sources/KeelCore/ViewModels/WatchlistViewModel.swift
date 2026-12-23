@@ -780,7 +780,7 @@ extension KeelStore {
 
     public func updateWatchlistAddQuery(_ query: String, anchor: OverlayAnchorRect? = nil) {
         watchlistUIState.addQuery = query
-        addWhenFoundQuery = nil
+        heldReturn.end()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         _ = market.search(trimmed)
         if !trimmed.isEmpty {
@@ -793,15 +793,50 @@ extension KeelStore {
 
     public func closeWatchlistAddSymbolField() {
         guard watchlistUIState.isAddFieldActive else { return }
+        heldReturn.end()
         watchlistUIState.isAddFieldActive = false
         watchlistUIState.addQuery = ""
         closeT16PopoverIfMatching(WatchlistAddResultsPopoverViewModel.popoverId)
         setTextInputFocused(false)
     }
 
-    /// Adds `symbol` (or the first free search match on `Return`) to the target user list while keeping the add field open for the next symbol (`ANSWERS.md`).
+    /// Return in the add field. What it takes is decided now: an answer or a refusal that comes a moment later changes nothing.
+    /// - Parameter pointedAt: the row to which an arrow key or the pointer has moved the highlight.
+    public func pressReturnInAddField(pointedAt: String?, thenRefresh refresh: @escaping @MainActor () async -> Void) {
+        guard let symbol = symbolForReturn(pointedAt: pointedAt) else { return }
+        keyAnswers.answer { [weak self] in
+            _ = await self?.commitWatchlistAddSymbol(symbol)
+            await refresh()
+        }
+    }
+
+    /// What Return takes in the add field (`ReturnInField`); nil when it takes nothing or waits for IB.
+    private func symbolForReturn(pointedAt: String? = nil) -> String? {
+        let current = watchlists.first(where: { $0.id == selectedWatchlistId })
+        let target = (current?.canEditSymbols == true ? current : nil) ?? watchlists.first(where: { $0.canEditSymbols && !$0.isHidden })
+        let typed = typedAddQuery
+        let rows = returnRows(searchWatchlistCandidates(query: typed), in: target)
+        let answer = searchAnswer(for: typed, hasRows: !rows.isEmpty)
+        switch ReturnInField.outcome(typed: typed, rows: rows, pointedAt: pointedAt, answer: answer) {
+        case .take(let symbol):
+            return symbol
+        case .wait:
+            holdReturn(
+                in: .list,
+                stands: { [weak self] in self?.watchlistUIState.isAddFieldActive == true && self?.typedAddQuery == typed },
+                answer: { [weak self] in self?.searchAnswer(for: typed) ?? .refused },
+                take: { [weak self] in _ = await self?.commitWatchlistAddSymbol() }
+            )
+            return nil
+        case .nothing:
+            return nil
+        }
+    }
+
+    /// Adds `symbol`, or what Return takes, to the target user list while keeping the add field open for the next symbol (`ANSWERS.md`).
     @discardableResult
     public func commitWatchlistAddSymbol(_ explicitSymbol: String? = nil) async -> Bool {
+        guard let chosenSymbol = explicitSymbol ?? symbolForReturn() else { return false }
         guard let snap = try? await watchlistStore.snapshot() else { return false }
         let current = snap.lists.first(where: { $0.id == snap.selectedListId })
         let target = (current?.canEditSymbols == true ? current : nil)
@@ -809,17 +844,6 @@ extension KeelStore {
         guard let target else { return false }
 
         let matches = searchWatchlistCandidates(query: watchlistUIState.addQuery)
-        let chosenSymbol: String
-        if let explicitSymbol {
-            chosenSymbol = explicitSymbol
-        } else if let match = matches.first(where: { !target.symbols.contains($0.symbol) }) {
-            chosenSymbol = match.symbol
-        } else {
-            // Return before IB has answered: the symbol is added when the answer arrives, if the text still stands.
-            let query = watchlistUIState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-            if matches.isEmpty, !query.isEmpty, case .waiting = market.search(query) { addWhenFoundQuery = query }
-            return false
-        }
         if let found = matches.first(where: { $0.symbol == chosenSymbol })?.contract {
             registerT16Contract(found)
             market.registerKnownContracts([found])
@@ -828,7 +852,6 @@ extension KeelStore {
         guard (try? await watchlistStore.addSymbol(chosenSymbol, toListId: target.id)) != nil else {
             return false
         }
-        addWhenFoundQuery = nil
         if let contract = knownContract(forSymbol: chosenSymbol) {
             await askForQuote(of: contract)
         }
@@ -838,6 +861,8 @@ extension KeelStore {
         await refreshT16UndoAndWatchlists()
         return true
     }
+
+    var typedAddQuery: String { watchlistUIState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     // MARK: - Taking Symbols Out of a List
 
@@ -1439,7 +1464,7 @@ extension KeelStore {
             .sorted { (rank($0.symbol), $0.symbol) < (rank($1.symbol), $1.symbol) }
         let known = Set(matches.map(\.symbol))
         matches += (market.searchReading(rawQuery).value ?? []).filter { !known.contains($0.symbol) }
-        return Array(matches.prefix(max(1, limit)))
+        return ReturnInField.firstRows(matches, max(1, limit), typed: rawQuery, symbol: \.symbol)
     }
 
     /// What a list says while it has no row: how to fill it, or that the scan is on its way or refused.
@@ -1462,28 +1487,6 @@ extension KeelStore {
         case .refused(let error): return refusalSentence(error)
         case .ready: return localizer.format("watchlist.noMatchQuery", query)
         }
-    }
-
-    /// Adds the symbol that was asked for with Return before IB had answered.
-    internal func commitAddWhenFound() {
-        commitChartsAddWhenFound()
-        guard let query = addWhenFoundQuery else { return }
-        if case .waiting = market.searchReading(query) { return }
-        addWhenFoundQuery = nil
-        guard query == watchlistUIState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-        market.track { [weak self] in _ = await self?.commitWatchlistAddSymbol() }
-    }
-
-    private func commitChartsAddWhenFound() {
-        guard let query = chartsAddWhenFoundQuery else { return }
-        let answer = market.searchReading(query)
-        if case .waiting = answer { return }
-        chartsAddWhenFoundQuery = nil
-        let symbol = query.uppercased()
-        guard query == chartsGridState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines),
-              overlays.popover?.id == ChartsAddSymbolPopoverViewModel.popoverId,
-              answer.value?.contains(where: { $0.symbol == symbol && $0.kind != .option }) == true else { return }
-        market.track { [weak self] in _ = await self?.commitChartsAddSymbol(symbol) }
     }
 
     /// Takes the answers of the scanner lists: the rows with their figures, and the symbols as members of the list.
@@ -2116,10 +2119,8 @@ extension KeelStore {
         }
 
         let matches = searchWatchlistCandidates(query: q, limit: 8)
-        let firstFreeIdx = matches.firstIndex { match in
-            target?.symbols.contains(match.symbol) != true
-        }
-        let rows: [WatchlistAddCandidateRowViewModel] = matches.enumerated().map { idx, m in
+        let highlighted = highlightedAddCandidate(matches, query: q, target: target)
+        let rows: [WatchlistAddCandidateRowViewModel] = matches.map { m in
             let already = (target?.symbols.contains(m.symbol) == true)
             let kindLabel: String
             switch m.kind {
@@ -2134,7 +2135,7 @@ extension KeelStore {
                 displayName: already ? localizer.format("watchlist.alreadyInList", targetName ?? "") : m.name,
                 assetKindLabel: kindLabel,
                 isAlreadyInTargetList: already,
-                isHighlighted: !already && idx == firstFreeIdx,
+                isHighlighted: m.symbol == highlighted,
                 tooltip: already ? nil : localizer.format("watchlist.addMatchToTip", m.symbol, targetName ?? "")
             )
         }

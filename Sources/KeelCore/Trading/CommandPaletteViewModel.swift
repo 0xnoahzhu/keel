@@ -155,9 +155,16 @@ public struct CommandPaletteViewModel: Sendable {
     public private(set) var query: String
     public private(set) var recents: [PaletteRecent]
     public private(set) var highlighted = 0
+    /// The row to which an arrow key or the pointer has moved the highlight since the last letter.
+    private var pointedAt: String?
     public private(set) var groups: [PaletteGroup] = []
     /// What IB found for the typed text, beside the symbols Keel knows.
     private var matches: [SymbolSearchMatch] = []
+    /// How IB stands to the typed text.
+    private var answer = ReturnInField.Answer.ready
+    private var refusal: BrokerError?
+    /// Return was pressed before IB had answered: the panel says that Keel is still searching.
+    public var isReturnHeld = false
 
     public init(environment: PaletteEnvironment, query: String = "", recents: [PaletteRecent] = []) {
         self.environment = environment
@@ -171,8 +178,10 @@ public struct CommandPaletteViewModel: Sendable {
     public mutating func type(_ text: String) {
         guard text != query else { return }
         query = text
-        highlighted = 0
+        pointedAt = nil
         matches = []
+        answer = .ready
+        refusal = nil
         rebuild()
     }
 
@@ -189,10 +198,13 @@ public struct CommandPaletteViewModel: Sendable {
         return contract
     }
 
-    /// The text IB is asked about: a symbol or a company name. Nil for an order, a time and an empty field.
+    /// The text IB is asked about: a symbol or a company name, and the symbol of a typed order that Keel does not know. Nil
+    /// for every other order, a time and an empty field.
     public var searchText: String? {
         let text = trimmedQuery
-        guard !text.isEmpty, typedTime(text) == nil, typedOrder(text) == nil, Self.alertSymbol(in: text) == nil else { return nil }
+        guard !text.isEmpty, typedTime(text) == nil else { return nil }
+        if let order = typedOrder(text) { return order.contract == nil && !order.symbol.isEmpty ? order.symbol : nil }
+        guard Self.alertSymbol(in: text) == nil else { return nil }
         return Self.symbolPart(of: text)
     }
 
@@ -200,7 +212,27 @@ public struct CommandPaletteViewModel: Sendable {
     public mutating func receive(matches found: [SymbolSearchMatch], for text: String) {
         guard text == searchText else { return }
         matches = found
+        answer = .ready
+        refusal = nil
         rebuild()
+    }
+
+    /// How the search for `text` stands: on its way, answered or refused.
+    public mutating func receive(_ reading: MarketReading<[SymbolSearchMatch]>, for text: String) {
+        switch reading {
+        case .ready(let found, _):
+            receive(matches: found, for: text)
+        case .waiting where text == searchText:
+            answer = .waiting
+            refusal = nil
+            rebuild()
+        case .refused(let error) where text == searchText:
+            answer = .refused
+            refusal = error
+            rebuild()
+        default:
+            break
+        }
     }
 
     public var rows: [PaletteRow] { groups.flatMap(\.rows) }
@@ -208,22 +240,26 @@ public struct CommandPaletteViewModel: Sendable {
 
     /// The pointer or VoiceOver moved to a row.
     public mutating func highlight(_ rowId: String) {
-        guard let index = rows.firstIndex(where: { $0.id == rowId }) else { return }
+        guard rowId != highlightedRow?.id, let index = rows.firstIndex(where: { $0.id == rowId }) else { return }
         highlighted = index
+        pointedAt = rowId
     }
 
     public mutating func moveHighlight(by step: Int) {
         let count = rows.count
         guard count > 0 else { return }
         highlighted = ((highlighted + step) % count + count) % count
+        pointedAt = rows[highlighted].id
     }
 
     public enum KeyOutcome: Sendable, Hashable {
         case ignored, handled, close
+        /// Return came before IB had answered: it counts when the answer is there.
+        case wait
         case perform(PaletteAction)
     }
 
-    /// ↑ and ↓ go round, Return runs the highlighted row, Esc closes. Return on a typed order opens the order window with
+    /// ↑ and ↓ go round, Return runs what `ReturnInField` says, Esc closes. Return on a typed order opens the order window with
     /// it: an order is never sent from here.
     public mutating func handleKey(_ event: KeyInputEvent) -> KeyOutcome {
         guard event.modifiers.isEmpty else { return .ignored }
@@ -235,12 +271,53 @@ public struct CommandPaletteViewModel: Sendable {
             moveHighlight(by: -1)
             return .handled
         case .return:
-            guard let row = highlightedRow, let action = choose(row) else { return .handled }
-            return .perform(action)
+            return takeReturn()
         case .escape:
             return .close
         default:
             return .ignored
+        }
+    }
+
+    /// What Return does now.
+    public mutating func takeReturn() -> KeyOutcome {
+        let outcome = ReturnInField.outcome(typed: typedForReturn, rows: returnRows, pointedAt: pointedAt, answer: returnAnswer)
+        switch outcome {
+        case .wait:
+            return .wait
+        case .take(let id):
+            guard let row = rows.first(where: { $0.id == id }), let action = choose(row) else { return .handled }
+            return .perform(action)
+        case .nothing:
+            return .handled
+        }
+    }
+
+    /// The highlight goes back to what the text says: the arrow keys and the pointer count only until Return is pressed.
+    public mutating func forgetPointedRow() {
+        pointedAt = nil
+        rebuild()
+    }
+
+    /// Whether Return has to wait. A typed order can need more than the name of its symbol: without a price Keel may not know
+    /// what the line means.
+    public var returnAnswer: ReturnInField.Answer {
+        if answer == .ready, let row = rows.first, row.order != nil, !row.isEnabled, contractWithoutPrice != nil { return .waiting }
+        return answer
+    }
+
+    /// A path says more than its symbol; one that is not complete yet ("mu/") still means the symbol.
+    private var typedForReturn: String {
+        let text = trimmedQuery
+        return rows.contains { $0.order != nil || $0.id.hasPrefix("path-") } ? text : Self.symbolPart(of: text)
+    }
+
+    /// An order, a time and a path say themselves what they mean: their row stands for the whole text.
+    private var returnRows: [ReturnInField.Row] {
+        let isWaiting = returnAnswer == .waiting
+        return rows.map { row in
+            let isWhole = (row.order != nil && !isWaiting) || row.id == "time" || row.id.hasPrefix("path-")
+            return .init(id: row.id, symbol: isWhole ? typedForReturn : row.symbol, canBeTaken: row.isEnabled)
         }
     }
 
@@ -279,8 +356,22 @@ public struct CommandPaletteViewModel: Sendable {
 
     /// Shown instead of the rows when nothing fits.
     public var emptyText: String? {
-        trimmedQuery.isEmpty || !groups.isEmpty ? nil : t("palette.empty", trimmedQuery)
+        guard !trimmedQuery.isEmpty, groups.isEmpty else { return nil }
+        if answer == .waiting { return t("watchlist.searchingIB") }
+        if let refusal { return environment.localizer.refusalSentence(refusal, now: environment.now) }
+        return t("palette.empty", trimmedQuery)
     }
+
+    /// Below the rows: that Keel is still searching while a Return waits for IB, or why IB did not answer.
+    public var searchingText: String? {
+        guard !groups.isEmpty else { return nil }
+        if isReturnHeld { return t("watchlist.searchingIB") }
+        guard let refusal, refusal != .notConnected else { return nil }
+        return environment.localizer.refusalSentence(refusal, now: environment.now)
+    }
+
+    /// The connection was away when the text was typed.
+    public var wasNotAsked: Bool { refusal == .notConnected }
 
     // MARK: Helpers
 
@@ -299,7 +390,10 @@ public struct CommandPaletteViewModel: Sendable {
 extension CommandPaletteViewModel {
     private mutating func rebuild() {
         groups = makeGroups()
-        highlighted = min(highlighted, max(0, rows.count - 1))
+        let rows = rows
+        if let pointedAt, !rows.contains(where: { $0.id == pointedAt }) { self.pointedAt = nil }
+        let id = ReturnInField.highlight(typed: typedForReturn, rows: returnRows, pointedAt: pointedAt)
+        highlighted = rows.firstIndex { $0.id == id } ?? 0
     }
 
     private func group(_ id: PaletteGroupId, _ rows: [PaletteRow]) -> PaletteGroup? {
@@ -393,7 +487,9 @@ extension CommandPaletteViewModel {
     private func orderRow(_ command: ParsedCommand) -> PaletteRow {
         let blocks = command.diagnostics.filter { $0.level == .block }
         let others = command.diagnostics.filter { $0.level != .block }
-        let texts = blocks.map { ($0.level, $0.text) }
+        // Not unknown, only not named yet.
+        let isAsked = command.contract == nil && answer == .waiting
+        let texts = (isAsked ? [] : blocks.map { ($0.level, $0.text) })
             + others.map { ($0.level, $0.text) }
             + command.defaults.map { (OrderDiagnosticLevel.info, $0) }
         let draft = command.isValid && blocks.isEmpty ? command.draft : nil
@@ -406,7 +502,8 @@ extension CommandPaletteViewModel {
             sideText: closesNothing ? t("palette.order.closeWord") : t(command.side == .buy ? "ticket.side.buy" : "ticket.side.sell"),
             summary: summary(command),
             facts: command.draft == nil ? [] : facts(command),
-            lines: texts.enumerated().map { PaletteLine(id: $0.offset, level: $0.element.0, text: phrases.text($0.element.1)) },
+            lines: (isAsked ? [PaletteLine(id: -1, level: .info, text: t("watchlist.searchingIB"))] : [])
+                + texts.enumerated().map { PaletteLine(id: $0.offset, level: $0.element.0, text: phrases.text($0.element.1)) },
             note: t("palette.order.nothingSent"),
             buttons: draft.map { draft in
                 [
@@ -421,7 +518,7 @@ extension CommandPaletteViewModel {
             } ?? []
         )
         row.action = ticket
-        row.disabledReason = ticket == nil ? blocks.first.map { phrases.text($0.text) } : nil
+        row.disabledReason = ticket != nil ? nil : isAsked ? t("watchlist.searchingIB") : blocks.first.map { phrases.text($0.text) }
         return row
     }
 
@@ -522,7 +619,7 @@ extension CommandPaletteViewModel {
             .sorted { ($0.1, $0.2) < ($1.1, $1.2) }
             .map(\.0)
         let found = matches.map(\.contract).filter { $0.kind != .option && !ids.contains($0.id) }
-        return (ranked + found).prefix(Self.maximumMatches).map { symbolRow($0) }
+        return ReturnInField.firstRows(ranked + found, Self.maximumMatches, typed: query, symbol: \.symbol).map { symbolRow($0) }
     }
 
     private func symbolRow(_ contract: Contract) -> PaletteRow {
@@ -624,7 +721,7 @@ extension CommandPaletteViewModel {
             rows.append(row)
         }
         if let match = text.wholeMatch(of: #/([a-z.]+)/(options|charts?)/#),
-           let contract = environment.contracts.first(where: { $0.kind != .option && $0.symbol.lowercased() == match.1 }) {
+           let contract = universe.first(where: { $0.symbol.lowercased() == match.1 }) {
             let isChain = match.2 == "options"
             var row = PaletteRow(
                 id: "path-\(contract.id)",

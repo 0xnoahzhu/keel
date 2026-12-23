@@ -487,7 +487,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         let content = LockStocksSearchPopoverContentView(viewModel: viewModel.lockStocks, theme: theme)
         content.onUserActivity = { [weak self] in self?.onUserActivity?() }
         // The stock that was added is selected in the list, where Delete takes it out again.
-        content.onAdded = { [weak self] in self?.lockScreenStocksView?.listBoxView.takeKeyboard() }
+        viewModel.lockStocks.onAdded = { [weak self] in self?.lockScreenStocksView?.listBoxView.takeKeyboard() }
         let pop = KeelPopoverView(
             contentView: content,
             contentInsets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10),

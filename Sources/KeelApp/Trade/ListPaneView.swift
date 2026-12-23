@@ -722,10 +722,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                             if let onCommitInAddField = self.onCommitInAddField {
                                 onCommitInAddField()
                             } else {
-                                Task { @MainActor in
-                                    _ = await self.store.commitWatchlistAddSymbol()
-                                    await self.refreshAsyncState()
-                                }
+                                self.store.pressReturnInAddField(pointedAt: nil) { await self.refreshAsyncState() }
                             }
                         },
                         onCancel: { [weak self] in

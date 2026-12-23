@@ -158,7 +158,6 @@ public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
     public var arrangeMode: GridArrangeMode
     public var syncedCrosshairTime: SyncedCrosshairMoment?
     public var addQuery: String
-    public var addHighlightedIndex: Int
     public var renamingSetId: String?
     public var setRenameText: String
     public var pendingDeleteSetId: String?
@@ -185,7 +184,6 @@ public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
         arrangeMode: GridArrangeMode = .myOrder,
         syncedCrosshairTime: SyncedCrosshairMoment? = nil,
         addQuery: String = "",
-        addHighlightedIndex: Int = 0,
         renamingSetId: String? = nil,
         setRenameText: String = "",
         pendingDeleteSetId: String? = nil,
@@ -205,7 +203,6 @@ public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
         self.arrangeMode = arrangeMode
         self.syncedCrosshairTime = syncedCrosshairTime
         self.addQuery = addQuery
-        self.addHighlightedIndex = addHighlightedIndex
         self.renamingSetId = renamingSetId
         self.setRenameText = setRenameText
         self.pendingDeleteSetId = pendingDeleteSetId
@@ -881,50 +878,59 @@ extension KeelStore {
         let vm = await chartsGridViewModel()
         guard vm.canAddSymbol else { return false }
         chartsGridState.addQuery = ""
-        chartsGridState.addHighlightedIndex = 0
+        chartsAddPointedSymbol = nil
         openT16Popover(ChartsAddSymbolPopoverViewModel.popoverId, anchor: anchor)
         return true
     }
 
     public func updateChartsAddSymbolQuery(_ query: String) {
         chartsGridState.addQuery = query
-        chartsGridState.addHighlightedIndex = 0
-        chartsAddWhenFoundQuery = nil
+        chartsAddPointedSymbol = nil
+        heldReturn.end()
         market.search(query)
         notifyT16StateChanged()
     }
 
     public func moveChartsAddSymbolHighlight(by delta: Int) async {
-        let vm = await chartsGridViewModel()
-        let count = vm.addPopover.candidates.count
-        guard count > 0 else { return }
-        chartsGridState.addHighlightedIndex = max(0, min(count - 1, chartsGridState.addHighlightedIndex + delta))
+        let candidates = await chartsGridViewModel().addPopover.candidates
+        guard !candidates.isEmpty else { return }
+        // Nothing is highlighted while the typed symbol is in the set already: the first step goes to the first row.
+        let index = candidates.firstIndex(where: \.isHighlighted).map { $0 + delta } ?? 0
+        chartsAddPointedSymbol = candidates[max(0, min(candidates.count - 1, index))].symbol
         notifyT16StateChanged()
     }
 
-    /// Adds `symbol` (or the highlighted search match on `Return`) to the active `Charts` set, enforcing the `16`-symbol cap and keeping the popover open (`grid.js` `addSym`).
+    /// Adds `symbol`, or what `Return` takes (`ReturnInField`), to the active `Charts` set, enforcing the `16`-symbol cap and keeping the popover open (`grid.js` `addSym`).
     @discardableResult
     public func commitChartsAddSymbol(_ explicitSymbol: String? = nil) async -> Bool {
         let vm = await chartsGridViewModel()
         guard let setId = vm.activeSetId, vm.canAddSymbol else { return false }
 
-        let targetSymbol: String?
+        let chosen: String
         if let explicitSymbol {
-            targetSymbol = explicitSymbol
+            chosen = explicitSymbol
         } else {
-            let candidates = vm.addPopover.candidates
-            if candidates.indices.contains(chartsGridState.addHighlightedIndex),
-               !candidates[chartsGridState.addHighlightedIndex].isAlreadyInSet {
-                targetSymbol = candidates[chartsGridState.addHighlightedIndex].symbol
-            } else {
-                targetSymbol = candidates.first(where: { !$0.isAlreadyInSet })?.symbol
+            let typed = typedChartsAddQuery
+            let rows = vm.addPopover.candidates.map {
+                ReturnInField.Row(id: $0.symbol, symbol: $0.symbol, canBeTaken: !$0.isAlreadyInSet)
             }
-        }
-        guard let chosen = targetSymbol else {
-            // Return before IB has answered: the typed symbol is added when the answer names it, if the text still stands.
-            let query = chartsGridState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-            if explicitSymbol == nil, !query.isEmpty, case .waiting = market.searchReading(query) { chartsAddWhenFoundQuery = query }
-            return false
+            let answer = searchAnswer(for: typed, hasRows: !rows.isEmpty)
+            switch ReturnInField.outcome(typed: typed, rows: rows, pointedAt: chartsAddPointedSymbol, answer: answer) {
+            case .take(let symbol):
+                chosen = symbol
+            case .wait:
+                holdReturn(
+                    in: .charts,
+                    stands: { [weak self] in
+                        self?.overlays.popover?.id == ChartsAddSymbolPopoverViewModel.popoverId && self?.typedChartsAddQuery == typed
+                    },
+                    answer: { [weak self] in self?.searchAnswer(for: typed) ?? .refused },
+                    take: { [weak self] in _ = await self?.commitChartsAddSymbol() }
+                )
+                return false
+            case .nothing:
+                return false
+            }
         }
 
         guard (try? await watchlistStore.addSymbol(
@@ -937,10 +943,12 @@ extension KeelStore {
         // The new tile asks for its own quote and bars as soon as it is drawn.
         if let contract = market.knownContract(chosen) { registerT16Contract(contract) }
         chartsGridState.addQuery = ""
-        chartsGridState.addHighlightedIndex = 0
+        chartsAddPointedSymbol = nil
         await refreshT16UndoAndWatchlists()
         return true
     }
+
+    private var typedChartsAddQuery: String { chartsGridState.addQuery.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     @discardableResult
     public func removeSymbolFromActiveChartsSet(_ rawSymbol: String) async -> Bool {
@@ -1678,9 +1686,13 @@ extension KeelStore {
         case .refused(let error): statusText = refusalText(for: error)
         }
 
-        let hi = min(chartsGridState.addHighlightedIndex, max(0, matches.count - 1))
+        let highlighted = ReturnInField.highlight(
+            typed: trimmed,
+            rows: matches.map { .init(id: $0.symbol, symbol: $0.symbol, canBeTaken: !existingSymbols.contains($0.symbol)) },
+            pointedAt: chartsAddPointedSymbol
+        )
         let setName = activeSet?.localizedDisplayName(using: localizer) ?? localizer.string("charts.theSet")
-        let rows: [ChartsAddSymbolCandidateViewModel] = matches.enumerated().map { idx, inst in
+        let rows: [ChartsAddSymbolCandidateViewModel] = matches.map { inst in
             let inSet = existingSymbols.contains(inst.symbol)
             let kindLabel: String
             switch inst.kind {
@@ -1694,7 +1706,7 @@ extension KeelStore {
                 name: inst.name,
                 kindLabel: kindLabel,
                 isAlreadyInSet: inSet,
-                isHighlighted: idx == hi,
+                isHighlighted: inst.symbol == highlighted,
                 tooltip: inSet
                     ? localizer.format("watchlist.alreadyInList", setName)
                     : localizer.format("watchlist.addMatchToTip", inst.symbol, setName)
@@ -1938,9 +1950,9 @@ extension KeelStore {
     }
 
     /// The pointer is on this row of the symbols found.
-    public func highlightChartsAddSymbol(at index: Int) {
-        guard chartsGridState.addHighlightedIndex != index else { return }
-        chartsGridState.addHighlightedIndex = index
+    public func highlightChartsAddSymbol(_ symbol: String) {
+        guard chartsAddPointedSymbol != symbol else { return }
+        chartsAddPointedSymbol = symbol
         notifyT16StateChanged()
     }
 

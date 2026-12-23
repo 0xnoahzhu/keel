@@ -32,9 +32,9 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
     }
 
     var onQuery: ((String) -> Void)?
-    /// Adds this symbol, or the highlighted one when nil (Return).
+    /// Adds this symbol, or what Return takes when nil.
     var onAdd: ((String?) -> Void)?
-    var onHighlight: ((Int) -> Void)?
+    var onHighlight: ((String) -> Void)?
     var onMoveHighlight: ((Int) -> Void)?
     /// A click outside. Escape is answered by the store, which closes one layer at a time.
     var onClose: (() -> Void)?
@@ -74,7 +74,7 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
             return true
         }
         resultsView.onAdd = { [weak self] symbol in self?.onAdd?(symbol) }
-        resultsView.onHighlight = { [weak self] index in self?.onHighlight?(index) }
+        resultsView.onHighlight = { [weak self] symbol in self?.onHighlight?(symbol) }
         applyViewModel()
     }
 
@@ -147,7 +147,7 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
     }
 
     var onAdd: ((String) -> Void)?
-    var onHighlight: ((Int) -> Void)?
+    var onHighlight: ((String) -> Void)?
     private var trackingAreaRef: NSTrackingArea?
     private static var messageFont: NSFont { KeelTypography.systemFont(ofSize: 12) }
 
@@ -203,7 +203,7 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
             return
         }
         toolTip = candidates[index].tooltip
-        if !candidates[index].isHighlighted { onHighlight?(index) }
+        if !candidates[index].isHighlighted { onHighlight?(candidates[index].symbol) }
     }
 
     override func mouseDown(with event: NSEvent) {

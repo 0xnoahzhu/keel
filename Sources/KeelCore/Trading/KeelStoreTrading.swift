@@ -857,11 +857,6 @@ extension KeelStore {
         await askForQuote(of: contract)
     }
 
-    /// IBKR's symbol search, for symbols the app does not know yet.
-    public func searchSymbols(_ query: String) async -> [SymbolSearchMatch] {
-        (try? await broker.searchSymbols(query: query)) ?? []
-    }
-
     /// Does what was chosen in the palette and closes it. No choice sends an order: a typed one goes to the review.
     @discardableResult
     public func perform(_ action: PaletteAction, recents: [PaletteRecent]) async -> Bool {
@@ -870,8 +865,10 @@ extension KeelStore {
         if let popover = overlays.popover, popover.id == "palette" { togglePopover(popover.id, anchor: popover.anchor) }
         switch action {
         case .openTicket(let draft):
+            addKnownContract(draft.contract)
             return await openOrderTicket(draft: draft, reviews: false)
         case .reviewOrder(let draft):
+            addKnownContract(draft.contract)
             return await openOrderTicket(draft: draft, reviews: true)
         case .trade(let contract, let side):
             return await openOrderTicket(for: contract, side: side)

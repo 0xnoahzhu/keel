@@ -499,10 +499,8 @@ public final class KeelStore {
     /// What the list on screen shows without scrolling (`setListRowsInSight`).
     internal var listRowsInSight: [String] = []
     internal var isUpdatingMarketNeeds: Bool = false
-    /// Text of the add field that was sent with Return before IB had answered.
-    internal var addWhenFoundQuery: String?
-    /// The same for Add Symbol of the Charts page.
-    internal var chartsAddWhenFoundQuery: String?
+    /// The symbol in Add Symbol of the Charts page to which the arrow keys or the pointer have moved the highlight.
+    internal var chartsAddPointedSymbol: String?
     internal var pastQuotes: [String: (version: UInt64, moment: ReplayMoment, quote: Quote?)] = [:]
     /// Tests and snapshots with an answering broker read what `start()` asked for as soon as it returns.
     internal var waitsForFirstAnswers: Bool = false
@@ -857,8 +855,8 @@ public final class KeelStore {
         nextAlertBarRequests = [:]
         await restartAlertWatch()
         symbolsWithoutContract = []
-        addWhenFoundQuery = nil
-        chartsAddWhenFoundQuery = nil
+        heldReturn.end()
+        chartsAddPointedSymbol = nil
         pastQuotes = [:]
         cachedPositionRowsEntry = nil
         cachedMarketStripEntry = nil
@@ -1282,6 +1280,7 @@ public final class KeelStore {
             return false
         }
 
+        heldReturn.end()
         // Close transient menus on command invocation.
         overlays.openMenuId = nil
         overlays.contextMenu = nil
@@ -2617,6 +2616,7 @@ public final class KeelStore {
             openSettings(pane: .privacyAndSecurity)
             return false
         }
+        heldReturn.end()
         heldConfirmationAlertWhileLocked = overlays.confirmationAlert
         overlays.openMenuId = nil
         overlays.contextMenu = nil
@@ -2919,6 +2919,7 @@ public final class KeelStore {
             }
             if !newState.isConnected { ordersAreAnswered() }
             connectionState = newState
+            if !newState.isConnected { heldReturn.end() }
             _ = try? await lockSymbolList.setGatewayConnected(newState.isConnected)
             if wasConnected && !newState.isConnected {
                 let lostDate: Date
@@ -4637,6 +4638,7 @@ public final class KeelStore {
             self.recordCollectedNumberChange()
         }
         market.quoteWasReleased = { [weak self] in self?.quoteWasReleased($0) }
+        wireHeldReturn()
         market.eventFlushHook = { [weak self] in
             await self?.flushBrokerEvents()
         }

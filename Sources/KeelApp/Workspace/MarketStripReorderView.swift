@@ -100,7 +100,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         symbolField.onCommit = { [weak self] _ in
             guard let self else { return }
             self.onUserActivity?()
-            Task { @MainActor in
+            self.viewModel.store.keyAnswers.answer {
                 _ = await self.viewModel.addStripSymbol()
             }
         }

@@ -368,18 +368,18 @@ struct UsingChartsTests {
         }
     }
 
-    @Test("A47 point 7: Return pressed before the search has answered adds the symbol when the answer names it, and no other")
+    @Test("A47 point 7: Return pressed before the search has answered adds the symbol when the answer names it, or else the first one found")
     func returnBeforeTheAnswer() async throws {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Charts")
-            for (typed, isAdded) in [("AVG", false), ("AVGO", true)] {
+            for (typed, added) in [("AVG", "AVGO"), ("INTC", "INTC")] {
                 let before = user.symbolsOfCharts
                 try await user.click(.named("Add Symbol"))
                 #expect(await user.nowSees(.kind(ChartsAddSymbolPopover.self)))
                 await user.pressQuickly(typed.map { (Key($0), .shift) } + [(.return, [])])
                 await user.waits(.seconds(2))
-                #expect(user.symbolsOfCharts == before + (isAdded ? [typed] : []))
-                if !isAdded { await user.press(.escape) }
+                #expect(user.symbolsOfCharts == before + [added])
+                await user.press(.escape)
             }
         }
     }

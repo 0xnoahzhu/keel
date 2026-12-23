@@ -11,6 +11,7 @@ import KeelUI
 @MainActor
 public final class PeekFloatingPanel: NSPanel {
     public var onUserActivity: (() -> Void)?
+    var heldReturn: HeldReturn?
     public var onRouteKeyDown: ((NSEvent) -> Bool)?
     public var onDoubleClickHome: (() -> Void)?
 
@@ -75,6 +76,7 @@ public final class PeekFloatingPanel: NSPanel {
         default:
             break
         }
+        heldReturn?.end(at: event)
         if event.type == .keyDown, let onRouteKeyDown, onRouteKeyDown(event) {
             return
         }

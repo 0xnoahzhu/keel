@@ -7,7 +7,7 @@ import KeelUI
 /// `palette-typed-order-dark.png`, `PLAN.md` A06).
 ///
 /// Supports:
-/// - Symbol search (local universe + async `store.searchSymbols(_:)`), with inline `[Chart] [Options] [Buy] [Sell]` mini actions.
+/// - Symbol search (local universe + `store.searchSymbolsForPalette(_:)`), with inline `[Chart] [Options] [Buy] [Sell]` mini actions.
 /// - Typed natural-language order parsing (`buy 100 nvda at 184 stop 180`, `sell aapl 50 stp 220`, `close nvda`), rendering
 ///   `PaletteOrderCard` with `[Open Ticket]`, `[Review…]`, and `"Nothing is sent from here."` (never 1-step execution).
 /// - Replay date/time jumps (`replay 10:15`, `yesterday`, `today`), menu commands with shortcut keycaps, pages, lists, recents, and examples.
@@ -33,7 +33,8 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
     private let bodyView: CommandPaletteContentBodyView
     private var lastAnchor: CGRect?
     private var lastWindowBounds: CGRect?
-    private var searchTask: Task<Void, Never>?
+    /// The text whose answer has not come yet.
+    private var searchedText: String?
     private var storeObserverToken: UUID?
     private var wasPopoverOpen: Bool = false
 
@@ -67,14 +68,9 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    isolated deinit {
-        searchTask?.cancel()
-    }
-
-    /// Cancels any in-flight async symbol search and unregisters the store observer prior to teardown.
+    /// Unregisters the store observer prior to teardown.
     public func stop() {
-        searchTask?.cancel()
-        searchTask = nil
+        searchedText = nil
         if let token = storeObserverToken {
             store.removeObserver(token)
             storeObserverToken = nil
@@ -91,9 +87,10 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
     /// Sets the palette search/order query synchronously and triggers async IB symbol search when applicable.
     public func setQuery(_ text: String) {
         ensureViewModel()
+        store.heldReturn.end()
         viewModel?.type(text)
+        searchSymbols()
         refreshBodyAndPlacement()
-        scheduleSymbolSearchIfNeeded()
         askForMissingPrice()
     }
 
@@ -101,6 +98,8 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
     private func askForMissingPrice() {
         guard store.isStarted, let contract = viewModel?.contractWithoutPrice else { return }
         let store = self.store
+        // A contract that a search has named brings its price only when the store knows it.
+        store.rememberContract(contract)
         Task { @MainActor in await store.askForPrice(ofTyped: contract) }
     }
 
@@ -150,6 +149,9 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         case .handled:
             refreshBodyAndPlacement()
             return .handled
+        case .wait:
+            holdReturn()
+            return .wait
         case .close:
             close()
             return .close
@@ -159,19 +161,38 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         }
     }
 
-    /// Triggers the highlighted palette row programmatically.
-    @discardableResult
-    public func triggerHighlightedRow() async -> Bool {
+    /// Return: what the arrow keys or the pointer have chosen, or else what stands in the field (`ReturnInField`). It is decided
+    /// now: an answer or a refusal that comes a moment later changes nothing.
+    private func pressReturn(isAnswered: Bool = false) -> PaletteAction? {
         ensureViewModel()
-        guard var vm = viewModel, let row = vm.highlightedRow else { return false }
-        let action = vm.choose(row)
+        // Typed during an outage that is over.
+        if !isAnswered, viewModel?.wasNotAsked == true { searchSymbols() }
+        guard var vm = viewModel else { return nil }
+        if isAnswered { vm.forgetPointedRow() }
+        let outcome = vm.takeReturn()
         viewModel = vm
         refreshBodyAndPlacement()
-        if let action {
-            await executePaletteAction(action)
-            return true
-        }
-        return row.isExample
+        if outcome == .wait { holdReturn() }
+        guard case .perform(let action) = outcome else { return nil }
+        return action
+    }
+
+    private func holdReturn() {
+        let typed = queryText
+        store.holdReturn(
+            in: .palette,
+            stands: { [weak self] in self?.store.overlays.popover?.id == "palette" && self?.queryText == typed },
+            answer: { [weak self] in
+                guard let self else { return .refused }
+                self.takeAnswer()
+                // A typed order can wait for a price too.
+                if self.searchedText == nil { self.ensureViewModel() }
+                return self.viewModel?.returnAnswer ?? .refused
+            },
+            take: { [weak self] in
+                if let self, let action = self.pressReturn(isAnswered: true) { await self.executePaletteAction(action) }
+            }
+        )
     }
 
     /// Triggers `[Open Ticket]` on the active `PaletteOrderCard` if valid.
@@ -220,8 +241,9 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
                 fresh?.type(initialArg)
             }
             viewModel = fresh
-            scheduleSymbolSearchIfNeeded()
+            searchSymbols()
         } else if isOpenNow {
+            takeAnswer()
             if var existing = viewModel, let env = store.paletteEnvironment() {
                 existing.receive(env)
                 viewModel = existing
@@ -237,6 +259,7 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
     }
 
     private func refreshBodyAndPlacement() {
+        viewModel?.isReturnHeld = store.heldReturn.isHeld(in: .palette)
         guard let vm = viewModel else { return }
         bodyView.configure(viewModel: vm, localizer: store.localizer)
         if let anchor = lastAnchor, let winBounds = lastWindowBounds, bounds.width > 0 {
@@ -244,17 +267,25 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         }
     }
 
-    private func scheduleSymbolSearchIfNeeded() {
-        searchTask?.cancel()
-        searchTask = nil
-        guard store.isStarted, let query = viewModel?.searchText, !query.isEmpty else { return }
-        let store = self.store
-        searchTask = Task { @MainActor [weak self] in
-            let found = await store.searchSymbols(query)
-            guard !Task.isCancelled, let self, self.store.isStarted else { return }
-            self.viewModel?.receive(matches: found, for: query)
-            self.refreshBodyAndPlacement()
-        }
+    /// Asks IB for what is typed. An answer from before is there at once.
+    private func searchSymbols() {
+        searchedText = store.isStarted ? viewModel?.searchText : nil
+        let reading = store.searchSymbolsForPalette(searchedText ?? "")
+        guard let searchedText else { return }
+        viewModel?.receive(reading, for: searchedText)
+        if case .waiting = reading { return }
+        self.searchedText = nil
+    }
+
+    /// Takes what IB has answered meanwhile for the text in the field.
+    private func takeAnswer() {
+        guard let text = searchedText else { return }
+        let reading = store.symbolSearchReading(text)
+        if case .waiting = reading { return }
+        searchedText = nil
+        ensureViewModel()
+        viewModel?.receive(reading, for: text)
+        askForMissingPrice()
     }
 
     private func executePaletteAction(_ action: PaletteAction) async {
@@ -279,16 +310,15 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         }
         bodyView.onHoverRow = { [weak self] rowId in
             guard let self else { return }
+            guard self.viewModel?.highlightedRow?.id != rowId else { return }
             self.viewModel?.highlight(rowId)
             if let vm = self.viewModel {
                 self.bodyView.configure(viewModel: vm, localizer: self.store.localizer)
             }
         }
         bodyView.onSubmitHighlighted = { [weak self] in
-            guard let self else { return }
-            self.store.keyAnswers.answer {
-                _ = await self.triggerHighlightedRow()
-            }
+            guard let self, let action = self.pressReturn() else { return }
+            self.store.keyAnswers.answer { await self.executePaletteAction(action) }
         }
         bodyView.onSelectRow = { [weak self] row in
             guard let self else { return }
@@ -471,6 +501,12 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
                             y += 29
                         }
                     }
+                }
+                if let searchingText = viewModel.searchingText {
+                    let lineView = resultRows.view("searching") { PaletteEmptyResultView(text: searchingText, theme: theme) }
+                    let lineH = lineView.measuredHeight(forWidth: rowW)
+                    lineView.frame = CGRect(x: rowX, y: y, width: rowW, height: lineH)
+                    y += lineH
                 }
             }
             return y
@@ -803,7 +839,7 @@ private final class PaletteOrderCardRowView: KeelFlippedView, KeelThemeable {
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -811,7 +847,8 @@ private final class PaletteOrderCardRowView: KeelFlippedView, KeelThemeable {
         trackingAreaRef = area
     }
 
-    override func mouseEntered(with event: NSEvent) {
+    /// Only a pointer that moves chooses a row: one that lies still has new rows under it with every letter.
+    override func mouseMoved(with event: NSEvent) {
         onHover(row.id)
     }
 
@@ -1021,7 +1058,7 @@ private final class PaletteStandardRowView: KeelFlippedView, KeelThemeable {
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -1029,7 +1066,8 @@ private final class PaletteStandardRowView: KeelFlippedView, KeelThemeable {
         trackingAreaRef = area
     }
 
-    override func mouseEntered(with event: NSEvent) {
+    /// Only a pointer that moves chooses a row: one that lies still has new rows under it with every letter.
+    override func mouseMoved(with event: NSEvent) {
         onHover(row.id)
     }
 

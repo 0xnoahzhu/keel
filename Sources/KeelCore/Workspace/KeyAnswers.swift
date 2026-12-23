@@ -10,14 +10,20 @@ public final class KeyAnswers {
     private var open = 0
     private var waiting: [@MainActor () -> Void] = []
     private var isNextOnItsWay = false
+    /// A Return that waits for IBKR, not for its turn. The next press ends it (`PLAN.md` A54).
+    public let heldReturn = HeldReturn()
 
     public init() {}
 
     /// Whether an earlier press is still being answered.
     public var isAnswering: Bool { open > 0 || isNextOnItsWay || !waiting.isEmpty }
 
-    /// One press of a key: `act` decides who takes it, at once or when the earlier presses have been answered.
-    public func press(_ act: @escaping @MainActor () -> Void) {
+    /// One press of a key: `press` decides who takes it, at once or when the earlier presses have been answered.
+    public func press(_ press: @escaping @MainActor () -> Void) {
+        let act = { @MainActor [heldReturn] in
+            heldReturn.end()
+            press()
+        }
         if isAnswering {
             waiting.append(act)
         } else {

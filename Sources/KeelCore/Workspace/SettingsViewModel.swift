@@ -328,8 +328,8 @@ public final class SettingsViewModel {
     private let stripSearch = DelayedSearch()
     /// The typed strip symbol that IB was asked about last.
     private var searchedStripSymbol: String?
-    /// Return was pressed before IB had answered.
-    private var stripSymbolToAdd: String?
+    /// Why IB did not answer for it.
+    private var stripRefusal: BrokerError?
 
     public init(store: KeelStore) {
         self.store = store
@@ -363,6 +363,7 @@ public final class SettingsViewModel {
         guard next != pane else { return }
         drafts.removeAll()
         pinForm = nil
+        store.heldReturn.end()
         lockStocks.closeSearch()
         store.openSettings(pane: next)
         onChange?()
@@ -554,7 +555,9 @@ public final class SettingsViewModel {
         if symbol.isEmpty { return text("strip.typeFirst") }
         if stripSymbols.contains(symbol) { return text("strip.already") }
         if store.equityOrIndexContract(forSymbol: symbol) == nil {
-            return isStripSymbolAwaited ? text("search.searching") : text("strip.unknown", ["sym": symbol])
+            if isStripSymbolAwaited { return text("search.searching") }
+            if let stripRefusal, searchedStripSymbol == symbol { return store.refusalSentence(stripRefusal) }
+            return text("strip.unknown", ["sym": symbol])
         }
         return nil
     }
@@ -562,7 +565,7 @@ public final class SettingsViewModel {
     /// Takes the typed symbol. One that Keel has not met yet is looked up at IB after a short rest.
     public func typeStripSymbol(_ text: String) {
         stripFieldText = text.uppercased()
-        stripSymbolToAdd = nil
+        store.heldReturn.end()
         let symbol = typedStripSymbol
         if symbol.isEmpty || store.equityOrIndexContract(forSymbol: symbol) != nil || !store.connectionState.isConnected {
             stripSearch.cancel()
@@ -574,22 +577,47 @@ public final class SettingsViewModel {
         onChange?()
     }
 
+    private var stripAnswer: ReturnInField.Answer {
+        isStripSymbolAwaited ? .waiting : stripRefusal != nil && searchedStripSymbol == typedStripSymbol ? .refused : .ready
+    }
+
     private func lookUpStripSymbol(_ symbol: String) async {
-        let matches = (try? await store.broker.searchSymbols(query: symbol)) ?? []
-        if let match = matches.first(where: { $0.symbol == symbol }) {
-            store.rememberContract(match.contract)
+        var refusal: BrokerError?
+        do {
+            let matches = try await store.broker.searchSymbols(query: symbol)
+            if let match = matches.first(where: { $0.symbol == symbol }) { store.rememberContract(match.contract) }
+        } catch {
+            refusal = error as? BrokerError
         }
+        // Something else was typed while IB answered.
+        guard typedStripSymbol == symbol else { return }
+        stripRefusal = refusal
         searchedStripSymbol = symbol
         onChange?()
-        if stripSymbolToAdd == symbol, typedStripSymbol == symbol { await addStripSymbol() }
+        store.heldReturn.look()
     }
 
     /// `Add`, or Return in the field. A symbol that IB is still asked about is added when the answer is there.
     @discardableResult
     public func addStripSymbol() async -> Bool {
-        stripSymbolToAdd = isStripSymbolAwaited ? typedStripSymbol : nil
-        guard stripAddOffReason == nil else { return false }
         let symbol = typedStripSymbol
+        // The field shows no rows: the only one that Return can take is the symbol itself.
+        let isKnown = store.equityOrIndexContract(forSymbol: symbol) != nil || stripSymbols.count >= KeelSettings.maxMarketStripSymbols
+        let rows = isKnown ? [ReturnInField.Row(id: symbol, symbol: symbol, canBeTaken: stripAddOffReason == nil)] : []
+        switch ReturnInField.outcome(typed: symbol, rows: rows, pointedAt: nil, answer: stripAnswer) {
+        case .take:
+            break
+        case .wait:
+            store.holdReturn(
+                in: .marketStrip,
+                stands: { [weak self] in self?.typedStripSymbol == symbol },
+                answer: { [weak self] in self?.stripAnswer ?? .refused },
+                take: { [weak self] in _ = await self?.addStripSymbol() }
+            )
+            return false
+        case .nothing:
+            return false
+        }
         guard (try? await store.addMarketStripSymbol(symbol)) != nil else { return false }
         stripFieldText = ""
         focusedStripSymbol = symbol
@@ -1146,9 +1174,10 @@ public final class LockStocksViewModel {
     private var answeredQuery = ""
     private var matches: [LockSymbolSearchMatch] = []
     private var didSearchFail = false
-    /// Return was pressed before IB had answered this query.
-    private var queryToAdd: String?
+    /// The stock to which an arrow key or the pointer has moved the highlight since the last letter.
     private var highlighted: String?
+    /// A stock was added, and the search has closed.
+    public var onAdded: (@MainActor () -> Void)?
     private let search = DelayedSearch()
 
     public init(store: KeelStore) {
@@ -1256,6 +1285,7 @@ public final class LockStocksViewModel {
 
     public func closeSearch() {
         guard isSearchOpen else { return }
+        store.heldReturn.end()
         resetSearch()
         isSearchOpen = false
         onChange?()
@@ -1268,14 +1298,13 @@ public final class LockStocksViewModel {
         matches = []
         didSearchFail = false
         highlighted = nil
-        queryToAdd = nil
     }
 
     /// Asks IB 400 ms after the last change, so typing a name costs one request.
     public func type(_ text: String) {
         searchText = text
         highlighted = nil
-        queryToAdd = nil
+        store.heldReturn.end()
         let query = LockSymbolList.normalizeSearchQuery(text)
         if query.isEmpty {
             search.cancel()
@@ -1299,10 +1328,7 @@ public final class LockStocksViewModel {
         matches = answer ?? []
         didSearchFail = answer == nil
         onChange?()
-        if queryToAdd == query {
-            queryToAdd = nil
-            await add(query.uppercased())
-        }
+        store.heldReturn.look()
     }
 
     public var searchState: LockStockSearchState {
@@ -1330,10 +1356,36 @@ public final class LockStocksViewModel {
         LockSymbolList.normalizeSearchQuery(searchText) == answeredQuery ? matches : []
     }
 
-    /// The highlight stands only on a stock that can be added: the last one pointed at, or else the first.
+    private var returnRows: [ReturnInField.Row] {
+        currentMatches.map { .init(id: $0.symbol, symbol: $0.symbol, canBeTaken: $0.canAdd) }
+    }
+
+    /// The highlight stands only on a stock that can be added: the last one pointed at, or else the one that was typed.
     private var highlightedSymbol: String? {
-        let addable = currentMatches.filter(\.canAdd).map(\.symbol)
-        return highlighted.flatMap { addable.contains($0) ? $0 : nil } ?? addable.first
+        ReturnInField.highlight(typed: searchText, rows: returnRows, pointedAt: highlighted)
+    }
+
+    private var answer: ReturnInField.Answer {
+        let query = LockSymbolList.normalizeSearchQuery(searchText)
+        if query.isEmpty { return .ready }
+        return query != answeredQuery ? .waiting : didSearchFail ? .refused : .ready
+    }
+
+    private func takeReturn() async {
+        let typed = searchText
+        switch ReturnInField.outcome(typed: typed, rows: returnRows, pointedAt: highlighted, answer: answer) {
+        case .take(let symbol):
+            await add(symbol)
+        case .wait:
+            store.holdReturn(
+                in: .lockStocks,
+                stands: { [weak self] in self?.isSearchOpen == true && self?.searchText == typed },
+                answer: { [weak self] in self?.answer ?? .refused },
+                take: { [weak self] in await self?.takeReturn() }
+            )
+        case .nothing:
+            break
+        }
     }
 
     public func pointAt(_ symbol: String) {
@@ -1350,6 +1402,7 @@ public final class LockStocksViewModel {
         closeSearch()
         await store.selectLockSymbol(match.symbol)
         onChange?()
+        onAdded?()
         return true
     }
 
@@ -1363,18 +1416,13 @@ public final class LockStocksViewModel {
             break
         case .arrowDown, .arrowUp:
             let addable = currentMatches.filter(\.canAdd).map(\.symbol)
-            if let index = highlightedSymbol.flatMap(addable.firstIndex) {
-                highlighted = addable[min(max(index + (event.key == .arrowDown ? 1 : -1), 0), addable.count - 1)]
-                onChange?()
-            }
+            guard !addable.isEmpty else { break }
+            // Nothing is highlighted while the typed stock is in the list already: the first step goes to the first row.
+            let index = highlightedSymbol.flatMap(addable.firstIndex).map { $0 + (event.key == .arrowDown ? 1 : -1) } ?? 0
+            highlighted = addable[min(max(index, 0), addable.count - 1)]
+            onChange?()
         case .return:
-            let query = LockSymbolList.normalizeSearchQuery(searchText)
-            if let symbol = highlightedSymbol {
-                await add(symbol)
-            } else if !query.isEmpty, query != answeredQuery {
-                // IB is still asked: the typed symbol is added when the answer names it.
-                queryToAdd = query
-            }
+            await takeReturn()
         default:
             return false
         }
