@@ -33,6 +33,9 @@ import Testing
 ///
 /// **Time** stands still (`clock`) except where the user does or waits for something; `waits(.seconds(3))` lets it pass.
 ///
+/// **Tomorrow.** Two users with the same `folder` are one person who quits Keel and opens it again: the second one finds the
+/// windows where they were. Whoever makes the folder deletes it.
+///
 /// One user works at a time in a test process; the others wait for their turn. So give a test with a user no time limit.
 @MainActor
 final class AppUser: ShortInReports {
@@ -54,6 +57,7 @@ final class AppUser: ShortInReports {
     private(set) var pointer: CGPoint = .zero
 
     private let folder: URL
+    private let isFolderShared: Bool
     private var observer: UUID?
     private var shownVersion: UInt64 = 0
     private var refreshCount = 0
@@ -77,11 +81,12 @@ final class AppUser: ShortInReports {
         height: CGFloat = 900,
         settings: KeelSettings? = nil,
         mac: SlowMac? = nil,
+        folder: URL? = nil,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         await AppUserTurn.take()
         defer { AppUserTurn.give() }
-        let user = try await AppUser(size: CGSize(width: width, height: height), settings: settings, mac: mac)
+        let user = try await AppUser(size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder)
         do {
             try await work(user)
         } catch {
@@ -91,10 +96,13 @@ final class AppUser: ShortInReports {
         await user.leaves()
     }
 
-    private init(size: CGSize, settings: KeelSettings?, mac: SlowMac?) async throws {
+    private init(size: CGSize, settings: KeelSettings?, mac: SlowMac?, folder shared: URL?) async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         AppUserStage.prepared
         AppUserStage.clipboard.clearContents()
+
+        isFolderShared = shared != nil
+        let isSecondStart = shared.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("config/layout.json").path) } ?? false
 
         clock = TestClock()
         broker = SimulatedBroker(clock: clock)
@@ -102,6 +110,7 @@ final class AppUser: ShortInReports {
         (store, folder) = try await KeelStore.makeInMemoryTestStore(
             clock: clock,
             broker: broker,
+            rootDirectory: shared,
             initialSettings: settings,
             effects: SystemEffects(
                 sound: mac ?? silent.sound,
@@ -122,7 +131,11 @@ final class AppUser: ShortInReports {
 
         AppUserStage.user = self
         AppUserStage.putOnStage(window)
-        window.setFrame(CGRect(origin: CGPoint(x: 40, y: 40), size: size), display: false)
+        if isSecondStart {
+            controller.placeMainWindow()
+        } else {
+            window.setFrame(CGRect(origin: CGPoint(x: 40, y: 40), size: size), display: false)
+        }
         shownVersion = store.stateVersion
         observer = store.addObserver { [weak self] in
             guard let self else { return }
@@ -143,7 +156,7 @@ final class AppUser: ShortInReports {
         if let main = controller.window, main !== window { AppUserStage.takeOffStage(main) }
         controller.window?.contentView = nil
         AppUserStage.user = nil
-        try? FileManager.default.removeItem(at: folder)
+        if !isFolderShared { try? FileManager.default.removeItem(at: folder) }
     }
 
     /// Goes on in another window of the app, for example a chart in a window of its own.
@@ -170,11 +183,18 @@ final class AppUser: ShortInReports {
         // The clock goes on only when the app has worked off what came before. The simulated market moves with the clock: on a
         // busy Mac the next quotes would otherwise arrive faster than the last ones are read, and the app would never rest.
         var unchanged = 0
-        for _ in 0..<400 {
+        var answering = 0
+        for _ in 0..<600 {
             let before = (store.stateVersion, refreshCount)
             if shownVersion != store.stateVersion, unchanged >= 2 { clock.advance(by: store.refreshInterval) }
             await pass(pause: .microseconds(300))
             unchanged = before.0 == store.stateVersion ? unchanged + 1 : 0
+            // A key or a command of the menu bar may still wait for the disk or the broker: on a busy Mac longer than three passes.
+            if store.keyAnswers.isAnswering, answering < 200 {
+                answering += 1
+                quiet = 0
+                continue
+            }
             quiet = before == (store.stateVersion, refreshCount) && shownVersion == store.stateVersion ? quiet + 1 : 0
             if quiet == 3 { return }
         }

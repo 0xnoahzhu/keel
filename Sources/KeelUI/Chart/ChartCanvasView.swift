@@ -89,6 +89,9 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     public var onViewportChange: ((ChartViewportEvent) -> Void)?
     public var onEmptyStateAction: (() -> Void)?
 
+    /// The bars in sight now: those the user went to, or those of the model.
+    public var shownBars: ClosedRange<Int>? { interaction.liveVisibleRange ?? model.visibleRange }
+
     /// Whether the part of the chart the user scrolled or zoomed to stays when new bars arrive.
     public var keepsUserViewport: Bool {
         get { interaction.keepsUserViewport }

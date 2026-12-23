@@ -71,6 +71,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     var menuBar: (@MainActor () -> NSMenu?)?
     private var lastOtherWindowTitles: [String] = []
     private var windowObservers: [any NSObjectProtocol] = []
+    private var chartsWindowKeys: ChartsWindowKeys?
     private var lastPage: WorkspacePageId?
     private var confirmationAlertView: KeelConfirmationAlertView?
     private var auxiliaryScrimView = KeelFlippedView()
@@ -244,6 +245,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
         windowObservers.removeAll()
         auxiliaryWindows?.stop()
+        chartsWindowKeys?.stop()
         alertsCoordinator.stop()
         bellPopoverController.stop()
         notificationsPageViewController.stop()
@@ -613,6 +615,17 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     /// screen.
     private func useRealWindows(beside main: NSWindow) {
         useAuxiliaryWindows(beside: main)
+        chartsWindowKeys = ChartsWindowKeys(store: store, mainWindow: main, page: chartsPageViewController)
+        chartsPageViewController.onWindowActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
+        chartsPageViewController.onWindowKey = { [weak self] event, window in
+            guard let self, let key = Self.convertKeyEvent(event, in: window) else { return }
+            // An order or a question waits in the main window: it is shown, and nothing happens behind it.
+            guard store.overlays.sheet == nil, questionForKeys == nil else {
+                store.bringMainWindowForward?()
+                return
+            }
+            store.keyAnswers.answer { [weak self] in await self?.answerPageKey(key) }
+        }
         store.bringMainWindowForward = { [weak main] in
             guard let main, AuxiliaryWindowHost.canPresentWindows() else { return }
             if main.isMiniaturized { main.deminiaturize(nil) }
@@ -632,6 +645,36 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         follow(NSWindow.didDeminiaturizeNotification) { store, _ in store.setMainWindowSeen(true) }
         follow(NSWindow.didEnterFullScreenNotification) { store, _ in store.setFullScreen(true) }
         follow(NSWindow.didExitFullScreenNotification) { store, _ in store.setFullScreen(false) }
+        for change in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            follow(change) { store, main in
+                guard !main.styleMask.contains(.fullScreen), !main.isMiniaturized else { return }
+                store.rememberMainWindow(frame: OverlayAnchorRect(main.frame))
+            }
+        }
+    }
+
+    override public func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        if !chartsPageViewController.isMainWindowShown { chartsPageViewController.isMainWindowShown = true }
+    }
+
+    /// Where the main window stood when Keel was quit, on a screen that is still there; the first time in the middle.
+    public func placeMainWindow() {
+        guard let window else { return }
+        guard let kept = store.mainWindowFrame.map(NSRect.init) else {
+            window.center()
+            return
+        }
+        window.setFrame(ChartPopoutWindowController.placement(
+            of: NSRect(
+                x: kept.minX,
+                y: kept.minY,
+                width: max(kept.width, window.minSize.width),
+                height: max(kept.height, window.minSize.height)
+            ),
+            visibleFrames: NSScreen.screens.map(\.visibleFrame),
+            home: NSScreen.main?.visibleFrame ?? window.frame
+        ), display: false)
     }
 
     /// The windows beside the main one that are open now, for the Window menu.

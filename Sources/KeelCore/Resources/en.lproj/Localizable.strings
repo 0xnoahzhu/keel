@@ -3323,9 +3323,9 @@
 "peek.fact.o.heldN" = "held %@";
 "peek.fact.o.heldIB" = "held at IB";
 "peek.fact.o.saleLeft" = "This sale left %@ %@ held, average cost %@.";
-"peek.fact.o.purchaseLeft" = "This purchase left %@ %@ held, average cost %@.";
+"peek.fact.o.purchaseLeft" = "This buy left %@ %@ held, average cost %@.";
 "peek.fact.o.saleLeftOnly" = "This sale left %@ %@ held.";
-"peek.fact.o.purchaseLeftOnly" = "This purchase left %@ %@ held.";
+"peek.fact.o.purchaseLeftOnly" = "This buy left %@ %@ held.";
 "peek.fact.o.highAfterCancel" = "High after the cancel, at %@";
 "peek.fact.o.lowAfterCancel" = "Low after the cancel, at %@";
 "peek.fact.o.valueAt" = "%@, at %@";
@@ -3636,3 +3636,17 @@
 "notifications.fact.sample.changed" = "%@ changed";
 "notifications.fact.sample.cancelled" = "%@ cancelled";
 "notifications.fact.sample.expired" = "%@ expired";
+
+/* A30: preview and charts */
+"peek.fact.o.flat" = "flat";
+"peek.fact.f.quoteAtFill" = "Quote at fill time";
+"peek.fact.f.quoteAtFillTip" = "Quote at fill time (to the second): bid / ask, from IB’s historical ticks";
+"peek.fact.t.buyMore" = "Buy more %@ in the order window";
+"peek.fact.t.sellMore" = "Sell more %@ in the order window";
+"peek.fact.t.sellPart" = "Sell part of the %@ shares in the order window";
+"peek.fact.t.buyBackPart" = "Buy back part of the %@ shares in the order window";
+"peek.fact.t.sellAllReview" = "Sell all %@ shares: the review opens";
+"peek.fact.t.buyBackAllReview" = "Buy back all %@ shares: the review opens";
+"peek.fact.t.changeAlertOn" = "Change the alert on %@";
+"peek.fact.f.lessCommission" = "%@ less commission %@";
+"peek.fact.f.plusCommission" = "%@ plus commission %@";

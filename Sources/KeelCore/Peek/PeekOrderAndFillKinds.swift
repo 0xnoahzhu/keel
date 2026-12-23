@@ -202,7 +202,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                     priceText: KeelFormat.decimal(px, decimals: dp),
                     tone: orderTone,
                     label: "\(sideWord) \(typeWord) \u{00D7} \(KeelFormat.integer(order.totalQuantity))",
-                    line2: "\(PeekStageBuilder.awayText(price: px, from: lastPx)) \u{00B7} \(desc.state.lowercased())",
+                    line2: "\(PeekStageBuilder.awayText(price: px, from: lastPx)) \u{00B7} \(PeekPositionKinds.lowercaseFirst(desc.state))",
                     line3: "closest \(KeelFormat.decimal(closestGap, decimals: dp)) \(waitsForLower ? "above" : "below")",
                     span: orderSpan
                 )
@@ -319,7 +319,9 @@ public enum PeekOrderAndFillKinds: Sendable {
             sixthFact = PeekStageBuilder.textFact(
                 id: "f-after",
                 label: "After a fill",
-                value: "\(KeelFormat.integer(sharesAfterFill)) @ \(KeelFormat.decimal(avgAfterFill, decimals: dp))",
+                value: sharesAfterFill == 0
+                    ? "flat"
+                    : "\(KeelFormat.integer(sharesAfterFill)) @ \(KeelFormat.decimal(avgAfterFill, decimals: dp))",
                 tooltip: "The position and its average cost if all \(KeelFormat.integer(remainingQty)) fill at \(KeelFormat.decimal(fillRefPx, decimals: dp))"
             )
         }
@@ -790,6 +792,14 @@ public enum PeekOrderAndFillKinds: Sendable {
                     ),
                     PeekStageBuilder.textFact(id: "df-px", label: "Price", value: KeelFormat.decimal(execution.price, decimals: 2)),
                     PeekStageBuilder.textFact(id: "df-time", label: "Time", value: "\(fillWall.calendarDate.label), \(whenText) ET"),
+                    PeekStageBuilder.textFact(
+                        id: "df-quote",
+                        label: "Quote at fill time",
+                        value: context.fillQuotes[execution.id].map {
+                            "\(KeelFormat.decimal($0.bid, decimals: 2)) / \(KeelFormat.decimal($0.ask, decimals: 2))"
+                        } ?? "\u{2014}",
+                        tooltip: "Quote at fill time (to the second): bid / ask, from IB\u{2019}s historical ticks"
+                    ),
                     PeekStageBuilder.textFact(id: "df-gross", label: isSold ? "Proceeds" : "Cost", value: KeelFormat.decimal(gross, decimals: 2)),
                     PeekStageBuilder.textFact(id: "df-net", label: isSold ? "Net of commission" : "With commission", value: KeelFormat.decimal(net, decimals: 2)),
                     PeekStageBuilder.textFact(id: "df-venue", label: "Venue", value: execution.venue),

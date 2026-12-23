@@ -3287,7 +3287,7 @@
 "peek.fact.o.otherApp" = "由其他应用提交。Keel 只能通过“全部撤单”撤销。";
 "peek.fact.o.cost" = "成本";
 "peek.fact.o.proceeds" = "所得";
-"peek.fact.o.estimate" = "IB 订单预览（what-if）的预估";
+"peek.fact.o.estimate" = "IB 订单预览的预估";
 "peek.fact.o.ifFills" = "若成交";
 "peek.fact.o.gtc" = "撤销前有效";
 "peek.fact.o.day" = "当日有效";
@@ -3636,3 +3636,17 @@
 "notifications.fact.sample.changed" = "已改单：%@";
 "notifications.fact.sample.cancelled" = "已撤单：%@";
 "notifications.fact.sample.expired" = "已过期：%@";
+
+/* A30: preview and charts */
+"peek.fact.o.flat" = "空仓";
+"peek.fact.f.quoteAtFill" = "成交时报价";
+"peek.fact.f.quoteAtFillTip" = "成交那一秒的买价 / 卖价，来自 IB 的历史逐笔";
+"peek.fact.t.buyMore" = "在下单窗口加买 %@";
+"peek.fact.t.sellMore" = "在下单窗口加卖 %@";
+"peek.fact.t.sellPart" = "在下单窗口卖出 %@ 股中的一部分";
+"peek.fact.t.buyBackPart" = "在下单窗口买回 %@ 股中的一部分";
+"peek.fact.t.sellAllReview" = "卖出全部 %@ 股：打开订单确认";
+"peek.fact.t.buyBackAllReview" = "买回全部 %@ 股：打开订单确认";
+"peek.fact.t.changeAlertOn" = "修改 %@ 的提醒";
+"peek.fact.f.lessCommission" = "%@ 减去佣金 %@";
+"peek.fact.f.plusCommission" = "%@ 加上佣金 %@";

@@ -220,7 +220,11 @@ public final class NotificationsViewModel {
     public let store: KeelStore
     public var onChange: (@MainActor () -> Void)?
 
-    public private(set) var category: NotificationPageCategory = .needsAction
+    /// Kept in the store: the preview shows what the page lists.
+    public private(set) var category: NotificationPageCategory {
+        get { store.notificationsCategory }
+        set { store.notificationsCategory = newValue }
+    }
     public private(set) var filter: NotificationPopoverFilter = .all
     public private(set) var tab: NotificationPopoverTab = .notifications
     /// Limits the `Alerts` tab to one symbol: the chart's alert count opens it so.
@@ -266,11 +270,7 @@ public final class NotificationsViewModel {
     // MARK: Entries
 
     /// Newest first. While a past moment is replayed, only what had arrived by then.
-    public var entries: [StoredNotificationEntry] {
-        guard store.replayEngine.isReplaying else { return store.notificationEntries }
-        let moment = store.replayEngine.moment.timestamp
-        return store.notificationEntries.filter { $0.item.timestamp <= moment }
-    }
+    public var entries: [StoredNotificationEntry] { store.effectiveNotificationEntries }
 
     private func entry(_ id: String) -> StoredNotificationEntry? {
         entries.first { $0.id == id }
@@ -430,18 +430,14 @@ public final class NotificationsViewModel {
 
     public func chooseCategory(_ next: NotificationPageCategory) {
         category = next
+        store.notifyT16StateChanged()
         changed()
     }
 
-    private var pageEntries: [StoredNotificationEntry] {
-        entries.filter { category.matches($0) }
-    }
+    private var pageEntries: [StoredNotificationEntry] { store.listedNotificationEntries }
 
     /// The notification in the reading column: the selected one, or the first of the list.
-    public var shownId: String? {
-        let list = pageEntries
-        return list.first { $0.id == selectedId }?.id ?? list.first?.id
-    }
+    public var shownId: String? { store.shownNotificationEntry?.id }
 
     public var pageTitle: String { title(of: category) }
 

@@ -372,6 +372,7 @@ struct PeekPanelViewModelTests {
         #expect(store.notificationEntries.first(where: { $0.id == "n1" })?.item.isUnread == true)
 
         // R4: Walking `↓` across Notifications previews the next entries without marking ANY notification read!
+        store.notificationsCategory = .all
         let n1Index = try #require(store.notificationEntries.firstIndex(where: { $0.id == "n1" }))
         let expectedSecondNotifId = store.notificationEntries[n1Index + 1].id
         #expect(store.walkPeekSelection(key: .down) == true)

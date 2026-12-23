@@ -504,6 +504,11 @@ struct PeekPanelAppTests {
         await window.shutdown()
     }
 
+    /// What VoiceOver finds in the picture of the panel.
+    private func toldByStage(_ peek: PeekContainerController) -> [String] {
+        (peek.stageCanvasView.accessibilityChildren() ?? []).compactMap { ($0 as? NSAccessibilityElement)?.accessibilityLabel() }
+    }
+
     @Test("The panel holds its subscriptions while it is open, and none once it is closed or the app is locked")
     func subscriptionsOnlyWhileOpen() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
@@ -520,11 +525,12 @@ struct PeekPanelAppTests {
         let peek = window.peekContainerController
         #expect(store.market.activeSurfaces.contains(.peek))
         #expect(peek.viewModel.isWaitingForMarket)
-        #expect(peek.stageCanvasView.accessibilityValue() as? String == store.phraseBook.waitingHistory)
+        #expect(toldByStage(peek).contains(store.phraseBook.waitingHistory))
         await store.settlePeek()
         window.syncFromStore()
         #expect(!peek.viewModel.isWaitingForMarket)
-        #expect((peek.stageCanvasView.accessibilityValue() as? String ?? "").isEmpty)
+        #expect(!toldByStage(peek).contains(store.phraseBook.waitingHistory))
+        #expect(!toldByStage(peek).isEmpty)
 
         store.closePeek()
         #expect(!store.market.activeSurfaces.contains(.peek))

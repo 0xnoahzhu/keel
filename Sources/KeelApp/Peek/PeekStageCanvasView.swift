@@ -22,7 +22,6 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
     public var stage: PeekStageViewModel {
         didSet {
             rebuildPlacedGeometry()
-            setAccessibilityValue(stage.statusText)
             needsDisplay = true
         }
     }
@@ -51,9 +50,6 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
-        setAccessibilityElement(true)
-        setAccessibilityRole(.image)
-        setAccessibilityValue(stage.statusText)
         rebuildPlacedGeometry()
     }
 
@@ -122,6 +118,19 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
             tips.append((r, cancelMarks.startTooltip))
         }
         tooltipRegions = tips
+    }
+
+    /// The picture itself is only its times; what stands beside its lines and at its marks is told in words.
+    override public func accessibilityChildren() -> [Any]? {
+        let plot = CGRect(x: stageOriginX, y: 26, width: 320, height: 178)
+        var parts: [PeekSpokenPart] = stage.statusText.map { [.text($0, rect: plot)] } ?? []
+        parts += zip(stage.rail, placedRailEntryFrames).map { entry, frame in
+            .text(entry.label, PeekSpokenPart.joined(entry.priceText, entry.line2, entry.line3), rect: frame)
+        }
+        let tags = stage.verticalLines.map(\.label).filter { !$0.isEmpty } + stage.markers.map(\.label).filter { !$0.isEmpty }
+        parts += zip(tags, placedAxisTagFrames).map { .text($0, rect: $1) }
+        parts += tooltipRegions.map { .text($0.text, rect: $0.rect) }
+        return parts.compactMap { $0.element(in: self) }
     }
 
     override public func updateTrackingAreas() {
@@ -636,7 +645,6 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
         let minX = ox + CGFloat(stage.geometry.railTextMinX)
         let railW = CGFloat(stage.geometry.railWidth)
         let priceFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
-        let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
         let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
         let detailFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
 
@@ -689,10 +697,11 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
                 }
 
                 if maxLabelRight > leadX + 4.0 {
+                    let labelWidth = maxLabelRight - leadX
                     KeelTypography.drawSingleLine(
                         entry.label,
-                        in: CGRect(x: leadX, y: topY, width: maxLabelRight - leadX, height: 17.0),
-                        font: labelFont,
+                        in: CGRect(x: leadX, y: topY, width: labelWidth, height: 17.0),
+                        font: PeekFittingText.font(for: entry.label, size: 12, smallest: 10, width: labelWidth),
                         color: theme.muted
                     )
                 }

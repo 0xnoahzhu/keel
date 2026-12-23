@@ -328,7 +328,10 @@ struct WholeWorkspaceTests {
         ("settings trading", "Buy 100 NVDA at 184.30 or better, good for the day"),
         ("peek index overview", "An index cannot be traded. Trade SPY or its options."),
         ("peek index overview", "View only \u{00B7} SPY follows this index"),
-        ("peek index overview", "Open SPY"), ("peek index overview", "SPY")
+        ("peek index overview", "Open SPY"), ("peek index overview", "SPY"),
+        // What VoiceOver hears of the same button and the same line.
+        ("peek index overview", "Open SPY on Trade"), ("peek index overview", "Open SPY on Trade (Return)"),
+        ("peek index overview", "SPY, the ETF Keel trades for this index")
     ]
     private static let stopsWithTheLockList: Set<String> = ["locked", "locked with the list", "settings privacy"]
 

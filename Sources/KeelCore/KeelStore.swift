@@ -414,10 +414,12 @@ public final class KeelStore {
 
     public private(set) var liveAccount: AccountFigures?
     public private(set) var liveAccountPnL: LiveAccountPnLUpdate?
-    public private(set) var livePositions: [Position] = []
-    public private(set) var liveOpenOrders: [Order] = []
-    public private(set) var liveCompletedOrders: [CompletedOrder] = []
-    public private(set) var liveExecutions: [OrderExecution] = []
+    public private(set) var livePositions: [Position] = [] { didSet { followSelection(gone: oldValue) } }
+    public private(set) var liveOpenOrders: [Order] = [] { didSet { followSelection(gone: oldValue) } }
+    public private(set) var liveCompletedOrders: [CompletedOrder] = [] { didSet { followSelection() } }
+    public private(set) var liveExecutions: [OrderExecution] = [] { didSet { followSelection() } }
+    /// The selected order or position that has left the account's lists (`KeelStore+Selection.swift`).
+    var departedSelection: DepartedSelection?
 
     public private(set) var contractsById: [String: Contract] = [:]
     public private(set) var equityAndIndexContractIdsBySymbol: [String: String] = [:]
@@ -434,6 +436,8 @@ public final class KeelStore {
     public private(set) var selectedWatchlistId: String = WatchlistSet.defaultSelectedId
     public private(set) var alertEngineState: AlertEngineState = AlertEngineState()
     public private(set) var notificationEntries: [StoredNotificationEntry] = []
+    /// The category that the Notifications page lists.
+    public internal(set) var notificationsCategory: NotificationPageCategory = .needsAction
     public private(set) var notificationBadge: NotificationBadgeSummary = NotificationBadgeSummary(
         unreadCount: 0,
         needsActionCount: 0,
@@ -1618,6 +1622,9 @@ public final class KeelStore {
         }
         bumpVersion()
     }
+
+    /// The selection goes on to what became of the selected thing; the caller tells the observers.
+    func replaceSelection(with next: WorkspaceSelection) { selection = next }
 
     public func toggleQuickLook() {
         if overlays.isPeekOpen {
@@ -3202,6 +3209,7 @@ public final class KeelStore {
         hasPendingCollectedChanges = false
         stateVersion &+= 1
         updateMarketNeeds()
+        if isStarted { scheduleWorkspaceLayoutSave() }
         deliverToVisibleObservers()
     }
 
@@ -4100,6 +4108,7 @@ public final class KeelStore {
         }
         overlays = WorkspaceOverlayState()
         heldConfirmationAlertWhileLocked = nil
+        applyWorkspaceLayout(Self.defaultWorkspaceLayoutRecord)
         await refreshLockSymbols()
         await updateLock { try await $0.state() }
         return true
@@ -4190,6 +4199,31 @@ public final class KeelStore {
         var chartsIsIntervalSynced: Bool
         var chartsIsCrosshairSynced: Bool
         var chartsArrangeMode: GridArrangeMode
+        // A30: a file from before has none of these.
+        var chartsActiveSetId: String?
+        var chartsIntervalsBySymbol: [String: ChartsGridInterval]?
+        var chartWindows: [ChartPopOutWindowState]?
+        var chartWindowFrames: [String: OverlayAnchorRect]?
+        var mainWindowFrame: OverlayAnchorRect?
+    }
+
+    private var savedLayoutRecord: WorkspaceLayoutRecord?
+    private var layoutWrite: Task<Void, Never>?
+
+    /// The frame of the main window on the screen; the app follows it (`PLAN.md` A30). Nothing that is drawn depends on it.
+    public private(set) var mainWindowFrame: OverlayAnchorRect?
+
+    public func rememberMainWindow(frame: OverlayAnchorRect) {
+        guard mainWindowFrame != frame else { return }
+        mainWindowFrame = frame
+        scheduleWorkspaceLayoutSave()
+    }
+
+    /// The frame of the charts window of a set on the screen.
+    public func rememberChartsWindow(setId: String, frame: OverlayAnchorRect) {
+        guard chartsGridState.popOutScreenFrames[setId] != frame else { return }
+        chartsGridState.popOutScreenFrames[setId] = frame
+        scheduleWorkspaceLayoutSave()
     }
 
     private func currentWorkspaceLayoutRecord() -> WorkspaceLayoutRecord {
@@ -4205,7 +4239,12 @@ public final class KeelStore {
             chartsToolbarInterval: chartsGridState.toolbarInterval,
             chartsIsIntervalSynced: chartsGridState.isIntervalSynced,
             chartsIsCrosshairSynced: chartsGridState.isCrosshairSynced,
-            chartsArrangeMode: chartsGridState.arrangeMode
+            chartsArrangeMode: chartsGridState.arrangeMode,
+            chartsActiveSetId: chartsGridState.activeSetId,
+            chartsIntervalsBySymbol: chartsGridState.perSymbolIntervals,
+            chartWindows: chartsGridState.poppedOutWindows,
+            chartWindowFrames: chartsGridState.popOutScreenFrames,
+            mainWindowFrame: mainWindowFrame
         )
     }
 
@@ -4219,7 +4258,11 @@ public final class KeelStore {
         } catch {
             loaded = nil
         }
-        guard let loaded else { return }
+        if let loaded { applyWorkspaceLayout(loaded) }
+        savedLayoutRecord = currentWorkspaceLayoutRecord()
+    }
+
+    private func applyWorkspaceLayout(_ loaded: WorkspaceLayoutRecord) {
         watchlistUIState.sidebarWidth = WatchlistColumnLayout.clampSidebarWidth(loaded.sidebarWidth)
         navigation.portfolioDisplayMode = loaded.portfolioDisplayMode
         navigation.tradeDisplayMode = loaded.tradeDisplayMode
@@ -4232,6 +4275,15 @@ public final class KeelStore {
         chartsGridState.isIntervalSynced = loaded.chartsIsIntervalSynced
         chartsGridState.isCrosshairSynced = loaded.chartsIsCrosshairSynced
         chartsGridState.arrangeMode = loaded.chartsArrangeMode
+        let fresh = ChartsGridWorkspaceState()
+        chartsGridState.activeSetId = loaded.chartsActiveSetId ?? fresh.activeSetId
+        chartsGridState.perSymbolIntervals = loaded.chartsIntervalsBySymbol ?? [:]
+        chartsGridState.poppedOutWindows = loaded.chartWindows ?? []
+        chartsGridState.popOutScreenFrames = loaded.chartWindowFrames ?? [:]
+        chartsGridState.rememberedPopOutFramesBySetId = Dictionary(
+            uniqueKeysWithValues: chartsGridState.poppedOutWindows.map { ($0.setId, $0.frameRect) }
+        )
+        if let frame = loaded.mainWindowFrame { mainWindowFrame = frame }
     }
 
     private static let defaultWorkspaceLayoutRecord = WorkspaceLayoutRecord(
@@ -4246,10 +4298,15 @@ public final class KeelStore {
         chartsToolbarInterval: ChartsGridWorkspaceState().toolbarInterval,
         chartsIsIntervalSynced: ChartsGridWorkspaceState().isIntervalSynced,
         chartsIsCrosshairSynced: ChartsGridWorkspaceState().isCrosshairSynced,
-        chartsArrangeMode: ChartsGridWorkspaceState().arrangeMode
+        chartsArrangeMode: ChartsGridWorkspaceState().arrangeMode,
+        chartsActiveSetId: ChartsGridWorkspaceState().activeSetId,
+        chartsIntervalsBySymbol: [:],
+        chartWindows: [],
+        chartWindowFrames: [:]
     )
 
     private func persistWorkspaceLayoutIfModified() async {
+        await layoutWrite?.value
         let record = currentWorkspaceLayoutRecord()
         let layoutExists = FileManager.default.fileExists(atPath: diskStore.layoutFileURL.path(percentEncoded: false))
         guard layoutExists || record != Self.defaultWorkspaceLayoutRecord else { return }
@@ -4258,17 +4315,25 @@ public final class KeelStore {
 
     /// Persists the current UI layout record (`config/layout.json`) inside a tracked write scope so graceful quit finishes it.
     public func saveWorkspaceLayout() async {
+        await layoutWrite?.value
         let record = currentWorkspaceLayoutRecord()
+        savedLayoutRecord = record
         try? await diskStore.writeJSON(record, to: diskStore.layoutFileURL)
     }
 
+    /// Writes the layout when it is not the one on the disk, so that nothing is lost when Keel is ended without being asked.
+    /// One write at a time: what changes meanwhile, as while a window is dragged, goes into the next one.
     internal func scheduleWorkspaceLayoutSave() {
-        let record = currentWorkspaceLayoutRecord()
+        guard layoutWrite == nil, currentWorkspaceLayoutRecord() != savedLayoutRecord else { return }
         let disk = diskStore
         let token = disk.beginWriteScope()
-        Task {
+        layoutWrite = Task { [weak self] in
             defer { disk.endWriteScope(token) }
-            try? await disk.writeJSON(record, to: disk.layoutFileURL)
+            while let record = self?.currentWorkspaceLayoutRecord(), record != self?.savedLayoutRecord {
+                self?.savedLayoutRecord = record
+                try? await disk.writeJSON(record, to: disk.layoutFileURL)
+            }
+            self?.layoutWrite = nil
         }
     }
 

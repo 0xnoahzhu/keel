@@ -40,4 +40,5 @@ Wait about 4 s after opening. At the end quit every copy you opened.
 - Between press and release of a click 0.09 s pass, as in life: what the app rebuilds in that time loses the click.
 - A sound counts as ended after 1.2 s. The Keychain is empty at every start, so a PIN does not outlive the copy; use 135790 as the test PIN.
 - After `click` on something that opens, give `wait 0.5` before the picture.
+- The tool tells the app which of its windows is in front, as macOS would (A30): what belongs to the front window, such as `Keep on Top`, follows it.
 - VoiceOver itself is not running: `ax` and `find` read the same tree that it reads.

@@ -776,9 +776,19 @@ static void run(NSString *line) {
         say(@"  unknown command");
     resumeAt = now() + pause;
 }
+// macOS tells an app which of its windows has the keyboard; windows that never become active are not told, so the hand does it.
+static void tellFront(void) {
+    static __weak NSWindow *told;
+    NSWindow *w = front(), *was = told;
+    if (w == was) return;
+    told = w;
+    if (was) [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidResignKeyNotification object:was];
+    if (w) [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidBecomeKeyNotification object:w];
+}
 static void tick(void) {
     for (NSWindow *w in NSApp.windows)
         if (w.visible) hide(w);
+    tellFront();
     if (now() < resumeAt) return;
     if (todo.count) {
         NSString *l = todo.firstObject;

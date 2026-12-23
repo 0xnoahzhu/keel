@@ -208,8 +208,22 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         needsDisplay = true
     }
 
+    private var headerControls: [NSView] { [tabBar, assetFilterSegment, fillRangeSegment, symbolFilterChip] }
+
+    private static let hintFont = KeelTypography.font(.callout, tabularDigits: false)
+
+    /// Where the hint of the header stands: only whole, in what the filters beside the tabs leave free (C20).
+    var hintRect: CGRect? {
+        let width = ceil(KeelTypography.measureSingleLine(portfolioViewModel.gallery.footerGuidanceNote, font: Self.hintFont).width)
+        let headerEnd = headerControls.filter { !$0.isHidden }.map(\.frame.maxX).max() ?? 0
+        let start = bounds.width - 18 - width
+        return start >= headerEnd + 12 ? CGRect(x: start, y: 0, width: width, height: 36) : nil
+    }
+
     override public func layout() {
         super.layout()
+        // The note of the header depends on the places given here.
+        needsDisplay = true
         let padX: CGFloat = 14
         let headerH: CGFloat = 36
 
@@ -274,16 +288,9 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         rule.stroke()
 
         // Right-aligned guidance note
-        let note = portfolioViewModel.gallery.footerGuidanceNote
-        let noteFont = KeelTypography.font(.callout, tabularDigits: false)
-        let noteW = min(420, max(0, bounds.width - 24 - tabBar.frame.maxX - 160))
-        if noteW > 80 {
+        if let hintRect {
             KeelTypography.drawSingleLine(
-                note,
-                in: CGRect(x: bounds.width - 18 - noteW, y: 0, width: noteW, height: 36),
-                font: noteFont,
-                color: theme.muted,
-                alignment: .right
+                portfolioViewModel.gallery.footerGuidanceNote, in: hintRect, font: Self.hintFont, color: theme.muted, alignment: .right
             )
         }
     }

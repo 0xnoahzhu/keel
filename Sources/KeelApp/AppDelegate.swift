@@ -136,7 +136,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self.mainWindowController = winCtrl
 
             if !isHeadless {
-                winCtrl.window?.center()
+                winCtrl.placeMainWindow()
                 winCtrl.showWindow(nil)
                 builtStore.isAppInForeground = true
             }

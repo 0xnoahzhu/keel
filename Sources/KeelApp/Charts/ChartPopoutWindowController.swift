@@ -16,7 +16,7 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
     /// `frame` in screen coordinates.
     init(setId: String, pane: ChartPopoutContentView, frame: NSRect) {
         self.setId = setId
-        let window = KeelWindow(
+        let window = ChartsWindow(
             contentRect: frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
@@ -27,6 +27,9 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 320, height: 240)
         window.contentView = pane
+        window.initialFirstResponder = pane.gridView
+        KeelKeyboard.of(window).home = { [weak pane] in pane?.gridView }
+        pane.gridView.takeKeyboard()
         window.setFrame(frame, display: false)
         super.init(window: window)
         window.delegate = self
@@ -141,11 +144,13 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
         backButton.customToolTip = localizer.string("chartsPage.backTip")
     }
 
-    func show(_ viewModel: ChartsPopOutWindowViewModel, tiles: [ChartTileContent], linkedBar: (ChartsGridTileViewModel) -> Int?) {
+    func show(_ viewModel: ChartsPopOutWindowViewModel, tiles: [ChartTileContent], linkedBar: (ChartsGridTileViewModel, ClosedRange<Int>?) -> Int?) {
         titleLabel.text = viewModel.windowTitle
         keepOnTopButton.title = viewModel.keepOnTopButtonLabel
         keepOnTopButton.isToggled = viewModel.keepOnTop
         backButton.title = viewModel.backToMainWindowButtonLabel
+        keepOnTopButton.setAccessibilityLabel(viewModel.keepOnTopButtonLabel)
+        backButton.setAccessibilityLabel(viewModel.backToMainWindowButtonLabel)
         needsLayout = true
         layoutSubtreeIfNeeded()
         gridView.show(tiles, linkedBar: linkedBar)

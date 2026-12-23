@@ -349,8 +349,82 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
-        setAccessibilityElement(true)
-        setAccessibilityRole(.group)
+    }
+
+    override public func accessibilityChildren() -> [Any]? {
+        recomputeHitRects()
+        let loc = localizer
+        let inset = CGFloat(PeekPanelMetrics.contentInsetX)
+        let width = max(0, bounds.width - 2 * inset)
+        let titleX = closeButtonRect.maxX + 42
+        let titleEnd = titleBar.hasOpenButton ? openButtonRect.minX - 10 : bounds.width - inset
+        var parts: [PeekSpokenPart] = [
+            .button(loc.string("peek.bar.close"), rect: closeButtonRect, help: loc.string("peek.bar.closeTip")) { [weak self] in self?.onClose?() },
+            .text(
+                titleBar.kindLabel.isEmpty ? titleBar.title : "\(titleBar.title) \u{00B7} \(titleBar.kindLabel)",
+                rect: CGRect(x: titleX, y: 0, width: max(0, titleEnd - titleX), height: Self.titleBarHeight)
+            )
+        ]
+        if titleBar.hasOpenButton {
+            parts.append(.button(loc.string("peek.bar.open"), rect: openButtonRect, help: tooltipForPart(.open)) { [weak self] in self?.onOpen?() })
+        }
+
+        let top = Self.titleBarHeight
+        let quote = head.rightColumnMode == .none ? nil : head.quoteColumn
+        let leftWidth = quote == nil ? width : (width * 0.6).rounded()
+        parts += [
+            .text(
+                [head.eyebrowBold, head.eyebrowMuted].filter { !$0.isEmpty }.joined(separator: " "),
+                rect: CGRect(x: inset, y: top + 12, width: leftWidth, height: 16)
+            ),
+            .text(
+                PeekSpokenPart.joined([head.answerValue, head.answerWord].filter { !$0.isEmpty }.joined(separator: " "), head.pillText),
+                rect: CGRect(x: inset, y: top + 32, width: leftWidth, height: 32)
+            ),
+            .text(head.sentence, rect: CGRect(x: inset, y: top + 68, width: leftWidth, height: 18))
+        ]
+        if let quote {
+            parts += spokenQuote(quote, x: inset + leftWidth, width: width - leftWidth, top: top)
+        }
+
+        var children: [Any] = parts.compactMap { $0.element(in: self) }
+        for (id, rect) in tabHitRects {
+            guard let tab = tabRow.tabs.first(where: { $0.id == id }) else { continue }
+            children.append(KeelChoiceElement.make(label: tab.title, rect: rect, in: self, isSelected: tab.isSelected) { [weak self] in
+                self?.onSelectTab?(id)
+            })
+        }
+        for (id, rect) in rightSegmentHitRects {
+            guard let segment = tabRow.rightSegments.first(where: { $0.id == id }) else { continue }
+            children.append(KeelChoiceElement.make(
+                label: segment.title, help: segment.tooltip, rect: rect, in: self, isSelected: segment.isSelected
+            ) { [weak self] in self?.chooseSegment(id) })
+        }
+        return children
+    }
+
+    private func spokenQuote(_ quote: PeekHeadQuoteColumnViewModel, x: CGFloat, width: CGFloat, top: CGFloat) -> [PeekSpokenPart] {
+        func line(_ y: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: x, y: top + y, width: width, height: height) }
+        if head.rightColumnMode == .side {
+            var parts = quote.sideRows.enumerated().map { index, row in
+                PeekSpokenPart.text(row.label, row.value, rect: line(24 + CGFloat(index) * 20, 20))
+            }
+            let foot = PeekSpokenPart.joined(quote.sessionLabel, quote.timeText)
+            parts.append(.text(foot, rect: line(24 + CGFloat(quote.sideRows.count) * 20, 18), help: quote.sessionTooltip))
+            return parts
+        }
+        return [
+            .text(quote.symbol, PeekSpokenPart.joined(quote.lastText, quote.changeText), rect: line(25, 42)),
+            .text(PeekSpokenPart.joined(quote.sessionLabel, quote.bidAskOrReplayText), rect: line(70, 18), help: quote.sessionTooltip)
+        ]
+    }
+
+    private func chooseSegment(_ id: String) {
+        switch tabRow.rightControlKind {
+        case .chartRange: PeekChartRange(rawValue: id).map { onSelectRange?($0) }
+        case .contractPicture: PeekContractPictureMode(rawValue: id).map { onSelectPictureMode?($0) }
+        case .none: break
+        }
     }
 
     @available(*, unavailable)
@@ -561,18 +635,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         case .tab(let tabId):
             onSelectTab?(tabId)
         case .rightSegment(let segId):
-            switch tabRow.rightControlKind {
-            case .chartRange:
-                if let range = PeekChartRange(rawValue: segId) {
-                    onSelectRange?(range)
-                }
-            case .contractPicture:
-                if let mode = PeekContractPictureMode(rawValue: segId) {
-                    onSelectPictureMode?(mode)
-                }
-            case .none:
-                break
-            }
+            chooseSegment(segId)
         case .titleBar, .sessionBadge, .none:
             break
         }
@@ -758,7 +821,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
         // 3. Kind sentence (`qp-say`, y = topY + 68, height 18)
         let sayY = topY + 68.0
-        let sayFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let sayFont = PeekFittingText.font(for: head.sentence, size: 13, smallest: 11, width: leftColWidth)
         KeelTypography.drawSingleLine(
             head.sentence,
             in: CGRect(x: insetX, y: sayY, width: leftColWidth, height: 18.0),

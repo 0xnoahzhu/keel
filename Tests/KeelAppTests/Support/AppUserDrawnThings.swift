@@ -14,9 +14,6 @@ extension WindowSight {
         case let table as NSTableView: drawn = rows(of: table)
         case let menu as KeelMenuView: drawn = items(of: menu)
         case let chart as ChartCanvasView: drawn = chart.placedTags.map { ("Tag", $0.text, "", $0.frame, true) }
-        case let bar as PeekCommandBarView:
-            let more = bar.moreButtonRect.isEmpty ? [] : [("Button", "More", "", bar.moreButtonRect, true)]
-            drawn = bar.buttonHitRects.map { ("Button", $0.button.title, "", $0.rect, $0.button.isEnabled) } + more
         case let gallery as PortfolioGalleryView:
             guard let document = Self.stored("gridDocumentView", of: gallery) as? NSView else { return [] }
             let tiles = zip(gallery.portfolioViewModel.gallery.tiles, gallery.tileFrames()).map { tile, frame in

@@ -47,6 +47,8 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
     var onStepInterval: ((ChartsGridTileViewModel) -> Void)?
     /// The bar under the pointer in one tile, nil when the pointer leaves it.
     var onHoverBar: ((_ tile: ChartsGridTileViewModel, _ bar: Bar?) -> Void)?
+    /// The candles of a tile were scrolled to their left end.
+    var onReachOldest: ((ChartsGridTileViewModel) -> Void)?
     /// The tile the pointer rests on, nil outside the tiles.
     var onRest: ((Int?) -> Void)?
     var onWalk: ((GridNavigationDirection) -> Void)?
@@ -58,6 +60,8 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
     private(set) var tileViews: [ChartTileView] = []
     private(set) var emptyText: String?
     let emptyView: KeelEmptyStateView
+    /// The size the tiles were placed in last.
+    private var areaSize: CGSize = .zero
     private var hoveredTileId: String?
     private var restTask: Task<Void, Never>?
     private var trackingAreaRef: NSTrackingArea?
@@ -83,13 +87,15 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
     // MARK: - Content
 
     /// Shows `contents`. Tiles that stay keep their view, so that they can move to their new place.
-    func show(_ contents: [ChartTileContent], linkedBar: (ChartsGridTileViewModel) -> Int?) {
+    func show(_ contents: [ChartTileContent], linkedBar: (ChartsGridTileViewModel, ClosedRange<Int>?) -> Int?) {
         var known = Dictionary(uniqueKeysWithValues: tileViews.map { ($0.content.tile.id, $0) })
-        let hadTiles = !tileViews.isEmpty
+        // Only tiles that change their place in the same area move there; a new size of the area puts them in place at once.
+        let moves = !tileViews.isEmpty && areaSize == bounds.size
+        areaSize = bounds.size
         tileViews = contents.map { content in
             if let existing = known.removeValue(forKey: content.tile.id) {
                 existing.content = content
-                move(existing, to: frame(of: content.tile.cell), animated: hadTiles)
+                move(existing, to: frame(of: content.tile.cell), animated: moves)
                 return existing
             }
             let view = ChartTileView(content: content, localizer: localizer, theme: theme)
@@ -111,9 +117,9 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
     }
 
     /// Marks in every tile the moment under the pointer; cheap, because it follows every move of the pointer.
-    func updateLinkedBars(_ linkedBar: (ChartsGridTileViewModel) -> Int?) {
+    func updateLinkedBars(_ linkedBar: (ChartsGridTileViewModel, ClosedRange<Int>?) -> Int?) {
         for view in tileViews {
-            view.linkedBar = linkedBar(view.content.tile)
+            view.linkedBar = linkedBar(view.content.tile, view.canvas?.shownBars)
         }
     }
 
@@ -138,12 +144,13 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
     }
 
     private func move(_ view: ChartTileView, to target: CGRect, animated: Bool) {
-        guard view.targetFrame != target else { return }
-        view.targetFrame = target
-        guard animated, window != nil, !theme.reduceMotion else {
-            view.frame = target
+        guard view.targetFrame != target || (!animated && view.frame != target) else { return }
+        // A window nobody sees draws no steps on the way: the tile would stay where it is.
+        guard animated, let window, window.occlusionState.contains(.visible), !isHiddenOrHasHiddenAncestor, !theme.reduceMotion else {
+            place(view, at: target)
             return
         }
+        view.targetFrame = target
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Self.moveDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -151,12 +158,22 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
         }
     }
 
+    private func place(_ view: ChartTileView, at target: CGRect) {
+        view.targetFrame = target
+        // Ends a move that is under way; it would go on to its old target.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            view.animator().frame = target
+        }
+        view.frame = target
+    }
+
     /// Puts every tile in its place at once: the window changed its size, the tiles did not move.
     func placeTilesNow() {
         for view in tileViews {
-            view.targetFrame = frame(of: view.content.tile.cell)
-            view.frame = view.targetFrame
+            place(view, at: frame(of: view.content.tile.cell))
         }
+        areaSize = bounds.size
     }
 
     override public func layout() {
@@ -178,6 +195,7 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
         view.onRemove = { [weak self] tile in self?.onRemove?(tile) }
         view.onStepInterval = { [weak self] tile in self?.onStepInterval?(tile) }
         view.onHoverBar = { [weak self] tile, bar in self?.onHoverBar?(tile, bar) }
+        view.onReachOldest = { [weak self] tile in self?.onReachOldest?(tile) }
     }
 
     // MARK: - Pointer
@@ -333,6 +351,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     var onRemove: ((ChartsGridTileViewModel) -> Void)?
     var onStepInterval: ((ChartsGridTileViewModel) -> Void)?
     var onHoverBar: ((_ tile: ChartsGridTileViewModel, _ bar: Bar?) -> Void)?
+    var onReachOldest: ((ChartsGridTileViewModel) -> Void)?
 
     let openButton: KeelIconButton
     let removeButton: KeelIconButton
@@ -401,6 +420,11 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             if canvas == nil {
                 let view = ChartCanvasView(model: canvasModel(), style: .tile, theme: theme)
                 view.onHover = { [weak self] event in self?.hoveredBar = event?.barIndex }
+                view.keepsUserViewport = true
+                view.onViewportChange = { [weak self] viewport in
+                    guard let self, viewport.visibleRange.lowerBound == 0 else { return }
+                    self.onReachOldest?(self.content.tile)
+                }
                 canvas = view
                 addSubview(view, positioned: .below, relativeTo: outlineView)
             } else {
@@ -617,6 +641,17 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         } else if event.clickCount == 1 {
             onSelect?(tile)
         }
+    }
+
+    /// The tile takes the pointer for its canvas, so it hands on what moves the candles.
+    override func scrollWheel(with event: NSEvent) {
+        guard let canvas else { return super.scrollWheel(with: event) }
+        canvas.scrollWheel(with: event)
+    }
+
+    override func magnify(with event: NSEvent) {
+        guard let canvas else { return super.magnify(with: event) }
+        canvas.magnify(with: event)
     }
 
     override func rightMouseDown(with event: NSEvent) {

@@ -437,6 +437,16 @@ public final class PeekOverviewLowerView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    override public func accessibilityChildren() -> [Any]? {
+        recomputeLayout()
+        if severalTable != nil { return super.accessibilityChildren() }
+        var parts = placedFacts.map(\.spoken)
+        if let strip = optionTimeLeftStrip {
+            parts.insert(.text(strip.label, PeekSpokenPart.joined(strip.valueText, strip.noteText), rect: timeLeftRowRect, help: strip.tooltip), at: 0)
+        }
+        return parts.compactMap { $0.element(in: self) }
+    }
+
     private func syncSeveralScrollView() {
         if let table = severalTable {
             severalScrollView.isHidden = false
@@ -707,6 +717,18 @@ private final class PeekSeveralRowsDocumentView: KeelFlippedView, KeelThemeable 
         fatalError("Programmatic AppKit only")
     }
 
+    override func accessibilityChildren() -> [Any]? {
+        rows.enumerated().compactMap { index, row in
+            let numbers = [
+                ("peek.several.colDay", row.dayChangePercentText), ("peek.several.colDayPnL", row.dayPnLText),
+                ("peek.several.colUnrealized", row.unrealizedText), ("peek.several.colNetLiq", row.netLiqShareText)
+            ].map { "\(localizer.string($0)) \($1)" }
+            return PeekSpokenPart.text(
+                row.symbolText, numbers.joined(separator: ", "), rect: CGRect(x: 0, y: CGFloat(index) * 26, width: bounds.width, height: 26)
+            ).element(in: self)
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let cols = PeekSeveralColumns.compute(in: bounds.width, minX: 0)
         let symFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
@@ -857,6 +879,21 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        placedGroups.flatMap { placed -> [PeekSpokenPart] in
+            var parts = [PeekSpokenPart.text(placed.group.title, placed.group.trailingNote, rect: placed.headingRect)]
+            if let bar = placed.group.coverageBar, let rect = placed.coverageRect {
+                parts += bar.segments.map { segment in
+                    .text(segment.tooltip, rect: CGRect(
+                        x: rect.minX + rect.width * CGFloat(segment.leftPercent / 100), y: rect.minY,
+                        width: max(6, rect.width * CGFloat(segment.widthPercent / 100)), height: 18
+                    ))
+                }
+            }
+            return parts + placed.rows.map(\.spoken)
+        }.compactMap { $0.element(in: self) }
     }
 
     func recomputeLayout(forWidth rawWidth: CGFloat) {

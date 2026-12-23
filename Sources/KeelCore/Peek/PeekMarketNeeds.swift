@@ -214,9 +214,32 @@ extension KeelStore {
         }
     }
 
+    /// Asks for the quote at the moment of the fill whose details are open. It costs a historical request, so nothing is
+    /// asked before somebody looks, and a quote that has come is kept.
+    public func loadPeekFillQuote() async {
+        guard overlays.isPeekOpen, !isLocked, connectionState.isConnected, peekState.preferredTab == .details,
+              case .fill(let id, _) = resolvePeekTarget(
+                  positions: effectivePositions,
+                  openOrders: effectiveOpenOrders,
+                  completedOrders: effectiveCompletedOrders,
+                  executions: resolvedAllExecutionsForPeek()
+              ) else {
+            if peekState.fillQuoteAskedFor != nil { peekState.fillQuoteAskedFor = nil }
+            return
+        }
+        guard peekState.fillQuoteAskedFor != id,
+              let fill = resolvedAllExecutionsForPeek().first(where: { $0.id == id || $0.execId == id }),
+              peekState.fillQuotes[fill.id] == nil else { return }
+        peekState.fillQuoteAskedFor = id
+        guard let quote = await broker.quoteAtFill(contract: fill.contract, at: fill.timestamp) else { return }
+        peekState.fillQuotes[fill.id] = quote
+        notifyT16StateChanged()
+    }
+
     /// Waits until everything the open tab of the panel asks for has been answered. For pictures and tests.
     public func settlePeek() async {
         await loadPeekLedger()
+        await loadPeekFillQuote()
         for _ in 0..<6 {
             let changed = updatePeekMarketNeeds()
             await market.settled()

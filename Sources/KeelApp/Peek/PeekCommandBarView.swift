@@ -68,8 +68,27 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
-        setAccessibilityElement(true)
-        setAccessibilityRole(.group)
+    }
+
+    override public func accessibilityChildren() -> [Any]? {
+        recomputeButtonRects()
+        var parts = buttonHitRects.map { button, rect in
+            PeekSpokenPart.button(button.title, rect: rect, help: tooltipForTarget(.command(button.id)), isEnabled: button.isEnabled) { [weak self] in
+                self?.onSelectCommand?(button)
+            }
+        }
+        if commandBar.hasMoreButton {
+            parts.append(.button(localizer.string("peek.cmd.more"), rect: moreButtonRect, help: commandBar.moreTooltip) { [weak self] in
+                self?.onToggleMoreMenu?()
+            })
+        }
+        if footer.isVisible {
+            let inset = CGFloat(PeekPanelMetrics.contentInsetX)
+            parts.append(.text(footer.text, rect: CGRect(
+                x: inset, y: Self.commandBarHeight, width: max(0, bounds.width - 2 * inset), height: Self.footerHeight - 4
+            )))
+        }
+        return parts.compactMap { $0.element(in: self) }
     }
 
     @available(*, unavailable)

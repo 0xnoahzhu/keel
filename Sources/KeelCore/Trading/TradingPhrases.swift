@@ -489,11 +489,13 @@ public struct TradingPhrases: Sendable, Hashable {
             return "\(shortWeekdayName(String(match.1)))\(match.2 ?? "")"
         }
         if let clock = clock(english) { return clock }
-        if let match = english.wholeMatch(of: #/([A-Z][A-Z0-9. ]*) ([A-Z][a-z]{2} \d{1,2}) ([\d.]+) (Call|Put|C|P)s?/#) {
+        if let match = english.wholeMatch(of: #/(?:([A-Z][A-Z0-9. ]*) )?([A-Z][a-z]{2} \d{1,2}) ([\d.]+) (Call|Put|C|P)s?/#) {
             let day = dayText(String(match.2))
             let isCall = match.4.hasPrefix("C")
-            guard match.4.count > 1 else { return "\(match.1) \(day) \(match.3) \(match.4)" }
-            return t(isCall ? "ticket.contract.call" : "ticket.contract.put", String(match.1), day, String(match.3))
+            let symbol = String(match.1 ?? "")
+            guard match.4.count > 1 else { return "\(symbol) \(day) \(match.3) \(match.4)".trimmingCharacters(in: .whitespaces) }
+            return t(isCall ? "ticket.contract.call" : "ticket.contract.put", symbol, day, String(match.3))
+                .trimmingCharacters(in: .whitespaces)
         }
         if let whole = translation(of: english, depth: depth) { return whole }
         let list = english.components(separatedBy: ", ")
@@ -597,7 +599,7 @@ public struct TradingPhrases: Sendable, Hashable {
             let text = english.string(key)
             if parts[1] == "term" {
                 book.terms[text] = key
-            } else if parts[1] == "fact" {
+            } else if parts[1] == "fact" || key.hasPrefix("session.toolbar.") {
                 let pieces = text.components(separatedBy: "%@").map { $0.replacing("%%", with: "%") }
                 if pieces.count == 1 {
                     book.exact[pieces[0]] = key

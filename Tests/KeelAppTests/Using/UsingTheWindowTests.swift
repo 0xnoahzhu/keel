@@ -314,6 +314,63 @@ struct UsingTheWindowTests {
             #expect(user.store.selection == .symbol("AAPL"))
         }
     }
+
+    @Test("S12, C15: the app comes back as it was left: size and place of its windows, and Charts with set, interval, sync and order")
+    func comesBackAsItWasLeft() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-two-starts-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let screen = try #require(NSScreen.main).visibleFrame
+        // Inside the screen of whatever Mac runs this.
+        let main = CGRect(x: screen.minX + 20, y: screen.minY + 10, width: 1000, height: 640)
+        let charts = CGRect(x: screen.minX + 60, y: screen.minY + 30, width: 500, height: 360)
+
+        try await AppUser.opensKeel(folder: folder) { user in
+            user.window.setFrame(main, display: false)
+            await user.settle()
+            await user.press("3", .command)
+            user.store.selectChartsGridSet(id: "etfs")
+            try await user.chooses("File", "Open Chart in New Window")
+            _ = await user.waits { !user.controller.chartsPageViewController.popOutWindows.isEmpty }
+            await user.turns(to: try #require(user.controller.chartsPageViewController.popOutWindows["etfs"]?.window))
+            user.window.setFrame(charts, display: false)
+            await user.settle()
+            await user.turns(to: try #require(user.controller.window))
+            await user.waits(.seconds(1))
+            // Nothing after this but the choices themselves.
+            try await user.click("15m")
+            try await user.click("My Order")
+            try await user.click(.row("By Change"))
+            try await user.click("Sync")
+            try await user.click(.row("Interval", in: KeelMenuView.self))
+        }
+
+        try await AppUser.opensKeel(folder: folder) { user in
+            #expect(user.window.frame == main)
+            let chartWindow = user.controller.chartsPageViewController.popOutWindows["etfs"]?.window
+            #expect(chartWindow?.frame == charts)
+            await user.press("3", .command)
+            #expect(user.store.chartsGridState.activeSetId == "etfs")
+            #expect(user.sees("By Change"))
+            #expect(user.store.chartsGridState.toolbarInterval == .minute15)
+            #expect(!user.store.chartsGridState.isIntervalSynced)
+        }
+    }
+
+    @Test("C15: a chart window that was closed stays closed")
+    func closedChartWindowStaysClosed() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-two-starts-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await AppUser.opensKeel(folder: folder) { user in
+            try await user.chooses("File", "Open Chart in New Window")
+            #expect(await user.waits { !user.controller.chartsPageViewController.popOutWindows.isEmpty })
+            let window = try #require(user.controller.chartsPageViewController.popOutWindows.values.first?.window)
+            window.performClose(nil)
+            #expect(await user.waits { user.store.chartsGridState.poppedOutWindows.isEmpty })
+        }
+        try await AppUser.opensKeel(folder: folder) { user in
+            #expect(user.controller.chartsPageViewController.popOutWindows.isEmpty)
+        }
+    }
 }
 
 extension AppUser {

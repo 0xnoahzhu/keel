@@ -132,6 +132,19 @@ public struct ChartPopOutWindowState: Sendable, Hashable, Codable, Identifiable 
 }
 
 /// Mutable state slice for the `Charts` 1–16 multi-chart grid (`KeelStore.chartsGridState`).
+/// The candles of one tile at one interval.
+struct ChartsTileSeriesId: Sendable, Hashable, Codable {
+    let hostId: String
+    let symbol: String
+    let interval: ChartsGridInterval
+}
+
+struct ChartsTileOlderBars: Sendable, Hashable, Codable {
+    var count = 0
+    /// How many candles there were before the first older ones were asked for.
+    let shownBefore: Int
+}
+
 public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
     public var activeSetId: String
     public var selectedTileSymbol: String?
@@ -154,6 +167,10 @@ public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
     public var rememberedPopOutFramesBySetId: [String: OverlayAnchorRect]
     /// Counts the requests for the window of a set, so that the page raises a window that is open already.
     public var popOutRequestCount: Int = 0
+    /// Where the window of a set stands or stood on the screen, by the id of the set; only the app knows the screens.
+    public var popOutScreenFrames: [String: OverlayAnchorRect] = [:]
+    /// The candles that joined on the left of a tile because the user scrolled there, by tile and interval, as long as it can be seen.
+    var olderBars: [ChartsTileSeriesId: ChartsTileOlderBars] = [:]
 
     public init(
         activeSetId: String = WatchlistSet.defaultSelectedId,
@@ -839,6 +856,20 @@ extension KeelStore {
         return true
     }
 
+    /// The same in the window of a set: the arrow keys stay among its own tiles.
+    @discardableResult
+    public func walkChartsWindow(setId: String, direction: GridNavigationDirection) async -> Bool {
+        let tiles = await chartsGridViewModel().poppedOutWindows.first { $0.setId == setId }?.tiles ?? []
+        guard let first = tiles.first else { return false }
+        var next = first
+        if let current = tiles.firstIndex(where: \.isSelected) {
+            guard let neighbor = GridLayout.neighbor(in: tiles.map(\.cell), from: current, direction: direction) else { return false }
+            next = tiles[neighbor]
+        }
+        setSelection(next.isReadOnlyIndex ? .index(next.symbol) : .symbol(next.symbol))
+        return true
+    }
+
     // MARK: - `+ Add symbol` (`N/16` Cap) & Tile Removal
 
     @discardableResult
@@ -1186,7 +1217,7 @@ extension KeelStore {
         let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
         let tiles: [ChartsGridTileViewModel] = zip(cappedSymbols.indices, cells).map { idx, cell in
             buildGridTile(
-                hostId: "main",
+                hostId: Self.chartsPageHostId,
                 set: activeSet,
                 symbol: cappedSymbols[idx],
                 tileIndex: idx,
@@ -1399,7 +1430,12 @@ extension KeelStore {
             : .miniSparkline
 
         let series = contract
-            .map { chartsTileRequest($0, interval: effectiveIv, renderMode: renderMode, cellWidth: cell.width) }
+            .map { contract in
+                var request = chartsTileRequest(contract, interval: effectiveIv, renderMode: renderMode, cellWidth: cell.width)
+                let series = ChartsTileSeriesId(hostId: hostId, symbol: symbol, interval: effectiveIv)
+                if renderMode == .detailedCandles { request.olderCount = chartsGridState.olderBars[series]?.count ?? 0 }
+                return request
+            }
             .map { chartSeries($0, quote: quote) } ?? .waiting
         let bars = series.bars
 
@@ -1752,7 +1788,9 @@ extension KeelStore {
     }
 
     /// The bar of `tile` that holds the moment another tile points at; nil when there is none or it is out of sight.
-    public func chartsLinkedBarIndex(in tile: ChartsGridTileViewModel) -> Int? {
+    /// `shown` are the bars in sight when the user scrolled the tile.
+    public func chartsLinkedBarIndex(in tile: ChartsGridTileViewModel, shown: ClosedRange<Int>? = nil) -> Int? {
+        let shown = shown ?? tile.frame.fromIndex...max(tile.frame.fromIndex, tile.frame.toIndex)
         guard chartsGridState.isCrosshairSynced, let moment = chartsGridState.syncedCrosshairTime,
               let index = ChartGeometry.indexAtTime(
                   bars: tile.bars,
@@ -1760,13 +1798,16 @@ extension KeelStore {
                   schedule: chartSchedule(forSymbol: tile.symbol)
               ),
               tile.bars.indices.contains(index),
-              index >= tile.frame.fromIndex, index <= tile.frame.toIndex else {
+              shown.contains(index) else {
             return nil
         }
         return index
     }
 
     // MARK: - What the Visible Tiles Need (`PLAN.md` A17)
+
+    /// The host of the tiles on the page itself; a window's is the id of its set.
+    private static let chartsPageHostId = "main"
 
     private func chartsTileInterval(symbol: String) -> ChartsGridInterval {
         chartsGridState.isIntervalSynced
@@ -1798,8 +1839,34 @@ extension KeelStore {
         return request
     }
 
+    /// The user reached the left end of a tile: older candles join there, as on the chart of Trade.
+    public func showOlderChartsTileBars(for tile: ChartsGridTileViewModel) {
+        guard tile.renderMode == .detailedCandles, let contract = chartContract(forSymbol: tile.symbol) else { return }
+        let id = ChartsTileSeriesId(hostId: tile.hostId, symbol: tile.symbol, interval: tile.interval)
+        var request = chartsTileRequest(contract, interval: tile.interval, renderMode: tile.renderMode, cellWidth: tile.cell.width)
+        request.olderCount = chartsGridState.olderBars[id]?.count ?? 0
+        // Those asked for last time are not all there yet, or there are no older ones.
+        let shown = chartSeries(request, quote: nil).bars.count
+        var older = chartsGridState.olderBars[id] ?? ChartsTileOlderBars(shownBefore: shown)
+        guard shown > 0, shown >= older.shownBefore + older.count else { return }
+        older.count += request.visibleCount
+        chartsGridState.olderBars[id] = older
+        request.olderCount = older.count
+        loadOlderBars(for: request)
+        notifyT16StateChanged()
+    }
+
+    /// A tile that is not seen any more, or shows another interval, begins with its newest candles again.
+    private func forgetOlderBars(of hostId: String, except tiles: [ChartsGridTileViewModel]) {
+        let shown = Set(tiles.map { ChartsTileSeriesId(hostId: $0.hostId, symbol: $0.symbol, interval: $0.interval) })
+        let gone = chartsGridState.olderBars.keys.filter { $0.hostId == hostId && !shown.contains($0) }
+        guard !gone.isEmpty else { return }
+        gone.forEach { chartsGridState.olderBars[$0] = nil }
+    }
+
     /// The window of the set `setId` was closed or hidden.
     public func releaseChartsWindow(setId: String) {
+        forgetOlderBars(of: setId, except: [])
         market.release(MarketSurface("charts.window.\(setId)"))
     }
 
@@ -1807,6 +1874,7 @@ extension KeelStore {
     public func setChartsTilesVisible(_ tiles: [ChartsGridTileViewModel], setId: String?, windowSetId: String? = nil) {
         let surface = windowSetId.map { MarketSurface("charts.window.\($0)") } ?? .chartsGrid
         let set = watchlists.first { $0.id == (windowSetId ?? setId) }
+        forgetOlderBars(of: windowSetId ?? Self.chartsPageHostId, except: tiles)
         var needs: Set<MarketNeed> = []
         if let code = set?.scannerPreset?.rawValue, setId != nil || windowSetId != nil { needs.insert(.scan(code)) }
         if !tiles.isEmpty, chartsGridState.arrangeMode != .myOrder {

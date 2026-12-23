@@ -431,7 +431,7 @@ extension AppUser {
     }
 
     /// The boxes of the review that must be ticked before it can be confirmed.
-    fileprivate func ticksAllWarnings() async throws {
+    func ticksAllWarnings() async throws {
         await waits(.seconds(2))
         for box in sight.things().filter({ $0.role == "CheckBox" }) { try await click(.named(box.name, in: OrderReviewView.self)) }
         #expect(await waits { self.button("Confirm").isEnabled })

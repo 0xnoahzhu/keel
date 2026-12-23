@@ -72,6 +72,7 @@ final class PageAccessibilityElement: NSAccessibilityElement {
         element.setAccessibilityRole(onPress == nil ? .staticText : .button)
         element.setAccessibilityLabel(label)
         element.setAccessibilitySelected(isSelected)
+        // An element of this kind is dimmed for VoiceOver until told otherwise.
         element.setAccessibilityEnabled(true)
         if let value {
             element.setAccessibilityValue(value)

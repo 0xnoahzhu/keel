@@ -126,6 +126,40 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         super.mouseDown(with: event)
     }
 
+    override public func accessibilityChildren() -> [Any]? {
+        guard mode == .book, let book = bookTab else { return super.accessibilityChildren() }
+        let inset = CGFloat(PeekPanelMetrics.contentInsetX)
+        let ladder = CGRect(x: inset, y: 0, width: 214, height: 22)
+        let tape = CGRect(x: ladder.maxX + 16, y: 0, width: max(100, bounds.width - 2 * inset - 230), height: 22)
+        func lines(_ texts: [(String, String)], below top: CGFloat, height: CGFloat, in column: CGRect) -> [PeekSpokenPart] {
+            texts.enumerated().map { index, text in
+                .text(text.0, text.1, rect: CGRect(x: column.minX, y: top + CGFloat(index) * height, width: column.width, height: height))
+            }
+        }
+        func levels(_ rows: ArraySlice<PeekBookLevelRowViewModel>, _ side: String) -> [(String, String)] {
+            rows.map { ("\(localizer.string(side)) \($0.priceText)", PeekSpokenPart.joined($0.sizeText, $0.venue)) }
+        }
+        var parts: [PeekSpokenPart] = [.text(localizer.string("peek.book.depthTitle"), PeekSpokenPart.joined(book.sourceCaption, book.note), rect: ladder)]
+        if !book.isLiveOnlyReplayPlaceholder {
+            let asks = book.asks.prefix(8)
+            // Below a note the ladder begins lower; the names and their order are the same.
+            parts += lines(levels(asks, "peek.fact.w.ask"), below: 40, height: 17, in: ladder)
+            let spreadTop = 40 + CGFloat(asks.count) * 17
+            parts.append(.text(book.spreadSummary, rect: CGRect(x: ladder.minX, y: spreadTop, width: ladder.width, height: 22)))
+            parts += lines(levels(book.bids.prefix(8), "peek.fact.w.bid"), below: spreadTop + 22, height: 17, in: ladder)
+        }
+        parts.append(.text(
+            localizer.string("peek.book.timeAndSalesTitle"),
+            PeekSpokenPart.joined(localizer.string("peek.book.newestFirst"), book.prints.isEmpty ? book.printsNote : nil),
+            rect: tape
+        ))
+        let prints = book.isLiveOnlyReplayPlaceholder ? [] : book.prints.prefix(15).map {
+            ("\($0.timeText) \($0.priceText)", PeekSpokenPart.joined($0.sizeText, $0.venue, $0.sideAtText))
+        }
+        parts += lines(prints, below: 40, height: 19, in: tape)
+        return parts.compactMap { $0.element(in: self) }
+    }
+
     // MARK: - Book Tab Drawing (`peek-symbol-book-dark.png`)
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -445,6 +479,18 @@ private final class PeekNewsDocumentView: KeelFlippedView, KeelThemeable {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        var parts = placedItems.map {
+            PeekSpokenPart.text($0.item.headline, PeekSpokenPart.joined($0.item.tagText, $0.item.metaText), rect: $0.frame)
+        }
+        let inset = CGFloat(PeekPanelMetrics.contentInsetX)
+        let foot = placedItems.isEmpty ? sourceCaption ?? localizer.string("peek.book.emptyNews") : sourceCaption ?? ""
+        parts.append(.text(foot, rect: CGRect(
+            x: inset, y: (placedItems.last?.frame.maxY ?? 6) + 6, width: max(0, bounds.width - 2 * inset), height: 14
+        )))
+        return parts.compactMap { $0.element(in: self) }
     }
 
     func recomputeLayout(forWidth rawWidth: CGFloat) {

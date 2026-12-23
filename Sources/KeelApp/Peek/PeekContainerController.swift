@@ -51,6 +51,18 @@ public final class PeekContainerController: NSViewController {
     private let rootHostView: PeekRootHostView
     private let bodyContainerView = KeelFlippedView()
     private let overviewContainerView = KeelFlippedView()
+    /// The middle of the panel; it scrolls when the window is too low for all of it (`PLAN.md` A30). `Details` and the news
+    /// scroll by themselves.
+    let middleScrollView = NSScrollView()
+    private let middleView = KeelFlippedView()
+    /// What the middle shows: another row or tab begins at its top.
+    private var middleContent: MiddleContent?
+
+    private struct MiddleContent: Equatable {
+        let target: PeekResolvedTarget
+        let tab: PeekTabId
+    }
+
     private var observerToken: UUID?
     private var isSyncingStore = false
     /// Keeps the last picture while the next row's values are on their way.
@@ -131,6 +143,9 @@ public final class PeekContainerController: NSViewController {
     private func syncNeeds() {
         store.updatePeekMarketNeeds()
         if store.overlays.isPeekOpen { readLedger() }
+        if store.peekState.preferredTab == .details || store.peekState.fillQuoteAskedFor != nil {
+            Task { [store] in await store.loadPeekFillQuote() }
+        }
     }
 
     /// The values of the next row may be slow or never come: then its own panel, with `—`, takes over.
@@ -161,6 +176,15 @@ public final class PeekContainerController: NSViewController {
     /// Exact card height (`582 pt` with footer, `554 pt` without footer; invariant across all tabs of a kind per `PANEL.md` R9).
     public var preferredPanelHeight: CGFloat {
         CGFloat(viewModel.panelHeight)
+    }
+
+    /// The height that the card gets: in a low window less than it would like to have.
+    var fittedPanelHeight: CGFloat {
+        if store.overlays.isPeekFloating {
+            return min(preferredPanelHeight, CGFloat(currentWorkspaceSize().height - viewModel.layout.panelRect.y) - 8)
+        }
+        let room = rootHostView.bounds.height
+        return room > 0 ? min(preferredPanelHeight, room) : preferredPanelHeight
     }
 
     /// Computes the workspace frame (in `workspaceBounds` top-left flipped coordinates) for `PeekContainerController.view`,
@@ -203,7 +227,7 @@ public final class PeekContainerController: NSViewController {
             x: CGFloat(viewModel.layout.panelRect.x),
             y: CGFloat(viewModel.layout.panelRect.y),
             width: Self.dockedWidth,
-            height: preferredPanelHeight
+            height: fittedPanelHeight
         )
         let panel: PeekFloatingPanel
         if let existing = floatingPanel {
@@ -220,7 +244,7 @@ public final class PeekContainerController: NSViewController {
         if let hostWindow {
             panel.syncPlacement(workspacePanelRect: rect, inHostWindow: hostWindow)
         } else {
-            panel.setContentSize(NSSize(width: Self.dockedWidth, height: preferredPanelHeight))
+            panel.setContentSize(NSSize(width: Self.dockedWidth, height: fittedPanelHeight))
         }
         return panel
     }
@@ -251,7 +275,7 @@ public final class PeekContainerController: NSViewController {
             if cardView.superview !== panel.contentView {
                 cardView.removeFromSuperview()
                 panel.contentView?.addSubview(cardView)
-                cardView.frame = CGRect(x: 0, y: 0, width: Self.dockedWidth, height: preferredPanelHeight)
+                cardView.frame = CGRect(x: 0, y: 0, width: Self.dockedWidth, height: fittedPanelHeight)
             }
             if panel.parent !== liveHost {
                 liveHost.addChildWindow(panel, ordered: .above)
@@ -285,11 +309,21 @@ public final class PeekContainerController: NSViewController {
         cardView.addSubview(bodyContainerView)
         cardView.addSubview(commandBarView)
 
-        bodyContainerView.addSubview(overviewContainerView)
+        middleScrollView.drawsBackground = false
+        middleScrollView.borderType = .noBorder
+        middleScrollView.hasVerticalScroller = true
+        middleScrollView.autohidesScrollers = true
+        middleScrollView.scrollerStyle = .overlay
+        middleScrollView.verticalScrollElasticity = .none
+        middleScrollView.horizontalScrollElasticity = .none
+        middleScrollView.documentView = middleView
+        bodyContainerView.addSubview(middleScrollView)
+
+        middleView.addSubview(overviewContainerView)
         overviewContainerView.addSubview(stageCanvasView)
         overviewContainerView.addSubview(overviewLowerView)
 
-        bodyContainerView.addSubview(bookAndNewsView)
+        middleView.addSubview(bookAndNewsView)
         bodyContainerView.addSubview(detailsScrollView)
     }
 
@@ -424,7 +458,8 @@ public final class PeekContainerController: NSViewController {
 
         syncMoreMenuOverlay(commandBar: nextVM.commandBar)
 
-        rootHostView.cardHeight = preferredPanelHeight
+        middleScrollView.isHidden = nextVM.isDetailsVisible
+        rootHostView.cardHeight = fittedPanelHeight
         rootHostView.needsLayout = true
         rootHostView.needsDisplay = true
         cardView.needsDisplay = true
@@ -474,32 +509,42 @@ public final class PeekContainerController: NSViewController {
 
     private func layoutPeekSurface() {
         let panelW = Self.dockedWidth
-        let panelH = preferredPanelHeight
+        let panelH = fittedPanelHeight
+        rootHostView.cardHeight = panelH
 
-        if cardView.superview === rootHostView {
-            cardView.frame = CGRect(x: 0, y: 0, width: panelW, height: panelH)
-        }
+        // The live panel is a window of its own.
+        cardView.frame = CGRect(x: 0, y: 0, width: panelW, height: panelH)
 
         let headerH = headerAndTabsView.preferredHeight
         headerAndTabsView.frame = CGRect(x: 0, y: 0, width: panelW, height: headerH)
 
-        let bodyH = CGFloat(viewModel.bodyHeight)
+        // The buttons and the foot keep their height; the middle gets what is left.
+        let cmdAndFootH = commandBarView.preferredHeight
+        let fullBodyH = CGFloat(viewModel.bodyHeight)
+        let bodyH = panelH < preferredPanelHeight ? max(0, min(fullBodyH, panelH - headerH - cmdAndFootH)) : fullBodyH
         bodyContainerView.frame = CGRect(x: 0, y: headerH, width: panelW, height: bodyH)
+        detailsScrollView.frame = bodyContainerView.bounds
+        middleScrollView.frame = bodyContainerView.bounds
 
-        overviewContainerView.frame = bodyContainerView.bounds
+        let middleH = viewModel.isNewsVisible ? bodyH : fullBodyH
+        middleView.frame = CGRect(x: 0, y: 0, width: panelW, height: middleH)
+        let content = MiddleContent(target: viewModel.target, tab: viewModel.tabRow.activeTab)
+        if content != middleContent {
+            middleContent = content
+            middleView.scroll(.zero)
+        }
+
+        overviewContainerView.frame = middleView.bounds
         let stageH = PeekStageCanvasView.stageHeight
         stageCanvasView.frame = CGRect(x: 0, y: 0, width: panelW, height: stageH)
         overviewLowerView.frame = CGRect(
             x: 0,
             y: stageH,
             width: panelW,
-            height: max(0, bodyH - stageH)
+            height: max(0, middleH - stageH)
         )
+        bookAndNewsView.frame = middleView.bounds
 
-        bookAndNewsView.frame = bodyContainerView.bounds
-        detailsScrollView.frame = bodyContainerView.bounds
-
-        let cmdAndFootH = commandBarView.preferredHeight
         let cmdY = headerH + bodyH
         commandBarView.frame = CGRect(x: 0, y: cmdY, width: panelW, height: cmdAndFootH)
 

@@ -456,6 +456,10 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     }
 
     public func quoteAtFill(contract: Contract, at: Date) async -> BidAskSnapshot? {
+        switch mode {
+        case .silent, .refusing: return nil
+        case .slow, .normal: break
+        }
         let px = currentPrice(for: contract)
         return BidAskSnapshot(timestamp: at, bid: px - 0.01, ask: px + 0.01, bidSize: 200, askSize: 200)
     }

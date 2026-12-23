@@ -55,10 +55,18 @@ public final class ChartsPageViewController: NSViewController {
     /// What the sets in windows of their own show, by the id of the set; the windows exist only in the running app.
     public private(set) var popOutPanes: [String: ChartPopoutContentView] = [:]
     public private(set) var popOutWindows: [String: ChartPopoutWindowController] = [:]
+    /// Somebody works in one of these windows; the lock counts from there.
+    var onWindowActivity: (() -> Void)?
+    /// A key that the tiles of such a window have no use for.
+    var onWindowKey: ((_ event: NSEvent, _ window: NSWindow) -> Void)?
 
     private let surfaceView: ChartsSurfaceView
-    private var popOutFrames: [String: NSRect] = [:]
-    private var popOutsHiddenByLock: Set<String> = []
+    /// Windows that are open but not on the screen: Keel is locked, or its main window has not come up yet.
+    private var popOutsToShow: Set<String> = []
+    /// The main window has come up; what was open beside it when Keel was quit may follow.
+    var isMainWindowShown = false {
+        didSet { syncFromStore() }
+    }
     private var windowsWithNeeds: Set<String> = []
     private var answeredPopOutRequests = 0
     private var toolsWidth: CGFloat = 566
@@ -194,6 +202,7 @@ public final class ChartsPageViewController: NSViewController {
         }
         gridView.onStepInterval = { [weak self] tile in _ = self?.store.stepChartsTileInterval(symbol: tile.symbol) }
         gridView.onHoverBar = { [weak self] tile, bar in self?.pointerIsOn(bar, of: tile) }
+        gridView.onReachOldest = { [weak self] tile in self?.store.showOlderChartsTileBars(for: tile) }
         gridView.onRest = { [weak self] index in self?.store.hoverChartsLensTile(at: index) }
         gridView.isPreviewOpen = { [weak self] in self?.store.overlays.isPeekOpen ?? false }
         gridView.onWalk = { [weak self] direction in self?.perform { _ = await $0.walkChartsGrid(direction: direction) } }
@@ -208,6 +217,10 @@ public final class ChartsPageViewController: NSViewController {
         addPopover.onClose = { [weak self] in self?.store.closePopover() }
         menuOverlay.onDismiss = { [weak self] in self?.store.closePopover() }
         menuOverlay.onSelect = { [weak self] id in self?.runMenuItem(id) }
+    }
+
+    private func select(_ tile: ChartsGridTileViewModel) {
+        store.setSelection(tile.isReadOnlyIndex ? .index(tile.symbol) : .symbol(tile.symbol))
     }
 
     func open(_ symbol: String) {
@@ -300,6 +313,7 @@ public final class ChartsPageViewController: NSViewController {
         }
         var rows: [KeelMenuView.Row] = [
             .item(.init(id: "open", title: loc.format("portfolio.menu.openSymbolOnTrade", tile.symbol))),
+            .item(.init(id: "look", title: loc.string("portfolio.menu.quickLook"))),
             .separator,
             .item(.init(id: "interval-sub", title: loc.string("charts.syncInterval"), submenuRows: intervalItems))
         ]
@@ -361,6 +375,9 @@ public final class ChartsPageViewController: NSViewController {
     func runTileMenuItem(_ id: String, tile: ChartsGridTileViewModel, setId: String) {
         switch id {
         case "open": open(tile.symbol)
+        case "look":
+            select(tile)
+            if !store.overlays.isPeekOpen { store.toggleQuickLook() }
         case "lens":
             if tile.isLensPinned {
                 store.unpinChartsLens()
@@ -488,6 +505,7 @@ public final class ChartsPageViewController: NSViewController {
         lensSwitch.isEnabled = vm.isLensAvailable
         lensSwitch.toolTip = vm.lensTooltip
         arrangeButton.title = vm.arrangeButtonLabel
+        arrangeButton.setAccessibilityLabel(vm.arrangeButtonLabel)
         addButton.countText = vm.tileCounterText
         addButton.isEnabled = vm.canAddSymbol
         addButton.toolTip = vm.addSymbolTooltip
@@ -548,7 +566,7 @@ public final class ChartsPageViewController: NSViewController {
         let shown = store.chartsGridState.poppedOutWindows.isEmpty ? [] : viewModel.poppedOutWindows
         for id in popOutPanes.keys where !shown.contains(where: { $0.setId == id }) {
             popOutPanes[id] = nil
-            popOutsHiddenByLock.remove(id)
+            popOutsToShow.remove(id)
             popOutWindows.removeValue(forKey: id)?.closeFromStore()
         }
         for item in shown {
@@ -559,7 +577,7 @@ public final class ChartsPageViewController: NSViewController {
             showPopOutWindow(for: item, pane: pane)
         }
         let requests = store.chartsGridState.popOutRequestCount
-        if requests != answeredPopOutRequests, let last = shown.last, !store.isLocked {
+        if requests != answeredPopOutRequests, let last = shown.last, !store.isLocked, AuxiliaryWindowHost.canPresentWindows() {
             popOutWindows[last.setId]?.window?.makeKeyAndOrderFront(nil)
         }
         answeredPopOutRequests = requests
@@ -573,13 +591,19 @@ public final class ChartsPageViewController: NSViewController {
             self?.perform { await $0.returnChartsPopOutToMainWindow(setId: setId) }
         }
         pane.gridView.onSelect = { [weak self] tile in
-            self?.store.setSelection(tile.isReadOnlyIndex ? .index(tile.symbol) : .symbol(tile.symbol))
+            self?.select(tile)
         }
         pane.gridView.onOpen = { [weak self] tile in
             self?.view.window?.makeKeyAndOrderFront(nil)
             self?.open(tile.symbol)
         }
         pane.gridView.onHoverBar = { [weak self] tile, bar in self?.pointerIsOn(bar, of: tile) }
+        pane.gridView.onReachOldest = { [weak self] tile in self?.store.showOlderChartsTileBars(for: tile) }
+        pane.gridView.onWalk = { [weak self] direction in
+            self?.perform { _ = await $0.walkChartsWindow(setId: setId, direction: direction) }
+        }
+        pane.gridView.onRemove = { [weak self] tile in self?.runTileMenuItem("remove", tile: tile, setId: setId) }
+        pane.gridView.onStepInterval = { [weak self] tile in _ = self?.store.stepChartsTileInterval(symbol: tile.symbol) }
         pane.menuRows = { [weak self] tile in
             guard let self, let item = self.viewModel.poppedOutWindows.first(where: { $0.setId == setId }) else { return [] }
             return self.tileMenuRows(of: tile, setName: item.setName)
@@ -592,10 +616,11 @@ public final class ChartsPageViewController: NSViewController {
     private func showPopOutWindow(for item: ChartsPopOutWindowViewModel, pane: ChartPopoutContentView) {
         guard let mainWindow = surfaceView.window else { return }
         let controller: ChartPopoutWindowController
+        var isNew = false
         if let existing = popOutWindows[item.setId] {
             controller = existing
         } else {
-            let wanted = popOutFrames[item.setId] ?? NSRect(
+            let wanted = store.chartsGridState.popOutScreenFrames[item.setId].map(NSRect.init) ?? NSRect(
                 x: mainWindow.frame.minX + CGFloat(item.frame.x),
                 y: mainWindow.frame.maxY - CGFloat(item.frame.y) - CGFloat(item.frame.height),
                 width: CGFloat(item.frame.width),
@@ -609,20 +634,28 @@ public final class ChartsPageViewController: NSViewController {
             controller = ChartPopoutWindowController(setId: item.setId, pane: pane, frame: frame)
             controller.onClose = { [weak self] id in self?.store.closeChartsPopOutWindow(setId: id) }
             controller.onMove = { [weak self] id, frame in self?.popOutWindowMoved(id, to: frame) }
+            let window = controller.window as? ChartsWindow
+            window?.keyAnswers = store.keyAnswers
+            window?.onUserActivity = { [weak self] in self?.onWindowActivity?() }
+            window?.onUnusedKey = { [weak self, weak window] event in
+                if let window { self?.onWindowKey?(event, window) }
+            }
             popOutWindows[item.setId] = controller
+            store.rememberChartsWindow(setId: item.setId, frame: OverlayAnchorRect(frame))
+            isNew = true
         }
         controller.update(title: item.windowTitle, isOnTop: item.keepOnTop)
         // A set can show what is held: the lock hides its window and brings it back.
-        if store.isLocked, controller.window?.isVisible == true {
-            popOutsHiddenByLock.insert(item.setId)
+        if isNew || (store.isLocked && controller.window?.isVisible == true) { popOutsToShow.insert(item.setId) }
+        if store.isLocked {
             controller.window?.orderOut(nil)
-        } else if !store.isLocked, popOutsHiddenByLock.remove(item.setId) != nil {
+        } else if isMainWindowShown, popOutsToShow.remove(item.setId) != nil, AuxiliaryWindowHost.canPresentWindows() {
             controller.window?.orderFront(nil)
         }
     }
 
     private func popOutWindowMoved(_ setId: String, to frame: NSRect) {
-        popOutFrames[setId] = frame
+        store.rememberChartsWindow(setId: setId, frame: OverlayAnchorRect(frame))
         guard let mainWindow = surfaceView.window,
               let state = store.chartsGridState.poppedOutWindows.first(where: { $0.setId == setId }),
               CGFloat(state.width) != frame.width || CGFloat(state.height) != frame.height else { return }
@@ -818,5 +851,18 @@ private final class ChartsSurfaceView: KeelFlippedView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
+    }
+}
+
+extension NSRect {
+    /// A frame that the store has kept.
+    init(_ kept: OverlayAnchorRect) {
+        self.init(x: kept.x, y: kept.y, width: kept.width, height: kept.height)
+    }
+}
+
+extension OverlayAnchorRect {
+    init(_ frame: NSRect) {
+        self.init(x: Double(frame.minX), y: Double(frame.minY), width: Double(frame.width), height: Double(frame.height))
     }
 }

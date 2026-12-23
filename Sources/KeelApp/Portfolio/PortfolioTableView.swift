@@ -2711,7 +2711,11 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 )
             }
             if let t = tracks["state"] {
-                let sRect = CGRect(x: t.x + 5, y: rowRect.minY, width: t.width - 8, height: rowRect.height)
+                // Nothing stands beside the state of a working order but the buttons of the row under the pointer or selected.
+                let stateEnd = r.isSelected || isHovered
+                    ? workingOrderActionRects(in: rowRect, actions: r.actions).mod.minX - 4
+                    : rowRect.maxX - 8
+                let sRect = CGRect(x: t.x + 5, y: rowRect.minY, width: max(t.width - 8, stateEnd - t.x - 5), height: rowRect.height)
                 if let pend = r.pendingModification {
                     let pendColor = isFocusedSel ? theme.onTint : theme.accent
                     KeelTypography.drawSingleLine("\(pend.summaryChipText)  \u{00D7}", in: sRect, font: boldFont, color: pendColor, alignment: .left)

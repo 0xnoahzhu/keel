@@ -369,6 +369,8 @@ internal struct PeekBuildContext: Sendable {
     let market: PeekMarketData
     let present: PeekPresentAccount
     let orderPlacedAtById: [String: Date]
+    /// Bid and ask at the moment of a fill, by its id, as far as IB has answered (`KeelBroker.quoteAtFill`).
+    let fillQuotes: [String: BidAskSnapshot]
     let activeWorkspaceSymbol: String
     let preferredTab: PeekTabId
     let selectedRange: PeekChartRange
@@ -977,6 +979,7 @@ public struct PeekLayoutGeometry: Sendable, Hashable, Codable {
         windowHeight: Double = defaultWindowHeight
     ) -> PeekPanelPoint {
         let maxX = max(8.0, windowWidth - PeekPanelMetrics.panelWidth - 8.0)
+        // In a window that is too low for the whole panel it stays at the top and gets lower.
         let maxY = max(58.0, windowHeight - PeekPanelMetrics.referenceHeightWithFoot - 8.0)
         return PeekPanelPoint(
             x: min(max(point.x, 8.0), maxX),
@@ -998,7 +1001,7 @@ public struct PeekLayoutGeometry: Sendable, Hashable, Codable {
         isWhatIfOpen: Bool
     ) -> PeekLayoutGeometry {
         let safeW = max(960.0, windowWidth)
-        let safeH = max(680.0, windowHeight)
+        let safeH = max(480.0, windowHeight)
         let sw = isSidebarVisible ? defaultSidebarWidth : 0.0
         let contentPaneW = safeW - sw
         let isFloating = isOpen && (floatingOrigin != nil)
@@ -1019,7 +1022,8 @@ public struct PeekLayoutGeometry: Sendable, Hashable, Codable {
             height: safeH - toolbarHeight
         )
 
-        let clampedPanelH = min(PeekPanelMetrics.maxPanelHeight, panelHeight)
+        let top = isDocked ? toolbarHeight + PeekPanelMetrics.dockedGutter : 58.0
+        let clampedPanelH = min(PeekPanelMetrics.maxPanelHeight, panelHeight, safeH - top - 8.0)
         let panelRect: OverlayAnchorRect
         if isDocked {
             panelRect = OverlayAnchorRect(
@@ -1090,6 +1094,10 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
     public var dragSessionStartOrigin: PeekPanelPoint?
     /// The fills on record, `nil` until they have been read.
     public internal(set) var ledger: PeekLedgerRecord?
+    /// Bid and ask at the moment of the fills that were looked at.
+    var fillQuotes: [String: BidAskSnapshot] = [:]
+    /// The fill whose quote was asked for last, as long as its details are open: IB is asked once each time somebody looks.
+    public internal(set) var fillQuoteAskedFor: String?
     /// What the panel gave back to the hub, by kind and contract.
     var returnedReadings: [String: PeekReturnedReading] = [:]
 
@@ -1345,6 +1353,7 @@ extension KeelStore {
                 now: now
             ),
             orderPlacedAtById: peekState.sessionOrderPlacedAtById,
+            fillQuotes: peekState.fillQuotes,
             activeWorkspaceSymbol: navigation.activeSymbol,
             preferredTab: peekState.preferredTab,
             selectedRange: peekState.selectedRange,
@@ -2264,15 +2273,18 @@ extension KeelStore {
             return .tradingDay(date)
         }
 
-        // 3. Notifications page fallback (`Q-Peek.src.html` line 585): when on `.notifications` and selection is not a notification/alert, preview the reading-view notification without marking it read (`R4`).
+        // 3. Notifications page (`Q-Peek.src.html` line 585): the preview shows what the reading column shows, without marking it read (`R4`).
         var effectiveSel = selection
         if navigation.page == .notifications {
             switch effectiveSel {
-            case .notification, .alert, .index:
+            case .alert, .index:
+                break
+            case .symbol where frontPopOutSetId != nil:
+                // The tile chosen in the chart window that the user works in.
                 break
             default:
-                if let firstEntry = notificationEntries.first {
-                    effectiveSel = .notification(id: firstEntry.id)
+                if let shown = shownNotificationEntry {
+                    effectiveSel = .notification(id: shown.id)
                 }
             }
         }
@@ -2317,6 +2329,11 @@ extension KeelStore {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
                 return .workingOrder(id: ord.id, symbol: ord.contract.symbol)
+            }
+            // A row of `Done Today` may name an order that was rejected.
+            if let comp = completedOrders.first(where: { $0.order.id == id }),
+               !isTradeOrCharts || comp.order.contract.symbol == navSym {
+                return .cancelledOrder(id: comp.id, symbol: comp.order.contract.symbol)
             }
 
         case .fill(let id):
@@ -2368,6 +2385,12 @@ extension KeelStore {
             break
         }
 
+        // What was selected is gone and IB has not said yet what became of it: its own stock, never another.
+        if !isTradeOrCharts, let departedSelection, departedSelection.selection == selection {
+            return departedSelection.contract.kind == .option
+                ? .optionContract(departedSelection.contract)
+                : resolveSymbolOrIndexTarget(departedSelection.contract.symbol)
+        }
         return resolveSymbolOrIndexTarget(navSym)
     }
 
@@ -2611,7 +2634,8 @@ extension KeelStore {
             if case .notification = selection { return true }
             return false
         }() {
-            return notificationEntries.map { .notification(id: $0.id) }
+            let listed = navigation.page == .notifications ? listedNotificationEntries : notificationEntries
+            return listed.map { .notification(id: $0.id) }
         }
 
         let isSymbolSelection: Bool = {
