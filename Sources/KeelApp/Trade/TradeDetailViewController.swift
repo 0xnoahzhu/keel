@@ -141,9 +141,7 @@ public final class TradeDetailViewController: NSViewController {
     /// Opens a headline in the reader and gives the reader the keyboard, so that Up and Down go on to the next article.
     public func openArticle(id: String) async {
         guard await store.openNewsArticle(id: id) else { return }
-        if let window = newsView.window, store.tradeDetailState.openArticleId != nil {
-            window.makeFirstResponder(newsView)
-        }
+        if store.tradeDetailState.openArticleId != nil { newsView.takeKeyboard() }
     }
 
     private func openSymbol(_ symbol: String) {

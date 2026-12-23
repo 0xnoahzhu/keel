@@ -3,10 +3,46 @@ import KeelDomain
 
 // MARK: - Internal Borderless AppKit NSTextField Subclass
 
+extension NSTextField {
+    /// While a field is edited AppKit begins the editing anew when its look is set, also to the same: it selects all, and reports
+    /// that the editing has ended. Only what is really different is set.
+    public func applyLook(font: NSFont, color: NSColor, alignment: NSTextAlignment, placeholder: String, placeholderColor: NSColor) {
+        if self.font != font { self.font = font }
+        if textColor != color { textColor = color }
+        if self.alignment != alignment { self.alignment = alignment }
+        let hint = placeholder.isEmpty ? nil : NSAttributedString(
+            string: placeholder,
+            attributes: [.font: font, .foregroundColor: placeholderColor]
+        )
+        if placeholderAttributedString != hint { placeholderAttributedString = hint }
+    }
+}
+
+@MainActor
 final class EmbeddedTextInputField: NSTextField {
     var onEscapeKey: (() -> Void)?
-    var onArrowVertical: ((Int, NSEvent.ModifierFlags) -> Bool)?
 
+    /// AppKit ends the editing and begins it anew, with all the text selected, when the look or the size of the field changes. The person
+    /// has not left the field then, and goes on typing where they were.
+    private(set) var isBegunAnew = false
+
+    func keepsEditing(during change: () -> Void) {
+        guard let editor = currentEditor(), !isBegunAnew else {
+            change()
+            return
+        }
+        let selection = editor.selectedRange
+        isBegunAnew = true
+        change()
+        currentEditor()?.selectedRange = selection
+        isBegunAnew = false
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        keepsEditing { super.setFrameSize(newSize) }
+    }
+
+    /// Esc is meant for the field that is being edited, not for every field of the window.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.keyCode == 53, currentEditor() != nil {
             onEscapeKey?()
@@ -15,25 +51,29 @@ final class EmbeddedTextInputField: NSTextField {
         return super.performKeyEquivalent(with: event)
     }
 
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 {
-            onEscapeKey?()
-            return
+    func apply(isEnabled: Bool) {
+        if self.isEnabled != isEnabled { self.isEnabled = isEnabled }
+        if isEditable != isEnabled { isEditable = isEnabled }
+    }
+
+    /// Up and Down as steps, and whether Shift is held; `nil` for every other command.
+    static func verticalStep(of command: Selector) -> (direction: Int, isLarge: Bool)? {
+        switch command {
+        case #selector(NSResponder.moveUp(_:)): (1, false)
+        case #selector(NSResponder.moveDown(_:)): (-1, false)
+        case #selector(NSResponder.moveUpAndModifySelection(_:)): (1, true)
+        case #selector(NSResponder.moveDownAndModifySelection(_:)): (-1, true)
+        default: nil
         }
-        if event.keyCode == 126, let onArrowVertical, onArrowVertical(1, event.modifierFlags) {
-            return
-        }
-        if event.keyCode == 125, let onArrowVertical, onArrowVertical(-1, event.modifierFlags) {
-            return
-        }
-        super.keyDown(with: event)
     }
 }
 
 // MARK: - Text Field With Error State (`field`, `field.err`, `field-err`)
 
 /// Bordered Graphite text input supporting an optional visible label and inline validation error message (`GLASS-KIT.md` §4.4, `A13` item 2).
-public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
+public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
+    var fieldForKeyboard: NSTextField { inputField }
+
     public var text: String {
         get { inputField.stringValue }
         set {
@@ -82,14 +122,14 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
 
     public var isEnabled: Bool {
         didSet {
-            inputField.isEnabled = isEnabled
-            inputField.isEditable = isEnabled
+            inputField.apply(isEnabled: isEnabled)
             needsDisplay = true
         }
     }
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             updateFieldStyling()
             needsDisplay = true
@@ -97,11 +137,15 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
     }
 
     public var onTextChanged: ((String) -> Void)?
+    /// Return, and nothing else.
     public var onCommit: ((String) -> Void)?
-    /// Return alone. Without it, Return commits the text as leaving the field does.
-    public var onReturn: (() -> Void)?
+    /// The person went elsewhere, with Tab or with a click. A field that is taken away, or whose surface closes, was not left.
+    public var onLeave: ((String) -> Void)?
+    /// Up (-1) or Down (1), for a list of results below the field; false leaves the key to the field.
+    public var onMoveInResults: ((Int) -> Bool)?
     public var onCancel: (() -> Void)?
 
+    private var isLeavingWindow = false
     private let inputField = EmbeddedTextInputField()
     private var hasOwnAccessibilityLabel = false
 
@@ -165,7 +209,7 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
         hasOwnAccessibilityLabel = accessibilityLabel != nil || labelText != nil
         inputField.setAccessibilityLabel(accessibilityLabel ?? labelText ?? placeholder)
         inputField.onEscapeKey = { [weak self] in
-            self?.onCancel?()
+            Task { @MainActor in self?.onCancel?() }
         }
         addSubview(inputField)
         updateFieldStyling()
@@ -173,19 +217,14 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
 
     private func updateFieldStyling() {
         let font = KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: .regular)
-        inputField.font = font
-        inputField.textColor = isEnabled ? theme.text : theme.muted
-        inputField.alignment = textAlignment
-        if !placeholder.isEmpty {
-            inputField.placeholderAttributedString = NSAttributedString(
-                string: placeholder,
-                attributes: [
-                    .font: font,
-                    .foregroundColor: theme.muted.withAlphaComponent(0.75)
-                ]
+        inputField.keepsEditing {
+            inputField.applyLook(
+                font: font,
+                color: isEnabled ? theme.text : theme.muted,
+                alignment: textAlignment,
+                placeholder: placeholder,
+                placeholderColor: theme.muted.withAlphaComponent(0.75)
             )
-        } else {
-            inputField.placeholderAttributedString = nil
         }
     }
 
@@ -223,16 +262,29 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
         )
     }
 
+    /// The whole box takes the click, not only the line of text in it.
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        let isInBox = fieldBoxRect.contains(convert(point, from: superview))
+        return hit === self && isEnabled && isInBox ? inputField : hit
+    }
+
+    override public func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        isLeavingWindow = newWindow == nil
+    }
+
     public func controlTextDidChange(_ obj: Notification) {
         onTextChanged?(inputField.stringValue)
     }
 
     public func controlTextDidEndEditing(_ obj: Notification) {
-        if !isBeingCancelled { onCommit?(inputField.stringValue) }
         needsDisplay = true
+        guard !isLeavingWindow, !isBeingCancelled, !inputField.isBegunAnew, let window, KeelKeyboard.of(window).wasLeft(self) else { return }
+        onLeave?(inputField.stringValue)
     }
 
-    /// Esc ends the editing too, and must not commit what it throws away.
+    /// Esc ends the editing too; that is not leaving the field.
     private var isBeingCancelled = false
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -245,14 +297,15 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
             return true
         }
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-            if let onReturn {
-                onReturn()
-            } else if let onCommit {
+            if let onCommit {
                 onCommit(inputField.stringValue)
             } else {
                 window?.tryToPerform(commandSelector, with: nil)
             }
             return true
+        }
+        if let onMoveInResults, let step = EmbeddedTextInputField.verticalStep(of: commandSelector) {
+            return onMoveInResults(-step.direction)
         }
         return false
     }
@@ -296,7 +349,9 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable {
 // MARK: - Number Field With Stepper & Error State (`field.num` + `stepper`)
 
 /// Right-aligned tabular-numeral field with adjacent `−` / `+` stepper buttons and inline error state (`MACOS27-MEASURED.md` §5, `ticket-stock-limit-bracket-dark.png`, `A13` item 2).
-public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable {
+public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
+    var fieldForKeyboard: NSTextField { inputField }
+
     public var value: Double? {
         didSet {
             syncFieldFromValue()
@@ -341,14 +396,14 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable {
 
     public var isEnabled: Bool {
         didSet {
-            inputField.isEnabled = isEnabled
-            inputField.isEditable = isEnabled
+            inputField.apply(isEnabled: isEnabled)
             needsDisplay = true
         }
     }
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             updateStyling()
             needsDisplay = true
@@ -432,12 +487,7 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable {
         inputField.setAccessibilityLabel(accessibilityLabel ?? placeholder)
         inputField.onEscapeKey = { [weak self] in
             self?.syncFieldFromValue()
-            self?.onCancel?()
-        }
-        inputField.onArrowVertical = { [weak self] dir, mods in
-            guard let self, self.isEnabled else { return false }
-            self.step(direction: dir, largeStep: mods.contains(.shift))
-            return true
+            Task { @MainActor in self?.onCancel?() }
         }
         addSubview(inputField)
         updateStyling()
@@ -445,18 +495,14 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable {
 
     private func updateStyling() {
         let font = KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: .medium, tabularDigits: true)
-        inputField.font = font
-        inputField.textColor = isEnabled ? theme.text : theme.muted
-        if !placeholder.isEmpty {
-            inputField.placeholderAttributedString = NSAttributedString(
-                string: placeholder,
-                attributes: [
-                    .font: font,
-                    .foregroundColor: theme.muted.withAlphaComponent(0.75)
-                ]
+        inputField.keepsEditing {
+            inputField.applyLook(
+                font: font,
+                color: isEnabled ? theme.text : theme.muted,
+                alignment: .right,
+                placeholder: placeholder,
+                placeholderColor: theme.muted.withAlphaComponent(0.75)
             )
-        } else {
-            inputField.placeholderAttributedString = nil
         }
     }
 
@@ -567,7 +613,14 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable {
         }
     }
 
+    /// The whole box takes the click, not only the line of text in it.
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit === self && isEnabled && inputBoxRect.contains(convert(point, from: superview)) ? inputField : hit
+    }
+
     public func controlTextDidEndEditing(_ obj: Notification) {
+        guard !inputField.isBegunAnew else { return }
         _ = commitCurrentText()
         needsDisplay = true
     }
@@ -581,6 +634,11 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable {
             syncFieldFromValue()
             guard let onCancel else { return false }
             onCancel()
+            return true
+        }
+        if isEnabled, let key = EmbeddedTextInputField.verticalStep(of: commandSelector) {
+            _ = parseAndApplyText(inputField.stringValue, notify: false)
+            step(direction: key.direction, largeStep: key.isLarge)
             return true
         }
         return false
@@ -624,7 +682,9 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable {
 // MARK: - Search Field (`field.search` & `tb-search`)
 
 /// Capsule search input for the toolbar, sidebar, or content surface (`MACOS27-MEASURED.md` §2 & §3, `shell-portfolio-dark.png`).
-public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable {
+public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
+    var fieldForKeyboard: NSTextField { inputField }
+
     public enum SurfaceStyle: Sendable, Hashable {
         case content
         case sidebar
@@ -667,14 +727,14 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable {
 
     public var isEnabled: Bool {
         didSet {
-            inputField.isEnabled = isEnabled
-            inputField.isEditable = isEnabled
+            inputField.apply(isEnabled: isEnabled && onOpenPanel == nil)
             needsDisplay = true
         }
     }
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             updateStyling()
             needsDisplay = true
@@ -684,6 +744,19 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable {
     public var onTextChanged: ((String) -> Void)?
     public var onSubmit: ((String) -> Void)?
     public var onCancel: (() -> Void)?
+    /// Up (-1) or Down (1), for the list of results below the field; false leaves the key to the field.
+    public var onMoveInResults: ((Int) -> Bool)?
+    /// The field only shows where to search: a click, Return or Space opens the panel that has the real field, and nothing is typed here.
+    public var onOpenPanel: (() -> Void)? {
+        didSet {
+            inputField.apply(isEnabled: isEnabled && onOpenPanel == nil)
+            inputField.setAccessibilityElement(onOpenPanel == nil)
+            setAccessibilityElement(onOpenPanel != nil)
+            setAccessibilityRole(.button)
+            super.setAccessibilityLabel(inputField.accessibilityLabel())
+            updateStyling()
+        }
+    }
 
     private let inputField = EmbeddedTextInputField()
     private var hasOwnAccessibilityLabel = false
@@ -735,6 +808,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable {
     override public func setAccessibilityLabel(_ accessibilityLabel: String?) {
         hasOwnAccessibilityLabel = accessibilityLabel?.isEmpty == false
         inputField.setAccessibilityLabel(accessibilityLabel)
+        if onOpenPanel != nil { super.setAccessibilityLabel(accessibilityLabel) }
     }
 
     private func configureField(initialText: String, accessibilityLabel: String?) {
@@ -758,32 +832,29 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable {
         updateStyling()
     }
 
+    /// Esc closes the popover the field stands in, also when something has been typed. Elsewhere it empties the field first.
+    public var cancelsAtOnce = false
+
     public func clearOrCancel() {
-        if !inputField.stringValue.isEmpty {
+        if !cancelsAtOnce, !inputField.stringValue.isEmpty {
             inputField.stringValue = ""
             onTextChanged?("")
             needsDisplay = true
         } else {
-            onCancel?()
+            Task { @MainActor in onCancel?() }
         }
     }
 
     private func updateStyling() {
         let font = KeelTypography.font(.body)
-        inputField.font = font
-        inputField.textColor = surfaceStyle == .toolbarGlass ? theme.glassInk : theme.text
-        inputField.alignment = theme.layoutDirection == .rightToLeft ? .right : .left
-        if !placeholder.isEmpty {
-            let phColor = surfaceStyle == .toolbarGlass ? theme.glassSecondaryInk : theme.muted
-            inputField.placeholderAttributedString = NSAttributedString(
-                string: placeholder,
-                attributes: [
-                    .font: font,
-                    .foregroundColor: phColor
-                ]
+        inputField.keepsEditing {
+            inputField.applyLook(
+                font: font,
+                color: surfaceStyle == .toolbarGlass ? theme.glassInk : theme.text,
+                alignment: theme.layoutDirection == .rightToLeft ? .right : .left,
+                placeholder: placeholder,
+                placeholderColor: surfaceStyle == .toolbarGlass ? theme.glassSecondaryInk : theme.muted
             )
-        } else {
-            inputField.placeholderAttributedString = nil
         }
     }
 
@@ -807,8 +878,39 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable {
         )
     }
 
+    /// The whole capsule takes the click, but for the cross that empties it.
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        guard onOpenPanel == nil else { return self }
+        let isOnCross = !inputField.stringValue.isEmpty
+            && clearButtonRect.insetBy(dx: -3, dy: -3).contains(convert(point, from: superview))
+        return hit === self && isEnabled && !isOnCross ? inputField : hit
+    }
+
+    override public var acceptsFirstResponder: Bool {
+        onOpenPanel != nil && isEnabled && window.map { KeelKeyboard.of($0).isMousePress } != true
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        if let onOpenPanel, [36, 49, 76].contains(event.keyCode) {
+            onOpenPanel()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override public func accessibilityPerformPress() -> Bool {
+        guard let onOpenPanel, isEnabled else { return false }
+        onOpenPanel()
+        return true
+    }
+
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
+        if let onOpenPanel {
+            onOpenPanel()
+            return
+        }
         let pt = convert(event.locationInWindow, from: nil)
         if !inputField.stringValue.isEmpty && clearButtonRect.insetBy(dx: -3, dy: -3).contains(pt) {
             inputField.stringValue = ""
@@ -834,6 +936,9 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable {
             clearOrCancel()
             return true
         }
+        if let onMoveInResults, let step = EmbeddedTextInputField.verticalStep(of: commandSelector) {
+            return onMoveInResults(-step.direction)
+        }
         return false
     }
 
@@ -858,7 +963,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable {
             KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 1.0, color: theme.line)
         }
 
-        if let editor = inputField.currentEditor(), window?.firstResponder === editor {
+        if window?.firstResponder === self || (inputField.currentEditor().map { window?.firstResponder === $0 } ?? false) {
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
 

@@ -164,6 +164,7 @@ public final class ChartsPageViewController: NSViewController {
         setTabs.onSelect = { [weak self] id in self?.store.selectChartsGridSet(id: id) }
         setTabs.onBeginRename = { [weak self] id in self?.perform { await $0.beginChartsSetRename(id: id) } }
         setTabs.onRenameText = { [weak self] text in self?.store.updateChartsSetRenameText(text) }
+        setTabs.onCancelRename = { [weak self] in self?.store.cancelChartsSetRename() }
         setTabs.onCommitRename = { [weak self] in self?.perform { await $0.commitChartsSetRename() } }
         setTabs.onMenu = { [weak self] id, rect in
             guard let self else { return }
@@ -776,10 +777,7 @@ public final class ChartsPageViewController: NSViewController {
     }
 
     private func closeAddPopover() {
-        guard addPopover.superview != nil else { return }
-        let window = addPopover.window
         addPopover.removeFromSuperview()
-        window?.makeFirstResponder(gridView)
     }
 }
 

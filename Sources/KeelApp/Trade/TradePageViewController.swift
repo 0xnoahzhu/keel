@@ -24,6 +24,10 @@ public final class TradePageViewController: NSViewController {
     public let detailViewController: TradeDetailViewController
     public let galleryView: TradeGalleryView
     public let optionChainViewController: OptionChainViewController
+    var mainView: NSView {
+        if !optionChainViewController.view.isHidden { return optionChainViewController.chainTableView.keyboardView }
+        return galleryView.isHidden ? chartCanvasView : galleryView.tilesView
+    }
 
     public private(set) var currentChartViewModel: TradeChartViewModel?
 

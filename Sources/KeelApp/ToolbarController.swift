@@ -306,28 +306,9 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             }
         }
 
-        searchField.onTextChanged = { [weak self] query in
-            guard let self else { return }
-            if !query.isEmpty && self.store.overlays.popover?.id != "palette" {
-                self.openCommandPalettePopover(argument: query)
-            }
-        }
-        searchField.onSubmit = { [weak self] query in
-            guard let self else { return }
-            self.openCommandPalettePopover(argument: query)
-        }
-    }
-
-    private func openCommandPalettePopover(argument: String?) {
-        let rect = searchFieldAnchor(in: superview ?? self)
-        let anchor = OverlayAnchorRect(
-            x: Double(rect.minX),
-            y: Double(rect.minY),
-            width: Double(rect.width),
-            height: Double(rect.height)
-        )
-        if store.overlays.popover?.id != "palette" {
-            store.togglePopover("palette", anchor: anchor, argument: argument)
+        // The field and the palette are one thing: a click does what Command-K does, and the text is typed in the palette.
+        searchField.onOpenPanel = { [weak self] in
+            Task { @MainActor in _ = await self?.store.dispatchCommand(.search) }
         }
     }
 

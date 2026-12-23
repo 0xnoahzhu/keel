@@ -146,7 +146,9 @@ private final class BellPopoverHostView: KeelFlippedView, KeelThemeable {
 
 /// The contents of the popover: the tabs with the gear and `See All`, then the list of the chosen tab.
 @MainActor
-final class BellPopoverBodyView: AlertsSurfaceView {
+final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
+    var firstForKeyboard: NSView? { self }
+
     private static let tabsWidth: CGFloat = 200
     private static let topPadding: CGFloat = 10
     private static let bottomPadding: CGFloat = 8

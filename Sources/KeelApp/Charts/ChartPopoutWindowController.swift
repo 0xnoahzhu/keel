@@ -16,7 +16,7 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
     /// `frame` in screen coordinates.
     init(setId: String, pane: ChartPopoutContentView, frame: NSRect) {
         self.setId = setId
-        let window = NSWindow(
+        let window = KeelWindow(
             contentRect: frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,

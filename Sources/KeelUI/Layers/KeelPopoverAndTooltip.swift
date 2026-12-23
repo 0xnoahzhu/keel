@@ -190,6 +190,7 @@ public final class KeelPopoverView: NSView, KeelThemeable {
         addSubview(contentView)
         setAccessibilityElement(true)
         setAccessibilityRole(.popover)
+        takesKeyboard()
     }
 
     @available(*, unavailable)
@@ -266,7 +267,8 @@ public final class KeelPopoverView: NSView, KeelThemeable {
 
     override public func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
-            onCancel?()
+            // Asked after the store, which hears the key too: Esc closes one thing.
+            Task { @MainActor in onCancel?() }
         } else {
             super.keyDown(with: event)
         }

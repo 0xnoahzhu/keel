@@ -148,6 +148,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
 
         addSubview(searchField)
         addSubview(scrollView)
+        takesKeyboard()
     }
 
     @available(*, unavailable)

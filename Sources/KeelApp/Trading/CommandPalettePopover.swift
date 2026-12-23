@@ -143,7 +143,7 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
             refreshBodyAndPlacement()
             return .handled
         case .close:
-            _ = await store.handleEscape()
+            close()
             return .close
         case .perform(let action):
             await executePaletteAction(action)
@@ -257,9 +257,7 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
     private func wireCallbacks() {
         popoverView.onCancel = { [weak self] in
             guard let self else { return }
-            self.store.keyAnswers.answer {
-                _ = await self.store.handleEscape()
-            }
+            self.store.keyAnswers.answer { self.close() }
         }
 
         bodyView.onQueryChanged = { [weak self] text in
@@ -308,50 +306,22 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         }
         bodyView.onEscape = { [weak self] in
             guard let self else { return }
-            Task { @MainActor in
-                _ = await self.store.handleEscape()
-            }
+            self.store.keyAnswers.answer { self.close() }
         }
     }
 
     override public func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        if !popoverView.frame.contains(pt) {
-            Task { @MainActor in
-                _ = await store.handleEscape()
-            }
-        }
+        if !popoverView.frame.contains(pt) { close() }
+    }
+
+    /// Closes the palette and nothing that lies under it, also when somebody has closed it already.
+    private func close() {
+        if store.overlays.popover?.id == "palette" { store.closePopover() }
     }
 }
 
 // MARK: - Command Palette Body View (`44 pt` Search Input + Scrollable Groups + `30 pt` Footer)
-
-@MainActor
-private final class PaletteInputTextField: NSTextField {
-    var onMoveSelection: ((Int) -> Void)?
-    var onEscapeKey: (() -> Void)?
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.keyCode == 53, currentEditor() != nil {
-            onEscapeKey?()
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-
-    override func keyDown(with event: NSEvent) {
-        switch event.keyCode {
-        case 53:
-            onEscapeKey?()
-        case 125:
-            onMoveSelection?(1)
-        case 126:
-            onMoveSelection?(-1)
-        default:
-            super.keyDown(with: event)
-        }
-    }
-}
 
 @MainActor
 private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldDelegate, KeelThemeable {
@@ -377,7 +347,7 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
     private(set) var preferredBodyHeight: CGFloat = 320
     private(set) var hasConfiguredContent: Bool = false
 
-    private let inputField = PaletteInputTextField()
+    private let inputField = NSTextField()
     private let resultsScrollView = PaletteOverlayScrollView()
     private let resultsDocumentView = KeelFlippedView()
     private lazy var resultRows = KeptViews(in: resultsDocumentView)
@@ -396,12 +366,6 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
         inputField.usesSingleLineMode = true
         inputField.lineBreakMode = .byTruncatingTail
         inputField.delegate = self
-        inputField.onMoveSelection = { [weak self] step in
-            self?.onMoveHighlight?(step)
-        }
-        inputField.onEscapeKey = { [weak self] in
-            self?.onEscape?()
-        }
         addSubview(inputField)
 
         resultsScrollView.drawsBackground = false
@@ -425,18 +389,13 @@ private final class CommandPaletteContentBodyView: KeelFlippedView, NSTextFieldD
         var activeTheme = theme
         activeTheme.isWindowInactive = false
         let font = KeelTypography.systemFont(ofSize: 17, weight: .regular, tabularDigits: true)
-        inputField.font = font
-        inputField.textColor = activeTheme.glassInk
-        inputField.alignment = (activeTheme.layoutDirection == .rightToLeft) ? .right : .left
-        if !placeholderText.isEmpty {
-            inputField.placeholderAttributedString = NSAttributedString(
-                string: placeholderText,
-                attributes: [
-                    .font: font,
-                    .foregroundColor: activeTheme.glassSecondaryInk
-                ]
-            )
-        }
+        inputField.applyLook(
+            font: font,
+            color: activeTheme.glassInk,
+            alignment: (activeTheme.layoutDirection == .rightToLeft) ? .right : .left,
+            placeholder: placeholderText,
+            placeholderColor: activeTheme.glassSecondaryInk
+        )
     }
 
     func configure(viewModel: CommandPaletteViewModel, localizer: Localizer) {

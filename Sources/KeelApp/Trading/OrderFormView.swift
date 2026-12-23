@@ -246,8 +246,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
     /// Gives the keyboard to the pop-up button of the order type; false when it cannot be changed.
     func focusOrderType() -> Bool {
-        guard let button = activeOrderTypeButton, button.acceptsFirstResponder else { return false }
-        return button.window?.makeFirstResponder(button) ?? false
+        guard let button = activeOrderTypeButton, let window = button.window, button.acceptsFirstResponder else { return false }
+        return KeelKeyboard.of(window).give(to: button)
     }
 
     /// Returns the `Condition Edit…` button's frame in `targetView` coordinates for anchoring `OrderConditionsPopover`.
@@ -1751,6 +1751,8 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
             onStepType?(1)
         case 126: // Up arrow
             onStepType?(-1)
+        case 48: // Tab is no letter of a type: it goes to the next control.
+            super.keyDown(with: event)
         default:
             if let chars = event.charactersIgnoringModifiers,
                chars.first?.isLetter == true || chars.first?.isNumber == true,
@@ -1800,7 +1802,7 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class FormHoursRadioRowView: KeelFlippedView, KeelThemeable {
+private final class FormHoursRadioRowView: FormPressableRowView, KeelThemeable {
     var row: TicketHoursRow { didSet { showRow() } }
     var showsMiniBar: Bool { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
@@ -1869,6 +1871,8 @@ private final class FormHoursRadioRowView: KeelFlippedView, KeelThemeable {
         onSelect(row.id)
     }
 
+    override var isPressable: Bool { row.isEnabled }
+
     override func accessibilityPerformPress() -> Bool {
         onSelect(row.id)
         return true
@@ -1936,6 +1940,7 @@ private final class FormHoursRadioRowView: KeelFlippedView, KeelThemeable {
             color: nameColor,
             alignment: isRTL ? .right : .left
         )
+        drawRingIfFocused(color: theme.focusRing)
     }
 }
 
@@ -1998,7 +2003,7 @@ private final class FormHoursHeaderView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class FormDisclosureHeaderView: KeelFlippedView, KeelThemeable {
+private final class FormDisclosureHeaderView: FormPressableRowView, KeelThemeable {
     var title: String {
         didSet {
             setAccessibilityLabel(title)
@@ -2052,6 +2057,7 @@ private final class FormDisclosureHeaderView: KeelFlippedView, KeelThemeable {
             color: theme.text,
             alignment: isRTL ? .right : .left
         )
+        drawRingIfFocused(color: theme.focusRing)
     }
 }
 
@@ -2332,5 +2338,26 @@ private extension KeptViews {
 
     func hairline(theme: KeelTheme) -> FormHairlineView {
         view { FormHairlineView(theme: theme) }
+    }
+}
+
+/// A row of the form that is pressed as a whole: Tab reaches it, and Space or Return presses it.
+@MainActor
+private class FormPressableRowView: KeelFlippedView {
+    var isPressable: Bool { true }
+
+    override var acceptsFirstResponder: Bool {
+        isPressable && window.map { KeelKeyboard.of($0).isMousePress } != true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 49, 36, 76: _ = accessibilityPerformPress()
+        default: super.keyDown(with: event)
+        }
+    }
+
+    func drawRingIfFocused(color: NSColor) {
+        if window?.firstResponder === self { KeelDrawing.drawFocusRing(bounds, radius: 6, color: color) }
     }
 }

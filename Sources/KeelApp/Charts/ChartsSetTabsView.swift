@@ -7,7 +7,9 @@ import KeelUI
 ///
 /// `KeelTabBar` has no field for a new name, no mark for a set in its own window and no pull-down at its end.
 @MainActor
-final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, OptionArrowUser {
+final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, OptionArrowUser {
+    var keyStop: KeelKeyStop { .itselfAndContents }
+
     static let height: CGFloat = 28
 
     private static let font = KeelTypography.systemFont(ofSize: 13, weight: .medium)
@@ -50,6 +52,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, OptionArrowUser {
     var onBeginRename: ((String) -> Void)?
     var onRenameText: ((String) -> Void)?
     var onCommitRename: (() -> Void)?
+    var onCancelRename: (() -> Void)?
     var onMenu: ((_ setId: String, _ rect: CGRect) -> Void)?
     var onOverflow: ((_ rect: CGRect) -> Void)?
     var onMove: ((_ from: Int, _ to: Int) -> Void)?
@@ -164,8 +167,11 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, OptionArrowUser {
             size: .small,
             theme: theme,
             onTextChanged: { [weak self] text in self?.onRenameText?(text) },
-            onCommit: { [weak self] _ in self?.onCommitRename?() }
+            onCommit: { [weak self] _ in self?.onCommitRename?() },
+            onCancel: { [weak self] in self?.onCancelRename?() }
         )
+        field.onLeave = { [weak self] _ in self?.onCommitRename?() }
+        field.takesKeyboardInPlace()
         renameField = field
         addSubview(field)
     }
@@ -174,16 +180,6 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, OptionArrowUser {
         super.layout()
         guard let renameField, let index = tabs.firstIndex(where: \.isRenaming) else { return }
         renameField.frame = frame(ofTab: index).insetBy(dx: Self.padding - 4, dy: 0)
-        renameField.layoutSubtreeIfNeeded()
-        if let window, renameField.window === window, !hasFocusedRenameField,
-           let input = renameField.subviews.first(where: { $0 is NSTextField }) {
-            window.makeFirstResponder(input)
-        }
-    }
-
-    private var hasFocusedRenameField: Bool {
-        guard let renameField, let editor = window?.firstResponder as? NSTextView else { return false }
-        return editor.isDescendant(of: renameField)
     }
 
     // MARK: - Pointer

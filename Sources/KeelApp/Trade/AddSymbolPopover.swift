@@ -45,7 +45,8 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
 
     public var rows: [AddSymbolCandidateDisplayItem] {
         didSet {
-            highlightedRowIndex = rows.firstIndex(where: \.isHighlighted)
+            highlightedRowIndex = rows.firstIndex { $0.symbol == pointedSymbol && !$0.isAlreadyInTargetList }
+                ?? rows.firstIndex(where: \.isHighlighted)
             cardView.rows = rows
             cardView.highlightedRowIndex = highlightedRowIndex
             needsLayout = true
@@ -61,6 +62,10 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
     }
 
     public private(set) var highlightedRowIndex: Int?
+
+    /// What the arrow keys or the pointer went to. It stays when IB finds more for the same text.
+    private var pointedSymbol: String?
+    private var shownQuery = ""
 
     public var theme: KeelTheme {
         didSet {
@@ -95,6 +100,8 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
+        shownQuery = store.watchlistUIState.addQuery
+        cardView.onPointAt = { [weak self] index in self?.highlight(index) }
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(cardView)
         setAccessibilityElement(true)
@@ -113,6 +120,11 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
     }
 
     public func reloadFromStore() {
+        let query = store.watchlistUIState.addQuery
+        if query != shownQuery {
+            shownQuery = query
+            pointedSymbol = nil
+        }
         let built = Self.buildCandidatesSynchronously(from: store)
         self.rows = built.rows
         self.emptyText = built.emptyText
@@ -204,13 +216,17 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         let freeIndices = rows.indices.filter { !rows[$0].isAlreadyInTargetList }
         guard !freeIndices.isEmpty else { return false }
         if let cur = highlightedRowIndex, let pos = freeIndices.firstIndex(of: cur) {
-            let nextPos = (pos + delta + freeIndices.count * 2) % freeIndices.count
-            highlightedRowIndex = freeIndices[nextPos]
+            highlight(freeIndices[(pos + delta + freeIndices.count * 2) % freeIndices.count])
         } else {
-            highlightedRowIndex = freeIndices.first
+            highlight(freeIndices[0])
         }
-        cardView.highlightedRowIndex = highlightedRowIndex
         return true
+    }
+
+    private func highlight(_ index: Int) {
+        pointedSymbol = rows[index].symbol
+        highlightedRowIndex = index
+        cardView.highlightedRowIndex = index
     }
 
     public var highlightedCandidateSymbol: String? {
@@ -220,6 +236,14 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
             return rows[idx].symbol
         }
         return rows.first(where: { !$0.isAlreadyInTargetList })?.symbol
+    }
+
+    /// The field stands behind this view: a click in it goes to its text.
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        let own = convert(point, from: superview)
+        let field = window.map(KeelKeyboard.of)?.owner as? NSTextField
+        let isInField = field.map { $0.convert($0.bounds, to: self).insetBy(dx: -8, dy: -4).contains(own) } ?? false
+        return isInField && !cardView.frame.contains(own) ? nil : super.hitTest(point)
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -258,6 +282,7 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
     }
 
     var onPickCandidate: ((String) -> Void)?
+    var onPointAt: ((Int) -> Void)?
 
     private var trackingAreaRef: NSTrackingArea?
 
@@ -306,7 +331,7 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
         let pt = convert(event.locationInWindow, from: nil)
         for (idx, row) in rows.enumerated() where rowRect(at: idx).contains(pt) {
             if !row.isAlreadyInTargetList {
-                highlightedRowIndex = idx
+                onPointAt?(idx)
             }
             toolTip = row.tooltip
             return

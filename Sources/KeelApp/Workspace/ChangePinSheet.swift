@@ -77,6 +77,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         addSubview(cancelButton)
         addSubview(submitButton)
         syncFromForm()
+        takesKeyboard()
     }
 
     @available(*, unavailable)
@@ -117,9 +118,13 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     private func updateFieldAppearance() {
         let font = KeelTypography.font(.body)
         for field in [currentPinField, newPinField, repeatPinField] {
-            field.font = font
-            field.textColor = theme.text
-            field.alignment = (theme.layoutDirection == .rightToLeft) ? .right : .left
+            field.applyLook(
+                font: font,
+                color: theme.text,
+                alignment: (theme.layoutDirection == .rightToLeft) ? .right : .left,
+                placeholder: "",
+                placeholderColor: theme.muted
+            )
         }
     }
 
@@ -169,6 +174,15 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
             submitButton.frame = CGRect(x: card.maxX - 18 - subSize.width, y: footY, width: subSize.width, height: subSize.height)
             cancelButton.frame = CGRect(x: submitButton.frame.minX - 8 - canSize.width, y: footY, width: canSize.width, height: canSize.height)
         }
+    }
+
+    /// The whole box of a field takes the click, not only the line of text in it.
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point), hit === self else { return super.hitTest(point) }
+        let own = convert(point, from: superview)
+        return [currentPinField, newPinField, repeatPinField].first {
+            !$0.isHidden && $0.frame.insetBy(dx: -7, dy: -4).contains(own)
+        } ?? hit
     }
 
     override public func mouseDown(with event: NSEvent) {

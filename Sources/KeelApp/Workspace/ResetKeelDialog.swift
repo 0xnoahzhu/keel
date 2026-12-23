@@ -96,6 +96,7 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
         addSubview(cancelButton)
         addSubview(resetButton)
         syncFromForm()
+        takesKeyboard()
     }
 
     @available(*, unavailable)

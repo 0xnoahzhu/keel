@@ -77,7 +77,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private(set) var openMenuOverlayView: KeelMenuView?
     private var shownMenu: ShownMenu?
     private var shownTooltip: TooltipOverlay?
-    private weak var responderBehindMenu: NSResponder?
+    private weak var ownerBehindMenu: NSView?
     private var tooltipOverlayView: KeelTooltipView?
     private var observerToken: UUID?
     private var displayOptionsObserver: (any NSObjectProtocol)?
@@ -187,7 +187,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         self.sidebarWidth = initialSidebarW
         self.toolbarController.sidebarWidth = initialSidebarW
 
-        if let liveWin { useRealWindows(beside: liveWin) }
+        if let liveWin {
+            useRealWindows(beside: liveWin)
+            KeelKeyboard.of(liveWin).home = { [weak self] in self?.mainViewOfPage }
+        }
         assembleHierarchy()
         alerts.menus.rootView = root
         toolbarController.notifications = alerts.notifications
@@ -315,6 +318,16 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             isCapsLockOn: flags.contains(.capsLock),
             isTimelineFocused: isReplayTimelineFocused(in: window)
         )
+    }
+
+    /// The list or the chart of the page on show: it gets the keyboard when the view that had it is gone.
+    private var mainViewOfPage: NSView? {
+        switch store.navigation.page {
+        case .portfolio: portfolioPageViewController.mainView
+        case .trade: tradePageViewController.mainView
+        case .charts: chartsPageViewController.gridView
+        case .notifications: notificationsPageViewController.view
+        }
     }
 
     // MARK: - View Hierarchy Assembly
@@ -747,6 +760,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 rootView.addSubview(addPop, positioned: .below, relativeTo: lockScreenCoverView)
                 addSymbolPopoverView = addPop
             }
+            activeListPane.onArrowInAddField = { [weak self] step in self?.addSymbolPopoverView?.moveHighlight(delta: step) ?? false }
             activeListPane.onCommitInAddField = { [weak self] in
                 guard let self else { return }
                 let chosen = self.addSymbolPopoverView?.highlightedCandidateSymbol
@@ -804,10 +818,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private func giveKeyboard(to menu: KeelMenuView?, after previous: KeelMenuView?) {
         guard menu !== previous, !alertsCoordinator.menus.isOpen else { return }
         if let menu {
-            if previous == nil { responderBehindMenu = window?.firstResponder }
-            window?.makeFirstResponder(menu.keyboardView)
+            if previous == nil { ownerBehindMenu = window.map(KeelKeyboard.of)?.owner }
+            menu.keyboardView.takeKeyboard()
         } else if previous != nil, let window, window.firstResponder === window {
-            window.makeFirstResponder(responderBehindMenu)
+            ownerBehindMenu?.takeKeyboard()
         }
     }
 
@@ -1202,6 +1216,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 // MARK: - Keys (A25)
 
 extension MainWindowController: KeyRouterOwner {
+    var lockDialogForKeys: NSView? { lockScreenCoverView.resetDialog }
+
     var openMenuForKeys: KeelMenuView? { openMenuOverlayView?.keyboardView }
 
     var questionForKeys: KeelConfirmationAlertView? { confirmationAlertView }
@@ -1326,7 +1342,8 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, 
     }
 
     override func keyDown(with event: NSEvent) {
-        if onKeyDown?(event) != true { super.keyDown(with: event) }
+        // Tab is the window's: it goes to the next control.
+        if event.keyCode == 48 || onKeyDown?(event) != true { super.keyDown(with: event) }
     }
 
     override func draw(_ dirtyRect: NSRect) {

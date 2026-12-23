@@ -119,9 +119,7 @@ final class AlertsKeyboard {
 
     @discardableResult
     func give(to view: NSView) -> Bool {
-        if let window = view.window {
-            return window.makeFirstResponder(view)
-        }
+        if let window = view.window { return KeelKeyboard.of(window).give(to: view) }
         guard root?.window == nil else { return false }
         ownerWithoutWindow = view
         return true
@@ -134,21 +132,22 @@ final class AlertsKeyboard {
     }
 }
 
-/// Who had the keyboard before a surface took it, and gets it back when the surface goes away.
+/// Who had the keyboard before a surface took it, and gets it back when the surface goes away. Only where there is no window, in
+/// tests and pictures: in the app `KeelKeyboard` sees surfaces come and go.
 @MainActor
 struct AlertsKeyboardLoan {
     private weak var lender: NSView?
 
     /// A button only got the keyboard from the click that opened `surface`, and a text field is left: neither gets it back.
     mutating func begin(for surface: NSView, keyboard: AlertsKeyboard) {
-        guard let owner = keyboard.owner, !owner.isDescendant(of: surface) else { return }
+        guard keyboard.root?.window == nil, let owner = keyboard.owner, !owner.isDescendant(of: surface) else { return }
         lender = owner is NSText || AlertsKeyboard.isPressedByKeys(owner) ? nil : owner
     }
 
     /// Gives the keyboard back, or to the root of the window, unless something else has taken it already.
     mutating func end(for surface: NSView, keyboard: AlertsKeyboard) {
         defer { lender = nil }
-        guard let root = keyboard.root, keyboard.owner?.isDescendant(of: surface) ?? true else { return }
+        guard let root = keyboard.root, root.window == nil, keyboard.owner?.isDescendant(of: surface) ?? true else { return }
         keyboard.give(to: lender.flatMap { $0.isDescendant(of: root) ? $0 : nil } ?? root)
     }
 }

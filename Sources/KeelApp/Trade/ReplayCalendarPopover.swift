@@ -95,6 +95,7 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
         contentView.addSubview(nextMonthButton)
         contentView.addSubview(monthView)
         addSubview(popoverView)
+        popoverView.onCancel = { [weak self] in self?.onClose?() }
         previousMonthButton.onAction = { [weak self] in self?.onStepMonth?(-1) }
         nextMonthButton.onAction = { [weak self] in self?.onStepMonth?(1) }
         applyTexts()
@@ -203,6 +204,48 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        if markedDay == nil {
+            let days = viewModel.weeks.joined().filter(\.isSelectable)
+            hoveredDayOffset = (days.first(where: \.isCurrentReplayDay) ?? days.last)?.dayOffset
+            needsDisplay = true
+        }
+        return super.becomeFirstResponder()
+    }
+
+    /// Left and Right go to the day before and after, Up and Down to the week before and after; Return replays the marked day.
+    override func keyDown(with event: NSEvent) {
+        let isMirrored = theme.layoutDirection == .rightToLeft
+        switch event.keyCode {
+        case 123: moveMark(by: isMirrored ? 1 : -1)
+        case 124: moveMark(by: isMirrored ? -1 : 1)
+        case 125: moveMark(by: 5)
+        case 126: moveMark(by: -5)
+        case 36, 49, 76: if let markedDay { pick(dayOffset: markedDay.dayOffset) }
+        default: super.keyDown(with: event)
+        }
+    }
+
+    /// The day that the pointer or the keys are at.
+    private var markedDay: ReplayCalendarDayViewModel? {
+        viewModel.weeks.joined().first { $0.dayOffset == hoveredDayOffset && $0.isSelectable }
+    }
+
+    /// Goes on in the same direction over days that cannot be replayed, and stays where it is when none is left.
+    private func moveMark(by step: Int) {
+        let days = Array(viewModel.weeks.joined())
+        guard let start = days.firstIndex(where: { $0.dayOffset == hoveredDayOffset }) else {
+            hoveredDayOffset = days.last(where: \.isSelectable)?.dayOffset
+            needsDisplay = true
+            return
+        }
+        var index = start + step
+        while days.indices.contains(index), !days[index].isSelectable { index += step }
+        guard days.indices.contains(index) else { return }
+        hoveredDayOffset = days[index].dayOffset
+        needsDisplay = true
+    }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         Self.headHeight + Self.gap + CGFloat(viewModel.weeks.count) * (Self.cellHeight + Self.gap) + legendHeight(forWidth: width)

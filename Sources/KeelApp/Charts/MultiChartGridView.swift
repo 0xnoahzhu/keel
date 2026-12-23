@@ -18,7 +18,9 @@ struct ChartTileContent: Equatable {
 /// 1 to 16 charts side by side (`FEATURE-SPEC.md` §5, `grid.html` `gr-area`): up to four are full candles, more are small
 /// lines. The places come from the view model; a tile moves to a new place in 0.18 s, at once with Reduce Motion.
 @MainActor
-public final class MultiChartGridView: KeelFlippedView, KeelThemeable {
+public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeyStopping {
+    public var keyStop: KeelKeyStop { .itselfAndContents }
+
     /// Room around the area for the outline of the outermost tiles.
     static let margin: CGFloat = 2
     static let moveDuration: TimeInterval = 0.18
@@ -165,7 +167,7 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable {
     private func wire(_ view: ChartTileView) {
         view.onSelect = { [weak self] tile in
             guard let self else { return }
-            self.window?.makeFirstResponder(self)
+            self.takeKeyboard()
             self.onSelect?(tile)
         }
         view.onOpen = { [weak self] tile in self?.onOpen?(tile) }
@@ -235,7 +237,7 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable {
     override public var acceptsFirstResponder: Bool { true }
 
     override public func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
+        takeKeyboard()
     }
 
     /// While the preview is open, Return belongs to it.

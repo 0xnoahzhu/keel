@@ -10,7 +10,9 @@ import KeelUI
 /// working-order & option-leg lines), `Orders` (day sparkline + dashed trigger/limit level), `Filled` (trade-date tiles
 /// with buy/sell session triangles & execution lines), and `Cancelled` (quiet outline tiles).
 @MainActor
-public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable {
+public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKeyStopping {
+    public var keyStop: KeelKeyStop { .itselfAndContents }
+
     public static let tileWidth: CGFloat = 226
     public static let tileGap: CGFloat = 14
 
@@ -409,7 +411,7 @@ private final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
     }
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(enclosingScrollView?.superview)
+        enclosingScrollView?.superview?.takeKeyboard()
         let pt = convert(event.locationInWindow, from: nil)
         if let fillHit = fillLineHitRects.first(where: { $0.rect.contains(pt) }) {
             onSelectFillLine?(fillHit.fillId)

@@ -47,6 +47,7 @@ public final class PortfolioPageViewController: NSViewController {
     public let whatIfStressView: WhatIfStressView
     public let tableView: PortfolioTableView
     public let galleryView: PortfolioGalleryView
+    var mainView: NSView { galleryView.isHidden ? tableView.activeNSTableView : galleryView }
     public let marginOutlookPopover: MarginOutlookPopover
     public let columnChooserPopover: ColumnChooserPopover
     public let modifyOrderPopover: ModifyOrderPopover

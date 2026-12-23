@@ -367,7 +367,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     override public func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
+        takeKeyboard()
         let pt = convert(event.locationInWindow, from: nil)
         if event.modifierFlags.contains(.control) {
             simulateRightClick(at: pt)

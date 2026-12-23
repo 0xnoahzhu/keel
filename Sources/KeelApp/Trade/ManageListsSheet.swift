@@ -95,6 +95,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         scrollView.documentView = rowsContainerView
         addSubview(scrollView)
         addSubview(doneButton)
+        takesKeyboard(first: { [weak self] in self })
 
         doneButton.onAction = { [weak self] in
             self?.closeSheet()
@@ -333,6 +334,10 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
                         self?.store.cancelManageListsRename()
                     }
                 )
+                field.onLeave = { [weak self] _ in
+                    Task { @MainActor in await self?.store.commitManageListsRename() }
+                }
+                field.takesKeyboardInPlace()
                 rowsContainerView.addSubview(field)
                 renameField = field
                 activeRenameListId = ren.id
@@ -496,11 +501,14 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
                 }
                 return
             }
-            if store.watchlistUIState.manageRenamingListId != nil {
-                store.cancelManageListsRename()
-                return
+            // The window has asked the store first; what is closed by then stays closed, and nothing else closes.
+            Task { @MainActor in
+                if store.watchlistUIState.manageRenamingListId != nil {
+                    store.cancelManageListsRename()
+                } else if superview != nil {
+                    closeSheet()
+                }
             }
-            closeSheet()
             return
         }
         if event.modifierFlags.contains(.option) && (event.keyCode == 126 || event.keyCode == 125) {

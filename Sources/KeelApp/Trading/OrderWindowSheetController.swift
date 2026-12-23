@@ -43,7 +43,6 @@ public final class OrderWindowSheetController: NSViewController {
 
     private let overlayRootView: OrderWindowRootOverlayView
     private var activeTicket: OrderTicketViewModel?
-    private var isShownAsReview = false
     private weak var observedReviewSession: OrderReviewSession?
     private var storeObserverToken: UUID?
 
@@ -126,7 +125,6 @@ public final class OrderWindowSheetController: NSViewController {
         goodTillDatePopover.isHidden = true
         let anchor = formView.orderTypeAnchor(in: overlayRootView)
         typeMenuView.place(anchorRect: anchor, within: overlayRootView.bounds)
-        overlayRootView.window?.makeFirstResponder(typeMenuView)
     }
 
     public func closeOrderTypeMenu() {
@@ -135,7 +133,7 @@ public final class OrderWindowSheetController: NSViewController {
         let hadKeyboard = (overlayRootView.window?.firstResponder as? NSView)?.isDescendant(of: typeMenuView) == true
         typeMenuView.isHidden = true
         // Chosen or left: the arrows and letters go on in the pop-up button.
-        if hadKeyboard, !formView.focusOrderType() { overlayRootView.window?.makeFirstResponder(overlayRootView) }
+        if hadKeyboard, !formView.focusOrderType() { overlayRootView.takeKeyboard() }
     }
 
     /// Opens the `OrderConditionsPopover` on the current ticket.
@@ -273,7 +271,6 @@ public final class OrderWindowSheetController: NSViewController {
         )
         guard isVisible else {
             activeTicket = nil
-            isShownAsReview = false
             closeOrderTypeMenu()
             isGoodTillDatePopoverOpen = false
             conditionsPopover.isHidden = true
@@ -326,13 +323,7 @@ public final class OrderWindowSheetController: NSViewController {
                 store: store,
                 localizer: localizer
             )
-            if !isShownAsReview {
-                // The form is gone, and the button that opened the review with it: Return and Esc belong to the review now.
-                isShownAsReview = true
-                overlayRootView.window?.makeFirstResponder(overlayRootView)
-            }
         } else if let ticket = activeTicket {
-            isShownAsReview = false
             leftColumnView.configure(
                 store: store,
                 contract: ticket.draft.contract,
@@ -702,6 +693,9 @@ public final class OrderWindowSheetController: NSViewController {
         overlayRootView.onDidLayout = { [weak self] in
             self?.repositionFloatingOverlaysIfNeeded()
         }
+        overlayRootView.onSideKey = { [weak self] side in
+            self?.mutateTicket { $0.chooseSide(side) }
+        }
         overlayRootView.onKeyEvent = { [weak self] event in
             guard let self,
                   let keyInput = MainWindowController.convertKeyEvent(event, in: self.view.window) else {
@@ -786,7 +780,7 @@ public final class OrderWindowSheetController: NSViewController {
 // MARK: - Full-Window Scrim + Centered `1040 × 680` Opaque Card (`Q-Peek.src.html` `.sheet.tw`)
 
 @MainActor
-private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
+private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, NumberFormKeys {
     let cardSize: CGSize
     let leftColumnView: OrderLeftChartAndBookView
     let formView: OrderFormView
@@ -818,6 +812,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
     var onConfirmReview: (() -> Void)?
     var onDidLayout: (() -> Void)?
     var onKeyEvent: ((NSEvent) -> Bool)?
+    var onSideKey: ((OrderSide) -> Void)?
 
     private var isReviewMode: Bool = false
 
@@ -891,6 +886,11 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         addSubview(conditionsPopover)
         addSubview(goodTillDatePopover)
 
+        // The form begins in its first field, the quantity. The review has none: Return and Esc are heard by the window itself.
+        takesKeyboard()
+        reviewView.takesKeyboardAsPage { [weak self] in self }
+        typeMenuView.takesKeyboard(first: { [weak typeMenuView] in typeMenuView })
+
         clearButton.onAction = { [weak self] in self?.onClearOrDiscard?() }
         closeButton.onAction = { [weak self] in self?.onCloseWindow?() }
         reviewButton.onAction = { [weak self] in self?.onOpenReview?() }
@@ -921,7 +921,6 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
     func configureForTicket(ticket: OrderTicketViewModel, localizer: Localizer) {
         isReviewMode = false
         formView.isHidden = false
-        reviewView.isHidden = true
 
         let head = ticket.header
         headerTitle = head.title
@@ -987,6 +986,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         confirmButton.isHidden = true
         showsConfirmArmingBar = false
         speakHead(and: footerSentenceText)
+        // Last, when the fields and the buttons of the form are back: the one with the keyboard before the review gets it again.
+        reviewView.isHidden = true
 
         needsLayout = true
         needsDisplay = true
@@ -994,8 +995,9 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
 
     func configureForReview(review: OrderReviewViewModel, store: KeelStore, localizer: Localizer) {
         isReviewMode = true
-        formView.isHidden = true
+        // In this order the review still sees which field had the keyboard, and gives it back on Cancel.
         reviewView.isHidden = false
+        formView.isHidden = true
 
         let env = review.environment
         let contract = env.contract
@@ -1151,8 +1153,17 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable {
         // Modal scrim swallows stray clicks outside the card (`GLASS-KIT.md` R4: clicking scrim never dismisses the Order Window).
     }
 
+    /// The window opens with the keyboard in the quantity, and `B` and `S` choose the side all the same.
+    func takeFromField(_ key: KeyInputEvent) -> Bool {
+        guard !isReviewMode, (window?.firstResponder as? NSView)?.isDescendant(of: formView) == true,
+              case .character(let letter) = key.key, let side = ["B": OrderSide.buy, "S": .sell][letter.uppercased()] else { return false }
+        onSideKey?(side)
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
-        if onKeyEvent?(event) == true {
+        // Tab is the window's: it goes to the next control.
+        if event.keyCode != 48, onKeyEvent?(event) == true {
             return
         }
         super.keyDown(with: event)

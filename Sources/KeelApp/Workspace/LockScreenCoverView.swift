@@ -117,6 +117,8 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         vm.start()
         isStarted = true
         reloadFromViewModel()
+        // Nobody under the cover keeps the keyboard. The window itself hears the PIN and sends it here.
+        takesKeyboard(first: { [weak self] in self?.window?.contentView })
     }
 
     @available(*, unavailable)
@@ -343,7 +345,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
     // MARK: - Event Isolation (`LOCK-SPEC.md` §6)
 
     override public func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
+        // Nothing under the cover hears a click.
     }
 
     override public func rightMouseDown(with event: NSEvent) {

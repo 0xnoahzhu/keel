@@ -38,14 +38,7 @@ enum PageOverlaySupport {
 
     /// Gives `view` the keyboard when nothing on show has it, so that the arrow keys work as soon as its page opens.
     static func offerKeyboard(to view: NSView) {
-        guard let window = view.window, !view.isHiddenOrHasHiddenAncestor else { return }
-        if let current = window.firstResponder as? NSView,
-           current !== window.contentView,
-           current.window === window,
-           !current.isHiddenOrHasHiddenAncestor {
-            return
-        }
-        window.makeFirstResponder(view)
+        if let window = view.window { KeelKeyboard.of(window).offer(to: view) }
     }
 
     /// Adds `overlay` to `root` above the page and below the lock cover, over the whole window.
@@ -82,14 +75,13 @@ final class PageMenuOverlayView: KeelFlippedView, KeelThemeable {
     /// A click outside. In the main window Escape is answered by the store, which closes one layer at a time.
     var onDismiss: (() -> Void)?
 
-    private weak var responderBeforeMenu: NSResponder?
-
     init(theme: KeelTheme = .default) {
         self.theme = theme
         self.menuView = KeelMenuView(rows: [], theme: theme)
         super.init(frame: .zero)
         addSubview(menuView)
         menuView.onDismiss = { [weak self] in self?.onDismiss?() }
+        takesKeyboard(first: { [weak self] in self?.menuView })
     }
 
     /// The menu keeps its keys also when the keyboard is somewhere else.
@@ -107,7 +99,6 @@ final class PageMenuOverlayView: KeelFlippedView, KeelThemeable {
         alignment: KeelPopoverAlignment = .start,
         in root: NSView
     ) {
-        let isNew = (superview !== root)
         if menuView.rows != rows {
             menuView.rows = rows
         }
@@ -121,23 +112,13 @@ final class PageMenuOverlayView: KeelFlippedView, KeelThemeable {
             bounds: root.bounds.insetBy(dx: 8, dy: 8)
         )
         menuView.frame = placed.frame
-        if isNew, let window {
-            responderBeforeMenu = window.firstResponder
-            window.makeFirstResponder(menuView)
-        }
     }
 
     func hide() {
         guard superview != nil else { return }
-        let previous = responderBeforeMenu
-        let hostWindow = window
-        responderBeforeMenu = nil
         menuView.closeSubmenu()
         menuView.highlightedRowIndex = nil
         removeFromSuperview()
-        if let previous, let hostWindow {
-            hostWindow.makeFirstResponder(previous)
-        }
     }
 
     override func mouseDown(with event: NSEvent) {

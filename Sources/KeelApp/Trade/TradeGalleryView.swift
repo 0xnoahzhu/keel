@@ -356,7 +356,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
     override var acceptsFirstResponder: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
+        takeKeyboard()
         guard let hit = tile(at: convert(event.locationInWindow, from: nil)) else { return }
         if event.clickCount == 2 {
             onOpen?(hit)

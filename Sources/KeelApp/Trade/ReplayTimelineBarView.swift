@@ -147,7 +147,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
             guard let self else { return }
             self.enterDay(offset)
             // The arrow keys go on in the day that was chosen.
-            self.trackView.window?.makeFirstResponder(self.trackView)
+            self.trackView.takeKeyboard()
         }
         calendarPopover.onStepMonth = { [weak self] delta in
             guard let self else { return }

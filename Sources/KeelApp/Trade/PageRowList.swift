@@ -223,7 +223,7 @@ private final class PageRowsDocumentView: KeelFlippedView, KeelThemeable {
     }
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
+        takeKeyboard()
         let point = convert(event.locationInWindow, from: nil)
         if event.clickCount == 2 {
             open(at: point)

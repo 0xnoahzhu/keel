@@ -1170,7 +1170,7 @@ public final class KeelStore {
                 await effects.pasteboard.copyText(text)
             }
         case .find:
-            togglePopover("palette", argument: "find")
+            togglePopover("palette")
 
         // View
         case .portfolio:
@@ -1475,7 +1475,10 @@ public final class KeelStore {
                 overlays.sheet = nil
             }
         case .closedSheet(let sheetId):
-            if sheetId == "orderWindow" {
+            if watchlistUIState.manageRenamingListId != nil {
+                // A name that is being edited in Manage Lists goes first; the sheet stays.
+                cancelManageListsRename()
+            } else if sheetId == "orderWindow" {
                 closeOrderWindowParkingDraft()
             } else {
                 overlays.sheet = nil

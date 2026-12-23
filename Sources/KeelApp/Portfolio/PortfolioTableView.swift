@@ -392,6 +392,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         inlineCellEditorField.onStep = { [weak self] dir, shift in
             self?.onStepCellEdit?(dir, shift)
         }
+        inlineCellEditorField.takesKeyboardInPlace()
         positionsTableView.addSubview(inlineCellEditorField)
     }
 
@@ -850,14 +851,16 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         if inlineCellEditorField.stringValue != edit.text {
             inlineCellEditorField.stringValue = edit.text
         }
-        inlineCellEditorField.font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
-        inlineCellEditorField.textColor = theme.text
+        inlineCellEditorField.applyLook(
+            font: KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true),
+            color: theme.text,
+            alignment: .right,
+            placeholder: "",
+            placeholderColor: theme.muted
+        )
         inlineCellEditorField.backgroundColor = theme.sunk
         inlineCellEditorField.drawsBackground = true
         inlineCellEditorField.isHidden = false
-        if let win = window, win.firstResponder !== inlineCellEditorField.currentEditor() {
-            win.makeFirstResponder(inlineCellEditorField)
-        }
     }
 
     override public func layout() {
@@ -3080,6 +3083,13 @@ private final class EmbeddedCellPencilTextField: NSTextField, NSTextFieldDelegat
 
     public func controlTextDidChange(_ obj: Notification) {
         onTextChanged?(stringValue)
+    }
+
+    /// Return takes the number over; who goes elsewhere leaves the cell as it was.
+    public func controlTextDidEndEditing(_ obj: Notification) {
+        if let window, KeelKeyboard.of(window).wasLeft(self) {
+            Task { @MainActor in onCancel?() }
+        }
     }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

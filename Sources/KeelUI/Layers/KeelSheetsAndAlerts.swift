@@ -75,6 +75,7 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(contentView)
         rebuildFooterButtons()
+        takesKeyboard()
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
         if let sheetTitle {
@@ -178,7 +179,8 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
 
     override public func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
-            onCancel?()
+            // Asked after the store, which hears the key too: Esc closes one thing.
+            Task { @MainActor in onCancel?() }
             return
         }
         if (event.keyCode == 36 || event.keyCode == 76), isConfirmEnabled, confirmButton != nil {
@@ -281,6 +283,8 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
         setAccessibilityRole(.sheet)
         setAccessibilityLabel(overlay.title)
         rebuildAlertControls()
+        // A question has no field: Return and Esc answer it, and Tab goes through its buttons.
+        takesKeyboard(first: { [weak self] in self })
     }
 
     @available(*, unavailable)

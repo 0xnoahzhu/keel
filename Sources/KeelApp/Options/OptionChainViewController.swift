@@ -120,6 +120,7 @@ public final class OptionChainViewController: NSViewController {
         surfaceView.addSubview(expiryStripView)
         surfaceView.addSubview(groupBarView)
         surfaceView.addSubview(chainTableView)
+        surfaceView.takesKeyboardAsPage { [weak self] in self?.chainTableView.keyboardView }
         surfaceView.addSubview(indexEmptyStateView)
         surfaceView.addSubview(statusMessageView)
         surfaceView.addSubview(strategyBuilderView)
@@ -724,6 +725,8 @@ public final class OptionChainViewController: NSViewController {
             expiryStripView.isHidden = false
             groupBarView.isHidden = false
             chainTableView.isHidden = false
+            // While the chain of another date loads the page keeps the keyboard for it.
+            if let window = view.window { KeelKeyboard.of(window).offer(to: chainTableView.keyboardView) }
             indexEmptyStateView.isHidden = true
             statusMessageView.isHidden = true
 
@@ -772,6 +775,8 @@ public final class OptionChainViewController: NSViewController {
             expiryStripView.isHidden = !showsStripWithoutChain
             if showsStripWithoutChain { expiryStripView.strip = viewModel.expiryStrip(width: chainW) }
             groupBarView.isHidden = true
+            // Before the rows go: AppKit would give their keyboard to the next control, Buy Shares.
+            if let window = view.window, KeelKeyboard.of(window).owner === chainTableView.keyboardView { view.takeKeyboard() }
             chainTableView.isHidden = true
             indexEmptyStateView.isHidden = true
             statusMessageView.isHidden = false
@@ -918,6 +923,9 @@ private final class OptionChainSurfaceView: KeelFlippedView, KeelThemeable {
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
     }
+
+    /// It keeps the keyboard for the rows while they load.
+    override var acceptsFirstResponder: Bool { true }
 
     override func layout() {
         super.layout()

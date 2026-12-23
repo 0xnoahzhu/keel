@@ -123,6 +123,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         moveField.onCommit = { [weak self] _ in
             self?.onCommitMoveText?()
         }
+        moveField.onLeave = { [weak self] _ in self?.onCommitMoveText?() }
         moveField.onCancel = { [weak self] in
             self?.onCloseWhatIf?()
         }

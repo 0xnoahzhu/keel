@@ -293,7 +293,7 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
 
     override public func mouseDown(with event: NSEvent) {
         onUserActivity?()
-        window?.makeFirstResponder(self)
+        takeKeyboard()
         let pt = convert(event.locationInWindow, from: nil)
         for idx in rows.indices where rowRect(at: idx).contains(pt) {
             let sym = rows[idx].symbol
@@ -307,11 +307,13 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
 
     override public func keyDown(with event: NSEvent) {
         onUserActivity?()
-        if let keyInput = MainWindowController.convertKeyEvent(event, in: window) {
-            answer(event, in: viewModel.store.keyAnswers) { await self.viewModel.handleListKey(keyInput) }
+        // Esc and Tab are the window's.
+        guard let keyInput = MainWindowController.convertKeyEvent(event, in: window),
+              [.arrowUp, .arrowDown, .delete, .forwardDelete].contains(keyInput.key) else {
+            super.keyDown(with: event)
             return
         }
-        super.keyDown(with: event)
+        answer(event, in: viewModel.store.keyAnswers) { await self.viewModel.handleListKey(keyInput) }
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -406,6 +408,8 @@ public final class LockStocksSearchPopoverContentView: KeelFlippedView, KeelThem
     }
 
     public var onUserActivity: (() -> Void)?
+    /// A stock was added, and the search has closed.
+    var onAdded: (() -> Void)?
 
     public let searchField: KeelSearchField
     private let scrollView = NSScrollView()
@@ -435,8 +439,16 @@ public final class LockStocksSearchPopoverContentView: KeelFlippedView, KeelThem
             self.onUserActivity?()
             Task { @MainActor in
                 _ = await self.viewModel.handleSearchKey(KeyInputEvent(key: .return))
+                if !self.viewModel.isSearchOpen { self.onAdded?() }
             }
         }
+        searchField.onMoveInResults = { [weak self] step in
+            Task { @MainActor in
+                _ = await self?.viewModel.handleSearchKey(KeyInputEvent(key: step > 0 ? .arrowDown : .arrowUp))
+            }
+            return true
+        }
+        searchField.cancelsAtOnce = true
         searchField.onCancel = { [weak self] in
             guard let self else { return }
             self.onUserActivity?()
@@ -450,7 +462,7 @@ public final class LockStocksSearchPopoverContentView: KeelFlippedView, KeelThem
             guard let self else { return }
             self.onUserActivity?()
             Task { @MainActor in
-                _ = await self.viewModel.add(sym)
+                if await self.viewModel.add(sym) { self.onAdded?() }
             }
         }
 

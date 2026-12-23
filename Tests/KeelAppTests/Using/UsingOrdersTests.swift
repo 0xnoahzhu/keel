@@ -47,13 +47,11 @@ struct UsingOrdersTests {
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.press("b")
             #expect(await user.nowSees("Buy NVDA"))
-            await withKnownIssue("O3", isIntermittent: true) {
-                #expect(user.keyboardOwner.isIn(OrderFormView.self))
-                let first = user.keyboardOwner
-                await user.press(.tab)
-                #expect(user.keyboardOwner.isIn(OrderFormView.self))
-                #expect(user.keyboardOwner != first)
-            }
+            #expect(user.keyboardOwner.isIn(OrderFormView.self))
+            let first = user.keyboardOwner
+            await user.press(.tab)
+            #expect(user.keyboardOwner.isIn(OrderFormView.self))
+            #expect(user.keyboardOwner != first)
         }
     }
 

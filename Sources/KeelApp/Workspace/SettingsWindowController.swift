@@ -190,7 +190,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
     private var popUpMenuHost: PopoverCatcherView?
     private var popUpMenuOverlay: KeelMenuView?
-    private weak var responderBeforePopUpMenu: NSResponder?
 
     private var sectionFramesById: [String: CGRect] = [:]
     private var sectionViews: [String: NSView] = [:]
@@ -227,6 +226,8 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         scrollView.borderType = .noBorder
         scrollView.documentView = formDocumentView
         addSubview(scrollView)
+        // Up and Down walk the panes, Tab goes to the controls. Every change builds the pane anew; its field keeps the keyboard.
+        takesKeyboard(first: { [weak self] in self })
     }
 
     @available(*, unavailable)
@@ -488,6 +489,8 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
         let content = LockStocksSearchPopoverContentView(viewModel: viewModel.lockStocks, theme: theme)
         content.onUserActivity = { [weak self] in self?.onUserActivity?() }
+        // The stock that was added is selected in the list, where Delete takes it out again.
+        content.onAdded = { [weak self] in self?.lockScreenStocksView?.listBoxView.takeKeyboard() }
         let pop = KeelPopoverView(
             contentView: content,
             contentInsets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10),
@@ -512,7 +515,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         searchPopoverHost = host
         searchPopoverView = pop
         searchPopoverContent = content
-        window?.makeFirstResponder(content.searchField)
     }
 
     private func syncChangePinSheet() {
@@ -566,6 +568,8 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         let host = PopoverCatcherView(overlayView: menu) { [weak self] in
             self?.dismissPopUpMenu()
         }
+        menu.onDismiss = { [weak self] in self?.dismissPopUpMenu() }
+        host.takesKeyboard(first: { [weak menu] in menu })
         host.frame = bounds
         let size = menu.intrinsicContentSize
         let placed = KeelPlacement.place(
@@ -580,9 +584,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         addSubview(host)
         popUpMenuHost = host
         popUpMenuOverlay = menu
-        menu.onDismiss = { [weak self] in self?.dismissPopUpMenu() }
-        responderBeforePopUpMenu = window?.firstResponder
-        window?.makeFirstResponder(menu)
     }
 
     /// The menu of a pop-up button closes; true when one was open.
@@ -592,8 +593,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         popUpMenuHost.removeFromSuperview()
         self.popUpMenuHost = nil
         popUpMenuOverlay = nil
-        window?.makeFirstResponder(responderBeforePopUpMenu)
-        responderBeforePopUpMenu = nil
         return true
     }
 
@@ -1267,6 +1266,9 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                         }
                     }
                 )
+                tf.onLeave = { [weak self] _ in
+                    Task { @MainActor in await self?.viewModel.commitField(fieldState.field) }
+                }
                 addSubview(tf)
                 controlView = tf
 

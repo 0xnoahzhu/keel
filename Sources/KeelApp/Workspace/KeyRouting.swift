@@ -5,6 +5,8 @@ import KeelUI
 /// What lies in the main window at this moment, for `KeyRouter`: the shell knows it.
 @MainActor
 protocol KeyRouterOwner: AnyObject {
+    /// What has opened over the lock screen and has fields and buttons of its own.
+    var lockDialogForKeys: NSView? { get }
     /// The menu that Keel has drawn over everything else.
     var openMenuForKeys: KeelMenuView? { get }
     /// The question that waits for an answer.
@@ -26,6 +28,13 @@ protocol KeyRouterOwner: AnyObject {
 /// same keys for the trading days. Only Tab brings the keyboard there.
 @MainActor
 protocol OptionArrowUser: NSView {}
+
+/// A form of numbers. A letter that stands in no number is a key of the form, also while one of its fields is edited.
+@MainActor
+protocol NumberFormKeys: NSView {
+    /// True when the form has used the key.
+    func takeFromField(_ key: KeyInputEvent) -> Bool
+}
 
 /// One press of a key does one thing (`PLAN.md` A25): who takes it is decided before anything acts, and nobody else hears of it.
 ///
@@ -102,7 +111,11 @@ final class KeyRouter {
         }
 
         if store.isLocked {
-            owner.answerLockKey(key)
+            if let dialog = owner.lockDialogForKeys, key.key != .escape || key.isEditingText {
+                giveToLockDialog(event, key, dialog)
+            } else {
+                owner.answerLockKey(key)
+            }
             return
         }
         if let menu = owner.openMenuForKeys {
@@ -121,6 +134,7 @@ final class KeyRouter {
         let isOutsideSurface = surface.map { holder?.isDescendant(of: $0) != true } ?? false
 
         if key.isEditingText, !hasShortcut, !isOutsideSurface || store.overlays.sheet == nil {
+            if !isOutsideSurface, let form = surface as? any NumberFormKeys, form.takeFromField(key) { return }
             // The field takes it, also with the list of what it has found open below it; what it has no use for, such as Esc, comes back through `fieldPassed`.
             window.deliver(event)
             return
@@ -132,8 +146,7 @@ final class KeyRouter {
         }
         if let surface, isOutsideSurface {
             if key.key == .tab {
-                window.makeFirstResponder(surface)
-                window.deliver(event)
+                KeelKeyboard.of(window).move(forward: !key.modifiers.contains(.shift))
             } else {
                 surface.keyDown(with: event)
             }
@@ -146,12 +159,20 @@ final class KeyRouter {
         window.deliver(event)
     }
 
+    /// The field and the buttons of `Reset Keel?` have their keys. Nothing else hears them: behind the dialog a digit is a digit of the PIN.
+    private func giveToLockDialog(_ event: NSEvent, _ key: KeyInputEvent, _ dialog: NSView) {
+        if key.key == .tab {
+            KeelKeyboard.of(window).move(forward: !key.modifiers.contains(.shift))
+        } else if (window.firstResponder as? NSView)?.isDescendant(of: dialog) == true {
+            window.deliver(event)
+        }
+    }
+
     /// Return presses the default button and Esc the safe one; the others are reached with Tab and pressed with Space.
     private func give(_ event: NSEvent, _ key: KeyInputEvent, to question: KeelConfirmationAlertView) {
         let isInside = (window.firstResponder as? NSView)?.isDescendant(of: question) == true
         if key.key == .tab {
-            if !isInside { window.makeFirstResponder(question) }
-            window.deliver(event)
+            KeelKeyboard.of(window).move(forward: !key.modifiers.contains(.shift))
         } else if question.handleKeyEvent(
             keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.charactersIgnoringModifiers
         ) {
@@ -196,7 +217,7 @@ final class KeyRouter {
 
 /// The main window. Every press of a key goes to its `KeyRouter` first.
 @MainActor
-final class KeyRoutingWindow: NSWindow {
+final class KeyRoutingWindow: KeelWindow {
     var router: KeyRouter?
     var onUserActivity: (() -> Void)?
     /// Closes what lies open over the page; false when nothing does, and then the window itself closes.

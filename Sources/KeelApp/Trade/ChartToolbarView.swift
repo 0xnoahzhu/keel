@@ -1547,6 +1547,7 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(cardView)
+        takesKeyboard()
         setAccessibilityElement(true)
         setAccessibilityRole(.popover)
 
@@ -1557,6 +1558,8 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
             self?.store.togglePinnedChartInterval(intervalId)
         }
     }
+
+    override public var acceptsFirstResponder: Bool { true }
 
     public func reloadFromStore() {
         self.groups = ChartIntervalGroupDisplayModel.buildGroups(from: store)

@@ -10,7 +10,9 @@ public typealias WatchlistPaneView = ListPaneView
 /// Shared Watchlist view displayed in the `264 pt` Liquid Glass sidebar (`212...340 pt`) and, when the sidebar is hidden,
 /// in the `300 pt` leading column of the `Trade` page (`ANSWERS.md`, `PLAN.md` A01 & A03, `watchlist.html`, `watchlist.css`, `watchlist.js`).
 @MainActor
-public final class ListPaneView: NSView, KeelThemeable {
+public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
+    public var keyStop: KeelKeyStop { .itselfAndContents }
+
     public enum SortColumn: String, Sendable, Hashable, CaseIterable {
         case symbol
         case last
@@ -178,7 +180,7 @@ public final class ListPaneView: NSView, KeelThemeable {
 
         rowsView.onPressStart = { [weak self] rowIndex, y in
             guard let self else { return }
-            self.window?.makeFirstResponder(self)
+            self.takeKeyboard()
             self.gestures.add {
                 await self.store.beginWatchlistSymbolPress(atRowIndex: rowIndex, startY: Double(y))
                 await self.refreshAsyncState()
@@ -592,6 +594,13 @@ public final class ListPaneView: NSView, KeelThemeable {
                         self?.applySyncedState()
                     }
                 )
+                field.onLeave = { [weak self] _ in
+                    Task { @MainActor in
+                        await self?.store.commitWatchlistTitleRename(goesOnToAdd: false)
+                        await self?.refreshAsyncState()
+                    }
+                }
+                field.takesKeyboardInPlace()
                 addSubview(field)
                 titleRenameField = field
                 activeRenameListId = list.id
@@ -638,6 +647,14 @@ public final class ListPaneView: NSView, KeelThemeable {
                             self?.applySyncedState()
                         }
                     )
+                    field.onLeave = { [weak self] _ in
+                        Task { @MainActor in
+                            self?.store.closeWatchlistAddSymbolField()
+                            self?.applySyncedState()
+                        }
+                    }
+                    field.onMoveInResults = { [weak self] step in self?.onArrowInAddField?(step) ?? false }
+                    field.takesKeyboardInPlace(partners: { [weak self] in [self?.plusButton].compactMap(\.self) })
                     addSubview(field)
                     addSymbolField = field
                 }

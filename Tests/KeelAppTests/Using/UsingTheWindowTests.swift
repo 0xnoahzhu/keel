@@ -41,12 +41,10 @@ struct UsingTheWindowTests {
         try await AppUser.opensKeel { user in
             await user.press(Key(key), .command)
             #expect(await user.nowSees(.kind(CommandPalettePopover.self)))
-            await withKnownIssue("S2", isIntermittent: true) {
-                #expect(await user.waits { user.keyboardOwner.isEditingText })
-                await user.type("aap")
-                #expect(user.keyboardOwner.text == "aap")
-                #expect(user.sees(.kind(CommandPalettePopover.self)))
-            }
+            #expect(await user.waits { user.keyboardOwner.isEditingText })
+            await user.type("aap")
+            #expect(user.keyboardOwner.text == "aap")
+            #expect(user.sees(.kind(CommandPalettePopover.self)))
         }
     }
 
@@ -55,12 +53,10 @@ struct UsingTheWindowTests {
         try await AppUser.opensKeel { user in
             await user.press("a")
             #expect(await user.nowSees(.kind(NSTextField.self, in: ListPaneView.self)))
-            await withKnownIssue("S3", isIntermittent: true) {
-                #expect(user.keyboardOwner.isEditingText && user.keyboardOwner.isIn(ListPaneView.self))
-                await user.type("s")
-                #expect(user.draft == nil)
-                #expect(user.keyboardOwner.text == "s")
-            }
+            #expect(user.keyboardOwner.isEditingText && user.keyboardOwner.isIn(ListPaneView.self))
+            await user.type("s")
+            #expect(user.draft == nil)
+            #expect(user.keyboardOwner.text == "s")
         }
     }
 
@@ -68,12 +64,10 @@ struct UsingTheWindowTests {
     func nameFieldTakesTyping() async throws {
         try await AppUser.opensKeel { user in
             try await user.chooses("File", "New List…")
-            await withKnownIssue("S3", isIntermittent: true) {
-                #expect(user.keyboardOwner.isEditingText && user.keyboardOwner.isIn(ListPaneView.self))
-                await user.type("Watch")
-                await user.press(.return)
-                #expect(await user.waits { user.store.watchlists.contains { $0.name == "Watch" } })
-            }
+            #expect(user.keyboardOwner.isEditingText && user.keyboardOwner.isIn(ListPaneView.self))
+            await user.type("Watch")
+            await user.press(.return)
+            #expect(await user.waits { user.store.watchlists.contains { $0.name == "Watch" } })
         }
     }
 
@@ -85,9 +79,7 @@ struct UsingTheWindowTests {
             try await user.click(.kind(NSTextField.self, in: ListPaneView.self))
             await user.type("DIS")
             await user.press(.escape)
-            withKnownIssue("S4", isIntermittent: true) {
-                #expect(user.symbolsOfList == before)
-            }
+            #expect(user.symbolsOfList == before)
             #expect(await user.nowMisses(.kind(NSTextField.self, in: ListPaneView.self)))
         }
     }
@@ -100,9 +92,7 @@ struct UsingTheWindowTests {
             try await user.click(.kind(NSTextField.self, in: ListPaneView.self))
             await user.type("NF")
             try await user.click(.at(800, 700))
-            withKnownIssue("S4", isIntermittent: true) {
-                #expect(user.symbolsOfList == before)
-            }
+            #expect(user.symbolsOfList == before)
         }
     }
 
@@ -114,14 +104,12 @@ struct UsingTheWindowTests {
             let before = user.symbolsOfList
             await user.press("a")
             try await user.click(.kind(NSTextField.self, in: ListPaneView.self))
-            await withKnownIssue("S5", isIntermittent: true) {
-                await user.type("PLTR")
-                #expect(user.symbolsOfList == before)
-                await user.press(.return)
-                #expect(await user.waits { user.symbolsOfList == before + ["PLTR"] })
-                await user.type("S")
-                #expect(user.symbolsOfList == before + ["PLTR"])
-            }
+            await user.type("PLTR")
+            #expect(user.symbolsOfList == before)
+            await user.press(.return)
+            #expect(await user.waits { user.symbolsOfList == before + ["PLTR"] })
+            await user.type("S")
+            #expect(user.symbolsOfList == before + ["PLTR"])
         }
     }
 

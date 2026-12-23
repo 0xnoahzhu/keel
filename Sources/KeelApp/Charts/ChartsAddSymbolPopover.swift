@@ -44,7 +44,6 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
     let resultsView: ChartsSymbolResultsView
     let footerLabel = PageLabelView(font: KeelTypography.systemFont(ofSize: 11))
     private let contentView = KeelFlippedView()
-    private var keyMonitor: Any?
 
     init(viewModel: ChartsAddSymbolPopoverViewModel, localizer: Localizer, theme: KeelTheme) {
         self.viewModel = viewModel
@@ -68,6 +67,12 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
         addSubview(popoverView)
         searchField.onTextChanged = { [weak self] text in self?.onQuery?(text) }
         searchField.onSubmit = { [weak self] _ in self?.onAdd?(nil) }
+        searchField.cancelsAtOnce = true
+        searchField.onCancel = { [weak self] in self?.onClose?() }
+        searchField.onMoveInResults = { [weak self] step in
+            self?.onMoveHighlight?(step)
+            return true
+        }
         resultsView.onAdd = { [weak self] symbol in self?.onAdd?(symbol) }
         resultsView.onHighlight = { [weak self] index in self?.onHighlight?(index) }
         applyViewModel()
@@ -108,41 +113,17 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
             alignment: .end,
             bounds: containerBounds.insetBy(dx: 8, dy: 8)
         )
-        popoverView.layoutSubtreeIfNeeded()
         let width = Self.bodyWidth - 20
         let results = resultsView.preferredHeight(forWidth: width)
         searchField.frame = CGRect(x: 0, y: 0, width: width, height: 28)
         resultsView.frame = CGRect(x: 0, y: 36, width: width, height: results)
         footerLabel.frame = CGRect(x: 4, y: 36 + results + 8, width: width - 8, height: 14)
+        popoverView.layoutSubtreeIfNeeded()
     }
 
     override func mouseDown(with event: NSEvent) {
         if !popoverView.frame.contains(convert(event.locationInWindow, from: nil)) {
             onClose?()
-        }
-    }
-
-    // MARK: - Keyboard
-
-    /// The field has the keyboard while the popover is open; Up and Down belong to the list below it.
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let keyMonitor {
-            NSEvent.removeMonitor(keyMonitor)
-            self.keyMonitor = nil
-        }
-        guard let window else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.window else { return event }
-            switch event.keyCode {
-            case 125: self.onMoveHighlight?(1)
-            case 126: self.onMoveHighlight?(-1)
-            default: return event
-            }
-            return nil
-        }
-        if let input = searchField.subviews.first(where: { $0 is NSTextField }) {
-            window.makeFirstResponder(input)
         }
     }
 }

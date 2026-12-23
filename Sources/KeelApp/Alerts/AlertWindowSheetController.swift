@@ -293,7 +293,9 @@ public final class AlertWindowSheetController: NSViewController {
 
 /// Head with the subject and its price, the preview on the left, the form on the right, and the buttons.
 @MainActor
-final class AlertWindowBodyView: AlertsSurfaceView {
+final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
+    var firstForKeyboard: NSView? { self }
+
     static let headHeight: CGFloat = 52
     static let footHeight: CGFloat = 56
     private static let margin: CGFloat = 20

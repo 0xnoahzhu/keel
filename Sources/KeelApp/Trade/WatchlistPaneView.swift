@@ -187,6 +187,7 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(cardView)
+        takesKeyboard(first: { [weak self] in self })
         setAccessibilityElement(true)
         setAccessibilityRole(.popover)
 

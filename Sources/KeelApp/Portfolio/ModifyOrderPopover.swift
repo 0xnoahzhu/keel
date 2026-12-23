@@ -208,7 +208,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
             self?.showsInitialPriceHighlight = false
             self?.onPriceTextChanged?(text)
         }
-        priceField.onReturn = { [weak self] in
+        priceField.onCommit = { [weak self] _ in
             if self?.viewModel.canReviewChange == true {
                 self?.onReview?()
             }
@@ -219,7 +219,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
             self?.showsInitialPriceHighlight = false
             self?.onQuantityTextChanged?(text)
         }
-        quantityField.onReturn = { [weak self] in
+        quantityField.onCommit = { [weak self] _ in
             if self?.viewModel.canReviewChange == true {
                 self?.onReview?()
             }
@@ -329,8 +329,9 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
                 color: theme.glassInk,
                 alignment: .left
             )
-            // Focus ring around initial autofocused price field (`portfolio.js` line 326, `portfolio-modify-popover-dark.png`)
-            if showsInitialPriceHighlight {
+            // In a picture nobody has the keyboard: the ring stands for the field that gets it (`portfolio.js` line 326,
+            // `portfolio-modify-popover-dark.png`). In a window the field with the keyboard draws it.
+            if showsInitialPriceHighlight, window == nil || OffscreenRenderer.isRenderingOffscreen {
                 KeelDrawing.drawFocusRing(priceField.frame.insetBy(dx: -1, dy: -1), radius: 6, color: theme.focusRing)
             }
             y += 30

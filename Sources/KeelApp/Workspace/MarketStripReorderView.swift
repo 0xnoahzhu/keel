@@ -12,7 +12,9 @@ import KeelUI
 /// - Keyboard focus walk (`←`/`→`), keyboard reorder (`⌘←`/`⌘→`), and `Delete` removal.
 /// - Forgiving symbol entry field (`Symbol`) + `Add` button with disabled tooltip reason.
 @MainActor
-public final class MarketStripReorderView: KeelFlippedView, KeelThemeable {
+public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelKeyStopping {
+    public var keyStop: KeelKeyStop { .itselfAndContents }
+
     public let viewModel: SettingsViewModel
 
     public var sectionTitle: String {
@@ -176,7 +178,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable {
                     guard let self else { return }
                     self.onUserActivity?()
                     self.viewModel.focusStripSymbol(sym)
-                    self.window?.makeFirstResponder(self)
+                    self.takeKeyboard()
                 },
                 onRemove: { [weak self] in
                     guard let self else { return }
@@ -310,7 +312,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable {
               idx < currentEditor.chips.count else {
             return
         }
-        window?.makeFirstResponder(self)
+        takeKeyboard()
         let sym = currentEditor.chips[idx].symbol
         viewModel.focusStripSymbol(sym)
 
@@ -405,7 +407,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable {
         guard let activeSym else { return .ignored }
         let outcome = await viewModel.handleStripKey(event, on: activeSym)
         if outcome == .focusField {
-            window?.makeFirstResponder(symbolField)
+            symbolField.takeKeyboard()
         }
         return outcome
     }

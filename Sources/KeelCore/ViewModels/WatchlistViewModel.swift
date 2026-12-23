@@ -634,9 +634,10 @@ extension KeelStore {
         notifyT16StateChanged()
     }
 
-    public func commitWatchlistTitleRename() async {
+    /// - Parameter goesOnToAdd: false when the person left the field for something else: a new list then waits for its symbols.
+    public func commitWatchlistTitleRename(goesOnToAdd: Bool = true) async {
         guard let listId = watchlistUIState.renamingTitleListId else { return }
-        let shouldOpenAddNext = watchlistUIState.openAddAfterTitleRename
+        let shouldOpenAddNext = watchlistUIState.openAddAfterTitleRename && goesOnToAdd
         let newName = watchlistUIState.titleRenameText
         watchlistUIState.renamingTitleListId = nil
         watchlistUIState.openAddAfterTitleRename = false

@@ -214,11 +214,12 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    /// The rows, which hear the keys.
+    var keyboardView: NSView { documentView }
+
     /// Makes the chain canvas focused for keyboard navigation (`←/→`, `⌥←/⌥→`, `↑/↓`, `Return`, `B`, `S`).
     public func focusChain() {
-        if let window {
-            window.makeFirstResponder(documentView)
-        }
+        documentView.takeKeyboard()
         onFocusChanged?(true)
     }
 
@@ -712,7 +713,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
     }
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
+        takeKeyboard()
         onFocusChanged?(true)
         let pt = convert(event.locationInWindow, from: nil)
         let hit = hitTestPoint(pt)

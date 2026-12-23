@@ -1002,7 +1002,7 @@ private final class TableBodyDocumentView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let owner else { return }
-        window?.makeFirstResponder(owner)
+        owner.takeKeyboard()
         let pt = convert(event.locationInWindow, from: nil)
         guard let idx = entryIndex(at: pt, owner: owner), idx < owner.entries.count else { return }
 
