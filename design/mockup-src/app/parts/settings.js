@@ -6,7 +6,7 @@ const F = KD.fmt, DEF = KG.settingsDefaults(), B = KD.BUDGET;
 const PANES = [['general', 'General'], ['trading', 'Trading'], ['notifications', 'Notifications'], ['privacy', 'Privacy and Security'], ['connection', 'Connection'], ['budget', 'Data Budget']];
 const PANE_OF = {data: 'budget', advanced: 'connection'};
 // the preferences Keel adds to KG's model, with their defaults
-const OWN = {orderWords: 'long', unlockWith: 'touch', lockAfter: '15', lockSound: true, hideShare: true, nOrders: true, nOpt: true, nMargin: true, macMargin: true, sndMargin: true,
+const OWN = {orderWords: 'long', unlockWith: 'touch', lockAfter: '15', lockSound: true, nHide: true, nOrders: true, nOpt: true, nMargin: true, macMargin: true, sndMargin: true,
   macFill: true, macOrder: false, macReject: true, macPrice: true, macOpt: true, macConn: true, macSys: false, sndFill: true, sndOrder: false, sndReject: true, sndPrice: true, sndOpt: true, sndConn: true, sndSys: false};
 const KINDS = [['fill', 'Fills', 'nFills', 'Fill'], ['order', 'Orders placed or changed', 'nOrders', 'Order'], ['reject', 'Rejected orders', 'nRejects', 'Reject'], ['price', 'Price alerts', 'nAlerts', 'Price'],
   ['opt', 'Option risk', 'nOpt', 'Opt'], ['conn', 'Connection', 'nConnection', 'Conn'], ['sys', 'Keel and IB Gateway notices', 'nBulletins', 'Sys'], ['margin', 'IB margin warnings (IB\u2019s text shown as received)', 'nMargin', 'Margin']];
@@ -131,7 +131,7 @@ const notifs = A => {
     keel: sw(inK, id === 'conn', id === 'conn' ? 'A lost connection is always shown in Keel.' : '', label + ' in Keel'),
     mac: sw('mac' + suf, !sys, sys ? '' : 'Turn on macOS notifications below first.', label + ' as macOS notifications'),
     snd: sw('snd' + suf, false, '', label + ' sound')}))},
-  G('macOS', [R(A, 'nSystem', 'Send macOS notifications while Keel is in the background', 'switch'), R(A, 'nPrivacy', 'Notification text', 'info'), R(A, 'nKeep', 'Kept on this Mac', 'info')])];
+  G('macOS', [R(A, 'nSystem', 'Send macOS notifications while Keel is in the background', 'switch'), R(A, 'nHide', 'Leave balances and positions out of macOS notifications', 'switch', {help: 'Others can read them on a locked or shared screen.'}), R(A, 'nKeep', 'Kept on this Mac', 'info')])];
 };
 const privacy = A => {
   return [G('Unlock', [R(A, 'unlockWith', 'Unlock with', 'seg', {options: [['touch', 'Touch ID or PIN'], ['pin', 'PIN only']]}),
@@ -139,7 +139,6 @@ const privacy = A => {
     R(A, 'lockAfter', 'Lock automatically', 'popup', {options: [['5', 'After 5 minutes'], ['15', 'After 15 minutes'], ['60', 'After 60 minutes'], ['never', 'Never']]}),
     R(A, 'lockSound', 'Lock sound', 'switch')]),
   ...(typeof KLL !== 'undefined' ? [KLL.block(A)] : []), // lockset: the group Lock Screen Stocks (part locklist), below the lock controls
-  G('Sharing', [R(A, 'hideShare', 'Hide balances while sharing the screen', 'switch', {help: 'Balances, P&L and quantities show as dots while the screen is shared or recorded.'})]),
   G('About the Lock', [R(A, null, 'Locking Keel does not stop trading through the logged-in IB Gateway.', 'text', {help: 'Orders at IBKR keep working and alerts keep running while Keel is locked.'})])];
 };
 const connection = A => {
