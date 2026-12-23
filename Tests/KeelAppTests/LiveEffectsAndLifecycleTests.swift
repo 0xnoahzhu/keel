@@ -348,7 +348,7 @@ struct LiveEffectsAndLifecycleTests {
     func sampleDayClockStartsAtCanonicalMomentAdvancesAndViewsUseStoreClock() async throws {
         OffscreenRenderer.prepareHeadlessApplication()
 
-        let sampleClock = SampleDayClock()
+        let sampleClock = SampleDayClock(startDate: TestClock.canonicalNow)
         #expect(sampleClock.startDate == TestClock.canonicalNow)
 
         let t0 = sampleClock.now

@@ -49,6 +49,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The broker the app works with, the clock it lives by, and what a first start holds.
+    private struct Market {
+        let broker: any KeelBroker
+        /// The knobs behind the menu Simulate; a real broker has none.
+        let simulationControl: (any BrokerSimulationControl)?
+        let clock: any KeelClock
+        let firstStart: FirstStartContent
+    }
+
+    /// The one place that chooses the broker: today the simulated one on its sample day (Friday, Dec 4, 2026, from 1:52 PM ET).
+    private func chooseMarket() -> Market {
+        let clock = customClock ?? (isHeadless ? TestClock() : SampleDayClock(startDate: TestClock.canonicalNow))
+        let broker = SimulatedBroker(clock: clock)
+        return Market(broker: broker, simulationControl: broker, clock: clock, firstStart: DemoContent.sampleDay)
+    }
+
     /// Bootstraps `KeelStore` backed by `SimulatedBroker` (`RULES.md` Rule 12) and constructs `MenuController` + `MainWindowController`.
     public func bootstrapWorkspace() async {
         guard store == nil else { return }
@@ -71,7 +87,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             let disk = try DiskStore(rootDirectory: rootURL)
-            let clock: any KeelClock = customClock ?? (isHeadless ? TestClock() : SampleDayClock())
             let effects: SystemEffects
             if let customEffects {
                 effects = customEffects
@@ -82,15 +97,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.handleActivatedSystemNotification(id: notificationId)
                 }
             }
-            let isolateSampleDay = isolateSampleDayOverride ?? !isHeadless
-
-            let broker = SimulatedBroker(clock: clock)
+            let market = chooseMarket()
+            let isolateSampleDay = isolateSampleDayOverride ?? (!isHeadless && market.simulationControl != nil)
+            // The account is known once the broker is connected; the record of fills belongs to it.
+            try await market.broker.connect()
             let builtStore = try KeelStore(
-                broker: broker,
-                clock: clock,
+                broker: market.broker,
+                simulationControl: market.simulationControl,
+                clock: market.clock,
                 diskStore: disk,
                 effects: effects,
-                firstStart: DemoContent.sampleDay,
+                accountId: await market.broker.gatewayInfo().accountId,
+                firstStart: market.firstStart,
                 useIsolatedSampleDayFolder: isolateSampleDay,
                 refreshInterval: .milliseconds(200)
             )

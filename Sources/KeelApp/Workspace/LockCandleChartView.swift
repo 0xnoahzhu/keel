@@ -59,9 +59,8 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
 
     override public func draw(_ dirtyRect: NSRect) {
         let plot = plotRect
-        guard plot.width > 0, plot.height > 0 else { return }
+        guard plot.width > 0, plot.height > 0, let nowDate = currentDateProvider?() else { return }
 
-        let nowDate = currentDateProvider?() ?? TestClock.canonicalNow
         let chart = chartModelProvider?(Double(plot.width), Double(plot.height))
             ?? LockChart(bars: [], lastPrice: nil, now: nowDate, width: Double(plot.width), height: Double(plot.height))
         lastRenderedChart = chart

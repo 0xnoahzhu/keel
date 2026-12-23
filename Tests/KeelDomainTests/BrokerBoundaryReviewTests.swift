@@ -232,7 +232,9 @@ struct BrokerBoundaryReviewTests {
         #expect(KeelLabelRawParser.parseTradeDate(from: "Fri, Dec 18", referenceDate: today) == Self.date(12, 18))
         #expect(KeelLabelRawParser.parseTradeDate(from: "Friday Dec 18 2026") == Self.date(12, 18))
         #expect(KeelLabelRawParser.parseTradeDate(from: "Fri, Feb 30 2026") == nil)
-        #expect(PostExpirationOutlook(expiryLabel: "Fri, Dec 18", margin: 100_000, excessLiquidity: 50_000).expiryDate == Self.date(12, 18))
+        #expect(PostExpirationOutlook(expiryLabel: "Fri, Dec 18 2026", margin: 100_000, excessLiquidity: 50_000).expiryDate == Self.date(12, 18))
+        // A day without its year names no date: only who knows today can say which year is meant.
+        #expect(PostExpirationOutlook(expiryLabel: "Fri, Dec 18", margin: 100_000, excessLiquidity: 50_000).expiryDate == nil)
     }
 
     @Test("Values that are no numbers end neither in a quote at a fill nor in a crash of the outage note")

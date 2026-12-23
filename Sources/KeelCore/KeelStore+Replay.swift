@@ -213,12 +213,11 @@ public final class ReplayHistorySource: ReplayDataSource {
         store.market.setNeeds(needs, for: .replayBar)
     }
 
-    /// The symbols whose replayed price is on screen: the shown stock, the shown list and the market strip.
+    /// The symbols whose replayed price is on screen: the shown stock, the rows of the list in sight and the market strip.
     private var quotedContracts: [Contract] {
         guard let store else { return [] }
-        let list = store.watchlists.first { $0.id == store.selectedWatchlistId }?.symbols ?? []
         var seen: Set<String> = []
-        return ([store.navigation.activeSymbol] + store.settings.marketStripSymbols + list)
+        return ([store.navigation.activeSymbol] + store.settings.marketStripSymbols + store.listRowsInSight)
             .compactMap(store.chartContract(forSymbol:))
             .filter { seen.insert($0.id).inserted }
             .prefix(Self.mostQuotedSymbols)

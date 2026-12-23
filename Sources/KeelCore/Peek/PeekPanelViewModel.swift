@@ -553,7 +553,7 @@ internal struct PeekBuildContext: Sendable {
     private func headSentence(_ sentence: String, symbol rawSymbol: String?) -> String {
         guard let rawSymbol else { return sentence }
         let symbol = Self.normalized(rawSymbol)
-        if let error = market.refusal(symbol) { return localizer.refusalSentence(error) }
+        if let error = market.refusal(symbol) { return localizer.refusalSentence(error, now: present.now) }
         guard sentence.contains(KeelFormat.emDash) else { return sentence }
         return clock.isLive && market.quote(symbol).isWaiting ? localizer.string("peek.waitingMarket") : ""
     }

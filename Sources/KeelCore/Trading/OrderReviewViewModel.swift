@@ -885,7 +885,7 @@ extension OrderReviewViewModel {
                 value: KeelFormat.usd(combo?.summary.buyingPower ?? 0)
             ))
             if let draft = reviewedDraft {
-                let estimate = TicketCalculator.estimateWhatIf(draft, quote: quoteAtReview, account: environment.account)
+                let estimate = TicketCalculator.estimateWhatIf(draft, quote: quoteAtReview, account: environment.account, now: environment.now)
                 lines.append(commission(estimate.commissionMin, estimate.commissionMax))
             }
         case .ready(let preview):

@@ -467,7 +467,7 @@ struct AlertAndNotificationsViewModelTests {
 
                 for language in Support.translations {
                     try await store.changeSetting(.language(language))
-                    let engine = EngineText(localizer: store.localizer)
+                    let engine = store.engineText
                     let said = engine.alertSentence(rule)
                     Support.expectTranslated(said, from: rule.summaryText, language)
                     #expect(engine.note(note).contains(said), "\(kind) \(language): \(engine.note(note))")
@@ -539,7 +539,7 @@ struct AlertAndNotificationsViewModelTests {
             #expect(usedPhrases == Set(EngineText.rearmKeys), "never written: \(Set(EngineText.rearmKeys).subtracting(usedPhrases))")
 
             for language in Support.translations {
-                let engine = EngineText(localizer: Localizer(choice: language))
+                let engine = EngineText(localizer: Localizer(choice: language), now: TestClock.canonicalNow)
                 for line in lines {
                     Support.expectTranslated(engine.alertStatus(line), from: line, language)
                 }
@@ -647,7 +647,7 @@ struct AlertAndNotificationsViewModelTests {
             #expect(used == Set(keys), "never written: \(Set(keys).subtracting(used).sorted())")
 
             for language in Support.translations {
-                let engine = EngineText(localizer: Localizer(choice: language))
+                let engine = EngineText(localizer: Localizer(choice: language), now: TestClock.canonicalNow)
                 for text in texts {
                     let item = text.item
                     Support.expectTranslated(engine.title(of: item), from: item.title, language, except: item.lead)
@@ -1102,7 +1102,7 @@ struct AlertAndNotificationsViewModelTests {
             items += noLine
 
             for language in Support.translations {
-                let engine = EngineText(localizer: Localizer(choice: language))
+                let engine = EngineText(localizer: Localizer(choice: language), now: TestClock.canonicalNow)
                 for item in items where item.kind != .priceAlert {
                     Support.expectTranslated(engine.title(of: item), from: item.title, language)
                     // IB's own reason stays in IB's words.
@@ -1150,7 +1150,7 @@ struct AlertAndNotificationsViewModelTests {
                 #expect(rows.count == 10)
                 for row in rows {
                     let entry = try #require(model.entries.first { $0.id == row.id })
-                    let engine = EngineText(localizer: store.localizer)
+                    let engine = store.engineText
                     let shown = [row.title, engine.body(of: entry.item), engine.lead(of: entry.item)].joined(separator: " ")
                     #expect(shown.filter(\.isNumber).isEmpty, "\(shown)")
                     for symbol in ["NVDA", "AAPL", "TSLA", "AMD", "MSFT"] {

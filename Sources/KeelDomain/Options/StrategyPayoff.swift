@@ -296,12 +296,13 @@ public struct StrategySummary: Sendable, Hashable, Codable {
 
 /// Pure multi-leg option & stock-and-option strategy evaluator (`PLAN.md` T04, `DATA-KIT.md`, `options.md`).
 public enum StrategyCalculator: Sendable {
-    /// Evaluates cost/credit, max profit/loss, unlimited flags, breakevens, log-normal PoP, buying power, greeks, and warnings (`dte` as whole calendar days).
+    /// Evaluates cost/credit, max profit/loss, unlimited flags, breakevens, log-normal PoP, buying power, greeks, and warnings (`dte` as whole calendar days, counted from `currentMinuteET` of today).
     public static func evaluate(
         legs: [StrategyLeg],
         spot: Double,
         iv: Double,
         dte: Int,
+        currentMinuteET: Int,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> StrategySummary {
         evaluate(
@@ -309,6 +310,7 @@ public enum StrategyCalculator: Sendable {
             spot: spot,
             iv: iv,
             dte: Double(max(0, dte)),
+            currentMinuteET: currentMinuteET,
             riskFreeRate: riskFreeRate
         )
     }
@@ -319,6 +321,7 @@ public enum StrategyCalculator: Sendable {
         spot: Double,
         iv: Double,
         dte: Double,
+        currentMinuteET: Int,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> StrategySummary {
         let activeLegs = legs.filter { $0.quantity != 0 }
@@ -352,6 +355,7 @@ public enum StrategyCalculator: Sendable {
             spot: cleanSpot,
             iv: cleanIV,
             defaultDTE: cleanDTE,
+            currentMinuteET: currentMinuteET,
             riskFreeRate: riskFreeRate
         )
 
@@ -554,6 +558,7 @@ public enum StrategyCalculator: Sendable {
         spot: Double,
         iv: Double,
         dte: Double,
+        currentMinuteET: Int,
         lowPrice: Double? = nil,
         highPrice: Double? = nil,
         sampleCount: Int = 80,
@@ -583,6 +588,7 @@ public enum StrategyCalculator: Sendable {
             spot: cleanSpot,
             iv: cleanIV,
             defaultDTE: cleanDTE,
+            currentMinuteET: currentMinuteET,
             riskFreeRate: riskFreeRate
         )
 
@@ -658,7 +664,8 @@ public enum StrategyCalculator: Sendable {
         spot: Double,
         iv: Double,
         dte: Double,
-        expiryId: String = "20261218",
+        currentMinuteET: Int,
+        expiryId: String,
         strikeStep: Double? = nil,
         heldShares: Int = 0,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
@@ -666,7 +673,7 @@ public enum StrategyCalculator: Sendable {
         guard spot.isFinite, spot > 0, iv.isFinite, iv > 0 else { return [] }
         let normalizedSym = (try? Contract.normalizeUSSymbol(symbol)) ?? symbol.uppercased()
         let step = strikeStep ?? OptionChain.defaultStrikeStep(forSpot: spot)
-        let T = optionTimeYears(dteDays: max(0.0, dte))
+        let T = optionTimeYears(dteDays: max(0.0, dte), currentMinuteET: currentMinuteET)
         let em = spot * iv * T.squareRoot()
 
         func nearestStrike(_ x: Double) -> Double {
@@ -773,7 +780,7 @@ public enum StrategyCalculator: Sendable {
 
     private static func optionTimeYears(
         dteDays: Double,
-        currentMinuteET: Int = 832,
+        currentMinuteET: Int,
         regularCloseMinuteET: Int = 960
     ) -> Double {
         let cleanDTE = dteDays.isFinite ? max(0.0, dteDays) : 0.0
@@ -789,6 +796,7 @@ public enum StrategyCalculator: Sendable {
         spot: Double,
         iv: Double,
         defaultDTE: Double,
+        currentMinuteET: Int,
         riskFreeRate: Double
     ) -> ResolvedStrategyContext {
         let parsedExpiryDates: [TradeDate] = legs.compactMap { leg in
@@ -814,7 +822,7 @@ public enum StrategyCalculator: Sendable {
                 inferredDTE = defaultDTE
             }
             let legDTE = max(0.0, inferredDTE)
-            let legT = optionTimeYears(dteDays: legDTE)
+            let legT = optionTimeYears(dteDays: legDTE, currentMinuteET: currentMinuteET)
             let right = leg.right ?? .call
             let strike = max(0.01, leg.strike ?? spot)
             let legVol: Double

@@ -175,9 +175,9 @@ public struct AlertTexts: Sendable, Hashable {
     public let localizer: Localizer
     private let engine: EngineText
 
-    public init(localizer: Localizer) {
-        self.localizer = localizer
-        self.engine = EngineText(localizer: localizer)
+    public init(engine: EngineText) {
+        self.localizer = engine.localizer
+        self.engine = engine
     }
 
     public func groupTitle(_ group: AlertGroupId) -> String {
@@ -420,7 +420,9 @@ public final class AlertWindowViewModel {
             hours = configuration.defaultHours
             note = ""
         }
-        openingContext = AlertSubjectContext(subject: subject)
+        openingContext = AlertSubjectContext(
+            subject: subject, currentTradeDate: SessionSchedule.usEquities.tradeDate(at: store.clock.now)
+        )
         openingContext = makeContext()
     }
 
@@ -484,7 +486,10 @@ public final class AlertWindowViewModel {
     public func loadHistory() async {
         guard !isClosed else { return }
         if observerId == nil {
-            observerId = store.addObserver { [weak self] in self?.adoptHistory() }
+            observerId = store.addObserver { [weak self] in
+                self?.adoptFirstPrice()
+                self?.adoptHistory()
+            }
         }
         guard let keys = historyKeys else {
             store.market.setNeeds([.newsProviders], for: .alertWindow)
@@ -556,6 +561,15 @@ public final class AlertWindowViewModel {
         ))
     }
 
+    /// A window that opened before the first quote suggests its numbers as soon as the quote is there, once.
+    private func adoptFirstPrice() {
+        let isStockMissing = openingContext.quote?.last == nil && liveQuote?.last != nil
+        let isAccountMissing = openingContext.account == nil && store.liveAccount != nil
+        guard isStockMissing || isAccountMissing else { return }
+        resetOpeningPrices()
+        onChange?()
+    }
+
     private func finishLoading(_ loaded: AlertHistory) {
         history = loaded
         isLoadingHistory = false
@@ -600,7 +614,7 @@ public final class AlertWindowViewModel {
     // MARK: Words
 
     private var localizer: Localizer { store.localizer }
-    private var texts: AlertTexts { AlertTexts(localizer: store.localizer) }
+    private var texts: AlertTexts { AlertTexts(engine: store.engineText) }
 
     public var title: String { localizer.string(editedRuleId == nil ? "alertwin.title.new" : "alertwin.title.edit") }
     public var saveTitle: String { localizer.string(editedRuleId == nil ? "alertwin.add" : "alertwin.save") }
@@ -621,7 +635,7 @@ public final class AlertWindowViewModel {
         switch subject {
         case .symbol(let contract): return contract.symbol
         case .stockPosition(let position): return localizer.slotted("alertwin.subject.position", ["sym": position.contract.symbol])
-        case .option(let contract, _): return EngineText(localizer: localizer).contractLabel(contract)
+        case .option(let contract, _): return store.engineText.contractLabel(contract)
         case .account: return localizer.string("alertwin.subject.account")
         }
     }
@@ -678,7 +692,7 @@ public final class AlertWindowViewModel {
             for position in options {
                 choice(
                     .option(contractId: position.contract.id),
-                    EngineText(localizer: localizer).contractLabel(position.contract),
+                    store.engineText.contractLabel(position.contract),
                     subject.category == .option && subject.contract?.id == position.contract.id
                 )
             }
@@ -825,10 +839,12 @@ public final class AlertWindowViewModel {
         spec: AlertFieldSpec
     ) -> AlertNumberToken {
         let typed = typedText[key]
-        let isValid = typed.map { spec.parseNumber($0) != nil } ?? true
+        // Without a price of the broker there is nothing to suggest: the field waits for a number.
+        let hasNumber = parameters(for: kind).number(for: key) != nil
+        let isValid = typed.map { spec.parseNumber($0) != nil } ?? hasNumber
         return AlertNumberToken(
             id: key,
-            text: typed ?? formatted,
+            text: typed ?? (hasNumber ? formatted : ""),
             suffix: suffix == " days" ? localizer.string("alertwin.suffix.days") : suffix,
             isValid: isValid,
             tooltip: isValid ? localizer.string("alertwin.step.tip") : invalidTip(spec)
@@ -852,7 +868,7 @@ public final class AlertWindowViewModel {
         sentence.map { part in
             switch part {
             case .text(let text): return text
-            case .number(let field): return field.text + field.suffix
+            case .number(let field): return (field.text.isEmpty ? KeelFormat.emDash : field.text) + field.suffix
             case .picker(let field): return field.selectedTitle
             }
         }.joined()

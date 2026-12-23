@@ -233,9 +233,12 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
             legs: legs,
             spot: spot,
             iv: leadingChain?.impliedVolatility ?? averageVolatility ?? 0.3,
-            dte: Double(leadingChain?.dte ?? 0)
+            dte: Double(leadingChain?.dte ?? 0),
+            currentMinuteET: minuteNow
         )
     }
+
+    private var minuteNow: Int { EasternWallTime(date: environment.now).minuteOfDay }
 
     /// The volatility of the legs, by their size. Nil when IBKR gives none.
     private var averageVolatility: Double? {
@@ -355,6 +358,7 @@ extension StrategyBuilderViewModel {
             spot: chain.spot,
             iv: chain.impliedVolatility,
             dte: Double(chain.dte),
+            currentMinuteET: minuteNow,
             expiryId: expiryId,
             strikeStep: chain.strikeStep,
             heldShares: environment.heldShares
@@ -724,7 +728,7 @@ extension StrategyBuilderViewModel {
     public func payoff(in box: ChartBox) -> StrategyPayoffSection? {
         guard let range = payoffRange, let summary, let spot, let chain = leadingChain else { return nil }
         let points = StrategyCalculator.payoff(
-            legs: draft.legs, spot: spot, iv: chain.impliedVolatility, dte: Double(chain.dte),
+            legs: draft.legs, spot: spot, iv: chain.impliedVolatility, dte: Double(chain.dte), currentMinuteET: minuteNow,
             lowPrice: range.low, highPrice: range.high, sampleCount: 80
         )
         let geometry = ChartGeometry.payoff(points: points, box: box)

@@ -461,6 +461,16 @@ public actor DiskStore {
 
     // MARK: - Contract Cache (`caches/contracts.json`)
 
+    /// What a cache holds before a write. A damaged one counts as empty: the write replaces it, and the broker fills it again.
+    private func heldForRewriting<Record>(_ read: () throws(StorageError) -> [Record]) throws(StorageError) -> [Record] {
+        do {
+            return try read()
+        } catch {
+            guard case .corruptedData = error else { throw error }
+            return []
+        }
+    }
+
     /// Loads all cached contracts from `caches/contracts.json`.
     public func allCachedContracts() throws(StorageError) -> [CachedContractRecord] {
         guard let envelope = try readJSON(ContractCacheEnvelope.self, at: contractsCacheFileURL) else {
@@ -473,7 +483,7 @@ public actor DiskStore {
     public func cacheContract(
         _ contract: Contract,
         timeZoneId: String? = nil,
-        at now: Date = Date()
+        at now: Date
     ) throws(StorageError) {
         try cacheContracts([CachedContractRecord(contract: contract, timeZoneId: timeZoneId, cachedAt: now)])
     }
@@ -481,7 +491,7 @@ public actor DiskStore {
     /// Caches or updates a batch of contract records under `caches/contracts.json`, deduplicating by exact contract identity and `conId`.
     public func cacheContracts(_ incoming: [CachedContractRecord]) throws(StorageError) {
         guard !incoming.isEmpty else { return }
-        var existing = try allCachedContracts()
+        var existing = try heldForRewriting { () throws(StorageError) in try allCachedContracts() }
         for record in incoming {
             existing.removeAll { candidate in
                 if Self.sameContractCacheIdentity(candidate.contract, record.contract) {
@@ -542,8 +552,8 @@ public actor DiskStore {
     }
 
     /// Caches or updates an IB `PriceIncrementRule` under `caches/market-rules.json`.
-    public func cacheMarketRule(_ rule: PriceIncrementRule, at now: Date = Date()) throws(StorageError) {
-        var existing = try allCachedMarketRules()
+    public func cacheMarketRule(_ rule: PriceIncrementRule, at now: Date) throws(StorageError) {
+        var existing = try heldForRewriting { () throws(StorageError) in try allCachedMarketRules() }
         existing.removeAll { $0.rule.ruleId == rule.ruleId }
         existing.append(CachedMarketRuleRecord(rule: rule, cachedAt: now))
         existing.sort { $0.rule.ruleId < $1.rule.ruleId }
@@ -558,14 +568,16 @@ public actor DiskStore {
     // MARK: - Lock-Screen Pre-Login Candle Cache (`caches/lock-bars.json`)
 
     /// Caches 15-minute lock-screen candles for `symbol` under `caches/lock-bars.json` (wiped on `Reset Keel`).
-    public func cacheLockBars(symbol: String, bars: [Bar], at now: Date = Date()) throws(StorageError) {
+    public func cacheLockBars(symbol: String, bars: [Bar], at now: Date) throws(StorageError) {
         let record: CachedLockBarsRecord
         do {
             record = try CachedLockBarsRecord(symbol: symbol, bars: bars, cachedAt: now)
         } catch {
             throw .validationFailed(error.description)
         }
-        var records = (try readJSON(LockBarsCacheEnvelope.self, at: lockBarsCacheFileURL))?.records ?? []
+        var records = try heldForRewriting { () throws(StorageError) in
+            try readJSON(LockBarsCacheEnvelope.self, at: lockBarsCacheFileURL)?.records ?? []
+        }
         records.removeAll { $0.symbol == record.symbol }
         records.append(record)
         records.sort { $0.symbol < $1.symbol }
@@ -592,7 +604,7 @@ public actor DiskStore {
         contract: Contract,
         interval: BarInterval,
         bars: [Bar],
-        at now: Date = Date()
+        at now: Date
     ) throws(StorageError) -> HeldOptionBarSeries {
         guard contract.kind == .option else {
             throw .expectedOptionContract(contract.displayLabel)
@@ -675,7 +687,7 @@ public actor DiskStore {
     // MARK: - Diagnostic Log (`logs/keel.log`)
 
     /// Appends a single diagnostic line to `logs/keel.log` (wiped on `Reset Keel`).
-    public func appendLogLine(_ message: String, at timestamp: Date = Date()) throws(StorageError) {
+    public func appendLogLine(_ message: String, at timestamp: Date) throws(StorageError) {
         try assertInsideRoot(logFileURL)
         let sanitized = message.replacingOccurrences(of: "\n", with: " ")
         let formattedDate = Self.formatISO8601Milliseconds(timestamp)

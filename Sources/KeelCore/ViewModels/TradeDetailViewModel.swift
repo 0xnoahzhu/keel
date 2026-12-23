@@ -714,7 +714,7 @@ extension KeelStore {
 
         let title: String
         if isOption, let contract {
-            title = EngineText(localizer: localizer).contractLabel(contract)
+            title = engineText.contractLabel(contract)
         } else if let name = facts.value?.contract.name ?? contract?.name {
             title = "\(baseSymbol) \u{00B7} \(name)"
         } else {
@@ -722,7 +722,7 @@ extension KeelStore {
         }
 
         return TradeDetailViewModel(
-            symbol: contract.map { EngineText(localizer: localizer).contractLabel($0) } ?? baseSymbol,
+            symbol: contract.map { engineText.contractLabel($0) } ?? baseSymbol,
             underlyingSymbol: baseSymbol,
             contract: contract,
             title: title,
@@ -1219,6 +1219,10 @@ extension KeelStore {
         // An option's own hours and price step are facts of the option, not of its underlying.
         let ownMeta = isOption ? contract.flatMap { market.facts($0).value } : meta
         let underlying = meta?.contract ?? (isOption ? brokerContract(forSymbol: baseSymbol) : contract)
+        // IBKR names the price step of a contract; until it has, there is none to show.
+        let priceStep = ownMeta.map {
+            localizer.format("tradeDetail.fact.fromIBKR", KeelFormat.decimal($0.contract.minTick, decimals: 2))
+        } ?? KeelFormat.emDash
         let isIndex = !isOption && underlying?.kind == .index
         let isETF = !isOption && underlying?.kind == .etf
         let lastPx = quote?.last
@@ -1312,7 +1316,7 @@ extension KeelStore {
                         makeRow(id: "opt:dte", label: localizer.string("portfolio.col.daysToExpiry"), value: String(dte)),
                         makeRow(id: "opt:mark", label: localizer.string("tradeDetail.fact.mark"), value: KeelFormat.decimal(markVal, decimals: 2), tooltip: localizer.string("tradeDetail.tip.mark")),
                         makeRow(id: "opt:greeks", label: "\(localizer.string("portfolio.col.delta")) \u{00B7} \(localizer.string("portfolio.col.theta").lowercased())", value: greeksText, tooltip: localizer.string("tradeDetail.tip.greeks")),
-                        makeRow(id: "opt:step", label: localizer.string("tradeDetail.fact.priceStep"), value: localizer.format("tradeDetail.fact.fromIBKR", KeelFormat.decimal(contract.minTick, decimals: 2)))
+                        makeRow(id: "opt:step", label: localizer.string("tradeDetail.fact.priceStep"), value: priceStep)
                     ]
                 )
             )
@@ -1599,9 +1603,7 @@ extension KeelStore {
                 makeRow(
                     id: "list:step",
                     label: localizer.string("tradeDetail.fact.priceStep"),
-                    value: resolvedContract.map {
-                        localizer.format("tradeDetail.fact.fromIBKR", KeelFormat.decimal($0.minTick, decimals: 2))
-                    } ?? KeelFormat.emDash
+                    value: priceStep
                 )
             )
         }
@@ -1667,7 +1669,7 @@ extension KeelStore {
         var entries: [RawActivityEntry] = []
         let schedule = facts.value?.schedule ?? .usEquities
         let dayNames = WorkspaceDayNames(language: localizer.language)
-        let engineText = EngineText(localizer: localizer)
+        let engineText = self.engineText
         let refNow = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let phrases = TradingPhrases(localizer: localizer, now: refNow)
 
@@ -1682,7 +1684,7 @@ extension KeelStore {
         for ord in effectiveOpenOrders where matchesContract(ord.contract) {
             guard !portfolioState.clearedRejectedOrderIds.contains(ord.id) else { continue }
             let word = localizer.string((ord.status == .inactive) ? "portfolio.rejectedState" : "tradeDetail.activity.order")
-            let described = OrderDescriber.describe(ord)
+            let described = OrderDescriber.describe(ord, context: OrderDescriptionContext(now: refNow))
             let ordTitle = localizer.language == .english
                 ? described.title
                 : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: equityOrIndexQuote(forSymbol: ord.contract.symbol))

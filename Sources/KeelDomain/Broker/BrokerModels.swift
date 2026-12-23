@@ -1995,10 +1995,11 @@ internal enum KeelLabelRawParser {
                     KeelFormat.timeOfDay(minute: minuteOfDay)
                 )
             }
-            // Without its day a time can be converted only from a zone that changes its clock together with New York.
+            // Without its day a time can be converted only from a zone that changes its clock together with New York;
+            // the distance is then the same on every day of the year.
             guard day != nil || changesClockWithNewYork(zone),
                   let wall = try? HoursParser.convertSourceWallTimeToEastern(
-                      EasternWallTime(calendarDate: day ?? .canonicalMockToday, minuteOfDay: minuteOfDay),
+                      EasternWallTime(calendarDate: day ?? TradeDate(year: 2026, month: 1, day: 15), minuteOfDay: minuteOfDay),
                       rawToken: trimmed,
                       sourceTimeZone: zone
                   ) else {

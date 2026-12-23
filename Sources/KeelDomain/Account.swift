@@ -66,7 +66,7 @@ public struct PostExpirationOutlook: Sendable, Hashable, Codable {
     ) {
         self.expiryLabel = expiryLabel
         self.expiryDate = expiryDate
-            ?? KeelLabelRawParser.parseTradeDate(from: expiryLabel, referenceDate: .canonicalMockToday)
+            ?? KeelLabelRawParser.parseTradeDate(from: expiryLabel)
         self.margin = margin
         self.excessLiquidity = excessLiquidity
     }

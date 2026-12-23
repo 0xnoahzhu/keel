@@ -926,7 +926,8 @@ extension KeelStore {
             replayDayLabel: replayLabel,
             riseAndFall: settings.riseAndFall,
             layout: layout,
-            localizer: localizer
+            localizer: localizer,
+            now: clock.now
         )
     }
 
@@ -2316,7 +2317,7 @@ extension KeelStore {
                             orderId: nil,
                             draftKey: item.key,
                             underlyingSymbol: d.contract.symbol,
-                            symbolTitle: EngineText(localizer: localizer).contractLabel(d.contract),
+                            symbolTitle: engineText.contractLabel(d.contract),
                             subtitleName: item.isOpen ? localizer.string("portfolio.draft.open") : localizer.string("portfolio.draft.parked"),
                             isChildOfMultiRowGroup: false,
                             isSelected: false,

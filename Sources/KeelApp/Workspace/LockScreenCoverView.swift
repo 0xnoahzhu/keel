@@ -75,13 +75,12 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 
-        chartView.chartModelProvider = { [weak vm, weak store] w, h in
+        let clock = store.clock
+        chartView.chartModelProvider = { [weak vm] w, h in
             vm?.chart(width: w, height: h)
-                ?? LockChart(bars: [], lastPrice: nil, now: store?.clock.now ?? TestClock.canonicalNow, width: w, height: h)
+                ?? LockChart(bars: [], lastPrice: nil, now: clock.now, width: w, height: h)
         }
-        chartView.currentDateProvider = { [weak store] in
-            store?.clock.now ?? TestClock.canonicalNow
-        }
+        chartView.currentDateProvider = { clock.now }
 
         pickerButton.onPress = { [weak self] in
             guard let self else { return }

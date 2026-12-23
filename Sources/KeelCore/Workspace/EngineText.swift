@@ -216,9 +216,12 @@ public struct WorkspaceDayNames: Sendable, Hashable {
 /// the person, and is shown as it is (`ANSWERS.md`: headlines, articles, bulletins, error messages, company names).
 public struct EngineText: Sendable, Hashable {
     public let localizer: Localizer
+    /// The calendar day the user reads this on: dates of another year show their year.
+    public let today: TradeDate
 
-    public init(localizer: Localizer) {
+    public init(localizer: Localizer, now: Date) {
         self.localizer = localizer
+        self.today = EasternWallTime(date: now).calendarDate
     }
 
     public var dayNames: WorkspaceDayNames {
@@ -343,7 +346,7 @@ public struct EngineText: Sendable, Hashable {
             value = translated(fact.value, from: ["notifications.window"]) ?? fact.value
         default:
             value = translated(fact.value, from: Self.factValueKeys + Self.missedClauseKeys)
-                ?? TradingPhrases(localizer: localizer, now: Date()).line(fact.value)
+                ?? TradingPhrases(localizer: localizer, today: today).line(fact.value)
         }
         return NotificationFact(label: label, value: value)
     }
@@ -383,19 +386,19 @@ public struct EngineText: Sendable, Hashable {
 
     /// An explanation of the domain that stands outside a notification.
     public func explained(_ english: String) -> String {
-        TradingPhrases(localizer: localizer, now: Date()).line(english)
+        TradingPhrases(localizer: localizer, today: today).line(english)
     }
 
     /// `"TSLA Dec 18 340 P"` with the day in the user's language.
     public func contractLabel(_ contract: Contract) -> String {
-        TradingPhrases(localizer: localizer, now: Date()).contractLabel(contract)
+        TradingPhrases(localizer: localizer, today: today).contractLabel(contract)
     }
 
     // MARK: Position Risks
 
     /// Title and text of a warning that `OptionRiskEvaluator` made from a position.
     public func risk(_ alert: RiskAlert) -> (title: String, text: String) {
-        let phrases = TradingPhrases(localizer: localizer, now: Date())
+        let phrases = TradingPhrases(localizer: localizer, today: today)
         return (
             phrases.withDays(ofContractsIn: translated(alert.title, from: Self.riskTitleKeys) ?? alert.title),
             phrases.withDays(ofContractsIn: translated(alert.text, from: Self.riskTextKeys) ?? alert.text)
@@ -411,7 +414,7 @@ public struct EngineText: Sendable, Hashable {
             return known
         }
         // "<label>: <value>." of a setting. The label is a text of the settings catalog; a value may be a number or a symbol.
-        let phrases = TradingPhrases(localizer: localizer, now: Date())
+        let phrases = TradingPhrases(localizer: localizer, today: today)
         guard english.hasSuffix("."), let colon = english.range(of: ": ") else { return phrases.text(english) }
         let label = String(english[..<colon.lowerBound])
         let value = String(english[colon.upperBound...].dropLast())
@@ -639,6 +642,9 @@ public enum InlineNotePlace: Sendable, Hashable {
 }
 
 extension KeelStore {
+    /// The words of the engine in the user's language, read at the store's clock.
+    public var engineText: EngineText { EngineText(localizer: localizer, now: clock.now) }
+
     /// An explanation that the domain or a store gives in English (`TradingPhrases.text`), in the user's language.
     public func explained(_ english: String) -> String {
         guard localizer.language != .english else { return english }
@@ -652,7 +658,7 @@ extension KeelStore {
         }
         return InlineNote(
             area: note.area,
-            text: EngineText(localizer: localizer).note(note.text),
+            text: engineText.note(note.text),
             kind: note.kind,
             undoEntryId: note.undoEntryId,
             undoLabel: note.undoLabel.map(explained),

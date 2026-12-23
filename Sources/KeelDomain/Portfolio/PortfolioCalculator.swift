@@ -862,7 +862,7 @@ public enum PortfolioCalculator: Sendable {
         todaysFills: [OrderExecution]? = nil,
         betasBySymbol: [String: Double] = [:],
         dailyBarsBySymbol: [String: [Bar]] = [:],
-        referenceTradeDate: TradeDate = .canonicalMockToday,
+        referenceTradeDate: TradeDate,
         usesStoredValuation: Bool = false
     ) -> [PositionRow] {
         var resolvedBetas: [String: Double] = [:]
@@ -1406,7 +1406,7 @@ public enum PortfolioCalculator: Sendable {
         quote: Quote? = nil,
         accountNetLiquidation: Double? = nil,
         accountMode: AccountMode = .paper,
-        now: Date = TestClock.canonicalNow,
+        now: Date,
         priceIncrementRule: PriceIncrementRule? = nil
     ) -> PositionClosePlan {
         let totalHeld = abs(position.quantity)

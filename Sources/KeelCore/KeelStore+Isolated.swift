@@ -1,21 +1,22 @@
 import Foundation
 import KeelDomain
-import KeelSimulate
 import KeelStorage
 
-/// The store of the tests and the snapshots: the simulated broker with the content of its sample day (`PLAN.md` `A18`, `A22`).
+/// The store of the tests and the pictures: a folder of its own, silent effects, and any broker (`RULES.md` rule 15, `PLAN.md` `A22`).
 extension KeelStore {
-    /// Creates a fully isolated, temporary-directory, silent-effects `KeelStore` backed by `SimulatedBroker` on `TestClock` (`RULES.md` Rule 15).
-    public static func makeInMemoryTestStore(
-        clock: TestClock = TestClock(),
-        broker: (any KeelBroker)? = nil,
+    /// Creates a `KeelStore` in a temporary folder on `clock`. Who calls it chooses the broker and what a first start holds.
+    public static func makeIsolated(
+        broker: any KeelBroker,
+        simulationControl: (any BrokerSimulationControl)? = nil,
+        clock: TestClock,
         rootDirectory: URL? = nil,
         initialSettings: KeelSettings? = nil,
         initialPIN: String? = "123456",
         lockOnLaunch: Bool = false,
         effects: SystemEffects = .silent(),
-        seedCanonicalData: Bool = true,
-        refreshInterval: Duration = .zero
+        firstStart: FirstStartContent = .empty,
+        refreshInterval: Duration = .zero,
+        waitsForFirstAnswers: Bool = false
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
         let disk = try DiskStore(rootDirectory: rootURL)
@@ -37,9 +38,9 @@ extension KeelStore {
         if let initialPIN {
             _ = try await lockManager.setInitialPIN(initialPIN, lockImmediately: lockOnLaunch)
         }
-        let resolvedBroker = broker ?? SimulatedBroker(clock: clock)
         let store = try KeelStore(
-            broker: resolvedBroker,
+            broker: broker,
+            simulationControl: simulationControl,
             clock: clock,
             diskStore: disk,
             settingsStore: settingsStore,
@@ -47,10 +48,11 @@ extension KeelStore {
             lockSymbolList: lockSymbols,
             undoStack: undo,
             effects: effects,
-            firstStart: seedCanonicalData ? DemoContent.sampleDay : .empty,
+            accountId: await broker.gatewayInfo().accountId,
+            firstStart: firstStart,
             refreshInterval: refreshInterval
         )
-        store.waitsForFirstAnswers = broker == nil
+        store.waitsForFirstAnswers = waitsForFirstAnswers
         return (store, rootURL)
     }
 }

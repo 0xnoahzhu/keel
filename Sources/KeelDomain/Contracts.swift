@@ -318,7 +318,7 @@ public struct EarningsEstimate: Sendable, Hashable, Codable {
     ) {
         self.tradeDate = tradeDate
             ?? KeelLabelRawParser.parseTradeDate(from: dateLabel)
-            ?? KeelLabelRawParser.parseTradeDate(from: shortLabel, referenceDate: .canonicalMockToday)
+            ?? KeelLabelRawParser.parseTradeDate(from: shortLabel)
         self.dateLabel = dateLabel
         self.shortLabel = shortLabel
         self.daysToEarnings = daysToEarnings

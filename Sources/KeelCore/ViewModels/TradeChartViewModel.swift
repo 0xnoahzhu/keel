@@ -2619,7 +2619,7 @@ extension KeelStore {
                 movable = false
             }
             let notePart = rule.note.isEmpty ? "" : " \u{00B7} \(rule.note)"
-            let baseSummary = "\(EngineText(localizer: localizer).alertSentence(rule))\(notePart)"
+            let baseSummary = "\(engineText.alertSentence(rule))\(notePart)"
             let tip = localizer.format(movable ? "trade.tag.alertMovableTip" : "trade.tag.alertFixedTip", baseSummary)
 
             items.append(
@@ -2651,7 +2651,7 @@ extension KeelStore {
            !draft.isCombo,
            let entryId = draft.menuEntryId {
             let acct = currentEffectiveAccountFigures(positionRows: [])
-            let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct)
+            let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct, now: clock.now)
             let levels = metrics.levels
             let buy = (draft.side == .buy)
             let sidePrefix = buy ? "Buy " : "Sell "
@@ -2868,7 +2868,7 @@ extension KeelStore {
         }
 
         let acct = currentEffectiveAccountFigures(positionRows: [])
-        let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct)
+        let metrics = TicketCalculator.evaluate(draft, quote: quote, account: acct, now: clock.now)
 
         let entryPrice = rawLines.first(where: {
             $0.id == "d:entry" || $0.id == "d:stopPrice" || $0.id == "d:trigger"
@@ -3294,7 +3294,7 @@ extension KeelStore {
                 d.initialStop = nil
             case .draftLimitOffset:
                 let acct = currentEffectiveAccountFigures(positionRows: [])
-                let levels = TicketCalculator.evaluate(d, quote: quote, account: acct).levels
+                let levels = TicketCalculator.evaluate(d, quote: quote, account: acct, now: clock.now).levels
                 let anchor = levels.start ?? snapped
                 d.limitOffset = max(0.0, OrderPriceGrid.snap(abs(snapped - anchor), increment: minTick))
             case .draftPriceCap:

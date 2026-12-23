@@ -73,13 +73,13 @@ public struct SystemClock: KeelClock, Sendable {
     }
 }
 
-/// Real-pace monotonic clock anchored to the prototype's sample day (`TestClock.canonicalNow`: Friday, Dec 4, 2026 at 1:52 PM ET)
-/// so the opened app on `SimulatedBroker` runs live at wall-clock speed on the canonical trading day (`PLAN.md` A16).
+/// Real-pace monotonic clock that begins at a given moment, so that the opened app on the simulated broker runs at the
+/// speed of the wall clock through the day that broker plays (`PLAN.md` A16). Who chooses the broker names the moment.
 public struct SampleDayClock: KeelClock, Sendable {
     public let startDate: Date
     private let bootInstant: ContinuousClock.Instant
 
-    public init(startDate: Date = TestClock.canonicalNow) {
+    public init(startDate: Date) {
         self.startDate = startDate
         self.bootInstant = ContinuousClock.now
     }

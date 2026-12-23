@@ -70,7 +70,7 @@ let package = Package(
         ),
         .target(
             name: "KeelCore",
-            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate"],
+            dependencies: ["KeelDomain", "KeelStorage"],
             resources: [
                 .process("Resources")
             ],
@@ -95,9 +95,18 @@ let package = Package(
                 .swiftLanguageMode(.v6)
             ]
         ),
+        // A22 — what the tests of several targets need: the store of the sample day, and a broker that knows nothing of it
+        .target(
+            name: "KeelTestSupport",
+            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore"],
+            path: "Tests/KeelTestSupport",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
         .testTarget(
             name: "KeelDomainTests",
-            dependencies: ["KeelDomain"],
+            dependencies: ["KeelDomain", "KeelTestSupport"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
@@ -118,21 +127,21 @@ let package = Package(
         ),
         .testTarget(
             name: "KeelCoreTests",
-            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore"],
+            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelTestSupport"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
         ),
         .testTarget(
             name: "KeelUITests",
-            dependencies: ["KeelDomain", "KeelCore", "KeelUI"],
+            dependencies: ["KeelDomain", "KeelCore", "KeelUI", "KeelTestSupport"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
         ),
         .testTarget(
             name: "KeelAppTests",
-            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI", "KeelApp"],
+            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI", "KeelApp", "KeelTestSupport"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

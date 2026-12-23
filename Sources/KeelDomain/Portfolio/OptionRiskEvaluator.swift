@@ -110,7 +110,7 @@ public struct RiskAlert: Sendable, Hashable, Codable, Identifiable {
     }
 
     /// Converts this risk alert into a `NotificationItem` for the `⇧⌘N` Notifications reading page when escalated (`FEATURE-SPEC.md` §7).
-    public func toNotificationItem(timestamp: Date = TestClock.canonicalNow) -> NotificationItem {
+    public func toNotificationItem(timestamp: Date) -> NotificationItem {
         NotificationItem(
             id: "risk-\(id)",
             timestamp: timestamp,
@@ -351,7 +351,7 @@ public enum OptionRiskEvaluator: Sendable {
         quotesBySymbol: [String: Quote],
         optionQuotesByContractId: [String: Quote] = [:],
         account: AccountFigures? = nil,
-        referenceTradeDate: TradeDate = .canonicalMockToday,
+        referenceTradeDate: TradeDate,
         thresholds: RiskEvaluationThresholds = .standard
     ) -> [RiskAlert] {
         let rows = PortfolioCalculator.positionRows(

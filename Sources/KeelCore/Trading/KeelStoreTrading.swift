@@ -11,6 +11,8 @@ public struct TradingWorkspace: Sendable {
     public internal(set) var facts: [String: ContractMetadata] = [:]
     /// The trade date each of them was asked for: hours and order types are asked for again on the next one.
     var factDates: [String: TradeDate] = [:]
+    /// The questions for them that IBKR has not answered yet, by `Contract.id`.
+    var factQuestions: [String: Task<Void, Never>] = [:]
     /// Option expiries by symbol, and their chains by symbol and expiry.
     public internal(set) var expirations: [String: [OptionExpirationSpec]] = [:]
     public internal(set) var chains: [String: [String: OptionChainSnapshot]] = [:]
@@ -151,18 +153,49 @@ extension KeelStore {
         return gate.isAllowed
     }
 
+    /// The longest a window or a review that is about to open waits for IBKR. Then it opens with what is known.
+    static let longestWaitForFacts: Duration = .seconds(3)
+
     /// Asks IBKR, once a trade date, for the price steps, order types and hours of a contract. Its quotes come while the
-    /// surface that shows it can be seen.
+    /// surface that shows it can be seen. Returns with the answer, or without it when it takes too long; a late one still
+    /// reaches the surface.
     public func loadFacts(for contract: Contract) async {
         addKnownContract(contract)
         syncOrderWindowNeeds()
-        let today = currentTradeDate
-        if trading.factDates[contract.id] != today, let facts = try? await broker.contractMetadata(for: contract) {
-            trading.facts[contract.id] = facts
-            trading.factDates[contract.id] = today
-        }
+        if trading.factDates[contract.id] != currentTradeDate { await waitForFacts(of: contract) }
         await flushBrokerEvents()
         tradingDidChange()
+    }
+
+    private func waitForFacts(of contract: Contract) async {
+        let question = trading.factQuestions[contract.id] ?? askForFacts(of: contract)
+        let (answered, end) = AsyncStream.makeStream(of: Void.self)
+        let clock = clock
+        let limit = Task {
+            try? await clock.sleep(for: Self.longestWaitForFacts)
+            end.finish()
+        }
+        Task {
+            await question.value
+            end.finish()
+        }
+        for await _ in answered { break }
+        limit.cancel()
+    }
+
+    private func askForFacts(of contract: Contract) -> Task<Void, Never> {
+        let today = currentTradeDate
+        let question = Task { [weak self, broker] in
+            let facts = try? await broker.contractMetadata(for: contract)
+            guard let self else { return }
+            self.trading.factQuestions[contract.id] = nil
+            guard let facts else { return }
+            self.trading.facts[contract.id] = facts
+            self.trading.factDates[contract.id] = today
+            self.tradingDidChange()
+        }
+        trading.factQuestions[contract.id] = question
+        return question
     }
 
     /// Opens the order window for a contract: its kept draft, or a fresh one with the defaults of Settings. The window

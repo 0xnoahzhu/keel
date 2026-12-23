@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import KeelDomain
 import KeelCore
+import KeelTestSupport
 @testable import KeelUI
 
 @Suite("KeelUI A12 — The Chart Canvas (6 Styles, Polarity Swap, Tag De-Collision, Interactions, and Incremental Tick Speed)", .serialized)

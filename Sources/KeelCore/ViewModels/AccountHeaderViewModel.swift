@@ -384,7 +384,8 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         replayDayLabel: String? = nil,
         riseAndFall: RiseAndFallColorChoice = .greenUp,
         layout: AccountHeaderLayout = .row,
-        localizer: Localizer = .english
+        localizer: Localizer = .english,
+        now: Date
     ) -> AccountHeaderViewModel {
         let isReplay = (replayDayLabel != nil)
         let isFrozen = !isConnected && !isReplay
@@ -407,7 +408,8 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
                 ),
                 focusUnderlyingSymbol: focusSymbol,
                 ivShiftPoints: accountState.whatIfIVShiftPoints,
-                daysElapsed: accountState.whatIfDaysElapsed
+                daysElapsed: accountState.whatIfDaysElapsed,
+                currentMinuteET: EasternWallTime(date: now).minuteOfDay
             )
         } else {
             scenario = nil
@@ -578,7 +580,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
                 countText: shown(countString)
             )
         }
-        let engineText = EngineText(localizer: localizer)
+        let engineText = EngineText(localizer: localizer, now: now)
         let postExpirationTitle = projected.figures.postExpiration.map {
             localizer.format("account.marginPostExpiryTitle", dayNames.translated($0.expiryLabel))
         } ?? localizer.string("account.marginPostExpiryTitleNoDate")
@@ -613,7 +615,8 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             accountState: accountState,
             isReplay: isReplay,
             riseAndFall: riseAndFall,
-            localizer: localizer
+            localizer: localizer,
+            engineText: engineText
         )
 
         return AccountHeaderViewModel(
@@ -635,7 +638,8 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         accountState: AccountWorkspaceState,
         isReplay: Bool,
         riseAndFall: RiseAndFallColorChoice,
-        localizer: Localizer
+        localizer: Localizer,
+        engineText: EngineText
     ) -> WhatIfStressViewModel {
         let clampedMove = WhatIfEngine.clampMove(accountState.whatIfMovePercent)
         let formattedMove = WhatIfEngine.formatMoveLabel(clampedMove)
@@ -722,7 +726,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             return WhatIfContributorRowViewModel(
                 id: row.id,
                 underlyingSymbol: row.underlyingSymbol,
-                label: EngineText(localizer: localizer).explained(row.label),
+                label: engineText.explained(row.label),
                 formattedPnL: KeelFormat.signed(row.scenarioPnL, decimals: 2),
                 tone: tone,
                 colorRole: tone.colorRole(riseAndFall: riseAndFall),

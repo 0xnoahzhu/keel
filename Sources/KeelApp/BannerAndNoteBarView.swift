@@ -129,7 +129,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
             case .error: tone = .error
             }
             let model = KeelNoteBarModel(
-                text: EngineText(localizer: store.localizer).note(resolvedNote.text),
+                text: store.engineText.note(resolvedNote.text),
                 tone: tone,
                 leadingSymbolName: resolvedNote.kind == .warning
                     ? "exclamationmark.triangle"

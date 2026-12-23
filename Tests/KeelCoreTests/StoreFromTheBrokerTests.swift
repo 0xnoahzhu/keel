@@ -1,5 +1,6 @@
 import Foundation
 import KeelDomain
+import KeelTestSupport
 import KeelSimulate
 import KeelStorage
 import Testing
@@ -43,7 +44,10 @@ struct StoreFromTheBrokerTests {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a18")
         let disk = try DiskStore(rootDirectory: root)
         if let settings { try await disk.writeJSON(settings, to: disk.settingsFileURL) }
-        let store = try KeelStore(broker: broker, clock: clock, diskStore: disk, effects: .silent(), firstStart: firstStart)
+        let store = try KeelStore(
+            broker: broker, clock: clock, diskStore: disk, effects: .silent(),
+            accountId: OtherMarketBroker.accountId, firstStart: firstStart
+        )
         try await store.start()
         if settles { await store.market.settled() }
         return Fixture(clock: clock, broker: broker, store: store, root: root)
@@ -347,7 +351,8 @@ struct StoreFromTheBrokerTests {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a18-early")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try KeelStore(
-            broker: OtherMarketBroker(clock: clock), clock: clock, diskStore: DiskStore(rootDirectory: root), effects: .silent()
+            broker: OtherMarketBroker(clock: clock), clock: clock, diskStore: DiskStore(rootDirectory: root), effects: .silent(),
+            accountId: OtherMarketBroker.accountId
         )
         let header = store.accountHeaderViewModel()
         #expect(header.tiles.allSatisfy { $0.formattedValue == "\u{2014}" && $0.subtitle == nil })

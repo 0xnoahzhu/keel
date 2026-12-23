@@ -55,7 +55,7 @@ public enum BlackScholes: Sendable {
     /// Converts whole calendar `dte` plus remaining intraday minutes until the regular close (`960` = `4:00 PM` ET) into fractional years (`/ 365`).
     public static func timeToExpiryYears(
         dte: Int,
-        currentMinuteET: Int = 832,
+        currentMinuteET: Int,
         regularCloseMinuteET: Int = 960
     ) -> Double {
         let intradayFraction = Double(max(0, regularCloseMinuteET - currentMinuteET)) / 1_440.0
@@ -324,10 +324,10 @@ public struct OptionExpirySummary: Sendable, Hashable, Codable, Identifiable {
     /// Computes an `OptionExpirySummary` from underlying `spot`, `impliedVolatility`, and optional stock `earnings` (`DATA-KIT.md`).
     public static func make(
         tradeDate: TradeDate,
-        referenceDate: TradeDate = .canonicalMockToday,
+        referenceDate: TradeDate,
         spot: Double,
         impliedVolatility: Double,
-        currentMinuteET: Int = 832,
+        currentMinuteET: Int,
         earnings: EarningsEstimate? = nil,
         schedule: SessionSchedule = .usEquities
     ) -> OptionExpirySummary {
@@ -577,7 +577,7 @@ public struct OptionChain: Sendable, Hashable, Codable {
         self.expiryId = expiryId
         self.expiryDate = expiryDate
             ?? TradeDate(yyyymmdd: expiryId)
-            ?? KeelLabelRawParser.parseTradeDate(from: expiryLabel, referenceDate: .canonicalMockToday)
+            ?? KeelLabelRawParser.parseTradeDate(from: expiryLabel)
         self.expiryLabel = expiryLabel
         self.dte = max(0, dte)
         self.spot = spot
@@ -656,7 +656,7 @@ public struct OptionChain: Sendable, Hashable, Codable {
     public static func buildModelChain(
         for contract: Contract,
         expiryDate: TradeDate,
-        referenceDate: TradeDate = .canonicalMockToday,
+        referenceDate: TradeDate,
         spot: Double,
         impliedVolatility: Double,
         historicalIVs: [Double] = [],
@@ -665,7 +665,7 @@ public struct OptionChain: Sendable, Hashable, Codable {
         workingOrderKeys: Set<String> = [],
         adjustedNonStandardStrikes: Set<Double> = [],
         omitOutermostStrikeGreeks: Bool = false,
-        currentMinuteET: Int = 832,
+        currentMinuteET: Int,
         riskFreeRate: Double = BlackScholes.defaultRiskFreeRate
     ) -> OptionChain? {
         guard contract.kind == .stock || contract.kind == .etf else {

@@ -256,7 +256,7 @@ public final class NotificationsViewModel {
     }
 
     private var localizer: Localizer { store.localizer }
-    private var engine: EngineText { EngineText(localizer: store.localizer) }
+    private var engine: EngineText { store.engineText }
     private var dayNames: WorkspaceDayNames { WorkspaceDayNames(language: store.localizer.language) }
 
     private func changed() {
@@ -1112,7 +1112,7 @@ public final class NotificationsViewModel {
 
     public var alertRows: [AlertListRow] {
         let states = store.alertStatusLines()
-        let texts = AlertTexts(localizer: localizer)
+        let texts = AlertTexts(engine: store.engineText)
         let today = SessionSchedule.usEquities.tradeDate(at: store.clock.now)
         return shownRules.map { rule in
             let state = engine.alertStatus(states[rule.id] ?? "")
@@ -1343,13 +1343,13 @@ public final class NotificationsViewModel {
 
     /// The note with Undo that a change in this area left, in the user's language.
     public func note(for area: UndoArea) -> InlineNoteText? {
-        store.undoSnapshot.note(for: area).map { InlineNoteText(note: $0, localizer: localizer) }
+        store.undoSnapshot.note(for: area).map { InlineNoteText(note: $0, engine: store.engineText) }
     }
 
     /// The same, but only while it stands in `place`.
     public func note(for area: UndoArea, in place: InlineNotePlace) -> InlineNoteText? {
         guard let note = store.undoSnapshot.note(for: area), store.place(of: note) == place else { return nil }
-        return InlineNoteText(note: note, localizer: localizer)
+        return InlineNoteText(note: note, engine: store.engineText)
     }
 }
 
@@ -1361,10 +1361,10 @@ public struct InlineNoteText: Sendable, Hashable {
     public let undoTitle: String?
     public let undoEntryId: Int?
 
-    public init(note: InlineNote, localizer: Localizer) {
+    public init(note: InlineNote, engine: EngineText) {
         area = note.area
-        text = EngineText(localizer: localizer).note(note.text)
-        undoTitle = note.canUndo ? localizer.string("phrase.undo") : nil
+        text = engine.note(note.text)
+        undoTitle = note.canUndo ? engine.localizer.string("phrase.undo") : nil
         undoEntryId = note.undoEntryId
     }
 }

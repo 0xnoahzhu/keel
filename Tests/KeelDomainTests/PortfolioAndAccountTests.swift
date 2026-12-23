@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 
 @Suite("KeelDomain T05 — Portfolio, Account Figures, What-If Stress Test, and Risk Alerts")
 struct PortfolioAndAccountTests {
@@ -753,6 +754,7 @@ struct PortfolioAndAccountTests {
             rows: rowsWithNvdaCall,
             account: fixture.account,
             focusUnderlyingSymbol: "nvda",
+            currentMinuteET: SampleDay.minuteET,
             curveStepPercent: 0.5
         )
         #expect(focused.focusUnderlyingSymbol == "NVDA")
@@ -880,7 +882,7 @@ struct PortfolioAndAccountTests {
         #expect(msftLongExp.title == "MSFT Dec 9 460 C expires this week")
         #expect(msftLongExp.text == "Expiry Dec 9 2026. Close, exercise or let it expire.")
 
-        let notif = nvdaPin.toNotificationItem()
+        let notif = nvdaPin.toNotificationItem(timestamp: SampleDay.now)
         #expect(notif.kind == .optionRisk)
         #expect(notif.needsAction)
         #expect(notif.destination == "chain")
@@ -1135,6 +1137,7 @@ struct PortfolioAndAccountTests {
             for: pennyPos,
             workingOrders: [],
             quote: pennyQuote,
+            now: SampleDay.now,
             priceIncrementRule: subDollarRule
         )
         #expect(pennyClose.limitPrice == 0.4525)

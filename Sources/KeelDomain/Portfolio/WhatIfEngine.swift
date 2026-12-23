@@ -220,7 +220,8 @@ public enum WhatIfEngine: Sendable {
         for row: PositionRow,
         movePercent: Double,
         ivShiftPoints: Double = 0.0,
-        daysElapsed: Double = 0.0
+        daysElapsed: Double = 0.0,
+        currentMinuteET: Int
     ) -> Double {
         guard movePercent.isFinite,
               let underlyingLast = row.underlyingLastPrice,
@@ -238,7 +239,7 @@ public enum WhatIfEngine: Sendable {
         }
 
         let lastOptionPrice = max(0.0, row.lastPrice ?? row.averagePrice)
-        let resolvedGreeks = resolveOptionGreeks(for: row, underlyingSpot: underlyingLast)
+        let resolvedGreeks = resolveOptionGreeks(for: row, underlyingSpot: underlyingLast, currentMinuteET: currentMinuteET)
         let delta = resolvedGreeks.delta
         let gamma = resolvedGreeks.gamma
         let theta = resolvedGreeks.theta
@@ -284,6 +285,7 @@ public enum WhatIfEngine: Sendable {
         focusUnderlyingSymbol: String? = nil,
         ivShiftPoints: Double = 0.0,
         daysElapsed: Double = 0.0,
+        currentMinuteET: Int,
         curveMinPercent: Double = minMovePercent,
         curveMaxPercent: Double = maxMovePercent,
         curveStepPercent: Double = 1.0
@@ -309,7 +311,8 @@ public enum WhatIfEngine: Sendable {
                 for: row,
                 movePercent: clampedMove,
                 ivShiftPoints: ivShiftPoints,
-                daysElapsed: daysElapsed
+                daysElapsed: daysElapsed,
+                currentMinuteET: currentMinuteET
             )
             rawPerRow.append(shock)
             unroundedTotal += shock
@@ -417,7 +420,8 @@ public enum WhatIfEngine: Sendable {
                                 for: row,
                                 movePercent: sampleMove,
                                 ivShiftPoints: ivShiftPoints,
-                                daysElapsed: daysElapsed
+                                daysElapsed: daysElapsed,
+                                currentMinuteET: currentMinuteET
                             )
                             return acc + PortfolioCalculator.cleanDecimal(one, decimals: 2)
                         }
@@ -428,7 +432,8 @@ public enum WhatIfEngine: Sendable {
                             for: row,
                             movePercent: sampleMove,
                             ivShiftPoints: ivShiftPoints,
-                            daysElapsed: daysElapsed
+                            daysElapsed: daysElapsed,
+                            currentMinuteET: currentMinuteET
                         )
                     }
                     curvePnL = PortfolioCalculator.cleanDecimal(sumAll, decimals: 2)
@@ -469,7 +474,8 @@ public enum WhatIfEngine: Sendable {
 
     private static func resolveOptionGreeks(
         for row: PositionRow,
-        underlyingSpot: Double
+        underlyingSpot: Double,
+        currentMinuteET: Int
     ) -> (delta: Double, gamma: Double, theta: Double, vega: Double) {
         if let g = row.greeks, let delta = g.delta {
             return (
@@ -483,7 +489,7 @@ public enum WhatIfEngine: Sendable {
             return (0.0, 0.0, 0.0, 0.0)
         }
         let dte = max(0, row.daysToExpiry ?? 0)
-        let T = BlackScholes.timeToExpiryYears(dte: dte)
+        let T = BlackScholes.timeToExpiryYears(dte: dte, currentMinuteET: currentMinuteET)
         let iv = row.impliedVolatility ?? 0.35
         let bs = BlackScholes.evaluate(
             spot: underlyingSpot,

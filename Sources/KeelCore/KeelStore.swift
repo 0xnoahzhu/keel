@@ -326,6 +326,7 @@ public final class KeelStore {
     // MARK: - Injected Dependencies
 
     public let broker: any KeelBroker
+    /// The knobs of a broker that plays a market; `nil` for a real one, which then has no menu Simulate either.
     public let simulationControl: (any BrokerSimulationControl)?
     public let clock: any KeelClock
     public let diskStore: DiskStore
@@ -462,6 +463,8 @@ public final class KeelStore {
     private let firstStart: FirstStartContent
     /// What `MarketNeedPlan` could not ask a quote for yet, because IB has not named the contract.
     internal var symbolsWithoutContract: Set<String> = []
+    /// What the list on screen shows without scrolling (`setListRowsInSight`).
+    internal var listRowsInSight: [String] = []
     internal var isUpdatingMarketNeeds: Bool = false
     /// Text of the add field that was sent with Return before IB had answered.
     internal var addWhenFoundQuery: String?
@@ -496,19 +499,18 @@ public final class KeelStore {
         settingsStore: SettingsStore? = nil,
         watchlistStore: WatchlistStore? = nil,
         notificationStore: NotificationStore? = nil,
-        orderLedger: OrderLedger? = nil,
         lockManager: LockManager? = nil,
         lockSymbolList: LockSymbolList? = nil,
         undoStack: UndoStack = UndoStack(),
         effects: SystemEffects = .silent(),
         replayEngine: ReplayEngine? = nil,
-        accountId: String? = nil,
+        accountId: String,
         firstStart: FirstStartContent = .empty,
         useIsolatedSampleDayFolder: Bool = false,
         refreshInterval: Duration = .zero
     ) throws(StorageError) {
         self.broker = broker
-        self.simulationControl = simulationControl ?? (broker as? any BrokerSimulationControl)
+        self.simulationControl = simulationControl
         self.clock = clock
         self.diskStore = diskStore
         self.undoStack = undoStack
@@ -528,12 +530,8 @@ public final class KeelStore {
             firstLists: WatchlistSet.firstStart(with: firstStart.lists)
         )
         let resolvedNotificationStore = notificationStore ?? NotificationStore(diskStore: transientAccountDisk, undoStack: undoStack)
-        let resolvedLedger: OrderLedger
-        if let orderLedger {
-            resolvedLedger = orderLedger
-        } else {
-            resolvedLedger = try OrderLedger(diskStore: transientAccountDisk, accountId: accountId ?? AccountFigures.defaultMockAccountId)
-        }
+        // The record of fills belongs to the account that the broker reports.
+        let resolvedLedger = try OrderLedger(diskStore: transientAccountDisk, accountId: accountId)
         let resolvedLockSymbols = lockSymbolList ?? LockSymbolList(diskStore: diskStore, undoStack: undoStack)
         let resolvedLockManager = lockManager ?? LockManager(
             diskStore: diskStore,
@@ -1100,7 +1098,8 @@ public final class KeelStore {
             hasWorkingOrders: hasWorking,
             isLocked: isLocked,
             tradeGate: currentTradeGate(forSymbol: sym),
-            canCopySelection: !modalBusy && copyableSelectionText() != nil
+            canCopySelection: !modalBusy && copyableSelectionText() != nil,
+            hasSimulation: simulationControl != nil
         )
     }
 
@@ -1261,7 +1260,7 @@ public final class KeelStore {
         case .today:
             returnToLive()
         case .reconnect:
-            await setSimulatedConnection(up: true)
+            await reconnectNow()
 
         // Window & Help
         case .mainWin, .keelWin:
@@ -2996,8 +2995,8 @@ public final class KeelStore {
                     SystemNotificationRequest(
                         id: delivery.replacementKey,
                         inAppNotificationId: delivery.inAppNotification.id,
-                        title: EngineText(localizer: localizer).title(of: sysNotif),
-                        body: EngineText(localizer: localizer).body(of: sysNotif),
+                        title: engineText.title(of: sysNotif),
+                        body: engineText.body(of: sysNotif),
                         kind: sysNotif.kind,
                         isTimeSensitive: delivery.isTimeSensitive,
                         actions: delivery.actions,
@@ -3048,8 +3047,8 @@ public final class KeelStore {
                 SystemNotificationRequest(
                     id: outbound.id,
                     inAppNotificationId: item.id,
-                    title: EngineText(localizer: localizer).title(of: outbound),
-                    body: EngineText(localizer: localizer).body(of: outbound),
+                    title: engineText.title(of: outbound),
+                    body: engineText.body(of: outbound),
                     kind: outbound.kind,
                     isTimeSensitive: item.needsAction || item.kind == .connection,
                     actions: [],
@@ -4339,12 +4338,12 @@ public final class KeelStore {
             return id
         case .alert(let id):
             if let rule = alertEngineState.rules.first(where: { $0.id == id }) {
-                return EngineText(localizer: localizer).alertSentence(rule)
+                return engineText.alertSentence(rule)
             }
             return id
         case .notification(let id):
             if let entry = notificationEntries.first(where: { $0.id == id }) {
-                let engine = EngineText(localizer: localizer)
+                let engine = engineText
                 let title = engine.title(of: entry.item)
                 let body = engine.body(of: entry.item)
                 return body.isEmpty ? title : "\(title)\n\(body)"

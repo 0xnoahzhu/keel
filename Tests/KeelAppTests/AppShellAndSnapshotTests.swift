@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 @testable import KeelStorage
 @testable import KeelSimulate
 @testable import KeelCore

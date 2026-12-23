@@ -3596,13 +3596,15 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     legs: coveredGroup,
                     spot: spot,
                     iv: defaultIV,
-                    dte: defaultDTE
+                    dte: defaultDTE,
+                    currentMinuteET: BarGenerator.canonicalNowMinuteET
                 ).buyingPower
                 let remainderBP = StrategyCalculator.evaluate(
                     legs: remainderGroup,
                     spot: spot,
                     iv: defaultIV,
-                    dte: defaultDTE
+                    dte: defaultDTE,
+                    currentMinuteET: BarGenerator.canonicalNowMinuteET
                 ).buyingPower
                 return KDMath.r2(coveredBP + remainderBP)
             }
@@ -3612,7 +3614,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             legs: strategyLegs,
             spot: spot,
             iv: defaultIV,
-            dte: defaultDTE
+            dte: defaultDTE,
+            currentMinuteET: BarGenerator.canonicalNowMinuteET
         )
         return KDMath.r2(summary.buyingPower)
     }

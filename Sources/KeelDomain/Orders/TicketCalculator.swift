@@ -240,12 +240,13 @@ public enum TicketCalculator: Sendable {
     public static let marketOrderNotice = "Market order: it fills at whatever price is there."
     public static let marketRegularSessionBlock = "Market orders only fill in the regular session: use a limit order."
 
-    /// Primary 4-argument evaluation entry point matching `PLAN.md` T03 (`TicketCalculator.evaluate(_:quote:account:rule:) -> TicketMetrics`).
+    /// Evaluation of an order without a held position at `now` (`PLAN.md` T03).
     public static func evaluate(
         _ draft: OrderDraft,
         quote: Quote?,
         account: AccountFigures,
-        rule: PriceIncrementRule? = nil
+        rule: PriceIncrementRule? = nil,
+        now: Date
     ) -> TicketMetrics {
         evaluate(
             draft,
@@ -254,7 +255,7 @@ public enum TicketCalculator: Sendable {
             rule: rule,
             position: nil,
             context: .init(),
-            now: TestClock.canonicalNow,
+            now: now,
             schedule: nil
         )
     }
@@ -267,7 +268,7 @@ public enum TicketCalculator: Sendable {
         rule: PriceIncrementRule? = nil,
         position: Position?,
         context: OrderValidationContext = .init(),
-        now: Date = TestClock.canonicalNow,
+        now: Date,
         schedule: SessionSchedule? = nil
     ) -> TicketMetrics {
         let isIndex = !draft.contract.isTradable
@@ -859,7 +860,8 @@ public enum TicketCalculator: Sendable {
         quote: Quote?,
         account: AccountFigures,
         rule: PriceIncrementRule? = nil,
-        position: Position? = nil
+        position: Position? = nil,
+        now: Date
     ) -> LocalWhatIfEstimate {
         if !draft.contract.isTradable {
             let reason = OrderValidator.indexNotTradableReason
@@ -884,7 +886,8 @@ public enum TicketCalculator: Sendable {
             quote: quote,
             account: account,
             rule: rule,
-            position: position
+            position: position,
+            now: now
         )
         let qty = metrics.shares
         let px = metrics.price

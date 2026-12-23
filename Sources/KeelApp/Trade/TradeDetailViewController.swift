@@ -121,6 +121,7 @@ public final class TradeDetailViewController: NSViewController {
         }
 
         factsView.onOpenSymbol = { [weak self] symbol in self?.openSymbol(symbol) }
+        factsView.explained = { [weak self] english in self?.store.explained(english) ?? english }
 
         activityView.onSelectRow = { [weak self] row in self?.store.setSelection(row.selectionTarget) }
         activityView.onReplayRow = { [weak self] row in self?.replayMoment(of: row) }

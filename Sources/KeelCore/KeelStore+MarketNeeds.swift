@@ -116,23 +116,40 @@ extension KeelStore {
         updatePastNeeds()
     }
 
-    /// The contracts whose quote any surface of the app keeps.
-    private var quotedContracts: Set<Contract> {
-        var contracts: Set<Contract> = []
-        for surface in market.activeSurfaces {
-            for case .quote(let contract) in market.needs(for: surface) where contract.kind != .option {
-                contracts.insert(contract)
-            }
-        }
-        return contracts
+    /// The rows of the list that can be seen: the list says so whenever it is scrolled, sorted or resized.
+    public func setListRowsInSight(_ symbols: [String]) {
+        guard symbols != listRowsInSight else { return }
+        listRowsInSight = symbols
+        guard isStarted, replayEngine.isReplaying else { return }
+        updatePastNeeds()
+        refreshReplayNeeds()
     }
 
-    /// A replay reads the quotes of its moment out of bars (`pastQuote(for:)`), so it asks for those of every quoted contract.
+    /// The contracts with a price in sight. A list and a set keep the quotes of all their members; the past of a member costs
+    /// two questions for bars, of which IB Gateway answers only so many, so it waits until the row or the tile is in sight.
+    private var contractsInSight: Set<Contract> {
+        var contracts: Set<Contract> = []
+        for surface in market.activeSurfaces where surface != .watchlist && surface != .chartsSet {
+            if surface == .alerts, navigation.page != .notifications { continue }
+            let showsTiles = surface.rawValue.hasPrefix("charts.")
+            for need in market.needs(for: surface) {
+                switch need {
+                case .quote(let contract) where !showsTiles, .alertQuote(let contract): contracts.insert(contract)
+                case .bars(let key, _) where showsTiles: contracts.insert(key.contract)
+                default: break
+                }
+            }
+        }
+        if isListOnScreen { contracts.formUnion(listRowsInSight.compactMap(knownContract(forSymbol:))) }
+        return contracts.filter { $0.kind != .option }
+    }
+
+    /// A replay reads the quotes of its moment out of bars (`pastQuote(for:)`), so it asks for those of the contracts in sight.
     private func updatePastNeeds() {
         guard replayEngine.isReplaying, !isLocked else { return market.release(.past) }
         let day = replayEngine.moment.tradeDate
         var needs: Set<MarketNeed> = []
-        for contract in quotedContracts {
+        for contract in contractsInSight {
             needs.insert(.replayDay(contract, tradeDate: day))
             needs.insert(.dailyHistory(contract))
         }
@@ -241,7 +258,7 @@ extension KeelStore {
 
     /// What IB Gateway does not give, in one sentence.
     public func refusalSentence(_ error: BrokerError) -> String {
-        localizer.refusalSentence(error)
+        localizer.refusalSentence(error, now: clock.now)
     }
 
     // MARK: - What the Hub Has Changed
@@ -281,7 +298,7 @@ extension KeelStore {
 
 extension Localizer {
     /// What IB Gateway does not give, in one sentence: the same in the lists, the strip and the preview panel.
-    func refusalSentence(_ error: BrokerError) -> String {
+    func refusalSentence(_ error: BrokerError, now: Date) -> String {
         switch error {
         case .unknownSymbol(let symbol) where !symbol.isEmpty:
             return format("market.unknownSymbol", symbol)
@@ -291,7 +308,7 @@ extension Localizer {
             return format("market.refusedWithCode", "\(code)", message)
         default:
             let reason = error.description
-            return format("market.refused", language == .english ? reason : TradingPhrases(localizer: self, now: Date()).line(reason))
+            return format("market.refused", language == .english ? reason : TradingPhrases(localizer: self, now: now).line(reason))
         }
     }
 }

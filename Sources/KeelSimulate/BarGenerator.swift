@@ -1902,7 +1902,7 @@ public enum BarGenerator: Sendable {
     /// Time an option that expires on `expiryDay` has left at a moment of the simulation, in years. One that has expired already ended at the close of its last day, 1:00 PM on a half day.
     internal static func yearsToExpiry(expiryDay: Int, dayOffset d: Int, minuteET m: Double) -> Double {
         guard expiryDay < 0 else {
-            return BlackScholes.timeToExpiryYears(dte: expiryDay) + (Double(-d * 1_440 + canonicalNowMinuteET) - m) / 525_600.0
+            return BlackScholes.timeToExpiryYears(dte: expiryDay, currentMinuteET: canonicalNowMinuteET) + (Double(-d * 1_440 + canonicalNowMinuteET) - m) / 525_600.0
         }
         return (Double((expiryDay - d) * 1_440 + closeMinuteET(dayOffset: expiryDay)) - m) / 525_600.0
     }

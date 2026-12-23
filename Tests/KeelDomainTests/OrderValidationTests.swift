@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import KeelDomain
+import KeelTestSupport
 
 @Suite("KeelDomain T03 — Order Types, Validation, Ticket Math, Typed Orders, and Review Sentences")
 struct OrderValidationTests {

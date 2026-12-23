@@ -106,6 +106,7 @@ public final class ListPaneView: NSView, KeelThemeable {
     private var cachedSnapshot: WatchlistWorkspaceSnapshot?
     private var cachedViewModel: WatchlistViewModel?
     private var observerToken: UUID?
+    private var scrollObserver: (any NSObjectProtocol)?
     private var asyncRefreshTask: Task<Void, Never>?
     private var isPointerInsideList = false
     /// The order that stands still while the pointer is on the list. It belongs to one list and one sorting: another head that is
@@ -168,6 +169,12 @@ public final class ListPaneView: NSView, KeelThemeable {
         scrollView.borderType = .noBorder
         scrollView.documentView = rowsView
         addSubview(scrollView)
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: scrollView.contentView, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportRowsInSight() }
+        }
 
         rowsView.onPressStart = { [weak self] rowIndex, y in
             guard let self else { return }
@@ -255,6 +262,8 @@ public final class ListPaneView: NSView, KeelThemeable {
             store.removeObserver(token)
             observerToken = nil
         }
+        if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
+        scrollObserver = nil
     }
 
     private func scheduleAsyncRefreshIfStarted() {
@@ -1289,6 +1298,21 @@ public final class ListPaneView: NSView, KeelThemeable {
 
         let docHeight = max(listHeight, CGFloat(rowsView.rows.count) * 28.0 + 12.0)
         rowsView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: docHeight)
+        reportRowsInSight()
+    }
+
+    /// The symbols whose rows can be seen, whole or in part: a replay asks for their past prices only.
+    private var symbolsInSight: [String] {
+        let shown = scrollView.contentView.bounds
+        let first = max(0, Int((shown.minY / 28).rounded(.down)))
+        let last = min(rowsView.rows.count, Int((shown.maxY / 28).rounded(.up)))
+        return first < last ? rowsView.rows[first..<last].map(\.symbol) : []
+    }
+
+    private func reportRowsInSight() {
+        // One list is on screen: this one, or the list beside the sidebar's place.
+        guard isEmbeddedInSidebar == store.settings.showSidebar else { return }
+        store.setListRowsInSight(symbolsInSight)
     }
 
     override public func updateTrackingAreas() {

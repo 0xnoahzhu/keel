@@ -516,11 +516,15 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
     // MARK: - Smart Defaults (ALERTS2.md §Defaults & alertwin.js)
 
     /// Computes the smart default parameters for `kind` given `context` (`ALERTS2.md` §Defaults, `alertwin.js` `def`).
+    ///
+    /// A number counted from a price, a volume or the account is left out while the broker has not sent it.
     public func defaultParameters(
         for kind: AlertKindId,
         context: AlertSubjectContext
     ) -> AlertParameterValues {
-        let last = context.quote?.last ?? context.quote?.referencePrice ?? 100.0
+        let knownLast = context.quote?.last ?? context.quote?.referencePrice
+        guard knownLast != nil || !Self.isCountedFromPrice(kind) else { return [:] }
+        let last = knownLast ?? 0.0
         switch kind {
         case .risesAbove, .bidRisesAbove:
             return [.value: .number(Self.roundNearPrice(last * 1.03))]
@@ -557,7 +561,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return [.value: .number(2.0)]
 
         case .volumeAbove:
-            let avgVol = Double(context.quote?.averageVolume ?? 100_000_000)
+            guard let averageVolume = context.quote?.averageVolume else { return [:] }
+            let avgVol = Double(averageVolume)
             let rounded = max(1.0, (avgVol / 1e7).rounded() * 1e7)
             return [.value: .number(rounded)]
 
@@ -565,7 +570,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return [.value: .number(2.0)]
 
         case .turnoverAbove:
-            let avgVol = Double(context.quote?.averageVolume ?? 100_000_000)
+            guard let averageVolume = context.quote?.averageVolume else { return [:] }
+            let avgVol = Double(averageVolume)
             return [.value: .number(max(5e9, Self.roundUp(avgVol * last, toMultipleOf: 5e9)))]
 
         case .bidSizeAbove, .askSizeAbove:
@@ -675,34 +681,33 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return [.value: .number(Double(min(7, max(1, dte - 1))))]
 
         case .optionPriceAbove:
-            let base = context.position?.averagePrice
+            guard let base = context.position?.averagePrice
                 ?? context.optionQuote?.midpoint
-                ?? context.optionQuote?.markPrice
-                ?? 1.0
+                ?? context.optionQuote?.markPrice else { return [:] }
             let minTick = context.subject.minTick
             return [.value: .number(max(minTick, Self.snapToTick(base * 2.0, minTick: minTick)))]
 
         case .optionPriceBelow:
-            let base = context.position?.averagePrice
+            guard let base = context.position?.averagePrice
                 ?? context.optionQuote?.midpoint
-                ?? context.optionQuote?.markPrice
-                ?? 1.0
+                ?? context.optionQuote?.markPrice else { return [:] }
             let minTick = context.subject.minTick
             return [.value: .number(max(minTick, Self.snapToTick(base / 2.0, minTick: minTick)))]
 
         case .accountDayPnLAbove:
-            let dayPnL = context.account?.dayPnL ?? 0.0
-            let netLiq = context.account?.netLiquidation ?? 250_000.0
+            guard let account = context.account else { return [:] }
+            let dayPnL = account.dayPnL
+            let netLiq = account.netLiquidation
             let target = max(1_000.0, ((dayPnL + netLiq * 0.02) / 5_000.0).rounded() * 5_000.0)
             return [.value: .number(target)]
 
         case .accountDayPnLBelow:
-            let netLiq = context.account?.netLiquidation ?? 250_000.0
+            guard let netLiq = context.account?.netLiquidation else { return [:] }
             let loss = (netLiq * 0.01 / 500.0).rounded() * 500.0
             return [.value: .number(-max(500.0, loss))]
 
         case .marginCushionBelow:
-            let cushionPct = context.account?.computedCushionPercent ?? 49.0
+            guard let cushionPct = context.account?.computedCushionPercent else { return [:] }
             let target = max(5.0, ((cushionPct - 20.0) / 5.0).rounded() * 5.0)
             return [.value: .number(target)]
 
@@ -711,6 +716,17 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
 
         case .reminderAtTime:
             return [.value: .choice(AlertReminderTiming.minutesBeforeClose15.rawValue)]
+        }
+    }
+
+    /// Whether the suggested number of `kind` is a share of the last price of the stock.
+    private static func isCountedFromPrice(_ kind: AlertKindId) -> Bool {
+        switch kind {
+        case .risesAbove, .fallsBelow, .bidRisesAbove, .askFallsBelow, .entersRange, .turnoverAbove,
+             .positionPnLAbove, .positionPnLBelow, .losesMoreThanToday, .stockNearStrike:
+            return true
+        default:
+            return false
         }
     }
 
@@ -815,7 +831,8 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             }
             return "Near My Stop"
         case .losesMoreThanToday:
-            return "Loses More Than \(Self.formatUSD(v.number(for: .value) ?? 1_000, signed: false)) Today"
+            let loss = v.number(for: .value).map { Self.formatUSD($0, signed: false) } ?? KeelFormat.emDash
+            return "Loses More Than \(loss) Today"
         default:
             return spec(for: kind).baseTitle
         }
@@ -829,7 +846,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
     ) -> [AlertSentenceToken] {
         let s = spec(for: kind)
         let v = resolvedParameters(for: kind, overrides: parameters, context: context)
-        let sym = context.subject.underlyingSymbol ?? "NVDA"
+        let sym = context.subject.underlyingSymbol ?? ""
         let dp = context.subject.priceDecimals
         let optLabel = context.subject.contract?.displayLabel ?? sym
 
@@ -964,7 +981,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         context: AlertSubjectContext
     ) -> String {
         let v = resolvedParameters(for: kind, overrides: parameters, context: context)
-        let sym = context.subject.underlyingSymbol ?? "NVDA"
+        let sym = context.subject.underlyingSymbol ?? ""
         let dp = context.subject.priceDecimals
         let optLabel = context.subject.contract?.displayLabel ?? sym
         let ivShort = (v.choice(for: .interval) == "5m") ? "5 min" : "1 hour"
@@ -1428,7 +1445,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         guard !raw.isEmpty else { return [] }
         if intervalChoice == "5m" {
             let ds = AlertPreviewDataset(
-                symbol: context.subject.underlyingSymbol ?? "NVDA",
+                symbol: context.subject.underlyingSymbol ?? "",
                 hours: .preMarketToAfterHours,
                 fiveMinuteBars: raw,
                 currentTradeDate: context.currentTradeDate,
@@ -1441,7 +1458,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return raw.sorted { $0.timestamp < $1.timestamp }
         }
         let ds = AlertPreviewDataset(
-            symbol: context.subject.underlyingSymbol ?? "NVDA",
+            symbol: context.subject.underlyingSymbol ?? "",
             hours: .preMarketToAfterHours,
             fiveMinuteBars: raw,
             currentTradeDate: context.currentTradeDate,

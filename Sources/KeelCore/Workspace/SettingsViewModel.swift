@@ -373,7 +373,7 @@ public final class SettingsViewModel {
 
     /// The note with Undo that the last change left.
     public var note: InlineNoteText? {
-        store.undoSnapshot.note(for: .settings).map { InlineNoteText(note: $0, localizer: localizer) }
+        store.undoSnapshot.note(for: .settings).map { InlineNoteText(note: $0, engine: store.engineText) }
     }
 
     public func undoNote() async {
@@ -807,7 +807,7 @@ public final class SettingsViewModel {
     /// What a new alert starts with, and how alerts speak up.
     private var alertRows: [SettingsRow] {
         let current = settings.alertConfiguration
-        let texts = AlertTexts(localizer: localizer)
+        let texts = AlertTexts(engine: store.engineText)
         func changing(_ edit: (inout AlertEngineConfiguration) -> Void) -> SettingChange {
             var next = current
             edit(&next)

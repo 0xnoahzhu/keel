@@ -613,7 +613,7 @@ public struct Order: Sendable, Hashable, Codable, Identifiable {
 
     /// Evaluates why this order is waiting if it is not yet active on the market (`nil` when already active, cancelling, or finished; `PLAN.md` T23 §4).
     public func waitingReason(
-        now: Date = TestClock.canonicalNow,
+        now: Date,
         schedule: SessionSchedule? = nil
     ) -> OrderWaitingReason? {
         OrderWaitingReason.evaluate(for: self, now: now, schedule: schedule)
@@ -778,7 +778,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
     /// Computes the waiting reason for `order` at `now` (`nil` if `order` is already active, cancelling, or terminal).
     public static func evaluate(
         for order: Order,
-        now: Date = TestClock.canonicalNow,
+        now: Date,
         schedule: SessionSchedule? = nil
     ) -> OrderWaitingReason? {
         guard order.status.isWorking,
@@ -985,7 +985,7 @@ public struct StopProtectionGapWarning: Sendable, Hashable, Codable {
     public static func evaluate(
         stopOrder: Order,
         entryOrder: Order,
-        now: Date = TestClock.canonicalNow,
+        now: Date,
         schedule: SessionSchedule? = nil
     ) -> StopProtectionGapWarning? {
         guard stopOrder.isProtectiveStopOrder,
@@ -1099,7 +1099,7 @@ public struct OrderGroup: Sendable, Hashable, Codable, Identifiable {
     /// whoever placed them, ordering members as `entry`, `target`, `stop` and computing waiting reasons and stop-gap warnings (`PLAN.md` T23 §4–5).
     public static func group(
         _ orders: [Order],
-        now: Date = TestClock.canonicalNow,
+        now: Date,
         schedulesByContractId: [String: SessionSchedule] = [:]
     ) -> [OrderGroup] {
         guard !orders.isEmpty else { return [] }

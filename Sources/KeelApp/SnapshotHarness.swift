@@ -167,11 +167,14 @@ public enum SnapshotHarness {
         OffscreenRenderer.prepareHeadlessApplication()
 
         let clock = TestClock()
-        let (store, tempDir) = try await KeelStore.makeInMemoryTestStore(
+        let broker = SimulatedBroker(clock: clock)
+        let (store, tempDir) = try await KeelStore.makeIsolated(
+            broker: broker,
+            simulationControl: broker,
             clock: clock,
             initialSettings: KeelSettings(language: language),
-            effects: .silent(),
-            seedCanonicalData: snapshotCase.hasDemoContent
+            firstStart: snapshotCase.hasDemoContent ? DemoContent.sampleDay : .empty,
+            waitsForFirstAnswers: true
         )
         defer {
             try? FileManager.default.removeItem(at: tempDir)

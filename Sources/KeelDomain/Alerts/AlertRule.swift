@@ -417,7 +417,9 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
     ) throws(DomainScopeError) {
         try subject.validateScope(allowIndexAlerts: allowIndexAlerts)
         let trimmedNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxNoteLength))
-        let resolvedContext = Self.fallbackContext(for: subject, condition: condition, lastEvaluatedValue: lastEvaluatedValue)
+        let resolvedContext = Self.fallbackContext(
+            for: subject, condition: condition, lastEvaluatedValue: lastEvaluatedValue, createdAt: createdAt
+        )
         let resolvedSummary = summaryText
             ?? AlertKindCatalog.shared.summaryText(
                 for: condition.kind,
@@ -661,7 +663,8 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
         )
         let ctx = context ?? AlertSubjectContext(
             subject: subject,
-            quote: currentPrice.map { Quote(symbol: subject.underlyingSymbol ?? "NVDA", last: $0, bid: $0, ask: $0) }
+            quote: currentPrice.map { Quote(symbol: subject.underlyingSymbol ?? "", last: $0, bid: $0, ask: $0) },
+            currentTradeDate: Self.creationDay(createdAt)
         )
         let nextSummary = catalog.summaryText(
             for: nextCondition.kind,
@@ -708,7 +711,7 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
     ) throws(DomainScopeError) -> AlertRule {
         try newSubject.validateScope(allowIndexAlerts: allowIndexAlerts)
         let startsFresh = (newSubject != subject) || (newCondition != condition) || (newHours != hours)
-        let ctx = context ?? AlertSubjectContext(subject: newSubject)
+        let ctx = context ?? AlertSubjectContext(subject: newSubject, currentTradeDate: Self.creationDay(createdAt))
         let nextSummary = catalog.summaryText(
             for: newCondition.kind,
             parameters: newCondition.parameters,
@@ -757,10 +760,16 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
         )
     }
 
+    /// The day of a context that carries no market data: nothing in it is counted from that day.
+    private static func creationDay(_ createdAt: Date) -> TradeDate {
+        EasternWallTime(date: createdAt).calendarDate
+    }
+
     private static func fallbackContext(
         for subject: AlertSubject,
         condition: AlertCondition,
-        lastEvaluatedValue: Double?
+        lastEvaluatedValue: Double?,
+        createdAt: Date
     ) -> AlertSubjectContext {
         let sym = subject.underlyingSymbol
         let pos = subject.position
@@ -791,7 +800,8 @@ public struct AlertRule: Sendable, Hashable, Codable, Identifiable {
             subject: subject,
             quote: quote,
             position: pos,
-            workingStopPrice: stopPx
+            workingStopPrice: stopPx,
+            currentTradeDate: creationDay(createdAt)
         )
     }
 

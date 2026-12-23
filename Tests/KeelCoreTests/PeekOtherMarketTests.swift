@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import KeelCore
 @testable import KeelDomain
+import KeelTestSupport
 @testable import KeelStorage
 
 /// The preview panel in front of a market the sample knows nothing about.
@@ -352,6 +353,8 @@ struct PeekOtherMarketTests {
         store.openPeek()
         for minute in [nil, 700, 703, 1_102] {
             if let minute { #expect(store.enterReplay(dayOffset: -1, relativeMinuteET: minute)) }
+            // The list says which rows can be seen: a replay asks for their past.
+            store.setListRowsInSight(await store.watchlistViewModel().rows.map(\.symbol))
             await store.market.settled()
             let rows = await store.watchlistViewModel().rows
             #expect(rows.count > 3)

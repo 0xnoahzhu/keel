@@ -140,12 +140,13 @@ public enum OrderCommandParser: Sendable {
     private static let noiseWords: Set<String> = ["sh", "shs", "share", "shares", "of"]
     private static let optionRightTokens: Set<String> = ["c", "p", "call", "calls", "put", "puts"]
 
-    /// Primary 4-argument entry point matching `PLAN.md` T03 (`OrderCommandParser.parse(_:universe:quotes:account:) -> ParsedCommand`).
+    /// Reads a command of an account without positions at `now` (`PLAN.md` T03).
     public static func parse(
         _ text: String,
         universe: [Contract],
         quotes: [String: Quote],
-        account: AccountFigures
+        account: AccountFigures,
+        now: Date
     ) -> ParsedCommand {
         parse(
             text,
@@ -153,7 +154,7 @@ public enum OrderCommandParser: Sendable {
             quotes: quotes,
             account: account,
             positions: [],
-            now: TestClock.canonicalNow,
+            now: now,
             schedule: .usEquities
         )
     }
@@ -165,7 +166,7 @@ public enum OrderCommandParser: Sendable {
         quotes: [String: Quote],
         account: AccountFigures,
         positions: [Position],
-        now: Date = TestClock.canonicalNow,
+        now: Date,
         schedule: SessionSchedule = .usEquities
     ) -> ParsedCommand {
         let prepared = KeelFormat.normalizeMinus(text)

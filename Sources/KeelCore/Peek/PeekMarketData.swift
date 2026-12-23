@@ -435,7 +435,7 @@ extension PeekBuildContext {
     func chartStatus(_ series: PeekBarSeries, _ symbol: String) -> String {
         switch market.bars(series, symbol) {
         case .waiting: return phraseBook.waitingHistory
-        case .refused(let error): return localizer.refusalSentence(error)
+        case .refused(let error): return localizer.refusalSentence(error, now: present.now)
         case .ready: return localizer.string("peek.chart.noBars")
         }
     }

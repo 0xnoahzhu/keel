@@ -2058,7 +2058,8 @@ public enum AlertEvaluator: Sendable {
             let ctx = AlertSubjectContext(
                 subject: rule.subject,
                 quote: quote,
-                position: pos
+                position: pos,
+                currentTradeDate: currentTD
             )
             let be = rule.condition.capturedReferencePrice ?? ctx.optionBreakevenPrice
             return crossLevelProbe(price: quote?.last, level: be)

@@ -208,7 +208,7 @@ public struct AlertPreviewDataset: Sendable, Hashable {
         dailyBars: [Bar] = [],
         previousCloseByTradeDate explicitPrevCloses: [TradeDate: Double] = [:],
         currentQuotePreviousClose: Double? = nil,
-        currentTradeDate: TradeDate = .canonicalMockToday,
+        currentTradeDate: TradeDate,
         schedule: SessionSchedule = .usEquities
     ) {
         self.symbol = symbol

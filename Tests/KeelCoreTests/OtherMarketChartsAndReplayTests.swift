@@ -1,5 +1,6 @@
 import Foundation
 import KeelDomain
+import KeelTestSupport
 import KeelStorage
 import Testing
 @testable import KeelCore
@@ -33,8 +34,8 @@ struct OtherMarketChartsAndReplayTests {
             broker: broker,
             clock: clock,
             diskStore: disk,
-            orderLedger: try OrderLedger(diskStore: disk, accountId: OtherMarketBroker.accountId),
-            effects: .silent()
+            effects: .silent(),
+            accountId: OtherMarketBroker.accountId
         )
         _ = try await store.lockManager.setInitialPIN("123456", lockImmediately: false)
         try await store.start()

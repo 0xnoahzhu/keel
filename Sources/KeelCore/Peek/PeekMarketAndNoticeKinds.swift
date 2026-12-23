@@ -474,7 +474,10 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         } else {
             leg = nil
         }
-        let summary = leg.map { StrategyCalculator.evaluate(legs: [$0], spot: spot, iv: optIV ?? 0.0, dte: Double(dte)) }
+        let minuteNow = context.clock.calendarMinuteET
+        let summary = leg.map {
+            StrategyCalculator.evaluate(legs: [$0], spot: spot, iv: optIV ?? 0.0, dte: Double(dte), currentMinuteET: minuteNow)
+        }
         let breakeven = summary?.breakevens.first ?? (isCall ? (strike + optAsk) : (strike - optAsk))
         let maxLoss = summary?.maxLoss ?? (-contractCost)
 
@@ -483,7 +486,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         if pictureMode == .payoff, leg == nil {
             let status: String
             if let error = chainReading.error ?? context.market.refusal(und) {
-                status = context.localizer.refusalSentence(error)
+                status = context.localizer.refusalSentence(error, now: context.present.now)
             } else if !context.clock.isLive {
                 status = context.localizer.string("peek.chart.payoffLiveOnly")
             } else if chainReading.isReady, chainRow == nil {
@@ -501,6 +504,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 spot: spot,
                 iv: optIV ?? 0.0,
                 dte: Double(dte),
+                currentMinuteET: minuteNow,
                 lowPrice: lowBound,
                 highPrice: highBound,
                 sampleCount: 80

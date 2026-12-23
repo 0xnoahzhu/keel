@@ -30,6 +30,9 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
     /// A row that names another symbol (an option's underlying, the ETF to trade instead of an index) opens it.
     public var onOpenSymbol: ((String) -> Void)?
 
+    /// Puts an explanation of the domain into the user's language (`KeelStore.explained`).
+    public var explained: (String) -> String = { $0 }
+
     let list: PageRowList
     private var builtWidth: CGFloat = 0
 
@@ -177,7 +180,7 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
         let spoken = bar.segments.filter { $0.kind != .closed }
             .map { "\(names.sessionName($0.kind)) \($0.startLabel) – \($0.endLabel)" }
             .joined(separator: ", ")
-        return PageRowList.Item(id: Self.hoursBarId, height: 50, label: "\(EngineText(localizer: localizer).explained(bar.label)): \(spoken)") { row in
+        return PageRowList.Item(id: Self.hoursBarId, height: 50, label: "\(explained(bar.label)): \(spoken)") { row in
             let theme = row.theme
             let area = row.box(x: 10, y: 20, width: row.frame.width - 20, height: 10)
             for segment in bar.segments {

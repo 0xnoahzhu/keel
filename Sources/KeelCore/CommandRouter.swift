@@ -456,6 +456,8 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public var tradeGate: TradeActionGate
     /// Whether `Copy` has a selected row to copy. While text is being edited the text field answers instead.
     public var canCopySelection: Bool
+    /// Whether the broker plays a market of its own: only then is there a menu Simulate.
+    public var hasSimulation: Bool
 
     public init(
         page: WorkspacePageId = .portfolio,
@@ -499,7 +501,8 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         hasWorkingOrders: Bool = true,
         isLocked: Bool = false,
         tradeGate: TradeActionGate = .allowed,
-        canCopySelection: Bool = true
+        canCopySelection: Bool = true,
+        hasSimulation: Bool = false
     ) {
         self.page = page
         self.tradeSymbol = tradeSymbol
@@ -543,6 +546,7 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
         self.isLocked = isLocked
         self.tradeGate = tradeGate
         self.canCopySelection = canCopySelection
+        self.hasSimulation = hasSimulation
     }
 }
 
@@ -652,7 +656,7 @@ public enum KeyDispatchOutcome: Sendable, Hashable {
 
 /// Pure, deterministic menu model builder, keyboard-shortcut matcher, cheat-sheet generator, and `Escape` priority resolver (`GLASS-KIT.md` §6, `chrome.js`).
 public enum CommandRouter: Sendable {
-    /// Builds all 8 menu-bar sections (`Keel`, `File`, `Edit`, `View`, `Trade`, `Window`, `Help`, `Simulate`) localized via `localizer`.
+    /// Builds the menu bar (`Keel`, `File`, `Edit`, `View`, `Trade`, `Window`, `Help`, and `Simulate` with the simulated broker).
     public static func menus(
         for state: CommandMenuState,
         localizer: Localizer = .english
@@ -734,9 +738,8 @@ public enum CommandRouter: Sendable {
                 MenuSection(id: .view, title: L.string("menu.view"), isEnabled: false, entries: []),
                 MenuSection(id: .trade, title: L.string("menu.trade"), isEnabled: false, entries: []),
                 MenuSection(id: .window, title: L.string("menu.window"), isEnabled: false, entries: []),
-                MenuSection(id: .help, title: L.string("menu.help"), isEnabled: false, entries: []),
-                MenuSection(id: .simulate, title: L.string("menu.simulate"), isEnabled: false, entries: [])
-            ]
+                MenuSection(id: .help, title: L.string("menu.help"), isEnabled: false, entries: [])
+            ] + (state.hasSimulation ? [MenuSection(id: .simulate, title: L.string("menu.simulate"), isEnabled: false, entries: [])] : [])
         }
 
         let keelSection = MenuSection(
@@ -1225,9 +1228,8 @@ public enum CommandRouter: Sendable {
             viewSection,
             tradeSection,
             windowSection,
-            helpSection,
-            simulateSection
-        ]
+            helpSection
+        ] + (state.hasSimulation ? [simulateSection] : [])
     }
 
     /// Flattens every menu command item (including nested submenus) with its owning top-level `MenuSectionId` (`KG.flat`).

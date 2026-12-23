@@ -9,7 +9,7 @@ public struct OrderDescriptionContext: Sendable, Hashable, Codable {
 
     public init(
         quote: Quote? = nil,
-        now: Date = TestClock.canonicalNow,
+        now: Date,
         schedule: SessionSchedule? = nil,
         comboName: String? = nil
     ) {
@@ -296,7 +296,7 @@ public enum OrderDescriber: Sendable {
     /// Formats the canonical plain-English order sentence for a domain `Order` (`ORDER-WINDOW-TYPES.md` §4.1 & §12).
     public static func sentence(
         _ order: Order,
-        context: OrderDescriptionContext = .init()
+        context: OrderDescriptionContext
     ) -> String {
         describe(order, context: context).sentence
     }
@@ -304,7 +304,7 @@ public enum OrderDescriber: Sendable {
     /// Formats the canonical plain-English order sentence for an `OrderDraft` (`ORDER-WINDOW-TYPES.md` §4.1 & §12).
     public static func sentence(
         _ draft: OrderDraft,
-        context: OrderDescriptionContext = .init()
+        context: OrderDescriptionContext
     ) -> String {
         describe(draft, context: context).sentence
     }
@@ -364,7 +364,7 @@ public enum OrderDescriber: Sendable {
     /// Produces the full `OrderDescription` (`title`, `detail`, `chip`, `tileFootLabel`, `sentence`, `distanceText`, `state`, `stateNote`) for `order`.
     public static func describe(
         _ order: Order,
-        context: OrderDescriptionContext = .init()
+        context: OrderDescriptionContext
     ) -> OrderDescription {
         buildDescription(
             descriptorInput(from: order, quote: context.quote, comboName: context.comboName),
@@ -375,7 +375,7 @@ public enum OrderDescriber: Sendable {
     /// Produces the full `OrderDescription` for `draft`.
     public static func describe(
         _ draft: OrderDraft,
-        context: OrderDescriptionContext = .init()
+        context: OrderDescriptionContext
     ) -> OrderDescription {
         buildDescription(
             descriptorInput(from: draft, quote: context.quote, rule: nil),
@@ -386,7 +386,7 @@ public enum OrderDescriber: Sendable {
     /// Builds the type-specific label–value detail rows placed beneath the review sentence (`ORDER-WINDOW-TYPES.md` §3 & §4.2).
     public static func reviewRows(
         _ draft: OrderDraft,
-        context: OrderDescriptionContext = .init(),
+        context: OrderDescriptionContext,
         rule: PriceIncrementRule? = nil
     ) -> [ReviewDetailRow] {
         buildReviewRows(
@@ -399,7 +399,7 @@ public enum OrderDescriber: Sendable {
     /// Builds the type-specific label–value detail rows placed beneath the review sentence for `order`.
     public static func reviewRows(
         _ order: Order,
-        context: OrderDescriptionContext = .init(),
+        context: OrderDescriptionContext,
         rule: PriceIncrementRule? = nil
     ) -> [ReviewDetailRow] {
         buildReviewRows(
@@ -412,7 +412,7 @@ public enum OrderDescriber: Sendable {
     /// Resolves the opening or closing auction date, time, and clause words for `entryId` at `now` (`ORDER-WINDOW-TYPES.md` §2.2, §4.1).
     public static func auctionTiming(
         for entryId: OrderMenuEntryId,
-        now: Date = TestClock.canonicalNow,
+        now: Date,
         schedule: SessionSchedule = .usEquities
     ) -> OrderAuctionTiming? {
         guard let auctionKind = entryId.entry.auctionKind else { return nil }
@@ -643,6 +643,14 @@ public enum OrderDescriber: Sendable {
         )
     }
 
+    /// The side and the type of an order: the same at every moment.
+    private static func title(of input: DescriptorInput) -> String {
+        let what = input.comboLegs.isEmpty
+            ? formatTitleWhat(input)
+            : "\(input.contract.symbol) \(input.comboName ?? "combination")"
+        return "\(input.side.label) \(what)"
+    }
+
     private static func buildDescription(
         _ input: DescriptorInput,
         context: OrderDescriptionContext
@@ -653,7 +661,6 @@ public enum OrderDescriber: Sendable {
         let sideWord = input.side.label
 
         if !input.comboLegs.isEmpty {
-            let label = "\(input.contract.symbol) \(input.comboName ?? "combination")"
             let legWords = "\(input.comboLegs.count) \(input.comboLegs.count == 1 ? "leg" : "legs")"
             let priceWords: String
             if input.orderType == "MKT" {
@@ -669,7 +676,7 @@ public enum OrderDescriber: Sendable {
                 tradeDate: tradeDate,
                 schedule: schedule
             )
-            let title = "\(sideWord) \(label)"
+            let title = title(of: input)
             let detail = "\(legWords) \u{00B7} \(priceWords)"
             let sentence = "\(title), \(legWords), \(priceWords), \(hoursClause)"
             return OrderDescription(
@@ -690,8 +697,7 @@ public enum OrderDescriber: Sendable {
 
         let entryId = input.menuEntryId
         let what = formatWhatClause(input, quote: context.quote)
-        let titleWhat = formatTitleWhat(input)
-        let title = "\(sideWord) \(titleWhat)"
+        let title = title(of: input)
 
         // Instrument label: stocks use symbol; options use "NVDA Dec 11 185 Call(s)" in sentence and "NVDA Dec 11 185 C" in detail (`ORDER-WINDOW-TYPES.md` §4.1 & §12).
         let sentenceInstrument: String
@@ -1215,11 +1221,10 @@ public enum OrderDescriber: Sendable {
         if isClosingPosition {
             for working in context.ordersCancelledByClose
             where working.contract.id == input.contract.id && working.status.isWorking && working.remainingQuantity > 0 {
-                let workingDesc = describe(working, context: OrderDescriptionContext(quote: quoteAtReview))
                 out.append(
                     ReviewWarning(
                         id: "cancel-\(working.id)",
-                        text: "Closing cancels your \(workingDesc.title) \u{00D7} \(KeelFormat.integer(working.remainingQuantity)) on \(working.contract.displayLabel).",
+                        text: "Closing cancels your \(title(of: descriptorInput(from: working, quote: quoteAtReview, comboName: nil))) \u{00D7} \(KeelFormat.integer(working.remainingQuantity)) on \(working.contract.displayLabel).",
                         mustTick: true
                     )
                 )

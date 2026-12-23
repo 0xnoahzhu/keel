@@ -27,7 +27,7 @@ public enum ChainAndBookGenerator: Sendable {
     /// Implied volatility solved so Black-Scholes (`r = 4%`) matches `TSLA Dec 18 340 P` mark `8.95` at canonical `TSLA 346.77` (`keel-data.js` `OPT_IV`).
     public static let heldOptionSolvedIV: Double = {
         let spot = 346.77
-        let T = BlackScholes.timeToExpiryYears(dte: heldOptionDTE)
+        let T = BlackScholes.timeToExpiryYears(dte: heldOptionDTE, currentMinuteET: BarGenerator.canonicalNowMinuteET)
         var lo = 0.05
         var hi = 2.0
         for _ in 0..<60 {
@@ -90,7 +90,7 @@ public enum ChainAndBookGenerator: Sendable {
 
     private static func heldOptionModel(dayOffset d: Int, minuteET m: Int) -> (spot: Double, result: BlackScholesResult) {
         let spot = BarGenerator.price(symbol: heldOptionUnderlying, dayOffset: d, minuteET: m) ?? 346.77
-        let tYears = BlackScholes.timeToExpiryYears(dte: heldOptionDTE)
+        let tYears = BlackScholes.timeToExpiryYears(dte: heldOptionDTE, currentMinuteET: BarGenerator.canonicalNowMinuteET)
             + Double(-d * 1_440 + BarGenerator.canonicalNowMinuteET - m) / 525_600.0
         let result = BlackScholes.evaluate(
             spot: spot,
@@ -130,7 +130,7 @@ public enum ChainAndBookGenerator: Sendable {
             let kind: OptionExpiryKind = (tradeDate.weekday == .friday && tradeDate.day > 14 && tradeDate.day < 22)
                 ? .monthly
                 : .weekly
-            let T = BlackScholes.timeToExpiryYears(dte: dte)
+            let T = BlackScholes.timeToExpiryYears(dte: dte, currentMinuteET: BarGenerator.canonicalNowMinuteET)
             let rawEM = spot * iv * T.squareRoot()
             let em = KDMath.r2(rawEM)
             let emPct = KDMath.rd((rawEM / spot) * 100.0, 2)
@@ -304,7 +304,7 @@ public enum ChainAndBookGenerator: Sendable {
         let expiration = allExps.first(where: { $0.id == cleanedExpiry }) ?? allExps[min(2, allExps.count - 1)]
 
         let S = BarGenerator.lastPrice(symbol: normalized, tick: k) ?? spec.last
-        let T = BlackScholes.timeToExpiryYears(dte: expiration.dte)
+        let T = BlackScholes.timeToExpiryYears(dte: expiration.dte, currentMinuteET: BarGenerator.canonicalNowMinuteET)
         let step = OptionChain.defaultStrikeStep(forSpot: spec.last)
         let rawEM = S * spec.iv * T.squareRoot()
         let em = KDMath.r2(rawEM)
@@ -412,7 +412,7 @@ public enum ChainAndBookGenerator: Sendable {
         let expiryKind: OptionExpiryKind = (expiryDateForKind.weekday == .friday && expiryDateForKind.day > 14 && expiryDateForKind.day < 22)
             ? .monthly
             : .weekly
-        let T = BlackScholes.timeToExpiryYears(dte: matchedDte)
+        let T = BlackScholes.timeToExpiryYears(dte: matchedDte, currentMinuteET: BarGenerator.canonicalNowMinuteET)
         let step = OptionChain.defaultStrikeStep(forSpot: spec.last)
         let rawEM = spotNow * spec.iv * T.squareRoot()
         let c0 = KDMath.jsRound(spotNow / step) * step
@@ -556,7 +556,7 @@ public enum ChainAndBookGenerator: Sendable {
             }
             let tYears = max(
                 1e-6,
-                BlackScholes.timeToExpiryYears(dte: baseDte)
+                BlackScholes.timeToExpiryYears(dte: baseDte, currentMinuteET: BarGenerator.canonicalNowMinuteET)
                     + Double(-evalDay * 1_440 + BarGenerator.canonicalNowMinuteET - evalMin) / 525_600.0
             )
             let iv = isHeldContract
@@ -666,7 +666,7 @@ public enum ChainAndBookGenerator: Sendable {
             throw .invalidOrderRequest("calculateOptionModel requires finite, positive figures.")
         }
         let dte = max(0, expiryDate.calendarDays(from: .canonicalMockToday))
-        let T = BlackScholes.timeToExpiryYears(dte: dte)
+        let T = BlackScholes.timeToExpiryYears(dte: dte, currentMinuteET: BarGenerator.canonicalNowMinuteET)
         // Without a price of the underlying the last known one counts.
         guard let resolvedSpot = spot > 0 ? spot : BarGenerator.lastPrice(symbol: contract.symbol, tick: 0) else {
             throw .unknownSymbol(contract.symbol)

@@ -649,7 +649,8 @@ extension OrderTicketViewModel {
             quote: environment.quote,
             account: environment.account,
             rule: environment.priceIncrementRule,
-            position: environment.position
+            position: environment.position,
+            now: environment.now
         )
         let low = KeelFormat.usd(estimate.commissionMin), high = KeelFormat.usd(estimate.commissionMax)
         return low == high ? t("review.preview.about", low) : t("review.preview.range", low, high)

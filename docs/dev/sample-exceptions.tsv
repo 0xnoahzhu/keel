@@ -1,3 +1,2 @@
 # Files of KeelCore and KeelApp that still name the invented market, and the step that ends it (PLAN.md, "One Source for Every Number").
-# A file is excused until the report of its step exists. No line is added; A22 empties the list.
-Sources/KeelCore/KeelStore+Simulated.swift	A22
+# A22 emptied this list, and no line is added.

@@ -399,7 +399,7 @@ public final class OrderWindowSheetController: NSViewController {
     }
 
     private func contractLabel(_ contract: Contract) -> String {
-        EngineText(localizer: store.localizer).contractLabel(contract)
+        store.engineText.contractLabel(contract)
     }
 
     private func syncActiveTicketFromStore() {

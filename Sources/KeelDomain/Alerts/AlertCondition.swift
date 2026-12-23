@@ -491,7 +491,7 @@ public struct AlertSubjectContext: Sendable, Hashable {
         optionDaysToExpiry: Int? = nil,
         optionExpiryLabel: String? = nil,
         newsProviders: [String] = ["BRFG", "DJNL", "BRFUPDN"],
-        currentTradeDate: TradeDate = .canonicalMockToday,
+        currentTradeDate: TradeDate,
         schedule: SessionSchedule? = nil
     ) {
         self.subject = subject

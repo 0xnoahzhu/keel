@@ -34,8 +34,9 @@ public struct ChartDateWords: Sendable, Hashable {
             return label
         }
         let isYear = number > 31
+        // Without its year only the day and the month are written; a leap year has every day.
         let day = TradeDate(
-            year: isYear ? number : TradeDate.canonicalMockToday.year,
+            year: isYear ? number : 2_000,
             month: month + 1,
             day: isYear ? 15 : max(1, number)
         )

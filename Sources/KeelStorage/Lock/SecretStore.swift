@@ -308,7 +308,7 @@ public struct PBKDF2PinHasher: Sendable, Hashable {
     public func hashPin(
         _ pin: String,
         salt explicitSalt: Data? = nil,
-        at timestamp: Date = Date()
+        at timestamp: Date
     ) throws(StorageError) -> SaltedPinRecord {
         let normalizedPin = pin.precomposedStringWithCanonicalMapping
         do {
