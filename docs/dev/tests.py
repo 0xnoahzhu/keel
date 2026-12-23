@@ -377,7 +377,8 @@ def main():
     parser.add_argument('--workers', type=int, default=0)
     options = parser.parse_args()
     if options.what == 'only':
-        return some(options.target, options.workers or 4)
+        # A computer that is far behind already gets two at once: more would only wait for memory and make tests with a clock fail.
+        return some(options.target, options.workers or (2 if os.getloadavg()[0] > 2 * os.cpu_count() else 4))
     return everything(options.target, options.packaging, options.workers or int(os.environ.get('KEEL_CHECK_WORKERS') or 6))
 
 

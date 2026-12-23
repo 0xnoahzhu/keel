@@ -107,6 +107,7 @@ public enum SnapshotHarness {
             + SupportSnapshots.cases
             + ProblemSnapshots.cases
             + HoursSnapshots.cases
+            + CardSnapshots.cases
     }
 
     /// Renders every registered `SnapshotCase` (or those matching `filterNames`) in `.aqua` (`<name>-light.png`)
@@ -243,6 +244,7 @@ public enum SnapshotHarness {
             }
             await store.flushBrokerEvents()
             await settle(windowController, store: store)
+            try await windowController.makeCardSheet?.standsForItsPicture()
 
             DrawnTextRecorder.start()
             defer { _ = DrawnTextRecorder.stop() }

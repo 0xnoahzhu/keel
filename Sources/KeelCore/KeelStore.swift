@@ -345,6 +345,8 @@ public final class KeelStore {
     public let notificationStore: NotificationStore
     /// The trades of imported statements.
     public let tradeHistory: TradeHistory
+    /// The window Make Card (`A61`).
+    public private(set) lazy var cards = CardDesk(store: self)
     /// The file for another Mac (`PLAN.md` A50).
     public let anotherMac = AnotherMac()
     public let lockManager: LockManager
@@ -1576,6 +1578,8 @@ public final class KeelStore {
             openAuxiliaryWindow("settings.shortcuts")
         case .noteProblem:
             openProblemSheet()
+        case .makeCard:
+            cards.open()
 
         // Simulate
         case .gClear:
@@ -2299,6 +2303,16 @@ public final class KeelStore {
         applyLoadedSettings(await settingsStore.showing(\.showVolumeProfile, visible))
         bumpVersion()
     }
+
+    /// What the window Make Card remembers (`A61`).
+    func setCardChoices(_ choices: CardChoices) async {
+        let act = LoggedAct(log, "set-card-choices", ["style": choices.style.number, "amount": choices.showsAmount, "quantity": choices.showsQuantity])
+        defer { act.end() }
+        applyLoadedSettings(await settingsStore.setCardChoices(choices))
+        bumpVersion()
+    }
+
+    func bumpForCards() { bumpVersion() }
 
     public func setMovingAveragesVisible(_ visible: Bool) async {
         let act = LoggedAct(log, "set-moving-averages-visible", ["visible": visible]); defer { act.end() }

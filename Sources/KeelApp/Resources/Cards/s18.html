@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src keel-card:; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>Glass</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:default}
+.keel .cd-box.cd-box{left:28px;top:57px}
+.keel.still{background:#E9E9EC!important}
+.keel.still .cd-box.cd-box{left:9px;top:9px}
+.keel.still .cd-box .hold.hold{transform:none!important;box-shadow:var(--in,none)!important;filter:none!important}
+.keel.still .hold .h-near{translate:none!important}
+.keel.still .qc3-shadow{display:none}
+.keel .cd-box{position:absolute;left:28px;top:57px;width:480px;height:680px;transform:scale(.92);transform-origin:0 0;border-radius:28px;font-size:16px;line-height:normal;font-weight:400;letter-spacing:normal;color:#000;-webkit-user-select:none;user-select:none}
+
+/* style 18: Glass */
+.qc18-board{position:relative;width:1040px;height:760px;overflow:hidden;-webkit-font-smoothing:antialiased;background:#07080B}
+.qc18-card{position:absolute;top:40px;width:480px;height:680px;border-radius:26px;overflow:hidden;font-family:-apple-system,"SF Pro Display","PingFang SC",system-ui;font-variant-numeric:tabular-nums;color:#EEF2F9;background:radial-gradient(circle at 12% 8%,rgba(150,175,220,.16),transparent 46%),linear-gradient(170deg,#1A2030,#10141D 45%,#0A0C12)}
+.qc18-win{left:26px;--res:#54CC88}.qc18-loss{left:534px;--res:#F47F74}
+.qc18-card *{box-sizing:border-box}.qc18-card i,.qc18-card em{font-style:normal}.qc18-card svg{display:block}
+.qc18-sym,.qc18-amt,.qc18-br,.qc18-pct,.qc18-f,.qc18-ft{position:absolute;white-space:nowrap}.qc18-f i,.qc18-f b,.qc18-f em{display:block}
+.qc18-sym,.qc18-amt{display:flex;align-items:baseline}.qc18-br{display:flex;align-items:center}.qc18-br b{margin-left:7px;font-size:14px;line-height:18px;font-weight:600}
+.qc18-tg{align-self:center;flex:none;padding:0 6px;border:1px solid currentColor;border-radius:4px;font-size:10.5px;line-height:16px;font-weight:600;letter-spacing:.4px;opacity:.78}.qc18-sym .qc18-tg{margin-left:10px}.qc18-br .qc18-tg{margin-left:9px}
+.qc18-card::after{content:"";position:absolute;inset:0;border-radius:26px;box-shadow:inset 0 0 0 1px rgba(200,220,255,.16),inset 0 1.5px 0 rgba(255,255,255,.26);pointer-events:none}
+.qc18-sym{left:32px;top:30px;flex-wrap:wrap;width:300px}.qc18-sym b{font-size:25px;line-height:30px;font-weight:700}.qc18-sym em{flex:0 0 100%;margin-top:2px;font-size:13.5px;line-height:18px;color:#A2ACBE}.qc18-br{right:32px;top:36px}
+.qc18-pct{left:28px;top:414px;font-size:88px;line-height:92px;font-weight:600;letter-spacing:-.042em;color:var(--res)}
+.qc18-amt{left:32px;top:508px}.qc18-amt b{font-size:20px;line-height:26px;font-weight:600}.qc18-amt b+em{margin-left:6px}.qc18-amt em{margin-right:16px;font-size:12.5px;color:#A2ACBE}.qc18-amt i{font-size:14px;color:#C3CBD9}
+.qc18-pn{position:absolute;left:22px;right:22px;top:550px;height:104px;border-radius:18px;background:linear-gradient(180deg,rgba(200,218,250,.14),rgba(160,185,230,.06));box-shadow:inset 0 0 0 1px rgba(210,226,255,.16),inset 0 1px 0 rgba(255,255,255,.26)}
+.qc18-f{top:567px}.qc18-f i,.qc18-f em{font-size:12px;line-height:16px;color:#AEB8CA}.qc18-f b{font-size:19px;line-height:26px;font-weight:600;margin-top:1px}.qc18-f em{min-height:16px}
+
+
+/* hold: a result card as a thing with weight. Seen from the front it is flat; under the pointer it turns, and only then its cut edge shows, as thin as a sheet of paper (owner, 2026-12-23). Four numbers move everything:
+   --hx, --hy (-1 to 1: where the pointer is, from the middle), --hu (0 to 1: how far the card is lifted), --hd (0 to 1: pressed).
+   The side under the pointer comes nearer and shows its cut edge; the light runs over the card, the shadow goes the other way. Card stock: h-gloss, h-glass, h-foil, h-matte. */
+.hold{--hx:0;--hy:0;--hu:0;--hd:0;--edge:#E9EDF5;--ex:calc(var(--hx)*1.2px);--ey:calc(var(--hy)*1px);
+ transform:perspective(1150px) translateY(calc(var(--hu)*-5px)) rotateX(calc(var(--hy)*10deg)) rotateY(calc(var(--hx)*-13deg)) scale(calc(1 + var(--hu)*.028 - var(--hd)*.02));
+ box-shadow:var(--in,inset 0 0 0 0 transparent),var(--ex) var(--ey) 0 var(--edge),
+  calc(var(--hx)*-4px) calc(2px + var(--hu)*9px - var(--hy)*3px) calc(4px + var(--hu)*9px) rgba(10,14,28,calc(.14 + var(--hu)*.12)),calc(var(--hx)*-24px) calc(12px + var(--hu)*28px - var(--hy)*14px) calc(28px + var(--hu)*36px) rgba(10,14,28,calc(.15 + var(--hu)*.18))!important}
+.hold-g,.hold-s,.hold-f{position:absolute;inset:0;z-index:8;display:block;border-radius:inherit;pointer-events:none;opacity:0}
+/* the light on the surface, and the far side a little in the dark */
+.hold-g{opacity:var(--hu);mix-blend-mode:soft-light;background:radial-gradient(circle 430px at calc(50% + var(--hx)*46%) calc(50% + var(--hy)*46%),rgba(255,255,255,.95),rgba(255,255,255,.28) 46%,rgba(255,255,255,0) 74%),linear-gradient(calc(90deg + var(--hy)*30deg),rgba(8,12,28,calc(var(--hx)*.5)),rgba(8,12,28,0) 45%,rgba(8,12,28,calc(var(--hx)*-.5)))}
+/* a window's reflection: a sharp band that crosses the card when it turns */
+.hold-s{mix-blend-mode:screen;background:linear-gradient(112deg,transparent 41%,rgba(255,255,255,.05) 43%,rgba(255,255,255,.34) 48%,rgba(255,255,255,.12) 52.5%,rgba(255,255,255,.22) 54%,transparent 57%) calc(50% + var(--hx)*78% + var(--hy)*22%) 0/290% 100% no-repeat}
+.h-gloss .hold-s{opacity:calc(var(--hu)*.72)}
+.h-glass .hold-s{opacity:calc(var(--hu)*.95)}
+/* holographic foil: the colours run only round the light */
+.h-foil .hold-f{opacity:calc(var(--hu)*.5);mix-blend-mode:color-dodge;filter:brightness(.62) contrast(1.35) saturate(.95);background:repeating-linear-gradient(118deg,#FF7D79 0,#FFE66B 7%,#A9FF6B 14%,#7FFBF2 21%,#7B98FF 28%,#D77BFF 35%,#FF7D79 42%) calc(50% + var(--hx)*60%) calc(50% + var(--hy)*60%)/260% 260%;-webkit-mask:radial-gradient(circle 360px at calc(50% + var(--hx)*46%) calc(50% + var(--hy)*46%),#000,rgba(0,0,0,.35) 45%,transparent 82%);mask:radial-gradient(circle 360px at calc(50% + var(--hx)*46%) calc(50% + var(--hy)*46%),#000,rgba(0,0,0,.35) 45%,transparent 82%)}
+.h-matte .hold-g{opacity:calc(var(--hu)*.8)}
+/* the figure stands a little in front of its sea */
+.hold .h-near{translate:calc(var(--hx)*var(--hn,7px)) calc(var(--hy)*var(--hn,7px)*.7)}
+@media (prefers-reduced-motion:reduce){.hold{transform:none}.hold .h-near{translate:none}}
+
+.keel .cd-box .cd-18 .hold{--edge:#5F6F8C;--hn:0px}
+.keel .cd-box .cd-r{position:absolute;left:0;top:0;width:480px;height:680px;background:none;overflow:visible}
+.keel .cd-box .cd-c{position:absolute;left:0;top:0}
+/* the sign beside the symbol: SHORT, CALL, SHORT PUT …; the mark of a paper account */
+.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
+.keel .cd-box .cd-x{white-space:nowrap;line-height:0}
+.keel .cd-box .cd-x>i{display:inline-block;width:0;height:90px}
+.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
+/* a short sale: the figure sails the other way */
+.keel .cd-box .cd-fig{position:absolute;left:0;top:0;width:480px;height:680px}
+/* style 1: the sign grows and shrinks with the number; the words may take two lines */
+.keel .cd-box .cd-in{font:inherit;color:inherit;margin:0}
+/* style 2: the words stand in the middle of the bubble, one line or three */
+/* style 4: the company stands after the symbol, however long that is */
+.keel .cd-box .cd-row4{position:absolute;display:flex;align-items:baseline;gap:9px}
+/* style 5 */
+/* style 11 */
+
+.keel .qc18-sym em{color:#B4BECF}</style></head>
+<body class="keel"><div class="cd-box cd-18" id="stage" role="img"></div>
+<template id="card"><div class="cd-r qc18-root"><section class="cd-c qc18-card {{cards.q}} hold h-gloss {{cards.sh}}"><svg width="480" height="680" viewBox="0 0 480 680" aria-hidden="true" style="position:absolute;left:0;top:0"><defs><linearGradient id="qc18-a" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#E8EEF8" stop-opacity="0.34"/><stop offset="0.45" stop-color="#A9B4C6" stop-opacity="0.15"/><stop offset="1" stop-color="#8E9AAE" stop-opacity="0.2"/></linearGradient><linearGradient id="qc18-b" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#C3DAFB" stop-opacity="0.92"/><stop offset="0.4" stop-color="#6E9CE0" stop-opacity="0.8"/><stop offset="1" stop-color="#2F62B4" stop-opacity="0.88"/></linearGradient><linearGradient id="qc18-ra" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.75"/><stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0.22"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.34"/></linearGradient><linearGradient id="qc18-rb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="0.35" stop-color="#D6E6FF" stop-opacity="0.35"/><stop offset="1" stop-color="#BBD6FF" stop-opacity="0.6"/></linearGradient><linearGradient id="qc18-s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.75"/><stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0.12"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient><linearGradient id="qc18-wa" gradientUnits="userSpaceOnUse" x1="0" y1="120" x2="0" y2="400"><stop offset="0" stop-color="#DDE5F1" stop-opacity="0.7"/><stop offset="1" stop-color="#8D98AB" stop-opacity="0.5"/></linearGradient><linearGradient id="qc18-wb" gradientUnits="userSpaceOnUse" x1="0" y1="120" x2="0" y2="400"><stop offset="0" stop-color="#D9E8FF" stop-opacity="1"/><stop offset="1" stop-color="#4C7FD0" stop-opacity="0.9"/></linearGradient><radialGradient id="qc18-g"><stop offset="0" stop-color="#5E93E8" stop-opacity=".55"/><stop offset=".5" stop-color="#3B6FC4" stop-opacity=".18"/><stop offset="1" stop-color="#3B6FC4" stop-opacity="0"/></radialGradient></defs><ellipse cx="418" cy="{{cards.g.cy}}" rx="190" ry="190" fill="url(#qc18-g)"/><path d="{{cards.g.w1}}" stroke="#86ABE2" stroke-opacity=".45" stroke-width="1" stroke-dasharray="2 5" stroke-linecap="round"/><path d="{{cards.g.gw0}}" stroke="url(#qc18-wa)" stroke-width="5" stroke-linecap="round" fill="none"/><rect x="32" y="{{cards.g.gy0}}" width="60" height="{{cards.g.gh0}}" rx="15" fill="url(#qc18-a)"/><rect x="32.7" y="{{cards.g.gy0}}" width="58.6" height="{{cards.g.gh0}}" rx="14.3" fill="none" stroke="url(#qc18-ra)" stroke-width="1.4"/><rect x="40" y="{{cards.g.sy0}}" width="5" height="{{cards.g.sh0}}" rx="2.5" fill="url(#qc18-s)"/><path d="{{cards.g.gw1}}" stroke="url(#qc18-wa)" stroke-width="5" stroke-linecap="round" fill="none"/><rect x="121" y="{{cards.g.gy1}}" width="60" height="{{cards.g.gh1}}" rx="15" fill="url(#qc18-a)"/><rect x="121.7" y="{{cards.g.gy1}}" width="58.6" height="{{cards.g.gh1}}" rx="14.3" fill="none" stroke="url(#qc18-ra)" stroke-width="1.4"/><rect x="129" y="{{cards.g.sy1}}" width="5" height="{{cards.g.sh1}}" rx="2.5" fill="url(#qc18-s)"/><path d="{{cards.g.gw2}}" stroke="url(#qc18-wa)" stroke-width="5" stroke-linecap="round" fill="none"/><rect x="210" y="{{cards.g.gy2}}" width="60" height="{{cards.g.gh2}}" rx="15" fill="url(#qc18-a)"/><rect x="210.7" y="{{cards.g.gy2}}" width="58.6" height="{{cards.g.gh2}}" rx="14.3" fill="none" stroke="url(#qc18-ra)" stroke-width="1.4"/><rect x="218" y="{{cards.g.sy2}}" width="5" height="{{cards.g.sh2}}" rx="2.5" fill="url(#qc18-s)"/><path d="{{cards.g.gw3}}" stroke="url(#qc18-wa)" stroke-width="5" stroke-linecap="round" fill="none"/><rect x="299" y="{{cards.g.gy3}}" width="60" height="{{cards.g.gh3}}" rx="15" fill="url(#qc18-a)"/><rect x="299.7" y="{{cards.g.gy3}}" width="58.6" height="{{cards.g.gh3}}" rx="14.3" fill="none" stroke="url(#qc18-ra)" stroke-width="1.4"/><rect x="307" y="{{cards.g.sy3}}" width="5" height="{{cards.g.sh3}}" rx="2.5" fill="url(#qc18-s)"/><path d="{{cards.g.gw4}}" stroke="url(#qc18-wb)" stroke-width="5" stroke-linecap="round" fill="none"/><rect x="388" y="{{cards.g.gy4}}" width="60" height="{{cards.g.gh4}}" rx="15" fill="url(#qc18-b)"/><rect x="388.7" y="{{cards.g.gy4}}" width="58.6" height="{{cards.g.gh4}}" rx="14.3" fill="none" stroke="url(#qc18-rb)" stroke-width="1.4"/><rect x="396" y="{{cards.g.sy4}}" width="5" height="{{cards.g.sh4}}" rx="2.5" fill="url(#qc18-s)"/></svg><div class="qc18-sym"><b style="{{cards.z.title}}">{{cards.f.title}}</b><sc-if value="{{cards.h.tag}}"><i class="qc18-tg">{{cards.f.tag}}</i></sc-if><em style="{{cards.z.sub}}">{{cards.f.sub}}</em></div><div class="qc18-br"><svg class="qc18-mark" width="17" height="16" viewBox="236 254 552 516" aria-hidden="true"><g fill="#8E95A3"><rect x="291" y="470" width="4" height="260" rx="2"/><rect x="241" y="530" width="103" height="150" rx="22"/><rect x="431" y="390" width="4" height="280" rx="2"/><rect x="381" y="450" width="103" height="170" rx="22"/><rect x="571" y="430" width="4" height="260" rx="2"/><rect x="521" y="480" width="103" height="150" rx="22"/></g><g fill="#86ABE2"><rect x="730" y="260" width="4" height="330" rx="2"/><rect x="680" y="331" width="103" height="234" rx="22"/></g></svg><b>Keel</b><sc-if value="{{cards.h.paper}}"><i class="qc18-tg">{{cards.f.paper}}</i></sc-if></div><div class="qc18-pct" style="{{cards.z.pct}}">{{cards.f.pct}}</div><div class="qc18-amt"><sc-if value="{{cards.h.row}}"><b>{{cards.f.amt}}</b></sc-if><sc-if value="{{cards.h.amt}}"><em>{{cards.f.unit}}</em></sc-if><sc-if value="{{cards.h.qty}}"><i>{{cards.f.qty}}</i></sc-if></div><div class="qc18-pn"></div><div class="qc18-f" style="left:42px"><i style="{{cards.z.l1}}">{{cards.f.l1}}</i><b style="{{cards.z.v1}}">{{cards.f.v1}}</b><em>{{cards.f.d1}}</em></div><div class="qc18-f" style="left:184px"><i style="{{cards.z.l2}}">{{cards.f.l2}}</i><b style="{{cards.z.v2}}">{{cards.f.v2}}</b><em>{{cards.f.d2}}</em></div><div class="qc18-f" style="left:326px"><i style="{{cards.z.l3}}">{{cards.f.l3}}</i><b style="{{cards.z.v3}}">{{cards.f.v3}}</b><em>{{cards.f.foot3}}</em></div><i class="hold-g"></i><i class="hold-s"></i><i class="hold-f"></i></section></div></template>
+<script type="application/json" id="style">{"n": 18, "calm": true, "x": {}, "m": {}}</script>
+<script src="card.js"></script></body></html>

@@ -26,6 +26,10 @@ private enum Words {
     // Financial Instrument Information
     static let instruments = ["Financial Instrument Information", "\u{91d1}\u{878d}\u{4ea7}\u{54c1}\u{4fe1}\u{606f}"]
 
+    /// The one number of the net asset value that Keel reads. The Chinese words of it are not known (`docs/dev/STATEMENT-CSV.md`).
+    static let netAssetValue = "Net Asset Value"
+    static let rateOfReturn = "Time Weighted Rate of Return"
+
     // Period, Account, Base Currency
     static let period = ["Period", "\u{671f}\u{95f4}"]
     static let account = ["Account", "\u{8d26}\u{6237}"]
@@ -161,6 +165,7 @@ private struct Reading {
     private var lostLines: [Int] = []
     private var stocks: [String: Instrument] = [:]
     private var options: [String: Instrument] = [:]
+    private var rateOfReturn: Decimal?
 
     // MARK: - Line by line
 
@@ -194,6 +199,11 @@ private struct Reading {
                 ))
             } else if Words.instruments.contains(section) {
                 if line.isWhole, let names = headers[section] { takeInstrument(names, values) }
+            } else if section == Words.netAssetValue {
+                // A table of its own under the same name: one column, one line, `12.34%`.
+                if line.isWhole, let place = headers[section]?.firstIndex(of: Words.rateOfReturn), place < values.count, values[place].hasSuffix("%") {
+                    rateOfReturn = StatementValues.number(String(values[place].dropLast()))
+                }
             } else if headers[section] == nil, let first = values.first, Detail(rawValue: first) != nil {
                 lostLines.append(line.number)
             }
@@ -278,7 +288,8 @@ private struct Reading {
             generatedAt: generatedAt,
             trades: found.trades,
             cancelled: found.cancelled,
-            leftOut: (found.leftOut + lostLines.map { LeftOutLine(line: $0, reason: .unreadable) }).sorted { $0.line < $1.line }
+            leftOut: (found.leftOut + lostLines.map { LeftOutLine(line: $0, reason: .unreadable) }).sorted { $0.line < $1.line },
+            rateOfReturn: rateOfReturn
         )
     }
 

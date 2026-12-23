@@ -424,6 +424,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
     public var showVolumeProfile: Bool
     public var showMovingAverages: Bool
     public var pinnedChartIntervals: [BarInterval]
+    /// The look of the last result card and what it showed (`A61`).
+    public var cardChoices: CardChoices
 
     public init(
         schemaVersion: Int = 1,
@@ -466,7 +468,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         showTradeDetails: Bool = true,
         showVolumeProfile: Bool = false,
         showMovingAverages: Bool = true,
-        pinnedChartIntervals: [BarInterval] = [.minute1, .minute5, .minute15, .hour1, .day1]
+        pinnedChartIntervals: [BarInterval] = [.minute1, .minute5, .minute15, .hour1, .day1],
+        cardChoices: CardChoices = CardChoices()
     ) {
         self.schemaVersion = schemaVersion
         self.theme = theme
@@ -521,6 +524,7 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         self.showMovingAverages = showMovingAverages
         var seenIntervals = Set<BarInterval>()
         self.pinnedChartIntervals = pinnedChartIntervals.filter { seenIntervals.insert($0).inserted }
+        self.cardChoices = cardChoices
     }
 
     /// Names that earlier versions of the file had.
@@ -576,7 +580,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
             showVolumeProfile: try container.decodeIfPresent(Bool.self, forKey: .showVolumeProfile) ?? false,
             showMovingAverages: try container.decodeIfPresent(Bool.self, forKey: .showMovingAverages) ?? true,
             pinnedChartIntervals: try container.decodeIfPresent([BarInterval].self, forKey: .pinnedChartIntervals)
-                ?? [.minute1, .minute5, .minute15, .hour1, .day1]
+                ?? [.minute1, .minute5, .minute15, .hour1, .day1],
+            cardChoices: (try? container.decodeIfPresent(CardChoices.self, forKey: .cardChoices)) ?? CardChoices()
         )
     }
 
@@ -1115,6 +1120,13 @@ public actor SettingsStore {
     public func showing(_ part: WritableKeyPath<KeelSettings, Bool> & Sendable, _ isShown: Bool) async -> KeelSettings {
         try? await ensureLoaded()
         settings[keyPath: part] = isShown
+        try? await persist()
+        return settings
+    }
+
+    public func setCardChoices(_ choices: CardChoices) async -> KeelSettings {
+        try? await ensureLoaded()
+        settings.cardChoices = choices
         try? await persist()
         return settings
     }

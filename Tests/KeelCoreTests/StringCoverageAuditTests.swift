@@ -18,7 +18,9 @@ struct StringCoverageAuditTests {
         "Query", "Look", "Ahead", "Post", "Expiration", "Lock", "Exit", "Google", "Yahoo", "Finance", "Dow", "Jones", "Briefing",
         "com", "Adaptive", "SMART", "Read", "Only", "API", "Socket", "Port", "Client", "Portal", "Trusted", "IPs", "Settings", "Configure",
         "Enable", "ActiveX", "and", "Clients", "Precautions", "Bypass", "Order", "for", "Orders", "English", "sha", "Reuters",
-        "Nasdaq", "OpenBook", "tick", "what"
+        "Nasdaq", "OpenBook", "tick", "what",
+        // A61: the name of the mascot, and the year in the pattern of a date
+        "Wick", "yyyy"
     ]
 
     /// What the user types into a price field or into the palette; it is understood in English only.

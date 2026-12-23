@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src keel-card:; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>Chart</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:default}
+.keel .cd-box.cd-box{left:28px;top:57px}
+.keel.still{background:#E9E9EC!important}
+.keel.still .cd-box.cd-box{left:9px;top:9px}
+.keel.still .cd-box .hold.hold{transform:none!important;box-shadow:var(--in,none)!important;filter:none!important}
+.keel.still .hold .h-near{translate:none!important}
+.keel.still .qc3-shadow{display:none}
+.keel .cd-box{position:absolute;left:28px;top:57px;width:480px;height:680px;transform:scale(.92);transform-origin:0 0;border-radius:28px;font-size:16px;line-height:normal;font-weight:400;letter-spacing:normal;color:#000;-webkit-user-select:none;user-select:none}
+
+/* style 15: Chart */
+.qc15-board{position:relative;width:1040px;height:760px;overflow:hidden;-webkit-font-smoothing:antialiased;background:#101012}
+.qc15-card{position:absolute;top:40px;width:480px;height:680px;border-radius:26px;overflow:hidden;font-family:-apple-system,"SF Pro Display","PingFang SC",system-ui;font-variant-numeric:tabular-nums;color:#E6E6EA;background:linear-gradient(180deg,#232326,#1E1E20 34%,#19191B)}
+.qc15-win{left:26px;--res:#4CC47F}.qc15-loss{left:534px;--res:#F2766B}
+.qc15-card *{box-sizing:border-box}.qc15-card i,.qc15-card em{font-style:normal}.qc15-card svg{display:block}
+.qc15-sym,.qc15-amt,.qc15-br,.qc15-pct,.qc15-f,.qc15-ft{position:absolute;white-space:nowrap}.qc15-f i,.qc15-f b,.qc15-f em{display:block}
+.qc15-sym,.qc15-amt{display:flex;align-items:baseline}.qc15-br{display:flex;align-items:center}.qc15-br b{margin-left:7px;font-size:14px;line-height:18px;font-weight:600}
+.qc15-tg{align-self:center;flex:none;padding:0 6px;border:1px solid currentColor;border-radius:4px;font-size:10.5px;line-height:16px;font-weight:600;letter-spacing:.4px;opacity:.78}.qc15-sym .qc15-tg{margin-left:10px}.qc15-br .qc15-tg{margin-left:9px}
+.qc15-card::after{content:"";position:absolute;inset:0;border-radius:26px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 1px 0 rgba(255,255,255,.12);pointer-events:none}
+.qc15-sym{left:30px;top:30px}.qc15-sym b{font-size:26px;line-height:30px;font-weight:700}.qc15-sym em{margin-left:10px;font-size:14px;color:#9C9CA3}
+.qc15-pct{left:26px;top:62px;font-size:90px;line-height:96px;font-weight:600;letter-spacing:-.042em;color:var(--res)}
+.qc15-amt{left:30px;top:160px}.qc15-amt b{font-size:20px;line-height:26px;font-weight:600}.qc15-amt b+em{margin-left:6px}.qc15-amt em{margin-right:16px;font-size:12.5px;color:#9C9CA3}.qc15-amt i{font-size:14px;color:#9C9CA3}
+.qc15-ax{position:absolute;right:24px;font-size:11.5px;line-height:16px;color:#AEAEB5;white-space:nowrap}.qc15-lb{position:absolute;right:18px;padding:0 6px;border-radius:5px;background:var(--res);color:#101418;font-size:12px;line-height:20px;font-weight:600;white-space:nowrap}.qc15-la{background:#253145;color:#A9C6F2;box-shadow:inset 0 0 0 1px rgba(134,171,226,.5)}
+.qc15-f{top:556px}.qc15-f i,.qc15-f em{font-size:12px;line-height:16px;color:#9C9CA3}.qc15-f b{font-size:21px;line-height:25px;font-weight:600}.qc15-f em{margin-top:2px;min-height:16px}
+.qc15-mid{position:absolute;left:0;right:0;top:577px;text-align:center;font-size:13.5px;line-height:18px;white-space:nowrap;color:#9C9CA3}.qc15-mid b{margin-left:6px;font-weight:600;color:#E6E6EA}
+.qc15-br{left:30px;bottom:18px}.qc15-ft{right:28px;bottom:18px;font-size:12.5px;line-height:18px;color:#9C9CA3}
+
+
+/* hold: a result card as a thing with weight. Seen from the front it is flat; under the pointer it turns, and only then its cut edge shows, as thin as a sheet of paper (owner, 2026-12-23). Four numbers move everything:
+   --hx, --hy (-1 to 1: where the pointer is, from the middle), --hu (0 to 1: how far the card is lifted), --hd (0 to 1: pressed).
+   The side under the pointer comes nearer and shows its cut edge; the light runs over the card, the shadow goes the other way. Card stock: h-gloss, h-glass, h-foil, h-matte. */
+.hold{--hx:0;--hy:0;--hu:0;--hd:0;--edge:#E9EDF5;--ex:calc(var(--hx)*1.2px);--ey:calc(var(--hy)*1px);
+ transform:perspective(1150px) translateY(calc(var(--hu)*-5px)) rotateX(calc(var(--hy)*10deg)) rotateY(calc(var(--hx)*-13deg)) scale(calc(1 + var(--hu)*.028 - var(--hd)*.02));
+ box-shadow:var(--in,inset 0 0 0 0 transparent),var(--ex) var(--ey) 0 var(--edge),
+  calc(var(--hx)*-4px) calc(2px + var(--hu)*9px - var(--hy)*3px) calc(4px + var(--hu)*9px) rgba(10,14,28,calc(.14 + var(--hu)*.12)),calc(var(--hx)*-24px) calc(12px + var(--hu)*28px - var(--hy)*14px) calc(28px + var(--hu)*36px) rgba(10,14,28,calc(.15 + var(--hu)*.18))!important}
+.hold-g,.hold-s,.hold-f{position:absolute;inset:0;z-index:8;display:block;border-radius:inherit;pointer-events:none;opacity:0}
+/* the light on the surface, and the far side a little in the dark */
+.hold-g{opacity:var(--hu);mix-blend-mode:soft-light;background:radial-gradient(circle 430px at calc(50% + var(--hx)*46%) calc(50% + var(--hy)*46%),rgba(255,255,255,.95),rgba(255,255,255,.28) 46%,rgba(255,255,255,0) 74%),linear-gradient(calc(90deg + var(--hy)*30deg),rgba(8,12,28,calc(var(--hx)*.5)),rgba(8,12,28,0) 45%,rgba(8,12,28,calc(var(--hx)*-.5)))}
+/* a window's reflection: a sharp band that crosses the card when it turns */
+.hold-s{mix-blend-mode:screen;background:linear-gradient(112deg,transparent 41%,rgba(255,255,255,.05) 43%,rgba(255,255,255,.34) 48%,rgba(255,255,255,.12) 52.5%,rgba(255,255,255,.22) 54%,transparent 57%) calc(50% + var(--hx)*78% + var(--hy)*22%) 0/290% 100% no-repeat}
+.h-gloss .hold-s{opacity:calc(var(--hu)*.72)}
+.h-glass .hold-s{opacity:calc(var(--hu)*.95)}
+/* holographic foil: the colours run only round the light */
+.h-foil .hold-f{opacity:calc(var(--hu)*.5);mix-blend-mode:color-dodge;filter:brightness(.62) contrast(1.35) saturate(.95);background:repeating-linear-gradient(118deg,#FF7D79 0,#FFE66B 7%,#A9FF6B 14%,#7FFBF2 21%,#7B98FF 28%,#D77BFF 35%,#FF7D79 42%) calc(50% + var(--hx)*60%) calc(50% + var(--hy)*60%)/260% 260%;-webkit-mask:radial-gradient(circle 360px at calc(50% + var(--hx)*46%) calc(50% + var(--hy)*46%),#000,rgba(0,0,0,.35) 45%,transparent 82%);mask:radial-gradient(circle 360px at calc(50% + var(--hx)*46%) calc(50% + var(--hy)*46%),#000,rgba(0,0,0,.35) 45%,transparent 82%)}
+.h-matte .hold-g{opacity:calc(var(--hu)*.8)}
+/* the figure stands a little in front of its sea */
+.hold .h-near{translate:calc(var(--hx)*var(--hn,7px)) calc(var(--hy)*var(--hn,7px)*.7)}
+@media (prefers-reduced-motion:reduce){.hold{transform:none}.hold .h-near{translate:none}}
+
+.keel .cd-box .cd-15 .hold{--edge:#6A6C74;--hn:0px}
+.keel .cd-box .cd-r{position:absolute;left:0;top:0;width:480px;height:680px;background:none;overflow:visible}
+.keel .cd-box .cd-c{position:absolute;left:0;top:0}
+/* the sign beside the symbol: SHORT, CALL, SHORT PUT …; the mark of a paper account */
+.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
+.keel .cd-box .cd-x{white-space:nowrap;line-height:0}
+.keel .cd-box .cd-x>i{display:inline-block;width:0;height:90px}
+.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
+/* a short sale: the figure sails the other way */
+.keel .cd-box .cd-fig{position:absolute;left:0;top:0;width:480px;height:680px}
+/* style 1: the sign grows and shrinks with the number; the words may take two lines */
+.keel .cd-box .cd-in{font:inherit;color:inherit;margin:0}
+/* style 2: the words stand in the middle of the bubble, one line or three */
+/* style 4: the company stands after the symbol, however long that is */
+.keel .cd-box .cd-row4{position:absolute;display:flex;align-items:baseline;gap:9px}
+/* style 5 */
+/* style 11 */
+
+</style></head>
+<body class="keel"><div class="cd-box cd-15" id="stage" role="img"></div>
+<template id="card"><div class="cd-r qc15-root"><section class="cd-c qc15-card {{cards.q}} hold h-gloss {{cards.sh}}"><svg width="480" height="680" viewBox="0 0 480 680" aria-hidden="true" style="position:absolute;left:0;top:0"><defs><linearGradient id="qc15-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#86ABE2" stop-opacity=".26"/><stop offset=".5" stop-color="#86ABE2" stop-opacity=".08"/><stop offset="1" stop-color="#86ABE2" stop-opacity="0"/></linearGradient></defs><path d="{{cards.g.grid}}" stroke="#2B2B30" fill="none"/><path d="{{cards.g.uw}}" stroke="#4CC47F" stroke-width="1.1" fill="none"/><path d="{{cards.g.dw}}" stroke="#F2766B" stroke-width="1.1" fill="none"/><path d="{{cards.g.ub}}" fill="#4CC47F"/><path d="{{cards.g.db}}" fill="#F2766B"/><path d="{{cards.g.ln}}" fill="none" style="stroke:var(--res)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><rect x="0" y="{{cards.g.ya}}" width="480" height="{{cards.g.hw}}" fill="url(#qc15-w)"/><path d="{{cards.g.w1}}" stroke="#86ABE2" stroke-width="1.4"/><path d="{{cards.g.w2}}" stroke="#86ABE2" stroke-opacity=".3"/><path d="{{cards.g.w3}}" stroke="#86ABE2" stroke-opacity=".14"/><g fill="none" stroke-dasharray="1.5 3.5" stroke-linecap="round" stroke-width="1.1"><path d="{{cards.g.va}}" stroke="#86ABE2" stroke-opacity=".75"/><path d="{{cards.g.vb}}" style="stroke:var(--res)" stroke-opacity=".7"/></g><circle cx="30" cy="{{cards.g.ya}}" r="4.5" fill="#1E1E20" stroke="#86ABE2" stroke-width="2"/><circle cx="{{cards.g.xb}}" cy="{{cards.g.yb}}" r="4.5" fill="#1E1E20" style="stroke:var(--res)" stroke-width="2"/></svg><sc-for list="{{cards.g.ax}}" as="t"><div class="qc15-ax" style="{{t.at}}">{{t.x}}</div></sc-for><div class="qc15-lb qc15-la" style="{{cards.g.ta}}">{{cards.g.la}}</div><div class="qc15-lb" style="{{cards.g.tb}}">{{cards.g.lb}}</div><div class="qc15-sym"><b style="{{cards.z.title}}">{{cards.f.title}}</b><sc-if value="{{cards.h.tag}}"><i class="qc15-tg">{{cards.f.tag}}</i></sc-if><em style="{{cards.z.sub}}">{{cards.f.sub}}</em></div><div class="qc15-pct" style="{{cards.z.pct}}">{{cards.f.pct}}</div><div class="qc15-amt"><sc-if value="{{cards.h.row}}"><b>{{cards.f.amt}}</b></sc-if><sc-if value="{{cards.h.amt}}"><em>{{cards.f.unit}}</em></sc-if><sc-if value="{{cards.h.qty}}"><i>{{cards.f.qty}}</i></sc-if></div><div class="qc15-f" style="left:30px"><i style="{{cards.z.l1}}">{{cards.f.l1}}</i><b style="{{cards.z.v1}}">{{cards.f.v1}}</b><em>{{cards.f.d1}}</em></div><div class="qc15-mid" style="{{cards.z.h3}}"><i>{{cards.f.l3}}</i><b>{{cards.f.v3}}</b></div><div class="qc15-f" style="right:28px;text-align:right"><i style="{{cards.z.l2}}">{{cards.f.l2}}</i><b style="{{cards.z.v2}}">{{cards.f.v2}}</b><em>{{cards.f.d2}}</em></div><div class="qc15-br"><svg class="qc15-mark" width="17" height="16" viewBox="236 254 552 516" aria-hidden="true"><g fill="#8A8C94"><rect x="291" y="470" width="4" height="260" rx="2"/><rect x="241" y="530" width="103" height="150" rx="22"/><rect x="431" y="390" width="4" height="280" rx="2"/><rect x="381" y="450" width="103" height="170" rx="22"/><rect x="571" y="430" width="4" height="260" rx="2"/><rect x="521" y="480" width="103" height="150" rx="22"/></g><g fill="#86ABE2"><rect x="730" y="260" width="4" height="330" rx="2"/><rect x="680" y="331" width="103" height="234" rx="22"/></g></svg><b>Keel</b><sc-if value="{{cards.h.paper}}"><i class="qc15-tg">{{cards.f.paper}}</i></sc-if></div><div class="qc15-ft">{{cards.f.foot}}</div><i class="hold-g"></i><i class="hold-s"></i><i class="hold-f"></i></section></div></template>
+<script type="application/json" id="style">{"n": 15, "calm": true, "x": {}, "m": {}}</script>
+<script src="card.js"></script></body></html>

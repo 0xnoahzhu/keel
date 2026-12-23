@@ -61,6 +61,8 @@ struct UsingPortfolioTests {
             if height == 600 { try await user.scroll(over: .row("SPY", in: PortfolioTableView.self), down: 200) }
             try await user.rightClick(.row("TSLA Dec 18 340 Put", in: PortfolioTableView.self))
             #expect(await user.nowSees(.row("Open TSLA Option Chain")))
+            // From below: Make Card, then the chain; Show Orders between them is dimmed.
+            await user.press(.up)
             await user.press(.up)
             await user.press(.return)
             let chain = user.controller.tradePageViewController.optionChainViewController
@@ -406,8 +408,8 @@ struct UsingPortfolioTests {
                         #expect(page.handler(for: item, in: menu) != nil, "\(tab), \(item.id): \(item.title)")
                     }
                 }
-                // A tile of Filled is a whole day; the others are the rows themselves.
-                let offered = Set(tiles.map { $0.contextMenuItems.map(\.title) })
+                // A tile of Filled is a whole day, which has no card of its own; the others are the rows themselves.
+                let offered = Set(tiles.map { $0.contextMenuItems.map(\.title) + (tab == "Filled 3" ? ["-", "Make Card\u{2026}"] : []) })
                 #expect(offered.isSubset(of: Set(rows[tab] ?? [])), "\(tab): \(offered.subtracting(rows[tab] ?? []))")
             }
         }

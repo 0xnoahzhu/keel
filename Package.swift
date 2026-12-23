@@ -91,6 +91,10 @@ let package = Package(
             exclude: [
                 "Resources/Info.plist"
             ],
+            // A61: the pages of the result cards
+            resources: [
+                .copy("Resources/Cards")
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

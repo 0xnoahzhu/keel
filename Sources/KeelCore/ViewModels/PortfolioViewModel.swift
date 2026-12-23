@@ -3126,7 +3126,9 @@ extension KeelStore {
                 row.id,
                 localizer.format("portfolio.menu.showOrdersForSymbol", sym),
                 unless: row.workingOrders.isEmpty ? localizer.format("portfolio.emptyOrdersSymbol", sym) : nil
-            )
+            ),
+            menuSeparator(4),
+            menuItem("card", row.id, localizer.string("cards.menu"), unless: cards.refusal(ofPosition: row.id))
         ]
     }
 
@@ -3162,7 +3164,10 @@ extension KeelStore {
     }
 
     private func buildFillContextMenu(_ execution: OrderExecution) -> [ContextMenuItemSpec] {
-        buildRecordContextMenu(id: execution.id, canReplay: true)
+        buildRecordContextMenu(id: execution.id, canReplay: true) + [
+            menuSeparator(2),
+            menuItem("card", execution.id, localizer.string("cards.menu"), unless: cards.refusal(of: execution))
+        ]
     }
 
     private func buildCancelledOrderContextMenu(_ completed: CompletedOrder) -> [ContextMenuItemSpec] {

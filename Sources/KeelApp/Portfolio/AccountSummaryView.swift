@@ -49,6 +49,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             cushionMeterView.theme = theme
             hintNoteView.theme = theme
+            makeCardButton.theme = theme
             needsLayout = true
             needsDisplay = true
         }
@@ -58,6 +59,15 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     public var onToggleMarginOutlook: ((_ tileId: AccountFigureId, _ tileRectInSelf: CGRect) -> Void)?
     public var onToggleDetailsExpanded: ((Bool) -> Void)?
     public var onDismissQuickLookHint: (() -> Void)?
+
+    /// The small button beside Day P&L (`A61`). It shows while the pointer is on the figure, or while it has the keys.
+    public var onMakeCard: (() -> Void)? {
+        didSet { needsLayout = true }
+    }
+    let makeCardButton = KeelIconButton(symbolName: "square.and.arrow.up", accessibilityTitle: "", sizeStyle: .compact20)
+    private var isPointerOnDayResult = false {
+        didSet { if isPointerOnDayResult != oldValue { showMakeCardButton() } }
+    }
 
     private let cushionMeterView: KeelMeterView
     private let hintNoteView: KeelNoteBarView
@@ -106,6 +116,9 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
         addSubview(cushionMeterView)
         addSubview(hintNoteView)
+        makeCardButton.isHidden = true
+        makeCardButton.onAction = { [weak self] in self?.onMakeCard?() }
+        addSubview(makeCardButton)
         hintNoteView.isHidden = !isQuickLookHintVisible
         hintNoteView.onDismiss = { [weak self] in
             self?.onDismissQuickLookHint?()
@@ -149,6 +162,13 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         }
         needsLayout = true
         needsDisplay = true
+    }
+
+    private func showMakeCardButton() {
+        let hasFigure = viewModel.tiles.contains { $0.id == .dayPnL && $0.valueTone != .neutral }
+        makeCardButton.isHidden = onMakeCard == nil || !hasFigure
+        let hasKeys = window?.firstResponder === makeCardButton
+        makeCardButton.alphaValue = isPointerOnDayResult || hasKeys ? 1 : 0
     }
 
     /// Returns the bounding box of a hero account tile in `AccountSummaryView` coordinates.
@@ -303,6 +323,11 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             cushionMeterView.frame = CGRect(x: exRect.minX + 12, y: meterY, width: meterW, height: 14)
         }
 
+        if let day = computedTileRects[.dayPnL], onMakeCard != nil {
+            makeCardButton.frame = CGRect(x: day.maxX - 26, y: day.minY + (isCompactWrap ? 2 : 8), width: 20, height: 20)
+        }
+        showMakeCardButton()
+
         // Detail figures row(s)
         let detailStartY = yCursor + 4
         if viewModel.isDetailsExpanded {
@@ -343,6 +368,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         let pt = convert(event.locationInWindow, from: nil)
         var hitClickTile: AccountFigureId?
         var hitTip: String?
+        isPointerOnDayResult = computedTileRects[.dayPnL]?.contains(pt) == true
         for tile in viewModel.tiles {
             if let rect = computedTileRects[tile.id], rect.contains(pt) {
                 hitTip = tile.helpTooltip
@@ -366,6 +392,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     }
 
     override public func mouseExited(with event: NSEvent) {
+        isPointerOnDayResult = false
         if hoveredTileId != nil {
             hoveredTileId = nil
             needsDisplay = true

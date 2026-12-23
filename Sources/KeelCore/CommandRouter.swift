@@ -105,6 +105,7 @@ public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     // Help
     case shortcuts
     case noteProblem
+    case makeCard
 
     // Simulate
     case gClear
@@ -847,6 +848,12 @@ public enum CommandRouter: Sendable {
                 .separator,
                 .item(MenuCommandItem(id: .newList, title: L.string("menu.item.newList"))),
                 .item(MenuCommandItem(id: .manageLists, title: L.string("menu.item.manageLists"))),
+                .separator,
+                .item(MenuCommandItem(
+                    id: .makeCard,
+                    title: L.string("cards.menu"),
+                    shortcut: KeyShortcut(key: .letter("K"), modifiers: [.shift, .command])
+                )),
                 .separator,
                 .item(MenuCommandItem(id: .popOut, title: L.string("menu.item.popOut"))),
                 .item(MenuCommandItem(id: .export, title: L.string("menu.item.exportForMac"))),

@@ -285,7 +285,7 @@ struct MacCommandsTests {
             for match in text.matches(of: /openAuxiliaryWindow\("([^"]+)"/) { windows.insert(String(match.1)) }
         }
         #expect(popovers.subtracting(["popover"]) == Set(Self.openings.map(\.id)))
-        #expect(sheets == ["orderWindow", "review", "alertwin", "watchlist.lists", "history.import", "mac.export", "mac.import", "problem"])
+        #expect(sheets == ["orderWindow", "review", "alertwin", "watchlist.lists", "history.import", "mac.export", "mac.import", "problem", "cards"])
         #expect(windows == ["settings", "settings.shortcuts", "settings.about"])
     }
 

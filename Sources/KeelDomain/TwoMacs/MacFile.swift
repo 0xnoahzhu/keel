@@ -17,9 +17,12 @@ public struct RecordedStatement: PersonThing {
     public let trades: [RecordedTrade]
     /// The trades that the statement takes back.
     public let cancelled: [RecordedTrade]
+    /// In percent, where the statement says it (`A61`).
+    public let rateOfReturn: Decimal?
 
     public init(
-        account: AccountNumber, period: ClosedRange<TradeDate>, generatedAt: Date?, trades: [RecordedTrade], cancelled: [RecordedTrade] = []
+        account: AccountNumber, period: ClosedRange<TradeDate>, generatedAt: Date?, trades: [RecordedTrade], cancelled: [RecordedTrade] = [],
+        rateOfReturn: Decimal? = nil
     ) {
         self.account = account
         firstDay = period.lowerBound
@@ -27,6 +30,7 @@ public struct RecordedStatement: PersonThing {
         self.generatedAt = generatedAt.map(wholeSeconds)
         self.trades = trades
         self.cancelled = cancelled
+        self.rateOfReturn = rateOfReturn
     }
 
     /// The same statement has the same one on every Mac.

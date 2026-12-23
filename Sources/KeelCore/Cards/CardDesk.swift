@@ -1,0 +1,314 @@
+import Foundation
+import KeelDomain
+
+extension MarketSurface {
+    /// The daily candles of the card in the window Make Card.
+    static let cards = MarketSurface("cards")
+}
+
+/// What the window Make Card shows (`PLAN.md` `A61`): what the card is about, its look, and whether its candles are there.
+public struct CardWindowModel: Sendable, Hashable {
+    public struct Choice: Sendable, Hashable {
+        public let subject: CardSubject
+        public let name: String
+    }
+
+    public enum Candles: Sendable, Hashable {
+        case notNeeded
+        case waiting
+        case ready
+        /// Why the styles that draw them are dimmed.
+        case none(String)
+    }
+
+    public let subject: CardSubject
+    /// What fits the place the window was opened from, then today and the running periods, then what is over.
+    public let choices: [[Choice]]
+    public let page: CardPage
+    /// Why the look on show is not the one that was chosen.
+    public let insteadReason: String?
+    public let isLive: Bool
+    public let candles: Candles
+    public let showsAmount: Bool
+    /// Why the amount cannot be switched off.
+    public let amountReason: String?
+    public let showsQuantity: Bool
+    public let quantityReason: String?
+    public let isAboutContracts: Bool
+
+    /// The look on show. When the one that was chosen cannot draw this card, it is the first one that can; the choice stays.
+    public var style: CardStyle { page.style }
+    public var name: String { choices.joined().first { $0.subject == subject }?.name ?? "" }
+
+    /// Why this style cannot draw the card.
+    public func reason(against style: CardStyle) -> String? {
+        if style.drawsCandles, case .none(let reason) = candles { return reason }
+        return nil
+    }
+}
+
+/// Keeps the window Make Card: what it was opened for and what the person chose in it.
+@MainActor
+public final class CardDesk {
+    public static let sheetId = "cards"
+
+    private unowned let store: KeelStore
+    private var subject: CardSubject?
+    /// What belongs to the place the window was opened from.
+    private var context: [CardSubject] = []
+    private var isAsking = false
+
+    private struct BookKey: Hashable {
+        let revision: Int
+        let fills: [String]
+        let account: AccountNumber?
+        let today: TradeDate
+    }
+    private var kept: (key: BookKey, book: CardBook)?
+    /// What does not change with the market: worked out once for a book, and not again at every price.
+    private var settled: [CardSubject: CardFacts?] = [:]
+
+    init(store: KeelStore) {
+        self.store = store
+    }
+
+    // MARK: - The Facts
+
+    private var today: TradeDate { SessionSchedule.usEquities.tradeDate(at: store.clock.now) }
+
+    /// The history with the fills of today, which are in no statement yet.
+    var book: CardBook {
+        let history = store.tradeHistory.content
+        let fills = store.replayEngine.isReplaying ? [] : store.liveExecutions.filter { store.shownAccount == nil || $0.accountId == store.shownAccount }
+        let key = BookKey(
+            revision: store.tradeHistory.revision, fills: fills.map { "\($0.id)|\($0.realizedPnL ?? 0)|\($0.commission ?? 0)" },
+            account: store.shownAccount, today: today
+        )
+        if let kept, kept.key == key { return kept.book }
+        let days = Set(history.trades.map(\.tradeDate))
+        let new = fills.compactMap { RecordedTrade($0, tradeDate: SessionSchedule.usEquities.tradeDate(at: $0.timestamp)) }.filter { !days.contains($0.tradeDate) }
+        let book = CardBook(trades: history.trades + new, returns: history.returns, today: today)
+        kept = (key, book)
+        settled = [:]
+        return book
+    }
+
+    private var account: CardAccount {
+        guard !store.replayEngine.isReplaying, store.isPortfolioKnown else { return CardAccount() }
+        let figures = store.liveAccount
+        return CardAccount(
+            positions: store.livePositions, dayResult: (store.liveAccountPnL?.dayPnL ?? figures?.dayPnL).flatMap(Self.decimal),
+            netLiquidation: figures.flatMap { Self.decimal($0.netLiquidation) }
+        )
+    }
+
+    private static func decimal(_ value: Double) -> Decimal? { value.isFinite ? Decimal(string: String(value)) : nil }
+
+    private func facts(_ subject: CardSubject, _ account: CardAccount) -> CardFacts? {
+        let book = book
+        switch subject {
+        case .today, .position: return try? book.facts(subject, account: account).get()
+        default: break
+        }
+        if let known = settled[subject] { return known }
+        let facts = try? book.facts(subject).get()
+        settled[subject] = .some(facts)
+        return facts
+    }
+
+    private var words: CardWords {
+        CardWords(localizer: store.localizer, today: today) { [store] symbol in store.companyName(forSymbol: symbol) }
+    }
+
+    // MARK: - Opening
+
+    /// Whether a trade of the history closed something.
+    public func hasCard(_ trade: RecordedTrade.ID) -> Bool { facts(.trade(trade), CardAccount()) != nil }
+
+    /// Why a fill has no card; `nil` when it has one. Asked for every row at every price, so it looks at the fill alone.
+    func refusal(of fill: OrderExecution) -> String? {
+        if store.replayEngine.isReplaying { return store.localizer.string("cards.refused.replay") }
+        return (fill.realizedPnL ?? 0) == 0 ? store.localizer.string("cards.refused.opensOnly") : nil
+    }
+
+    /// The same for something that is held.
+    func refusal(ofPosition id: String) -> String? {
+        if store.replayEngine.isReplaying { return store.localizer.string("cards.refused.replay") }
+        let position = store.livePositions.first { $0.id == id }
+        return position?.marketPrice == nil || position?.unrealizedPnL == nil ? store.localizer.string("cards.refused.noPrice") : nil
+    }
+
+    private func trade(ofFill id: String) -> RecordedTrade.ID? {
+        guard let fill = store.liveExecutions.first(where: { $0.id == id }),
+              let trade = RecordedTrade(fill, tradeDate: SessionSchedule.usEquities.tradeDate(at: fill.timestamp)) else { return nil }
+        if hasCard(trade.id) { return trade.id }
+        // The statement of the day is there already. It writes one line for all fills of an order.
+        return book.trades.filter {
+            $0.tradeDate == trade.tradeDate && $0.side == trade.side && $0.contract.isSame(as: trade.contract) && hasCard($0.id)
+        }.min { abs($0.time.timeIntervalSince(trade.time)) < abs($1.time.timeIntervalSince(trade.time)) }?.id
+    }
+
+    /// File › Make Card…: about what is selected, or about today.
+    func open() {
+        var wanted: CardSubject?
+        switch store.navigation.page == .portfolio ? store.selection : nil {
+        case .trade(let id): wanted = .trade(id)
+        case .fill(let id): wanted = trade(ofFill: id).map(CardSubject.trade)
+        case .position(let id): wanted = .position(id)
+        default: break
+        }
+        open(about: wanted, symbol: store.navigation.page == .trade ? store.activeSymbol : nil)
+    }
+
+    public func openForFill(_ id: String) { open(about: trade(ofFill: id).map(CardSubject.trade), symbol: nil) }
+
+    public func open(about wanted: CardSubject?) { open(about: wanted, symbol: nil) }
+
+    private func open(about wanted: CardSubject?, symbol: String?) {
+        guard !store.isLocked else { return }
+        let account = account
+        context = wanted.map { [$0] } ?? []
+        var symbol = symbol
+        switch wanted {
+        case .trade(let id): symbol = book.trades.first { $0.id == id }?.contract.symbol
+        case .position(let id): symbol = account.positions.first { $0.id == id }?.contract.symbol
+        default: break
+        }
+        if let symbol {
+            context.append(.stock(symbol))
+            if let held = account.positions.first(where: { $0.contract.symbol == symbol && $0.contract.option == nil }) { context.append(.position(held.id)) }
+        }
+        let all = subjects(account).joined()
+        guard let first = wanted.flatMap({ all.contains($0) ? $0 : nil }) ?? all.first(where: { $0 == .today }) ?? all.first else {
+            store.presentT16ConfirmationAlert(ConfirmationAlertOverlay(
+                kind: .informational, title: store.localizer.string("cards.nothing"), message: store.localizer.string("cards.nothing.text"),
+                buttons: [AlertButtonSpec(id: "ok", title: store.localizer.string("cards.ok"), role: .default)]
+            ))
+            return
+        }
+        subject = first
+        store.openSheet(Self.sheetId)
+    }
+
+    public func close() { store.closeSheet(Self.sheetId) }
+
+    /// The window is gone: nobody looks at its candles any more. Behind the lock it only waits, and comes back with the same card.
+    public func closed() {
+        if store.overlays.sheet?.id != Self.sheetId { (subject, context, kept, settled) = (nil, [], nil, [:]) }
+        guard isAsking else { return }
+        isAsking = false
+        store.market.release(.cards)
+    }
+
+    // MARK: - Choosing
+
+    /// What a card can be made of here, each once.
+    private func subjects(_ account: CardAccount) -> [[CardSubject]] {
+        var seen = Set<CardSubject>()
+        let years = book.years
+        return [context, [.today, .month], years.map { .year($0) } + (years.isEmpty ? [] : [.allTime])].map { group in
+            group.filter { seen.insert($0).inserted && facts($0, account) != nil }
+        }.filter { !$0.isEmpty }
+    }
+
+    public func choose(_ next: CardSubject) {
+        guard next != subject, facts(next, account) != nil else { return }
+        subject = next
+        store.bumpForCards()
+    }
+
+    public func choose(_ style: CardStyle) async { await keep { $0.style = style } }
+    public func showAmount(_ shows: Bool) async { await keep { $0.showsAmount = shows } }
+    public func showQuantity(_ shows: Bool) async { await keep { $0.showsQuantity = shows } }
+
+    private func keep(_ change: (inout CardChoices) -> Void) async {
+        var choices = store.settings.cardChoices
+        change(&choices)
+        guard choices != store.settings.cardChoices else { return }
+        await store.setCardChoices(choices)
+    }
+
+    // MARK: - The Window
+
+    /// `nil` when nothing is left to show, for example after the history was removed.
+    public func model() -> CardWindowModel? {
+        let words = words, account = account
+        let groups = subjects(account)
+        guard let subject = subject.flatMap({ wanted in groups.joined().contains(wanted) ? wanted : nil }) ?? groups.first?.first,
+              let facts = facts(subject, account) else { return nil }
+        let (candles, bars) = candles(facts, subject)
+        let choices = store.settings.cardChoices
+        var instead: String?
+        if choices.style.drawsCandles, case .none(let reason) = candles { instead = reason }
+        let style = instead == nil ? choices.style : CardStyle.all.first { !$0.drawsCandles } ?? choices.style
+        let page = words.page(
+            facts, style: style, choices: choices, isPaper: (store.shownAccount ?? store.tradeHistory.content.account)?.mode == .paper,
+            now: store.clock.now, candles: bars, isWaiting: candles == .waiting
+        )
+        return CardWindowModel(
+            subject: subject,
+            choices: groups.map { group in
+                group.compactMap { subject in
+                    self.facts(subject, account).map { CardWindowModel.Choice(subject: subject, name: words.name(of: subject, facts: $0)) }
+                }
+            },
+            page: page, insteadReason: instead, isLive: facts.isLive, candles: candles,
+            showsAmount: facts.percent == nil || choices.showsAmount,
+            amountReason: facts.percent == nil ? store.localizer.string("cards.amount.only") : nil,
+            showsQuantity: facts.quantity != nil && choices.showsQuantity,
+            quantityReason: facts.quantity == nil ? store.localizer.string("cards.quantity.none") : nil,
+            isAboutContracts: facts.unit == .contracts
+        )
+    }
+
+    /// The finished days from the purchase to the sale, out of what Keel has or IBKR gives.
+    private func candles(_ facts: CardFacts, _ subject: CardSubject) -> (CardWindowModel.Candles, [Bar]?) {
+        func none(_ key: String) -> (CardWindowModel.Candles, [Bar]?) { (.none(store.localizer.string("cards.candles.\(key)")), nil) }
+        guard case .prices(_, let price) = facts.path else {
+            ask([])
+            return (.notNeeded, nil)
+        }
+        let contract: Contract?
+        switch subject {
+        case .trade(let id): contract = book.trades.first { $0.id == id }?.contract.contract
+        case .position(let id): contract = account.positions.first { $0.id == id }?.contract
+        default: contract = nil
+        }
+        guard let first = facts.firstDay else { ask([]); return none("noPurchase") }
+        guard let contract else { ask([]); return none("none") }
+        if let expiry = contract.option.flatMap({ TradeDate(yyyymmdd: $0.expiry) }), expiry < today { ask([]); return none("expired") }
+        // The candle of today is not finished.
+        let last = min(facts.lastDay, SessionSchedule.usEquities.previousTradingDay(before: today))
+        guard last >= first else { ask([]); return none("tooNew") }
+
+        var needs: Set<MarketNeed> = [.facts(contract.symbol)]
+        let known = contract.option == nil ? store.knownContract(forSymbol: contract.symbol) : contract
+        if let known { needs.insert(.closes(of: known, since: first, today: today)) }
+        ask(needs)
+        let isConnected = if case .connected = store.connectionState { true } else { false }
+        guard let known else {
+            if store.market.facts(contract.symbol).error != nil { return none("none") }
+            return isConnected ? (.waiting, nil) : none("offline")
+        }
+        let reading = store.market.bars(.closes(of: known))
+        if let bars = reading.value, reaches(bars, first) {
+            let end = facts.isLive ? bars.last.flatMap { Self.decimal($0.close) } ?? price : price
+            guard let days = CardCandles.candles(from: first, through: last, endingAt: end, in: bars) else { return none("none") }
+            return (.ready, days)
+        }
+        if reading.error != nil { return none("none") }
+        return isConnected ? (.waiting, nil) : none("offline")
+    }
+
+    /// Whether the series goes back to the first day. The same one can be there already, shorter, for a chart.
+    private func reaches(_ bars: [Bar], _ first: TradeDate) -> Bool {
+        guard let oldest = bars.first.map({ SessionSchedule.usEquities.tradeDate(at: $0.timestamp) }) else { return false }
+        return oldest <= SessionSchedule.usEquities.nextTradingDay(after: first)
+    }
+
+    private func ask(_ needs: Set<MarketNeed>) {
+        guard needs != store.market.needs(for: .cards) else { return }
+        isAsking = !needs.isEmpty
+        if needs.isEmpty { store.market.release(.cards) } else { store.market.setNeeds(needs, for: .cards) }
+    }
+}

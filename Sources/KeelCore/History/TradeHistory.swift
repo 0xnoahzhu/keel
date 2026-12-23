@@ -34,6 +34,8 @@ public final class TradeHistory {
         public internal(set) var trades: [RecordedTrade] = []
         public internal(set) var statements: [ImportedStatement] = []
         public internal(set) var missingDays: [ClosedRange<TradeDate>] = []
+        /// IBKR's own rates of return, as far as the statements have them (`A61`).
+        public internal(set) var returns: [CardReturn] = []
         public internal(set) var isUnreadable = false
         /// Where the trades of a trade date stand in `trades`.
         fileprivate(set) var placesByTradeDate: [TradeDate: [Int]] = [:]
@@ -144,6 +146,7 @@ public final class TradeHistory {
                 next.trades = try await source.trades(account: account)
                 next.statements = try await source.statements(account: account)
                 next.missingDays = try await source.missingDays(account: account)
+                next.returns = try await source.returns(account: account)
             }
             log.write(.data, "history", [
                 "trades": next.trades.count, "statements": next.statements.count, "missingDays": next.missingDays.count,

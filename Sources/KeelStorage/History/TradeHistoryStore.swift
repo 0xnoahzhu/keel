@@ -82,7 +82,7 @@ public actor TradeHistoryStore {
                     WITH RECURSIVE own(id) AS (
                         SELECT id FROM statement WHERE id = ? AND account = ?
                         UNION SELECT statement.id FROM statement JOIN own ON statement.covered_by = own.id)
-                    SELECT id, first_day, last_day, generated, imported FROM statement WHERE id IN (SELECT id FROM own) ORDER BY id
+                    SELECT id, first_day, last_day, generated, imported, rate FROM statement WHERE id IN (SELECT id FROM own) ORDER BY id
                     """,
                     [DatabaseValue(id), DatabaseValue(account.text)],
                     read: StatementRow.init
@@ -100,7 +100,8 @@ public actor TradeHistoryStore {
                     statements: zip(rows, lines).map { row, lines in
                         ActivityStatement(
                             account: account, period: row.period, generatedAt: row.generatedAt,
-                            trades: lines.filter { !$0.isCancelled }.map(\.trade), cancelled: lines.filter(\.isCancelled).map(\.trade)
+                            trades: lines.filter { !$0.isCancelled }.map(\.trade), cancelled: lines.filter(\.isCancelled).map(\.trade),
+                            rateOfReturn: row.rateOfReturn
                         )
                     },
                     importedAt: rows.map(\.importedAt),
@@ -171,7 +172,7 @@ public actor TradeHistoryStore {
         try database.use { connection in
             try connection.rows(
                 """
-                SELECT id, first_day, last_day, generated, imported, (SELECT count(*) FROM line WHERE line.account = statement.account
+                SELECT id, first_day, last_day, generated, imported, rate, (SELECT count(*) FROM line WHERE line.account = statement.account
                     AND line.number IS NOT NULL AND line.trade_date BETWEEN statement.first_day AND statement.last_day)
                 FROM statement WHERE account = ? AND covered_by IS NULL ORDER BY last_day DESC, first_day DESC, id DESC
                 """,
@@ -180,11 +181,22 @@ public actor TradeHistoryStore {
                 let statement = try StatementRow(row)
                 return ImportedStatement(
                     id: statement.id, account: account, period: statement.period, generatedAt: statement.generatedAt,
-                    importedAt: statement.importedAt, tradeCount: row.integer(5)
+                    importedAt: statement.importedAt, tradeCount: row.integer(6)
                 )
             }
         }
     }
+
+    /// What the statements say about the return of their period, also those that a later one covers. The latest one first.
+    public func returns(account: AccountNumber) throws -> [CardReturn] {
+        try database.use { connection in
+            try connection.rows(
+                "SELECT id, first_day, last_day, generated, imported, rate FROM statement WHERE account = ? AND rate IS NOT NULL ORDER BY generated DESC, id DESC",
+                [DatabaseValue(account.text)], read: StatementRow.init
+            ).compactMap { row in row.rateOfReturn.map { CardReturn(period: row.period, percent: $0) } }
+        }
+    }
+
     /// The days with trading between the first statement and yesterday in New York that no statement covers, earliest first.
     /// Days without trading neither make a gap nor divide one.
     public func missingDays(account: AccountNumber) throws -> [ClosedRange<TradeDate>] {
@@ -264,7 +276,9 @@ extension TradeHistoryStore {
         ) STRICT;
         CREATE INDEX line_time ON line(account, time);
         CREATE INDEX line_statement ON line(statement);
-        """
+        """,
+        // A61: IBKR's own rate of return of the period, in percent.
+        "ALTER TABLE statement ADD COLUMN rate TEXT;"
     ]
 
     fileprivate static let newestFirst = "ORDER BY time DESC, symbol, expiry, strike, right, quantity, price, number"
@@ -292,6 +306,7 @@ private struct StatementRow {
     let period: ClosedRange<TradeDate>
     let generatedAt: Date?
     let importedAt: Date
+    let rateOfReturn: Decimal?
 
     init(_ row: DatabaseRow) throws(DatabaseError) {
         id = row.integer(0)
@@ -300,6 +315,7 @@ private struct StatementRow {
         period = first...last
         generatedAt = row.isNull(3) ? nil : row.date(3)
         importedAt = row.date(4)
+        rateOfReturn = try row.decimalOrNil(5)
     }
 }
 
@@ -403,6 +419,9 @@ private extension TradeHistoryStore {
                 [account] + period + [generated, DatabaseValue(importedAt)]
             )
             id = connection.lastInsertedId
+        }
+        if let rate = statement.rateOfReturn {
+            try connection.run("UPDATE statement SET rate = ? WHERE id = ?", [.text("\(rate)"), DatabaseValue(id)])
         }
         for trade in statement.trades { try Line.insert(trade, cancels: false, statement: id, connection) }
         for trade in statement.cancelled { try Line.insert(trade, cancels: true, statement: id, connection) }
@@ -549,7 +568,7 @@ extension TradeHistoryStore {
     public func recordedStatementKeys() throws -> [String] {
         try database.use { connection in
             let owners = Dictionary(uniqueKeysWithValues: try connection.rows("SELECT id, account FROM statement", []) { ($0.integer(0), try AccountNumber($0.text(1))) })
-            return try connection.rows("SELECT id, first_day, last_day, generated, imported FROM statement ORDER BY id", [], read: StatementRow.init).compactMap { row in
+            return try connection.rows("SELECT id, first_day, last_day, generated, imported, rate FROM statement ORDER BY id", [], read: StatementRow.init).compactMap { row in
                 owners[row.id].map { RecordedStatement(account: $0, period: row.period, generatedAt: row.generatedAt, trades: []).key }
             }
         }
@@ -569,6 +588,8 @@ extension TradeHistoryStore {
                     // Of one that both have, the lines can be fewer where a later statement covers it: the fuller one stays.
                     let new = incoming.filter { statement in
                         guard !removed.contains(statement.key) else { return false }
+                        if let here = known[statement.key], here.rateOfReturn == nil, statement.rateOfReturn != nil,
+                           here.trades.count + here.cancelled.count == statement.trades.count + statement.cancelled.count { return true }
                         return known[statement.key].map { $0.trades.count + $0.cancelled.count < statement.trades.count + statement.cancelled.count } ?? true
                     }
                     let accounts = Set(incoming.map(\.account)).union(removed.compactMap { known[$0]?.account })
@@ -611,7 +632,7 @@ extension TradeHistoryStore {
     private func recorded(_ connection: SQLiteConnection) throws -> [(statement: RecordedStatement, importedAt: Date)] {
         let accounts = try connection.rows("SELECT id, account FROM statement", []) { (id: $0.integer(0), account: try AccountNumber($0.text(1))) }
         let owner = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.account) })
-        let rows = try connection.rows("SELECT id, first_day, last_day, generated, imported FROM statement ORDER BY id", [], read: StatementRow.init)
+        let rows = try connection.rows("SELECT id, first_day, last_day, generated, imported, rate FROM statement ORDER BY id", [], read: StatementRow.init)
         return try rows.compactMap { row in
             guard let account = owner[row.id] else { return nil }
             let lines = try connection.rows("SELECT \(Line.columns) FROM line WHERE statement = ? ORDER BY id", [DatabaseValue(row.id)]) {
@@ -620,7 +641,8 @@ extension TradeHistoryStore {
             return (
                 RecordedStatement(
                     account: account, period: row.period, generatedAt: row.generatedAt,
-                    trades: lines.filter { !$0.isCancelled }.map(\.trade), cancelled: lines.filter(\.isCancelled).map(\.trade)
+                    trades: lines.filter { !$0.isCancelled }.map(\.trade), cancelled: lines.filter(\.isCancelled).map(\.trade),
+                    rateOfReturn: row.rateOfReturn
                 ),
                 row.importedAt
             )
@@ -636,7 +658,7 @@ extension TradeHistoryStore {
     /// Only these. One that had its place taken by them has it again.
     private func remove(_ keys: Set<String>, _ connection: SQLiteConnection) throws {
         guard !keys.isEmpty else { return }
-        let rows = try connection.rows("SELECT id, first_day, last_day, generated, imported FROM statement", [], read: StatementRow.init)
+        let rows = try connection.rows("SELECT id, first_day, last_day, generated, imported, rate FROM statement", [], read: StatementRow.init)
         let owner = Dictionary(uniqueKeysWithValues: try connection.rows("SELECT id, account FROM statement", []) { ($0.integer(0), try AccountNumber($0.text(1))) })
         for row in rows {
             guard let account = owner[row.id],
@@ -673,7 +695,7 @@ private extension ActivityStatement {
     init(_ statement: RecordedStatement) {
         self.init(
             account: statement.account, period: statement.firstDay...statement.lastDay, generatedAt: statement.generatedAt,
-            trades: statement.trades, cancelled: statement.cancelled
+            trades: statement.trades, cancelled: statement.cancelled, rateOfReturn: statement.rateOfReturn
         )
     }
 }

@@ -12,6 +12,8 @@ public struct ActivityStatement: Sendable, Hashable {
     /// The trades that a line with `Ca` takes back, as they were made. They may come from another statement.
     public let cancelled: [RecordedTrade]
     public let leftOut: [LeftOutLine]
+    /// IBKR's own rate of return of the period (time weighted), in percent. `nil` when the statement does not have it.
+    public let rateOfReturn: Decimal?
 
     public init(
         account: AccountNumber,
@@ -19,7 +21,8 @@ public struct ActivityStatement: Sendable, Hashable {
         generatedAt: Date?,
         trades: [RecordedTrade],
         cancelled: [RecordedTrade] = [],
-        leftOut: [LeftOutLine] = []
+        leftOut: [LeftOutLine] = [],
+        rateOfReturn: Decimal? = nil
     ) {
         self.account = account
         self.period = period
@@ -27,6 +30,7 @@ public struct ActivityStatement: Sendable, Hashable {
         self.trades = trades
         self.cancelled = cancelled
         self.leftOut = leftOut
+        self.rateOfReturn = rateOfReturn
     }
 }
 

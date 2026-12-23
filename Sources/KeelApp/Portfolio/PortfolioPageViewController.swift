@@ -157,6 +157,7 @@ public final class PortfolioPageViewController: NSViewController {
 
         surfaceView.setAccessibilityLabel(loc.string("page.portfolio"))
         accountSummaryView.summaryAccessibilityLabel = loc.string("account.a11ySummary")
+        offerCardOfToday(loc.string("cards.day.button"))
         accountSummaryView.quickLookHintText = loc.string("portfolio.quickLookHint")
         accountSummaryView.hideHintAccessibilityLabel = loc.string("portfolio.hideQuickLookHint")
         accountSummaryView.isQuickLookHintVisible = isQuickLookHintVisible
@@ -623,6 +624,15 @@ public final class PortfolioPageViewController: NSViewController {
         }
     }
 
+    /// The small button beside Day P&L. In a replay that figure is of another moment, and there is none.
+    private func offerCardOfToday(_ title: String) {
+        let button = accountSummaryView.makeCardButton
+        if button.accessibilityTitle != title { (button.accessibilityTitle, button.toolTip) = (title, title) }
+        let isOffered = !store.replayEngine.isReplaying
+        guard isOffered != (accountSummaryView.onMakeCard != nil) else { return }
+        accountSummaryView.onMakeCard = isOffered ? { [store] in store.cards.open(about: .today) } : nil
+    }
+
     // MARK: - Position & Gallery Menu Action Execution
 
     private func handlePositionAction(positionId: String, kind: PortfolioTableView.PositionActionKind) {
@@ -703,6 +713,11 @@ public final class PortfolioPageViewController: NSViewController {
                 } else {
                     self.store.openAlertWindow(forOrder: id)
                 }
+            }
+        case "card":
+            return { [weak self] in
+                guard let store = self?.store else { return }
+                if store.livePositions.contains(where: { $0.id == id }) { store.cards.open(about: .position(id)) } else { store.cards.openForFill(id) }
             }
         case "chart":
             return { [weak self] in

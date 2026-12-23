@@ -82,6 +82,8 @@ if [ ! -d "$BIN_DIR/Keel_KeelCore.bundle" ]; then
   exit 1
 fi
 cp -R "$BIN_DIR/Keel_KeelCore.bundle" "$RES_DIR/Keel_KeelCore.bundle"
+# A61: the pages of the result cards
+cp -R "$BIN_DIR/Keel_KeelApp.bundle" "$RES_DIR/Keel_KeelApp.bundle"
 # An older build folder can still hold languages that are gone: only the two are shipped.
 find "$RES_DIR/Keel_KeelCore.bundle" -type d -name '*.lproj' ! -iname 'en.lproj' ! -iname 'zh-Hans.lproj' -prune -exec rm -rf {} +
 

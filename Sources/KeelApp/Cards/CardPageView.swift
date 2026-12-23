@@ -1,0 +1,348 @@
+import AppKit
+import KeelCore
+import KeelDomain
+import KeelUI
+import WebKit
+
+/// Gives the pages of the cards out of the app's own files. Nothing else can be asked for.
+@MainActor
+final class CardFiles: NSObject, WKURLSchemeHandler {
+    static let scheme = "keel-card"
+
+    /// What a page asked for and did not get.
+    private(set) var refused: [String] = []
+
+    /// In the app beside the other resources; in a build folder where SwiftPM puts them.
+    static let folder: URL? = {
+        let name = "Keel_KeelApp.bundle"
+        let bundled = Bundle.main.resourceURL.flatMap { Bundle(url: $0.appendingPathComponent(name)) }
+        return (bundled ?? Bundle.module).resourceURL?.appendingPathComponent("Cards", isDirectory: true)
+    }()
+
+    static func address(of style: CardStyle) -> URL? { URL(string: "\(scheme)://cards/s\(style.number).html") }
+
+    static func thumbnail(of style: CardStyle, isChinese: Bool) -> NSImage? {
+        folder.flatMap { NSImage(contentsOf: $0.appendingPathComponent("t\(style.number)-\(isChinese ? "zh" : "en").jpg")) }
+    }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        let address = task.request.url, name = address?.lastPathComponent ?? ""
+        guard let address, address.host() == "cards", name == "card.js" || CardStyle.all.contains(where: { name == "s\($0.number).html" }),
+              let folder = Self.folder, let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
+              let answer = HTTPURLResponse(url: address, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
+                  "Content-Type": name == "card.js" ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8", "Cache-Control": "no-store"
+              ])
+        else {
+            refused.append(address?.absoluteString ?? "")
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        task.didReceive(answer)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}
+
+/// Shows a page and nothing more: no keys, no menu.
+private final class CardWebView: WKWebView {
+    override var acceptsFirstResponder: Bool { false }
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) { menu.removeAllItems() }
+}
+
+/// The card as the design draws it (`PLAN.md` `A61`): one page for each style, in the one web view of the app, which is gone with the window.
+@MainActor
+final class CardPageView: KeelFlippedView, WKNavigationDelegate {
+    /// The page has its card at 28, 57 of a pane of this size, 442 x 626 points large.
+    static let paneSize = CGSize(width: 498, height: 740)
+    /// What the picture shows: the card with a small ground around it.
+    static let pictureSize = CGSize(width: 460, height: 644)
+    static let picturePixels = CGSize(width: 920, height: 1288)
+
+    enum PictureError: Error { case notDrawn, notWritten }
+
+    let web: WKWebView
+    let files = CardFiles()
+    /// Called when a card stands in the page.
+    var onDrawn: (() -> Void)?
+    private(set) var drawn: CardPage?
+    private var wanted: CardPage?
+    private var loaded: CardStyle?
+    private var work: Task<Void, Never>?
+    private var loading: CheckedContinuation<Bool, Never>?
+    private let cover = NSImageView()
+    private let log: KeelLog
+    private var isGone = false
+
+    /// Behind the card. It has another value in the light and in the dark, as every color of the theme.
+    var ground: NSColor = .clear { didSet { if ground != oldValue { groundChanged() } } }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        groundChanged()
+    }
+
+    private var groundOfPage = ""
+
+    private func groundChanged() {
+        needsDisplay = true
+        web.underPageBackgroundColor = ground
+        let next = css(ground)
+        guard next != groundOfPage else { return }
+        groundOfPage = next
+        if !held.isEmpty { cover.image = held[next] } else if drawn != nil { redraw() }
+    }
+
+    var standsStill = false {
+        didSet { if standsStill != oldValue, drawn != nil { redraw() } }
+    }
+
+    init(log: KeelLog) {
+        self.log = log
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.setURLSchemeHandler(files, forURLScheme: CardFiles.scheme)
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.preferences.isTextInteractionEnabled = false
+        web = CardWebView(frame: CGRect(origin: .zero, size: Self.paneSize), configuration: configuration)
+        super.init(frame: CGRect(origin: .zero, size: Self.paneSize))
+        web.navigationDelegate = self
+        web.allowsMagnification = false
+        web.allowsLinkPreview = false
+        web.isHidden = true
+        cover.imageScaling = .scaleAxesIndependently
+        cover.isHidden = true
+        addSubview(web)
+        addSubview(cover)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityIdentifier("cards.card")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    /// The label says what the card says; the page itself is not read out a second time.
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    override func layout() {
+        super.layout()
+        let place = CGRect(x: 0, y: ((bounds.height - Self.paneSize.height) / 2).rounded(), width: Self.paneSize.width, height: Self.paneSize.height)
+        web.frame = place
+        cover.frame = place
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        ground.setFill()
+        bounds.fill()
+    }
+
+    // MARK: - Drawing
+
+    /// Draws this card; when several are asked for at once, the last one stays.
+    func show(_ page: CardPage) {
+        guard page != wanted else { return }
+        wanted = page
+        setAccessibilityLabel(page.options.alt)
+        start()
+    }
+
+    /// Counts what changed besides the card: its ground, and whether it stands still.
+    private var round = 0
+
+    private func redraw() {
+        drawn = nil
+        round += 1
+        start()
+    }
+
+    /// While the picture is taken nothing else is drawn: another style or a new price would come into it.
+    private var isTaken = false
+
+    private func start() {
+        guard work == nil, !isGone, !isTaken else { return }
+        work = Task { [weak self] in
+            await self?.drawWhatIsWanted()
+            self?.work = nil
+        }
+    }
+
+    private func drawWhatIsWanted() async {
+        while let page = wanted, page != drawn, !isGone {
+            do {
+                if loaded != page.style {
+                    if drawn != nil { await coverUp() }
+                    loaded = nil
+                    guard await load(page.style) else { throw PictureError.notDrawn }
+                    loaded = page.style
+                }
+                let round = round
+                try await draw(page)
+                guard !isGone else { return }
+                guard round == self.round else { continue }
+                drawn = page
+                web.isHidden = false
+                cover.isHidden = true
+            } catch {
+                guard !isGone else { return }
+                log.failed("draw a card", error)
+                // The same card is not tried again and again; the next one is.
+                if wanted == page { wanted = nil }
+                loaded = nil
+            }
+        }
+        onDrawn?()
+    }
+
+    private func load(_ style: CardStyle) async -> Bool {
+        guard let address = CardFiles.address(of: style) else { return false }
+        return await withCheckedContinuation { continuation in
+            loading = continuation
+            web.load(URLRequest(url: address))
+        }
+    }
+
+    private func draw(_ page: CardPage) async throws {
+        let encoder = JSONEncoder()
+        let card = String(decoding: try encoder.encode(page.card), as: UTF8.self)
+        let options = String(decoding: try encoder.encode(page.options), as: UTF8.self)
+        let look = ["ground": css(ground), "calm": standsStill] as [String: Any]
+        _ = try await web.callAsyncJavaScript(
+            "return await keel.show(JSON.parse(card), {...JSON.parse(options), ...look})",
+            arguments: ["card": card, "options": options, "look": look], in: nil, contentWorld: .page
+        )
+    }
+
+    private func css(_ color: NSColor) -> String {
+        var seen: NSColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance { seen = color.usingColorSpace(.sRGB) }
+        guard let seen else { return "transparent" }
+        let parts = [seen.redComponent, seen.greenComponent, seen.blueComponent].map { String(Int($0 * 255 + 0.5)) }
+        return "rgba(\(parts.joined(separator: ",")),\(Double((seen.alphaComponent * 1_000).rounded() / 1_000)))"
+    }
+
+    /// Comes back when the card that was asked for last stands in the page.
+    func whenDrawn() async throws {
+        while let work, !isGone { await work.value }
+        guard drawn != nil, drawn == wanted, !isGone else { throw PictureError.notDrawn }
+    }
+
+    /// Ends the page and its process.
+    func end() {
+        isGone = true
+        loading?.resume(returning: false)
+        loading = nil
+        web.navigationDelegate = nil
+        web.stopLoading()
+        web.configuration.userContentController.removeAllUserScripts()
+        web.removeFromSuperview()
+    }
+
+    // MARK: - The Picture
+
+    /// What is seen now, as a still picture over the page, so that nobody sees the page change behind it.
+    private func coverUp() async {
+        guard !web.isHidden, let image = try? await snapshot(CGRect(origin: .zero, size: Self.paneSize), scale: window?.backingScaleFactor ?? 2) else { return }
+        cover.image = image
+        cover.isHidden = false
+    }
+
+    /// The page in the light and in the dark, for the pictures of the window: a web view is not drawn into them.
+    private var held: [String: NSImage] = [:]
+
+    func holdStill() async throws {
+        // Only a page in a window is drawn to its end.
+        let window = Self.hiddenWindow(Self.paneSize), home = web.superview
+        window.contentView?.addSubview(web)
+        web.frame = CGRect(origin: .zero, size: Self.paneSize)
+        defer {
+            home?.addSubview(web, positioned: .below, relativeTo: cover)
+            window.close()
+            needsLayout = true
+        }
+        var taken: [String: NSImage] = [:]
+        for name in [NSAppearance.Name.darkAqua, .aqua] {
+            appearance = NSAppearance(named: name)
+            redraw()
+            try await whenDrawn()
+            taken[css(ground)] = try await snapshot(CGRect(origin: .zero, size: Self.paneSize), scale: 2)
+        }
+        appearance = nil
+        held = taken
+        cover.image = held[css(ground)]
+        cover.isHidden = false
+    }
+
+    /// Far outside every screen.
+    static func hiddenWindow(_ size: CGSize) -> NSWindow {
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
+    private func snapshot(_ part: CGRect, scale: CGFloat) async throws -> NSImage {
+        let configuration = WKSnapshotConfiguration()
+        configuration.rect = part
+        configuration.afterScreenUpdates = true
+        configuration.snapshotWidth = NSNumber(value: Double(part.width * scale / (window?.backingScaleFactor ?? 2)))
+        return try await web.takeSnapshot(configuration: configuration)
+    }
+
+    /// The card from the front, without a shadow, as a PNG without a transparent pixel.
+    func picture() async throws -> Data {
+        try await whenDrawn()
+        isTaken = true
+        let scale = max(Self.picturePixels.width / Self.pictureSize.width, window?.backingScaleFactor ?? 2)
+        await coverUp()
+        defer {
+            cover.isHidden = true
+            isTaken = false
+            if wanted != drawn { start() }
+        }
+        _ = try await web.callAsyncJavaScript("return await keel.still(true)", arguments: [:], in: nil, contentWorld: .page)
+        let taken: Result<NSImage, any Error>
+        do { taken = .success(try await snapshot(CGRect(origin: .zero, size: Self.pictureSize), scale: scale)) } catch { taken = .failure(error) }
+        _ = try? await web.callAsyncJavaScript("return await keel.still(false)", arguments: [:], in: nil, contentWorld: .page)
+        return try Self.png(taken.get(), size: CGSize(width: Self.pictureSize.width * scale, height: Self.pictureSize.height * scale))
+    }
+
+    private static func png(_ image: NSImage, size: CGSize) throws -> Data {
+        guard let drawn = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let space = drawn.colorSpace.flatMap({ $0.model == .rgb ? $0 : nil }) ?? CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: Int(size.width.rounded()), height: Int(size.height.rounded()), bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+              )
+        else { throw PictureError.notWritten }
+        context.interpolationQuality = .high
+        context.draw(drawn, in: CGRect(origin: .zero, size: size))
+        guard let whole = context.makeImage(), let data = NSBitmapImageRep(cgImage: whole).representation(using: .png, properties: [:]) else { throw PictureError.notWritten }
+        return data
+    }
+
+    // MARK: - Loading
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(action.request.url?.scheme == CardFiles.scheme ? .allow : .cancel)
+    }
+
+    private func finished(_ isLoaded: Bool) {
+        loading?.resume(returning: isLoaded)
+        loading = nil
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished(true) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { finished(false) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { finished(false) }
+
+    /// The process of the page ended by itself: the card is drawn anew.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        finished(false)
+        (loaded, drawn) = (nil, nil)
+        web.isHidden = true
+        start()
+    }
+}

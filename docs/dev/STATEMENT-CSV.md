@@ -16,7 +16,8 @@ What Keel reads for the tab History (`docs/DECISIONS.md`, 2026-12-22, evening). 
 - `Trades` for stocks and options: `DataDiscriminator`, `Asset Category`, `Currency`, `Symbol`, `Date/Time`, `Quantity`, `T. Price`, `C. Price`, `Proceeds`, `Comm/Fee`, `Basis`, `Realized P/L`, `MTM P/L`, `Code`. A second `Header` with the same columns stands before the options. The table for currencies has other columns (`Comm in USD`, `MTM in USD`, some names empty).
 - `Financial Instrument Information`: two tables. Stocks: `Asset Category`, `Symbol`, `Description`, `Conid`, `Security ID`, `Underlying`, `Listing Exch`, `Multiplier`, `Type`, `Code`. Options: `Asset Category`, `Symbol`, `Description`, `Conid`, `Underlying`, `Listing Exch`, `Multiplier`, `Expiry`, `Delivery Month`, `Type` (`C` or `P`), `Strike`, `Code`. One `Symbol` field can hold several names of one stock, with commas between them (`OLD, NEW`).
 - `Open Positions` has a `DataDiscriminator` as well (`Summary`, with more detail also `Lot`). Its lines are no trades: a table whose name Keel does not know counts as trades only by lines that say `Order`, `Trade`, `Execution` or `ClosedLot`.
-- Many other sections (net asset value, dividends, fees, lending, …) are passed over.
+- `Net Asset Value` holds two tables: the values of the account, which are passed over, and one with a single column and a single line, IBKR's own rate of return for the period of the statement (`A61`; the place is from public descriptions of the file, not seen by the assistant). An invented example: `Net Asset Value,Header,Time Weighted Rate of Return` and `Net Asset Value,Data,6.2%`. The result card of a finished year and of all time shows it when the statement is about exactly these days. The Chinese words are not known: from a Chinese statement there is no rate.
+- Many other sections (dividends, fees, lending, …) are passed over.
 
 ## The lines of the trades
 

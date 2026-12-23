@@ -61,9 +61,21 @@ public final class ShortcutsViewModel {
                 columns[columns.count - 1].append(group)
                 used += height
             }
-            if columns.count <= max(1, count) { return columns }
+            if columns.count <= max(1, count) { return Self.filled(columns, count) }
             limit += 1
         }
+    }
+
+    /// Where fewer columns were enough, the tallest one that has several groups is divided, so that no column stays empty.
+    private static func filled(_ columns: [[ShortcutCheatSheetGroup]], _ count: Int) -> [[ShortcutCheatSheetGroup]] {
+        func height(_ groups: some Sequence<ShortcutCheatSheetGroup>) -> Int { groups.reduce(0) { $0 + $1.rows.count + 2 } }
+        var columns = columns
+        while columns.count < count, let place = columns.indices.filter({ columns[$0].count > 1 }).max(by: { height(columns[$0]) < height(columns[$1]) }) {
+            let groups = columns[place]
+            let cut = (1..<groups.count).min { max(height(groups[..<$0]), height(groups[$0...])) < max(height(groups[..<$1]), height(groups[$1...])) } ?? 1
+            columns.replaceSubrange(place...place, with: [Array(groups[..<cut]), Array(groups[cut...])])
+        }
+        return columns
     }
 }
 

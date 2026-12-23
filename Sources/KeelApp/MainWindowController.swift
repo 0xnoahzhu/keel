@@ -54,6 +54,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private(set) var importStatementSheet: ImportStatementSheet?
     private(set) var anotherMacSheet: AnotherMacSheet?
     private(set) var problemSheet: ProblemSheet?
+    private(set) var makeCardSheet: MakeCardSheet?
     let problemDesk: ProblemDesk
     public private(set) var watchlistPickerPopoverView: WatchlistPickerPopover?
     public private(set) var addSymbolPopoverView: AddSymbolPopover?
@@ -525,6 +526,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         syncImportStatementSheet(isVisible: !locked && !showOrderWindow && effectiveSheetId == ImportStatementSheet.sheetId)
         syncAnotherMacSheet(id: !locked && !showOrderWindow ? effectiveSheetId : nil)
         syncProblemSheet(isOpen: effectiveSheetId == ProblemDesk.sheetId, isVisible: !locked && !showOrderWindow)
+        syncMakeCardSheet(isVisible: !locked && !showOrderWindow && effectiveSheetId == MakeCardSheet.sheetId)
 
         // Auxiliary windows (`Settings`, `Keyboard Shortcuts`, `About Keel`): real ones, or cards in pictures and tests
         auxiliaryWindows?.sync(appearance: window?.appearance)
@@ -767,7 +769,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         if let confirmationAlertView {
             modal = confirmationAlertView
         } else {
-            modal = [problemSheet, importStatementSheet, anotherMacSheet, manageListsSheetView, alertWindowSheetController.view, orderWindowSheetController.view]
+            modal = [problemSheet, makeCardSheet, importStatementSheet, anotherMacSheet, manageListsSheetView, alertWindowSheetController.view, orderWindowSheetController.view]
                 .compactMap(\.self).last { !$0.isHidden }
         }
         guard let modal, let index = rootView.subviews.firstIndex(of: modal) else { return nil }
@@ -851,6 +853,24 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             let sheet = ImportStatementSheet(store: store, theme: theme)
             rootView.addSubview(sheet, positioned: .below, relativeTo: auxiliaryScrimView)
             importStatementSheet = sheet
+        }
+    }
+
+    /// The web view of the cards exists only while this window is open (`A61`).
+    private func syncMakeCardSheet(isVisible: Bool) {
+        guard isVisible else {
+            guard let sheet = makeCardSheet else { return }
+            makeCardSheet = nil
+            sheet.end()
+            return
+        }
+        if let existing = makeCardSheet {
+            existing.theme = theme
+            existing.reload()
+        } else {
+            let sheet = MakeCardSheet(store: store, theme: theme)
+            rootView.addSubview(sheet, positioned: .below, relativeTo: auxiliaryScrimView)
+            makeCardSheet = sheet
         }
     }
 
@@ -1203,6 +1223,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         importStatementSheet?.frame = bounds
         anotherMacSheet?.frame = bounds
         problemSheet?.frame = bounds
+        makeCardSheet?.frame = bounds
         confirmationAlertView?.frame = bounds
 
         // Auxiliary Window Cards (`Settings`, `Shortcuts`, `About`)
