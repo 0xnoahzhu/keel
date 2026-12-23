@@ -15,6 +15,8 @@ protocol KeyRouterOwner: AnyObject {
     var topSurfaceForKeys: NSView? { get }
     /// The list, table or grid of the page: it walks when nobody has the keyboard.
     var pageViewForKeys: NSView? { get }
+    /// Whether a view belongs to the page or to its preview, and not to the sidebar, the toolbar or the market strip.
+    func isOnPageForKeys(_ view: NSView) -> Bool
     /// The menu bar of the app.
     var menuBarForKeys: NSMenu? { get }
 
@@ -213,9 +215,16 @@ final class KeyRouter {
     /// preview shows without them (an index of the market strip, a contract of the option chain) is walked by the store.
     private func walksPage(_ key: KeyInputEvent) -> Bool {
         let isWalk = [.arrowUp, .arrowDown, .arrowLeft, .arrowRight, .return].contains(key.key)
+            || (store.navigation.page == .portfolio && [.delete, .forwardDelete].contains(key.key) && isKeyboardOnPage)
         guard isWalk, !key.isTimelineFocused, store.overlays.popover == nil, owner?.topSurfaceForKeys == nil else { return false }
         if case .index = store.selection, store.overlays.isPeekOpen { return false }
         return store.optionPreview == nil
+    }
+
+    /// Delete asks about the chosen order of the page, also from a button of its preview; pressed in the sidebar it means no order.
+    private var isKeyboardOnPage: Bool {
+        guard let holder = window.firstResponder as? NSView, holder !== window.contentView else { return true }
+        return owner?.isOnPageForKeys(holder) == true
     }
 }
 

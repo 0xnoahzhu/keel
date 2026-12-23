@@ -69,6 +69,17 @@ public enum TradingSnapshots {
                 }
             }
         },
+        SnapshotCase(name: "ticket-modify-cap-removed") { ctx in
+            _ = await ctx.store.dispatchCommand(.trade)
+            guard let nvda = CanonicalMarket.contract(for: "NVDA"), let account = ctx.store.shownAccount else { return }
+            let placed = try await ctx.store.placeOrder(
+                BrokerOrderRequest(accountId: account, contract: nvda, side: .buy, orderType: "MIDPRICE", quantity: 100, limitPrice: 150)
+            )
+            for _ in 0..<4_000 where !ctx.store.liveOpenOrders.contains(where: { $0.id == placed.id }) { await Task.yield() }
+            _ = await ctx.store.openOrderChange(id: placed.id)
+            ctx.windowController.syncFromStore()
+            ctx.windowController.orderWindowSheetController.editField(.priceCap, text: "")
+        },
         SnapshotCase(name: "ticket-review-armed") { ctx in
             _ = await ctx.store.dispatchCommand(.trade)
             _ = await ctx.store.dispatchCommand(.buy)

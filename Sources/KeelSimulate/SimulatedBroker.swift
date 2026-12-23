@@ -1610,6 +1610,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             || patch.limitPriceOffset != nil
             || patch.offsetValue != nil
             || patch.priceCap != nil
+            || patch.removesPriceCap
         if isMarketPriced && attemptedPriceEdit {
             throw BrokerError.orderNotModifiable(
                 id: existing.id,
@@ -1697,13 +1698,19 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 nextLimit = try snapPositive(lim, label: "limit price")
             }
         case "MIDPRICE":
-            if let cap = patch.priceCap ?? patch.limitPrice {
+            if patch.removesPriceCap {
+                nextLimit = nil
+                nextCap = nil
+            } else if let cap = patch.priceCap ?? patch.limitPrice {
                 let snappedCap = try snapPositive(cap, label: "price cap")
                 nextLimit = snappedCap
                 nextCap = snappedCap
             }
         case "REL":
-            if let cap = patch.priceCap ?? patch.limitPrice {
+            if patch.removesPriceCap {
+                nextLimit = nil
+                nextCap = nil
+            } else if let cap = patch.priceCap ?? patch.limitPrice {
                 let snappedCap = try snapPositive(cap, label: "price cap")
                 nextLimit = snappedCap
                 nextCap = snappedCap

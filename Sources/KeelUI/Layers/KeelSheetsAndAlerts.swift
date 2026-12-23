@@ -242,6 +242,7 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
         didSet {
             guard overlay != oldValue else { return }
             setAccessibilityLabel(overlay.title)
+            setAccessibilityValue(overlay.message)
             if asksTheSame(as: oldValue) {
                 suppressionCheckbox?.state = overlay.isSuppressionChecked ? .on : .off
                 needsLayout = true
@@ -282,6 +283,8 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
         setAccessibilityLabel(overlay.title)
+        // Read together with the title when the question opens: which order it is about stands in the message.
+        setAccessibilityValue(overlay.message)
         rebuildAlertControls()
         // A question has no field: Return and Esc answer it, and Tab goes through its buttons.
         takesKeyboard(first: { [weak self] in self })

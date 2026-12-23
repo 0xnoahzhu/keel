@@ -52,10 +52,17 @@ public enum PeekPositionKinds: Sendable {
             ?? order.relevantPriceCap
     }
 
+    /// The price behind the words of an order. A stop limit is called by its limit, as in the table of orders and in the order window;
+    /// its stop price stands at its line and in its sentence.
+    public static func titlePrice(_ order: Order) -> Double? {
+        let isStopLimit = ["STP LMT", "STP_LMT"].contains(order.orderType.uppercased())
+        return (isStopLimit ? order.relevantLimitPrice : nil) ?? primaryOrderPrice(order)
+    }
+
     public static func orderTitle(_ order: Order) -> String {
         let base = orderSideAndTypeWord(order)
-        if let px = primaryOrderPrice(order) {
-            return "\(base) \(order.isCombo ? KeelFormat.priceDistance(px) : KeelFormat.price(px))"
+        if let px = titlePrice(order) {
+            return "\(base) \(order.isCombo ? KeelFormat.priceDistance(px) : KeelFormat.price(px, isOption: order.contract.kind == .option))"
         }
         return base
     }
@@ -713,16 +720,16 @@ public enum PeekPositionKinds: Sendable {
                 id: "f-buyback",
                 label: "To buy back",
                 value: KeelFormat.decimal(optAsk * Double(shares), decimals: 2),
-                note: "at \(KeelFormat.price(optAsk))",
-                tooltip: "What closing \(countPhrase) at the ask would cost: \(KeelFormat.price(optAsk)) \u{00D7} \(shares)"
+                note: "at \(KeelFormat.price(optAsk, isOption: true))",
+                tooltip: "What closing \(countPhrase) at the ask would cost: \(KeelFormat.price(optAsk, isOption: true)) \u{00D7} \(shares)"
             )
         } else {
             closeCostFact = PeekStageBuilder.textFact(
                 id: "f-sell",
                 label: "To sell",
                 value: KeelFormat.decimal(optBid * Double(shares), decimals: 2),
-                note: "at \(KeelFormat.price(optBid))",
-                tooltip: "What closing at the bid would bring: \(KeelFormat.price(optBid)) \u{00D7} \(shares)"
+                note: "at \(KeelFormat.price(optBid, isOption: true))",
+                tooltip: "What closing at the bid would bring: \(KeelFormat.price(optBid, isOption: true)) \u{00D7} \(shares)"
             )
         }
 
@@ -809,8 +816,8 @@ public enum PeekPositionKinds: Sendable {
                 title: "Position",
                 rows: [
                     PeekStageBuilder.textFact(id: "dp-qty", label: "Quantity", value: "\(sideWord) \(contractsWord)"),
-                    PeekStageBuilder.textFact(id: "dp-avg", label: "Average price", value: KeelFormat.averagePrice(position.averagePrice)),
-                    PeekStageBuilder.textFact(id: "dp-mk", label: "Mark", value: KeelFormat.price(mark)),
+                    PeekStageBuilder.textFact(id: "dp-avg", label: "Average price", value: KeelFormat.averagePrice(position.averagePrice, isOption: true)),
+                    PeekStageBuilder.textFact(id: "dp-mk", label: "Mark", value: KeelFormat.price(mark, isOption: true)),
                     PeekStageBuilder.textFact(id: "dp-mv", label: "Market value", value: KeelFormat.decimal(mv, decimals: 2)),
                     PeekStageBuilder.signedFact(id: "dp-unr", label: "Unrealized", value: unrealized, decimals: 2, percent: unrealizedPct, riseAndFall: context.riseAndFall),
                     PeekStageBuilder.signedFact(id: "dp-day", label: "Day P&L", value: dayPnL, decimals: 2, riseAndFall: context.riseAndFall),
@@ -863,8 +870,8 @@ public enum PeekPositionKinds: Sendable {
                 id: "g-contract",
                 title: "Contract",
                 rows: [
-                    PeekStageBuilder.textFact(id: "dc-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.price(optBid)) \u{00D7} \(KeelFormat.price(optAsk))"),
-                    PeekStageBuilder.textFact(id: "dc-last", label: "Last", value: KeelFormat.price(optLast)),
+                    PeekStageBuilder.textFact(id: "dc-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.price(optBid, isOption: true)) \u{00D7} \(KeelFormat.price(optAsk, isOption: true))"),
+                    PeekStageBuilder.textFact(id: "dc-last", label: "Last", value: KeelFormat.price(optLast, isOption: true)),
                     PeekStageBuilder.textFact(id: "dc-vol", label: "Volume", value: KeelFormat.integer(optVol)),
                     PeekStageBuilder.textFact(id: "dc-oi", label: "Open interest", value: KeelFormat.integer(optOI)),
                     PeekStageBuilder.textFact(id: "dc-mult", label: "Multiplier", value: String(mult)),
@@ -924,7 +931,7 @@ public enum PeekPositionKinds: Sendable {
             answerWord: "unrealized",
             pillText: unrealizedPct.isFinite ? KeelFormat.percent(unrealizedPct, decimals: 2) : nil,
             pillTone: PeekSemanticTone.directional(unrealizedPct),
-            sentence: "\(sideWord) \(absContracts) @ \(KeelFormat.averagePrice(position.averagePrice)) \u{00B7} mark \(KeelFormat.price(mark)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
+            sentence: "\(sideWord) \(absContracts) @ \(KeelFormat.averagePrice(position.averagePrice, isOption: true)) \u{00B7} mark \(KeelFormat.price(mark, isOption: true)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
             rightColumnMode: .quote,
             quotedSymbol: und
         )

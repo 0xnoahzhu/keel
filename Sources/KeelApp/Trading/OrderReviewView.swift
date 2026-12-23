@@ -100,6 +100,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         warningCardsById.removeAll()
         hoursFixButtonsByChoice.removeAll()
         refusalCard = nil
+        let speech = review.speech
 
         let totalW = filledWidth > 40 ? filledWidth : 600
         let padX: CGFloat = 20
@@ -124,6 +125,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         // 2. Order type detail rows well (`ORDER-WINDOW-TYPES.md` §4.2)
         if !review.details.isEmpty {
             let detailsWell = rows.view("details \(review.details)") { ReviewTypeDetailsWellView(rows: review.details, theme: theme) }
+            detailsWell.speaks(speech.details)
             let wellH = detailsWell.measuredHeight(forWidth: contentW)
             detailsWell.frame = CGRect(x: padX, y: y, width: contentW, height: wellH)
             y += wellH + 10
@@ -139,6 +141,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
                     theme: theme
                 )
             }
+            changesWell.speaks(speech.changes, below: 23)
             let wellH = changesWell.preferredHeight
             changesWell.frame = CGRect(x: padX, y: y, width: contentW, height: wellH)
             y += wellH + 10
@@ -170,6 +173,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
                     theme: theme
                 )
             }
+            comboWell.speaks(speech.legs + [speech.figures.joined(separator: ", ")])
             let ch = comboWell.preferredHeight
             comboWell.frame = CGRect(x: padX, y: y, width: contentW, height: ch)
             y += ch + 10
@@ -178,6 +182,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         // 6. Option Exercise / Lapse well
         if review.kind == .exercise && !review.exerciseRows.isEmpty {
             let exWell = rows.view("exercise \(review.exerciseRows)") { ReviewExerciseWellView(rows: review.exerciseRows, theme: theme) }
+            exWell.speaks(speech.exercise)
             let eh = exWell.measuredHeight(forWidth: contentW)
             exWell.frame = CGRect(x: padX, y: y, width: contentW, height: eh)
             y += eh + 10
@@ -241,13 +246,15 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
                     theme: theme
                 )
             }
+            marginTbl.speaks(speech.margins, below: 19)
             let mh = marginTbl.preferredHeight
             marginTbl.frame = CGRect(x: padX, y: y, width: contentW, height: mh)
             y += mh + 4
         }
 
-        for line in pv.lines {
+        for (line, spoken) in zip(pv.lines, speech.previewLines) {
             let kvRow = rows.view("line \(line)") { ReviewKeyValueRowView(label: line.label, value: line.value, theme: theme) }
+            kvRow.speaks([spoken])
             kvRow.frame = CGRect(x: padX, y: y, width: contentW, height: 22)
             y += 22
         }
@@ -349,8 +356,33 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
 
 // MARK: - Internal Review Section Subviews
 
+/// A part of the review that is drawn: VoiceOver finds its lines one below the other, in the words of `OrderReviewSpeech`.
 @MainActor
-private final class ReviewWrappedTextView: KeelFlippedView, KeelThemeable {
+class ReviewSpokenView: KeelFlippedView {
+    private var spokenLines: [String] = []
+    private var spokenTop: CGFloat = 0
+
+    /// `top` is the height of the head above the lines; its words are said with each line.
+    func speaks(_ lines: [String], below top: CGFloat = 0) {
+        spokenLines = lines.filter { !$0.isEmpty }
+        spokenTop = top
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        let height = max(1, (bounds.height - spokenTop) / CGFloat(max(1, spokenLines.count)))
+        let lines = spokenLines.enumerated().map { index, line in
+            PageAccessibilityElement.make(
+                label: line,
+                rect: CGRect(x: 0, y: spokenTop + CGFloat(index) * height, width: bounds.width, height: height),
+                in: self
+            )
+        }
+        return lines + (super.accessibilityChildren() ?? [])
+    }
+}
+
+@MainActor
+private final class ReviewWrappedTextView: ReviewSpokenView, KeelThemeable {
     let text: String
     let style: KeelTextStyle
     let emphasized: Bool
@@ -364,6 +396,7 @@ private final class ReviewWrappedTextView: KeelFlippedView, KeelThemeable {
         self.color = color
         self.theme = theme
         super.init(frame: .zero)
+        speaks([text])
     }
 
     @available(*, unavailable)
@@ -400,7 +433,7 @@ private final class ReviewWrappedTextView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class ReviewTypeDetailsWellView: KeelFlippedView, KeelThemeable {
+private final class ReviewTypeDetailsWellView: ReviewSpokenView, KeelThemeable {
     let rows: [OrderReviewRow]
     var theme: KeelTheme { didSet { needsDisplay = true } }
 
@@ -462,7 +495,7 @@ private final class ReviewTypeDetailsWellView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class ReviewChangesWellView: KeelFlippedView, KeelThemeable {
+private final class ReviewChangesWellView: ReviewSpokenView, KeelThemeable {
     let beforeTitle: String
     let afterTitle: String
     let rows: [OrderChangeRow]
@@ -540,7 +573,7 @@ private final class ReviewChangesWellView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-final class ReviewComboLegsWellView: KeelFlippedView, KeelThemeable {
+final class ReviewComboLegsWellView: ReviewSpokenView, KeelThemeable {
     let legs: [OrderReviewLeg]
     let figures: [OrderReviewRow]
     var theme: KeelTheme { didSet { needsDisplay = true } }
@@ -651,7 +684,7 @@ final class ReviewComboLegsWellView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class ReviewExerciseWellView: KeelFlippedView, KeelThemeable {
+private final class ReviewExerciseWellView: ReviewSpokenView, KeelThemeable {
     let rows: [OrderReviewRow]
     var theme: KeelTheme { didSet { needsDisplay = true } }
 
@@ -709,7 +742,7 @@ private final class ReviewExerciseWellView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class ReviewMarginTableView: KeelFlippedView, KeelThemeable {
+private final class ReviewMarginTableView: ReviewSpokenView, KeelThemeable {
     let headers: [String]
     let rows: [OrderReviewMarginRow]
     var theme: KeelTheme { didSet { needsDisplay = true } }
@@ -771,7 +804,7 @@ private final class ReviewMarginTableView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class ReviewKeyValueRowView: KeelFlippedView, KeelThemeable {
+private final class ReviewKeyValueRowView: ReviewSpokenView, KeelThemeable {
     let label: String
     let value: String
     var theme: KeelTheme { didSet { needsDisplay = true } }
@@ -930,7 +963,7 @@ private final class ReviewRefusalCardView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class ReviewSuggestedSizeView: KeelFlippedView, KeelThemeable {
+private final class ReviewSuggestedSizeView: ReviewSpokenView, KeelThemeable {
     let text: String
     var theme: KeelTheme {
         didSet {
@@ -950,6 +983,7 @@ private final class ReviewSuggestedSizeView: KeelFlippedView, KeelThemeable {
         self.text = text
         self.theme = theme
         super.init(frame: .zero)
+        speaks([text])
 
         if let buttonTitle, !buttonTitle.isEmpty {
             let btn = KeelButton(

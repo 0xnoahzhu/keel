@@ -14,6 +14,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
     public var commandBar: PeekCommandBarViewModel {
         didSet {
             recomputeButtonRects()
+            needsLayout = true
             needsDisplay = true
         }
     }
@@ -144,6 +145,42 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
     override public func layout() {
         super.layout()
         recomputeButtonRects()
+        placeKeyStops()
+    }
+
+    // MARK: Keyboard
+
+    /// Where Tab stops: one view over each drawn button, which takes keys and leaves the pointer to the bar. A button that stays
+    /// keeps its view, and with it the keyboard, while prices move.
+    private var keyStops: [String: PeekCommandKeyStop] = [:]
+    private static let moreKeyStop = "\u{0}more"
+
+    private func placeKeyStops() {
+        var wanted: [(id: String, title: String, rect: CGRect, press: @MainActor () -> Void)] = buttonHitRects
+            .filter(\.button.isEnabled)
+            .map { button, rect in (button.id, button.title, rect, { [weak self] in self?.pressCommand(button.id) }) }
+        if commandBar.hasMoreButton {
+            wanted.append((Self.moreKeyStop, localizer.string("peek.cmd.more"), moreButtonRect, { [weak self] in self?.onToggleMoreMenu?() }))
+        }
+        for (id, stop) in keyStops where !wanted.contains(where: { $0.id == id }) {
+            stop.removeFromSuperview()
+            keyStops[id] = nil
+        }
+        for item in wanted {
+            let stop = keyStops[item.id] ?? PeekCommandKeyStop()
+            keyStops[item.id] = stop
+            stop.setAccessibilityLabel(item.title)
+            stop.onPress = item.press
+            stop.ringColor = theme.focusRing
+            if stop.frame != item.rect { stop.frame = item.rect }
+            if stop.superview == nil { addSubview(stop) }
+        }
+    }
+
+    /// The button as it is now: what it does may have changed since its view was placed.
+    private func pressCommand(_ id: String) {
+        guard let button = commandBar.buttons.first(where: { $0.id == id }), button.isEnabled else { return }
+        onSelectCommand?(button)
     }
 
     override public func updateTrackingAreas() {
@@ -341,5 +378,29 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
                 )
             }
         }
+    }
+}
+
+/// The keyboard on one button of the command bar. The bar draws the button and answers the pointer; VoiceOver finds the button in
+/// the bar.
+@MainActor
+final class PeekCommandKeyStop: KeelFlippedView {
+    var onPress: (@MainActor () -> Void)?
+    var ringColor: NSColor = .keyboardFocusIndicatorColor
+
+    override var acceptsFirstResponder: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func keyDown(with event: NSEvent) {
+        guard [49, 36, 76].contains(event.keyCode), event.modifierFlags.isDisjoint(with: [.command, .control, .option]) else {
+            super.keyDown(with: event)
+            return
+        }
+        // A key that is held presses once.
+        if !event.isARepeat { onPress?() }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if window?.firstResponder === self { KeelDrawing.drawFocusRing(bounds, radius: 15, color: ringColor) }
     }
 }

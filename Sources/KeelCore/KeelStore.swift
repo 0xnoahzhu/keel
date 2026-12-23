@@ -3458,7 +3458,7 @@ public final class KeelStore {
                     timestamp: execution.timestamp,
                     kind: .fill,
                     symbol: execution.contract.symbol,
-                    title: "\(verb) \(KeelFormat.quantity(execution.quantity)) \(execution.contract.displayLabel) @ \(KeelFormat.price(execution.price))",
+                    title: "\(verb) \(KeelFormat.quantity(execution.quantity)) \(execution.contract.displayLabel) @ \(KeelFormat.price(execution.price, isOption: execution.contract.kind == .option))",
                     body: "Filled on \(execution.venue).",
                     destination: "filled",
                     actionLabel: "Show in Filled",

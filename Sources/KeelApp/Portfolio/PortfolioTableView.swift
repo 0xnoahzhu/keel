@@ -1761,6 +1761,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
         case 115, 116, 119, 121: // Home, Page Up, End, Page Down scroll
             super.keyDown(with: event)
+        case 51 where isPlain, 117 where isPlain:
+            guard !event.isARepeat, let orderId = cancellableOrder(at: keyboardRow ?? selectedRow) else {
+                nextResponder?.keyDown(with: event)
+                return
+            }
+            owner?.onAskCancelOrder?(orderId)
         default:
             nextResponder?.keyDown(with: event)
         }
@@ -1789,6 +1795,24 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 }
             }
             next += step
+        }
+    }
+
+    /// The working order of a row whose Cancel button can be pressed: Delete asks what that button asks.
+    private func cancellableOrder(at row: Int) -> String? {
+        guard let owner, owner.portfolioViewModel.activeTab == tabKind else { return nil }
+        switch tabKind {
+        case .positions:
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            guard rows.indices.contains(row), [.loneWorkingOrder, .orderSentenceSubrow].contains(rows[row].kind),
+                  rows[row].hoverActions.contains(where: { $0.id.hasPrefix("pf-wc-") && $0.isEnabled }) else { return nil }
+            return rows[row].orderId
+        case .orders:
+            guard owner.ordersFlatEntries.indices.contains(row), case .working(let order) = owner.ordersFlatEntries[row],
+                  order.actions.count >= 2, order.actions[1].isEnabled else { return nil }
+            return order.orderId
+        case .filled, .cancelled, .history:
+            return nil
         }
     }
 

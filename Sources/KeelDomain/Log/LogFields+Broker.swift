@@ -30,7 +30,8 @@ extension LogFields {
         self = [
             "quantity": patch.quantity, "limit": patch.limitPrice, "stop": patch.stopPrice, "trigger": patch.triggerPrice,
             "trailing": patch.trailing.map { String(describing: $0) }, "initialStop": patch.initialStop,
-            "limitOffset": patch.limitPriceOffset, "offset": patch.offsetValue, "priceCap": patch.priceCap, "tif": patch.tif,
+            "limitOffset": patch.limitPriceOffset, "offset": patch.offsetValue, "priceCap": patch.priceCap,
+            "noPriceCap": patch.removesPriceCap ? true : nil, "tif": patch.tif,
             "goodTill": patch.goodTillDate, "hours": patch.tradingHours.map { String(describing: $0) }, "displaySize": patch.displaySize
         ]
     }

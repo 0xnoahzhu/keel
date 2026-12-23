@@ -32,8 +32,13 @@ public struct TradingPhrases: Sendable, Hashable {
 
     // MARK: - Figures
 
+    /// The prices are those of an option contract: `0.45` instead of the `0.4500` of a share.
+    public var isOption = false
+
     /// A price as Keel writes it everywhere.
-    public func price(_ value: Double) -> String { KeelFormat.price(value) }
+    public func price(_ value: Double) -> String { KeelFormat.price(value, isOption: isOption) }
+
+    private func price(_ value: Double, in draft: OrderDraft) -> String { KeelFormat.price(value, isOption: draft.isOption) }
 
     /// A part of a price: an offset, a difference, the net price of a combination. `0.10`, `0.0050`.
     public func offset(_ value: Double) -> String { KeelFormat.priceDistance(value) }
@@ -221,7 +226,7 @@ public struct TradingPhrases: Sendable, Hashable {
 
     private func shortWhat(_ draft: OrderDraft, quote: Quote?, rule: PriceIncrementRule? = nil) -> String {
         switch draft.menuEntryId {
-        case .stopLimit: t("ticket.what.stopLimitShort", price(draft.limitPrice ?? 0))
+        case .stopLimit: t("ticket.what.stopLimitShort", price(draft.limitPrice ?? 0, in: draft))
         case .trailingStop: t("ticket.what.trailingStopShort", distance(draft.trailing))
         default: what(draft, quote: quote, rule: rule)
         }
@@ -378,7 +383,7 @@ public struct TradingPhrases: Sendable, Hashable {
         if let time = draft.goodAfterTime, !time.isEmpty { parts.append(t("ticket.sentence.goodAfter", time)) }
         if let shown = draft.displaySize, shown > 0 { parts.append(t("ticket.sentence.showsOnly", KeelFormat.integer(shown))) }
         if let move = draft.adjustableStop?.complete {
-            parts.append(t("ticket.sentence.stopMoves", price(move.stop), price(move.trigger)))
+            parts.append(t("ticket.sentence.stopMoves", price(move.stop, in: draft), price(move.trigger, in: draft)))
         }
         if let algorithm = draft.algoStrategy, !algorithm.isEmpty {
             parts.append(algorithm == "Adaptive"
@@ -430,7 +435,7 @@ public struct TradingPhrases: Sendable, Hashable {
     /// abbreviations, the same in both languages, and whatever was set is there.
     private func shortSentence(for draft: OrderDraft, quantity: Decimal) -> String {
         let isBuying = draft.side == .buy
-        func number(_ value: Double?) -> String { value.map { price(abs($0)) } ?? "" }
+        func number(_ value: Double?) -> String { value.map { price(abs($0), in: draft) } ?? "" }
         func amount(_ distance: TrailingDistance?) -> String { self.distance(distance).replacingOccurrences(of: " %", with: "%") }
         var codes: [String]
         if draft.isCombo {
@@ -515,7 +520,7 @@ public struct TradingPhrases: Sendable, Hashable {
     public func condition(_ condition: OrderConditionSpec, isCancel: Bool) -> String {
         let isAbove = condition.operator == .above
         let key = isCancel ? (isAbove ? "risesAbove" : "fallsBelow") : (isAbove ? "isAbove" : "isBelow")
-        return t("ticket.condition.\(key)", condition.symbol ?? "", price(condition.threshold ?? 0))
+        return t("ticket.condition.\(key)", condition.symbol ?? "", KeelFormat.price(condition.threshold ?? 0))
     }
 
     /// `"regular hours (until 4:00 PM ET)"`, or its hours of every day: `"extended hours (9:00 PM to 8:00 PM ET)"`. The times come from the
@@ -542,7 +547,7 @@ public struct TradingPhrases: Sendable, Hashable {
         let levels = TicketCalculator.levels(for: draft, quote: quote, rule: rule)
         // A price that is still missing is left out; 0.00 would be a price nobody typed.
         func key(_ name: String, _ values: Double?...) -> String {
-            localizer.format("ticket.what.\(name)", arguments: values.map { $0.map(price) ?? "" })
+            localizer.format("ticket.what.\(name)", arguments: values.map { $0.map { price($0, in: draft) } ?? "" })
                 .trimmingCharacters(in: .whitespaces)
         }
         func then(_ limit: Double?) -> [String] {
@@ -550,7 +555,7 @@ public struct TradingPhrases: Sendable, Hashable {
         }
         guard let type = draft.menuEntryId else {
             let name = draft.orderType.lowercased()
-            return (draft.limitPrice ?? draft.stopPrice).map { "\(name) \(price($0))" } ?? name
+            return (draft.limitPrice ?? draft.stopPrice).map { "\(name) \(price($0, in: draft))" } ?? name
         }
         let cap = draft.priceCap.flatMap { $0 > 0 ? key(isBuying ? "atMost" : "atLeast", $0) : nil }
         let start = levels.start ?? draft.initialStop
@@ -563,11 +568,11 @@ public struct TradingPhrases: Sendable, Hashable {
         case .stop: return key("stop", draft.stopPrice ?? levels.referencePrice)
         case .stopLimit: return joined([key("stop", draft.stopPrice)] + then(draft.limitPrice))
         case .trailingStop, .trailingStopLimit:
-            let trail = start.map { t("ticket.what.trailingStopNow", distance(draft.trailing), price($0)) }
+            let trail = start.map { t("ticket.what.trailingStopNow", distance(draft.trailing), price($0, in: draft)) }
                 ?? t("ticket.what.trailingStop", distance(draft.trailing))
             return type == .trailingStop ? trail : joined([trail, t("ticket.what.thenLimitPast", draft.limitOffset.map { self.offset(abs($0)) } ?? "").trimmingCharacters(in: .whitespaces)])
         case .trailingMarketIfTouched:
-            return start.map { t("ticket.what.trailingTouchedNow", distance(draft.trailing), price($0)) }
+            return start.map { t("ticket.what.trailingTouchedNow", distance(draft.trailing), price($0, in: draft)) }
                 ?? t("ticket.what.trailingTouched", distance(draft.trailing))
         case .marketIfTouched: return key("marketIfTouched", draft.triggerPrice)
         case .limitIfTouched: return joined([key("limitIfTouched", draft.triggerPrice)] + then(draft.limitPrice))

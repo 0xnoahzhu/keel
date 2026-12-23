@@ -232,7 +232,9 @@ public final class KeelKeyboard {
             loans[other].lender = loan.lender
         }
         let holder = Self.view(of: window.firstResponder)
-        let isTakenBySomebodyElse = owner != nil && holder.map { $0.isDescendant(of: surface) } == false
+        // A surface without a control of its own, such as the review of an order, had given the keyboard to the window around it.
+        let first = loan.sentinel?.firstView
+        let isTakenBySomebodyElse = owner != nil && holder.map { $0.isDescendant(of: surface) || $0 === first } == false
         guard !isTakenBySomebodyElse else { return }
         let wasClosing = Self.isClosingSurface
         Self.isClosingSurface = true

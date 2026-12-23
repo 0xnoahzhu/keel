@@ -121,6 +121,7 @@ public struct PortfolioPendingOrderModification: Sendable, Hashable, Codable {
     public static func make(
         orderId: String,
         patch: BrokerOrderPatch,
+        isOption: Bool = false,
         localizer: Localizer = .english
     ) -> PortfolioPendingOrderModification? {
         guard !patch.isEmpty else { return nil }
@@ -129,13 +130,15 @@ public struct PortfolioPendingOrderModification: Sendable, Hashable, Codable {
         let shownPrice = changedPrice ?? trailingAmt
         let token: String
         if let changedPrice {
-            token = KeelFormat.price(changedPrice)
+            token = KeelFormat.price(changedPrice, isOption: isOption)
         } else if let trailingAmt {
             token = KeelFormat.priceDistance(trailingAmt)
         } else if let trailing = patch.trailing, trailing.mode == .percent {
             token = "\(KeelFormat.decimal(trailing.value, decimals: 2))%"
         } else if let qty = patch.quantity {
             token = "\u{00D7} \(KeelFormat.integer(qty))"
+        } else if patch.removesPriceCap {
+            token = localizer.string("ticket.change.none")
         } else {
             token = "changed"
         }
@@ -1359,7 +1362,7 @@ extension KeelStore {
                 ?? row.lastPrice
                 ?? row.averagePrice
             let nextPx = OrderPriceGrid.step(base, direction: direction, contract: row.contract, isLargeStep: isShift)
-            edit.text = Self.typedPrice(nextPx)
+            edit.text = Self.typedPrice(nextPx, isOption: row.isOption)
         }
         portfolioState.activeCellEdit = edit
         notifyT16StateChanged()
@@ -1457,7 +1460,7 @@ extension KeelStore {
         if let existingOrder {
             let spec = PortfolioModifyFieldSpec.spec(for: existingOrder, localizer: localizer)
             let patch = spec.buildPatch(for: existingOrder, parsedPrice: typedPrice, parsedQuantity: nil)
-            guard let pending = PortfolioPendingOrderModification.make(orderId: existingOrder.id, patch: patch, localizer: localizer) else {
+            guard let pending = PortfolioPendingOrderModification.make(orderId: existingOrder.id, patch: patch, isOption: existingOrder.contract.kind == .option, localizer: localizer) else {
                 notifyT16StateChanged()
                 return act.no()
             }
@@ -1645,7 +1648,7 @@ extension KeelStore {
         guard canOrderBeModified(order).allowed else { return act.no("canOrderBeModified(order).allowed") }
 
         guard let typed = readModifyPopover(for: order), typed.note?.isRefusal != true,
-              let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: typed.ticket.patch, localizer: localizer) else {
+              let pending = PortfolioPendingOrderModification.make(orderId: orderId, patch: typed.ticket.patch, isOption: typed.ticket.isOption, localizer: localizer) else {
             return act.no("let typed = readModifyPopover(for: order), typed.note?.isRefusal != true, let pending =...")
         }
         portfolioState.pendingModificationsByOrderId[orderId] = pending
@@ -1865,16 +1868,16 @@ extension KeelStore {
     private func firstLegDisplayPrice(orders: [Order]) -> String {
         guard let first = orders.first else { return "" }
         if let pendingPx = portfolioState.pendingModificationsByOrderId[first.id]?.displayPrice {
-            return Self.typedPrice(pendingPx)
+            return Self.typedPrice(pendingPx, isOption: first.contract.kind == .option)
         }
         let px = first.relevantStopPrice ?? first.relevantTriggerPrice ?? first.relevantLimitPrice ?? first.relevantPriceCap
         guard let px else { return "" }
-        return Self.typedPrice(px)
+        return Self.typedPrice(px, isOption: first.contract.kind == .option)
     }
 
     /// A price in a field, without the commas of a printed one: what stands there is what is sent when nobody changes it.
-    private static func typedPrice(_ price: Double) -> String {
-        String(format: "%.\(KeelFormat.priceDecimals(price))f", locale: Locale(identifier: "en_US_POSIX"), price)
+    private static func typedPrice(_ price: Double, isOption: Bool) -> String {
+        String(format: "%.\(KeelFormat.priceDecimals(price, isOption: isOption))f", locale: Locale(identifier: "en_US_POSIX"), price)
     }
 
     func canOrderBeModified(_ order: Order) -> (allowed: Bool, reason: String) {
@@ -2372,17 +2375,17 @@ extension KeelStore {
                             let sign = d.side == .buy ? "+" : KeelFormat.minusSign
                             text = "\(sign)\(KeelFormat.integer(d.quantity))"
                         } else if h.editableColumn == .entry {
-                            text = (!isStopDraft && entryPx != nil) ? KeelFormat.price(entryPx ?? 0) : ""
+                            text = (!isStopDraft && entryPx != nil) ? KeelFormat.price(entryPx ?? 0, isOption: d.isOption) : ""
                         } else if h.editableColumn == .stop {
                             if isStopDraft, let entryPx {
-                                text = KeelFormat.price(entryPx)
+                                text = KeelFormat.price(entryPx, isOption: d.isOption)
                             } else if let bStop = d.bracketStopPrice {
-                                text = KeelFormat.price(bStop)
+                                text = KeelFormat.price(bStop, isOption: d.isOption)
                             } else {
                                 text = ""
                             }
                         } else if h.editableColumn == .target {
-                            text = d.bracketTargetPrice.map { KeelFormat.price($0) } ?? ""
+                            text = d.bracketTargetPrice.map { KeelFormat.price($0, isOption: d.isOption) } ?? ""
                         } else {
                             text = ""
                         }
@@ -2659,9 +2662,9 @@ extension KeelStore {
                             let sign = ord.side == .buy ? "+" : KeelFormat.minusSign
                             text = "\(sign)\(KeelFormat.quantity(ord.totalQuantity))"
                         } else if h.editableColumn == .entry {
-                            text = (!isStopOrd && px != nil) ? KeelFormat.price(px ?? 0) : ""
+                            text = (!isStopOrd && px != nil) ? KeelFormat.price(px ?? 0, isOption: ord.contract.kind == .option) : ""
                         } else if h.editableColumn == .stop {
-                            text = (isStopOrd && px != nil) ? KeelFormat.price(px ?? 0) : ""
+                            text = (isStopOrd && px != nil) ? KeelFormat.price(px ?? 0, isOption: ord.contract.kind == .option) : ""
                         } else {
                             text = ""
                         }
@@ -2807,9 +2810,9 @@ extension KeelStore {
                 case "pf-th-qty":
                     text = formatPositionQuantity(row)
                 case "pf-th-last":
-                    text = row.lastPrice.map { KeelFormat.price($0) } ?? KeelFormat.emDash
+                    text = row.lastPrice.map { KeelFormat.price($0, isOption: row.isOption) } ?? KeelFormat.emDash
                 case "pf-th-spx":
-                    text = scenarioRow?.scenarioPrice.map { KeelFormat.averagePrice($0) } ?? KeelFormat.emDash
+                    text = scenarioRow?.scenarioPrice.map { KeelFormat.averagePrice($0, isOption: row.isOption) } ?? KeelFormat.emDash
                 case "pf-th-spnl":
                     if let spnl = scenarioRow?.scenarioPnL {
                         text = KeelFormat.signed(spnl, decimals: 2)
@@ -2867,7 +2870,7 @@ extension KeelStore {
                 return PortfolioPositionCellViewModel(
                     id: "c-\(row.id)-\(idx)",
                     columnKey: header.id,
-                    text: basePx.map { KeelFormat.price($0) } ?? "",
+                    text: basePx.map { KeelFormat.price($0, isOption: row.isOption) } ?? "",
                     tone: .neutral,
                     colorRole: .neutral,
                     isFrozen: false,
@@ -2877,8 +2880,8 @@ extension KeelStore {
                     isActivelyEditing: isEditingCell,
                     editingText: isEditingCell ? portfolioState.activeCellEdit?.text : nil,
                     hasPendingChange: !isEditingCell && (pendPx != nil),
-                    pendingFromText: basePx.map { KeelFormat.price($0) },
-                    pendingToText: pendPx.map { KeelFormat.price($0) },
+                    pendingFromText: basePx.map { KeelFormat.price($0, isOption: row.isOption) },
+                    pendingToText: pendPx.map { KeelFormat.price($0, isOption: row.isOption) },
                     extraLegCountBadge: legOrders.count > 1 ? "+\(legOrders.count - 1)" : nil,
                     tooltip: tip
                 )
@@ -2941,9 +2944,9 @@ extension KeelStore {
         case .quantity:
             return (formatPositionQuantity(row), .neutral)
         case .averageCost:
-            return (KeelFormat.averagePrice(row.averagePrice), .neutral)
+            return (KeelFormat.averagePrice(row.averagePrice, isOption: row.isOption), .neutral)
         case .last:
-            return (row.lastPrice.map { KeelFormat.price($0) } ?? dash, .neutral)
+            return (row.lastPrice.map { KeelFormat.price($0, isOption: row.isOption) } ?? dash, .neutral)
         case .dayPnL:
             guard let v = row.dayPnL else { return (dash, .neutral) }
             return (KeelFormat.signed(v, decimals: 2), .forSignedNumber(v))
@@ -3200,8 +3203,9 @@ extension KeelStore {
         case "STP LMT": word = " stop limit"
         default: word = " \(PeekPositionKinds.orderTypeWord(order))"
         }
-        let px = order.relevantStopPrice ?? order.relevantTriggerPrice ?? order.relevantLimitPrice
-        let atClause = px.map { "\(KeelFormat.price($0))\(word)" } ?? "market"
+        let px = (upper == "STP LMT" ? order.relevantLimitPrice : nil)
+            ?? order.relevantStopPrice ?? order.relevantTriggerPrice ?? order.relevantLimitPrice
+        let atClause = px.map { "\(KeelFormat.price($0, isOption: order.contract.kind == .option))\(word)" } ?? "market"
         let distSuffix: String
         if abs(description.distancePercent) >= 0.05 {
             distSuffix = " \u{00B7} \(KeelFormat.decimal(abs(description.distancePercent), decimals: 1))% \(description.distancePercent < 0 ? "below" : "above")"
@@ -3336,7 +3340,7 @@ extension KeelStore {
                 guard filterSym == nil || ex.contract.symbol == filterSym else { continue }
                 let wall = EasternWallTime(date: ex.timestamp)
                 let verb = localizer.string(ex.side == .buy ? "portfolio.bought" : "portfolio.sold")
-                let pxStr = KeelFormat.price(ex.price)
+                let pxStr = KeelFormat.price(ex.price, isOption: ex.contract.kind == .option)
                 let qtyStr = KeelFormat.quantity(ex.quantity)
                 let inst = localizer.language == .english ? ex.contract.displayLabel : phrases.contractLabel(ex.contract)
                 let filledWord = localizer.string("portfolio.filledState")
@@ -3375,7 +3379,7 @@ extension KeelStore {
             let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: comp.completedAt ?? nowRef))
             let wall = comp.completedAt.map(EasternWallTime.init(date:))
             let px = ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice
-            let pxStr = px.map { KeelFormat.price($0) } ?? KeelFormat.emDash
+            let pxStr = px.map { KeelFormat.price($0, isOption: ord.contract.kind == .option) } ?? KeelFormat.emDash
             let qtyStr = KeelFormat.quantity(ord.remainingQuantity > 0 ? ord.remainingQuantity : ord.totalQuantity)
             let atSuffix = (px == nil) ? "" : localizer.format("portfolio.atPrice", pxStr)
             let compTitle = localizer.language == .english
@@ -3415,7 +3419,7 @@ extension KeelStore {
             let q = equityOrIndexQuote(forSymbol: rej.contract.symbol)
             let desc = OrderDescriber.describe(rej, context: OrderDescriptionContext(quote: q, now: nowRef))
             let px = rej.relevantStopPrice ?? rej.relevantTriggerPrice ?? rej.relevantLimitPrice
-            let pxStr = px.map { KeelFormat.price($0) } ?? KeelFormat.emDash
+            let pxStr = px.map { KeelFormat.price($0, isOption: rej.contract.kind == .option) } ?? KeelFormat.emDash
             let qtyStr = KeelFormat.quantity(rej.totalQuantity)
             let words = rej.rejectReason ?? refused.statusText
             let reason = words.isEmpty || words == "Rejected by IBKR"
@@ -3497,18 +3501,18 @@ extension KeelStore {
         if order.isCombo, let net = order.relevantLimitPrice { return KeelFormat.priceDistance(net) }
         let upper = order.orderType.uppercased()
         if order.contract.kind == .option, let px = order.relevantLimitPrice ?? order.relevantStopPrice ?? order.relevantTriggerPrice {
-            return KeelFormat.price(px)
+            return KeelFormat.price(px, isOption: order.contract.kind == .option)
         }
         switch upper {
         case "STP LMT":
-            return order.relevantStopPrice.map { KeelFormat.price($0) } ?? KeelFormat.emDash
+            return order.relevantStopPrice.map { KeelFormat.price($0, isOption: order.contract.kind == .option) } ?? KeelFormat.emDash
         case "LIT", "MIT":
-            return order.relevantTriggerPrice.map { KeelFormat.price($0) } ?? KeelFormat.emDash
+            return order.relevantTriggerPrice.map { KeelFormat.price($0, isOption: order.contract.kind == .option) } ?? KeelFormat.emDash
         case "STP":
-            return order.relevantStopPrice.map { KeelFormat.price($0) } ?? KeelFormat.emDash
+            return order.relevantStopPrice.map { KeelFormat.price($0, isOption: order.contract.kind == .option) } ?? KeelFormat.emDash
         case "TRAIL", "TRAIL LIMIT", "TRAIL MIT":
             if let trailStop = order.relevantTrailStopPrice, trailStop > 0 {
-                return KeelFormat.price(trailStop)
+                return KeelFormat.price(trailStop, isOption: order.contract.kind == .option)
             }
             if let last = quote?.last, last > 0 {
                 let amt: Double
@@ -3526,7 +3530,7 @@ extension KeelStore {
                     let isBelowDollar = stop < 1 && order.contract.kind != .option
                     let computed = isBelowDollar
                         ? OrderPriceGrid.snap(stop, increment: 0.0001) : OrderPriceGrid.snap(stop, contract: order.contract)
-                    return KeelFormat.price(computed)
+                    return KeelFormat.price(computed, isOption: order.contract.kind == .option)
                 }
             }
             return localizer.string("portfolio.priceCell.trailing")
@@ -3534,12 +3538,12 @@ extension KeelStore {
             return localizer.string("portfolio.priceCell.snap")
         case "MIDPRICE":
             if let cap = order.relevantPriceCap {
-                return "\(localizer.string("portfolio.priceCell.mid")) \u{2264} \(KeelFormat.price(cap))"
+                return "\(localizer.string("portfolio.priceCell.mid")) \u{2264} \(KeelFormat.price(cap, isOption: order.contract.kind == .option))"
             }
             return localizer.string("portfolio.priceCell.mid")
         case "REL":
             if let cap = order.relevantPriceCap {
-                return "\(localizer.string("portfolio.priceCell.rel")) \u{2264} \(KeelFormat.price(cap))"
+                return "\(localizer.string("portfolio.priceCell.rel")) \u{2264} \(KeelFormat.price(cap, isOption: order.contract.kind == .option))"
             }
             return localizer.string("portfolio.priceCell.relative")
         case "MOC":
@@ -3548,7 +3552,7 @@ extension KeelStore {
             return order.tif == .opg ? localizer.string("portfolio.priceCell.atOpen") : localizer.string("portfolio.priceCell.market")
         default:
             if let lmt = order.relevantLimitPrice {
-                return KeelFormat.price(lmt)
+                return KeelFormat.price(lmt, isOption: order.contract.kind == .option)
             }
             return order.tif == .opg ? localizer.string("portfolio.priceCell.atOpen") : localizer.string("portfolio.priceCell.market")
         }
@@ -3622,7 +3626,7 @@ extension KeelStore {
                     sideWord: sideWord,
                     sideTone: sideTone,
                     quantityText: KeelFormat.quantity(ex.quantity),
-                    priceText: KeelFormat.price(ex.price),
+                    priceText: KeelFormat.price(ex.price, isOption: ex.contract.kind == .option),
                     sessionAndVenueText: "\(sessWord) \u{00B7} \(ex.venue)",
                     commissionText: commText,
                     isWaitingForCommission: waitingComm,
@@ -3950,7 +3954,7 @@ extension KeelStore {
                         selectionTarget: .position(id: main.id),
                         underlyingSymbol: group.underlyingSymbol,
                         titleText: group.underlyingSymbol,
-                        headerRightText: q?.last.map { KeelFormat.price($0) } ?? (main.lastPrice.map { KeelFormat.price($0) } ?? KeelFormat.emDash),
+                        headerRightText: q?.last.map { KeelFormat.price($0) } ?? (main.lastPrice.map { KeelFormat.price($0, isOption: main.isOption) } ?? KeelFormat.emDash),
                         changeText: galleryChangeText(chgPct),
                         changeTone: chgPct.map { $0 >= 0 ? .positive : .negative } ?? .neutral,
                         sideBadgeText: nil,
@@ -4055,7 +4059,7 @@ extension KeelStore {
                         id: "pk-tf-\(ex.id)",
                         timePrefix: explained(r.displayTimeLabel),
                         text: "\(sign)\(KeelFormat.quantity(ex.quantity)) \(ex.contract.symbol)",
-                        rightValueText: KeelFormat.price(ex.price),
+                        rightValueText: KeelFormat.price(ex.price, isOption: ex.contract.kind == .option),
                         tone: ex.side == .buy ? .positive : .negative,
                         hasOrderMarker: false,
                         isStopMarker: false,

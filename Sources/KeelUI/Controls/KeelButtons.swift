@@ -51,6 +51,9 @@ public final class KeelButton: NSView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
+    /// Off for a button that only fills in a value of a form: there Return goes on with the form, as it does in a field, and Space presses.
+    public var isPressedByReturn = true
+
     public var disabledReason: String? {
         didSet { updateToolTip() }
     }
@@ -197,7 +200,8 @@ public final class KeelButton: NSView, KeelThemeable {
             super.keyDown(with: event)
             return
         }
-        if [49, 36, 76].contains(event.keyCode), !isHiddenOrHasHiddenAncestor {
+        let presses = event.keyCode == 49 || (isPressedByReturn && [36, 76].contains(event.keyCode))
+        if presses, !isHiddenOrHasHiddenAncestor {
             // A key that is held down presses once: what opened a review must not go on to confirm it.
             if !event.isARepeat { onAction?() }
         } else {

@@ -387,7 +387,7 @@ public final class ReplayHistorySource: ReplayDataSource {
         }
         for fill in fills {
             let verb = fill.side == .buy ? "Bought" : "Sold"
-            let price = KeelFormat.price(fill.price)
+            let price = KeelFormat.price(fill.price, isOption: fill.contract.kind == .option)
             add(fill.timestamp, .fill, fill.contract.symbol, "\(verb) \(KeelFormat.quantity(fill.quantity)) \(fill.contract.displayLabel) @ \(price)", fill.id)
         }
         let words = HistoryWords(localizer: .english)
@@ -441,7 +441,7 @@ public final class ReplayHistorySource: ReplayDataSource {
     private static func cancelText(_ completed: CompletedOrder) -> String {
         let order = completed.order
         let price = (order.relevantLimitPrice ?? order.relevantStopPrice ?? order.relevantTriggerPrice)
-            .map { " \(KeelFormat.price($0))" } ?? ""
+            .map { " \(KeelFormat.price($0, isOption: completed.order.contract.kind == .option))" } ?? ""
         let type = orderTypeWords[order.orderType] ?? order.orderType
         return "\(completed.statusText) \u{00B7} \(order.side.label) \(type)\(price) \u{00D7} \(KeelFormat.quantity(order.totalQuantity)) \(order.contract.symbol)"
     }
@@ -480,7 +480,7 @@ extension KeelStore {
             text = engineText.title(of: entry.item)
         } else if let fill = replayHistorySource?.fill(event.referenceId) {
             text = localizer.string(fill.side == .buy ? "portfolio.bought" : "portfolio.sold")
-                + " \(KeelFormat.quantity(fill.quantity)) \(phrases.contractLabel(fill.contract)) @ \(KeelFormat.price(fill.price))"
+                + " \(KeelFormat.quantity(fill.quantity)) \(phrases.contractLabel(fill.contract)) @ \(KeelFormat.price(fill.price, isOption: fill.contract.kind == .option))"
         } else if let trade = replayHistorySource?.trade(of: event) {
             text = HistoryWords(localizer: localizer).sentence(trade)
         } else if let completed = liveCompletedOrders.first(where: { $0.id == event.referenceId }) {

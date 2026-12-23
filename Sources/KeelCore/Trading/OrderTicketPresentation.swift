@@ -392,8 +392,23 @@ extension OrderTicketViewModel {
             disabledReason: isOn && !isModifying ? nil : bracketReason,
             fields: isOn ? [.bracketStop, .bracketTarget].map(priceField) : [],
             outcomeText: isOn && !hasPriceProblem ? outcome.joined(separator: " \u{00B7} ") : "",
-            linkText: isOn ? t("ticket.bracket.linked") : ""
+            linkText: isOn ? withStopLimitNote(t("ticket.bracket.linked")) : ""
         )
+    }
+
+    /// The limit that is sent with an attached stop; nil when the stop is sent without one (Settings > Trading).
+    var attachedStopLimit: Double? {
+        draft.hasBracket && environment.settings.defaultBracketStopType == .stopLimit ? draft.bracketStopPrice : nil
+    }
+
+    /// `sentence`, and after it what an attached stop limit cannot promise.
+    func withStopLimitNote(_ sentence: String) -> String {
+        phrases.together([sentence, attachedStopLimitNote].compactMap(\.self), isFullWidth: localizer.language == .simplifiedChinese)
+    }
+
+    /// What an attached stop limit cannot promise: beyond its limit it waits, however far the price goes.
+    var attachedStopLimitNote: String? {
+        attachedStopLimit.map { t(isBuying ? "review.bracket.unfilledBelow" : "review.bracket.unfilledAbove", phrases.price($0)) }
     }
 
     // MARK: - Time in Force
@@ -679,7 +694,7 @@ extension OrderTicketViewModel {
                 ? "\(phrases.price(metrics.price)) \u{00D7} \(draft.contract.multiplier) \u{00D7} \(KeelFormat.integer(metrics.shares))"
                 : t("ticket.impact.ofNetLiquidation", KeelFormat.percent(metrics.percentOfNetLiquidation, decimals: 1, signed: false))),
             cell("position", after.quantity == 0 ? t("ticket.impact.flat") : afterText,
-                 after.quantity == 0 ? "" : t("ticket.impact.average", KeelFormat.averagePrice(after.averagePrice)))
+                 after.quantity == 0 ? "" : t("ticket.impact.average", KeelFormat.averagePrice(after.averagePrice, isOption: isOption)))
         ]
         if isOption {
             if !isBuying, after.quantity < 0 {
@@ -695,7 +710,8 @@ extension OrderTicketViewModel {
             cells.append(cell(
                 "loss",
                 KeelFormat.usd(-abs(risk)),
-                metrics.distanceToStopPercent.map { t("ticket.impact.away", KeelFormat.percent(abs($0), signed: false)) } ?? "",
+                attachedStopLimit.map { t("ticket.impact.stopLimit", phrases.price(draft.bracketStopPrice ?? $0), phrases.price($0)) }
+                    ?? metrics.distanceToStopPercent.map { t("ticket.impact.away", KeelFormat.percent(abs($0), signed: false)) } ?? "",
                 tone: .down
             ))
         }

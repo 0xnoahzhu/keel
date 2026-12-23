@@ -72,7 +72,9 @@ struct OrderWindowAndPaletteTests {
         let entryTag = try #require(plan.placedTags.first(where: { $0.lineId == "draft.entry" }))
         let startPoint = CGPoint(x: entryTag.frame.midX, y: entryTag.frame.midY)
         let targetDragPrice = 183.20
-        let endY = CGFloat(chartView.currentLayout.frame.y(forPrice: targetDragPrice))
+        // The line follows the way of the pointer. Its tag can stand beside it, where the tags below need the room.
+        let scale = chartView.currentLayout.frame
+        let endY = startPoint.y + CGFloat(scale.y(forPrice: targetDragPrice) - scale.y(forPrice: entryLineBefore.price))
         let endPoint = CGPoint(x: startPoint.x, y: endY)
 
         chartView.simulateDrag(from: startPoint, to: endPoint, steps: 5)

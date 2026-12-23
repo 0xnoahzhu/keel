@@ -497,15 +497,17 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         guard draft.menuEntryId == .relative, mode != draft.offsetMode else { return }
         let base = draft.side == .buy ? environment.quote?.bid : environment.quote?.ask
         let value = draft.offsetValue ?? 0
+        // The smallest offset that the other unit can say: 0.00% is refused, and dollars stand on the price step.
         let converted: Double
-        if let base, base > 0 {
-            converted = mode == .percent ? value / base * 100 : base * value / 100
-        } else {
-            converted = 0
+        switch (mode, base) {
+        case (.percent, let base?) where base > 0: converted = max(0.01, (value / base * 10_000).rounded() / 100)
+        case (.percent, _): converted = 0.01
+        case (.amount, let base?) where base > 0: converted = max(priceIncrement(), snapped(base * value / 100))
+        case (.amount, _): converted = priceIncrement()
         }
         edit { draft in
             draft.offsetMode = mode
-            draft.offsetValue = (converted * 100).rounded() / 100
+            draft.offsetValue = converted
         }
         forgetTypedText([.offset])
     }
@@ -1132,7 +1134,7 @@ extension OrderTicketViewModel {
             draft.limitOffset = patch.limitPriceOffset ?? draft.limitOffset
             draft.offsetValue = patch.offsetValue ?? draft.offsetValue
             draft.offsetMode = patch.offsetMode ?? draft.offsetMode
-            draft.priceCap = patch.priceCap ?? draft.priceCap
+            draft.priceCap = patch.removesPriceCap ? nil : patch.priceCap ?? draft.priceCap
             draft.tif = patch.tif ?? draft.tif
             draft.goodTillDate = patch.goodTillDate ?? draft.goodTillDate
         }
@@ -1157,6 +1159,7 @@ extension OrderTicketViewModel {
         patch.offsetValue = changed(draft.offsetValue, old.offsetValue)
         if draft.offsetMode != old.offsetMode { patch.offsetMode = draft.offsetMode }
         patch.priceCap = changed(draft.priceCap, old.priceCap)
+        patch.removesPriceCap = old.priceCap != nil && draft.priceCap == nil
         if draft.tif != old.tif { patch.tif = draft.tif }
         if draft.goodTillDate != old.goodTillDate, draft.tif == .gtd { patch.goodTillDate = draft.goodTillDate }
         return patch
@@ -1179,7 +1182,11 @@ extension OrderTicketViewModel {
         addPrice("limitPrice", old.limitPrice, patch.limitPrice)
         addPrice("stopPrice", old.stopPrice, patch.stopPrice)
         addPrice("triggerPrice", old.triggerPrice, patch.triggerPrice)
-        addPrice("priceCap", old.priceCap, patch.priceCap)
+        if patch.removesPriceCap {
+            add("priceCap", old.priceCap.map(phrases.price) ?? KeelFormat.emDash, localizer.string("ticket.change.none"))
+        } else {
+            addPrice("priceCap", old.priceCap, patch.priceCap)
+        }
         if let trailing = patch.trailing {
             add("trailing", phrases.distance(old.trailing), phrases.distance(trailing))
         }

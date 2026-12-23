@@ -661,7 +661,7 @@ public final class NotificationsViewModel {
               let fill = store.liveExecutions.first(where: { "fill-\($0.execId)" == item.id }) else {
             return []
         }
-        let price = KeelFormat.price(fill.price)
+        let price = KeelFormat.price(fill.price, isOption: fill.contract.kind == .option)
         let trade = "\(fill.side == .buy ? "BOT" : "SLD") \(KeelFormat.quantity(fill.quantity)) \(fill.contract.displayLabel) @ \(price)"
         var facts = [NotificationFact(label: "Fill", value: "\(trade) \u{00B7} \(fill.venue)")]
         if let commission = fill.commission {

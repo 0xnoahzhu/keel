@@ -1326,7 +1326,7 @@ extension KeelStore {
                         ),
                         makeRow(id: "opt:mult", label: localizer.string("tradeDetail.fact.multiplier"), value: localizer.format("tradeDetail.fact.sharesPerContract", "\(opt.multiplier)")),
                         makeRow(id: "opt:dte", label: localizer.string("portfolio.col.daysToExpiry"), value: String(dte)),
-                        makeRow(id: "opt:mark", label: localizer.string("tradeDetail.fact.mark"), value: KeelFormat.averagePrice(markVal), tooltip: localizer.string("tradeDetail.tip.mark")),
+                        makeRow(id: "opt:mark", label: localizer.string("tradeDetail.fact.mark"), value: KeelFormat.averagePrice(markVal, isOption: true), tooltip: localizer.string("tradeDetail.tip.mark")),
                         makeRow(id: "opt:greeks", label: "\(localizer.string("portfolio.col.delta")) \u{00B7} \(localizer.string("portfolio.col.theta").lowercased())", value: greeksText, tooltip: localizer.string("tradeDetail.tip.greeks")),
                         makeRow(id: "opt:step", label: localizer.string("tradeDetail.fact.priceStep"), value: priceStep)
                     ]
@@ -1733,7 +1733,7 @@ extension KeelStore {
                         day: wall.calendarDate,
                         minuteET: wall.minuteOfDay,
                         kindWord: localizer.string("tradeDetail.activity.fill"),
-                        summaryText: "\(verb) \(KeelFormat.quantity(exec.quantity)) @ \(KeelFormat.price(exec.price)) \u{00B7} \(vName)",
+                        summaryText: "\(verb) \(KeelFormat.quantity(exec.quantity)) @ \(KeelFormat.price(exec.price, isOption: exec.contract.kind == .option)) \u{00B7} \(vName)",
                         sourceLabel: phraseBook.ibGateway,
                         tooltip: localizer.string("portfolio.filledTip"),
                         selectionTarget: .fill(id: fill.id)
@@ -1749,7 +1749,7 @@ extension KeelStore {
             let wall = comp.completedAt.map { EasternWallTime(date: $0) }
             let ord = comp.order
             let px = ord.relevantStopPrice ?? ord.relevantLimitPrice
-            let pxClause = px.map { " \(KeelFormat.price($0))" } ?? ""
+            let pxClause = px.map { " \(KeelFormat.price($0, isOption: ord.contract.kind == .option))" } ?? ""
             let reason = !comp.statusText.isEmpty
                 ? comp.statusText
                 : localizer.string(comp.outcome == .expired ? "tradeDetail.activity.expired" : "tradeDetail.activity.cancelled")

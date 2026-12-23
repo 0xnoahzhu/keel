@@ -279,7 +279,7 @@ public struct HistoryWords: Sendable {
 
     func quantity(_ trade: RecordedTrade) -> String { KeelFormat.exact(trade.quantity, digits: 0...4) }
 
-    func price(_ trade: RecordedTrade) -> String { KeelFormat.price(Double(trade.price)) }
+    func price(_ trade: RecordedTrade) -> String { KeelFormat.price(Double(trade.price), isOption: trade.contract.option != nil) }
 
     func row(_ trade: RecordedTrade) -> HistoryViewModel.Row {
         let isEnd = trade.optionEnd != nil

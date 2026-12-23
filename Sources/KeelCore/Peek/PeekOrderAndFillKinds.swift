@@ -210,7 +210,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "avg",
                     price: pos.averagePrice,
-                    priceText: KeelFormat.averagePrice(pos.averagePrice),
+                    priceText: KeelFormat.averagePrice(pos.averagePrice, isOption: pos.contract.kind == .option),
                     tone: .avg,
                     label: "Average cost",
                     line2: "\(PeekStageBuilder.awayText(price: pos.averagePrice, from: lastPx)) \u{00B7} held \(KeelFormat.quantity(pos.quantity))"
@@ -295,7 +295,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         } else {
             let val = isOptionOrCombo
-                ? (rawPrimaryPx.map { KeelFormat.price($0) } ?? "Market")
+                ? (rawPrimaryPx.map { KeelFormat.price($0, isOption: order.contract.kind == .option) } ?? "Market")
                 : KeelFormat.price(marketSidePx)
             firstFact = PeekStageBuilder.textFact(
                 id: "f-pxnow",
@@ -319,7 +319,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 value: sharesAfterFill == 0
                     ? "flat"
                     : "\(KeelFormat.quantity(sharesAfterFill)) @ \(KeelFormat.averagePrice(avgAfterFill))",
-                tooltip: "The position and its average cost if all \(KeelFormat.quantity(remainingQty)) fill at \(KeelFormat.price(fillRefPx))"
+                tooltip: "The position and its average cost if all \(KeelFormat.quantity(remainingQty)) fill at \(KeelFormat.price(fillRefPx, isOption: order.contract.kind == .option))"
             )
         }
 
@@ -501,7 +501,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let tabs: [PeekTabId] = [.overview, .details]
         let tabRow = context.makeTabRow(tabs: tabs, chartTabs: [.overview], rangeMode: .chartRange(selected: range))
 
-        let ansPriceSuffix = rawPrimaryPx.map { " @ \(KeelFormat.price($0))" } ?? ""
+        let ansPriceSuffix = rawPrimaryPx.map { " @ \(KeelFormat.price($0, isOption: order.contract.kind == .option))" } ?? ""
         let head = context.makeHead(
             eyebrowBold: sym,
             eyebrowMuted: companyName,
@@ -657,7 +657,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "fill",
                     price: execution.price,
-                    priceText: KeelFormat.price(execution.price),
+                    priceText: KeelFormat.price(execution.price, isOption: isOption),
                     tone: isSold ? .down : .up,
                     label: "\(verb) \u{00D7} \(KeelFormat.quantity(execution.quantity))",
                     line2: "\(PeekStageBuilder.awayText(price: execution.price, from: lastPx)) \u{00B7} \(execution.venue)",
@@ -684,7 +684,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "avg",
                     price: pos.averagePrice,
-                    priceText: KeelFormat.averagePrice(pos.averagePrice),
+                    priceText: KeelFormat.averagePrice(pos.averagePrice, isOption: pos.contract.kind == .option),
                     tone: .avg,
                     label: "Average cost",
                     line2: "\(PeekStageBuilder.awayText(price: pos.averagePrice, from: lastPx)) \u{00B7} held \(KeelFormat.quantity(heldNow))"
@@ -724,7 +724,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let realizedFact: PeekFactRowViewModel
         if let realized = execution.realizedPnL {
             let tip = (matchingPos != nil && !isOption)
-                ? "Against the average cost \(KeelFormat.averagePrice(matchingPos?.averagePrice)), after commission"
+                ? "Against the average cost \(KeelFormat.averagePrice(matchingPos?.averagePrice, isOption: isOption)), after commission"
                 : "Against the average cost, after commission"
             realizedFact = PeekStageBuilder.signedFact(
                 id: "f-real",
@@ -748,7 +748,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             sixthFact = PeekStageBuilder.textFact(
                 id: "f-undthen",
                 label: "\(sym) then",
-                value: KeelFormat.price(markerPrice),
+                value: KeelFormat.price(markerPrice, isOption: isOption),
                 tooltip: "The underlying\u{2019}s price at \(whenText)"
             )
         } else if !isPastTradeDate {
@@ -759,7 +759,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 high: q.high ?? .nan,
                 at: execution.price,
                 decimals: dp,
-                tooltip: "The dot is the fill, \(KeelFormat.price(execution.price)), not the last"
+                tooltip: "The dot is the fill, \(KeelFormat.price(execution.price, isOption: isOption)), not the last"
             )
         } else {
             let barLo = fillBar5?.low ?? .nan
@@ -803,13 +803,13 @@ public enum PeekOrderAndFillKinds: Sendable {
                         label: "Quantity",
                         value: "\(KeelFormat.quantity(execution.quantity))\(isOption ? (execution.quantity == 1 ? " contract" : " contracts") : " shares")"
                     ),
-                    PeekStageBuilder.textFact(id: "df-px", label: "Price", value: KeelFormat.price(execution.price)),
+                    PeekStageBuilder.textFact(id: "df-px", label: "Price", value: KeelFormat.price(execution.price, isOption: isOption)),
                     PeekStageBuilder.textFact(id: "df-time", label: "Time", value: "\(fillWall.calendarDate.label), \(whenText) ET"),
                     PeekStageBuilder.textFact(
                         id: "df-quote",
                         label: "Quote at fill time",
                         value: context.fillQuotes[execution.id].map {
-                            "\(KeelFormat.price($0.bid)) / \(KeelFormat.price($0.ask))"
+                            "\(KeelFormat.price($0.bid, isOption: isOption)) / \(KeelFormat.price($0.ask, isOption: isOption))"
                         } ?? "\u{2014}",
                         tooltip: "Quote at fill time (to the second): bid / ask, from IB\u{2019}s historical ticks"
                     ),
@@ -839,7 +839,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                     PeekStageBuilder.textFact(
                         id: "dp-avg",
                         label: "Average cost",
-                        value: matchingPos.map { KeelFormat.averagePrice($0.averagePrice) } ?? "None held"
+                        value: matchingPos.map { KeelFormat.averagePrice($0.averagePrice, isOption: isOption) } ?? "None held"
                     ),
                     execution.realizedPnL.map {
                         PeekStageBuilder.signedFact(id: "dp-real", label: "Realized on this fill", value: $0, decimals: 2, riseAndFall: context.riseAndFall)
@@ -907,7 +907,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         )
 
         let avgSuffix = (matchingPos != nil && heldAfter != 0)
-            ? ", average cost \(KeelFormat.averagePrice(matchingPos?.averagePrice))."
+            ? ", average cost \(KeelFormat.averagePrice(matchingPos?.averagePrice, isOption: isOption))."
             : "."
         let footText = "This \(isSold ? "sale" : "buy") left \(KeelFormat.quantity(heldAfter)) \(fillName) held\(avgSuffix)"
 
@@ -917,7 +917,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let head = context.makeHead(
             eyebrowBold: sym,
             eyebrowMuted: companyName,
-            answerValue: "\(verb) \(KeelFormat.quantity(execution.quantity)) @ \(KeelFormat.price(execution.price))",
+            answerValue: "\(verb) \(KeelFormat.quantity(execution.quantity)) @ \(KeelFormat.price(execution.price, isOption: isOption))",
             answerTone: .plain,
             answerWord: wordTime,
             pillText: nil,
@@ -991,7 +991,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let extremeWord = waitedForLower ? "Low" : "High"
         let extremeSuperlative = waitedForLower ? "Lowest" : "Highest"
 
-        let pxClause = orderPx.map { " \(KeelFormat.price($0))" } ?? ""
+        let pxClause = PeekPositionKinds.titlePrice(ord).map { " \(KeelFormat.price($0, isOption: ord.contract.kind == .option))" } ?? ""
         let sentence = "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity)) \(sym), \(typeWord)\(pxClause), \(ord.tif.label.lowercased())."
 
         // The trade date begins the evening before: 8:00 PM, or Sunday 6:00 PM for a Monday.
@@ -1049,7 +1049,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 PeekStageLevelSpec(
                     id: "cancel-px",
                     price: px,
-                    priceText: KeelFormat.price(px),
+                    priceText: KeelFormat.price(px, isOption: ord.contract.kind == .option),
                     tone: isSell ? .down : .up,
                     label: "\(sideWord) \(typeWord) \u{00D7} \(KeelFormat.quantity(ord.totalQuantity))",
                     line2: "\(PeekStageBuilder.awayText(price: px, from: lastPx)) \u{00B7} \(completed.outcome.label.lowercased())",
@@ -1160,7 +1160,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         ]
         if let px = orderPx {
             orderGroupRows.append(
-                PeekStageBuilder.textFact(id: "do-px", label: isStop ? "Stop" : "Limit", value: KeelFormat.price(px))
+                PeekStageBuilder.textFact(id: "do-px", label: isStop ? "Stop" : "Limit", value: KeelFormat.price(px, isOption: ord.contract.kind == .option))
             )
         }
         orderGroupRows.append(PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: ord.tif.label, tooltip: ord.tif.note))
@@ -1213,7 +1213,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let tabs: [PeekTabId] = [.overview, .details]
         let tabRow = context.makeTabRow(tabs: tabs, chartTabs: [.overview], rangeMode: .chartRange(selected: range))
 
-        let ansPxSuffix = orderPx.map { " @ \(KeelFormat.price($0))" } ?? ""
+        let ansPxSuffix = orderPx.map { " @ \(KeelFormat.price($0, isOption: ord.contract.kind == .option))" } ?? ""
         let shortReason = completed.statusText.isEmpty ? "Cancelled" : completed.statusText
         let includeSourceInSay = (shortReason.count + sourceLabel.count) <= 36
         let sayLine = "\(shortReason) \u{00B7} \(whenText)\(includeSourceInSay ? " \u{00B7} \(sourceLabel)" : "")"
@@ -1428,7 +1428,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 return PeekStageBuilder.textFact(
                     id: "df-\(f.id)",
                     label: "\(timePrefix)\(KeelFormat.timeOfDay(minute: fw.minuteOfDay))",
-                    value: "\(verb) \(KeelFormat.quantity(f.quantity)) \(f.contract.displayLabel) @ \(KeelFormat.price(f.price))",
+                    value: "\(verb) \(KeelFormat.quantity(f.quantity)) \(f.contract.displayLabel) @ \(KeelFormat.price(f.price, isOption: f.contract.kind == .option))",
                     tone: f.side == .sell ? .down : .up,
                     riseAndFall: context.riseAndFall,
                     note: noteText,

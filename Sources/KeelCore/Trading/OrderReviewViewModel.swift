@@ -161,14 +161,17 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     let quoteAtReview: Quote?
     let heldAtReview: Decimal
     /// Orders that go when a position is closed.
-    let cancelledOrders: [Order]
+    private(set) var cancelledOrders: [Order]
+    private let cancelledAtReview: [Order]
     /// The user's other working orders on this contract.
-    let otherOrders: [Order]
+    private(set) var otherOrders: [Order]
     /// Orders of another program on the contract of a closing order: Keel cannot cancel them, so they go on working.
-    let ordersElsewhere: [Order]
+    private(set) var ordersElsewhere: [Order]
     /// A closing order for the same position is at work already.
-    let hasClosingOrder: Bool
+    private(set) var hasClosingOrder: Bool
     let hasAttachedOrders: Bool
+    /// Which orders are Keel's own.
+    private let clientId: Int
 
     private init(
         kind: OrderReviewKind,
@@ -180,7 +183,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         otherOrders: [Order] = [],
         ordersElsewhere: [Order] = [],
         hasClosingOrder: Bool = false,
-        hasAttachedOrders: Bool = false
+        hasAttachedOrders: Bool = false,
+        clientId: Int = 0
     ) {
         self.kind = kind
         self.environment = environment
@@ -191,6 +195,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         self.liveQuote = environment.quote
         self.heldAtReview = environment.heldQuantity
         self.cancelledOrders = cancelledOrders
+        self.cancelledAtReview = cancelledOrders
+        self.clientId = clientId
         self.otherOrders = otherOrders
         self.ordersElsewhere = ordersElsewhere
         self.hasClosingOrder = hasClosingOrder
@@ -224,7 +230,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             otherOrders: others,
             hasAttachedOrders: ticket.modifiedOrder.map { order in
                 workingOrders.contains { $0.parentId == order.orderId && order.orderId != 0 && isLive($0) }
-            } ?? false
+            } ?? false,
+            clientId: clientId
         )
     }
 
@@ -290,7 +297,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             cancelledOrders: cancelled,
             otherOrders: competing(live.filter { !cancelled.contains($0) }, contractId: ticket.draft.contract.id, reviewed: nil),
             ordersElsewhere: live.filter { !$0.isPlacedByKeel(clientId: clientId) },
-            hasClosingOrder: isClosing(ticket.draft.contract, in: workingOrders)
+            hasClosingOrder: isClosing(ticket.draft.contract, in: workingOrders),
+            clientId: clientId
         )
     }
 
@@ -418,6 +426,40 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         environment.localizer = newEnvironment.localizer
         arming.tradingBlockedReason = environment.gate.isAllowed ? nil : environment.gate.reason
         arming.problems = staleReason(held: newEnvironment.heldQuantity, workingOrders: workingOrders).map { [$0] } ?? []
+        if let workingOrders { compare(with: workingOrders) }
+    }
+
+    /// Orders come and go while the review is open, also from other programs. One that can fill beside this order gets its line, with
+    /// the box to tick; one that is gone takes its line along, and Keel does not cancel it any more. A line that stays as it was
+    /// keeps its tick.
+    private mutating func compare(with workingOrders: [Order]) {
+        guard kind == .close || kind == .place || kind == .modify, !arming.isSending, !isAnswerUnknown else { return }
+        // The stop of a trailing order moves with the market: as large as before, it is the same one, in the same words. Another order
+        // with a new price or size is named anew.
+        func words(_ order: Order) -> [String] {
+            [KeelFormat.quantity(order.remainingQuantity), order.orderType.hasPrefix("TRAIL") ? "" : title(of: order)]
+        }
+        func same(_ orders: [Order], as earlier: [Order]) -> [Order] {
+            orders.map { order in earlier.first { $0.id == order.id && words($0) == words(order) } ?? order }
+        }
+        let live = workingOrders.filter { $0.contract.id == environment.contract.id && Self.isLive($0) }
+        let cancelled = same(cancelledAtReview.compactMap { order in live.first { $0.id == order.id } }, as: cancelledAtReview)
+        let beside = live.filter { order in !cancelled.contains { $0.id == order.id } }
+        let others = same(
+            Self.competing(beside, contractId: environment.contract.id, reviewed: ticket?.modifiedOrder), as: otherOrders
+        )
+        let elsewhere = kind == .close ? same(live.filter { !$0.isPlacedByKeel(clientId: clientId) }, as: ordersElsewhere) : []
+        let isClosing = kind == .close && Self.isClosing(environment.contract, in: workingOrders)
+        guard cancelled != cancelledOrders || others != otherOrders || elsewhere != ordersElsewhere
+            || isClosing != hasClosingOrder else { return }
+        cancelledOrders = cancelled
+        otherOrders = others
+        ordersElsewhere = elsewhere
+        hasClosingOrder = isClosing
+        let ticked = arming.warnings.filter { arming.tickedWarningIds.contains($0.id) }
+        let warnings = makeWarnings() + arming.warnings.filter { $0.id == Self.previewWarningId }
+        arming.warnings = warnings
+        arming.tickedWarningIds = Set(warnings.filter(ticked.contains).map(\.id))
     }
 
     /// Why the order in the sheet no longer fits the account.
@@ -825,7 +867,9 @@ extension OrderReviewViewModel {
     /// Lines below the sentence: what is sent along, cancelled or realized with the order.
     public var notes: [String] {
         var notes: [String] = []
-        if kind == .place, let attached = attachedOrdersText { notes.append(attached) }
+        if kind == .place, let attached = attachedOrdersText {
+            notes.append(ticket?.withStopLimitNote(attached) ?? attached)
+        }
         if kind == .place, let outcome = outcomeText { notes.append(outcome) }
         if !cancelledOrders.isEmpty {
             notes.append(t("review.cancels", cancelledOrders.map { order in

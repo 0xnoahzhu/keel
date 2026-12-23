@@ -1420,6 +1420,10 @@ extension MainWindowController: KeyRouterOwner {
         }
     }
 
+    func isOnPageForKeys(_ view: NSView) -> Bool {
+        view.isDescendant(of: portfolioPageViewController.view) || view.isDescendant(of: peekContainerController.view)
+    }
+
     var pageViewForKeys: NSView? {
         let navigation = store.navigation
         switch navigation.page {

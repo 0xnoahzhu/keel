@@ -71,7 +71,7 @@ extension Order {
         let isTrailing = before.orderType.hasPrefix("TRAIL")
         var parts: [(Order) -> AnyHashable?] = []
         if patch.quantity != nil { parts.append { $0.totalQuantity } }
-        if patch.limitPrice != nil || patch.priceCap != nil, !isTrailing { parts.append { $0.limitPrice } }
+        if patch.limitPrice != nil || patch.priceCap != nil || patch.removesPriceCap, !isTrailing { parts.append { $0.limitPrice } }
         if patch.limitPrice != nil || patch.stopPrice != nil || patch.triggerPrice != nil || patch.offsetValue != nil, !isTrailing {
             parts += [{ $0.auxPrice }, { $0.percentOffset }]
         }

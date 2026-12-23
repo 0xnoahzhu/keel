@@ -18,6 +18,9 @@ public struct SentOrderNote: Sendable, Hashable {
     public let sentence: String
     public private(set) var fate: Fate = .working
 
+    /// Its price is that of an option contract.
+    private var isOption = false
+
     public init(orderId: String, sentence: String) {
         self.orderId = orderId
         self.sentence = sentence
@@ -26,6 +29,7 @@ public struct SentOrderNote: Sendable, Hashable {
     /// Takes the order as IBKR has it now. What ended does not start again, but a reason may still come.
     public mutating func follow(open: [Order], completed: [CompletedOrder], update: Order? = nil) {
         if let ended = completed.first(where: { $0.order.id == orderId }) {
+            isOption = ended.order.contract.kind == .option
             let words = [reasonSoFar, ended.order.rejectReason, ended.statusText].compactMap(\.self).first { !$0.isEmpty }
             switch ended.outcome {
             case .filled: fate = .filled(price: ended.order.averageFillPrice)
@@ -36,6 +40,7 @@ public struct SentOrderNote: Sendable, Hashable {
             return
         }
         guard let order = update?.id == orderId ? update : open.first(where: { $0.id == orderId }) else { return }
+        isOption = order.contract.kind == .option
         switch order.status {
         case .filled: fate = .filled(price: order.averageFillPrice)
         case .cancelled, .apiCancelled: fate = .cancelled
@@ -57,7 +62,7 @@ public struct SentOrderNote: Sendable, Hashable {
     public func text(_ localizer: Localizer) -> String {
         switch fate {
         case .working: return localizer.format("review.sent", sentence)
-        case .filled(let price?): return localizer.format("review.sent.filledAt", KeelFormat.price(price), sentence)
+        case .filled(let price?): return localizer.format("review.sent.filledAt", KeelFormat.price(price, isOption: isOption), sentence)
         case .filled(nil): return localizer.format("review.sent.filled", sentence)
         case .cancelled: return localizer.format("review.sent.cancelled", sentence)
         case .expired: return localizer.format("review.sent.expired", sentence)

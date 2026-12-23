@@ -15,6 +15,26 @@ struct PriceFormatTests {
         #expect(KeelFormat.price(value) == text)
     }
 
+    /// The option chain has always written them so; Portfolio, the preview and the order window said 0.4500 (`PLAN.md` G06).
+    @Test("An option has two decimals below a dollar too, and more only when its price has more", arguments: [
+        (0.45, "0.45"), (0.05, "0.05"), (0.455, "0.455"), (0.4567, "0.4567"), (4.55, "4.55"), (4.555, "4.555"), (0.1 + 0.2, "0.30"), (0, "0.00")
+    ])
+    func option(value: Double, text: String) {
+        #expect(KeelFormat.price(value, isOption: true) == text)
+        #expect(value > 1 || KeelFormat.averagePrice(value, isOption: true) == text)
+    }
+
+    @Test("Title, sentence and warnings of an order for an option below a dollar")
+    func optionWords() throws {
+        let contract = try Contract.option(underlying: "PNNY", expiry: "20270115", strike: 5, right: .call)
+        let order = try Order(
+            orderId: 8, contract: contract, side: .sell, orderType: "STP LMT", totalQuantity: 3, limitPrice: 0.4, auxPrice: 0.45, tif: .gtc
+        )
+        let words = OrderDescriber.describe(order, context: context)
+        #expect(words.title == "Sell stop limit 0.40")
+        #expect(words.sentence.contains("stop 0.45, then limit 0.40"), "\(words.sentence)")
+    }
+
     @Test("What is not known is a dash")
     func unknown() {
         for text in [KeelFormat.price(nil), KeelFormat.price(.nan), KeelFormat.averagePrice(.infinity), KeelFormat.priceDistance(nil)] {

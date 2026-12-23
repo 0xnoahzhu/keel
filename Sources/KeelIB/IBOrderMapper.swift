@@ -393,6 +393,7 @@ public enum IBOrderMapper {
         }
         let changesPrice = patch.limitPrice != nil || patch.stopPrice != nil || patch.triggerPrice != nil || patch.trailing != nil
             || patch.initialStop != nil || patch.limitPriceOffset != nil || patch.offsetValue != nil || patch.priceCap != nil
+            || patch.removesPriceCap
         if marketPricedTypes.contains(type), changesPrice {
             throw refuse("The market sets this order\u{2019}s price: only its quantity can change here.")
         }
@@ -416,7 +417,12 @@ public enum IBOrderMapper {
             if let trigger = patch.triggerPrice ?? patch.stopPrice { changed.auxPrice = try positive(trigger, "trigger price") }
             if type == "LIT", let limit = patch.limitPrice { changed.lmtPrice = try positive(limit, "limit price") }
         case "MIDPRICE", "REL":
-            if let cap = patch.priceCap ?? patch.limitPrice { changed.lmtPrice = try positive(cap, "price cap") }
+            if patch.removesPriceCap {
+                // As a new order without a cap is sent.
+                changed.lmtPrice = nil
+            } else if let cap = patch.priceCap ?? patch.limitPrice {
+                changed.lmtPrice = try positive(cap, "price cap")
+            }
             if type == "REL", let offset = patch.offsetValue {
                 if hasPercentOffset {
                     changed.percentOffset = IBOrderOffsetConvention.wireRelativePercentOffset(

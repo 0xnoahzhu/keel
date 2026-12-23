@@ -501,6 +501,8 @@ public enum OrderDescriber: Sendable {
         let whyHeld: String?
         let rejectReason: String?
         let levels: OrderLevels
+
+        var isOption: Bool { contract.kind == .option }
     }
 
     private static func descriptorInput(
@@ -784,7 +786,7 @@ public enum OrderDescriber: Sendable {
             input.goodAfterTime.flatMap { $0.isEmpty ? nil : "not before \($0) ET" },
             input.displaySize.flatMap { $0 > 0 ? "showing only \(KeelFormat.integer($0))" : nil },
             input.adjustment?.complete.map {
-                "the stop moves to \(KeelFormat.price($0.stop)) once the price reaches \(KeelFormat.price($0.trigger))"
+                "the stop moves to \(KeelFormat.price($0.stop, isOption: input.isOption)) once the price reaches \(KeelFormat.price($0.trigger, isOption: input.isOption))"
             }
         ].compactMap(\.self)
         sentenceParts += onlyParts
@@ -886,7 +888,7 @@ public enum OrderDescriber: Sendable {
         } else if let waitingSessionChoice {
             stateNote = "Waits for \(schedule.nextOpenPhrase(for: waitingSessionChoice, from: context.now))"
         } else if input.status == .preSubmitted, let waitPrice {
-            stateNote = "Working \u{00B7} held at IB until \(KeelFormat.price(waitPrice)) trades"
+            stateNote = "Working \u{00B7} held at IB until \(KeelFormat.price(waitPrice, isOption: input.isOption)) trades"
         } else {
             stateNote = stateLabel
         }
@@ -906,7 +908,7 @@ public enum OrderDescriber: Sendable {
         default:
             chipPrice = input.limitPrice
         }
-        let chip = chipPrice.map { "\(baseChip) \(KeelFormat.price($0))" } ?? baseChip
+        let chip = chipPrice.map { "\(baseChip) \(KeelFormat.price($0, isOption: input.isOption))" } ?? baseChip
         let tileFoot = formatTileFootLabel(input)
 
         return OrderDescription(
@@ -929,21 +931,21 @@ public enum OrderDescriber: Sendable {
         let buy = input.side == .buy
         guard let entryId = input.menuEntryId else {
             if let px = input.limitPrice ?? input.stopPrice {
-                return "\(input.orderType.lowercased()) \(KeelFormat.price(px))"
+                return "\(input.orderType.lowercased()) \(KeelFormat.price(px, isOption: input.isOption))"
             }
             return input.orderType.lowercased()
         }
 
         let capClause: String
         if let cap = input.priceCap, cap > 0 {
-            capClause = ", at \(buy ? "most" : "least") \(KeelFormat.price(cap))"
+            capClause = ", at \(buy ? "most" : "least") \(KeelFormat.price(cap, isOption: input.isOption))"
         } else {
             capClause = ""
         }
 
         switch entryId {
         case .limit:
-            return "limit \(KeelFormat.price(input.limitPrice ?? input.levels.referencePrice))"
+            return "limit \(KeelFormat.price(input.limitPrice ?? input.levels.referencePrice, isOption: input.isOption))"
         case .market:
             return "market"
         case .marketToLimit:
@@ -951,33 +953,33 @@ public enum OrderDescriber: Sendable {
         case .midPrice:
             return "at the midpoint\(capClause)"
         case .stop:
-            return "stop \(KeelFormat.price(input.stopPrice ?? input.levels.referencePrice))"
+            return "stop \(KeelFormat.price(input.stopPrice ?? input.levels.referencePrice, isOption: input.isOption))"
         case .stopLimit:
-            return "stop \(KeelFormat.price(input.stopPrice ?? 0)), then limit \(KeelFormat.price(input.limitPrice ?? 0))"
+            return "stop \(KeelFormat.price(input.stopPrice ?? 0, isOption: input.isOption)), then limit \(KeelFormat.price(input.limitPrice ?? 0, isOption: input.isOption))"
         case .trailingStop:
             let tr = formatTrailingDistance(input.trailing)
-            let nowSuffix = input.initialStop.map { " (now \(KeelFormat.price($0)))" } ?? ""
+            let nowSuffix = input.initialStop.map { " (now \(KeelFormat.price($0, isOption: input.isOption)))" } ?? ""
             return "trailing stop \(tr) behind\(nowSuffix)"
         case .trailingStopLimit:
             let tr = formatTrailingDistance(input.trailing)
-            let nowSuffix = input.initialStop.map { " (now \(KeelFormat.price($0)))" } ?? ""
+            let nowSuffix = input.initialStop.map { " (now \(KeelFormat.price($0, isOption: input.isOption)))" } ?? ""
             return "trailing stop \(tr) behind\(nowSuffix), then limit \(KeelFormat.priceDistance(input.limitOffset ?? 0)) past the stop"
         case .trailingMarketIfTouched:
             let tr = formatTrailingDistance(input.trailing)
-            let nowSuffix = input.initialStop.map { " (trigger now \(KeelFormat.price($0)))" } ?? ""
+            let nowSuffix = input.initialStop.map { " (trigger now \(KeelFormat.price($0, isOption: input.isOption)))" } ?? ""
             return "trailing market if touched \(tr)\(nowSuffix)"
         case .marketIfTouched:
-            return "market if touched \(KeelFormat.price(input.triggerPrice ?? 0))"
+            return "market if touched \(KeelFormat.price(input.triggerPrice ?? 0, isOption: input.isOption))"
         case .limitIfTouched:
-            return "limit if touched \(KeelFormat.price(input.triggerPrice ?? 0)), then limit \(KeelFormat.price(input.limitPrice ?? 0))"
+            return "limit if touched \(KeelFormat.price(input.triggerPrice ?? 0, isOption: input.isOption)), then limit \(KeelFormat.price(input.limitPrice ?? 0, isOption: input.isOption))"
         case .marketOnOpen:
             return "market on open"
         case .limitOnOpen:
-            return "limit on open \(KeelFormat.price(input.limitPrice ?? 0))"
+            return "limit on open \(KeelFormat.price(input.limitPrice ?? 0, isOption: input.isOption))"
         case .marketOnClose:
             return "market on close"
         case .limitOnClose:
-            return "limit on close \(KeelFormat.price(input.limitPrice ?? 0))"
+            return "limit on close \(KeelFormat.price(input.limitPrice ?? 0, isOption: input.isOption))"
         case .relative:
             let offText = formatOffset(value: input.offsetValue, mode: input.offsetMode, allowPercent: true)
             let op = buy ? "bid +" : "ask \(KeelFormat.minusSign)"
@@ -1007,13 +1009,13 @@ public enum OrderDescriber: Sendable {
         }
         switch entryId {
         case .limit:
-            return "limit \(KeelFormat.price(input.limitPrice ?? input.levels.referencePrice))"
+            return "limit \(KeelFormat.price(input.limitPrice ?? input.levels.referencePrice, isOption: input.isOption))"
         case .market:
             return "market"
         case .stop:
-            return "stop \(KeelFormat.price(input.stopPrice ?? input.levels.referencePrice))"
+            return "stop \(KeelFormat.price(input.stopPrice ?? input.levels.referencePrice, isOption: input.isOption))"
         case .stopLimit:
-            return "stop limit \(KeelFormat.price(input.limitPrice ?? input.levels.referencePrice))"
+            return "stop limit \(KeelFormat.price(input.limitPrice ?? input.levels.referencePrice, isOption: input.isOption))"
         case .trailingStop:
             return "trailing stop \(formatTrailingDistance(input.trailing))"
         default:
@@ -1026,17 +1028,17 @@ public enum OrderDescriber: Sendable {
         switch entryId {
         case .stop, .stopLimit, .trailingStop, .trailingStopLimit:
             let lvl = input.stopPrice ?? input.initialStop ?? input.levels.referencePrice
-            return "Stop \(KeelFormat.price(lvl))"
+            return "Stop \(KeelFormat.price(lvl, isOption: input.isOption))"
         case .marketIfTouched, .limitIfTouched, .trailingMarketIfTouched:
             let lvl = input.triggerPrice ?? input.initialStop ?? input.levels.referencePrice
-            return "Trigger \(KeelFormat.price(lvl))"
+            return "Trigger \(KeelFormat.price(lvl, isOption: input.isOption))"
         case .relative:
             let off = formatOffset(value: input.offsetValue, mode: input.offsetMode, allowPercent: true)
             return "Relative \u{00B7} \(input.side == .buy ? "bid +" : "ask \(KeelFormat.minusSign)") \(off)"
         case .marketOnClose:
             return "At the close"
         case .limitOnClose:
-            return "Limit on close \(KeelFormat.price(input.limitPrice ?? 0))"
+            return "Limit on close \(KeelFormat.price(input.limitPrice ?? 0, isOption: input.isOption))"
         case .marketOnOpen, .limitOnOpen:
             return "At the open"
         case .midPrice:
@@ -1046,7 +1048,7 @@ public enum OrderDescriber: Sendable {
         case .snapToMarket:
             return "Snap to market"
         case .limit:
-            return "Limit \(KeelFormat.price(input.limitPrice ?? input.levels.referencePrice))"
+            return "Limit \(KeelFormat.price(input.limitPrice ?? input.levels.referencePrice, isOption: input.isOption))"
         case .market, .marketToLimit:
             return entryId.entry.label
         }
@@ -1083,20 +1085,20 @@ public enum OrderDescriber: Sendable {
             let diff = price - last
             let pct = abs(diff / last) * 100.0
             let dir = diff >= 0 ? "above" : "below"
-            return "\(KeelFormat.decimal(pct, decimals: 1)) % \(dir) the last price (\(KeelFormat.price(last)))"
+            return "\(KeelFormat.decimal(pct, decimals: 1)) % \(dir) the last price (\(KeelFormat.price(last, isOption: isOpt)))"
         }
 
         func priceWithDistance(_ price: Double) -> String {
             if let away = awayFromLast(price) {
-                return "\(KeelFormat.price(price)), \(away)"
+                return "\(KeelFormat.price(price, isOption: isOpt)), \(away)"
             }
-            return KeelFormat.price(price)
+            return KeelFormat.price(price, isOption: isOpt)
         }
 
         let triggerDefaultText = isOpt
             ? "Double bid/ask (IBKR default for options)"
             : "Last (IBKR default for stocks)"
-        let capText = levels.cap.map { KeelFormat.price($0) } ?? "None"
+        let capText = levels.cap.map { KeelFormat.price($0, isOption: isOpt) } ?? "None"
         let trailText = formatTrailingDistance(input.trailing)
 
         switch entryId {
@@ -1104,7 +1106,7 @@ public enum OrderDescriber: Sendable {
             break
         case .marketToLimit:
             let near = buy ? (q?.ask ?? levels.referencePrice) : (q?.bid ?? levels.referencePrice)
-            addRow("Now", "about \(KeelFormat.price(near)) (\(buy ? "the ask" : "the bid"))")
+            addRow("Now", "about \(KeelFormat.price(near, isOption: isOpt)) (\(buy ? "the ask" : "the bid"))")
             addRow("Then", "what does not fill at once waits as a limit at its first price")
         case .midPrice:
             if let mid = levels.midpoint {
@@ -1120,18 +1122,18 @@ public enum OrderDescriber: Sendable {
             let stp = levels.stop ?? input.stopPrice ?? 0
             let lmt = levels.limit ?? input.limitPrice ?? 0
             addRow("Stop", priceWithDistance(stp))
-            addRow("Then", "a limit order at \(KeelFormat.price(lmt))")
+            addRow("Then", "a limit order at \(KeelFormat.price(lmt, isOption: isOpt))")
             addRow("Triggers on", triggerDefaultText)
         case .trailingStop, .trailingStopLimit:
             let stp = levels.start ?? input.initialStop ?? 0
-            addRow("Stop now", "\(KeelFormat.price(stp)), \(trailText) behind")
+            addRow("Stop now", "\(KeelFormat.price(stp, isOption: isOpt)), \(trailText) behind")
             addRow("Moves", buy ? "down with the price, never up" : "up with the price, never down")
             if entryId == .trailingStop {
                 addRow("Then", "a market order")
             } else {
                 let lmtOff = input.limitOffset ?? 0
                 let lmtNow = levels.limit ?? (stp + (buy ? lmtOff : -lmtOff))
-                addRow("Then", "a limit order \(KeelFormat.priceDistance(lmtOff)) past the stop (\(KeelFormat.price(lmtNow)) now)")
+                addRow("Then", "a limit order \(KeelFormat.priceDistance(lmtOff)) past the stop (\(KeelFormat.price(lmtNow, isOption: isOpt)) now)")
             }
         case .trailingMarketIfTouched:
             let trg = levels.start ?? input.initialStop ?? 0
@@ -1141,7 +1143,7 @@ public enum OrderDescriber: Sendable {
             } else {
                 dir = buy ? "below" : "above"
             }
-            addRow("Trigger now", "\(KeelFormat.price(trg)), \(trailText) \(dir)")
+            addRow("Trigger now", "\(KeelFormat.price(trg, isOption: isOpt)), \(trailText) \(dir)")
             addRow("Moves", buy ? "up with the price, never down" : "down with the price, never up")
             addRow("Then", "a market order")
         case .marketIfTouched:
@@ -1151,14 +1153,14 @@ public enum OrderDescriber: Sendable {
         case .limitIfTouched:
             let trg = levels.trigger ?? input.triggerPrice ?? 0
             let lmt = levels.limit ?? input.limitPrice ?? 0
-            addRow("Trigger", KeelFormat.price(trg))
-            addRow("Then", "a limit order at \(KeelFormat.price(lmt))")
+            addRow("Trigger", KeelFormat.price(trg, isOption: isOpt))
+            addRow("Then", "a limit order at \(KeelFormat.price(lmt, isOption: isOpt))")
         case .marketOnOpen, .limitOnOpen:
             if let au = auctionTiming(for: entryId, now: context.now, schedule: schedule) {
                 addRow("Auction", "opening, \(au.timeLabel) ET, \(au.dayLabel.replacingOccurrences(of: ",", with: ""))")
             }
             if entryId == .limitOnOpen, let lmt = input.limitPrice {
-                addRow("Limit", KeelFormat.price(lmt))
+                addRow("Limit", KeelFormat.price(lmt, isOption: isOpt))
             }
         case .marketOnClose, .limitOnClose:
             if let au = auctionTiming(for: entryId, now: context.now, schedule: schedule) {
@@ -1166,7 +1168,7 @@ public enum OrderDescriber: Sendable {
                 addRow("Auction", "closing, \(au.timeLabel) ET \(dayPart)")
             }
             if entryId == .limitOnClose, let lmt = input.limitPrice {
-                addRow("Limit", KeelFormat.price(lmt))
+                addRow("Limit", KeelFormat.price(lmt, isOption: isOpt))
             }
         case .relative:
             let offText = (input.offsetMode == .percent)
@@ -1182,14 +1184,14 @@ public enum OrderDescriber: Sendable {
                 }
                 addRow(
                     "Now",
-                    "\(KeelFormat.price(peg)) (\(buy ? "bid" : "ask") \(KeelFormat.price(base)) \(buy ? "+" : KeelFormat.minusSign) \(offText)\(stepNote))"
+                    "\(KeelFormat.price(peg, isOption: isOpt)) (\(buy ? "bid" : "ask") \(KeelFormat.price(base, isOption: isOpt)) \(buy ? "+" : KeelFormat.minusSign) \(offText)\(stepNote))"
                 )
             }
             addRow("Moves", "with the \(buy ? "bid" : "ask")")
             addRow("Price cap", capText)
         case .snapToMidpoint, .snapToMarket:
             if let peg = levels.peg {
-                addRow("Set at", "about \(KeelFormat.price(peg)) when IB receives it, then it does not move")
+                addRow("Set at", "about \(KeelFormat.price(peg, isOption: isOpt)) when IB receives it, then it does not move")
             }
         }
 
@@ -1367,7 +1369,7 @@ public enum OrderDescriber: Sendable {
                 out.append(
                     ReviewWarning(
                         id: "W4",
-                        text: "The trigger \(KeelFormat.price(trg)) is already reached (last \(KeelFormat.price(last))): this becomes a \(kindWord) order at once.",
+                        text: "The trigger \(KeelFormat.price(trg, isOption: isOpt)) is already reached (last \(KeelFormat.price(last, isOption: isOpt))): this becomes a \(kindWord) order at once.",
                         mustTick: entryId == .marketIfTouched
                     )
                 )
@@ -1383,7 +1385,7 @@ public enum OrderDescriber: Sendable {
                     out.append(
                         ReviewWarning(
                             id: "W5",
-                            text: "The limit \(KeelFormat.price(lmt)) is \(dir) the \(anchorName) \(KeelFormat.price(anchor)): after the trigger it fills only if the price comes back to \(KeelFormat.price(lmt)).",
+                            text: "The limit \(KeelFormat.price(lmt, isOption: isOpt)) is \(dir) the \(anchorName) \(KeelFormat.price(anchor, isOption: isOpt)): after the trigger it fills only if the price comes back to \(KeelFormat.price(lmt, isOption: isOpt)).",
                             mustTick: false
                         )
                     )
@@ -1404,7 +1406,7 @@ public enum OrderDescriber: Sendable {
                 if entryId == .relative {
                     benchmark = buy ? quoteAtReview.bid : quoteAtReview.ask
                     benchmarkWords = buy ? "the bid" : "the ask"
-                    benchmarkDecimals = KeelFormat.priceDecimals(benchmark)
+                    benchmarkDecimals = KeelFormat.priceDecimals(benchmark, isOption: isOpt)
                 } else {
                     benchmarkDecimals = midpointDecimals(quoteAtReview.midpoint)
                     benchmark = quoteAtReview.midpoint.map { OrderPriceGrid.cleanDecimal($0, decimals: benchmarkDecimals) }
@@ -1416,7 +1418,7 @@ public enum OrderDescriber: Sendable {
                     out.append(
                         ReviewWarning(
                             id: "W8",
-                            text: "The price cap \(KeelFormat.price(cap)) is \(sideDir) \(benchmarkWords) (\(KeelFormat.decimal(benchmark, decimals: benchmarkDecimals))): it waits until \(benchmarkWords) \(moveVerb) to it.",
+                            text: "The price cap \(KeelFormat.price(cap, isOption: isOpt)) is \(sideDir) \(benchmarkWords) (\(KeelFormat.decimal(benchmark, decimals: benchmarkDecimals))): it waits until \(benchmarkWords) \(moveVerb) to it.",
                             mustTick: false
                         )
                     )

@@ -381,13 +381,12 @@ extension KeelStore {
         market.setNeeds(needs, for: .orderWindow)
     }
 
-    private func orderChartSeries(of underlying: Contract) -> (key: MarketBarSeriesKey, count: Int, isOneDay: Bool) {
+    private func orderChartSeries(of underlying: Contract) -> (key: MarketBarSeriesKey, count: Int) {
         let spec = ChartIntervalCatalog.spec(for: trading.orderChartIntervalId)
         let isIntraday = spec.barInterval.isIntraday
         let moment = replayEngine.moment
         let isReplaying = replayEngine.isReplaying
-        // Without a number of its own the chart shows one trade date.
-        let isOneDay = isIntraday && spec.defaultIntradayBarCount == nil
+        // More than fit into the small chart, in every interval: the averages need some before the first candle on show.
         let day = 86_400 / max(60, spec.barInterval.durationSeconds ?? 300)
         return (
             MarketBarSeriesKey(
@@ -397,8 +396,7 @@ extension KeelStore {
                 isLive: !isReplaying,
                 tradeDate: isReplaying ? moment.tradeDate : nil
             ),
-            isOneDay ? day : (spec.defaultIntradayBarCount ?? 252),
-            isOneDay
+            isIntraday ? max(288, day) : 252
         )
     }
 
@@ -408,7 +406,13 @@ extension KeelStore {
         syncOrderWindowNeeds()
     }
 
-    /// The bars of the small chart: those of one trade date, up to the moment that is replayed.
+    /// How many candles the small chart shows on `plotWidth` points: a candle is as wide as on Trade.
+    public func orderChartBarCount(plotWidth: Double) -> Int {
+        let interval = ChartIntervalCatalog.spec(for: trading.orderChartIntervalId).barInterval
+        return Self.fittingBarCount(plotWidth: max(0, plotWidth), interval: interval, zoomLevel: 0)
+    }
+
+    /// The bars that are known for the small chart, up to the moment that is replayed. It shows the last of them.
     public func orderChartBars(of underlying: Contract) -> MarketReading<[Bar]> {
         let series = orderChartSeries(of: underlying)
         var reading = market.bars(series.key)
@@ -428,11 +432,6 @@ extension KeelStore {
                 regularHoursOnly: !series.key.extendedHours && series.key.interval.isIntraday,
                 schedule: market.facts(underlying).value?.schedule ?? .usEquities
             )
-        }
-        if series.isOneDay, let newest = bars.last {
-            let schedule = market.facts(underlying).value?.schedule ?? .usEquities
-            let day = schedule.tradeDate(at: newest.timestamp)
-            bars = Array(bars.drop { schedule.tradeDate(at: $0.timestamp) != day })
         }
         return .ready(Array(bars.suffix(series.count)), asOf: asOf)
     }

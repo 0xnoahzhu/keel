@@ -170,6 +170,12 @@ public final class OrderWindowSheetController: NSViewController {
         }
     }
 
+    /// Where the review says what comes in while it is open; a test listens here.
+    var announceReview: (String) -> Void {
+        get { overlayRootView.announce }
+        set { overlayRootView.announce = newValue }
+    }
+
     /// Programmatically triggers the `[Review…]` button when enabled.
     @discardableResult
     public func triggerReviewButton() -> Bool {
@@ -277,6 +283,7 @@ public final class OrderWindowSheetController: NSViewController {
             isGoodTillDatePopoverOpen = false
             conditionsPopover.isHidden = true
             goodTillDatePopover.isHidden = true
+            overlayRootView.forgetSpokenReview()
             return
         }
 
@@ -899,6 +906,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
     func configureForTicket(ticket: OrderTicketViewModel, localizer: Localizer) {
         isReviewMode = false
+        spokenReview = nil
         formView.isHidden = false
 
         let head = ticket.header
@@ -1051,16 +1059,42 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
         showsConfirmArmingBar = (review.arming.elapsedSeconds < ReviewArmingState.requiredArmingDelaySeconds)
             && review.arming.previewPhase != .refused
-        speakHead(and: reviewStatusText)
+        speak(review)
 
         needsLayout = true  // which also draws what changed
     }
 
     /// The head and the sentence at the foot are drawn, so VoiceOver reads them as the value of the window.
-    private func speakHead(and foot: String) {
+    private func speakHead(and foot: String, lines: [String] = []) {
         let head = [headerSubtitle, lastPriceText, changeOrSpotText, "\(bidTimesAskLabel) \(bidAskValueText)", modeTagText, accountText]
-        setAccessibilityValue((head + [foot]).filter { !$0.isEmpty }.joined(separator: ", "))
+        setAccessibilityValue((head + lines + [foot]).filter { !$0.isEmpty }.joined(separator: ", "))
     }
+
+    /// The review is read when it opens, from the lines that it draws. What comes later, such as the figures of IBKR's preview, is
+    /// said as it comes.
+    private func speak(_ review: OrderReviewViewModel) {
+        let speech = review.speech
+        speakHead(and: reviewStatusText, lines: speech.lines)
+        let earlier = spokenReview
+        spokenReview = speech
+        guard let earlier else { return }
+        let news = speech.news(since: earlier)
+        guard !news.isEmpty else { return }
+        announce(news.joined(separator: ". "))
+    }
+
+    /// What was read of the review that is open; nil while none is.
+    private var spokenReview: OrderReviewSpeech?
+    /// Said by VoiceOver without moving it; a test listens here.
+    lazy var announce: (String) -> Void = { [weak self] text in
+        guard let window = self?.window else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
+            .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue
+        ])
+    }
+
+    /// The next review is read from the start.
+    func forgetSpokenReview() { spokenReview = nil }
 
     // MARK: - Layout & Event Interception
 

@@ -145,7 +145,7 @@ extension KeelStore {
     /// Leaves the change that is being written on its order, where its row and its line on the chart show it. Nothing is sent.
     public func keepChange(of ticket: OrderTicketViewModel) {
         guard let id = ticket.modifiedOrder?.id else { return }
-        let change = PortfolioPendingOrderModification.make(orderId: id, patch: ticket.patch, localizer: localizer)
+        let change = PortfolioPendingOrderModification.make(orderId: id, patch: ticket.patch, isOption: ticket.isOption, localizer: localizer)
         guard change?.patch != portfolioState.pendingModificationsByOrderId[id]?.patch else { return }
         portfolioState.pendingModificationsByOrderId[id] = change
         tradingDidChange()

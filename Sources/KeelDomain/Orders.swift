@@ -835,7 +835,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             }
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -844,7 +844,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [.sending]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -852,7 +852,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [order.hasUnshownCondition ? .unshownCondition : .condition]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -860,7 +860,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [.goodAfterTime(gat)]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -871,7 +871,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [.auction(auctionTiming.kind, wall)]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -885,7 +885,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
                 let causes: [OrderWaitingCause] = [.nextOpen(openWall)]
                 return OrderWaitingReason(
                     causes: causes,
-                    text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+                    text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
                 )
             }
         } else if !choice.covers(currentSession) {
@@ -893,7 +893,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [.nextOpen(openWall)]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
             )
         }
 
@@ -901,19 +901,20 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
             let causes: [OrderWaitingCause] = [.triggerPrice(order.primaryTriggerLevel)]
             return OrderWaitingReason(
                 causes: causes,
-                text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+                text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
             )
         }
 
         let causes: [OrderWaitingCause] = [.other(order.status.rawValue)]
         return OrderWaitingReason(
             causes: causes,
-            text: formatText(for: causes, now: now, schedule: resolvedSchedule)
+            text: formatText(for: causes, isOption: order.contract.kind == .option, now: now, schedule: resolvedSchedule)
         )
     }
 
     private static func formatText(
         for causes: [OrderWaitingCause],
+        isOption: Bool,
         now: Date,
         schedule: SessionSchedule
     ) -> String {
@@ -932,7 +933,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
            causes[0] == .entryFill,
            case .triggerPrice(let px) = causes[1] {
             if let px {
-                return "Waits for the entry to fill, then for its trigger price (\(KeelFormat.price(px)))."
+                return "Waits for the entry to fill, then for its trigger price (\(KeelFormat.price(px, isOption: isOption)))."
             }
             return "Waits for the entry to fill, then for its trigger price."
         }
@@ -943,7 +944,7 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
                 return "Waits for the entry to fill"
             case .triggerPrice(let px):
                 if let px {
-                    return "Waits for its trigger price (\(KeelFormat.price(px)))"
+                    return "Waits for its trigger price (\(KeelFormat.price(px, isOption: isOption)))"
                 }
                 return "Waits for its trigger price"
             case .shortLocate:

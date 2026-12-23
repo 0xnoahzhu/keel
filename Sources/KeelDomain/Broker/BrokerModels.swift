@@ -1888,6 +1888,8 @@ public struct BrokerOrderPatch: Sendable, Hashable, Codable {
     public var offsetValue: Double?
     public var offsetMode: OrderOffsetMode?
     public var priceCap: Double?
+    /// Takes the price cap of a MidPrice or Relative order away. `priceCap` cannot say it: nil there means that the cap stays.
+    public var removesPriceCap = false
     public var tif: TimeInForce?
     public var goodTillDate: String?
     public var tradingHours: TradingHoursChoice?
@@ -1905,12 +1907,14 @@ public struct BrokerOrderPatch: Sendable, Hashable, Codable {
         offsetValue: Double? = nil,
         offsetMode: OrderOffsetMode? = nil,
         priceCap: Double? = nil,
+        removesPriceCap: Bool = false,
         tif: TimeInForce? = nil,
         goodTillDate: String? = nil,
         tradingHours: TradingHoursChoice? = nil,
         displaySize: Int? = nil,
         adjustableStop: OneTimeStopAdjustment? = nil
     ) {
+        self.removesPriceCap = removesPriceCap
         self.quantity = quantity
         self.limitPrice = limitPrice
         self.stopPrice = stopPrice
@@ -1939,6 +1943,7 @@ public struct BrokerOrderPatch: Sendable, Hashable, Codable {
             && offsetValue == nil
             && offsetMode == nil
             && priceCap == nil
+            && !removesPriceCap
             && tif == nil
             && goodTillDate == nil
             && tradingHours == nil

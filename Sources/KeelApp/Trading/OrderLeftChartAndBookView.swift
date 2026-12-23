@@ -200,6 +200,19 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                 )
             }
         }
+        // The last candles, as many as fit at the width that Trade gives them; the ones before them only feed the averages.
+        shownBarCount = store.orderChartBarCount(plotWidth: chartPlotWidth)
+        let averages = (store.settings.showMovingAverages ? [20, 50] : []).map { period in
+            ChartAverageSpec(
+                id: "ma-\(period)", period: period, customValues: Array(KeptIndicators.ma(bars, period: period).suffix(shownBarCount))
+            )
+        }
+        bars = Array(bars.suffix(shownBarCount))
+        // A pinned candle stays the same one while new ones push it to the left.
+        if let pin = pinnedBarIndex, currentBars.indices.contains(pin) {
+            let pinned = currentBars[pin].timestamp
+            pinnedBarIndex = bars.firstIndex { $0.timestamp == pinned }
+        }
         self.currentBars = bars
         self.closeBeforeFirstBar = store.orderChartCloseBefore(bars, of: stockContract)
         if let pin = pinnedBarIndex, !bars.indices.contains(pin) {
@@ -359,7 +372,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             isFrozen: isFrozen,
             isPastSeries: isReplaying,
             showsVisibleExtremes: true,
-            averages: store.settings.showMovingAverages ? [.ma(20), .ma(50)] : [],
+            averages: averages,
             showsVolume: true,
             lines: taggedLines,
             shadedZones: shadedZones,
@@ -445,11 +458,23 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         return orderBookView.triggerRow(isAsk: isAsk, index: row)
     }
 
+    // MARK: - Candles that Fit
+
+    /// How many candles were asked for at the width of the last picture.
+    private var shownBarCount = 0
+    /// The room for candles: the chart less the prices at its right edge (`ChartStyle.order`).
+    private var chartPlotWidth: Double { Double(max(0, bounds.width - 16)) - 54 }
+
     // MARK: - Interval Cycling, Drag Forwarding, & Readout
 
     private func cycleChartInterval() {
         selectedIntervalId = ChartIntervalCatalog.nextTileIntervalId(after: selectedIntervalId)
         lastStoreRef?.setOrderChartInterval(selectedIntervalId)
+        showAgain()
+    }
+
+    /// What was shown last, for another interval or another width.
+    private func showAgain() {
         if let store = lastStoreRef, let contract = lastContract {
             configure(
                 store: store,
@@ -557,6 +582,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         )
         orderBookView.frame = lowerRect
         optionQuoteView.frame = lowerRect
+        if let store = lastStoreRef, store.orderChartBarCount(plotWidth: chartPlotWidth) != shownBarCount { showAgain() }
     }
 
     override public func draw(_ dirtyRect: NSRect) {

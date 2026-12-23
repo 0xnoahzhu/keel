@@ -693,7 +693,7 @@ public enum TicketCalculator: Sendable {
                     if buy ? (v <= last) : (v >= last) {
                         addFieldProblem(
                             "stopPrice",
-                            "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.price(last))), or IBKR rejects it."
+                            "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.price(last, isOption: draft.isOption))), or IBKR rejects it."
                         )
                     }
                 }
@@ -727,7 +727,7 @@ public enum TicketCalculator: Sendable {
                     }
                 case .amount:
                     if let last, last > 0, tr.value >= last {
-                        addFieldProblem("trailing", "The trail must be smaller than the last price (\(KeelFormat.price(last))).")
+                        addFieldProblem("trailing", "The trail must be smaller than the last price (\(KeelFormat.price(last, isOption: draft.isOption))).")
                     } else {
                         trailAmount = round4(tr.value)
                         checkStep("trailing", tr.value)
@@ -749,8 +749,8 @@ public enum TicketCalculator: Sendable {
                         : (buy ? explicitInit <= last : explicitInit >= last)
                     if wrongSide {
                         let msg = isTrailMit
-                            ? "A \(buy ? "buy" : "sell") trigger must start \(buy ? "below" : "above") the market (\(KeelFormat.price(last)))."
-                            : "A \(buy ? "buy" : "sell") trailing stop must start \(buy ? "above" : "below") the market (\(KeelFormat.price(last)))."
+                            ? "A \(buy ? "buy" : "sell") trigger must start \(buy ? "below" : "above") the market (\(KeelFormat.price(last, isOption: draft.isOption)))."
+                            : "A \(buy ? "buy" : "sell") trailing stop must start \(buy ? "above" : "below") the market (\(KeelFormat.price(last, isOption: draft.isOption)))."
                         addFieldProblem("initialStop", msg)
                     }
                 }
@@ -1125,27 +1125,27 @@ public enum TicketCalculator: Sendable {
         switch entryId {
         case .market:
             guard let near else { return "" }
-            return "Fills at the market: about \(KeelFormat.price(near)) now (the \(sideWord))."
+            return "Fills at the market: about \(KeelFormat.price(near, isOption: draft.isOption)) now (the \(sideWord))."
         case .marketToLimit:
             guard let near else { return "" }
-            return "Fills at about \(KeelFormat.price(near)) now (the \(sideWord)); what is left waits as a limit at its first price."
+            return "Fills at about \(KeelFormat.price(near, isOption: draft.isOption)) now (the \(sideWord)); what is left waits as a limit at its first price."
         case .midPrice:
             guard let mid = levels.midpoint else { return "" }
             return "Midpoint now \(KeelFormat.decimal(mid, decimals: 3))."
         case .trailingStop, .trailingStopLimit:
             guard let start = levels.start else { return "" }
             let motion = buy ? "falls with the price and never rises." : "rises with the price and never falls."
-            var line = "Stop now \(KeelFormat.price(start)); it \(motion)"
+            var line = "Stop now \(KeelFormat.price(start, isOption: draft.isOption)); it \(motion)"
             if entryId == .trailingStopLimit, let lim = levels.limit {
                 let delta = KeelFormat.priceDistance(abs(lim - start))
                 let dir = buy ? "over" : "under"
-                line += " Then a limit at \(KeelFormat.price(lim)) (\(delta) \(dir) the stop)."
+                line += " Then a limit at \(KeelFormat.price(lim, isOption: draft.isOption)) (\(delta) \(dir) the stop)."
             }
             return line
         case .trailingMarketIfTouched:
             guard let start = levels.start else { return "" }
             let motion = buy ? "rises with the price and never falls." : "falls with the price and never rises."
-            return "Trigger now \(KeelFormat.price(start)); it \(motion)"
+            return "Trigger now \(KeelFormat.price(start, isOption: draft.isOption)); it \(motion)"
         case .marketOnOpen, .limitOnOpen:
             guard let auction = OrderDescriber.auctionTiming(for: entryId, now: now, schedule: schedule) else {
                 return ""
@@ -1160,17 +1160,17 @@ public enum TicketCalculator: Sendable {
         case .relative:
             guard let peg = levels.peg else { return "" }
             let pegSideWord = buy ? "bid" : "ask"
-            var line = "Price now \(KeelFormat.price(peg)): the \(buy ? "bid plus" : "ask less") \(offText). It moves with the \(pegSideWord)."
+            var line = "Price now \(KeelFormat.price(peg, isOption: draft.isOption)): the \(buy ? "bid plus" : "ask less") \(offText). It moves with the \(pegSideWord)."
             if let cap = levels.cap, (buy ? cap < peg : cap > peg) {
-                line += " Capped at \(KeelFormat.price(cap))."
+                line += " Capped at \(KeelFormat.price(cap, isOption: draft.isOption))."
             }
             return line
         case .snapToMidpoint:
             guard let peg = levels.peg else { return "" }
-            return "Set at about \(KeelFormat.price(peg)) if IB received it now (midpoint \(buy ? "less" : "plus") \(offText))."
+            return "Set at about \(KeelFormat.price(peg, isOption: draft.isOption)) if IB received it now (midpoint \(buy ? "less" : "plus") \(offText))."
         case .snapToMarket:
             guard let peg = levels.peg else { return "" }
-            return "Set at about \(KeelFormat.price(peg)) if IB received it now (the \(sideWord) \(buy ? "less" : "plus") \(offText))."
+            return "Set at about \(KeelFormat.price(peg, isOption: draft.isOption)) if IB received it now (the \(sideWord) \(buy ? "less" : "plus") \(offText))."
         default:
             return ""
         }

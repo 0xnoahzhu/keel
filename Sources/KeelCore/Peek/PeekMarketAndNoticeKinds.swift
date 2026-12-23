@@ -607,9 +607,9 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             PeekStageBuilder.textFact(
                 id: "f-ba",
                 label: "Bid \u{00D7} ask",
-                value: "\(KeelFormat.price(optBid)) \u{00D7} \(KeelFormat.price(optAsk))"
+                value: "\(KeelFormat.price(optBid, isOption: true)) \u{00D7} \(KeelFormat.price(optAsk, isOption: true))"
             ),
-            PeekStageBuilder.textFact(id: "f-last", label: "Last", value: KeelFormat.price(optLast)),
+            PeekStageBuilder.textFact(id: "f-last", label: "Last", value: KeelFormat.price(optLast, isOption: true)),
             PeekStageBuilder.textFact(id: "f-iv", label: "Implied vol.", value: PeekStageBuilder.percentText(optIV)),
             PeekStageBuilder.textFact(
                 id: "f-delta",
@@ -645,9 +645,9 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 id: "g-quote",
                 title: "Contract",
                 rows: [
-                    PeekStageBuilder.textFact(id: "dc-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.price(optBid)) \u{00D7} \(KeelFormat.price(optAsk))"),
+                    PeekStageBuilder.textFact(id: "dc-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.price(optBid, isOption: true)) \u{00D7} \(KeelFormat.price(optAsk, isOption: true))"),
                     PeekStageBuilder.textFact(id: "dc-mid", label: "Mid", value: KeelFormat.decimal(optMid, decimals: 3)),
-                    PeekStageBuilder.textFact(id: "dc-last", label: "Last", value: KeelFormat.price(optLast)),
+                    PeekStageBuilder.textFact(id: "dc-last", label: "Last", value: KeelFormat.price(optLast, isOption: true)),
                     PeekStageBuilder.textFact(id: "dc-cost", label: "Cost of 1 contract", value: KeelFormat.decimal(contractCost, decimals: 2)),
                     PeekStageBuilder.textFact(id: "dc-vol", label: "Volume", value: KeelFormat.integer(optVol)),
                     PeekStageBuilder.textFact(id: "dc-oi", label: "Open interest", value: KeelFormat.integer(optOI))
@@ -726,7 +726,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let head = context.makeHead(
             eyebrowBold: contractTitle,
             eyebrowMuted: companyName,
-            answerValue: KeelFormat.price(optAsk),
+            answerValue: KeelFormat.price(optAsk, isOption: true),
             answerTone: .plain,
             answerWord: "ask",
             pillText: contractCost.isFinite ? "\(KeelFormat.decimal(contractCost, decimals: 2)) a contract" : nil,
@@ -760,7 +760,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             commandBar: cmdBar,
             footer: PeekFooterViewModel(
                 isVisible: true,
-                text: "1 contract bought at the ask (\(KeelFormat.price(optAsk)), \(KeelFormat.decimal(contractCost, decimals: 2)) total) to \(expLabel).",
+                text: "1 contract bought at the ask (\(KeelFormat.price(optAsk, isOption: true)), \(KeelFormat.decimal(contractCost, decimals: 2)) total) to \(expLabel).",
                 iconName: "info"
             ),
             openReturnAction: .openOptionChain(symbol: und, focusContract: contract)

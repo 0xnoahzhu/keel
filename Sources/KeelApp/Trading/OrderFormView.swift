@@ -504,6 +504,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 theme: theme,
                 onAction: { [weak self] in self?.onAddStop?() }
             )
+            btn.isPressedByReturn = false
             let bs = btn.intrinsicContentSize
             let bx = isRTL ? (padX + width - bs.width) : padX
             btn.frame = CGRect(x: bx, y: y + 4, width: bs.width, height: 22)
@@ -1123,6 +1124,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                         self?.onRemoveCondition?()
                     }
                 )
+                remBtn.isPressedByReturn = false
                 let remW = max(58, remBtn.intrinsicContentSize.width)
                 let remX = isRTL ? (editBtn.frame.maxX + 6) : (editBtn.frame.minX - 6 - remW)
                 remBtn.frame = CGRect(x: remX, y: y, width: remW, height: 22)
@@ -1440,6 +1442,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     self?.onPickQuickOption?(optId, field)
                 }
             )
+            btn.isPressedByReturn = false
             let bw = max(44, btn.intrinsicContentSize.width)
             if isRTL {
                 btn.frame = CGRect(x: cursorX, y: y, width: bw, height: 22)
@@ -1871,6 +1874,7 @@ private final class FormHoursRadioRowView: FormPressableRowView, KeelThemeable {
     var showsMiniBar: Bool { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
     let onSelect: (TradingHoursChoice) -> Void
+    override var isPressedByReturn: Bool { false }
 
     private var isHovered = false
     private var trackingAreaRef: NSTrackingArea?
@@ -2424,10 +2428,12 @@ private extension KeptViews {
     }
 }
 
-/// A row of the form that is pressed as a whole: Tab reaches it, and Space or Return presses it.
+/// A row of the form that is pressed as a whole: Tab reaches it, and Space presses it, Return only where it opens something.
 @MainActor
 private class FormPressableRowView: KeelFlippedView {
     var isPressable: Bool { true }
+    /// Off where the row chooses a value: Return goes on with the form, as it does in a field.
+    var isPressedByReturn: Bool { true }
 
     override var acceptsFirstResponder: Bool {
         isPressable && window.map { KeelKeyboard.of($0).isMousePress } != true
@@ -2435,7 +2441,8 @@ private class FormPressableRowView: KeelFlippedView {
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
-        case 49, 36, 76: _ = accessibilityPerformPress()
+        case 49: _ = accessibilityPerformPress()
+        case 36 where isPressedByReturn, 76 where isPressedByReturn: _ = accessibilityPerformPress()
         default: super.keyDown(with: event)
         }
     }

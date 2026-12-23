@@ -19,10 +19,15 @@ enum PeekFittingText {
     }
 
     /// `Sell stop limit × 100` at a line of the chart. Where even the smallest size has no room for all of it, the size of the order
-    /// goes, which the head of the panel or its row of orders names, and side and type are read whole.
+    /// goes, which the head of the panel or its row of orders names, and side and type are read whole. The longest English types leave
+    /// their side out too, for the same reason: `Trailing stop limit`, `Trailing if touched`.
     static func lineLabel(_ text: String, smallest: CGFloat, width: CGFloat) -> String {
         let font = KeelTypography.systemFont(ofSize: smallest, tabularDigits: true)
-        guard KeelTypography.measureSingleLine(text, font: font).width > width, let size = text.range(of: " \u{00D7} ") else { return text }
-        return String(text[..<size.lowerBound])
+        func fits(_ text: String) -> Bool { KeelTypography.measureSingleLine(text, font: font).width <= width }
+        guard !fits(text), let size = text.range(of: " \u{00D7} ") else { return text }
+        let order = String(text[..<size.lowerBound])
+        guard !fits(order), let side = ["Buy ", "Sell "].first(where: order.hasPrefix) else { return order }
+        let type = order.dropFirst(side.count).replacing("trailing market if", with: "trailing if")
+        return type.prefix(1).uppercased() + type.dropFirst()
     }
 }

@@ -878,6 +878,8 @@ extension IBBroker {
             throw BrokerError.orderNotModifiable(id: order.id, reason: "The order ended before the change arrived.")
         }
         hub.publish(.orderUpdated(updated))
+        // The rest of the change is in, but the cap still stands: nobody may believe that it is gone.
+        if patch.removesPriceCap, (updated.relevantPriceCap ?? 0) > 0 { throw BrokerError.changeUnconfirmed(id: entry.id) }
         return updated
     }
 
