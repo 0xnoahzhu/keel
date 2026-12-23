@@ -207,17 +207,16 @@ public final class PortfolioPageViewController: NSViewController {
         let refTD = SessionSchedule.usEquities.tradeDate(
             at: store.replayEngine.isReplaying ? store.replayEngine.moment.timestamp : store.clock.now
         )
-        if let groups = try? await store.orderLedger.fillGroups(range: .all, currentTradeDate: refTD) {
-            guard !Task.isCancelled else { return }
-            cachedLedgerGroups = groups
-        }
+        let groups = await store.shownFillGroups(range: .all, currentTradeDate: refTD)
+        guard !Task.isCancelled else { return }
+        cachedLedgerGroups = groups
         guard !Task.isCancelled else { return }
         syncFromStore()
     }
 
     private func scheduleLedgerRefreshIfNeeded(force: Bool) {
         guard store.isStarted else { return }
-        let key = "\(store.liveExecutions.count):\(store.portfolioState.fillRange.rawValue):\(store.replayEngine.isReplaying)"
+        let key = "\(store.liveExecutions.count):\(store.portfolioState.fillRange.rawValue):\(store.replayEngine.isReplaying):\(store.isAwaitingConnectionAfterReset)"
         guard force || key != lastSyncedLedgerKey else { return }
         lastSyncedLedgerKey = key
         ledgerRefreshTask?.cancel()
@@ -484,9 +483,9 @@ public final class PortfolioPageViewController: NSViewController {
         tableView.onClearRejectedOrder = { [weak self] oid in
             self?.store.clearRejectedOrder(id: oid)
         }
-        tableView.onReplayMoment = { [weak self] dayOffset, minuteET in
+        tableView.onReplayMoment = { [weak self] moment in
             guard let self else { return }
-            _ = self.store.enterReplay(dayOffset: dayOffset, relativeMinuteET: minuteET)
+            _ = self.store.enterReplay(at: moment)
             Task { @MainActor in
                 _ = await self.store.dispatchCommand(.trade)
             }

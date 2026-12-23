@@ -82,13 +82,14 @@ final class AppUser: ShortInReports {
         settings: KeelSettings? = nil,
         mac: SlowMac? = nil,
         folder: URL? = nil,
+        secrets: (any SecretStore)? = nil,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         await AppUserTurn.take()
         defer { AppUserTurn.give() }
         // The size of the texts belongs to the whole process: each user has one of its own.
         try await KeelTypography.$textSizeScope.withValue(KeelTextSizeScope()) {
-            try await worksInKeel(width: width, height: height, settings: settings, mac: mac, folder: folder, work)
+            try await worksInKeel(width: width, height: height, settings: settings, mac: mac, folder: folder, secrets: secrets, work)
         }
     }
 
@@ -98,9 +99,10 @@ final class AppUser: ShortInReports {
         settings: KeelSettings?,
         mac: SlowMac?,
         folder: URL?,
+        secrets: (any SecretStore)?,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
-        let user = try await AppUser(size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder)
+        let user = try await AppUser(size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder, secrets: secrets)
         do {
             try await work(user)
         } catch {
@@ -110,7 +112,7 @@ final class AppUser: ShortInReports {
         await user.leaves()
     }
 
-    private init(size: CGSize, settings: KeelSettings?, mac: SlowMac?, folder shared: URL?) async throws {
+    private init(size: CGSize, settings: KeelSettings?, mac: SlowMac?, folder shared: URL?, secrets: (any SecretStore)?) async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         AppUserStage.prepared
         AppUserStage.clipboard.clearContents()
@@ -126,11 +128,13 @@ final class AppUser: ShortInReports {
             broker: broker,
             rootDirectory: shared,
             initialSettings: settings,
+            // Secrets of a test come with the PIN they hold.
+            initialPIN: secrets == nil ? "123456" : nil,
             effects: SystemEffects(
                 sound: mac ?? silent.sound,
                 notifier: mac ?? silent.notifier,
                 pasteboard: StageClipboard(),
-                secretStore: silent.secretStore,
+                secretStore: secrets ?? silent.secretStore,
                 biometricAuth: silent.biometricAuth
             ),
             refreshInterval: .milliseconds(200)

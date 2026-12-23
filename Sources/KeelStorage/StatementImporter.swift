@@ -20,11 +20,17 @@ public struct StatementSkippedRow: Sendable, Hashable, Codable {
     public let rowNumber: Int
     public let symbol: String
     public let reason: String
+    /// An option that expired, was assigned or was exercised: IB writes it as a trade at the price 0.
+    public let isOptionThatEnded: Bool
+    /// A trade of the account in what Keel trades, which is missing in the ledger now.
+    public let isMissedTrade: Bool
 
-    public init(rowNumber: Int, symbol: String, reason: String) {
+    public init(rowNumber: Int, symbol: String, reason: String, isOptionThatEnded: Bool = false, isMissedTrade: Bool = false) {
         self.rowNumber = rowNumber
         self.symbol = symbol
         self.reason = reason
+        self.isOptionThatEnded = isOptionThatEnded
+        self.isMissedTrade = isMissedTrade
     }
 }
 
@@ -511,7 +517,7 @@ public enum StatementImporter {
                 if outOfScopePolicy == .rejectStrict {
                     throw .validationFailed("Row \(entry.rowNumber) (\(rawSymbol)): \(reason)")
                 }
-                skippedRows.append(StatementSkippedRow(rowNumber: entry.rowNumber, symbol: rawSymbol, reason: reason))
+                skippedRows.append(StatementSkippedRow(rowNumber: entry.rowNumber, symbol: rawSymbol, reason: reason, isMissedTrade: true))
                 noteFillLeftOut(f, rowNumber: entry.rowNumber)
                 continue
             }
@@ -551,7 +557,7 @@ public enum StatementImporter {
                 if outOfScopePolicy == .rejectStrict {
                     throw .validationFailed("Row \(entry.rowNumber): \(reason)")
                 }
-                skippedRows.append(StatementSkippedRow(rowNumber: entry.rowNumber, symbol: contract.symbol, reason: reason))
+                skippedRows.append(StatementSkippedRow(rowNumber: entry.rowNumber, symbol: contract.symbol, reason: reason, isMissedTrade: true))
                 noteFillLeftOut(f, rowNumber: entry.rowNumber)
                 continue
             }
@@ -572,9 +578,24 @@ public enum StatementImporter {
             let absQuantity = abs(roundedSignedQty)
 
             // 5. Price.
-            guard let rawPriceText = Self.firstValue(in: f, keys: ["tradeprice", "t.price", "tprice", "price"]),
-                  let price = Self.parseNumber(rawPriceText),
-                  price > 0 else {
+            let price = Self.firstValue(in: f, keys: ["tradeprice", "t.price", "tprice", "price"]).flatMap(Self.parseNumber)
+            if price == 0 {
+                // IB writes the end of an option (Ep, A, Ex) as a trade at 0; Keel's ledger holds trades with a price.
+                let reason = "Booked at a price of 0: \(contract.displayLabel)."
+                if outOfScopePolicy == .rejectStrict {
+                    throw .validationFailed("Row \(entry.rowNumber): \(reason)")
+                }
+                skippedRows.append(StatementSkippedRow(
+                    rowNumber: entry.rowNumber,
+                    symbol: contract.symbol,
+                    reason: reason,
+                    isOptionThatEnded: contract.kind == .option,
+                    isMissedTrade: contract.kind != .option
+                ))
+                noteFillLeftOut(f, rowNumber: entry.rowNumber)
+                continue
+            }
+            guard let price, price > 0 else {
                 throw .statementParseFailed("Row \(entry.rowNumber) (\(contract.displayLabel)): missing or invalid trade price.")
             }
 
@@ -661,7 +682,7 @@ public enum StatementImporter {
                     throw .validationFailed("Row \(entry.rowNumber): \(error.description)")
                 }
                 skippedRows.append(
-                    StatementSkippedRow(rowNumber: entry.rowNumber, symbol: contract.symbol, reason: error.description)
+                    StatementSkippedRow(rowNumber: entry.rowNumber, symbol: contract.symbol, reason: error.description, isMissedTrade: true)
                 )
                 noteFillLeftOut(f, rowNumber: entry.rowNumber)
                 continue
@@ -1142,18 +1163,8 @@ public enum StatementImporter {
                     currentField = ""
                     i += 1
                     continue
-                } else if ch == "\r" {
-                    currentRow.append(currentField)
-                    rows.append(currentRow)
-                    currentRow = []
-                    currentField = ""
-                    if i + 1 < chars.count && chars[i + 1] == "\n" {
-                        i += 2
-                    } else {
-                        i += 1
-                    }
-                    continue
-                } else if ch == "\n" {
+                } else if ch == "\n" || ch == "\r\n" || ch == "\r" {
+                    // Swift reads CR LF as one character.
                     currentRow.append(currentField)
                     rows.append(currentRow)
                     currentRow = []

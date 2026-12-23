@@ -351,6 +351,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             tone: status.accountMode == .paper ? .warning : .danger,
             isCompact: true
         )
+        accountModeTagView.isHidden = status.accountModeBadgeText.isEmpty
 
         if let mode = status.displayMode {
             displayModeControl.isHidden = false
@@ -476,7 +477,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             height: tagSize.height
         )
 
-        let subX = accountModeTagView.frame.maxX + 5
+        let subX = (accountModeTagView.isHidden ? accountIdTextFrame : accountModeTagView.frame).maxX + 5
         subtitleTextFrame = CGRect(
             x: subX,
             y: 26,

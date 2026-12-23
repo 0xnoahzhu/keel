@@ -223,20 +223,16 @@ public actor NotificationStore {
     @discardableResult
     public func load(asOf now: Date? = nil) async throws(StorageError) -> [StoredNotificationEntry] {
         let url = diskStore.notificationsFileURL
-        do {
-            if let envelope = try await diskStore.readJSON(NotificationPersistenceEnvelope.self, at: url) {
-                retentionDays = max(1, envelope.retentionDays)
-                entries = Self.sortedDescending(envelope.entries)
-            } else {
-                entries = []
-            }
-        } catch {
-            if case .corruptedData = error,
-               let legacyItems = try? await diskStore.readJSON([NotificationItem].self, at: url) {
-                entries = Self.sortedDescending(legacyItems.map { StoredNotificationEntry(item: $0) })
-            } else {
-                throw error
-            }
+        if await diskStore.holdsPlainList(at: url) {
+            let legacyItems = try await diskStore.readKept([NotificationItem].self, at: url, defaults: []) ?? []
+            entries = Self.sortedDescending(legacyItems.map { StoredNotificationEntry(item: $0) })
+        } else {
+            let none = NotificationPersistenceEnvelope(retentionDays: retentionDays, entries: [])
+            let envelope = try await diskStore.readKept(
+                NotificationPersistenceEnvelope.self, at: url, defaults: none, newestVersion: none.schemaVersion
+            ) ?? none
+            retentionDays = max(1, envelope.retentionDays)
+            entries = Self.sortedDescending(envelope.entries)
         }
         hasLoadedFromDisk = true
         if let now {

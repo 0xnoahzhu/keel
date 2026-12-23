@@ -175,13 +175,17 @@ public struct LedgerStatementMergeReport: Sendable, Hashable, Codable {
     public let deduplicatedCount: Int
     public let upgradedFromLocalRecordCount: Int
     public let coveredTradeDates: [TradeDate]
+    /// Rows that are neither in the ledger nor certain to be missing there: Keel has only a part of what they may be.
+    public let leftOutCount: Int
 
     public init(
         importedCount: Int,
         deduplicatedCount: Int,
         upgradedFromLocalRecordCount: Int,
-        coveredTradeDates: [TradeDate]
+        coveredTradeDates: [TradeDate],
+        leftOutCount: Int = 0
     ) {
+        self.leftOutCount = leftOutCount
         self.importedCount = importedCount
         self.deduplicatedCount = deduplicatedCount
         self.upgradedFromLocalRecordCount = upgradedFromLocalRecordCount
@@ -253,11 +257,19 @@ public actor OrderLedger {
     /// Loads `data/ledger/<account>/fills.jsonl` and `known-dates.json` from `DiskStore` (any legacy `cancelled.jsonl` file already on disk is ignored, not deleted).
     public func load() async throws(StorageError) {
         let fillsURL = try diskStore.fillsLedgerFileURL(forAccountId: accountId)
-        let loadedFills = try await diskStore.readJSONLines(OrderExecution.self, at: fillsURL)
-        fills = Self.sortedFillsDescending(loadedFills.filter { $0.accountId == accountId })
-
         let knownURL = try diskStore.knownTradeDatesFileURL(forAccountId: accountId)
-        if let envelope = try await diskStore.readJSON(KnownTradeDatesEnvelope.self, at: knownURL) {
+        let noneKnown = KnownTradeDatesEnvelope(tradeDates: [])
+        let loaded = try await diskStore.readKeptLines(OrderExecution.self, at: fillsURL, replacingWithLostLines: (knownURL, noneKnown))
+        fills = Self.sortedFillsDescending(loaded.records.filter { $0.accountId == accountId })
+
+        // Without some of its fills no day is known to be whole.
+        if !loaded.isWhole {
+            knownDates = []
+            runningDates = []
+            statementDates = []
+        } else if let envelope = try await diskStore.readKept(
+            KnownTradeDatesEnvelope.self, at: knownURL, defaults: noneKnown, newestVersion: noneKnown.schemaVersion
+        ) {
             knownDates = Set(envelope.tradeDates)
             runningDates = Set(envelope.runningTradeDates ?? [])
             statementDates = Set(envelope.statementTradeDates ?? [])
@@ -364,6 +376,7 @@ public actor OrderLedger {
         guard !incoming.isEmpty else { return [] }
         var storedResults: [OrderExecution] = []
         storedResults.reserveCapacity(incoming.count)
+        var added: [OrderExecution] = []
 
         for candidate in incoming {
             guard candidate.accountId == accountId else {
@@ -377,11 +390,20 @@ public actor OrderLedger {
                 let merged = try Self.mergeExecution(existing: fills[existingIndex], incoming: candidate)
                 fills[existingIndex] = merged
                 storedResults.append(merged)
+            } else if !Self.isSyntheticStatementExecId(candidate.execId), let rowIndex = fills.firstIndex(where: {
+                Self.isSyntheticStatementExecId($0.execId) && Self.matchesCompositeSignature($0, candidate)
+            }) {
+                // A statement was there first: this is the trade of its row.
+                let merged = try Self.mergeExecution(existing: fills[rowIndex], incoming: candidate)
+                fills[rowIndex] = merged
+                storedResults.append(merged)
             } else {
                 fills.append(candidate)
                 storedResults.append(candidate)
+                added.append(candidate)
             }
         }
+        try dropRowsMadeWhole(by: added)
         fills = Self.sortedFillsDescending(fills)
         try await persistFills()
         return storedResults
@@ -397,8 +419,11 @@ public actor OrderLedger {
         var importedCount = 0
         var deduplicatedCount = 0
         var upgradedCount = 0
+        var leftOutCount = 0
         var coveredDates = Set<TradeDate>()
         var matchedExistingIndices = Set<Int>()
+        var added: [OrderExecution] = []
+        var orderRows: [OrderExecution] = []
 
         for raw in statementExecutions {
             guard raw.accountId == accountId else {
@@ -443,10 +468,40 @@ public actor OrderLedger {
                 continue
             }
 
+            if incomingIsSynthetic {
+                orderRows.append(incoming)
+                continue
+            }
             fills.append(incoming)
+            matchedExistingIndices.insert(fills.count - 1)
+            added.append(incoming)
+            importedCount += 1
+        }
+
+        // What is left has no execution id. It may be a whole order of which the ledger has the parts.
+        var unmatchedRows: [OrderExecution] = []
+        for row in orderRows {
+            guard let parts = OrderParts.indices(of: row, among: fills, excluding: matchedExistingIndices) else {
+                unmatchedRows.append(row)
+                continue
+            }
+            if parts.contains(where: { fills[$0].source != .ibStatement }) { upgradedCount += 1 }
+            try completeParts(at: parts, from: row)
+            matchedExistingIndices.formUnion(parts)
+            deduplicatedCount += 1
+        }
+        var doubtfulDates = Set<TradeDate>()
+        for row in unmatchedRows {
+            if OrderParts.mayBePartlyKnown(row, among: fills, excluding: matchedExistingIndices) {
+                doubtfulDates.insert(Self.tradeDate(for: row.contract, at: row.timestamp))
+                leftOutCount += 1
+                continue
+            }
+            fills.append(row)
             matchedExistingIndices.insert(fills.count - 1)
             importedCount += 1
         }
+        try dropRowsMadeWhole(by: added)
 
         if importedCount > 0 || upgradedCount > 0 {
             fills = Self.sortedFillsDescending(fills)
@@ -458,7 +513,7 @@ public actor OrderLedger {
         }
 
         try await noteKnownTradeDates(
-            coveredDates.union(explicitCoveredDates).subtracting(incompleteTradeDates),
+            coveredDates.union(explicitCoveredDates).subtracting(incompleteTradeDates).subtracting(doubtfulDates),
             fromStatement: true
         )
 
@@ -466,8 +521,36 @@ public actor OrderLedger {
             importedCount: importedCount,
             deduplicatedCount: deduplicatedCount,
             upgradedFromLocalRecordCount: upgradedCount,
-            coveredTradeDates: Array(coveredDates)
+            coveredTradeDates: Array(coveredDates),
+            leftOutCount: leftOutCount
         )
+    }
+
+    /// The parts of an order take over what only the row of the statement says, and count as confirmed by it.
+    private func completeParts(at indices: [Int], from row: OrderExecution) throws(StorageError) {
+        let parts = indices.map { fills[$0] }
+        let commissions = OrderParts.shares(of: row.commission, over: parts.map { ($0.quantity, $0.commission) }, scale: 6)
+        let realized = OrderParts.shares(of: row.realizedPnL, over: parts.map { ($0.quantity, $0.realizedPnL) }, scale: 2)
+        for (place, index) in indices.enumerated() {
+            fills[index] = try Self.withSource(
+                .ibStatement, on: parts[place], commission: commissions[place], realizedPnL: realized[place]
+            )
+        }
+    }
+
+    /// Takes the rows of a statement away whose orders are there part by part now.
+    private func dropRowsMadeWhole(by added: [OrderExecution]) throws(StorageError) {
+        guard !added.isEmpty else { return }
+        var used = Set<Int>()
+        var whole = Set<Int>()
+        for index in fills.indices where Self.isSyntheticStatementExecId(fills[index].execId) {
+            guard added.contains(where: { OrderParts.canBePart($0, of: fills[index]) }),
+                  let parts = OrderParts.indices(of: fills[index], among: fills, excluding: used) else { continue }
+            try completeParts(at: parts, from: fills[index])
+            used.formUnion(parts)
+            whole.insert(index)
+        }
+        fills = fills.indices.filter { !whole.contains($0) }.map { fills[$0] }
     }
 
     // MARK: - Querying Fills by Trade Date
@@ -593,9 +676,7 @@ public actor OrderLedger {
 
     private static func matchesCompositeSignature(_ lhs: OrderExecution, _ rhs: OrderExecution) -> Bool {
         guard lhs.accountId == rhs.accountId,
-              lhs.contract.id == rhs.contract.id,
-              lhs.contract.multiplier == rhs.contract.multiplier,
-              (lhs.contract.option?.tradingClass ?? lhs.contract.symbol) == (rhs.contract.option?.tradingClass ?? rhs.contract.symbol),
+              OrderParts.isSameContract(lhs.contract, rhs.contract),
               lhs.side == rhs.side,
               lhs.quantity == rhs.quantity else {
             return false
@@ -611,6 +692,15 @@ public actor OrderLedger {
         on exec: OrderExecution
     ) throws(StorageError) -> OrderExecution {
         if exec.source == newSource { return exec }
+        return try withSource(newSource, on: exec, commission: exec.commission, realizedPnL: exec.realizedPnL)
+    }
+
+    private static func withSource(
+        _ newSource: DataSourceTag,
+        on exec: OrderExecution,
+        commission: Double?,
+        realizedPnL: Double?
+    ) throws(StorageError) -> OrderExecution {
         do {
             return try OrderExecution(
                 id: exec.id,
@@ -626,8 +716,8 @@ public actor OrderLedger {
                 timestamp: exec.timestamp,
                 session: exec.session,
                 tradeDayOffset: exec.tradeDayOffset,
-                commission: exec.commission,
-                realizedPnL: exec.realizedPnL,
+                commission: commission,
+                realizedPnL: realizedPnL,
                 isLiquidation: exec.isLiquidation,
                 pendingPriceRevision: exec.pendingPriceRevision,
                 source: newSource

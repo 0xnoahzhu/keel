@@ -823,10 +823,13 @@ public actor WatchlistStore {
     /// Loads `data/watchlists.json` if present (including older pre-T16 snapshots) or begins with the lists of a first start.
     @discardableResult
     public func load() async throws(StorageError) -> WatchlistWorkspaceSnapshot {
-        if let loaded = try await diskStore.readJSON(WatchlistWorkspaceSnapshot.self, at: diskStore.watchlistsFileURL) {
+        let first = WatchlistWorkspaceSnapshot(lists: firstLists)
+        if let loaded = try await diskStore.readKept(
+            WatchlistWorkspaceSnapshot.self, at: diskStore.watchlistsFileURL, defaults: first, newestVersion: first.schemaVersion
+        ) {
             state = loaded
         } else {
-            state = WatchlistWorkspaceSnapshot(lists: firstLists)
+            state = first
         }
         hasLoadedFromDisk = true
         return state

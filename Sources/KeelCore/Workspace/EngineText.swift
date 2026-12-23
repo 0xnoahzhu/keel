@@ -285,7 +285,7 @@ public struct EngineText: Sendable, Hashable {
         case .reject:
             return translated(item.title, from: ["rejectedFor", "rejected"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
         case .connection, .system:
-            let keys = ["lostFor", "lost", "restarted", "noLine"].map { "notifications.text.\($0)" }
+            let keys = ["lostFor", "lost", "restarted", "noLine", "files"].map { "notifications.text.\($0)" }
             return translated(item.title, from: keys) ?? lockedTitle(item)
         case .order, .optionRisk:
             return lockedTitle(item)
@@ -316,7 +316,9 @@ public struct EngineText: Sendable, Hashable {
             return translated(item.body, from: ["notifications.text.filledOn"]) ?? item.body
         case .connection, .system:
             let keys = ["frozenSince", "backSince", "reconnectedAfter", "noLineBody"].map { "notifications.text.\($0)" }
-            return translated(item.body, from: keys) ?? item.body
+            let ofFiles = ["filesDamaged", "filesNewer", "filesUnreadable"].map { "notifications.text.\($0)" }
+            return translated(item.body, from: keys)
+                ?? item.body.components(separatedBy: "\n").map { translated($0, from: ofFiles) ?? $0 }.joined(separator: "\n")
         case .order, .reject, .optionRisk:
             return item.body
         }
@@ -563,7 +565,7 @@ public struct EngineText: Sendable, Hashable {
     static let factLabelKeys: [String] = [
         "alert", "note", "triggered", "data", "gap", "order", "lastThen", "ibkrSaid", "account", "position", "underlying",
         "delta", "assignmentCost", "fill", "commission", "realized", "watchedBy", "lost", "restored", "retries",
-        "backfilled", "orderId", "restart", "reconnected"
+        "backfilled", "orderId", "restart", "reconnected", "keptAs"
     ].map { "notifications.fact.\($0)" }
 
     static let factValueKeys: [String] = ["soundAt", "delayed15"].map { "notifications.fact.\($0)" }

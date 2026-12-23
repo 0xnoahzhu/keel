@@ -169,7 +169,7 @@ struct TradingHoursTests {
             }
         }
 
-        let expectedHalfDays = ["20250703", "20251128", "20251224", "20260702", "20261127", "20261224"]
+        let expectedHalfDays = ["20250703", "20251128", "20251224", "20261127", "20261224"]
         for ymd in expectedHalfDays {
             let date = TradeDate(yyyymmdd: ymd)
             #expect(date != nil)
@@ -180,6 +180,16 @@ struct TradingHoursTests {
                 #expect(schedule.afterHoursCloseMinute(on: date) == 1_020)
             }
         }
+    }
+
+    @Test("July 2, 2026 is a full day: the holiday itself is observed on Friday, July 3")
+    func dayBeforeTheObservedHolidayIsFull() {
+        let schedule = SessionSchedule.usEquities
+        let thursday = TradeDate(year: 2026, month: 7, day: 2)
+        #expect(schedule.isTradingDay(thursday))
+        #expect(!schedule.isHalfDay(thursday))
+        #expect(schedule.regularCloseMinute(on: thursday) == 960)
+        #expect(schedule.session(at: thursday.easternDate(hour: 14, minute: 0)) == .regular)
     }
 
     // MARK: - 3. IB tradingHours / liquidHours Parser & AAPL 2100-2000 Gap Detection

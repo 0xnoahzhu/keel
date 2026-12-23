@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Synchronization
 
@@ -5,6 +6,9 @@ import Synchronization
 public protocol KeelClock: Sendable {
     /// Current instant on this clock.
     var now: Date { get }
+
+    /// Seconds since the Mac was started, asleep or awake. Nobody can set this one: it measures how long something lasts.
+    var uptime: TimeInterval { get }
 
     /// Suspends until `duration` has elapsed on this clock, or throws `CancellationError` if cancelled.
     func sleep(for duration: Duration) async throws
@@ -14,6 +18,10 @@ public protocol KeelClock: Sendable {
 }
 
 extension KeelClock {
+    public var uptime: TimeInterval {
+        TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
+    }
+
     /// Suspends for `seconds` on this clock, preserving exact decimal millisecond/microsecond values without IEEE-754 mantissa drift.
     public func sleep(seconds: Double) async throws {
         guard seconds.isFinite, seconds > 0 else {
@@ -136,9 +144,24 @@ public final class TestClock: KeelClock, Sendable {
     }
 
     private let state: Mutex<State>
+    /// What `uptime` counts from; two clocks of one test agree when their dates do.
+    private let startUptime: TimeInterval
 
-    public init(now initialDate: Date = TestClock.canonicalNow) {
+    public init(now initialDate: Date = TestClock.canonicalNow, uptime: TimeInterval? = nil) {
         self.state = Mutex(State(anchorDate: initialDate))
+        self.startUptime = uptime ?? initialDate.timeIntervalSince1970
+    }
+
+    public var uptime: TimeInterval {
+        startUptime + Self.seconds(of: elapsed)
+    }
+
+    /// Somebody sets the clock of the Mac: the date is another one, and no time has passed.
+    public func setWallClock(to newDate: Date) {
+        state.withLock { state in
+            state.anchorDate = newDate.addingTimeInterval(-Self.seconds(of: state.elapsed))
+            state.explicitNow = newDate
+        }
     }
 
     public var now: Date {

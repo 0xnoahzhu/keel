@@ -354,10 +354,7 @@ extension KeelStore {
         }
 
         let currentTD = currentReferenceTradeDate()
-        let fillGroups = (try? await orderLedger.fillGroups(
-            range: .sevenDays,
-            currentTradeDate: currentTD
-        )) ?? []
+        let fillGroups = await shownFillGroups(range: .sevenDays, currentTradeDate: currentTD)
 
         return buildTradeDetailViewModel(
             baseSymbol: baseSymbol,
@@ -1924,7 +1921,7 @@ extension KeelStore {
 
     /// The fills of the last seven trade dates, for the Activity tab.
     public func tradeDetailFillGroups() async -> [TradeDayFillGroup] {
-        (try? await orderLedger.fillGroups(range: .sevenDays, currentTradeDate: currentReferenceTradeDate())) ?? []
+        await shownFillGroups(range: .sevenDays, currentTradeDate: currentReferenceTradeDate())
     }
 
     /// An article open for reading is the store's transient tool, so Escape closes it first.

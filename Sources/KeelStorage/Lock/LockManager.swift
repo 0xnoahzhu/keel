@@ -33,6 +33,10 @@ public enum LockMessage: Sendable, Hashable, Codable {
     case spacesNotAllowed
     case biometricFailed
     case prompt
+    /// The Keychain gives no answer: nobody can say whether a PIN is right.
+    case keychainSilent
+    /// The PIN could not be removed, so nothing else was.
+    case notReset
 
     public var text: String {
         switch self {
@@ -48,12 +52,16 @@ public enum LockMessage: Sendable, Hashable, Codable {
             return "Touch ID did not unlock Keel. Enter your PIN."
         case .prompt:
             return "Enter 6-character PIN"
+        case .keychainSilent:
+            return "The Keychain does not answer. Keel stays locked."
+        case .notReset:
+            return "The Keychain does not answer. Nothing was reset."
         }
     }
 
     public var tone: LockMessageTone {
         switch self {
-        case .lockout, .incorrectPIN:
+        case .lockout, .incorrectPIN, .keychainSilent, .notReset:
             return .error
         case .capsLockOn:
             return .warning
@@ -78,6 +86,7 @@ internal enum LockTransientIssue: String, Sendable, Hashable, Codable {
     case incorrectPIN
     case spacesNotAllowed
     case biometricFailed
+    case notReset
 }
 
 /// Visual state of one of the 6 PIN character cells (`LOCK-SPEC.md` §3, `lock.js` line 102).
@@ -207,6 +216,8 @@ public struct LockState: Sendable, Hashable, Codable {
     public let unlockMethod: UnlockMethodChoice
     public let autoLockTimeout: AutoLockTimeoutChoice
     public let lockSoundEnabled: Bool
+    /// The Keychain did not give the PIN: Keel is locked, and `Try Again` stands in the place of Touch ID.
+    public let isKeychainSilent: Bool
 
     public init(
         isLocked: Bool,
@@ -234,7 +245,8 @@ public struct LockState: Sendable, Hashable, Codable {
         clockDisplay: LockClockDisplay,
         unlockMethod: UnlockMethodChoice,
         autoLockTimeout: AutoLockTimeoutChoice,
-        lockSoundEnabled: Bool
+        lockSoundEnabled: Bool,
+        isKeychainSilent: Bool = false
     ) {
         self.isLocked = isLocked
         self.hasPIN = hasPIN
@@ -262,6 +274,22 @@ public struct LockState: Sendable, Hashable, Codable {
         self.unlockMethod = unlockMethod
         self.autoLockTimeout = autoLockTimeout
         self.lockSoundEnabled = lockSoundEnabled
+        self.isKeychainSilent = isKeychainSilent
+    }
+
+    /// What the lock screen shows when the lock itself gives no answer: closed, with the way to ask again.
+    public static func closed(now: Date) -> LockState {
+        LockState(
+            isLocked: true, hasPIN: true, lockReason: nil, typedPinCount: 0,
+            cells: (0..<LockManager.pinLength).map { LockPinCellState(index: $0, isFilled: false, hasCursor: false) },
+            areCellsInert: true, isShaking: false, failedAttempts: 0, remainingLockoutSeconds: 0, lockoutUntil: nil,
+            isCapsLockOn: false, message: .keychainSilent, showTouchIDButton: true, isTouchIDEnabled: true,
+            isAuthenticatingBiometrics: false, focusedControl: nil,
+            activeSymbol: LockSymbolList.fallbackSymbol, activeSymbolName: "", isPickerMenuOpen: false, highlightedPickerIndex: 0,
+            pickerItems: [], resetDialog: ResetKeelDialogState(isOpen: false, confirmationText: ""),
+            clockDisplay: LockClockDisplay.format(date: now, timeZone: TradeDate.easternTimeZone),
+            unlockMethod: .pinOnly, autoLockTimeout: .minutes15, lockSoundEnabled: false, isKeychainSilent: true
+        )
     }
 
     public var isLockedOut: Bool { remainingLockoutSeconds > 0 }
@@ -355,14 +383,18 @@ public actor LockManager {
 
     private var hasLoaded: Bool = false
     private var pinRecord: SaltedPinRecord?
+    /// The Keychain did not say whether there is a PIN: Keel is locked and takes none until it does.
+    private var isKeychainSilent: Bool = false
     private var isLocked: Bool = false
     private var lockReason: LockTriggerReason?
-    private var lastActivityAt: Date
+    /// On `clock.uptime`, like the wait after wrong PINs: setting the clock of the Mac changes neither.
+    private var lastActivityAt: TimeInterval
 
     // PIN input & lockout state
     private var typedPin: [Character] = []
     private var failedAttempts: Int = 0
     private var lockoutUntil: Date?
+    private var lockoutStartedAt: TimeInterval?
     private var lockoutHadPendingIncorrectPinNotice: Bool = false
     private var transientIssue: LockTransientIssue?
     private var isShaking: Bool = false
@@ -397,7 +429,7 @@ public actor LockManager {
         self.lockSymbolList = lockSymbolList ?? LockSymbolList(diskStore: diskStore, undoStack: undoStack)
         self.pinHasher = pinHasher
         self.displayTimeZone = displayTimeZone
-        self.lastActivityAt = clock.now
+        self.lastActivityAt = clock.uptime
     }
 
     // MARK: - Exponential Lockout Curve (`LOCK-SPEC.md` §4, `lock.js` line 37)
@@ -419,17 +451,14 @@ public actor LockManager {
         _ = try await settingsStore.load()
         _ = try await lockSymbolList.load()
 
-        pinRecord = try secretStore.readCodable(SaltedPinRecord.self, forKey: SecretStoreKeys.pinRecord)
-        if let persistedLockout = try secretStore.readCodable(
-            PersistedLockoutRecord.self,
-            forKey: SecretStoreKeys.lockoutRecord
-        ) {
-            failedAttempts = max(0, persistedLockout.failedAttempts)
-            lockoutUntil = persistedLockout.lockoutUntil
-        } else {
-            failedAttempts = 0
-            lockoutUntil = nil
+        do {
+            pinRecord = try secretStore.readCodable(SaltedPinRecord.self, forKey: SecretStoreKeys.pinRecord)
+            isKeychainSilent = false
+        } catch {
+            pinRecord = nil
+            isKeychainSilent = true
         }
+        loadLockout()
 
         typedPin.removeAll(keepingCapacity: true)
         transientIssue = nil
@@ -442,9 +471,9 @@ public actor LockManager {
         isPickerMenuOpen = false
         isResetDialogOpen = false
         resetConfirmationText = ""
-        lastActivityAt = clock.now
+        lastActivityAt = clock.uptime
 
-        if pinRecord != nil {
+        if pinRecord != nil || isKeychainSilent {
             isLocked = true
             lockReason = .launch
         } else {
@@ -454,8 +483,15 @@ public actor LockManager {
         await lockSymbolList.setEditingLocked(isLocked)
         hasLoaded = true
 
-        try reconcileClockTransitions()
+        reconcileClockTransitions()
         return try await buildState()
+    }
+
+    /// `Try Again`: asks the Keychain once more when it gave nothing.
+    @discardableResult
+    public func askKeychainAgain() async throws(StorageError) -> LockState {
+        guard isKeychainSilent else { return try await state() }
+        return try await load()
     }
 
     /// Returns the current `LockState`, loading on first access and advancing any expired lockout or elapsed idle auto-lock on `clock`.
@@ -475,7 +511,7 @@ public actor LockManager {
         lockImmediately: Bool = false
     ) async throws(StorageError) -> LockState {
         try await ensureLoaded()
-        guard pinRecord == nil else {
+        guard pinRecord == nil, !isKeychainSilent else {
             throw .validationFailed("A PIN is already set. Use Change PIN while Keel is unlocked.")
         }
         if let confirmation, newPIN != confirmation {
@@ -483,12 +519,9 @@ public actor LockManager {
         }
         let record = try pinHasher.hashPin(newPIN, at: clock.now)
         try secretStore.writeCodable(record, forKey: SecretStoreKeys.pinRecord)
-        try secretStore.removeValue(forKey: SecretStoreKeys.lockoutRecord)
-
         pinRecord = record
-        failedAttempts = 0
-        lockoutUntil = nil
-        lastActivityAt = clock.now
+        endLockout()
+        lastActivityAt = clock.uptime
 
         if lockImmediately {
             enterLockedState(reason: .manual)
@@ -525,12 +558,9 @@ public actor LockManager {
         }
         let updatedRecord = try pinHasher.hashPin(newPIN, at: clock.now)
         try secretStore.writeCodable(updatedRecord, forKey: SecretStoreKeys.pinRecord)
-        try secretStore.removeValue(forKey: SecretStoreKeys.lockoutRecord)
-
         pinRecord = updatedRecord
-        failedAttempts = 0
-        lockoutUntil = nil
-        lastActivityAt = clock.now
+        endLockout()
+        lastActivityAt = clock.uptime
         lockSessionGeneration &+= 1
         await undoStack?.postNote(in: .settings, text: "PIN changed.", kind: .info)
         return try await buildState()
@@ -542,7 +572,7 @@ public actor LockManager {
     @discardableResult
     public func lock(reason: LockTriggerReason = .manual) async throws(StorageError) -> Bool {
         try await ensureLoaded()
-        try reconcileClockTransitions()
+        reconcileClockTransitions()
         guard pinRecord != nil, !isLocked else {
             return false
         }
@@ -556,7 +586,7 @@ public actor LockManager {
         try await ensureLoaded()
         try await reconcileAutoLockAndLockout()
         if !isLocked {
-            lastActivityAt = clock.now
+            lastActivityAt = clock.uptime
         }
     }
 
@@ -587,7 +617,7 @@ public actor LockManager {
         guard isLocked, !isAuthenticatingBiometrics, !isResetDialogOpen else {
             return false
         }
-        guard currentRemainingLockoutSeconds() == 0 else {
+        guard currentRemainingLockoutSeconds() == 0, !isKeychainSilent else {
             return false
         }
         let expectedGeneration = lockSessionGeneration
@@ -637,7 +667,7 @@ public actor LockManager {
 
         switch outcome {
         case .authenticated:
-            try completeUnlock()
+            completeUnlock()
             await lockSymbolList.setEditingLocked(false)
             return true
         case .cancelled, .failed, .unavailable:
@@ -1038,61 +1068,88 @@ public actor LockManager {
     }
 
     private func reconcileAutoLockAndLockout() async throws(StorageError) {
-        try reconcileClockTransitions()
+        reconcileClockTransitions()
         if !isLocked, pinRecord != nil {
             let settings = try await settingsStore.current()
             if let timeoutSeconds = settings.autoLockTimeout.durationSeconds,
-               clock.now.timeIntervalSince(lastActivityAt) >= timeoutSeconds {
+               clock.uptime - lastActivityAt >= timeoutSeconds {
                 enterLockedState(reason: .idleTimeout)
                 await lockSymbolList.setEditingLocked(true)
             }
         }
     }
 
-    private func reconcileClockTransitions() throws(StorageError) {
-        if failedAttempts < Self.lockoutThresholdAttempts, lockoutUntil != nil {
-            lockoutUntil = nil
-            lockoutHadPendingIncorrectPinNotice = false
-            try secretStore.writeCodable(
-                PersistedLockoutRecord(failedAttempts: failedAttempts, lockoutUntil: nil),
-                forKey: SecretStoreKeys.lockoutRecord
-            )
-            return
+    private func reconcileClockTransitions() {
+        guard lockoutStartedAt != nil, currentRemainingLockoutSeconds() == 0 else { return }
+        lockoutUntil = nil
+        lockoutStartedAt = nil
+        // Once the lockout countdown finishes, clear the pre-lockout "Incorrect PIN" notice while keeping
+        // failedAttempts persisted so another immediate wrong PIN doubles the wait (`lock.js` line 40).
+        if lockoutHadPendingIncorrectPinNotice && transientIssue == .incorrectPIN {
+            transientIssue = nil
         }
-        guard let until = lockoutUntil else { return }
-        if clock.now >= until {
-            lockoutUntil = nil
-            // Once the lockout countdown finishes, clear the pre-lockout "Incorrect PIN" notice while keeping
-            // failedAttempts persisted so another immediate wrong PIN doubles the wait (`lock.js` line 40).
-            if lockoutHadPendingIncorrectPinNotice && transientIssue == .incorrectPIN {
-                transientIssue = nil
-            }
-            lockoutHadPendingIncorrectPinNotice = false
-            isShaking = false
-            try secretStore.writeCodable(
-                PersistedLockoutRecord(failedAttempts: failedAttempts, lockoutUntil: nil),
-                forKey: SecretStoreKeys.lockoutRecord
-            )
-        } else {
-            // Bound remaining lockout wait to the step's maximum duration (<= 15 min) so backward NTP/system
-            // clock adjustments never strand a trader in a multi-hour lockout (`LOCK-SPEC.md` §4).
-            let maxStepSeconds = TimeInterval(Self.lockoutDurationSeconds(forFailedAttempts: failedAttempts))
-            if until.timeIntervalSince(clock.now) > maxStepSeconds {
-                let clampedUntil = clock.now.addingTimeInterval(maxStepSeconds)
-                lockoutUntil = clampedUntil
-                try secretStore.writeCodable(
-                    PersistedLockoutRecord(failedAttempts: failedAttempts, lockoutUntil: clampedUntil),
-                    forKey: SecretStoreKeys.lockoutRecord
-                )
-            }
-        }
+        lockoutHadPendingIncorrectPinNotice = false
+        isShaking = false
+        persistLockout()
     }
 
     private func currentRemainingLockoutSeconds() -> Int {
-        guard let until = lockoutUntil else { return 0 }
-        let delta = until.timeIntervalSince(clock.now)
-        guard delta > 0 else { return 0 }
-        return max(1, Int(ceil(delta)))
+        guard let started = lockoutStartedAt else { return 0 }
+        let rest = started + TimeInterval(Self.lockoutDurationSeconds(forFailedAttempts: failedAttempts)) - clock.uptime
+        return max(0, Int(((rest * 1_000).rounded() / 1_000).rounded(.up)))
+    }
+
+    /// The wait goes on where it was, on the clock that nobody can set. After a restart of the Mac that clock starts again at
+    /// zero: what it shows then has surely passed.
+    private func loadLockout() {
+        failedAttempts = 0
+        lockoutUntil = nil
+        lockoutStartedAt = nil
+        // Without the PIN nothing can be typed; `Try Again` comes back here.
+        guard !isKeychainSilent else { return }
+        let record: PersistedLockoutRecord?
+        do {
+            record = try secretStore.readCodable(PersistedLockoutRecord.self, forKey: SecretStoreKeys.lockoutRecord)
+        } catch {
+            // Nobody knows how many wrong PINs there were: as many as it takes to wait.
+            failedAttempts = Self.lockoutThresholdAttempts
+            startLockout(passed: 0)
+            return
+        }
+        guard let record else { return }
+        failedAttempts = max(0, record.failedAttempts)
+        guard let until = record.lockoutUntil else { return }
+        guard failedAttempts >= Self.lockoutThresholdAttempts else { return persistLockout() }
+        if let started = record.startedAtUptime {
+            startLockout(passed: clock.uptime >= started ? clock.uptime - started : clock.uptime)
+        } else {
+            // Written by a Keel that knew only the clock of the Mac.
+            let wait = TimeInterval(Self.lockoutDurationSeconds(forFailedAttempts: failedAttempts))
+            startLockout(passed: wait - min(wait, max(0, until.timeIntervalSince(clock.now))))
+        }
+    }
+
+    private func startLockout(passed: TimeInterval) {
+        let wait = TimeInterval(Self.lockoutDurationSeconds(forFailedAttempts: failedAttempts))
+        lockoutStartedAt = clock.uptime - passed
+        lockoutUntil = clock.now.addingTimeInterval(wait - passed)
+        persistLockout()
+    }
+
+    /// A Keychain that does not take the count does not stop the lock: the count goes on in memory.
+    private func persistLockout() {
+        try? secretStore.writeCodable(
+            PersistedLockoutRecord(failedAttempts: failedAttempts, lockoutUntil: lockoutUntil, startedAtUptime: lockoutStartedAt),
+            forKey: SecretStoreKeys.lockoutRecord
+        )
+    }
+
+    private func endLockout() {
+        failedAttempts = 0
+        lockoutUntil = nil
+        lockoutStartedAt = nil
+        lockoutHadPendingIncorrectPinNotice = false
+        try? secretStore.removeValue(forKey: SecretStoreKeys.lockoutRecord)
     }
 
     private func enterLockedState(reason: LockTriggerReason) {
@@ -1109,15 +1166,12 @@ public actor LockManager {
         resetConfirmationText = ""
     }
 
-    private func completeUnlock() throws(StorageError) {
-        try secretStore.removeValue(forKey: SecretStoreKeys.lockoutRecord)
+    private func completeUnlock() {
         isLocked = false
         lockReason = nil
         lockSessionGeneration &+= 1
         isAuthenticatingBiometrics = false
-        failedAttempts = 0
-        lockoutUntil = nil
-        lockoutHadPendingIncorrectPinNotice = false
+        endLockout()
         typedPin.removeAll(keepingCapacity: true)
         transientIssue = nil
         isShaking = false
@@ -1126,13 +1180,13 @@ public actor LockManager {
         isPickerMenuOpen = false
         isResetDialogOpen = false
         resetConfirmationText = ""
-        lastActivityAt = clock.now
+        lastActivityAt = clock.uptime
     }
 
     /// Returns `true` when the character caused a 6th-character PIN submission (either unlocking or recording a wrong attempt).
     @discardableResult
     private func applyCharacterToPinCells(_ character: Character) async throws(StorageError) -> Bool {
-        guard currentRemainingLockoutSeconds() == 0 else {
+        guard currentRemainingLockoutSeconds() == 0, !isKeychainSilent else {
             return false
         }
         if character.isNewline
@@ -1164,34 +1218,30 @@ public actor LockManager {
         typedPin.removeAll(keepingCapacity: true)
 
         if let record = pinRecord, PBKDF2PinHasher.verifyPin(candidate, against: record) {
-            try completeUnlock()
+            completeUnlock()
             await lockSymbolList.setEditingLocked(false)
         } else {
-            try recordWrongPinAttempt()
+            recordWrongPinAttempt()
         }
         return true
     }
 
-    private func recordWrongPinAttempt() throws(StorageError) {
+    private func recordWrongPinAttempt() {
         failedAttempts += 1
-        let waitSeconds = Self.lockoutDurationSeconds(forFailedAttempts: failedAttempts)
-        if waitSeconds > 0 {
-            lockoutUntil = clock.now.addingTimeInterval(TimeInterval(waitSeconds))
+        transientIssue = .incorrectPIN
+        isShaking = true
+        if Self.lockoutDurationSeconds(forFailedAttempts: failedAttempts) > 0 {
             lockoutHadPendingIncorrectPinNotice = true
             if focusedControl == .touchID {
                 focusedControl = nil
             }
+            startLockout(passed: 0)
         } else {
             lockoutUntil = nil
+            lockoutStartedAt = nil
             lockoutHadPendingIncorrectPinNotice = false
+            persistLockout()
         }
-        transientIssue = .incorrectPIN
-        isShaking = true
-
-        try secretStore.writeCodable(
-            PersistedLockoutRecord(failedAttempts: failedAttempts, lockoutUntil: lockoutUntil),
-            forKey: SecretStoreKeys.lockoutRecord
-        )
     }
 
     private func openStockPickerMenuInternal() async throws(StorageError) {
@@ -1230,6 +1280,7 @@ public actor LockManager {
         let includeTouchID = (settings.unlockMethod == .touchIDOrPIN)
             && biometryAvailable
             && (currentRemainingLockoutSeconds() == 0)
+            || isKeychainSilent
         var ring: [LockControlFocus?] = [nil, .stockPicker]
         if includeTouchID {
             ring.append(.touchID)
@@ -1243,6 +1294,8 @@ public actor LockManager {
         case .stockPicker:
             _ = try await toggleStockPickerMenu()
             return .swallowed
+        case .touchID where isKeychainSilent:
+            return try await askKeychainAgain().isLocked ? .swallowed : .unlocked
         case .touchID:
             let unlocked = try await requestTouchIDUnlock()
             return unlocked ? .unlocked : .swallowed
@@ -1253,18 +1306,25 @@ public actor LockManager {
     }
 
     private func performResetKeel() async throws(StorageError) {
-        try await diskStore.resetConfigurationAndCaches()
-        try secretStore.removeAllValues()
-        _ = try await settingsStore.load()
+        // The PIN goes first: when the Keychain keeps it, Keel stays locked and everything is as it was.
+        do {
+            try secretStore.removeAllValues()
+        } catch {
+            isResetDialogOpen = false
+            resetConfirmationText = ""
+            transientIssue = .notReset
+            throw error
+        }
+        await settingsStore.beginAgain()
+        try? await diskStore.resetConfigurationAndCaches()
         await undoStack?.clearAll()
 
         lockSessionGeneration &+= 1
         pinRecord = nil
+        isKeychainSilent = false
         isLocked = false
         lockReason = nil
-        failedAttempts = 0
-        lockoutUntil = nil
-        lockoutHadPendingIncorrectPinNotice = false
+        endLockout()
         typedPin.removeAll(keepingCapacity: true)
         transientIssue = nil
         isShaking = false
@@ -1274,7 +1334,7 @@ public actor LockManager {
         isPickerMenuOpen = false
         isResetDialogOpen = false
         resetConfirmationText = ""
-        lastActivityAt = clock.now
+        lastActivityAt = clock.uptime
 
         await lockSymbolList.setEditingLocked(false)
         _ = try await lockSymbolList.load()
@@ -1312,13 +1372,14 @@ public actor LockManager {
         let isWaiting = waitSeconds > 0
         let filledCount = typedPin.count
         let biometryAvailable = await biometricAuth.isBiometryAvailable()
-        let showTouchID = (settings.unlockMethod == .touchIDOrPIN) && biometryAvailable
+        let showTouchID = (settings.unlockMethod == .touchIDOrPIN) && biometryAvailable || isKeychainSilent
         let sanitizedFocus = (focusedControl == .touchID && (!showTouchID || isWaiting)) ? nil : focusedControl
         let effectiveFocus = isPickerMenuOpen ? nil : sanitizedFocus
 
         let cells = (0..<Self.pinLength).map { index in
             let isFilled = index < filledCount
             let hasCursor = isLocked
+                && !isKeychainSilent
                 && (index == filledCount)
                 && !isWaiting
                 && !isAuthenticatingBiometrics
@@ -1331,16 +1392,17 @@ public actor LockManager {
         let resolvedMessage = Self.resolveMessage(
             remainingLockoutSeconds: waitSeconds,
             transientIssue: transientIssue,
-            isCapsLockOn: isCapsLockOn
+            isCapsLockOn: isCapsLockOn,
+            isKeychainSilent: isKeychainSilent
         )
 
         return LockState(
             isLocked: isLocked,
-            hasPIN: pinRecord != nil,
+            hasPIN: pinRecord != nil || isKeychainSilent,
             lockReason: isLocked ? lockReason : nil,
             typedPinCount: filledCount,
             cells: cells,
-            areCellsInert: !isLocked || isWaiting || isAuthenticatingBiometrics,
+            areCellsInert: !isLocked || isWaiting || isAuthenticatingBiometrics || isKeychainSilent,
             isShaking: isShaking,
             failedAttempts: failedAttempts,
             remainingLockoutSeconds: waitSeconds,
@@ -1363,15 +1425,23 @@ public actor LockManager {
             clockDisplay: LockClockDisplay.format(date: clock.now, timeZone: displayTimeZone),
             unlockMethod: settings.unlockMethod,
             autoLockTimeout: settings.autoLockTimeout,
-            lockSoundEnabled: settings.lockSoundEnabled
+            lockSoundEnabled: settings.lockSoundEnabled,
+            isKeychainSilent: isKeychainSilent
         )
     }
 
     internal static func resolveMessage(
         remainingLockoutSeconds: Int,
         transientIssue: LockTransientIssue?,
-        isCapsLockOn: Bool
+        isCapsLockOn: Bool,
+        isKeychainSilent: Bool = false
     ) -> LockMessage {
+        if transientIssue == .notReset {
+            return .notReset
+        }
+        if isKeychainSilent {
+            return .keychainSilent
+        }
         if remainingLockoutSeconds > 0 {
             return .lockout(remainingSeconds: remainingLockoutSeconds)
         }

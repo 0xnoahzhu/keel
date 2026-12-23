@@ -317,6 +317,8 @@ public final class SettingsViewModel {
 
     private var drafts: [SettingsField: String] = [:]
     private var statementText: String?
+    /// What of the last statement is not in the ledger.
+    private var statementLeftOut: String?
     private let stripSearch = DelayedSearch()
     /// The typed strip symbol that IB was asked about last.
     private var searchedStripSymbol: String?
@@ -971,7 +973,7 @@ public final class SettingsViewModel {
                     title: text("statements.button"),
                     command: .importStatement,
                     offReason: nil
-                )), help: text("statements.help"))
+                )), help: statementLeftOut ?? text("statements.help"))
             ]),
             section("connection", [
                 SettingsRow(
@@ -1029,7 +1031,15 @@ public final class SettingsViewModel {
             statementText = localizer.counted(
                 result.importedCount, one: "settings.statements.addedOne", many: "settings.statements.added"
             )
+            let ended = result.parseResult.skippedRows.count(where: \.isOptionThatEnded)
+            let missed = result.parseResult.skippedRows.count(where: \.isMissedTrade) + result.mergeReport.leftOutCount
+            let sentences = [
+                ended == 0 ? nil : localizer.counted(ended, one: "settings.statements.optionEnded", many: "settings.statements.optionsEnded"),
+                missed == 0 ? nil : localizer.counted(missed, one: "settings.statements.tradeLeftOut", many: "settings.statements.tradesLeftOut")
+            ].compactMap(\.self)
+            statementLeftOut = sentences.isEmpty ? nil : sentences.joined(separator: " \u{00B7} ")
         } catch {
+            statementLeftOut = nil
             statementText = text("statements.failed")
         }
         onChange?()

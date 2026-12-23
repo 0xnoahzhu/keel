@@ -279,6 +279,8 @@ public final class LockScreenViewModel {
         case .spacesNotAllowed: line = text("message.spaces")
         case .biometricFailed: line = text("message.touchID")
         case .prompt: line = text("message.prompt")
+        case .keychainSilent: line = text("message.keychain")
+        case .notReset: line = text("message.notReset")
         }
         return LockMessageLine(text: line, tone: message.tone)
     }
@@ -303,11 +305,16 @@ public final class LockScreenViewModel {
 
     public var showsTouchID: Bool { state?.showTouchIDButton ?? false }
     public var isTouchIDEnabled: Bool { !isAskingTouchID && state?.isTouchIDEnabled ?? false }
-    public var touchIDTitle: String { text(isAskingTouchID ? "touchID.asking" : "touchID") }
+    /// While the Keychain does not answer, the same button asks it again.
+    public var asksKeychainAgain: Bool { state?.isKeychainSilent ?? false }
+    public var touchIDTitle: String {
+        text(asksKeychainAgain ? "tryAgain" : isAskingTouchID ? "touchID.asking" : "touchID")
+    }
 
     /// macOS asks for the finger only after a press of this button.
     public func unlockWithTouchID() async {
         guard isTouchIDEnabled else { return }
+        guard !asksKeychainAgain else { return await change { try await $0.askKeychainAgain() } }
         isAskingTouchID = true
         onChange?()
         _ = await store.unlockWithTouchID()

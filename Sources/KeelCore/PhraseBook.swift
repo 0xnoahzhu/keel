@@ -176,7 +176,8 @@ public struct PhraseBook: Sendable, Hashable {
     public func connectionBanner(
         connectionState: BrokerConnectionState,
         lastRecovery: BrokerOutageRecoverySummary?,
-        fallbackLostTime: Date? = nil
+        fallbackLostTime: Date? = nil,
+        isAfterReset: Bool = false
     ) -> ConnectionBannerState? {
         switch connectionState {
         case .reconnecting(let lostAt, let attempt):
@@ -197,8 +198,8 @@ public struct PhraseBook: Sendable, Hashable {
                 sinceTimeText: timeText,
                 attempt: 1,
                 title: lostConnection(since: timeText),
-                body: ordersStayLive,
-                attemptSubtitle: tryingToReconnect(attempt: 1),
+                body: isAfterReset ? localizer.string("phrase.afterReset") : ordersStayLive,
+                attemptSubtitle: isAfterReset ? "" : tryingToReconnect(attempt: 1),
                 reconnectButtonTitle: reconnectNow,
                 settingsButtonTitle: connectionSettings
             )

@@ -117,7 +117,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     public var onResumeDraft: ((String) -> Void)?
     public var onDiscardDraft: ((String) -> Void)?
     public var onClearRejectedOrder: ((String) -> Void)?
-    public var onReplayMoment: ((_ dayOffset: Int, _ minuteET: Int) -> Void)?
+    public var onReplayMoment: ((Date) -> Void)?
     public var onOpenStatementSettings: (() -> Void)?
 
     // Cell Pencil-Edit
@@ -1997,12 +1997,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                         spec: ContextMenuItemSpec(
                             id: "replay-\(d.entityId)",
                             title: owner.localizer.string("portfolio.action.replayThisMoment"),
-                            isEnabled: d.replayMinuteET != nil,
-                            disabledReason: d.replayMinuteET == nil ? owner.localizer.string("portfolio.rejectedBeforeWorked") : nil
+                            isEnabled: d.replayAt != nil,
+                            disabledReason: d.replayAt == nil ? owner.localizer.string("portfolio.rejectedBeforeWorked") : nil
                         ),
                         handler: { [weak owner] in
-                            if let min = d.replayMinuteET {
-                                owner?.onReplayMoment?(0, min)
+                            if let moment = d.replayAt {
+                                owner?.onReplayMoment?(moment)
                             }
                         }
                     ),
@@ -2036,7 +2036,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 PortfolioTableView.PortfolioMenuActionItem(spec: ContextMenuItemSpec(id: "sep-1", title: "-")),
                 PortfolioTableView.PortfolioMenuActionItem(
                     spec: ContextMenuItemSpec(id: "replay-\(r.executionId)", title: owner.localizer.string("portfolio.action.replayThisMoment")),
-                    handler: { [weak owner] in owner?.onReplayMoment?(r.replayDayOffset, r.replayMinuteET) }
+                    handler: { [weak owner] in owner?.onReplayMoment?(r.replayAt) }
                 ),
                 PortfolioTableView.PortfolioMenuActionItem(
                     spec: ContextMenuItemSpec(id: "chart-\(r.executionId)", title: owner.localizer.string("portfolio.action.showOnChart")),
@@ -2057,8 +2057,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 PortfolioTableView.PortfolioMenuActionItem(
                     spec: ContextMenuItemSpec(id: "replay-\(r.orderId)", title: owner.localizer.string("portfolio.action.replayThisMoment")),
                     handler: { [weak owner] in
-                        if let min = r.replayMinuteET {
-                            owner?.onReplayMoment?(0, min)
+                        if let moment = r.replayAt {
+                            owner?.onReplayMoment?(moment)
                         }
                     }
                 ),
@@ -2224,10 +2224,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         case .done(let d):
             if let timeTrack = owner.ordersTracks.first(where: { $0.id == "time" }),
-               let min = d.replayMinuteET {
+               let moment = d.replayAt {
                 let tRect = CGRect(x: timeTrack.x, y: rowRect.minY, width: timeTrack.width, height: rowRect.height)
                 if tRect.contains(point) {
-                    owner.onReplayMoment?(0, min)
+                    owner.onReplayMoment?(moment)
                     return
                 }
             }
@@ -2239,10 +2239,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                         owner.onClearRejectedOrder?(d.entityId)
                         return
                     }
-                } else if let min = d.replayMinuteET {
+                } else if let moment = d.replayAt {
                     let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.minY + 3, width: 134, height: 22)
                     if repRect.contains(point) {
-                        owner.onReplayMoment?(0, min)
+                        owner.onReplayMoment?(moment)
                         return
                     }
                 }
@@ -2264,14 +2264,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let rowRect = rect(ofRow: rowIndex)
 
         if let timeTrack = owner.filledTracks.first, timeTrack.x <= point.x, point.x <= timeTrack.x + timeTrack.width {
-            owner.onReplayMoment?(r.replayDayOffset, r.replayMinuteET)
+            owner.onReplayMoment?(r.replayAt)
             return
         }
         let showActs = r.isSelected || (owner.hoveredRowKey == "filled:\(rowIndex)")
         if showActs {
             let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.minY + 3, width: 134, height: 22)
             if repRect.contains(point) {
-                owner.onReplayMoment?(r.replayDayOffset, r.replayMinuteET)
+                owner.onReplayMoment?(r.replayAt)
                 return
             }
         }
@@ -2288,16 +2288,16 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let rowRect = rect(ofRow: rowIndex)
 
         if let timeTrack = owner.cancelledTracks.first,
-           let min = r.replayMinuteET,
+           let moment = r.replayAt,
            timeTrack.x <= point.x, point.x <= timeTrack.x + timeTrack.width {
-            owner.onReplayMoment?(0, min)
+            owner.onReplayMoment?(moment)
             return
         }
         let showActs = r.isSelected || (owner.hoveredRowKey == "cancelled:\(rowIndex)")
-        if showActs, let min = r.replayMinuteET {
+        if showActs, let moment = r.replayAt {
             let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.minY + 3, width: 134, height: 22)
             if repRect.contains(point) {
-                owner.onReplayMoment?(0, min)
+                owner.onReplayMoment?(moment)
                 return
             }
         }
@@ -2786,7 +2786,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 if d.isRejected {
                     let cRect = CGRect(x: rowRect.maxX - 58, y: rowRect.midY - 10.5, width: 50, height: 21)
                     drawInlineActionButton(title: owner.localizer.string("portfolio.action.clear"), in: cRect, isEnabled: true, isDestructive: false, isOnSelectedRow: isFocusedSel, theme: theme)
-                } else if d.replayMinuteET != nil {
+                } else if d.replayAt != nil {
                     let rRect = CGRect(x: rowRect.maxX - 142, y: rowRect.midY - 10.5, width: 134, height: 21)
                     drawInlineActionButton(title: owner.localizer.string("portfolio.action.replayThisMoment"), in: rRect, isEnabled: true, isDestructive: false, isOnSelectedRow: isFocusedSel, theme: theme)
                 }
@@ -2996,7 +2996,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             )
         }
 
-        if (r.isSelected || isHovered) && r.replayMinuteET != nil {
+        if (r.isSelected || isHovered) && r.replayAt != nil {
             let repRect = CGRect(x: rowRect.maxX - 142, y: rowRect.midY - 10.5, width: 134, height: 21)
             drawInlineActionButton(
                 title: owner.localizer.string("portfolio.action.replayThisMoment"),

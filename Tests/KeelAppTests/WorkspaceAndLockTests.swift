@@ -399,6 +399,9 @@ struct WorkspaceAndLockTests {
         winCtrl.syncFromStore()
         #expect(!winCtrl.aboutWindowController.embeddedCardView.isHidden)
         #expect(winCtrl.aboutWindowController.viewModel.name == "Keel")
+        // The reset above took the account away; the person connects again.
+        #expect(winCtrl.aboutWindowController.viewModel.accountText == nil)
+        await store.reconnectNow()
         #expect(winCtrl.aboutWindowController.viewModel.accountText == "DU0000000 \u{00B7} PAPER")
 
         await winCtrl.lockScreenCoverView.stop()

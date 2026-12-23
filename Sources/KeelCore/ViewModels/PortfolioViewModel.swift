@@ -623,7 +623,8 @@ public struct PortfolioDoneTodayRowViewModel: Sendable, Hashable, Codable, Ident
     public let stateLabel: String
     public let stateDetail: String
     public let timeLabel: String?
-    public let replayMinuteET: Int?
+    /// The moment that `Replay This Moment` shows.
+    public let replayAt: Date?
     public let isRejected: Bool
     public let isSelected: Bool
     public let contextMenuItems: [ContextMenuItemSpec]
@@ -685,8 +686,8 @@ public struct PortfolioFilledRowViewModel: Sendable, Hashable, Codable, Identifi
     public let specialMarkTooltip: String?
     public let realizedPnLText: String
     public let realizedTone: SemanticValueTone
-    public let replayDayOffset: Int
-    public let replayMinuteET: Int
+    /// The moment of the fill, on whichever day it was.
+    public let replayAt: Date
     public let isSelected: Bool
     public let contextMenuItems: [ContextMenuItemSpec]
 }
@@ -725,7 +726,8 @@ public struct PortfolioCancelledRowViewModel: Sendable, Hashable, Codable, Ident
     public let quantityText: String
     public let tifText: String
     public let reasonText: String
-    public let replayMinuteET: Int?
+    /// The moment that `Replay This Moment` shows.
+    public let replayAt: Date?
     public let isSelected: Bool
     public let contextMenuItems: [ContextMenuItemSpec]
 }
@@ -931,17 +933,23 @@ extension KeelStore {
         )
     }
 
+    /// The recorded fills by trade date; none while Keel waits to be connected after a reset.
+    public func shownFillGroups(range: FillHistoryRange, currentTradeDate: TradeDate) async -> [TradeDayFillGroup] {
+        guard !isAwaitingConnectionAfterReset else { return [] }
+        return (try? await orderLedger.fillGroups(range: range, currentTradeDate: currentTradeDate)) ?? []
+    }
+
     /// Builds the complete `PortfolioViewModel` across all 4 tabs (`Positions`, `Orders`, `Filled`, `Cancelled`) in `List` and `Gallery` modes.
     public func portfolioViewModel() async -> PortfolioViewModel {
         let currentTD = currentReferenceTradeDate()
-        let fillGroupsForRange = (try? await orderLedger.fillGroups(
+        let fillGroupsForRange = (await shownFillGroups(
             range: portfolioState.fillRange,
             currentTradeDate: currentTD
-        )) ?? []
-        let todayFillGroups = (try? await orderLedger.fillGroups(
+        ))
+        let todayFillGroups = (await shownFillGroups(
             range: .today,
             currentTradeDate: currentTD
-        )) ?? []
+        ))
         let showStmtHint = (try? await orderLedger.shouldShowStatementSetupHint(
             range: portfolioState.fillRange,
             currentTradeDate: currentTD
@@ -3229,7 +3237,7 @@ extension KeelStore {
                             stateLabel: filledWord,
                             stateDetail: "\(filledWord) \u{00B7} \(ex.venue)",
                             timeLabel: wall.timeLabel,
-                            replayMinuteET: wall.minuteOfDay,
+                            replayAt: ex.timestamp,
                             isRejected: false,
                             isSelected: selection == .fill(id: ex.id),
                             contextMenuItems: [
@@ -3275,7 +3283,7 @@ extension KeelStore {
                         stateLabel: compState,
                         stateDetail: comp.statusText.isEmpty ? compState : explained(comp.statusText),
                         timeLabel: wall?.timeLabel,
-                        replayMinuteET: wall?.minuteOfDay,
+                        replayAt: comp.completedAt,
                         isRejected: false,
                         isSelected: selection == .cancelledOrder(id: ord.id),
                         contextMenuItems: [
@@ -3314,7 +3322,7 @@ extension KeelStore {
                         stateLabel: localizer.string("portfolio.rejectedState"),
                         stateDetail: reason,
                         timeLabel: nil,
-                        replayMinuteET: nil,
+                        replayAt: nil,
                         isRejected: true,
                         isSelected: selection == .order(id: rej.id),
                         contextMenuItems: [
@@ -3492,8 +3500,6 @@ extension KeelStore {
         let sections: [PortfolioFilledDaySectionViewModel] = fillGroups.map { group in
             let rows: [PortfolioFilledRowViewModel] = group.rows.map { row in
                 let ex = row.execution
-                let wall = EasternWallTime(date: ex.timestamp)
-                let dayOffset = ex.tradeDayOffset ?? wall.calendarDate.calendarDays(from: currentTradeDate)
                 let sideWord = localizer.string(ex.side == .buy ? "portfolio.bought" : "portfolio.sold")
                 let sideTone: SemanticValueTone = ex.side == .buy ? .positive : .negative
                 let sessWord = phraseBook.sessionName(row.session)
@@ -3535,8 +3541,7 @@ extension KeelStore {
                     specialMarkTooltip: markTip,
                     realizedPnLText: realText,
                     realizedTone: realTone,
-                    replayDayOffset: dayOffset,
-                    replayMinuteET: wall.minuteOfDay,
+                    replayAt: ex.timestamp,
                     isSelected: selection == .fill(id: ex.id),
                     contextMenuItems: [
                         ContextMenuItemSpec(id: "replay-\(ex.id)", title: localizer.string("portfolio.action.replayThisMoment")),
@@ -3606,7 +3611,7 @@ extension KeelStore {
                 quantityText: KeelFormat.integer(qty),
                 tifText: ord.tif.rawValue,
                 reasonText: explained(comp.statusText),
-                replayMinuteET: wall?.minuteOfDay,
+                replayAt: comp.completedAt,
                 isSelected: selection == .cancelledOrder(id: ord.id),
                 contextMenuItems: [
                     ContextMenuItemSpec(id: "replay-\(ord.id)", title: localizer.string("portfolio.action.replayThisMoment")),

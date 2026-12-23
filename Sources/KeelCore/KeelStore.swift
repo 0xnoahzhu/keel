@@ -343,7 +343,7 @@ public final class KeelStore {
     /// Starts sounds and notifications without waiting for them (A27).
     private let effectsDesk: SystemEffectsDesk
     public let replayEngine: ReplayEngine
-    public let market: MarketHub
+    public private(set) var market: MarketHub
 
     // MARK: - Published Workspace State
 
@@ -407,6 +407,8 @@ public final class KeelStore {
     // Live Broker & Market State (keyed strictly by `Contract.id` per `ANSWERS.md` & `T21`)
     public private(set) var connectionState: BrokerConnectionState = .disconnected
     public private(set) var lastDisconnectedAt: Date?
+    /// After Reset Keel nothing of the account is shown until the person connects again (`KeelStore.resetKeelFromLock`).
+    public private(set) var isAwaitingConnectionAfterReset: Bool = false
     public private(set) var activeOutageNotificationId: String?
     public private(set) var lastOutageRecovery: BrokerOutageRecoverySummary?
     public private(set) var gatewayInfo: GatewayInfoSnapshot?
@@ -486,6 +488,9 @@ public final class KeelStore {
     private var questionTask: Task<Void, Never>?
     private var nextNotificationSequence: Int = 1
     private var heldConfirmationAlertWhileLocked: ConfirmationAlertOverlay?
+    /// The lock screen stays until a reset has cleared everything behind it.
+    private var isResettingKeel: Bool = false
+    private var isConnectingAfterReset: Bool = false
     private var observerOrder: [UUID] = []
     private var observers: [UUID: ObserverEntry] = [:]
     internal var cachedPositionRowsEntry: (version: UInt64, now: Date, isReplaying: Bool, moment: ReplayMoment, rows: [PositionRow])?
@@ -522,7 +527,7 @@ public final class KeelStore {
         self.effectsDesk = SystemEffectsDesk(effects: effects)
         self.useIsolatedSampleDayFolder = useIsolatedSampleDayFolder
         let isolatedSampleDisk: DiskStore? = useIsolatedSampleDayFolder
-            ? try DiskStore(rootDirectory: diskStore.sampleDayDirectory)
+            ? try DiskStore(rootDirectory: diskStore.sampleDayDirectory, clock: clock)
             : nil
         self.sampleDayDiskStore = isolatedSampleDisk
         let transientAccountDisk = isolatedSampleDisk ?? diskStore
@@ -571,6 +576,13 @@ public final class KeelStore {
     /// Loads persisted state, resolves the startup page (`Portfolio` by default per `FEATURE-SPEC.md` §2 & §8), connects to `broker`, and starts consuming `broker.events()`.
     public func start() async throws {
         guard !isStarted else { return }
+        try await loadKept()
+        lockState = await readLockState()
+        try await connectToBroker()
+    }
+
+    /// Reads what Keel keeps on the disk.
+    private func loadKept() async throws {
         replayEngine.updateLiveClock(date: clock.now)
 
         _ = try? await diskStore.cleanupInterruptedWrites()
@@ -581,53 +593,30 @@ public final class KeelStore {
         // Passively read macOS notification authorization state at launch without ever prompting (`PLAN.md` A16).
         notificationPermissionState = await effects.notifier.permissionState()
 
-        let loadedSettings: KeelSettings
-        do {
-            loadedSettings = try await settingsStore.load()
-        } catch StorageError.corruptedData {
-            try? await diskStore.removeFileIfExists(at: diskStore.settingsFileURL)
-            loadedSettings = try await settingsStore.load()
-        }
+        let loadedSettings = try await settingsStore.load()
         applyLoadedSettings(loadedSettings)
         await loadPersistedWorkspaceLayout()
         navigation.page = loadedSettings.resolvedLaunchPage
 
-        let wlSnapshot: WatchlistWorkspaceSnapshot
-        do {
-            wlSnapshot = try await watchlistStore.load()
-        } catch StorageError.corruptedData {
-            try? await diskStore.removeFileIfExists(at: diskStore.watchlistsFileURL)
-            wlSnapshot = try await watchlistStore.load()
-        }
+        let wlSnapshot = try await watchlistStore.load()
         watchlists = wlSnapshot.lists
         selectedWatchlistId = wlSnapshot.selectedListId
 
-        let notifDisk = sampleDayDiskStore ?? diskStore
-        do {
-            _ = try await notificationStore.load(asOf: clock.now)
-        } catch StorageError.corruptedData {
-            try? await notifDisk.removeFileIfExists(at: notifDisk.notificationsFileURL)
-            _ = try await notificationStore.load(asOf: clock.now)
-        }
-        _ = try await notificationStore.setRetentionDays(loadedSettings.notificationRetentionDays, asOf: clock.now)
+        // A disk that takes nothing does not keep Keel from starting: what is not saved still counts while Keel runs.
+        _ = try await notificationStore.load()
+        _ = try? await notificationStore.setRetentionDays(loadedSettings.notificationRetentionDays, asOf: clock.now)
         let existingNotifs = try await notificationStore.allEntries(isLocked: false)
         if existingNotifs.isEmpty, !firstStart.notifications.isEmpty {
-            try await notificationStore.appendAll(firstStart.notifications, asOf: clock.now)
+            _ = try? await notificationStore.appendAll(firstStart.notifications, asOf: clock.now)
         }
 
-        let persistedAlerts: [AlertRule]?
-        do {
-            persistedAlerts = try await diskStore.loadAlerts()
-        } catch StorageError.corruptedData {
-            try? await diskStore.removeFileIfExists(at: diskStore.alertsFileURL)
-            persistedAlerts = nil
-        }
+        let persistedAlerts = try await diskStore.loadAlerts()
         let initialRules: [AlertRule]
         if let persistedAlerts {
             initialRules = persistedAlerts
         } else if !firstStart.alerts.isEmpty {
             initialRules = firstStart.alerts
-            try await diskStore.saveAlerts(initialRules)
+            try? await diskStore.saveAlerts(initialRules)
         } else {
             initialRules = []
         }
@@ -636,23 +625,15 @@ public final class KeelStore {
             configuration: loadedSettings.alertConfiguration
         )
 
-        do {
-            try await orderLedger.load()
-        } catch StorageError.corruptedData {
-            if let fillsURL = try? notifDisk.fillsLedgerFileURL(forAccountId: orderLedger.accountId) {
-                try? await notifDisk.removeFileIfExists(at: fillsURL)
-            }
-            try await orderLedger.load()
-        }
-        do {
-            _ = try await lockSymbolList.load()
-        } catch StorageError.corruptedData {
-            try? await diskStore.removeFileIfExists(at: diskStore.lockSymbolsFileURL)
-            _ = try await lockSymbolList.load()
-        }
-        let currentLock = try await lockManager.state()
-        lockState = currentLock
+        try await orderLedger.load()
+        _ = try await lockSymbolList.load()
+        await tellAboutKeptFiles()
+    }
 
+    /// Connects, takes over the account, and listens to the broker from then on.
+    private func connectToBroker() async throws {
+        // After a reset the person may have gone to a stock before connecting.
+        let isAtItsPlace = isAwaitingConnectionAfterReset
         try await broker.connect()
         // Listened to from here on: what the broker said before it was connected is not a lost connection.
         let stream = broker.events()
@@ -693,6 +674,7 @@ public final class KeelStore {
         await loadReplayHistory()
 
         isStarted = true
+        isAwaitingConnectionAfterReset = false
         eventStreamTask = Task { @MainActor [weak self] in
             for await event in stream {
                 guard !Task.isCancelled, let self else { break }
@@ -703,12 +685,43 @@ public final class KeelStore {
             }
         }
 
-        chooseFirstSymbol()
+        if !isAtItsPlace { chooseFirstSymbol() }
         updateMarketNeeds()
         await flushBrokerEvents()
         if waitsForFirstAnswers { await market.settled() }
         await refreshNotificationsAndUndoState()
         bumpVersion()
+    }
+
+    /// One notification names every file that could not be read as it was.
+    private func tellAboutKeptFiles() async {
+        var notices = await diskStore.takeKeptFileNotices()
+        if let sampleDayDiskStore { notices += await sampleDayDiskStore.takeKeptFileNotices() }
+        guard !notices.isEmpty else { return }
+        var damaged: [String] = [], newer: [String] = [], unreadable: [String] = [], copies: [String] = []
+        for notice in notices {
+            switch notice.finding {
+            case .damaged(let copyPath):
+                damaged.append(notice.fileName)
+                copies.append(copyPath)
+            case .newerVersion: newer.append(notice.fileName)
+            case .unreadable: unreadable.append(notice.fileName)
+            }
+        }
+        let sentences = [("filesDamaged", damaged), ("filesNewer", newer), ("filesUnreadable", unreadable)].compactMap { key, names in
+            names.isEmpty ? nil : Localizer.english.slotted("notifications.text.\(key)", ["files": names.joined(separator: ", ")])
+        }
+        let item = NotificationItem(
+            // Files that are left alone are found again at every start: that is one entry, not one more each time.
+            id: damaged.isEmpty ? "kept-files" : nextGeneratedNotificationId(prefix: "kept-files"),
+            timestamp: clock.now,
+            kind: .system,
+            title: Localizer.english.string("notifications.text.files"),
+            body: sentences.joined(separator: "\n"),
+            facts: copies.map { NotificationFact(label: "Kept as", value: $0) },
+            isUnread: true
+        )
+        _ = try? await notificationStore.append(item, asOf: clock.now)
     }
 
     /// Cleanly cancels background event & replay tasks and disconnects the broker so zero tasks outlive tests.
@@ -733,6 +746,107 @@ public final class KeelStore {
         await stopT27MarketHub()
         await broker.disconnect()
         bumpVersion()
+    }
+
+    /// Everything of the account and of the market leaves the store, and Keel is as on its first day: not connected, on the
+    /// first page, with what the reset keeps.
+    private func beginAgainAfterReset() async {
+        await layoutWrite?.value
+        let lastEvent = eventStreamTask
+        isStarted = false
+        await shutdown()
+        // An event that was being read when the broker was disconnected must not come back in.
+        await lastEvent?.value
+
+        connectionState = .disconnected
+        lastDisconnectedAt = clock.now
+        isAwaitingConnectionAfterReset = true
+        activeOutageNotificationId = nil
+        lastOutageRecovery = nil
+        gatewayInfo = nil
+        dataBudget = BrokerDataBudget()
+        liveAccount = nil
+        liveAccountPnL = nil
+        livePositions = []
+        liveOpenOrders = []
+        liveCompletedOrders = []
+        liveExecutions = []
+        departedSelection = nil
+        contractsById = [:]
+        equityAndIndexContractIdsBySymbol = [:]
+        liveQuotesByContractId = [:]
+        liveDepthByContractId = [:]
+        livePrintsByContractId = [:]
+        liveGreeksByContractId = [:]
+        liveBarsBySeries = [:]
+        liveHeadlines = []
+        liveBulletins = []
+
+        _ = replayEngine.returnToLive()
+        replayEngine.source = nil
+        connectReplaySource()
+        market.onChange = nil
+        market = MarketHub(broker: broker, clock: clock, diskStore: sampleDayDiskStore ?? diskStore)
+        configureT27MarketHubCallbacks()
+
+        navigation = NavigationState(page: .portfolio)
+        selection = nil
+        multiSelectedPositionIds = []
+        overlays = WorkspaceOverlayState()
+        contextMenuHandler = nil
+        heldConfirmationAlertWhileLocked = nil
+        auxiliaryWindowsBehind = []
+        frontPopOutSetId = nil
+        activeOrderDraft = nil
+        isActiveOrderDraftTouched = false
+        parkedOrderDraftsByKey = [:]
+        isOrderReviewOpen = false
+        isWhatIfOpen = false
+        holdPrices = false
+        simulationTickCount = 0
+        suppressCancelOrderAlertToday = false
+        notificationsCategory = .needsAction
+        let tradingObserver = trading.observer
+        trading.factQuestions.values.forEach { $0.cancel() }
+        trading = TradingWorkspace()
+        trading.observer = tradingObserver
+        accountState = AccountWorkspaceState()
+        portfolioState = PortfolioWorkspaceState()
+        watchlistUIState = WatchlistUIState()
+        tradeChartState = TradeChartWorkspaceState()
+        tradeDetailState = TradeDetailWorkspaceState()
+        chartsGridState = ChartsGridWorkspaceState()
+        peekState = PeekWorkspaceState()
+        alertBarFeeds = [:]
+        usualSlotVolumes = [:]
+        nextAlertBarRequests = [:]
+        alertsNewToTheirBars = []
+        symbolsWithoutContract = []
+        addWhenFoundQuery = nil
+        pastQuotes = [:]
+        cachedPositionRowsEntry = nil
+        cachedMarketStripEntry = nil
+        cachedToolbarStatusEntry = nil
+
+        // The numbers of the connection that ended.
+        try? await settingsStore.updateDataBudgetTelemetry(DataBudgetTelemetry())
+        try? await loadKept()
+        applyWorkspaceLayout(Self.defaultWorkspaceLayoutRecord)
+        savedLayoutRecord = currentWorkspaceLayoutRecord()
+        lockSymbols = nil
+        await refreshLockSymbols()
+        chooseFirstSymbol()
+        isStarted = true
+        await refreshNotificationsAndUndoState()
+    }
+
+    /// The connection that a person makes after a reset. The simulated market begins its day again.
+    private func connectAfterReset() async {
+        guard !isConnectingAfterReset else { return }
+        isConnectingAfterReset = true
+        defer { isConnectingAfterReset = false }
+        await simulationControl?.resetToCanonicalMoment()
+        try? await connectToBroker()
     }
 
     /// Drains all pending `broker.events()` emissions and any in-flight actor persistence triggered by them deterministically.
@@ -880,7 +994,8 @@ public final class KeelStore {
         phraseBook.connectionBanner(
             connectionState: connectionState,
             lastRecovery: lastOutageRecovery,
-            fallbackLostTime: lastDisconnectedAt ?? clock.now
+            fallbackLostTime: lastDisconnectedAt ?? clock.now,
+            isAfterReset: isAwaitingConnectionAfterReset
         )
     }
 
@@ -1007,7 +1122,8 @@ public final class KeelStore {
             pageTitle: phraseBook.pageTitle(navigation.page),
             accountId: acctId,
             accountMode: acctMode,
-            accountModeBadgeText: phraseBook.accountModeLabel(acctMode),
+            // Without an account there is nothing to call live or paper.
+            accountModeBadgeText: liveAccount == nil && gatewayInfo == nil ? "" : phraseBook.accountModeLabel(acctMode),
             sessionStatusText: sessionText,
             replayStatusText: replayText,
             subtitleText: sub,
@@ -1363,7 +1479,7 @@ public final class KeelStore {
                 isCapsLockOn: event.isCapsLockOn
             )
             if let outcome = try? await lockManager.handleKey(lockEvent) {
-                let updatedLock = try? await lockManager.state()
+                let updatedLock = await readLockState()
                 let wasLocked = isLocked
                 lockState = updatedLock
                 if wasLocked && !isLocked {
@@ -1896,51 +2012,31 @@ public final class KeelStore {
 
     public func setSidebarVisible(_ visible: Bool) async {
         guard settings.showSidebar != visible else { return }
-        var copy = settings
-        copy.showSidebar = visible
-        try? await diskStore.writeJSON(copy, to: diskStore.settingsFileURL)
-        _ = try? await settingsStore.load()
-        applyLoadedSettings(copy)
+        applyLoadedSettings(await settingsStore.showing(\.showSidebar, visible))
         bumpVersion()
     }
 
     public func setTradeDetailsVisible(_ visible: Bool) async {
         guard settings.showTradeDetails != visible else { return }
-        var copy = settings
-        copy.showTradeDetails = visible
-        try? await diskStore.writeJSON(copy, to: diskStore.settingsFileURL)
-        _ = try? await settingsStore.load()
-        applyLoadedSettings(copy)
+        applyLoadedSettings(await settingsStore.showing(\.showTradeDetails, visible))
         bumpVersion()
     }
 
     public func setReplayTimelineCollapsed(_ collapsed: Bool) async {
         replayEngine.setCollapsed(collapsed)
-        var copy = settings
-        copy.showReplayBar = !collapsed
-        try? await diskStore.writeJSON(copy, to: diskStore.settingsFileURL)
-        _ = try? await settingsStore.load()
-        applyLoadedSettings(copy)
+        applyLoadedSettings(await settingsStore.showing(\.showReplayBar, !collapsed))
         bumpVersion()
     }
 
     public func setVolumeProfileVisible(_ visible: Bool) async {
         guard settings.showVolumeProfile != visible else { return }
-        var copy = settings
-        copy.showVolumeProfile = visible
-        try? await diskStore.writeJSON(copy, to: diskStore.settingsFileURL)
-        _ = try? await settingsStore.load()
-        applyLoadedSettings(copy)
+        applyLoadedSettings(await settingsStore.showing(\.showVolumeProfile, visible))
         bumpVersion()
     }
 
     public func setMovingAveragesVisible(_ visible: Bool) async {
         guard settings.showMovingAverages != visible else { return }
-        var copy = settings
-        copy.showMovingAverages = visible
-        try? await diskStore.writeJSON(copy, to: diskStore.settingsFileURL)
-        _ = try? await settingsStore.load()
-        applyLoadedSettings(copy)
+        applyLoadedSettings(await settingsStore.showing(\.showMovingAverages, visible))
         bumpVersion()
     }
 
@@ -2398,7 +2494,8 @@ public final class KeelStore {
     @discardableResult
     public func lockWorkspace() async -> Bool {
         guard !isLocked else { return false }
-        guard let didLock = try? await lockManager.lock(reason: .manual), didLock else {
+        // A lock that fails to close counts as closed; only without a PIN there is nothing to close.
+        guard (try? await lockManager.lock(reason: .manual)) ?? true else {
             await undoStack.postNote(
                 in: .settings,
                 text: localizer.string("settings.pin.needed"),
@@ -2415,7 +2512,7 @@ public final class KeelStore {
         overlays.popover = nil
         overlays.tooltip = nil
         overlays.confirmationAlert = nil
-        lockState = try? await lockManager.state()
+        lockState = await readLockState()
         if settings.lockSoundEnabled {
             effectsDesk.play(.lock)
         }
@@ -2427,7 +2524,7 @@ public final class KeelStore {
     public func unlockWithTouchID() async -> Bool {
         guard isLocked else { return false }
         let unlocked = (try? await lockManager.requestTouchIDUnlock(localizedReason: localizer.string("lock.touchID.reason"))) ?? false
-        lockState = try? await lockManager.state()
+        lockState = await readLockState()
         if unlocked {
             await completeWorkspaceUnlock()
         }
@@ -2437,9 +2534,9 @@ public final class KeelStore {
 
     public func enterLockPINText(_ pinText: String, capsLock: Bool? = nil) async -> LockState? {
         let wasLocked = isLocked
-        let updated = try? await lockManager.enterText(pinText, capsLock: capsLock)
+        let updated = (try? await lockManager.enterText(pinText, capsLock: capsLock)) ?? closedLockState()
         lockState = updated
-        if wasLocked && !(updated?.isLocked ?? true) {
+        if wasLocked && !updated.isLocked {
             await completeWorkspaceUnlock()
         }
         bumpVersion()
@@ -2460,6 +2557,10 @@ public final class KeelStore {
     // MARK: - Simulation Controls (`Simulate` Menu)
 
     public func setSimulatedConnection(up: Bool) async {
+        if isAwaitingConnectionAfterReset {
+            if up { await connectAfterReset() }
+            return
+        }
         await simulationControl?.setConnectionUp(up)
         await flushBrokerEvents()
     }
@@ -2483,6 +2584,7 @@ public final class KeelStore {
     }
 
     public func resetSimulationToCanonicalMoment() async {
+        guard !isAwaitingConnectionAfterReset else { return await connectAfterReset() }
         pauseReplayPlayback()
         _ = replayEngine.returnToLive()
         simulationTickCount = 0
@@ -3978,7 +4080,9 @@ public final class KeelStore {
 
     public func reconnectNow() async {
         guard !connectionState.isConnected else { return }
-        if simulationControl != nil {
+        if isAwaitingConnectionAfterReset {
+            await connectAfterReset()
+        } else if simulationControl != nil {
             await setSimulatedConnection(up: true)
         } else {
             try? await broker.connect()
@@ -4087,6 +4191,16 @@ public final class KeelStore {
 
     // MARK: Lock
 
+    /// The state of the lock. A lock that gives none counts as closed.
+    private func readLockState() async -> LockState {
+        if isResettingKeel { return closedLockState() }
+        return (try? await lockManager.state()) ?? closedLockState()
+    }
+
+    private func closedLockState() -> LockState {
+        lockState.flatMap { $0.isLocked ? $0 : nil } ?? .closed(now: clock.now)
+    }
+
     /// Runs one action on the lock and takes over its new state. An action that unlocks goes on straight into the app.
     @discardableResult
     public func updateLock(_ action: @MainActor (LockManager) async throws -> LockState) async -> LockState? {
@@ -4097,7 +4211,7 @@ public final class KeelStore {
 
     /// Takes over a new state of the lock. The lock also sets in by itself, after the idle time, and then does what Lock Keel does.
     private func adoptLockState(_ updated: LockState) async {
-        guard updated != lockState else { return }
+        guard updated != lockState, !isResettingKeel else { return }
         let wasLocked = isLocked
         lockState = updated
         if wasLocked && !updated.isLocked {
@@ -4131,19 +4245,16 @@ public final class KeelStore {
         bumpVersion()
     }
 
-    /// `Reset Keel`: settings, caches, logs, and the PIN go; the account at IB and the data folder stay.
+    /// `Reset Keel`: settings, caches, logs, and the PIN go, and the connection with them; the account at IB and the data
+    /// folder stay. The lock screen goes last, when nothing of the account is behind it any more.
     public func resetKeelFromLock() async -> Bool {
-        guard (try? await lockManager.confirmResetKeel()) == true else { return false }
-        if let fresh = try? await settingsStore.current() {
-            applyLoadedSettings(fresh)
-            navigation.page = fresh.resolvedLaunchPage
-        }
-        overlays = WorkspaceOverlayState()
-        heldConfirmationAlertWhileLocked = nil
-        applyWorkspaceLayout(Self.defaultWorkspaceLayoutRecord)
-        await refreshLockSymbols()
-        await updateLock { try await $0.state() }
-        return true
+        guard !isResettingKeel else { return false }
+        isResettingKeel = true
+        let didReset = (try? await lockManager.confirmResetKeel()) == true
+        if didReset { await beginAgainAfterReset() }
+        isResettingKeel = false
+        await adoptLockState(await readLockState())
+        return didReset
     }
 
     // MARK: - T17 Space Quick Look (Peek) State & Internal Hooks
@@ -4281,15 +4392,10 @@ public final class KeelStore {
     }
 
     private func loadPersistedWorkspaceLayout() async {
-        let loaded: WorkspaceLayoutRecord?
-        do {
-            loaded = try await diskStore.readJSON(WorkspaceLayoutRecord.self, at: diskStore.layoutFileURL)
-        } catch StorageError.corruptedData {
-            try? await diskStore.removeFileIfExists(at: diskStore.layoutFileURL)
-            loaded = nil
-        } catch {
-            loaded = nil
-        }
+        let first = Self.defaultWorkspaceLayoutRecord
+        let loaded = try? await diskStore.readKept(
+            WorkspaceLayoutRecord.self, at: diskStore.layoutFileURL, defaults: first, newestVersion: first.schemaVersion
+        )
         if let loaded { applyWorkspaceLayout(loaded) }
         savedLayoutRecord = currentWorkspaceLayoutRecord()
     }

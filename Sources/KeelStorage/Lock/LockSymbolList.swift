@@ -366,9 +366,9 @@ public actor LockSymbolList {
     /// Loads `data/lock-symbols.json` if present, or initializes with `defaultUserSymbols` and `NVDA` selected.
     @discardableResult
     public func load() async throws(StorageError) -> LockSymbolListSnapshot {
-        if let persisted = try await diskStore.readJSON(
-            PersistedLockSymbolsEnvelope.self,
-            at: diskStore.lockSymbolsFileURL
+        let first = PersistedLockSymbolsEnvelope(activeSymbol: Self.fallbackSymbol, userSymbols: defaultUserSymbols)
+        if let persisted = try await diskStore.readKept(
+            PersistedLockSymbolsEnvelope.self, at: diskStore.lockSymbolsFileURL, defaults: first, newestVersion: first.schemaVersion
         ) {
             userSymbols = Self.sanitizeUserEntries(persisted.userSymbols)
             let normalizedActive = (try? Contract.normalizeUSSymbol(persisted.activeSymbol)) ?? Self.fallbackSymbol

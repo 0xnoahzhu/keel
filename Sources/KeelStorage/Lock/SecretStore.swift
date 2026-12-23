@@ -244,8 +244,11 @@ public struct SaltedPinRecord: Sendable, Hashable, Codable {
 public struct PersistedLockoutRecord: Sendable, Hashable, Codable {
     public let failedAttempts: Int
     public let lockoutUntil: Date?
+    /// `KeelClock.uptime` when the wait began. A record from before `A36` has none.
+    public let startedAtUptime: TimeInterval?
 
-    public init(failedAttempts: Int, lockoutUntil: Date?) {
+    public init(failedAttempts: Int, lockoutUntil: Date?, startedAtUptime: TimeInterval? = nil) {
+        self.startedAtUptime = startedAtUptime
         self.failedAttempts = max(0, failedAttempts)
         self.lockoutUntil = lockoutUntil
     }

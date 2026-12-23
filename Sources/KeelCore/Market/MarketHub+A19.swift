@@ -83,7 +83,7 @@ extension KeelStore {
 
     /// Replays the moment at which something happened.
     @discardableResult
-    func enterReplay(at timestamp: Date) -> Bool {
+    public func enterReplay(at timestamp: Date) -> Bool {
         let wall = EasternWallTime(date: timestamp)
         return enterReplay(on: wall.calendarDate, minuteET: wall.minuteOfDay)
     }

@@ -19,7 +19,7 @@ extension KeelStore {
         waitsForFirstAnswers: Bool = false
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
-        let disk = try DiskStore(rootDirectory: rootURL)
+        let disk = try DiskStore(rootDirectory: rootURL, clock: clock)
         if let initialSettings {
             try await disk.writeJSON(initialSettings, to: disk.settingsFileURL)
         }

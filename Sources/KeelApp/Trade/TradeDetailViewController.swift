@@ -377,7 +377,7 @@ public final class TradeDetailViewController: NSViewController {
     /// Reads the fills of the last seven trade dates again when executions or the day on show have changed.
     private func refreshFillsIfNeeded() {
         guard store.isStarted else { return }
-        let key = "\(store.liveExecutions.count):\(store.replayEngine.moment.tradeDayOffset)"
+        let key = "\(store.liveExecutions.count):\(store.replayEngine.moment.tradeDayOffset):\(store.isAwaitingConnectionAfterReset)"
         guard key != lastFillsKey else { return }
         lastFillsKey = key
         Task { @MainActor [weak self] in await self?.refreshFills() }

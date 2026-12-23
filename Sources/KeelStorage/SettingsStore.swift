@@ -641,7 +641,9 @@ public actor SettingsStore {
     /// Loads `config/settings.json` if present (or resets to default `KeelSettings` if absent/wiped by `Reset Keel`).
     @discardableResult
     public func load() async throws(StorageError) -> KeelSettings {
-        if let loaded = try await diskStore.readJSON(KeelSettings.self, at: diskStore.settingsFileURL) {
+        if let loaded = try await diskStore.readKept(
+            KeelSettings.self, at: diskStore.settingsFileURL, defaults: KeelSettings(), newestVersion: KeelSettings().schemaVersion
+        ) {
             settings = loaded
         } else {
             settings = KeelSettings()
@@ -1094,8 +1096,28 @@ public actor SettingsStore {
         _ = try await load()
     }
 
+    /// Shows or hides a part of the window and gives back all settings as they are now. A disk that takes nothing does not
+    /// keep the part where it was.
+    public func showing(_ part: WritableKeyPath<KeelSettings, Bool> & Sendable, _ isShown: Bool) async -> KeelSettings {
+        try? await ensureLoaded()
+        settings[keyPath: part] = isShown
+        try? await persist()
+        return settings
+    }
+
+    /// For a reset: the settings of the first day, before their file goes, so that nothing writes the old ones again.
+    func beginAgain() {
+        settings = KeelSettings()
+        hasLoadedFromDisk = true
+    }
+
+    /// What changes while the disk is busy is written too: the last word is never an older one.
     private func persist() async throws(StorageError) {
-        try await diskStore.writeJSON(settings, to: diskStore.settingsFileURL)
+        var written: KeelSettings
+        repeat {
+            written = settings
+            try await diskStore.writeJSON(written, to: diskStore.settingsFileURL)
+        } while written != settings
     }
 
     private func mutateField<Value: Equatable & Sendable>(

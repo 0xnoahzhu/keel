@@ -200,7 +200,7 @@ extension KeelStore {
 
     /// Reads the fills on record and the days that are known completely, when that has not been done since the last fill.
     public func loadPeekLedger() async {
-        guard !isPeekLedgerCurrent else { return }
+        guard !isPeekLedgerCurrent, !isAwaitingConnectionAfterReset else { return }
         let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
         let count = liveExecutions.count
         let executions = (try? await orderLedger.allExecutions(currentTradeDate: today)) ?? []

@@ -1612,10 +1612,8 @@ public enum PortfolioCalculator: Sendable {
         return roundDecimalToDouble(exactDecimal(value), decimals: max(0, decimals))
     }
 
+    /// The trade date of a fill comes from its time: `tradeDayOffset` counts from the day on which it was written.
     private static func executionTradeDate(_ execution: OrderExecution) -> TradeDate {
-        if let offset = execution.tradeDayOffset {
-            return TradeDate(mockDayOffset: offset)
-        }
         if execution.contract.kind == .option {
             return SessionSchedule.usEquities.tradeDate(at: execution.timestamp)
         }

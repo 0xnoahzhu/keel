@@ -609,8 +609,9 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.xml, .commaSeparatedText, .plainText]
         if panel.runModal() == .OK,
-           let url = panel.url,
-           let content = try? String(contentsOf: url, encoding: .utf8) {
+           let url = panel.url {
+            // A file that is no text is one that Keel cannot read, and the row says so.
+            let content = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
             Task { @MainActor in
                 await self.viewModel.importStatement(content)
             }

@@ -3664,3 +3664,18 @@
 /* A34: market data lines */
 "common.frozenHelp" = "价格暂不更新：IB Gateway 目前没有为该代码发送新的价格。";
 "tradeDetail.refused.pdf" = "这篇文章是 PDF，Keel 不显示。";
+
+/* A36: files put aside, statements, a Keychain that does not answer */
+"notifications.text.files" = "Keel 有文件无法完整读取";
+"notifications.text.filesDamaged" = "已损坏：{files}。能读取的内容已在使用，原文件保留在旁边。";
+"notifications.text.filesNewer" = "由更新版本的 Keel 写入：{files}。Keel 不会改写它们，相关更改只保留到退出为止。";
+"notifications.text.filesUnreadable" = "磁盘无法读取：{files}。Keel 不会改写它们，相关更改只保留到退出为止。";
+"notifications.fact.keptAs" = "保留为";
+"settings.statements.optionsEnded" = "{n} 笔到期、被指派或行权的期权未计入";
+"settings.statements.optionEnded" = "{n} 笔到期、被指派或行权的期权未计入";
+"settings.statements.tradesLeftOut" = "{n} 笔交易未计入：Keel 无法识别";
+"settings.statements.tradeLeftOut" = "{n} 笔交易未计入：Keel 无法识别";
+"lock.message.keychain" = "钥匙串没有响应。Keel 保持锁定。";
+"lock.message.notReset" = "钥匙串没有响应。未重设任何内容。";
+"lock.tryAgain" = "重试";
+"phrase.afterReset" = "Keel 已重设。重新连接后即可再次看到你的账户。";

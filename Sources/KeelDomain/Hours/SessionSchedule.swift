@@ -666,7 +666,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         return holidayName(on: date) == nil
     }
 
-    /// Whether `date` is an early-close trading day (such as Black Friday, Christmas Eve, or July 3 / July 2).
+    /// Whether `date` is an early-close trading day (such as Black Friday, Christmas Eve, or July 3).
     public func isHalfDay(_ date: TradeDate) -> Bool {
         guard isTradingDay(date) else { return false }
         let parsed = parsedOverrides[date]
@@ -1613,11 +1613,8 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
             return true
         }
 
-        // 3. Trading session immediately before Independence Day (Jul 3 when Jul 4 is Tue–Sat; Jul 2 when Fri Jul 3 is the observed Independence Day holiday)
+        // 3. July 3 before an Independence Day in the week. When July 3 is the observed holiday itself, July 2 is a full day.
         if m == 7 && d == 3 {
-            return true
-        }
-        if m == 7 && d == 2 && date.weekday == .thursday {
             return true
         }
 

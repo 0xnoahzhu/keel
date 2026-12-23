@@ -192,11 +192,17 @@ public actor DiskStore {
     }
 
     public nonisolated let rootDirectory: URL
+    /// The date in the name of a file that is put aside.
+    let clock: any KeelClock
+    /// Files that Keel reads and does not write (`DamagedFile.swift`).
+    var filesLeftAlone: Set<String> = []
+    var keptFileNotices: [KeptFileNotice] = []
     private nonisolated let writeTracker = Mutex(WriteTrackerState())
 
     /// Creates a `DiskStore` rooted strictly inside `rootDirectory`.
     /// Tests and snapshot runs pass a temporary folder so `~/Library` is never accessed (Rule 15).
-    public init(rootDirectory: URL) throws(StorageError) {
+    public init(rootDirectory: URL, clock: any KeelClock = SystemClock()) throws(StorageError) {
+        self.clock = clock
         let standardized = rootDirectory.standardizedFileURL
         let rawPath = standardized.path(percentEncoded: false)
         guard !rawPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, rawPath != "/" else {
@@ -325,6 +331,7 @@ public actor DiskStore {
     public func resetConfigurationAndCaches() throws(StorageError) {
         let targets = [configDirectory, cachesDirectory, logsDirectory]
         let fm = FileManager.default
+        var failure: StorageError?
         for directory in targets {
             try assertInsideRoot(directory)
             let path = directory.path(percentEncoded: false)
@@ -332,27 +339,31 @@ public actor DiskStore {
                 do {
                     try fm.removeItem(at: directory)
                 } catch {
-                    throw .ioFailure(path: path, detail: error.localizedDescription)
+                    // The others still go.
+                    failure = .ioFailure(path: path, detail: error.localizedDescription)
                 }
             }
         }
+        if let failure { throw failure }
     }
 
     // MARK: - Atomic JSON & JSONL Primitives
 
-    /// Reads and decodes a JSON file inside `rootDirectory`, returning `nil` if the file does not exist yet.
-    public func readJSON<T: Decodable>(_ type: T.Type, at url: URL) throws(StorageError) -> T? {
+    func readData(at url: URL) throws(StorageError) -> Data? {
         try assertInsideRoot(url)
         let path = url.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: path) else {
-            return nil
-        }
-        let data: Data
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
         do {
-            data = try Data(contentsOf: url)
+            return try Data(contentsOf: url)
         } catch {
             throw .ioFailure(path: path, detail: error.localizedDescription)
         }
+    }
+
+    /// Reads and decodes a JSON file inside `rootDirectory`, returning `nil` if the file does not exist yet.
+    public func readJSON<T: Decodable>(_ type: T.Type, at url: URL) throws(StorageError) -> T? {
+        guard let data = try readData(at: url) else { return nil }
+        let path = url.path(percentEncoded: false)
         do {
             return try Self.makeJSONDecoder().decode(T.self, from: data)
         } catch {
@@ -451,7 +462,7 @@ public actor DiskStore {
 
     /// Loads persisted `AlertRule`s from `data/alerts.json`, or `nil` when no alerts file exists yet.
     public func loadAlerts() throws(StorageError) -> [AlertRule]? {
-        try readJSON([AlertRule].self, at: alertsFileURL)
+        try readKept([AlertRule].self, at: alertsFileURL, defaults: [])
     }
 
     /// Atomically persists `AlertRule`s to `data/alerts.json`.
@@ -826,6 +837,7 @@ public actor DiskStore {
         defer { endWriteScope(writeToken) }
 
         try assertInsideRoot(destinationURL)
+        guard !isLeftAlone(destinationURL) else { return }
         let fm = FileManager.default
         let parentDir = destinationURL.deletingLastPathComponent()
         try assertInsideRoot(parentDir)

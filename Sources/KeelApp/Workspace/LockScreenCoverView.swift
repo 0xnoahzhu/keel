@@ -215,6 +215,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         pickerButton.showsFocusRing = viewModel.isFocused(.stockPicker)
 
         touchIDButton.isHidden = !viewModel.showsTouchID
+        touchIDButton.showsFingerprint = !viewModel.asksKeychainAgain
         touchIDButton.title = viewModel.touchIDTitle
         touchIDButton.isEnabled = viewModel.isTouchIDEnabled
         touchIDButton.showsFocusRing = viewModel.isFocused(.touchID)
@@ -794,6 +795,11 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// `Try Again` stands here without the finger.
+    public var showsFingerprint: Bool = true {
+        didSet { invalidateIntrinsicContentSize() }
+    }
+
     public var isEnabled: Bool = true {
         didSet { needsDisplay = true }
     }
@@ -826,7 +832,7 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     override public var intrinsicContentSize: NSSize {
         let font = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
         let textW = KeelTypography.measureSingleLine(title, font: font).width
-        return NSSize(width: ceil(textW + 17 + 6 + 32), height: 30)
+        return NSSize(width: ceil(textW + (showsFingerprint ? 17 + 6 : 0) + 32), height: 30)
     }
 
     override public func updateTrackingAreas() {
@@ -881,10 +887,11 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
 
         let fg = (isEnabled ? theme.text : theme.muted).withAlphaComponent(alpha)
         let iconRect = CGRect(x: 15, y: rect.midY - 8, width: 16, height: 16)
-        drawFingerprintGlyph(in: iconRect, color: fg)
+        if showsFingerprint { drawFingerprintGlyph(in: iconRect, color: fg) }
+        let textX = showsFingerprint ? iconRect.maxX + 6 : 16
 
         let font = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
-        let textRect = CGRect(x: iconRect.maxX + 6, y: 0, width: max(0, rect.width - (iconRect.maxX + 6) - 14), height: rect.height)
+        let textRect = CGRect(x: textX, y: 0, width: max(0, rect.width - textX - 14), height: rect.height)
         KeelTypography.drawSingleLine(title, in: textRect, font: font, color: fg, alignment: .left)
     }
 
